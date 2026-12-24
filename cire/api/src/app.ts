@@ -21,6 +21,7 @@ import type { EffectD1Db } from "./db/effect-handle";
 import type { AccountLinking } from "./lib/account-linking";
 import { deriveDigestStopKey } from "./lib/digest-stop";
 import { guestLinkKeysFor } from "./lib/guest-comms-links";
+import type { OpsAlertChannel } from "./lib/guest-mail-alert";
 import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
 import { originGuard } from "./lib/origin-guard";
 import { createOwnerNotices } from "./lib/owner-notice-email";
@@ -144,6 +145,7 @@ import type {
 import { cacheAccountResolver, cacheProfileDisplayResolver } from "./services/osn-bridge";
 import type { R2Bucket } from "./services/r2-imports";
 import { createWeddingSignals } from "./services/realtime";
+import { savedAddressMailFrom } from "./services/saved-address-mail";
 import type { StripeClient } from "./services/stripe";
 import type { StripeConnectOAuth } from "./services/stripe-connect-oauth";
 import { createBillingUpgradeShop } from "./services/upgrade-shop";
@@ -424,6 +426,12 @@ export interface AppOptions {
    * routes answer 503 and the guest comms pipeline's delivery is off.
    */
   guestLinkSecret?: string | null;
+  /** cire-api's own origin (`CIRE_API_ORIGIN`), where a guest email's links answer. Absent: no guest email goes. */
+  apiOrigin?: string;
+  /** Whether this is a deployed tier: the sample wedding then sends no guest email. */
+  deployed?: boolean;
+  /** Where the operator hears that guest email is failing. Absent: an error log alone. */
+  opsAlert?: OpsAlertChannel | null;
   /** Override the guest email link routes' rate limiter (useful for testing). */
   guestCommsLinkLimiter?: RateLimiterBackend;
   /**
@@ -756,6 +764,9 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     digestStopLimiter = defaultDigestStopLimiter,
     guestLinkSecret = null,
     guestCommsLinkLimiter = defaultGuestCommsLinkLimiter,
+    apiOrigin,
+    deployed = false,
+    opsAlert = null,
     resolveOsnAccountId,
     resolveOsnProfileByHandle,
     osnBlockCheck,
@@ -876,6 +887,15 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     threadBaseUrl: `${organiserOrigin.replace(/\/+$/, "")}/vendors/enquiries`,
     gate: { billing: billingClient, enforced: vendorBillingEnforced },
     organiserEmail: organiserEmailLookup,
+  });
+
+  const savedAddressMail = savedAddressMailFrom({
+    guestLinkSecret,
+    apiOrigin,
+    webOrigin,
+    emailLayer: vendorEmailLayer,
+    restoreStop: { bucket: deletionRecordBucket ?? undefined, deployed },
+    alert: opsAlert,
   });
 
   const ownerNotices =
@@ -1031,6 +1051,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         limiter: claimSessionLimiter,
         accountLinking,
         deletionRecords,
+        savedAddressMail,
         secureCookies,
       }),
     )

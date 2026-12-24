@@ -16,7 +16,7 @@ import { sendGiftSummaryEmails } from "./lib/gift-summary-email";
 import { organiserOriginFrom } from "./lib/organiser-origin";
 import { createOwnerNotices } from "./lib/owner-notice-email";
 import { sendReconcileAlert, type OperatorReconcileAlert } from "./lib/reconcile-alert-email";
-import { resendEmailConfig } from "./lib/resend-email";
+import { resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
 import { setRunSecrets } from "./lib/run-secret";
 import { webOriginProblem } from "./lib/web-origin";
 import { runCire } from "./observability";
@@ -39,6 +39,7 @@ import { sweepRealtimeSubscribeBudget } from "./services/realtime";
 import { retentionService, type GiftSummaryNotice } from "./services/retention";
 import { rsvpChangeService } from "./services/rsvp-changes";
 import { rsvpDigestService } from "./services/rsvp-digest";
+import { savedAddressMailFrom } from "./services/saved-address-mail";
 import { sessionService } from "./services/session";
 import { sheetReconcileService } from "./services/sheet-reconcile";
 import { createStripeClientFromEnv } from "./services/stripe";
@@ -57,6 +58,8 @@ import {
   isDeployedTier,
   isUnnamedTier,
   logUnnamedTier,
+  opsAlertChannelOf,
+  originsOf,
   type BuiltWorker,
   type Env,
 } from "./worker-app";
@@ -194,7 +197,33 @@ const handler: ExportedHandler<Env> = {
       runSweep(() => runCire(Effect.logError("scheduled: a trigger this version does not know")));
       return;
     }
-    if (cronRun === "hourly") return;
+    if (cronRun === "hourly") {
+      const problem = webOriginProblem(env.WEB_ORIGIN ?? "", () => isDeployedTier(env));
+      const [webOrigin] = originsOf(env);
+      if (problem !== null || webOrigin === undefined) {
+        runSweep(() =>
+          runCire(
+            Effect.logError("scheduled guest email run skipped: WEB_ORIGIN misconfigured", {
+              detail: problem,
+            }),
+          ),
+        );
+        return;
+      }
+      const { config } = resendEmailConfig(env, isDeployedTier(env));
+      const mail = savedAddressMailFrom({
+        guestLinkSecret: env.CIRE_GUEST_LINK_SECRET,
+        apiOrigin: env.CIRE_API_ORIGIN,
+        webOrigin,
+        emailLayer: workerEmailLayer(config, isDeployedTier(env)),
+        restoreStop: { bucket: env.DELETION_RECORDS, deployed: isDeployedTier(env) },
+        alert: opsAlertChannelOf(env),
+      });
+      runSweep(() =>
+        runCire(mail.drain(new Date(event.scheduledTime)).pipe(Effect.provide(dbLayer))),
+      );
+      return;
+    }
     if (cronRun === "hand_back") {
       const deauthorize = stripeConnectOAuthFromEnv(env).oauth?.deauthorize;
       const handBackStripe = createStripeClientFromEnv(env);

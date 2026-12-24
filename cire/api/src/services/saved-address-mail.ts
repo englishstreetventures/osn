@@ -1,0 +1,256 @@
+import { BOOTSTRAP_WEDDING_ID } from "@cire/db";
+import { EmailService } from "@shared/email";
+import type { BatchItem } from "drizzle-orm/batch";
+import { Cause, type Duration, Effect, Exit, type Layer, Option } from "effect";
+
+import { commitBatchResults, DbService, dbQuery } from "../db";
+import { guestLinkKeysFor, mailboxTag } from "../lib/guest-comms-links";
+import {
+  alertGuestMailFailing,
+  type OpsAlertChannel,
+  retryGuestMailAlerts,
+} from "../lib/guest-mail-alert";
+import { metricGuestMailWaiting } from "../metrics";
+import {
+  type GuestCommsLinks,
+  type GuestCommsSendOptions,
+  type GuestCommsSendResult,
+  type GuestMessage,
+  guestCommsDelivery,
+  guestCommsService,
+} from "./guest-comms";
+import {
+  type DueEmail,
+  dropExpiredStatement,
+  dueQuery,
+  keepForLaterStatement,
+  settleWaitingStatement,
+  takeStatement,
+} from "./guest-mail-waiting";
+import { restoreStopState } from "./purge-stop";
+
+/** What {@link createSavedAddressMail} needs. */
+export interface SavedAddressMailOptions {
+  readonly emailLayer: Layer.Layer<EmailService>;
+  /** `null` when the link secret or cire-api's origin is missing: no email then. */
+  readonly links: GuestCommsLinks | null;
+  /** The guest site's origin, where a wedding's invitation page is. */
+  readonly webOrigin: string;
+  readonly restoreStop: GuestCommsSendOptions["restoreStop"];
+  readonly alert: OpsAlertChannel | null;
+  /** How long one try at Resend may take. */
+  readonly timeout?: Duration.Input;
+  /** How long the operator's alert may take. */
+  readonly alertTimeout?: Duration.Input;
+}
+
+/** What a save needs to count itself for its household; absent where the save sends no email. */
+export interface SaveCounting {
+  /** The address's `mailboxTag`. */
+  readonly tag: (address: string) => Promise<string>;
+}
+
+/** The email a save made, which waits under `sendId` until it has gone. */
+export interface PromisedMail {
+  readonly guestId: string;
+  readonly weddingId: string;
+  readonly savedAt: Date;
+  readonly sendId: string;
+}
+
+const TIMEOUT: Duration.Input = "5 seconds";
+const SHOWN_DIGITS_MAX = 4;
+
+const invitationUrl = (webOrigin: string, slug: string): string | null =>
+  (slug.match(/\d/g) ?? []).length > SHOWN_DIGITS_MAX
+    ? null
+    : `${webOrigin.replace(/\/+$/, "")}/cire/invite?slug=${encodeURIComponent(slug)}`;
+
+type End = "settled" | "kept" | "unsure";
+
+const endOf = ({ logged }: GuestCommsSendResult): End => {
+  if (logged.some((r) => r.result === "unknown" && r.kind !== "address_confirmation")) {
+    return "unsure";
+  }
+  const mayGo = logged.some(
+    (r) => r.result === "not_sent" || (r.result === "failed" && r.reason === "dispatch_failed"),
+  );
+  return mayGo ? "kept" : "settled";
+};
+
+/**
+ * The email that follows a guest's own save of an address: whether it can go,
+ * the first try once the save is answered, and the later tries of one that did
+ * not go. Nothing here fails: what goes wrong is logged, with no address, hash
+ * or id, and the email waits (`services/guest-mail-waiting.ts`).
+ *
+ * The email links the wedding's page for its guests, unless its slug, which the
+ * hosts chose, spells a number longer than a year: nobody has checked the
+ * address, and a stranger is shown nothing to ring.
+ *
+ * - `counting`: what a save on a wedding counts itself with, or undefined where
+ *   it sends no email: delivery is off, or the wedding is the sample one on a
+ *   deployed tier.
+ * - `send`: the first try at the email a save made, for after the save is
+ *   answered.
+ * - `drain`: the hourly run. It tells the operator what an alert could not,
+ *   drops the emails too old to send, and tries the longest due, stopping at the
+ *   first that does not go. While a restore's stop stands it does nothing.
+ *
+ * @see wiki/cire/cire-guest-comms.md
+ */
+export function createSavedAddressMail(options: SavedAddressMailOptions) {
+  const { emailLayer, links, webOrigin, restoreStop, alert, alertTimeout } = options;
+
+  const canDeliver = Effect.map(
+    EmailService,
+    (email) => guestCommsDelivery(email, links).state === "on",
+  ).pipe(Effect.provide(emailLayer));
+
+  const compose = ({ weddingSlug }: { readonly weddingSlug: string }): GuestMessage => ({
+    template: "guest-address-saved",
+    data: { invitationUrl: invitationUrl(webOrigin, weddingSlug) },
+  });
+
+  const write = (statement: BatchItem<"sqlite">) =>
+    Effect.gen(function* () {
+      const db = yield* DbService;
+      yield* Effect.promise(() => commitBatchResults(db, [statement]));
+    });
+
+  const attempt = (
+    mail: PromisedMail,
+    { again, attempts, now }: { again: boolean; attempts: number; now: Date },
+  ): Effect.Effect<boolean, never, DbService> =>
+    Effect.gen(function* () {
+      const { guestId, weddingId, savedAt, sendId } = mail;
+      const exit = yield* Effect.exit(
+        guestCommsService
+          .send(
+            { weddingId, kind: "address_saved", guestId, savedAt, sendId, again, compose },
+            { links, now, timeout: options.timeout ?? TIMEOUT, restoreStop },
+          )
+          .pipe(Effect.provide(emailLayer)),
+      );
+      if (Exit.isFailure(exit)) {
+        const failure = Cause.findErrorOption(exit.cause);
+        yield* Effect.logError("a saved address's email did not go; it waits", {
+          reason: Option.isSome(failure) ? failure.value._tag : "defect",
+        });
+        yield* Effect.sync(() => metricGuestMailWaiting("kept"));
+        return false;
+      }
+      const db = yield* DbService;
+      const { logged, trouble } = exit.value;
+      const end = endOf(exit.value);
+      if (end === "settled") {
+        yield* write(settleWaitingStatement(db, mail));
+        const went = logged.some((r) => r.result === "sent");
+        yield* Effect.sync(() => metricGuestMailWaiting(went ? "sent" : "dropped"));
+      } else {
+        yield* Effect.sync(() => metricGuestMailWaiting("kept"));
+        if (end === "kept") {
+          const untilNextDay = trouble === "daily_quota";
+          yield* write(
+            keepForLaterStatement(db, mail, { sure: !again, untilNextDay, attempts, now }),
+          );
+        }
+      }
+      if (trouble !== null) {
+        yield* alertGuestMailFailing(alert, trouble, now, alertTimeout);
+      }
+      return end === "settled";
+    });
+
+  const contained = (what: string, work: Effect.Effect<void, never, DbService>) =>
+    work.pipe(Effect.catchCause(() => Effect.logError(what, { reason: "defect" })));
+
+  const retry = (due: DueEmail, now: Date): Effect.Effect<boolean, never, DbService> =>
+    Effect.gen(function* () {
+      const db = yield* DbService;
+      const again = due.unsureSince !== null;
+      const sendId = again ? due.sendId : crypto.randomUUID();
+      const [taken] = yield* dbQuery(() => takeStatement(db, due, sendId, now));
+      if (taken === undefined) return true;
+      const { guestId, weddingId, attempts } = due;
+      return yield* attempt(
+        { guestId, weddingId, savedAt: taken.savedAt, sendId },
+        { again, attempts, now },
+      );
+    });
+
+  return {
+    counting(weddingId: string): Effect.Effect<SaveCounting | undefined> {
+      if (links === null) return Effect.succeed(undefined);
+      if (restoreStop.deployed && weddingId === BOOTSTRAP_WEDDING_ID) {
+        return Effect.succeed(undefined);
+      }
+      return canDeliver.pipe(
+        Effect.map((on) =>
+          on
+            ? { tag: async (address: string) => mailboxTag((await links.keys()).mailbox, address) }
+            : undefined,
+        ),
+      );
+    },
+
+    send(mail: PromisedMail, now: Date = new Date()): Effect.Effect<void, never, DbService> {
+      return contained(
+        "a saved address's email broke",
+        attempt(mail, { again: false, attempts: 0, now }).pipe(Effect.asVoid),
+      ).pipe(Effect.withSpan("cire.guest_email.mail"));
+    },
+
+    drain(now: Date): Effect.Effect<void, never, DbService> {
+      return contained(
+        "the run of waiting guest emails broke",
+        Effect.gen(function* () {
+          const stop = yield* restoreStopState({ ...restoreStop, nowMs: now.getTime() });
+          if (stop.stopped) {
+            yield* Effect.logWarning("waiting guest emails paused by the restore stop");
+            return;
+          }
+          yield* retryGuestMailAlerts(alert, alertTimeout);
+          const db = yield* DbService;
+          const [expired, due] = yield* Effect.promise(() =>
+            commitBatchResults(db, [dropExpiredStatement(db, now), dueQuery(db, now)]),
+          );
+          const count = (expired as readonly unknown[]).length;
+          if (count > 0) {
+            yield* Effect.sync(() => metricGuestMailWaiting("expired", count));
+            yield* Effect.logWarning("waiting guest emails dropped, too old to send", { count });
+          }
+          if (!(yield* canDeliver)) return;
+          for (const email of due as readonly DueEmail[]) {
+            if (!(yield* retry(email, now))) return;
+          }
+        }),
+      ).pipe(Effect.withSpan("cire.guest_mail.drain"));
+    },
+  };
+}
+
+/** {@link createSavedAddressMail}'s service. */
+export type SavedAddressMail = ReturnType<typeof createSavedAddressMail>;
+
+/** The service from a deployment's settings, for the app and the hourly run alike. */
+export const savedAddressMailFrom = ({
+  guestLinkSecret,
+  apiOrigin,
+  webOrigin,
+  ...rest
+}: Omit<SavedAddressMailOptions, "links"> & {
+  readonly guestLinkSecret: string | null | undefined;
+  readonly apiOrigin: string | undefined;
+}): SavedAddressMail => {
+  const keys = guestLinkKeysFor(guestLinkSecret ?? null);
+  const links =
+    keys === null || !apiOrigin
+      ? null
+      : {
+          apiOrigin: apiOrigin.replace(/\/+$/, ""),
+          keys,
+          privacyNoticeUrl: `${webOrigin.replace(/\/+$/, "")}/privacy`,
+        };
+  return createSavedAddressMail({ ...rest, webOrigin, links });
+};

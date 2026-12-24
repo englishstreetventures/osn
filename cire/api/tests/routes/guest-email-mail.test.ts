@@ -163,7 +163,7 @@ describe("saving an address: the email that follows", () => {
     const broken = fakeKeyedEmail();
     const world = buildApp(broken.layer);
     const session = await answeringAs(world, "Cleo");
-    failStatements(world.db, /^insert into "guest_comms_log"/i);
+    failStatements(world.db, (sql) => /^insert into "guest_comms_log"/i.test(sql));
     const logs = await captureLogs(async () => {
       expect((await save(world, session, ADA)).status).toBe(200);
     });

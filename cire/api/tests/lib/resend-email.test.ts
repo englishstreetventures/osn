@@ -20,6 +20,13 @@ describe("resendEmailConfig", () => {
     });
   });
 
+  it("sends from dev's own sender on the dev tier, and from no other's", () => {
+    const from = (OSN_ENV: string) =>
+      resendEmailConfig({ RESEND_API_KEY: "re_x", OSN_ENV }, true).config?.fromAddress;
+    expect(from("dev")).toBe("dev@cireweddings.com");
+    expect(from("production")).toBe("hello@cireweddings.com");
+  });
+
   it("carries a loopback override outside a deployed tier", () => {
     expect(
       resendEmailConfig({ RESEND_API_KEY: "re_x", RESEND_API_URL: "http://localhost:4008" }, false),

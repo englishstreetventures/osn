@@ -49,6 +49,8 @@ export const CIRE_METRICS = {
   rsvpDigestEmails: "cire.rsvp_digest.emails",
   guestCommsAddresses: "cire.guest_comms.addresses",
   guestCommsLinks: "cire.guest_comms.links",
+  guestMailWaiting: "cire.guest_mail.waiting",
+  guestMailAlerts: "cire.guest_mail.alerts",
   dietaryPreset: "cire.rsvp.dietary_preset.selected",
   plusOneChanged: "cire.plus_one.changed",
   plusOneBlocked: "cire.plus_one.blocked",
@@ -567,6 +569,7 @@ export type RsvpDigestOutcome = "sent" | "failed" | "no_address" | "lookup_faile
 /** Which guest email a comms log row is about. */
 export type GuestCommsMetricKind =
   | "address_confirmation"
+  | "address_saved"
   | "save_the_date"
   | "invite_live"
   | "rsvp_chaser"
@@ -575,6 +578,12 @@ export type GuestCommsMetricKind =
 /** What happened to one address: the comms log's result. */
 export type GuestCommsMetricOutcome = "sent" | "failed" | "unknown" | "not_sent" | "skipped";
 type GuestCommsAddressesAttrs = { kind: GuestCommsMetricKind; outcome: GuestCommsMetricOutcome };
+/** What one try, or the end of its life, did to an email a guest's save made. */
+export type GuestMailWaitingOutcome = "sent" | "kept" | "dropped" | "expired";
+type GuestMailWaitingAttrs = { outcome: GuestMailWaitingOutcome };
+/** What became of one alert to the operator that guest email is failing. */
+export type GuestMailAlertOutcome = "sent" | "failed" | "no_channel";
+type GuestMailAlertsAttrs = { outcome: GuestMailAlertOutcome };
 /** One follow of a guest email's link, by what came of it. */
 export type GuestCommsLinkOutcome = "done" | "nothing" | "invalid" | "failed" | "unavailable";
 type GuestCommsLinksAttrs = { link: "unsubscribe" | "confirm"; outcome: GuestCommsLinkOutcome };
@@ -1218,6 +1227,18 @@ const guestCommsAddresses = createCounter<GuestCommsAddressesAttrs>({
   unit: "{address}",
 });
 
+const guestMailWaiting = createCounter<GuestMailWaitingAttrs>({
+  name: CIRE_METRICS.guestMailWaiting,
+  description: "Emails a guest's own save made, by what a try or their age did to them",
+  unit: "{email}",
+});
+
+const guestMailAlerts = createCounter<GuestMailAlertsAttrs>({
+  name: CIRE_METRICS.guestMailAlerts,
+  description: "Alerts to the operator that guest email is failing, by outcome",
+  unit: "{alert}",
+});
+
 const guestCommsLinks = createCounter<GuestCommsLinksAttrs>({
   name: CIRE_METRICS.guestCommsLinks,
   description: "Guest email unsubscribe and confirm links acted on, by outcome",
@@ -1736,6 +1757,14 @@ export const metricGuestCommsAddresses = (
   outcome: GuestCommsMetricOutcome,
   count: number,
 ): void => guestCommsAddresses.add(count, { kind, outcome });
+
+/** `count` emails of guests' own saves, by what a try or their age did to them. */
+export const metricGuestMailWaiting = (outcome: GuestMailWaitingOutcome, count = 1): void =>
+  guestMailWaiting.add(count, { outcome });
+
+/** One alert to the operator that guest email is failing. */
+export const metricGuestMailAlert = (outcome: GuestMailAlertOutcome): void =>
+  guestMailAlerts.add(1, { outcome });
 
 /** One POST to a guest email's unsubscribe or confirm link. */
 export const metricGuestCommsLink = (

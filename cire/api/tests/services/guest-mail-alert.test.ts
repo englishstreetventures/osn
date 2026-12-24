@@ -39,7 +39,9 @@ const refusedAs = (status: number, providerError: string) =>
 const quotaSpent = refusedAs(429, "daily_quota_exceeded");
 const keyRevoked = refusedAs(401, "invalid_api_key");
 
-function operator(answer: () => Promise<unknown> = () => Promise.resolve({})) {
+function operator(
+  answer: () => Promise<{ messageId: string }> = () => Promise.resolve({ messageId: "sent" }),
+) {
   const got: OpsMessage[] = [];
   const channel: OpsAlertChannel = {
     to: OPERATOR,

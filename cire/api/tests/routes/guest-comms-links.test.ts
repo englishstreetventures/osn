@@ -7,6 +7,7 @@ import {
   guestCommsLog,
   guests,
   weddings,
+  ownerNoticeBudget,
 } from "@cire/db";
 import {
   type DeletionRecordStore,
@@ -222,7 +223,10 @@ const addGuest = async (
 const saves = (db: TestDb, guestId: string, email: string) =>
   Effect.runPromise(
     guestEmailService
-      .setOwn({ guestId, weddingId: W, email: null, rsvpClosed: false, optOuts: 0 }, email)
+      .setOwn(
+        { guestId, familyId: "fam", weddingId: W, email: null, rsvpClosed: false, optOuts: 0 },
+        email,
+      )
       .pipe(Effect.provideService(DbService, db)),
   );
 
@@ -946,6 +950,7 @@ describe("guest comms links", () => {
     expect(inputsOf(await sendOnce(db, later(2)))).toEqual([[ADDRESS, false]]);
 
     db.delete(guestAccountLinks).run();
+    db.delete(ownerNoticeBudget).run();
     await saves(db, "gst_x", ADDRESS);
     expect(inputsOf(await sendOnce(db, later(3)))).toEqual([
       [ADDRESS, true],
@@ -1401,6 +1406,7 @@ describe("guest comms links", () => {
           "<h1>Thank you</h1>",
         );
         await saves(db, "gst_plain", TAGGED);
+        db.delete(ownerNoticeBudget).run();
         expect(inputsOf(await sendOnce(db, later(2))).toSorted()).toEqual(
           [ELSEWHERE, TAGGED, PLAIN].map((to) => [to, false]).toSorted(),
         );

@@ -112,6 +112,7 @@ const appOptions: Parameters<typeof createApp>[1] = {
     process.env.CIRE_OWNER_NOTICE_MARK_SECRET || LOCAL_OWNER_NOTICE_MARK_SECRET,
   ),
   guestLinkSecret: process.env.CIRE_GUEST_LINK_SECRET || LOCAL_GUEST_LINK_SECRET,
+  apiOrigin: process.env.CIRE_API_ORIGIN,
   osnJwksUrl: process.env.OSN_JWKS_URL,
   osnIssuerUrl: process.env.OSN_ISSUER_URL,
   osnAudience: process.env.OSN_AUDIENCE,

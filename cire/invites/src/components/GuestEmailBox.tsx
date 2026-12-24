@@ -38,7 +38,7 @@ import { readMail } from "./utils";
  * An unsubscribe, from the link in an email, takes the address off the seat:
  * the form says so, and what adding it again does. No save lifts one. An
  * unsubscribed address that is given again offers the same button, and what
- * follows is an email asking it to confirm, which the box says. After the
+ * follows is an email asking it to confirm. After the
  * deadline that form still stands, since the API takes the address back; it
  * refuses any other, and the box says why.
  *
@@ -46,7 +46,8 @@ import { readMail } from "./utils";
  * that account; it knows no more than the API tells the household, which is
  * neither the account's address nor whether its emails are stopped. A stop or
  * an unsubscribe made in another household is not told either, so a plain
- * address is said to be for the emails, never that they will come.
+ * address is said to be for the emails, never that they will come. The note
+ * after a save says an email comes only when the API says one does.
  *
  * Purely additive, like the account-link box: a failure says so in the box and
  * never touches the invite around it. Its buttons are named for the address
@@ -88,17 +89,27 @@ const REMOVED_HOSTS_NOTE =
 const REMOVED_HOSTS_NOTE_CLOSED = "Removed. Your hosts won’t email that address about the wedding.";
 const CLOSED_NOTE = "RSVPs have closed, so we can’t take a new email address.";
 const REMOVED_OWN_NOTE = "Removed. We’ve deleted that address from your invitation.";
-const STARTED_NOTE =
-  "You’ve asked for wedding emails to this address again. We may email you first to confirm it.";
+const SAVED_NOTE = "Saved.";
+const COMING_NOTE = "Saved. You should get an email in the next 10 minutes.";
+const STARTED_NOTE = "Saved. You’ve asked for wedding emails to this address again.";
+const ASKED_NOTE =
+  "We’ll ask you by email to confirm this address, once a day at most. No other wedding email comes to it until you do.";
 const UNSUBSCRIBED_NOTE =
-  "We’ll ask you by email to confirm this address. No other wedding email comes to it until you do.";
+  "Saved. No wedding email comes to this address until it is confirmed by email.";
 const UNSUBSCRIBED_AWAY =
-  "These emails were stopped from a link in one, so we deleted your address. If you want them again, add it here. We’ll then ask you by email to confirm it.";
+  "These emails were stopped from a link in one, so we deleted your address. If you want them again, add it here. You’ll then need to confirm it by email.";
 const TAKES_BACK_ONLY = "RSVPs have closed, so we can only take back the address you had.";
 const STILL_STOPPED_NOTE =
   "These emails are still stopped. Someone else on your invitation stopped them. They can start them again under their own name";
 const TO_ACCOUNT =
   "While your musubi account is linked, any wedding emails go to its email address.";
+
+function savedNote(delivery: MemberMail["delivery"], coming: boolean, restart: boolean): string {
+  if (delivery === "account") return `${SAVED_NOTE} ${TO_ACCOUNT}`;
+  if (delivery === "unsubscribed") return coming ? ASKED_NOTE : UNSUBSCRIBED_NOTE;
+  if (coming) return COMING_NOTE;
+  return restart ? STARTED_NOTE : SAVED_NOTE;
+}
 
 function blockedReason(
   address: "empty" | "invalid" | "valid",
@@ -259,12 +270,18 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
         );
         return;
       }
-      const saved = readMail(await res.json().catch(() => null));
+      const answer: unknown = await res.json().catch(() => null);
+      const saved = readMail(answer);
+      const coming =
+        typeof answer === "object" &&
+        answer !== null &&
+        "emailComing" in answer &&
+        answer.emailComing === true;
       props.onChange(saved);
       setRemovedAddress(null);
-      if (saved.delivery === "stopped") setNote(stillStopped());
-      else if (saved.delivery === "unsubscribed") setNote(UNSUBSCRIBED_NOTE);
-      else if (restart) setNote(STARTED_NOTE);
+      setNote(
+        saved.delivery === "stopped" ? stillStopped() : savedNote(saved.delivery, coming, restart),
+      );
       showStored();
     } catch {
       setError("Couldn’t save your email. Please try again.");

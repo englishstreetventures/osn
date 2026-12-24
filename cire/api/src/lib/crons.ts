@@ -13,7 +13,10 @@
  * - {@link HAND_BACK_CRON}: 04:30 UTC, the retired Standard account hand-back
  *   alone (`maintenanceSweeps.handBackRetiredAccounts`), so its Stripe calls
  *   and queries spend an invocation of their own.
- * - {@link HOURLY_CRON}: the same at 04:30 UTC, and nothing at any other hour.
+ * - {@link HOURLY_CRON}: the same at 04:30 UTC, and at any other hour the guest
+ *   emails that wait (`services/saved-address-mail.ts`).
+ *
+ * The Worker declares {@link DAILY_CRON} and {@link HOURLY_CRON}.
  */
 export const DAILY_CRON = "0 4 * * *";
 export const HAND_BACK_CRON = "30 4 * * *";

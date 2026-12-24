@@ -1167,6 +1167,10 @@ describe("D1 session routing at the entry points", () => {
     STRIPE_CONNECT_CLIENT_ID: "ca_testcron",
     CIRE_API_ORIGIN: "https://api.example.test",
   };
+  const triesWaitingEmails = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
+    probe.sessionQueries.filter((queries) =>
+      queries.some((q) => /delete from "guest_mail_waiting"/i.test(q)),
+    );
   const readsRetiredAccounts = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
     probe.sessionQueries.filter((queries) =>
       queries.some((q) => /from "registry_retired_accounts"/i.test(q)),
@@ -1178,13 +1182,22 @@ describe("D1 session routing at the entry points", () => {
       const { pending, probe } = await runCron(HAND_BACK_ENV, undefined, cron);
       expect(pending).toHaveLength(1);
       expect(readsRetiredAccounts(probe)).toHaveLength(1);
+      expect(triesWaitingEmails(probe)).toEqual([]);
     },
     30_000,
   );
 
-  it("runs no hand-back and no daily job at any other hour of the hourly trigger", async () => {
+  it("tries the waiting guest emails alone at any other hour of the hourly trigger", async () => {
     const at = "2026-12-15T05:30:00Z";
-    const { probe, opened } = await runCron(HAND_BACK_ENV, undefined, HOURLY_CRON, undefined, at);
+    const { pending, probe, opened } = await runCron(
+      HAND_BACK_ENV,
+      undefined,
+      HOURLY_CRON,
+      undefined,
+      at,
+    );
+    expect(pending).toHaveLength(1);
+    expect(triesWaitingEmails(probe)).toHaveLength(1);
     expect(readsRetiredAccounts(probe)).toEqual([]);
     expect(opened).not.toContain("cire.maintenance.purgeDeletedWeddings");
   });

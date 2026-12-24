@@ -1548,6 +1548,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       });
       const seat = {
         guestId: GUEST_1,
+        familyId: "fam",
         weddingId: BOOTSTRAP_WEDDING_ID,
         email: oldAddress,
         rsvpClosed: false,
@@ -1590,6 +1591,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       });
     const seat = {
       guestId: GUEST_1,
+      familyId: "fam",
       weddingId: BOOTSTRAP_WEDDING_ID,
       email: address,
       rsvpClosed: false,

@@ -47,6 +47,7 @@ import {
   type SeatRefusal,
 } from "../services/guest-email";
 import { inviteService } from "../services/invite";
+import type { SavedAddressMail } from "../services/saved-address-mail";
 import { sessionService } from "../services/session";
 
 const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -322,6 +323,8 @@ export interface ClaimMemberRouteOptions {
    * it is written; absent, every removal answers 503 (`lib/deletion-records.ts`).
    */
   deletionRecords?: DeletionRecordStore;
+  /** The email that follows a save of an address; absent, no save sends one. */
+  savedAddressMail?: SavedAddressMail;
   /** True on HTTPS tiers (`__Host-` cookies); false on local HTTP. */
   secureCookies?: boolean;
 }
@@ -439,6 +442,7 @@ export const createClaimMemberRoutes = (
     limiter,
     accountLinking,
     deletionRecords = missingDeletionRecordStore(),
+    savedAddressMail,
     secureCookies = false,
   }: ClaimMemberRouteOptions,
 ) =>
@@ -585,7 +589,8 @@ export const createClaimMemberRoutes = (
         }
         const memberStepOff = memberStepOffFor(accountLinking, familyId, request);
         const raw: unknown = await request.json().catch(() => null);
-        return runCire(
+        return runToTheEnd(
+          request,
           Effect.gen(function* () {
             const body = yield* Schema.decodeUnknownEffect(GuestEmailBody)(raw);
             const seat = yield* guestEmailService.resolveSeat({
@@ -605,7 +610,17 @@ export const createClaimMemberRoutes = (
             if (body.consentVersion !== GUEST_EMAIL_CONSENT.version) {
               return yield* addressRefusal("consent_outdated", set);
             }
-            return yield* guestEmailService.setOwn(seat, address);
+            const counting = yield* (
+              savedAddressMail?.counting(seat.weddingId) ?? Effect.succeed(undefined)
+            );
+            const { promised, ...mail } = yield* guestEmailService.setOwn(seat, address, {
+              counting,
+            });
+            if (savedAddressMail === undefined || promised === undefined) return mail;
+            const send = savedAddressMail.send(promised).pipe(Effect.provideService(DbService, db));
+            yield* Effect.promise(() => afterWrite(request, send));
+            const elsewhere = mail.delivery === "account" || mail.delivery === "stopped";
+            return elsewhere ? mail : { ...mail, emailComing: true };
           }).pipe(
             Effect.provideService(DbService, db),
             Effect.catchTags({

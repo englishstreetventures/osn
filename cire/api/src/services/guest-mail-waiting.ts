@@ -1,0 +1,232 @@
+import {
+  families,
+  guestMailWaiting,
+  guests,
+  type GuestMailKind,
+  ownerNoticeBudget,
+} from "@cire/db";
+import { and, asc, eq, inArray, lt, lte, or, sql, type SQL } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
+
+import type { Db } from "../db";
+import { epochSeconds } from "../db/live-wedding";
+import { noticeBudgetDay, noticeBudgetKey } from "../lib/notice-budget";
+
+const KIND = "address_saved" satisfies GuestMailKind;
+
+const HOUR_MS = 3_600_000;
+
+/** Tries of one drain run. Sign-in codes share the provider's day, so a backlog goes slowly. */
+export const WAITING_TRIES_PER_RUN = 2;
+
+const LIFE_MS = 72 * HOUR_MS;
+const SAME_KEY_LIFE_MS = 23 * HOUR_MS;
+
+/** Own saves of one household that send an email in a UTC day, whatever came of the emails. */
+export const HOUSEHOLD_SAVES_PER_DAY = 10;
+
+/** Own saves of one address in one household that send an email in a UTC day. */
+export const HOUSEHOLD_SAVES_PER_ADDRESS_PER_DAY = 2;
+
+const waitingFor = (guestId: string): SQL =>
+  and(eq(guestMailWaiting.guestId, guestId), eq(guestMailWaiting.kind, KIND))!;
+
+/** The email that waits under `sendId`, if it still does. */
+export interface WaitingEmail {
+  readonly guestId: string;
+  readonly sendId: string;
+}
+
+const waitingAs = ({ guestId, sendId }: WaitingEmail): SQL =>
+  and(waitingFor(guestId), eq(guestMailWaiting.sendId, sendId))!;
+
+/** Drop the email that waits for the seat, unless its guest saved that very address. For the batch that stores `address`, before it does. */
+export const dropOtherAddressStatement = (
+  db: Db,
+  guestId: string,
+  address: string,
+): BatchItem<"sqlite"> =>
+  db
+    .delete(guestMailWaiting)
+    .where(
+      and(
+        waitingFor(guestId),
+        sql`not exists (select 1 from ${guests} where ${guests.id} = ${guestId} and ${guests.email} = ${address} and ${guests.emailConsentAt} = ${guestMailWaiting.savedAt})`,
+      ),
+    );
+
+/** Keep the email that waits for the seat valid for the address its guest saves again at `savedAt`. */
+export const keepWaitingStatement = (db: Db, guestId: string, savedAt: Date): BatchItem<"sqlite"> =>
+  db.update(guestMailWaiting).set({ savedAt }).where(waitingFor(guestId));
+
+/** Drop the email that waits for the seat. */
+export const dropWaitingStatement = (db: Db, guestId: string): BatchItem<"sqlite"> =>
+  db.delete(guestMailWaiting).where(waitingFor(guestId));
+
+/** One guest's save of an address, as the household's day counts it. */
+export interface CountedSave {
+  readonly guestId: string;
+  readonly familyId: string;
+  /** The address's `mailboxTag`. */
+  readonly tag: string;
+  readonly now: Date;
+}
+
+/** Count `save` for its household's day. A past day's counts go first. */
+export const countSaveStatements = (
+  db: Db,
+  { familyId, tag, now }: CountedSave,
+): BatchItem<"sqlite">[] => {
+  const day = noticeBudgetDay(now);
+  return [
+    db.delete(ownerNoticeBudget).where(lt(ownerNoticeBudget.day, day)),
+    db
+      .insert(ownerNoticeBudget)
+      .values([
+        { key: noticeBudgetKey.guestSaves(familyId), day, sent: 1 },
+        { key: noticeBudgetKey.guestSavesOf(familyId, tag), day, sent: 1 },
+      ])
+      .onConflictDoUpdate({
+        target: [ownerNoticeBudget.key, ownerNoticeBudget.day],
+        set: { sent: sql`${ownerNoticeBudget.sent} + 1` },
+      }),
+  ];
+};
+
+const savesWithin = (key: string, day: string, most: number): SQL =>
+  sql`exists (select 1 from ${ownerNoticeBudget} where ${ownerNoticeBudget.key} = ${key} and ${ownerNoticeBudget.day} = ${day} and ${ownerNoticeBudget.sent} <= ${most})`;
+
+/**
+ * Make the email `save` sends, named `sendId`, in place of any that waits for
+ * the seat: only where the household has saved at most
+ * {@link HOUSEHOLD_SAVES_PER_DAY} addresses that day, and this one at most
+ * {@link HOUSEHOLD_SAVES_PER_ADDRESS_PER_DAY} times or `asksToConfirm`, whose
+ * email has a spacing of its own. Answers a row where it did. Run it after
+ * {@link countSaveStatements}. It is written before anything is sent, so a
+ * Worker cut off then leaves the email to the hourly run.
+ */
+export const awaitMailStatement = (
+  db: Db,
+  { guestId, familyId, tag, now }: CountedSave,
+  sendId: string,
+  asksToConfirm: SQL,
+) => {
+  const day = noticeBudgetDay(now);
+  const nowS = epochSeconds(now);
+  const nextS = nowS + HOUR_MS / 1000;
+  return db
+    .insert(guestMailWaiting)
+    .select(
+      sql`select ${guests.id}, ${KIND}, ${nowS}, ${sendId}, 0, ${nextS}, ${nowS}, ${nowS} from ${guests} inner join ${families} on ${families.id} = ${guests.familyId} where ${guests.id} = ${guestId} and ${savesWithin(noticeBudgetKey.guestSaves(familyId), day, HOUSEHOLD_SAVES_PER_DAY)} and (${savesWithin(noticeBudgetKey.guestSavesOf(familyId, tag), day, HOUSEHOLD_SAVES_PER_ADDRESS_PER_DAY)} or ${asksToConfirm})`,
+    )
+    .onConflictDoUpdate({
+      target: [guestMailWaiting.guestId, guestMailWaiting.kind],
+      set: {
+        savedAt: sql`excluded.saved_at`,
+        sendId: sql`excluded.send_id`,
+        attempts: 0,
+        nextAt: sql`excluded.next_at`,
+        createdAt: sql`excluded.created_at`,
+        unsureSince: sql`excluded.unsure_since`,
+      },
+    })
+    .returning({ guestId: guestMailWaiting.guestId });
+};
+
+/** Drop every email 72 hours old, and every one 23 hours after a try whose outcome is not known: Resend forgets a key after 24. */
+export const dropExpiredStatement = (db: Db, now: Date) =>
+  db
+    .delete(guestMailWaiting)
+    .where(
+      or(
+        lte(guestMailWaiting.createdAt, new Date(now.getTime() - LIFE_MS)),
+        lte(guestMailWaiting.unsureSince, new Date(now.getTime() - SAME_KEY_LIFE_MS)),
+      ),
+    )
+    .returning({ guestId: guestMailWaiting.guestId });
+
+/** The emails due at `now`, the longest due first, one run's worth. */
+export const dueQuery = (db: Db, now: Date) =>
+  db
+    .select({
+      guestId: guestMailWaiting.guestId,
+      weddingId: families.weddingId,
+      savedAt: guestMailWaiting.savedAt,
+      sendId: guestMailWaiting.sendId,
+      attempts: guestMailWaiting.attempts,
+      nextAt: guestMailWaiting.nextAt,
+      unsureSince: guestMailWaiting.unsureSince,
+    })
+    .from(guestMailWaiting)
+    .innerJoin(guests, eq(guests.id, guestMailWaiting.guestId))
+    .innerJoin(families, eq(families.id, guests.familyId))
+    .where(and(eq(guestMailWaiting.kind, KIND), lte(guestMailWaiting.nextAt, now)))
+    .orderBy(asc(guestMailWaiting.nextAt), asc(guestMailWaiting.createdAt))
+    .limit(WAITING_TRIES_PER_RUN);
+
+/** One row {@link dueQuery} answered. */
+export type DueEmail = Awaited<ReturnType<typeof dueQuery>>[number];
+
+/**
+ * Take `due` for a try at `now` under `sendId`, unless another run has, or the
+ * guest has saved again. The next try is due 2, 4, 8, 16 and 32 hours after
+ * this one, and the row reads as unsure until the try's outcome is written.
+ */
+export const takeStatement = (db: Db, due: DueEmail, sendId: string, now: Date) =>
+  db
+    .update(guestMailWaiting)
+    .set({
+      attempts: due.attempts + 1,
+      nextAt: new Date(now.getTime() + 2 ** (due.attempts + 1) * HOUR_MS),
+      sendId,
+      unsureSince: due.unsureSince ?? now,
+    })
+    .where(
+      and(
+        waitingAs(due),
+        eq(guestMailWaiting.attempts, due.attempts),
+        eq(guestMailWaiting.nextAt, due.nextAt),
+      ),
+    )
+    .returning({ savedAt: guestMailWaiting.savedAt });
+
+/** Drop `email`: it went, or never will. */
+export const settleWaitingStatement = (db: Db, email: WaitingEmail) =>
+  db.delete(guestMailWaiting).where(waitingAs(email));
+
+/**
+ * Keep `email` for a later try after one that surely did not go. `sure`: no
+ * earlier try may have gone either, so the next one is a new email to Resend.
+ * `untilNextDay`: the day's quota is spent, so the next try waits for midnight
+ * UTC and this one is not among the `attempts` made.
+ */
+export const keepForLaterStatement = (
+  db: Db,
+  email: WaitingEmail,
+  {
+    sure,
+    untilNextDay,
+    attempts,
+    now,
+  }: {
+    readonly sure: boolean;
+    readonly untilNextDay: boolean;
+    readonly attempts: number;
+    readonly now: Date;
+  },
+) => {
+  const tomorrow = noticeBudgetDay(new Date(now.getTime() + 24 * HOUR_MS));
+  return db
+    .update(guestMailWaiting)
+    .set({
+      unsureSince: sure ? null : undefined,
+      sendId: email.sendId,
+      attempts: untilNextDay ? attempts : undefined,
+      nextAt: untilNextDay ? new Date(`${tomorrow}T00:00:00Z`) : undefined,
+    })
+    .where(waitingAs(email));
+};
+
+/** Drop every email that waits, for the replay after a database restore: one sent since the backup would go again. */
+export const dropAllWaitingStatement = (db: Db): BatchItem<"sqlite"> =>
+  db.delete(guestMailWaiting).where(inArray(guestMailWaiting.kind, [KIND]));

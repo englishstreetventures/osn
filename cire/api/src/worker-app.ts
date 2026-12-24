@@ -16,6 +16,7 @@ import { createD1Db } from "./db";
 import { createSessionRoutedClient, runInD1Session } from "./db/d1-session";
 import { effectDbFor } from "./db/effect-handle";
 import { parseWeddingIdList } from "./lib/account-linking";
+import { type OpsAlertChannel, opsAlertChannel } from "./lib/guest-mail-alert";
 import { oidcConfigFromEnv } from "./lib/oidc";
 import { ownerNoticeMarkersFor } from "./lib/owner-notice-markers";
 import { registryOutboundLimiters } from "./lib/registry-limiters";
@@ -48,7 +49,7 @@ export interface Env {
   ASSETS?: R2Bucket;
   DELETION_RECORDS?: R2Bucket;
   CIRE_OWNER_NOTICE_MARK_SECRET?: string;
-  /** Seals the guest email unsubscribe and confirm links; optional on every tier. */
+  /** Seals the guest email unsubscribe and confirm links; without it no guest email goes. */
   CIRE_GUEST_LINK_SECRET?: string;
   IMAGES?: ImagesBinding;
   WEB_ORIGIN: string;
@@ -86,6 +87,10 @@ export interface Env {
   RESEND_API_KEY?: string;
   RESEND_API_URL?: string;
   CIRE_OPS_EMAIL?: string;
+  /** The sender of the operator's alerts through `OPS_EMAIL`. */
+  CIRE_OPS_EMAIL_FROM?: string;
+  /** Cloudflare's email service, for the alert that Resend is failing. */
+  OPS_EMAIL?: OpsAlertChannel["binding"];
   GROWTHBOOK_CLIENT_KEY?: string;
   GROWTHBOOK_API_HOST?: string;
   KV_GB_PAYLOAD?: KVNamespace;
@@ -109,6 +114,10 @@ export const logUnnamedTier = () =>
         "set OSN_ENV to local, dev, staging or production; until then logs use the local format and no operator alert is sent",
     }),
   );
+
+/** Where `env`'s operator hears that guest email is failing, if anywhere. */
+export const opsAlertChannelOf = (env: Env): OpsAlertChannel | null =>
+  opsAlertChannel({ ...env, tier: parseDeploymentEnvironment(env.OSN_ENV) });
 
 /** The origins `WEB_ORIGIN` lists. */
 export const originsOf = (env: Env): string[] =>
@@ -265,6 +274,9 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     osnArcKidSecret: env.OSN_ARC_KID_SECRET,
     digestStopSecret: env.CIRE_OIDC_CLIENT_SECRET ?? null,
     guestLinkSecret: env.CIRE_GUEST_LINK_SECRET ?? null,
+    apiOrigin: env.CIRE_API_ORIGIN,
+    deployed: isDeployedTier(env),
+    opsAlert: opsAlertChannelOf(env),
     resolveOsnAccountId,
     memberStepExcludedWeddings: memberStepExclusion.weddings,
     resolveOsnProfileByHandle,

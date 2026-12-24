@@ -9,6 +9,7 @@ import {
 import type { Layer } from "effect";
 
 const CIRE_EMAIL_FROM = "hello@cireweddings.com";
+const CIRE_DEV_EMAIL_FROM = "dev@cireweddings.com";
 
 interface ResendEmailSetup {
   /** The transport config, or null when mail must not go through Resend. */
@@ -17,8 +18,13 @@ interface ResendEmailSetup {
   readonly problem: string | null;
 }
 
+/** Cire's Resend transport for `env`, whose sender is dev's own on the dev tier. */
 export function resendEmailConfig(
-  env: { readonly RESEND_API_KEY?: string; readonly RESEND_API_URL?: string },
+  env: {
+    readonly RESEND_API_KEY?: string;
+    readonly RESEND_API_URL?: string;
+    readonly OSN_ENV?: string;
+  },
   deployed: boolean,
 ): ResendEmailSetup {
   const apiUrl = env.RESEND_API_URL?.trim() || undefined;
@@ -37,7 +43,7 @@ export function resendEmailConfig(
   return {
     config: {
       apiKey: env.RESEND_API_KEY,
-      fromAddress: CIRE_EMAIL_FROM,
+      fromAddress: env.OSN_ENV === "dev" ? CIRE_DEV_EMAIL_FROM : CIRE_EMAIL_FROM,
       ...(apiUrl !== undefined && { apiUrl }),
     },
     problem: null,

@@ -412,7 +412,7 @@ describe("an own-save email that did not go", () => {
     });
     expect(waiting(db)).toEqual([]);
     expect(logs).toContain("WARN");
-    expect(logs).toMatch(/count: 1/);
+    expect(logs).toMatch(/"count":1/);
   });
 
   it("Q8b a spent day's quota waits for the next UTC day and costs no try", async () => {

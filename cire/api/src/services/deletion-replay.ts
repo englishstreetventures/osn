@@ -76,6 +76,7 @@ import {
   unsubscribeStatements,
 } from "./email-suppression";
 import { type CodeStyle, generateFamilyCode } from "./family-code";
+import { dropAllWaitingStatement } from "./guest-mail-waiting";
 import { clearViaLinkFor } from "./linked-account-email";
 import { digestStopQuery, stopDigestStatement } from "./rsvp-changes";
 
@@ -111,9 +112,10 @@ type CodeRecord = RemintRecord | Extract<CireRecord, { readonly kind: "household
 
 /**
  * D1 statements one call's subjects may spend, every statement counted singly.
- * With the hooks' own (at most eight: the holds' placement and two reads of
- * them, the first call's two session deletes, and the finishing call's two
- * session deletes and clear of the links' addresses), a call stays inside
+ * With the hooks' own (at most nine: the holds' placement and two reads of
+ * them, the first call's two session deletes and clear of the guest emails that
+ * wait, and the finishing call's two session deletes and clear of the links'
+ * addresses), a call stays inside
  * Workers Free's 50 D1 queries an invocation.
  */
 export const CIRE_REPLAY_STATEMENT_BUDGET = 40;
@@ -1326,15 +1328,13 @@ const signOut = (dryRun: boolean, clearAddresses: boolean) =>
     const statements: BatchItem<"sqlite">[] = [
       db.delete(organiserSessions).where(signIns),
       db.delete(householdSessions),
+      clearAddresses
+        ? db
+            .update(guestAccountLinks)
+            .set({ accountEmail: null })
+            .where(isNotNull(guestAccountLinks.accountEmail))
+        : dropAllWaitingStatement(db),
     ];
-    if (clearAddresses) {
-      statements.push(
-        db
-          .update(guestAccountLinks)
-          .set({ accountEmail: null })
-          .where(isNotNull(guestAccountLinks.accountEmail)),
-      );
-    }
     const results = yield* signOutQuery(() => commitBatchResults(db, statements));
     return {
       sessionsEnded: rowsChanged(results[0]),
