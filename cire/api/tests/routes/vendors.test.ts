@@ -93,6 +93,7 @@ function buildWithDb({
     emailLayer: emailLayer ?? logEmailLayer,
     vendorWriteLimiter: createRateLimiter({ maxRequests: allowance, windowMs: 60_000 }),
     vendorListingLimiter: createRateLimiter({ maxRequests: allowance, windowMs: 60_000 }),
+    vendorPortalLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
   });
   return { app, db };
 }
