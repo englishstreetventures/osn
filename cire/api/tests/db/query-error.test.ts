@@ -3,12 +3,16 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { sql } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle as drizzleD1 } from "drizzle-orm/d1";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { Cause, Effect, Exit } from "effect";
 import { Miniflare } from "miniflare";
 
-import { createD1Db, dbQuery, driverErrorText, type Db } from "../../src/db/index";
+import { withPlainBindErrors } from "../../src/db/bind-errors";
+import { createSessionRoutedClient, runInD1Session } from "../../src/db/d1-session";
+import { effectDbFor } from "../../src/db/effect-handle";
+import { commitBatch, createD1Db, dbQuery, driverErrorText, type Db } from "../../src/db/index";
 import { runCire } from "../../src/observability";
 import { captureLogs } from "../test-helpers/capture-logs";
 
@@ -71,6 +75,39 @@ describe("driverErrorText", () => {
   it("reads nothing from a value that is not an error", () => {
     expect(driverErrorText("NOT NULL constraint failed")).toBe("");
     expect(driverErrorText(undefined)).toBe("");
+  });
+});
+
+describe("withPlainBindErrors", () => {
+  const throwing = (error: Error) =>
+    withPlainBindErrors({
+      bind: () => {
+        throw error;
+      },
+    } as unknown as D1PreparedStatement);
+  const thrownBy = (run: () => unknown): Error => {
+    try {
+      run();
+    } catch (error) {
+      return error as Error;
+    }
+    throw new Error("nothing was thrown");
+  };
+
+  it("lists each value's type in order, with null, bytes and an array apart from an object", () => {
+    const statement = throwing(new Error(`D1_TYPE_ERROR: not supported for value '${NAME}'`));
+    const error = thrownBy(() => statement.bind(NAME, null, new Uint8Array(2), [NAME], {}));
+    expect(error.message).toBe(
+      "D1_TYPE_ERROR: a bound value's type is not supported (types bound, in order: string, null, bytes, array, object)",
+    );
+    expect(error.cause).toBeUndefined();
+  });
+
+  it("names another fault by its error's name, without its text", () => {
+    const statement = throwing(new RangeError(`cannot bind ${NAME}`));
+    const error = thrownBy(() => statement.bind(NAME));
+    expect(error.message).toBe("D1 bind failed: RangeError (types bound, in order: string)");
+    expect(error.cause).toBeUndefined();
   });
 });
 
@@ -149,5 +186,63 @@ describe("a real D1 failure", () => {
 
     expect(logs).toContain("write failed");
     expect(logs).not.toContain(NAME);
+  });
+
+  describe("a value of a type D1 does not bind", () => {
+    const refused = sql.param([`first line\n${NAME}`]);
+    const insertRefused = sql`insert into people (name) values (${refused})`;
+
+    const routes: [string, (d1: D1Database) => Effect.Effect<unknown, unknown>][] = [
+      [
+        "one statement",
+        (d1) => {
+          const routed = createD1Db(createSessionRoutedClient(d1, "fetch"));
+          return dbQuery(() => routed.run(insertRefused));
+        },
+      ],
+      [
+        "a batch",
+        (d1) => {
+          const routed = createD1Db(createSessionRoutedClient(d1, "fetch"));
+          return Effect.promise(() =>
+            commitBatch(routed, [routed.run(insertRefused) as BatchItem<"sqlite">]),
+          );
+        },
+      ],
+      ["the Effect handle", (d1) => effectDbFor(d1, "fetch").run(insertRefused)],
+    ];
+
+    it.each(routes)("is named by its type alone when %s binds it", async (_, write) => {
+      const d1 = await mf.getD1Database("DB");
+      let exit: Exit.Exit<unknown, unknown> | undefined;
+      const logs = await captureLogs(() =>
+        runInD1Session(d1, () =>
+          runCire(
+            write(d1).pipe(
+              Effect.tapCause((cause) =>
+                Effect.logError("write failed", { reason: String(Cause.squash(cause)) }).pipe(
+                  Effect.andThen(Effect.logError("write failed", cause)),
+                ),
+              ),
+              Effect.exit,
+              Effect.tap((done) => Effect.sync(() => (exit = done))),
+            ),
+          ),
+        ),
+      );
+
+      if (exit === undefined || !Exit.isFailure(exit)) throw new Error("the write did not fail");
+      const failure = Cause.squash(exit.cause);
+      expect(driverErrorText(failure)).toMatch(/D1_TYPE_ERROR.*array/);
+      expect(logs).toContain("write failed");
+      for (const text of [
+        ...renderings(failure),
+        Cause.pretty(exit.cause),
+        JSON.stringify(exit.cause),
+        driverErrorText(failure),
+        logs,
+      ])
+        expect(text).not.toContain(NAME);
+    });
   });
 });

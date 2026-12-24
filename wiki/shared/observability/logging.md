@@ -8,7 +8,7 @@ related:
   - "[[tracing]]"
   - "[[metrics]]"
 packages: ["@shared/observability"]
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-25
 ---
 
 # Logging
@@ -148,6 +148,12 @@ there by hand.
 ### Failed-query errors carry no bound values
 
 Redaction matches keys, so it cannot clean a value that is already inside an error's message — and many services log `reason: String(e)`. `drizzle-orm`'s `DrizzleQueryError` puts every bound parameter in its message, which on a failed write means guest names or answers. The repository patches it (`patches/drizzle-orm@1.0.0-rc.6.patch`, applied by `bun install`): the message is `Failed query: <sql>` only, and `params` stays on the error as a non-enumerable field, so no log line, `String(e)`, JSON form or span exception carries it. The same patch keeps bound values off drizzle's own query spans: `runtime/core.js` and `sql/sql.js` set `drizzle.query.text` and never `drizzle.query.params`. `cire/api/tests/db/query-error.test.ts` fails if the patch stops applying, to the error or to either span file. Drizzle's `EffectLogger.layer` annotates each query's bound values under a key the redactor does not know; `shared/db-utils/tests/effect/d1.test.ts` fails if any workspace's `src` uses it. A drizzle upgrade must carry the patch forward. See [[tracing]].
+
+Cire builds its D1 handles over `createSessionRoutedClient` (`cire/api/src/db/d1-session.ts`), whose statements rewrite a failed `bind` (`withPlainBindErrors`, `cire/api/src/db/bind-errors.ts`): the error reads `D1_TYPE_ERROR: a bound value's type is not supported (types bound, in order: string, object)`, with no value and no `cause`. The same `query-error.test.ts` covers a single statement, a batch and the Effect handle.
+
+### A failed sweep is named
+
+Each job of cire-api's `scheduled` handler goes through `runSweep(name, body)` (`cire/api/src/index.ts`). Whatever a job fails with, a defect or a throw before its first query included, leaves an `ERROR` line `scheduled <name> failed`. A failure the job does not handle itself is then thrown again, so its `waitUntil` promise still rejects, and the other jobs run on.
 
 ## Dev-mode link logging
 

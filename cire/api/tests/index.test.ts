@@ -22,6 +22,7 @@ import type { BillingBinding } from "../src/services/billing";
 import * as osnBridge from "../src/services/osn-bridge";
 import { RECONCILE_STOP_KEY } from "../src/services/r2-reconcile";
 import { type GiftSummaryNotice, retentionService } from "../src/services/retention";
+import { sessionService } from "../src/services/session";
 import { jsonBody } from "./test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "./test-helpers/billing-binding";
 import { captureLogs } from "./test-helpers/capture-logs";
@@ -1173,6 +1174,93 @@ describe("D1 session routing at the entry points", () => {
     expect(logs).toContain("ERROR");
     expect(logs).toContain(`scheduled ${count} failed`);
   });
+
+  const failedSweepLines = (logs: string) => logs.match(/ERROR[^\n]*scheduled [^\n]* failed/g);
+
+  it("names a sweep whose read dies in one line at error, fails that sweep's promise, and runs every other sweep", async () => {
+    const cohortRead = /^select .* from "weddings" left join "events"/;
+    let ran: Awaited<ReturnType<typeof runCron>> | undefined;
+    const logs = await captureLogs(async () => {
+      ran = await runCron({}, undefined, DAILY_CRON, cohortRead);
+    });
+    expect(failedSweepLines(logs)).toEqual([
+      expect.stringContaining("scheduled guest-data retention sweep failed"),
+    ]);
+    const settled = await Promise.allSettled(ran!.pending);
+    expect(settled.filter((sweep) => sweep.status === "fulfilled")).toHaveLength(13);
+    expect(settled.filter((sweep) => sweep.status === "rejected")).toHaveLength(1);
+    expect(logs).toContain("wedding purge sweep complete");
+  });
+
+  it("names a sweep that throws before it starts, and runs every sweep after it", async () => {
+    const sweep = spyOn(sessionService, "sweepExpired").mockImplementation(() => {
+      throw new Error("broken before the first query");
+    });
+    try {
+      let ran: Awaited<ReturnType<typeof runCron>> | undefined;
+      const logs = await captureLogs(async () => {
+        ran = await runCron();
+      });
+      expect(failedSweepLines(logs)).toEqual([
+        expect.stringContaining("scheduled session sweep failed"),
+      ]);
+      expect(ran!.pending).toHaveLength(14);
+      expect(ran!.opened).toContain("cire.maintenance.purgeDeletedWeddings");
+    } finally {
+      sweep.mockRestore();
+    }
+  });
+
+  it.each([
+    ["production", 0],
+    ["dev", 1],
+  ])(
+    "gives each chunked sweep the cap of its tier: 1,501 rows due in each table leave %s with %i",
+    async (tier, left) => {
+      const seeds = [
+        `INSERT INTO sessions (id, family_id, token, expires_at, created_at) SELECT 'cap_' || i, 'fam_cap', 'cap_' || i, 1, 1 FROM n`,
+        `INSERT INTO organiser_sessions (id, token, osn_profile_id, osn_sub, expires_at, created_at) SELECT 'cap_' || i, 'cap_' || i, 'usr_cap', 'sub', 1, 1 FROM n`,
+        `INSERT INTO vendor_claims (id, directory_vendor_id, token_hash, email, created_at, expires_at) SELECT 'cap_' || i, 'dv_cap', 'cap_' || i, 'v@example.test', 1, 1 FROM n`,
+        `INSERT INTO imports (id, wedding_id, uploaded_at, format, events_r2_key, guests_r2_key, summary, status) SELECT 'cap_' || i, 'wed_cap', 1, 'csv', 'e_' || i, 'g_' || i, '{}', 'preview' FROM n`,
+      ];
+      const tables = ["sessions", "organiser_sessions", "vendor_claims", "imports"];
+      await DB.batch([
+        DB.prepare(
+          "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES ('wed_cap', 'cap', 'Cap', unixepoch(), unixepoch())",
+        ),
+        DB.prepare(
+          "INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES ('fam_cap', 'wed_cap', 'CAP-0001', 'Cap', 1, 1)",
+        ),
+        DB.prepare(
+          "INSERT INTO directory_vendors (id, name, listed, created_at, updated_at) VALUES ('dv_cap', 'Vendor', 'draft', 1, 1)",
+        ),
+        ...seeds.map((seed) =>
+          DB.prepare(
+            `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1501) ${seed}`,
+          ),
+        ),
+      ]);
+      try {
+        let ran: Awaited<ReturnType<typeof runCron>> | undefined;
+        await captureLogs(async () => {
+          ran = await runCron({ OSN_ENV: tier });
+        });
+        expect(ran!.probe.bindingQueries).toEqual([]);
+        const counts = await DB.batch<{ n: number }>(
+          tables.map((table) =>
+            DB.prepare(`SELECT count(*) AS n FROM ${table} WHERE id LIKE 'cap_%'`),
+          ),
+        );
+        expect(counts.map((count) => count.results[0]?.n)).toEqual(tables.map(() => left));
+      } finally {
+        await DB.batch([
+          DB.prepare("DELETE FROM weddings WHERE id = 'wed_cap'"),
+          DB.prepare("DELETE FROM directory_vendors WHERE id = 'dv_cap'"),
+          DB.prepare("DELETE FROM organiser_sessions WHERE id LIKE 'cap_%'"),
+        ]);
+      }
+    },
+  );
 
   const HAND_BACK_ENV = {
     STRIPE_SECRET_KEY: "sk_test_cron",
