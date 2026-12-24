@@ -11,6 +11,7 @@ import {
   CI_USER_AGENT,
   type Deployment,
   devTarget,
+  GUEST_ROBOTS_LINE,
   judge,
   type Outcome,
   probeOnce,
@@ -55,6 +56,20 @@ const html = (status: number) =>
   });
 const redirect = (location: string, status = 302) =>
   new Response(null, { status, headers: { location } });
+const COMMITTED_ROBOTS = readFileSync(
+  join(import.meta.dir, "../../cire/invites/public/robots.txt"),
+  "utf8",
+);
+const robotsTxt = () =>
+  new Response(COMMITTED_ROBOTS, { headers: { "content-type": "text/plain; charset=utf-8" } });
+const icon = () =>
+  new Response(new Uint8Array([0, 0, 1, 0]), {
+    headers: { "content-type": "image/vnd.microsoft.icon" },
+  });
+const guestFiles = (origin: string): Record<string, Answer> => ({
+  [`${origin}/robots.txt`]: robotsTxt,
+  [`${origin}/favicon.ico`]: icon,
+});
 
 const HEALTHY = () => json({ status: "ok", service: "osn-api" });
 const MISCONFIGURED = () =>
@@ -264,6 +279,209 @@ describe("judge: a static JSON file", () => {
         kind: "wrong",
       });
     }
+  });
+});
+
+describe("judge: the guest site's robots.txt", () => {
+  const file = probe("https://invite.cireweddings.com/robots.txt", { kind: "robots" });
+  const answer = (body: string, type = "text/plain", status = 200) =>
+    judge(file, new Response(body, { status, headers: { "content-type": type } }), body, false);
+  const OURS = `${GUEST_ROBOTS_LINE}\n`;
+  const ALLOW = "User-agent: *\nAllow: /\n";
+  const MANAGED = [
+    "# BEGIN Cloudflare Managed content",
+    "",
+    "User-Agent: *",
+    "Content-Signal: search=yes,ai-train=no,use=reference",
+    "Allow: /",
+    "",
+    "User-agent: Amazonbot",
+    "Disallow: /",
+    "",
+    "User-agent: GPTBot",
+    "Disallow: /",
+    "",
+    "# END Cloudflare Managed Content",
+    "",
+  ].join("\n");
+
+  test("the committed file holds the line the probe asks for", () => {
+    expect(COMMITTED_ROBOTS.split("\n")).toContain(GUEST_ROBOTS_LINE);
+  });
+
+  test.each([
+    ["the committed file", COMMITTED_ROBOTS, "text/plain"],
+    [
+      "Cloudflare's managed block ahead of the committed file",
+      `${MANAGED}${COMMITTED_ROBOTS}`,
+      "text/plain",
+    ],
+    ["a charset", `${OURS}${ALLOW}`, "text/plain; charset=utf-8"],
+    ["an upper-case media type", `${OURS}${ALLOW}`, "Text/Plain;Charset=UTF-8"],
+    [
+      "our line indented, with CRLF",
+      `  ${GUEST_ROBOTS_LINE} \r\nUser-agent: *\r\nAllow: /\r\n`,
+      "text/plain",
+    ],
+    ["CR line endings", `${GUEST_ROBOTS_LINE}\rUser-agent: *\rAllow: /\r`, "text/plain"],
+    ["a byte order mark", `\uFEFF${OURS}${ALLOW}`, "text/plain"],
+    ["field names in another case, spaced", `${OURS}USER-AGENT : *\nallow:/\n`, "text/plain"],
+    ["an empty Disallow", `${OURS}User-agent: *\nDisallow:\n`, "text/plain"],
+    ["an empty Disallow with a comment", `${OURS}User-agent: *\nDisallow: # none\n`, "text/plain"],
+    ["a commented-out Disallow", `${OURS}${ALLOW}# Disallow: /\n`, "text/plain"],
+    ["a comment after the agent", `${OURS}User-agent: * # all\nAllow: /\n`, "text/plain"],
+    ["a rule before any agent", `${OURS}Disallow: /\n${ALLOW}`, "text/plain"],
+    [
+      "a Disallow for another agent",
+      `${OURS}${ALLOW}User-agent: GPTBot\nDISALLOW: /\n`,
+      "text/plain",
+    ],
+    [
+      "a named group after an empty Disallow",
+      `${OURS}User-agent: *\nDisallow:\nUser-agent: GPTBot\nDisallow: /\n`,
+      "text/plain",
+    ],
+    [
+      "a named group ahead of the * group",
+      `${OURS}User-agent: GPTBot\nDisallow: /\n\n${ALLOW}`,
+      "text/plain",
+    ],
+  ])("passes %s", (_, body, type) => {
+    expect(answer(body, type)).toEqual({ kind: "pass" });
+  });
+
+  const WANTS_TEXT = "expected 200 text/plain";
+  const NO_LINE = `without our file's line "${GUEST_ROBOTS_LINE}"`;
+  const NO_GROUP = 'with no "User-agent: *" group';
+  const RULED = 'whose "User-agent: *" rules hold Disallow: /';
+
+  test.each([
+    [
+      "an HTML page",
+      "<!doctype html><title>x</title>",
+      "text/html; charset=utf-8",
+      404,
+      WANTS_TEXT,
+    ],
+    ["a 200 HTML page holding the lines", `${OURS}${ALLOW}`, "text/html", 200, WANTS_TEXT],
+    ["another media type", `${OURS}${ALLOW}`, "application/octet-stream", 200, WANTS_TEXT],
+    ["a media type that only starts as text/plain", ALLOW, "text/plaintext", 200, WANTS_TEXT],
+    ["a 404", `${OURS}${ALLOW}`, "text/plain", 404, WANTS_TEXT],
+    ["a redirect", `${OURS}${ALLOW}`, "text/plain", 301, WANTS_TEXT],
+    ["Cloudflare's managed block alone", MANAGED, "text/plain", 200, NO_LINE],
+    ["another file that allows everything", ALLOW, "text/plain", 200, NO_LINE],
+    ["our line inside a longer one", `# was: ${OURS}${ALLOW}`, "text/plain", 200, NO_LINE],
+    ["an empty body", "", "text/plain", 200, NO_LINE],
+    ["no User-agent: * line", `${OURS}User-agent: Googlebot\n`, "text/plain", 200, NO_GROUP],
+    ["only named agents", `${OURS}User-agent: GPTBot\nAllow: /\n`, "text/plain", 200, NO_GROUP],
+    ["a commented-out User-agent", `${OURS}# User-agent: *\n`, "text/plain", 200, NO_GROUP],
+    ["a Disallow of everything", `${OURS}User-agent: *\nDisallow: /\n`, "text/plain", 200, RULED],
+    [
+      "a Disallow of everything with CR line endings",
+      `${GUEST_ROBOTS_LINE}\rUser-agent: *\rDisallow: /\r`,
+      "text/plain",
+      200,
+      RULED,
+    ],
+    [
+      "a Disallow of one path",
+      `${OURS}${ALLOW}disallow : /privacy # why\r\n`,
+      "text/plain",
+      200,
+      `${RULED}privacy`,
+    ],
+    [
+      "* sharing a group after a disallowed agent",
+      `${OURS}User-agent: GPTBot\nUser-agent: *\nDisallow: /\n`,
+      "text/plain",
+      200,
+      RULED,
+    ],
+    [
+      "* sharing a group before a disallowed agent",
+      `${OURS}User-agent: *\nUser-agent: GPTBot\nDisallow: /\n`,
+      "text/plain",
+      200,
+      RULED,
+    ],
+    [
+      "* sharing a group across a blank line, a comment and an unknown field",
+      `${OURS}User-agent: *\n\n# AI\nContent-Signal: ai-train=no\nUser-agent: GPTBot\nDisallow: /\n`,
+      "text/plain",
+      200,
+      RULED,
+    ],
+    [
+      "a Disallow after a blank line, a comment and an unknown field",
+      `${OURS}${ALLOW}\n# more\nSitemap: https://example.test/s.xml\nDisallow: /\n`,
+      "text/plain",
+      200,
+      RULED,
+    ],
+    [
+      "a second * group with a Disallow",
+      `${OURS}${ALLOW}User-agent: GPTBot\nDisallow: /\nUser-agent: *\nDisallow: /privacy\n`,
+      "text/plain",
+      200,
+      `${RULED}privacy`,
+    ],
+    [
+      "a Disallow in a * group behind the managed block",
+      `${MANAGED}${OURS}User-agent: *\nDisallow: /\n`,
+      "text/plain",
+      200,
+      RULED,
+    ],
+  ])("fails %s", (_, body, type, status, why) => {
+    expect(answer(body, type, status)).toEqual({
+      kind: "wrong",
+      reason: expect.stringContaining(why),
+    });
+  });
+
+  test("a wrong status or type leads with what came back, not with a Disallow", () => {
+    const outcome = answer("User-agent: *\nDisallow: /\n", "text/html", 404);
+    expect(outcome).toEqual({
+      kind: "wrong",
+      reason: "answered 404 text/html, expected 200 text/plain: User-agent: * Disallow: /",
+    });
+  });
+});
+
+describe("judge: the guest site's favicon", () => {
+  const file = probe("https://invite.cireweddings.com/favicon.ico", { kind: "image" });
+  const answer = (status: number, type?: string) =>
+    judge(
+      file,
+      new Response(new Uint8Array([0]), {
+        status,
+        headers: type === undefined ? {} : { "content-type": type },
+      }),
+      "\u0000",
+      false,
+    );
+
+  test.each(["image/vnd.microsoft.icon", "image/x-icon", "image/png", "IMAGE/X-Icon; q=1"])(
+    "passes a 200 %s",
+    (type) => {
+      expect(answer(200, type)).toEqual({ kind: "pass" });
+    },
+  );
+
+  test.each([
+    [301, "image/x-icon"],
+    [404, "text/html; charset=utf-8"],
+    [200, "text/html; charset=utf-8"],
+    [200, "application/octet-stream"],
+    [200, "text/plain; x=image/png"],
+    [200, "image/"],
+    [200, undefined],
+    [404, "image/x-icon"],
+  ] as const)("fails a %i %s, saying what came back", (status, type) => {
+    expect(answer(status, type)).toEqual({
+      kind: "wrong",
+      reason: expect.stringContaining(`answered ${status} ${type ?? "with no content type"}`),
+    });
   });
 });
 
@@ -705,11 +923,46 @@ describe("a broken deploy", () => {
     const invites = await smoke(["cire_invites", "production"], {
       "https://invite.cireweddings.com/": html(500),
       "https://invite.cireweddings.com/smoke-check-no-such-wedding": html(500),
+      ...guestFiles("https://invite.cireweddings.com"),
     });
     expect(invites.code).toBe(1);
     expect(invites.posts).toHaveLength(1);
     expect(invites.apiCalls.every((c) => c.url === deploymentsUrl("cire-invites"))).toBe(true);
   });
+
+  test.each([
+    ["/robots.txt", "production"],
+    ["/favicon.ico", "production"],
+    ["/robots.txt", "dev"],
+  ] as const)(
+    "the guest site answering %s with a page on %s fails the check, naming it, and rolls back",
+    async (path, tier) => {
+      const origin = tier === "dev" ? INVITES_DEV : "https://invite.cireweddings.com";
+      const marketing = tier === "dev" ? CIRE_LANDING_DEV : "https://cireweddings.com";
+      const answers: Record<string, Answer> = {
+        [`${origin}/`]: () => redirect(`${marketing}/`),
+        [`${origin}/smoke-check-no-such-wedding`]: () => html(404),
+        ...guestFiles(origin),
+        [`${origin}${path}`]: () => html(404),
+      };
+      if (tier === "dev") {
+        answers[`${origin}/`] = (_, init) =>
+          new Headers(init?.headers).has("cf-access-client-id")
+            ? redirect(`${marketing}/`)
+            : redirect("https://wispy-sun-215a.cloudflareaccess.com/cdn-cgi/access/login/x");
+      }
+      const result = await smoke(
+        ["cire_invites", tier],
+        answers,
+        tier === "dev"
+          ? { env: INVITES_ENV({ CF_ACCESS_CLIENT_ID: "id.access", CF_ACCESS_CLIENT_SECRET: "s" }) }
+          : {},
+      );
+      expect(result.code).toBe(1);
+      expect(result.output).toContain(`::error::${origin}${path}: answered 404 text/html`);
+      expect(result.posts).toHaveLength(1);
+    },
+  );
 
   test("rolls back osn-api's dev Worker on dev, and reports the restored version healthy", async () => {
     const rounds = 7;
@@ -1065,6 +1318,8 @@ describe("a failure the Worker did not cause", () => {
       {
         [`${INVITES_DEV}/`]: login,
         [`${INVITES_DEV}/smoke-check-no-such-wedding`]: login,
+        [`${INVITES_DEV}/robots.txt`]: login,
+        [`${INVITES_DEV}/favicon.ico`]: login,
       },
       { env: INVITES_ENV({ CF_ACCESS_CLIENT_ID: "id.access", CF_ACCESS_CLIENT_SECRET: "s3cret" }) },
     );
@@ -1116,6 +1371,8 @@ describe("a dev site behind Cloudflare Access", () => {
   const invites = (root: Answer): Record<string, Answer> => ({
     [`${INVITES_DEV}/`]: root,
     [`${INVITES_DEV}/smoke-check-no-such-wedding`]: guarded(() => html(404)),
+    [`${INVITES_DEV}/robots.txt`]: guarded(robotsTxt),
+    [`${INVITES_DEV}/favicon.ico`]: guarded(icon),
   });
   const workerRoot = () => redirect(`${CIRE_LANDING_DEV}/`);
 
@@ -1131,6 +1388,8 @@ describe("a dev site behind Cloudflare Access", () => {
         {
           [`${INVITES_DEV}/`]: login,
           [`${INVITES_DEV}/smoke-check-no-such-wedding`]: login,
+          [`${INVITES_DEV}/robots.txt`]: login,
+          [`${INVITES_DEV}/favicon.ico`]: login,
         },
         { env: INVITES_ENV(env) },
       );
@@ -1160,7 +1419,7 @@ describe("a dev site behind Cloudflare Access", () => {
       expect(call.init?.redirect).toBe("manual");
     }
     const tokened = result.calls.filter((call) => hasToken(call.init));
-    expect(tokened).toHaveLength(4);
+    expect(tokened).toHaveLength(8);
     for (const call of tokened) {
       const headers = new Headers(call.init?.headers);
       expect(headers.get("cf-access-client-id")).toBe("id.access");
@@ -1201,6 +1460,7 @@ describe("a dev site behind Cloudflare Access", () => {
         [`${INVITES_DEV}/`]: workerRoot,
         [`${INVITES_DEV}/smoke-check-no-such-wedding`]: (call) =>
           call <= 7 ? html(500) : html(404),
+        ...guestFiles(INVITES_DEV),
       },
       { env: INVITES_ENV(TOKEN_ENV) },
     );
@@ -1249,6 +1509,8 @@ describe("a dev site behind Cloudflare Access", () => {
         {
           [`${INVITES_DEV}/`]: refused,
           [`${INVITES_DEV}/smoke-check-no-such-wedding`]: refused,
+          [`${INVITES_DEV}/robots.txt`]: refused,
+          [`${INVITES_DEV}/favicon.ico`]: refused,
         },
         { env: INVITES_ENV(TOKEN_ENV) },
       );
