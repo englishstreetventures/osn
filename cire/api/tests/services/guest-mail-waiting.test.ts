@@ -12,6 +12,7 @@ import type { TestDb } from "../../src/db/setup";
 import { hashGuestEmail } from "../../src/services/email-suppression";
 import { guestCommsService } from "../../src/services/guest-comms";
 import { guestEmailService } from "../../src/services/guest-email";
+import { dueQuery } from "../../src/services/guest-mail-waiting";
 import {
   createSavedAddressMail,
   type SavedAddressMailOptions,
@@ -34,6 +35,7 @@ import {
   unsubscribed,
   WEDDING,
 } from "../test-helpers/guest-mail";
+import { insertWedding } from "../test-helpers/wedding";
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
@@ -76,9 +78,9 @@ function emptySeat(db: TestDb, familyId = household(db)): string {
   return id;
 }
 
-const seatOf = (db: TestDb, guestId: string, email: string | null = null) => ({
+const seatOf = (db: TestDb, guestId: string, email: string | null = null, weddingId = WEDDING) => ({
   guestId,
-  weddingId: WEDDING,
+  weddingId,
   familyId: db
     .select({ familyId: guests.familyId })
     .from(guests)
@@ -95,11 +97,15 @@ async function store(
   guestId: string,
   address: string,
   at: Date,
+  weddingId = WEDDING,
 ) {
-  const counting = await run(db, mail.counting(WEDDING));
+  const counting = await run(db, mail.counting(weddingId));
   return run(
     db,
-    guestEmailService.setOwn(seatOf(db, guestId), address, { counting: counting!, now: at }),
+    guestEmailService.setOwn(seatOf(db, guestId, null, weddingId), address, {
+      counting: counting!,
+      now: at,
+    }),
   );
 }
 
@@ -110,9 +116,10 @@ async function save(
   address: string,
   at: Date = NOW,
   over: Partial<SavedAddressMailOptions> = {},
+  weddingId = WEDDING,
 ) {
   const mail = mailer(layer, over);
-  const { promised } = await store(db, mail, guestId, address, at);
+  const { promised } = await store(db, mail, guestId, address, at, weddingId);
   if (promised !== undefined) await run(db, mail.send(promised, at));
   return promised;
 }
@@ -447,6 +454,48 @@ describe("an own-save email that did not go", () => {
     ]);
     expect((await drained(db, later(HOUR + 19 * MINUTE))).to).toEqual([]);
     expect((await drained(db, later(HOUR + 20 * MINUTE))).to).toEqual(["g1@example.test"]);
+  });
+
+  it("Q7d takes the weddings in turn, the one with the fewest waiting first, however long the others' have waited", async () => {
+    const db = guestMailDb();
+    const { layer } = fakeKeyedEmail(() => tooFast);
+    let minutes = 0;
+    for (const [weddingId, emails] of [
+      ["wed_a", 4],
+      ["wed_b", 3],
+      ["wed_c", 1],
+    ] as const) {
+      insertWedding(db, { id: weddingId, slug: weddingId, displayName: weddingId });
+      for (let n = 0; n < emails; n += 1) {
+        const guestId = emptySeat(db, household(db, weddingId));
+        await save(
+          db,
+          layer,
+          guestId,
+          `${weddingId}.${n}@example.test`,
+          later(minutes * MINUTE),
+          {},
+          weddingId,
+        );
+        minutes += 1;
+      }
+    }
+    expect((await drained(db, later(2 * HOUR))).to).toEqual([
+      "wed_c.0@example.test",
+      "wed_b.0@example.test",
+    ]);
+  });
+
+  it("Q7e finds what is due by its index, and reads no whole table", () => {
+    const db = guestMailDb();
+    const { sql: text, params } = dueQuery(db, NOW).toSQL();
+    const plan = db.$client
+      .query<{ detail: string }, (string | number)[]>(`EXPLAIN QUERY PLAN ${text}`)
+      .all(...(params as (string | number)[]))
+      .map((row) => row.detail)
+      .join("\n");
+    expect(plan).toContain("SEARCH guest_mail_waiting USING INDEX guest_mail_waiting_next_idx");
+    expect(plan).not.toMatch(/SCAN (guest_mail_waiting|guests|families)/);
   });
 
   it.each<[string, KeyedAnswer, number]>([

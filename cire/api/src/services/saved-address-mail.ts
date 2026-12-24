@@ -98,8 +98,8 @@ const endOf = ({ logged, trouble }: GuestCommsSendResult): End => {
  * - `send`: the first try at the email a save made, for after the save is
  *   answered.
  * - `drain`: the hourly run. It tells the operator what an alert could not,
- *   drops the emails too old to send, and tries the longest due, stopping at the
- *   first that Resend does not take. While a restore's stop stands it does nothing.
+ *   drops the emails too old to send, and tries those due, the weddings in turn,
+ *   stopping at the first that Resend does not take. While a restore's stop stands it does nothing.
  *
  * @see wiki/cire/cire-guest-comms.md
  */

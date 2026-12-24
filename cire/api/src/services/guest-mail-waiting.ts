@@ -146,9 +146,14 @@ export const dropExpiredStatement = (db: Db, now: Date) =>
     )
     .returning({ guestId: guestMailWaiting.guestId });
 
-/** The emails due at `now`, the longest due first, one run's worth. */
-export const dueQuery = (db: Db, now: Date) =>
-  db
+/**
+ * The emails due at `now`, one run's worth: the weddings in turn, the one with
+ * the fewest due first, and each wedding's longest due first. So a wedding with
+ * many waiting holds up no other's.
+ */
+export const dueQuery = (db: Db, now: Date) => {
+  const wedding = sql`partition by ${families.weddingId}`;
+  const due = db
     .select({
       guestId: guestMailWaiting.guestId,
       weddingId: families.weddingId,
@@ -157,13 +162,31 @@ export const dueQuery = (db: Db, now: Date) =>
       attempts: guestMailWaiting.attempts,
       nextAt: guestMailWaiting.nextAt,
       unsureSince: guestMailWaiting.unsureSince,
+      createdAt: guestMailWaiting.createdAt,
+      turn: sql<number>`row_number() over (${wedding} order by ${guestMailWaiting.nextAt}, ${guestMailWaiting.createdAt})`.as(
+        "turn",
+      ),
+      ofWedding: sql<number>`count(*) over (${wedding})`.as("of_wedding"),
     })
     .from(guestMailWaiting)
     .innerJoin(guests, eq(guests.id, guestMailWaiting.guestId))
     .innerJoin(families, eq(families.id, guests.familyId))
     .where(and(eq(guestMailWaiting.kind, KIND), lte(guestMailWaiting.nextAt, now)))
-    .orderBy(asc(guestMailWaiting.nextAt), asc(guestMailWaiting.createdAt))
+    .as("due");
+  return db
+    .select({
+      guestId: due.guestId,
+      weddingId: due.weddingId,
+      savedAt: due.savedAt,
+      sendId: due.sendId,
+      attempts: due.attempts,
+      nextAt: due.nextAt,
+      unsureSince: due.unsureSince,
+    })
+    .from(due)
+    .orderBy(asc(due.turn), asc(due.ofWedding), asc(due.nextAt), asc(due.createdAt))
     .limit(WAITING_TRIES_PER_RUN);
+};
 
 /** One row {@link dueQuery} answered. */
 export type DueEmail = Awaited<ReturnType<typeof dueQuery>>[number];
