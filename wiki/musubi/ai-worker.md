@@ -51,7 +51,7 @@ A caller's rights come from the class it binds, so the two classes share no base
 
 | Class | For | Methods |
 |---|---|---|
-| `CireAi` | cire-api, as `AI` | `run`, `whoPays`, `setIncluded`, `endLoans`, `forgetGroup` |
+| `CireAi` | cire-api, as `AI` | `run`, `whoPays`, `setIncluded`, `endAccess` |
 | `AiAccount` | osn-api, as `AI` | `openWallet`, `approve`, `lend`, `changeLimit`, `endPermission`, `usage`, `exportRows`, `forget`, `tidy`, `health` |
 
 `addFunds` and `removeFunds` are functions in [`src/accounts.ts`](../../musubi/ai/src/accounts.ts), on neither class: nothing sells a plan or credits yet. On dev, [`dev-ledger.ts`](../../musubi/ai/scripts/dev-ledger.ts) runs the statements of the first by hand ([[#The operator's two routes]]).
@@ -93,8 +93,7 @@ An amount is a whole number of millionths of a US dollar, at the provider's list
 | osn-api | `tidy` | The same run |
 | osn-api | `health` | `GET /health/ai` |
 | cire-api | `run` | An operator's probe, on dev |
-| cire-api | `endLoans` | A host's seat goes: in the background of the request that takes it, and at 04:30 UTC |
-| cire-api | `forgetGroup` | A wedding is purged: at 04:30 UTC |
+| cire-api | `endAccess` | A host's seat goes: in the background of the request that takes it, or at 04:30 UTC. A wedding is purged: at 04:30 UTC ([[#The two queues]]) |
 
 Nothing calls `whoPays`, `setIncluded`, `lend`, `changeLimit`, `endPermission` or `usage` yet. cire-api's client has `whoPays` ready ([`services/ai.ts`](../../cire/api/src/services/ai.ts)).
 
@@ -177,13 +176,13 @@ The day's and the free limits are kept totals, in `day_spend` and `free_use`, ch
 | Event | Method | What goes |
 |---|---|---|
 | A lender ends a loan, or an approval | `endPermission` | The next call cannot use it; one already running finishes and is charged |
-| A lender leaves a group, as a host who leaves a wedding or is removed from it does, or every loan to it ends | `endLoans`, with or without `profile` | The same |
-| A group is deleted, as a wedding is when it is purged | `forgetGroup` | Its included AI goes and its loans end. Its id is cleared from `permissions` and `calls`. What it spent still counts for its owner |
+| A lender leaves a group, as a host who leaves a wedding or is removed from it does | `endAccess`, with the group and the lender in `loans` | The same |
+| A group is deleted, as a wedding is when it is purged | `endAccess`, with it in `groups` | Its included AI goes and its loans end. Its id is cleared from `permissions` and `calls`. What it spent still counts for its owner |
 | A profile is deleted | `forget`, with it in `profiles` | Its permissions end and its `free_use` goes. Its id is cleared from `permissions`, `funds` and `calls`. A free group it owned gets no included AI until `setIncluded` names another owner |
 | An account is deleted | `forget`, with its wallet in `wallets` and its profiles in `profiles` | The wallet goes, with its funds, their changes and its permissions. Each profile goes as in the row above |
 | 90 days pass | `tidy` | A call loses its profile, group, free owner and permission. It keeps its `call_id`, its amounts and its `fund_id` |
 
-`forget` takes up to 200 wallets and 200 profiles, at least one id in all, and does it in one batch: one id that does not decode refuses the whole call and changes nothing.
+`forget` takes up to 200 wallets and 200 profiles, at least one id in all, and does it in one batch: one id that does not decode refuses the whole call and changes nothing. `endAccess` takes up to 200 loans and 200 groups by the same rule, in one batch of five statements, and changes the rows of `cire` alone.
 
 ### The two queues
 
@@ -194,13 +193,15 @@ A deletion never waits for this Worker. The batch that deletes a row queues what
 | Table | `ai_forgets` in osn-api's database | `ai_endings` in cire's |
 | A row | A wallet or a profile | A profile's seat on a wedding, or a whole wedding (an empty `profile_id`) |
 | Queued by | The deletion of a profile, and the hard delete of an account, for its wallet and each profile | Everything that takes a seat (a host removed or leaving, a host's removal of their Cire data, an account's erasure, an operator's erasure, a replay after a restore), and the purge |
-| Sent by | The run every six hours, after the hard deletes: at most 200 rows in one `forget`. When that fails, the two halves are sent once each | The run at 04:30 UTC: at most 20 rows, one call each, four at once. The request that takes a host's seat sends that one row in its background |
+| Sent by | The run every six hours, after the hard deletes: at most 200 rows in one `forget`. When that fails, the two halves are sent once each | The run at 04:30 UTC: at most five passes, each of at most 200 rows in one `endAccess`, and its two halves once each when that fails. It stops when no row is left, and after a pass that cleared none, unless the Worker refused it and other rows wait. The request that takes a host's seat sends that one row in its background |
 | Sent only when | The wallet or profile is gone | A whole wedding's row: the wedding is gone. A seat's: always, so a person who is seated again has to lend again |
 | A failure | Keeps the rows and stamps `failed_at`, so they go behind every row queued before that. A binding that is not there keeps the rows and stamps nothing | The same |
 | Waits | While the deletion sweeps are stopped for a restore ([[backup-dr]]) | The same |
 | Log line, with no id | `Musubi AI forget failed` | `Musubi AI ending failed` |
 
-Both log lines are errors with a reason, how many rows still wait, and the age in hours of the oldest that failed. A profile, a seat or a wedding is queued only where `AI_EXPECTED` or the binding says the Worker runs. A wallet is queued wherever it has a row.
+One "Remove my Cire data" call queues at most 206 rows, 200 seats below owner and 6 owner seats, and an account's erasure at most 210, so a run clears four of either. A row the Worker refuses holds back half as many others each pass, as each pass splits its rows at random. What fails last goes behind the rest.
+
+Both log lines are errors, one for each pass that keeps rows, with a reason, how many rows still wait, and the age in hours of the oldest that failed. A profile, a seat or a wedding is queued only where `AI_EXPECTED` or the binding says the Worker runs. A wallet is queued wherever it has a row.
 
 **A call keeps its fund's id,** because the balance is summed by it. So an old call can be traced to a wallet through the fund, until the wallet is deleted, or to a wedding until the wedding is. After that nothing links them, as long as callers keep to random call ids: every fund's id is random, and the purchase it came from is only in `fund_changes`, which goes with the wallet.
 
@@ -214,11 +215,16 @@ On dev, in this order:
 2. Make a key scoped to that workspace, owned by a service account, so it outlives the person who made it.
 3. Set it as `MUSUBI_AI_ANTHROPIC_KEY` in the `dev` GitHub Environment, with no newline at its end ([[infrastructure-as-code#GitHub Environment secrets]] has the command). It is optional: without it the stack deploys and AI stays off. A value that does not start `sk-ant-`, holds whitespace, or has `admin`, `oat`, `ort`, `sid` or `req` after `sk-ant-` stops the whole musubi stack's deploy before anything is written.
 4. Dispatch **Deploy** for the musubi stack. A new secret alone deploys nothing. `AI_ENABLED` is `"true"` on the `dev` stage alone, in `musubiDeclaration` ([`musubi/infra/src/declaration.ts`](../../musubi/infra/src/declaration.ts)), and AI2 in `musubi/infra/tests/ai-stack.test.ts` pins it. Any other value is off, and an investigation stage has `"false"`.
-5. Make one real call, which is the only thing that shows AI is on: `/health/ai` does not say. With a secret of at least 32 characters put on each of the two Workers for this run and deleted after it ([[access-control]]):
+5. Make one real call, which is the only thing that shows AI is on: `/health/ai` does not say. With a secret of at least 32 characters put on each of the two Workers for this run ([[access-control]]):
    1. `POST /internal/ai/wallet` on osn-api with a profile and a monthly limit. Keep the `wallet` it answers.
    2. `bun musubi/ai/scripts/dev-ledger.ts add-funds` with that wallet, an amount and a `source` of your own.
    3. `POST /internal/ai/probe` on cire-api with the same profile. A 200 with `"paidBy": "own"` is a call Anthropic answered.
    4. `dev-ledger.ts check-call --call <callId>` prints what it was charged.
+   5. Delete both secrets, then run the check below. It exits 1 until both are gone, and nothing else on dev says that one was left behind. It needs the dev account's id, and a Wrangler sign-in or token for that account ([[infrastructure-as-code]]).
+
+      ```bash
+      env CLOUDFLARE_ACCOUNT_ID=<dev account id> bun run --cwd shared/infra secrets:check-live -- --tier dev
+      ```
 
 A refusal with `ai_off` logs `musubi_ai: configuration missing or malformed; AI is off` in `musubi-ai-dev`'s logs, with what is missing.
 

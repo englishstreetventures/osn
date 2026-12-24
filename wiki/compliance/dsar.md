@@ -287,6 +287,23 @@ owners, each with an `owner` seat. Two consequences:
     its deleter, counts nothing and answers no kept item, since the removal
     screen says this before the person confirms. They can sign in
     to cire again later and start with no weddings.
+
+    **What stays in the Musubi AI Worker**, on the tiers that run it
+    ([[ai-worker#Endings]]; production does not). The removal ends each loan
+    the person made to a wedding they leave, at the next 04:30 UTC run. It
+    does not touch the rest, which is part of their Musubi account and in its
+    export ([[#Art. 15 — Right of access]]):
+
+    | What | How long |
+    |---|---|
+    | Their own approval of Cire, with its monthly limit. It is still live, so it pays again if they come back to Cire | Until the profile or the Musubi account is deleted. No page ends one yet |
+    | The rows of the loans that ended, with the profile's and the wedding's ids | Until the profile or the account is deleted, or the wedding is purged |
+    | Their free use: one number, what the free weddings counted against them have spent | Until the profile or the account is deleted |
+    | Their profile id as the owner a wedding's included AI counts against, where the wedding stays with other owners | Until that wedding is purged, its included AI names another owner, or the profile or the account is deleted |
+    | Their profile id on model calls, as who ran one or whose free limit it used | 90 days from the call, then the Worker's `tidy` clears it. Sooner if the profile or the account is deleted |
+
+    A person who wants these gone deletes their Musubi account, and osn-api's
+    `forget` clears them.
   - *A guest removing their Cire data* and keeping the account
     ([[cire-auth#A guest removes their Cire data]]): after the same
     confirmation on Musubi, every guest account link naming the account or
