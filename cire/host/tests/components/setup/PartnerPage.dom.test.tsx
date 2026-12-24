@@ -92,7 +92,7 @@ describe("the partner page", () => {
 
   it("says a refused handle as the Hosts panel does, and keeps it", async () => {
     const api = await open();
-    api.next("POST", /hosts/, () => json({ error: "not_found" }, 404));
+    api.next("POST", /hosts/, () => json({ error: "No OSN account with that handle" }, 404));
     add("nobody");
     await confirm();
     expect(await screen.findByText("No Musubi account found for @nobody.")).toBeTruthy();
@@ -110,6 +110,35 @@ describe("the partner page", () => {
     fireEvent.click(button("Continue"));
     await question("Where are you based?");
     expect(api.count("POST", /hosts/)).toBe(1);
+  });
+
+  describe("when the answer to adding them was lost, and the next try says they are here", () => {
+    async function again(role: string) {
+      const api = await open();
+      api.next("POST", /hosts/, () => {
+        api.world.hosts = [...api.world.hosts, { osnProfileId: "usr_x", handle: "sam", role }];
+        throw new TypeError("Failed to fetch");
+      });
+      api.next("POST", /hosts/, () => json({ error: "already_host" }, 409));
+      add("Sam");
+      await confirm();
+      await screen.findByText(/That was not saved/);
+      fireEvent.click(await screen.findByRole("button", { name: "Add Sam" }));
+      await confirm();
+      return api;
+    }
+
+    it("goes on where they are an owner", async () => {
+      const api = await again("owner");
+      await question("Where are you based?");
+      expect(api.count("PUT", /onboarding/)).toBe(1);
+    });
+
+    it("says they are here already where they are not one", async () => {
+      const api = await again("editor");
+      expect(await screen.findByText("They are already part of this wedding.")).toBeTruthy();
+      expect(api.count("PUT", /onboarding/)).toBe(0);
+    });
   });
 
   it("skips without adding anybody", async () => {

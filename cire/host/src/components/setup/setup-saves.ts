@@ -3,7 +3,7 @@ import { landBudget, rereadBudget } from "../../lib/budget-store";
 import { ANSWER_REFUSALS } from "../../lib/settings-refusals";
 import { settingsSaved } from "../../lib/settings-saved";
 import type { WeddingSettings } from "../../lib/settings-store";
-import { ensureTasks, peekCachedTasks } from "../../lib/tasks-store";
+import { areTasksWanted, ensureTasks } from "../../lib/tasks-store";
 import { normaliseWeddingRole } from "../../lib/wedding-roles";
 import type { WeddingSummary } from "../../lib/wedding-summary";
 import { ONBOARDING_STEPS, type OnboardingStep } from "./setup-pages";
@@ -47,6 +47,7 @@ interface Answer {
   wedding?: WeddingSummary | WeddingSettings;
   weddings?: WeddingSummary[];
   setup?: SetupReached;
+  hosts?: unknown[];
 }
 
 type Sent = { ok: true; body: Answer | null } | (NotSaved & { status: number });
@@ -94,15 +95,22 @@ const opened = (wedding: WeddingSummary) => {
   return { ok: true as const, wedding: { ...wedding, role, setup }, setup };
 };
 
+async function seatsOn(authFetch: AuthFetch, weddingId: string): Promise<number | null> {
+  const sent = await send(authFetch, "GET", weddingPath(weddingId, "/hosts"));
+  return sent.ok && Array.isArray(sent.body?.hosts) ? sent.body.hosts.length : null;
+}
+
 /**
  * Makes the wedding, and answers it with its first page after the names: the
  * partner page, also for an API that says nothing of setup.
  *
  * `known` is given on a retry, when an earlier answer was lost: the ids of the
  * weddings there were before the first try. The list is then read first, and a
- * wedding of this name that is not among them is taken up instead, if this
- * person owns it and its setup is still at the partner page. A name proves
- * nothing, since anybody can be seated on somebody else's wedding.
+ * wedding of this name that is not among them is taken up instead, if its setup
+ * is still at the partner page and this person, an owner, holds its only seat.
+ * Its name, their role and its step prove nothing on their own, since anybody can
+ * be seated as an owner of somebody else's wedding. While its seats cannot be
+ * read nothing is made, and the answer is `lost`.
  */
 export async function createWedding(
   authFetch: AuthFetch,
@@ -112,14 +120,17 @@ export async function createWedding(
   if (known) {
     const list = await send(authFetch, "GET", WEDDINGS);
     if (!list.ok) return { ...list, lost: true };
-    const made = (list.body?.weddings ?? []).find(
+    const alike = (list.body?.weddings ?? []).filter(
       (one) =>
         one.displayName === displayName &&
         !known.has(one.id) &&
         one.role === "owner" &&
         one.setup?.step === "partner",
     );
+    const seats = await Promise.all(alike.map(({ id }) => seatsOn(authFetch, id)));
+    const made = alike.find((_one, at) => seats[at] === 1);
     if (made) return opened(made);
+    if (seats.includes(null)) return notSaved(true);
   }
   const sent = await send(authFetch, "POST", WEDDINGS, { displayName });
   if (!sent.ok) return sent;
@@ -161,8 +172,8 @@ export async function readAnswers(
 
 /** Saves the answers given and leaves the rest. The profile that comes back also
  *  goes to the settings and the budget the dashboard reads, so it shows no old
- *  number, and a checklist already read is read again for a new month. One that
- *  `signal` stops is a save that was lost. */
+ *  number, and a checklist already read, or being read, is read again for a new
+ *  month. One that `signal` stops is a save that was lost. */
 export async function saveAnswers(
   authFetch: AuthFetch,
   weddingId: string,
@@ -173,8 +184,9 @@ export async function saveAnswers(
   const saved = profileIn(await send(authFetch, "PUT", path, answers, signal));
   if (!saved.ok) return saved;
   const { budgetTotalMinor, currency } = saved.profile;
+  const rereadsTasks = "weddingMonth" in answers && areTasksWanted(weddingId);
   settingsSaved(weddingId, saved.profile, answers);
-  if ("weddingMonth" in answers && peekCachedTasks(weddingId) !== null) {
+  if (rereadsTasks) {
     void ensureTasks(weddingId, authFetch).catch(() => {});
   }
   landBudget(

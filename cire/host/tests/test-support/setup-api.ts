@@ -73,6 +73,14 @@ function settle(now: WeddingSettings, { startingCurrency, ...sent }: SettingsBod
   return { ...now, ...(moves && { currency: startingCurrency!.to }), ...sent };
 }
 
+async function untilStopped(answer: Response | Promise<Response>, signal?: AbortSignal | null) {
+  if (!signal) return answer;
+  const stopped = new Promise<never>((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(new DOMException("stopped", "AbortError")));
+  });
+  return Promise.race([answer, stopped]);
+}
+
 /** cire's API as setup sees it: it keeps what it is sent, and can be told to answer once otherwise. */
 export class FakeApi {
   readonly asked: Asked[] = [];
@@ -112,7 +120,10 @@ export class FakeApi {
     const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
     this.asked.push({ method, path, body });
     const at = this.once.findIndex((one) => one.method === method && one.path.test(path));
-    if (at !== -1) return this.once.splice(at, 1)[0]!.answer(init);
+    if (at !== -1) {
+      const { answer } = this.once.splice(at, 1)[0]!;
+      return untilStopped(answer(init), init?.signal);
+    }
     return this.answer(method, path, body as Record<string, unknown>);
   };
 

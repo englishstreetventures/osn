@@ -38,6 +38,7 @@ import {
   type RegistrySnapshot,
   setCachedRegistry,
 } from "../../src/lib/registry-store";
+import { inSettingsTurn } from "../../src/lib/settings-saved";
 import {
   ensureSettingsLoaded,
   patchBudgetTotal,
@@ -567,13 +568,30 @@ describe("SettingsPanel", () => {
       });
     });
 
+    it("waits its turn behind a save of setup that is still out", async () => {
+      let answer!: () => void;
+      const before = inSettingsTurn("wed_1", () => new Promise<void>((go) => (answer = go)));
+      await openAsOwner(PROFILE);
+      authFetchMock.mockResolvedValueOnce(json({ wedding: PROFILE }));
+      fireEvent.click(screen.getByText("Save settings"));
+      await waitFor(async () => expect(await country()).toBeDisabled());
+      expect(authFetchMock).toHaveBeenCalledTimes(1);
+      answer();
+      await before;
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Settings saved"));
+      expect(authFetchMock).toHaveBeenCalledTimes(2);
+    });
+
     it("holds both while a save is out", async () => {
       await openAsOwner(PROFILE);
       await country();
-      authFetchMock.mockImplementationOnce(() => new Promise<Response>(() => {}));
+      let answer!: (res: Response) => void;
+      authFetchMock.mockImplementationOnce(() => new Promise<Response>((go) => (answer = go)));
       fireEvent.click(screen.getByText("Save settings"));
       await waitFor(async () => expect(await country()).toBeDisabled());
       expect(await currency()).toBeDisabled();
+      answer(json({ wedding: PROFILE }));
+      await waitFor(async () => expect(await country()).toBeEnabled());
     });
 
     it.each([

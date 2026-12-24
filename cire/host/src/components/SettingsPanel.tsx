@@ -11,7 +11,7 @@ import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api"
 import { invalidateBudget, peekCachedBudget } from "../lib/budget-store";
 import type { InAppLink } from "../lib/link-click";
 import { ANSWER_REFUSALS } from "../lib/settings-refusals";
-import { settingsSaved } from "../lib/settings-saved";
+import { inSettingsTurn, settingsSaved } from "../lib/settings-saved";
 import {
   ensureSettingsLoaded,
   invalidateSettings,
@@ -253,11 +253,16 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     }
     setSaving(true);
     try {
-      const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/settings")), {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(built.body),
-      });
+      const { weddingId } = props;
+      const res = await inSettingsTurn(weddingId, (signal) =>
+        authFetch(apiUrl(weddingPath(weddingId, "/settings")), {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(built.body),
+          signal,
+        }),
+      );
+      if (res === null) return;
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) {
         haptic("reject");

@@ -30,6 +30,7 @@ import {
 import { settingsAccessor } from "../../../src/lib/settings-store";
 import {
   __resetTasksCache,
+  ensureTasks,
   hasCachedTasks,
   setCachedTasks,
   type TaskRow,
@@ -122,6 +123,48 @@ describe("createWedding", () => {
     expect(api.writes()).toEqual([]);
   });
 
+  describe("where somebody else could have seated them on a wedding of that name", () => {
+    const MIA = { osnProfileId: "usr_owner", handle: "mia", role: "owner" };
+    const theirs = inSetup("partner", { id: "wed_theirs" });
+    const sharedHosts = () => json({ hosts: [{ ...MIA, osnProfileId: "usr_else" }, MIA] });
+    const again = (api: FakeApi) => createWedding(api.fetch, "Mia & Sam", new Set());
+
+    it("makes a new one when another holds a seat on the match", async () => {
+      const api = new FakeApi({ weddings: [theirs] });
+      api.next("GET", /wed_theirs\/hosts/, sharedHosts);
+      expect(await again(api)).toMatchObject({ ok: true, wedding: { id: "wed_new" } });
+      expect(api.count("POST", /^\/weddings$/)).toBe(1);
+    });
+
+    it("takes up their own though the shared one is older", async () => {
+      const api = new FakeApi({ weddings: [theirs, inSetup("partner", { id: "wed_made" })] });
+      api.next("GET", /wed_theirs\/hosts/, sharedHosts);
+      expect(await again(api)).toMatchObject({ ok: true, wedding: { id: "wed_made" } });
+      expect(api.writes()).toEqual([]);
+    });
+
+    it("sees a seat given after the list was read", async () => {
+      const api = new FakeApi({ weddings: [theirs] });
+      api.next("GET", /^\/weddings$/, () => {
+        api.world.hosts = [{ ...MIA, osnProfileId: "usr_else" }, MIA];
+        return json({ weddings: [theirs] });
+      });
+      expect(await again(api)).toMatchObject({ ok: true, wedding: { id: "wed_new" } });
+    });
+
+    it.each([
+      ["is refused", () => json({}, 500)],
+      ["names nobody", () => json({})],
+      ["never arrives", drop],
+    ])("makes nothing while the read of its seats %s, and tries again", async (_why, answer) => {
+      const api = new FakeApi({ weddings: [theirs] });
+      api.next("GET", /wed_theirs\/hosts/, answer);
+      expect(await again(api)).toMatchObject({ ...refused, lost: true });
+      expect(api.writes()).toEqual([]);
+      expect(await again(api)).toMatchObject({ ok: true, wedding: { id: "wed_theirs" } });
+    });
+  });
+
   it.each([
     ["was there before", inSetup("partner"), ["wed_a"]],
     ["is somebody else's", inSetup("partner", { role: "editor" }), []],
@@ -190,6 +233,21 @@ describe("saveAnswers", () => {
       await vi.waitFor(() => {
         expect(tasksAccessor("wed_a")()?.map(({ id }) => id)).toEqual(["new"]);
       });
+    });
+
+    it("is asked for again when a new month drops the first read of it", async () => {
+      const api = new FakeApi({ weddings: [inSetup("month", { tier: "gold" })] });
+      const old = held();
+      api.next("GET", /tasks/, old.response);
+      const reading = ensureTasks("wed_a", api.fetch);
+      api.next("GET", /tasks/, () => json({ tasks: [task("new")] }));
+      await answer(api, { weddingMonth: "2027-04" });
+      old.answer(json({ tasks: [task("old")] }));
+      await reading;
+      await vi.waitFor(() => {
+        expect(tasksAccessor("wed_a")()?.map(({ id }) => id)).toEqual(["new"]);
+      });
+      expect(api.count("GET", /tasks/)).toBe(2);
     });
 
     it("reads no checklist that nobody has opened, and none for another answer", async () => {

@@ -300,7 +300,6 @@ function Cards(props: SetupPageProps & { note: Extract<PlanState, { kind: "cards
         novalidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (away()) return;
           const tier = picked();
           void save.run("go", () => (tier === "ivory" ? session.goOn() : buy(tier)));
         }}
@@ -322,7 +321,10 @@ function Cards(props: SetupPageProps & { note: Extract<PlanState, { kind: "cards
                   price={priceOf(plan.id)!}
                   guests={guests()}
                   chosen={picked() === plan.id}
-                  onChoose={() => setPicked(plan.id)}
+                  onChoose={() => {
+                    setAway(false);
+                    setPicked(plan.id);
+                  }}
                 />
               )}
             </For>

@@ -8,6 +8,7 @@ import { addHostError, readRefusalBody } from "../../lib/host-refusals";
 import { invalidateHosts, invalidateHostsPanel } from "../../lib/hosts-store";
 import { watchPurchase } from "../../lib/purchase-outcome";
 import { CURRENCY_LOCKED } from "../../lib/settings-refusals";
+import { inSettingsTurn } from "../../lib/settings-saved";
 import type { WeddingSettings } from "../../lib/settings-store";
 import { createSharedSignal } from "../../lib/shared-signal";
 import { isPaidTier, type PaidTier, type Tier, tierOf } from "../../lib/tiers";
@@ -47,6 +48,15 @@ const PLANS_WAIT_MS = 3_000;
 const PLAN_READS = 2;
 const FINISH_WAIT_MS = 15_000;
 const WAVE_WAIT_MS = 1_500;
+
+interface Seat {
+  osnProfileId?: string;
+  handle?: string | null;
+  role: string;
+}
+
+const isNamed = (seat: Seat, handle: string): boolean =>
+  seat.handle?.toLowerCase() === handle.toLowerCase();
 
 interface Attempt {
   landed: boolean;
@@ -245,6 +255,8 @@ export interface SetupSession {
   /** An unlock code was accepted and the wedding is on this plan now. */
   redeemed: (to: PaidTier) => void;
 }
+
+const NEVER_SENT: NotSaved = { ok: false, message: NOT_SAVED, code: null, lost: false };
 
 const pageAt = (page: SetupPage, by: number): SetupPage =>
   SETUP_PAGES[SETUP_PAGES.indexOf(page) + by]!;
@@ -494,6 +506,19 @@ export function createSetupSession(
 
   async function save(answers: SetupSave): Promise<NotSaved | null> {
     const weddingId = id()!;
+    const sent = await inSettingsTurn(
+      weddingId,
+      async (signal) => ({ failed: await send(weddingId, answers, signal) }),
+      finishing?.signal,
+    );
+    return sent ? sent.failed : NEVER_SENT;
+  }
+
+  async function send(
+    weddingId: string,
+    answers: SetupSave,
+    signal: AbortSignal,
+  ): Promise<NotSaved | null> {
     const { startingCurrency, ...own } = answers;
     const asStart = startingCurrency !== undefined;
     const values: SetupAnswers = asStart ? { currency: startingCurrency.to, ...own } : own;
@@ -503,7 +528,7 @@ export function createSetupSession(
       const tried = new Set(before.get(answer)?.sent).add(values[answer]);
       attempts.set(answer, { landed: false, sent: tried, asStart });
     }
-    const saved = await saveAnswers(authFetch, weddingId, answers, finishing?.signal);
+    const saved = await saveAnswers(authFetch, weddingId, answers, signal);
     if (!saved.ok) {
       if (saved.lost) return saved;
       for (const answer of sent) {
@@ -658,7 +683,9 @@ export function createSetupSession(
       return "left";
     }
     const step = further(further(saved.setup.step, reached()), next) as OnboardingStep;
-    props.patch(weddingId, { setup: { step } });
+    if (props.weddings.some((one) => one.id === weddingId && one.setup)) {
+      props.patch(weddingId, { setup: { step } });
+    }
     setReached(step);
     moveOn(from, next);
     return null;
@@ -714,8 +741,9 @@ export function createSetupSession(
       }
       if (!res.ok) {
         const body = await readRefusalBody(res);
-        const seated = body?.error === "already_host" && seatLost === handle;
-        if (!seated) return addHostError(res.status, body, handle);
+        const mayBeSeated = body?.error === "already_host" && seatLost === handle;
+        const isSeated = mayBeSeated && (await readOwners()).some((one) => isNamed(one, handle));
+        if (!isSeated) return addHostError(res.status, body, handle);
       }
     } catch (err) {
       if (isAuthExpired(err)) redirectToLogin();
@@ -729,20 +757,24 @@ export function createSetupSession(
     return null;
   }
 
-  async function readPartner(): Promise<void> {
-    if (partner() !== null || reached() === "partner") return;
+  async function readOwners(): Promise<Seat[]> {
     try {
       const res = await authFetch(apiUrl(weddingPath(id()!, "/hosts")));
-      if (!res.ok) return;
-      const { hosts } = (await res.json()) as {
-        hosts?: { osnProfileId?: string; handle: string | null; role: string }[];
-      };
-      const me = session()?.osnProfileId;
-      const other = hosts?.find((one) => one.role === "owner" && one.osnProfileId !== me);
-      if (other?.handle) setPartner(other.handle);
+      if (!res.ok) return [];
+      const { hosts = [] } = (await res.json()) as { hosts?: Seat[] };
+      return hosts.filter(({ role }) => role === "owner");
     } catch (err) {
       toLogin(err);
+      return [];
     }
+  }
+
+  async function readPartner(): Promise<void> {
+    if (partner() !== null || reached() === "partner") return;
+    const owners = await readOwners();
+    const me = session()?.osnProfileId;
+    const other = owners.find((one) => one.osnProfileId !== me);
+    if (other?.handle) setPartner(other.handle);
   }
 
   async function tierNow(): Promise<PaidTier | null> {
@@ -757,6 +789,7 @@ export function createSetupSession(
 
   function showHeld(held: PaidTier, by: "payment" | "code" | null): void {
     setPlanAnswer({ kind: "held", tier: held, by });
+    setLive({ ...untrack(live), tier: held });
     void props.raiseTier(id()!, held);
   }
 

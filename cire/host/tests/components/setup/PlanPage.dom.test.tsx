@@ -170,6 +170,21 @@ describe("the plan page", () => {
     expect(screen.getByText(/Could not start checkout/)).toBeTruthy();
   });
 
+  it("lets another plan be pressed when the browser never left for Stripe's page", async () => {
+    const api = await open();
+    api.next("POST", /upgrade\/session/, () =>
+      json({ purchaseId: "upg_1", url: "https://pay.test/x" }),
+    );
+    fireEvent.click(plan(/Gold/));
+    fireEvent.click(button("Continue to payment"));
+    await waitFor(() => expect(left).toHaveBeenCalled());
+    expect(button("Opening checkout…").getAttribute("aria-busy")).toBe("true");
+    fireEvent.click(plan(/Ivory/));
+    fireEvent.click(await screen.findByRole("button", { name: "Start with Ivory for free" }));
+    await setupHasHidden(SEALED_MS);
+    expect(api.writes().at(-1)).toBe('PUT /weddings/wed_a/onboarding {"completed":true}');
+  });
+
   it("says a refused checkout and keeps the plan chosen", async () => {
     const api = await open();
     api.next("POST", /upgrade\/session/, () => json({}, 502));
@@ -219,6 +234,7 @@ describe("the plan page", () => {
     fireEvent.click(button("Use code"));
     await question("Your wedding is on Crimson");
     expect(screen.getByText(/Your code was accepted\./)).toBeTruthy();
+    expect(screen.getAllByText("Crimson plan")).toHaveLength(2);
     expect(said).toEqual([]);
     expect(api.count("PUT", /onboarding/)).toBe(0);
   });

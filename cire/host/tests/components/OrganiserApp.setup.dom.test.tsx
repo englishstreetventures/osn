@@ -312,6 +312,30 @@ describe("the wedding setup holds", () => {
     expect(hash()).toBe("#/w/wed_a/setup/country");
   });
 
+  it("stays finished when a step sent before the last save answers after it", async () => {
+    const api = openPortal("/#/w/wed_a/setup/size", {
+      weddings: [inSetup("size")],
+      upgrades: BOTH_PLANS,
+    });
+    await question("How big, and how much?");
+    const step = held();
+    api.next("PUT", /onboarding/, step.response);
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(api.count("PUT", /onboarding/)).toBe(1));
+    fireEvent.click(button("Back"));
+    await question("When is it?");
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    await question("How big, and how much?");
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    await question("Which plan suits you?");
+    fireEvent.click(await screen.findByRole("button", { name: "Start with Ivory for free" }));
+    await setupHasHidden(SEALED_MS);
+    step.answer(json({ setup: { step: "plan" } }));
+    await dashboard();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(screen.queryByRole("link", { name: "Finish setting up" })).toBeNull();
+  });
+
   it("stays finished when a list read begun before the last save answers after it", async () => {
     const api = openPortal("/#/w/wed_a/setup/plan", {
       weddings: [inSetup("plan")],
