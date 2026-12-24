@@ -110,7 +110,11 @@
 # root of the invite page, the timer that fills it and the toast for a save that ends after its sheet has closed
 # join the shared code. Shared: the branch measured 239314 B, less
 # 300 B a frame, plus 500 B. Main at 94036f48a measured 239109 B in this worktree.
-cire/invites   worker  238914 15900   # measured shared 239314, atelier 14454, gala 13974, classic 13790
+# cire/invites is then raised by 236 B for text that follows the browser's own size (2026-12-25): the classes for a
+# window under 20rem in the shared pages and sheets. It adds no dependency. Shared: the branch measured 239550 B, less
+# 300 B a frame, plus 500 B. 220 B is that branch's own: its base, main at dad60aa1b, measured 239330 B on this
+# machine. Each frame is 42 to 48 B under the reading above: a heading's size, weight and slant are one class.
+cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, gala 13926, classic 13744
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
