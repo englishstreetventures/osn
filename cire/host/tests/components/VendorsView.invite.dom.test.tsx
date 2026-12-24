@@ -126,6 +126,23 @@ describe("what a vendor's row offers", () => {
     expect(offered("Claimed")).toEqual([]);
   });
 
+  it("says in words what each button does", () => {
+    mount([UNLISTED, BAND]);
+    expect(listButton()).toHaveTextContent("List in directory");
+    expect(againButton(BAND)).toHaveTextContent("Send invite again");
+  });
+
+  it("warns that a changed address stops the old link only where a link went out", async () => {
+    mount([UNLISTED, BAND]);
+    fireEvent.click(listButton()!);
+    expect(address()).not.toHaveAccessibleDescription();
+    expect(screen.queryByText(/link sent to the old one/i)).not.toBeInTheDocument();
+    press("List + invite");
+    expect(await screen.findByRole("button", { name: "Listing…" })).toBeInTheDocument();
+    fireEvent.click(againButton(BAND)!);
+    expect(address()).toHaveAccessibleDescription(/link sent to the old one stops working/i);
+  });
+
   it("offers a viewer nothing to send", () => {
     mount([LISTED], false);
     expect(againButton()).toBeNull();
@@ -359,6 +376,36 @@ describe("a send that is out while the page moves on", () => {
 
     fireEvent.click(againButton()!);
     expect(address()).toHaveValue("jo@bower.test");
+  });
+
+  it("leaves the other vendors' addresses as they were", async () => {
+    mount([LISTED, BAND]);
+    fireEvent.click(againButton()!);
+    type("jo@bower.test");
+    press("Send invite");
+    await answer(0, { invited: true });
+    fireEvent.click(againButton(BAND)!);
+    expect(address()).toHaveValue("band@example.test");
+  });
+
+  it("holds one vendor's send while another's is answered", async () => {
+    mount([LISTED, BAND]);
+    fireEvent.click(againButton()!);
+    press("Send invite");
+    fireEvent.click(againButton(BAND)!);
+    press("Send invite");
+    await answer(0, { invited: true });
+    expect(screen.getByRole("button", { name: "Sending…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    press("Sending…");
+    await settled();
+    expect(writes).toHaveLength(2);
+
+    await answer(1, { invited: false });
+    press("Send invite");
+    await waitFor(() => expect(writes).toHaveLength(3));
   });
 
   it("says nothing of a refusal once its panel is closed", async () => {
