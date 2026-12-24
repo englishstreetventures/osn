@@ -17,6 +17,7 @@ import {
 
 const API = ORIGINS.cireApiKeyOnly;
 const LIST_URL = `${API}/api/invite/${CIRE_GIFT_LIST.slug}/registry`;
+const SUMMARY_URL = `${LIST_URL}/summary`;
 const MINE_URL = `${LIST_URL}/mine`;
 const CLAIM_URL = `${API}/api/claim`;
 const MONEY_PANEL_MODULE = "/src/components/gift-registry/GiftMoneyPanel.tsx";
@@ -61,22 +62,35 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
       });
     }).toPass({ timeout: 60_000 });
     const response = responseTo(page, "POST", CLAIM_URL);
+    const bandRead = responseTo(page, "GET", SUMMARY_URL);
     await page.getByRole("button", { name: "Open invitation" }).click();
     const status = (await response).status();
     await expect(page.getByText(CIRE_GIFT_LIST.guestName).first()).toBeVisible();
-    return status;
+    return { status, bandRead };
   });
-  flow.check("claim with the household code", 200, claim);
+  flow.check("claim with the household code", 200, claim.status);
 
   const band = page.locator("[data-gift-teaser]");
-  await flow.step("the invitation shows the gift band", async () => {
+  const summary = await flow.step("the invitation shows the gift band", async () => {
     await page.keyboard.press("End");
     await expect(band.getByRole("link", { name: "See the gift list" })).toBeVisible();
     await expect(band.getByRole("heading", { name: CIRE_GIFT_LIST.headline })).toBeVisible();
+    await expect(band.getByText(CIRE_GIFT_LIST.intro)).toBeVisible();
+    return (await claim.bandRead).json();
   });
   flow.check(
-    "band read the list",
-    true,
+    "band's read holds the couple's words, no picture and no item",
+    JSON.stringify({
+      headline: CIRE_GIFT_LIST.headline,
+      message: CIRE_GIFT_LIST.message,
+      intro: CIRE_GIFT_LIST.intro,
+      previewImageNames: [],
+    }),
+    JSON.stringify(summary),
+  );
+  flow.check(
+    "the invitation read the whole list",
+    false,
     flow.saw(`GET cire-api-key-only /api/invite/${CIRE_GIFT_LIST.slug}/registry 200`),
   );
   const tier = queryOne<{ tier: string }>(

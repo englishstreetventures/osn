@@ -16,12 +16,14 @@ import {
 
 import {
   claimGiftRegistryItem,
+  fetchGiftRegistry,
   fetchGiftRegistryHousehold,
   giftRegistryClaimedCopy,
   groupGiftRegistryItems,
   hasGiftRegistryCategories,
   releaseGiftRegistryItem,
   type GiftRegistryClaimBody,
+  type GiftRegistryFetch,
   type GiftRegistryHouseholdClaim,
   type GiftRegistryHouseholdFetch,
   type GiftRegistryWrite,
@@ -31,12 +33,10 @@ import {
   giftRegistryImageBase,
   sortGiftRegistryItems,
 } from "../../lib/gift-registry-display";
-import {
-  fetchGiftRegistry,
-  type GiftRegistry,
-  type GiftRegistryFetch,
-  type GiftRegistryFund,
-  type GiftRegistryItem,
+import type {
+  GiftRegistry,
+  GiftRegistryFund,
+  GiftRegistryItem,
 } from "../../lib/gift-registry-read";
 import { Z_CLASS } from "../../lib/z-index";
 import { CLAIM_SESSION_EVENT, hasClaimedHint } from "../claim-session";

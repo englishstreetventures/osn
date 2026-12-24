@@ -1,4 +1,11 @@
-import { giftRegistryBase, type GiftRegistryItem } from "./gift-registry-read";
+import {
+  GIFT_READ,
+  type GiftRefusal,
+  type GiftRegistry,
+  giftRegistryBase,
+  type GiftRegistryItem,
+  readGiftAnswer,
+} from "./gift-registry-read";
 
 /** Mirrors `HouseholdClaimDto`'s `status` (a released claim is never returned). */
 export type GiftRegistryClaimStatus = "reserved" | "purchased";
@@ -34,9 +41,10 @@ const PREVIEW_READ_ONLY = "preview_read_only";
 /** The household read. `signed-out` is the 401 that a guest with no claim gets. */
 export type GiftRegistryHouseholdFetch =
   | { kind: "ok"; household: GiftRegistryHousehold }
-  | { kind: "signed-out" }
-  | { kind: "hidden" }
-  | { kind: "error" };
+  | GiftRefusal;
+
+/** The list read. */
+export type GiftRegistryFetch = { kind: "ok"; registry: GiftRegistry } | GiftRefusal;
 
 /**
  * A claim or a release. Every branch the guest UI has to say something different
@@ -112,26 +120,26 @@ async function writeFailure(res: Response): Promise<GiftRegistryWrite> {
   return { kind: "error" };
 }
 
+/** This wedding's gift list, for the gift page. */
+export async function fetchGiftRegistry(apiUrl: string, slug: string): Promise<GiftRegistryFetch> {
+  const answer = await readGiftAnswer<GiftRegistry>(
+    fetch(giftRegistryBase(apiUrl, slug), GIFT_READ),
+  );
+  return answer.kind === "ok" ? { kind: "ok", registry: answer.body } : answer;
+}
+
 /**
  * This household's own claims (and the shipping address, when the couple has
- * released it). Credentialed: the session cookie lives on the API origin.
+ * released it).
  */
 export async function fetchGiftRegistryHousehold(
   apiUrl: string,
   slug: string,
 ): Promise<GiftRegistryHouseholdFetch> {
-  try {
-    const res = await fetch(`${giftRegistryBase(apiUrl, slug)}/mine`, {
-      credentials: "include",
-      cache: "no-store",
-    });
-    if (res.status === 401) return { kind: "signed-out" };
-    if (res.status === 404) return { kind: "hidden" };
-    if (!res.ok) return { kind: "error" };
-    return { kind: "ok", household: (await res.json()) as GiftRegistryHousehold };
-  } catch {
-    return { kind: "error" };
-  }
+  const answer = await readGiftAnswer<GiftRegistryHousehold>(
+    fetch(`${giftRegistryBase(apiUrl, slug)}/mine`, GIFT_READ),
+  );
+  return answer.kind === "ok" ? { kind: "ok", household: answer.body } : answer;
 }
 
 /**

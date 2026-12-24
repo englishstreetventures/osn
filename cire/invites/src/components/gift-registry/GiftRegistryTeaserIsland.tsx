@@ -1,6 +1,6 @@
 import { type Component, createSignal, lazy, Loading, onSettled, Show } from "solid-js";
 
-import { fetchGiftRegistry, type GiftRegistry } from "../../lib/gift-registry-read";
+import { fetchGiftRegistrySummary, type GiftRegistrySummary } from "../../lib/gift-registry-read";
 import { CLAIM_SESSION_EVENT, hasClaimedHint } from "../claim-session";
 import type { GiftRegistryTeaserProps } from "./GiftRegistryTeaser";
 
@@ -21,16 +21,16 @@ interface GiftRegistryTeaserIslandProps {
 }
 
 export function GiftRegistryTeaserIsland(props: GiftRegistryTeaserIslandProps) {
-  const [registry, setRegistry] = createSignal<GiftRegistry | null>(null);
+  const [summary, setSummary] = createSignal<GiftRegistrySummary | null>(null);
 
   async function load(): Promise<void> {
     if (!hasClaimedHint()) {
-      setRegistry(null);
+      setSummary(null);
       return;
     }
-    const result = await fetchGiftRegistry(props.apiUrl, props.slug);
-    if (result.kind === "ok") setRegistry(result.registry);
-    else if (result.kind === "signed-out" || result.kind === "hidden") setRegistry(null);
+    const result = await fetchGiftRegistrySummary(props.apiUrl, props.slug);
+    if (result.kind === "ok") setSummary(result.body);
+    else if (result.kind === "signed-out" || result.kind === "hidden") setSummary(null);
   }
 
   onSettled(() => {
@@ -42,13 +42,13 @@ export function GiftRegistryTeaserIsland(props: GiftRegistryTeaserIslandProps) {
 
   return (
     <div data-gift-teaser-island>
-      <Show when={registry()}>
-        {(list) => (
+      <Show when={summary()}>
+        {(found) => (
           <Loading fallback={null}>
             <GiftRegistryTeaser
               apiUrl={props.apiUrl}
               slug={props.slug}
-              registry={list()}
+              summary={found()}
               eyebrow={props.eyebrow}
               heading={props.heading}
               themeVars={props.themeVars}

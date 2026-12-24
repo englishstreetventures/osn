@@ -8,20 +8,17 @@ import {
   giftRegistryHeading,
   giftRegistryImageBase,
   giftRegistryPath,
-  sortGiftRegistryItems,
 } from "../../lib/gift-registry-display";
-import type { GiftRegistry } from "../../lib/gift-registry-read";
+import type { GiftRegistrySummary } from "../../lib/gift-registry-read";
 import { buildSrcSet, variantSrc } from "../invite-images";
-
-const GIFT_TEASER_PREVIEW_COUNT = 4;
 
 export interface GiftRegistryTeaserProps {
   /** cire-api origin. */
   apiUrl: string;
   /** The wedding this invite renders. */
   slug: string;
-  /** The list read's answer, when it was a list. */
-  registry: GiftRegistry;
+  /** The summary read's answer, when it was a list. */
+  summary: GiftRegistrySummary;
   /** Section copy from the invite payload; `null` ⇒ the built-in default. */
   eyebrow?: string | null;
   heading?: string | null;
@@ -30,18 +27,12 @@ export interface GiftRegistryTeaserProps {
 }
 
 export function GiftRegistryTeaser(props: GiftRegistryTeaserProps) {
-  const previewItems = createMemo(() =>
-    sortGiftRegistryItems([...props.registry.items, ...(props.registry.funds ?? [])])
-      .filter((entry) => entry.imageName !== null)
-      .slice(0, GIFT_TEASER_PREVIEW_COUNT),
-  );
-
   const eyebrow = createMemo(() => giftRegistryEyebrow(props.eyebrow));
-  const heading = createMemo(() => giftRegistryHeading(props.heading, props.registry.headline));
-  const body = createMemo(() => giftRegistryBody(props.registry.intro, props.registry.message));
+  const heading = createMemo(() => giftRegistryHeading(props.heading, props.summary.headline));
+  const body = createMemo(() => giftRegistryBody(props.summary.intro, props.summary.message));
 
-  function imageBase(item: { imageName: string | null }): string {
-    return giftRegistryImageBase(props.apiUrl, props.slug, item.imageName ?? "");
+  function imageBase(name: string): string {
+    return giftRegistryImageBase(props.apiUrl, props.slug, name);
   }
 
   return (
@@ -67,18 +58,18 @@ export function GiftRegistryTeaser(props: GiftRegistryTeaserProps) {
           )}
         </Show>
 
-        <Show when={previewItems().length > 0}>
+        <Show when={props.summary.previewImageNames.length > 0}>
           <ul
             data-gift-teaser-preview
             aria-hidden="true"
             class="max-w-ui-md mx-auto mb-8 grid list-none grid-cols-3 gap-3 md:grid-cols-4"
           >
-            <For each={previewItems()}>
-              {(item, index) => (
+            <For each={props.summary.previewImageNames}>
+              {(name, index) => (
                 <li class={index() === 3 ? "hidden md:block" : ""}>
                   <img
-                    src={variantSrc(imageBase(item), "thumb")}
-                    srcset={buildSrcSet(imageBase(item), ["thumb", "card"])}
+                    src={variantSrc(imageBase(name), "thumb")}
+                    srcset={buildSrcSet(imageBase(name), ["thumb", "card"])}
                     sizes="(min-width: 768px) 8rem, 30vw"
                     alt=""
                     loading="lazy"

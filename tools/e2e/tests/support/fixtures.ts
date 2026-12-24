@@ -856,8 +856,8 @@ export function giftListTextIn(text: string): string {
  * serves each at: one request per source module.
  *
  * `band` and `display` are the invitation's gift band and the helpers it shows
- * the list with. The band's island loads both only once the list read answers
- * with a list, so a guest of a wedding without one requests neither. `client`
+ * the list with. The band's island loads both only once the summary read finds
+ * a list, so a guest of a wedding without one requests neither. `client`
  * holds the claim, release and money calls, which only the gift list's own
  * page imports: no invitation requests it.
  */

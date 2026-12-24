@@ -11,8 +11,8 @@ const REREAD_LIMIT_MS = 8_000;
 /**
  * Whether this browser has ever claimed. Exported because the gift list's two
  * surfaces need the same gate for the same reason the restore does. The band on
- * the invite skips its list read (`GET …/registry`) without it, and the gift
- * page skips its household read (`GET …/registry/mine`). Both reads are
+ * the invite skips its summary read (`GET …/registry/summary`) without it, and
+ * the gift page skips its household read (`GET …/registry/mine`). Both reads are
  * credentialed, so on a first-time visitor each is a guaranteed 401, and both
  * surfaces are pages anyone can open (the public invite, and a gift-list link
  * people share), so an ungated read would fire once per page view.
