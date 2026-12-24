@@ -106,9 +106,9 @@ const EndPermission = Schema.Struct({
   permission: Id,
 }) satisfies Schema.Codec<EndPermissionInput>;
 
-const Forgotten = Schema.Array(Id).check(Schema.isMaxLength(FORGOTTEN_AT_ONCE));
+const ForgetIds = Schema.Array(Id).check(Schema.isMaxLength(FORGOTTEN_AT_ONCE));
 
-const Forget = Schema.Struct({ wallets: Forgotten, profiles: Forgotten }).check(
+const Forget = Schema.Struct({ wallets: ForgetIds, profiles: ForgetIds }).check(
   Schema.makeFilter((gone) =>
     gone.wallets.length + gone.profiles.length > 0 ? undefined : "a forget names at least one id",
   ),
@@ -137,7 +137,10 @@ const PlanPeriod = Schema.Struct({
 );
 
 /** What {@link addFunds} takes, checked. */
-export const AddFunds = Schema.Union([Credits, PlanPeriod]) satisfies Schema.Codec<AddFundsInput>;
+export const FundsAddition = Schema.Union([
+  Credits,
+  PlanPeriod,
+]) satisfies Schema.Codec<AddFundsInput>;
 
 const RemoveFunds = Schema.Struct({
   fund: Id,
@@ -502,7 +505,7 @@ export const newFundId = (kind: AddFundsInput["kind"]): string => `${kind}_${cry
 export const addFunds = (db: Db, input: AddFundsInput): Effect.Effect<FundsAnswer> =>
   answering(
     "addFunds",
-    decoding(AddFunds, input, (addition) =>
+    decoding(FundsAddition, input, (addition) =>
       Effect.suspend(() =>
         batch<[never, never, never, Changed]>(
           db,

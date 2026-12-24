@@ -53,13 +53,14 @@ const callsAfter = ({ wallet, profiles, after }: ExportRowsInput): SQL => {
   const { at, row } = after ?? START;
   const its = fundsOf(wallet);
   const theirs = jsonEachIn(profiles);
+  const first = sql`ORDER BY "at", "row" LIMIT ${CALLS_A_PAGE + 1}`;
   const matching = (which: SQL): SQL =>
-    sql`SELECT c.rowid AS "row", c.created_at AS "at", c.profile_id AS "profile", c.group_id AS "group", c.paid_by AS "paidBy", c.paid_by = 'shared' AND c.fund_id NOT IN ${its} AS "lent", c.feature, c.model, c.charged, c.input_tokens AS "inputTokens", c.output_tokens AS "outputTokens", c.outcome
-      FROM calls c WHERE ${which} AND (c.created_at, c.rowid) > (${at}, ${row})`;
+    sql`SELECT * FROM (SELECT c.rowid AS "row", c.created_at AS "at", c.profile_id AS "profile", c.group_id AS "group", c.paid_by AS "paidBy", c.paid_by = 'shared' AND c.fund_id NOT IN ${its} AS "lent", c.feature, c.model, c.charged, c.input_tokens AS "inputTokens", c.output_tokens AS "outputTokens", c.outcome
+      FROM calls c WHERE ${which} AND (c.created_at, c.rowid) > (${at}, ${row}) ${first})`;
   return sql`${matching(sql`c.profile_id IN ${theirs}`)}
     UNION ${matching(sql`c.free_owner IN ${theirs}`)}
     UNION ${matching(sql`c.fund_id IN ${its}`)}
-    ORDER BY "at", "row" LIMIT ${CALLS_A_PAGE + 1}`;
+    ${first}`;
 };
 
 const FUND = sql`SELECT f.rowid AS place, f.kind, f.group_id AS "group", f.amount, f.starts_at AS "startsAt", f.ends_at AS "endsAt", f.created_at AS "createdAt" FROM funds f`;

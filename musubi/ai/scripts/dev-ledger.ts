@@ -7,7 +7,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { SQLiteDialect } from "drizzle-orm/sqlite-core";
 import { Option, Schema } from "effect";
 
-import { AddFunds, addFundsStatements, newFundId } from "../src/accounts";
+import { addFundsStatements, FundsAddition, newFundId } from "../src/accounts";
 import { Id } from "../src/answer";
 import { CIRE, type AddFundsInput } from "../src/contract";
 
@@ -86,7 +86,7 @@ const additionOf = (args: readonly string[]): AddFundsInput | null => {
   const flags = flagsOf(args, ["wallet", "amount", "source"]);
   if (flags === null || !WHOLE_NUMBER.test(flags.amount ?? "")) return null;
   return Option.getOrNull(
-    Schema.decodeUnknownOption(AddFunds)({
+    Schema.decodeUnknownOption(FundsAddition)({
       wallet: flags.wallet,
       kind: "credits",
       amount: Number(flags.amount),

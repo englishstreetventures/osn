@@ -1,7 +1,6 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 
 import * as accounts from "@musubi/ai/accounts";
-import { forget } from "@musubi/ai/accounts";
 import { exportRows } from "@musubi/ai/export";
 import { createD1Db } from "@shared/db-utils";
 import { Effect } from "effect";
@@ -201,7 +200,7 @@ test("every statement finds its rows by an index, and none reads a whole table",
     await made(accounts.tidy(db));
     await made(accounts.endLoans(db, "cire", { group: "group_b" }));
     await made(accounts.forgetGroup(db, "cire", { group: "group_a" }));
-    await made(forget(db, { wallets: [wallet], profiles: ["profile_a"] }));
+    await made(accounts.forget(db, { wallets: [wallet], profiles: ["profile_a"] }));
 
     const plans: Record<string, readonly string[]> = {};
     for (const sql of statements) plans[sql.replaceAll(/\s+/g, " ")] = await planOf(s, sql);

@@ -3,6 +3,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { run, wranglerCommand, type Runner } from "../../../../musubi/ai/scripts/dev-ledger";
 import { CREDITS, givenOpen, money } from "./support/funds";
 import { COST, scenario, USAGE, type Scenario } from "./support/scenario";
+import { seedCalls } from "./support/seeded-calls";
 
 setDefaultTimeout(120_000);
 
@@ -74,6 +75,8 @@ test("a wallet or a source with a quote in it is written as it is, and runs noth
       funds: [{ wallet_id: wallet, amount: 1_000 }],
       changes: [{ source, amount: 1_000 }],
     });
+    await seedCalls(s, [{ call_id: "call_ok" }]);
+    expect((await ledger(s, "check-call", "--call", "call_ok")).exit).toBe(0);
     expect((await ledger(s, "check-call", "--call", "' OR 1 = 1 --")).exit).toBe(1);
   }));
 

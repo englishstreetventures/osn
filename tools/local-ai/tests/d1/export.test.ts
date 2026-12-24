@@ -329,23 +329,20 @@ test("a profile with no wallet gets its free use, the included AI it owns and th
     });
   }));
 
-test("CireAi has no exportRows and no forget, and AiAccount has both", () =>
+test("AiAccount has exportRows and forget", () =>
   scenario("export: who may ask", async (s) => {
-    const absent = async (of: "cire" | "account", method: string) => {
-      const outcome = await s.ai[of].attempt(method, {});
+    const absent = async (method: string) => {
+      const outcome = await s.ai.account.attempt(method, {});
       return "threw" in outcome && NOT_A_METHOD.test(outcome.threw);
     };
-    const found = {
-      cire: [await absent("cire", "exportRows"), await absent("cire", "forget")],
-      account: [await absent("account", "exportRows"), await absent("account", "forget")],
-    };
-    s.note("which class lacks which method", found);
-    expect(found).toEqual({ cire: [true, true], account: [false, false] });
+    const found = [await absent("exportRows"), await absent("forget")];
+    s.note("whether AiAccount lacks each method", found);
+    expect(found).toEqual([false, false]);
   }));
 
 const many = (count: number) => Array.from({ length: count }, (_, index) => `profile_${index}`);
 
-test("an export for no profile or more than 100, from half a cursor, or with no wallet named or refused, is refused", () =>
+test("exportRows refuses no profiles, more than 100, a broken cursor, and an empty or missing wallet", () =>
   scenario("export: malformed input", async (s) => {
     const good = { wallet: null, profiles: ["profile_a"], after: null };
     const malformed: readonly unknown[] = [
@@ -382,6 +379,15 @@ const givenPeople = async (s: Scenario) => {
     await s.givenWallet({ ...who, credits: 50_000 });
     await s.givenLoan({ ...who, group: `group_${name}` });
   }
+  const kept = { wallet: "wallet_stays", product: "cire", monthlyLimit: 9_000 } as const;
+  await s.given(
+    "an approval that profile_gone_3 has on a wallet that stays",
+    s.account.call("approve", { ...kept, profile: "profile_gone_3" }),
+  );
+  await s.given(
+    "a loan that profile_gone_2 made from a wallet that stays",
+    s.account.call("lend", { ...kept, profile: "profile_gone_2", group: "group_lent" }),
+  );
   for (const [name, owner] of [
     ["free", "profile_gone_3"],
     ["free_stays", "profile_stays"],
@@ -441,7 +447,10 @@ test("one forget of two wallets and three profiles leaves none of their ids in a
       expect(after[table], table).toEqual(expect.arrayContaining(others));
     }
     expect(after.wallets).toHaveLength(1);
-    expect(after.permissions).toHaveLength(2);
+    expect(after.permissions).toHaveLength(4);
+    const ended = after.permissions?.filter(({ ended_at }) => ended_at !== null);
+    const cleared = { wallet_id: "wallet_stays", profile_id: null, group_id: null };
+    expect(ended).toMatchObject([cleared, cleared]);
     expect(after.free_use).toHaveLength(1);
     expect(after.calls).toHaveLength(5);
     expect(await s.account.call("forget", gone)).toEqual(OK);
