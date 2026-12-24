@@ -5,6 +5,7 @@ import {
   directoryVendorCategories,
   directoryVendors,
   vendorClaims,
+  vendorEnquiries,
   vendors,
 } from "@cire/db";
 import { Temporal } from "@shared/temporal";
@@ -1533,6 +1534,63 @@ describe("directoryService.browse + getLiveListingById", () => {
     expect(w1.listings.find((l) => l.id === "LA")!.inWedding).toBe(true);
     expect(w1.listings.find((l) => l.id === "LB")!.inWedding).toBe(false);
     expect(w2.listings.find((l) => l.id === "LA")!.inWedding).toBe(false);
+  });
+
+  it("sets enquired true for a listing THIS wedding has written to, false for one only in its list", async () => {
+    const db = makeDb();
+    const now = Temporal.Now.instant();
+    db.insert(vendors)
+      .values({
+        id: "ven_w1_lb",
+        weddingId: "W1",
+        directoryVendorId: "LB",
+        name: "Bloom Photo",
+        category: "photography",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    db.insert(vendorEnquiries)
+      .values({
+        id: "enq_w1_lb",
+        weddingId: "W1",
+        directoryVendorId: "LB",
+        vendorId: "ven_w1_lb",
+        status: "open",
+        createdBy: "usr_w1",
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    const seen = async (weddingId: string) =>
+      (
+        await Effect.runPromise(
+          svc
+            .browse(weddingId, { limit: 24, offset: 0 })
+            .pipe(Effect.provideService(DbService, db)),
+        )
+      ).listings.map(({ id, inWedding, enquired }) => ({ id, inWedding, enquired }));
+
+    const statements = recordStatements(db);
+    expect(await seen("W1")).toEqual([
+      { id: "LA", inWedding: true, enquired: false },
+      { id: "LB", inWedding: true, enquired: true },
+    ]);
+    const reads = statements.filter(({ sql }) => sql.includes("vendor_enquiries"));
+    expect(reads).toHaveLength(1);
+    expect(reads[0]!.sql).toMatch(/^select .* from "directory_vendors" .* limit \?/);
+    const steps = db.$client
+      .prepare(`EXPLAIN QUERY PLAN ${reads[0]!.sql}`)
+      .all(...(reads[0]!.params as never[])) as { detail: string }[];
+    expect(steps.map((step) => step.detail).join("\n")).toMatch(
+      /vendor_enquiries_wedding_directory_uniq \(wedding_id=\? AND directory_vendor_id=\?\)/,
+    );
+
+    expect(await seen("W2")).toEqual([
+      { id: "LA", inWedding: false, enquired: false },
+      { id: "LB", inWedding: false, enquired: false },
+    ]);
   });
 
   it("getLiveListingById returns a live listing with categories, null for draft/missing", async () => {

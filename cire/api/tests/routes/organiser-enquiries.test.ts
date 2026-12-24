@@ -1494,10 +1494,12 @@ describe("POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/r
     });
   });
 
-  it("refuses below Crimson, a viewer, a stranger and a caller over the limiter, asking billing nothing", async () => {
+  it("answers on Gold, and refuses a viewer, a stranger and a caller over the limiter, asking billing nothing", async () => {
     const gold = withBilling(vendorProAnswer(false), { tier: "gold" });
-    expect((await detail(gold.app, DV_CLAIMED)).status).toBe(402);
-    expect(gold.billing.calls).toEqual([]);
+    expect(await detail(gold.app, DV_CLAIMED)).toEqual({
+      status: 200,
+      body: { listing: { id: DV_CLAIMED, repliesByEmail: true, canReceive: true } },
+    });
 
     const roles = withBilling(vendorProAnswer(false));
     roles.db
@@ -1644,117 +1646,256 @@ describe("POST enquiries is rate-limited per user", () => {
   });
 });
 
-describe("Crimson tier gate", () => {
-  const paymentRequired = { error: "payment_required", tier: "crimson" };
-  const threadPath = `${enquiriesPath}/enq_any/messages`;
+const PLAN_SEATS = {
+  editor: "usr_plan_editor",
+  viewer: "usr_plan_viewer",
+  helper: "usr_plan_helper",
+};
 
-  it("GET /enquiries → 402 for the owner of a Gold wedding", async () => {
-    const { app } = buildApp({ tier: "gold" });
-    const res = await req(app, enquiriesPath, { profileId: BOOTSTRAP_OWNER });
-    expect(res.status).toBe(402);
-    expect(await jsonBody(res)).toEqual(paymentRequired);
-  });
-
-  it("GET /enquiries/:id/messages → 402 for the owner of a Gold wedding", async () => {
-    const { app } = buildApp({ tier: "gold" });
-    const res = await req(app, threadPath, { profileId: BOOTSTRAP_OWNER });
-    expect(res.status).toBe(402);
-    expect(await jsonBody(res)).toEqual(paymentRequired);
-  });
-
-  it("POST /enquiries → 402, and sends no vendor email and opens no chat", async () => {
-    const { app, email, fakeZap } = buildApp({ tier: "gold" });
-    const res = await req(app, enquiriesPath, {
-      method: "POST",
-      profileId: BOOTSTRAP_OWNER,
-      body: JSON.stringify({
-        directoryVendorId: DV_CLAIMED,
-        category: "photography",
-        message: "Are you free on our date?",
-      }),
-    });
-    expect(res.status).toBe(402);
-    expect(await jsonBody(res)).toEqual(paymentRequired);
-    expect(email.recorded()).toHaveLength(0);
-    expect(fakeZap.messagesByChat.size).toBe(0);
-  });
-
-  it("POST /enquiries/:id/messages → 402 for the owner of a Gold wedding", async () => {
-    const { app } = buildApp({ tier: "gold" });
-    const res = await req(app, threadPath, {
-      method: "POST",
-      profileId: BOOTSTRAP_OWNER,
-      body: JSON.stringify({ message: "Following up" }),
-    });
-    expect(res.status).toBe(402);
-    expect(await jsonBody(res)).toEqual(paymentRequired);
-  });
-
-  it("POST /enquiries/:id/add-to-budget → 402 for the owner of a Gold wedding", async () => {
-    const { app } = buildApp({ tier: "gold" });
-    const res = await req(app, `${enquiriesPath}/enq_any/add-to-budget`, {
-      method: "POST",
-      profileId: BOOTSTRAP_OWNER,
-    });
-    expect(res.status).toBe(402);
-    expect(await jsonBody(res)).toEqual(paymentRequired);
-  });
-
-  it("the role gate answers first: a viewer on a write route gets 403, not 402", async () => {
-    const { app, db } = buildApp({ tier: "gold" });
-    db.insert(weddingHosts)
+function buildOnPlan(opts: BuildOpts = {}) {
+  const built = buildApp(opts);
+  for (const [role, osnProfileId] of Object.entries(PLAN_SEATS)) {
+    built.db
+      .insert(weddingHosts)
       .values({
-        id: "whost_enq_viewer_unentitled",
+        id: `whost_plan_${role}`,
         weddingId: BOOTSTRAP_WEDDING_ID,
-        osnProfileId: "usr_viewer_unentitled",
+        osnProfileId,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
-        role: "viewer",
+        role: role as keyof typeof PLAN_SEATS,
         createdAt: new Date(),
       })
       .run();
-    const res = await req(app, enquiriesPath, {
-      method: "POST",
-      profileId: "usr_viewer_unentitled",
-      body: JSON.stringify({
-        directoryVendorId: DV_CLAIMED,
-        category: "photography",
-        message: "hi",
+  }
+  return built;
+}
+
+const weddingPath = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}`;
+
+describe("the directory and enquiries, on every plan", () => {
+  const ASKED_AT = Date.parse("2027-03-01T04:00:00Z");
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  const requests = (enquiryId: string): [string, string, string, unknown?][] => [
+    ["browse", "GET", `${weddingPath}/directory`],
+    ["calendar", "GET", `${weddingPath}/directory/${DV_CLAIMED}/availability`],
+    ["reach", "POST", `${weddingPath}/directory/${DV_OTHER}/reach`],
+    [
+      "open",
+      "POST",
+      enquiriesPath,
+      { directoryVendorId: DV_OTHER, category: "photography", message: "Are you free?" },
+    ],
+    ["inbox", "GET", enquiriesPath],
+    ["thread", "GET", `${enquiriesPath}/${enquiryId}/messages`],
+    ["reply", "POST", `${enquiriesPath}/${enquiryId}/messages`, { message: "Following up" }],
+    ["move", "POST", `${enquiriesPath}/${enquiryId}/move`],
+  ];
+
+  async function answersTo(tier: Tier, profileId: string | undefined) {
+    setSystemTime(new Date(ASKED_AT));
+    const { app, db, email, fakeZap } = buildOnPlan();
+    const { id } = await openClaimed(app);
+    setTier(db, BOOTSTRAP_WEDDING_ID, tier);
+    setSystemTime(new Date(ASKED_AT + 60_000));
+    const written = () => ({
+      vendors: db.select().from(vendors).all(),
+      claims: db.select().from(vendorClaims).all(),
+      enquiries: db.select().from(vendorEnquiries).all(),
+      sends: db.select().from(vendorEnquirySends).all(),
+      emails: email.recorded().length,
+      posted: fakeZap.posted.length,
+      chats: fakeZap.provisions.length,
+    });
+    const before = written();
+    const answers: Record<string, { status: number; body: unknown }> = {};
+    for (const [name, method, path, body] of requests(id)) {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await req(app, path, {
+        method,
+        profileId,
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      // eslint-disable-next-line no-await-in-loop
+      const text = await res.text();
+      answers[name] = {
+        status: res.status,
+        body: JSON.parse(text.replace(/_[0-9a-f]{8}-[0-9a-f-]{27}/g, "_minted")) as unknown,
+      };
+    }
+    return { answers, before, after: written() };
+  }
+
+  const inShort = (answers: Awaited<ReturnType<typeof answersTo>>["answers"]) =>
+    Object.fromEntries(
+      Object.entries(answers).map(([name, { status, body }]) => {
+        const { error } = body as { error?: string };
+        return [name, error === undefined ? `${status}` : `${status} ${error}`];
       }),
+    );
+  const all = (answer: string) => ({
+    browse: answer,
+    calendar: answer,
+    reach: answer,
+    open: answer,
+    inbox: answer,
+    thread: answer,
+    reply: answer,
+    move: answer,
+  });
+
+  describe.each(["ivory", "gold"] as const)("%s", (tier) => {
+    it("answers an editor as Crimson does", async () => {
+      const { answers } = await answersTo(tier, PLAN_SEATS.editor);
+      expect(inShort(answers)).toEqual({ ...all("200"), open: "201", reply: "201", move: "201" });
+      expect(answers).toEqual((await answersTo("crimson", PLAN_SEATS.editor)).answers);
     });
-    expect(res.status).toBe(403);
-    expect(await jsonBody(res)).toEqual({ error: "read_only_role" });
-  });
 
-  it("the role gate answers first on reads too: a stranger gets 403, not 402", async () => {
-    const { app } = buildApp({ tier: "gold" });
-    const res = await req(app, enquiriesPath, { profileId: OTHER_OWNER });
-    expect(res.status).toBe(403);
-    expect(await jsonBody(res)).toEqual({ error: "forbidden" });
-  });
+    it.each([
+      [
+        "someone who can only view the wedding",
+        PLAN_SEATS.viewer,
+        {
+          ...all("403 read_only_role"),
+          browse: "200",
+          calendar: "200",
+          inbox: "200",
+          thread: "200",
+        },
+      ],
+      ["a helper", PLAN_SEATS.helper, all("403 forbidden")],
+      ["a stranger", OTHER_OWNER, all("403 forbidden")],
+      ["a caller with no token", undefined, all("401 unauthorised")],
+    ])(
+      "answers %s as Crimson does, writing and sending nothing",
+      async (_, profileId, expected) => {
+        const { answers, before, after } = await answersTo(tier, profileId);
+        expect(inShort(answers)).toEqual(expected);
+        expect(after).toEqual(before);
+        expect(answers).toEqual((await answersTo("crimson", profileId)).answers);
+      },
+    );
 
-  it("authentication answers first: no token is 401, not 402", async () => {
-    const { app } = buildApp({ tier: "gold" });
-    const res = await req(app, enquiriesPath);
-    expect(res.status).toBe(401);
-  });
-
-  it("the limiter sits after the gate, so a wedding below Crimson never spends its budget", async () => {
-    const { app } = buildApp({
-      tier: "gold",
-      enquiryLimiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
-    });
-    const open = () =>
-      req(app, enquiriesPath, {
+    it("refuses the 21st new enquiry in 24 hours", async () => {
+      const { app, db, email, fakeZap } = buildApp({ tier });
+      for (let n = 0; n < 20; n++) {
+        db.insert(vendorEnquirySends)
+          .values({
+            weddingId: BOOTSTRAP_WEDDING_ID,
+            directoryVendorId: `dv_sent_${n}`,
+            openedAt: Temporal.Now.instant().subtract({ minutes: 1 }),
+          })
+          .run();
+      }
+      const res = await req(app, enquiriesPath, {
         method: "POST",
         profileId: BOOTSTRAP_OWNER,
         body: JSON.stringify({
           directoryVendorId: DV_CLAIMED,
           category: "photography",
-          message: "hi",
+          message: "Are you free?",
         }),
       });
-    expect((await open()).status).toBe(402);
-    expect((await open()).status).toBe(402);
+      expect(res.status).toBe(429);
+      expect(await jsonBody(res)).toMatchObject({ error: "enquiry_limit", limit: 20 });
+      expect(db.select().from(vendorEnquiries).all()).toEqual([]);
+      expect(email.recorded()).toEqual([]);
+      expect(fakeZap.calls).toEqual([]);
+    });
+  });
+
+  it("an enquiry on Ivory writes the couple's vendor, which their list shows once the wedding is on Crimson", async () => {
+    const { app, db } = buildApp({ tier: "ivory" });
+    const browse = async () => {
+      const res = await req(app, `${weddingPath}/directory`, { profileId: BOOTSTRAP_OWNER });
+      const { listings } = (await res.json()) as {
+        listings: { id: string; inWedding: boolean; enquired: boolean }[];
+      };
+      return listings
+        .filter((listing) => listing.inWedding || listing.enquired)
+        .map(({ id, inWedding, enquired }) => ({ id, inWedding, enquired }));
+    };
+    const list = () => req(app, `${weddingPath}/vendors`, { profileId: BOOTSTRAP_OWNER });
+
+    expect(await browse()).toEqual([]);
+    expect((await openClaimed(app)).status).toBe(201);
+    expect(await browse()).toEqual([{ id: DV_CLAIMED, inWedding: true, enquired: true }]);
+    expect((await list()).status).toBe(402);
+
+    setTier(db, BOOTSTRAP_WEDDING_ID, "crimson");
+    const res = await list();
+    expect(res.status).toBe(200);
+    expect(await jsonBody(res)).toMatchObject({
+      vendors: [{ directoryVendorId: DV_CLAIMED, name: "Claimed Photography" }],
+    });
+  });
+});
+
+describe("adding a quote to the budget stays on Crimson", () => {
+  const addToBudget = (
+    app: ReturnType<typeof buildApp>["app"],
+    profileId: string | undefined = BOOTSTRAP_OWNER,
+  ) => req(app, `${enquiriesPath}/enq_any/add-to-budget`, { method: "POST", profileId });
+
+  it.each(["ivory", "gold"] as const)(
+    "POST /enquiries/:id/add-to-budget → 402 for the owner of an %s wedding",
+    async (tier) => {
+      const { app } = buildApp({ tier });
+      const res = await addToBudget(app);
+      expect(res.status).toBe(402);
+      expect(await jsonBody(res)).toEqual({ error: "payment_required", tier: "crimson" });
+    },
+  );
+
+  it("the role gate answers first: a viewer gets 403, not 402", async () => {
+    const { app } = buildOnPlan({ tier: "gold" });
+    const res = await addToBudget(app, PLAN_SEATS.viewer);
+    expect(res.status).toBe(403);
+    expect(await jsonBody(res)).toEqual({ error: "read_only_role" });
+  });
+
+  it("the role gate answers first: a helper and a stranger get 403, not 402", async () => {
+    const { app } = buildOnPlan({ tier: "gold" });
+    for (const profileId of [PLAN_SEATS.helper, OTHER_OWNER]) {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await addToBudget(app, profileId);
+      expect(res.status).toBe(403);
+      // eslint-disable-next-line no-await-in-loop
+      expect(await jsonBody(res)).toEqual({ error: "forbidden" });
+    }
+  });
+
+  it("authentication answers first: no token is 401, not 402", async () => {
+    const { app } = buildApp({ tier: "gold" });
+    const res = await req(app, `${enquiriesPath}/enq_any/add-to-budget`, { method: "POST" });
+    expect(res.status).toBe(401);
+  });
+
+  it("the limiter sits after the gate, so a wedding below Crimson never spends its budget", async () => {
+    const { app, db } = buildApp({
+      tier: "gold",
+      enquiryLimiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
+    });
+    expect((await addToBudget(app)).status).toBe(402);
+    expect((await addToBudget(app)).status).toBe(402);
+    setTier(db, BOOTSTRAP_WEDDING_ID, "crimson");
+    expect((await addToBudget(app)).status).toBe(404);
+    expect((await addToBudget(app)).status).toBe(429);
+  });
+
+  it("spends the same per-user budget as the other enquiry writes", async () => {
+    const { app } = buildApp({
+      enquiryLimiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
+    });
+    const { status, id } = await openClaimed(app);
+    expect(status).toBe(201);
+    const added = await req(app, `${enquiriesPath}/${id}/add-to-budget`, {
+      method: "POST",
+      profileId: BOOTSTRAP_OWNER,
+    });
+    expect(added.status).toBe(429);
   });
 });
 
