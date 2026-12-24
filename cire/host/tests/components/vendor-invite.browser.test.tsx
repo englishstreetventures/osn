@@ -118,6 +118,12 @@ describe("a vendor's invite panel", () => {
 
         fireEvent.click(button("Send invite"));
         await screen.findByRole("button", { name: "Sending…" });
+        answerSend(Response.json({ error: "invite_limit", addressChanged: true }, { status: 429 }));
+        await screen.findByText(/old address has stopped working/);
+        await picture(row, "limit-address-changed");
+
+        fireEvent.click(button("Send invite"));
+        await screen.findByRole("button", { name: "Sending…" });
         answerSend(Response.json({ invited: false }));
         await screen.findByText(/did not send\. Try again/);
         await picture(row, "not-sent");

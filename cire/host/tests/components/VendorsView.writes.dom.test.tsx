@@ -436,3 +436,50 @@ describe("the listing form in a vendor's row", () => {
     expect(listing()).toHaveFocus();
   });
 });
+
+describe("an invite past the daily limit", () => {
+  const LIMIT =
+    "This vendor has had five invites in 24 hours, counting any that did not send. Try again later.";
+  const STOPPED = "The link sent to the old address has stopped working.";
+  const invite = () => screen.getByRole("button", { name: `Send invite again to ${FLORIST.name}` });
+  const address = () => screen.getByLabelText<HTMLInputElement>(/vendor email/i);
+  const sendTo = async (email: string) => {
+    held.writes = [];
+    setCachedVendors("wed_1", [
+      { ...FLORIST, directoryVendorId: "dv_1", inviteEmail: "old@bower.test" },
+    ]);
+    mount();
+    fireEvent.click(invite());
+    fireEvent.input(address(), { target: { value: email } });
+    fireEvent.click(screen.getByRole("button", { name: "Send invite" }));
+    await waitFor(() => expect(held.writes).toHaveLength(1));
+  };
+  const refuse = async (body: object) => {
+    held.writes!.at(-1)!(Response.json({ error: "invite_limit", ...body }, { status: 429 }));
+    await settled();
+  };
+
+  it("says the old link has stopped where the address changed, and keeps the new one", async () => {
+    await sendTo("new@bower.test");
+    await refuse({ addressChanged: true });
+    expect(screen.getByRole("alert")).toHaveTextContent(`${LIMIT} ${STOPPED}`);
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(invite());
+    expect(address()).toHaveValue("new@bower.test");
+  });
+
+  it("says the limit alone where the address stayed", async () => {
+    await sendTo("old@bower.test");
+    await refuse({});
+    expect(screen.getByRole("alert")).toHaveTextContent(LIMIT);
+    expect(screen.getByRole("alert")).not.toHaveTextContent(STOPPED);
+  });
+
+  it("says both in a toast once the panel has closed", async () => {
+    await sendTo("new@bower.test");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await refuse({ addressChanged: true });
+    expect(toasts().map((t) => t.message)).toEqual([`${FLORIST.name}: ${LIMIT} ${STOPPED}`]);
+  });
+});

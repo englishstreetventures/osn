@@ -413,6 +413,51 @@ describe("vendor CRM routes", () => {
     expect((await appRequest(app, `/api/vendor/claims/${token}`)).status).toBe(200);
   });
 
+  it("a corrected address past the daily limit stops the old links and is saved, with nothing sent", async () => {
+    const { app, db } = buildWithDb();
+    const vendorId = await listedVendor(app);
+    const invite = (email: string) =>
+      req(app, "POST", `${base}/${vendorId}/invite`, EDITOR, { email });
+    for (let i = 0; i < 4; i++) expect((await invite(INVITE.email)).status).toBe(200);
+    const tokens = lastEmail.recorded().map(({ text }) => /token=([\w-]+)/.exec(text)![1]!);
+    const previews = async () =>
+      (
+        await Promise.all(tokens.map((token) => appRequest(app, `/api/vendor/claims/${token}`)))
+      ).map((res) => res.status);
+    const stored = () => ({
+      listings: db.select().from(directoryVendors).all(),
+      claims: db.select().from(vendorClaims).all(),
+      emails: lastEmail.recorded().length,
+    });
+    const before = stored();
+    expect(before.claims).toHaveLength(5);
+    expect(before.emails).toBe(5);
+
+    const sameAddress = await invite(INVITE.email.toUpperCase());
+    expect(sameAddress.status).toBe(429);
+    expect(await sameAddress.json()).toEqual({ error: "invite_limit" });
+    expect(stored()).toEqual(before);
+    expect(await previews()).toEqual([200, 200, 200, 200, 200]);
+
+    const corrected = await invite("right@example.com");
+    expect(corrected.status).toBe(429);
+    expect(await corrected.json()).toEqual({ error: "invite_limit", addressChanged: true });
+    expect(await previews()).toEqual([404, 404, 404, 404, 404]);
+    const after = stored();
+    expect(after.listings.map((row) => row.email)).toEqual(["right@example.com"]);
+    expect(after.claims.map((row) => row.id)).toEqual(before.claims.map((row) => row.id));
+    expect(after.claims.map((row) => row.consumedAt)).toEqual([null, null, null, null, null]);
+    expect(after.emails).toBe(5);
+    const listed = (await (await req(app, "GET", base, EDITOR)).json()) as {
+      vendors: { inviteEmail: string | null }[];
+    };
+    expect(listed.vendors.map((row) => row.inviteEmail)).toEqual(["right@example.com"]);
+
+    const pressedAgain = await invite("right@example.com");
+    expect(await pressedAgain.json()).toEqual({ error: "invite_limit" });
+    expect(stored()).toEqual(after);
+  });
+
   it("the claim email links the vendors' notice and its mailbox, first time and again", async () => {
     const { app } = buildWithDb();
     const vendorId = await listedVendor(app);

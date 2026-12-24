@@ -3266,6 +3266,29 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(await run(directory.getClaimPreview(claimToken))).toBeNull();
     });
 
+    it("past the daily limit, saves a corrected address and stops the old links, and stores no new one", async () => {
+      await listed("ven_again_limit");
+      for (let i = 0; i < 4; i++) await send(db, "ven_again_limit", FIRST);
+      const before = await stored();
+      expect(before.claims).toHaveLength(5);
+
+      expect(errorOf(await send(db, "ven_again_limit", FIRST))).toMatchObject({
+        _tag: "VendorInviteLimitReached",
+        addressChanged: false,
+      });
+      expect(await stored()).toEqual(before);
+
+      expect(errorOf(await send(db, "ven_again_limit", SECOND))).toMatchObject({
+        _tag: "VendorInviteLimitReached",
+        addressChanged: true,
+      });
+      const after = await stored();
+      expect(after.listings.map((row) => row.email)).toEqual([SECOND]);
+      expect(
+        after.claims.map(({ id, email, expiresAt }) => [id, email, expiresAt.epochMilliseconds]),
+      ).toEqual(before.claims.map(({ id }) => [id, FIRST, 0]));
+    });
+
     it("reads the address an invite can go to beside the vendor", async () => {
       await listed("ven_again_listed");
       const read = async () =>
