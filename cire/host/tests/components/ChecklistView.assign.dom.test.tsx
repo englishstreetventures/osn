@@ -544,6 +544,57 @@ describe("the people in a task's details", () => {
     expect(person("Sam Lee")).toHaveAccessibleName("Sam Lee");
   });
 
+  it("tells two people of one name apart by their handles, and says who is a helper", async () => {
+    const TWIN: HostSeat = { ...KIM, hostId: "whost_twin", handle: "kim_2", role: "helper" };
+    api({
+      hosts: hostsAnswer([SAM, KIM, TWIN, JO]),
+      tasks: () =>
+        json({
+          tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_twin"] })],
+          viewerHostId: "whost_sam",
+        }),
+    });
+    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
+    await screen.findByText("Book venue");
+    await openTask("Book venue");
+    const words = () => people().map((button) => button.textContent.replaceAll(/\s+/g, ""));
+    expect(words()).toEqual([
+      "SamLee(you)",
+      "KimPark@kimmy",
+      "KimPark@kim_2(helper)",
+      "@jo(helper)",
+    ]);
+    expect(screen.getByRole("radio", { name: "Kim Park @kim_2, 1 to do" })).toHaveTextContent(
+      "Kim Park @kim_2",
+    );
+  });
+
+  it("says who a new task goes to while the list is one person's", async () => {
+    api({
+      hosts: hostsAnswer([SAM, JO]),
+      tasks: () =>
+        json({
+          tasks: [
+            row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_sam", "whost_jo"] }),
+          ],
+          viewerHostId: "whost_sam",
+        }),
+    });
+    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
+    const whose = (name: RegExp) => fireEvent.click(screen.getByRole("radio", { name }));
+    await screen.findByRole("radio", { name: /^@jo/ });
+    fireEvent.click(screen.getByRole("button", { name: "Add task", expanded: false }));
+    const goesTo = () =>
+      within(screen.getByRole("form", { name: "Add a task" })).queryByText(/^Goes to/)?.textContent;
+    expect(goesTo()).toBeUndefined();
+    whose(/^@jo/);
+    await waitFor(() => expect(goesTo()).toBe("Goes to @jo (helper)"));
+    whose(/^Mine/);
+    await waitFor(() => expect(goesTo()).toBe("Goes to you"));
+    whose(/^Nobody yet/);
+    await waitFor(() => expect(goesTo()).toBeUndefined());
+  });
+
   it("takes a person back at once and reads the seats and tasks again when they are no longer on the wedding", async () => {
     setCachedTasks("wed_1", [row({ id: "a", title: "Book venue" })]);
     const reread = held();

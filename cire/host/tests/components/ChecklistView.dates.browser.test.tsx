@@ -487,6 +487,43 @@ describe("the page at every width", () => {
   );
 });
 
+describe("two people of one long name", () => {
+  it.each([288, 390, 1280])("shows each one's handle whole at %ipx", async (width) => {
+    const name = PEOPLE[0]!.displayName!;
+    const handles = ["maximiliana_okonkwo_the_first1", "maximiliana_okonkwo_the_first2"];
+    server.state.hosts = handles.map((handle, i) =>
+      seat(name, { hostId: `whost_${i}`, handle, role: i === 0 ? "editor" : "helper" }),
+    );
+    server.state.tasks[0]!.assigneeHostIds = ["whost_1"];
+    await show(width);
+    await userEvent.click(row("Book the band"));
+    const shown = handles.map((handle) =>
+      within(screen.getByRole("group", { name: "Who" })).findByText(`@${handle}`),
+    );
+    for (const handle of await Promise.all(shown)) {
+      expect(handle.scrollWidth).toBeLessThanOrEqual(handle.clientWidth);
+      const toggle = handle.closest("button")!;
+      expect(toggle.scrollWidth).toBeLessThanOrEqual(toggle.clientWidth + 1);
+      expect(toggle.getBoundingClientRect().right).toBeLessThanOrEqual(width);
+      expect(toggle.scrollHeight).toBeLessThanOrEqual(toggle.clientHeight + 1);
+    }
+    expectReadable(screen.getByTestId("panel"));
+    await page.screenshot({
+      path: `../../../../e2e-artifacts/cire-host/checklist/one-name-${width}.png`,
+    });
+
+    await userEvent.click(screen.getByRole("radio", { name: new RegExp(handles[1]!) }));
+    await userEvent.click(screen.getByRole("button", { name: "Add task", expanded: false }));
+    const goesTo = await screen.findByText(/^Goes to/);
+    expect(goesTo).toHaveTextContent(`Goes to ${name} @${handles[1]} (helper)`);
+    expectReadable(goesTo.closest("form")!);
+    expect(screen.getByTestId("panel").scrollWidth).toBeLessThanOrEqual(width);
+    await page.screenshot({
+      path: `../../../../e2e-artifacts/cire-host/checklist/one-name-add-${width}.png`,
+    });
+  });
+});
+
 describe("the page, pictured", () => {
   it.each(
     [390, 1280, 1600].flatMap((width) =>

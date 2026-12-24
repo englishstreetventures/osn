@@ -5,13 +5,19 @@ import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
 import { Textarea } from "@shared/ui/ui/textarea";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, flush, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, flush, For, Show } from "solid-js";
 
 import { TIMEFRAME_BUCKETS, type TimeframeBucket } from "../lib/checklist-buckets";
 import { readDate } from "../lib/due-dates";
 import { formatEventDay } from "../lib/event-day";
 import type { EventRow } from "../lib/events-store";
-import { type HostSeat, type SeatFace, seatName } from "../lib/hosts-store";
+import {
+  type HostSeat,
+  type SeatFace,
+  seatName,
+  sharedNames,
+  tellingHandle,
+} from "../lib/hosts-store";
 import { listOfNames } from "../lib/list-of-names";
 import type { Draft } from "../lib/mentions";
 import { createRefusals } from "../lib/refusals";
@@ -34,7 +40,7 @@ function titleRefusal(title: string, blank: string): string | null {
   return tooLong(title, MAX_TITLE_CHARS, { is: "That title is", shorten: "Shorten it" });
 }
 
-interface TaskDetailsProps {
+interface ChecklistTaskProps {
   weddingId: string;
   /** The task, live: a save keeps the row, so this is read, never captured. */
   task: TaskRow;
@@ -64,7 +70,7 @@ interface TaskDetailsProps {
  * every part typed into it, so a date typed with the keys is sent as the field
  * is left, or on Enter, and one picked from the calendar at once.
  */
-export default function ChecklistTask(props: TaskDetailsProps) {
+export default function ChecklistTask(props: ChecklistTaskProps) {
   const refusals = createRefusals<"title">();
   const [typedTitle, setTypedTitle] = createSignal<string | null>(null);
   const saveTitle = async () => {
@@ -76,6 +82,11 @@ export default function ChecklistTask(props: TaskDetailsProps) {
       (title === props.task.title.trim() ? null : await props.onSave({ title }));
     refusals.say("title", refused);
     if (refused === null && typedTitle() === typed) setTypedTitle(null);
+  };
+  const shared = createMemo(() => sharedNames(props.seats ?? []));
+  const aside = (seat: HostSeat) => {
+    if (seat.hostId === props.viewerHostId) return "you";
+    return seat.role === "helper" ? "helper" : null;
   };
   const isHeldBy = (hostId: string) => props.holders.some((holder) => holder.hostId === hostId);
 
@@ -133,14 +144,21 @@ export default function ChecklistTask(props: TaskDetailsProps) {
                     <Button
                       variant="toggle"
                       size="sm"
-                      class="max-w-full"
+                      class="h-auto min-h-(--pill-sm-height) max-w-full"
                       aria-pressed={isHeldBy(seat().hostId) ? "true" : "false"}
                       onClick={() => props.onToggleHolder(seat().hostId)}
                     >
-                      <bdi class="truncate">{seatName(seat())}</bdi>
-                      <Show when={seat().hostId === props.viewerHostId}>
-                        <span>(you)</span>
-                      </Show>
+                      <span
+                        class={`flex min-w-0 gap-x-2 text-start ${tellingHandle(seat(), shared()) ? "flex-wrap" : ""}`}
+                      >
+                        <bdi class="truncate">{seatName(seat())}</bdi>
+                        <Show when={tellingHandle(seat(), shared())}>
+                          {(handle) => (
+                            <bdi class="wrap-anywhere whitespace-normal">{handle()}</bdi>
+                          )}
+                        </Show>
+                        <Show when={aside(seat())}>{(said) => <span>({said()})</span>}</Show>
+                      </span>
                     </Button>
                   )}
                 </For>
@@ -314,6 +332,8 @@ export interface NewTask {
 /** The form that adds a task: what there is to do, and a date or a rough time.
  *  Everything else is in the task's details, which open next. */
 export function AddTask(props: {
+  /** Who the task is put on as it is added, or `null` for nobody. */
+  goesTo: string | null;
   /** Answers why the task was refused, or `null`. */
   onAdd: (task: NewTask) => Promise<string | null>;
 }) {
@@ -376,6 +396,13 @@ export function AddTask(props: {
           )}
         </Field>
       </div>
+      <Show when={props.goesTo}>
+        {(name) => (
+          <p class="text-text-muted text-ui-sm wrap-anywhere">
+            Goes to <bdi>{name()}</bdi>
+          </p>
+        )}
+      </Show>
       <Button
         variant="primary"
         size="form"

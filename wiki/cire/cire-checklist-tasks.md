@@ -149,6 +149,12 @@ open tab that shows the tasks read them again ([Live refresh](#live-refresh)),
 so one seat's write rate is multiplied by the tabs listening. Someone ticking,
 dating and assigning by hand sends a few at a time, far below it.
 
+**What a body may hold.** `POST /tasks`, `PATCH /tasks/:taskId` and the template
+apply read at most 32 KB (`readBoundedJson`): past it, 413 `Payload too large`,
+and nothing is written. A `dueAt` is `null` or a day the calendar has, written
+`YYYY-MM-DD` (`CalendarDate`, as the settings' dates are); anything else is 400
+`Missing or invalid fields`.
+
 **Gold only, reads included.** Both factories mount `weddingTier(db, "gold")`
 directly behind their role gate, so a wedding below Gold gets
 `402 { "error": "payment_required", "tier": "gold" }` from every route above and
@@ -232,7 +238,14 @@ save out beside it is not undone.
 one person's: Everyone, Mine, each person who holds one, and Nobody yet, each
 with its count of open tasks. The month list counts what the filter leaves. The
 choice lasts for the visit. A task added while one person is chosen is put on
-that person, with a second request.
+that person, with a second request, and the add form says who it goes to.
+
+**A person's name.** A person picks their own display name, and two on one
+wedding can read the same. Where a person is chosen (the strip, a task's Who, the
+add form's "Goes to") such a pair show their handles too (`sharedNames` in
+[`hosts-store.ts`](../../cire/host/src/lib/hosts-store.ts), which ignores case,
+spacing and characters nobody sees). Who and "Goes to" mark a helper as "(helper)",
+since a task put on one is theirs to read on the run sheet ([[cire-run-sheet]]).
 
 **The months ahead.** While nothing is open the side column lists this month, the
 wedding's, and each month that holds a task or an event (`ChecklistRun.tsx`,

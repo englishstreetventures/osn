@@ -8,6 +8,7 @@ import {
   hostsAccessor,
   invalidateHosts,
   setFreshHosts,
+  sharedNames,
 } from "../../src/lib/hosts-store";
 import { dropWeddingCaches, openWeddingCaches } from "../../src/lib/wedding-caches";
 import { __resetWeddingScope, closeWeddingScope } from "../../src/lib/wedding-scope";
@@ -205,5 +206,31 @@ describe("hosts-store, what mutation testing asked of it", () => {
     );
     expect(hostsAccessor("wed_1")()?.map((s) => s.hostId)).toEqual(["whost_new"]);
     old.resolve([]);
+  });
+});
+
+describe("sharedNames", () => {
+  const named = (...names: (string | undefined)[]) =>
+    names.map((displayName, i) =>
+      seat({ hostId: `whost_${i}`, handle: `h${i}`, ...(displayName ? { displayName } : {}) }),
+    );
+  const shared = (...names: (string | undefined)[]) => [...sharedNames(named(...names))].toSorted();
+
+  it("finds every seat whose name another seat has, and no other", () => {
+    expect(shared("Kim Park", "Sam Lee", "Kim Park", undefined)).toEqual(["whost_0", "whost_2"]);
+    expect(shared("Kim Park", "Sam Lee")).toEqual([]);
+  });
+
+  it.each([
+    ["capitals", "KIM park"],
+    ["spacing", " Kim  Park "],
+    ["a character nobody sees", "Kim\u200B Park"],
+    ["letters of another width", "\uFF2Bim Park"],
+  ])("is not fooled by %s", (_, copy) => {
+    expect(shared("Kim Park", copy)).toEqual(["whost_0", "whost_1"]);
+  });
+
+  it("tells a handle from a person named as that handle", () => {
+    expect(shared(undefined, "@h0")).toEqual(["whost_0", "whost_1"]);
   });
 });

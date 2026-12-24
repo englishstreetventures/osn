@@ -49,6 +49,8 @@ import {
   hostsAccessor,
   invalidateHosts,
   seatName,
+  sharedNames,
+  tellingHandle,
 } from "../lib/hosts-store";
 import { useMembersChanged } from "../lib/members-changed";
 import { type Draft, hasMention } from "../lib/mentions";
@@ -181,6 +183,9 @@ export default function ChecklistView(props: ChecklistViewProps) {
   const seats = hostsAccessor(weddingId);
   const seatById = createMemo(() => new Map(seats()?.map((s) => [s.hostId, s])));
   const seatOf = (hostId: string) => seatById().get(hostId);
+  const shared = createMemo(() => sharedNames(seats() ?? []));
+  const fullName = (seat: HostSeat) =>
+    [seatName(seat), tellingHandle(seat, shared())].filter(Boolean).join(" ");
   const [seatsFailed, setSeatsFailed] = createSignal(false);
   let seatsReadThisVisit = false;
   const viewerHostId = () => viewerHostIdOf(weddingId);
@@ -288,6 +293,14 @@ export default function ChecklistView(props: ChecklistViewProps) {
     const stands = is === NOBODY || is === viewerHostId() || seatById().has(is);
     return stands ? is : EVERYONE;
   });
+  const newHolder = () => (who() === EVERYONE || who() === NOBODY ? null : who());
+  const newHolderName = () => {
+    const holder = newHolder();
+    if (holder === null) return null;
+    if (holder === viewerHostId()) return "you";
+    const seat = seatOf(holder);
+    return seat ? `${fullName(seat)}${seat.role === "helper" ? " (helper)" : ""}` : null;
+  };
   const isFor = (task: TaskRow, whose: string) => {
     if (whose === EVERYONE) return true;
     const ids = heldBy().get(task.id) ?? NOT_HELD;
@@ -316,7 +329,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
     return [
       { value: EVERYONE, label: "Everyone" },
       ...(me === null ? [] : [{ value: me, label: "Mine" }]),
-      ...people.map((seat) => ({ value: seat.hostId, label: seatName(seat) })),
+      ...people.map((seat) => ({ value: seat.hostId, label: fullName(seat) })),
       { value: NOBODY, label: "Nobody yet" },
     ];
   });
@@ -470,7 +483,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
 
   const addTask = async (task: NewTask): Promise<string | null> => {
     const band = (task.dueAt && bandOf(task.dueAt, weddingDay())) || task.band;
-    const holder = who() === EVERYONE || who() === NOBODY ? null : who();
+    const holder = newHolder();
     const done = beginTaskWrite(weddingId);
     try {
       const res = await authFetch(apiUrl(weddingPath(weddingId, "/tasks")), {
@@ -583,7 +596,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
     if (isFold) setFold(place, true);
     flush();
     const target = list.querySelector<HTMLElement>(
-      isFold ? `[data-fold="${CSS.escape(place)}"]` : `[data-group="${place}"] h3`,
+      isFold ? `[data-fold="${CSS.escape(place)}"]` : `[data-group="${CSS.escape(place)}"] h3`,
     );
     target?.focus({ preventScroll: true });
     target?.scrollIntoView?.({ block: "center" });
@@ -747,7 +760,10 @@ export default function ChecklistView(props: ChecklistViewProps) {
         <Show when={pick.id()} keyed>
           {(id) => (
             <Portal mount={pick.details}>
-              <Show when={id !== NEW_TASK} fallback={<AddTask onAdd={addTask} />}>
+              <Show
+                when={id !== NEW_TASK}
+                fallback={<AddTask goesTo={newHolderName()} onAdd={addTask} />}
+              >
                 <Show when={openTask()}>{(task) => details(task)}</Show>
               </Show>
             </Portal>

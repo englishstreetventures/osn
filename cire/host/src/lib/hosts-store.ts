@@ -32,6 +32,33 @@ export function seatName(seat: SeatFace): string {
   return seat.osnProfileId ?? "";
 }
 
+const asRead = (name: string) =>
+  name
+    .normalize("NFKC")
+    .replaceAll(/[\p{C}\p{Z}]/gu, "")
+    .toLowerCase();
+
+/** The seats, by id, whose name reads the same as another seat's on the
+ *  wedding. A person picks their own name, so where one is chosen these say
+ *  their handle too, which no two people share. */
+export function sharedNames(seats: readonly HostSeat[]): ReadonlySet<string> {
+  const first = new Map<string, string>();
+  const shared = new Set<string>();
+  for (const seat of seats) {
+    const name = asRead(seatName(seat));
+    const other = first.get(name);
+    if (other === undefined) first.set(name, seat.hostId);
+    else shared.add(other).add(seat.hostId);
+  }
+  return shared;
+}
+
+/** The handle that tells a seat from another of the same name, or `null` when
+ *  its name does. */
+export function tellingHandle(seat: SeatFace, shared: ReadonlySet<string>): string | null {
+  return shared.has(seat.hostId) && seat.displayName && seat.handle ? `@${seat.handle}` : null;
+}
+
 interface CacheEntry {
   hosts: Accessor<HostSeat[] | null>;
   setHosts: Setter<HostSeat[] | null>;

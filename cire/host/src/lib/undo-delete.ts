@@ -72,10 +72,9 @@ export function isDeleting(key: string): boolean {
 
 /**
  * The row came back by Undo, or was just added ({@link arrive}), and has not
- * finished arriving. Reactive: the row
- * carries the `row-return` animation while this holds, and calls
- * {@link returned} when it ends, so a later rebuild of the row does not fade
- * it in a second time.
+ * finished arriving. Reactive: the row carries the `row-return` animation while
+ * this holds, and calls {@link returned} when it ends, so a later rebuild of
+ * the row does not fade it in a second time.
  */
 export function isReturning(key: string): boolean {
   return returning().has(key);
