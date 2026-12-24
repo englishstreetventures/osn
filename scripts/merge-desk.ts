@@ -49,6 +49,7 @@ const GENERATED = [
   ".vitest",
   ".vite",
   ".alchemy",
+  ".local-ai",
   ".local-billing",
   ".cc-writes",
 ];

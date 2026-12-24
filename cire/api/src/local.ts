@@ -18,6 +18,7 @@ import {
   seedDb,
 } from "./db/setup";
 import { LOCAL_GUEST_LINK_SECRET } from "./lib/guest-comms-links";
+import { localAiBinding } from "./lib/local-ai";
 import { localBillingBinding } from "./lib/local-billing";
 import { createLocalBillingEvents } from "./lib/local-billing-events";
 import { localClientAddress } from "./lib/local-client-address";
@@ -191,6 +192,12 @@ const billingBinding = localBillingBinding({ BILLING_HTTP_URL: process.env.BILLI
 if (billingBinding) {
   appOptions.billingBinding = billingBinding;
   runCireSync(Effect.logInfo("dev: billing binding answered by a local billing Worker"));
+}
+
+const aiBinding = localAiBinding({ AI_HTTP_URL: process.env.AI_HTTP_URL });
+if (aiBinding) {
+  appOptions.ai = { binding: aiBinding, expected: true };
+  runCireSync(Effect.logInfo("dev: AI binding answered by a local Musubi AI Worker"));
 }
 
 if (process.env.CIRE_LOCAL_VENDOR_CHAT === "true") {

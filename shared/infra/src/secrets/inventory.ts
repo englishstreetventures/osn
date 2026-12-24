@@ -98,6 +98,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS",
         ],
         forbidden: [
+          "AI_HTTP_URL",
           "BILLING_HTTP_URL",
           "CIRE_AI_PROBE_SECRET",
           "MUSUBI_AI_ANTHROPIC_KEY",
@@ -127,6 +128,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS",
         ],
         forbidden: [
+          "AI_HTTP_URL",
           "BILLING_HTTP_URL",
           "CIRE_AI_PROBE_SECRET",
           "DEV_LOGIN_SECRET",
@@ -218,6 +220,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "STRIPE_CONNECT_CLIENT_ID",
         ],
         forbidden: [
+          "AI_HTTP_URL",
           "BILLING_HTTP_URL",
           "CIRE_LOCAL_VENDOR_CHAT",
           "MUSUBI_AI_ANTHROPIC_KEY",
@@ -247,6 +250,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "CIRE_OPS_EMAIL",
         ],
         forbidden: [
+          "AI_HTTP_URL",
           "BILLING_HTTP_URL",
           "CIRE_AI_PROBE_SECRET",
           "CIRE_DELETION_REPLAY_SECRET",

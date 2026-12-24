@@ -10,6 +10,7 @@ import { createApp, type App } from "./app";
 import { buildAppDeps, type BuiltDeps, SERVICE_NAME } from "./build-deps";
 import { createInMemoryCoordination } from "./lib/coordination/memory";
 import { selectEmailLayer } from "./lib/email-layer";
+import { localAiBinding } from "./lib/local-ai";
 import { localBillingBinding } from "./lib/local-billing";
 import { keepSentClientAddress, type RequestAddress } from "./lib/local-client-address";
 import { DELETION_SWEEP_DEFAULT_MAX_JOBS, deletionSweepMaxJobs } from "./services/account-erasure";
@@ -48,6 +49,7 @@ export async function buildAppDeps_Bun(): Promise<
     deletionRecords: r2DeletionRecordStore(bucket),
     deletionRecordBucket: bucket,
     billing: localBillingBinding(env),
+    ai: localAiBinding(env),
     aiOperatorSecret: env.OSN_AI_OPERATOR_SECRET ?? null,
   });
   const noticesFile = env.OSN_CHANGE_NOTICES_FILE;

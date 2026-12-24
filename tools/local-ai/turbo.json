@@ -7,7 +7,8 @@
     // the bundle, the runner or the migrations read reruns it: the shared
     // packages the bundle reaches (tests/d1/inputs.test.ts fails when it
     // reaches one more), @shared/infra for the build options, the migrations
-    // and their splitter. It writes its results outside this package, to the
+    // and what applies them. The bridge test also imports the two APIs' local
+    // bindings to it. It writes its results outside this package, to the
     // repository's e2e-artifacts/; declared here, a cached run restores them.
     "test:d1": {
       "inputs": [
@@ -29,6 +30,11 @@
         "$TURBO_ROOT$/shared/rate-limit/package.json",
         "$TURBO_ROOT$/shared/temporal/src/**",
         "$TURBO_ROOT$/shared/temporal/package.json",
+        "$TURBO_ROOT$/cire/api/src/lib/local-ai.ts",
+        "$TURBO_ROOT$/cire/api/src/lib/loopback-origin.ts",
+        "$TURBO_ROOT$/osn/api/src/lib/local-ai.ts",
+        "$TURBO_ROOT$/osn/api/src/lib/loopback-origin.ts",
+        "$TURBO_ROOT$/tools/local-billing/src/migrations.ts",
         "$TURBO_ROOT$/scripts/migration-files.ts",
         "$TURBO_ROOT$/patches/**",
         "$TURBO_ROOT$/bun.lock"

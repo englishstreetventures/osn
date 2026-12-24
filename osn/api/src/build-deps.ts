@@ -373,7 +373,7 @@ export interface BuildParts {
    * nothing is forgotten and every queued forget waits.
    */
   billing?: OrganisationBillingBinding | null;
-  /** The Musubi AI Worker: the `AI` service binding on Workers. Absent ⇒ `GET /health/ai` answers 503. */
+  /** The Musubi AI Worker: the `AI` service binding on Workers, the local one `AI_HTTP_URL` names on the Bun entry. Absent ⇒ `GET /health/ai` answers 503. */
   ai?: AiAccountBinding | null;
   /** The bearer of `POST /internal/ai/wallet`, read for each request on Workers. Absent ⇒ the route answers 501. */
   aiOperatorSecret?: RunSecret;

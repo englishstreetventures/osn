@@ -11,6 +11,7 @@
   },
   "type": "module",
   "scripts": {
+    "start": "bun run src/main.ts",
     "typecheck": "bun check --no-script",
     "test:d1": "bun test tests/d1"
   },

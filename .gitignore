@@ -309,6 +309,9 @@ shared/infra/d1-artifacts/
 # The local billing Worker's D1, queues and bundle (`bun run --cwd tools/local-billing start`)
 .local-billing/
 
+# The local Musubi AI Worker's D1 (`bun run --cwd tools/local-ai start`)
+.local-ai/
+
 # Alchemy's local state and Worker bundles (`.alchemy/` under the directory a CLI run starts in)
 .alchemy/
 
