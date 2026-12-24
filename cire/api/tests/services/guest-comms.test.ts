@@ -569,7 +569,9 @@ describe("guestCommsService.send — who is mailed", () => {
         },
       }),
     );
-    expect(seen).toEqual([{ guestId: a, familyId: home, weddingSlug: "ama-jonah" }]);
+    expect(seen).toEqual([
+      { guestId: a, familyId: home, weddingName: "Ama & Jonah", weddingSlug: "ama-jonah" },
+    ]);
   });
 
   it("F6b sends no ask that another send claimed first, and logs the seat unconfirmed", async () => {
