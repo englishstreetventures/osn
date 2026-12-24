@@ -1,7 +1,7 @@
 import "./gilded.css";
 import { exposeHooks } from "../hooks";
 import { readColours } from "./colours";
-import { createOverlay, type Colours, type Overlay } from "./overlay";
+import { createOverlay, type Colours, type Gold, type Overlay } from "./overlay";
 import { durationOf, handoverAt, maskAt, waveAt, type Stage } from "./wave";
 
 export type { Stage } from "./wave";
@@ -151,9 +151,7 @@ export class GildedWave {
   private destroyed = false;
   private run: Run | null = null;
   private fade: Fade | null = null;
-  private canvas: HTMLCanvasElement | null = null;
-  private overlay: Overlay | null = null;
-  private bare = false;
+  private overlays = new Map<Gold, Overlay | null>();
   private press: { x: number; t: number } | null = null;
   private abort = new AbortController();
 
@@ -187,10 +185,13 @@ export class GildedWave {
   }
 
   /** Makes the overlay and draws it once, unseen, so that the next wave starts on
-   *  time. Call it while the page is idle, some time before that wave. */
-  prepare(): void {
-    if (this.destroyed || this.overlay || !this.waves()) return;
-    this.ensureOverlay()?.warm(readColours(this.frame, true));
+   *  time. Call it while the page is idle, some time before that wave, and with the
+   *  `fromBehind` that wave will have: each kind draws its gold with a shader of its
+   *  own. */
+  prepare(next: Pick<GildedOptions, "fromBehind"> = {}): void {
+    const kind = next.fromBehind ? "cloth" : "band";
+    if (this.destroyed || this.overlays.has(kind) || !this.waves()) return;
+    this.makeOverlay(kind)?.warm(readColours(this.frame, true));
   }
 
   get debug(): GildedDebug {
@@ -222,7 +223,7 @@ export class GildedWave {
     if (this.run?.held) this.end(this.run);
   }
 
-  /** Ends any wave at once, with no callback, and lets the canvas go. */
+  /** Ends any wave at once, with no callback, and lets its canvases go. */
   destroy(): void {
     if (this.destroyed) return;
     if (this.run) this.end(this.run, false);
@@ -230,10 +231,11 @@ export class GildedWave {
     this.destroyed = true;
     live.delete(this);
     this.abort.abort();
-    this.overlay?.dispose();
-    this.overlay = null;
-    this.canvas?.remove();
-    this.canvas = null;
+    for (const overlay of this.overlays.values()) {
+      overlay?.dispose();
+      overlay?.canvas.remove();
+    }
+    this.overlays.clear();
   }
 
   private show(on: boolean, notify = true) {
@@ -333,10 +335,9 @@ export class GildedWave {
       ],
       tilt: lean * 0.91 * 0.45,
     };
+    const canBeAbove = this.opts.fromBehind && !to && at === from;
     const above =
-      this.opts.fromBehind && !to && from && source instanceof HTMLElement && frame.contains(source)
-        ? source
-        : null;
+      canBeAbove && source instanceof HTMLElement && frame.contains(source) ? source : null;
     const pill = above && {
       x: (at.left + at.width / 2 - area.left) * dpr,
       y: (at.top + at.height / 2 - top) * dpr,
@@ -351,42 +352,43 @@ export class GildedWave {
     };
   }
 
-  private ensureOverlay(): Overlay | null {
-    if (this.overlay) return this.overlay;
-    if (this.bare) return null;
+  private makeOverlay(kind: Gold): Overlay | null {
     const canvas = document.createElement("canvas");
     canvas.setAttribute("data-gilded-fx", "");
     canvas.setAttribute("aria-hidden", "true");
     canvas.style.cssText = "position:fixed;pointer-events:none;display:none";
-    const overlay = createOverlay(canvas);
-    if (!overlay) {
-      this.bare = true;
-      return null;
-    }
+    const overlay = createOverlay(canvas, kind);
+    this.overlays.set(kind, overlay);
+    if (!overlay) return null;
     canvas.addEventListener(
       "webglcontextlost",
       (e) => {
         e.preventDefault();
-        if (this.canvas !== canvas) return;
-        this.overlay = null;
-        this.canvas = null;
+        if (this.overlays.get(kind) !== overlay) return;
+        this.overlays.delete(kind);
         canvas.remove();
       },
       { signal: this.abort.signal },
     );
     document.body.append(canvas);
-    this.canvas = canvas;
-    this.overlay = overlay;
     return overlay;
+  }
+
+  private overlayFor(kind: Gold): Overlay | null {
+    const overlay = this.overlays.has(kind) ? this.overlays.get(kind)! : this.makeOverlay(kind);
+    if (!overlay || overlay.isBuilt()) return overlay;
+    this.overlays.set(kind, null);
+    overlay.dispose();
+    overlay.canvas.remove();
+    return null;
   }
 
   private wave(to: boolean) {
     const { area, above, stage, offset } = this.measure(to);
-    const overlay = this.ensureOverlay();
-    const canvas = this.canvas;
-    if (overlay && canvas) {
+    const overlay = this.overlayFor(stage.pill ? "cloth" : "band");
+    if (overlay) {
       const z = Number.parseInt(getComputedStyle(this.frame).zIndex, 10);
-      Object.assign(canvas.style, {
+      Object.assign(overlay.canvas.style, {
         left: `${area.left}px`,
         top: `${area.top}px`,
         width: `${area.width}px`,
@@ -397,7 +399,21 @@ export class GildedWave {
       overlay.resize(stage);
       overlay.clear();
     }
+    try {
+      this.launch(to, { area, above, stage, offset, overlay });
+    } catch (err) {
+      this.run = null;
+      this.clearMarks({ above, overlay });
+      if (overlay) overlay.canvas.style.display = "none";
+      throw err;
+    }
+  }
 
+  private launch(
+    to: boolean,
+    laid: ReturnType<GildedWave["measure"]> & { readonly overlay: Overlay | null },
+  ) {
+    const { area, above, stage, offset, overlay } = laid;
     const root = document.documentElement;
     const held = heldAt;
     root.classList.add(ROOT_CLASS);
@@ -413,7 +429,7 @@ export class GildedWave {
       above.style.viewTransitionName = SOURCE_NAME;
       root.style.setProperty(FACE, "1");
     }
-    if (overlay && canvas) canvas.style.viewTransitionName = FX_NAME;
+    if (overlay) overlay.canvas.style.viewTransitionName = FX_NAME;
 
     const run: Run = {
       to,
@@ -500,17 +516,19 @@ export class GildedWave {
   private handOver(run: Run, notify = true) {
     if (run.handed) return;
     run.handed = true;
-    if (this.run === run) {
-      const root = document.documentElement;
-      root.classList.remove(ROOT_CLASS);
-      root.style.removeProperty(MASK);
-      root.style.removeProperty(DUR);
-      root.style.removeProperty(FACE);
-      if (run.above) run.above.style.viewTransitionName = "";
-      this.frame.style.viewTransitionName = "";
-      if (this.canvas) this.canvas.style.viewTransitionName = "";
-    }
+    if (this.run === run) this.clearMarks(run);
     if (notify) this.opts.onHandover?.(run.to);
+  }
+
+  private clearMarks({ above, overlay }: Pick<Run, "above" | "overlay">) {
+    const root = document.documentElement;
+    root.classList.remove(ROOT_CLASS);
+    root.style.removeProperty(MASK);
+    root.style.removeProperty(DUR);
+    root.style.removeProperty(FACE);
+    if (above) above.style.viewTransitionName = "";
+    this.frame.style.viewTransitionName = "";
+    if (overlay) overlay.canvas.style.viewTransitionName = "";
   }
 
   private end(run: Run, notify = true) {
@@ -523,8 +541,10 @@ export class GildedWave {
       run.vt?.skipTransition();
       this.handOver(run, notify);
     }
-    run.overlay?.clear();
-    if (this.canvas) this.canvas.style.display = "none";
+    if (run.overlay) {
+      run.overlay.clear();
+      run.overlay.canvas.style.display = "none";
+    }
     if (this.run === run) this.run = null;
     if (notify) this.opts.onFinish?.(run.to);
   }

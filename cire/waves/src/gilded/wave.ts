@@ -32,9 +32,6 @@ const PHASES = {
   hairFade: 1.9,
   dustLife: 1.9,
   dust: 64,
-  pillDust: 104,
-  faceFrom: 0,
-  faceGone: 0.11,
 } as const;
 
 export const WAVE = {
@@ -137,6 +134,8 @@ const PULSE_TIGHT = 0.3;
 const CLOTH = {
   travel: 2.9,
   dustLife: 2.5,
+  dust: 104,
+  faceGone: 0.11,
   duration: PHASES.anticipation + 2.5,
 } as const;
 const CLOTH_EASE = bezier(0.12, 0.42, 0.52, 1);
@@ -184,7 +183,7 @@ function frontOf(s: Stage, w: Moving) {
     radius,
     tight: PULSE_TIGHT + (1 - PULSE_TIGHT) * smooth(0, 0.06, w.moved),
     hem: 1 - smooth(0, 0.06, w.moved),
-    face: 1 - smooth(WAVE.faceFrom, WAVE.faceGone, w.since),
+    face: 1 - smooth(0, CLOTH.faceGone, w.since),
     fold: w.since < 0 ? undefined : foldOf(w, radius),
   };
 }
@@ -292,10 +291,10 @@ export function outlineAt(pill: Pill, f: number): { x: number; y: number; nx: nu
 }
 
 /** How many points of dust a wave there has. */
-export const dustCount = (s: Stage): number => (s.pill ? WAVE.pillDust : WAVE.dust);
+export const dustCount = (s: Stage): number => (s.pill ? CLOTH.dust : WAVE.dust);
 
 function pillDustAt(s: Stage, pill: Pill, w: WaveFrame, out: Float32Array): Float32Array {
-  for (let i = 0; i < WAVE.pillDust; i++) {
+  for (let i = 0; i < CLOTH.dust; i++) {
     const h1 = (i * 0.6180339) % 1;
     const h2 = (i * 0.7548777) % 1;
     const h3 = (i * 0.5698403) % 1;

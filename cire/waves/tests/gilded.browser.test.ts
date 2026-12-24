@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 
+import { readColours } from "../src/gilded/colours";
 import { GildedWave, holdGilded, releaseGilded } from "../src/gilded/gilded";
-import { durationOf, maskAt, type Stage, WAVE, waveAt } from "../src/gilded/wave";
+import { createOverlay } from "../src/gilded/overlay";
+import { durationOf, maskAt, outlineAt, type Stage, WAVE, waveAt } from "../src/gilded/wave";
 
 type MediaPreference = { reducedMotion?: "reduce" | "no-preference" };
 const emulateMedia = (options: MediaPreference) =>
@@ -324,15 +326,40 @@ describe("a wave from behind its source", () => {
     expect(moved(middle, edge.bottom - 1)).toBeLessThan(6);
   });
 
-  it("spreads the pulse's colours along the outline, as much on its long sides as on its ends", async () => {
-    const { box } = await leaveFrom("left:120px;top:400px", launched(-0.15));
-    const now = await pixels();
-    const along = Array.from({ length: 13 }, (_, i) => now(box.left + 20 + i * 11.6, box.top - 6));
-    const steps = along.slice(1).map((px, i) => apart(px, along[i]!));
-    const total = steps.reduce((sum, v) => sum + v, 0);
-    expect(total).toBeGreaterThan(20);
-    expect(Math.max(...steps)).toBeLessThan(total * 0.3);
-  });
+  it.each([0.15, 0.3, 0.65, 0.85])(
+    "spreads the pulse's colours along the outline: the first is %s of the way round it",
+    (share) => {
+      const LONG = { ...BEHIND, pill: { x: 400, y: 300, half: 140, round: 20 }, src: [400, 300] };
+      const stage = LONG as Stage;
+      const canvas = document.createElement("canvas");
+      const overlay = createOverlay(canvas, "cloth")!;
+      const dark = [0.2, 0, 0];
+      const colours = {
+        ...readColours(frame, false),
+        palette: [1, 0, 0, ...dark, ...dark, ...dark, ...dark],
+      };
+      const now = {
+        ...waveAt(stage, launched(-0.2)),
+        gathered: 0,
+        t: ((1.38 - share) % 1) / 0.13,
+      };
+      expect(overlay.isBuilt()).toBe(true);
+      overlay.resize(stage);
+      overlay.draw(stage, now, colours);
+      const gl = canvas.getContext("webgl2")!;
+      const px = new Uint8Array(4);
+      const front = { x: now.x, y: now.y, half: now.half, round: now.radius };
+      const places = Array.from({ length: 200 }, (_, i) => outlineAt(front, i / 200));
+      const bright = places.map(({ x, y }) => {
+        gl.readPixels(Math.round(x), stage.H - Math.round(y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        return px[0]!;
+      });
+      const at = places[bright.indexOf(Math.max(...bright))]!;
+      const meant = outlineAt(front, share);
+      expect(Math.hypot(at.x - meant.x, at.y - meant.y)).toBeLessThan(14);
+      overlay.dispose();
+    },
+  );
 
   it("draws no line on its front: one soft gradient from the button outward", async () => {
     const { box, edge } = await leaveFrom("left:120px;top:400px", launched(0.05));

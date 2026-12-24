@@ -1,25 +1,23 @@
+import { GOLD_PARTS } from "./shader-parts";
+
 /** The gold of a wave from behind its source: a glow round the source's outline as it
  *  gathers, then one fold of cloth running out from there, lit from the upper left. */
 export const CLOTH = `#version 300 es
 precision highp float; out vec4 o;
 uniform vec2 res, src; uniform vec4 room, fold; uniform float halfLen, tight, hem, radius, time, band, reach;
-uniform vec3 pal[5];
-float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+uniform vec3 pal[5];${GOLD_PARTS}
 float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 w = f * f * f * (f * (f * 6. - 15.) + 10.);
   return mix(mix(hash(i), hash(i + vec2(1,0)), w.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), w.x), w.y); }
-const float PI = 3.14159265;
-vec3 toSrgb(vec3 c){ c = max(c, 0.); return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)); }
-vec3 fromOklab(vec3 L){ vec3 lms = mat3(1., 1., 1., .3963377774, -.1055613458, -.0894841775, .2158037573, -.0638541728, -1.2914855480) * L;
-  lms = lms * lms * lms; return toSrgb(mat3(4.0767416621, -1.2684380046, -.0041960863, -3.3077115913, 2.6097574011, -.7034186147, .2309699292, -.3413193965, 1.7076147010) * lms); }
-vec3 paletteAt(float f){ f = fract(f) * 5.; int i = int(floor(f)); float k = fract(f); k = k * k * (3. - 2. * k); return fromOklab(mix(pal[i], pal[(i + 1) % 5], k)); }
-float bandProfile(float d, float lead, float tail){
-  if (d > 0.) { float k = clamp(1. - d / lead, 0., 1.); return k * k * k * (k * (k * 6. - 15.) + 10.); }
-  return pow(1. - clamp(-d / tail, 0., 1.), 2.3);
+// how far round the outline the nearest point of it lies, from its right end: 0 to a half, the same on both sides
+float shareOf(vec2 raw, vec2 off){
+  float past = halfLen - clamp(raw.x, -halfLen, halfLen);
+  return (atan(abs(off.y), off.x) * radius + past) / (2. * (PI * radius + 2. * halfLen));
 }
-vec4 glow(float d, vec2 raw){
+vec4 glow(float d, vec2 raw, vec2 off){
   float lead = .14 * reach * tight, tail = .28 * reach * tight;
   float a = min(bandProfile(d, lead, tail) * band * 1.05, .96);
-  vec3 c = paletteAt(.62 + atan(raw.y, raw.x) / (2. * PI) + time * .13 + d / reach * 1.4);
+  float share = shareOf(raw, off), at = .62 + time * .13 + d / reach * 1.4;
+  vec3 c = mix(paletteAt(at - share), paletteAt(at + share), smoothstep(-.4 * radius, .4 * radius, raw.y));
   return vec4(c * 1.01, 1.) * a;
 }
 void main(){
@@ -44,7 +42,7 @@ void main(){
   }
   if (hem > 0.) {
     vec4 edge = smoothstep(vec4(0.), room, vec4(P, res - P));
-    c = mix(c, glow(l - radius, raw) * edge.x * edge.y * edge.z * edge.w, hem);
+    c = mix(c, glow(l - radius, raw, off) * edge.x * edge.y * edge.z * edge.w, hem);
   }
   o = c + (hash(gl_FragCoord.xy) - .5) / 255. * smoothstep(0., .015, c.a);
 }`;

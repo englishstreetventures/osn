@@ -57,7 +57,7 @@ export function createLastWave(frame: () => HTMLElement): LastWave {
   };
   const prepare = () => {
     try {
-      wave?.prepare();
+      wave?.prepare({ fromBehind: true });
     } catch {
       drop();
     }
