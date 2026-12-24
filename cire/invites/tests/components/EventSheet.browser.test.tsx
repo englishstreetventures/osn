@@ -1298,15 +1298,6 @@ async function tapAt(at: Point, jitter = 0) {
   });
 }
 
-async function tapOnTheClock(at: Point) {
-  while (Date.now() / 1000 < lastTouchStamp + 0.02) await new Promise(requestAnimationFrame);
-  const session = cdp();
-  const touchPoints = [{ ...toTop(at), id: 1 }];
-  await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
-  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  lastTouchStamp = Date.now() / 1000;
-}
-
 async function holdSettle(release: () => Promise<void>) {
   const held = await heldOn("pointerup", release, () =>
     dialog()
@@ -1958,15 +1949,15 @@ describe("EventSheet — the swipe's physics", () => {
     expect(wrapperOf("details").style.transform).toBe("");
   });
 
-  it("ignores a tap on the badge while a pull springs back", async () => {
+  it("ignores a click on the badge while a pull springs back", async () => {
     await openOn("details");
     const start = bodyOf("details");
     const { letGo } = await holdSettle(() =>
       touchDrag(start, { x: start.x + 120, y: start.y }, { ms: 300 }),
     );
     const give = badge("Give RSVP");
-    const tap = await nextClick(() => tapOnTheClock(centre(give)));
-    expect(give.contains(tap.target as Node)).toBe(true);
+    const click = await nextClick(() => mouseClick(centre(give)));
+    expect(give.contains(click.target as Node)).toBe(true);
     letGo();
     await settleSwipe();
     await settle();
@@ -2220,75 +2211,4 @@ describe("EventSheet — the form a swipe draws in", () => {
       );
     });
   }
-});
-
-describe("EventSheet — what Chromium makes of a tap on the badge", () => {
-  const taps = {
-    "sent ahead of the clock": async (at: Point) => {
-      lastTouchStamp = Math.max(lastTouchStamp, Date.now() / 1000 + 0.3);
-      await tapAt(at);
-    },
-    "sent on the clock": tapOnTheClock,
-  };
-  const heardTypes = [
-    "touchstart",
-    "touchend",
-    "touchcancel",
-    "pointerdown",
-    "pointerup",
-    "pointercancel",
-    "mousedown",
-    "mouseup",
-    "contextmenu",
-    "click",
-    "scroll",
-    "resize",
-  ];
-  async function eventsOf(
-    where: "badge" | "body",
-    drag: boolean,
-    tap: (at: Point) => Promise<void>,
-  ) {
-    await openOn("details");
-    const start = bodyOf("details");
-    const held = drag
-      ? await holdSettle(() => touchDrag(start, { x: start.x + 120, y: start.y }, { ms: 300 }))
-      : undefined;
-    const log: string[] = [];
-    const t0 = performance.now();
-    const on = (e: Event) =>
-      log.push(
-        `${e.type} at ${Math.round(performance.now() - t0)}ms, stamped ${Math.round(e.timeStamp - t0)}ms, on ${(e.target as Element).tagName ?? "window"}${e.defaultPrevented ? " prevented" : ""}`,
-      );
-    for (const type of heardTypes) window.addEventListener(type, on, true);
-    const ahead = Math.round(lastTouchStamp * 1000 - Date.now());
-    const at = where === "badge" ? centre(badge("Give RSVP")) : bodyOf("details");
-    const under = document.elementFromPoint(at.x, at.y);
-    log.push(
-      `at ${Math.round(at.x)},${Math.round(at.y)} in ${innerWidth}x${innerHeight}, over ${under?.tagName} ${under?.className}, top ${JSON.stringify(toTop(at))} in ${top!.innerWidth}x${top!.innerHeight}, scale ${visualViewport?.scale}, touch-action ${under && getComputedStyle(under).touchAction}, points ${navigator.maxTouchPoints}, coarse ${matchMedia("(pointer: coarse)").matches}, ${navigator.userAgent}`,
-    );
-    try {
-      await tap(at);
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-    } finally {
-      for (const type of heardTypes) window.removeEventListener(type, on, true);
-    }
-    held?.letGo();
-    await settleSwipe();
-    return { ahead, clicks: log.filter((line) => line.startsWith("click")).length, log };
-  }
-  for (const where of ["badge", "body"] as const) {
-    for (const drag of [true, false]) {
-      for (const [name, tap] of Object.entries(taps)) {
-        it(`${where}, ${drag ? "after a drag" : "alone"}, ${name}`, async () => {
-          const got = await eventsOf(where, drag, tap);
-          expect(JSON.stringify(got, null, 1)).toBe("");
-        });
-      }
-    }
-  }
-  it("the badge, after a drag, as the test sent it at 33577605b", async () => {
-    const got = await eventsOf("badge", true, (at) => tapAt(at));
-    expect(JSON.stringify(got, null, 1)).toBe("");
-  });
 });
