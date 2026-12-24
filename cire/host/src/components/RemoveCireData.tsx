@@ -45,6 +45,7 @@ import {
   type KeptAnswers,
 } from "../lib/removal-storage";
 import { haptic } from "../lib/touch-feedback";
+import HollowWait from "./HollowWait";
 
 type Phase =
   | { readonly kind: "loading" }
@@ -127,8 +128,20 @@ function offersEverything(plan: RemovalPlan): boolean {
 const textClass = "font-body text-text text-ui-sm leading-ui-normal";
 const hintClass = "font-body text-text-muted text-ui-sm leading-ui-normal";
 const nameClass = "font-display text-text text-ui-md leading-ui-tight font-light wrap-anywhere";
+const sectionClass = "font-display text-text text-ui-md leading-ui-tight font-light";
 const LIVE_ROW = `${cardClass({ padding: "sm" })} gap-2`;
 const GONE_ROW = `${cardClass({ padding: "sm", fill: "none" })} gap-2`;
+
+const SIGNED_IN_HINT =
+  "The weddings of the profile you're signed in with. Once you confirm on Musubi, this lists every profile of your account.";
+
+const SAMPLE_WEDDINGS: readonly RemovalWedding[] = ["Ada and Kit", "Bea and Sam"].map((name) => ({
+  weddingId: name,
+  name,
+  role: "owner",
+  soleOwner: false,
+  deleted: false,
+}));
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
@@ -714,7 +727,24 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
 
       <Switch>
         <Match when={firstLoad()}>
-          <Loading label="Checking your weddings…" />
+          <HollowWait says="Checking your weddings…">
+            <div class="flex flex-col gap-4">
+              <div class="flex flex-col gap-1">
+                <h3 class={sectionClass}>Your weddings</h3>
+                <p class={`${hintClass} max-w-prose`}>{SIGNED_IN_HINT}</p>
+              </div>
+              <Group label="You own these" count={SAMPLE_WEDDINGS.length}>
+                <For each={SAMPLE_WEDDINGS}>
+                  {(wedding) => (
+                    <li class={LIVE_ROW}>
+                      <WeddingName wedding={wedding} />
+                      <p class={textClass}>You own it. If no one else does, it's deleted.</p>
+                    </li>
+                  )}
+                </For>
+              </Group>
+            </div>
+          </HollowWait>
         </Match>
 
         <Match when={loadFailure()}>
@@ -733,16 +763,13 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
         <Match when={plan()}>
           <section aria-labelledby={ids.weddings} inert={busy()} class="flex flex-col gap-4">
             <div class="flex flex-col gap-1">
-              <h3
-                id={ids.weddings}
-                class="font-display text-text text-ui-md leading-ui-tight font-light"
-              >
+              <h3 id={ids.weddings} class={sectionClass}>
                 Your weddings
               </h3>
               <p class={`${hintClass} max-w-prose`}>
                 {confirmed()
                   ? "Every wedding a profile of your Musubi account holds a seat on."
-                  : "The weddings of the profile you're signed in with. Once you confirm on Musubi, this lists every profile of your account."}
+                  : SIGNED_IN_HINT}
               </p>
             </div>
 

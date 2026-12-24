@@ -26,6 +26,7 @@ import { type RunTimePatch, type RunTimeRefusal, saveTaskRunTime } from "../lib/
 import type { TaskRow } from "../lib/tasks-store";
 import { browserTimeZone, describeTimeZone, timeZoneGroups } from "../lib/timezones";
 import { haptic } from "../lib/touch-feedback";
+import HollowWait from "./HollowWait";
 import { ClockGlyph, UnlinkGlyph } from "./RunGlyphs";
 
 /**
@@ -296,6 +297,46 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
 
   const zoneGroups = createMemo(() => timeZoneGroups(zone()));
 
+  const eventField = () => (
+    <Field
+      label="Event"
+      hint={props.eventsFailed ? "Couldn't load the events: set a fixed time." : undefined}
+    >
+      {(field) => (
+        <Select
+          size="form"
+          class="min-w-0"
+          {...field}
+          value={eventId()}
+          onChange={(e) => pickEvent(e.currentTarget.value)}
+        >
+          <option value="" selected={eventId() === ""}>
+            No event — a fixed time
+          </option>
+          <Show when={props.events === null && !props.eventsFailed}>
+            <option value="" disabled>
+              Loading the events…
+            </option>
+          </Show>
+          <Show when={eventId() !== "" && chosen() === null}>
+            <option value={eventId()} selected>
+              {props.events === null ? "Its event" : "An event no longer on the schedule"}
+            </option>
+          </Show>
+          <For each={events()}>
+            {(entry) => (
+              <option value={entry.event.id} selected={entry.event.id === eventId()}>
+                {entry.start
+                  ? `${entry.event.name} · ${entry.start.day}, ${entry.start.time}`
+                  : entry.event.name}
+              </option>
+            )}
+          </For>
+        </Select>
+      )}
+    </Field>
+  );
+
   return (
     <Popover
       open={open()}
@@ -357,43 +398,9 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
             </PopoverTitle>
             <PopoverDescription class="sr-only">{props.task.title}</PopoverDescription>
 
-            <Field
-              label="Event"
-              hint={props.eventsFailed ? "Couldn't load the events: set a fixed time." : undefined}
-            >
-              {(field) => (
-                <Select
-                  size="form"
-                  class="min-w-0"
-                  {...field}
-                  value={eventId()}
-                  onChange={(e) => pickEvent(e.currentTarget.value)}
-                >
-                  <option value="" selected={eventId() === ""}>
-                    No event — a fixed time
-                  </option>
-                  <Show when={props.events === null && !props.eventsFailed}>
-                    <option value="" disabled>
-                      Loading the events…
-                    </option>
-                  </Show>
-                  <Show when={eventId() !== "" && chosen() === null}>
-                    <option value={eventId()} selected>
-                      {props.events === null ? "Its event" : "An event no longer on the schedule"}
-                    </option>
-                  </Show>
-                  <For each={events()}>
-                    {(entry) => (
-                      <option value={entry.event.id} selected={entry.event.id === eventId()}>
-                        {entry.start
-                          ? `${entry.event.name} · ${entry.start.day}, ${entry.start.time}`
-                          : entry.event.name}
-                      </option>
-                    )}
-                  </For>
-                </Select>
-              )}
-            </Field>
+            <Show when={props.events === null && !props.eventsFailed} fallback={eventField()}>
+              <HollowWait says="Loading the events…">{eventField()}</HollowWait>
+            </Show>
 
             <Show
               when={eventId() !== ""}

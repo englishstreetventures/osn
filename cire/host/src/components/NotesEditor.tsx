@@ -42,6 +42,7 @@ import { ROW_SLOT } from "../lib/row-slot";
 import type { TaskRow } from "../lib/tasks-store";
 import { haptic } from "../lib/touch-feedback";
 import { ROLE_COPY } from "../lib/wedding-roles";
+import HollowWait from "./HollowWait";
 import PersonOption, { createLitRow, NOBODY, showOption } from "./PersonOption";
 import { NoteGlyph } from "./RunGlyphs";
 
@@ -367,9 +368,16 @@ export default function NotesEditor(props: NotesEditorProps) {
             <Show
               when={draft()}
               fallback={
-                <output class="font-body text-text-muted text-ui-sm block min-h-24">
-                  Finding your co-hosts…
-                </output>
+                <HollowWait says="Finding your co-hosts…">
+                  <div class="flex flex-col gap-3">
+                    <Textarea
+                      size="form"
+                      class="field-sizing-content max-h-60 min-h-24 w-full resize-none"
+                      value={props.task.notes ?? ""}
+                    />
+                    <p class="font-body text-ui-xs leading-ui-snug">Type @ to mention a co-host.</p>
+                  </div>
+                </HollowWait>
               }
             >
               {(now) => (

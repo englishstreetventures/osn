@@ -149,6 +149,8 @@ const rect = (el: Element) => el.getBoundingClientRect();
 const viewBar = () => document.querySelector<HTMLElement>("[data-view-bar]")!;
 const arrivals = () => document.querySelector<HTMLElement>(".view-arrive")!;
 const firstView = () => document.querySelector(".view-arrive")?.firstElementChild ?? null;
+const ends = (animation: Animation) =>
+  animation.effect?.getComputedTiming().iterations !== Infinity;
 const opacity = (el: Element) => Number.parseFloat(getComputedStyle(el).opacity);
 function shown(el: Element): number {
   let product = 1;
@@ -387,7 +389,7 @@ describe("a view arriving in the module panel", () => {
     await vi.waitFor(
       () => {
         expect(authFetch.mock.calls.some(([url]) => String(url).includes("/run-sheet"))).toBe(true);
-        expect(arrivals().getAnimations({ subtree: true })).toHaveLength(0);
+        expect(arrivals().getAnimations({ subtree: true }).filter(ends)).toHaveLength(0);
       },
       { timeout: 10_000 },
     );

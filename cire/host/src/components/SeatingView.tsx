@@ -2,6 +2,8 @@ import Button, { buttonClass } from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Disclosure from "@cire/ui/disclosure";
 import Eyebrow from "@cire/ui/eyebrow";
+import Skeleton from "@cire/ui/skeleton";
+import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
 import {
   closestCenter,
@@ -84,7 +86,8 @@ import { IconButton } from "./ActionTip";
 import { DownloadButton } from "./CsvExportButton";
 import { FilterSelect } from "./FilterField";
 import { Redo2, Undo2, X } from "./icons";
-import PanelLoading from "./PanelLoading";
+import LateIn from "./LateIn";
+import PanelLoading, { PanelBlocks } from "./PanelLoading";
 import ReorderControls from "./ReorderControls";
 import DeleteTableDialog from "./seating/DeleteTableDialog";
 import type { FloorArrange, FloorMode, FloorSeating } from "./seating/FloorView";
@@ -96,6 +99,9 @@ import "./seating/seating-swap.css";
 const FloorView = lazy(() => import("./seating/FloorView"));
 
 type SeatingViewName = "list" | "floor";
+
+const CHART_COLUMNS =
+  "grid grid-cols-[minmax(0,1fr)] gap-6 @4xl/panel:grid-cols-[minmax(15rem,20rem)_minmax(0,1fr)]";
 
 const PLACE_CLASS = `${cardClass({ padding: "sm" })} transition-ui-colors duration-(--dur-fast) ease-(--ease-out)`;
 
@@ -864,9 +870,11 @@ export default function SeatingView(props: SeatingViewProps) {
           <Show
             when={events() !== null}
             fallback={
-              <p class="font-body text-text-muted text-ui-sm">
-                {eventsFailed() ? "Couldn't load your events. Refresh to try again." : "Loading…"}
-              </p>
+              <Show when={eventsFailed()} fallback={<PanelLoading />}>
+                <p class="font-body text-text-muted text-ui-sm">
+                  Couldn't load your events. Refresh to try again.
+                </p>
+              </Show>
             }
           >
             <EmptyState
@@ -1046,11 +1054,20 @@ export default function SeatingView(props: SeatingViewProps) {
             <Show
               when={chart()}
               fallback={
-                <p class="font-body text-text-muted text-ui-sm">
-                  {loadFailed()
-                    ? "Couldn't load the seating chart. Refresh to try again."
-                    : "Loading…"}
-                </p>
+                <Show
+                  when={loadFailed()}
+                  fallback={
+                    <LateIn>
+                      <SkeletonOutline>
+                        <p class="font-body text-ui-sm">24 of 60 guests seated</p>
+                      </SkeletonOutline>
+                    </LateIn>
+                  }
+                >
+                  <p class="font-body text-text-muted text-ui-sm">
+                    Couldn't load the seating chart. Refresh to try again.
+                  </p>
+                </Show>
               }
             >
               <p data-seating-part="summary" class="font-body text-text text-ui-sm" data-numeric>
@@ -1164,6 +1181,18 @@ export default function SeatingView(props: SeatingViewProps) {
           </Notice>
         </Show>
 
+        <Show when={!chart() && !loadFailed()}>
+          <div aria-busy="true">
+            <output class="sr-only">Loading…</output>
+            <LateIn>
+              <div class={CHART_COLUMNS}>
+                <Skeleton class="h-80" />
+                <PanelBlocks />
+              </div>
+            </LateIn>
+          </div>
+        </Show>
+
         <Show when={chart()}>
           {(current) => (
             <>
@@ -1256,7 +1285,7 @@ export default function SeatingView(props: SeatingViewProps) {
                 }}
               >
                 <DragDropSensors />
-                <div class="grid grid-cols-[minmax(0,1fr)] gap-6 @4xl/panel:grid-cols-[minmax(15rem,20rem)_minmax(0,1fr)]">
+                <div class={CHART_COLUMNS}>
                   <Place
                     id={NOT_SEATED}
                     title="Not seated"
