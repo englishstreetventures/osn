@@ -118,7 +118,7 @@ function harness() {
     };
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
     const res = await app.handle(
-      new Request(url, { headers: session === null ? {} : { cookie: session } }),
+      new Request(url.toString(), session === null ? {} : { headers: { cookie: session } }),
     );
     const requestId = new URL(res.headers.get("location")!).searchParams.get("request")!;
     return { requestId, binding: res.headers.get("set-cookie")!.split(";")[0]! };

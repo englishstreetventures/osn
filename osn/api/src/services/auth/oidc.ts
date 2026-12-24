@@ -147,12 +147,25 @@ export type AuthorizingAccount =
   | { state: "pending_deletion" }
   | { state: "live"; profiles: readonly AccountProfileApp[] };
 
-/** The user's answer to a consent screen. */
+/** What the sign-in page has to ask before one parked request is answered. */
+export interface AuthorizeNeeds {
+  /** Whether the person must choose a profile before anything is answered. */
+  chooseProfile: boolean;
+  /** The listed profiles an approval may name with no consent screen shown. */
+  readyProfileIds: readonly string[];
+}
+
+/** The person's answer to a parked request. */
 export interface DecisionInput {
   requestId: string;
   accountId: string;
   profileId: string;
   approved: boolean;
+  /**
+   * False when the approval came with no consent screen shown, which only a
+   * profile in `AuthorizeNeeds.readyProfileIds` may do. Absent means true.
+   */
+  consentShown?: boolean;
   /** Unix seconds — creation time of the session making the decision. */
   authTime: number;
   /** The binding cookie's value, or null when the browser sent none. */
@@ -286,6 +299,28 @@ function scopeCovers(granted: string, requested: string): boolean {
 
 function mergeScope(a: string, b: string): string {
   return [...new Set([...parseScope(a), ...parseScope(b)])].join(" ");
+}
+
+/**
+ * What the sign-in page must ask for `account` to answer `parked`. The context
+ * route sends it and `completeAuthorization` enforces its `readyProfileIds`.
+ */
+export function authorizeNeeds(
+  parked: Pick<PendingAuthorizeRequest, "scope" | "asksAccount" | "asksConsent">,
+  client: Pick<OidcClient, "isFirstParty">,
+  account: AuthorizingAccount | null,
+): AuthorizeNeeds {
+  if (account?.state !== "live") return { chooseProfile: false, readyProfileIds: [] };
+  const asksAccount = parked.asksAccount ?? true;
+  const asksConsent = parked.asksConsent ?? true;
+  const { profiles } = account;
+  const on = profiles.filter((profile) => profile.enabled !== null);
+  const covered = on.filter((profile) => scopeCovers(profile.enabled?.scope ?? "", parked.scope));
+  const ready = client.isFirstParty ? profiles : covered;
+  return {
+    chooseProfile: profiles.length > 1 && (asksAccount || asksConsent || on.length !== 1),
+    readyProfileIds: asksConsent ? [] : ready.map((profile) => profile.profileId),
+  };
 }
 
 const sha256Hex = (input: string): string => createHash("sha256").update(input).digest("hex");
@@ -1292,6 +1327,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
 
   const parkRequest = (
     request: ValidatedAuthorizeRequest,
+    prompts: Set<string>,
     requireAuthAfter: number | null,
   ): Effect.Effect<{ requestId: string; bindingSecret: string }, CoordinationError, never> =>
     Effect.gen(function* () {
@@ -1309,6 +1345,8 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
             codeChallenge: request.codeChallenge,
             maxAge: request.maxAge,
             requireAuthAfter,
+            asksAccount: prompts.has("select_account"),
+            asksConsent: prompts.has("consent"),
             bindingHash: sha256Hex(bindingSecret),
             expiresAt: now().add(AUTHORIZE_REQUEST_TTL).epochMilliseconds,
           },
@@ -1331,12 +1369,15 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
         reason: "login" | "select_account" | "consent" | "create",
         requireAuthAfter: number | null = null,
       ) =>
-        Effect.map(parkRequest(request, requireAuthAfter), ({ requestId, bindingSecret }) => ({
-          kind: "interaction" as const,
-          requestId,
-          reason,
-          bindingSecret,
-        }));
+        Effect.map(
+          parkRequest(request, prompts, requireAuthAfter),
+          ({ requestId, bindingSecret }) => ({
+            kind: "interaction" as const,
+            requestId,
+            reason,
+            bindingSecret,
+          }),
+        );
 
       if (prompts.has("create")) {
         return yield* interaction("create", nowSec);
@@ -1513,6 +1554,40 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
       parked.state,
     );
 
+  const deletionScheduled = () =>
+    new OidcError({
+      code: "access_denied",
+      description: "The account is scheduled for deletion",
+    });
+
+  const checkConsentNotNeeded = (
+    parked: PendingAuthorizeRequest,
+    input: DecisionInput,
+  ): Effect.Effect<
+    { client: OidcClient | null; isListed: boolean },
+    OidcError | DatabaseError,
+    Db
+  > =>
+    Effect.gen(function* () {
+      const client = yield* findClient(parked.clientId);
+      if (!client) return { client, isListed: false };
+      const account = yield* findAuthorizingAccount(input.accountId, client);
+      if (account.state === "pending_deletion") return yield* Effect.fail(deletionScheduled());
+      const isListed =
+        account.state === "live" &&
+        account.profiles.some((profile) => profile.profileId === input.profileId);
+      const { readyProfileIds } = authorizeNeeds(parked, client, account);
+      if (isListed && !readyProfileIds.includes(input.profileId)) {
+        return yield* Effect.fail(
+          new OidcError({
+            code: "consent_required",
+            description: "This app needs your consent first",
+          }),
+        );
+      }
+      return { client, isListed };
+    });
+
   const completeAuthorization = (
     input: DecisionInput,
   ): Effect.Effect<DecisionResult, OidcError | DatabaseError | CoordinationError, Db> =>
@@ -1536,13 +1611,12 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
         ? yield* findProfileByIdIncludingTombstoned(input.profileId)
         : null;
       if (named && named.accountId === input.accountId && named.accountDeletedAt != null) {
-        return yield* Effect.fail(
-          new OidcError({
-            code: "access_denied",
-            description: "The account is scheduled for deletion",
-          }),
-        );
+        return yield* Effect.fail(deletionScheduled());
       }
+
+      const consentShown = input.consentShown ?? true;
+      const unshown =
+        input.approved && !consentShown ? yield* checkConsentNotNeeded(parked, input) : null;
 
       yield* claimRequest(input.requestId);
 
@@ -1550,7 +1624,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
         return { redirectTo: refusalRedirect(parked), isNewLink: false, isFirstParty: false };
       }
 
-      const client = yield* findClient(parked.clientId);
+      const client = unshown ? unshown.client : yield* findClient(parked.clientId);
       if (!client) {
         return yield* Effect.fail(
           new OidcError({ code: "invalid_client", description: "Client is no longer available" }),
@@ -1562,6 +1636,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
       const profile = named;
       if (
         !profile ||
+        unshown?.isListed === false ||
         profile.accountId !== input.accountId ||
         (isMainProfileOnly(client) && !profile.isDefault)
       ) {
@@ -1569,7 +1644,10 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
       }
 
       const { isNewLink, code } = yield* Effect.gen(function* () {
-        const newLink = yield* enableApp(client, profile.id, parked.scope);
+        const newLink =
+          unshown === null || client.isFirstParty
+            ? yield* enableApp(client, profile.id, parked.scope)
+            : false;
         const issued = yield* createAuthorizationCode({
           clientId: client.clientId,
           accountId: input.accountId,
