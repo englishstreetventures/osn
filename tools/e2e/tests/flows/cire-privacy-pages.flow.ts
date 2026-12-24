@@ -3,8 +3,9 @@ import { resolve } from "node:path";
 
 import type { Locator, Page } from "@playwright/test";
 
-import { ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { CIRE_GIFT_LIST, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { inkRatio } from "../support/cire-buttons";
+import { countVisitsIn, hideFromScript, openCounting, withCode } from "../support/cire-visit-count";
 import { expect, type Flow, test } from "../support/fixtures";
 
 const PRIVACY = `${ORIGINS.cireLanding}/privacy`;
@@ -436,6 +437,85 @@ test("cire-privacy-pages", async ({ page, browser, flow }) => {
         await currentLink(noScript),
       );
     }
+    await context.close();
+  });
+
+  await flow.step("count a visit until the guest switches it off", async () => {
+    mkdirSync(SHOTS, { recursive: true });
+    const context = await browser.newContext();
+    const guest = await flow.newPage(context);
+    const log = await countVisitsIn(context);
+    const privacy = `${ORIGINS.cireInvites}/privacy`;
+    const banner = guest.getByRole("region", { name: "Privacy choices" });
+    const cookies = async () => (await context.cookies(privacy)).map((cookie) => cookie.name);
+
+    await openCounting(guest, privacy, log);
+    await expect(banner).toBeVisible();
+    await log.postsReach(1);
+    flow.check(
+      "a guest who has not answered is counted once",
+      "load with the token",
+      log.posts[0]!,
+    );
+    await hideFromScript(guest);
+    await log.postsReach(2);
+    flow.check("their load times follow when they leave", "hide with the token", log.posts[1]!);
+
+    for (const [opened, address] of [
+      ["the privacy notice", withCode("/privacy", "?")],
+      ["an invitation", withCode(`/cire/invite?slug=${CIRE_GIFT_LIST.slug}`, "&")],
+      [
+        "an invitation with the code inside its name",
+        `/cire/invite?slug=${CIRE_GIFT_LIST.slug}%26${withCode("", "&").slice(1)}`,
+      ],
+      ["the not-found page", withCode("/no-such-wedding", "&")],
+    ] as const) {
+      await openCounting(guest, `${ORIGINS.cireInvites}${address}`, log);
+      flow.check(`${opened} opened with a code loads no script`, 1, log.scripts);
+    }
+    await openCounting(guest, withCode(privacy, "?"), log);
+    await guest.locator("footer.site-footer").getByRole("link", { name: "Terms" }).click();
+    await expect(guest).toHaveURL(/\/terms\/?$/);
+    await expect(guest.locator("astro-island[ssr]")).toHaveCount(0, { timeout: 60_000 });
+    await expect(banner).toBeVisible();
+    flow.check("nor does the page after it", 1, log.scripts);
+
+    await openCounting(guest, privacy, log);
+    await log.postsReach(3);
+    await banner.getByRole("button", { name: "Choose" }).click();
+    const sheet = guest.getByRole("dialog", { name: "Your privacy choices" });
+    const count = sheet.getByRole("checkbox", { name: "Visit counts" });
+    await expect(count).toBeVisible();
+    flow.check("the sheet shows the visit count on", true, await count.isChecked());
+    await guest.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
+    for (const width of [390, 1280]) {
+      await guest.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await guest.screenshot({
+        path: resolve(SHOTS, `visit-counts-${width}.png`),
+        animations: "disabled",
+      });
+    }
+    await count.uncheck();
+    await sheet.getByRole("button", { name: "Save choices" }).click();
+    await expect(sheet).toBeHidden();
+    await hideFromScript(guest);
+    flow.check("switched off, the script in the page sends nothing more", 3, log.posts.length);
+    await expect.poll(async () => (await cookies()).includes("cire_visits_off")).toBe(true);
+
+    for (const path of ["/privacy", "/terms"]) {
+      await openCounting(guest, `${ORIGINS.cireInvites}${path}`, log);
+      flow.check(`the next page, ${path}, does not load the script`, 2, log.scripts);
+    }
+
+    await context.clearCookies({ name: "cire_consent" });
+    await openCounting(guest, privacy, log);
+    await expect(banner).toBeVisible();
+    flow.check("a refusal outlives the stored choice", 2, log.scripts);
+
+    await banner.getByRole("button", { name: "Accept all" }).click();
+    await log.postsReach(4);
+    flow.check("a guest who allows it again is counted", 3, log.scripts);
+    flow.check("and is not marked as off", false, (await cookies()).includes("cire_visits_off"));
     await context.close();
   });
 

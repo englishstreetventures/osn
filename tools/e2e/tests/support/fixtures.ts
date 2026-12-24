@@ -126,6 +126,12 @@ async function standInForTurnstile(ctx: BrowserContext, served: TurnstileLog): P
   });
 }
 
+async function blockCloudflareAnalytics(ctx: BrowserContext): Promise<void> {
+  for (const host of ["static.cloudflareinsights.com", "cloudflareinsights.com"]) {
+    await ctx.route(`https://${host}/**`, (route) => route.abort());
+  }
+}
+
 interface TurnstileLog {
   script: number;
   frame: number;
@@ -220,6 +226,7 @@ export const test = base.extend<{ flow: Flow; envelope: boolean; turnstile: bool
         csp.push({ url: message.page()?.url() || message.location().url, text });
       });
       await standInForCireHub(ctx, hub);
+      await blockCloudflareAnalytics(ctx);
       if (standIn) await standInForTurnstile(ctx, turnstile);
     };
 

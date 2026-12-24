@@ -44,6 +44,16 @@ describe("baseEnv", () => {
   });
 });
 
+describe("the visit count", () => {
+  test("has no token in any app, whatever the shell holds", () => {
+    const env = baseEnv({ PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN: "real-token" }, 0);
+    expect(env["PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN"]).toBe("");
+    for (const spec of appSpecs()) {
+      expect(spec.env, spec.name).not.toHaveProperty("PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN");
+    }
+  });
+});
+
 describe("appSpecs in Stripe test mode", () => {
   const secretKey = ["sk", "test", "4eC39HqLyjWDarjtT1zdp7dc"].join("_");
   const webhookSecret = ["whsec", "listenSessionValue"].join("_");

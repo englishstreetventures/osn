@@ -80,7 +80,7 @@ export interface ChildEnv {
   [name: string]: string;
 }
 
-/** Variables every child gets: the shared clock and no CAPTCHA. */
+/** Variables every child gets: the shared clock, no CAPTCHA and no visit count. */
 export function baseEnv(
   shell: Readonly<Record<string, string | undefined>>,
   realStart: number,
@@ -102,6 +102,7 @@ export function baseEnv(
     TURNSTILE_SECRET_KEY: "",
     VITE_TURNSTILE_SITEKEY: "",
     PUBLIC_TURNSTILE_SITEKEY: "",
+    PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN: "",
   };
 }
 
