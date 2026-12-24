@@ -106,7 +106,7 @@ export interface SkeletonOutlineProps {
  * the children bring their own layout, as the loaded content's wrapper has it.
  *
  * It builds the runs with `document` as it renders, so it renders in a browser
- * only: in a `client:only` island, as the host's are, never in a server
+ * only: in a `client:only` island, as both portals' are, never in a server
  * render, a hydrating island's included.
  */
 export default function SkeletonOutline(props: SkeletonOutlineProps) {

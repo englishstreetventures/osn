@@ -1,5 +1,6 @@
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
+import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
 import { createEffect, createMemo, createSignal, flush, onSettled, Show, untrack } from "solid-js";
 
@@ -276,16 +277,19 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
           keyed
           when={selectedEnquiry()?.id ?? null}
           fallback={
-            <p class="border-border bg-surface/10 text-text-muted text-ui-sm hidden rounded-sm border border-dashed px-4 py-6 italic @3xl/enquiries:block">
-              Pick an enquiry to read the conversation and reply.
-            </p>
+            <div class="hidden @3xl/enquiries:block">
+              <EmptyState
+                title="Pick an enquiry"
+                description="The conversation opens here, with the box to reply in."
+              />
+            </div>
           }
         >
           {(enquiryId) => (
             <EnquiryThread
               enquiry={selectedEnquiry()!}
               messages={messagesFor(enquiryId)}
-              loading={messagesLoading()}
+              loading={messagesLoading() || messages()?.enquiryId !== enquiryId}
               error={messagesError() ? enquiryErrorMessage(messagesError()) : null}
               ownProfileId={activeProfileId() ?? ""}
               currency={props.currency}

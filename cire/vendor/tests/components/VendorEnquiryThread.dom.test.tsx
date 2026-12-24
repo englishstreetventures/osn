@@ -308,12 +308,13 @@ describe("VendorEnquiryThread", () => {
       expect(amount).toHaveAccessibleDescription(/quote_changed/);
     });
 
-    it("shows an empty thread loading while it is read again, and stops when it lands", async () => {
+    it("keeps an empty thread's line while it is read again, and says so until it lands", async () => {
       const { land } = await quoteUnder(read());
       expect(await screen.findByText("Loading messages…")).toBeInTheDocument();
+      expect(screen.getByText("Your reply will start the thread.")).toBeInTheDocument();
       land(read());
-      expect(await screen.findByText("Your reply will start the thread.")).toBeInTheDocument();
-      expect(screen.queryByText("Loading messages…")).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByText("Loading messages…")).toBeNull());
+      expect(screen.getByText("Your reply will start the thread.")).toBeInTheDocument();
     });
   });
 

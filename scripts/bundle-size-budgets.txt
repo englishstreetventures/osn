@@ -336,7 +336,10 @@ cire/invites   worker  238914 15900   # measured shared 239314, atelier 14454, g
 # groups, the filter by person, the months ahead and a task's details beside the list, less the buckets, the drag
 # handles, the assign popover and the notes popover. It adds no dependency. Measured against main at 9eba92a49.
 # The threshold is the measured total on main at 3a936ac5d, which takes in 487 B main had gained since the line above.
-cire/host      static  730506   # measured 730506
+# cire/host is then raised by 1663 B (englishstreetventures/osn#3126, 2026-12-25). That branch adds 282 B of it: an
+# enquiry's messages drawn hollow while they are read. Its base, main at df20a1197, measured 731887 B on this machine,
+# 1381 B over the line above. The threshold is the measured total.
+cire/host      static  732169   # measured 732169
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -386,7 +389,11 @@ cire/host      static  730506   # measured 730506
 # cire/vendor is then raised by 1139 B for the same details (englishstreetventures/osn#3024, 2026-12-24): the box on
 # an enquiry, the line in the inbox row, and the module that words them. It adds no dependency. Its base, main at
 # 152100791, measured the line above on this machine. The threshold is the measured total.
-cire/vendor    static  219976   # measured 219976
+# cire/vendor is then raised by 310 B (englishstreetventures/osn#3126, 2026-12-25). That branch adds 1879 B: the hollow
+# messages, with SkeletonOutline's script and classes, which this portal did not draw before. It adds no dependency.
+# Its base, main at df20a1197, measured 218407 B on this machine, 1569 B under the line above. The threshold is the
+# measured total.
+cire/vendor    static  220286   # measured 220286
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.

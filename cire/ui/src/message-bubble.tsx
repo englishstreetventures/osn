@@ -58,6 +58,12 @@ export const MESSAGE_RING =
 
 const ROW = `base:flex base:max-w-3/4 base:flex-col base:rounded-ui-lg ${MESSAGE_RING}`;
 
+/** The row a message stands in: its side, and its gap from the one above. The thread's hollow ones wear it too. */
+export const messageRowClass = (from: MessageThreadItem["from"], spacing: MessageSpacing) =>
+  `${ROW} ${SIDE[from]} ${SPACING[spacing]}`;
+/** The fill behind a message's words, for the thread's hollow ones too. */
+export const messageFillClass = (from: MessageThreadItem["from"]) => `${FILL_BASE} ${FILL[from]}`;
+
 /** What a screen reader hears before the words: who, when, and whether it has gone. */
 export function spokenPrefix(message: MessageThreadItem): string {
   const time = clockTime(message.sentAt);
@@ -129,7 +135,7 @@ export default function MessageBubble(props: MessageBubbleProps): JSX.Element {
       aria-labelledby={`${who} ${words}`}
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a roving tab stop over the thread's messages: exactly one row is in the tab order, and the arrow keys move between them, so a keyboard reaches each message's time and menu without a tab stop per message.
       tabindex={props.current ? 0 : -1}
-      class={`${ROW} ${SIDE[props.message.from]} ${SPACING[props.spacing]}`}
+      class={messageRowClass(props.message.from, props.spacing)}
     >
       <Show when={props.name}>
         {(name) => (
@@ -146,7 +152,7 @@ export default function MessageBubble(props: MessageBubbleProps): JSX.Element {
       <span id={who} class="base:sr-only">
         {spokenPrefix(props.message)}
       </span>
-      <div id={words} data-message-fill class={`${FILL_BASE} ${FILL[props.message.from]}`}>
+      <div id={words} data-message-fill class={messageFillClass(props.message.from)}>
         {props.message.body}
       </div>
       <Reveal when={props.revealed && line() !== ""}>

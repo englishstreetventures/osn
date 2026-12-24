@@ -6,17 +6,15 @@
 @import "tailwindcss";
 @import "@shared/toast/toast.css";
 @import "@shared/design-tokens/tokens.css";
+@import "@cire/ui/late-in.css";
 
 /* `@cire/ui` lives outside this package, so Tailwind has to be told where to
  * look for its classes. The line goes HERE and not in `@shared/design-tokens`:
  * a shared file pointing at a product package inverts the layering and would
  * scan cire's classes into every musubi, pulse, lab and metrics build. */
 @source "../../../ui/src";
-/* No vendor view draws the hollow loading rows yet. A page that draws
-   `SkeletonOutline` needs this line gone. */
-@source not "../../../ui/src/skeleton-outline.tsx";
-/* Nor the orb: no page here draws it. A page that draws `Orb` needs this
-   line gone. */
+/* The orb stays out of the scan: no page here draws it. A page that draws
+   `Orb` needs this line gone. */
 @source not "../../../../shared/ui/src/ui/orb.tsx";
 /* Nor the shared `Dialog`: no page here draws it (cire's dialogs are `Modal`).
    A page that draws `Dialog` needs this line gone. */

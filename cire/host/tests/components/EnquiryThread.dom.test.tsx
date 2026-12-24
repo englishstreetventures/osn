@@ -395,7 +395,7 @@ describe("EnquiryThread", () => {
     expect(screen.queryByRole("button", { name: /add to budget/i })).not.toBeInTheDocument();
   });
 
-  it("shows a loading line when loading is true", () => {
+  it("tells a screen reader the messages are loading", () => {
     render(() => <EnquiryThread {...base} messages={[]} loading={true} />);
     expect(screen.getByText(/loading/i)).toBeInTheDocument();
   });
