@@ -136,3 +136,13 @@ export async function workerPurchase(
   };
   return { status: answer.status ?? "none", acknowledgedStatus: answer.acknowledgedStatus ?? null };
 }
+
+/** What the Worker sells a product for now, in its currency's smallest unit. */
+export async function productPrice(productId: string): Promise<number> {
+  const { products = [] } = (await post("/products", [])) as Answer & {
+    readonly products?: ReadonlyArray<{ productId: string; unitAmount: number | null }>;
+  };
+  const amount = products.find((product) => product.productId === productId)?.unitAmount;
+  if (typeof amount !== "number") throw new Error(`billing sells no ${productId}`);
+  return amount;
+}

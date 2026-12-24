@@ -904,7 +904,7 @@ async function holdSessionUntilWeddingsRefused(page: Page): Promise<() => Promis
 /**
  * Signs `page`'s context in to the cire organiser portal as the dev profile,
  * which owns every `CIRE_ORGANISER` wedding, and leaves the page on the
- * portal's wedding list.
+ * portal's wedding list, or at `landsAt`.
  *
  * osn-api's `/dev/login` mints the OSN session, since no passkey can be enrolled
  * for an account a seed wrote. Everything after it is the real sign-in: the
@@ -916,7 +916,8 @@ async function holdSessionUntilWeddingsRefused(page: Page): Promise<() => Promis
  * (`/?name=…`), the page first opens that address signed out, as a link from
  * elsewhere would, and the sign-in starts from the `/login/?returnTo=` the
  * portal sends it to. It checks that `returnTo` is that address; the callback
- * lands on it, and the portal leaves it for the wedding list.
+ * lands on it, and the portal leaves it for the wedding list, or for `landsAt`
+ * where that address opens something else.
  *
  * With `"login-page"`, the page already sits on the portal's `/login/`, as
  * `declineCireHostSignIn` leaves it, and the sign-in starts there with no
@@ -929,9 +930,9 @@ async function holdSessionUntilWeddingsRefused(page: Page): Promise<() => Promis
 export async function signInToCireHost(
   flow: Flow,
   page: Page,
-  from?: { readonly arriveAt: string } | "login-page",
+  from?: { readonly arriveAt: string; readonly landsAt?: string } | "login-page",
 ): Promise<void> {
-  const arriveAt = typeof from === "object" ? from.arriveAt : undefined;
+  const { arriveAt, landsAt = "/#/weddings" } = typeof from === "object" ? from : {};
   const authorizePages: string[] = [];
   page.on("framenavigated", (frame) => {
     if (frame === page.mainFrame() && frame.url().startsWith(`${ORIGINS.musubi}/authorize`)) {
@@ -964,7 +965,7 @@ export async function signInToCireHost(
       carried = new URL(page.url()).searchParams.get("returnTo");
     }
     await page.getByRole("button", { name: "Continue with musubi" }).click();
-    await expect(page).toHaveURL(`${ORIGINS.cireHost}/#/weddings`);
+    await expect(page).toHaveURL(`${ORIGINS.cireHost}${landsAt}`);
     return carried;
   });
   if (arriveAt !== undefined) {
