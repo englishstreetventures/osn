@@ -669,6 +669,27 @@ describe("each kind replays its live call on the rows restored to before it", ()
     expect(await readList(bucket, HOLDS_LIST_KEY)).toEqual([]);
   });
 
+  it.each([
+    ["wedding_deleted", deleted, false],
+    ["wedding_deleted", deleted, true],
+    ["wedding_restored", restored, false],
+    ["wedding_restored", restored, true],
+  ] as const)(
+    "%s goes to the operator when the stored deletion time names no moment",
+    async (kind, record, dryRun) => {
+      const db = makeDb();
+      wedding(db, "w_bad", seconds(SINCE_MS - DAY), P);
+      seat(db, "w_bad", P, "owner");
+      db.run(sql`UPDATE weddings SET deleted_at = 'not a time' WHERE id = 'w_bad'`);
+      const { bucket } = await bucketWith([record("w_bad", P, at(30))]);
+      const result = await replay(db, bucket, { dryRun });
+      expect(tally(result.counts)).toEqual({ [kind]: { needs_operator: 1 } });
+      expect(
+        db.all(sql`SELECT deleted_at AS at, deleted_by_osn_profile_id AS actor FROM weddings`),
+      ).toEqual([{ at: "not a time", actor: P }]);
+    },
+  );
+
   const unsubscribed = async (db: TestDb, weddingId: string, guestId: string, address: string) =>
     db
       .insert(emailSuppressions)
@@ -3558,7 +3579,7 @@ describe("what leaves the process", () => {
     const cases = [
       {
         step: "wedding",
-        pattern: /^select "deleted_at" from "weddings"/,
+        pattern: /^select "deleted_at".* from "weddings"/,
         records: [deleted("w_fail", P, at(10))],
       },
       {
@@ -3656,6 +3677,29 @@ describe("what leaves the process", () => {
       expect(JSON.stringify(error)).not.toMatch(ids);
       expect(String(error)).not.toMatch(ids);
     }
+  });
+
+  it("a replaced code is replaced again for a household whose creation time names no moment", async () => {
+    const db = makeDb();
+    await seedGuest(db, "w_code", "gst_code", "code@example.test", "guest");
+    db.run(sql`UPDATE families SET created_at = 'not a time' WHERE id = 'fam_gst_code'`);
+    const codeOf = () =>
+      db.all<{ code: string }>(
+        sql`SELECT public_id AS code FROM families WHERE id = 'fam_gst_code'`,
+      )[0]!.code;
+    const before = codeOf();
+    const { bucket } = await bucketWith([
+      {
+        v: 1,
+        kind: "household_code_replaced",
+        at: at(10),
+        weddingId: "w_code",
+        familyId: "fam_gst_code",
+      },
+    ]);
+    const result = await replay(db, bucket);
+    expect(tally(result.counts)).toEqual({ household_code_replaced: { applied: 1 } });
+    expect(codeOf()).not.toBe(before);
   });
 
   it("counts every record of a guest whose newest alone is read", async () => {

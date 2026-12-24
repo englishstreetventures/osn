@@ -214,7 +214,8 @@ export const CIRE_REPLAY_BUDGET_FLOOR = Math.max(
  *   statement charged to the live call that ends them.
  * - `refused`: a wedding's delete or restore, or a guest's removal, the
  *   restored rows refuse.
- * - `raced`: the wedding's row changed between the replay's read and write.
+ * - `raced`: the wedding's row changed between the replay's read and write, or
+ *   its deletion time is no moment.
  * - `household_missing`: a household whose code was replaced that its wedding
  *   does not have on the restored rows, which may hold the same people, and
  *   the old code, under another id.
@@ -824,7 +825,10 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
     const db = yield* DbService;
     const [row] = yield* weddingQuery(() =>
       db
-        .select({ deletedAt: weddings.deletedAt })
+        .select({
+          deletedAt: weddings.deletedAt,
+          stored: sql<number | null>`${weddings.deletedAt}`.mapWith(Number),
+        })
         .from(weddings)
         .where(eq(weddings.id, weddingId))
         .all(),
@@ -840,6 +844,8 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
       deletedBy: null,
     };
 
+    const unreadable = row.stored !== start.deletedAtS;
+
     const judged: Array<{ readonly refused: boolean; readonly moves: boolean }> = [];
     let end = start;
     for (const { record } of subject.records) {
@@ -848,8 +854,8 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
       judged.push({ refused, moves: next !== from });
       end = next;
     }
-    const changed = step.dryRun || end.deletedAtS !== start.deletedAtS;
-    let raced = false;
+    const changed = !unreadable && (step.dryRun || end.deletedAtS !== start.deletedAtS);
+    let raced = unreadable;
     if (!step.dryRun) {
       const placedAt = Temporal.Instant.fromEpochMilliseconds(yield* Clock.currentTimeMillis);
       const update = changed
@@ -874,14 +880,14 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
           holdWeddingsStatement(db, [weddingId], step.sinceMs, placedAt),
         ]),
       );
-      raced = changed && (results[0] as ReadonlyArray<unknown>).length === 0;
+      raced = unreadable || (changed && (results[0] as ReadonlyArray<unknown>).length === 0);
       yield* countPlaced(rowsChanged(results.at(-1)));
     }
 
     subject.records.forEach(({ key, record }, index) => {
       const { refused, moves } = judged[index]!;
       step.record(
-        refused
+        refused && !unreadable
           ? operatorCase(key, record.kind, "refused", "refused")
           : raced
             ? operatorCase(key, record.kind, "needs_operator", "raced")
