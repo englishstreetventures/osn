@@ -59,7 +59,7 @@ vi.mock("@shared/toast", async () => {
 vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
 
 import type { OnboardingStep } from "../../../src/components/setup/setup-pages";
-import { openedOverSetup, setupBelow } from "../../../src/lib/entry-state";
+import { openedOverSetup, setupBelow, setupDepth } from "../../../src/lib/entry-state";
 import { BOTH_PLANS, FakeApi, held, inSetup, json, wedding } from "../../test-support/setup-api";
 import {
   button,
@@ -134,6 +134,8 @@ async function atOverview() {
   expect(document.title).toBe(TITLE);
   expect(document.activeElement).toBe(await overview());
 }
+
+const frame = () => new Promise(requestAnimationFrame);
 
 const stepped = () =>
   new Promise((resolve) => {
@@ -941,6 +943,24 @@ describe("Back around the wave", () => {
     await byKeyboard("Account menu", /Security/);
     await waitFor(() => expect(hash()).toBe("#/security"));
     expect(history.state).toBeNull();
+  });
+
+  it("goes past setup at once when the portal was reloaded mid-wave, from three pages in", async () => {
+    await fromTheList("country", "Where are you based?");
+    await press("Skip for now");
+    await question("When is it?");
+    await undecided();
+    void holdGilded(0.3);
+    await press(GO);
+    await midWave();
+    expect(hash()).toBe("#/w/wed_a/setup/size");
+    cleanup();
+    await frame();
+    expect([hash(), setupDepth()]).toEqual(["#/w/wed_a/setup/size", 2]);
+    reloadPortal();
+    await overview();
+    await waitFor(() => expect(hash()).toBe("#/w/wed_a"));
+    await toTheList();
   });
 
   it("then Forward before the gold has gone, from three pages in, ends at the dashboard", async () => {

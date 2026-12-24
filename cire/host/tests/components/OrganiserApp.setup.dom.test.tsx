@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { signedInMock } = await import("../test-support/setup-api");
@@ -152,10 +152,24 @@ describe("opening a wedding in setup", () => {
     fireEvent.click(await screen.findByRole("radio", { name: "We haven’t decided" }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await question("How big, and how much?");
-    const beneath = await dashboard();
+    expect(screen.queryByTestId("dashboard")).toBeNull();
+    const beneath = await screen.findByTestId("dashboard", {}, { timeout: 4_000 });
     fireEvent.click(await screen.findByRole("button", { name: "Skip for now" }));
     await setupHasHidden(SEALED_MS);
     expect(screen.getByTestId("dashboard")).toBe(beneath);
+  });
+
+  it("mounts no dashboard for a last page they went back from at once", async () => {
+    openPortal("/#/w/wed_a/setup/month", { weddings: [inSetup("month")] });
+    fireEvent.click(await screen.findByRole("radio", { name: "We haven’t decided" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await question("How big, and how much?");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("When is it?");
+    expect(screen.queryByTestId("dashboard")).toBeNull();
   });
 });
 

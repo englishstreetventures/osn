@@ -25,6 +25,7 @@ import {
   holdReturn,
   openedOverSetup,
   setupBelow,
+  setupDepth,
   stateFor,
 } from "../../lib/entry-state";
 import { readNamePrefill } from "../../lib/name-prefill";
@@ -32,6 +33,7 @@ import { createSharedSignal } from "../../lib/shared-signal";
 import type { PaidTier } from "../../lib/tiers";
 import {
   forgetSetupCheckout,
+  keyOf,
   readUpgradeReturn,
   rememberSaid,
   setupCheckout,
@@ -94,8 +96,6 @@ export function warmSetupAt(at: DashboardRoute): void {
 export function warmSetupIn(weddings: readonly WeddingSummary[]): void {
   if (weddings.some((one) => setupPageOf(one) !== undefined)) warmSetup();
 }
-
-const keyOf = ({ weddingId, purchaseId }: UpgradeReturn) => `${weddingId}:${purchaseId ?? ""}`;
 
 function SetupNotLoaded(props: { onShown: () => void }) {
   onSettled(() => {
@@ -191,7 +191,9 @@ export function createSetupHost(host: SetupHost) {
     const wedding = list.find((one) => one.id === weddingId);
     if (weddingId !== null && !wedding) return;
     if (wedding && setupPageOf(wedding) === undefined) {
-      host.setRoute(overviewRoute(wedding.id), "replace");
+      const depth = leaving === null ? setupDepth() : 0;
+      if (depth > 0) exit(wedding.id, depth);
+      else host.setRoute(overviewRoute(wedding.id), "replace");
       endReceipt();
       return;
     }

@@ -25,6 +25,7 @@ import {
   type UpgradeReturn,
 } from "../../lib/upgrade-return";
 import type { WeddingSummary } from "../../lib/wedding-summary";
+import { whenIdle } from "../../lib/when-idle";
 import { holdPage } from "./hold-page";
 import type { LastWave } from "./last-wave";
 import type { Envelope } from "./scene/beat";
@@ -47,6 +48,7 @@ import {
 const PLANS_WAIT_MS = 3_000;
 const PLAN_READS = 2;
 const FINISH_WAIT_MS = 15_000;
+const PAGE_MOVE_MS = 700;
 const WAVE_WAIT_MS = 1_500;
 
 interface Seat {
@@ -891,8 +893,17 @@ export function createSetupSession(
   );
   createEffect(isLast, (onLast) => {
     if (!onLast) return;
-    props.mountBeneath();
-    void wave.load();
+    let callOff = () => {};
+    const timer = setTimeout(() => {
+      callOff = whenIdle(() => {
+        props.mountBeneath();
+        void wave.load();
+      });
+    }, PAGE_MOVE_MS);
+    return () => {
+      clearTimeout(timer);
+      callOff();
+    };
   });
   createEffect(
     () => (receipt && visit().page === "plan" ? planAnswer()?.kind : undefined),

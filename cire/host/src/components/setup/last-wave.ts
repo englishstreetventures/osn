@@ -1,6 +1,7 @@
 import type { GildedWave } from "@cire/waves/gilded";
 
 import { loadGilded } from "../../lib/gilded-loader";
+import { whenIdle } from "../../lib/when-idle";
 
 /** What setup does as its wave runs. */
 export interface WaveEvents {
@@ -26,15 +27,6 @@ export interface LastWave {
   run: (events: WaveEvents) => boolean;
   /** Ends it where it stands, calling nothing. */
   destroy: () => void;
-}
-
-function whenIdle(work: () => void): () => void {
-  if (typeof requestIdleCallback === "function") {
-    const id = requestIdleCallback(work, { timeout: 2000 });
-    return () => cancelIdleCallback(id);
-  }
-  const id = setTimeout(work, 200);
-  return () => clearTimeout(id);
 }
 
 /** The wave over `frame`, which is asked for once its code has been read. */

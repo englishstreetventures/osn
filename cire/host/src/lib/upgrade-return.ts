@@ -32,7 +32,9 @@ export function setupCheckout(): string | null {
   }
 }
 
-const keyOf = ({ weddingId, purchaseId }: UpgradeReturn) => `${weddingId}:${purchaseId ?? ""}`;
+/** What tells one return from another. */
+export const keyOf = ({ weddingId, purchaseId }: UpgradeReturn) =>
+  `${weddingId}:${purchaseId ?? ""}`;
 
 function saidInThisTab(): string[] {
   const kept: unknown = JSON.parse(window.sessionStorage.getItem(SAID_KEY) ?? "[]");
