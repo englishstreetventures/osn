@@ -580,6 +580,95 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
   });
 });
 
+describe("a save naming one half of the deadline while another save moves it", () => {
+  const SYDNEY = { rsvpDeadline: "2027-02-20", rsvpDeadlineTimezone: "Australia/Sydney" };
+
+  function movedMeanwhile(
+    db: TestDb,
+    to: { rsvpDeadline: string | null; rsvpDeadlineTimezone: string | null },
+  ) {
+    db.update(weddings).set(SYDNEY).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID)).run();
+    beforeStatement(db, /^update "weddings"/i, () => {
+      db.update(weddings).set(to).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID)).run();
+    });
+  }
+
+  const pairOf = (db: TestDb) => {
+    const { rsvpDeadline, rsvpDeadlineTimezone } = getWedding(db);
+    return { rsvpDeadline, rsvpDeadlineTimezone };
+  };
+
+  it("stores no zone once the date is cleared", async () => {
+    const { app, db } = buildApp();
+    movedMeanwhile(db, { rsvpDeadline: null, rsvpDeadlineTimezone: null });
+    const res = await req(app, "PUT", SETTINGS_PATH, OWNER, {
+      rsvpDeadlineTimezone: "Europe/London",
+    });
+    expect(res.status).toBe(200);
+    expect(pairOf(db)).toEqual({ rsvpDeadline: null, rsvpDeadlineTimezone: null });
+  });
+
+  it("sets the zone against the date the other save stored", async () => {
+    const { app, db } = buildApp();
+    movedMeanwhile(db, { rsvpDeadline: "2027-03-01", rsvpDeadlineTimezone: "Asia/Kolkata" });
+    const res = await req(app, "PUT", SETTINGS_PATH, OWNER, {
+      rsvpDeadlineTimezone: "Europe/London",
+    });
+    expect(res.status).toBe(200);
+    expect(pairOf(db)).toEqual({
+      rsvpDeadline: "2027-03-01",
+      rsvpDeadlineTimezone: "Europe/London",
+    });
+  });
+
+  it("holds a date to the zone the other save stored, and refuses one past there", async () => {
+    const { app, db } = buildApp();
+    const day = (zone: string) => Temporal.Now.zonedDateTimeISO(zone).toPlainDate();
+    const west = day("Etc/GMT+12");
+    expect(Temporal.PlainDate.compare(west, day("Pacific/Kiritimati"))).toBe(-1);
+    db.update(weddings)
+      .set({ rsvpDeadline: "2099-01-01", rsvpDeadlineTimezone: "Etc/GMT+12" })
+      .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
+      .run();
+    const now = { rsvpDeadline: "2099-01-01", rsvpDeadlineTimezone: "Pacific/Kiritimati" };
+    beforeStatement(db, /^update "weddings"/i, () => {
+      db.update(weddings).set(now).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID)).run();
+    });
+
+    const res = await req(app, "PUT", SETTINGS_PATH, OWNER, { rsvpDeadline: west.toString() });
+
+    expect(res.status).toBe(400);
+    expect(pairOf(db)).toEqual(now);
+  });
+
+  it("gives up without writing when the deadline moves again under the second try", async () => {
+    const { app, db } = buildApp();
+    db.update(weddings).set(SYDNEY).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID)).run();
+    const moves = ["2027-03-01", "2027-04-01"];
+    const client = db.$client;
+    const query = client.query.bind(client);
+    Object.defineProperty(client, "query", {
+      configurable: true,
+      value: (text: string) => {
+        if (/^update "weddings"/i.test(text)) {
+          client
+            .prepare("update weddings set rsvp_deadline = ? where id = ?")
+            .run(moves.shift() ?? null, BOOTSTRAP_WEDDING_ID);
+        }
+        return query(text);
+      },
+    });
+
+    const res = await req(app, "PUT", SETTINGS_PATH, OWNER, {
+      rsvpDeadlineTimezone: "Europe/London",
+    });
+
+    expect(res.status).toBe(500);
+    expect(moves).toEqual([]);
+    expect(pairOf(db)).toEqual({ ...SYDNEY, rsvpDeadline: "2027-04-01" });
+  });
+});
+
 describe("the wedding's currency while money gifts are on", () => {
   function cashGiftsOn(db: TestDb, settles: string | null) {
     const now = Temporal.Now.instant();
