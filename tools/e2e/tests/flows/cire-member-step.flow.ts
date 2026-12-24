@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { Request, Route } from "@playwright/test";
 
 import { CIRE_HOUSEHOLD, CIRE_RSVP_CLOSED_ISO, DB_FILES, ORIGINS } from "../../src/config";
-import { expect, mailFor, onSuiteClock, queryOne, test } from "../support/fixtures";
+import { expect, mailFor, onSuiteClock, queryOne, suiteNow, test } from "../support/fixtures";
 
 const RECEPTION_ID = "9f7a2c14-1b3d-4e5f-8a01-000000000004";
 const EMAIL_COMING = "Saved. You should get an email in the next 10 minutes.";
@@ -540,6 +540,10 @@ test("cire-member-step", async ({ page, context, flow }) => {
     "the stop link deletes the address and keeps one opt-out for the seat",
     "none, 1 unsubscribed",
     `${storedAddress()}, ${stopped?.n ?? 0} ${stopped?.reason ?? "none"}`,
+  );
+
+  await flow.step("the second of the opt-out passes, so a request to confirm is newer", () =>
+    expect.poll(() => Math.floor(suiteNow() / 1000)).toBeGreaterThan(stopped?.at ?? Infinity),
   );
 
   const askedAgain = await flow.step(
