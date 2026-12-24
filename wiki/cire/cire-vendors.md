@@ -13,15 +13,15 @@ last-reviewed: 2026-12-25
 ---
 # Vendors — directory, CRM, and email-verification claim
 
-> **Tier gate:** the Vendor CRM routes (`/api/organiser/weddings/:weddingId/vendors/*`), the Directory browse/add routes (`/api/organiser/weddings/:weddingId/directory/*`) and the couple's enquiry routes (`/api/organiser/weddings/:weddingId/enquiries/*`) all require the wedding to be on the **Crimson** plan tier (`weddingTier(db, "crimson")`). Requests from a wedding below it receive `402 { "error": "payment_required", "tier": "crimson" }`. The gate sits after the role check — see [[cire-entitlements]]. A host can buy Crimson from the portal, at an upgrade-from-Gold price when the wedding is on Gold; see [[cire-upgrades]].
+> **Tier gate:** every plan can browse the directory (`GET /api/organiser/weddings/:weddingId/directory`, and a listing's `availability` and `reach`) and write to vendors (`/api/organiser/weddings/:weddingId/enquiries/*`). The couple's own vendor list is part of the **Crimson** plan tier (`weddingTier(db, "crimson")`): the Vendor CRM routes (`…/vendors/*`), adding a listing to it (`POST …/directory/:directoryVendorId/add`), putting an enquiry's quote in the budget (`POST …/enquiries/:id/add-to-budget`) and naming a vendor on a budget line. Requests to those from a wedding below it receive `402 { "error": "payment_required", "tier": "crimson" }`. The gate sits after the role check — see [[cire-entitlements]]. A host can buy Crimson from the portal, at an upgrade-from-Gold price when the wedding is on Gold; see [[cire-upgrades]]. What holds enquiries on every plan is a daily limit: [[#How many enquiries a wedding may send]].
 
 The Vendors slice introduces a **three-tier principal model** (guests / organisers / vendors), a wedding-scoped **Vendor CRM** for organisers, a global **directory** of vendor profiles, and an **email-verification claim flow** that lets a vendor bind their directory listing to their OSN org. It landed in two slices — the backend foundation, CRM and claim backend first, then the `vendor.cireweddings.com` portal app (`cire/vendor`) with its CORS allowlist entry and deploy job. **Both are in**: `cire/vendor` builds in `.github/workflows/production-release.yml`'s `sites` job (dev: `deploy.yml`), and `vendor.cireweddings.com` sits in cire-api's `WEB_ORIGIN` allowlist. The portal is `worker` in `shared/infra/src/production-sites.ts`: the cire stack deploys it to the `cire-vendor` Worker, which holds `vendor.cireweddings.com` since release 42329249886 (2026-11-07) moved the domain off the `cire-vendor` Pages project ([[infrastructure-as-code#Production sites]], [[production-deploy#5.7 Rolling a site back 🔑]]).
 
 ---
 
-## Database — five tables
+## Database — six tables
 
-The schema lives in [`cire/db/src/schema.ts`](../../cire/db/src/schema.ts).
+The schema lives in [`cire/db/src/schema.ts`](../../cire/db/src/schema.ts). The enquiries' own table, `vendor_enquiries`, is in [[cire#Vendor enquiries (S4)]].
 
 ### `directory_vendors`
 
@@ -37,7 +37,7 @@ Global directory of vendors. One row per vendor business (not per wedding). A ve
 | `website`, `instagram`, `location_text` | Optional public details |
 | `price_band`, `price_min_minor`, `price_max_minor` | Optional price guide |
 | `listed` | `'draft'` (seeded, not browsable) or `'live'`; defaults to `'draft'` |
-| `lead_forward_email` | A second address a new enquiry to an unclaimed listing is copied to. Nothing in cire-api or the portal writes it — `UpsertListingBody` has no such field — so it is null unless set by hand (englishstreetventures/osn#1622) |
+| `lead_forward_email` | Where a new enquiry to an unclaimed listing goes when the listing has no `email`. Nothing in cire-api or the portal writes it — `UpsertListingBody` has no such field — so it is null unless set by hand (englishstreetventures/osn#1622) |
 | `claimed_by_profile_id` | The OSN profile that claimed the listing. It records who claimed and decides nothing else: whether an enquiry opens a chat, and who may reply in it, go by `owner_org_id` ([[#Enquiry conversations]]). Null until an operator confirms the claim; only that confirm writes it, so a listing the vendor creates in the portal never has one. Deleting the claimant's Musubi account clears it |
 | `review_org_id`, `review_profile_id`, `review_requested_at` | A redeemed claim waiting for an operator: the org and profile that redeemed it, and when. Null when no claim waits. `review_org_id` is unique (`directory_vendors_review_org_uniq`), so an org holds at most one pending claim |
 | `created_at`, `updated_at` | Timestamps (second precision) |
@@ -81,6 +81,19 @@ Claim tokens. Minting one records the target email and the SHA-256 hash of a 256
 | `created_at` | Timestamp |
 | `expires_at` | 7 days after minting, or 1970-01-01T00:00:00Z once an organiser has changed the address the invite goes to |
 | `consumed_at` | Null until consumed; a token is live while this is null and `expires_at` is in the future |
+
+### `vendor_enquiry_sends`
+
+When a wedding last opened a new enquiry to a listing, and when that listing was last emailed about it. [[#How many enquiries a wedding may send]] reads it.
+
+| Column | Notes |
+|---|---|
+| `wedding_id` | FK → `weddings.id`, cascades on delete |
+| `directory_vendor_id` | The listing. No FK, so the row outlives the listing, the couple's CRM row and the enquiry. With `wedding_id` it is the primary key: one row for each wedding and listing |
+| `opened_at` | When the last new enquiry opened, in whole seconds. `vendor_enquiry_sends_wedding_opened_idx (wedding_id, opened_at)` serves the count of a day's enquiries |
+| `email_at` | When cire-api last set out to email the listing about it. Null when no email has gone, or when the mail service refused the last one |
+
+No scheduled job deletes a row. The wedding's next new enquiry deletes those of its rows that limit nothing any more, and the rest go with the wedding.
 
 ---
 
@@ -217,21 +230,21 @@ bun scripts/cire-vendor-claim-review.ts reject  dv_… --env production --apply
 
 Every value the script puts in SQL is checked against a strict id pattern first (`wrangler d1 execute --command` takes no bound parameters), and writes use `RETURNING`, so a claim that changed between the check and the write reports zero rows rather than half-applying. Tests run its SQL against SQLite built from the real cire and OSN migrations (`scripts/tests/cire-vendor-claim-review.test.ts`).
 
-**The daily hand-off.** Two kinds of enquiry wait for a chat: one sent while nobody owned the listing, since the confirm is a raw UPDATE and runs no app code, and one Zap did not take as it was sent. The daily cron (04:00 UTC, `claimReviewService.sweep` in [`claim-review.ts`](../../cire/api/src/services/claim-review.ts)) hands them over: every open enquiry with `routing = 'thread'`, no chat and a `pending_body`, on a listing with an `owner_org_id`, gets its chat provisioned and its first message sent (`flushBufferedEnquiry` in [`enquiries.ts`](../../cire/api/src/services/enquiries.ts)). A waiting enquiry is delivered only for a sender who still has a profile: the run asks osn-api for the senders' profiles before it claims any hand-off, and leaves an enquiry whose sender it does not name, or whose sender it could not ask about, for a later run, with one warning. Once the message is in the chat the vendor is emailed, unless the whole enquiry has already gone to them by email (`emailed_at`) or the listing has no address. The email with a claim link, sent while nobody owned the listing, does not set `emailed_at`, so that vendor gets this one too. The work is read from that state, not from a flag, so a failed hand-off stays buffered and is retried the next day. The queue is the partial index `vendor_enquiries_buffered_idx`, oldest `updated_at` first, and a failure bumps `updated_at`, so an enquiry that keeps failing moves to the back rather than holding every run's slots. A re-open of an email enquiry also hands it off, and when someone other than its sender asks for it, only for a sender who still has a profile (see [[cire-vendor-billing#The vendor gate]]); before provisioning, each writer claims the enquiry by setting `handoff_until` 15 minutes ahead, in one UPDATE that matches only an open thread with no chat and no claim held, so two writers never provision a chat for one enquiry. The run claims all its enquiries in one UPDATE, which returns each one's message, the chat an earlier attempt left and `emailed_at`; the hand-off and the email go by what it returned, not by what the run read before it. The record and the failure path clear the claim; one a crashed writer left runs out, and the next run hands the enquiry off.
+**The daily hand-off.** Two kinds of enquiry wait for a chat: one sent while nobody owned the listing, since the confirm is a raw UPDATE and runs no app code, and one Zap did not take as it was sent. The daily cron (04:00 UTC, `claimReviewService.sweep` in [`claim-review.ts`](../../cire/api/src/services/claim-review.ts)) hands them over: every open enquiry with `routing = 'thread'`, no chat and a `pending_body`, on a listing with an `owner_org_id`, gets its chat provisioned and its first message sent (`flushBufferedEnquiry` in [`enquiries.ts`](../../cire/api/src/services/enquiries.ts)). It leaves one whose listing was emailed about that wedding in the last 24 hours for the next day's run ([[#How many enquiries a wedding may send]]). A waiting enquiry is delivered only for a sender who still has a profile: the run asks osn-api for the senders' profiles before it claims any hand-off, and leaves an enquiry whose sender it does not name, or whose sender it could not ask about, for a later run, with one warning. Once the message is in the chat the vendor is emailed, unless the whole enquiry has already gone to them by email (`emailed_at`) or the listing has no address. The email with a claim link, sent while nobody owned the listing, does not set `emailed_at`, so that vendor gets this one too. The work is read from that state, not from a flag, so a failed hand-off stays buffered and is retried the next day. The queue is the partial index `vendor_enquiries_buffered_idx`, oldest `updated_at` first, and a failure bumps `updated_at`, so an enquiry that keeps failing moves to the back rather than holding every run's slots. A re-open of an email enquiry, by a second send or by the couple's move ([[cire-vendor-billing#Moving to a conversation]]), also hands it off, and when someone other than its sender asks for it, only for a sender who still has a profile (see [[cire-vendor-billing#The vendor gate]]); before provisioning, each writer claims the enquiry by setting `handoff_until` 15 minutes ahead, in one UPDATE that matches only an open thread with no chat and no claim held, so two writers never provision a chat for one enquiry. The run claims all its enquiries in one UPDATE, which returns each one's message, the chat an earlier attempt left and `emailed_at`; the hand-off and the email go by what it returned, not by what the run read before it. The record and the failure path clear the claim; one a crashed writer left runs out, and the next run hands the enquiry off.
 
 A retry reuses the chat an earlier attempt provisioned:
 
 1. **Chat.** Reuse `handoff_chat_id` when set; otherwise provision one, with the host who sent the enquiry as its only member.
 2. **Send the buffered body**, unless the reused chat already holds a message. Only this send can reach that chat, since every reply path refuses while `zap_chat_id` is null, so a message there means an earlier attempt sent it and failed to record it. The send carries the enquiry's id as its `key`, so Zap stores it once however often it is tried.
-3. **Record delivery** in one UPDATE: set `zap_chat_id`, clear `pending_body` and `handoff_chat_id`, matching only while the enquiry is an open thread with `zap_chat_id IS NULL`.
+3. **Record delivery** in one UPDATE: set `zap_chat_id`, clear `pending_body` and `handoff_chat_id`, matching only while the enquiry is an open thread with `zap_chat_id IS NULL`. When the vendor will be emailed, the same batch stores that email's time in `vendor_enquiry_sends`, for the row that UPDATE took alone.
 
-A failure after provisioning writes the new chat to `handoff_chat_id` in the same UPDATE that bumps `updated_at`, so success and failure each cost one D1 write. That UPDATE matches only while the row still holds the claim this attempt took: an attempt that outlives its 15 minutes changes nothing, since the row may be another writer's by then. Any other failure keeps the chat too, including a transient one on a reused chat, or a send that landed before the attempt failed, whose retry then skips the send. Only a definite refusal from zap for that chat (403, 409, 410, or a 404 that says `Chat not found`; `ZapChatRejected` in [`zap-bridge.ts`](../../cire/api/src/services/zap-bridge.ts)) clears `handoff_chat_id`, so the next attempt provisions a new chat rather than failing on the old one for good. A crash that skips that write can still leave a chat unrecorded in Zap. `zap_chat_id` alone tells readers that a thread exists, and it is set only once the body is delivered, so an open enquiry has exactly one of `zap_chat_id` and `pending_body` at all times. A run takes at most 10 enquiries (20 zap-api calls, one osn-api call, 10 emails, the claim, one D1 write for those it leaves and 10 for those it takes), because the cron shares one invocation's Free-plan subrequest and D1 query ceilings with the other jobs ([[free-tier-limits]]). Until the sweep reaches an enquiry, the vendor sees it in their inbox but a reply answers 409 `awaiting_vendor`, for up to a day. Without vendor chat configured (`ZAP_API_URL`, as on dev) nothing is handed off and the cron logs that enquiries are waiting. An enquiry whose wedding is soft-deleted is not taken: it stays buffered, and a restore puts it back in the queue ([[cire-auth#Soft-deleted weddings]]).
+A failure after provisioning writes the new chat to `handoff_chat_id` in the same UPDATE that bumps `updated_at`, so success and failure each cost one trip to D1. That UPDATE matches only while the row still holds the claim this attempt took: an attempt that outlives its 15 minutes changes nothing, since the row may be another writer's by then. Any other failure keeps the chat too, including a transient one on a reused chat, or a send that landed before the attempt failed, whose retry then skips the send. Only a definite refusal from zap for that chat (403, 409, 410, or a 404 that says `Chat not found`; `ZapChatRejected` in [`zap-bridge.ts`](../../cire/api/src/services/zap-bridge.ts)) clears `handoff_chat_id`, so the next attempt provisions a new chat rather than failing on the old one for good. A crash that skips that write can still leave a chat unrecorded in Zap. `zap_chat_id` alone tells readers that a thread exists, and it is set only once the body is delivered, so an open enquiry has exactly one of `zap_chat_id` and `pending_body` at all times. A run takes at most 10 enquiries (20 zap-api calls, one osn-api call, 10 emails, the claim, one D1 write for those it leaves, 10 for those it takes and one for the emails refused), because the cron shares one invocation's Free-plan subrequest and D1 query ceilings with the other jobs ([[free-tier-limits]]). Until the sweep reaches an enquiry, the vendor sees it in their inbox but a reply answers 409 `awaiting_vendor`: for up to a day, or up to two when the listing was emailed about that wedding within the 24 hours before the run. Without vendor chat configured (`ZAP_API_URL`, as on dev) nothing is handed off and the cron logs that enquiries are waiting. An enquiry whose wedding is soft-deleted is not taken: it stays buffered, and a restore puts it back in the queue ([[cire-auth#Soft-deleted weddings]]).
 
 ---
 
 ## Organiser Vendor CRM
 
-Routes: `/api/organiser/weddings/:weddingId/vendors` — gated by `osnAuth()` + appropriate wedding gate.
+Routes: `/api/organiser/weddings/:weddingId/vendors` — gated by `osnAuth()`, then the wedding gate in the table, then the Crimson tier (402 below it).
 
 | Method | Route | Gate | Description |
 |---|---|---|---|
@@ -239,7 +252,7 @@ Routes: `/api/organiser/weddings/:weddingId/vendors` — gated by `osnAuth()` + 
 | `POST` | `/vendors` | `weddingEditor()` | Create CRM entry |
 | `POST` | `/vendors/reorder` | `weddingEditor()` | Set the order; the portal does not call it |
 | `PATCH` | `/vendors/:vendorId` | `weddingEditor()` | Change the fields the body names, `null` to clear one, and answer the whole row |
-| `DELETE` | `/vendors/:vendorId` | `weddingEditor()` | Delete the entry, and its enquiry by cascade. Its budget lines stay, linked to nobody |
+| `DELETE` | `/vendors/:vendorId` | `weddingEditor()` | Delete the entry, and its enquiry by cascade. Its budget lines stay, linked to nobody, and its `vendor_enquiry_sends` row stays |
 | `POST` | `/vendors/:vendorId/budget-lines` | `weddingEditor()` | Put the vendor in the budget: [[cire-budget#A line's vendor]] |
 | `POST` | `/vendors/:vendorId/list-in-directory` | `weddingEditor()` | Seed a draft directory listing and email the vendor a claim link, once per vendor: 409 `vendor_has_listing` after that |
 | `POST` | `/vendors/:vendorId/invite` | `weddingEditor()` | Send that claim link again: [[#Sending the invite again]] |
@@ -250,6 +263,8 @@ Service: `cire/api/src/services/vendors.ts` — `vendorsService` (Effect).
 
 ### In the portal
 
+The list is part of Crimson; below it the portal shows a card in its place and reads none of these routes ([[cire-entitlements#The portal]]). An enquiry still adds its vendor to the list on every plan, so the vendor is there once the wedding is on Crimson.
+
 [`VendorsView`](../../cire/host/src/components/VendorsView.tsx) lists the vendors by status. An owner or editor also gets the add form, and on each row a status, Edit, Budget and a ✕, with Enquire on a vendor linked to a listing; a viewer gets none of them. A vendor with no listing also has "List in directory". One whose invite can go again has "Send invite again" in its place, and any other listed vendor has neither. How the edit form looks and behaves is in [`DESIGN.md`](../../cire/host/DESIGN.md) §7, Changing a row in place.
 
 - **An edit sends only what changed.** [`vendor-words.ts`](../../cire/host/src/lib/vendor-words.ts) compares the form with the row as it stood when the form opened. A cleared field goes as `null`. The answer goes over the cached row, and leaves the row's `inviteEmail`, which no write answers. The list is read again when a read was already out, because that one left before the change and would put the old row back, and when the answer names a listing the row did not have, because only the list says whether its invite can go again. Status changes and saves to one row go one at a time ([`write-queue.ts`](../../cire/host/src/lib/write-queue.ts)), since each answer is a whole row, and a listing or an invite takes its turn with them. The turns are held for the page ([`vendor-turns.ts`](../../cire/host/src/lib/vendor-turns.ts)), so leaving My vendors and coming back keeps them. A save waits for a status change before it, a second status waits for the first, and the row shows the last status chosen throughout. Edit, Cancel and the status all wait while a save is out.
@@ -259,8 +274,8 @@ Service: `cire/api/src/services/vendors.ts` — `vendorsService` (Effect).
 - **A row shows the vendor's budget lines** in the Budget's own figures, read from the Budget's cache ([`budget-store.ts`](../../cire/host/src/lib/budget-store.ts)), and says where the two quotes differ. Its Budget button opens the panel that adds, links or unlinks a line. What each does is in [[cire-budget#A line's vendor]].
 - **Booking offers the tasks it may finish.** Once a change to Booked has saved, or a vendor is added as Booked, the row lists the starter checklist's open booking tasks, each unticked ([[cire-checklist-tasks#Booking a vendor]]).
 - **A write to the listing sees a waiting delete through.** The server puts an enquiry, or an add from Browse, on the vendor the wedding already has for that listing, so a `DELETE` still to come would take both. [`vendor-writes.ts`](../../cire/host/src/lib/vendor-writes.ts) knows which listing each vendor being deleted came from: Send and "Add to wedding" send that `DELETE` at once, take its toast down and wait for the answer, and only then write. When the `DELETE` is refused the write goes on the vendor that stayed. Opening the composer sends nothing, but Undo is out of reach under it ([[toast]]), and the toast can run out meanwhile. An enquiry it finds that goes with the vendor is not mentioned, since Enquiries hides it. Send then reads again once the `DELETE` is answered: if there are events or a guest number to choose from, it stops and shows them before anything goes, since the first read offers none beside an earlier enquiry. When a refused `DELETE` brings the vendor back, the composer says the enquiry stands and sends nothing.
-- **Browse follows.** Once the `DELETE` has gone, a Browse page read earlier, or out at the time, offers that vendor's listing again ([`directory-store.ts`](../../cire/host/src/lib/directory-store.ts)). A read made after that is believed, so a listing a co-host has added again says Added. An enquiry adds its vendor to the wedding, so its card says Added as soon as the send is answered, as after an add. When the button that was pressed goes with it, focus moves to the card's View, or to Close in the listing's dialog.
-- **The rail's count follows.** An enquiry to a vendor the list lacks, or an add whose answer carries no row, marks the vendor list stale and reads it again at once (`readVendors`), since the rail draws the cache and does not read on its own. A read that was out at the time is dropped.
+- **Browse follows.** Once the `DELETE` has gone, a Browse page read earlier, or out at the time, offers that vendor's listing again ([`directory-store.ts`](../../cire/host/src/lib/directory-store.ts)). A read made after that is believed, so a listing a co-host has added again says Added. An enquiry adds its vendor to the wedding, so its card says Added as soon as the send is answered, as after an add; below Crimson it says Enquired. When the button that was pressed goes with it, focus moves to the card's View, or to Close in the listing's dialog.
+- **The rail's count follows.** An enquiry to a vendor the list lacks, or an add whose answer carries no row, marks the vendor list stale and, on Crimson, reads it again at once (`readVendors`), since the rail draws the cache and does not read on its own. A read that was out at the time is dropped.
 - **Enquiries follows.** An enquiry goes into the inbox if it is loaded. A read of its first page that is out at the time may lack the enquiry, so it is dropped ([`enquiries-store.ts`](../../cire/host/src/lib/enquiries-store.ts)). When the view is open it reads again, and otherwise it does so when it next opens.
 
 Tests: `VendorsView.dom.test.tsx`, `VendorsView.edit.dom.test.tsx`, `VendorsView.undo.dom.test.tsx`, `VendorsView.writes.dom.test.tsx`, `VendorsView.budget.dom.test.tsx`, `VendorsView.booking.dom.test.tsx`, `VendorsView.invite.dom.test.tsx`, `VendorsView.invite-late.dom.test.tsx`, `vendor-enquiry-lists.dom.test.tsx`, `row-editor.browser.test.tsx`, `vendor-invite.browser.test.tsx` and `vendor-budget.browser.test.tsx` in `cire/host/tests/components/`. The E2E money flow, `tools/e2e/tests/support/cire-vendor-quote.ts`, edits a vendor in a yen wedding, lists it, sends its invite again to another address, takes a delete back, and lets one go through, checking the `vendors`, `vendor_enquiries`, `directory_vendors` and `vendor_claims` rows; `cire-vendor-budget.ts` beside it follows a vendor's budget lines through both views.
@@ -293,11 +308,30 @@ A couple and a vendor write to each other in one Zap chat of class `c2b` ([[zap#
 
 - **A listing an organisation owns.** The enquiry is stored first, with its message in `pending_body` and the `handoff_until` claim held. Then its chat opens, by the same path the daily hand-off takes (`flushBufferedEnquiry`), whether the organisation claimed the listing or made it. Of two sends at once, the one that loses the insert opens nothing, so a wedding has one chat with a vendor. The host who sent the enquiry is the chat's only member, its title is the wedding's name, and the enquiry is its first message. The vendor is emailed once that message is in the chat. An organisation the vendor gate sends to email gets no chat ([[cire-vendor-billing#The vendor gate]]).
 - **When Zap does not take it.** Each call to Zap has 5 seconds. If one is refused or not answered, or no vendor chat is configured (as on dev), the couple still gets 201. The message stays in `pending_body`, with any chat already made in `handoff_chat_id`, and one error line names the enquiry. The daily hand-off then delivers it and emails the vendor ([[#Operator review of claims]]).
+- **A send names a category**, one of the service categories, which files the vendor in the couple's list. The listing need not offer it; anything else is a 400.
 - **A listing nobody owns.** The message waits in `pending_body`, and the listing's address is emailed at once with a claim link. The daily hand-off takes it once an operator has confirmed a claim.
 
-While an enquiry waits, the couple can read its message, and so can the organisation that owns the listing; a reply or a quote answers 409 `awaiting_vendor`. The couple's thread shows a line in place of the reply box. Where the message was emailed to a listing nobody owns (`emailedUnclaimed`): "We've emailed your message to Rosewood Barn. You can write again here once they join Cire." Otherwise: "Your message hasn't reached Rosewood Barn yet. You can write again once it has." A co-host who can only look reads the first sentence alone.
+While an enquiry waits, the couple can read its message, and so can the organisation that owns the listing; a reply or a quote answers 409 `awaiting_vendor`. The couple's thread shows a line in place of the reply box. Where the message was emailed to a listing nobody owns (`emailedUnclaimed`): "We've emailed your message to Rosewood Barn. You can write again here once they join Cire." Where it went by email before the couple moved it to a conversation (`emailed`): "We've emailed your message to Rosewood Barn. You can write again here once the conversation opens, usually within a day." Otherwise: "Your message hasn't reached Rosewood Barn yet. You can write again once it has." A co-host who can only look reads the first sentence alone.
 
 **When the person who claimed a listing deletes their account**, `claimed_by_profile_id` is cleared ([`account-erasure.ts`](../../cire/api/src/services/account-erasure.ts), [[account-deletion]]) and the listing stays the organisation's. Its enquiries open and are answered as before, and it needs no new claimant.
+
+### How many enquiries a wedding may send
+
+Three limits hold every wedding, whatever its plan. They count per wedding, not per host, in the database ([`enquiry-limit.ts`](../../cire/api/src/services/enquiry-limit.ts), on [[#`vendor_enquiry_sends`]]):
+
+| Limit | Past it |
+|---|---|
+| 20 new enquiries in any 24 hours (`ENQUIRIES_PER_DAY`) | 429 `{ error: "enquiry_limit", limit, nextAt }`, with `retry-after` in seconds |
+| One new enquiry to a listing in any 24 hours, and none within 24 hours of an email to it about this wedding | 409 `{ error: "enquired_recently", nextAt }` |
+| One email to a listing about this wedding in any 24 hours | The email waits for a later daily run |
+
+- **`nextAt`** is the ISO instant from which the same send opens. When both refusals hold, the answer is the one that ends later.
+- **A stored enquiry is never refused and never counts again.** A second send to a vendor the wedding already wrote to finds the enquiry there. Removing the vendor from the couple's list deletes the enquiry but not its record, so a new one to that listing is a new enquiry and waits its 24 hours.
+- **A refused send writes nothing and emails nobody.** The route checks the limit before it reads the details, mints a claim link or asks billing. The batch that stores an enquiry holds the same test, so sends at the same moment cannot pass it together; the one that loses there gets the same answer, though the vendor may be on the couple's list by then, and a claim link made.
+- **The email's time is stored before the email goes**, in the batch that stores the enquiry or its chat, or that claims it for the daily run. Only the mail service's plain refusal clears it: an email never rendered, or one answered with a 4xx. A 5xx, no answer, or one past 5 seconds may still arrive, so it holds the listing's next email back 24 hours (`emailOutcomeOf` in [`enquiries.ts`](../../cire/api/src/services/enquiries.ts)).
+- **The daily run obeys the third limit.** It leaves an enquiry whose listing was emailed about this wedding in the last 24 hours, unless the enquiry's own email has already gone (`emailed_at`), since its hand-off then sends none.
+
+Each refusal is counted by `cire.enquiry.refused.count`, by `reason` (`limit` or `recent`), and named on its span as `refused`. What the couple reads is in [[cire-vendor-billing#When a send must wait]].
 
 ### Who writes in it
 
@@ -309,7 +343,7 @@ While an enquiry waits, the couple can read its message, and so can the organisa
 - **Bodies and reads are bounded.** A body past 64 KB is a 413. The inbox and a thread share a budget of 120 reads a minute for each person, on both sides (`enquiryReadLimiter`), apart from the writes'; past it the answer is 429.
 - **`canReply`**, on each row of the vendor's inbox, is true once the enquiry has a chat, for every member.
 - **`willEmail`**, on the same row, is true when the daily hand-off will email the vendor about the enquiry once it has opened the chat: an open thread with no chat yet, to a listing with an address, that no email has gone about. It is false while the vendor gate is enforced, since the hand-off may then send the enquiry as an email the vendor cannot answer in Cire, and the inbox does not ask billing. When it is true the portal says "We'll email you when you can reply."
-- **`emailedUnclaimed`**, on each row of the couple's inbox and in the answer to opening an enquiry, is true when nobody owns the listing, the enquiry is an open thread with no chat, and the mail service took at least one of the emails about it as it was sent (`unclaimed_emailed_at`, set then and never later). An address added to the listing afterwards changes nothing. An enquiry with no such record reads as one that has not reached the vendor. The answer carries no address and no owner.
+- **`emailedUnclaimed`**, on each row of the couple's inbox and in the answer to opening an enquiry, is true when nobody owns the listing, the enquiry is an open thread with no chat, and the mail service took the email about it as it was sent (`unclaimed_emailed_at`, set then and never later). An address added to the listing afterwards changes nothing. An enquiry with no such record reads as one that has not reached the vendor. The answer carries no address and no owner.
 - **A message holds 1 to 8,000 characters**, which is all Zap takes; a longer one, or an empty one, is 400 on both sides. A quote's note holds up to 2,000. A waiting message already stored longer than 8,000 goes as one message: its start, a blank line and "[This message was too long to send whole. The end is missing.]". The email about it carries the same words.
 
 ### What a reader is shown
@@ -331,9 +365,9 @@ No answer to a vendor carries a couple's profile id or a Zap chat's id.
 | Email | When it goes | To | Its link |
 |---|---|---|---|
 | A new enquiry, on a listing an organisation owns | once its message is in the chat: as it is sent, or after the daily hand-off | the listing's address | `/#/enquiries` on the vendor portal |
-| A new enquiry, on a listing nobody owns | as it is sent | the listing's address and its `lead_forward_email` | the claim link |
+| A new enquiry, on a listing nobody owns | as it is sent | the listing's address, or its `lead_forward_email` when it has none | the claim link |
 
-Each is tried once, the two to an unowned listing together. One that is refused writes one error line with the enquiry's id and nothing of the message. So does one that takes more than 5 seconds, sent with the enquiry or by the daily run: nothing waits for it any longer, and a warning names its template. The replies and quotes that follow are not emailed: the service has templates for them, with links to `/#/enquiries` for the vendor and `/#/w/<weddingId>/vendors/enquiries` on the host portal for the couple, but no route gives it an address.
+Each is tried once. One that is refused writes one error line with the enquiry's id and nothing of the message. So does one that takes more than 5 seconds, sent with the enquiry or by the daily run: nothing waits for it any longer, and a warning names its template. A listing gets at most one of them for one wedding in any 24 hours ([[#How many enquiries a wedding may send]]). The replies and quotes that follow are not emailed: the service has templates for them, with links to `/#/enquiries` for the vendor and `/#/w/<weddingId>/vendors/enquiries` on the host portal for the couple, but no route gives it an address.
 
 The span `cire.enquiries.reply` carries `joined`, true when the reply added its sender to the chat.
 
@@ -424,7 +458,7 @@ Full contract in the OSN wiki: `[[cire-auth]]`, `[[oidc-provider]]`, `[[musubi-i
 
 ## Directory browse (organiser, S3)
 
-A **Browse** sub-tab inside the organiser Vendors module, backed by the endpoints below.
+A **Browse** sub-tab inside the organiser Vendors module, open on every plan and backed by the endpoints below. All but `reach` share one per-person limiter, 60 requests a minute (`defaultDirectoryLimiter` in [`app.ts`](../../cire/api/src/app.ts)). On Crimson a listing offers Add to wedding and Enquire. Below it, it offers Enquire alone, then says "Enquired" with a link to the enquiry; what differs by plan in the portal is in [[cire-entitlements#The portal]].
 
 ### `GET /api/organiser/weddings/:weddingId/directory`
 
@@ -439,7 +473,7 @@ Returns **live-only** (`listed = 'live'`) directory listings. Filters:
 | `location` | Case-insensitive substring match on `location_text` |
 | `limit` / `offset` | Pagination (`limit` clamped 1..50 default 24; `offset` ≥0; `total` count returned) |
 
-Each listing in the response includes an `inWedding` boolean — `true` if a `vendors` CRM row already links this listing to the requesting wedding (i.e. it was already added via the `/add` endpoint below). The response includes organiser contact details (`email`, `phone`) from `directory_vendors`; they are displayed to the wedding's authenticated organisers.
+Each listing in the response includes an `inWedding` boolean — `true` if a `vendors` CRM row already links this listing to the requesting wedding (it was added via the `/add` endpoint below, or by an enquiry). `enquired` is `true` if the wedding has an enquiry with the listing, which one that was only added does not. The response includes organiser contact details (`email`, `phone`) from `directory_vendors`; they are displayed to the wedding's authenticated organisers.
 
 Each listing also carries `availability`: the couple's coming events on days this vendor has marked ([[#Availability]]).
 
@@ -447,7 +481,7 @@ Service: `directoryService.browse` in `cire/api/src/services/directory.ts`. Fail
 
 ### `POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/add`
 
-Gate: `weddingEditor()` (owner or editor; viewers get 403).
+Gate: `weddingEditor()` (owner or editor; viewers get 403), then Crimson (402 below it), then the limiter, so a 402 spends none of the budget.
 
 Adds a directory listing to the wedding's Vendor CRM. The handler:
 
@@ -460,7 +494,7 @@ Routes in `cire/api/src/routes/vendor-directory.ts`.
 
 ### `POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/reach`
 
-Gate: `weddingEditor()`, Crimson and a per-user limiter of its own (`enquiryReachLimiter`), apart from the enquiry writes'; it lives beside them in `cire/api/src/routes/organiser-enquiries.ts`. The enquiry composer reads it when it opens: whether the vendor replies by email, and so would get the couple's address, and whether it can take an enquiry at all. It writes nothing; it is a `POST` so the origin guard covers it, since each read may cost a billing call. It also answers `sharing`: what the couple may choose to send ([[#The details a couple sends]]). A listing that is missing, or not live and never written to by this wedding, is 404 `listing_not_found`. See [[cire-vendor-billing#What the composer asks before a send]].
+Gate: `weddingEditor()` and a per-user limiter of its own (`enquiryReachLimiter`), apart from the enquiry writes', on every plan; it lives beside them in `cire/api/src/routes/organiser-enquiries.ts`. The enquiry composer reads it when it opens, and an email enquiry's thread to learn whether it can move to a conversation: whether the vendor replies by email, and so would get the couple's address, and whether it can take an enquiry at all. It writes nothing; it is a `POST` so the origin guard covers it, since each read may cost a billing call. It also answers `sharing`: what the couple may choose to send ([[#The details a couple sends]]). A listing that is missing, or not live and never written to by this wedding, is 404 `listing_not_found`. See [[cire-vendor-billing#What the composer asks before a send]].
 
 ### `GET /api/organiser/weddings/:weddingId/directory/:directoryVendorId/availability`
 

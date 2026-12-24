@@ -985,7 +985,7 @@ Cire Vendor Pro: the billing routes a vendor admin subscribes through, and the g
 
 **Turning it off.** Set the flag back to `"false"` and release. Turning enforcement off reroutes no email enquiry already sent; opening one again makes it a thread.
 
-**Smoke check after enforcement:** as an editor of a Crimson wedding, open the composer on a listing whose organisation holds no subscription and read "This vendor replies by email and will receive your email address."; on a listing whose organisation subscribes, no line. Do not send to a real vendor to test.
+**Smoke check after enforcement:** as an editor of any wedding, open the composer on a listing whose organisation holds no subscription and read "This vendor replies by email and will receive your email address."; on a listing whose organisation subscribes, no line. Do not send to a real vendor to test.
 
 ---
 
@@ -1879,8 +1879,9 @@ bunx wrangler d1 execute cire-db --env production --remote --command \
 ```
 
 Then the smoke check: an Ivory wedding's Overview shows its guest and event
-counts with no Checklist or Budget card, its Checklist, Budget and Registry rows
-say "Included with Gold" and Vendors "Included with Crimson"; a migrated Crimson
+counts with no Checklist or Budget card, its Checklist, Run sheet, Budget,
+Registry and Seating rows say "Included with Gold", and Vendors opens on Browse
+with an "Included with Crimson" card under My vendors; a migrated Crimson
 wedding opens every module.
 
 The release that follows — englishstreetventures/osn#1315, which deletes the legacy

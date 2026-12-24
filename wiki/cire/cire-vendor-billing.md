@@ -52,7 +52,7 @@ Each needs an OSN session, spends a per-profile budget of 10 a minute, kept in e
 
 ### What the composer asks before a send
 
-`POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/reach`, in its own group of [`organiser-enquiries.ts`](../../cire/api/src/routes/organiser-enquiries.ts): an owner or editor (a viewer gets 403), a Crimson wedding (402 below it), and a per-user budget of its own, 20 a minute (`enquiryReachLimiter` in [`app.ts`](../../cire/api/src/app.ts)), apart from the enquiry writes', so opening the composer never spends what sending needs. Each refusal comes before the listing is read, so it asks billing nothing. It writes nothing and is still a `POST`: each read may cost a billing call, organiser auth is a `SameSite=Lax` cookie, and the origin guard checks the `Origin` of every `POST`, so no other page can make the request with an editor's cookie. It answers `{ listing: { id, repliesByEmail, canReceive }, sharing }`; `sharing` is what the couple may choose to send, and whether they already wrote to this vendor ([[cire-vendors#The details a couple sends]]):
+`POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/reach`, in its own group of [`organiser-enquiries.ts`](../../cire/api/src/routes/organiser-enquiries.ts): an owner or editor (a viewer gets 403) on any plan, and a per-user budget of its own, 20 a minute (`enquiryReachLimiter` in [`app.ts`](../../cire/api/src/app.ts)), apart from the enquiry writes', so opening the composer never spends what sending needs. The thread of an email enquiry reads it too (§[[#Moving to a conversation]]). Each refusal comes before the listing is read, so it asks billing nothing. It writes nothing and is still a `POST`: each read may cost a billing call, organiser auth is a `SameSite=Lax` cookie, and the origin guard checks the `Origin` of every `POST`, so no other page can make the request with an editor's cookie. It answers `{ listing: { id, repliesByEmail, canReceive }, sharing }`; `sharing` is what the couple may choose to send, and whether they already wrote to this vendor ([[cire-vendors#The details a couple sends]]):
 
 - It reads the listing on its primary key (`directoryService.getListingReach`), beside the wedding's stored enquiry to it. A missing listing, or one that is not live and holds no enquiry from this wedding, answers 404 `listing_not_found` and asks billing nothing.
 - It asks the gate once, through the same `gateFor` the open path uses, so `repliesByEmail` is true exactly when `routesByEmail` would send the enquiry by email.
@@ -70,7 +70,7 @@ Each needs an OSN session, spends a per-profile budget of 10 a minute, kept in e
 | the gate is off | as for a subscriber; billing is not asked |
 | the listing has no owner organisation | a buffer until it has one; billing is not asked |
 
-`routesByEmail` in [`enquiries.ts`](../../cire/api/src/services/enquiries.ts) is the one test of that second row: the open path, the composer's read and the hand-off all route by it. A new enquiry goes to a live listing only: to any other, `open` answers 404 `enquiry_not_found` before billing is asked, and the route mints no claim token, so the answer says nothing of whether a hidden listing's organisation pays; an enquiry stored while its listing was live still opens again. The email route refuses before any write: 409 `vendor_cannot_receive` when the listing has no address; 409 `replies_by_email` when the request does not say the couple was told (§[[#What the couple sees]]); 503 `couple_email_unavailable` when osn-api does not give the couple's address within 3 seconds, or no lookup is wired, as on a tier without Resend; 409 `couple_email_missing` when the couple's account holds none. A reply or a quote on an email enquiry answers 409 `awaiting_vendor`. Opening an email enquiry again once its organisation subscribes, or once the gate is off, makes it a thread: its stored message is posted into a new chat once, and the vendor is emailed unless an email about it had gone before. Without vendor chat configured it stays an email enquiry. Opening one again while its organisation still does not subscribe answers the stored enquiry and sends nothing more.
+`routesByEmail` in [`enquiries.ts`](../../cire/api/src/services/enquiries.ts) is the one test of that second row: the open path, the composer's read and the hand-off all route by it. A new enquiry goes to a live listing only: to any other, `open` answers 404 `enquiry_not_found` before billing is asked, and the route mints no claim token, so the answer says nothing of whether a hidden listing's organisation pays; an enquiry stored while its listing was live still opens again. The email route refuses before any write: 409 `vendor_cannot_receive` when the listing has no address; 409 `replies_by_email` when the request does not say the couple was told (§[[#What the couple sees]]); 503 `couple_email_unavailable` when osn-api does not give the couple's address within 3 seconds, or no lookup is wired, as on a tier without Resend; 409 `couple_email_missing` when the couple's account holds none. A reply or a quote on an email enquiry answers 409 `awaiting_vendor`. Opening an email enquiry again once its organisation subscribes, or once the gate is off, makes it a thread, whether by a second send or by the couple's move (§[[#Moving to a conversation]]): its stored message is posted into a new chat once, and the vendor is emailed unless an email about it had gone before. Without vendor chat configured it stays an email enquiry, as does one whose email never went (`emailed_at` null) while its listing was emailed about that wedding in the last 24 hours ([[cire-vendors#How many enquiries a wedding may send]]). Opening one again while its organisation still does not subscribe answers the stored enquiry and sends nothing more.
 
 ## What the couple sees
 
@@ -78,17 +78,42 @@ Each needs an OSN session, spends a per-profile budget of 10 a minute, kept in e
 
 **The send.** `POST …/enquiries` takes `repliesByEmailShown`, which must be a boolean (anything else is 400). An enquiry the gate would send by email, without it set to `true`, is refused with 409 `replies_by_email`: nothing is written, mailed or posted, and `cire.enquiry.disclosure_refused.count` counts it. That answer is itself the disclosure. The composer shows the line from it, announced and ending "Send again to go ahead.", with no toast, keeps the message, and the next Send carries `repliesByEmailShown: true`. This covers a vendor whose subscription ended between the read and the send, and a composer whose read failed. The flag guards that race for an honest host; it is not a record that anyone read the line, and nothing stores it.
 
-**After the send.** An email enquiry's thread has no reply box. In its place a note says what happened:
+**After the send.** An email enquiry's thread has no reply box. In its place a note names the vendor and says what happened:
 
 | The enquiry | The note |
 |---|---|
-| given up (`emailFailed`) | We couldn't email the vendor. Try contacting them another way. |
-| not emailed yet (`emailed` false) | Sending to the vendor by email. |
-| emailed with the sender's address (`emailCarriesAddress`), read by the host who sent it | Sent to the vendor by email with your email address; they reply to you there. |
-| the same, read by another host | Sent to the vendor by email with the email address of the host who sent it; they reply to that host there. |
-| emailed without it | Sent to the vendor by email. They can reply once they subscribe to Cire Vendor Pro. |
+| given up (`emailFailed`) | We couldn't email Rosewood Barn. Try contacting them another way. |
+| not emailed yet (`emailed` false) | Sending to Rosewood Barn by email. |
+| emailed with the sender's address (`emailCarriesAddress`), read by the host who sent it | Sent to Rosewood Barn by email with your email address; they reply to you there. |
+| the same, read by another host | Sent to Rosewood Barn by email with the email address of the host who sent it; they reply to that host there. |
+| emailed without it | Sent to Rosewood Barn by email. They can reply once they subscribe to Cire Vendor Pro. |
+
+While the thread offers the move below, the first and last notes stop after their first sentence.
 
 The enquiry list answer carries `routing`, `emailed`, `emailFailed` and `emailCarriesAddress` for this (`EnquiryDto` in [`enquiries.ts`](../../cire/api/src/services/enquiries.ts)); the address is always the one of the host who sent the enquiry (`createdBy`). A re-open that turns an email enquiry into a thread keeps `emailed` and `emailCarriesAddress`. Its chat opens in the name of the host who sent the enquiry, so when another host asks for it, cire-api first asks osn-api, with no cache, whether that sender still has a profile. Without one, or without an answer, the enquiry stays as it is, no chat opens and nobody is emailed. An email sent at open always carries the couple's address. Only the sweep below sends one without it: the hand-off, for an enquiry the couple sent before anything could tell them, and a retry whose sender holds no seat or address now; each writes `email_carries_address` to match the email that went. `open` answers what the row holds after its send: if a re-open, the sweep or an erasure moved the row while the email was in flight, it answers that row, or 404.
+
+### Moving to a conversation
+
+Once the vendor of an email enquiry takes enquiries in Cire, the couple can move the enquiry to a conversation from its thread. An owner or editor who opens an open email enquiry makes the portal read `reach`, once for each enquiry while the inbox is open. When the answer is `can_move`, the foot of the thread says "Rosewood Barn now takes enquiries in Cire." with the button **Move to a conversation** ([`EnquiryMove.tsx`](../../cire/host/src/components/EnquiryMove.tsx), [`enquiry-move.ts`](../../cire/host/src/lib/enquiry-move.ts)). A viewer sees no offer.
+
+The button calls `POST /api/organiser/weddings/:weddingId/enquiries/:id/move`, which takes no body and has the gates and the budget of a send. It re-opens the stored enquiry by the rules of §[[#The vendor gate]] and answers 201 `{ enquiry, created: false }`, whether or not the enquiry moved; an enquiry the wedding does not have is 404 `enquiry_not_found`. It opens no new enquiry, so it counts towards no limit.
+
+| The answer | What the thread shows |
+|---|---|
+| `routing: "thread"` with a chat | the messages and a reply box; a toast says the conversation is open |
+| `routing: "thread"`, no chat yet | the message and, in place of the reply box, a note: "We've emailed your message to Rosewood Barn. You can write again here once the conversation opens, usually within a day." Where no email had gone: "Your message hasn't reached Rosewood Barn yet. You can write again once it has." |
+| `routing: "email"` still | "Nothing changed: this vendor still replies by email." in place of the offer |
+
+The daily run opens the chat in the second case, and a reply sent before then answers 409 `awaiting_vendor`.
+
+### When a send must wait
+
+`POST …/enquiries` refuses a new enquiry past a daily limit ([[cire-vendors#How many enquiries a wedding may send]]). The composer says why in an alert of its own above Send, gives the time in the reader's own zone, and keeps the message ([`next-send.ts`](../../cire/host/src/lib/next-send.ts), `waitToSend` in [`enquiries-api.ts`](../../cire/host/src/lib/enquiries-api.ts)):
+
+- 429 `enquiry_limit`: "You've sent 20 enquiries in the last 24 hours. You can send the next one tomorrow at 9:05 am."
+- 409 `enquired_recently`: "It's too soon to write to this vendor again. You can send your enquiry today at 4:20 pm."
+
+The time is rounded up to the whole minute, so a send at the time it names goes through. Without a time it can read, the composer says the first sentence alone.
 
 ## What the vendor sees
 
@@ -104,23 +129,24 @@ An organisation's billing is the vendor portal's **Billing** view. Once the vend
 
 **The hand-off.** The daily cron's hand-off ([[cire-vendors#Email-verification claim flow]]) takes buffered threads only, and asks the gate too: once per organisation a run, with no second try, so it adds at most one billing call per organisation. A buffered enquiry to an organisation without `vendor_pro` is sent as an email instead, without the couple's address and without a reply-to. That email says their contact details are not included and asks the vendor to subscribe to Cire Vendor Pro to reply in Cire. One it cannot send, for want of a listing address or Resend, stays buffered and moves to the back of the queue, with one warning a run ([`claim-review.ts`](../../cire/api/src/services/claim-review.ts)). An enquiry whose email already went out once (`emailed_at`), and which a re-open has since made a thread, becomes an email again with nothing sent, keeping whether that email carried the address. The conversion keeps any `handoff_chat_id` an earlier hand-off left, so a later re-open reuses that chat.
 
-**Retries.** An email the transport refuses is retried. Until the transport accepts it, the enquiry holds `email_due_at`, the time it may next be tried, and the couple still gets 201 `routing: "email"`. Every writer that sends claims the row first by setting `email_due_at` 15 minutes ahead, in an UPDATE that matches only the state it read, and once the transport accepts clears it and writes `emailed_at`, once. The daily sweep sends up to five owed emails a run once their time has passed, least recently tried first, so two runs never send one enquiry twice and emails that keep failing cannot hold every slot. Its claims and its clear are one UPDATE each for the whole run; the clear also writes `email_carries_address` to 0 for each send that went without the couple's address. An email routed at open goes again with the couple's address and reply-to while its creator still holds a seat on the wedding and osn-api has an address for them; otherwise it goes without them, and while osn-api does not answer it waits. `email_attempts` counts the sends; an email refused on its fifth (`EMAIL_ATTEMPTS`), or whose listing has lost its address, is given up: `email_failed_at` is set, nothing is owed, and one error line a run counts them. The enquiry answer says so as `emailFailed`, and the couple's note warns that the email did not go. A re-open does not turn an enquiry into a thread while a claim holds; once it has run out, including on a given-up email, the thread delivers the message and nothing is owed. CHECKs keep `email_due_at` off threads and a given-up email neither owed nor sent.
+**Retries.** An email the transport refuses is retried. Until the transport accepts it, the enquiry holds `email_due_at`, the time it may next be tried, and the couple still gets 201 `routing: "email"`. Every writer that sends claims the row first by setting `email_due_at` 15 minutes ahead, in an UPDATE that matches only the state it read, and once the transport accepts clears it and writes `emailed_at`, once. The daily sweep sends up to five owed emails a run once their time has passed, to listings not emailed about that wedding in the last 24 hours, least recently tried first, so two runs never send one enquiry twice and emails that keep failing cannot hold every slot. An email the mail service refused goes again on the first run after its claim; one nobody answered for waits for the first run 24 hours or more after it went. Its claims and its clear are one UPDATE each for the whole run, and each claim's batch stores the emails' time in `vendor_enquiry_sends`; the clear also writes `email_carries_address` to 0 for each send that went without the couple's address. An email routed at open goes again with the couple's address and reply-to while its creator still holds a seat on the wedding and osn-api has an address for them; otherwise it goes without them, and while osn-api does not answer it waits. `email_attempts` counts the sends; an email refused on its fifth (`EMAIL_ATTEMPTS`), or whose listing has lost its address, is given up: `email_failed_at` is set, nothing is owed, and one error line a run counts them. The enquiry answer says so as `emailFailed`, and the couple's note warns that the email did not go. A re-open does not turn an enquiry into a thread while a claim holds; once it has run out, including on a given-up email, the thread delivers the message and nothing is owed. CHECKs keep `email_due_at` off threads and a given-up email neither owed nor sent.
 
 ## Observability
 
 | Signal | What it shows |
 |---|---|
-| span `cire.billing.<method>` | one billing call; its parent span says who asked: `cire.enquiries.open`, `cire.enquiries.reopen`, `cire.directory.enquiryRouting` or the sweep's `cire.claimReview.sweep` |
+| span `cire.billing.<method>` | one billing call; its parent span says who asked: `cire.enquiries.open`, `cire.enquiries.reopen` (under `cire.enquiries.move` when the couple moved it), `cire.directory.enquiryRouting` or the sweep's `cire.claimReview.sweep` |
 | span `cire.directory.enquiryRouting` | the composer's read, annotated `gate` with the gate's answer (`subscribed`, `free`, `unavailable` or `ungated`) |
 | span `cire.billing_routes.<op>` | a billing route: `read`, `checkout`, `portal` |
 | counter `cire.billing.call.count` | billing calls, by method and outcome |
 | counter `cire.enquiry.routing.count` | where an enquiry went, and at which step |
+| counter `cire.enquiry.refused.count` | new enquiries refused by a daily limit, by `reason`: `limit` or `recent` |
 | counter `cire.enquiry.disclosure_refused.count` | sends refused with 409 `replies_by_email`; no attributes |
 | counter `cire.enquiry.details.count` | new enquiries that carry each kind of detail, by `detail`: `event`, `event_name`, `area` or `guests`; never what one said |
 | span `cire.enquiryDetails.offer` | the read of the events and the guest number the composer offers |
 | spans `cire.enquiries.checkDetails`, `cire.enquiryDetails.resolve` | the check of the details before a send, annotated `refused` with `already_enquired`, `event_names_consent_outdated`, `event_details_changed` or `area_names_place` |
 
-Names and attributes are in [`metrics.ts`](../../cire/api/src/metrics.ts). A refused send also annotates `cire.enquiries.open` with `refused`: `replies_by_email`, or `already_enquired` when another send landed after the details were checked. The composer's read logs nothing when billing cannot answer; the open path logs that once.
+Names and attributes are in [`metrics.ts`](../../cire/api/src/metrics.ts). A refused send also annotates `cire.enquiries.open` with `refused`: `replies_by_email`, `already_enquired` when another send landed after the details were checked, or `enquiry_limit` or `enquired_recently` when one took the last place. The route's own check names those two on `cire.enquiries.send`. The composer's read logs nothing when billing cannot answer; the open path logs that once.
 
 ## End to end
 
@@ -130,10 +156,10 @@ On three Crimson weddings and one claimed listing, Lumen Photography:
 
 1. The composer opens with no line while Lumen subscribes, after one `check` with Lumen's reference. Send is off while the message box is empty, here and on each composer after.
 2. The subscription ends. The first Send answers 409 `replies_by_email`, writes nothing and mails nothing, and the line appears announced, ending "Send again to go ahead.", under the message box and above Send, with the message kept and no toast. The screenshot is `e2e-artifacts/screenshots/cire-registry-money/enquire-replies-by-email.png`.
-3. The second Send goes by email: one mail to Lumen with the wedding's name, the message and the couple's address, with Reply to the couple, and no chat. The thread shows the emailed-with-address note and no reply box.
+3. The second Send goes by email: one mail to Lumen with the wedding's name, the message and the couple's address, with Reply to the couple, and no chat. The thread shows the emailed-with-address note, no reply box and, after its own read of the listing, no move to a conversation.
 4. Still unsubscribed, the composer on the second wedding shows the line as it opens, and the message box names it as its description (`enquire-replies-by-email-on-open.png`). The first Send goes by email with no refusal, since the composer sends what its read said: a second mail to Lumen, naming that wedding.
 5. Lumen subscribes again, paid at once since its trial is spent. On the third wedding the composer shows no line, and the send opens a chat whose first message is the couple's; the notice mail Lumen gets carries no address.
-6. cire-api made exactly seven `check` calls for Lumen, by the Worker's call ledger (`GET /__local/calls`).
+6. cire-api made exactly eight `check` calls for Lumen, by the Worker's call ledger (`GET /__local/calls`): four composer or thread reads and four sends.
 
 The results go to `e2e-artifacts/results.json` with no ids, thread URLs or whole mail texts, so a rerun matches it byte for byte.
 

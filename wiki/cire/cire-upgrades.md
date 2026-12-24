@@ -11,12 +11,13 @@ related:
   - "[[cire-auth]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-development]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Self-serve upgrades — buying a plan tier
 
-An owner of the wedding presses **Upgrade** on a locked module's nav row, pays on a
+An owner of the wedding presses **Upgrade** on a locked module's nav row, in the
+rail's footer or on the card in place of My vendors, pays on a
 Stripe-hosted page that Cire's billing Worker opens, and the wedding moves up a plan tier — every module that
 tier includes opens at once. The tiers themselves, and what each one opens,
 are [[cire-entitlements]].
@@ -546,7 +547,9 @@ It sells the tier the row's lock names ([[cire-host-portal-layout]]). The
 co-host panel mounts its own, afresh for each offer too, selling the tier the
 people limit names and returning the owner to Settings
 ([[cire-entitlements#People limit]]). So does Guests → Questions below Gold,
-returning the owner to Guests ([[cire-rsvp-questions#The page that writes them]]):
+returning the owner to Guests ([[cire-rsvp-questions#The page that writes them]]),
+and Vendors › My vendors below Crimson, returning the owner to Vendors
+([[cire-entitlements#The portal]]):
 
 - It is a `Modal`, the platform `<dialog>` ([[native-dialog-over-kobalte]]):
   Tab stays inside, Escape and the backdrop close it, and the page behind is
@@ -708,5 +711,5 @@ account` names a wedding an old row holds ([[#Old rows]]).
 - [[stripe-webhooks]] — the Connect endpoint gifts settle through, and Cire's Stripe keys
 - [[cire-billing]] — the products the billing Worker sells
 - [[cire-host-portal-layout]] — the locked nav row that opens the dialog
-- [[cire-registry]], [[cire-vendors]] — modules a tier opens
+- [[cire-registry]], [[cire-vendors]] — what a tier opens
 - [[cire-auth]] — role gate ordering
