@@ -24,7 +24,8 @@ import {
   openPortal,
   question,
   resetPortal,
-  setupIsGone,
+  SEALED_MS,
+  setupHasHidden,
 } from "../../test-support/setup-portal";
 
 beforeAll(async () => {
@@ -60,7 +61,7 @@ describe("the size page", () => {
     type(guests(), "120");
     type(budget(), "40000");
     fireEvent.click(await screen.findByRole("button", { name: "Open your dashboard" }));
-    await setupIsGone();
+    await setupHasHidden(SEALED_MS);
     expect(api.writes()).toEqual([
       'PUT /weddings/wed_a/settings {"guestCountEstimate":120,"budgetTotalMinor":4000000}',
       DONE,
@@ -273,7 +274,7 @@ describe("the size page, while the plans are unread", () => {
     expect(api.writes()).toEqual([DONE]);
     await vi.advanceTimersByTimeAsync(3_000);
     vi.useRealTimers();
-    await setupIsGone();
+    await setupHasHidden();
   });
 
   it("reads them once more when the read fails while the press waits", async () => {
@@ -313,7 +314,7 @@ describe("the size page, while the plans are unread", () => {
     await question("How big, and how much?");
     await waitFor(() => expect(api.count("GET", /catalogue/)).toBe(1));
     fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
-    await setupIsGone();
+    await setupHasHidden(SEALED_MS);
     expect(api.count("GET", /catalogue/)).toBe(2);
     expect(api.writes()).toEqual([DONE]);
   });
@@ -336,7 +337,7 @@ describe("a finishing save that never answers", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("How big, and how much?");
     vi.useRealTimers();
     fireEvent.click(button("Open your dashboard"));
-    await setupIsGone();
+    await setupHasHidden(SEALED_MS);
     expect(api.writes()).toEqual([DONE, DONE]);
   });
 
@@ -358,7 +359,7 @@ describe("a finishing save that never answers", () => {
     vi.useRealTimers();
     type(guests(), "90");
     fireEvent.click(button("Open your dashboard"));
-    await setupIsGone();
+    await setupHasHidden(SEALED_MS);
     slow.answer(json({}));
     await new Promise(requestAnimationFrame);
     expect(api.world.profile.guestCountEstimate).toBe(90);
@@ -376,7 +377,7 @@ describe("a finishing save that never answers", () => {
     await vi.advanceTimersByTimeAsync(15_000);
     vi.useRealTimers();
     fireEvent.click(button("Finish later"));
-    await setupIsGone();
+    await setupHasHidden();
     await screen.findByTestId("dashboard");
     await waitFor(() =>
       expect(screen.queryByRole("link", { name: "Finish setting up" })).toBeNull(),

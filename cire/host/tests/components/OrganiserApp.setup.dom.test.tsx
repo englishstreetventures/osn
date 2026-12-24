@@ -30,7 +30,8 @@ import {
   question,
   reloadPortal,
   resetPortal,
-  setupIsGone,
+  SEALED_MS,
+  setupHasHidden,
 } from "../test-support/setup-portal";
 
 beforeAll(async () => {
@@ -99,7 +100,7 @@ describe("where a first load lands", () => {
     await question("Whose wedding is it?");
     fireEvent.click(button("Not now"));
     await planButton();
-    await setupIsGone();
+    await setupHasHidden();
     expect(hash()).toBe("#/weddings");
   });
 });
@@ -152,7 +153,7 @@ describe("opening a wedding in setup", () => {
     await question("How big, and how much?");
     const beneath = await dashboard();
     fireEvent.click(await screen.findByRole("button", { name: "Skip for now" }));
-    await setupIsGone();
+    await setupHasHidden(SEALED_MS);
     expect(screen.getByTestId("dashboard")).toBe(beneath);
   });
 });
@@ -238,7 +239,7 @@ describe("back from Stripe", () => {
     await question("Your payment is still being confirmed");
     expect(JSON.stringify(history.state)).toContain("upg_1");
     fireEvent.click(button("Open your dashboard"));
-    await setupIsGone();
+    await setupHasHidden(SEALED_MS);
     await waitFor(() => expect(JSON.stringify(history.state)).not.toContain("upg_1"));
     expect(said).toEqual([]);
   });
@@ -330,7 +331,7 @@ describe("the wedding setup holds", () => {
     await question("Your wedding is on Crimson");
     await waitFor(() => expect(api.count("GET", /^\/weddings$/)).toBe(2));
     fireEvent.click(button("Open your dashboard"));
-    await setupIsGone();
+    await setupHasHidden(SEALED_MS);
     old.answer(json({ weddings: [inSetup("plan", { tier: "crimson" })] }));
     await waitFor(() => expect(api.count("GET", /^\/weddings$/)).toBe(3));
     await dashboard();

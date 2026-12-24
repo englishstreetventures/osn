@@ -200,6 +200,32 @@ describe("GildedWave", () => {
     expect(cut.outer).toBeLessThan(0.06 * front.reach);
   });
 
+  it("leans to where it is told the source was pressed, however long ago, and else to a recent press", async () => {
+    const box = source.getBoundingClientRect();
+    const pressAt = (clientX: number) =>
+      source.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX }));
+    const tiltOf = async (pressedX?: number | null) => {
+      await holdGilded(0.3);
+      wave.update({ revealed: true, source, pressedX });
+      const { tilt } = wave.debug.stage!;
+      wave.destroy();
+      releaseGilded();
+      wave = new GildedWave(frame);
+      flip(false);
+      return tilt;
+    };
+    pressAt(box.right - 6);
+    expect(await tiltOf(box.left + 6)).toBeLessThan(-0.2);
+    pressAt(box.right - 6);
+    expect(await tiltOf(null)).toBe(0);
+    pressAt(box.right - 6);
+    expect(await tiltOf()).toBeGreaterThan(0.2);
+    pressAt(box.right - 6);
+    const later = performance.now() + 2_001;
+    vi.spyOn(performance, "now").mockReturnValue(later);
+    expect(await tiltOf()).toBe(0);
+  });
+
   it("ends a run whose frames stop, by its deadline", async () => {
     const asked = new Promise<void>((resolve) => {
       vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => {

@@ -39,7 +39,8 @@ import {
   openPortal,
   question,
   resetPortal,
-  setupIsGone,
+  SEALED_MS,
+  setupHasHidden,
 } from "../../test-support/setup-portal";
 
 beforeAll(async () => {
@@ -93,7 +94,7 @@ describe("the plan page", () => {
   it("finishes on Ivory", async () => {
     const api = await open();
     fireEvent.click(button("Start with Ivory for free"));
-    await setupIsGone();
+    await setupHasHidden(SEALED_MS);
     expect(api.writes()).toEqual(['PUT /weddings/wed_a/onboarding {"completed":true}']);
   });
 
@@ -123,7 +124,7 @@ describe("the plan page", () => {
     await waitFor(() => expect(api.count("POST", /session/)).toBe(1));
     fireEvent.click(button(way));
     if (next) await question(next);
-    else await setupIsGone();
+    else await setupHasHidden();
     slow.answer(json({ purchaseId: "upg_1", url: "https://pay.test/x" }));
     await new Promise(requestAnimationFrame);
     expect(left).not.toHaveBeenCalled();

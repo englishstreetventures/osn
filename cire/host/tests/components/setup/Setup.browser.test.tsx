@@ -37,7 +37,8 @@ import {
   question,
   reloadPortal,
   resetPortal,
-  setupIsGone,
+  SEALED_MS,
+  setupHasHidden,
 } from "../../test-support/setup-portal";
 
 const TITLE = "Host portal — Cire";
@@ -86,7 +87,7 @@ async function focused(words: string) {
 }
 
 async function pageGivenBack() {
-  await setupIsGone();
+  await setupHasHidden(SEALED_MS);
   expect(chrome().inert).toBe(false);
   expect(locked()).toBe(false);
   expect(document.title).toBe(TITLE);

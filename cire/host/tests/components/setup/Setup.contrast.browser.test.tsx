@@ -41,23 +41,29 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
+const PLANS_PAGE = "the plans";
+const SHOWN = [["January", "April"], ["July", "October"], [PLANS_PAGE]];
+
 const cases = PLACES.flatMap((country) =>
-  THEMES.flatMap((theme) => WINDOWS.map((size) => ({ country, theme, size }))),
+  THEMES.flatMap((theme) =>
+    WINDOWS.flatMap((size) => SHOWN.map((shown) => ({ country, theme, size, shown }))),
+  ),
 );
 
 it.each(cases)(
-  "keeps every word and tile at 4.5 or better, and the card’s gold ampersand at 3: $country, $theme, $size",
-  async ({ country, theme, size: [width, height] }) => {
+  "keeps every word and tile at 4.5 or better, and the card’s gold ampersand at 3: $country, $theme, $size, $shown",
+  async ({ country, theme, size: [width, height], shown }) => {
     await page.viewport(width, height);
     setThemePreference(theme);
     flush();
     const saved = { country, guestCountEstimate: 140, budgetTotalMinor: 4_000_000 };
-    openPortal("/#/w/wed_a/setup/month", {
+    const hasMonths = !shown.includes(PLANS_PAGE);
+    openPortal(`/#/w/wed_a/setup/${hasMonths ? "month" : "plan"}`, {
       weddings: [inSetup("plan")],
       upgrades: BOTH_PLANS,
       profile: profile({ ...saved, weddingMonth: `${YEAR}-01` }),
     });
-    await question("When is it?");
+    await question(hasMonths ? "When is it?" : "Which plan suits you?");
     const faint: string[] = [];
     const measure = async (where: string) => {
       const words = await wordsOverPictures({ leaveOut: FOIL });
@@ -66,17 +72,14 @@ it.each(cases)(
         if (ratio < floorOf(text)) faint.push(`${where}: "${text}" ${ratio.toFixed(2)}`);
       }
     };
-    for (const month of ["January", "April", "July", "October"]) {
+    for (const name of shown) {
       // oxlint-disable-next-line no-await-in-loop
-      const radio = await screen.findByRole("radio", { name: month });
+      const radio = await screen.findByRole("radio", { name: hasMonths ? name : /Crimson/ });
       // oxlint-disable-next-line no-await-in-loop
-      await userEvent.click(radio.closest("label")!);
+      if (hasMonths) await userEvent.click(radio.closest("label")!);
       // oxlint-disable-next-line no-await-in-loop
-      await measure(month);
+      await measure(name);
     }
-    window.location.hash = "#/w/wed_a/setup/plan";
-    await screen.findByRole("radio", { name: /Crimson/ });
-    await measure("the plans");
     expect(faint).toEqual([]);
   },
 );

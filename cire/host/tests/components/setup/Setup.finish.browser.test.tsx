@@ -1,4 +1,4 @@
-import type { GildedWave } from "@cire/waves/gilded";
+import type { GildedOptions, GildedWave } from "@cire/waves/gilded";
 import { holdGilded, releaseGilded } from "@cire/waves/gilded";
 import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -10,6 +10,13 @@ const code = vi.hoisted(() => ({
   arrives: null as (() => Promise<void>) | null,
   asked: 0,
   waves: [] as unknown[],
+  breaks: null as "made" | "placed" | "run" | null,
+  ends: null as Promise<void> | null,
+}));
+const ticks = vi.hoisted(() => vi.fn());
+vi.mock("../../../src/lib/touch-feedback", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/lib/touch-feedback")>()),
+  haptic: ticks,
 }));
 vi.mock("../../../src/lib/gilded-loader", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../../src/lib/gilded-loader")>();
@@ -20,8 +27,20 @@ vi.mock("../../../src/lib/gilded-loader", async (importOriginal) => {
       const module = await real.loadGilded();
       class Watched extends module.GildedWave {
         constructor(frame: HTMLElement) {
+          if (code.breaks === "made") throw new Error("not made");
           super(frame);
           code.waves.push(this);
+        }
+        override update(next: GildedOptions) {
+          const breaks = next.revealed ? "placed" : "run";
+          if (code.breaks === breaks) throw new Error(`not ${breaks}`);
+          super.update({
+            ...next,
+            onFinish: (revealed) => {
+              if (code.ends) void code.ends.then(() => next.onFinish?.(revealed));
+              else next.onFinish?.(revealed);
+            },
+          });
         }
       }
       return { ...module, GildedWave: Watched };
@@ -38,6 +57,7 @@ vi.mock("@shared/toast", async () => {
 });
 vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
 
+import type { OnboardingStep } from "../../../src/components/setup/setup-pages";
 import {
   BOTH_PLANS,
   type FakeApi,
@@ -52,7 +72,8 @@ import {
   openPortal,
   question,
   resetPortal,
-  setupIsGone,
+  SEALED_MS,
+  setupHasHidden,
 } from "../../test-support/setup-portal";
 
 const TITLE = "Host portal — Cire";
@@ -71,6 +92,9 @@ beforeEach(async () => {
   code.arrives = null;
   code.asked = 0;
   code.waves.length = 0;
+  code.breaks = null;
+  code.ends = null;
+  ticks.mockClear();
   const start = vi.spyOn(document, "startViewTransition");
   transitions = () => start.mock.calls.length;
 });
@@ -106,7 +130,7 @@ const midWave = () =>
   );
 
 async function atOverview() {
-  await setupIsGone();
+  await setupHasHidden(SEALED_MS);
   await waitFor(() => expect(hash()).toBe("#/w/wed_a"), { timeout: 4_000 });
   await waitFor(() => expect(setup()).toBeNull(), { timeout: 4_000 });
   expect(chrome().inert).toBe(false);
@@ -115,12 +139,22 @@ async function atOverview() {
   expect(document.activeElement).toBe(await overview());
 }
 
-async function goBack() {
-  const moved = new Promise((resolve) => {
+const stepped = () =>
+  new Promise((resolve) => {
     window.addEventListener("popstate", resolve, { once: true });
   });
+
+async function goBack() {
+  const moved = stepped();
   history.back();
   await moved;
+}
+
+async function fromTheList(step: OnboardingStep, heading: string) {
+  const api = openPortal("/#/weddings", { weddings: [inSetup(step)] });
+  await userEvent.click(await screen.findByRole("button", { name: /Mia & Sam/ }));
+  await question(heading);
+  return api;
 }
 
 async function readListAgain(api: FakeApi) {
@@ -206,6 +240,20 @@ describe("the last press", () => {
     expect(stage!.src[1] / stage!.dpr).toBeCloseTo(box.top + box.height / 2, 0);
   });
 
+  it("leans it as far when the save took longer than the wave remembers a press", async () => {
+    const api = openPortal(SIZE, { weddings: [inSetup("size")] });
+    const open = await screen.findByRole("button", { name: GO });
+    const box = open.getBoundingClientRect();
+    const saved = held();
+    api.next("PUT", /onboarding/, saved.response);
+    void holdGilded(0.3);
+    await userEvent.click(open, { position: { x: 6, y: box.height / 2 } });
+    await wait(2_100);
+    saved.answer(json({ setup: null }));
+    await midWave();
+    expect((code.waves[0] as GildedWave).debug.stage!.tilt).toBeLessThan(-0.2);
+  });
+
   it("sends it straight from the button for Enter in a field", async () => {
     openPortal(SIZE, { weddings: [inSetup("size")] });
     const open = await screen.findByRole("button", { name: GO });
@@ -233,8 +281,8 @@ describe("the last press", () => {
     await userEvent.click(button("Have a code?"));
     await userEvent.click(button("Saving…"));
     expect(gold.checked).toBe(false);
-    expect(button("Back").matches(":disabled")).toBe(true);
-    expect(button("Finish later").matches(":disabled")).toBe(true);
+    expect(button("Back").getAttribute("aria-disabled")).toBe("true");
+    expect(button("Finish later").getAttribute("aria-disabled")).toBe("true");
     expect(document.querySelector("dialog[open]")).toBeNull();
     saved.answer(json({ setup: null }));
     await atOverview();
@@ -272,6 +320,132 @@ describe("the last press", () => {
   });
 });
 
+describe("while the last save is out", () => {
+  const sealing = async (address = SIZE, world: Parameters<typeof openPortal>[1] = {}) => {
+    const api = openPortal(address, { weddings: [inSetup("size")], ...world });
+    const saved = held();
+    api.next("PUT", /onboarding/, saved.response);
+    return { api, refuse: () => saved.answer(json({}, 500)) };
+  };
+  const refusal = () => within(setup()!).findByRole("alert");
+
+  it.each(["Back", "Finish later"])(
+    "leaves focus on %s, dimmed, and after a refusal",
+    async (name) => {
+      const { refuse } = await sealing();
+      const open = await screen.findByRole("button", { name: GO });
+      const way = button(name);
+      way.focus();
+      open.click();
+      await poseIs("closing");
+      expect(document.activeElement).toBe(way);
+      expect(getComputedStyle(way).opacity).toBe("0.4");
+      await userEvent.keyboard("{Enter}");
+      expect(pose()).toBe("closing");
+      expect(hash()).toBe("#/w/wed_a/setup/size");
+      refuse();
+      await refusal();
+      expect(document.activeElement).toBe(way);
+      expect(getComputedStyle(way).opacity).toBe("1");
+      expect(way.hasAttribute("aria-disabled")).toBe(false);
+    },
+  );
+
+  it("changes no field by keyboard, and leaves focus in it", async () => {
+    const { refuse } = await sealing();
+    await screen.findByRole("button", { name: GO });
+    const guests = screen.getByRole<HTMLInputElement>("spinbutton", { name: /Guests/ });
+    const currency = screen.getByRole<HTMLSelectElement>("combobox", { name: /Currency/ });
+    const was = currency.value;
+    await userEvent.fill(guests, "120");
+    await userEvent.keyboard("{Enter}");
+    await poseIs("closing");
+    for (const key of ["9", "{ArrowUp}", "{Backspace}"]) {
+      // oxlint-disable-next-line no-await-in-loop
+      await userEvent.keyboard(key);
+      expect(guests.value).toBe("120");
+      expect(document.activeElement).toBe(guests);
+    }
+    currency.focus();
+    await userEvent.keyboard("n");
+    await userEvent.keyboard("{ArrowDown}");
+    expect(currency.value).toBe(was);
+    expect(document.activeElement).toBe(currency);
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(document.activeElement).not.toBe(currency);
+    refuse();
+    await refusal();
+    guests.focus();
+    await userEvent.keyboard("{End}9");
+    expect(guests.value).toBe("1209");
+  });
+
+  it("takes no paste, and no press on a field's own arrows", async () => {
+    await sealing();
+    const open = await screen.findByRole("button", { name: GO });
+    const guests = screen.getByRole<HTMLInputElement>("spinbutton", { name: /Guests/ });
+    await userEvent.fill(guests, "80");
+    guests.select();
+    await userEvent.copy();
+    await userEvent.fill(guests, "120");
+    await userEvent.click(open);
+    await poseIs("closing");
+    const box = guests.getBoundingClientRect();
+    await userEvent.click(guests, { position: { x: box.width - 18, y: box.height / 2 - 4 } });
+    expect(guests.value).toBe("120");
+    expect(document.activeElement).toBe(button("Saving…"));
+    guests.focus();
+    guests.select();
+    await userEvent.paste();
+    expect(guests.value).toBe("120");
+  });
+
+  it("changes no plan by keyboard", async () => {
+    await sealing("/#/w/wed_a/setup/plan", { weddings: [inSetup("plan")], upgrades: BOTH_PLANS });
+    await screen.findByRole("radio", { name: /Gold/ });
+    const ivory = screen.getByRole<HTMLInputElement>("radio", { name: /Ivory/ });
+    await userEvent.click(button("Start with Ivory for free"));
+    await poseIs("closing");
+    ivory.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(ivory.checked).toBe(true);
+    expect(document.activeElement).toBe(ivory);
+  });
+
+  it("opens no list of countries, and takes no typing there, once another owner has finished", async () => {
+    codeHeld();
+    const api = openPortal("/#/w/wed_a/setup/country", { weddings: [inSetup("country")] });
+    const country = await screen.findByRole<HTMLInputElement>("combobox", { name: /Country/ });
+    const was = country.value;
+    api.change("wed_a", { setup: undefined });
+    await press("Skip for now");
+    await poseIs("closing");
+    country.focus();
+    await userEvent.keyboard("x");
+    await userEvent.keyboard("{ArrowDown}");
+    expect(country.value).toBe(was);
+    expect(screen.queryByRole("option")).toBeNull();
+  });
+
+  it("keeps the plan page they pressed on, and its refusal, when the wedding is found to be on Gold", async () => {
+    const { api, refuse } = await sealing("/#/w/wed_a/setup/plan", {
+      weddings: [inSetup("plan")],
+      upgrades: BOTH_PLANS,
+    });
+    await screen.findByRole("radio", { name: /Gold/ });
+    await press("Start with Ivory for free");
+    await poseIs("closing");
+    api.change("wed_a", { tier: "gold", displayName: "Changed Elsewhere" });
+    await readListAgain(api);
+    await waitFor(() => expect(chrome().textContent).toContain("Changed Elsewhere"));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Which plan suits you?");
+    refuse();
+    expect((await refusal()).textContent).toContain("That was not saved.");
+    await press("Start with Ivory for free");
+    await atOverview();
+  });
+});
+
 describe("a last press that is refused", () => {
   it("opens the envelope again, says so, sends no wave, and takes the next press", async () => {
     const api = openPortal(SIZE, { weddings: [inSetup("size")] });
@@ -298,6 +472,44 @@ describe("a last press that is refused", () => {
 });
 
 describe("without the wave", () => {
+  it.each(["made", "placed", "run"] as const)(
+    "closes to the dashboard when the wave throws as it is %s",
+    async (breaks) => {
+      code.breaks = breaks;
+      openPortal(SIZE, { weddings: [inSetup("size")] });
+      await press(GO);
+      await poseIs("pressed");
+      await atOverview();
+      expect(transitions()).toBe(0);
+      expect(document.querySelector("[data-gilded-fx]")).toBeNull();
+    },
+  );
+
+  it.each(["/events", "/invite"])(
+    "waits a second and a half for an Overview that is still reading %s, and no longer",
+    async (path) => {
+      const api = openPortal(SIZE, { weddings: [inSetup("size")] });
+      const reading = held();
+      api.next("GET", new RegExp(`${path}$`), reading.response);
+      const open = await screen.findByRole("button", { name: GO });
+      await waitFor(() => expect(code.waves).toHaveLength(1));
+      await waitFor(() => expect(api.count("GET", new RegExp(`${path}$`))).toBe(1));
+      const pressed = performance.now();
+      const hidden = new Promise<number>((resolve) => {
+        const watch = new MutationObserver(() => {
+          if (!setup()?.hidden) return;
+          watch.disconnect();
+          resolve(performance.now() - pressed);
+        });
+        watch.observe(setup()!, { attributes: true, attributeFilter: ["hidden"] });
+      });
+      open.click();
+      expect(await hidden).toBeGreaterThan(1_450);
+      await atOverview();
+      expect(transitions()).toBe(1);
+    },
+  );
+
   it("closes at once when its code does not load", async () => {
     code.arrives = () => Promise.reject(new Error("offline"));
     openPortal(SIZE, { weddings: [inSetup("size")] });
@@ -384,6 +596,59 @@ describe("when the frame goes before the wave has run", () => {
     expect(document.title).toBe(TITLE);
   });
 
+  it("moves nothing after it is torn down while the save is out, whatever that answers", async () => {
+    const go = vi.spyOn(history, "go");
+    const api = await fromTheList("month", "When is it?");
+    await undecided();
+    const saved = held();
+    api.next("PUT", /onboarding/, saved.response);
+    await press(GO);
+    await poseIs("closing");
+    ticks.mockClear();
+    cleanup();
+    saved.answer(json({ setup: null }));
+    await wait(1_300);
+    expect(hash()).toBe("#/w/wed_a/setup/size");
+    expect(go).not.toHaveBeenCalled();
+    expect(ticks).not.toHaveBeenCalled();
+  });
+
+  it("moves nothing after it is torn down while the seal goes down", async () => {
+    const go = vi.spyOn(history, "go");
+    await fromTheList("month", "When is it?");
+    await undecided();
+    const down = new Promise<void>((resolve) => {
+      const watch = new MutationObserver(() => {
+        if (pose() !== "pressed") return;
+        watch.disconnect();
+        cleanup();
+        resolve();
+      });
+      watch.observe(document.querySelector(".sc-world")!, { attributes: true });
+    });
+    ticks.mockClear();
+    await press(GO);
+    await down;
+    await wait(1_800);
+    expect(hash()).toBe("#/w/wed_a/setup/size");
+    expect(go).not.toHaveBeenCalled();
+    expect(ticks).not.toHaveBeenCalled();
+  });
+
+  it("focuses the list when the wedding is gone mid-wave", async () => {
+    const api = openPortal(SIZE, { weddings: [inSetup("size"), wedding({ id: "wed_b" })] });
+    void holdGilded(0.3);
+    await press(GO);
+    await midWave();
+    expect(document.activeElement).toBe(await overview());
+    api.world.weddings = [wedding({ id: "wed_b" })];
+    await readListAgain(api);
+    await waitFor(() => expect(setup()).toBeNull());
+    expect(hash()).toBe("#/weddings");
+    expect(document.activeElement).not.toBe(document.body);
+    expect(chrome().querySelector("main")!.contains(document.activeElement)).toBe(true);
+  });
+
   it("goes to the list with no wave when the wedding is gone by then", async () => {
     const arrive = codeHeld();
     const api = openPortal(SIZE, { weddings: [inSetup("size"), wedding({ id: "wed_b" })] });
@@ -391,7 +656,7 @@ describe("when the frame goes before the wave has run", () => {
     await poseIs("pressed");
     api.world.weddings = [wedding({ id: "wed_b" })];
     await readListAgain(api);
-    await setupIsGone();
+    await setupHasHidden(SEALED_MS);
     expect(hash()).toBe("#/weddings");
     expect(chrome().inert).toBe(false);
     expect(locked()).toBe(false);
@@ -416,11 +681,6 @@ describe("when the frame goes before the wave has run", () => {
 });
 
 describe("Back around the wave", () => {
-  const fromTheList = async () => {
-    openPortal("/#/weddings", { weddings: [inSetup("month")] });
-    await userEvent.click(await screen.findByRole("button", { name: /Mia & Sam/ }));
-    await question("When is it?");
-  };
   const toTheList = async () => {
     await goBack();
     await waitFor(() => expect(hash()).toBe("#/weddings"));
@@ -429,7 +689,7 @@ describe("Back around the wave", () => {
   };
 
   it("mid-wave, over a page of setup, ends at the dashboard, and the next one at the list", async () => {
-    await fromTheList();
+    await fromTheList("month", "When is it?");
     await undecided();
     void holdGilded(0.3);
     await press(GO);
@@ -456,8 +716,56 @@ describe("Back around the wave", () => {
     await toTheList();
   });
 
+  it("leaves a module opened by keyboard mid-wave where it is, with Overview and the list below it", async () => {
+    await fromTheList("month", "When is it?");
+    await undecided();
+    void holdGilded(0.3);
+    await press(GO);
+    await midWave();
+    const module = within(chrome()).getAllByRole("button", { name: /^Guests/ })[0]!;
+    module.focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(hash()).toMatch(/^#\/w\/wed_a\/guests/));
+    const opened = hash();
+    const heading = await screen.findByRole("heading", { level: 2, name: "Guests" });
+    const back = stepped();
+    releaseGilded();
+    await waitFor(() => expect(setup()).toBeNull(), { timeout: 4_000 });
+    await back;
+    await wait(100);
+    expect(hash()).toBe(opened);
+    expect(screen.getByRole("heading", { level: 2, name: "Guests" })).toBe(heading);
+    await goBack();
+    expect(hash()).toBe("#/w/wed_a");
+    await toTheList();
+  });
+
+  it("then Forward before the gold has gone, from three pages in, ends at the dashboard", async () => {
+    let end!: () => void;
+    code.ends = new Promise((resolve) => {
+      end = resolve;
+    });
+    await fromTheList("country", "Where are you based?");
+    await press("Skip for now");
+    await question("When is it?");
+    await undecided();
+    const back = stepped();
+    await press(GO);
+    await back;
+    await waitFor(() => expect(hash()).toBe("#/w/wed_a"));
+    expect(setup()).not.toBeNull();
+    const forward = stepped();
+    history.forward();
+    await forward;
+    expect(hash()).toBe("#/w/wed_a/setup/month");
+    end();
+    await waitFor(() => expect(setup()).toBeNull(), { timeout: 4_000 });
+    await waitFor(() => expect(hash()).toBe("#/w/wed_a"));
+    expect(await overview()).toBeTruthy();
+  });
+
   it("while the seal goes down does not stop the wave, and the next one goes to the list", async () => {
-    await fromTheList();
+    await fromTheList("month", "When is it?");
     await undecided();
     void holdGilded(0.3);
     await press(GO);

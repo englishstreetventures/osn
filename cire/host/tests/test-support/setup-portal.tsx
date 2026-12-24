@@ -53,7 +53,10 @@ export const hash = (): string => window.location.hash;
 
 export const button = (name: string | RegExp): HTMLElement => screen.getByRole("button", { name });
 
-export const setupIsGone = (): Promise<void> =>
-  waitFor(() => expect(screen.queryByRole("heading", { level: 1 })).toBeNull(), {
-    timeout: 5_000,
-  });
+/** Long enough for the envelope, the seal and the wait for the wave's code. */
+export const SEALED_MS = 5_000;
+
+/** Passes as soon as setup's frame hides, or has gone: a wave may still be running,
+ *  and the address may still name setup. */
+export const setupHasHidden = (timeout = 1_000): Promise<void> =>
+  waitFor(() => expect(screen.queryByRole("heading", { level: 1 })).toBeNull(), { timeout });
