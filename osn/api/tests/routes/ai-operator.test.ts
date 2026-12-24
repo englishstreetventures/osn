@@ -117,6 +117,35 @@ const untouched = ({ ai, wallets }: ReturnType<typeof operator>) => {
 };
 
 describe("POST /internal/ai/wallet", () => {
+  it("gives a call 10 seconds where no limit is passed in", async () => {
+    vi.useFakeTimers();
+    try {
+      const asked = Promise.withResolvers<void>();
+      const ai = worker({
+        openWallet: () => {
+          asked.resolve();
+          return new Promise(() => {});
+        },
+      });
+      const on = operator({ ai, timeoutMs: undefined });
+      let status: number | undefined;
+      const answering = on.app.handle(request()).then((res) => {
+        status = res.status;
+        return status;
+      });
+      await asked.promise;
+
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(status).toBeUndefined();
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(status).toBe(503);
+      await answering;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each(["dev", "local"])(
     "on %s opens the profile's account a wallet and approves cire, and answers the same wallet again",
     async (tier) => {

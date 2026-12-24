@@ -1,7 +1,8 @@
 import { it, expect, describe } from "@effect/vitest";
 import { users } from "@osn/db/schema";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Tracer } from "effect";
+import { Deferred, Effect, Fiber, Layer, Tracer } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, beforeAll, vi } from "vitest";
 
 import { fromEpochSeconds, now as clockNow, toEpochSeconds } from "../../src/lib/clock";
@@ -308,6 +309,33 @@ describe("drainAiForgets", () => {
         outcome: "failed",
         reason: "timed_out",
       });
+    }).pipe(Effect.provide(layer), Effect.provide(logs.layer));
+  });
+
+  it.effect("gives a call 10 seconds where no limit is passed in", () => {
+    const { layer, sqlite } = createTestLayerWithSqlite();
+    queue(sqlite, "wallet", "wal_gone");
+    const logs = capturedLogs();
+    const flushed = Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
+    return Effect.gen(function* () {
+      const asked = yield* Deferred.make<void>();
+      const silent: AiForgetBinding = {
+        forget: () => {
+          Deferred.doneUnsafe(asked, Effect.void);
+          return new Promise(() => {});
+        },
+      };
+      const pass = yield* Effect.forkChild(drainAiForgets(silent, { now: AT }));
+      yield* Deferred.await(asked);
+
+      yield* TestClock.adjust("9999 millis");
+      yield* flushed;
+      expect(pass.pollUnsafe()).toBeUndefined();
+
+      yield* TestClock.adjust("1 millis");
+      yield* flushed;
+      expect(pass.pollUnsafe()).toBeDefined();
+      expect(yield* Fiber.join(pass)).toEqual({ called: 1, cleared: 0, kept: 1 });
     }).pipe(Effect.provide(layer), Effect.provide(logs.layer));
   });
 

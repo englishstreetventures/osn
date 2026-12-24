@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { exportLines, type AiExportBinding } from "../../src/services/account-export";
 import { capturedLogs } from "../helpers/captured-logs";
@@ -255,6 +255,47 @@ describe("the account export's Musubi AI sections", () => {
       expect(logged).toEqual(pageFailed(reason, 1));
     },
   );
+
+  it("gives a page 10 seconds where no limit is passed in", async () => {
+    vi.useFakeTimers();
+    try {
+      const asked = Promise.withResolvers<void>();
+      const ai = answering(() => {
+        asked.resolve();
+        return new Promise(() => {});
+      });
+      let pageRead = false;
+      const read = async () => {
+        const lines: Record<string, unknown>[] = [];
+        for await (const line of exportLines({
+          db: seeded().db,
+          accountId: "acc_alice",
+          ai: { binding: ai.binding, expected: true },
+          run: (effect) =>
+            Effect.runPromise(effect.pipe(Effect.provide(capturedLogs().layer))).then((value) => {
+              pageRead = true;
+              return value;
+            }),
+          downstreams: [],
+          fetchStream: async () => new Response(""),
+        })) {
+          lines.push(JSON.parse(line) as Record<string, unknown>);
+        }
+        return lines;
+      };
+      const exporting = read();
+      await asked.promise;
+
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(pageRead).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(pageRead).toBe(true);
+      expect(ofAi(await exporting)).toEqual([{ degraded: "musubi_ai", reason: "timed_out" }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("keeps the first page and says the rest is missing where the second fails", async () => {
     const ai = answering((_input, call) =>
