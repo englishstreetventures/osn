@@ -1974,16 +1974,66 @@ async function answersPageSteps(flow: Flow, page: Page, archived: string): Promi
     shown,
   );
 
+  const box = page.getByRole("searchbox", { name: /^Search/ });
   const found = await flow.step("search the plus-one", async () => {
-    const box = page.getByRole("searchbox", { name: /^Search/ });
     await box.fill(questions.plusOne.firstName);
     await expect(edit).toBeHidden();
-    const names = await waiting("Choose again").getByRole("listitem").count();
+    await expect(page.getByText("1 match.", { exact: true }).first()).toBeVisible();
+    const names = await page.getByRole("tabpanel").getByRole("listitem").count();
+    return `${names} name, counts ${await mealCounts(page, questions.meal.prompt)}`;
+  });
+  flow.check(
+    "the search finds the plus-one alone, and moves no count",
+    "1 name, counts 3 1 0 1 1",
+    found,
+  );
+
+  const opened = await flow.step(`search ${ada.name}, who chose the lamb`, async () => {
+    await box.fill(ada.name);
+    const under = page.getByRole("list", { name: questions.meal.options[0], exact: true });
+    await expect(under.getByText(ada.name)).toBeVisible();
+    const names = await under.getByRole("listitem").count();
     await box.fill("");
     await expect(edit).toBeVisible();
     return names;
   });
-  flow.check("the search finds the plus-one alone", 1, found);
+  flow.check("the search opens the dish that holds her", 1, opened);
+
+  const alone = await flow.step("show one question, then all of them", async () => {
+    const select = page.getByRole("combobox", { name: "Question", exact: true });
+    const regions = page.getByRole("tabpanel").getByRole("region");
+    await select.selectOption({ label: questions.bus.prompt });
+    await expect(edit).toBeHidden();
+    const only = await regions.count();
+    const bus = await page.getByRole("region", { name: questions.bus.prompt }).count();
+    await select.selectOption({ label: "All questions" });
+    await expect(edit).toBeVisible();
+    return `${only} shown, ${bus} the bus`;
+  });
+  flow.check("the choice of question leaves that question alone", "1 shown, 1 the bus", alone);
+
+  const pat = await flow.step("open the plus-one's reply from Choose again", async () => {
+    const button = waiting("Choose again").getByRole("button", { name: /^Edit reply for/ });
+    await button.click();
+    const reply = page.getByRole("group", { name: `Reply for ${plusOneName}` });
+    await reply.getByRole("combobox", { name: "Status" }).selectOption("maybe");
+    await expect(reply.getByRole("button", { name: "Save reply" })).toBeVisible();
+    const goes = await reply.getByText("household's answers go out of sight").count();
+    await reply.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(button).toBeFocused();
+    return goes;
+  });
+  flow.check("with the household coming, a maybe keeps its answers in sight", 0, pat);
+
+  const asked = await flow.step(`open ${party.name}, which asks nothing`, async () => {
+    await page.getByRole("tab", { name: party.name }).click();
+    await page.getByRole("button", { name: "Go to Questions" }).click();
+    await expect(page).toHaveURL(new RegExp(`/guests/questions/${party.id}$`));
+    await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/guests/answers/${eventId}`);
+    await expect(edit).toBeVisible();
+    return "the Questions page of that event";
+  });
+  flow.check("Go to Questions opens", "the Questions page of that event", asked);
 
   const list = await flow.step("download the catering list from the menu", async () => {
     await page.getByRole("button", { name: "Download", exact: true }).click();
@@ -2001,7 +2051,7 @@ async function answersPageSteps(flow: Flow, page: Page, archived: string): Promi
   const back = await flow.step(`open ${cy.name}'s reply here, and leave it`, async () => {
     await edit.click();
     const reply = page.getByRole("group", { name: `Reply for ${cy.name}` });
-    await expect(reply.getByLabel("Status", { exact: true })).toBeFocused();
+    await expect(reply.getByRole("combobox", { name: "Status" })).toBeFocused();
     await reply.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(reply).toBeHidden();
     await expect(edit).toBeFocused();

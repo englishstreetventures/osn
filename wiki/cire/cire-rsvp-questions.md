@@ -346,10 +346,10 @@ Guests → Answers (`cire/host/src/components/AnswersView.tsx`), at `#/w/<weddin
 
 - **The meal comes first**: each live dish with its count and who chose it, then who must choose again and who has not chosen. Together they add up to the guests coming. Every other question follows in the couple's order, and retired ones with an answer sit under "No longer asked".
 - **It reads the questions and the answers in two requests**, side by side. A change between the two leaves an answer to a question or a choice the other does not hold, so it reads both once more; when they still differ it shows what it has and says that answers are changing.
-- **An editor of a Gold wedding opens a waiting guest's reply in place**, from "Edit reply". The person keeps their place in the list until the form closes, whatever a newer read says, and the counts are read again after a save.
+- **An editor of a Gold wedding opens a waiting guest's reply in place**, from "Edit reply". The person keeps their place in the list until the form closes, whatever a newer read says, and the counts are read again after a save. The saved reply is folded into the replies the portal shares (`applySavedReply`), which are read again only when it cannot be. The form closes when the host may no longer edit.
 - **The search matches names and households and never changes a count.**
 - **An owner downloads the three files below from one menu.** It says that a file holds every event, and that the first two stop at 4,000 rows.
-- Coming back to the tab reads the event again once the last read is old enough (`REPLIES_FOCUS_FRESH_MS`). A 403 or 404 takes every answer off the screen.
+- Coming back to the tab reads the event again once the last read is old enough (`REPLIES_FOCUS_FRESH_MS`). A 403 or 404 takes every answer off the screen and drops the shared replies, and no read already out may put one back. When the portal drops them first, or a reply is refused with 403, the page reads the event again.
 
 ### The files
 

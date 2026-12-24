@@ -36,7 +36,7 @@ vi.mock("@cire/invite-designs", () => ({
 }));
 
 import { __resetEventsCache } from "../../src/lib/events-store";
-import type { AnswersView, RsvpAnswerRow } from "../../src/lib/rsvp-answers-api";
+import type { RsvpAnswersView, RsvpAnswerRow } from "../../src/lib/rsvp-answers-api";
 import type { QuestionOption, RsvpQuestion } from "../../src/lib/rsvp-questions-api";
 import { EVENTS_300, RSVPS_300 } from "../test-support/guests-300";
 import { panelTo, rect, SIZES, whenStill } from "../test-support/guests-stack";
@@ -96,7 +96,7 @@ const answer = (questionId: string, n: number, over: Partial<RsvpAnswerRow>): Rs
   ...over,
 });
 const ofHousehold = { guestId: null, firstName: null, lastName: null } as const;
-const VIEW: AnswersView = {
+const VIEW: RsvpAnswersView = {
   answers: [
     ...Array.from({ length: 70 }, (_, n) => answer("dinner", n, { optionId: "Slow-roast lamb" })),
     answer("bus", 1, { ...ofHousehold, boolValue: true }),
@@ -188,6 +188,20 @@ describe("the Answers page, laid out", () => {
       for (const el of document.querySelectorAll("[data-view-bar] :is(input, select)")) {
         expect(rect(el).right).toBeLessThanOrEqual(bar.right);
       }
+      const boxOf = (dish: string) => {
+        const label = screen.getAllByText(dish, { selector: "span[dir]" })[0]!;
+        const box = label.closest<HTMLElement>("details, [data-empty-choice]")!;
+        const frame = rect(box);
+        const { borderRadius } = getComputedStyle(box);
+        return [
+          frame.height,
+          frame.left,
+          frame.right,
+          borderRadius,
+          getComputedStyle(label).fontSize,
+        ];
+      };
+      expect(boxOf("Pumpkin pie")).toEqual(boxOf("Slow-roast lamb"));
       const labels = ["Slow-roast lamb", "Pumpkin pie"].map(
         (dish) => rect(screen.getAllByText(dish, { selector: "span[dir]" })[0]!).left,
       );
@@ -197,8 +211,8 @@ describe("the Answers page, laid out", () => {
       }
       await userEvent.click(button);
       const group = await screen.findByRole("group", { name: "Reply for Guest 81 Sampleton" });
-      const status = await within(group).findByLabelText("Status");
-      await vi.waitFor(() => expect(status).toHaveFocus());
+      const status = () => within(group).getByRole("combobox", { name: "Status" });
+      await vi.waitFor(() => expect(status()).toHaveFocus());
       await settled();
       expect(fits()).toBe(true);
       await shoot(`${width}-form`);
@@ -206,6 +220,69 @@ describe("the Answers page, laid out", () => {
       await shoot(`${width}-foot`);
     },
   );
+
+  it("holds the form's height while the reply is read", async () => {
+    await page.viewport(1280, 800);
+    routeFetch(authFetch, ROUTES);
+    const routed = authFetch.getMockImplementation()!;
+    let land = () => {};
+    const reading = new Promise<void>((resolve) => (land = resolve));
+    authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (/\/guests\/[^/]+\/rsvps\//.test(url)) await reading;
+      return routed(url, init);
+    });
+    renderOrganiserPage({ module: "guests", sub: "answers", pageEvent: EVENT });
+    await userEvent.click(await pressFor("Guest 81"));
+    const group = await screen.findByRole("group", { name: "Reply for Guest 81 Sampleton" });
+    expect(group).toHaveFocus();
+    const waiting = rect(group).height;
+    land();
+    await within(group).findByRole("combobox", { name: "Status" });
+    await settled();
+    expect(Math.abs(rect(group).height - waiting)).toBeLessThanOrEqual(40);
+  });
+
+  it("gives each Edit reply 44px on a phone, and no neighbour's", async () => {
+    await page.viewport(390, 844);
+    open();
+    await pressFor("Guest 81");
+    await settled();
+    const buttons = [...document.querySelectorAll<HTMLElement>("[data-answer-edit]")];
+    expect(buttons).toHaveLength(3);
+    for (const button of buttons) {
+      button.scrollIntoView({ block: "center" });
+      const box = rect(button);
+      for (const dy of [-21, 21]) {
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2 + dy);
+        expect(hit?.closest("[data-answer-edit]")).toBe(button);
+      }
+    }
+  });
+
+  it("keeps a control reached backwards clear of the bar, and a search at the top", async () => {
+    await page.viewport(390, 844);
+    open();
+    const last = await pressFor("Guest 82");
+    await settled();
+    const foot = () => rect(document.querySelector("[data-view-bar]")!).bottom;
+    last.focus({ preventScroll: true });
+    window.scrollTo(0, scrollY + rect(last).bottom);
+    for (let i = 0; i < 3; i += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one key after another
+      await userEvent.tab({ shift: true });
+      expect(rect(document.activeElement!).top).toBeGreaterThanOrEqual(foot());
+    }
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await userEvent.fill(screen.getByRole("searchbox"), "Guest 81");
+    await vi.waitFor(() =>
+      expect(rect(document.querySelector("[data-answer-section]")!).top).toBeGreaterThanOrEqual(
+        foot() - 1,
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(screen.getAllByRole("status").map((el) => el.textContent)).toContain("1 match."),
+    );
+  });
 
   it("shows sixty names under a dish, then all of them", async () => {
     await page.viewport(1280, 800);
@@ -216,6 +293,9 @@ describe("the Answers page, laid out", () => {
     expect(names()).toBe(60);
     await userEvent.click(screen.getByRole("button", { name: "Show all 70: Slow-roast lamb" }));
     await vi.waitFor(() => expect(names()).toBe(70));
+    expect(document.activeElement).toBe(
+      screen.getByRole("list", { name: "Slow-roast lamb" }).children[60],
+    );
   });
 
   it("opens the menu under its button, whole on the page", async () => {
@@ -239,6 +319,28 @@ describe("the Answers page, laid out", () => {
   });
 
   it.each(["rsvps", "questions", "answers"])(
+    "leaves the events of %s what a phone has beside five icons",
+    async (sub) => {
+      for (const [width, room] of [
+        [320, 62],
+        [375, 112],
+        [390, 128],
+      ] as const) {
+        // oxlint-disable-next-line no-await-in-loop -- one page, one size at a time
+        await page.viewport(width, 844);
+        open(sub);
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        const strip = await screen.findByRole("tablist", { name: "Events" });
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await whenStill();
+        expect(rect(strip.parentElement!).width, `${sub} at ${width}`).toBeGreaterThanOrEqual(room);
+        cleanup();
+        __resetEventsCache();
+      }
+    },
+  );
+
+  it.each(["rsvps", "questions", "answers"])(
     "leaves the events of %s 8rem of the bar beside five tabs, at each fold",
     async (sub) => {
       await page.viewport(1280, 800);
@@ -251,7 +353,7 @@ describe("the Answers page, laid out", () => {
           // oxlint-disable-next-line no-await-in-loop -- as above
           await whenStill();
           const bar = document.querySelector("[data-view-bar]")!;
-          const strip = rect(screen.getByRole("tablist", { name: "Events" }));
+          const strip = rect(screen.getByRole("tablist", { name: "Events" }).parentElement!);
           const after = [...bar.querySelectorAll("button:not([role=tab])")]
             .map(rect)
             .filter((box) => box.top < strip.bottom && box.left > strip.left)

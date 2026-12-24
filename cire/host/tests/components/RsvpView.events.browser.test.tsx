@@ -357,8 +357,8 @@ describe("the RSVP page's event tabs", () => {
         right: r.left + track.clientLeft + track.clientWidth,
       };
     };
-    const nameInStrip = (tab: Element) => {
-      const t = tab.querySelector("[data-label]")!.getBoundingClientRect();
+    const inStrip = (tab: Element) => {
+      const t = tab.getBoundingClientRect();
       return t.left >= inner().left - 0.5 && t.right <= inner().right + 0.5;
     };
 
@@ -369,7 +369,7 @@ describe("the RSVP page's event tabs", () => {
     expect(track.scrollLeft).toBeLessThan(track.scrollWidth - track.clientWidth);
 
     const ceremony = eventTab("Ceremony");
-    expect(nameInStrip(ceremony)).toBe(true);
+    expect(inStrip(ceremony)).toBe(true);
     const before = track.scrollLeft;
     cocktails.focus({ preventScroll: true });
     await userEvent.keyboard("{ArrowLeft}");
@@ -378,9 +378,9 @@ describe("the RSVP page's event tabs", () => {
 
     await userEvent.keyboard("{ArrowRight}{ArrowRight}");
     expect(document.activeElement).toBe(eventTab("Reception"));
-    expect(nameInStrip(eventTab("Reception"))).toBe(true);
+    expect(inStrip(eventTab("Reception"))).toBe(true);
     await userEvent.keyboard("{ArrowRight}");
-    expect(nameInStrip(eventTab("After party"))).toBe(true);
+    expect(inStrip(eventTab("After party"))).toBe(true);
 
     window.scrollTo(0, 120);
     expect(window.scrollY).toBe(120);

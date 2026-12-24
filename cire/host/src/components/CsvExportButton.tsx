@@ -1,26 +1,21 @@
 import Button from "@cire/ui/button";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@shared/ui/ui/dropdown-menu";
-import { createSignal, For } from "solid-js";
+import { createSignal } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { downloadBlob } from "../lib/download";
-import { ANSWER_FILE_ROWS } from "../lib/rsvp-answers-api";
 import { haptic } from "../lib/touch-feedback";
 import { Download } from "./icons";
 
-const look = (compact: boolean | undefined) =>
+/** How a download button is drawn: its words, or its icon alone. */
+export const downloadLook = (compact: boolean | undefined) =>
   compact
     ? ({ variant: "bar", size: "icon" } as const)
     : ({ variant: "outline", size: "sm" } as const);
 
-function DownloadFace(props: { text: string; compact: boolean | undefined }) {
+/** A download button's glyph and words. */
+export function DownloadFace(props: { text: string; compact: boolean | undefined }) {
   return (
     <>
       <Download
@@ -62,7 +57,7 @@ export function DownloadButton(props: {
   const text = () => (props.busy && props.busyLabel ? props.busyLabel : props.label);
   return (
     <Button
-      {...look(props.compact)}
+      {...downloadLook(props.compact)}
       class={props.class}
       data-tip={props.compact ? text() : undefined}
       aria-disabled={props.busy ? "true" : undefined}
@@ -74,7 +69,8 @@ export function DownloadButton(props: {
   );
 }
 
-const EXPORTS = {
+/** The words of each file, by the name the API gives it. */
+export const EXPORTS = {
   events: {
     label: "Download events CSV",
     busy: "Exporting events…",
@@ -127,12 +123,14 @@ const EXPORTS = {
 
 export type CsvExportKind = keyof typeof EXPORTS;
 
-interface CsvDownloadOf {
+/** Whose file it is. */
+export interface CsvDownloadOf {
   weddingId: string;
   weddingSlug?: string;
 }
 
-function createCsvDownload(props: CsvDownloadOf) {
+/** Fetches a file and saves it, one at a time. */
+export function createCsvDownload(props: CsvDownloadOf) {
   const { authFetch } = useAuth();
   const [busy, setBusy] = createSignal(false);
   let running = false;
@@ -194,48 +192,5 @@ export function CsvExportButton(
       class={props.class}
       onClick={() => void download(props.kind)}
     />
-  );
-}
-
-const ROWS = ANSWER_FILE_ROWS.toLocaleString("en");
-const ANSWER_FILES = [
-  { kind: "rsvp-answers", holds: `Every event, up to ${ROWS} rows` },
-  { kind: "catering", holds: `Every event, up to ${ROWS} rows` },
-  { kind: "catering-totals", holds: "Every event" },
-] as const satisfies readonly { kind: CsvExportKind; holds: string }[];
-
-/**
- * The Answers page's downloads behind one button drawn as {@link DownloadButton}: what guests
- * said, who eats what, and how many of each dish. Each says what it holds,
- * since the page shows one event and the files hold them all, and the API cuts
- * the two long ones without saying so. While a file is on its way the button
- * says so and the menu stays shut.
- */
-export function AnswersDownloads(props: CsvDownloadOf & { compact?: boolean }) {
-  const { busy, download } = createCsvDownload(props);
-  const text = () => (busy() ? "Exporting…" : "Download");
-  return (
-    <DropdownMenu placement="bottom-end" gutter={4}>
-      <DropdownMenuTrigger
-        aria-disabled={busy() ? "true" : undefined}
-        data-tip={props.compact ? text() : undefined}
-        class="shrink-0"
-        render={(attrs) => <Button {...attrs} {...look(props.compact)} />}
-      >
-        <DownloadFace text={text()} compact={props.compact} />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent variant="accent" class="min-w-56" aria-label="Download">
-        <For each={ANSWER_FILES}>
-          {({ kind, holds }) => (
-            <DropdownMenuItem onSelect={() => void download(kind)}>
-              <span class="flex flex-col gap-0.5">
-                <span>{EXPORTS[kind].label}</span>
-                <span class="text-text-muted text-ui-xs">{holds}</span>
-              </span>
-            </DropdownMenuItem>
-          )}
-        </For>
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }

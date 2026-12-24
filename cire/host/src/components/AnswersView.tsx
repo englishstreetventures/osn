@@ -29,15 +29,15 @@ import {
   type AnswerPerson,
   type AnswerSections,
   answerSections,
-  matchesPerson,
+  personMatcher,
   type MealAnswers,
 } from "../lib/answer-sections";
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { ensureEventsLoaded, type EventRow, eventsAccessor } from "../lib/events-store";
 import { claimFocus, type FocusClaim } from "../lib/focus-claim";
-import { HINT, TEXT_BUTTON, WORDS } from "../lib/question-look";
+import { HINT as HINT_LINE, TEXT_BUTTON, WORDS } from "../lib/question-look";
 import { goneWords, lostWords, type RemovalKind, unheardWords } from "../lib/record-reply";
-import { createReplyEditor, type ReplyEditor } from "../lib/reply-editor";
+import { createReplyEditor, type Landed, type ReplyEditor } from "../lib/reply-editor";
 import { ANSWER_FILE_ROWS, readAnswers } from "../lib/rsvp-answers-api";
 import {
   QuestionRefused,
@@ -45,15 +45,25 @@ import {
   refusalWords,
   type RsvpQuestion,
 } from "../lib/rsvp-questions-api";
-import { REPLIES_FOCUS_FRESH_MS, rereadReplies, rsvpsAccessor } from "../lib/rsvps-store";
+import { applySavedReply } from "../lib/rsvp-save";
+import {
+  peekCachedRsvps,
+  refuseRsvps,
+  REPLIES_FOCUS_FRESH_MS,
+  rereadReplies,
+  rsvpsAccessor,
+  setCachedRsvpEvents,
+} from "../lib/rsvps-store";
+import { chromeFoot, scrollToResults } from "../lib/scroll-to-results";
 import { createSharedSignal } from "../lib/shared-signal";
 import { type Tier, TIER_LABEL, tierAtLeast } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
 import AnswerReply from "./AnswerReply";
-import { AnswersDownloads } from "./CsvExportButton";
+import AnswersDownloads from "./AnswersDownloads";
 import EventStrip from "./EventStrip";
 import { FilterSearch, FilterSelect } from "./FilterField";
 import SectionIntro from "./SectionIntro";
+import UpgradeDialog from "./UpgradeDialog";
 import { createCompact, holdUntilReady, ViewBar } from "./ViewBar";
 
 interface AnswersViewProps {
@@ -97,7 +107,11 @@ interface Held {
 const NARROW_REM = 36;
 const FIRST_SHOWN = 60;
 
-const INTRO = "What guests who are coming have told you, one event at a time.";
+const SEARCH_SETTLES_MS = 150;
+const ANNOUNCE_AFTER_MS = 450;
+
+const HINT = `${HINT_LINE} max-w-prose`;
+const INTRO = "What guests who are coming told you, event by event.";
 const ACCESS_LOST =
   "You can no longer see these answers. Reload the page to see your current access.";
 const NOT_LOADED = "Could not load this event's answers. Is the API running?";
@@ -107,7 +121,9 @@ const NOBODY = "No answers yet from anyone who is coming.";
 const HEADING = "font-display text-text text-ui-md leading-ui-tight font-light wrap-anywhere";
 const SUBHEADING = "font-body text-text text-ui-sm font-medium";
 const COUNT = "text-text-muted text-ui-sm tabular-nums";
-const LINE = "border-border border-b py-2 last:border-b-0";
+const LINE = "border-border border-b last:border-b-0";
+const CLEAR_OF_STACK =
+  "[&_:is(button,input,select,textarea,a,summary,[tabindex])]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)]";
 
 const people = (count: number) => (count === 1 ? "1 person" : `${count} people`);
 
@@ -163,11 +179,27 @@ function Names<T extends AnswerPerson>(props: {
   const shown = createMemo(() =>
     all() ? props.people : props.people.filter((p, i) => i < FIRST_SHOWN || p.key === props.kept),
   );
+  let rows: HTMLUListElement | undefined;
+  function showAll() {
+    setAll(true);
+    flush();
+    const next = rows?.querySelectorAll<HTMLElement>(":scope > li")[FIRST_SHOWN];
+    if (!next) return;
+    next.tabIndex = -1;
+    next.focus({ preventScroll: true });
+  }
   return (
     <>
-      <ul aria-label={props.label} data-answer-list={props.list} class="flex flex-col">
+      <ul
+        ref={(el) => (rows = el)}
+        aria-label={props.label}
+        data-answer-list={props.list}
+        class="flex flex-col"
+      >
         <For each={shown()} keyed={({ key }) => key}>
-          {(person) => <li class={LINE}>{props.line(person)}</li>}
+          {(person) => (
+            <li class={`${LINE} ${props.list ? "py-2.5" : "py-2"}`}>{props.line(person)}</li>
+          )}
         </For>
       </ul>
       <Show when={shown().length < props.people.length}>
@@ -177,7 +209,7 @@ function Names<T extends AnswerPerson>(props: {
           type="button"
           class={`self-start ${TEXT_BUTTON}`}
           aria-label={`Show all ${props.people.length}: ${props.label}`}
-          onClick={() => setAll(true)}
+          onClick={showAll}
         >
           Show all {props.people.length}
         </Button>
@@ -186,12 +218,22 @@ function Names<T extends AnswerPerson>(props: {
   );
 }
 
-function PersonName(props: { person: AnswerPerson }) {
+function PersonName(props: { person: AnswerPerson; chose?: string }) {
+  const meta = () =>
+    [props.person.aside, props.chose && `Chose ${props.chose}, no longer offered`]
+      .filter(Boolean)
+      .join(" · ");
   return (
-    <span class="font-body text-text text-ui-sm leading-ui-normal min-w-0 wrap-anywhere">
-      {props.person.name}
-      <Show when={props.person.aside}>
-        {(aside) => <span class="text-text-muted"> ({aside()})</span>}
+    <span class="font-body flex min-w-0 flex-col">
+      <span dir="auto" class="text-text text-ui-sm leading-ui-normal block truncate">
+        {props.person.name}
+      </span>
+      <Show when={meta()}>
+        {(words) => (
+          <span dir="auto" class="text-text-muted text-ui-xs block truncate">
+            {words()}
+          </span>
+        )}
       </Show>
     </span>
   );
@@ -236,10 +278,15 @@ export default function AnswersView(props: AnswersViewProps) {
   const eventId = createMemo(() => event()?.id);
   const eventName = () => event()?.name ?? "";
 
-  const now = () => held().get(eventId() ?? "");
-  const sections = () => now()?.sections ?? null;
+  const heldNow = () => held().get(eventId() ?? "");
+  const sections = () => heldNow()?.sections ?? null;
+  const [lost, setLost] = createSignal(false);
+  const failure = () =>
+    lost() ? { words: ACCESS_LOST, retry: false } : (heldNow()?.failure ?? null);
   const loading = () =>
-    !eventsFailed() && (events() === null || (eventId() !== undefined && now() === undefined));
+    !eventsFailed() &&
+    !lost() &&
+    (events() === null || (eventId() !== undefined && heldNow() === undefined));
 
   const onPlan = () => tierAtLeast(props.tier, "gold");
   const mayEdit = () => props.canEdit && onPlan() && (sections()?.meal?.dishes.length ?? 0) > 0;
@@ -251,6 +298,15 @@ export default function AnswersView(props: AnswersViewProps) {
   });
 
   const turns = new Map<string, number>();
+  let era = 0;
+
+  function loseAccess() {
+    era += 1;
+    setLost(true);
+    setHeld(new Map());
+    closeForm();
+    refuseRsvps(weddingId);
+  }
 
   async function readBoth(id: string) {
     const [questions, view] = await Promise.all([
@@ -264,9 +320,7 @@ export default function AnswersView(props: AnswersViewProps) {
     const refused = err instanceof QuestionRefused ? err : null;
     const deleted = refused?.code === "event_not_found";
     if (refused !== null && !deleted && (refused.status === 403 || refused.status === 404)) {
-      closeForm();
-      const lost = { words: ACCESS_LOST, retry: false };
-      setHeld(new Map([[id, { sections: null, complete: true, readAt: 0, failure: lost }]]));
+      loseAccess();
       return;
     }
     setHeld((was) =>
@@ -284,11 +338,13 @@ export default function AnswersView(props: AnswersViewProps) {
   async function read(id: string): Promise<void> {
     const turn = (turns.get(id) ?? 0) + 1;
     turns.set(id, turn);
-    const overtaken = () => left || turns.get(id) !== turn;
+    const began = era;
+    const overtaken = () => left || began !== era || turns.get(id) !== turn;
     try {
       let got = await readBoth(id);
       if (!overtaken() && !got.sections.agrees) got = await readBoth(id);
       if (overtaken()) return;
+      setLost(false);
       setHeld((was) => new Map(was).set(id, { ...got, readAt: Date.now(), failure: null }));
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
@@ -314,7 +370,7 @@ export default function AnswersView(props: AnswersViewProps) {
           return (await res.json()) as EventRow[];
         });
         flush();
-        if (!eventId() || now()) ready();
+        if (!eventId() || heldNow()) ready();
       } catch (err) {
         ready();
         if (isAuthExpired(err)) return redirectToLogin();
@@ -332,12 +388,36 @@ export default function AnswersView(props: AnswersViewProps) {
     return () => document.removeEventListener("visibilitychange", onVisible);
   });
 
+  const isFresh = (id: string) => {
+    const last = untrack(held).get(id);
+    return (
+      last !== undefined &&
+      last.failure === null &&
+      last.sections?.agrees === true &&
+      Date.now() - last.readAt < REPLIES_FOCUS_FRESH_MS
+    );
+  };
   createEffect(eventId, (id) => {
     if (id === undefined) return;
     const underWay = early;
     early = undefined;
-    if (id !== underWay) void read(id);
+    if (id !== underWay && !isFresh(id)) void read(id);
   });
+
+  createEffect(
+    () => replies() === null,
+    (gone, was) => {
+      const id = untrack(eventId);
+      if (gone && was === false && !untrack(lost) && id !== undefined) void read(id);
+    },
+  );
+  createEffect(
+    () => props.canEdit,
+    (may) => {
+      if (!may) closeForm();
+    },
+    { defer: true },
+  );
 
   const selectEvent = (id: string) => {
     setChosen(id);
@@ -346,6 +426,7 @@ export default function AnswersView(props: AnswersViewProps) {
   };
 
   let root: HTMLDivElement | undefined;
+  let panel: HTMLDivElement | undefined;
 
   const isEditing = (person: AnswerPerson) => {
     const open = edit();
@@ -386,6 +467,7 @@ export default function AnswersView(props: AnswersViewProps) {
         toast.error(open ? words : lostWords(editor.view().form, words));
         void closeAndReturn(editor, claimFocus(), () => read(at.id));
       },
+      onRefused: () => void read(at.id),
       onRenamed: () => void read(at.id),
       onLost: (why) => toast.error(lostWords(editor.view().form, why)),
       onUnheard: () => toast.error(unheardWords(editor.view().form)),
@@ -418,20 +500,37 @@ export default function AnswersView(props: AnswersViewProps) {
     }
   }
 
+  function keepReplies(id: string, { saved }: Landed) {
+    const kept = peekCachedRsvps(weddingId);
+    const was = kept?.events.find((each) => each.id === id);
+    const next = was && saved ? applySavedReply(was, saved) : null;
+    if (!kept || !next) {
+      rereadReplies(weddingId, authFetch).catch(() => {});
+      return;
+    }
+    setCachedRsvpEvents(
+      weddingId,
+      kept.events.map((each) => (each.id === id ? next : each)),
+    );
+  }
+
   async function save(confirmed?: readonly RemovalKind[]) {
     const editor = edit()?.editor;
     if (!editor) return;
     const claim = claimFocus();
-    if (!(await editor.save(confirmed))) {
+    const landed = await editor.save(confirmed);
+    if (!landed) {
       claim.end();
       return;
     }
     haptic("commit");
-    rereadReplies(weddingId, authFetch).catch(() => {});
+    keepReplies(editor.opened.eventId, landed);
     await closeAndReturn(editor, claim, () => read(editor.opened.eventId));
   }
 
-  const othersComing = (editor: ReplyEditor) => {
+  const othersComing = createMemo(() => {
+    const editor = edit()?.editor;
+    if (!editor) return false;
     const { eventId: at, guestId } = editor.opened;
     const guests = replies()?.events.find(({ id }) => id === at)?.guests ?? [];
     const household = guests.find((guest) => guest.guestId === guestId)?.familyCode;
@@ -439,11 +538,21 @@ export default function AnswersView(props: AnswersViewProps) {
       (guest) =>
         guest.familyCode === household && guest.guestId !== guestId && guest.status === "attending",
     );
-  };
+  });
 
-  const found = <T extends AnswerPerson>(all: readonly T[]) =>
-    all.filter((person) => matchesPerson(person, query()));
+  const matcher = createMemo(() => personMatcher(query()));
+  const found = <T extends AnswerPerson>(all: readonly T[]) => all.filter(matcher());
   const searching = () => query().trim() !== "";
+  const [settled, setSettled] = createSignal("");
+  createEffect(query, (typed) => {
+    if (typed.trim() === "") {
+      setSettled("");
+      return;
+    }
+    const timer = setTimeout(() => setSettled(typed), SEARCH_SETTLES_MS);
+    return () => clearTimeout(timer);
+  });
+  const settledMatcher = createMemo(() => personMatcher(settled()));
 
   function rowsIn<T extends AnswerPerson>(
     list: ListId,
@@ -453,8 +562,8 @@ export default function AnswersView(props: AnswersViewProps) {
     if (!open || open.editor.opened.eventId !== eventId()) return found(all);
     const others = found(all).filter(({ key }) => key !== open.person.key);
     if (open.list !== list) return others;
-    const rest = all.slice(0, open.at);
-    const before = others.filter((person) => rest.some(({ key }) => key === person.key)).length;
+    const rest = new Set(all.slice(0, open.at).map(({ key }) => key));
+    const before = others.filter(({ key }) => rest.has(key)).length;
     return [...others.slice(0, before), open.person, ...others.slice(before)];
   }
 
@@ -481,13 +590,20 @@ export default function AnswersView(props: AnswersViewProps) {
         </span>
       </span>
     );
-    const matches = createMemo(() => found(choice().people));
+    const matches = createMemo(() => choice().people.filter(settledMatcher()));
+    const [pressed, setPressed] = createSignal(false);
+    const holdsMatch = () => settled() !== "" && matches().length > 0;
+    const nobody = () =>
+      choice().people.length > 0
+        ? "Nobody here matches."
+        : "Too many answers to list these names here.";
     return (
       <Show
-        when={choice().people.length > 0}
+        when={choice().count > 0}
         fallback={
           <div
-            class={`${cardBoxClass({ fill: "well", nested: true })} font-body text-ui-base text-text flex items-center gap-2 px-4 py-3`}
+            data-empty-choice
+            class={`${cardBoxClass({ fill: "well" })} font-body text-ui-base text-text flex items-center gap-2 px-4 py-3`}
           >
             <span aria-hidden="true" class="invisible shrink-0 leading-none">
               ›
@@ -496,9 +612,11 @@ export default function AnswersView(props: AnswersViewProps) {
           </div>
         }
       >
-        <Disclosure nested summary={summary()} open={searching() && matches().length > 0}>
-          <Show when={matches().length > 0} fallback={<p class={HINT}>Nobody here matches.</p>}>
-            <Names label={choice().label} people={matches()} line={personLine} />
+        <Disclosure summary={summary()} open={holdsMatch()} onSummaryClick={() => setPressed(true)}>
+          <Show when={pressed() || holdsMatch()}>
+            <Show when={matches().length > 0} fallback={<p class={HINT}>{nobody()}</p>}>
+              <Names label={choice().label} people={matches()} line={personLine} />
+            </Show>
           </Show>
         </Disclosure>
       </Show>
@@ -521,18 +639,11 @@ export default function AnswersView(props: AnswersViewProps) {
     editable: () => boolean,
   ) => {
     const rows = createMemo(() => rowsIn(list, all()));
-    const chose = (person: AnswerPerson) => all().find(({ key }) => key === person.key)?.chose;
+    const dishes = createMemo(() => new Map(all().map(({ key, chose }) => [key, chose])));
     const line = (person: Accessor<AnswerPerson>) => (
       <>
         <div class="flex items-baseline justify-between gap-4">
-          <span class="flex min-w-0 flex-col">
-            <PersonName person={person()} />
-            <Show when={chose(person())}>
-              {(dish) => (
-                <span class={`${HINT} wrap-anywhere`}>Chose {dish()}, no longer offered</span>
-              )}
-            </Show>
-          </span>
+          <PersonName person={person()} chose={dishes().get(person().key)} />
           <Show when={editable()}>
             <Button
               variant="subtle"
@@ -548,13 +659,13 @@ export default function AnswersView(props: AnswersViewProps) {
             </Button>
           </Show>
         </div>
-        <Show when={isEditing(person()) ? edit()?.editor : undefined} keyed>
+        <Show when={props.canEdit && isEditing(person()) ? edit()?.editor : undefined} keyed>
           {(editor) => (
             <AnswerReply
               editor={editor}
               name={person().name}
               compact={compact()}
-              othersComing={othersComing(editor)}
+              othersComing={othersComing()}
               focus={editor.view().form.read === null}
               onSave={(confirmed) => void save(confirmed)}
               onCancel={() => void closeAndReturn(editor, claimFocus())}
@@ -592,6 +703,7 @@ export default function AnswersView(props: AnswersViewProps) {
     prompt: () => string,
     meta: () => JSX.Element,
     body: () => JSX.Element,
+    under = false,
   ) => (
     <section
       aria-labelledby={`${idPrefix}-q-${id}`}
@@ -599,15 +711,24 @@ export default function AnswersView(props: AnswersViewProps) {
       data-answer-section={id}
     >
       <div class="flex flex-col gap-1">
-        <h3
-          id={`${idPrefix}-q-${id}`}
-          dir="auto"
-          tabindex="-1"
-          data-meal-heading={id === "meal" ? "" : undefined}
-          class={`${HEADING} rounded-sm`}
+        <Show
+          when={under}
+          fallback={
+            <h3
+              id={`${idPrefix}-q-${id}`}
+              dir="auto"
+              tabindex="-1"
+              data-meal-heading={id === "meal" ? "" : undefined}
+              class={`${HEADING} rounded-sm`}
+            >
+              {prompt()}
+            </h3>
+          }
         >
-          {prompt()}
-        </h3>
+          <h4 id={`${idPrefix}-q-${id}`} dir="auto" class={`${SUBHEADING} wrap-anywhere`}>
+            {prompt()}
+          </h4>
+        </Show>
         <p class={HINT}>{meta()}</p>
       </div>
       {body()}
@@ -634,7 +755,7 @@ export default function AnswersView(props: AnswersViewProps) {
           {waitingList(
             "again",
             "Choose again",
-            "Their dish is off the menu. They are in no count above.",
+            "Their dish is off the menu, so no dish counts them.",
             () => meal().chooseAgain,
             editable,
           )}
@@ -649,7 +770,7 @@ export default function AnswersView(props: AnswersViewProps) {
       ),
     );
 
-  const questionSection = (answered: Accessor<AnsweredQuestion>) =>
+  const questionSection = (answered: Accessor<AnsweredQuestion>, under: boolean) =>
     section(
       untrack(() => answered().question.id),
       () => answered().question.prompt,
@@ -687,6 +808,7 @@ export default function AnswersView(props: AnswersViewProps) {
           </Show>
         </Show>
       ),
+      under,
     );
 
   const choices = createMemo(() => {
@@ -747,12 +869,82 @@ export default function AnswersView(props: AnswersViewProps) {
         <span data-bar-divider aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
         <Skeleton standsFor="pill" class="mr-auto h-7 w-56 max-w-full min-w-0" />
       </ViewBar>
+      <ViewBar slot="row2">
+        <Show
+          when={compact()}
+          fallback={
+            <>
+              <Skeleton standsFor="field" class="h-7 w-72 shrink-0" />
+              <Skeleton standsFor="field" class="h-7 w-64 min-w-0" />
+            </>
+          }
+        >
+          <div class="flex w-full min-w-0 flex-col gap-2">
+            <Skeleton standsFor="field" class="h-7 w-full" />
+            <Skeleton standsFor="field" class="h-7 w-full" />
+          </div>
+        </Show>
+      </ViewBar>
     </>
   );
 
+  const matching = createMemo(() => {
+    if (!searching()) return 0;
+    const all = sections();
+    const meal = isShown(all?.meal?.question?.id) ? all?.meal : null;
+    const questions = narrowed(all?.asked).concat(narrowed(all?.retired));
+    const picks = [...(meal?.dishes ?? []), ...questions.flatMap((asked) => asked.choices ?? [])];
+    const everyone: AnswerPerson[] = [
+      ...picks.flatMap((pick) => pick.people),
+      ...(meal?.chooseAgain ?? []),
+      ...(meal?.noChoice ?? []),
+      ...questions.flatMap((asked) => asked.texts ?? []),
+    ];
+    return new Set(found(everyone).map(({ key }) => key)).size;
+  });
+  const result = () => {
+    const count = matching();
+    if (count === 0) return "Nobody matches.";
+    return count === 1 ? "1 match." : `${count} matches.`;
+  };
+  const [announcement, setAnnouncement] = createSignal("");
+  createEffect(
+    () => (searching() ? result() : ""),
+    (words) => {
+      const timer = setTimeout(() => setAnnouncement(words), ANNOUNCE_AFTER_MS);
+      return () => clearTimeout(timer);
+    },
+  );
+
+  createEffect(
+    () => [settled(), picked(), eventId()] as const,
+    () => {
+      if (panel?.isConnected) scrollToResults(panel, chromeFoot(panel));
+    },
+    { defer: true },
+  );
+
+  const [upgrading, setUpgrading] = createSignal(false);
+
   return (
-    <div ref={(el) => (root = el)} class="flex flex-col gap-6">
-      <SectionIntro title="Answers" hideTitle description={INTRO} />
+    <div ref={(el) => (root = el)} class={`flex flex-col gap-6 ${CLEAR_OF_STACK}`}>
+      <SectionIntro
+        title="Answers"
+        hideTitle
+        description={
+          searching() ? (
+            <>
+              <span>Counts are for everyone.</span> <span>{result()}</span>
+            </>
+          ) : (
+            INTRO
+          )
+        }
+      />
+      {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
+      <p role="status" class="sr-only">
+        {announcement()}
+      </p>
 
       <Show when={events() !== null} fallback={<Show when={!eventsFailed()}>{barWait()}</Show>}>
         <Show when={eventId() !== undefined}>
@@ -789,7 +981,16 @@ export default function AnswersView(props: AnswersViewProps) {
       </Show>
 
       <Show when={!onPlan() && !eventsFailed() && choices().length > 0}>
-        <Notice tone="info">
+        <Notice
+          tone="info"
+          action={
+            props.canManage ? (
+              <Button variant="primary" size="sm" type="button" onClick={() => setUpgrading(true)}>
+                Upgrade to {TIER_LABEL.gold}
+              </Button>
+            ) : undefined
+          }
+        >
           Guests aren&apos;t asked these until the wedding is on {TIER_LABEL.gold}.
         </Notice>
       </Show>
@@ -817,25 +1018,26 @@ export default function AnswersView(props: AnswersViewProps) {
 
         <Show when={eventId() !== undefined && !loading()}>
           <div
+            ref={(el) => (panel = el)}
             role="tabpanel"
             id={panelId}
             aria-labelledby={tabId(eventId() ?? "")}
             class="flex flex-col gap-10"
           >
-            <Show when={now()?.failure}>
-              {(failure) => (
+            <Show when={failure()}>
+              {(why) => (
                 <Notice
                   tone="danger"
                   alert
                   action={
-                    failure().retry ? (
+                    why().retry ? (
                       <NoticeAction onClick={() => void read(eventId() ?? "")}>
                         Try again
                       </NoticeAction>
                     ) : undefined
                   }
                 >
-                  {failure().words}
+                  {why().words}
                 </Notice>
               )}
             </Show>
@@ -845,14 +1047,11 @@ export default function AnswersView(props: AnswersViewProps) {
                   <Show when={!all().agrees}>
                     <Notice tone="warn">{CHANGING}</Notice>
                   </Show>
-                  <Show when={now()?.complete === false}>
+                  <Show when={heldNow()?.complete === false}>
                     <Notice tone="warn">
                       This event has more than {ANSWER_FILE_ROWS.toLocaleString("en")} answers, and
                       the page stops there. The meal counts are whole.
                     </Notice>
-                  </Show>
-                  <Show when={searching()}>
-                    <output class={HINT}>Counts are for everyone.</output>
                   </Show>
                   <Show when={choices().length === 0 && all().agrees}>
                     <EmptyState
@@ -876,13 +1075,13 @@ export default function AnswersView(props: AnswersViewProps) {
                     {(meal) => <Show when={meal().question}>{mealSection(meal, mayEdit)}</Show>}
                   </Show>
                   <For each={narrowed(all().asked)} keyed={({ question }) => question.id}>
-                    {questionSection}
+                    {(answered) => questionSection(answered, false)}
                   </For>
                   <Show when={narrowed(all().retired).length > 0}>
                     <div class="border-border flex flex-col gap-6 border-t pt-6">
-                      <h3 class={SUBHEADING}>No longer asked</h3>
+                      <h3 class={HEADING}>No longer asked</h3>
                       <For each={narrowed(all().retired)} keyed={({ question }) => question.id}>
-                        {questionSection}
+                        {(answered) => questionSection(answered, true)}
                       </For>
                     </div>
                   </Show>
@@ -892,6 +1091,18 @@ export default function AnswersView(props: AnswersViewProps) {
           </div>
         </Show>
       </div>
+
+      <Show when={upgrading()}>
+        <UpgradeDialog
+          open
+          weddingId={weddingId}
+          tier="gold"
+          module="guests"
+          title={TIER_LABEL.gold}
+          blurb={`Questions for your guests on the RSVP form, and everything else ${TIER_LABEL.gold} includes.`}
+          onClose={() => setUpgrading(false)}
+        />
+      </Show>
     </div>
   );
 }

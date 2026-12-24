@@ -24,8 +24,15 @@ vi.mock("../../src/lib/download", () => ({ downloadBlob: saved }));
 import AnswersView from "../../src/components/AnswersView";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import type { ReplyRead } from "../../src/lib/record-reply";
-import type { AnswersView as View, RsvpAnswerRow } from "../../src/lib/rsvp-answers-api";
+import type { RsvpAnswersView as View, RsvpAnswerRow } from "../../src/lib/rsvp-answers-api";
 import type { RsvpQuestion } from "../../src/lib/rsvp-questions-api";
+import {
+  __resetRsvpsCache,
+  invalidateRsvps,
+  ensureRsvpsLoaded,
+  peekCachedRsvps,
+  refuseRsvps,
+} from "../../src/lib/rsvps-store";
 import { deferred } from "../test-support/deferred";
 import { authFetchMock, redirectSpy, resetOrganiserMocks, toastError } from "../test-support/mocks";
 
@@ -177,6 +184,36 @@ const landedReply = (guest: Guest) =>
     },
   });
 
+const holdReplies = async () => {
+  const guest = (who: Guest) => ({ ...who, familyCode: who.familyName });
+  invalidateRsvps("wed_a");
+  await ensureRsvpsLoaded("wed_a", async () => ({
+    withBadges: false,
+    events: [
+      {
+        id: "evt_2",
+        name: "Reception",
+        invited: 3,
+        attending: 1,
+        declined: 0,
+        maybe: 0,
+        responded: 1,
+        noResponse: 2,
+        guests: [
+          {
+            ...guest(ADA),
+            status: "attending",
+            dietary: "",
+            dietaryPresets: [],
+            consentSource: "guest",
+          },
+        ],
+        unresponded: [guest(BO), guest(CY)],
+      },
+    ],
+  }));
+};
+
 type Props = Parameters<typeof AnswersView>[0];
 const show = (over: Partial<Props> = {}) =>
   render(() => (
@@ -214,6 +251,7 @@ describe("the Answers page", () => {
     vi.restoreAllMocks();
     resetOrganiserMocks();
     __resetEventsCache();
+    __resetRsvpsCache();
     saved.mockReset();
     sent = [];
   });
@@ -293,6 +331,9 @@ describe("the Answers page", () => {
     });
     show();
     await noChoice();
+    document.dispatchEvent(new Event("visibilitychange"));
+    await tick();
+    expect(count("/rsvp-answers")).toBe(1);
     comeBack();
     await waitFor(() => expect(count("/rsvp-answers")).toBe(2));
     vi.mocked(Date.now).mockReturnValue(performance.timeOrigin + performance.now() + 120_000);
@@ -347,6 +388,116 @@ describe("the Answers page", () => {
     serve({ view: () => Promise.reject(new Error("AuthExpiredError")) });
     show();
     await waitFor(() => expect(redirectSpy).toHaveBeenCalled());
+  });
+
+  it("sends a refused session to sign in", async () => {
+    serve({ view: () => json({}, 401) });
+    show();
+    await waitFor(() => expect(redirectSpy).toHaveBeenCalled());
+  });
+
+  it("takes a wedding that is gone for lost access, on the page and in the shared replies", async () => {
+    await holdReplies();
+    serve({ view: (_event, nth) => (nth === 1 ? viewOf(WITH_ADA) : json({}, 404)) });
+    show();
+    await noChoice();
+    comeBack();
+    expect(await screen.findByRole("alert")).toHaveTextContent("You can no longer see");
+    expect(screen.queryByText(/Hale/)).toBeNull();
+    expect(peekCachedRsvps("wed_a")).toBeNull();
+  });
+
+  it("puts nothing back on screen from a read that was out when access was lost", async () => {
+    const slow = deferred<Response>();
+    serve({
+      view: (event) => (event === "evt_2" ? slow.promise : json({}, 403)),
+      questions: (event) => (event === "evt_2" ? [DINNER, SONG] : []),
+    });
+    show();
+    fireEvent.click(await screen.findByRole("tab", { name: "Ceremony" }));
+    await screen.findByRole("alert");
+    slow.resolve(json(viewOf(WITH_ADA)));
+    await tick();
+    expect(screen.getByRole("alert")).toHaveTextContent("You can no longer see");
+    expect(screen.queryByText(/Hale/)).toBeNull();
+  });
+
+  it("reads again when the portal drops the shared replies", async () => {
+    await holdReplies();
+    serve({ view: (_event, nth) => (nth === 1 ? viewOf(WITH_ADA) : json({}, 403)) });
+    show();
+    await noChoice();
+    refuseRsvps("wed_a");
+    expect(await screen.findByRole("alert")).toHaveTextContent("You can no longer see");
+    expect(screen.queryByText(/Hale/)).toBeNull();
+  });
+
+  it("reads again when a reply is refused", async () => {
+    serve({
+      view: (_event, nth) => (nth === 1 ? viewOf(WITH_ADA) : json({}, 403)),
+      reply: () => json({}, 403),
+    });
+    show();
+    await noChoice();
+    press("Edit reply for Bo Hale");
+    await waitFor(() => expect(screen.queryByText(/Hale/)).toBeNull());
+    expect(await screen.findByRole("alert")).toHaveTextContent("You can no longer see");
+  });
+
+  it("closes an open form for good once the host may no longer edit", async () => {
+    serve({ view: () => viewOf(NOBODY) });
+    const [canEdit, setCanEdit] = createSignal(true);
+    show({
+      get canEdit() {
+        return canEdit();
+      },
+    });
+    await openOn("Bo Hale");
+    await dietary();
+    setCanEdit(false);
+    flush();
+    expect(screen.queryByRole("group", { name: "Reply for Bo Hale" })).toBeNull();
+    expect(edit("Bo Hale")).toBeNull();
+    setCanEdit(true);
+    flush();
+    expect(edit("Bo Hale")).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("keeps what is on screen when a later read fails", async () => {
+    serve({ view: (_event, nth) => (nth === 1 ? viewOf(WITH_ADA) : json({}, 500)) });
+    show();
+    await noChoice();
+    comeBack();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+    expect(await noChoice()).toHaveTextContent("Bo Hale");
+  });
+
+  it("says an event is gone, and offers no second try", async () => {
+    serve({
+      view: (_event, nth) =>
+        nth === 1 ? viewOf(WITH_ADA) : json({ error: "event_not_found" }, 404),
+    });
+    show();
+    await noChoice();
+    comeBack();
+    expect(await screen.findByRole("alert")).not.toHaveTextContent("You can no longer see");
+    expect(screen.queryByText(/Hale/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("says so when the list stops short, and when the events cannot be read", async () => {
+    serve({ view: () => ({ ...viewOf(WITH_ADA), complete: false }) });
+    show();
+    expect(await screen.findByText(/more than 4,000 answers/)).toBeVisible();
+    cleanup();
+    __resetEventsCache();
+    const routed = authFetchMock.getMockImplementation()!;
+    authFetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url.endsWith("/events") ? json({}, 500) : routed(url, init),
+    );
+    show();
+    expect(await screen.findByText("Could not load events. Is the API running?")).toBeVisible();
   });
 
   describe("editing a reply", () => {
@@ -451,6 +602,60 @@ describe("the Answers page", () => {
       await waitFor(() => expect(edit("Bo Hale")).toBeNull());
       expect(await dietary()).toHaveValue("No eggs");
       expect(await dietary()).toHaveFocus();
+    });
+
+    it("leaves the host where they went while a save was out", async () => {
+      const landing = deferred<Response>();
+      let done = false;
+      serve({
+        view: () => viewOf(done ? new Map([[BO, "Lamb"]]) : NOBODY),
+        put: () => landing.promise,
+      });
+      show();
+      await saveMeal(await openOn("Bo Hale"));
+      const search = screen.getByRole("searchbox");
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Tab" });
+      search.focus();
+      done = true;
+      landing.resolve(landedReply(BO));
+      await waitFor(() => expect(edit("Bo Hale")).toBeNull());
+      await tick();
+      expect(search).toHaveFocus();
+    });
+
+    it.each([
+      ["refused", () => json({}, 500), "Bo Hale's reply was not saved."],
+      [
+        "unheard",
+        () => Promise.reject(new Error("offline")),
+        "Bo Hale's reply may not have been saved.",
+      ],
+    ])("names the guest when a save behind another form is %s", async (_how, answer, words) => {
+      const landing = deferred<void>();
+      serve({ view: () => viewOf(NOBODY), put: () => landing.promise.then(answer) });
+      show();
+      await saveMeal(await openOn("Bo Hale"));
+      await waitFor(() => expect(count("PUT")).toBe(1));
+      press("Edit reply for Cy Okoro");
+      landing.resolve();
+      await waitFor(() => expect(toastError).toHaveBeenCalled());
+      expect(toastError.mock.calls[0]?.[0]).toContain(words);
+    });
+
+    it.each([
+      ["folds a saved reply into the shared ones, with no read", () => landedReply(BO), 0],
+      ["reads the shared replies again when the answer holds no reply", () => json({}), 1],
+    ])("%s", async (_what, put, reads) => {
+      await holdReplies();
+      serve({ view: () => viewOf(NOBODY), put });
+      show();
+      await saveMeal(await openOn("Bo Hale"));
+      await waitFor(() =>
+        expect(screen.queryByRole("group", { name: "Reply for Bo Hale" })).toBeNull(),
+      );
+      const kept = () => peekCachedRsvps("wed_a")?.events[0];
+      await waitFor(() => expect(kept()?.attending).toBe(reads === 0 ? 2 : undefined));
+      expect(sent.filter((line) => line === "GET /rsvps")).toHaveLength(reads);
     });
 
     it("returns focus to the button on Cancel", async () => {

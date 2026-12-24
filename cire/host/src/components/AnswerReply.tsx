@@ -1,11 +1,10 @@
-import Skeleton from "@cire/ui/skeleton";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { createEffect, createMemo, createSignal, onSettled, Show, untrack } from "solid-js";
 
 import type { RemovalKind } from "../lib/record-reply";
 import type { ReadFailure, ReplyEditor } from "../lib/reply-editor";
 import HollowWait from "./HollowWait";
-import RecordReplyForm from "./RecordReplyForm";
+import RecordReplyForm, { ReplyFormSample } from "./RecordReplyForm";
 
 interface AnswerReplyProps {
   editor: ReplyEditor;
@@ -43,7 +42,8 @@ export default function AnswerReply(props: AnswerReplyProps) {
 
   const settleFocus = () => {
     const status = group?.querySelector<HTMLElement>("select");
-    (status ?? group)?.focus({ preventScroll: true });
+    const hollow = status?.closest("[data-skeleton-outline]");
+    (status && !hollow ? status : group)?.focus({ preventScroll: true });
   };
 
   onSettled(() => {
@@ -75,7 +75,7 @@ export default function AnswerReply(props: AnswerReplyProps) {
     >
       <Show when={phase() === "waiting"}>
         <HollowWait says="Loading this reply…">
-          <Skeleton standsFor="card" class="h-64" />
+          <ReplyFormSample opened={props.editor.opened} compact={props.compact} />
         </HollowWait>
       </Show>
       <Show when={failure()}>

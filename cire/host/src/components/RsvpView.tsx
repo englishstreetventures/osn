@@ -604,6 +604,7 @@ export default function RsvpView(props: RsvpViewProps) {
         toast.error(openEditor === editor ? words : lostWords(editor.view().form, words));
         void closeAndReturn(editor, claimFocus(), reload);
       },
+      onRefused: () => void checkBadges(),
       onRenamed: () => void reload(),
       onLost: (why) => toast.error(lostWords(editor.view().form, why)),
       onUnheard: () => toast.error(unheardWords(editor.view().form)),

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { answerSections, matchesPerson } from "../../src/lib/answer-sections";
-import type { AnswersView, RsvpAnswerRow } from "../../src/lib/rsvp-answers-api";
+import type { RsvpAnswersView as AnswersView, RsvpAnswerRow } from "../../src/lib/rsvp-answers-api";
 import type { QuestionOption, RsvpQuestion } from "../../src/lib/rsvp-questions-api";
 
 const option = (id: string, over: Partial<QuestionOption> = {}): QuestionOption => ({
@@ -124,6 +124,38 @@ describe("a couple's answers, joined to the questions they were given to", () =>
     expect(section?.choices?.map(({ label, count, removed }) => [label, count, removed])).toEqual([
       ["van!", 0, false],
       ["bus!", 1, true],
+    ]);
+  });
+
+  it("lists a removed choice only where someone chose it, and a retired question's likewise", () => {
+    const car = question("car", {
+      kind: "single_choice",
+      options: [
+        option("van"),
+        { ...option("tram"), retired: true },
+        { ...option("bus"), retired: true },
+      ],
+    });
+    const inn = question("inn", {
+      kind: "single_choice",
+      retired: true,
+      options: [option("east"), option("west")],
+    });
+    const answers = [
+      row("dinner", { optionId: "lamb" }),
+      row("car", { optionId: "bus", optionRetired: false }),
+      row("inn", { optionId: "west" }),
+    ];
+    const joined = answerSections([DINNER, car, inn], view({ answers }));
+    const drawn = [joined.asked[0], joined.retired[0]].map((section) =>
+      section?.choices?.map(({ label, count, removed }) => [label, count, removed]),
+    );
+    expect(drawn).toEqual([
+      [
+        ["van!", 0, false],
+        ["bus!", 1, false],
+      ],
+      [["west!", 1, false]],
     ]);
   });
 

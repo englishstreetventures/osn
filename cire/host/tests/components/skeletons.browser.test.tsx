@@ -44,7 +44,7 @@ import type { Module } from "../../src/lib/dashboard-route";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { __resetHouseholdsCache } from "../../src/lib/households-store";
-import type { AnswersView } from "../../src/lib/rsvp-answers-api";
+import type { RsvpAnswersView } from "../../src/lib/rsvp-answers-api";
 import type { RsvpQuestion } from "../../src/lib/rsvp-questions-api";
 import { EVENTS_300, GUESTS_300, HOUSEHOLDS_300, RSVPS_300 } from "../test-support/guests-300";
 import { renderOrganiserPage } from "../test-support/organiser-page";
@@ -89,7 +89,7 @@ const DINNER: RsvpQuestion = {
     shownCount: 0,
   })),
 };
-const ANSWERS: AnswersView = {
+const ANSWERS: RsvpAnswersView = {
   answers: [],
   complete: true,
   meal: {
@@ -399,6 +399,7 @@ HOLLOW.answers = {
   arrived: (scope) => scope.querySelector("[data-answer-edit]") !== null,
   grounds: ["details, section > div > div > div"],
 };
+HOLLOW["answers, before its events"] = { ...HOLLOW.answers, held: "events" };
 HOLLOW["answers, phone"] = { ...HOLLOW.answers, width: 390 };
 HOLLOW["questions, phone"] = { ...HOLLOW.questions!, width: 390 };
 HOLLOW["households, narrow"] = { ...HOLLOW.households!, width: 1280, barCount: false };

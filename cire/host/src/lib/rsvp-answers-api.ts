@@ -44,7 +44,7 @@ export interface MealBuckets {
 }
 
 /** One event's answers, as `GET …/rsvp-answers` gives them. */
-export interface AnswersView {
+export interface RsvpAnswersView {
   answers: readonly RsvpAnswerRow[];
   /** False when `answers` was cut at {@link ANSWER_FILE_ROWS}. The meal's
    *  counts are never cut. */
@@ -59,7 +59,7 @@ export async function readAnswers(
   authFetch: AuthFetch,
   weddingId: string,
   eventId: string,
-): Promise<AnswersView> {
+): Promise<RsvpAnswersView> {
   const path = weddingPath(weddingId, `/rsvp-answers?event=${encodeURIComponent(eventId)}`);
   const res = await authFetch(apiUrl(path));
   if (res.status === 401) redirectToLogin();
@@ -67,5 +67,5 @@ export async function readAnswers(
     const said = (await res.json().catch(() => null)) as { error?: string } | null;
     throw new QuestionRefused(res.status, said?.error ?? "");
   }
-  return (await res.json()) as AnswersView;
+  return (await res.json()) as RsvpAnswersView;
 }

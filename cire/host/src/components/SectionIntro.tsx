@@ -17,7 +17,7 @@ export default function SectionIntro(props: {
    * description already says what the view is (as RsvpView's hidden h2).
    */
   hideTitle?: boolean;
-  description?: string;
+  description?: JSX.Element;
   /** Right-aligned controls (a button, a count) that belong with this header. */
   actions?: JSX.Element;
   /**

@@ -72,8 +72,8 @@ export interface Landed {
 }
 
 /**
- * One open reply form: its drafts, its read and its save. The RSVPs view holds
- * it, not the component that draws it, so a form outlives its row being redrawn.
+ * One open reply form: its drafts, its read and its save. The view that opens
+ * it holds it, not the component that draws it, so a form outlives its row being redrawn.
  */
 export interface ReplyEditor {
   opened: OpenedRow;
@@ -96,6 +96,8 @@ interface EditorOptions {
   onSignedOut: () => void;
   /** The guest, the event or the invitation is no longer there. */
   onGone: () => void;
+  /** The API said no to this seat: it may have lost the wedding. */
+  onRefused?: () => void;
   /** The read names another person than the row the form was opened on. */
   onRenamed: () => void;
   /** A save went nowhere after its form had closed, so no form can say so.
@@ -148,7 +150,10 @@ export function createReplyEditor(options: EditorOptions): ReplyEditor {
       const body = await bodyOf(res);
       if (res.ok && isReplyRead(body)) return { read: body };
       if (isGone(body)) return "gone";
-      if (res.status === 403) return { failure: { text: NOT_ALLOWED, retry: false } };
+      if (res.status === 403) {
+        options.onRefused?.();
+        return { failure: { text: NOT_ALLOWED, retry: false } };
+      }
       return res.status === 429 ? { failure: { text: TOO_MANY, retry: true } } : FAILED;
     } catch (err) {
       return isAuthExpired(err) ? "signedOut" : FAILED;
@@ -263,6 +268,7 @@ export function createReplyEditor(options: EditorOptions): ReplyEditor {
       options.onSignedOut();
       return null;
     }
+    if (res.status === 403) options.onRefused?.();
     if (!res.ok) return refused(res, sent);
     const rsvp = (await bodyOf(res))?.rsvp;
     return { saved: isSavedReply(rsvp) ? rsvp : null };

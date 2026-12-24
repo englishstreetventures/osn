@@ -1,5 +1,5 @@
-import type { AnswersView, MealGuest, RsvpAnswerRow } from "./rsvp-answers-api";
-import { matchesTerms } from "./rsvp-filter";
+import type { RsvpAnswersView, MealGuest, RsvpAnswerRow } from "./rsvp-answers-api";
+import { termsMatcher } from "./rsvp-filter";
 import type { RsvpQuestion } from "./rsvp-questions-api";
 
 /** Someone who answered, or who has yet to: a guest, or a whole household. */
@@ -150,7 +150,7 @@ function answered(question: RsvpQuestion, rows: readonly RsvpAnswerRow[]): Answe
  */
 export function answerSections(
   questions: readonly RsvpQuestion[],
-  view: AnswersView,
+  view: RsvpAnswersView,
 ): AnswerSections {
   const byId = new Map(questions.map((question) => [question.id, question]));
   const rowsOf = new Map<string, RsvpAnswerRow[]>();
@@ -171,7 +171,7 @@ export function answerSections(
 
   const { meal } = view;
   const liveMeal = questions.find(({ kind, retired }) => kind === "meal" && !retired);
-  const mealRows = meal ? view.answers.filter((row) => row.questionId === meal.questionId) : [];
+  const mealRows = meal ? (rowsOf.get(meal.questionId) ?? []) : [];
   const dishes = (meal?.confirmed ?? []).map(({ optionId, label, count }) => {
     const chose = mealRows.filter((row) => row.optionId === optionId && !row.optionRetired);
     return Object.assign(choice(optionId, label, false, chose), { count });
@@ -199,6 +199,13 @@ export function answerSections(
   };
 }
 
-/** Whether a search finds this person by their own name or their household's. */
+/** A test of whether a search finds someone by their own name or their
+ *  household's. */
+export const personMatcher = (query: string): ((person: AnswerPerson) => boolean) => {
+  const matches = termsMatcher(query);
+  return ({ name, familyName }) => matches(`${name} ${familyName}`.toLowerCase());
+};
+
+/** Whether a search finds this person. */
 export const matchesPerson = (person: AnswerPerson, query: string): boolean =>
-  matchesTerms(`${person.name} ${person.familyName}`.toLowerCase(), query);
+  personMatcher(query)(person);
