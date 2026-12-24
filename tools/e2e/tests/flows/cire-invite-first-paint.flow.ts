@@ -232,7 +232,7 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
     });
     flow.check(
       `the ${frame} hero photo is unseen while it downloads`,
-      "0.01",
+      "0",
       await opacityOf(heroPhoto(page)),
     );
 
@@ -283,7 +283,7 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
     });
     flow.check(
       `the ${frame} hero photo that failed stays unseen and has no words to show`,
-      '0.01, alt ""',
+      '0, alt ""',
       `${await opacityOf(heroPhoto(page))}, alt "${await heroPhoto(page).getAttribute("alt")}"`,
     );
     await flow.step(`let the ${frame} header island drop the failed photo`, async () => {
