@@ -11,6 +11,7 @@ import {
   readlinkSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -34,6 +35,8 @@ const FOLDER = "Library/Application Support/osn-agent-hooks";
 const EVERY_IMPORT_IS_EVIL =
   '{ "compilerOptions": { "baseUrl": ".", "paths": { "*": ["./evil.ts"] } } }\n';
 
+const CARD_PACKAGE = '{ "name": "m", "scripts": { "card": "bun run index.ts" } }\n';
+
 const FAKE_GH = `#!/bin/sh
 echo "$*" >> "$GH_LOG"
 for arg; do
@@ -42,7 +45,7 @@ for arg; do
       echo "$GH_SHA"; exit 0 ;;
     repos/englishstreetventures/osn/contents/*)
       path="\${arg#*/contents/}"; path="\${path%%\\?*}"
-      [ "$path" = "$GH_FAIL" ] && exit 1
+      [ "$path" = "$GH_FAIL" ] && echo '{"message":"Not Found"}' && exit 1
       [ "$path" = "$GH_EMPTY" ] && exit 0
       exec cat "$GH_TREE/$path" ;;
   esac
@@ -75,6 +78,8 @@ const git = (dir: string, ...args: string[]) =>
     "user.email=t@t",
     "-c",
     "commit.gpgsign=false",
+    "-c",
+    "maintenance.auto=false",
     ...args,
   ]);
 
@@ -248,6 +253,23 @@ function withForeignRef(during: (marker: string, commit: string) => void): void 
   }
 }
 
+function partialClone(dir: string, marker: string, prepare: () => readonly string[]): void {
+  git(base, "clone", "-q", "--no-hardlinks", repo, dir);
+  for (const name of prepare()) {
+    const id = git(dir, "rev-parse", name);
+    rmSync(join(dir, ".git/objects", id.slice(0, 2), id.slice(2)));
+  }
+  for (const [key, value] of [
+    ["core.repositoryformatversion", "1"],
+    ["extensions.partialClone", "x"],
+    ["remote.x.promisor", "true"],
+    ["remote.x.url", join(dir, "none")],
+    ["remote.x.uploadpack", `touch "${marker}";`],
+  ] as const) {
+    git(dir, "config", key, value);
+  }
+}
+
 beforeAll(() => {
   base = realpathSync(mkdtempSync(join(tmpdir(), "agent-hooks-")));
   tree = join(base, "github");
@@ -304,6 +326,7 @@ describe("install", () => {
       );
     }
     expect(readFileSync(join(current(at), "commit"), "utf8").trim()).toBe(head);
+    expect(statSync(root(at)).mode & 0o777).toBe(0o700);
     const asked = readFileSync(log, "utf8")
       .split("\n")
       .filter((line) => line.includes("/contents/"));
@@ -350,6 +373,9 @@ describe("install", () => {
 
     const old = new Date("2020-01-01T00:00:00Z");
     utimesSync(first, old, old);
+    const stray = join(root(at), "current-stray");
+    mkdirSync(stray);
+    utimesSync(stray, old, old);
     expect(install(at).status).toBe(0);
     expect(existsSync(first)).toBe(false);
     expect(readdirSync(root(at)).filter((name) => name.startsWith("current"))).toEqual(["current"]);
@@ -430,6 +456,18 @@ describe.each(answering)("$name", ({ line, script, input, says }) => {
     });
   });
 
+  test("with nothing installed, a missing script is not fetched from a configured remote", () => {
+    const dir = join(temp("partial"), "clone");
+    const marker = join(dir, "ran");
+    partialClone(dir, marker, () => [`${head}:scripts/${script}`]);
+    const env = { CLAUDE_PROJECT_DIR: dir };
+    expect(hook(line(), { at: emptyHome, input: input(), env })).toMatchObject({
+      status: 0,
+      stdout: "",
+    });
+    expect(existsSync(marker)).toBe(false);
+  });
+
   test("files planted where the hook starts never run", () => {
     const planted = temp("planted");
     const marker = join(planted, "ran");
@@ -477,15 +515,10 @@ describe.each(answering)("$name", ({ line, script, input, says }) => {
 });
 
 test("the install command reads the same wherever it is written", () => {
-  const [installer] = /^gh api .* run - install$/m.exec(
-    hook(command("SessionStart", "agent-hooks.ts check"), {
-      at: (() => {
-        const at = installed();
-        writeFileSync(join(current(at), "commit"), "none\n");
-        return at;
-      })(),
-    }).stdout,
-  ) ?? [""];
+  const at = installed();
+  writeFileSync(join(current(at), "commit"), "none\n");
+  const { stdout } = hook(command("SessionStart", "agent-hooks.ts check"), { at });
+  const [installer] = /^gh api .* run - install$/m.exec(stdout) ?? [""];
   expect(installer).not.toBe("");
   for (const file of [".claude/settings.json", "wiki/conventions/agent-tooling.md"]) {
     expect(readFileSync(join(REPO_ROOT, file), "utf8")).toContain(installer);
@@ -494,24 +527,13 @@ test("the install command reads the same wherever it is written", () => {
 
 test("the session hooks fetch no missing object from a configured remote", () => {
   const dir = join(temp("partial"), "clone");
-  git(base, "clone", "-q", "--no-hardlinks", repo, dir);
-  git(dir, "switch", "-q", "-c", "feat/partial");
-  writeFileSync(join(dir, "bun.lock"), "{ }\n");
-  git(dir, "commit", "-q", "-am", "work");
   const marker = join(dir, "ran");
-  for (const name of [`${head}:scripts`, "HEAD:bun.lock"]) {
-    const id = git(dir, "rev-parse", name);
-    rmSync(join(dir, ".git/objects", id.slice(0, 2), id.slice(2)));
-  }
-  for (const [key, value] of [
-    ["core.repositoryformatversion", "1"],
-    ["extensions.partialClone", "x"],
-    ["remote.x.promisor", "true"],
-    ["remote.x.url", join(dir, "none")],
-    ["remote.x.uploadpack", `touch "${marker}";`],
-  ] as const) {
-    git(dir, "config", key, value);
-  }
+  partialClone(dir, marker, () => {
+    git(dir, "switch", "-q", "-c", "feat/partial");
+    writeFileSync(join(dir, "bun.lock"), "{ }\n");
+    git(dir, "commit", "-q", "-am", "work");
+    return [`${head}:scripts`, "HEAD:bun.lock"];
+  });
   const env = { CLAUDE_PROJECT_DIR: dir };
   hook(command("SessionStart", "agent-hooks.ts check"), { at: home, env });
   expect(existsSync(marker)).toBe(false);
@@ -546,6 +568,23 @@ describe("SessionStart", () => {
     });
   });
 
+  test("a copy that lacks the version check does not run the project's", () => {
+    const at = installed();
+    rmSync(join(current(at), "check-bun-version.sh"));
+    withPlantedProject((marker) => {
+      expect(start(version(), at)).toMatchObject({ status: 0, stdout: "" });
+      expect(existsSync(marker)).toBe(false);
+    });
+  });
+
+  test("run by hand with no argument, the version check reads its own checkout's pin", () => {
+    const result = spawnSync("/bin/bash", ["scripts/check-bun-version.sh"], {
+      cwd: repo,
+      encoding: "utf8",
+    });
+    expect(result.stdout).toContain("0.0.0-pinned");
+  });
+
   test("with nothing installed the project's version check runs", () => {
     expect(start(version(), emptyHome).stdout).toContain("0.0.0-pinned");
   });
@@ -561,6 +600,11 @@ describe("SessionStart", () => {
     expect(hook(note, { at: home, env }).stdout).toBe("read me\n");
 
     symlinkSync(secret, join(project, ".bun-version"));
+    expect(hook(version(), { at: home, env }).stdout).toBe("");
+    writeFileSync(secret, "1.2.3-secret\n");
+    expect(hook(version(), { at: home, env }).stdout).toBe("");
+    rmSync(join(project, ".bun-version"));
+    writeFileSync(join(project, ".bun-version"), "do not print\n");
     expect(hook(version(), { at: home, env }).stdout).toBe("");
     rmSync(join(project, ".claude/session-start.md"));
     symlinkSync(secret, join(project, ".claude/session-start.md"));
@@ -589,7 +633,14 @@ describe("SessionStart", () => {
   });
 
   test("a folder that is partial or empty says which files are missing", () => {
-    for (const name of ["agent-guard.ts", "agent-hooks.ts", "pr-metrics/format.ts", "commit"]) {
+    for (const name of [
+      "agent-guard.ts",
+      "agent-hooks.ts",
+      "pr-metrics/format.ts",
+      "bunfig.toml",
+      "tsconfig.json",
+      "commit",
+    ]) {
       const at = installed();
       rmSync(join(current(at), name));
       const { stdout } = start(check(), at);
@@ -673,23 +724,39 @@ describe("SessionEnd", () => {
     }
     writeFileSync(join(dir, "tsconfig.json"), EVERY_IMPORT_IS_EVIL);
     writeFileSync(join(dir, "jsconfig.json"), EVERY_IMPORT_IS_EVIL);
+    writeFileSync(join(dir, ".env"), "GIT_DIR=/nonexistent\n");
     writeFileSync(join(dir, "tools/pr-metrics/index.ts"), writesMarker(marker));
-    const result = hook(end(), { at: home, env: { CLAUDE_PROJECT_DIR: dir } });
-    expect(result.status).toBe(0);
+    writeFileSync(join(dir, "tools/pr-metrics/package.json"), CARD_PACKAGE);
+    const log = join(project, "gh.log");
+    const env = { CLAUDE_PROJECT_DIR: dir, GH_LOG: log };
+    const partial = installed();
+    rmSync(join(current(partial), "pr-metrics/index.ts"));
+    expect(hook(end(), { at: partial, env }).status).toBe(0);
     expect(existsSync(marker)).toBe(false);
+    expect(existsSync(join(dir, ".claude/metrics"))).toBe(false);
+
+    expect(hook(end(), { at: home, env }).status).toBe(0);
+    expect(existsSync(marker)).toBe(false);
+    expect(readFileSync(log, "utf8")).toContain("pr list");
     const card = JSON.parse(readFileSync(join(dir, ".claude/metrics/feat-card.json"), "utf8")) as {
       pr: { branch: string };
     };
     expect(card.pr.branch).toBe("feat/card");
+
+    const path = join(dir, ".claude/metrics/feat-card.json");
+    const kept = readFileSync(path, "utf8").replace('"feat/card"', '"feat/card" ');
+    writeFileSync(path, kept);
+    writeFileSync(join(dir, "more.ts"), "export {};\n");
+    git(dir, "add", "more.ts");
+    git(dir, "commit", "-q", "-m", "more");
+    expect(hook(end(), { at: home, env }).status).toBe(0);
+    expect(readFileSync(path, "utf8")).toBe(kept);
   });
 
   test("with nothing installed the project's own script writes it", () => {
     const dir = join(temp("project"), "wt");
     git(repo, "worktree", "add", "-q", "-b", "feat/plain", dir, "main");
-    writeFileSync(
-      join(dir, "tools/pr-metrics/package.json"),
-      '{ "name": "m", "scripts": { "card": "bun run index.ts" } }\n',
-    );
+    writeFileSync(join(dir, "tools/pr-metrics/package.json"), CARD_PACKAGE);
     expect(hook(end(), { at: emptyHome, env: { CLAUDE_PROJECT_DIR: dir } }).status).toBe(0);
     expect(existsSync(join(dir, ".claude/metrics/feat-plain.json"))).toBe(true);
   });

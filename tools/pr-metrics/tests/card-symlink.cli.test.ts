@@ -98,3 +98,26 @@ test("a folder swapped for a symlink while GitHub is asked is not written throug
   expect(result.status).toBe(1);
   expect(result.stderr).toContain("symlink");
 });
+
+test("a .claude linked to an empty folder leaves that folder empty", () => {
+  symlinkSync(outside, join(repo, ".claude"));
+  expect(card().status).toBe(1);
+  expect(readdirSync(outside)).toEqual([]);
+});
+
+test("a folder named with --out-dir may be reached through a symlink", () => {
+  symlinkSync(outside, join(repo, "cards"));
+  const result = spawnSync(
+    "bun",
+    [CLI, "--out-dir", "cards", "--sessions-dir", join(base, "none")],
+    { cwd: repo, env: { PATH: Bun.env.PATH ?? "", HOME: base } },
+  );
+  expect(result.status).toBe(0);
+  expect(readdirSync(outside)).toEqual(["feat-y.json"]);
+});
+
+test("a card that cannot be renamed into place leaves no temporary file", () => {
+  mkdirSync(join(repo, ".claude/metrics/feat-y.json"), { recursive: true });
+  expect(card().status).toBe(1);
+  expect(readdirSync(join(repo, ".claude/metrics"))).toEqual(["feat-y.json"]);
+});

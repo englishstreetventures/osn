@@ -1414,25 +1414,34 @@ export function repoRoot(): string {
   return memoisedRepoRoot;
 }
 
-function symlinkedFolder(root: string): string | null {
+function enterCardFolder(root: string): string | null {
   const fs = process.getBuiltinModule("node:fs");
-  for (const folder of [`${root}/.claude`, `${root}/.claude/metrics`]) {
-    if (fs.lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink()) return folder;
+  let at = fs.realpathSync(root);
+  process.chdir(at);
+  for (const folder of [".claude", "metrics"]) {
+    fs.mkdirSync(folder, { recursive: true });
+    process.chdir(folder);
+    at = `${at}/${folder}`;
+    if (process.cwd() !== at) return at;
   }
   return null;
 }
 
-function writeCard(folder: string, name: string, text: string, expected: string | null): void {
+function writeCard(outDir: string | null, name: string, text: string): void {
   const fs = process.getBuiltinModule("node:fs");
   const from = process.cwd();
-  const temporary = `${name}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  fs.mkdirSync(folder, { recursive: true });
-  process.chdir(folder);
-  try {
-    if (expected !== null && process.cwd() !== expected) {
-      process.stderr.write(`❌ pr-metrics: ${folder} is a symlink. Nothing was written.\n`);
+  if (outDir === null) {
+    const linked = enterCardFolder(repoRoot());
+    if (linked !== null) {
+      process.stderr.write(`❌ pr-metrics: ${linked} is a symlink. Nothing was written.\n`);
       process.exit(1);
     }
+  } else {
+    fs.mkdirSync(outDir, { recursive: true });
+    process.chdir(outDir);
+  }
+  const temporary = `${name}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  try {
     fs.writeFileSync(temporary, text, { flag: "wx" });
     fs.renameSync(temporary, name);
   } catch (error) {
@@ -3195,11 +3204,6 @@ if (import.meta.main) {
   }
 
   const outDir = flag("out-dir") ?? defaultMetricsDir();
-  const linked = flag("out-dir") === null ? symlinkedFolder(repoRoot()) : null;
-  if (linked !== null) {
-    process.stderr.write(`❌ pr-metrics: ${linked} is a symlink. Nothing was written.\n`);
-    process.exit(1);
-  }
   const slugPath = `${outDir}/${branchSlug(branch)}.json`;
 
   const slugCard = readCardFile(slugPath);
@@ -3364,15 +3368,10 @@ if (import.meta.main) {
   }
 
   if (existing === null || !sameApartFromGeneratedAt(existing, card)) {
-    const expected =
-      flag("out-dir") === null
-        ? `${process.getBuiltinModule("node:fs").realpathSync(root)}/.claude/metrics`
-        : null;
     writeCard(
-      outDir,
+      flag("out-dir"),
       outPath.slice(outDir.length + 1),
       `${JSON.stringify(card, null, 2)}\n`,
-      expected,
     );
   }
 

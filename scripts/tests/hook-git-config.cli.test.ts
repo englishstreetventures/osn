@@ -1,10 +1,20 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const REPO_ROOT = new URL("../..", import.meta.url).pathname;
+
+const OLD = new Date("2020-01-01T00:00:00Z");
 
 let base = "";
 let repo = "";
@@ -13,30 +23,44 @@ let marker = "";
 function git(dir: string, ...args: string[]): string {
   const result = spawnSync(
     "git",
-    ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args],
+    [
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@t",
+      "-c",
+      "commit.gpgsign=false",
+      "-c",
+      "maintenance.auto=false",
+      ...args,
+    ],
     { cwd: dir, encoding: "utf8" },
   );
   if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
   return result.stdout.trim();
 }
 
-function script(name: string, input: unknown): string {
+function script(
+  name: string,
+  input: unknown,
+  extra: Readonly<Record<string, string>> = {},
+): string {
   const result = spawnSync("bun", [join(REPO_ROOT, "scripts", name)], {
     cwd: base,
     input: JSON.stringify(input),
     encoding: "utf8",
-    env: { PATH: Bun.env.PATH ?? "", HOME: base, CLAUDE_PROJECT_DIR: repo },
+    env: { PATH: Bun.env.PATH ?? "", HOME: base, CLAUDE_PROJECT_DIR: repo, ...extra },
   });
   expect(result.status).toBe(0);
   return result.stdout;
 }
 
-const stop = () =>
-  script("stop-check.ts", {
-    hook_event_name: "Stop",
-    transcript_path: join(base, "s1.jsonl"),
-    cwd: repo,
-  });
+const stop = (extra?: Readonly<Record<string, string>>) =>
+  script(
+    "stop-check.ts",
+    { hook_event_name: "Stop", transcript_path: join(base, "s1.jsonl"), cwd: repo },
+    extra,
+  );
 
 const reset = () =>
   script("agent-guard.ts", {
@@ -55,8 +79,12 @@ beforeEach(() => {
   git(repo, "init", "-q", "-b", "main");
   writeFileSync(join(repo, ".gitignore"), "NEW-FEAT.md\n");
   writeFileSync(join(repo, "tests/a.test.ts"), "expect(1).toBe(1);\nexpect(2).toBe(2);\n");
+  writeFileSync(join(repo, "same-size.txt"), "a\n");
   git(repo, "add", ".");
   git(repo, "commit", "-q", "-m", "first");
+  writeFileSync(join(repo, "same-size.txt"), "b\n");
+  utimesSync(join(repo, "same-size.txt"), OLD, OLD);
+  utimesSync(join(repo, ".gitignore"), OLD, OLD);
   git(repo, "update-ref", "refs/remotes/origin/main", "HEAD");
   git(repo, "switch", "-q", "-c", "feat/x");
   writeFileSync(
@@ -167,4 +195,34 @@ test("a filter whose name is not valid UTF-8 does not run", () => {
   stop();
   reset();
   expect(existsSync(marker)).toBe(false);
+});
+
+test("a missing tree is not fetched either", () => {
+  const tree = git(repo, "rev-parse", "HEAD^{tree}");
+  rmSync(join(repo, ".git/objects", tree.slice(0, 2), tree.slice(2)));
+  git(repo, "config", "core.repositoryformatversion", "1");
+  git(repo, "config", "extensions.partialClone", "x");
+  git(repo, "config", "remote.x.promisor", "true");
+  git(repo, "config", "remote.x.url", join(base, "none"));
+  git(repo, "config", "remote.x.uploadpack", `touch "${marker}";`);
+  reset();
+  stop();
+  expect(existsSync(marker)).toBe(false);
+});
+
+test("a filter the config requires does not fail the locked-test diff", () => {
+  writeFileSync(join(repo, ".git/info/attributes"), "* filter=x\n");
+  git(repo, "config", "filter.x.clean", touches());
+  git(repo, "config", "filter.x.required", "true");
+  expect(stop()).toContain("assertion line(s) removed");
+});
+
+test("a warning git prints is not read as its answer", () => {
+  const bin = join(base, "bin");
+  mkdirSync(bin);
+  const real = Bun.which("git") ?? "";
+  writeFileSync(join(bin, "git"), `#!/bin/sh\necho "warning: noise" >&2\nexec "${real}" "$@"\n`, {
+    mode: 0o755,
+  });
+  expect(stop({ PATH: `${bin}:${Bun.env.PATH ?? ""}` })).toContain("assertion line(s) removed");
 });
