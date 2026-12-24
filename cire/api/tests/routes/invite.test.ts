@@ -688,7 +688,7 @@ describe("invite image upload + serve + remove", () => {
       body: PNG,
     });
     expect(up.status).toBe(200);
-    const { imageUrl } = (await up.json()) as { imageUrl: string };
+    const { imageUrl } = ((await up.json()) as { hero: { imageUrl: string } }).hero;
     expect(imageUrl).toContain(`/api/invite/${SLUG}/image/hero`);
 
     const pub = await appRequest(app, `/api/invite/${SLUG}`);
@@ -718,7 +718,7 @@ describe("invite image upload + serve + remove", () => {
       body: PNG,
     });
     expect(up.status).toBe(200);
-    const { imageUrl } = (await up.json()) as { imageUrl: string };
+    const { imageUrl } = ((await up.json()) as { footer: { imageUrl: string } }).footer;
     expect(imageUrl).toContain(`${orgBase}/image/footer`);
 
     const org = await appRequest(app, orgBase, { headers: await authHeaders(BOOTSTRAP_OWNER) });
@@ -2423,6 +2423,57 @@ describe("image crop", () => {
       );
     });
 
+    it("bumps updatedAt and keeps imagesUpdatedAt, the guest image URL and the cache key", async () => {
+      const cache = createCacheStub();
+      await withCaches(cache.caches, async () => {
+        const images = createImagesStub();
+        const { app, db } = buildApp({ images });
+        await uploadHero(app);
+        db.update(weddingInviteCustomisations)
+          .set({
+            updatedAt: Temporal.Instant.from("2026-01-01T00:00:00.000Z"),
+            imagesUpdatedAt: Temporal.Instant.from("2026-01-01T00:00:00.000Z"),
+          })
+          .run();
+        const stored = () =>
+          db
+            .select({
+              updatedAt: weddingInviteCustomisations.updatedAt,
+              imagesUpdatedAt: weddingInviteCustomisations.imagesUpdatedAt,
+            })
+            .from(weddingInviteCustomisations)
+            .all()[0]!;
+        const guestImage = async () => {
+          const invite = (await (await appRequest(app, `/api/invite/${SLUG}`)).json()) as {
+            hero: { imageUrl: string };
+          };
+          const res = await appRequest(app, `${invite.hero.imageUrl}&variant=card`);
+          expect(res.status).toBe(200);
+          return { url: invite.hero.imageUrl, cacheKeys: [...cache.store.keys()] };
+        };
+        const before = { row: stored(), image: await guestImage() };
+
+        for (const body of [{ crop: VALID_CROP }, { crop: VALID_CROP, screen: "mobile" }]) {
+          const res = await appRequest(app, `${orgBase}/image/hero/crop`, {
+            method: "PUT",
+            headers: {
+              "Content-Type": "application/json",
+              ...(await authHeaders(BOOTSTRAP_OWNER)),
+            },
+            body: JSON.stringify(body),
+          });
+          expect(res.status).toBe(200);
+        }
+
+        expect(stored().updatedAt.epochMilliseconds).toBeGreaterThan(
+          before.row.updatedAt.epochMilliseconds,
+        );
+        expect(stored().imagesUpdatedAt).toEqual(before.row.imagesUpdatedAt);
+        expect(await guestImage()).toEqual(before.image);
+        expect(images.widths).toHaveLength(1);
+      });
+    });
+
     it("re-uploading an image clears the previous crop", async () => {
       const { app } = buildApp();
       await uploadHero(app);
@@ -3544,24 +3595,25 @@ describe("invite writes answer from the row they wrote", () => {
 
   async function send(
     app: ReturnType<typeof buildApp>["app"],
-    method: "PUT" | "DELETE",
+    method: "POST" | "PUT" | "DELETE",
     path: string,
     body?: unknown,
     profileId = BOOTSTRAP_OWNER,
   ): Promise<Response> {
+    const bytes = body instanceof Uint8Array;
     return appRequest(app, path, {
       method,
       headers: {
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(body === undefined || bytes ? {} : { "Content-Type": "application/json" }),
         ...(await authHeaders(profileId)),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: bytes ? body : body === undefined ? undefined : JSON.stringify(body),
     });
   }
 
   async function expectAnswerFromWrite(
     built: ReturnType<typeof buildApp>,
-    method: "PUT" | "DELETE",
+    method: "POST" | "PUT" | "DELETE",
     path: string,
     body?: unknown,
     profileId = BOOTSTRAP_OWNER,
@@ -3680,19 +3732,19 @@ describe("invite writes answer from the row they wrote", () => {
     expect(answer.hero.imageUrl).toBeNull();
   });
 
-  it("POST /image/:slot takes the slug from the gate", async () => {
-    const { app, db } = buildApp();
-    const statements = recordStatements(db);
-    const res = await appRequest(app, `${orgBase}/image/hero`, {
-      method: "POST",
-      headers: await authHeaders(BOOTSTRAP_OWNER),
-      body: PNG,
-    });
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as { imageUrl: string }).imageUrl).toContain(
-      `/api/invite/${SLUG}/image/hero`,
-    );
-    expect(weddingReads(statements)).toBe(1);
+  it.each([
+    ["hero", `/api/invite/${SLUG}/image/hero?v=`],
+    ["story", `/api/invite/${SLUG}/image/story?v=`],
+    ["footer", `${orgBase}/image/footer?v=`],
+  ] as const)("POST /image/%s", async (slot, link) => {
+    const built = buildApp();
+    const answer = (await expectAnswerFromWrite(
+      built,
+      "POST",
+      `${orgBase}/image/${slot}`,
+      PNG,
+    )) as Record<typeof slot, { imageUrl: string }>;
+    expect(answer[slot].imageUrl).toStartWith(link);
   });
 
   it("POST /events/:eventId/image takes the slug from the gate", async () => {

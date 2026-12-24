@@ -1,7 +1,7 @@
 import Button from "@cire/ui/button";
 import FileInput from "@cire/ui/file-input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, lazy, Loading, Show } from "solid-js";
+import { createEffect, createSignal, lazy, Loading, Show } from "solid-js";
 
 import {
   CROP_ASPECT,
@@ -25,6 +25,8 @@ export default function ImageField(props: {
   cropMobile?: ImageCrop | null;
   /** The last upload/remove failure for THIS slot, shown inline. */
   error?: string | null;
+  /** An upload for THIS slot is running: the picker, Crop and Remove wait. */
+  busy?: boolean;
   onSelect: (file: File) => void;
   onRemove: () => void;
   onSaveCrop: (crop: ImageCrop | null) => Promise<void>;
@@ -41,6 +43,20 @@ export default function ImageField(props: {
     const url = absoluteUrl();
     return url ? cropBackgroundStyle(url, props.cropMobile ?? null) : null;
   };
+
+  let picker: HTMLInputElement | undefined;
+  let pickerHadFocus = false;
+  createEffect(
+    () => props.busy === true,
+    (busy) => {
+      if (busy || !pickerHadFocus) return;
+      pickerHadFocus = false;
+      const at = document.activeElement;
+      if (at === null || at === document.body || at === picker) {
+        picker?.focus({ preventScroll: true });
+      }
+    },
+  );
 
   return (
     <div class="flex flex-col gap-2">
@@ -93,28 +109,54 @@ export default function ImageField(props: {
       </div>
       <div class="flex flex-wrap items-center gap-3">
         <FileInput
+          ref={(el) => {
+            picker = el;
+          }}
+          disabled={props.busy}
           accept="image/jpeg,image/png,image/webp"
           aria-label={`${props.label}: choose a picture`}
           onChange={(e) => {
             const file = e.currentTarget.files?.[0];
-            if (file) props.onSelect(file);
+            if (file) {
+              pickerHadFocus = document.activeElement === e.currentTarget;
+              props.onSelect(file);
+            }
             e.currentTarget.value = "";
           }}
         />
         <Show when={props.url}>
-          <Button variant="outline" size="form" onClick={() => setCropping("desktop")}>
+          <Button
+            variant="outline"
+            size="form"
+            disabled={props.busy}
+            onClick={() => setCropping("desktop")}
+          >
             Crop
           </Button>
           <Show when={hasMobileCrop()}>
-            <Button variant="outline" size="form" onClick={() => setCropping("mobile")}>
+            <Button
+              variant="outline"
+              size="form"
+              disabled={props.busy}
+              onClick={() => setCropping("mobile")}
+            >
               Phone crop
             </Button>
           </Show>
-          <Button variant="danger" size="form" onClick={() => props.onRemove()}>
+          <Button
+            variant="danger"
+            size="form"
+            disabled={props.busy}
+            onClick={() => props.onRemove()}
+          >
             Remove
           </Button>
         </Show>
       </div>
+      {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
+      <p class="text-text-muted text-ui-sm empty:sr-only" role="status">
+        {props.busy ? "Saving that picture…" : ""}
+      </p>
       <Show when={props.error}>
         <Notice tone="danger" alert>
           {props.error}

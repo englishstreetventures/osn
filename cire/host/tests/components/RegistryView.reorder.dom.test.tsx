@@ -88,6 +88,10 @@ function renderedOrder(): string[] {
   return rows().map((li) => li.querySelector("span.font-medium")?.textContent?.trim() ?? "");
 }
 
+function announcement(): HTMLElement {
+  return screen.getAllByRole("status").find((region) => !region.closest("form"))!;
+}
+
 function grip(title: string): HTMLButtonElement {
   return screen.getByRole("button", { name: new RegExp(`^Reorder ${title}`) }) as HTMLButtonElement;
 }
@@ -141,7 +145,7 @@ describe("gift list — keyboard", () => {
     fireEvent.keyDown(before, { key: "ArrowDown" });
 
     expect(renderedOrder()).toEqual(["Wine fridge", "Copper pan", "Kettle"]);
-    expect(screen.getByRole("status")).toHaveTextContent("Copper pan moved to position 2 of 3.");
+    expect(announcement()).toHaveTextContent("Copper pan moved to position 2 of 3.");
     expect(document.activeElement).toBe(grip("Copper pan"));
 
     await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
@@ -161,7 +165,7 @@ describe("gift list — keyboard", () => {
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
 
     expect(renderedOrder()).toEqual(["Wine fridge", "Kettle", "Copper pan"]);
-    expect(screen.getByRole("status")).toHaveTextContent("Copper pan moved to position 3 of 3.");
+    expect(announcement()).toHaveTextContent("Copper pan moved to position 3 of 3.");
     expect(grip("Copper pan").getAttribute("aria-label")).toMatch(/position 3 of 3/);
   });
 
@@ -175,7 +179,7 @@ describe("gift list — keyboard", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Move Kettle up" }));
     expect(renderedOrder()).toEqual(["Copper pan", "Kettle", "Wine fridge"]);
-    expect(screen.getByRole("status")).toHaveTextContent("Kettle moved to position 2 of 3.");
+    expect(announcement()).toHaveTextContent("Kettle moved to position 2 of 3.");
   });
 
   it("withdraws the announcement when the save fails and the old order comes back", async () => {
@@ -192,7 +196,7 @@ describe("gift list — keyboard", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/Couldn't save the new order/);
     await waitFor(() => expect(renderedOrder()).toEqual(["Copper pan", "Wine fridge", "Kettle"]));
-    expect(screen.getByRole("status")).toHaveTextContent("");
+    expect(announcement()).toHaveTextContent("");
   });
 
   it("leaves an inline editor on a row that did not move exactly as it was", async () => {
@@ -283,7 +287,7 @@ describe("gift list — pointer drag", () => {
     drag(grip("Copper pan"), 10 + 2 * 40);
 
     await waitFor(() => expect(renderedOrder()).toEqual(["Wine fridge", "Kettle", "Copper pan"]));
-    expect(screen.getByRole("status")).toHaveTextContent("Copper pan moved to position 3 of 3.");
+    expect(announcement()).toHaveTextContent("Copper pan moved to position 3 of 3.");
     await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
     expect(JSON.parse(authFetch.mock.calls[0]![1].body)).toEqual({ orderedIds: ["b", "c", "a"] });
   });

@@ -150,7 +150,7 @@ away. The gate is now real:
   `slotRequiresSession` in `cire/api/src/schemas/invite.ts`.
 - The **organiser portal** cannot use that route: it holds a `cire_org_session`,
   not a household session. So every organiser-facing customisation (the
-  `GET /invite` read, the write answers, the upload answer) links the closing
+  `GET /invite` read and the write answers) links the closing
   image at `GET /api/organiser/weddings/:weddingId/invite/image/footer` instead
   (`organiserImagePath` in `cire/api/src/services/invite.ts`). That route sits
   behind `osnAuth()` and `weddingMember()`, the gate of the organiser read that
@@ -933,8 +933,8 @@ CSV-import `R2Bucket` is text-only and is **not** widened in place). Routes:
   - `PUT /invite/visibility` → set the section switches the body names
     (`{ hero?, story?, faq?, footer? }`, booleans). **Partial**, unlike `/text` and
     `/theme`: a key left out keeps its stored switch, and a body naming no known
-    section is a 400. Bumps `updatedAt` only, never the image version. Switching
-    off never touches the section's content.
+    section is a 400. Bumps `updatedAt` only, never `images_updated_at`.
+    Switching off never touches the section's content.
   - `PUT /invite/theme` → upsert the theme (fonts + the five-seed colour scheme
     + a per-section `tone`) **plus the
     two hero display options** (`heroImageStyle ∈ {blurred,regular}`,
@@ -946,7 +946,7 @@ CSV-import `R2Bucket` is text-only and is **not** widened in place). Routes:
     always saves and reads no entitlement. An id outside `@cire/envelope` is a
     422 `Unknown envelope`; an envelope on a wedding without Crimson or the
     `premium_templates` row is a 403 `premium_envelope`. Writes `envelope_id`
-    and `updatedAt` only, never the image version.
+    and `updatedAt` only, never `images_updated_at`.
   - `POST /invite/faqs` → add an entry at the end (`{ question, answer }`,
     both required). The 31st is a 409 `faq_limit_reached`, decided inside the
     INSERT. Returns `{ faq }`.
@@ -965,13 +965,22 @@ CSV-import `R2Bucket` is text-only and is **not** widened in place). Routes:
     browser refuses a PATCH preflight.
   - `POST /invite/image/:slot` → upload an image.
   - `DELETE /invite/image/:slot` → reset slot to default.
-  - The text, theme, design, envelope, visibility, crop and image-delete writes
-    answer with the whole customisation, built from the row the write's
-    `RETURNING` clause hands back — they never read the row again. They leave
-    out `envelopeEntitled`, which no invite write changes; it rides the
-    `GET /invite` alone. The image URLs in it
-    and in the upload answers take the wedding id and slug from
-    `weddingEditor()`, which read them with the caller's role.
+  - The text, theme, design, envelope, visibility, crop, image-upload and
+    image-delete writes answer with the whole customisation, built from the row
+    the write's `RETURNING` clause hands back — they never read the row again.
+    They leave out `envelopeEntitled`, which no invite write changes; it rides
+    the `GET /invite` alone. The image URLs in it take the wedding id and slug
+    from `weddingEditor()`, which read them with the caller's role.
+  - The builder commits an upload's answer, and reloads the invite when the
+    answer is not a customisation: the API and the portal deploy in no set
+    order, and the API can be rolled back alone. When two writes that answer
+    the whole customisation are out at once (the FAQ writes do not count), it
+    reads the invite again after the last one answers, and shows the row that
+    read brings unless a newer write has started. Until such a read lands,
+    the next write to finish reads again too. The page stays usable while a
+    read is out: it is a plain request, not a refresh of the builder's async
+    signal, because Solid holds every write that renders beside a pending
+    signal.
   - Ownership mismatch returns **403, never 401** (a 401 makes `@osn/client`
     `authFetch` discard a valid session). See `[[cire-auth]]`.
 - **Organiser image read** — `GET /api/organiser/weddings/:weddingId/invite/image/:slot`
@@ -1400,7 +1409,8 @@ endpoints; `@shared/toast` for feedback, `isAuthExpired` / `redirectToLogin` for
 | `invite/DesignPicker.tsx` | Design radiogroup, roving tabindex, `aria-disabled` locked cards, thumbnails |
 | `invite/EnvelopePicker.tsx` | Envelope radiogroup ("None", then the `@cire/envelope` catalog) under the design cards: the same card layout and roving tabindex, the premium lock, a stored choice shown switched off, and the notes on why guests would not see it |
 | `invite/frame-layout.ts` | Per-pack structural signature the previews render (hero anchoring, copy alignment, code-entry panel, events rule) — drift-guarded against the catalog |
-| `invite/ImageField.tsx` | Upload/crop/remove per slot, inline per-slot errors, remove confirm lives in the builder |
+| `invite/ImageField.tsx` | Upload/crop/remove per slot, inline per-slot errors, the wait while a slot's upload runs (picker, crop and remove disabled, focus returned to the picker), remove confirm lives in the builder |
+| `invite/write-tracker.ts` | Counts the writes in flight that answer the whole customisation (not the FAQ's), and reads the invite again after any that overlapped or whose answer was not a customisation |
 | `invite/FaqEditor.tsx` | The FAQ list: add/edit/delete (each an immediate API call), drag and keyboard reorder through `@shared/sortable`, the coalesced order save, the pending flag for the unsaved guard |
 | `invite/InviteMessageCopy.tsx` | The invite message's copy action, in Codes: its own `GET /households` read, the household picker, the composed-message preview, the copy and the mark-sent |
 | `lib/mark-shared.ts` | `markHouseholdShared` — the mark-sent POST both copy actions share, with the code that was copied, and the patch to the cached guest rows |
@@ -1728,17 +1738,16 @@ close/reload, and `lib/unsaved-guard` lets `OrganiserApp.setRoute`
 Back/Forward deliberately bypasses it). Each dirty half is **skipped when
 unchanged**: a copy-only edit PUTs only `/invite/text`, a colour-only edit
 only `/invite/theme`, and a no-op save is unreachable from the UI.
-This keeps writes proportional to actual changes and pairs with the
-server-side split below: since migration `0029` the guest image-cache
-version is a dedicated `images_updated_at` column — bumped only by image
-upload/remove/crop and a `heroBlur` change (the one theme field that alters
-the served bytes), backfilled from `updated_at`, coalesced to it when NULL —
-so copy/colour saves never bust the per-variant transform cache or force
-guests to re-download the hero (transforms are the metered resource,
-see the root `[[free-tier-limits]]`). Dirty parts run sequentially (text,
-then theme, then the section switches), mutating the loaded data after each
-success — the API's three-endpoint split is an implementation detail the
-organiser never sees.
+This keeps writes proportional to actual changes. On the server, a guest image
+URL's `?v=` and its transform cache key carry a digest of the slot's R2 key,
+and the hero's also folds in `heroBlur` (the one theme field that alters the
+served bytes), so a copy, colour or crop save changes neither and guests
+download no image again (transforms are the metered resource, see the root
+`[[free-tier-limits]]`). Image upload, image removal and a `heroBlur` change
+also write the `images_updated_at` column, whose value no read uses. Dirty
+parts run sequentially (text, then theme, then the section switches), mutating
+the loaded data after each success — the API's three-endpoint split is an
+implementation detail the organiser never sees.
 (Before the restructure the builder had separate "Save copy" / "Save theme"
 buttons with the hero sliders saved by the distant theme button — the source
 of a "saved but didn't stick" class of confusion.) A text-half failure stops
