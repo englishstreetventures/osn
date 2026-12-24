@@ -512,44 +512,30 @@ export async function hostSurfaces(flow: Flow, page: Page): Promise<void> {
     shoot(page, "host-getting-started", hostTheme(page, started)),
   );
 
-  const spent = page.getByText("Spent so far", { exact: true });
-  const addItem = page.getByRole("button", { name: "Add item" });
+  const budget = page.getByRole("region", { name: "Budget so far" });
+  const estimated = budget.getByTestId("budget-estimated");
   await flow.step("surfaces: open the fresh wedding's budget", async () => {
     await page.goto(`${FRESH}/budget`);
-    await expect(spent).toBeVisible({ timeout: 60_000 });
-    await expect(addItem).toBeVisible();
+    await expect(estimated).toBeVisible({ timeout: 60_000 });
   });
   await reading(page);
-  const band = cardOf(spent);
-  const bar = addItem.locator("xpath=ancestor::form[1]");
-  const wash = await probed(band, "base:bg-ui-surface/30", "background-color");
   flow.check(
-    "budget: the summary band is the card's wash",
-    wash,
-    await computed(band, "background-color"),
+    "budget: the total's card is the card's wash",
+    await probed(budget, "base:bg-ui-surface/30", "background-color"),
+    await computed(budget, "background-color"),
   );
   flow.check(
-    "budget: the add form is the card's wash",
-    wash,
-    await computed(bar, "background-color"),
+    "budget: the total's card takes the middle padding step",
+    "20px",
+    await computed(budget, "padding-top"),
   );
   flow.check(
-    "budget: both take the small padding step",
-    "16px 16px",
-    `${await computed(band, "padding-top")} ${await computed(bar, "padding-top")}`,
+    "budget: a figure is the body ink",
+    await probed(budget, "base:text-ui-ink", "color"),
+    await computed(estimated, "color"),
   );
-  flow.check(
-    "budget: both lay their contents in a row",
-    "row row",
-    `${await computed(band, "flex-direction")} ${await computed(bar, "flex-direction")}`,
-  );
-  flow.check(
-    "budget: the band's label is the muted ink",
-    await probed(spent, "base:text-ui-ink-secondary", "color"),
-    await computed(spent, "color"),
-  );
-  await flow.step("surfaces: shoot the budget's bars", () =>
-    shoot(page, "host-budget", hostTheme(page, bar)),
+  await flow.step("surfaces: shoot the budget", () =>
+    shoot(page, "host-budget", hostTheme(page, budget)),
   );
 
   const arrange = disclosure(page, "Arrange tables");
