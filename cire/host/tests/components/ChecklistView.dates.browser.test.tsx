@@ -1,0 +1,393 @@
+import { resetToasts, Toaster } from "@shared/toast";
+import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
+import { createSignal } from "solid-js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
+
+import "../../src/styles/global.css";
+
+import ChecklistView from "../../src/components/ChecklistView";
+import { __resetEventsCache } from "../../src/lib/events-store";
+import { __resetHostsCache } from "../../src/lib/hosts-store";
+import { __resetSettingsCache } from "../../src/lib/settings-store";
+import { TasksChangedContext } from "../../src/lib/tasks-changed";
+import { __resetTasksCache } from "../../src/lib/tasks-store";
+import {
+  createChecklistServer,
+  eventRow,
+  seat,
+  taskRow,
+  WEDDING,
+} from "../test-support/checklist-server";
+import { PanelShell } from "../test-support/panel-shell";
+
+let server: ReturnType<typeof createChecklistServer>;
+vi.mock("@shared/rp-auth/solid", () => ({
+  useAuth: () => ({
+    authFetch: (url: string, init?: RequestInit) => server.authFetch(url, init),
+  }),
+}));
+
+const LONG =
+  "Ask Maximiliana Featherstonehaugh-Okonkwo about the marquee and Unbrokentasknamethatrunsonandonwithoutasinglespace";
+const PEOPLE = [
+  seat("Maximiliana Featherstonehaugh-Okonkwo", { hostId: "whost_max", handle: "max" }),
+  seat("Sam"),
+  seat("Unbrokenpersonnamethatrunsonandonwithoutasinglespaceinit", { hostId: "whost_long" }),
+];
+
+const day = (from: number) => {
+  const at = new Date();
+  at.setDate(at.getDate() + from);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+};
+
+beforeEach(() => {
+  __resetTasksCache();
+  __resetHostsCache();
+  __resetEventsCache();
+  __resetSettingsCache();
+  server = createChecklistServer([
+    taskRow({ id: "late", title: "Book the band", dueAt: day(-3) }),
+    taskRow({ id: "later", title: "Hire the lights", dueAt: day(-2) }),
+    taskRow({ id: "soon", title: "Order the cake", dueAt: "2098-06-20" }),
+    taskRow({ id: "one", title: "First done", status: "done", completedAt: 30 }),
+    taskRow({ id: "two", title: "Second done", status: "done", completedAt: 20 }),
+    taskRow({ id: "three", title: "Third done", status: "done", completedAt: 10 }),
+  ]);
+  server.state.hosts = PEOPLE;
+  server.state.events = [eventRow("evt_1", "Ceremony", "2099-06-19T14:00:00+10:00")];
+});
+
+afterEach(() => {
+  resetToasts();
+  cleanup();
+  delete document.documentElement.dataset.theme;
+});
+
+const WIDE = 900;
+const NARROW = 700;
+const [panelWidth, setPanelWidth] = createSignal(WIDE);
+const [changed, setChanged] = createSignal(0);
+const signal = () => setChanged((n) => n + 1);
+
+const frame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
+const twoFrames = async () => {
+  await frame();
+  await frame();
+};
+async function resize(width: number) {
+  setPanelWidth(width);
+  await page.viewport(width, 900);
+  await twoFrames();
+  await twoFrames();
+}
+
+async function show(width: number, canEdit = true) {
+  await resize(width);
+  render(() => (
+    <TasksChangedContext value={changed}>
+      <div style={{ width: `${panelWidth()}px` }}>
+        <PanelShell>
+          <ChecklistView weddingId={WEDDING} canEdit={canEdit} canManage={canEdit} />
+        </PanelShell>
+      </div>
+      <Toaster position="bottom-right" topLayer />
+    </TasksChangedContext>
+  ));
+  await screen.findByRole("button", { name: "Book the band" });
+  await document.fonts.ready;
+  await twoFrames();
+}
+
+const row = (title: string) => screen.getByRole("button", { name: title });
+const tick = (title: string) => screen.getByRole<HTMLInputElement>("checkbox", { name: title });
+const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
+const month = (name: string) =>
+  screen
+    .getAllByRole("button", { name: new RegExp(`^${name}`) })
+    .find((button) => !button.closest("aside"))!;
+const list = (name: string) => screen.queryByTestId(`tasks-${name}`);
+const inList = (name: string) =>
+  within(list(name)!)
+    .getAllByRole("checkbox")
+    .map((box) => box.getAttribute("aria-label"));
+const patches = () => server.writes().map(([, body]) => body);
+const focusedName = () =>
+  (document.activeElement as HTMLInputElement | null)?.labels?.[0]?.textContent;
+
+function watchFocus() {
+  let lost = 0;
+  let watching = true;
+  const look = () => {
+    if (!watching) return;
+    if (document.activeElement === document.body) lost += 1;
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+  return () => {
+    watching = false;
+    return lost;
+  };
+}
+
+const toMonth = async (due: HTMLInputElement) => {
+  const probe = Object.assign(document.createElement("input"), {
+    type: "date",
+    value: "2098-06-20",
+  });
+  document.body.append(probe);
+  probe.focus();
+  await userEvent.keyboard("{ArrowUp}");
+  const monthFirst = probe.value === "2098-07-20";
+  probe.remove();
+  due.focus();
+  if (!monthFirst) await userEvent.keyboard("{ArrowRight}");
+};
+
+describe("ticking with the keyboard", () => {
+  it("keeps focus on the checkbox through the save, in every frame", async () => {
+    let answer!: () => void;
+    server.answer((request) =>
+      request.method === "PATCH"
+        ? new Promise<Response>((done) => {
+            answer = () =>
+              done(
+                Response.json({
+                  task: { ...server.state.tasks[0], status: "done", completedAt: 99 },
+                }),
+              );
+          })
+        : undefined,
+    );
+    await show(WIDE);
+    tick("Book the band").focus();
+    const stop = watchFocus();
+    await userEvent.keyboard(" ");
+    await waitFor(() => expect(server.writes()).toHaveLength(1));
+    await twoFrames();
+    answer();
+    await twoFrames();
+    await twoFrames();
+    expect(stop()).toBe(0);
+    expect(document.activeElement).toBe(tick("Book the band"));
+    expect(tick("Book the band").checked).toBe(true);
+  });
+
+  it("keeps it on the first of three done tasks as it is unticked, where it stands", async () => {
+    await show(WIDE);
+    await userEvent.click(month("Done"));
+    tick("First done").focus();
+    const stop = watchFocus();
+    await userEvent.keyboard(" ");
+    await waitFor(() => expect(server.state.tasks[3]!.completedAt).toBeNull());
+    await twoFrames();
+    await twoFrames();
+    expect(stop()).toBe(0);
+    expect(document.activeElement).toBe(tick("First done"));
+    expect(inList("done")).toEqual(["First done", "Second done", "Third done"]);
+  });
+
+  it("keeps it on a row that a co-host moves to another group", async () => {
+    await show(WIDE);
+    tick("Hire the lights").focus();
+    const stop = watchFocus();
+    server.state.tasks[1]!.dueAt = day(3);
+    signal();
+    await waitFor(() => expect(inList("soon")).toEqual(["Hire the lights"]));
+    await twoFrames();
+    expect(stop()).toBe(0);
+    expect(document.activeElement).toBe(tick("Hire the lights"));
+  });
+});
+
+describe("a date typed part by part", () => {
+  const openCake = async (width: number) => {
+    await show(width);
+    await userEvent.click(month("June 2098"));
+    await userEvent.click(row("Order the cake"));
+    await twoFrames();
+  };
+
+  it("sends one write, as the field is left", async () => {
+    await openCake(WIDE);
+    await toMonth(field("Due"));
+    await userEvent.keyboard("0315");
+    await twoFrames();
+    expect(server.writes()).toEqual([]);
+    expect(inList("2098-06")).toEqual(["Order the cake"]);
+    const typed = field("Due").value;
+    expect(typed).toMatch(/^2098-/);
+    await userEvent.click(field("Task"));
+    await waitFor(() => expect(patches()).toEqual([{ dueAt: typed }]));
+    expect(inList(typed.slice(0, 7))).toEqual(["Order the cake"]);
+    expect(focusedName()).toBe("Task");
+  });
+
+  it("sends it on Enter too, and stays in the field", async () => {
+    await openCake(WIDE);
+    await toMonth(field("Due"));
+    await userEvent.keyboard("03{Enter}");
+    await waitFor(() => expect(patches()).toEqual([{ dueAt: "2098-03-20" }]));
+    expect(focusedName()).toBe("Due");
+  });
+
+  it("sends nothing half typed, says so, and keeps the parts still there", async () => {
+    await openCake(WIDE);
+    await toMonth(field("Due"));
+    await userEvent.keyboard("{Backspace}");
+    expect(field("Due").value).toBe("");
+    await userEvent.click(field("Task"));
+    expect(await screen.findByText("Finish the date, or clear it.")).toBeTruthy();
+    expect(server.writes()).toEqual([]);
+    await toMonth(field("Due"));
+    await userEvent.keyboard("03");
+    expect(field("Due").value).toBe("2098-03-20");
+    await userEvent.click(field("Task"));
+    await waitFor(() => expect(patches()).toEqual([{ dueAt: "2098-03-20" }]));
+    expect(screen.queryByText("Finish the date, or clear it.")).toBeNull();
+  });
+
+  it("is cleared with Clear date, which hands focus to the field", async () => {
+    await openCake(WIDE);
+    await userEvent.click(screen.getByRole("button", { name: "Clear date" }));
+    await waitFor(() => expect(patches()).toEqual([{ dueAt: null }]));
+    expect(focusedName()).toBe("Due");
+    expect(screen.queryByRole("button", { name: "Clear date" })).toBeNull();
+  });
+
+  it("keeps the row in its place under it, and moves it into its month as it is closed", async () => {
+    await openCake(NARROW);
+    await toMonth(field("Due"));
+    await userEvent.keyboard("03");
+    await userEvent.click(field("Task"));
+    await waitFor(() => expect(patches()).toEqual([{ dueAt: "2098-03-20" }]));
+    await twoFrames();
+    expect(inList("2098-06")).toEqual(["Order the cake"]);
+    expect(focusedName()).toBe("Task");
+    await userEvent.click(row("Order the cake"));
+    expect(inList("2098-03")).toEqual(["Order the cake"]);
+    expect(document.activeElement).toBe(row("Order the cake"));
+    expect(screen.queryByRole("button", { name: /^June 2098/ })).toBeNull();
+  });
+});
+
+describe.each([
+  ["from beside the list to under the row", WIDE, NARROW],
+  ["from under the row to beside the list", NARROW, WIDE],
+] as const)("the page changing width, %s", (_, from, to) => {
+  const start = async () => {
+    await show(from);
+    await userEvent.click(month("June 2098"));
+    await userEvent.click(row("Order the cake"));
+  };
+  const cross = async () => {
+    await resize(to);
+    expect(row("Order the cake").closest("li")!.contains(field("Due"))).toBe(to === NARROW);
+  };
+
+  it("sends no date in hand, and the whole one once the field is left", async () => {
+    await start();
+    await toMonth(field("Due"));
+    await userEvent.keyboard("03");
+    await cross();
+    expect(server.writes()).toEqual([]);
+    expect(focusedName()).toBe("Due");
+    expect(field("Due").value).toBe("2098-03-20");
+    await userEvent.click(field("Task"));
+    await waitFor(() => expect(patches()).toEqual([{ dueAt: "2098-03-20" }]));
+  });
+
+  it("sends no note in hand, and keeps the place in it", async () => {
+    await start();
+    await userEvent.click(field("Notes"));
+    await userEvent.keyboard("Three tiers");
+    field("Notes").setSelectionRange(5, 5);
+    await cross();
+    expect(server.writes()).toEqual([]);
+    expect(focusedName()).toBe("Notes");
+    expect([field("Notes").value, field("Notes").selectionStart]).toEqual(["Three tiers", 5]);
+    await userEvent.click(field("Task"));
+    await waitFor(() => expect(patches()).toEqual([{ notes: "Three tiers" }]));
+  });
+});
+
+describe("a month closed round the open task", () => {
+  it("is open again under the row once the side column goes", async () => {
+    await show(WIDE);
+    await userEvent.click(month("June 2098"));
+    await userEvent.click(row("Order the cake"));
+    await userEvent.click(month("June 2098"));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Order the cake" })).toBeNull(),
+    );
+    await resize(NARROW);
+    expect(row("Order the cake").closest("li")!.contains(field("Task"))).toBe(true);
+  });
+});
+
+describe("the page at every width", () => {
+  it.each([288, 350, 382, 560, 767, 768, 895, 1080, 1280, 1600])(
+    "fits %ipx with the longest names, and scrolls nothing sideways",
+    async (width) => {
+      server.state.tasks[0] = taskRow({
+        id: "late",
+        title: LONG,
+        dueAt: day(-400),
+        notes: `${LONG} @[whost_max] and @[whost_long] both know`,
+        assigneeHostIds: PEOPLE.map((person) => person.hostId),
+        runAt: "2099-06-19T10:30:00+10:00",
+        runTimezone: "Australia/Sydney",
+        eventId: "evt_1",
+      });
+      server.state.tasks[1]!.title = "Book the band";
+      server.state.viewerHostId = "whost_max";
+      await show(width);
+      await userEvent.click(month("June 2098"));
+      await userEvent.click(row(LONG));
+      await waitFor(() => expect(screen.getByRole("button", { name: /^Unbroken/ })).toBeTruthy());
+      await twoFrames();
+      await Promise.all(document.getAnimations().map((a) => a.finished));
+      const panel = screen.getByTestId("panel");
+      expect(panel.scrollWidth).toBeLessThanOrEqual(width);
+      const spill = [
+        ...panel.querySelectorAll("li, input, select, textarea, button, h3, p, legend, aside"),
+      ]
+        .filter((el) => el.checkVisibility() && !el.closest("[role=radiogroup], .sr-only"))
+        .filter((el) => {
+          const box = el.getBoundingClientRect();
+          return box.left < -1 || box.right > width + 1 || el.scrollWidth > el.clientWidth + 1;
+        })
+        .map((el) => el.outerHTML.slice(0, 120));
+      expect(spill).toEqual([]);
+      const heads = ["Overdue", "Next 30 days"].map(
+        (name) => screen.getByRole("heading", { name }).getBoundingClientRect().top,
+      );
+      expect(heads[0]!).toBeLessThan(heads[1]!);
+      expect(heads[0]!).toBeLessThan(width < 768 ? 260 : 400);
+    },
+  );
+});
+
+describe("the page, pictured", () => {
+  it.each(
+    [390, 1280, 1600].flatMap((width) =>
+      (["light", "dark"] as const).flatMap((theme) =>
+        ["at rest", "with a task open"].map((state) => [width, theme, state] as const),
+      ),
+    ),
+  )("%ipx, %s, %s", async (width, theme, state) => {
+    document.documentElement.dataset.theme = theme;
+    server.state.tasks[0]!.assigneeHostIds = ["whost_max", "whost_sam"];
+    server.state.tasks[0]!.notes = "Two sets, and the first dance. @[whost_sam] has their number.";
+    server.state.viewerHostId = "whost_max";
+    await show(width);
+    if (state === "with a task open") await userEvent.click(row("Book the band"));
+    await waitFor(() => expect(screen.getByRole("radio", { name: /^Sam/ })).toBeTruthy());
+    await Promise.all(document.getAnimations().map((a) => a.finished));
+    await page.screenshot({
+      path: `../../../../e2e-artifacts/cire-host/checklist/${width}-${theme}-${state.replaceAll(" ", "-")}.png`,
+    });
+  });
+});
