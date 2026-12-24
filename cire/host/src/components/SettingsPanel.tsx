@@ -10,16 +10,14 @@ import { createSignal, Errored, lazy, Loading, onCleanup, onSettled, Show } from
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { invalidateBudget, peekCachedBudget } from "../lib/budget-store";
 import type { InAppLink } from "../lib/link-click";
-import { invalidateRegistry, peekCachedRegistry } from "../lib/registry-store";
 import { ANSWER_REFUSALS } from "../lib/settings-refusals";
+import { settingsSaved } from "../lib/settings-saved";
 import {
   ensureSettingsLoaded,
   invalidateSettings,
-  setFreshSettings,
   settingsAccessor,
   type WeddingSettings,
 } from "../lib/settings-store";
-import { invalidateTasks } from "../lib/tasks-store";
 import { TIER_LABEL } from "../lib/tiers";
 import type { PaidTier, Tier } from "../lib/tiers";
 import { browserTimeZone, describeTimeZone } from "../lib/timezones";
@@ -275,12 +273,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
         return;
       }
       const body = (await res.json()) as { wedding: WeddingProfile };
-      setFreshSettings(props.weddingId, body.wedding);
-      if ("weddingMonth" in built.body) invalidateTasks(props.weddingId);
-      const registry = peekCachedRegistry(props.weddingId);
-      if (registry && registry.currency !== body.wedding.currency) {
-        invalidateRegistry(props.weddingId);
-      }
+      settingsSaved(props.weddingId, body.wedding, built.body);
       if (peekCachedBudget(props.weddingId)?.currency !== body.wedding.currency) {
         invalidateBudget(props.weddingId);
       }

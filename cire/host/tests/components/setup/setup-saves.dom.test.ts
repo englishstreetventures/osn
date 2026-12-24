@@ -194,10 +194,11 @@ describe("saveAnswers", () => {
 
     it("reads no checklist that nobody has opened, and none for another answer", async () => {
       const api = new FakeApi({ weddings: [inSetup("month", { tier: "gold" })] });
-      await answer(api, { weddingMonth: "2027-04" });
       setCachedTasks("wed_a", [task("old")]);
       await answer(api, { country: "GB" });
       expect(hasCachedTasks("wed_a")).toBe(true);
+      __resetTasksCache();
+      await answer(api, { weddingMonth: "2027-04" });
       expect(api.count("GET", /tasks/)).toBe(0);
     });
 

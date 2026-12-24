@@ -1,7 +1,9 @@
 import { apiUrl, type AuthFetch, isAuthExpired, redirectToLogin, weddingPath } from "../../lib/api";
 import { landBudget, rereadBudget } from "../../lib/budget-store";
 import { ANSWER_REFUSALS } from "../../lib/settings-refusals";
-import { setFreshSettings, type WeddingSettings } from "../../lib/settings-store";
+import { settingsSaved } from "../../lib/settings-saved";
+import type { WeddingSettings } from "../../lib/settings-store";
+import { ensureTasks, peekCachedTasks } from "../../lib/tasks-store";
 import { normaliseWeddingRole } from "../../lib/wedding-roles";
 import type { WeddingSummary } from "../../lib/wedding-summary";
 import { ONBOARDING_STEPS, type OnboardingStep } from "./setup-pages";
@@ -149,7 +151,7 @@ export async function readAnswers(
 
 /** Saves the answers given and leaves the rest. The profile that comes back also
  *  goes to the settings and the budget the dashboard reads, so it shows no old
- *  number. One that `signal` stops is a save that was lost. */
+ *  number, and a checklist already read is read again for a new month. One that `signal` stops is a save that was lost. */
 export async function saveAnswers(
   authFetch: AuthFetch,
   weddingId: string,
@@ -160,7 +162,10 @@ export async function saveAnswers(
   const saved = profileIn(await send(authFetch, "PUT", path, answers, signal));
   if (!saved.ok) return saved;
   const { budgetTotalMinor, currency } = saved.profile;
-  setFreshSettings(weddingId, saved.profile);
+  settingsSaved(weddingId, saved.profile, answers);
+  if ("weddingMonth" in answers && peekCachedTasks(weddingId) !== null) {
+    void ensureTasks(weddingId, authFetch).catch(() => {});
+  }
   landBudget(
     weddingId,
     (budget) => ({ ...budget, budgetTotalMinor, currency }),
