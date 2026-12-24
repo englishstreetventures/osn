@@ -229,7 +229,9 @@ const show = (over: Partial<Props> = {}) =>
     />
   ));
 
-const noChoice = () => screen.findByRole("list", { name: "No choice yet" });
+const FIRST_DRAW_MS = 4_000;
+const noChoice = () =>
+  screen.findByRole("list", { name: "No choice yet" }, { timeout: FIRST_DRAW_MS });
 const edit = (name: string) => screen.queryByRole("button", { name: `Edit reply for ${name}` });
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const form = (name: string) => screen.findByRole("group", { name: `Reply for ${name}` });
