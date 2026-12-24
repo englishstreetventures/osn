@@ -74,6 +74,7 @@ interface GuestMailing {
   readonly compose: (seat: {
     readonly guestId: string;
     readonly familyId: string;
+    readonly weddingName: string;
     readonly weddingSlug: string;
   }) => GuestMessage;
 }
@@ -387,7 +388,7 @@ async function writeMessages(
     hostAdded: osnAccountId === null && hostAdded === 1,
   };
   if (plan.kind === "mail") {
-    const composed = request.compose({ guestId, familyId, weddingSlug });
+    const composed = request.compose({ guestId, familyId, weddingName, weddingSlug });
     return [
       {
         row: logRow({ ...claim, to: { emailHash, account, tag } }),

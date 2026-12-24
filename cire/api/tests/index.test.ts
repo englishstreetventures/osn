@@ -1518,7 +1518,7 @@ describe("D1 session routing at the entry points", () => {
     const weddingId = "wed_hourly";
     await db
       .insert(weddings)
-      .values({ id: weddingId, slug: "hourly-run", displayName: "Hourly Run", ...stamps });
+      .values({ id: weddingId, slug: "hourly-run-4f8a1c", displayName: "Hourly Run", ...stamps });
     await db.insert(families).values({
       id: "fam_hourly",
       weddingId,
@@ -1562,7 +1562,7 @@ describe("D1 session routing at the entry points", () => {
       await runCron(env, undefined, HOURLY_CRON, undefined, at);
       expect(bodies).toHaveLength(1);
       expect(bodies[0]).toContain('"hourly@example.test"');
-      expect(bodies[0]).toContain("https://app.example.com/cire/invite?slug=hourly-run");
+      expect(bodies[0]).toContain("https://app.example.com/cire/invite?slug=hourly-run-4f8a1c");
       expect(bodies[0]).toContain("https://app.example.com/privacy");
       expect(bodies[0]).toMatch(/https:\/\/api\.example\.test\/[a-z]/);
       expect(await db.select().from(guestMailWaiting)).toEqual([]);

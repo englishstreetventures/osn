@@ -1,5 +1,5 @@
 import { BOOTSTRAP_WEDDING_ID } from "@cire/db";
-import { EmailService } from "@shared/email";
+import { EmailService, plainName } from "@shared/email";
 import { Temporal } from "@shared/temporal";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Cause, type Duration, Effect, Exit, type Layer, Option } from "effect";
@@ -11,6 +11,7 @@ import {
   type OpsAlertChannel,
   retryGuestMailAlerts,
 } from "../lib/guest-mail-alert";
+import { slugifyDisplayName } from "../lib/slug";
 import { metricGuestMailWaiting } from "../metrics";
 import {
   type GuestCommsLinks,
@@ -61,12 +62,24 @@ export interface PromisedMail {
 }
 
 const TIMEOUT: Duration.Input = "5 seconds";
-const SHOWN_DIGITS_MAX = 4;
+const SLUG_SUFFIX = /-[0-9a-f]{6}$/;
 
-const invitationUrl = (webOrigin: string, slug: string): string | null =>
-  (slug.match(/\d/g) ?? []).length > SHOWN_DIGITS_MAX
-    ? null
-    : `${webOrigin.replace(/\/+$/, "")}/cire/invite?slug=${encodeURIComponent(slug)}`;
+interface NamedWedding {
+  readonly weddingName: string;
+  readonly weddingSlug: string;
+}
+
+const invitationUrl = (
+  webOrigin: string,
+  { weddingName, weddingSlug }: NamedWedding,
+): string | null => {
+  const ofName =
+    SLUG_SUFFIX.test(weddingSlug) &&
+    weddingSlug.replace(SLUG_SUFFIX, "") === slugifyDisplayName(weddingName);
+  return ofName && plainName(weddingName) !== null
+    ? `${webOrigin.replace(/\/+$/, "")}/cire/invite?slug=${encodeURIComponent(weddingSlug)}`
+    : null;
+};
 
 const SENDER_LIMIT = "sender_limit" satisfies GuestCommsSkipReason;
 
@@ -89,9 +102,9 @@ const endOf = ({ logged, trouble }: GuestCommsSendResult): End => {
  * not go. Nothing here fails: what goes wrong is logged, with no address, hash
  * or id, and the email waits (`services/guest-mail-waiting.ts`).
  *
- * The email links the wedding's page for its guests, unless its slug, which the
- * hosts chose, spells a number longer than a year: nobody has checked the
- * address, and a stranger is shown nothing to ring.
+ * The email links the wedding's page for its guests only while the wedding's name
+ * is one a stranger may read (`plainName`) and the slug is that name's: nobody
+ * has checked the address, and a slug keeps the first name a wedding had.
  *
  * - `counting`: what a save on a wedding counts itself with, or undefined where
  *   it sends no email: delivery is off, or the wedding is the sample one on a
@@ -112,9 +125,9 @@ export function createSavedAddressMail(options: SavedAddressMailOptions) {
     (email) => guestCommsDelivery(email, links).state === "on",
   ).pipe(Effect.provide(emailLayer));
 
-  const compose = ({ weddingSlug }: { readonly weddingSlug: string }): GuestMessage => ({
+  const compose = (wedding: NamedWedding): GuestMessage => ({
     template: "guest-address-saved",
-    data: { invitationUrl: invitationUrl(webOrigin, weddingSlug) },
+    data: { invitationUrl: invitationUrl(webOrigin, wedding) },
   });
 
   const write = (statement: BatchItem<"sqlite">) =>

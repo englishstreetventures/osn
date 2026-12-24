@@ -292,7 +292,7 @@ describe("saving an address: the email that follows", () => {
     const world = buildApp(layer);
     world.db
       .update(weddings)
-      .set({ slug: "ama-jonah-x1" })
+      .set({ slug: "ama-jonah-4f8a1c", displayName: "Ama & Jonah" })
       .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
       .run();
     const cookie = await answeringAs(world, "Cleo");
@@ -301,7 +301,7 @@ describe("saving an address: the email that follows", () => {
     expect(input).toMatchObject({
       template: "guest-address-saved",
       to: ADA,
-      data: { invitationUrl: "http://localhost:4321/cire/invite?slug=ama-jonah-x1" },
+      data: { invitationUrl: "http://localhost:4321/cire/invite?slug=ama-jonah-4f8a1c" },
     });
     const said = JSON.stringify(input);
     for (const secret of [SAMPLETON, "Sampleton", "Cleo", guestId(world.db, "Cleo")]) {
@@ -320,6 +320,29 @@ describe("saving an address: the email that follows", () => {
     const cookie = await answeringAs(world, "Cleo");
     await save(world, cookie, ADA);
     expect(calls[0]!.inputs[0]!.data).toMatchObject({ invitationUrl: null });
+  });
+
+  it.each([
+    ["Ama & Jonah", "ama-jonah-482913", true],
+    ["Ama & Jonah 2027", "ama-jonah-2027-48a913", true],
+    ["Zoë & José 💍", "zoe-jose-0c41de", true],
+    ["Priya & Sam", "ama-jonah-4f8a1c", false],
+    ["Ring 020 7946 0958", "ring-020-7946-0958-4f8a1c", false],
+    ["Ama & Jonah", "ama-jonah", false],
+    ["Ama & Jonah", "ama-jonah-020-794609", false],
+  ])("R7c a wedding named %s links its page at %s: %p", async (displayName, slug, linked) => {
+    const { calls, layer } = fakeKeyedEmail();
+    const world = buildApp(layer);
+    world.db
+      .update(weddings)
+      .set({ slug, displayName })
+      .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
+      .run();
+    const cookie = await answeringAs(world, "Cleo");
+    await save(world, cookie, ADA);
+    expect(calls[0]!.inputs[0]!.data).toMatchObject({
+      invitationUrl: linked ? `http://localhost:4321/cire/invite?slug=${slug}` : null,
+    });
   });
 
   it("R8 a refused save mails nothing", async () => {

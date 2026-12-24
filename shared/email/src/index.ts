@@ -34,6 +34,8 @@ export {
   type RenderedEmail,
 } from "./templates";
 
+export { plainName } from "./templates/guest-frame";
+
 export {
   EMAIL_METRICS,
   metricEmailSendAttempt,
