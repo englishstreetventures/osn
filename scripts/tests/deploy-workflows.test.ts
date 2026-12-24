@@ -1897,8 +1897,8 @@ describe("ci.yml's browser legs run every package with a `test:browser` script, 
     expect(new Set(legs.map((leg) => leg.leg)).size).toBe(legs.length);
     for (const name of new Set(legs.flatMap(named))) {
       const its = legs.filter((leg) => named(leg).includes(name));
-      const whole = its.length === 1 ? [undefined] : its.map((_leg, i) => `${i + 1}/${its.length}`);
-      expect({ [name]: its.map((leg) => leg.shard) }).toEqual({ [name]: whole });
+      const whole = its.length === 1 ? ["whole"] : its.map((_leg, i) => `${i + 1}/${its.length}`);
+      expect({ [name]: its.map((leg) => leg.shard ?? "whole") }).toEqual({ [name]: whole });
       if (its.length > 1) expect(its.map(named)).toEqual(its.map(() => [name]));
     }
   });
