@@ -259,10 +259,11 @@ a vibration) and starts the opening; each tap after it steps the playback rate
 | `breaking` (at least; longer only if the seal has not let go) | 0.4               |
 | `flap`                                                        | 0.4               |
 | `slide`                                                       | 0.45              |
-| `fill`                                                        | 1.15              |
+| `fill`                                                        | 1.1               |
 
-Two quick taps, the second at 250 ms, land within 1000 ms, which the total of
-2.4 s allows and 2.45 s would not.
+Two quick taps, the second at 250 ms, land within 1000 ms. The total of 2.35 s
+leaves 50 ms for frames that fall between the taps, about three of them; 2.4 s
+leaves two, and the flow can then miss the limit.
 
 Where the envelope and the card are at each moment is worked out in
 [`flight.ts`](../../cire/envelope/src/scene/flight.ts), as a place and a turn
@@ -271,8 +272,12 @@ never the path:
 
 - **Waiting** — the envelope takes 2 s to sail in from the upper right, then
   floats: slow waves of different lengths move and turn it by a few pixels and
-  degrees. It does this on every frame until the tap. After four frames in a row
-  that took more than 70 ms each it stops where it is, so a device that cannot
+  degrees. It does this on every frame until the tap. A page can be offered a
+  frame every 16 ms while the graphics chip is seconds behind, so each floating
+  frame leaves a fence ([`backlog.ts`](../../cire/envelope/src/scene/backlog.ts))
+  and none is drawn while two are unfinished. A frame that came more than 70 ms
+  after the one before counts one against the float and a quicker one takes a
+  tenth back; at four the envelope stops where it is. So a device that cannot
   draw the float smoothly shows a still envelope, and the opening still plays.
 - **`breaking` and `flap`** — the snap of the wax knocks the envelope. It sinks
   and tips back as the flap is thrown open, past flat and back again. Within
@@ -334,7 +339,7 @@ only for a sealed page, so no other guest downloads `three`. `cire/invites`'s
 `build` runs `scripts/guard-no-scene-in-server.sh` after the bundle-size guard
 and fails if `WebGLRenderer` appears anywhere in `dist/server`.
 
-The scene chunk is **144,522 bytes** gzip (568,022 raw). What the Worker weighs,
+The scene chunk is **144,690 bytes** gzip (568,443 raw). What the Worker weighs,
 and its budget, are in [[bundle-size-guards]].
 
 _Measured 2026-12-24 — `bun run --cwd cire/invites build`, then `bun run scripts/guard-first-load.ts cire/invites`, which prints the chunk's gzip size; `wc -c` on `dist/client/_astro/scene.*.js` for the raw one_
@@ -365,7 +370,7 @@ only.
   opening with a part missing or unlit fails, the last
   frame of every break matched to the hero (pixels that differ, and the mean
   difference, so a card left a shade dark fails), a replay with no reload on a
-  desk whose seal is seen to move while it floats and to stop after four slow
+  desk whose seal is seen to move while it floats and to stop after a run of slow
   frames, with the flap's shadow checked, landed by three taps, one turned from desk to phone while the card rises
   and landed at the new size, a hero with no image in the gala pack, reduced motion
   and no API getting the page as it is, a refused scene module, no WebGL context, a scene module

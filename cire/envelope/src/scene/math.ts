@@ -4,7 +4,7 @@ export const MAX_RATE = 8;
 /**
  * The playback rate after one more tap. The first tap starts the opening at 1;
  * each tap after it steps the rate 1, 3, 8, then holds, so two quick taps
- * finish the 2.4 s opening in about 0.8 s.
+ * finish the 2.35 s opening in about 0.8 s.
  */
 export function nextRate(rate: number): number {
   if (rate < 3) return 3;

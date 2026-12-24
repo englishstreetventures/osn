@@ -30,6 +30,8 @@ const OPENING_STEP_MS = 80;
 const TIMED_STEP_MS = 25;
 const ARRIVAL_MS = 2400;
 const LONG_STEP_MS = 800;
+const FLOAT_STEP_MS = 64;
+const SMALL = { width: 206, height: 420 };
 
 type Colour = readonly [red: number, green: number, blue: number];
 interface Sight {
@@ -228,8 +230,35 @@ async function advance(page: Page, ms: number, stepMs = OPENING_STEP_MS): Promis
   }
 }
 
-async function driftFor(page: Page, longSteps: number): Promise<void> {
-  for (let i = 0; i < longSteps; i++) await advance(page, FRAME_MS + LONG_STEP_MS, LONG_STEP_MS);
+async function finishDrawing(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const gl = document
+      .querySelector<HTMLCanvasElement>("[data-envelope-overlay] canvas")
+      ?.getContext("webgl2");
+    gl?.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  });
+}
+
+async function floatFor(page: Page, ms: number, stepMs = FLOAT_STEP_MS): Promise<void> {
+  await finishDrawing(page);
+  await page.clock.runFor(FRAME_MS);
+  for (let left = ms - FRAME_MS; left > 0; left -= stepMs) {
+    await finishDrawing(page);
+    await page.clock.fastForward(Math.min(stepMs, left));
+  }
+}
+
+async function cardIsPainted(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((painted) => {
+        const canvas = document.querySelector<HTMLCanvasElement & { requestPaint(): void }>(
+          "[data-envelope-overlay] canvas",
+        )!;
+        canvas.addEventListener("paint", () => painted(), { once: true });
+        canvas.requestPaint();
+      }),
+  );
 }
 
 async function sealCentre(page: Page): Promise<{ x: number; y: number }> {
@@ -383,7 +412,7 @@ async function playOpening(
   await captureLastFrame(page);
   await pauseClock(page);
   await alignToFrame(page);
-  await advance(page, ARRIVAL_MS, LONG_STEP_MS);
+  await floatFor(page, ARRIVAL_MS, LONG_STEP_MS);
   if (input.how === "tap") await page.locator(`${OVERLAY} button`).tap();
   else await page.keyboard.press("Enter");
   await advance(page, input.midMs);
@@ -491,15 +520,17 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
 
   await flow.step("warm the dev server's scene modules", async () => {
     const warm = await newPhonePage(flow, browser);
-    await warm.page.goto(`${INVITE}&envelope=1`);
-    await expect
-      .poll(
-        () => warm.page.evaluate(() => document.documentElement.getAttribute("data-envelope")),
-        {
-          timeout: 90_000,
-        },
-      )
-      .not.toBe("sealed");
+    for (const invite of [INVITE, PLAIN]) {
+      await warm.page.goto(`${invite}&envelope=1`);
+      await expect
+        .poll(
+          () => warm.page.evaluate(() => document.documentElement.getAttribute("data-envelope")),
+          {
+            timeout: 90_000,
+          },
+        )
+        .not.toBe("sealed");
+    }
     await warm.context.close();
   });
 
@@ -623,7 +654,14 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
         sights: sealedSights(780),
       });
       await page.locator(`${OVERLAY} button`).tap();
-      await advance(page, 750, TIMED_STEP_MS);
+      await advance(page, 250, TIMED_STEP_MS);
+      flow.check(
+        "split: 500 ms in, the card is leaving the pocket",
+        "slide",
+        (await envelopeState(page)).phase ?? "none",
+      );
+      await cardIsPainted(page);
+      await advance(page, 500, TIMED_STEP_MS);
       flow.check(
         "two taps land within 1000 ms of page time",
         "open",
@@ -707,17 +745,17 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
       };
 
       await reopen();
-      await advance(page, ARRIVAL_MS, LONG_STEP_MS);
+      await floatFor(page, ARRIVAL_MS, LONG_STEP_MS);
       flow.check(
         "desk: the sealed envelope floats",
         true,
-        await sealMoves(page, () => driftFor(page, 2)),
+        await sealMoves(page, () => floatFor(page, LONG_STEP_MS)),
       );
-      await advance(page, 4 * LONG_STEP_MS, LONG_STEP_MS);
+      await floatFor(page, 4 * LONG_STEP_MS, LONG_STEP_MS);
       flow.check(
-        "desk: after four slow frames it rests",
+        "desk: after a run of slow frames it rests",
         false,
-        await sealMoves(page, () => driftFor(page, 2)),
+        await sealMoves(page, () => floatFor(page, 2 * LONG_STEP_MS, LONG_STEP_MS)),
       );
       await button.tap();
       await advance(page, 520);
@@ -1012,7 +1050,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
   await flow.step(
     "a consent prompt that never mounts does not hold the envelope shut",
     async () => {
-      const opened = await newPhonePage(flow, browser);
+      const opened = await newPhonePage(flow, browser, { viewport: SMALL });
       await opened.page.route("**/src/components/consent/ConsentBanner.tsx*", (route) =>
         route.abort(),
       );
@@ -1029,18 +1067,18 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
         (await opened.page.locator(`${OVERLAY}[data-armed]`).count()) > 0,
       );
       await pauseClock(opened.page);
-      await driftFor(opened.page, 6);
+      await floatFor(opened.page, 5000);
       flow.check(
         "no prompt: the envelope comes to rest while it cannot be opened",
         false,
-        await sealMoves(opened.page, () => driftFor(opened.page, 2)),
+        await sealMoves(opened.page, () => advance(opened.page, 1600, LONG_STEP_MS)),
       );
       flow.check(
         "no prompt: not armed 6.5 s on",
         false,
         (await opened.page.locator(`${OVERLAY}[data-armed]`).count()) > 0,
       );
-      await driftFor(opened.page, 2);
+      await advance(opened.page, 1600, LONG_STEP_MS);
       flow.check(
         "no prompt: armed after 8 s",
         true,
@@ -1049,7 +1087,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
       flow.check(
         "no prompt: it floats again once armed",
         true,
-        await sealMoves(opened.page, () => driftFor(opened.page, 3)),
+        await sealMoves(opened.page, () => floatFor(opened.page, ARRIVAL_MS)),
       );
       await opened.context.close();
     },

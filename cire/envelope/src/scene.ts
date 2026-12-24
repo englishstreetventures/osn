@@ -3,6 +3,7 @@ import { type Group, PCFShadowMap, PerspectiveCamera, Scene, WebGLRenderer } fro
 import { haptic } from "./haptics";
 import { cssVar, displayFont } from "./hero";
 import type { BreakStyle } from "./index";
+import { type Backlog, createBacklog } from "./scene/backlog";
 import { type Card, createCard, type Viewport } from "./scene/card";
 import { type CardPaper, createCardPaper } from "./scene/card-paper";
 import {
@@ -69,7 +70,8 @@ const PHASE_S = {
   done: 0,
 } satisfies Record<Phase, number>;
 const SLOW_FRAME_S = 0.07;
-const SLOW_FRAMES = 4;
+const STRAIN_LIMIT = 4;
+const STRAIN_RELIEF = 0.1;
 const LONGEST_WAIT_S = 1;
 const UNARMED_FLOAT_S = 3;
 const LIFT_S = 1.5;
@@ -130,6 +132,7 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
   options.host.append(overlay);
 
   let renderer: WebGLRenderer | null = null;
+  let backlog: Backlog | null = null;
   let card: Card | null = null;
   let cardPaper: CardPaper | null = null;
   let envelope: EnvelopeModel | null = null;
@@ -145,7 +148,7 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
   let rate = 1;
   let aloft = 0;
   let lift = 1;
-  let slowFrames = 0;
+  let strain = 0;
   let armed = false;
   let released = false;
   let fresh = true;
@@ -327,8 +330,8 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     aloft += dt;
     const rising = armed || aloft < UNARMED_FLOAT_S;
     lift = clamp01(lift + (rising ? dt : -dt) / LIFT_S);
-    slowFrames = gap > SLOW_FRAME_S ? slowFrames + 1 : 0;
-    return aloft < ARRIVE_S || ((rising || lift > 0) && slowFrames < SLOW_FRAMES);
+    strain = gap > SLOW_FRAME_S ? strain + 1 : Math.max(0, strain - STRAIN_RELIEF);
+    return aloft < ARRIVE_S || ((rising || lift > 0) && strain < STRAIN_LIMIT);
   };
 
   const advance = (dt: number, now: number) => {
@@ -359,12 +362,19 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     loop = 0;
     if (disposed) return;
     try {
+      if (phase === "sealed" && backlog?.full()) {
+        loop = win.requestAnimationFrame(frame);
+        return;
+      }
       const gap = lastFrame < 0 ? 0 : (now - lastFrame) / 1000;
       lastFrame = now;
       const floating = floatOn(gap);
       if (phase !== "sealed") advance(Math.min(MAX_FRAME_S, gap) * rate, now);
       draw();
-      if (phase === "sealed" && !floating) return;
+      if (phase === "sealed") {
+        if (!floating) return;
+        backlog?.add();
+      }
       if (phase === "done") {
         win.clearTimeout(deadline);
         resolveLanded();
@@ -377,9 +387,8 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
   };
 
   const play = () => {
-    if (loop) return;
     lastFrame = -1;
-    slowFrames = 0;
+    if (loop) return;
     if (drawRequest) win.cancelAnimationFrame(drawRequest);
     drawRequest = 0;
     loop = win.requestAnimationFrame(frame);
@@ -460,6 +469,8 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
 
     viewport = measure();
     renderer = new WebGLRenderer({ canvas, alpha: true, antialias: viewport.dpr < 2 });
+    const gl = canvas.getContext("webgl2");
+    if (gl) backlog = createBacklog(gl);
     renderer.debug.checkShaderErrors = isDevelopment;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
