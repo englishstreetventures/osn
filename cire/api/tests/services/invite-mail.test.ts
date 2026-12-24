@@ -234,6 +234,20 @@ describe("a household's code replaced around a send of the invite", () => {
     expect(marks.get(kept)).toMatchObject({ state: "skipped", codeReplaced: false });
   });
 
+  it("mails a later batch of another kind, which holds no code, when a code is replaced while the send runs", async () => {
+    const db = guestMailDb();
+    const first = household(db);
+    for (let n = 0; n < 100; n += 1) await seat(db, first, `guest${n}@example.test`);
+    const home = household(db);
+    await seat(db, home, "ada@example.test");
+    const { calls, layer } = fakeKeyedEmail(async (call, inputs) => {
+      if (call === 0) await newCode(db, home, later(MINUTE));
+      return acceptAll(inputs);
+    });
+    await send(db, layer, { ...(await request(db)), kind: "save_the_date" });
+    expect(calls[1]!.inputs.map((i) => i.to)).toEqual(["ada@example.test"]);
+  });
+
   it("leaves another kind of email its 10 minutes when the code is replaced", async () => {
     const db = guestMailDb();
     const home = household(db);

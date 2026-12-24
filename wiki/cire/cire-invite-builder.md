@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 # Cire invite builder
 
@@ -1291,7 +1291,7 @@ of a fixed path:
   envelope even though a code is in the address, which otherwise skips it.
   The guest site does not read it yet; once it does, it shows no envelope to
   a wedding without one, and none over a hero that is switched off or empty.
-- **Copy invite message** (`cire/host/.../invite-message.ts`, used by
+- **Copy invite message** (`buildInviteMessage` in `@cire/guest-email`, used by
   `GuestTable` and `invite/InviteMessageCopy.tsx`): links to
   `${CIRE_WEB_URL}/cire/invite?slug=<slug>`. The slug is threaded
   `OrganiserApp → ModuleShell → GuestTable | InviteBuilder → buildInviteMessage`. Three lines
@@ -1299,7 +1299,8 @@ of a fixed path:
   is composed around the code rather than written into the default prose, so a
   host who replaces line 1 still sends a code a first-time guest can place; the
   words match the guest site's own field (`Invitation code`), not the
-  organiser-facing `Family Code` column. In Guests → Households the host's
+  organiser-facing `Family Code` column. The invitation's email is built from the
+  same text ([[cire-guest-comms#The invitation by email]]). In Guests → Households the host's
   line comes from a `GET /invite` read made each time the table mounts, and
   "Copy message" stays disabled until that read settles: on a remount the cached
   rows paint at once, and a copy before the read lands would send the default

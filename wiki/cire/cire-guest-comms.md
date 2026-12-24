@@ -16,7 +16,7 @@ last-reviewed: 2026-12-25
 
 # Cire guest comms pipeline
 
-Every email a wedding sends its guests goes through one service, `guestCommsService` in [guest-comms.ts](../../cire/api/src/services/guest-comms.ts). It decides who is mailed, asks an address that was unsubscribed to confirm in place of the email, sends through Resend's keyed batch, logs what came of every address, and builds the links each email carries. One thing calls it: a guest's own save of their address, which mails that address, or the account's where the seat is linked ([[#When a guest saves their own address]]). The portal's send screen and the scheduled emails come with their own issues (englishstreetventures/osn#2470, #2471, #2472, #1392 and #1393).
+Every email a wedding sends its guests goes through one service, `guestCommsService` in [guest-comms.ts](../../cire/api/src/services/guest-comms.ts). It decides who is mailed, asks an address that was unsubscribed to confirm in place of the email, sends through Resend's keyed batch, logs what came of every address, and builds the links each email carries. One thing sends through it: a guest's own save of their address, which mails that address, or the account's where the seat is linked ([[#When a guest saves their own address]]). A host can preview the invitation's email ([[#The invitation by email]]), and no route sends it. The portal's send screen and the scheduled emails come with their own issues (englishstreetventures/osn#2470, #2471, #2472, #1392 and #1393).
 
 Two rules come before the rest (the owner's decisions on englishstreetventures/osn#2471):
 
@@ -35,13 +35,13 @@ A send names households (a host's) or one seat (a guest's own save, only while t
 | The hosts' preview household | `skipped` / `host_preview` |
 | A withdrawn household | `skipped` / `withdrawn` |
 | A guest removed or corrected the address, and that binds this seat ([[#Suppressions]]) | `skipped` / `suppressed` |
-| The seat's link was stopped by the stop link in an email to somebody else ([[#Links]]) | `skipped` / `suppressed` |
+| The seat's link was stopped by the stop link in an email to somebody else ([[#Links]]), or its link stands and neither the seat nor the account has an address cire can use | `skipped` / `suppressed`, with `via_account` |
 | An earlier seat of the same household has the same address | `skipped` / `same_address` |
-| The same kind of email went to the same guest within `REPEAT_WINDOW_S` (10 minutes), or was held as `account_stopped` and the request to confirm sent in its place did not fail, or was held at its mailbox's limit. A guest's own save to the seat's own address is outside this rule, so a corrected address is mailed at once | `skipped` / `repeat` |
+| The same kind of email went to the same guest within `REPEAT_WINDOW_S` (10 minutes), or was held as `account_stopped` and the request to confirm sent in its place did not fail, or was held at its mailbox's limit. A guest's own save to the seat's own address is outside this rule, so a corrected address is mailed at once. So is an own address the guest list shows as unsubscribed, which the next rule judges. An `invite_live` row from before the household's code was replaced does not count: that email holds the old code | `skipped` / `repeat` |
 | The address is unsubscribed, for the wedding or at this seat alone, whoever stopped it and from which email | `skipped` / `unconfirmed`, or `skipped` / `account_stopped` where only the stop of a linked account's own address holds it ([[#What a host sees]]), and an `address_confirmation` email in place of this one when [[#Confirmation]] says so |
 | Otherwise | mailed, at the account's address when the seat is linked and cire keeps it |
 
-A seat with no address of its own and no account address kept is counted (`noAddress`) and never logged; a seat whose link its own account's email stopped is one of them when it has no address of its own. A linked seat never joins `same_address` with another one, and neither does a seat whose stop binds it alone while another seat of its household has the same address free of one: that seat is held, and the other is mailed. Every email is written in the name of the seat it is logged for.
+A seat with no address of its own and no standing link is counted (`noAddress`) and never logged; a seat whose link its own account's email stopped, or whose link was made without the notice, is one of them when it has no address of its own. A linked seat never joins `same_address` with another one, and neither does a seat whose stop binds it alone while another seat of its household has the same address free of one: that seat is held, and the other is mailed. Every email is written in the name of the seat it is logged for.
 
 ### Suppressions
 
@@ -115,7 +115,7 @@ With delivery on, seats go in batches of 100, one after another, under the key `
 2. claims this batch's asks against every limit in [[#Confirmation]] and [[#The day's limits]];
 3. writes this batch's log rows as `unknown`, and counts them for the day.
 
-**The log row is the claim on the email.** The insert checks each seat again as it writes: the household and wedding are live, the address or the account link is as the read found it, nothing has stopped it since, and no other send has taken the same guest and kind in the last 10 minutes. An ask's row needs a mailbox that is still unsubscribed, in an earlier second than the send began, which is the time sealed in its link. A row that fails is written `skipped` (`changed`, `suppressed`, `repeat`, `mailbox_limit` or `sender_limit`), and only a row written `unknown` is mailed. A batch with no email in it is settled with no call to Resend. So two sends at once mail nobody twice, and a send cut off anywhere leaves no email unlogged and no ask claimed for an email it did not log.
+**The log row is the claim on the email.** The insert checks each seat again as it writes: the household and wedding are live, the address or the account link is as the read found it, the household still has the code an `invite_live` email holds, nothing has stopped the address since, and no other send has taken the same guest and kind in the last 10 minutes. An ask's row needs a mailbox that is still unsubscribed, in an earlier second than the send began, which is the time sealed in its link. A row that fails is written `skipped` (`changed`, `account_stopped`, `repeat`, `mailbox_limit` or `sender_limit`), and only a row written `unknown` is mailed. A batch with no email in it is settled with no call to Resend. So two sends at once mail nobody twice, and a send cut off anywhere leaves no email unlogged and no ask claimed for an email it did not log.
 
 | Resend answers | Rows | The send |
 |---|---|---|
@@ -164,6 +164,41 @@ The batch that stores the address writes a `guest_mail_waiting` row for the emai
 ### The operator's alert
 
 The first time in a UTC day that Resend refuses the email that follows a guest's own save for one reason (`daily_quota`, `monthly_quota`, `refused`, `no_answer`), cire-api logs the error `guest email is failing` and sends one email through Cloudflare's email service, not Resend ([guest-mail-alert.ts](../../cire/api/src/lib/guest-mail-alert.ts); [[email#The operator's alert through Cloudflare]]). It names no guest and no wedding. A per-second 429, one refused address, a limit and a skip raise none. An alert that was not delivered is tried again by each hourly run until it is 3 days old. A sender takes the alert before it sends it, so two runs at once send one; an alert whose Worker was cut off goes again after 5 minutes, so it comes at least once and may come twice. Without a channel set up, the log line is the only signal. `send` raises no alert: a new caller of it must raise its own, with the `trouble` it answers.
+
+## The invitation by email
+
+`inviteMailService.request` ([invite-mail.ts](../../cire/api/src/services/invite-mail.ts)) builds the send of kind `invite_live`: the text a host copies by hand, as an email. Both come from [invite-message.ts](../../cire/guest-email/src/invite-message.ts) in `@cire/guest-email`: the hosts' own line or the default one, the link to the invitation page, and the household's code. Tests call it; no route sends it.
+
+- **Each seat gets its own household's code.** The statement that reads the address reads the code beside it, and hands both to `compose`.
+- **The page is linked whatever the wedding's slug**, unlike in the email a guest's own save makes ([[#When a guest saves their own address]]). The hosts chose the household, and attest that they may write to the addresses they added.
+- **A replaced code can go at once.** The 10 minutes that hold back a second email count only invite emails later than `families.code_changed_at`. A send that is running when a code is replaced holds back that household's emails that have not gone yet, as `skipped` / `changed`.
+
+### The preview
+
+`POST /api/organiser/weddings/:weddingId/invite-email/preview` ([invite-email.ts](../../cire/api/src/routes/invite-email.ts)) tells an owner or an editor what the email would do. The body is `{ "households": "all" }` or a list of 1 to 5,000 household ids. It writes nothing. It is behind a limiter of its own, 60 a minute per organiser, before the role gate. An id that is no guest household of the wedding is left out of the answer.
+
+| Field | What it holds |
+|---|---|
+| `delivery` | `on` or `off` |
+| `addresses` | how many addresses of the guests' own would get the email |
+| `linkedAccounts` | how many seats are linked to a Musubi account. It does not say whether cire has the account's address |
+| `skipped` | how many addresses would not get it, by reason: `suppressed`, `withdrawn`, `unconfirmed`, `same_address`, `repeat` |
+| `households` | one `{ familyId, state, codeReplaced }` for each guest household, by id |
+
+| `state` | When |
+|---|---|
+| `reached` | at least one of its seats has an address or a linked account that would be mailed, as far as the hosts know |
+| `no_address` | no guest of it has an address or a linked account, so a host copies its message by hand |
+| `skipped` | every address it has is left out for a reason `skipped` counts |
+| `withdrawn` | the hosts turned its invitation off |
+
+**`codeReplaced`** is true when a host sent the household an `invite_live` email and its code was replaced since, so the code in that email no longer opens the invitation. A later send clears it. False promises nothing: a household put back after a delete has no log rows, and a household whose only email of the kind was held back as shown on the guest list has no mark.
+
+A preview of one household can be asked for as often as a host likes, so every field turns only on what a host may know: what the guest list shows, which seats are linked, and what the hosts did, which is to send and to replace a code. `previewCounts` ([guest-comms-preview.ts](../../cire/api/src/services/guest-comms-preview.ts)) is therefore no copy of the send's plan, which also knows what a host is not told ([[#What a host sees]]). It differs in three ways a host can meet:
+
+- `repeat` is counted from the last time a host sent the household the same kind of email, whatever came of that send. A send refused with a 429 can go again at once while the preview still says `repeat`.
+- A link whose account cire holds no address for counts as a linked account, though nothing would go.
+- The host's own 1,000 emails a day are not in it.
 
 ## Links
 
@@ -252,18 +287,18 @@ On the guest list, the editor and the spreadsheet import ([[cire-guest-event-edi
 
 **A link stopped from an email to somebody else is told of nowhere.** The stop link in an email to an address stops every link that keeps it ([[#Links]]), and the hosts would learn whose account holds that address if any answer changed. So the guest list shows the seat as it did, a preview and a send answer `linked_account` for it, and nothing goes to it while the link stands.
 
-A preview and a send answer for each seat (`Plan` in [guest-comms-plan.ts](../../cire/api/src/services/guest-comms-plan.ts), `GuestCommsAddressOutcome` in [guest-comms.ts](../../cire/api/src/services/guest-comms.ts)):
+A send answers for each seat (`Plan` in [guest-comms-plan.ts](../../cire/api/src/services/guest-comms-plan.ts), `GuestCommsAddressOutcome` in [guest-comms.ts](../../cire/api/src/services/guest-comms.ts)):
 
 | The seat | The host is told |
 |---|---|
-| is mailed at its linked account's address, or was until a stop from an email to somebody else | `linked_account`, whatever happened and whatever holds the address |
+| is mailed at its linked account's address, or was until a stop from an email to somebody else, or is linked with no address to mail | `linked_account`, whatever happened and whatever holds the address |
 | has an address of its own that is unsubscribed, for the wedding or at the seat alone, by any stop but that of a linked account's own address | `skipped` / `unconfirmed`, whether or not an ask went |
 | has an address of its own that only the stop of a linked account's own address holds, from before the send or made while it ran | what a seat nobody stopped is told: what came of the request to confirm, or of its batch where none was made, `sender_limit` past the host's 1,000, and `repeat` within the window |
-| any other | what its log row says: a stop made while the send ran reads `skipped` / `changed`, or `suppressed` where it left the address in place |
+| any other | what its log row says: a stop made while the send ran reads `skipped` / `changed` |
 
 Two kinds of seat are held back without the host being told: one that only the stop of a linked account's own address holds, and one whose mailbox has had its emails for the day (`mailbox_limit`), a count other weddings add to. A send answers for each as for any other seat in its batch: `sent` when the batch went, and the batch's own result and reason when it did not.
 
-**What a host is told about a send comes from what `send` answers, never from the comms log**, which keeps the true result for `via_account` and `address_confirmation` rows.
+**What a host is told about a send comes from what `send` answers, never from the comms log**, which keeps the true result for `via_account` and `address_confirmation` rows. One read of the log is allowed to reach a host, `sendReached` in [guest-comms-plan.ts](../../cire/api/src/services/guest-comms-plan.ts), for the preview's `repeat` and `codeReplaced`. It asks only whether a host sent to the household while the guest list showed a seat that could be reached. It admits every result and every reason a host is not told, so it says what the host did and nothing of what followed. Never narrow it by a result, a limit or a hidden reason.
 
 The time `send` takes grows with the emails it sends. A host-facing route therefore answers before the emails go, not after, so its response time does not show how many went.
 
@@ -287,6 +322,7 @@ The database also has an `email_confirmations` table and a `guests.email_confirm
 
 - `cire/api/tests/services/guest-comms.test.ts` holds the rules above, two sends at once and a send cut off between batches among them.
 - `cire/api/tests/services/guest-mail-limits.test.ts`, `guest-mail-waiting.test.ts` and `guest-mail-alert.test.ts` hold the limits, the wait and the alert; `cire/api/tests/routes/guest-email-mail.test.ts` holds the save's answer, given before the email goes.
+- `cire/api/tests/services/guest-comms-preview.test.ts` holds the preview: what each household is told, and pairs of weddings that differ only in something a host is not told, whose previews must be equal. `cire/api/tests/services/invite-mail.test.ts` sends the invitation and checks each logged message for its own household's code and no other. `cire/api/tests/routes/invite-email.test.ts` holds the route.
 - `tools/e2e/tests/flows/cire-member-step.flow.ts` saves an address and follows the links in the emails that arrive.
 - `cire/api/tests/db/d1-integration.test.ts` runs the batches on Miniflare's D1, where each is one transaction.
 - `cire/api/tests/workerd/guest-comms-send.test.ts` runs a whole send on workerd; `guest-comms-send.measure.ts` beside it measures one.

@@ -346,8 +346,7 @@ type Deliverable = Exclude<Plan, Skip> | Quiet;
 const isQuiet = (plan: Skip): plan is Quiet =>
   plan.via && (plan.reason === "suppressed" || plan.reason === "repeat");
 
-const ofLinkedSeat = ({ row, via }: Plan, kind: GuestCommsKind): boolean =>
-  via || (row.linked === 1 && kind !== "address_saved");
+const ofLinkedSeat = ({ row, via }: Plan): boolean => via || row.linked === 1;
 
 const skippedRow = (plan: Skip, kind: GuestCommsKind, place?: number): LogRow =>
   logRow({
@@ -355,7 +354,7 @@ const skippedRow = (plan: Skip, kind: GuestCommsKind, place?: number): LogRow =>
     kind,
     result: "skipped",
     reason: plan.reason,
-    via: ofLinkedSeat(plan, kind),
+    via: ofLinkedSeat(plan),
     place,
   });
 
@@ -370,7 +369,7 @@ const heldRow = (
     kind,
     result: "skipped",
     reason: plan.shown || plan.via ? "unconfirmed" : HELD_UNSHOWN,
-    via: plan.shown ? ofLinkedSeat(plan, kind) : plan.via,
+    via: plan.shown ? ofLinkedSeat(plan) : plan.via,
   });
 
 const DELIVERY_OFF = "delivery_off";

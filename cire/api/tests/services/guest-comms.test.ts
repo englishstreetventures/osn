@@ -1512,6 +1512,21 @@ describe("guestCommsService.send — the same email twice", () => {
     expect(calls).toHaveLength(3);
   });
 
+  it("F27d answers unconfirmed, not repeat, for an address unsubscribed since the last email, and asks it", async () => {
+    const db = freshDb();
+    const a = await seat(db, household(db), "ada@example.test");
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer);
+    await unsubscribed(db, "ada@example.test");
+    const soon = { now: instantOf(new Date(NOW.getTime() + 5 * MINUTE_MS)) };
+    const { outcomes } = await send(db, layer, request(), soon);
+    expect(outcomes).toEqual([
+      { guestId: a, kind: "save_the_date", result: "skipped", reason: "unconfirmed" },
+    ]);
+    expect(calls).toHaveLength(2);
+    expect(isConfirmation(calls[1]!.inputs[0]!)).toBe(true);
+  });
+
   it.each([
     ["refused", new EmailError({ reason: "dispatch_failed", status: 422 }), 2],
     ["rate limited", new EmailError({ reason: "rate_limited", status: 429 }), 2],

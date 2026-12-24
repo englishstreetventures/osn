@@ -23,7 +23,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Cire development guide
@@ -121,7 +121,7 @@ never reaches. Its reasons and cost are in [[cire-auth]] §Guest path. A per-use
 `osnAuth`. Most routes mount it after the role gate, and after a tier gate
 where there is one, so a wedding below the tier is answered 402 first. The
 organiser RSVP write, the RSVP digest switch, the RSVP questions, the seating
-writes and `regenerate-code` mount it before their role gate, so a refused
+writes, `regenerate-code` and the invite email's preview mount it before their role gate, so a refused
 request costs no gate query; the budget is the caller's own either way.
 `cire/api/tests/app.test.ts` holds a table of every per-IP limited route that
 checks a credential, with the contribute route's reversed order pinned in its
@@ -132,7 +132,7 @@ own block beside it; add a row for a new one.
 | `auth.ts` | `sessionAuth` — the guest claim-code cookie |
 | `osn-auth.ts` | `osnAuth` — the organiser session cookie, else an OSN access token |
 | `wedding-owner.ts` | any owner (the `manage` capability) — codes, settings, billing, the payout account, the CSV exports and the whole-wedding archive, adding, changing or removing any seat, delete. `weddingOwnerIncludingDeleted()` is the same check for the restore route alone, the only organiser route that reaches a soft-deleted wedding |
-| `wedding-editor.ts` | owner or `editor` — module writes, the RSVP-by date, marking a household's code sent |
+| `wedding-editor.ts` | owner or `editor` — module writes, the RSVP-by date, marking a household's code sent, previewing the invitation's email |
 | `wedding-member.ts` | reads + invite preview — every role carrying the `member` capability (`editor`, `viewer`; **not** `helper`) |
 | `wedding-run-sheet.ts` | the day-of run sheet — every role including `helper`. Standalone: mount it INSTEAD OF `wedding-member.ts`, never after it |
 | `wedding-role.ts` | not a gate — the policy every role gate asks. Exhaustive over the role enum, so a new role fails `check` until decided |
@@ -190,9 +190,9 @@ Two type limits apply to the chain:
 
 *Measured 2026-10-27 on TypeScript 7.1.0-beta and Bun 1.4.4 — the chain's own mounts repeated or cut in a scratch copy of `createApp`, checked with `node_modules/.bin/tsc -p cire/api --noEmit` and `bun run --cwd cire/api typecheck`*
 
-`createApp` makes **78** chained calls, counting `.headers`.
+`createApp` makes **81** chained calls, counting `.headers`.
 
-*Measured 2026-12-16 — the calls on the chain in `cire/api/src/app.ts` counted; `node_modules/.bin/tsc -p cire/api --noEmit` on 7.1.0-beta reports no TS2589*
+*Measured 2026-12-25 — the calls on the chain in `cire/api/src/app.ts` counted; `node_modules/.bin/tsc -p cire/api --noEmit` on 7.1.0-beta reports no TS2589*
 
 ### Soft-deleted weddings
 

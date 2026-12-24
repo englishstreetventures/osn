@@ -227,6 +227,10 @@ final sign-off now turns only on the residual retention gaps below.
   emailed at it, usually within minutes: that it is saved, the wedding's name
   under the same rule, the invitation page and the stop link, and nothing of
   the guest or their household, since a mistyped address may be a stranger's.
+  The invitation's email is built and no route sends it yet. It holds the
+  household's own code and link, which the hosts otherwise copy and send
+  themselves, and goes only to households the hosts choose, at addresses a
+  guest saved or a host attested to.
   An email that cannot go at once waits under a row that names the guest and
   holds no address (`guest_mail_waiting`), which the first hourly run after 72
   hours deletes, later while a restore's stop stands. One mailbox gets at
