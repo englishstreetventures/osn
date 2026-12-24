@@ -110,8 +110,8 @@ vi.mock("../../src/components/ModuleShell", async () => {
       tier: string;
       onModule: (m: string, sub?: string) => void;
       onSub: (s: string) => void;
-      rsvpEvent?: string;
-      onRsvpEvent?: (eventId: string) => void;
+      pageEvent?: string;
+      onPageEvent?: (eventId: string) => void;
       onWeddingUpdated?: (patch: { displayName: string; slug: string }) => void;
       onWeddingDeleted?: (restoreUntil: string) => void;
       onTierRaised?: (tier: "gold" | "crimson") => void;
@@ -134,12 +134,14 @@ vi.mock("../../src/components/ModuleShell", async () => {
           data-mount={String(mount)}
           data-members-changed={String(membersChanged())}
           data-tasks-changed={String(tasksChanged())}
-          data-rsvp-event={props.rsvpEvent ?? ""}
+          data-page-event={props.pageEvent ?? ""}
         >
           {props.weddingId}
           <button onClick={() => props.onModule("guests")}>go-guests</button>
           <button onClick={() => props.onSub("rsvps")}>go-rsvps</button>
-          <button onClick={() => props.onRsvpEvent?.("evt_2")}>pick-event</button>
+          <button onClick={() => props.onSub("questions")}>go-questions</button>
+          <button onClick={() => props.onSub("list")}>go-households</button>
+          <button onClick={() => props.onPageEvent?.("evt_2")}>pick-event</button>
           <button onClick={() => props.onModule("invite", "codes")}>go-invite-codes</button>
           <button onClick={() => props.onModule("guests", "codes")}>go-guests-codes</button>
           <button
@@ -878,7 +880,7 @@ describe("OrganiserApp Dashboard", () => {
     render(() => <OrganiserApp />);
 
     await waitFor(() => expect(screen.getByTestId("module-shell")).toBeTruthy());
-    expect(screen.getByTestId("module-shell").getAttribute("data-rsvp-event")).toBe("evt_2");
+    expect(screen.getByTestId("module-shell").getAttribute("data-page-event")).toBe("evt_2");
     expect(window.location.hash).toBe("#/w/wed_a/guests/rsvps/evt_2");
   });
 
@@ -892,7 +894,7 @@ describe("OrganiserApp Dashboard", () => {
 
     history.replaceState(null, "", "#/w/wed_a/guests/rsvps/evt_3");
     fireEvent(window, new HashChangeEvent("hashchange"));
-    expect(screen.getByTestId("module-shell").getAttribute("data-rsvp-event")).toBe("evt_3");
+    expect(screen.getByTestId("module-shell").getAttribute("data-page-event")).toBe("evt_3");
   });
 
   it("writes nothing for an event reported off the RSVP page", async () => {
@@ -906,7 +908,7 @@ describe("OrganiserApp Dashboard", () => {
 
     fireEvent.click(screen.getByText("pick-event"));
     expect(window.location.hash).toBe("#/w/wed_a/guests");
-    expect(screen.getByTestId("module-shell").getAttribute("data-rsvp-event")).toBe("");
+    expect(screen.getByTestId("module-shell").getAttribute("data-page-event")).toBe("");
   });
 
   it("writes a chosen RSVP event into the address without a new history entry", async () => {
@@ -922,13 +924,30 @@ describe("OrganiserApp Dashboard", () => {
     const pushState = vi.spyOn(history, "pushState");
     fireEvent.click(screen.getByText("pick-event"));
     expect(window.location.hash).toBe("#/w/wed_a/guests/rsvps/evt_2");
-    expect(screen.getByTestId("module-shell").getAttribute("data-rsvp-event")).toBe("evt_2");
+    expect(screen.getByTestId("module-shell").getAttribute("data-page-event")).toBe("evt_2");
     expect(pushState).not.toHaveBeenCalled();
     pushState.mockRestore();
 
     fireEvent.click(screen.getByText("go-guests"));
     expect(window.location.hash).toBe("#/w/wed_a/guests");
-    expect(screen.getByTestId("module-shell").getAttribute("data-rsvp-event")).toBe("");
+    expect(screen.getByTestId("module-shell").getAttribute("data-page-event")).toBe("");
+  });
+
+  it("keeps the event between RSVPs and Questions, and drops it on another tab", async () => {
+    history.replaceState(null, "", "#/w/wed_a/guests/rsvps/evt_2");
+    authFetchMock.mockResolvedValue(
+      listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }]),
+    );
+    render(() => <OrganiserApp />);
+    await waitFor(() => expect(screen.getByTestId("module-shell")).toBeTruthy());
+
+    fireEvent.click(screen.getByText("go-questions"));
+    expect(window.location.hash).toBe("#/w/wed_a/guests/questions/evt_2");
+    fireEvent.click(screen.getByText("pick-event"));
+    fireEvent.click(screen.getByText("go-rsvps"));
+    expect(window.location.hash).toBe("#/w/wed_a/guests/rsvps/evt_2");
+    fireEvent.click(screen.getByText("go-households"));
+    expect(window.location.hash).toBe("#/w/wed_a/guests");
   });
 
   it("aliases a pre-IA bookmark (#/weddings/:id/:tab) forward to the new module route", async () => {

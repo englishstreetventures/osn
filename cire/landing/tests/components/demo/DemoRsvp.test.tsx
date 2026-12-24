@@ -129,22 +129,6 @@ describe("DemoRsvp", () => {
     ).toBeNull();
   });
 
-  it("asks the picker to wrap its pills from `md:`, as the real sheet does", async () => {
-    const { getAllByText, getByText } = render(() => <DemoRsvp />);
-    fireEvent.click(getAllByText("Respond")[0]!);
-    await waitFor(() => expect(getByText("Send RSVP")).toBeTruthy());
-    const amara = within(fieldsetFor("Amara"));
-    fireEvent.click(amara.getByText("Attending"));
-
-    const picker = await waitFor(() =>
-      amara.getByRole("group", { name: /Dietary requirements for Amara/i }),
-    );
-    const track = picker.firstElementChild as HTMLElement;
-    expect(track.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(["overflow-x-auto", "md:overflow-x-visible", "md:flex-col"]),
-    );
-  });
-
   it("reveals the free-text box only when Other is picked, and keeps what was typed", async () => {
     const { getAllByText, getByText } = render(() => <DemoRsvp />);
 

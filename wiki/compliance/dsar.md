@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # DSAR Runbook
@@ -365,8 +365,8 @@ owners, each with an `owner` seat. Two consequences:
   ([[cire-rsvp-questions#What the couple reads]]), in two tables: a guest's own in `rsvp_answers`, read by
   **guest id**, and the household's in `rsvp_household_answers`, read by
   **family id** (`guests.family_id`), which no guest id finds. A no leaves
-  none to read: it deletes the guest's own, and the household's once nobody of
-  it may come ([[cire-rsvp-questions#A no removes the answers]]). The rest are
+  none to read: it deletes the guest's own, with their dietary needs, and the
+  household's once nobody of it may come ([[cire-rsvp-questions#A no removes the answers]]). The rest are
   hidden from the couple in four cases:
   1. an organiser has since recorded the guest as maybe;
   2. it is a household answer, and nobody invited attends while a member has
@@ -382,8 +382,9 @@ owners, each with an `owner` seat. Two consequences:
   with `answers: [{ questionId, clear: true }]`
   (`PUT …/guests/:guestId/rsvps/:eventId`), naming a plus-one in
   `dietaryAttestedName`. Both pass at any plan tier. The invite's RSVP form
-  offers the first, and no portal screen offers the second yet. The last answer of a reply with no dietary needs takes the
-  consent record with it.
+  offers the first, and the portal's record form the second, for an answer the
+  couple can see. The last answer of a reply with no dietary needs takes its
+  consent records with it.
 - **Plus-ones (migration 0066).** A plus-one's `guests` row — their name, their
   replies and the link to the guest who brought them
   (`plus_one_of_guest_id`) — holds data another guest supplied, and the
@@ -457,19 +458,20 @@ owners, each with an `owner` seat. Two consequences:
   `rsvp_changes` rows (which guest changed which reply, and when — no content)
   are part of that household's data: an access request returns them, and
   deleting the `families` row cascades them. That includes the
-  `host_status_set` rows an organiser's status-only save writes under the
-  household; an access answer returns them without `actor_osn_profile_id`
+  `host_status_set` rows an organiser's save writes under the household when it
+  sets a status and gives no dietary answer; an access answer returns them without `actor_osn_profile_id`
   (see the organiser attribution entry below). An organiser's
   `host_rsvp_notices` rows (their read marker and digest switch, per wedding)
   are part of the organiser's cire data; removing their seat deletes the row,
   and so does an OSN account deletion, with a row that outlived its seat
   ([[#Cire (wedding-invite) data]]). See [[cire-rsvp-changes]].
-- **Organiser attribution on RSVPs (migrations 0080, 0084).** `rsvps.recorded_by_osn_profile_id`
-  and `rsvps.dietary_attested_by_osn_profile_id` name the co-host who last
-  wrote a guest's reply and who attested its dietary consent, and
-  `rsvp_changes.actor_osn_profile_id` names the co-host on each status-only
-  save's change-log row. An access request from the household leaves all
-  three out, as it leaves out
+- **Organiser attribution on RSVPs (migrations 0080, 0084, `20261224010629_rsvp_host_attestation`).** `rsvps.recorded_by_osn_profile_id`
+  names the co-host who last wrote a guest's reply, `rsvps.dietary_attested_by_osn_profile_id`
+  and `rsvps.host_attested_by_osn_profile_id` the co-hosts who attested its consent,
+  the second beside the guest's or household's own record, and
+  `rsvp_changes.actor_osn_profile_id` names the co-host on the
+  change-log row of each save that set a status and gave no dietary answer. An access request from the household leaves all
+  four out, as it leaves out
   `note_hidden_by_osn_profile_id`: they identify a co-host (Art. 15(4)), and
   the household sees only that a host wrote. They are the organiser's data in
   an organiser's access request. Erasing the household deletes the rows; an
@@ -480,16 +482,16 @@ owners, each with an `owner` seat. Two consequences:
   change-log row's 90 days — and swept with it. An erasure request from that
   organiser replaces them instead, in the same pass that removes the seat:
   `UPDATE rsvps SET recorded_by_osn_profile_id = 'deleted' WHERE recorded_by_osn_profile_id = ?`,
-  the same for `dietary_attested_by_osn_profile_id`, and
+  the same for `dietary_attested_by_osn_profile_id` and `host_attested_by_osn_profile_id`, and
   `UPDATE rsvp_changes SET actor_osn_profile_id = '' WHERE actor_osn_profile_id = ?`
   — never NULL, because a null writer or attester is what marks the
   household's own reply or consent, and a null actor its own change, which
-  the organisers' feed and digest would then show. The consent record itself stays, as evidence an organiser attested;
+  the organisers' feed and digest would then show. The consent records themselves stay, as evidence an organiser attested;
   an emptied change-log row still says an organiser set the status, by its kind.
   An organiser's access request finds these by profile id, not by seat, so a
   co-host whose seat was removed is answered too:
   `SELECT wedding_id, kind, created_at FROM rsvp_changes WHERE actor_osn_profile_id = ?`,
-  and `SELECT … FROM rsvps WHERE recorded_by_osn_profile_id = ? OR dietary_attested_by_osn_profile_id = ?`.
+  and `SELECT … FROM rsvps WHERE recorded_by_osn_profile_id = ? OR dietary_attested_by_osn_profile_id = ? OR host_attested_by_osn_profile_id = ?`.
   The answer gives, per wedding, the time and kind of each save and which
   replies they last wrote or attested; guest, household and event ids or names
   go in only for a wedding where the requester still holds a seat, since
@@ -611,7 +613,7 @@ person alone owns is theirs to settle before they go: add another owner, delete
 it, or answer `delete` (or "delete everything"); nothing of it, or of them,
 outlives the account in cire. The organiser attribution ids
 (`rsvps.recorded_by_osn_profile_id`, `rsvps.dietary_attested_by_osn_profile_id`,
-`rsvp_changes.actor_osn_profile_id`, `guests.email_attested_by_osn_profile_id`
+`rsvps.host_attested_by_osn_profile_id`, `rsvp_changes.actor_osn_profile_id`, `guests.email_attested_by_osn_profile_id`
 and the rest) are cleared by the erasure as an organiser's erasure request
 clears them; the replies and consent records they sat on stay, as evidence an
 organiser attested ([[dpia/cire-guest-data]]).

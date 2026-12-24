@@ -37,11 +37,8 @@ export interface DietaryPresetsProps<K extends string = DietaryPreset> {
   /** Names whose requirements these are, for the group's accessible name. */
   label?: string;
   /** Wrap the pills into rows, one band under another, instead of a sideways
-   *  scrolling track. `true` wraps at every width (the popover shell's panel);
-   *  `"md"` scrolls below the `md:` breakpoint and wraps from it (a sheet that
-   *  keeps one width at every viewport and turns into a centred panel there);
-   *  absent scrolls at every width. */
-  wrap?: boolean | "md";
+   *  scrolling track. */
+  wrap?: boolean;
 }
 
 const LAYOUT = {
@@ -54,12 +51,6 @@ const LAYOUT = {
     track: "flex-col gap-4",
     band: "flex-col items-start",
     row: "flex-wrap",
-  },
-  md: {
-    track:
-      "gap-4 snap-x snap-proximity overflow-x-auto -m-1 p-1 scroll-px-1 md:snap-none md:overflow-x-visible md:m-0 md:p-0 md:flex-col",
-    band: "shrink-0 snap-start items-center md:flex-col md:items-start",
-    row: "shrink-0 md:flex-wrap",
   },
 } as const;
 
@@ -141,7 +132,7 @@ export default function DietaryPresets<K extends string = DietaryPreset>(
     return next ?? seen;
   });
 
-  const layout = () => LAYOUT[props.wrap === true ? "wrap" : props.wrap === "md" ? "md" : "scroll"];
+  const layout = () => LAYOUT[props.wrap ? "wrap" : "scroll"];
 
   return (
     <fieldset

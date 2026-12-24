@@ -29,7 +29,7 @@ import {
   type DashboardRoute,
   DEFAULT_MODULE,
   defaultSub,
-  isRsvpPage,
+  isEventPage,
   isSubOf,
   LIST_ROUTE,
   type Module,
@@ -133,10 +133,10 @@ function WeddingDashboard(props: {
   wedding: WeddingSummary;
   module: () => Module;
   sub: () => string;
-  rsvpEvent: () => string | undefined;
+  pageEvent: () => string | undefined;
   onModule: (module: Module, sub?: string) => void;
   onSub: (sub: string) => void;
-  onRsvpEvent: (eventId: string) => void;
+  onPageEvent: (eventId: string) => void;
   onWeddingUpdated: (patch: { displayName: string; slug: string }) => void;
   onWeddingDeleted: (restoreUntil: string) => void;
   onTierRaised: (tier: PaidTier) => void;
@@ -175,8 +175,8 @@ function WeddingDashboard(props: {
           sub={props.sub()}
           onModule={props.onModule}
           onSub={props.onSub}
-          rsvpEvent={props.rsvpEvent()}
-          onRsvpEvent={props.onRsvpEvent}
+          pageEvent={props.pageEvent()}
+          onPageEvent={props.onPageEvent}
           onWeddingUpdated={props.onWeddingUpdated}
           onWeddingDeleted={props.onWeddingDeleted}
           onTierRaised={props.onTierRaised}
@@ -519,13 +519,20 @@ function Dashboard(props: {
   function selectSub(sub: string) {
     const r = route();
     if (r.view !== "weddings" || r.weddingId === null) return;
-    setRoute({ view: "weddings", weddingId: r.weddingId, module: r.module, sub }, "replace");
+    const next: DashboardRoute = {
+      view: "weddings",
+      weddingId: r.weddingId,
+      module: r.module,
+      sub,
+      pageEvent: isEventPage(r.module, sub) ? r.pageEvent : undefined,
+    };
+    setRoute(next, "replace");
   }
 
-  function selectRsvpEvent(rsvpEvent: string) {
+  function selectPageEvent(pageEvent: string) {
     const r = route();
-    if (r.view !== "weddings" || r.weddingId === null || !isRsvpPage(r.module, r.sub)) return;
-    setRoute({ ...r, rsvpEvent }, "replace");
+    if (r.view !== "weddings" || r.weddingId === null || !isEventPage(r.module, r.sub)) return;
+    setRoute({ ...r, pageEvent }, "replace");
   }
 
   const loaded = createMemo<WeddingsState | undefined>(
@@ -918,15 +925,15 @@ function Dashboard(props: {
                                       ? r.sub
                                       : defaultSub(DEFAULT_MODULE);
                                   }}
-                                  rsvpEvent={() => {
+                                  pageEvent={() => {
                                     const r = route();
                                     return r.view === "weddings" && r.weddingId !== null
-                                      ? r.rsvpEvent
+                                      ? r.pageEvent
                                       : undefined;
                                   }}
                                   onModule={selectModule}
                                   onSub={selectSub}
-                                  onRsvpEvent={selectRsvpEvent}
+                                  onPageEvent={selectPageEvent}
                                   onWeddingUpdated={(patch) =>
                                     handleWeddingUpdated(weddingId, patch)
                                   }
