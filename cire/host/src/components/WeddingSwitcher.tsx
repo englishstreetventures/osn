@@ -11,6 +11,7 @@ import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 
 import type { WeddingSummary } from "../lib/wedding-summary";
+import { warmSetupIn } from "./setup/setup-host";
 
 function NameButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
@@ -45,7 +46,11 @@ export default function WeddingSwitcher(props: {
   const others = () => props.weddings.filter((w) => w.id !== props.current.id);
 
   return (
-    <DropdownMenu placement="bottom-start" gutter={8}>
+    <DropdownMenu
+      placement="bottom-start"
+      gutter={8}
+      onOpenChange={(open) => open && warmSetupIn(others())}
+    >
       <DropdownMenuTrigger
         render={(attrs) => <NameButton {...attrs} />}
         aria-label="Switch wedding"

@@ -9,6 +9,7 @@ import { isAuthExpired, redirectToLogin } from "../lib/api";
 import { restoreUntilLabel, restoreWedding } from "../lib/wedding-lifecycle";
 import type { DeletedWeddingSummary, WeddingSummary } from "../lib/wedding-summary";
 import { warmSetup } from "./setup/load-setup";
+import { warmSetupIn } from "./setup/setup-host";
 import WeddingTile, { PlanAffordance } from "./WeddingTile";
 
 const DELETED_ROW_CLASS = `${cardClass({ padding: "sm", fill: "none" })} flex-row flex-wrap items-center justify-between`;
@@ -63,7 +64,7 @@ export default function WeddingList(props: {
                   <WeddingTile
                     wedding={wedding}
                     onSelect={() => props.onSelect(wedding)}
-                    onNear={() => wedding.setup && warmSetup()}
+                    onNear={() => warmSetupIn([wedding])}
                   />
                 </li>
               )}

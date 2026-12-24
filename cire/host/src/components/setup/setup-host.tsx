@@ -43,7 +43,7 @@ import {
   MAX_DISPLAY_NAME,
   type WeddingSummary,
 } from "../../lib/wedding-summary";
-import { loadSetup } from "./load-setup";
+import { loadSetup, warmSetup } from "./load-setup";
 import type { SetupPage } from "./setup-pages";
 
 const Setup = lazy(loadSetup);
@@ -76,6 +76,24 @@ interface Opening {
  *  only an owner sets a wedding up, and only until it is finished. */
 export const setupPageOf = (wedding: WeddingSummary): SetupPage | undefined =>
   wedding.role === "owner" ? wedding.setup?.step : undefined;
+
+const isNamed = (at: DashboardRoute): boolean =>
+  at.view === "weddings" &&
+  at.weddingId === null &&
+  readNamePrefill(window.location.search, MAX_DISPLAY_NAME) !== null;
+
+/** Starts reading setup's code before the list of weddings is there, where the
+ *  address asks for setup, or the return from Stripe or the names in it do. */
+export function warmSetupAt(at: DashboardRoute): void {
+  const asks = at.view === "weddings" && at.setup !== undefined;
+  const found = readUpgradeReturn(window.location.search, setupCheckout());
+  if (asks || found?.module === "setup" || isNamed(at)) warmSetup();
+}
+
+/** Starts it where one of these weddings would open setup, as they are listed. */
+export function warmSetupIn(weddings: readonly WeddingSummary[]): void {
+  if (weddings.some((one) => setupPageOf(one) !== undefined)) warmSetup();
+}
 
 const keyOf = ({ weddingId, purchaseId }: UpgradeReturn) => `${weddingId}:${purchaseId ?? ""}`;
 
@@ -214,8 +232,7 @@ export function createSetupHost(host: SetupHost) {
     landed = true;
     const at = host.route();
     if (at.view !== "weddings" || at.weddingId !== null || at.setup) return;
-    const named = readNamePrefill(window.location.search, MAX_DISPLAY_NAME) !== null;
-    if (named || (list.length === 0 && host.deleted().length === 0)) {
+    if (isNamed(at) || (list.length === 0 && host.deleted().length === 0)) {
       host.setRoute(NEW_WEDDING_ROUTE, "replace");
     }
   }

@@ -79,7 +79,7 @@ import PortalOutline from "./PortalOutline";
 import RemovalDone from "./RemovalDone";
 import type { RemovalPlace } from "./RemoveCireData";
 import SecurityPanel from "./SecurityPanel";
-import { createSetupHost, setupPageOf } from "./setup/setup-host";
+import { createSetupHost, setupPageOf, warmSetupAt } from "./setup/setup-host";
 import { PAGE_MAIN } from "./shell-layout";
 import TopBar from "./TopBar";
 import { OwnerOnlyNote } from "./WeddingExport";
@@ -996,8 +996,9 @@ function Portal(props: { removalCode: string | undefined; onRemoved: () => void 
     window.addEventListener("hashchange", follow);
     return () => window.removeEventListener("hashchange", follow);
   });
-  const { module, sub } = untrack(route);
-  warmPanel(module, sub);
+  const opensAt = untrack(route);
+  warmPanel(opensAt.module, opensAt.sub);
+  warmSetupAt(opensAt);
 
   return (
     <RequireAuth frame={gateFrame(startedAt, route)} onSignedOut={redirectToLogin}>
