@@ -1,5 +1,23 @@
 # @cire/host
 
+## 0.90.1
+
+### Patch Changes
+
+- 75c5a55: Tests: the checks that a skeleton stays unseen for its first 300ms run on a stopped clock, so a slow machine cannot use up part of the hold.
+
+## 0.90.0
+
+### Minor Changes
+
+- 0c47140: The Budget shows what is paid, agreed and estimated against your total, lists the payments due with a Mark paid button, and opens an item's details beside the list where there is room and under its row on a phone. A quote counts as estimated until its vendor is booked or a final price is set. Items keep the order they were added in, and the API's reorder route for them is gone.
+
+## 0.89.1
+
+### Patch Changes
+
+- 9a5bfc0: Host portal: the sidebar's rows hold still when a host opens or leaves the Overview. The card above them stays on that page and greets the host by name over today's date.
+
 ## 0.89.0
 
 ### Minor Changes

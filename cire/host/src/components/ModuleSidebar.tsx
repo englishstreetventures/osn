@@ -31,7 +31,7 @@ import {
 } from "solid-js";
 
 import type { Module } from "../lib/dashboard-route";
-import { countdownWords, formatEventDay } from "../lib/event-day";
+import { countdownWords, formatEventDay, todayWords } from "../lib/event-day";
 import { followInApp, type InAppLink } from "../lib/link-click";
 import { type LockedExport as LockedExportSpec, lockedExportFor } from "../lib/locked-exports";
 import {
@@ -337,12 +337,27 @@ function RailPill(props: { style: JSX.CSSProperties }) {
   );
 }
 
+const tileClass = "flex h-full w-10 flex-col items-center justify-center rounded-ui-lg";
+
+/** What the rail's card greets the host with on the Overview. */
+interface RailWelcome {
+  /** Their display name or handle; absent when the session has neither. */
+  name?: string;
+  /** The shell's day clock, so the date turns over at midnight. */
+  now: number;
+}
+
+function createToggled(collapsed: () => boolean) {
+  const first = untrack(collapsed);
+  return createMemo<boolean>((was) => was === true || collapsed() !== first);
+}
+
 function RailWeddingCard(props: {
   card: RailCard;
   collapsed: boolean;
-  fade: boolean;
   tips: boolean;
   setMonthLink?: InAppLink;
+  box: () => HTMLElement | undefined;
 }) {
   const coming = createMemo(() => {
     const { countdown } = props.card;
@@ -365,7 +380,7 @@ function RailWeddingCard(props: {
     [headline(), coming()?.name, coming()?.day, replied()].filter(Boolean).join(". ");
 
   const countId = createUniqueId();
-  let cardEl: HTMLDivElement | undefined;
+  const toggled = createToggled(() => props.collapsed);
 
   const Bar = (bar: { label: string }) => (
     <Meter
@@ -419,169 +434,283 @@ function RailWeddingCard(props: {
     </Show>
   );
 
-  const tileClass = "flex h-full w-10 flex-col items-center justify-center rounded-ui-lg";
-
   return (
-    <Show when={props.card.countdown !== null || (!props.collapsed && props.card.replies)}>
-      <div
-        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<fieldset>`: the card holds facts and a link, no form controls
-        role="group"
-        aria-label="Countdown and replies"
-        data-rail-card=""
-        ref={(el) => {
-          cardEl = el;
-        }}
-        class={`${cardBoxClass()} rail-card-arrive h-23`}
-      >
-        <Show
-          when={props.collapsed}
-          fallback={
-            <div
-              class={`flex h-full flex-col justify-center px-3 ${props.fade ? "rail-label" : ""}`}
-            >
-              <Show when={props.card.countdown !== null}>
-                <Show
-                  when={coming()}
-                  fallback={
-                    <p
-                      class={`font-body text-text text-ui-sm leading-ui-snug truncate ${link() ? "-m-1 p-1" : ""}`}
-                    >
-                      <Show when={link()} fallback={<span class="text-ui-md">{headline()}</span>}>
-                        {(to) => (
-                          <a
-                            href={to().href}
-                            onClick={(event) => followInApp(to())(event)}
-                            class={proseLinkClass()}
-                          >
-                            {headline()}
-                          </a>
-                        )}
-                      </Show>
-                    </p>
-                  }
+    <Show
+      when={props.collapsed}
+      fallback={
+        <div class={`flex h-full flex-col justify-center px-3 ${toggled() ? "rail-label" : ""}`}>
+          <Show when={props.card.countdown !== null}>
+            <Show
+              when={coming()}
+              fallback={
+                <p
+                  class={`font-body text-text text-ui-sm leading-ui-snug truncate ${link() ? "-m-1 p-1" : ""}`}
                 >
-                  {(next) => (
-                    <RailTip
-                      enabled={props.tips}
-                      card={() => cardEl}
-                      toggleable
-                      detail={
-                        <>
-                          <span dir="auto" class={tipName}>
-                            {next().name}
-                          </span>
-                          <span class={tipDetail}>{next().day}</span>
-                        </>
-                      }
-                    >
-                      <TooltipTrigger
-                        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<img>`: the count, the name and the day are text, named as one thing
-                        role="img"
-                        tabindex={0}
-                        aria-labelledby={countId}
-                        class="cursor-default rounded-sm"
-                        render={(attrs) => <div {...unreferenced(attrs)} />}
+                  <Show when={link()} fallback={<span class="text-ui-md">{headline()}</span>}>
+                    {(to) => (
+                      <a
+                        href={to().href}
+                        onClick={(event) => followInApp(to())(event)}
+                        class={proseLinkClass()}
                       >
-                        <div id={countId}>
-                          <p class="font-body text-text text-ui-sm leading-ui-snug truncate">
-                            <span
-                              class={`text-ui-md ${next().days === 0 ? "" : "font-ui-mono tabular-nums"}`}
-                            >
-                              {next().figure}
-                            </span>{" "}
-                            <span class="text-text-muted">{next().unit}</span>
-                          </p>
-                          <p
-                            dir="auto"
-                            class="font-body text-text-muted text-ui-xs leading-ui-snug truncate text-left"
-                          >
-                            {next().name}
-                          </p>
-                          <span class="sr-only">{next().day}</span>
-                        </div>
-                      </TooltipTrigger>
-                    </RailTip>
-                  )}
-                </Show>
-              </Show>
-              <Show when={replied()}>
-                {(words) => (
-                  <div class={`flex flex-col gap-1 ${props.card.countdown === null ? "" : "mt-2"}`}>
-                    <Bar label={words()} />
-                    <RailCount text={words()} arrive={false} />
-                  </div>
-                )}
-              </Show>
-            </div>
-          }
-        >
-          <RailTip
-            enabled={props.tips}
-            label={headline()}
-            card={() => cardEl}
-            toggleable={!link()}
-            detail={
-              <>
-                <Show when={coming()}>
-                  {(next) => (
+                        {headline()}
+                      </a>
+                    )}
+                  </Show>
+                </p>
+              }
+            >
+              {(next) => (
+                <RailTip
+                  enabled={props.tips}
+                  card={props.box}
+                  toggleable
+                  detail={
                     <>
                       <span dir="auto" class={tipName}>
                         {next().name}
                       </span>
                       <span class={tipDetail}>{next().day}</span>
                     </>
-                  )}
-                </Show>
-                <Show when={replied()}>
-                  {(words) => (
-                    <>
-                      <span class="my-1 flex">
-                        <Bar label={words()} />
-                      </span>
-                      <span class={tipDetail}>{words()}</span>
-                    </>
-                  )}
-                </Show>
-              </>
-            }
-          >
-            <Show
-              when={link()}
-              fallback={
-                <TooltipTrigger
-                  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<img>`: the tile is drawn from text and an icon, named as one thing
-                  role="img"
-                  tabindex={0}
-                  aria-label={whole()}
-                  class={`${tileClass} cursor-default`}
-                  render={(attrs) => <div {...unreferenced(attrs)} />}
+                  }
                 >
-                  <Tile />
-                </TooltipTrigger>
-              }
-            >
-              {(to) => (
-                <TooltipTrigger
-                  aria-label={headline()}
-                  class={`${tileClass} hover:bg-surface/50 transition-ui-colors duration-(--dur-fast) ease-(--ease-out)`}
-                  render={(attrs) => (
-                    <a
-                      {...unreferenced(attrs)}
-                      href={to().href}
-                      onClick={(event) => followInApp(to())(event)}
-                    >
-                      {attrs.children}
-                    </a>
-                  )}
-                >
-                  <Tile />
-                </TooltipTrigger>
+                  <TooltipTrigger
+                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<img>`: the count, the name and the day are text, named as one thing
+                    role="img"
+                    tabindex={0}
+                    aria-labelledby={countId}
+                    class="cursor-default rounded-sm"
+                    render={(attrs) => <div {...unreferenced(attrs)} />}
+                  >
+                    <div id={countId}>
+                      <p class="font-body text-text text-ui-sm leading-ui-snug truncate">
+                        <span
+                          class={`text-ui-md ${next().days === 0 ? "" : "font-ui-mono tabular-nums"}`}
+                        >
+                          {next().figure}
+                        </span>{" "}
+                        <span class="text-text-muted">{next().unit}</span>
+                      </p>
+                      <p
+                        dir="auto"
+                        class="font-body text-text-muted text-ui-xs leading-ui-snug truncate text-left"
+                      >
+                        {next().name}
+                      </p>
+                      <span class="sr-only">{next().day}</span>
+                    </div>
+                  </TooltipTrigger>
+                </RailTip>
               )}
             </Show>
-          </RailTip>
-          <Show when={link() && replied()}>
-            {(words) => <span class="sr-only">{words()}</span>}
           </Show>
+          <Show when={replied()}>
+            {(words) => (
+              <div class={`flex flex-col gap-1 ${props.card.countdown === null ? "" : "mt-2"}`}>
+                <Bar label={words()} />
+                <RailCount text={words()} arrive={false} />
+              </div>
+            )}
+          </Show>
+        </div>
+      }
+    >
+      <RailTip
+        enabled={props.tips}
+        label={headline()}
+        card={props.box}
+        toggleable={!link()}
+        detail={
+          <>
+            <Show when={coming()}>
+              {(next) => (
+                <>
+                  <span dir="auto" class={tipName}>
+                    {next().name}
+                  </span>
+                  <span class={tipDetail}>{next().day}</span>
+                </>
+              )}
+            </Show>
+            <Show when={replied()}>
+              {(words) => (
+                <>
+                  <span class="my-1 flex">
+                    <Bar label={words()} />
+                  </span>
+                  <span class={tipDetail}>{words()}</span>
+                </>
+              )}
+            </Show>
+          </>
+        }
+      >
+        <Show
+          when={link()}
+          fallback={
+            <TooltipTrigger
+              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<img>`: the tile is drawn from text and an icon, named as one thing
+              role="img"
+              tabindex={0}
+              aria-label={whole()}
+              class={`${tileClass} cursor-default`}
+              render={(attrs) => <div {...unreferenced(attrs)} />}
+            >
+              <Tile />
+            </TooltipTrigger>
+          }
+        >
+          {(to) => (
+            <TooltipTrigger
+              aria-label={headline()}
+              class={`${tileClass} hover:bg-surface/50 transition-ui-colors duration-(--dur-fast) ease-(--ease-out)`}
+              render={(attrs) => (
+                <a
+                  {...unreferenced(attrs)}
+                  href={to().href}
+                  onClick={(event) => followInApp(to())(event)}
+                >
+                  {attrs.children}
+                </a>
+              )}
+            >
+              <Tile />
+            </TooltipTrigger>
+          )}
+        </Show>
+      </RailTip>
+      <Show when={link() && replied()}>{(words) => <span class="sr-only">{words()}</span>}</Show>
+    </Show>
+  );
+}
+
+function RailWelcomeCard(props: {
+  welcome: RailWelcome;
+  collapsed: boolean;
+  tips: boolean;
+  box: () => HTMLElement | undefined;
+}) {
+  const today = createMemo(() => todayWords(props.welcome.now));
+  const name = () => props.welcome.name;
+  const toggled = createToggled(() => props.collapsed);
+  return (
+    <Show
+      when={props.collapsed}
+      fallback={
+        <div class={`flex h-full flex-col justify-center px-3 ${toggled() ? "rail-label" : ""}`}>
+          <p class="font-body text-text-muted text-ui-sm leading-ui-snug">
+            {name() ? "Welcome back," : "Welcome back"}
+          </p>
+          <Show when={name()}>
+            {(shown) => (
+              <p
+                dir="auto"
+                class="font-body text-text text-ui-md leading-ui-snug truncate text-left"
+              >
+                {shown()}
+              </p>
+            )}
+          </Show>
+          <p class="font-body text-text-muted text-ui-xs leading-ui-snug mt-1">{today().full}</p>
+        </div>
+      }
+    >
+      <RailTip
+        enabled={props.tips}
+        label="Welcome back"
+        card={props.box}
+        toggleable
+        detail={
+          <>
+            <Show when={name()}>
+              {(shown) => (
+                <span dir="auto" class={tipName}>
+                  {shown()}
+                </span>
+              )}
+            </Show>
+            <span class={tipDetail}>{today().full}</span>
+          </>
+        }
+      >
+        <TooltipTrigger
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<img>`: the tile is drawn from text, named as one thing
+          role="img"
+          tabindex={0}
+          aria-label={`${["Welcome back", name()].filter(Boolean).join(", ")}. ${today().full}`}
+          class={`${tileClass} cursor-default`}
+          render={(attrs) => <div {...unreferenced(attrs)} />}
+        >
+          <span aria-hidden="true" class="font-ui-mono text-text text-ui-sm tabular-nums">
+            {today().day}
+          </span>
+          <span aria-hidden="true" class="font-body text-text-muted text-ui-xs">
+            {today().month}
+          </span>
+        </TooltipTrigger>
+      </RailTip>
+    </Show>
+  );
+}
+
+function RailCardBox(props: {
+  welcome: RailWelcome | undefined;
+  card: RailCard | null | undefined;
+  collapsed: boolean;
+  tips: boolean;
+  setMonthLink?: InAppLink;
+}) {
+  let boxEl: HTMLDivElement | undefined;
+  const box = () => boxEl;
+  const facts = () => {
+    const { card } = props;
+    return card && (card.countdown !== null || (!props.collapsed && card.replies)) ? card : null;
+  };
+  const words = createMemo<{ kind: "welcome" | "facts" | null; class: string }>((was) => {
+    const kind = props.welcome ? "welcome" : facts() ? "facts" : null;
+    if (was?.kind === kind) return was;
+    return { kind, class: was?.kind ? "rail-card-arrive h-full" : "h-full" };
+  });
+  return (
+    <Show when={words().kind !== null}>
+      <div
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<fieldset>`: the card holds facts and a link, no form controls
+        role="group"
+        aria-label={props.welcome ? "Welcome" : "Countdown and replies"}
+        data-rail-card=""
+        ref={(el) => {
+          boxEl = el;
+        }}
+        class={`${cardBoxClass()} rail-card-arrive h-23`}
+      >
+        <Show
+          when={props.welcome}
+          fallback={
+            <Show when={facts()}>
+              {(card) => (
+                <div class={words().class}>
+                  <RailWeddingCard
+                    card={card()}
+                    collapsed={props.collapsed}
+                    tips={props.tips}
+                    setMonthLink={props.setMonthLink}
+                    box={box}
+                  />
+                </div>
+              )}
+            </Show>
+          }
+        >
+          {(welcome) => (
+            <div class={words().class}>
+              <RailWelcomeCard
+                welcome={welcome()}
+                collapsed={props.collapsed}
+                tips={props.tips}
+                box={box}
+              />
+            </div>
+          )}
         </Show>
       </div>
     </Show>
@@ -725,7 +854,7 @@ function LockedRow(props: {
 /** The rail in its own rows with nothing to press, for `PortalOutline` to draw
  *  hollow before the wedding is known. Every wedding has these rows; its plan,
  *  its counts and its card are not known yet, and the card's room is held. */
-export function RailSample(props: { active: Module }) {
+export function RailSample() {
   const collapsed = readRailCollapsed();
   const row = (icon: ModuleDef["icon"], label: string) => (
     <div class={`${rowLayout} ${collapsed ? "" : "gap-3"} text-ui-sm px-3 py-2`}>
@@ -746,7 +875,7 @@ export function RailSample(props: { active: Module }) {
       </div>
       <div class="flex min-h-0 flex-col">
         <div class="-m-1 min-h-0 overflow-hidden p-1">
-          <div class={`-m-1 ${props.active === "overview" ? "h-2" : "h-27"}`} />
+          <div class="-m-1 h-27" />
           <div class="flex flex-col gap-0.5">
             <For each={RAIL_GROUPS}>
               {(group) => (
@@ -829,6 +958,9 @@ export default function ModuleSidebar(props: {
    *  its rows on every module but the Overview. `null` until its reads have
    *  answered: the card's room is held, so no row moves when they do. */
   card?: RailCard | null;
+  /** The greeting the same card holds on the Overview, whose page already
+   *  shows the wedding's facts. */
+  welcome?: RailWelcome;
   /** Where the month is set, for a member who may set it. Without it a wedding
    *  with no month yet says so and offers nothing. */
   setMonthLink?: InAppLink;
@@ -903,7 +1035,8 @@ export default function ModuleSidebar(props: {
   const lockedExport = (module: Module): LockedExportSpec | undefined =>
     props.canManage ? lockedExportFor(module) : undefined;
 
-  const roomOpen = () => props.active !== "overview" && !props.only;
+  const welcome = () => (props.active === "overview" ? props.welcome : undefined);
+  const card = () => (props.active === "overview" ? undefined : props.card);
 
   const pill = createSlidingPill(() => props.active);
   const footerPill = createSlidingPill(() => props.active);
@@ -1124,18 +1257,16 @@ export default function ModuleSidebar(props: {
           >
             <div
               data-rail-card-room=""
-              class={`-m-1 overflow-clip p-1 transition-[height] duration-(--dur-base) ease-(--ease-out) ${roomOpen() ? "h-27" : "h-2"}`}
+              class={`-m-1 overflow-clip p-1 ${props.only ? "h-2" : "h-27"}`}
             >
-              <Show when={roomOpen() && props.card}>
-                {(card) => (
-                  <RailWeddingCard
-                    card={card()}
-                    collapsed={collapsed()}
-                    fade={moved()}
-                    tips={!cardOpen()}
-                    setMonthLink={props.setMonthLink}
-                  />
-                )}
+              <Show when={!props.only}>
+                <RailCardBox
+                  welcome={welcome()}
+                  card={card()}
+                  collapsed={collapsed()}
+                  tips={!cardOpen()}
+                  setMonthLink={props.setMonthLink}
+                />
               </Show>
             </div>
             <div ref={pill.track} class="relative flex flex-col gap-0.5">

@@ -41,6 +41,14 @@ const show = (canEdit = true) =>
   render(() => <VendorsView weddingId={WEDDING} currency="AUD" canEdit={canEdit} />);
 const showBudget = () =>
   render(() => <BudgetView weddingId={WEDDING} canEdit canManage vendorsOpen />);
+const openLine = async (name = "Flowers") =>
+  fireEvent.click(await screen.findByRole("button", { name }));
+const named = (name = "Flowers") =>
+  screen.getByRole("button", { name }).nextElementSibling?.textContent ?? null;
+const deleteLine = async (name?: string) => {
+  await openLine(name);
+  fireEvent.click(screen.getByRole("button", { name: "Delete item" }));
+};
 
 const toggle = (name = "Bower & Bloom") =>
   screen.findByRole("button", { name: `Budget for ${name}` });
@@ -433,14 +441,14 @@ describe("a linked vendor edited in their row", () => {
     server.state.items = [lineRow({ vendorId: "ven_1" })];
     show();
     showBudget();
-    const named = () => screen.getByTestId("line-vendor");
-    await waitFor(() => expect(named()).toHaveTextContent("With Bower & Bloom"));
+    await openLine();
+    await waitFor(() => expect(named()).toBe("Bower & Bloom"));
     fireEvent.click(screen.getByRole("button", { name: "Edit Bower & Bloom" }));
     const form = await screen.findByRole("form", { name: "Edit Bower & Bloom" });
     fireEvent.input(within(form).getByLabelText(/^vendor name/i), { target: { value: "Fern" } });
     fireEvent.input(within(form).getByLabelText(/^quote/i), { target: { value: "5000" } });
     press(form, "Save");
-    await waitFor(() => expect(named()).toHaveTextContent("With Fern"));
+    await waitFor(() => expect(named()).toBe("Fern"));
     expect(screen.getAllByTestId("quote-difference").map((el) => el.textContent)).toEqual(
       Array(2).fill(
         `Their quote is ${aud(500_000)}. This line's is ${aud(480_000)}. Use ${aud(500_000)}`,
@@ -456,7 +464,7 @@ describe("a linked vendor edited in their row", () => {
 describe("deleting one end of a link", () => {
   const fern = () => vendorRow({ id: "ven_2", name: "Fern", quotedMinor: null });
   const linkToFern = async () => {
-    fireEvent.click(await screen.findByRole("button", { name: "Vendor for Flowers" }));
+    await openLine();
     const select = await screen.findByLabelText("Vendor");
     fireEvent.change(select, { target: { value: "ven_2" } });
     press(select.closest("form")!, "Save");
@@ -469,15 +477,14 @@ describe("deleting one end of a link", () => {
     server.state.vendors.push(fern());
     show();
     showBudget();
-    const named = () => screen.queryByTestId("line-vendor");
-    await waitFor(() => expect(named()).toHaveTextContent("With Bower & Bloom"));
+    await waitFor(() => expect(named()).toBe("Bower & Bloom"));
     fireEvent.click(screen.getByRole("button", { name: "Delete Bower & Bloom" }));
-    await waitFor(() => expect(named()).not.toBeInTheDocument());
+    await waitFor(() => expect(named()).toBeNull());
     expect(screen.getByText("Flowers")).toBeInTheDocument();
     expect(toasts().at(-1)?.message).toContain("Its budget line stays.");
 
     undo("Bower & Bloom");
-    await waitFor(() => expect(named()).toHaveTextContent("With Bower & Bloom"));
+    await waitFor(() => expect(named()).toBe("Bower & Bloom"));
     expect(server.writes()).toEqual([]);
 
     expire();
@@ -486,7 +493,7 @@ describe("deleting one end of a link", () => {
     await waitFor(() => expect(server.writes()).toEqual(["DELETE /vendors/ven_1"]));
     expect(server.state.items).toMatchObject([{ vendorId: null, quotedMinor: 480_000 }]);
     await linkToFern();
-    await waitFor(() => expect(named()).toHaveTextContent("With Fern"));
+    await waitFor(() => expect(named()).toBe("Fern"));
   });
 
   it("a vendor whose delete landed but was not answered: another can take the line", async () => {
@@ -512,13 +519,13 @@ describe("deleting one end of a link", () => {
     show();
     showBudget();
     await waitFor(() => expect(figures()).toHaveLength(1));
-    fireEvent.click(screen.getByRole("button", { name: "Delete item" }));
+    await deleteLine();
     await waitFor(() => expect(figures()).toEqual([]));
     undo("Flowers");
     await waitFor(() =>
       expect(figures()).toEqual([`In the budget: Flowers · quote ${aud(480_000)}`]),
     );
-    expect(screen.getByTestId("line-vendor")).toHaveTextContent("With Bower & Bloom");
+    expect(named()).toBe("Bower & Bloom");
     expect(server.writes()).toEqual([]);
   });
 
@@ -530,8 +537,8 @@ describe("deleting one end of a link", () => {
     show();
     showBudget();
     await waitFor(() => expect(figures()).toHaveLength(2));
-    for (const cross of screen.getAllByRole("button", { name: "Delete item" }))
-      fireEvent.click(cross);
+    await deleteLine("Flowers");
+    await deleteLine("Arch");
     await waitFor(() => expect(figures()).toEqual([]));
     press(await openPanel(), "Add to budget");
     await waitFor(() => expect(figures()).toHaveLength(1));
@@ -550,7 +557,7 @@ describe("deleting one end of a link", () => {
     show();
     showBudget();
     await waitFor(() => expect(figures()).toHaveLength(1));
-    fireEvent.click(screen.getByRole("button", { name: "Delete item" }));
+    await deleteLine();
     await waitFor(() => expect(figures()).toEqual([]));
 
     const panel = await openPanel();
@@ -578,7 +585,7 @@ describe("deleting one end of a link", () => {
       if (init?.method === "DELETE") await new Promise<void>((resolve) => (letDelete = resolve));
       return authFetch(url, init);
     };
-    fireEvent.click(screen.getByRole("button", { name: "Delete item" }));
+    await deleteLine();
     expire();
     await waitFor(() => expect(letDelete).toBeDefined());
     const panel = await openPanel();
@@ -595,7 +602,7 @@ describe("deleting one end of a link", () => {
     show();
     showBudget();
     await waitFor(() => expect(figures()).toHaveLength(1));
-    fireEvent.click(screen.getByRole("button", { name: "Delete item" }));
+    await deleteLine();
     fireEvent.click(screen.getByRole("button", { name: "Delete Bower & Bloom" }));
     toast.dismiss(toasts().find((t) => String(t.message).includes("Bower"))!.id);
     await waitFor(() => expect(server.writes()).toEqual(["DELETE /vendors/ven_1"]));

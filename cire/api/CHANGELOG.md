@@ -1,5 +1,17 @@
 # @cire/api
 
+## 0.91.2
+
+### Patch Changes
+
+- e5dd910: A cron trigger this version does not know now runs nothing and logs an error, instead of running the daily job. The retired-account hand-back also runs at 04:30 UTC on an hourly trigger, ready for a later release to declare one.
+
+## 0.91.1
+
+### Patch Changes
+
+- 0c47140: The Budget shows what is paid, agreed and estimated against your total, lists the payments due with a Mark paid button, and opens an item's details beside the list where there is room and under its row on a phone. A quote counts as estimated until its vendor is booked or a final price is set. Items keep the order they were added in, and the API's reorder route for them is gone.
+
 ## 0.91.0
 
 ### Minor Changes

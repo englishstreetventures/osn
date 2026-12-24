@@ -1,24 +1,24 @@
 import type { Temporal } from "@shared/temporal";
 
 /**
- * cire-api's cron triggers, as `wrangler.toml` and the cire stack declare
- * them: `tests/wrangler-config.test.ts` holds both of `wrangler.toml`'s lists
- * equal to these, and `cire/infra/tests/parity.test.ts` (K3, PA3) holds the
- * stack's lists equal to `wrangler.toml`'s production one. Cloudflare
- * hands `scheduled` the expression exactly as configured, character for
- * character, so `event.cron` tells them apart. An expression `scheduled` does
- * not know runs nothing: the daily run mails hosts and counts days, so it must
- * not run on a trigger a later or an earlier version declared.
+ * cire-api's cron triggers. `wrangler.toml` and the cire stack declare
+ * {@link DAILY_CRON} and {@link HOURLY_CRON}: `tests/wrangler-config.test.ts`
+ * holds both of `wrangler.toml`'s lists equal to those two, and
+ * `cire/infra/tests/parity.test.ts` (K3, PA3) holds the stack's lists equal to
+ * `wrangler.toml`'s production one. Cloudflare hands `scheduled` the expression
+ * exactly as configured, character for character, so `event.cron` tells them
+ * apart. An expression `scheduled` does not know runs nothing: the daily run
+ * mails hosts and counts days, so it must not run on a trigger a later or an
+ * earlier version declared.
  *
  * - {@link DAILY_CRON}: 04:00 UTC, every maintenance job but one, in one
  *   invocation (`src/index.ts` `scheduled`).
  * - {@link HAND_BACK_CRON}: 04:30 UTC, the retired Standard account hand-back
  *   alone (`maintenanceSweeps.handBackRetiredAccounts`), so its Stripe calls
- *   and queries spend an invocation of their own.
+ *   and queries spend an invocation of their own. Not declared: an earlier
+ *   version declared it, and the code knows it while that trigger may still fire.
  * - {@link HOURLY_CRON}: the same at 04:30 UTC, and at any other hour the guest
  *   emails that wait (`services/saved-address-mail.ts`).
- *
- * The Worker declares {@link DAILY_CRON} and {@link HOURLY_CRON}.
  */
 export const DAILY_CRON = "0 4 * * *";
 export const HAND_BACK_CRON = "30 4 * * *";

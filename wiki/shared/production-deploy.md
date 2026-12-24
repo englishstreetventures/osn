@@ -2562,6 +2562,14 @@ How it decides:
   on dev the surface's record job does not run, so the dev gate holds the change back
   from production.
 - A rollback restores code only. The migrations the job applied stay (§4).
+- A rollback leaves the cron triggers as the last deploy set them: they are a
+  setting of the Worker, not part of the version restored. Declare a new trigger
+  only once production already runs code that knows it or refuses it, or a
+  rollback leaves older code answering a trigger it was not written for.
+  `cire-api` refuses one and logs
+  `scheduled: a trigger this version does not know`; `osn-api` and the billing
+  Worker run their whole job on any expression. A rollback past the previous
+  release needs the triggers checked by hand against the version restored.
 - The rollback path has run on dev. The record, and what the stacks' dev tier
   has not yet proven, are in [[dev-environment]] §2, *Proving the rollback path*.
 

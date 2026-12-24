@@ -320,7 +320,11 @@ cire/invites   worker  238213 15900   # measured shared 238613, atelier 14375, g
 # and the hollow question the reply form waits with, measured together on the merge: 717552 B.
 # cire/host is then measured again with main's agent tools (englishstreetventures/osn#2209, 2026-12-24) merged in:
 # 720092 B. The threshold is the measured total.
-cire/host      static  720092   # measured 720092
+# cire/host is then raised by 6408 B for the Budget page's payments due and details beside the list
+# (englishstreetventures/osn#3118, 2026-12-24): the side column and the row that opens, the three figures and their bar,
+# the payments due, and the item's details, less the old rows and their drag handles. It adds no dependency. Its base,
+# main at 30b19ddb0, measured 720076 B on this machine. The threshold is the measured total.
+cire/host      static  726484   # measured 726484
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

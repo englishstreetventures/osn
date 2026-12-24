@@ -1206,20 +1206,22 @@ describe("D1 session routing at the entry points", () => {
     30_000,
   );
 
-  it("tries the waiting guest emails alone at any other hour of the hourly trigger", async () => {
-    const at = "2026-12-15T05:30:00Z";
-    const { pending, probe, opened } = await runCron(
-      HAND_BACK_ENV,
-      undefined,
-      HOURLY_CRON,
-      undefined,
-      at,
-    );
-    expect(pending).toHaveLength(1);
-    expect(triesWaitingEmails(probe)).toHaveLength(1);
-    expect(readsRetiredAccounts(probe)).toEqual([]);
-    expect(opened).not.toContain("cire.maintenance.purgeDeletedWeddings");
-  });
+  it.each(["2026-12-15T03:30:00Z", "2026-12-15T05:30:00Z"])(
+    "tries the waiting guest emails alone on the hourly trigger at another hour, %s",
+    async (at) => {
+      const { pending, probe, opened } = await runCron(
+        HAND_BACK_ENV,
+        undefined,
+        HOURLY_CRON,
+        undefined,
+        at,
+      );
+      expect(pending).toHaveLength(1);
+      expect(triesWaitingEmails(probe)).toHaveLength(1);
+      expect(readsRetiredAccounts(probe)).toEqual([]);
+      expect(opened).not.toContain("cire.maintenance.purgeDeletedWeddings");
+    },
+  );
 
   const AT_FIVE = "2026-12-15T05:30:00Z";
   const readsUnsentAlerts = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
