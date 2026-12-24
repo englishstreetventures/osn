@@ -164,6 +164,7 @@ const BEFORE_GUARD = new Set([
   "POST /internal/revoke-organiser-sessions",
   "POST /internal/erase-cire-data",
   "POST /internal/deletion-records/replay",
+  "POST /internal/ai/probe",
   "POST /internal/account-deletion-preview",
   "POST /internal/account-deleted",
   "POST /internal/account-export",

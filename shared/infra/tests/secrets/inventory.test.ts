@@ -374,6 +374,25 @@ describe("secret inventory", () => {
     expect(reads(row.sourceDir, AI_OPERATOR)).toBe(worker === "osn-api");
   });
 
+  const AI_PROBE = "CIRE_AI_PROBE_SECRET";
+
+  test("cire-api on dev may hold the Musubi AI probe's secret for one run, and no deploy uploads or needs it", () => {
+    const row = tierSecrets("cire-api", "dev");
+    expect([...row.secrets, ...row.optional, ...row.forbidden]).not.toContain(AI_PROBE);
+    expect(reads("cire/api/src", AI_PROBE)).toBe(true);
+  });
+
+  test.each(
+    rows
+      .filter((row) => row.scriptName !== null)
+      .filter((row) => row.worker !== "cire-api" || row.tier === "production")
+      .map((row) => [row.worker, row.tier, row] as const),
+  )("%s on %s must never hold the Musubi AI probe's secret", (worker, _tier, row) => {
+    expect(row.forbidden).toContain(AI_PROBE);
+    expect([...row.secrets, ...row.optional]).not.toContain(AI_PROBE);
+    expect(reads(row.sourceDir, AI_PROBE)).toBe(worker === "cire-api");
+  });
+
   test("no name collides with what Alchemy or the deploy job sets", () => {
     for (const row of rows) {
       const collisions = [...row.secrets, ...row.optional].filter(

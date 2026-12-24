@@ -65,13 +65,16 @@ describe("the Musubi AI Worker on dev", () => {
     });
   });
 
-  test("AI2: AI is off and the three limits are dev's; it holds its database, its limiter and its key, and nothing else", () => {
-    for (const evaluation of [dev, probe]) {
+  test("AI2: AI is on for dev alone and the three limits are dev's; it holds its database, its limiter and its key, and nothing else", () => {
+    for (const [evaluation, enabled] of [
+      [dev, "true"],
+      [probe, "false"],
+    ] as const) {
       const resources = resourcesOf(evaluation);
       const { DB, RL_AI_PROFILE_20_60, [KEY]: key, ...vars } = resources.MusubiAi?.Props.env ?? {};
       expect(vars).toEqual({
         OSN_ENV: "dev",
-        AI_ENABLED: "false",
+        AI_ENABLED: enabled,
         AI_DAILY_CAP: "5000000",
         AI_FREE_DAILY_CAP: "1000000",
         AI_FREE_OWNER_CAP: "200000",

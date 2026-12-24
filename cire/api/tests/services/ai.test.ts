@@ -1,0 +1,170 @@
+import { describe, expect, it } from "bun:test";
+
+import { Effect } from "effect";
+
+import type { AiBinding } from "../../src/lib/ai-worker";
+import { CIRE_METRICS } from "../../src/metrics";
+import { runCire } from "../../src/observability";
+import { AI_CALL_TIMEOUT_MS, type AiRefused, createAiClient } from "../../src/services/ai";
+import { captureLogs } from "../test-helpers/capture-logs";
+import { captureSpans } from "../test-helpers/capture-spans";
+import { counterValue } from "../test-helpers/metrics-harness";
+
+const ASK = {
+  profile: "usr_asks",
+  group: "wed_asked",
+  feature: "probe",
+  input: { text: "Private words" },
+  asked: true,
+};
+const WHO = { profile: "usr_asks", group: "wed_asked", feature: "probe", asked: false };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+type Method = "run" | "whoPays";
+
+function worker(answer: () => unknown) {
+  const calls: { method: Method; input: unknown }[] = [];
+  const asked = (method: Method) => async (input: unknown) => {
+    calls.push({ method, input });
+    return answer();
+  };
+  const binding = { run: asked("run"), whoPays: asked("whoPays") } as unknown as AiBinding;
+  return { binding, calls };
+}
+
+const call = (method: Method, binding: AiBinding | null, timeoutMs?: number) => {
+  const client = createAiClient(binding, timeoutMs);
+  const asked: Effect.Effect<unknown, AiRefused> =
+    method === "run" ? client.run(ASK) : client.whoPays(WHO);
+  return runCire(
+    asked.pipe(
+      Effect.match({
+        onFailure: ({ _tag, reason }) => ({ _tag, reason }),
+        onSuccess: (answered) => ({ answered }),
+      }),
+    ),
+  );
+};
+
+const refusedWith = (reason: AiRefused["reason"]) => ({ _tag: "AiRefused", reason }) as const;
+
+const outcomes = (method: Method, outcome: string) =>
+  counterValue(CIRE_METRICS.aiCalls, { method, outcome });
+
+describe("createAiClient", () => {
+  it("runs a feature under a call id it makes, a new one each time, and answers it with the output", async () => {
+    const ai = worker(() => ({ ok: true, output: { reply: "Hello." }, paidBy: "own" }));
+    const before = await outcomes("run", "ok");
+    const client = createAiClient(ai.binding);
+    const first = await runCire(client.run(ASK));
+    const second = await runCire(client.run(ASK));
+    expect(first).toEqual({
+      callId: expect.stringMatching(UUID),
+      output: { reply: "Hello." },
+      paidBy: "own",
+    });
+    expect(second.callId).not.toBe(first.callId);
+    expect(ai.calls).toEqual(
+      [first, second].map(({ callId }) => ({ method: "run", input: { ...ASK, callId } })),
+    );
+    expect(await outcomes("run", "ok")).toBe(before + 2);
+  });
+
+  it.each(["included", "own", "shared"] as const)("answers that %s would pay", async (paidBy) => {
+    const ai = worker(() => ({ ok: true, paidBy }));
+    const before = await outcomes("whoPays", "ok");
+    expect(await runCire(createAiClient(ai.binding).whoPays(WHO))).toEqual({ paidBy });
+    expect(ai.calls).toEqual([{ method: "whoPays", input: WHO }]);
+    expect(await outcomes("whoPays", "ok")).toBe(before + 1);
+  });
+
+  it.each(["run", "whoPays"] as const)(
+    "%s fails with each reason the Worker may give, and logs nothing for it",
+    async (method) => {
+      for (const reason of [
+        "no_payer",
+        "limit_reached",
+        "too_large",
+        "rate_limited",
+        "ai_off",
+        "duplicate",
+        "declined",
+        "unavailable",
+        "bad_request",
+      ] as const) {
+        const ai = worker(() => ({ ok: false, error: reason }));
+        // oxlint-disable-next-line no-await-in-loop -- one counter, read before and after
+        const before = await outcomes(method, reason);
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        const logs = await captureLogs(async () => {
+          expect(await call(method, ai.binding)).toEqual(refusedWith(reason));
+        });
+        expect(logs).toBe("");
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        expect(await outcomes(method, reason)).toBe(before + 1);
+      }
+    },
+  );
+
+  const nobody: readonly [string, () => AiBinding | null, string][] = [
+    ["no Worker is bound", () => null, "not_bound"],
+    [
+      "the Worker throws",
+      () =>
+        worker(() => {
+          throw new Error("usr_asks said Private words");
+        }).binding,
+      "threw",
+    ],
+    ["the Worker never answers", () => worker(() => new Promise(() => {})).binding, "timed_out"],
+    [
+      "the Worker answers nothing",
+      () => worker(() => undefined).binding,
+      "answer_outside_contract",
+    ],
+    [
+      "the Worker names a payer nobody knows",
+      () => worker(() => ({ ok: true, output: {}, paidBy: "nobody" })).binding,
+      "answer_outside_contract",
+    ],
+    [
+      "the Worker refuses in words of its own",
+      () => worker(() => ({ ok: false, error: "usr_asks is out of money" })).binding,
+      "answer_outside_contract",
+    ],
+  ];
+
+  it.each(
+    nobody.flatMap(([what, binding, reason]) =>
+      (["run", "whoPays"] as const).map((method) => [what, method, binding, reason] as const),
+    ),
+  )(
+    "when %s, %s is unavailable, and logs why with no id and no text",
+    async (_what, method, binding, reason) => {
+      const before = await outcomes(method, "unavailable");
+      const logs = await captureLogs(async () => {
+        expect(await call(method, binding(), 20)).toEqual(refusedWith("unavailable"));
+      });
+      expect(await outcomes(method, "unavailable")).toBe(before + 1);
+      expect(logs).toContain("ERROR");
+      expect(logs).toContain("Musubi AI call failed");
+      expect(logs).toContain(`{"method":"${method}","reason":"${reason}"}`);
+      for (const kept of ["usr_asks", "wed_asked", "Private words"])
+        expect(logs).not.toContain(kept);
+    },
+  );
+
+  it("waits longer than the 25 seconds the Worker gives the model, and stops at 30", () => {
+    expect(AI_CALL_TIMEOUT_MS).toBe(30_000);
+  });
+
+  it("opens cire.ai.run with the outcome and no id, group or text", async () => {
+    const spans = await captureSpans(() =>
+      call("run", worker(() => ({ ok: false, error: "no_payer" })).binding),
+    );
+    const span = spans.find(({ name }) => name === "cire.ai.run");
+    expect(span?.attributes).toMatchObject({ feature: "probe", outcome: "no_payer" });
+    const text = JSON.stringify(spans);
+    for (const kept of ["usr_asks", "wed_asked", "Private words"]) expect(text).not.toContain(kept);
+  });
+});

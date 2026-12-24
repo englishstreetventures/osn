@@ -14,6 +14,8 @@ const READ = /\benv\??\.([A-Z][A-Z0-9_]*)\b|\benv\[\s*["']([A-Z][A-Z0-9_]*)["']\
 const UNSET_ON_DEV: Readonly<Record<string, string>> = {
   BILLING_HTTP_URL:
     "read only by src/local.ts, the Bun dev server, for a local billing Worker; the inventory forbids it on both tiers",
+  CIRE_AI_PROBE_SECRET:
+    "an operator puts it on dev for one run and deletes it after: unset, the probe route answers 501 (routes/internal-ai-probe.ts), and no deploy uploads it",
   CIRE_DEV_OWNER_PROFILE_ID:
     "read only by src/local.ts, the Bun dev server; on dev the stack seeds the owner seat from it instead",
   CIRE_DELETION_REPLAY_SECRET:

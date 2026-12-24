@@ -3093,6 +3093,7 @@ describe("one app per isolate, however requests arrive", () => {
         body: { since: now - 7_200_000, restoredAt: now - 60_000, run: now, dryRun: true },
       },
       CIRE_OPERATOR_ERASURE_SECRET: { path: "/internal/erase-cire-data", body: {} },
+      CIRE_AI_PROBE_SECRET: { path: "/internal/ai/probe", body: {} },
     };
     let calls = 0;
     const call = async (
@@ -3127,6 +3128,7 @@ describe("one app per isolate, however requests arrive", () => {
       hasProgram.mockImplementation((id) => id instanceof Elysia);
       answers.replay = await run("CIRE_DELETION_REPLAY_SECRET");
       answers.erasure = await run("CIRE_OPERATOR_ERASURE_SECRET");
+      answers.probe = await run("CIRE_AI_PROBE_SECRET");
     }).finally(() => hasProgram.mockRestore());
     expect(answers).toEqual({
       replay: [
@@ -3143,7 +3145,35 @@ describe("one app per isolate, however requests arrive", () => {
         "400 invalid_request",
         "503 unavailable",
       ],
+      probe: Array.from({ length: 5 }, () => "404 not_found"),
     });
     expect(logs.split(UNNAMED_TIER).length - 1).toBe(1);
+  });
+
+  it("on dev, refuses the probe the moment its bearer is deleted, while it keeps its app", async () => {
+    const entry = (tag: string): Promise<{ default: typeof handler }> =>
+      import(`../src/index.ts?${tag}`);
+    const { default: fresh } = await entry("probe-secret");
+    const hasProgram = spyOn(Compiled, "hasProgram");
+    const FIRST = "first-run-bearer-".repeat(3);
+    const SECOND = "second-run-bearer-".repeat(3);
+    const statuses: number[] = [];
+    const held = [undefined, FIRST, SECOND, undefined];
+    try {
+      for (const [i, secret] of held.entries()) {
+        const sent = new Request("https://api.example.com/internal/ai/probe", {
+          method: "POST",
+          headers: { authorization: `Bearer ${FIRST}`, "cf-connecting-ip": `203.0.113.${150 + i}` },
+          body: "{}",
+        }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0];
+        const env = envOn(bindingOn(), { OSN_ENV: "dev", CIRE_AI_PROBE_SECRET: secret });
+        // oxlint-disable-next-line no-await-in-loop -- one isolate, one request after another
+        statuses.push((await fresh.fetch!(sent, env, ctx)).status);
+        hasProgram.mockImplementation((id) => id instanceof Elysia);
+      }
+    } finally {
+      hasProgram.mockRestore();
+    }
+    expect(statuses).toEqual([501, 400, 401, 501]);
   });
 });
