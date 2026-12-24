@@ -687,11 +687,12 @@ task that was overdue loses its date when the wedding moves and the new date has
 passed as well, since the day it was late for no longer stands. It stays on the
 list, under No date yet ([[#The page]]).
 
-**Any change of the day the tasks count from is a move, even by one day**: a
-ceremony put back a day, or an event added the day before it. Moving the wedding
-back does not bring the date back. Nothing stores the old one, and the date the
-anchor gives has still passed, so a task that was overdue stays with no date
-until the couple set one by hand or the wedding moves far enough away.
+**Any change of the day the tasks count from is a move, even by one day**: the
+first event they count from put back a day, or an event added the day before it.
+Moving the wedding back does not bring the date back. Nothing stores the old
+one, and the date the anchor gives has still passed, so a task that was overdue
+stays with no date until the couple set one by hand or the wedding moves far
+enough away.
 
 **Today is the day at UTC+14** (`furthestDay`, [[dates-and-times#In Cire's API]]),
 bound from the Worker's clock. The API does not know the couple's zone, and
@@ -741,24 +742,34 @@ day the reader saw.
 
 | The read says | The dialog |
 |---|---|
-| the same `countsFrom` | posts what was ticked at the press |
-| another `countsFrom` | posts nothing and draws the new dates. A tick changed by hand stays as it was where the item is still offered; every other item is ticked or not as on opening. A `warn` alert above the buttons says "The wedding date has changed, so these dates are new. Check them, then add.", until the next press or opening |
+| the same `countsFrom` | posts what was ticked at the press, less any task somebody removed since the dialog was drawn. If that leaves none, it posts nothing, draws the list again and says "Those tasks were removed while this was open, so nothing was added." |
+| another `countsFrom` | posts nothing and draws the new dates. A tick changed by hand stays as it was where the item is still offered; every other item, and one somebody removed since, is ticked or not as on opening. A `warn` alert above the buttons says "The wedding date has changed, so these dates are new. Check them, then add.", until the next press or opening. With `countsFrom` now null it says "The wedding date has been removed, so these tasks have no due dates. Check them, then add." |
 | nothing: it failed | posts nothing and says "Couldn't add those tasks. Try again in a moment." |
+| nothing: a 401 | goes to sign in, with no error |
 
 The button reads "Adding…" and a second press does nothing until the answer is
-in. After a redraw the line at the top says only that due dates count back from
-the wedding, because the settings the rail holds may be older than the move. A
-dialog closed before the read answers still posts when nothing moved; when the
-day did move, it posts nothing and says so in a toast. A move that lands between
-the read and the post is not caught.
+in. It is `aria-disabled` meanwhile, never `disabled`, so keyboard focus stays on
+it through the read, a redraw and a failure. After an add the browser puts focus
+back on the button that opened the dialog, if the page still shows it.
+
+After a redraw the line at the top says only that due dates count back from the
+wedding, in that opening and later ones, until the settings are read again: the
+ones held may be older than the move, so the move marks them stale.
+
+A dialog closed before the read answers still posts when nothing moved. When the
+day did move it posts nothing, and a toast says "The wedding date changed, so
+nothing was added. Open the starter checklist to see the new dates." What is
+posted is always the ticks and dates of the drawing Add was pressed on, even if
+the dialog was closed and opened again before the answer. A move that lands
+between the read and the post is not caught.
 
 Each opening starts from the preview's own ticks, never from an earlier
 opening's picks, and with nothing ticked while a preview is still being read.
 The preview is cached per wedding (`starter-store.ts`,
 [[cire-host-portal-layout#View caches: one factory, one minute]]), so a dialog
-opened again draws at once with no request, unless the last one found the day had
-moved; every change to the tasks the tasks
-cache learns of, and a minute's age, make it read again. After an apply the
+opened again draws at once with no request, unless the last one had to draw its
+list again; every change to the tasks the tasks cache learns of, and a minute's
+age, make it read again. After an apply the
 answer's list goes into the cache through `setFreshTasks`, so a list read
 already in flight is discarded. Every close — Escape and the backdrop included,
 even mid-apply — clears the dialog's open state; an apply that fails after the
@@ -781,11 +792,13 @@ the task back on the month's 1st.
 Last, it opens the starter for a wedding five months out: the first group holds
 the nine tasks whose date has passed, none ticked; one is added and its `due_at`
 is NULL, What's next on the Overview leaves it out, and it stays undated when
-Settings moves the wedding three months later. Then it adds the whole starter to
-a wedding with no month and no event, where every task lands with no date,
-chooses a month five months away in Settings, and finds no task due before
-today, those nine with no date, a task still ahead on its new date, and nothing
-overdue on the Overview.
+Settings moves the wedding three months later. Then it opens the starter for a
+wedding with no month and no event, and writes a month to the database under the
+open dialog: Add draws the new dates and adds nothing. With the month removed
+again Add says so and adds nothing, and the next press adds the whole starter,
+every task with no date. It chooses a month five months away in Settings, and
+finds no task due before today, those nine with no date, a task still ahead on
+its new date, and nothing overdue on the Overview.
 
 ## Booking a vendor
 

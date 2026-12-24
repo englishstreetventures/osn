@@ -531,7 +531,7 @@ describe("the starter with a day to count from", () => {
     fireEvent.click(await dialog.findByRole("button", { name: "Add 2 tasks" }));
 
     const adding = await dialog.findByRole("button", { name: "Adding…" });
-    expect(adding).toBeDisabled();
+    expect(adding).toHaveAttribute("aria-disabled", "true");
     expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
 
     answer(

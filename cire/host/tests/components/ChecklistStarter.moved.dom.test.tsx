@@ -10,19 +10,49 @@ vi.mock("@shared/toast", async () => {
   const { toastMock } = await import("../test-support/mocks");
   return toastMock();
 });
+const { buzz } = vi.hoisted(() => ({ buzz: vi.fn() }));
+vi.mock("../../src/lib/touch-feedback", () => ({ haptic: buzz, hapticsAvailable: () => false }));
 vi.mock("../../src/lib/api", async () => {
   const { organiserApiMock } = await import("../test-support/mocks");
   return organiserApiMock();
 });
 
 import ChecklistStarter from "../../src/components/ChecklistStarter";
-import { setFreshSettings } from "../../src/lib/settings-store";
+import {
+  ensureSettingsLoaded,
+  setFreshSettings,
+  type WeddingSettings,
+} from "../../src/lib/settings-store";
 import { __resetStarterPreview, type StarterPreviewItem } from "../../src/lib/starter-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
-import { authFetchMock, redirectSpy, resetOrganiserMocks, toastError } from "../test-support/mocks";
+import {
+  authFetchMock,
+  redirectSpy,
+  resetOrganiserMocks,
+  toastError,
+  toastSuccess,
+} from "../test-support/mocks";
 
 const MOVED = "The wedding date has changed, so these dates are new. Check them, then add.";
+const UNDATED =
+  "The wedding date has been removed, so these tasks have no due dates. Check them, then add.";
+const CLOSED =
+  "The wedding date changed, so nothing was added. Open the starter checklist to see the new dates.";
+const GONE = "Those tasks were removed while this was open, so nothing was added.";
 const FAILED = "Couldn't add those tasks. Try again in a moment.";
+
+const SETTINGS: WeddingSettings = {
+  id: "wed_1",
+  slug: "rosa-and-viktor",
+  displayName: "Rosa & Viktor",
+  weddingMonth: null,
+  weddingDate: null,
+  guestCountEstimate: null,
+  currency: "AUD",
+  budgetTotalMinor: null,
+  rsvpDeadline: null,
+  rsvpDeadlineTimezone: null,
+};
 
 type Dates = { venues: string; outfits: string; invitations: string } | null;
 
@@ -98,6 +128,13 @@ function held() {
   return (res: Response) => answer(res);
 }
 
+async function escape(dialog: Dialog) {
+  await dialog.findByRole("button", { name: "Adding…" });
+  const element = screen.getByRole<HTMLDialogElement>("dialog", { name: "Starter checklist" });
+  fireEvent.keyDown(element, { key: "Escape" });
+  await waitFor(() => expect(element.open).toBe(false));
+}
+
 beforeEach(() => {
   __resetTasksCache();
   __resetStarterPreview();
@@ -107,6 +144,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  buzz.mockReset();
   resetOrganiserMocks();
   vi.useRealTimers();
 });
@@ -120,6 +158,7 @@ describe("pressing Add once the day the dates count from has moved", () => {
 
     expect(await dialog.findByRole("alert")).toHaveTextContent(MOVED);
     expect(methods()).toEqual(["GET", "GET"]);
+    expect(buzz.mock.calls).toEqual([["reject"]]);
     expect(dialog.getByRole("heading", { name: "Check these first" })).toBeInTheDocument();
     expect(ticks(dialog)).toEqual({
       "Book your venuesusual date 2026-03-01": false,
@@ -184,24 +223,26 @@ describe("pressing Add once the day the dates count from has moved", () => {
     expect(add(dialog)).toHaveTextContent("Add 1 task");
   });
 
-  it("no longer says what the dates count from in the words of the settings held before", async () => {
-    setFreshSettings("wed_1", {
-      id: "wed_1",
-      slug: "rosa-and-viktor",
-      displayName: "Rosa & Viktor",
-      weddingMonth: null,
-      weddingDate: null,
-      guestCountEstimate: null,
-      currency: "AUD",
-      budgetTotalMinor: null,
-      rsvpDeadline: null,
-      rsvpDeadlineTimezone: null,
-    });
-    const dialog = await open(undecided(), near());
+  it("says nothing from the settings held before the move, in this opening or the next", async () => {
+    setFreshSettings("wed_1", SETTINGS);
+    let dialog = await open(undecided(), near(), near());
+    const generic = /^Due dates count back from your wedding\. Tick/;
     fireEvent.click(add(dialog));
     await dialog.findByRole("alert");
-    expect(dialog.getByText(/^Due dates count back/)).toHaveTextContent(
-      /^Due dates count back from your wedding\. Tick/,
+    expect(dialog.getByText(/^Due dates count back/)).toHaveTextContent(generic);
+
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    dialog = await reopen();
+    expect(dialog.getByText(/^Due dates count back/)).toHaveTextContent(generic);
+
+    const read = vi.fn(async () => ({ ...SETTINGS, weddingMonth: "2027-03" }));
+    await ensureSettingsLoaded("wed_1", read);
+    expect(read).toHaveBeenCalledOnce();
+    await waitFor(() =>
+      expect(dialog.getByText(/^Due dates count back/)).toHaveTextContent(
+        /in or after your wedding month\. Until you add one/,
+      ),
     );
   });
 
@@ -216,16 +257,66 @@ describe("pressing Add once the day the dates count from has moved", () => {
     expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("says the date is gone, not that the dates are new, once there is nothing to count from", async () => {
+    const dialog = await open(far(), undecided());
+    fireEvent.click(add(dialog));
+    expect(await dialog.findByRole("alert")).toHaveTextContent(UNDATED);
+    expect(dialog.queryByText(/^due 20/)).not.toBeInTheDocument();
+    expect(methods()).toEqual(["GET", "GET"]);
+  });
+
+  it("shows the failure alone when the press after a redraw fails", async () => {
+    const dialog = await open(far(), near(), json({}, 500));
+    fireEvent.click(add(dialog));
+    expect(await dialog.findByRole("alert")).toHaveTextContent(MOVED);
+    fireEvent.click(add(dialog));
+    expect(await dialog.findByText(FAILED)).toBeInTheDocument();
+    expect(dialog.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("does not say it again while the dialog closes after the add", async () => {
+    const dialog = await open(far(), near(), near(), applied());
+    fireEvent.click(add(dialog));
+    await dialog.findByRole("alert");
+    const element = screen.getByRole<HTMLDialogElement>("dialog", { name: "Starter checklist" });
+    const exit = {
+      timeline: document.timeline,
+      currentTime: 0,
+      playbackRate: 1,
+      effect: { getComputedTiming: () => ({ endTime: 200 }) },
+      finished: new Promise(() => {}),
+    };
+    element.getAnimations = () => [exit as unknown as Animation];
+    fireEvent.click(add(dialog));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    await waitFor(() => expect(add(dialog)).toBeInTheDocument());
+    expect(element).toHaveAttribute("data-closing");
+    expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
+    await waitFor(() => expect(element.open).toBe(false));
+  });
+
+  it("unticks a task somebody removed since, even one ticked by hand", async () => {
+    const dialog = await open(
+      far(),
+      preview("2027-03-01", NEAR, { "send-invitations": "removed" }),
+    );
+    for (const name of [/send invitations/i, /book your venues/i]) {
+      fireEvent.click(box(dialog, name));
+      fireEvent.click(box(dialog, name));
+    }
+    fireEvent.click(add(dialog));
+    await dialog.findByRole("alert");
+    expect(box(dialog, /send invitations/i)).not.toBeChecked();
+    expect(add(dialog)).toHaveTextContent("Add 1 task");
+  });
+
   it("adds nothing and says so when the dialog was closed before the read answered", async () => {
     const dialog = await open(far());
     const answer = held();
     fireEvent.click(add(dialog));
-    await dialog.findByRole("button", { name: "Adding…" });
-    const element = screen.getByRole<HTMLDialogElement>("dialog", { name: "Starter checklist" });
-    fireEvent.keyDown(element, { key: "Escape" });
-    await waitFor(() => expect(element.open).toBe(false));
+    await escape(dialog);
     answer(near());
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith(FAILED));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(CLOSED));
     expect(methods()).toEqual(["GET", "GET"]);
   });
 });
@@ -247,6 +338,81 @@ describe("pressing Add", () => {
     expect(screen.queryByText(MOVED)).not.toBeInTheDocument();
   });
 
+  it("leaves out a task somebody removed since the dialog was drawn", async () => {
+    const dialog = await open(
+      far(),
+      preview("2028-06-01", FAR, { "book-venues": "removed" }),
+      applied(),
+    );
+    fireEvent.click(add(dialog));
+    await waitFor(() => expect(methods()).toContain("POST"));
+    expect(posted()).toEqual({ items: ["plan-outfits", "send-invitations"], undated: [] });
+  });
+
+  it("still sends a removed task the reader ticked as removed", async () => {
+    const drawn = () => preview("2028-06-01", FAR, { "book-venues": "removed" });
+    const dialog = await open(drawn(), drawn(), applied());
+    fireEvent.click(box(dialog, /book your venues/i));
+    fireEvent.click(add(dialog));
+    await waitFor(() => expect(methods()).toContain("POST"));
+    expect(posted()).toEqual({
+      items: ["plan-outfits", "send-invitations", "book-venues"],
+      undated: [],
+    });
+  });
+
+  const allRemoved = () =>
+    preview("2028-06-01", FAR, {
+      "book-venues": "removed",
+      "plan-outfits": "removed",
+      "send-invitations": "removed",
+    });
+
+  it("draws the list again, and posts no empty one, when every ticked task was removed since", async () => {
+    const dialog = await open(far(), allRemoved(), allRemoved());
+    fireEvent.click(add(dialog));
+    expect(await dialog.findByRole("alert")).toHaveTextContent(GONE);
+    expect(dialog.getByRole("heading", { name: "You removed these earlier" })).toBeInTheDocument();
+    expect(dialog.getAllByRole("checkbox", { checked: false })).toHaveLength(3);
+    const nothing = dialog.getByRole("button", { name: "Add 0 tasks" });
+    expect(nothing).toHaveAttribute("aria-disabled", "true");
+    nothing.click();
+    expect(methods()).toEqual(["GET", "GET"]);
+
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await reopen();
+    expect(methods()).toEqual(["GET", "GET", "GET"]);
+  });
+
+  it("says in a toast that they were removed when the dialog was closed by then", async () => {
+    const dialog = await open(far());
+    const answer = held();
+    fireEvent.click(add(dialog));
+    await escape(dialog);
+    answer(allRemoved());
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(GONE));
+    expect(methods()).toEqual(["GET", "GET"]);
+  });
+
+  it("posts the ticks of the drawing it was pressed on, not of one opened since", async () => {
+    let dialog = await open(far());
+    const answer = held();
+    fireEvent.click(add(dialog));
+    await escape(dialog);
+    vi.setSystemTime(new Date(2026, 9, 1, 12, 2));
+    authFetchMock.mockResolvedValueOnce(near());
+    dialog = await reopen();
+    expect(dialog.getByRole("heading", { name: "Check these first" })).toBeInTheDocument();
+    authFetchMock.mockResolvedValueOnce(applied());
+    answer(far());
+    await waitFor(() => expect(methods()).toContain("POST"));
+    expect(posted()).toEqual({
+      items: ["book-venues", "plan-outfits", "send-invitations"],
+      undated: [],
+    });
+  });
+
   it("does nothing on a second press while the read is out", async () => {
     const dialog = await open(far());
     const answer = held();
@@ -255,7 +421,7 @@ describe("pressing Add", () => {
     button.click();
     button.click();
     const busy = await dialog.findByRole("button", { name: "Adding…" });
-    expect(busy).toBeDisabled();
+    expect(busy).toHaveAttribute("aria-disabled", "true");
     busy.click();
     answer(far());
     await waitFor(() => expect(methods()).toContain("POST"));
@@ -273,7 +439,7 @@ describe("pressing Add", () => {
       fireEvent.click(add(dialog));
       expect(await dialog.findByRole("alert")).toHaveTextContent(FAILED);
       expect(methods()).toEqual(["GET", "GET"]);
-      expect(add(dialog)).toBeEnabled();
+      expect(add(dialog)).not.toHaveAttribute("aria-disabled");
 
       authFetchMock.mockResolvedValueOnce(far());
       authFetchMock.mockResolvedValueOnce(applied());
@@ -286,6 +452,8 @@ describe("pressing Add", () => {
     const dialog = await open(far(), json({}, 401));
     fireEvent.click(add(dialog));
     await waitFor(() => expect(redirectSpy).toHaveBeenCalled());
+    await dialog.findByRole("button", { name: "Add 3 tasks" });
+    expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
     expect(methods()).toEqual(["GET", "GET"]);
   });
 });

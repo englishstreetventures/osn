@@ -1444,7 +1444,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       undecidedId,
       ...params,
     )?.n ?? -1;
-  await flow.step("add the starter to a wedding with no month and no event", async () => {
+  const undecided = await flow.step("add the starter to an undecided wedding", async () => {
     const now = Math.floor(suiteNow() / 1000);
     writeRow(
       DB_FILES.cire,
@@ -1476,11 +1476,38 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${undecidedId}/checklist`);
     await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
     await page.getByRole("button", { name: "Preview the starter checklist" }).click();
+    const add = starterDialog.getByRole("button", { name: /^Add \d+ tasks$/ });
+    await expect(add).toHaveText(`Add ${offered} tasks`);
+    const addOnceMonthIs = async (month: string, says: string) => {
+      writeRow(
+        DB_FILES.cire,
+        "UPDATE weddings SET wedding_month = nullif(?, '') WHERE id = ?",
+        month,
+        undecidedId,
+      );
+      await add.click();
+      await expect(starterDialog.getByRole("alert")).toContainText(says);
+      return `${await add.textContent()}, ${undecidedRows("1 = 1")} rows`;
+    };
+    const moved = await addOnceMonthIs(LATE.month, "so these dates are new");
+    await shot("moved-under-the-dialog.png");
+    const cleared = await addOnceMonthIs("", "so these tasks have no due dates");
     const answered = responseTo("POST", "tasks/templates/starter", undecidedUrl)();
-    await starterDialog.getByRole("button", { name: /^Add \d+ tasks$/ }).click();
+    await add.click();
     expect((await answered).status(), "starter").toBe(200);
     await expect(starterDialog).toBeHidden();
+    return { moved, cleared };
   });
+  flow.check(
+    "undecided: a month chosen under the dialog draws its dates and adds nothing",
+    `Add ${offered - LATE.passed.length} tasks, 0 rows`,
+    undecided.moved,
+  );
+  flow.check(
+    "undecided: that month removed again draws none and adds nothing",
+    `Add ${offered} tasks, 0 rows`,
+    undecided.cleared,
+  );
   flow.check(
     "undecided: every task is added with no date",
     `${offered} of ${offered}`,
