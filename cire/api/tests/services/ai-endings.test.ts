@@ -546,13 +546,7 @@ describe("drainAiEndings", () => {
       "answer_outside_contract",
     ],
     ["refuses", () => ({ ok: false, error: "bad_request" }), "refused", "bad_request"],
-    [
-      "is unavailable",
-      () => ({ ok: false, error: "unavailable" }),
-      "unavailable",
-      "unavailable",
-      1,
-    ],
+    ["is unavailable", () => ({ ok: false, error: "unavailable" }), "unavailable", "unavailable"],
   ];
 
   it.each(failures)(
