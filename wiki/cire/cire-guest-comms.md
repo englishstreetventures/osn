@@ -142,6 +142,7 @@ The answer carries `emailComing: true` when the save made an email and `delivery
 | no | `unsubscribed` | "Saved. No wedding email comes to this address until it is confirmed by email." |
 | no | absent | "Saved.", or after "Start emails again" also that the emails were asked for again |
 | no | `account` | "Saved.", and that any wedding emails go to the account's address |
+| no | `stopped` | that emails to it are still stopped, and how to start them |
 
 On a deployed tier the sample wedding (`BOOTSTRAP_WEDDING_ID`) sends no guest email of this kind, so a save there says "Saved."
 
