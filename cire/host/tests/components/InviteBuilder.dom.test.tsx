@@ -1748,7 +1748,7 @@ describe("InviteBuilder UX guards", () => {
     setView("style");
     expect(shown()).toEqual(["invite-look"]);
     setView("codes");
-    expect(shown()).toEqual(["invite-message"]);
+    expect(shown()).toEqual(["invite-message", "invite-email"]);
     expect(screen.queryByText("Customise your invite")).toBeNull();
     expect(screen.queryByLabelText("Invite preview")).toBeNull();
     expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
@@ -1783,7 +1783,7 @@ describe("InviteBuilder UX guards", () => {
       expect(panel.getAttribute("role")).toBe("tabpanel");
       expect(panel.getAttribute("aria-labelledby")).toBe(tab.id);
     }
-    for (const id of ["invite-frame", "invite-look", "invite-message"]) {
+    for (const id of ["invite-frame", "invite-look", "invite-message", "invite-email"]) {
       const card = document.getElementById(id)!;
       expect(card.hasAttribute("role")).toBe(false);
       expect(card.hasAttribute("aria-labelledby")).toBe(false);
