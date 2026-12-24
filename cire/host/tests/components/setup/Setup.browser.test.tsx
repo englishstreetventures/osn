@@ -499,13 +499,13 @@ describe("the plan cards", () => {
   });
 
   it.each([
-    ["dark", "light", "var(--gold)"],
-    ["light", "dark", "var(--gold-ink)"],
-    ["nothing", "dark", "var(--gold)"],
-    ["nothing", "light", "var(--gold-ink)"],
+    ["dark", "light"],
+    ["light", "dark"],
+    ["nothing", "dark"],
+    ["nothing", "light"],
   ] as const)(
-    "draw the chosen radio in a gold that shows, set to %s on a %s system",
-    async (theme, system, gold) => {
+    "draw the chosen radio in the gold of a mark, set to %s on a %s system",
+    async (theme, system) => {
       await commands.emulateMedia({ colorScheme: system });
       onTestFinished(() => {
         delete document.documentElement.dataset.theme;
@@ -516,10 +516,10 @@ describe("the plan cards", () => {
       else document.documentElement.dataset.theme = theme;
       const radio = screen.getByRole<HTMLInputElement>("radio", { name: /Ivory/ });
       expect(radio.checked).toBe(true);
-      const ink = document.createElement("span");
-      ink.style.color = gold;
-      radio.parentElement!.append(ink);
-      expect(getComputedStyle(radio).accentColor).toBe(getComputedStyle(ink).color);
+      const mark = document.createElement("span");
+      mark.style.color = "var(--gold-mark)";
+      radio.parentElement!.append(mark);
+      expect(getComputedStyle(radio).accentColor).toBe(getComputedStyle(mark).color);
     },
   );
 

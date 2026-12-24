@@ -2,11 +2,6 @@
  * and fields a thumb can hit. Loaded with setup's chunk, and scoped to its frame.
  */
 
-[data-setup] {
-  /* The chosen plan's radio, at 3:1 or more on its card: `--gold` is under that in light. */
-  --plan-radio: var(--gold);
-}
-
 [data-setup-foot] {
   position: sticky;
   bottom: 0;
@@ -19,16 +14,6 @@
 
 [data-setup-wide] > [data-setup-foot] {
   box-shadow: 0 -1px 0 var(--border);
-}
-
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme]) [data-setup] {
-    --plan-radio: var(--gold-ink);
-  }
-}
-
-:root[data-theme="light"] [data-setup] {
-  --plan-radio: var(--gold-ink);
 }
 
 /* ── The plan cards ───────────────────────────────────────────────────────── */
@@ -67,7 +52,7 @@
 [data-plan] input[type="radio"] {
   position: relative;
   z-index: 1;
-  accent-color: var(--plan-radio);
+  accent-color: var(--gold-mark);
 }
 
 [data-plan] input:focus-visible {

@@ -1,6 +1,8 @@
+import { contrastRatio, WCAG_UI_MIN } from "@cire/theme";
+import { cardClass } from "@cire/ui/card";
 import { cleanup, screen } from "@tools/solid-testing";
 import { flush } from "solid-js";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import "../../../src/styles/global.css";
@@ -15,6 +17,8 @@ vi.mock("@shared/toast", async () => {
 });
 vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
 
+import { rowsOfYears, yearOf } from "../../../src/components/setup/scene/calendar";
+import { lightsOf, lightVars } from "../../../src/components/setup/scene/seasons";
 import { setThemePreference } from "../../../src/lib/preferences";
 import { BOTH_PLANS, inSetup, profile } from "../../test-support/setup-api";
 import { openPortal, question, resetPortal } from "../../test-support/setup-portal";
@@ -100,5 +104,48 @@ it.each(THEMES)(
     const bar = words.filter(({ text }) => /Back|Finish later/.test(text));
     expect(bar.map(({ text }) => text)).toEqual(["Back", "Finish later"]);
     expect(bar.filter(({ ratio }) => ratio < 4.5)).toEqual([]);
+  },
+);
+
+it.each(THEMES)(
+  "keeps the chosen plan’s radio at 3 or better in every month’s light: %s",
+  (theme) => {
+    document.documentElement.dataset.theme = theme;
+    const ground = document.createElement("div");
+    ground.dataset.setup = "";
+    ground.dataset.hue = "";
+    const card = document.createElement("div");
+    card.className = cardClass({ padding: "sm", fill: "wash" });
+    card.style.accentColor = "var(--gold-mark)";
+    ground.append(card);
+    document.body.append(ground);
+    onTestFinished(() => ground.remove());
+    const brush = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true })!;
+    const paint = (...layers: string[]) => {
+      for (const layer of layers) {
+        brush.fillStyle = layer;
+        brush.fillRect(0, 0, 1, 1);
+      }
+      const [r, g, b] = brush.getImageData(0, 0, 1, 1).data;
+      return `#${[r!, g!, b!].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+    };
+    const years = new Set(
+      [null, ...rowsOfYears().map(({ countries }) => countries[0]!)].map(yearOf),
+    );
+    const faint: string[] = [];
+    for (const year of years) {
+      for (const [month, light] of lightsOf(year).entries()) {
+        for (const [name, value] of Object.entries(lightVars(light, theme))) {
+          ground.style.setProperty(name, value);
+        }
+        ground.style.transition = "none";
+        const page = getComputedStyle(ground).backgroundColor;
+        const { backgroundColor, accentColor } = getComputedStyle(card);
+        const ratio = contrastRatio(paint(accentColor), paint(page, backgroundColor));
+        if (ratio < WCAG_UI_MIN) faint.push(`${year} ${month}: ${ratio.toFixed(2)}`);
+      }
+    }
+    expect(years.size).toBeGreaterThan(20);
+    expect(faint).toEqual([]);
   },
 );
