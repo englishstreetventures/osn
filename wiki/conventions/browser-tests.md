@@ -787,13 +787,13 @@ gitignored.
 ## CI
 
 The `browser` job in `.github/workflows/ci.yml`, beside the unit tests rather
-than after them, runs the tier in three legs, each on its own runner:
+than after them, runs the tier in four legs, each on its own runner:
 
 | Leg | Packages |
 |---|---|
 | `cire-invites` | `@cire/invites` |
-| `cire-host` | `@cire/host` |
-| `rest` | `@musubi/social`, `@pulse/web`, `@shared/ui`, `@cire/vendor`, `@cire/ui` |
+| `cire-host-1`, `cire-host-2` | `@cire/host`, half of its test files each |
+| `rest` | `@musubi/social`, `@pulse/web`, `@shared/ui`, `@cire/vendor`, `@cire/ui`, `@cire/waves` |
 
 Within a leg the packages still run one at a time (`--concurrency=1`): each
 starts its own Vite server and Chromium, and several at once on one runner
@@ -801,6 +801,19 @@ contend. A package that adds a `test:browser` script joins a leg in the same
 pull request: `scripts/tests/deploy-workflows.test.ts` fails while any package
 with the script is missing from the legs, and each leg checks before it runs
 that turbo found as many packages as it names.
+
+A leg that holds part of a package has a `shard`, such as `1/2`, which its step
+passes to Vitest as `--shard`. Vitest sorts the test files by a hash of their
+paths, whichever project each is in, and cuts the list into parts of equal
+count, so every file runs in one leg and a new file can land in either. Count
+says nothing of time: when one leg grows much longer than the other, look first
+for a file that waits on real time. `deploy-workflows.test.ts` also checks that
+the legs hold every shard once.
+
+`cire-host-1` should take about 240 s on CI and `cire-host-2` about 210 s; the
+whole suite in one leg would take about 440 s, past the limit below.
+
+*Worked out 2026-12-24 — each file's time in CI run 51576464176, summed over the shard (673 s and 589 s) and divided by the 2.9 pages that ran at once there, plus 10 s to start. The files that run did not finish, and those changed since, are their times on macOS on Apple silicon (`bunx --bun vitest run --project browser --project browser-touch --project browser-webmcp --maxWorkers=3 --shard=1/2`, then `2/2`) times 1.2, the ratio of the 87 unchanged files timed in both*
 
 Each leg runs the tier once. When that run fails,
 [`test-with-retry.sh`](../../scripts/test-with-retry.sh) runs the leg's turbo
@@ -991,7 +1004,7 @@ and WebKit too would triple the download for nothing.
 On a push to `main` the first leg saves both caches, the browser and its
 system packages, each straight after its install: no E2E job runs on that
 push, and `main`'s copy is the one every pull request and queue group
-restores. Only the first leg saves, so three legs do not race for one key, and
+restores. Only the first leg saves, so four legs do not race for one key, and
 each save has a 5-minute limit and may fail without failing the leg, since it
 only writes a cache.
 
