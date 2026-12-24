@@ -11,6 +11,7 @@ import {
   CI_USER_AGENT,
   type Deployment,
   devTarget,
+  GUEST_ROBOTS_LINE,
   judge,
   type Outcome,
   probeOnce,
@@ -285,6 +286,7 @@ describe("judge: the guest site's robots.txt", () => {
   const file = probe("https://invite.cireweddings.com/robots.txt", { kind: "robots" });
   const answer = (body: string, type = "text/plain", status = 200) =>
     judge(file, new Response(body, { status, headers: { "content-type": type } }), body, false);
+  const OURS = `${GUEST_ROBOTS_LINE}\n`;
   const ALLOW = "User-agent: *\nAllow: /\n";
   const MANAGED = [
     "# BEGIN Cloudflare Managed content",
@@ -303,112 +305,145 @@ describe("judge: the guest site's robots.txt", () => {
     "",
   ].join("\n");
 
+  test("the committed file holds the line the probe asks for", () => {
+    expect(COMMITTED_ROBOTS.split("\n")).toContain(GUEST_ROBOTS_LINE);
+  });
+
   test.each([
     ["the committed file", COMMITTED_ROBOTS, "text/plain"],
-    ["a charset", ALLOW, "text/plain; charset=utf-8"],
-    ["an upper-case media type", ALLOW, "Text/Plain;Charset=UTF-8"],
-    [
-      "field names in another case, spaced, with CRLF",
-      "USER-AGENT : *\r\nallow:/\r\n",
-      "text/plain",
-    ],
-    ["a byte order mark", `\uFEFF${ALLOW}`, "text/plain"],
-    ["an empty Disallow", "User-agent: *\nDisallow:\n", "text/plain"],
-    ["an empty Disallow with a comment", "User-agent: *\nDisallow: # none\n", "text/plain"],
-    ["a commented-out Disallow", `${ALLOW}# Disallow: /\n`, "text/plain"],
-    ["a comment after the agent", "User-agent: * # everyone\nAllow: /\n", "text/plain"],
-    ["a Disallow for another agent", `${ALLOW}User-agent: GPTBot\nDISALLOW: /\n`, "text/plain"],
     [
       "Cloudflare's managed block ahead of the committed file",
       `${MANAGED}${COMMITTED_ROBOTS}`,
       "text/plain",
     ],
+    ["a charset", `${OURS}${ALLOW}`, "text/plain; charset=utf-8"],
+    ["an upper-case media type", `${OURS}${ALLOW}`, "Text/Plain;Charset=UTF-8"],
+    [
+      "our line indented, with CRLF",
+      `  ${GUEST_ROBOTS_LINE} \r\nUser-agent: *\r\nAllow: /\r\n`,
+      "text/plain",
+    ],
+    ["CR line endings", `${GUEST_ROBOTS_LINE}\rUser-agent: *\rAllow: /\r`, "text/plain"],
+    ["a byte order mark", `\uFEFF${OURS}${ALLOW}`, "text/plain"],
+    ["field names in another case, spaced", `${OURS}USER-AGENT : *\nallow:/\n`, "text/plain"],
+    ["an empty Disallow", `${OURS}User-agent: *\nDisallow:\n`, "text/plain"],
+    ["an empty Disallow with a comment", `${OURS}User-agent: *\nDisallow: # none\n`, "text/plain"],
+    ["a commented-out Disallow", `${OURS}${ALLOW}# Disallow: /\n`, "text/plain"],
+    ["a comment after the agent", `${OURS}User-agent: * # all\nAllow: /\n`, "text/plain"],
+    ["a rule before any agent", `${OURS}Disallow: /\n${ALLOW}`, "text/plain"],
+    [
+      "a Disallow for another agent",
+      `${OURS}${ALLOW}User-agent: GPTBot\nDISALLOW: /\n`,
+      "text/plain",
+    ],
     [
       "a named group after an empty Disallow",
-      "User-agent: *\nDisallow:\nUser-agent: GPTBot\nDisallow: /\n",
+      `${OURS}User-agent: *\nDisallow:\nUser-agent: GPTBot\nDisallow: /\n`,
       "text/plain",
     ],
     [
       "a named group ahead of the * group",
-      `User-agent: GPTBot\nDisallow: /\n\n${ALLOW}`,
+      `${OURS}User-agent: GPTBot\nDisallow: /\n\n${ALLOW}`,
       "text/plain",
     ],
   ])("passes %s", (_, body, type) => {
     expect(answer(body, type)).toEqual({ kind: "pass" });
   });
 
+  const WANTS_TEXT = "expected 200 text/plain";
+  const NO_LINE = `without our file's line "${GUEST_ROBOTS_LINE}"`;
+  const NO_GROUP = 'with no "User-agent: *" group';
+  const RULED = 'whose "User-agent: *" rules hold Disallow: /';
+
   test.each([
     [
       "an HTML page",
-      "<!doctype html><title>Invitation not found</title>",
+      "<!doctype html><title>x</title>",
       "text/html; charset=utf-8",
       404,
+      WANTS_TEXT,
     ],
-    ["a 200 HTML page holding the lines", ALLOW, "text/html", 200],
-    ["another media type", ALLOW, "application/octet-stream", 200],
-    ["a media type that only starts as text/plain", ALLOW, "text/plaintext", 200],
-    ["a 404", ALLOW, "text/plain", 404],
-    ["no User-agent: * line", "User-agent: Googlebot\nAllow: /\n", "text/plain", 200],
-    ["an empty body", "", "text/plain", 200],
-    ["a commented-out User-agent", "# User-agent: *\n", "text/plain", 200],
-    ["a Disallow of everything", "User-agent: *\nDisallow: /\n", "text/plain", 200],
-    ["a Disallow of one path", `${ALLOW}disallow : /privacy # why\r\n`, "text/plain", 200],
-    ["only named agents", "User-agent: GPTBot\nAllow: /\n", "text/plain", 200],
+    ["a 200 HTML page holding the lines", `${OURS}${ALLOW}`, "text/html", 200, WANTS_TEXT],
+    ["another media type", `${OURS}${ALLOW}`, "application/octet-stream", 200, WANTS_TEXT],
+    ["a media type that only starts as text/plain", ALLOW, "text/plaintext", 200, WANTS_TEXT],
+    ["a 404", `${OURS}${ALLOW}`, "text/plain", 404, WANTS_TEXT],
+    ["a redirect", `${OURS}${ALLOW}`, "text/plain", 301, WANTS_TEXT],
+    ["Cloudflare's managed block alone", MANAGED, "text/plain", 200, NO_LINE],
+    ["another file that allows everything", ALLOW, "text/plain", 200, NO_LINE],
+    ["our line inside a longer one", `# was: ${OURS}${ALLOW}`, "text/plain", 200, NO_LINE],
+    ["an empty body", "", "text/plain", 200, NO_LINE],
+    ["no User-agent: * line", `${OURS}User-agent: Googlebot\n`, "text/plain", 200, NO_GROUP],
+    ["only named agents", `${OURS}User-agent: GPTBot\nAllow: /\n`, "text/plain", 200, NO_GROUP],
+    ["a commented-out User-agent", `${OURS}# User-agent: *\n`, "text/plain", 200, NO_GROUP],
+    ["a Disallow of everything", `${OURS}User-agent: *\nDisallow: /\n`, "text/plain", 200, RULED],
     [
-      "* sharing a group after a disallowed agent",
-      "User-agent: GPTBot\nUser-agent: *\nDisallow: /\n",
+      "a Disallow of everything with CR line endings",
+      `${GUEST_ROBOTS_LINE}\rUser-agent: *\rDisallow: /\r`,
       "text/plain",
       200,
+      RULED,
+    ],
+    [
+      "a Disallow of one path",
+      `${OURS}${ALLOW}disallow : /privacy # why\r\n`,
+      "text/plain",
+      200,
+      `${RULED}privacy`,
+    ],
+    [
+      "* sharing a group after a disallowed agent",
+      `${OURS}User-agent: GPTBot\nUser-agent: *\nDisallow: /\n`,
+      "text/plain",
+      200,
+      RULED,
     ],
     [
       "* sharing a group before a disallowed agent",
-      "User-agent: *\nUser-agent: GPTBot\nDisallow: /\n",
+      `${OURS}User-agent: *\nUser-agent: GPTBot\nDisallow: /\n`,
       "text/plain",
       200,
+      RULED,
     ],
     [
       "* sharing a group across a blank line, a comment and an unknown field",
-      "User-agent: *\n\n# AI\nContent-Signal: ai-train=no\nUser-agent: GPTBot\nDisallow: /\n",
+      `${OURS}User-agent: *\n\n# AI\nContent-Signal: ai-train=no\nUser-agent: GPTBot\nDisallow: /\n`,
       "text/plain",
       200,
+      RULED,
     ],
     [
       "a Disallow after a blank line, a comment and an unknown field",
-      `${ALLOW}\n# more\nSitemap: https://example.test/s.xml\nDisallow: /\n`,
+      `${OURS}${ALLOW}\n# more\nSitemap: https://example.test/s.xml\nDisallow: /\n`,
       "text/plain",
       200,
+      RULED,
     ],
     [
       "a second * group with a Disallow",
-      `${ALLOW}User-agent: GPTBot\nDisallow: /\nUser-agent: *\nDisallow: /privacy\n`,
+      `${OURS}${ALLOW}User-agent: GPTBot\nDisallow: /\nUser-agent: *\nDisallow: /privacy\n`,
       "text/plain",
       200,
+      `${RULED}privacy`,
     ],
     [
       "a Disallow in a * group behind the managed block",
-      `${MANAGED}User-agent: *\nDisallow: /\n`,
+      `${MANAGED}${OURS}User-agent: *\nDisallow: /\n`,
       "text/plain",
       200,
+      RULED,
     ],
-  ])("fails %s", (_, body, type, status) => {
-    expect(answer(body, type, status).kind).toBe("wrong");
+  ])("fails %s", (_, body, type, status, why) => {
+    expect(answer(body, type, status)).toEqual({
+      kind: "wrong",
+      reason: expect.stringContaining(why),
+    });
   });
 
-  test("the reason says what came back", () => {
-    const page = answer("<!doctype html><title>Invitation not found</title>", "text/html", 404);
-    expect(page).toEqual({
+  test("a wrong status or type leads with what came back, not with a Disallow", () => {
+    const outcome = answer("User-agent: *\nDisallow: /\n", "text/html", 404);
+    expect(outcome).toEqual({
       kind: "wrong",
-      reason: expect.stringContaining("answered 404 text/html"),
-    });
-    expect(page).toEqual({
-      kind: "wrong",
-      reason: expect.stringContaining("Invitation not found"),
-    });
-    expect(answer("User-agent: *\nDisallow: /\n")).toEqual({
-      kind: "wrong",
-      reason: expect.stringContaining(
-        '"User-agent: *" group whose rules hold no Disallow with a value: Disallow: /',
-      ),
+      reason: "answered 404 text/html, expected 200 text/plain: User-agent: * Disallow: /",
     });
   });
 });
@@ -434,6 +469,7 @@ describe("judge: the guest site's favicon", () => {
   );
 
   test.each([
+    [301, "image/x-icon"],
     [404, "text/html; charset=utf-8"],
     [200, "text/html; charset=utf-8"],
     [200, "application/octet-stream"],
