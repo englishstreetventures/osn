@@ -387,7 +387,9 @@ claim payload"). In `@cire/invites`, `tests/components/invite-progress.test.ts`,
 reply), `tests/components/returning-household.test.ts` and its `.ssr` twin,
 `tests/components/HeroFallbackTitle.test.tsx`, both packs'
 `InviteHeader.test.tsx`, and `tests/frames/InviteHeader.ssr.test.tsx` (the
-server sends both strings, the welcome-back one hidden). In real Chromium,
+server sends both strings, the welcome-back one hidden), with
+`tests/frames/InviteHeader.hydrate.test.tsx` starting each pack's hero on that
+HTML and finding the welcome-back title shown. In real Chromium,
 `InviteHeader.browser.test.tsx` checks that turning to the welcome-back title
 records no layout shift and moves neither the title block nor the subtitle, in
 both packs at 320x568 and 1440x900, and that the welcome-back title still stops

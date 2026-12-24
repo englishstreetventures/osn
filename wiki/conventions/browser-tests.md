@@ -111,10 +111,10 @@ browser test proves the outcome. `RsvpPanel.test.tsx` and
 
 `cire/invites/vitest.config.ts`, `cire/host/vitest.config.ts` and
 `cire/vendor/vitest.config.ts` each define a `unit` and a `browser` project, and
-`cire/invites` adds a third, `ssr`:
+`cire/invites` adds `ssr` and `unit-hydrate`:
 
 - **`unit`** — jsdom, `exclude`s `**/*.browser.test.{ts,tsx}` (and, in
-  `cire/invites`, `**/*.ssr.test.{ts,tsx}`)
+  `cire/invites`, `**/*.ssr.test.{ts,tsx}` and `**/*.hydrate.test.{ts,tsx}`)
 - **`browser`** — `include`s only `tests/**/*.browser.test.{ts,tsx}`, Playwright
   provider, headless Chromium
 - **`browser-touch`** (`cire/host`) — `include`s only
@@ -134,6 +134,9 @@ browser test proves the outcome. `RsvpPanel.test.tsx` and
   Stryker's config drops every project whose name starts with `browser`.
 - **`ssr`** (`cire/invites`) — `include`s only `tests/**/*.ssr.test.{ts,tsx}`,
   Node, Solid's server build; see [[cire-development#Tests]]
+- **`unit-hydrate`** (`cire/invites`) — `include`s only
+  `tests/**/*.hydrate.test.{ts,tsx}`, jsdom, the client compile over HTML the
+  server compile rendered; see [[testing-patterns#Test environments]]
 
 Naming rather than directory placement decides the project, so a file lands in
 exactly one and no glob can swallow another's files. Browser tests live

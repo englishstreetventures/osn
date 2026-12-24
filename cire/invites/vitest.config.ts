@@ -14,7 +14,7 @@ const plugins = () => [solidPlugin(), tailwindcss()];
 const executablePath = process.env.VITEST_BROWSER_EXECUTABLE_PATH;
 
 /**
- * Two test projects, deliberately separated.
+ * Test projects, deliberately separated.
  *
  * ## Why a second tier exists at all
  *
@@ -48,8 +48,8 @@ const executablePath = process.env.VITEST_BROWSER_EXECUTABLE_PATH;
  *
  * A real browser costs roughly an order of magnitude more to start than jsdom
  * and needs a downloaded Chromium. Keeping the fast tier fast is the point:
- * `bun run test` — and therefore CI's default path — runs `unit` and `ssr`
- * only. The browser tier is opt-in through `bun run test:browser`, with its own
+ * `bun run test` — and therefore CI's default path — runs the
+ * `unit*` projects and `ssr` only. The browser tier is opt-in through `bun run test:browser`, with its own
  * CI step that installs the browser first, mirroring how `test:d1` is already
  * split out.
  *
@@ -68,10 +68,20 @@ const executablePath = process.env.VITEST_BROWSER_EXECUTABLE_PATH;
  * Astro's own Solid renderer (`tests/test-support/astro-island.ts`): a stream
  * render that resolves once every async read has settled.
  *
- * Browser tests are named `*.browser.test.ts(x)` and SSR tests
- * `*.ssr.test.ts(x)`; `unit` excludes both by name and the other two include
- * only their own, so every file lands in exactly one project and no glob can
- * swallow another's files.
+ * ## Why a `unit-hydrate` project
+ *
+ * `unit` draws an island from nothing and `ssr` reads the server's HTML;
+ * neither starts the island on that HTML, where Solid keeps the server's text
+ * and attributes instead of writing its own. `unit-hydrate` compiles for the
+ * DOM with hydration keys, as the shipped client is compiled, and its global
+ * setup (`tests/test-support/server-islands.ts`) renders the HTML with the
+ * server compile first. It is jsdom, not Chromium: hydration walks nodes and
+ * sets attributes, and needs no CSS or layout.
+ *
+ * Browser tests are named `*.browser.test.ts(x)`, SSR tests
+ * `*.ssr.test.ts(x)` and hydration tests `*.hydrate.test.ts(x)`; `unit`
+ * excludes them by name and the others include only their own, so every file
+ * lands in exactly one project and no glob can swallow another's files.
  */
 export default defineConfig({
   test: {
@@ -88,6 +98,7 @@ export default defineConfig({
             "**/dist/**",
             "**/*.browser.test.{ts,tsx}",
             "**/*.ssr.test.{ts,tsx}",
+            "**/*.hydrate.test.{ts,tsx}",
             "**/*.node.test.{ts,tsx}",
           ],
           setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
@@ -112,6 +123,17 @@ export default defineConfig({
           environment: "node",
           include: ["tests/**/*.ssr.test.{ts,tsx}"],
           passWithNoTests: true,
+          setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
+        },
+      },
+      {
+        plugins: [solidPlugin({ solid: { hydratable: true } })],
+        test: {
+          name: "unit-hydrate",
+          environment: "jsdom",
+          include: ["tests/**/*.hydrate.test.{ts,tsx}"],
+          passWithNoTests: true,
+          globalSetup: ["./tests/test-support/server-islands.ts"],
           setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
         },
       },

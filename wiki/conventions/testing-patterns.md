@@ -387,6 +387,7 @@ This section is about the packages on Vitest. A test file's name sets its Vitest
 | `*.dom.test.ts(x)` | `happy-dom` | `unit-dom` |
 | `*.jsdom.test.ts(x)` | `jsdom` | `unit-jsdom` |
 | `*.node.test.ts(x)` | `node`, in a package whose default is a DOM | `unit-node` |
+| `*.hydrate.test.ts(x)` | `jsdom`, over HTML the server compile rendered (`cire/invites` only) | `unit-hydrate` |
 | `*.browser.test.ts(x)` | real Chromium | `browser` |
 
 Each package's `vitest.config.ts` declares the projects its files need, and every
@@ -406,6 +407,30 @@ say so in a `// WARNING:` line above the default `environment`. Only
 `cire/invites`' `ssr` project (`*.ssr.test.tsx`) runs Solid's server build on
 purpose, and `cire/waves`' `unit` project, which loads no Solid plugin, stays on
 `node`. [[#Solid component tests]] has the rest.
+
+**A test that hydrates server HTML is named `*.hydrate.test.tsx`**
+(`cire/invites` only). Use it for what an island does as it starts on the HTML
+the Worker sent, where Solid keeps the server's text and attributes rather than
+writing its own; no other project joins the two halves. The `unit-hydrate`
+project compiles for the DOM with `hydratable: true`. Its global setup,
+[`server-islands.ts`](../../cire/invites/tests/test-support/server-islands.ts),
+renders each island first, in the Vitest process, with the server compile and
+Astro's own renderer, and provides the HTML, render id and props. The test puts
+them in an `<astro-island>` and starts it with Astro's own
+`@astrojs/solid-js/client.js`.
+[`InviteHeader.hydrate.test.tsx`](../../cire/invites/tests/frames/InviteHeader.hydrate.test.tsx)
+is the worked example. Three rules:
+
+- Give the server render only what the Worker knows. A store forced on in both
+  halves makes them agree, and the test then passes with the mount gate gone.
+- Assert that the nodes found before the start are still the ones on the page.
+  Without `_$HY` ready, `hydrate()` draws the island afresh, which hides every
+  fault this tier looks for.
+- Assert attributes, text and node identity here. Hydration needs no CSS or
+  layout, so jsdom is enough; a claim about paint belongs in `browser`.
+
+`--project 'unit*'` selects it, so `bun run --cwd cire/invites test` and CI's
+"Unit tests (@cire/invites)" job run it.
 
 ### Tests that read files outside their package
 

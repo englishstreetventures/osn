@@ -1262,8 +1262,9 @@ when the listener needs fresh server data anyway; use a shared signal when the
 writer already has the answer and a re-read would only cost a request.
 `cire/invites/src/components/returning-household.ts` is the worked example
 ([[cire-invite-designs#Returning households]]). Its `.ssr` test proves the first
-rule; `tests/designs/InviteHeader.ssr.test.tsx` and the unit test's
-`createRoot` case prove the second, since no tier here hydrates.
+rule. `tests/frames/InviteHeader.hydrate.test.tsx` proves the second: it
+starts each pack's hero on the server's own HTML with the household already
+known, in the `unit-hydrate` project ([[testing-patterns#Test environments]]).
 
 ## Client caches of server rows
 
