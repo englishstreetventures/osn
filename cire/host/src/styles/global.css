@@ -360,6 +360,8 @@
     --track-item-h: 1.625rem;
     --track-px: 0.875rem;
     --track-text: 0.78rem;
+  }
+  .chrome-scope > header, .chrome-scope [data-view-bar] {
     --pill-sm-height: 2rem;
     --pill-sm-text: 0.78rem;
   }
@@ -373,12 +375,14 @@
     --track-px: 1rem;
     --track-icon: 0.9375rem;
     --track-text: 0.84rem;
-    --pill-sm-height: 2.25rem;
-    --pill-sm-text: 0.82rem;
     --rail-open: 15rem;
     --rail-text: 0.88rem;
     --rail-row-py: 0.5625rem;
     --rail-icon: 1.1875rem;
+  }
+  .chrome-scope > header, .chrome-scope [data-view-bar] {
+    --pill-sm-height: 2.25rem;
+    --pill-sm-text: 0.82rem;
   }
 }
 
@@ -390,12 +394,14 @@
     --track-px: 1.125rem;
     --track-icon: 1rem;
     --track-text: 0.9rem;
-    --pill-sm-height: 2.375rem;
-    --pill-sm-text: 0.86rem;
     --rail-open: 16rem;
     --rail-text: 0.94rem;
     --rail-row-py: 0.625rem;
     --rail-icon: 1.25rem;
+  }
+  .chrome-scope > header, .chrome-scope [data-view-bar] {
+    --pill-sm-height: 2.375rem;
+    --pill-sm-text: 0.86rem;
   }
 }
 
@@ -923,13 +929,6 @@
   @container panel (min-width: 92rem) {
     column-gap: 3rem;
     grid-template-columns: minmax(0, 1fr) 46%;
-  }
-}
-
-@utility fold-pair {
-  @container panel (min-width: 48rem) and (max-width: 56rem) {
-    column-gap: 2rem;
-    grid-template-columns: minmax(0, 1fr) calc(var(--shell-half) - 1rem);
   }
 }
 

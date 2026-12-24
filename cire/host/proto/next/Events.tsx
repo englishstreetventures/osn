@@ -176,7 +176,9 @@ export default function Events(props: { onModule: (m: Module, sub?: string) => v
         </p>
       </TopRow>
       <Show when={!pick.pane() && pick.id() === "new"}>
-        <div class={cardClass({ padding: "md" })}>{form(blank())}</div>
+        <div data-open-form class={cardClass({ padding: "md" })}>
+          {form(blank())}
+        </div>
       </Show>
 
       <Show
@@ -379,7 +381,11 @@ function EventCard(props: {
         </div>
       </div>
       <Show when={props.inline}>
-        {(inline) => <div class="border-border/60 border-t p-5">{inline()()}</div>}
+        {(inline) => (
+          <div data-open-form class="border-border/60 border-t p-5">
+            {inline()()}
+          </div>
+        )}
       </Show>
     </li>
   );
@@ -468,6 +474,11 @@ function EventForm(props: {
             />
           )}
         </Show>
+        <input
+          type="hidden"
+          value={photo() ?? ""}
+          onChange={(ev) => setPhoto(ev.currentTarget.value || null)}
+        />
         <div class="flex flex-wrap items-center gap-3">
           <FileInput
             accept="image/*"

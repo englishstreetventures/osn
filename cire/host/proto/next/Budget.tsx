@@ -337,29 +337,31 @@ export default function Budget() {
             <h3 class="text-text text-ui-md font-medium">Where it goes</h3>
           </TopRow>
           <Show when={!pick.pane() && pick.id() === "new"}>
-            <div class={`${cardClass({ padding: "md" })} mt-3`}>{addForm()}</div>
+            <div data-open-form class={`${cardClass({ padding: "md" })} mt-3`}>
+              {addForm()}
+            </div>
           </Show>
           <div class={`${LIST} mt-3 grid @min-[92rem]/panel:grid-cols-2`}>
-            <For each={halves()}>
+            <For each={halves()} keyed={false}>
               {(half) => (
                 <div class="border-border/60 @container/list min-w-0 not-first:border-t @min-[92rem]/panel:not-first:border-t-0 @min-[92rem]/panel:not-first:border-l">
-                  <For each={half}>
+                  <For each={half()} keyed={(g) => g.key}>
                     {(g) => (
                       <Ledger
-                        name={g.label}
+                        name={g().label}
                         note={
-                          g.lines.length > 1
-                            ? money(g.lines.reduce((s, l) => s + priceOf(l), 0))
+                          g().lines.length > 1
+                            ? money(g().lines.reduce((s, l) => s + priceOf(l), 0))
                             : undefined
                         }
                       >
                         <ul>
-                          <For each={g.lines}>
+                          <For each={g().lines} keyed={(l) => l.id}>
                             {(l) => {
-                              const next = () => nextPayment(l.id);
-                              const vendor = () => vendors().find((v) => v.id === l.vendorId);
+                              const next = () => nextPayment(l().id);
+                              const vendor = () => vendors().find((v) => v.id === l().vendorId);
                               const settled = () =>
-                                agreed(l) !== null && paidOn(l.id) >= priceOf(l);
+                                agreed(l()) !== null && paidOn(l().id) >= priceOf(l());
                               const meta = () =>
                                 [
                                   vendor()?.name,
@@ -373,30 +375,30 @@ export default function Budget() {
                                   .join(" · ");
                               return (
                                 <Row
-                                  id={l.id}
+                                  id={l().id}
                                   pick={pick}
-                                  title={l.name}
+                                  title={l().name}
                                   meta={meta() || undefined}
                                   end={
                                     <span class="shrink-0 text-right">
                                       <span
                                         class={[
                                           "text-ui-base block",
-                                          agreed(l) === null ? "text-text-muted" : "text-text",
+                                          agreed(l()) === null ? "text-text-muted" : "text-text",
                                         ]}
                                       >
-                                        {money(priceOf(l))}
+                                        {money(priceOf(l()))}
                                       </span>
                                       <span class="text-text-muted text-ui-sm block">
-                                        {l.actualMinor !== null
+                                        {l().actualMinor !== null
                                           ? "final"
-                                          : l.quotedMinor !== null
+                                          : l().quotedMinor !== null
                                             ? "quote"
                                             : "estimate"}
                                       </span>
                                     </span>
                                   }
-                                  detail={() => detail(() => l)}
+                                  detail={() => detail(l)}
                                 />
                               );
                             }}

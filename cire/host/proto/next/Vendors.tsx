@@ -223,7 +223,9 @@ export default function Vendors(props: { onBrowse: () => void }) {
         </p>
       </TopRow>
       <Show when={!pick.pane() && pick.id() === "new"}>
-        <div class={cardClass({ padding: "md" })}>{addForm()}</div>
+        <div data-open-form class={cardClass({ padding: "md" })}>
+          {addForm()}
+        </div>
       </Show>
 
       <Split
@@ -237,15 +239,15 @@ export default function Vendors(props: { onBrowse: () => void }) {
                   {(s) => (
                     <Ledger name={s().label}>
                       <ul>
-                        <For each={s().booked}>
+                        <For each={s().booked} keyed={(v) => v.id}>
                           {(v) => {
-                            const line = () => lines().find((l) => l.vendorId === v.id);
+                            const line = () => lines().find((l) => l.vendorId === v().id);
                             const next = () => (line() ? nextPayment(line()!.id) : undefined);
                             return (
                               <Row
-                                id={v.id}
+                                id={v().id}
                                 pick={pick}
-                                title={v.name}
+                                title={v().name}
                                 meta={
                                   line()
                                     ? `${money(paidOn(line()!.id))} of ${money(priceOf(line()!))} paid`
@@ -274,7 +276,9 @@ export default function Vendors(props: { onBrowse: () => void }) {
                                     )}
                                   </Show>
                                 }
-                                detail={() => <VendorDetail vendor={v} onDelete={() => drop(v)} />}
+                                detail={() => (
+                                  <VendorDetail vendor={v()} onDelete={() => drop(v())} />
+                                )}
                               />
                             );
                           }}
@@ -297,19 +301,19 @@ export default function Vendors(props: { onBrowse: () => void }) {
                           }
                         >
                           <ul>
-                            <For each={s().choosing}>
+                            <For each={s().choosing} keyed={(v) => v.id}>
                               {(v) => (
                                 <Row
-                                  id={v.id}
+                                  id={v().id}
                                   pick={pick}
-                                  title={v.name}
+                                  title={v().name}
                                   meta={
-                                    v.quotedMinor === null
-                                      ? statusWord(v.status)
-                                      : `Quoted ${money(v.quotedMinor)}`
+                                    v().quotedMinor === null
+                                      ? statusWord(v().status)
+                                      : `Quoted ${money(v().quotedMinor!)}`
                                   }
                                   detail={() => (
-                                    <VendorDetail vendor={v} onDelete={() => drop(v)} />
+                                    <VendorDetail vendor={v()} onDelete={() => drop(v())} />
                                   )}
                                 />
                               )}
@@ -383,7 +387,7 @@ export default function Vendors(props: { onBrowse: () => void }) {
                       </ul>
                       <Show when={!pick.pane() && s().choosing.find((v) => v.id === pick.id())}>
                         {(v) => (
-                          <div class="border-border/60 border-t px-4 py-4">
+                          <div data-open-form class="border-border/60 border-t px-4 py-4">
                             <VendorDetail vendor={v()} onDelete={() => drop(v())} />
                           </div>
                         )}

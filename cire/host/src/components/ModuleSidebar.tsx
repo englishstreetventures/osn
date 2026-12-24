@@ -1041,6 +1041,21 @@ export default function ModuleSidebar(props: {
       is ? "2.625rem" : "var(--rail-open, 14rem)",
     );
   });
+  createEffect(
+    () => [props.active, short()] as const,
+    () => {
+      requestAnimationFrame(() => {
+        const list = railEl?.querySelector<HTMLElement>(".scroll-edge-timeline");
+        const row = list?.querySelector<HTMLElement>("[aria-current=page]");
+        if (!list || !row) return;
+        const box = list.getBoundingClientRect();
+        const at = row.getBoundingClientRect();
+        if (at.top < box.top || at.bottom > box.bottom - 24) {
+          list.scrollTop += at.top - box.top - (box.height - at.height) / 2;
+        }
+      });
+    },
+  );
   let narrowProbe: HTMLElement | undefined;
   onSettled(() => {
     const el = narrowProbe;
@@ -1062,12 +1077,12 @@ export default function ModuleSidebar(props: {
       <div
         data-rail=""
         onTransitionEnd={slideEnded}
-        class={`short:sticky short:top-2 short:flex short:max-h-[calc(100svh-1rem)] short:self-start hidden shrink-0 flex-col [--rail-air:1.5rem] @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+var(--rail-air))] @2xl/shell:flex @2xl/shell:max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))] @2xl/shell:self-start ${
+        class={`short:sticky short:top-2 short:flex short:max-h-[calc(100svh-4.0625rem)] short:self-start hidden shrink-0 flex-col [--rail-air:1.5rem] @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+var(--rail-air))] @2xl/shell:flex @2xl/shell:max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))] @2xl/shell:self-start ${
           sliding() ? "transition-[width] duration-(--dur-base) ease-(--ease-in-out)" : ""
         } ${collapsed() ? "w-10.5" : "w-[var(--rail-open,13rem)] @5xl/shell:w-[var(--rail-open,14rem)]"}`}
         ref={(el) => (railEl = el)}
       >
-        <div class="border-border mb-2 shrink-0 border-b pb-2.5">
+        <div class="border-border short:hidden mb-2 shrink-0 border-b pb-2.5">
           <RailTip
             enabled={!cardOpen()}
             label={collapsed() ? "Expand sidebar" : "Collapse sidebar"}
@@ -1133,7 +1148,7 @@ export default function ModuleSidebar(props: {
                 <RailTip enabled={railTips()} label={planName()}>
                   <TooltipTrigger
                     data-rail-plan=""
-                    class={`${rowLayout} ${collapsed() ? "" : "gap-3"} text-text-muted cursor-default px-3 py-[var(--rail-row-py,0.5rem)] text-[length:var(--rail-text,var(--ui-text-sm))]`}
+                    class={`${rowLayout} ${collapsed() ? "" : "gap-3"} text-text-muted short:hidden cursor-default px-3 py-[var(--rail-row-py,0.5rem)] text-[length:var(--rail-text,var(--ui-text-sm))]`}
                     render={(attrs) => <div {...unreferenced(attrs)} />}
                   >
                     <ModuleIcon icon={Gem} class={collapsed() ? "" : "opacity-80"} />

@@ -148,7 +148,7 @@ index e8bc02ea9..259aa50fa 100644
                      <Show when={active() === "browse"}>
                        <DirectoryBrowseView weddingId={props.weddingId} canEdit={props.canEdit} />
 diff --git a/cire/host/src/components/ModuleSidebar.tsx b/cire/host/src/components/ModuleSidebar.tsx
-index 9547711ef..6a20cf1c1 100644
+index 9547711ef..a9276826e 100644
 --- a/cire/host/src/components/ModuleSidebar.tsx
 +++ b/cire/host/src/components/ModuleSidebar.tsx
 @@ -123,6 +123,9 @@ const SHEET_GROUPS: readonly NavGroup[] = RAIL_GROUPS.map((group) =>
@@ -199,49 +199,71 @@ index 9547711ef..6a20cf1c1 100644
  
    const pill = createSlidingPill(() => props.active);
    const footerPill = createSlidingPill(() => props.active);
-@@ -905,7 +919,7 @@ export default function ModuleSidebar(props: {
+@@ -905,7 +919,8 @@ export default function ModuleSidebar(props: {
          </Show>
        </>
      );
 -    const rowClass = () => `${rowBase} ${collapsed() ? "" : "gap-3"} relative px-3 py-2 text-ui-sm`;
-+    const rowClass = () => `${rowBase} ${collapsed() ? "" : "gap-3"} relative px-3 py-[var(--rail-row-py,0.5rem)] text-[length:var(--rail-text,var(--ui-text-sm))]`;
++    const rowClass = () =>
++      `${rowBase} ${collapsed() ? "" : "gap-3"} relative px-3 py-[var(--rail-row-py,0.5rem)] text-[length:var(--rail-text,var(--ui-text-sm))]`;
      return (
        <Show
          when={locked()}
-@@ -1019,6 +1033,10 @@ export default function ModuleSidebar(props: {
+@@ -1019,6 +1034,28 @@ export default function ModuleSidebar(props: {
  
    const planName = () => `${TIER_LABEL[props.tier]} plan`;
  
 +  let railEl: HTMLElement | undefined;
 +  createEffect(collapsed, (is) => {
-+    railEl?.parentElement?.style.setProperty("--rail-w", is ? "2.625rem" : "var(--rail-open, 14rem)");
++    railEl?.parentElement?.style.setProperty(
++      "--rail-w",
++      is ? "2.625rem" : "var(--rail-open, 14rem)",
++    );
 +  });
++  createEffect(
++    () => [props.active, short()] as const,
++    () => {
++      requestAnimationFrame(() => {
++        const list = railEl?.querySelector<HTMLElement>(".scroll-edge-timeline");
++        const row = list?.querySelector<HTMLElement>("[aria-current=page]");
++        if (!list || !row) return;
++        const box = list.getBoundingClientRect();
++        const at = row.getBoundingClientRect();
++        if (at.top < box.top || at.bottom > box.bottom - 24) {
++          list.scrollTop += at.top - box.top - (box.height - at.height) / 2;
++        }
++      });
++    },
++  );
    let narrowProbe: HTMLElement | undefined;
    onSettled(() => {
      const el = narrowProbe;
-@@ -1040,9 +1058,10 @@ export default function ModuleSidebar(props: {
+@@ -1040,11 +1077,12 @@ export default function ModuleSidebar(props: {
        <div
          data-rail=""
          onTransitionEnd={slideEnded}
 -        class={`hidden shrink-0 flex-col [--rail-air:1.5rem] @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+var(--rail-air))] @2xl/shell:flex @2xl/shell:max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))] @2xl/shell:self-start ${
-+        class={`short:sticky short:top-2 short:flex short:max-h-[calc(100svh-1rem)] short:self-start hidden shrink-0 flex-col [--rail-air:1.5rem] @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+var(--rail-air))] @2xl/shell:flex @2xl/shell:max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))] @2xl/shell:self-start ${
++        class={`short:sticky short:top-2 short:flex short:max-h-[calc(100svh-4.0625rem)] short:self-start hidden shrink-0 flex-col [--rail-air:1.5rem] @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+var(--rail-air))] @2xl/shell:flex @2xl/shell:max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))] @2xl/shell:self-start ${
            sliding() ? "transition-[width] duration-(--dur-base) ease-(--ease-in-out)" : ""
 -        } ${collapsed() ? "w-10.5" : "w-52 @5xl/shell:w-56"}`}
 +        } ${collapsed() ? "w-10.5" : "w-[var(--rail-open,13rem)] @5xl/shell:w-[var(--rail-open,14rem)]"}`}
 +        ref={(el) => (railEl = el)}
        >
-         <div class="border-border mb-2 shrink-0 border-b pb-2.5">
+-        <div class="border-border mb-2 shrink-0 border-b pb-2.5">
++        <div class="border-border short:hidden mb-2 shrink-0 border-b pb-2.5">
            <RailTip
-@@ -1110,7 +1129,7 @@ export default function ModuleSidebar(props: {
+             enabled={!cardOpen()}
+             label={collapsed() ? "Expand sidebar" : "Collapse sidebar"}
+@@ -1110,7 +1148,7 @@ export default function ModuleSidebar(props: {
                  <RailTip enabled={railTips()} label={planName()}>
                    <TooltipTrigger
                      data-rail-plan=""
 -                    class={`${rowLayout} ${collapsed() ? "" : "gap-3"} text-text-muted text-ui-sm cursor-default px-3 py-2`}
-+                    class={`${rowLayout} ${collapsed() ? "" : "gap-3"} text-text-muted text-[length:var(--rail-text,var(--ui-text-sm))] cursor-default px-3 py-[var(--rail-row-py,0.5rem)]`}
++                    class={`${rowLayout} ${collapsed() ? "" : "gap-3"} text-text-muted short:hidden cursor-default px-3 py-[var(--rail-row-py,0.5rem)] text-[length:var(--rail-text,var(--ui-text-sm))]`}
                      render={(attrs) => <div {...unreferenced(attrs)} />}
                    >
                      <ModuleIcon icon={Gem} class={collapsed() ? "" : "opacity-80"} />
-@@ -1153,7 +1172,7 @@ export default function ModuleSidebar(props: {
+@@ -1153,7 +1191,7 @@ export default function ModuleSidebar(props: {
        <span
          ref={narrowProbe}
          aria-hidden="true"
@@ -315,10 +337,10 @@ index c0a2e56ff..8435b44c4 100644
  
  /**
 diff --git a/cire/host/src/styles/global.css b/cire/host/src/styles/global.css
-index de9513a97..7628c56b8 100644
+index de9513a97..bf5341d65 100644
 --- a/cire/host/src/styles/global.css
 +++ b/cire/host/src/styles/global.css
-@@ -354,6 +354,55 @@
+@@ -354,6 +354,61 @@
    }
  }
  
@@ -328,6 +350,8 @@ index de9513a97..7628c56b8 100644
 +    --track-item-h: 1.625rem;
 +    --track-px: 0.875rem;
 +    --track-text: 0.78rem;
++  }
++  .chrome-scope > header, .chrome-scope [data-view-bar] {
 +    --pill-sm-height: 2rem;
 +    --pill-sm-text: 0.78rem;
 +  }
@@ -341,12 +365,14 @@ index de9513a97..7628c56b8 100644
 +    --track-px: 1rem;
 +    --track-icon: 0.9375rem;
 +    --track-text: 0.84rem;
-+    --pill-sm-height: 2.25rem;
-+    --pill-sm-text: 0.82rem;
 +    --rail-open: 15rem;
 +    --rail-text: 0.88rem;
 +    --rail-row-py: 0.5625rem;
 +    --rail-icon: 1.1875rem;
++  }
++  .chrome-scope > header, .chrome-scope [data-view-bar] {
++    --pill-sm-height: 2.25rem;
++    --pill-sm-text: 0.82rem;
 +  }
 +}
 +
@@ -358,12 +384,14 @@ index de9513a97..7628c56b8 100644
 +    --track-px: 1.125rem;
 +    --track-icon: 1rem;
 +    --track-text: 0.9rem;
-+    --pill-sm-height: 2.375rem;
-+    --pill-sm-text: 0.86rem;
 +    --rail-open: 16rem;
 +    --rail-text: 0.94rem;
 +    --rail-row-py: 0.625rem;
 +    --rail-icon: 1.25rem;
++  }
++  .chrome-scope > header, .chrome-scope [data-view-bar] {
++    --pill-sm-height: 2.375rem;
++    --pill-sm-text: 0.86rem;
 +  }
 +}
 +
@@ -374,7 +402,7 @@ index de9513a97..7628c56b8 100644
  /* ── Toast ──────────────────────────────────────────────────────────────────
   * `@shared/toast` styles itself from these names, so the toast is the portal's
   * own surface rather than a foreign white pill. Aliases onto the ramp like
-@@ -803,9 +852,110 @@
+@@ -803,9 +858,103 @@
   */
  @utility page-frame {
    width: 100%;
@@ -454,13 +482,6 @@ index de9513a97..7628c56b8 100644
 +  }
 +}
 +
-+@utility fold-pair {
-+  @container panel (min-width: 48rem) and (max-width: 56rem) {
-+    column-gap: 2rem;
-+    grid-template-columns: minmax(0, 1fr) calc(var(--shell-half) - 1rem);
-+  }
-+}
-+
 +@media (horizontal-viewport-segments: 2) {
 +  .beside-rail {
 +    --crease: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
@@ -487,7 +508,7 @@ index de9513a97..7628c56b8 100644
  }
  
  /**
-@@ -858,12 +1008,35 @@
+@@ -858,12 +1007,35 @@
    gap: 1rem;
    align-items: start;
    grid-template-columns: minmax(0, 1fr);

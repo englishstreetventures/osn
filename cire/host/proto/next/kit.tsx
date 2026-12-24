@@ -2,7 +2,7 @@ import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Reveal from "@cire/ui/reveal";
 import type { JSX } from "@solidjs/web";
-import { createSignal, flush, Show } from "solid-js";
+import { createEffect, createSignal, flush, Show, untrack } from "solid-js";
 
 import { ChevronDown } from "../../src/components/icons";
 import { createPane } from "../../src/components/ViewBar";
@@ -14,9 +14,49 @@ export interface Pick {
   close: () => void;
 }
 
+type Entry = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+
+const entries = () => [
+  ...document.querySelectorAll<Entry>(
+    "[data-open-form] :is(input:not([type=file]), select, textarea)",
+  ),
+];
+
+function carryForm(turn: () => void) {
+  const at = entries().findIndex((el) => el === document.activeElement);
+  const from = entries()[at];
+  const range =
+    from && !(from instanceof HTMLSelectElement) && from.selectionStart !== null
+      ? ([from.selectionStart, from.selectionEnd] as const)
+      : null;
+  from?.blur();
+  flush();
+  const kept = entries().map((el) => ({ kind: `${el.localName} ${el.type}`, value: el.value }));
+  turn();
+  flush();
+  const now = entries();
+  if (now.length !== kept.length) return;
+  now.forEach((el, i) => {
+    const was = kept[i]!;
+    if (`${el.localName} ${el.type}` !== was.kind || el.value === was.value) return;
+    el.value = was.value;
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  flush();
+  const to = entries()[at];
+  to?.focus();
+  if (range && to && !(to instanceof HTMLSelectElement)) to.setSelectionRange(...range);
+}
+
 export function createPick(): Pick {
+  const wide = createPane();
   const [id, setId] = createSignal<string | null>(null);
-  const pane = createPane();
+  const [pane, setPane] = createSignal(untrack(wide));
+  createEffect(wide, (next) => {
+    queueMicrotask(() => {
+      if (next !== untrack(pane)) carryForm(() => setPane(next));
+    });
+  });
   return {
     id,
     pane,
@@ -149,7 +189,9 @@ export function Row(props: {
         {props.end}
       </div>
       <Reveal when={!props.pick.pane() && on()}>
-        <div class="border-border/60 border-t px-4 py-4">{props.detail()}</div>
+        <div data-open-form class="border-border/60 border-t px-4 py-4">
+          {props.detail()}
+        </div>
       </Reveal>
     </li>
   );
@@ -192,7 +234,9 @@ export function Panel(props: {
           </Button>
         </Show>
       </div>
-      {props.children}
+      <div data-open-form={props.onClose ? "" : undefined} class="contents">
+        {props.children}
+      </div>
     </div>
   );
 }

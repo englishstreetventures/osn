@@ -78,38 +78,38 @@ export default function Checklist() {
     patchTask(t.id, { status: done ? "done" : "open" });
   };
 
-  const row = (t: Task) => (
+  const row = (t: () => Task) => (
     <Row
-      id={t.id}
+      id={t().id}
       pick={pick}
-      struck={t.status === "done"}
-      title={t.title}
+      struck={t().status === "done"}
+      title={t().title}
       lead={
         <span class="relative z-1 flex">
           <Checkbox
             box="native"
-            aria-label={`${t.title}, done`}
-            checked={t.status === "done"}
-            onChange={() => tick(t)}
+            aria-label={`${t().title}, done`}
+            checked={t().status === "done"}
+            onChange={() => tick(t())}
           />
         </span>
       }
       meta={
         <>
-          <Show when={t.dueAt} fallback="No date">
+          <Show when={t().dueAt} fallback="No date">
             {(due) => (
-              <span class={isOpen(t) && daysTo(due()) < 0 ? "text-error" : ""}>
-                {isOpen(t) && daysTo(due()) < 0
+              <span class={isOpen(t()) && daysTo(due()) < 0 ? "text-error" : ""}>
+                {isOpen(t()) && daysTo(due()) < 0
                   ? lateBy(due())
                   : when(due()).replace(/^./, (c) => c.toUpperCase())}
               </span>
             )}
           </Show>
-          <Show when={t.notes}> · {t.notes}</Show>
+          <Show when={t().notes}> · {t().notes}</Show>
         </>
       }
-      end={<Faces ids={t.assigneeHostIds} />}
-      detail={() => <TaskDetail task={t} onDelete={() => drop(t)} />}
+      end={<Faces ids={t().assigneeHostIds} />}
+      detail={() => <TaskDetail task={t()} onDelete={() => drop(t())} />}
     />
   );
   const drop = (t: Task) => {
@@ -289,7 +289,9 @@ export default function Checklist() {
         />
       </TopRow>
       <Show when={!pick.pane() && pick.id() === "new"}>
-        <div class={cardClass({ padding: "md" })}>{addForm()}</div>
+        <div data-open-form class={cardClass({ padding: "md" })}>
+          {addForm()}
+        </div>
       </Show>
 
       <Split
@@ -311,7 +313,9 @@ export default function Checklist() {
                     onToggle={() => fold(m()[0])}
                   >
                     <ul>
-                      <For each={m()[1]}>{row}</For>
+                      <For each={m()[1]} keyed={(t) => t.id}>
+                        {row}
+                      </For>
                     </ul>
                   </Fold>
                 )}
@@ -328,7 +332,9 @@ export default function Checklist() {
                   onToggle={() => fold("done")}
                 >
                   <ul>
-                    <For each={groups().done}>{row}</For>
+                    <For each={groups().done} keyed={(t) => t.id}>
+                      {row}
+                    </For>
                   </ul>
                 </Fold>
               </Show>
@@ -342,7 +348,9 @@ export default function Checklist() {
               Overdue
             </Head>
             <ul class={LATE_LIST}>
-              <For each={groups().late}>{row}</For>
+              <For each={groups().late} keyed={(t) => t.id}>
+                {row}
+              </For>
             </ul>
           </section>
         </Show>
@@ -355,7 +363,9 @@ export default function Checklist() {
             }
           >
             <ul class={LIST}>
-              <For each={groups().soon}>{row}</For>
+              <For each={groups().soon} keyed={(t) => t.id}>
+                {row}
+              </For>
             </ul>
           </Show>
         </section>
@@ -363,7 +373,9 @@ export default function Checklist() {
           <section>
             <Head end="usually done by now">No date yet</Head>
             <ul class={LIST}>
-              <For each={groups().undated}>{row}</For>
+              <For each={groups().undated} keyed={(t) => t.id}>
+                {row}
+              </For>
             </ul>
           </section>
         </Show>
