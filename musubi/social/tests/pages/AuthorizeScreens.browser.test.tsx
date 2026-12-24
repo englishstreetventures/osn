@@ -56,8 +56,16 @@ const ada = {
   avatarUrl: null,
 };
 const work = { ...ada, id: "usr_ada_work", handle: "ada_work", displayName: null };
+const studio = { ...ada, id: "usr_ada_studio", handle: "ada_studio", displayName: "Ada Studio" };
 
-function context(overrides: Record<string, unknown> = {}) {
+function context(
+  overrides: Record<string, unknown> & {
+    profiles?: readonly { id: string }[];
+    linkedProfileIds?: string[];
+  } = {},
+) {
+  const listed = overrides.profiles ?? [ada];
+  const on = overrides.linkedProfileIds ?? [];
   return {
     client: { clientId: "cli_abc", name: "Cire", logoUrl: null, firstParty: false },
     scopes: ["openid", "profile", "email"],
@@ -65,6 +73,9 @@ function context(overrides: Record<string, unknown> = {}) {
     pendingDeletion: false,
     profiles: [ada],
     linkedProfileIds: [],
+    mainProfileId: listed[0]?.id ?? null,
+    chooseProfile: listed.length > 1 && on.length !== 1,
+    readyProfileIds: on,
     ...overrides,
   };
 }
@@ -149,7 +160,7 @@ const SCREENS: Screen[] = [
   {
     name: "account",
     search: "&reason=select_account",
-    context: { profiles: [ada, work], linkedProfileIds: ["usr_ada"] },
+    context: { linkedProfileIds: ["usr_ada"] },
     raise: async () => {
       api.decline = failing;
       await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
@@ -290,9 +301,9 @@ const SPACED: Spaced[] = [
   {
     name: "account",
     search: "&reason=select_account",
-    context: { profiles: [ada, work], linkedProfileIds: ["usr_ada"] },
+    context: { linkedProfileIds: ["usr_ada"] },
     raise: "Cancel",
-    rows: 2,
+    rows: 0,
   },
   { name: "picker", search: "", context: { profiles: [ada, work] }, raise: "Cancel", rows: 2 },
   { name: "consent", search: "", context: {}, raise: "Allow", rows: 0 },
@@ -337,6 +348,54 @@ describe.each(SPACED)("/authorize's $name screen, measured", (where) => {
     await settled();
     expect(box(actionButtons()[0]!).top - box(notice).bottom).toBe(16);
   });
+});
+
+describe("/authorize's chooser for an app two of three profiles have on", () => {
+  const chosen = () => screen.getAllByRole<HTMLInputElement>("radio");
+  const rows = () => [...document.querySelectorAll<HTMLElement>("[data-profile-choice]")];
+
+  it.each([
+    [PHONE, 40],
+    [DESKTOP, 32],
+  ])(
+    "at $width px lists the two, then the third under them, its button %ipx tall",
+    async (viewport, tall) => {
+      await page.viewport(viewport.width, viewport.height);
+      api.context = context({
+        profiles: [ada, work, studio],
+        linkedProfileIds: ["usr_ada", "usr_ada_work"],
+      });
+      openAt("");
+      const add = await screen.findByRole("button", { name: "Add another profile" });
+      const shoot = async (when: string) => {
+        for (const theme of ["light", "dark"] as const) {
+          document.documentElement.classList.toggle("dark", theme === "dark");
+          await settled();
+          await page.screenshot({
+            path: `${SHOTS}/chooser-${when}-${viewport.width}-${theme}.png`,
+          });
+        }
+      };
+      await settled();
+      const last = rows().at(-1)!;
+      expect(rows()).toHaveLength(2);
+      expect(box(add).height).toBe(tall);
+      expect(box(add).top - box(last).bottom).toBe(12);
+      expect(box(add).left).toBe(box(last).left);
+      await shoot("two-on");
+
+      await userEvent.click(add);
+      await waitFor(() => expect(rows()).toHaveLength(3));
+      await settled();
+      expect(chosen().map((radio) => radio.checked)).toEqual([false, false, false]);
+      expect(document.activeElement).toBe(chosen()[2]);
+      expect(add.isConnected).toBe(false);
+      expect(rows().map((row) => box(row).height)).toEqual([58, 58, 58]);
+      expect(box(rows()[2]!).top - box(rows()[1]!).bottom).toBe(8);
+      expect(document.documentElement.scrollWidth).toBe(viewport.width);
+      await shoot("all-three");
+    },
+  );
 });
 
 describe("/authorize's sign-in screen, measured", () => {

@@ -50,6 +50,9 @@ function context(linkedProfileIds: string[]) {
     pendingDeletion: false,
     profiles: [ada, work],
     linkedProfileIds,
+    mainProfileId: ada.id,
+    chooseProfile: true,
+    readyProfileIds: linkedProfileIds,
   };
 }
 
@@ -121,9 +124,11 @@ afterEach(() => {
 });
 
 describe.each([
-  ["the account screen", "&reason=select_account", ["usr_ada"], "Signed in as", ["usr_ada"]],
-  ["the picker", "", [], "Choose a profile", []],
-])("ProfileChoice on %s", (where, search, linked, heading, start) => {
+  ["the chooser with the app on for one", "&reason=select_account", ["usr_ada"], ["usr_ada"]],
+  ["the chooser with the app off", "", [], []],
+])("ProfileChoice on %s", (where, search, linked, start) => {
+  const heading = "Choose a profile";
+
   it("is a radio per profile, checked by the choice, moved by a press anywhere in its row or an arrow key", async () => {
     contexts.current = context(linked);
     openAt(search);
@@ -158,6 +163,63 @@ describe.each([
           path: `${SHOTS}/${where.replace(/\s+/g, "-")}-${viewport.width}-${theme}.png`,
         });
       }
+    }
+  });
+});
+
+describe("the main profile's row", () => {
+  const handle = "a".repeat(30);
+  const mark = () => screen.getByText("Main profile");
+
+  function expectMarkWhole(row: HTMLElement) {
+    const words = mark();
+    expect(words.scrollWidth).toBeLessThanOrEqual(words.clientWidth);
+    expect(words.getClientRects()).toHaveLength(1);
+    expect(words.getBoundingClientRect().right).toBeLessThanOrEqual(
+      row.getBoundingClientRect().right - 1 - 12,
+    );
+    const shortened = screen.getByText(`@${handle}`);
+    expect(shortened.getBoundingClientRect().right).toBeLessThanOrEqual(
+      words.getBoundingClientRect().left - 8,
+    );
+    expect(shortened.getBoundingClientRect().width).toBeGreaterThan(36);
+    expect(document.documentElement.scrollWidth).toBe(window.innerWidth);
+  }
+
+  it("ends its radio's name with the mark, and no other row has one", async () => {
+    contexts.current = context([]);
+    openAt("");
+    expect(
+      await screen.findByRole("radio", { name: "Ada Lovelace @ada Main profile" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "@ada_work" })).toBeTruthy();
+  });
+
+  it("stands as tall as the others with a 30-character handle at 320px, there and on consent", async () => {
+    await page.viewport(320, 700);
+    contexts.current = { ...context([]), profiles: [{ ...ada, handle }, work] };
+    openAt("");
+    await screen.findByRole("heading", { name: "Choose a profile" });
+    await settled();
+    const rows = radios().map(frameOf);
+    expect(rows.map((row) => row.getBoundingClientRect().height)).toEqual([58, 58]);
+    expectMarkWhole(rows[0]!);
+    for (const theme of ["light", "dark"]) {
+      document.documentElement.classList.toggle("dark", theme === "dark");
+      await settled();
+      await page.screenshot({ path: `${SHOTS}/long-handle-chooser-320-${theme}.png` });
+    }
+
+    await userEvent.click(rows[0]!);
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    const change = await screen.findByRole("button", { name: "Change" });
+    await settled();
+    expectMarkWhole(change.parentElement!);
+    expect(mark().getBoundingClientRect().right).toBeLessThan(change.getBoundingClientRect().left);
+    for (const theme of ["light", "dark"]) {
+      document.documentElement.classList.toggle("dark", theme === "dark");
+      await settled();
+      await page.screenshot({ path: `${SHOTS}/long-handle-consent-320-${theme}.png` });
     }
   });
 });

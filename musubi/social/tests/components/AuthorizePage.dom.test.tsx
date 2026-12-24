@@ -96,7 +96,14 @@ const carol = {
   avatarUrl: null,
 };
 
-function context(overrides: Record<string, unknown> = {}) {
+function context(
+  overrides: Record<string, unknown> & {
+    profiles?: readonly { id: string }[];
+    linkedProfileIds?: string[];
+  } = {},
+) {
+  const listed = overrides.profiles ?? [alice];
+  const on = overrides.linkedProfileIds ?? [];
   return {
     client: {
       clientId: "cli_abc",
@@ -109,6 +116,9 @@ function context(overrides: Record<string, unknown> = {}) {
     pendingDeletion: false,
     profiles: [alice],
     linkedProfileIds: [],
+    mainProfileId: listed[0]?.id ?? null,
+    chooseProfile: listed.length > 1 && on.length !== 1,
+    readyProfileIds: on,
     ...overrides,
   };
 }
@@ -245,6 +255,7 @@ describe("<AuthorizePage />", () => {
         requestId: REQUEST_ID,
         profileId: "usr_1",
         approved: true,
+        consentShown: true,
       }),
     );
     await waitFor(() => expect(assign).toHaveBeenCalledWith(redirectTo));
@@ -475,6 +486,7 @@ describe("<AuthorizePage />", () => {
         requestId: REQUEST_ID,
         profileId: "usr_2",
         approved: true,
+        consentShown: true,
       }),
     );
   });
@@ -493,6 +505,7 @@ describe("<AuthorizePage />", () => {
         requestId: REQUEST_ID,
         profileId: "usr_2",
         approved: true,
+        consentShown: true,
       }),
     );
   });
@@ -504,7 +517,8 @@ describe("<AuthorizePage />", () => {
     const KNOWS_ONE =
       "Cire already knows one of these profiles. Picking a different one looks like a different person to it.";
     const KNOWS_MORE =
-      "Cire already knows more than one of these profiles, and may be able to tell they are yours. Picking one it doesn't know adds another.";
+      "Cire already knows more than one of these profiles, and may be able to tell they are yours.";
+    const ADDS_ANOTHER = "adds another";
 
     it.each([
       ["none", [], ONLY_THAT_ONE, null],
@@ -525,23 +539,10 @@ describe("<AuthorizePage />", () => {
       expect([KNOWS_ONE, KNOWS_MORE].filter((words) => text().includes(words))).toEqual(
         caption === null ? [] : [caption],
       );
+      expect(text()).not.toContain(ADDS_ANOTHER);
       expect(
         screen.getAllByRole<HTMLInputElement>("radio").filter((radio) => radio.checked),
       ).toHaveLength(linkedProfileIds.length === 1 ? 1 : 0);
-    });
-
-    it.each([
-      ["none", [], ONLY_THAT_ONE],
-      ["one", ["usr_2"], ONLY_THAT_ONE],
-      ["two", ["usr_1", "usr_2"], AS_THE_PICK],
-    ])("says it on the account screen, with %s", async (_, linkedProfileIds, lead) => {
-      mocks.getContext.mockResolvedValue(context({ profiles: [alice, bob], linkedProfileIds }));
-      renderPage(`?request=${REQUEST_ID}&reason=select_account`);
-      await screen.findByRole("heading", { name: "Signed in as" });
-
-      expect([ONLY_THAT_ONE, AS_THE_PICK].filter((words) => text().includes(words))).toEqual([
-        lead,
-      ]);
     });
   });
 
@@ -558,58 +559,6 @@ describe("<AuthorizePage />", () => {
       expect(screen.getByText("Continue")).toBeDefined();
       expect(screen.getByText("Use another account")).toBeDefined();
       expect(screen.queryByText("Allow")).toBeNull();
-    });
-
-    it("shows the account to a first-party app too, and Continue leads to consent", async () => {
-      mocks.getContext.mockResolvedValue(
-        context({
-          linkedProfileIds: ["usr_1"],
-          client: { clientId: "cli_abc", name: "Cire", logoUrl: null, firstParty: true },
-        }),
-      );
-      mocks.submitDecision.mockResolvedValue({ redirectTo: "https://app.example.com/cb" });
-
-      renderPage(SELECT);
-      fireEvent.click(await screen.findByText("Continue"));
-      expect(mocks.submitDecision).not.toHaveBeenCalled();
-
-      const allow = await screen.findByText("Allow");
-      expect(screen.getByText("Verified by Musubi")).toBeDefined();
-      expect(screen.queryByText("Third-party app")).toBeNull();
-      fireEvent.click(allow);
-      await waitFor(() =>
-        expect(mocks.submitDecision).toHaveBeenCalledWith({
-          requestId: REQUEST_ID,
-          profileId: "usr_1",
-          approved: true,
-        }),
-      );
-    });
-
-    it("lists every profile and carries the one picked through Continue", async () => {
-      mocks.getContext.mockResolvedValue(
-        context({ profiles: [alice, bob], linkedProfileIds: ["usr_1"] }),
-      );
-      mocks.submitDecision.mockResolvedValue({ redirectTo: "https://app.example.com/cb" });
-
-      renderPage(SELECT);
-      const radio = (name: RegExp) => screen.getByRole("radio", { name }) as HTMLInputElement;
-      await screen.findByText("Bob");
-      expect(radio(/Alice/).checked).toBe(true);
-      fireEvent.click(radio(/Bob/));
-      expect(radio(/Bob/).checked).toBe(true);
-      expect(radio(/Alice/).checked).toBe(false);
-      fireEvent.click(screen.getByText("Continue"));
-
-      expect(screen.queryByText("Choose a profile")).toBeNull();
-      fireEvent.click(await screen.findByText("Allow"));
-      await waitFor(() =>
-        expect(mocks.submitDecision).toHaveBeenCalledWith({
-          requestId: REQUEST_ID,
-          profileId: "usr_2",
-          approved: true,
-        }),
-      );
     });
 
     it("signs in as another account and continues as that account", async () => {
@@ -629,6 +578,7 @@ describe("<AuthorizePage />", () => {
           requestId: REQUEST_ID,
           profileId: "usr_3",
           approved: true,
+          consentShown: true,
         }),
       );
       expect(mocks.getContext).toHaveBeenCalledTimes(2);

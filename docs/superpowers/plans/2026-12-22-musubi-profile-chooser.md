@@ -225,6 +225,7 @@ Isolated tests, one per row, written and seen to fail before the code. New files
 | `login_required` on the account screen's Continue, the replay fails on the network | the account screen, its notice, Continue live |
 | `login_required` on Continue, same account signs in | the same profile and `consentShown: false` replayed once |
 | the same, another account signs in | nothing replayed, nothing ticked from before, the rest hidden again |
+| `login_required` on Continue, a sign-in, the read after it fails, Try again | the chooser afresh, no "different account" notice, nothing sent again |
 | a network failure on Continue | the notice, the choice kept, Continue live |
 | Use another account from the chooser, then Back | sign-in panel, then the chooser on fresh context |
 | Cire, `select_account` | "Signed in as", one row, no radio; Continue posts the decision |
