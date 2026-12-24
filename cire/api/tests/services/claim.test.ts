@@ -33,6 +33,7 @@ import type { Db } from "../../src/db";
 import { DbService } from "../../src/db";
 import type { TestDb } from "../../src/db/setup";
 import { createDb, seedDb } from "../../src/db/setup";
+import { CIRE_METRICS } from "../../src/metrics";
 import {
   type AccountLinkGate,
   claimService,
@@ -44,12 +45,14 @@ import { hostCodeService } from "../../src/services/host-code";
 import { type RsvpInput, rsvpService } from "../../src/services/rsvp";
 import { TestDbLayer } from "../db/test-layer";
 import {
+  beforeStatement,
   boundParameterCount,
   effWith,
   failStatements,
   recordStatements,
   setTier,
 } from "../test-helpers";
+import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { allowPlusOne, eventIdsOf, guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
@@ -531,6 +534,53 @@ describe("claimService.lookup — first-open recording", () => {
         yield* claimService.lookup("TESTONE-IVY-AA11");
         const second = yield* firstOpenedAt(db, "TESTONE-IVY-AA11");
         expect(second).toBe(first);
+      }),
+    ),
+  );
+
+  const opensCounted = Effect.promise(() =>
+    counterValue(CIRE_METRICS.inviteOpened, { result: "ok" }),
+  );
+
+  it(
+    "counts the first open once, and a second claim not at all",
+    withDb(
+      Effect.gen(function* () {
+        const counted = yield* opensCounted;
+        yield* claimService.lookup("TESTONE-IVY-AA11");
+        yield* claimService.lookup("TESTONE-IVY-AA11");
+        expect(yield* opensCounted).toBe(counted + 1);
+      }),
+    ),
+  );
+
+  it(
+    "keeps an open recorded between the read and the write, and does not count its own",
+    withDb(
+      Effect.gen(function* () {
+        const db = yield* DbService;
+        const earlier = Temporal.Instant.from("2026-02-03T04:05:06Z");
+        const counted = yield* opensCounted;
+        beforeStatement(db as TestDb, /^update "families"/i, () => {
+          db.update(families)
+            .set({ firstOpenedAt: earlier })
+            .where(eq(families.publicId, "TESTONE-IVY-AA11"))
+            .run();
+        });
+
+        yield* claimService.lookup("TESTONE-IVY-AA11");
+
+        const [row] = yield* Effect.promise(() =>
+          Promise.resolve(
+            db
+              .select({ firstOpenedAt: families.firstOpenedAt })
+              .from(families)
+              .where(eq(families.publicId, "TESTONE-IVY-AA11"))
+              .all(),
+          ),
+        );
+        expect(row).toEqual({ firstOpenedAt: earlier });
+        expect(yield* opensCounted).toBe(counted);
       }),
     ),
   );

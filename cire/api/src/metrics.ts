@@ -1977,7 +1977,7 @@ export const metricFamilyDeactivated = (
 ): void => familyDeactivated.inc({ action, result });
 
 /** Record a FIRST guest open of an invite (the best-effort claim-path write).
- *  `ok` = the timestamp was recorded; `error` = the best-effort write failed
+ *  `ok` = this claim's write recorded the timestamp; `error` = the best-effort write failed
  *  (the claim itself still succeeded). Host-preview opens are never recorded. */
 export const metricInviteOpened = (result: InviteOpenedResult): void =>
   inviteOpened.inc({ result });

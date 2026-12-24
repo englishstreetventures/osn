@@ -571,10 +571,13 @@ export const claimService = {
                   isNull(families.firstOpenedAt),
                 ),
               )
-              .run(),
+              .returning({ id: families.id })
+              .all(),
           ),
         ).pipe(
-          Effect.tap(() => Effect.sync(() => metricInviteOpened("ok"))),
+          Effect.tap((opened) =>
+            opened.length > 0 ? Effect.sync(() => metricInviteOpened("ok")) : Effect.void,
+          ),
           Effect.catch(() =>
             Effect.sync(() => metricInviteOpened("error")).pipe(
               Effect.andThen(
