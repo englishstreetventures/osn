@@ -13,10 +13,9 @@ export const DEFAULT_MARKETING_URL = "https://cireweddings.com";
  * A plain `??` is NOT enough here, and the failure is severe: `??` falls back
  * only on `undefined`, so an env var present-but-empty (`PUBLIC_MARKETING_URL=`,
  * which is exactly what copying `.env.example` to `.env` produces) survives as
- * `""`. `Astro.redirect("")` emits an empty `Location`, which resolves against
- * the request URL — so `/` redirects to `/`, forever, and the guest site's root
- * is down until someone notices. A relative or non-http(s) value loops or
- * breaks the same way.
+ * `""`. An empty `Location` resolves against the request URL — so `/` redirects
+ * to `/`, forever, and the guest site's root is down until someone notices. A
+ * relative or non-http(s) value loops or breaks the same way.
  *
  * So anything that isn't an absolute http(s) URL degrades to the production
  * apex. A misconfigured build lands somewhere sensible instead of failing.
@@ -43,6 +42,22 @@ export function resolveMarketingUrl(raw: string | undefined): string {
  * multi-tenant guest site has no one wedding to show there.
  */
 export const MARKETING_URL = resolveMarketingUrl(import.meta.env.PUBLIC_MARKETING_URL);
+
+/**
+ * The answer to the bare domain: a redirect to the marketing site that any
+ * cache, a browser's or a shared one, may keep for five minutes. A repeat visit
+ * in that time need not reach the Worker, and a changed destination reaches
+ * everyone soon after it.
+ *
+ * Built by hand, not with `Astro.redirect`: that returns a response of its own
+ * and drops any header the page set.
+ */
+export function marketingRedirect(): Response {
+  return new Response(null, {
+    status: 302,
+    headers: { Location: MARKETING_URL, "Cache-Control": "public, max-age=300" },
+  });
+}
 
 /** Discriminated result of a server-side invite fetch for a slug. */
 type InviteFetch =

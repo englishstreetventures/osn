@@ -618,13 +618,15 @@ const TONE_SURFACE = {
  * challenge). Reads the tone's own derived surface, not the page ground: a
  * card can sit on the other side of half lightness from the page. An absent or
  * unknown tone is the ground, as in `sectionToneVars`.
+ *
+ * Takes the derived token map rather than the seeds, as
+ * `paletteContrastWarnings` does: the caller already holds the one it paints.
  */
 export function toneScheme(
-  seeds: Partial<PaletteSeeds> | null | undefined,
-  preset: string | null | undefined,
+  tokens: Readonly<Record<string, string>>,
   tone: string | null | undefined,
 ): ColorScheme {
   const key = tone && isSectionTone(tone) ? tone : DEFAULT_SECTION_TONE;
-  const surface = parseColor(derivePalette(seeds, preset)[TONE_SURFACE[key]]);
+  const surface = parseColor(tokens[TONE_SURFACE[key]] ?? "");
   return surface && isDark(surface) ? "dark" : "light";
 }

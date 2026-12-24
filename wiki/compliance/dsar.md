@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # DSAR Runbook
@@ -177,6 +177,21 @@ owners, each with an `owner` seat. Two consequences:
   with each mark's wedding, which no route does, and the marks hold nothing
   else of theirs. The bucket's lifecycle rule deletes each mark 31 days after its
   last write ([[retention]]).
+- **No route finds the records of an unsubscribe, an unlink, a stopped digest
+  or a new household code for a request, in their 31 days.** Each holds ids in
+  cire's deletion-record bucket: `rsvp_digest_stopped` a host's profile id,
+  `household_code_replaced` a household's id, `household_codes_reminted` the
+  wedding's, `guest_unlinked` a guest's id and account id, `guest_unsubscribed`
+  the mailbox's hash and, when the email went to a linked account, that
+  account's id ([[data-map]], the deletion records row). An object's key holds
+  no id, but for these kinds part of it is a digest of the ids, so with the ids
+  from a person's own rows a listing shows which objects are theirs. No route
+  does that lookup; an operator who needs the objects themselves can. An access
+  answer says that these records exist, what they hold and that each goes after
+  31 days at most ([[retention]]). An erasure leaves them: they are what keeps a
+  restore from undoing the person's own choice, or bringing back a code their
+  hosts replaced
+  ([[backup-dr#Deletion records outside the databases]]).
 - **OSN account deletion reaches cire** over ARC
   (`cire/api/src/routes/internal-account-deletion.ts`,
   `cire/api/src/services/account-erasure.ts`), audience `cire-api`
@@ -217,7 +232,9 @@ owners, each with an `owner` seat. Two consequences:
     profile), first clearing `submitted_via_link` on the replies their seats
     sent; `registry_stripe_oauth_states`, `realtime_subscribe_budget` and
     the `actor:`, `asks:` and `asks-by:` rows of `owner_notice_budget`; an enquiry the person opened
-    that never reached a chat; and every column that names a profile, cleared
+    that never reached a chat, with the event details sent with it and the
+    version of the words they saw as they chose to send events' names (one that
+    did reach a chat keeps them with the wedding, as it keeps its messages); and every column that names a profile, cleared
     as the entries below say (`'deleted'` where the column cannot be NULL, or
     beside a time that stays or where NULL would say the guest or household
     wrote it), the deleter of every wedding the erasure deleted among them,

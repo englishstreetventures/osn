@@ -4,7 +4,28 @@ const esc = (s: string): string =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 const wrap = (bodyHtml: string): string =>
-  `<!doctype html><html lang="en"><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px">${bodyHtml}</body></html>`;
+  `<!doctype html><html lang="en"><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px;overflow-wrap:anywhere">${bodyHtml}</body></html>`;
+
+/**
+ * A detail the couple chose to send with an enquiry: a label and what stands
+ * under it, already worded by the caller. One they left out is not in the list.
+ */
+export interface EnquiryDetailRow {
+  readonly label: string;
+  readonly values: readonly string[];
+}
+
+const detailText = (details: readonly EnquiryDetailRow[] = []): string[] =>
+  details.length === 0
+    ? []
+    : [``, ...details.map(({ label, values }) => `${label}: ${values.join("; ")}`)];
+
+const detailHtml = (details: readonly EnquiryDetailRow[] = []): string =>
+  details.length === 0
+    ? ``
+    : `<ul>${details
+        .map(({ label, values }) => `<li>${esc(label)}: ${values.map(esc).join("; ")}</li>`)
+        .join("")}</ul>`;
 
 /** An enquiry that opens, or waits to open, as a thread in Cire. */
 export interface EnquiryNewThreadData {
@@ -12,6 +33,7 @@ export interface EnquiryNewThreadData {
   readonly vendorName: string;
   readonly weddingName: string;
   readonly message: string;
+  readonly details?: readonly EnquiryDetailRow[];
   readonly threadUrl: string;
   readonly unclaimed: boolean;
   readonly claimUrl?: string;
@@ -30,6 +52,7 @@ export interface EnquiryNewEmailOnlyData {
   readonly vendorName: string;
   readonly weddingName: string;
   readonly message: string;
+  readonly details?: readonly EnquiryDetailRow[];
   readonly coupleEmail?: string;
 }
 
@@ -55,6 +78,7 @@ function renderEnquiryNewEmailOnly(data: EnquiryNewEmailOnlyData): RenderedEmail
     `${data.weddingName} sent you an enquiry on Cire Weddings:`,
     ``,
     data.message,
+    ...detailText(data.details),
     ``,
     ...replyText,
     ``,
@@ -70,6 +94,7 @@ function renderEnquiryNewEmailOnly(data: EnquiryNewEmailOnlyData): RenderedEmail
       `<p>Hi ${esc(data.vendorName)},</p>` +
       `<p>${esc(data.weddingName)} sent you an enquiry on Cire Weddings:</p>` +
       `<blockquote>${esc(data.message)}</blockquote>` +
+      detailHtml(data.details) +
       replyHtml,
   );
   return { subject, text, html };
@@ -88,6 +113,7 @@ export function renderEnquiryNew(data: EnquiryNewData): RenderedEmail {
     `${data.weddingName} sent you an enquiry on Cire Weddings:`,
     ``,
     data.message,
+    ...detailText(data.details),
     ...claimTextBlock,
     ``,
     `— Cire Weddings`,
@@ -101,6 +127,7 @@ export function renderEnquiryNew(data: EnquiryNewData): RenderedEmail {
       `<p>Hi ${esc(data.vendorName)},</p>` +
       `<p>${esc(data.weddingName)} sent you an enquiry on Cire Weddings:</p>` +
       `<blockquote>${esc(data.message)}</blockquote>` +
+      detailHtml(data.details) +
       claimHtmlBlock,
   );
   return { subject, text, html };

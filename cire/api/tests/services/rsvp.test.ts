@@ -20,6 +20,7 @@ import {
   PLUS_ONE_RSVP_ATTESTATION,
   rsvpConsentVersionFor,
 } from "@cire/dietary";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { Cause, Effect, Exit } from "effect";
 
@@ -36,6 +37,7 @@ import type { AnswerWrites } from "../../src/services/rsvp-answers";
 import { pairKey } from "../../src/services/rsvp-changes";
 import { TestDbLayer } from "../db/test-layer";
 import { effWith, setTier } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 
@@ -159,8 +161,8 @@ describe("rsvpService.recordReply", () => {
           ),
         );
         expect(row?.version).toBe(GUEST_DIETARY_CONSENT.version);
-        expect(row?.at).toBeInstanceOf(Date);
-        expect(row!.at!.getTime()).toBeGreaterThanOrEqual(before);
+        expect(row?.at).toBeInstanceOf(Temporal.Instant);
+        expect(row!.at!.epochMilliseconds).toBeGreaterThanOrEqual(before);
       }),
     ),
   );
@@ -403,7 +405,7 @@ describe("rsvpService.submitRsvpsAndList", () => {
           );
 
         expect((yield* consentFor(HINDU_ID))?.version).toBe(GUEST_DIETARY_CONSENT.version);
-        expect((yield* consentFor(HINDU_ID))?.at).toBeInstanceOf(Date);
+        expect((yield* consentFor(HINDU_ID))?.at).toBeInstanceOf(Temporal.Instant);
         expect((yield* consentFor(RECEPTION_ID))?.at).toBeNull();
         expect((yield* consentFor(RECEPTION_ID))?.version).toBeNull();
       }),
@@ -486,8 +488,8 @@ describe("the consent record of a reply that holds answers", () => {
       kind: "text",
       scope,
       prompt: "A song?",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     } as const;
     db.insert(rsvpQuestions)
       .values([
@@ -510,7 +512,7 @@ describe("the consent record of a reply that holds answers", () => {
       questionId: "rq_consent",
       eventId: RECEPTION_ID,
       textValue: "ABBA",
-      updatedAt: now,
+      updatedAt: instantOf(now),
     };
     const hold = (at: { questionId?: string; eventId?: string } = {}) =>
       scope === "person"
@@ -563,8 +565,12 @@ describe("the consent record of a reply that holds answers", () => {
   }
 
   it("keeps the RSVP record when the same guest ticks the dietary-only copy", async () => {
-    const { bo, reply, submit, hold, recordOf } = setUp("person");
+    const { db, bo, reply, submit, hold, recordOf } = setUp("person");
     await submit(reply(bo.id, rsvpTick));
+    db.update(rsvpsTable)
+      .set({ dietaryConsentAt: Temporal.Instant.from("2026-01-02T03:04:05Z") })
+      .where(eq(rsvpsTable.guestId, bo.id))
+      .run();
     const given = recordOf(bo.id);
     hold();
     await submit(reply(bo.id, { dietary: "Halal", dietaryConsent: true }));
@@ -643,8 +649,8 @@ describe("an answer whose checks fail inside the write", () => {
     const now = new Date();
     const question = {
       weddingId: BOOTSTRAP_WEDDING_ID,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
       prompt: "?",
     };
     db.insert(rsvpQuestions)
@@ -659,7 +665,7 @@ describe("an answer whose checks fail inside the write", () => {
         questionId: "rq_meal",
         label: "Beef",
         sortOrder: 0,
-        createdAt: now,
+        createdAt: instantOf(now),
       })
       .run();
     const rev = db.select({ rev: rsvpQuestions.rev }).from(rsvpQuestions).get()!.rev;
@@ -761,9 +767,9 @@ describe("an answer whose checks fail inside the write", () => {
             guestId: boId,
             eventId: HINDU_ID,
             status: "attending",
-            dietaryConsentAt: new Date(),
+            dietaryConsentAt: instantOf(new Date()),
             dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
-            createdAt: new Date(),
+            createdAt: instantOf(new Date()),
           })
           .run(),
     },
@@ -777,7 +783,7 @@ describe("an answer whose checks fail inside the write", () => {
     },
     {
       when: "the question is retired",
-      before: (db) => db.update(rsvpQuestions).set({ retiredAt: new Date() }).run(),
+      before: (db) => db.update(rsvpQuestions).set({ retiredAt: Temporal.Now.instant() }).run(),
     },
     {
       when: "the question moved to a new rev",

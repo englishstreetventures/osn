@@ -7,6 +7,7 @@ import {
   payments,
   rsvps,
   tasks,
+  vendors,
   weddings,
 } from "@cire/db";
 import { eq } from "drizzle-orm";
@@ -22,6 +23,7 @@ import {
   planningExportService,
 } from "../../src/services/planning-export";
 import { recordStatements } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
@@ -31,7 +33,7 @@ const lines = (csv: string) => csv.split("\r\n");
 const at = (minutes: number) => new Date(Date.UTC(2026, 7, 20, 10, minutes, 0));
 
 const BUDGET_HEADER =
-  "Kind,Category,Item,Estimate,Quoted,Actual,Price Per Guest,Guests,Payment,Amount,Due,Paid At,Currency,Notes";
+  "Kind,Category,Item,Vendor,Estimate,Quoted,Actual,Price Per Guest,Guests,Payment,Amount,Due,Paid At,Currency,Notes";
 const TASKS_HEADER = "Timeframe,Task,Status,Due,Completed At,Notes";
 
 function freshDb(): TestDb {
@@ -78,8 +80,8 @@ function insertItem(db: Db, seed: ItemSeed) {
       perHeadEventIds: null,
       notes: seed.notes ?? null,
       sortOrder: seed.sortOrder,
-      createdAt: at(0),
-      updatedAt: at(0),
+      createdAt: instantOf(at(0)),
+      updatedAt: instantOf(at(0)),
     })
     .run();
 }
@@ -102,8 +104,8 @@ function insertPayment(db: Db, seed: PaymentSeed) {
       label: seed.label,
       amountMinor: seed.amountMinor,
       dueAt: seed.dueAt ?? null,
-      paidAt: seed.paidAt ?? null,
-      createdAt: seed.createdAt,
+      paidAt: seed.paidAt ? instantOf(seed.paidAt) : null,
+      createdAt: instantOf(seed.createdAt),
     })
     .run();
 }
@@ -131,8 +133,8 @@ function insertTask(db: Db, seed: TaskSeed) {
       dueAt: seed.dueAt ?? null,
       status: seed.status ?? "open",
       sortOrder: seed.sortOrder,
-      createdAt: at(0),
-      completedAt: seed.completedAt ?? null,
+      createdAt: instantOf(at(0)),
+      completedAt: seed.completedAt ? instantOf(seed.completedAt) : null,
     })
     .run();
 }
@@ -205,12 +207,63 @@ describe("planningExportService.budgetCsv", () => {
     const csv = await run(db, planningExportService.budgetCsv(BOOTSTRAP_WEDDING_ID));
     expect(lines(csv)).toEqual([
       BUDGET_HEADER,
-      "Budget line,Venue,Hall,5000.00,5500.00,5499.00,,,,,,,AUD,",
-      "Payment,Venue,Hall,,,,,,Deposit,2000.00,2026-11-01,2026-08-20T10:30:00.000Z,AUD,",
-      "Payment,Venue,Hall,,,,,,Balance,3499.00,2027-02-01,,AUD,",
-      "Budget line,Venue,Garden,,1200.50,,,,,,,,AUD,",
-      "Budget line,Catering,Caterer,9000.00,,,,,,,,,AUD,Ask about the vegan menu",
+      "Budget line,Venue,Hall,,5000.00,5500.00,5499.00,,,,,,,AUD,",
+      "Payment,Venue,Hall,,,,,,,Deposit,2000.00,2026-11-01,2026-08-20T10:30:00.000Z,AUD,",
+      "Payment,Venue,Hall,,,,,,,Balance,3499.00,2027-02-01,,AUD,",
+      "Budget line,Venue,Garden,,,1200.50,,,,,,,,AUD,",
+      "Budget line,Catering,Caterer,,9000.00,,,,,,,,,AUD,Ask about the vegan menu",
     ]);
+  });
+
+  it("names a linked line's vendor on the line and its payments, and nobody once they are gone", async () => {
+    const db = freshDb();
+    db.insert(vendors)
+      .values({
+        id: "ven_1",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        name: "=Bower",
+        category: "florals",
+        createdAt: at(0),
+        updatedAt: at(0),
+      })
+      .run();
+    insertItem(db, { id: "bit_1", category: "florals", name: "Arch", sortOrder: 0 });
+    insertPayment(db, {
+      id: "pay_1",
+      itemId: "bit_1",
+      label: "Deposit",
+      amountMinor: 100,
+      createdAt: at(0),
+    });
+    db.update(budgetItems).set({ vendorId: "ven_1" }).run();
+
+    const linked = await run(db, planningExportService.budgetCsv(BOOTSTRAP_WEDDING_ID));
+    expect(lines(linked).slice(1)).toEqual([
+      "Budget line,Florals,Arch,'=Bower,,,,,,,,,,AUD,",
+      "Payment,Florals,Arch,'=Bower,,,,,,Deposit,1.00,,,AUD,",
+    ]);
+
+    db.delete(vendors).where(eq(vendors.id, "ven_1")).run();
+    const after = await run(db, planningExportService.budgetCsv(BOOTSTRAP_WEDDING_ID));
+    expect(lines(after)[1]).toBe("Budget line,Florals,Arch,,,,,,,,,,,AUD,");
+  });
+
+  it("names no vendor of another wedding, whatever a line's link says", async () => {
+    const db = freshDb();
+    db.insert(vendors)
+      .values({
+        id: "ven_theirs",
+        weddingId: OTHER,
+        name: "Their florist",
+        category: "florals",
+        createdAt: at(0),
+        updatedAt: at(0),
+      })
+      .run();
+    insertItem(db, { id: "bit_1", category: "florals", name: "Arch", sortOrder: 0 });
+    db.update(budgetItems).set({ vendorId: "ven_theirs" }).run();
+    const csv = await run(db, planningExportService.budgetCsv(BOOTSTRAP_WEDDING_ID));
+    expect(lines(csv)[1]).toBe("Budget line,Florals,Arch,,,,,,,,,,,AUD,");
   });
 
   it("prices a per-head line on the guests expected while RSVPs are open", async () => {
@@ -224,7 +277,7 @@ describe("planningExportService.budgetCsv", () => {
     });
 
     const csv = await run(db, planningExportService.budgetCsv(BOOTSTRAP_WEDDING_ID));
-    expect(lines(csv)[1]).toBe("Budget line,Catering,Dinner,510.00,,,85.00,6,,,,,AUD,");
+    expect(lines(csv)[1]).toBe("Budget line,Catering,Dinner,,510.00,,,85.00,6,,,,,AUD,");
 
     const snapshot = await run(db, budgetService.get(BOOTSTRAP_WEDDING_ID));
     expect(snapshot.rsvpsClosed).toBe(false);
@@ -254,12 +307,12 @@ describe("planningExportService.budgetCsv", () => {
         guestId: invite!.guestId,
         eventId: invite!.eventId,
         status: "attending",
-        createdAt: at(1),
+        createdAt: instantOf(at(1)),
       })
       .run();
 
     const csv = await run(db, planningExportService.budgetCsv(BOOTSTRAP_WEDDING_ID));
-    expect(lines(csv)[1]).toBe("Budget line,Catering,Dinner,85.00,,,85.00,1,,,,,AUD,");
+    expect(lines(csv)[1]).toBe("Budget line,Catering,Dinner,,85.00,,,85.00,1,,,,,AUD,");
   });
 
   it("prints money in the wedding's currency, with that currency's decimals", async () => {
@@ -274,7 +327,7 @@ describe("planningExportService.budgetCsv", () => {
     });
 
     const csv = await run(db, planningExportService.budgetCsv(BOOTSTRAP_WEDDING_ID));
-    expect(lines(csv)[1]).toBe("Budget line,Attire,Kimono,300000,,,,,,,,,JPY,");
+    expect(lines(csv)[1]).toBe("Budget line,Attire,Kimono,,300000,,,,,,,,,JPY,");
   });
 
   it("defuses a cell a spreadsheet would read as a formula", async () => {
@@ -298,10 +351,10 @@ describe("planningExportService.budgetCsv", () => {
     const csv = await run(db, planningExportService.budgetCsv(BOOTSTRAP_WEDDING_ID));
     const [, line, payment] = lines(csv);
     expect(line).toBe(
-      `Budget line,Other,"'=HYPERLINK(""http://evil.invalid"")",,,,,,,,,,AUD,'+1 for the band`,
+      `Budget line,Other,"'=HYPERLINK(""http://evil.invalid"")",,,,,,,,,,,AUD,'+1 for the band`,
     );
     expect(payment).toBe(
-      `Payment,Other,"'=HYPERLINK(""http://evil.invalid"")",,,,,,'@SUM(A1),1.00,'-tomorrow,,AUD,`,
+      `Payment,Other,"'=HYPERLINK(""http://evil.invalid"")",,,,,,,'@SUM(A1),1.00,'-tomorrow,,AUD,`,
     );
   });
 
@@ -312,8 +365,8 @@ describe("planningExportService.budgetCsv", () => {
 
     const csv = await run(db, planningExportService.budgetCsv(BOOTSTRAP_WEDDING_ID));
     expect(lines(csv).slice(1)).toEqual([
-      "Budget line,Other,Misc,,,,,,,,,,AUD,",
-      "Budget line,fireworks,Sparklers,,,,,,,,,,AUD,",
+      "Budget line,Other,Misc,,,,,,,,,,,AUD,",
+      "Budget line,fireworks,Sparklers,,,,,,,,,,,AUD,",
     ]);
   });
 
@@ -361,8 +414,8 @@ describe("planningExportService.budgetCsv", () => {
             category: "other",
             name: `line-${String(i).padStart(4, "0")}`,
             sortOrder: i,
-            createdAt: at(0),
-            updatedAt: at(0),
+            createdAt: instantOf(at(0)),
+            updatedAt: instantOf(at(0)),
           })),
         )
         .run();
@@ -405,8 +458,8 @@ function seedBigBudget(db: TestDb, count: number) {
           category: "other",
           name: `line-${String(i).padStart(4, "0")}`,
           sortOrder: i,
-          createdAt: at(0),
-          updatedAt: at(0),
+          createdAt: instantOf(at(0)),
+          updatedAt: instantOf(at(0)),
         })),
       )
       .run();
@@ -417,7 +470,7 @@ function seedBigBudget(db: TestDb, count: number) {
           budgetItemId: `bit_${String(i).padStart(4, "0")}`,
           label: "Deposit",
           amountMinor: 100,
-          createdAt: at(1),
+          createdAt: instantOf(at(1)),
         })),
       )
       .run();
@@ -473,7 +526,7 @@ describe("the export reads", () => {
             title: `task-${String(i).padStart(4, "0")}`,
             timeframeBucket: "3m",
             sortOrder: i,
-            createdAt: at(0),
+            createdAt: instantOf(at(0)),
           })),
         )
         .run();
@@ -565,7 +618,7 @@ describe("planningExportService.tasksCsv", () => {
             title: `task-${String(i).padStart(4, "0")}`,
             timeframeBucket: "3m",
             sortOrder: i,
-            createdAt: at(0),
+            createdAt: instantOf(at(0)),
           })),
         )
         .run();
@@ -603,7 +656,7 @@ describe("planningExportService.tasksCsv", () => {
             title: `task-${String(i).padStart(4, "0")}`,
             timeframeBucket: "3m",
             sortOrder: i,
-            createdAt: at(0),
+            createdAt: instantOf(at(0)),
           })),
         )
         .run();

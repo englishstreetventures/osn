@@ -17,13 +17,7 @@ import {
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
-import {
-  type BudgetSnapshot,
-  budgetAccessor,
-  ensureBudgetLoaded,
-  spentSoFar,
-  upcomingPayments,
-} from "../lib/budget-store";
+import { budgetAccessor, ensureBudget, spentSoFar, upcomingPayments } from "../lib/budget-store";
 import type { Module } from "../lib/dashboard-route";
 import { createDayClock } from "../lib/day-clock";
 import { countdownWords } from "../lib/event-day";
@@ -502,6 +496,8 @@ export default function Overview(props: OverviewProps) {
     return (await res.json()) as T;
   };
 
+  const [budgetFailed, setBudgetFailed] = createSignal(false);
+
   const loads = (async () => {
     const results = await Promise.allSettled([
       ensureRsvpChangesLoaded(props.weddingId, async () => {
@@ -516,16 +512,9 @@ export default function Overview(props: OverviewProps) {
       checklistLocked() ? Promise.resolve() : ensureTasks(props.weddingId, authFetch),
       budgetLocked()
         ? Promise.resolve()
-        : ensureBudgetLoaded(props.weddingId, async () => {
-            const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/budget")));
-            if (res.status === 401) {
-              redirectToLogin();
-              return { items: [], payments: [], budgetTotalMinor: null, currency: "AUD" };
-            }
-            if (!res.ok) {
-              return { items: [], payments: [], budgetTotalMinor: null, currency: "AUD" };
-            }
-            return (await res.json()) as BudgetSnapshot;
+        : ensureBudget(props.weddingId, authFetch).catch((err: unknown) => {
+            setBudgetFailed(true);
+            throw err;
           }),
       vendorsLocked() ? Promise.resolve() : ensureVendors(props.weddingId, authFetch),
     ]);
@@ -708,7 +697,13 @@ export default function Overview(props: OverviewProps) {
                     <Eyebrow>Budget</Eyebrow>
                     <Show
                       when={spentSoFarMemo() !== null}
-                      fallback={<p class="text-text-muted text-ui-sm">Loading your budget…</p>}
+                      fallback={
+                        <p class="text-text-muted text-ui-sm">
+                          {budgetFailed()
+                            ? "Couldn't load your budget. Open it to try again."
+                            : "Loading your budget…"}
+                        </p>
+                      }
                     >
                       <Show
                         when={

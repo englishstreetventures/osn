@@ -42,6 +42,8 @@ export function cireStryker(configDir) {
         "**/*.key",
       ],
       incrementalFile: `${pkg}/reports/mutation/stryker-incremental.json`,
+      concurrency: 4,
+      timeoutMS: 30_000,
       reporters: ["clear-text", "progress", "html"],
       htmlReporter: { fileName: `${pkg}/reports/mutation/mutation.html` },
     },

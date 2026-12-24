@@ -80,10 +80,10 @@ const PILL =
   "font-body border-ui-hairline text-ui-ink text-ui-sm relative flex shrink-0 cursor-pointer snap-start items-center gap-2 rounded-full border px-3 py-1.5 whitespace-nowrap select-none " +
   "transition-[color,background-color,border-color,box-shadow] duration-(--dur-fast,100ms) ease-[var(--ease-out,var(--ui-ease-out))] " +
   "has-[:checked]:duration-(--dur-base,150ms) has-[:checked]:ease-[var(--ease-in-out,var(--ui-ease-in-out))] " +
-  "has-[:checked]:border-ui-accent has-[:checked]:text-ui-accent-ink has-[:checked]:ring-2 has-[:checked]:ring-ui-accent/60 " +
-  "not-has-[:checked]:not-has-[:disabled]:hover:border-[color:color-mix(in_oklab,var(--ui-hairline),var(--ui-accent))] " +
+  "has-[:checked]:border-ui-accent-mark has-[:checked]:text-ui-accent-ink has-[:checked]:ring-2 has-[:checked]:ring-ui-accent-mark/60 " +
+  "not-has-[:checked]:not-has-[:disabled]:hover:border-[color:color-mix(in_oklab,var(--ui-hairline),var(--ui-accent-mark,var(--ui-accent)))] " +
   "not-has-[:checked]:not-has-[:disabled]:hover:text-[color:color-mix(in_oklab,var(--ui-ink),var(--ui-accent-ink))] " +
-  "not-has-[:checked]:not-has-[:disabled]:hover:ring-1 not-has-[:checked]:not-has-[:disabled]:hover:ring-ui-accent/30 " +
+  "not-has-[:checked]:not-has-[:disabled]:hover:ring-1 not-has-[:checked]:not-has-[:disabled]:hover:ring-ui-accent-mark/30 " +
   "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ui-focus " +
   "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50";
 
@@ -106,7 +106,7 @@ function PresetCheckbox(props: {
           props.onChange(next);
         }}
       />
-      <span aria-hidden="true" class="text-ui-accent text-ui-xs leading-none">
+      <span aria-hidden="true" class="text-ui-accent-mark text-ui-xs leading-none">
         {props.checked ? "✓" : "+"}
       </span>
       {presetLabel(props.preset)}

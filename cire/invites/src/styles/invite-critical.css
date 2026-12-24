@@ -19,6 +19,8 @@
 /* `Z_CLASS.EDGE` and `Z_CLASS.HERO_CUE` (`lib/z-index.ts`). */
 @source inline("z-30");
 @source inline("z-31");
+/* `heroImgRevealClass` in `image-crop.ts` is the gift page's; no hero draws it. */
+@source not inline("md:opacity-100");
 /* Words in those files' comments and props that Tailwind reads as classes. The
    first screen draws none of them; take one out of this list to use it. */
 @source not inline("{visible,fixed,inline,table,outline,blur,backdrop-filter}");

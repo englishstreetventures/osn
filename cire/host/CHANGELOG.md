@@ -1,5 +1,131 @@
 # @cire/host
 
+## 0.87.0
+
+### Minor Changes
+
+- 59e9ab9: Every Cire site shows the whole monogram, crest and all, in the browser tab, and the host and vendor portals have a favicon for the first time. `bun run --cwd cire/invites favicon` writes all four `favicon.svg` files from `@cire/ui/brand/monogram.svg`, and each portal's is cached for a day. `@cire/ui/brand/monogram-small.svg` is gone.
+
+### Patch Changes
+
+- 04895de: Seating: a household or guest picked before the floor plan has finished loading stays picked when the plan appears. A change of plan or event still drops the pick.
+- Updated dependencies [59e9ab9]
+  - @cire/ui@0.13.0
+
+## 0.86.0
+
+### Minor Changes
+
+- ddb81e3: The host and vendor portals' light mode takes a pale, soft gold, champagne, for filled buttons, reply marks and progress bars. Dark mode does not change.
+
+  The token contract gains `--ui-accent-mark`: the accent drawn as an edge or a glyph that says something by itself. It owes 3:1 and falls back to `--ui-accent`. `@shared/ui`'s switch, radio, checkbox and focused field, and `@cire/ui`'s `choice` button and dietary pills, draw with it. The portals map it to a deeper gold, `--gold-mark`, which also draws the open module's icon and bar, chosen cards, today in the date picker and a drop target.
+
+  `cssBlockBody` in `@cire/theme` reads the block a selector names when the selector carries its own brace, so both portals' dark contrast tests measure the dark palette.
+
+### Patch Changes
+
+- Updated dependencies [ddb81e3]
+  - @shared/design-tokens@0.14.0
+  - @cire/ui@0.12.1
+  - @cire/theme@0.3.18
+  - @shared/ui@0.31.4
+
+## 0.85.1
+
+### Patch Changes
+
+- ea5c70c: An enquiry or an add from Browse to a vendor the couple has just deleted waits for the delete to finish, so the vendor and the enquiry both stay. Before, the delete could take the enquiry with it after the portal had said "Enquiry sent".
+
+  After an enquiry, Browse shows its vendor as added, and the count of vendors to book in the side rail includes them at once. An enquiry sent while the Enquiries list is still loading is in it.
+
+## 0.85.0
+
+### Minor Changes
+
+- cd7c0ab: A budget line can be linked to one of the wedding's vendors. My vendors shows each vendor's lines with the Budget's own quote, actual and payments, and the Budget names each line's vendor. A line can be linked or unlinked from either side, and My vendors or an enquiry can add one. Deleting the vendor leaves the line and its payments.
+
+  Adding a vendor to the budget makes one line however often it is pressed, from an enquiry or from My vendors. A further line needs its own name and starts with no quote. When an unlinked line in the vendor's category is already there, the portal asks whether it is theirs before it makes another.
+
+  When a vendor's quote and their line's differ, both are shown, and the line takes the vendor's only when the couple press the button that says so.
+
+  Marking a vendor as Booked offers the starter checklist's booking tasks that are still open, none of them ticked.
+
+  The owner's budget download has a Vendor column.
+
+## 0.84.0
+
+### Minor Changes
+
+- c2b3ae5: A couple can send a vendor the facts they need with an enquiry: the dates of any of their events, the events' names, the area and a guest number. Nothing is chosen for them, and the composer shows exactly what the vendor will get before Send. The vendor reads it in the inbox row, on the enquiry and in the enquiry email, as it was when it was sent; a detail left out is not mentioned. The portal never adds an event's venue, address or map link, and stops one typed as the area. A send that finds a co-host has already written to that vendor now says so. The enquiry records which wording the couple saw when they chose to send an event's name. Both privacy notices say what an enquiry sends.
+
+### Patch Changes
+
+- Updated dependencies [c2b3ae5]
+  - @cire/dietary@0.3.0
+  - @cire/ui@0.12.0
+  - @shared/realtime@0.3.12
+
+## 0.83.0
+
+### Minor Changes
+
+- 728fc47: Cire's starter checklist leads with the tasks a late couple may have missed.
+
+  When a wedding is close enough that the usual date of some starter tasks has passed, the dialog lists those tasks first, under "Check these first". None is ticked. One the couple ticks is added with no due date, so it never shows as overdue, and moving the wedding later or earlier never gives it one.
+
+  For API callers: `POST …/tasks/templates/:templateId` takes an optional `undated`, keys to add with no due date, beside `items`. A key in both is added once, with none. A body without it works as before.
+
+## 0.82.3
+
+### Patch Changes
+
+- Updated dependencies [ac4c88f]
+  - @cire/theme@0.3.17
+
+## 0.82.2
+
+### Patch Changes
+
+- 60a6e09: The claim response's RSVP summary declares its dietary presets as the same closed list the RSVP schemas use.
+
+  The three suites that drive the dietary picker share one viewport stub.
+
+  The invite builder's first read and crop save send the organiser to sign in when the session has ended, as its other saves do.
+
+- Updated dependencies [60a6e09]
+  - @cire/ui@0.11.8
+
+## 0.82.1
+
+### Patch Changes
+
+- 77595bc: "Email me a daily summary" on the Overview is a switch, not a checkbox: it saves as you press it, and it keeps keyboard focus while it saves. The pages behind the email's stop link say "turn on" and "turn off" to match.
+- d5ea041: A household code an owner replaced stays replaced after a restore of the database. `families.code_changed_at` holds when a code was last replaced; a new code for one household, and a re-mint, each leave a record outside the database once written, or when the write failed. The replay after a restore gives a household whose restored code is older than its record a new code, shown as not yet sent, and moves the wedding to the re-mint's style. One profile can give households new codes 10 times a minute in each Worker instance. A sign-in, a "sent" mark, an "opened" mark and a new code each take effect only on the code they were made for, and the later of two re-mints decides every household's code and the wedding's style. Copying a household's message in the portal says so when that household has a new code, and shows the new one. Removes the unused script that re-minted legacy codes. The database refuses a code style or a household kind outside the values cire writes.
+- Updated dependencies [d5ea041]
+- Updated dependencies [53e845b]
+- Updated dependencies [9e04756]
+- Updated dependencies [9e04756]
+- Updated dependencies [53e845b]
+- Updated dependencies [d5ea041]
+  - @cire/ui@0.11.7
+  - @shared/db-utils@0.16.3
+
+## 0.82.0
+
+### Minor Changes
+
+- 9acb191: An owner or editor can change a vendor's name, category, contact, email, phone, quote and notes from its row, and a checklist task's title and due date from the task's title. Only what changed is sent, so a new title leaves a starter task's date following the wedding's month and events. The form for adding a vendor takes a phone number and notes, and a vendor's notes show on its row.
+
+  Deleting a vendor can be undone for five seconds. The toast says that any enquiry goes with the vendor, and Undo brings back both.
+
+  Signing out sends any delete still waiting on its undo toast before the session ends, on every list that offers Undo. A page closed in the meantime signs out as it goes, and the sign-out request outlives the page. A delete the server refuses says so in a toast when the couple have moved to another screen, and a row someone else has already deleted counts as deleted. Changes to one vendor or one task reach the server one at a time, in the order they were made. The vendors' privacy notice lists the notes a couple write about a vendor.
+
+### Patch Changes
+
+- Updated dependencies [9acb191]
+  - @shared/rp-auth@0.3.5
+  - @cire/ui@0.11.6
+
 ## 0.81.5
 
 ### Patch Changes

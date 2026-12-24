@@ -19,6 +19,7 @@ import {
   vendorGate,
   type VendorGateAnswer,
 } from "./enquiries";
+import { type DetailColumns, storedDetails } from "./enquiry-details";
 import type { ZapChatClient } from "./zap-bridge";
 
 class ClaimReviewSweepError extends Data.TaggedError("ClaimReviewSweepError")<{
@@ -54,7 +55,7 @@ export interface ClaimReviewSweepOptions {
   emailOnly?: EmailOnlyDelivery;
 }
 
-interface DueEnquiry {
+interface DueEnquiry extends DetailColumns {
   id: string;
   createdBy: string;
   pendingBody: string | null;
@@ -81,6 +82,9 @@ const dueColumns = {
   vendorName: directoryVendors.name,
   vendorEmail: directoryVendors.email,
   weddingName: weddings.displayName,
+  sharedEvents: vendorEnquiries.sharedEvents,
+  sharedArea: vendorEnquiries.sharedArea,
+  sharedGuestCount: vendorEnquiries.sharedGuestCount,
 };
 
 const liveWedding = and(eq(weddings.id, vendorEnquiries.weddingId), weddingIsLive);
@@ -250,6 +254,7 @@ const sendAsEmail = (
                     vendorName: s.row.vendorName,
                     weddingName: s.row.weddingName,
                     message: s.message,
+                    details: storedDetails(s.row),
                     coupleEmail: s.coupleEmail,
                   }),
                 )

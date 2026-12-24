@@ -90,7 +90,7 @@ const PILL =
 const PILL_INK = "border-border-strong text-text";
 const PILL_INK_REMOVED = "border-warn/60 text-warn";
 const PILL_CONTROL =
-  "hover:border-gold data-[open]:border-gold transition-ui-colors duration-(--dur-fast) ease-(--ease-out) disabled:opacity-40";
+  "hover:border-gold-mark data-[open]:border-gold-mark transition-ui-colors duration-(--dur-fast) ease-(--ease-out) disabled:opacity-40";
 
 function TimeHeading(props: SafeProps<"h2">) {
   return (

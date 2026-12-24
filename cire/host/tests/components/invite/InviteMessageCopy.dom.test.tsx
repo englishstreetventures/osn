@@ -29,6 +29,7 @@ import {
   householdsAccessor,
   invalidateHouseholds,
 } from "../../../src/lib/households-store";
+import { CODE_CHANGED_MESSAGE } from "../../../src/lib/mark-shared";
 import {
   authFetchMock,
   redirectSpy,
@@ -77,6 +78,11 @@ const HOUSEHOLDS = [
 
 const HOUSEHOLDS_URL = "https://api.test/api/organiser/weddings/wed_1/households";
 const MARK_URL = "https://api.test/api/organiser/weddings/wed_1/families/fam_a/mark-shared";
+const MARK = {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ publicId: "SHARMA-KITE-77Q2" }),
+};
 
 function withClipboard() {
   writeText.mockResolvedValue(undefined);
@@ -194,7 +200,7 @@ describe("InviteMessageCopy", () => {
     await waitFor(() =>
       expect(toastSuccess).toHaveBeenCalledWith("Copied Sharma's invite message"),
     );
-    await waitFor(() => expect(authFetchMock).toHaveBeenCalledWith(MARK_URL, { method: "POST" }));
+    await waitFor(() => expect(authFetchMock).toHaveBeenCalledWith(MARK_URL, MARK));
     await waitFor(() => expect(optionLabels()[1]).toBe("Sharma · SHARMA-KITE-77Q2 · sent"));
     expect(picker().value).toBe("fam_a");
     expect(picker().selectedOptions[0]!.textContent).toBe("Sharma · SHARMA-KITE-77Q2 · sent");
@@ -212,7 +218,7 @@ describe("InviteMessageCopy", () => {
       refuse();
       fireEvent.click(copyButton());
 
-      await waitFor(() => expect(authFetchMock).toHaveBeenCalledWith(MARK_URL, { method: "POST" }));
+      await waitFor(() => expect(authFetchMock).toHaveBeenCalledWith(MARK_URL, MARK));
       await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
       expect(optionLabels()[1]).toBe("Sharma · SHARMA-KITE-77Q2");
       expect(toastError).not.toHaveBeenCalled();
@@ -220,6 +226,27 @@ describe("InviteMessageCopy", () => {
       resetOrganiserMocks();
       __resetHouseholdsCache();
     }
+  });
+
+  it("says so and lists the new code when the copied one has been replaced", async () => {
+    withClipboard();
+    mount();
+    await loaded();
+    fireEvent.change(picker(), { target: { value: "fam_a" } });
+    authFetchMock.mockResolvedValueOnce(json({ error: "code_changed" }, 409));
+    authFetchMock.mockResolvedValueOnce(
+      json(
+        HOUSEHOLDS.map((row) =>
+          row.familyId === "fam_a" ? Object.assign({}, row, { publicId: "SHARMA-NEW-1111" }) : row,
+        ),
+      ),
+    );
+    fireEvent.click(copyButton());
+
+    await waitFor(() => expect(optionLabels()[1]).toBe("Sharma · SHARMA-NEW-1111"));
+    expect(toastError).toHaveBeenCalledWith(CODE_CHANGED_MESSAGE);
+    expect(picker().value).toBe("fam_a");
+    expect(preview()).toContain("SHARMA-NEW-1111");
   });
 
   it("for a viewer, copies the message but marks nothing, since only an owner or editor may", async () => {
@@ -295,6 +322,27 @@ describe("InviteMessageCopy", () => {
     ));
     return setCodesRevision;
   }
+
+  it("does not call a household's new code sent because its old one was", async () => {
+    withClipboard();
+    authFetchMock.mockResolvedValueOnce(json(HOUSEHOLDS));
+    const setCodesRevision = mountAtRevision(1);
+    await loaded();
+    fireEvent.change(picker(), { target: { value: "fam_a" } });
+    authFetchMock.mockResolvedValueOnce(json({ familyId: "fam_a", codeSharedAt: 5 }));
+    fireEvent.click(copyButton());
+    await waitFor(() => expect(optionLabels()[1]).toBe("Sharma · SHARMA-KITE-77Q2 · sent"));
+
+    authFetchMock.mockResolvedValueOnce(
+      json(
+        HOUSEHOLDS.map((row) =>
+          row.familyId === "fam_a" ? Object.assign({}, row, { publicId: "SHARMA-NEW-1111" }) : row,
+        ),
+      ),
+    );
+    setCodesRevision(2);
+    await waitFor(() => expect(optionLabels()[1]).toBe("Sharma · SHARMA-NEW-1111"));
+  });
 
   it("reads the households once more when a read is replaced while out, and lists them", async () => {
     let answerFirst!: (res: Response) => void;

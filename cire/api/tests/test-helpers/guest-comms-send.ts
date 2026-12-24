@@ -26,6 +26,7 @@ const OPTIONS = {
     keys: guestLinkKeysFor("guest-link-secret-for-tests-0123456789")!,
     privacyNoticeUrl: "https://invite.example.test/privacy",
   },
+  restoreStop: { bucket: undefined, deployed: false },
 };
 
 /**

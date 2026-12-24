@@ -1,6 +1,6 @@
 {
   "name": "@cire/vendor",
-  "version": "0.7.2",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@astrojs/solid-js": "8.0.0",
+    "@cire/dietary": "workspace:*",
     "@cire/theme": "workspace:*",
     "@cire/ui": "workspace:*",
     "@shared/design-tokens": "workspace:*",

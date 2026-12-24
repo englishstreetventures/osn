@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[testing-patterns]]"
   - "[[monorepo-structure]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # Dates and times
@@ -106,13 +106,20 @@ An event's start and end, a task's time and an RSVP deadline are stored as text:
 
 **Check a zone name with `canonicalTimeZone`** (in [rsvp-deadline.ts](../../cire/api/src/lib/rsvp-deadline.ts)), or `isKnownTimeZone` where one is checked per row, never with `Intl` alone. A name must resolve in both `Intl` and `Temporal`, and workerd's two lists differ. Bun's `Intl` refuses the names workerd's `Temporal` refuses, so only a test in `cire/api/tests/workerd/` sees the difference.
 
-**A time column is an `instant`** in the registry, gift, payout, upgrade and unlock code tables: `registry_settings`, `registry_stripe_oauth_states`, `registry_retired_accounts`, `registry_items`, `registry_claims`, `registry_contributions`, `wedding_upgrade_purchases`, `platform_sales`, `platform_refunds`, `wedding_entitlements`, `unlock_codes` and `unlock_code_redemptions`. The type is a `customType` in [cire/db/src/instant.ts](../../cire/db/src/instant.ts) that holds an `Instant` and stores whole epoch **seconds**, floored, as `integer(…, { mode: "timestamp" })` does, so a column moves to it with no migration.
+**A time column is an `instant`** in these tables:
+
+- **Registry, gifts, payouts, upgrades and unlock codes:** `registry_settings`, `registry_stripe_oauth_states`, `registry_retired_accounts`, `registry_items`, `registry_claims`, `registry_contributions`, `wedding_upgrade_purchases`, `platform_sales`, `platform_refunds`, `wedding_entitlements`, `unlock_codes` and `unlock_code_redemptions`.
+- **Seating, RSVPs, questions, tasks, budget and FAQs:** `seating_plans`, `seating_tables`, `seating_assignments`, `seating_features`, `rsvps`, `rsvp_changes`, `host_rsvp_notices`, `rsvp_questions`, `rsvp_question_options`, `rsvp_answers`, `rsvp_household_answers`, `wedding_faqs`, `tasks`, `task_assignees`, `task_template_dismissals`, `budget_items` and `payments`.
+
+The type is a `customType` in [cire/db/src/instant.ts](../../cire/db/src/instant.ts) that holds an `Instant` and stores whole epoch **seconds**, floored, as `integer(…, { mode: "timestamp" })` does, so a column moves to it with no migration.
 
 - **It reads what that mode reads.** `codec: "integer:timestamp"` keeps drizzle's own decoding of a stored time, date text and a fraction included, and the column turns the `Date` it hands over into an `Instant`. Billing's `codec: "integer"` runs `Number()` first and would lose date text.
 - **A stored value that is no moment reads as the epoch, never `null`**, since `null` has a meaning in many of these columns (an unlock code that never expires, a note not hidden). One bad row does not fail the gift export.
 - **Raw `sql` binds `toEpochSeconds(at)`**, from `@cire/db/instant`: a value in a fragment bypasses the column. `lt`, `gte`, `.set()`, `.values()` and `bound(value, column)` go through it and take the `Instant`.
 - **Seconds from outside go through `epochSecondsToInstant`**, such as a Stripe event's `created`: a number that is no moment is the epoch, where `Temporal.Instant.fromEpochMilliseconds` throws and Stripe retries the 500.
 - **A value read back has lost its fraction.** `createItem` answers from the row it built, with milliseconds; the next read of that item has whole seconds.
+- **No bare `Instant` goes into a response or a CSV.** `Instant.toJSON` drops a `.000` that a `Date` prints. Send `epochMilliseconds`, or text from `epochMillisecondsToIso` in `@shared/temporal/iso`, as the RSVP feed's `at` does.
+- **Compare times in a test with `toEqual`.** `toMatchObject` treats any two Instants as equal, as it does any two `Date`s.
 - **A test whose clock is still a `Date`** passes it to one of these columns through `instantOf` in `cire/api/tests/test-helpers/instant.ts`. A helper that casts its rows (`as never`) hides a `Date` from the type check; the write then throws, since `toEpochSeconds` refuses what is no Instant.
 
 Every other table still holds a `Date`, and so do the services and routes that read them; `oxlintrc.json` lists those paths ([[#Lint]]).
@@ -280,7 +287,7 @@ _Measured 2026-12-18 — Playwright 1.64.1 and Chromium 156.0.8078.4: `page.cloc
 
 **In the E2E suite's servers.** `tools/e2e/src/clock.mjs` shifts `Temporal.Now` beside `Date` in Bun, whose `Temporal` is native: it replaces `Now.instant`, `zonedDateTimeISO`, `plainDateISO`, `plainDateTimeISO` and `plainTimeISO` in place with ones read off the shifted `Date.now()`, and leaves `timeZoneId` and the classes alone. Node 24 has no `Temporal`, and the polyfill reads `Date.now()` on every call, so it follows the shifted `Date` with no help. The launcher checks both runtimes before a run ([[testing-patterns#What one run does]]).
 
-**A sandboxed run may not be on Bun.** Claude Code's macOS sandbox hides Bun's `node` shim, so Vitest falls back to Node 24, which has no `Temporal`. The suites that run each case on native Temporal and on the polyfill then fail with "this runtime has no Temporal of its own". Run them outside the sandbox; a pass on the polyfill alone says nothing about the native half.
+**A sandboxed run may not be on Bun.** In Claude Code's macOS sandbox, `bunx --bun vitest` falls back to Node 24, which has no `Temporal`. The suites that run each case on native Temporal and on the polyfill then fail with "this runtime has no Temporal of its own". Run them with `bun --bun node_modules/.bin/vitest run` from the package's folder, which stays on Bun ([[agent-tooling#The sandbox]]); a pass on the polyfill alone says nothing about the native half.
 
 ## Comparing Instants in a test
 

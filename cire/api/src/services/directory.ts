@@ -48,11 +48,13 @@ export interface DirectoryVendorRow {
   listed: string;
 }
 
-/** A live listing as the enquiry composer's read uses it. */
-export interface LiveListingReach {
+/** A listing as the enquiry composer's read uses it, live or not. */
+export interface ListingReach {
   id: string;
   ownerOrgId: string | null;
+  claimedByProfileId: string | null;
   email: string | null;
+  listed: string;
 }
 
 export interface ListingDto {
@@ -850,7 +852,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
       }).pipe(Effect.withSpan("cire.directory.getLiveListingById"));
     },
 
-    getLiveListingReach(id: string): Effect.Effect<LiveListingReach | null, never, DbService> {
+    getListingReach(id: string): Effect.Effect<ListingReach | null, never, DbService> {
       return Effect.gen(function* () {
         const db = yield* DbService;
         const [row] = yield* dbQuery(() =>
@@ -858,14 +860,16 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
             .select({
               id: directoryVendors.id,
               ownerOrgId: directoryVendors.ownerOrgId,
+              claimedByProfileId: directoryVendors.claimedByProfileId,
               email: directoryVendors.email,
+              listed: directoryVendors.listed,
             })
             .from(directoryVendors)
-            .where(and(eq(directoryVendors.id, id), eq(directoryVendors.listed, "live")))
+            .where(eq(directoryVendors.id, id))
             .all(),
         );
         return row ?? null;
-      }).pipe(Effect.withSpan("cire.directory.getLiveListingReach"));
+      }).pipe(Effect.withSpan("cire.directory.getListingReach"));
     },
   };
 }

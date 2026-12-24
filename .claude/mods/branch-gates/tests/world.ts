@@ -3,6 +3,7 @@ import { mock } from "claude-code/testing";
 import type { MockClock } from "claude-code/testing";
 
 export const ROOT = "/repo";
+export const CLONE = "/clone.git";
 export const OSN_REMOTE = "https://github.com/englishstreetventures/osn.git";
 export const SCRIPT_TEXT = "# the mods' own copy of changeset-required.sh";
 export const DIFF = "osn/api/src/a.ts\nosn/api/src/b.ts";
@@ -65,6 +66,7 @@ export const BAND = {
   component: "AbovePrompt",
   props: {
     hasSurvey: false,
+    isCollapsed: false,
     isWorking: false,
     maxRows: 4,
     bodyColumns: 80,
@@ -86,6 +88,7 @@ export const gitTable = () =>
   new Map([
     ["rev-parse --show-toplevel", ROOT],
     ["config --get remote.origin.url", OSN_REMOTE],
+    ["rev-parse --path-format=absolute --git-common-dir", CLONE],
     ["rev-parse HEAD --abbrev-ref HEAD", `${HEAD}\nfeat/example`],
     ["rev-list --count refs/remotes/origin/main..HEAD", "4"],
     ["diff --name-only refs/remotes/origin/main...HEAD", DIFF],
@@ -192,6 +195,9 @@ export type Fake = {
   registered: string[];
   opened: string[];
   cwd: string;
+  sessionRoot: string;
+  elsewhere: Map<string, Map<string, string>>;
+  worktrees: string[];
 };
 
 const reply = ({ exitCode, stdout = "", stderr = "" }: Reply) => ({
@@ -206,7 +212,11 @@ const defaultAnswer = (spawn: Spawn, fake: Fake, setup: Setup): Reply => {
   const joined = args.join(" ");
 
   if (cmd === "git") {
-    const out = isInRoot(spawn.cwd) ? fake.git.get(joined) : undefined;
+    if (spawn.cwd === CLONE && joined === "worktree list --porcelain") {
+      return { exitCode: 0, stdout: fake.worktrees.map((at) => `worktree ${at}\n`).join("\n") };
+    }
+    const table = isInRoot(spawn.cwd) ? fake.git : fake.elsewhere.get(spawn.cwd ?? "");
+    const out = table?.get(joined);
     return out === undefined
       ? { exitCode: 128, stderr: "fatal: not here" }
       : { exitCode: 0, stdout: `${out}\n` };
@@ -239,12 +249,15 @@ export const world = (on: On, setup: Setup = {}): Fake => {
     registered: [],
     opened: [],
     cwd: ROOT,
+    sessionRoot: ROOT,
+    elsewhere: new Map(),
+    worktrees: [ROOT],
   };
   const plan = setup.plan === undefined ? PLAN : setup.plan;
 
   on("session.start", (_, e) => ({ cwd: e.cwd }));
   on("session.cwd", () => ({ value: fake.cwd }));
-  on("session.root", () => ({ value: ROOT }));
+  on("session.root", () => ({ value: fake.sessionRoot }));
   on("command.register", (_, e) => {
     fake.registered.push(e.name);
     return { value: { command: e.name } };
@@ -272,7 +285,8 @@ export const world = (on: On, setup: Setup = {}): Fake => {
     return { value: plan };
   });
   on("fs.exists", (_, e) => ({
-    value: e.path === `${ROOT}/node_modules` && (setup.hasModules ?? true),
+    value:
+      fake.worktrees.some((at) => e.path === `${at}/node_modules`) && (setup.hasModules ?? true),
   }));
   on("tool.call", () => setup.tool ?? { result: {} });
   on("process.run", async (_, e) => {

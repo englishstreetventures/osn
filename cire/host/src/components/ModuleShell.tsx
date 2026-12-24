@@ -717,6 +717,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                     weddingId={props.weddingId}
                     canEdit={props.canEdit}
                     canManage={props.canManage}
+                    vendorsOpen={!isModuleLocked("vendors", props.tier)}
                   />
                 </Show>
 

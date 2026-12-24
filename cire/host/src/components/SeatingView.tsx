@@ -382,6 +382,8 @@ export default function SeatingView(props: SeatingViewProps) {
   createEffect(floor, (on) => {
     if (!on) floorSeat.clear();
   });
+  const shownPlanKey = createMemo(() => `${chart()?.event.id}:${chart()?.planId ?? ""}`);
+  createEffect(shownPlanKey, () => floorSeat.clear(), { defer: true });
 
   const patchGuest = (guestId: string, tableId: string | null, chair: number | null) =>
     setChart((now) =>
@@ -1298,7 +1300,7 @@ export default function SeatingView(props: SeatingViewProps) {
                       <Show when={floor()}>
                         <Loading fallback={<PanelLoading />}>
                           <FloorView
-                            planKey={`${current().event.id}:${current().planId ?? ""}`}
+                            planKey={shownPlanKey()}
                             planName={shownPlan()?.name ?? current().event.name}
                             room={shownRoom()}
                             tables={tables()}
@@ -1437,7 +1439,10 @@ function Place(props: {
       data-table-id={props.table?.id}
       data-seating-part={props.part}
       data-over={zone.isOver() ? "true" : "false"}
-      class={[`${PLACE_CLASS} ${props.class ?? ""}`, { "border-gold bg-gold/10": zone.isOver() }]}
+      class={[
+        `${PLACE_CLASS} ${props.class ?? ""}`,
+        { "border-gold-mark bg-gold/10": zone.isOver() },
+      ]}
     >
       <Show
         when={!editing()}

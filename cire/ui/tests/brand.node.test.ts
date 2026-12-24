@@ -5,7 +5,7 @@ import { Window } from "happy-dom";
 import { afterAll, describe, expect, it } from "vitest";
 
 const BRAND = join(import.meta.dirname, "../src/brand");
-const FILES = ["lockup.svg", "monogram-small.svg", "monogram.svg"];
+const FILES = ["lockup.svg", "monogram.svg"];
 
 const ALLOWED = {
   svg: ["xmlns", "viewBox", "fill"],
@@ -15,7 +15,6 @@ const ALLOWED = {
 
 const MAX_BYTES = {
   "lockup.svg": 6000,
-  "monogram-small.svg": 3000,
   "monogram.svg": 6000,
 } as Record<string, number>;
 
@@ -77,7 +76,7 @@ const good =
 const drawn = (inside: string, root = "") => `<svg viewBox="0 0 4 4"${root}>${inside}</svg>`;
 
 describe("the brand artwork in src/brand", () => {
-  it("is the three files the swap steps name", () => {
+  it("is the two files the swap steps name", () => {
     expect(
       readdirSync(BRAND)
         .filter((name) => name.endsWith(".svg"))

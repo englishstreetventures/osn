@@ -1,5 +1,14 @@
 # @osn/social
 
+## 0.38.2
+
+### Patch Changes
+
+- Updated dependencies [ddb81e3]
+  - @shared/design-tokens@0.14.0
+  - @shared/ui@0.31.4
+  - @osn/auth-ui@7.8.22
+
 ## 0.38.1
 
 ### Patch Changes

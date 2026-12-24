@@ -660,9 +660,21 @@ export const CIRE_ORGANISER = {
       name: "No Events Yet Wedding",
       enquiryId: "enq_e2e_bower",
     },
-    ceremony: { name: "Garden Ceremony", day: "2027-03-06" },
+    /** Held somewhere, which no enquiry may tell a vendor. */
+    ceremony: {
+      name: "Garden Ceremony",
+      day: "2027-03-06",
+      venue: "Centennial House",
+      street: "8 Kangaloon Road",
+      map: "maps.example",
+    },
     lunch: { name: "Long Lunch", day: "2027-04-10" },
-    listing: { id: "dir_e2e_bower_marquees", name: "Bower Marquees", orgId: "org_dev_bootstrap" },
+    listing: {
+      id: "dir_e2e_bower_marquees",
+      name: "Bower Marquees",
+      orgId: "org_dev_bootstrap",
+      email: "bower@e2e.test",
+    },
   },
   /**
    * On Crimson with the Wax seal envelope over a hero with a title, a subtitle

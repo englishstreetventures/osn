@@ -10,6 +10,7 @@ import {
   seatingPlans,
   seatingTables,
 } from "@cire/db";
+import type { Temporal } from "@shared/temporal";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -131,7 +132,7 @@ interface SeatRow {
   deactivatedAt: Date | null;
   mealQuestionId: string | null;
   mealLabel: string | null;
-  mealRetiredAt: Date | null;
+  mealRetiredAt: Temporal.Instant | null;
   dietary: string;
   dietaryPresets: string;
 }

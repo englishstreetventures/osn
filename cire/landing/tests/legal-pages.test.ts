@@ -258,6 +258,15 @@ describe("legal pages", () => {
     }
   });
 
+  it("the hosts' notice says a daily summary turned off is noted for 31 days, against a restore", () => {
+    expect(flat(hosts)).toContain(
+      "restore copies for up to 30 days. When you turn off the daily RSVP summary, we also keep a note of it for 31 days in a separate store, with the wedding, your profile&rsquo;s identifier and the time, so that if we ever restore our database to an earlier point we can turn it off again. We delete the note after those 31 days, even if you remove your Cire data or delete your Musubi account before then.",
+    );
+    expect(flat(hosts)).toContain(
+      "Files &mdash; the images and spreadsheets you upload, and the copies we keep so a change can be undone &mdash; and the notes we keep for 31 days in case we restore our database are stored by Cloudflare in Eastern North America, and resized copies",
+    );
+  });
+
   it("the terms say their date changes and a change that matters is emailed", () => {
     const changes = section(terms, "Changes to these terms");
     expect(changes).toMatch(/The &ldquo;last updated&rdquo; date above changes when we do/);
@@ -293,6 +302,20 @@ describe("legal pages", () => {
     );
     expect(shared).toMatch(
       /including vendor claim invitations and the enquiries we email to vendors/,
+    );
+  });
+
+  it("both notices say an enquiry carries only the event details the couple chose", () => {
+    const collected = section(hosts, "What we collect");
+    expect(collected).toMatch(
+      /You can also choose to send the dates of your events, the names of those events, the area and about how many guests you expect\. We send none of these unless you choose it/,
+    );
+    expect(collected).toMatch(/name can say something about your faith or culture/);
+    expect(section(hosts, "Who we share it with")).toMatch(
+      /with any event dates, event names, area and guest number you chose to send/,
+    );
+    expect(section(vendors, "What we collect")).toMatch(
+      /with any event dates, event names, area and guest number the couple chose to send/,
     );
   });
 });

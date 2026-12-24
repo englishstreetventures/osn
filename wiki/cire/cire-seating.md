@@ -9,7 +9,7 @@ related:
   - "[[cire-host-portal-layout]]"
   - "[[cire-guest-event-editor]]"
   - "[[production-deploy]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-24
 ---
 # Seating chart
 
@@ -850,6 +850,7 @@ takes focus.
 | Import warning across plans and explicit deletes | `cire/api/tests/services/import-seating.test.ts` |
 | Retention deletes seats without the cascade, keeps plans and tables | `cire/api/tests/services/retention.test.ts` |
 | The view's controls, plans, focus, review and both chart shapes against a fake API, List's seat and delete requests and words through the controller, and the delete dialog's copy | `cire/host/tests/components/SeatingView.dom.test.tsx` |
+| The floor view's pick: kept when picked before the floor's module has arrived, dropped with the chair menu closed on a change of plan or event | `cire/host/tests/components/SeatingView.floor-pick.dom.test.tsx` |
 | Real pointer drag, print, phone layout, a plan not in use, screenshots | `cire/host/tests/components/SeatingView.browser.test.tsx` |
 | The floor's geometry: room sizes, chair places, footprints, auto-layout, spacing problems and the drawing's scale, one case per way it can fail, then the cases a mutation run asked for | `cire/host/tests/lib/seating-floor.test.ts` |
 | The floor's marks, table names, selection by click, Enter and Space, Escape, a plan change, a chart from an API before chairs, the caps on problems listed | `cire/host/tests/components/seating/FloorView.dom.test.tsx` |

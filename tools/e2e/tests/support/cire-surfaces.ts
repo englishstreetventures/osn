@@ -200,6 +200,27 @@ export async function loginSurfaces(flow: Flow, page: Page): Promise<void> {
   await page.emulateMedia({ colorScheme: "light" });
 }
 
+export async function portalFavicons(flow: Flow, page: Page): Promise<void> {
+  for (const [portal, origin] of [
+    ["host", ORIGINS.cireHost],
+    ["vendor", ORIGINS.cireVendor],
+  ] as const) {
+    const served = await flow.step(`surfaces: fetch the ${portal} portal's favicon`, async () => {
+      const html = await (await page.request.get(`${origin}/login`)).text();
+      const link = /<link\b[^>]*\brel="icon"[^>]*>/.exec(html)?.[0] ?? "";
+      const href = /\bhref="([^"]+)"/.exec(link)?.[1];
+      if (!href) return "no icon link";
+      const icon = await page.request.get(new URL(href, origin).href);
+      return `${href} ${icon.status()} ${icon.headers()["content-type"]?.split(";")[0]}`;
+    });
+    flow.check(
+      `${portal} portal: the tab's icon is served as a drawing`,
+      "/favicon.svg 200 image/svg+xml",
+      served,
+    );
+  }
+}
+
 /**
  * The host top bar's first frame and the island's: the boot bar's copy of the
  * marks and the real ones land in the same place, so the swap moves nothing.
@@ -436,7 +457,7 @@ export async function hostSurfaces(flow: Flow, page: Page): Promise<void> {
   await reading(page);
   flow.check(
     "co-hosts: the owner's row keeps its gold rule over the card's hairline",
-    await probed(me, "border-gold/40", "border-top-color"),
+    await probed(me, "border-gold-mark/40", "border-top-color"),
     await computed(me, "border-top-color"),
   );
   flow.check(
@@ -576,7 +597,7 @@ export async function builderSurfaces(
   await settled(other);
   flow.check(
     "builder: the chosen design's card keeps its gold rule",
-    await probed(chosen, "border-gold", "border-top-color"),
+    await probed(chosen, "border-gold-mark", "border-top-color"),
     await computed(chosen, "border-top-color"),
   );
   flow.check(
@@ -609,7 +630,7 @@ export async function builderSurfaces(
   );
   flow.check(
     "builder: the chosen design card wears the chosen ring",
-    await probed(chosen, "ring-2 ring-gold/60", "box-shadow"),
+    await probed(chosen, "ring-2 ring-gold-mark/60", "box-shadow"),
     await computed(chosen, "box-shadow"),
   );
   flow.check(

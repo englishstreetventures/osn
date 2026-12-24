@@ -387,7 +387,11 @@ vi.mock("../../src/components/RunSheetView", () => ({
   ),
 }));
 vi.mock("../../src/components/BudgetView", () => ({
-  default: (p: { weddingId: string }) => <div data-testid="budget">{p.weddingId}</div>,
+  default: (p: { weddingId: string; vendorsOpen?: boolean }) => (
+    <div data-testid="budget" data-vendors-open={String(p.vendorsOpen)}>
+      {p.weddingId}
+    </div>
+  ),
 }));
 vi.mock("../../src/components/SeatingView", () => ({
   default: (p: {
@@ -1357,6 +1361,15 @@ describe("ModuleShell", () => {
       renderShell({ module: "vendors", sub: "index", tier: "gold" });
       expect(screen.getByTestId("overview")).toBeTruthy();
       expect(screen.queryByTestId("vendors")).toBeNull();
+    });
+
+    it.each([
+      ["gold", "false"],
+      ["crimson", "true"],
+    ] as const)("on %s the Budget is told that Vendors is open: %s", async (tier, open) => {
+      renderShell({ module: "budget", tier });
+      const budget = await screen.findByTestId("budget");
+      expect(budget.dataset["vendorsOpen"]).toBe(open);
     });
 
     it("headlines the coerced module as Overview rather than as Vendors", () => {

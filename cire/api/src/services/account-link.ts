@@ -331,8 +331,9 @@ export const accountLinkService = {
 
   /**
    * How this request's musubi sign-in compares with `memberGuestId`'s link —
-   * what the RSVP write stamps as `submitted_via_link`. Never fails: any
-   * failure reads as `mismatch`, which claims no link.
+   * on a match, the RSVP write stamps `submitted_via_link` while the account's
+   * link still stands. Never fails: any failure reads as `mismatch`, which
+   * claims no link.
    */
   memberMatch(
     memberGuestId: string,
@@ -371,25 +372,33 @@ export const accountLinkService = {
    * `(familyId, guestId)` so a session can only unlink invitees in its own household, and to
    * `osnAccountId`, the account the caller checked, so a link another account
    * writes after that check matches nothing. Idempotent: removing a link that
-   * isn't there succeeds and clears nothing.
+   * isn't there succeeds and clears nothing. Answers the wedding of the link it
+   * removed, for the caller to record the unlink, or null when none went.
    */
   unlink(input: {
     familyId: string;
     guestId: string;
     osnAccountId: string;
-  }): Effect.Effect<void, AccountLinkWriteError, DbService> {
+  }): Effect.Effect<{ readonly weddingId: string } | null, AccountLinkWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const seat = sql`(${eq(guestAccountLinks.familyId, input.familyId)} AND ${eq(guestAccountLinks.guestId, input.guestId)} AND ${eq(guestAccountLinks.osnAccountId, input.osnAccountId)})`;
-      yield* Effect.tryPromise({
+      const [, removed] = yield* Effect.tryPromise({
         try: () =>
-          commitBatch(db, [clearViaLinkFor(db, seat), db.delete(guestAccountLinks).where(seat)]),
+          commitBatchResults(db, [
+            clearViaLinkFor(db, seat),
+            db
+              .delete(guestAccountLinks)
+              .where(seat)
+              .returning({ weddingId: guestAccountLinks.weddingId }),
+          ]),
         catch: (e) => new AccountLinkWriteError({ op: "delete", reason: String(e) }),
       }).pipe(
         Effect.tapError((err) =>
           Effect.logError("account link delete failed", { reason: err.reason }),
         ),
       );
+      return (removed as ReadonlyArray<{ weddingId: string }>)[0] ?? null;
     }).pipe(Effect.withSpan("cire.accountLink.unlink"));
   },
 

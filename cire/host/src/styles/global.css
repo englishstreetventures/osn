@@ -77,14 +77,15 @@
   /* Gold is metal, not ink: rules, ornament, the seal, a hairline gradient. It
      carries no contrast contract and must never be readable text — that is
      what `gold-ink` is for. It IS a fill, though, and `on-gold` is what sits on
-     it: a dark ink in both themes, because gold is mid-lightness in both. The
+     it: a dark ink in both themes, because gold is light enough in both. The
      primary button spelled that as `text-bg`, which held in dark (6.6:1) and
-     did not in light, where the page ground is ivory — 2.5:1 on the one
+     did not in light, where the page ground is ivory — 1.55:1 on the one
      control the portal most wants pressed. */
   --gold: oklch(68.2% 0.078 77);
   --gold-hi: oklch(75% 0.078 78);
   --gold-dim: oklch(68.2% 0.078 77 / 0.34);
   --gold-ink: oklch(82% 0.072 80);
+  --gold-mark: oklch(68.2% 0.078 77);
   --on-gold: oklch(16.9% 0.025 142);
 
   /* Status. Separate from the accent, as status colour always should be. */
@@ -127,7 +128,7 @@
   /* The chosen glass's outer ring. On the light ramp glass and track are
      both pale, and the gold word needs a pale glass to read at 4.5:1, so the
      ring carries the 3:1 a chosen state owes its track (WCAG 1.4.11):
-     readable gold at 80% and 1px, the owner's choice, about 3.9:1; 1px since
+     readable gold at 80% and 1px, the owner's choice, about 3.8:1; 1px since
      a thinner ring paints at part coverage on a 1x screen. The dark ramp keeps the hairline at 0.5px, the owner's choice:
      there the gold-tinted glass stands about 1.4:1 off its track and the
      hairline 1.25:1, both short of 3:1, and the chosen word's medium weight
@@ -164,16 +165,17 @@
     --text-muted: oklch(41% 0.03 140);
     --text-faint: oklch(41% 0.03 140 / 0.76);
 
-    --brand: oklch(64% 0.095 78);
-    --brand-hi: oklch(70% 0.095 78);
-    --brand-ink: oklch(44% 0.078 72);
-    --brand-wash: oklch(64% 0.095 78 / 0.2);
+    --brand: oklch(77% 0.066 83);
+    --brand-hi: oklch(80.5% 0.062 84);
+    --brand-ink: oklch(44% 0.062 74);
+    --brand-wash: oklch(77% 0.066 83 / 0.3);
     --on-brand: oklch(16.9% 0.025 142);
 
-    --gold: oklch(64% 0.095 78);
-    --gold-hi: oklch(70% 0.095 78);
-    --gold-dim: oklch(60% 0.08 76 / 0.4);
-    --gold-ink: oklch(45% 0.078 72);
+    --gold: oklch(77% 0.066 83);
+    --gold-hi: oklch(80.5% 0.062 84);
+    --gold-dim: oklch(66% 0.066 80 / 0.4);
+    --gold-ink: oklch(45% 0.062 74);
+    --gold-mark: oklch(50% 0.068 76);
     --on-gold: oklch(16.9% 0.025 142);
 
     --success: oklch(43% 0.115 148);
@@ -183,13 +185,13 @@
     --warn-mark: oklch(63% 0.135 70);
     --warn-mark-ink: oklch(16.9% 0.025 142);
 
-    --status-yes: oklch(64% 0.095 78);
+    --status-yes: oklch(77% 0.066 83);
     --status-no: oklch(47% 0.14 24);
     --status-no-ink: oklch(97% 0.01 24);
-    --status-maybe: oklch(80% 0.08 82);
-    --status-maybe-ink: oklch(36% 0.07 74);
+    --status-maybe: oklch(84% 0.045 84);
+    --status-maybe-ink: oklch(38% 0.055 76);
 
-    --focus: oklch(45% 0.078 72);
+    --focus: oklch(45% 0.062 74);
 
     --inner-lip: inset 0 1px 0 oklch(100% 0 0 / 0.6);
     --elev-1: 0 1px 2px oklch(22.1% 0.053 144 / 0.12);
@@ -217,16 +219,17 @@
   --text-muted: oklch(41% 0.03 140);
   --text-faint: oklch(41% 0.03 140 / 0.76);
 
-  --brand: oklch(64% 0.095 78);
-  --brand-hi: oklch(70% 0.095 78);
-  --brand-ink: oklch(44% 0.078 72);
-  --brand-wash: oklch(64% 0.095 78 / 0.2);
+  --brand: oklch(77% 0.066 83);
+  --brand-hi: oklch(80.5% 0.062 84);
+  --brand-ink: oklch(44% 0.062 74);
+  --brand-wash: oklch(77% 0.066 83 / 0.3);
   --on-brand: oklch(16.9% 0.025 142);
 
-  --gold: oklch(64% 0.095 78);
-  --gold-hi: oklch(70% 0.095 78);
-  --gold-dim: oklch(60% 0.08 76 / 0.4);
-  --gold-ink: oklch(45% 0.078 72);
+  --gold: oklch(77% 0.066 83);
+  --gold-hi: oklch(80.5% 0.062 84);
+  --gold-dim: oklch(66% 0.066 80 / 0.4);
+  --gold-ink: oklch(45% 0.062 74);
+  --gold-mark: oklch(50% 0.068 76);
   --on-gold: oklch(16.9% 0.025 142);
 
   --success: oklch(43% 0.115 148);
@@ -236,13 +239,13 @@
   --warn-mark: oklch(63% 0.135 70);
   --warn-mark-ink: oklch(16.9% 0.025 142);
 
-  --status-yes: oklch(64% 0.095 78);
+  --status-yes: oklch(77% 0.066 83);
   --status-no: oklch(47% 0.14 24);
   --status-no-ink: oklch(97% 0.01 24);
-  --status-maybe: oklch(80% 0.08 82);
-  --status-maybe-ink: oklch(36% 0.07 74);
+  --status-maybe: oklch(84% 0.045 84);
+  --status-maybe-ink: oklch(38% 0.055 76);
 
-  --focus: oklch(45% 0.078 72);
+  --focus: oklch(45% 0.062 74);
 
   --inner-lip: inset 0 1px 0 oklch(100% 0 0 / 0.6);
   --elev-1: 0 1px 2px oklch(22.1% 0.053 144 / 0.12);
@@ -514,6 +517,7 @@
   --color-gold-hi: var(--gold-hi);
   --color-gold-dim: var(--gold-dim);
   --color-gold-ink: var(--gold-ink);
+  --color-gold-mark: var(--gold-mark);
   --color-on-gold: var(--on-gold);
   --color-success: var(--success);
   --color-warn: var(--warn);
@@ -553,7 +557,7 @@
  * and a `@cire/ui` Button the same button rather than two colours of one.
  *
  * `--ui-on-accent` is therefore `--on-gold`, a dark ink rather than a
- * near-white: gold is a mid-lightness fill in both themes, so what sits on it
+ * near-white: gold is light enough as a fill in both themes, so what sits on it
  * is dark in both.
  *
  * `--gold-hi` goes the opposite way from `--brand-hi` — lighter in BOTH themes,
@@ -582,6 +586,7 @@
   --ui-accent-strong: var(--gold-hi);
   --ui-accent-soft: var(--gold-dim);
   --ui-accent-ink: var(--gold-ink);
+  --ui-accent-mark: var(--gold-mark);
   --ui-on-accent: var(--on-gold);
 
   --ui-success: var(--success);
@@ -1118,8 +1123,8 @@
     opacity: 0;
     will-change: opacity;
     box-shadow:
-      0 0 0 3px color-mix(in oklch, var(--gold) 34%, transparent),
-      0 0 18px 2px color-mix(in oklch, var(--gold) 20%, transparent);
+      0 0 0 3px color-mix(in oklch, var(--gold-mark) 34%, transparent),
+      0 0 18px 2px color-mix(in oklch, var(--gold-mark) 20%, transparent);
     animation: attention-glow calc(2.6s * var(--motion-scale)) var(--ease-in-out) 3;
   }
 }

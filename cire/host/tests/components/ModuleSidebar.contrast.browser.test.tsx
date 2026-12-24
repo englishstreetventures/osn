@@ -76,6 +76,24 @@ describe("ModuleSidebar — the selected label, as painted", () => {
       );
     });
 
+    it(`draws the open row's icon and bar at 3:1 or more in the ${scheme} theme`, async () => {
+      await commands.emulateMedia({ colorScheme: scheme });
+      const { container } = mountAt(1200);
+      const row = container.querySelector("nav button[aria-current='page']")!;
+      const pill = row.parentElement!.querySelector("span[aria-hidden='true']")!;
+      const pillGround = getComputedStyle(pill).backgroundColor;
+      const ground = composite([...ancestorLayers(row), pillGround]);
+      const icon = getComputedStyle(row.querySelector("svg")!);
+      const share = Number(icon.opacity) * 100;
+      const drawn = composite([ground, `color-mix(in srgb, ${icon.color} ${share}%, transparent)`]);
+      const bar = composite([
+        ground,
+        getComputedStyle(pill.querySelector("span")!).backgroundColor,
+      ]);
+      expect(contrastRatio(drawn, ground)!).toBeGreaterThanOrEqual(WCAG_UI_MIN);
+      expect(contrastRatio(bar, ground)!).toBeGreaterThanOrEqual(WCAG_UI_MIN);
+    });
+
     it(`reads at 4.5:1 or more on the menu's selected tile in the ${scheme} theme`, async () => {
       await commands.emulateMedia({ colorScheme: scheme });
       mountAt(375);

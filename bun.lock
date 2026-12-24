@@ -324,6 +324,7 @@
       "version": "0.7.1",
       "dependencies": {
         "@astrojs/solid-js": "8.0.0",
+        "@cire/dietary": "workspace:*",
         "@cire/theme": "workspace:*",
         "@cire/ui": "workspace:*",
         "@shared/design-tokens": "workspace:*",

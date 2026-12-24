@@ -13,7 +13,7 @@ related:
   - "[[cire-upgrades]]"
   - "[[cire-checklist-tasks]]"
   - "[[cire-budget]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 # Toasts — `@shared/toast` and the `--toast-*` contract
 
@@ -78,7 +78,7 @@ warning below).
 
 An undo toast is the other case: its life *is* the time in which its action
 means anything, so it keeps a dwell and no close button. The cire portal raises
-one for each one-click delete — a checklist task, a budget line, a gift
+one for each one-click delete — a checklist task, a budget line, a gift, a vendor
 (`cire/host/src/lib/undo-delete.ts`) — with `duration: 5000`,
 `class: "undo-toast"` and an **Undo** action whose `ariaLabel` names the row
 ("Undo deleting “Book the venue”"), since several can be up at once. The row
@@ -90,7 +90,15 @@ A ✕ pressed with no pointer — a click whose `detail` is 0, from Enter, Space
 a screen reader — moves focus to the toast's Undo, found by its
 `data-toast-id`: the container sits at the end of the page, past every row, and
 focus inside pauses the clock, so a keyboard user reaches Undo and keeps it. A
-page left with one up sends its delete on `pagehide`, with `keepalive`. Undo
+page left with one up sends its delete on `pagehide`, with `keepalive`. Signing
+out sends it first and waits for the answer, three seconds at the longest, since
+a delete sent after the session has ended is refused (`settlePendingDeletes`,
+called by `signOutToLogin`); one pressed during that wait goes at once, with no
+toast. `settleDelete` does the same for one row, and takes its toast down: the
+portal calls it when a vendor is added to the budget and the server answers with
+a line that is being deleted, and before an enquiry or an add goes to the
+listing of a vendor that is being deleted. A delete answered 404 counts as done, since a co-host sent theirs first. A refused delete says so on its own screen, or in a
+toast when that screen has been left (`cire/host/src/lib/delete-refusal.ts`). Undo
 puts the same row back, since nothing has left the server, hands focus to the
 restored row's ✕, and raises a second toast so the restore is announced in a
 live region of its own. A toast holding a live Undo leaves at once: the
@@ -329,10 +337,12 @@ Unit: mock `@shared/toast`. Two shared factories exist —
 `pulse/web/tests/helpers/toast.ts` — see `[[testing-patterns]]`. The host's
 factory answers an empty `toasts()`, so an undo toast there has no life and
 its delete is sent at once; the window itself is held against the real store
-by `cire/host/tests/lib/undo-delete.browser.test.tsx` and the three
-`*.undo.browser.test.tsx` suites in `cire/host/tests/components/`, and against
-the real API by the `cire-checklist-starter` E2E flow, which takes one task
-back, lets one toast run out and leaves the page with a third delete up.
+by `cire/host/tests/lib/undo-delete.browser.test.tsx` and, in
+`cire/host/tests/components/`, the three `*.undo.browser.test.tsx` suites and,
+for a vendor, `VendorsView.undo.dom.test.tsx` and `row-editor.browser.test.tsx`.
+Two E2E flows hold it against the real API: `cire-checklist-starter` takes one
+task back, lets one toast run out and leaves the page with a third delete up,
+and `cire-registry-money` takes one vendor back and lets another go.
 
 The same browser file holds the rule that hover and focus cannot touch a
 leaving toast's clock, in one pass: with fake timers, it presses an Undo that

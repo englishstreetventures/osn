@@ -7,8 +7,8 @@ describe("pages/index.astro (bare-domain redirect)", () => {
   const source = readFileSync(join(import.meta.dirname, "../../src/pages/index.astro"), "utf8");
   const code = source.replaceAll(/^\s*\/\/.*$/gm, "");
 
-  it("redirects to MARKETING_URL with a 302", () => {
-    expect(code).toContain("Astro.redirect(MARKETING_URL, 302)");
+  it("answers with the marketing redirect", () => {
+    expect(code).toContain("return marketingRedirect()");
   });
 
   it("never hardcodes the destination, so the resolver's fallback always applies", () => {

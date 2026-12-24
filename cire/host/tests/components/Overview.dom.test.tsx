@@ -25,6 +25,7 @@ import { settingsAccessor } from "../../src/lib/settings-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { authFetchMock, redirectSpy, resetOrganiserMocks } from "../test-support/mocks";
+import { NO_BUDGET } from "../test-support/vendor-budget-server";
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -47,6 +48,7 @@ function routeFetch(opts: {
     if (url.endsWith("/events")) return Promise.resolve(json(opts.events ?? []));
     if (url.endsWith("/guests")) return Promise.resolve(json(opts.guests ?? []));
     if (url.endsWith("/tasks")) return Promise.resolve(json({ tasks: opts.tasks ?? [] }));
+    if (url.endsWith("/budget")) return Promise.resolve(json(NO_BUDGET));
     if (url.endsWith("/vendors")) return Promise.resolve(json({ vendors: opts.vendors ?? [] }));
     return Promise.resolve(json({}, 404));
   });
@@ -374,7 +376,7 @@ describe("Overview", () => {
       return routed(url);
     });
     render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
-    const box = await screen.findByRole("checkbox", { name: "Email me a daily summary" });
+    const box = await screen.findByRole("switch", { name: "Email me a daily summary" });
     expect(box).toBeChecked();
     fireEvent.click(box);
     await waitFor(() => expect(box).not.toBeChecked());

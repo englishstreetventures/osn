@@ -63,6 +63,7 @@ export default {
               keys: guestLinkKeysFor(env.LINK_SECRET)!,
               privacyNoticeUrl: "https://invite.example.test/privacy",
             },
+            restoreStop: { bucket: undefined, deployed: false },
           },
         )
         .pipe(

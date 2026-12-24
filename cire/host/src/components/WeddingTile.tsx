@@ -19,7 +19,7 @@ export default function WeddingTile(props: {
     >
       <span
         aria-hidden="true"
-        class="bg-gold absolute inset-y-0 left-0 w-0.5 origin-top scale-y-0 transition-transform duration-(--dur-fast) ease-(--ease-out) group-hover:scale-y-100"
+        class="bg-gold-mark absolute inset-y-0 left-0 w-0.5 origin-top scale-y-0 transition-transform duration-(--dur-fast) ease-(--ease-out) group-hover:scale-y-100"
       />
       <span class="font-display text-text text-ui-lg leading-ui-tight font-light">
         {props.wedding.displayName}
