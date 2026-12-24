@@ -69,6 +69,7 @@ function open(...answers: Answer[]) {
     onGone: vi.fn(),
     onRenamed: vi.fn(),
     onLost: vi.fn(),
+    onUnheard: vi.fn(),
   };
   const editor = createReplyEditor({
     weddingId: "wed_a",
@@ -299,6 +300,19 @@ describe("a form closed while its save is out", () => {
     const { result, said } = await closing(...answers);
     expect(result).toBeNull();
     expect(said.onLost).toHaveBeenCalledExactlyOnceWith(why);
+  });
+
+  it("says a save went unheard, and not lost, when the connection goes before its answer", async () => {
+    const saving = deferred<Response>();
+    const { editor, said, put } = open(answered(), saving.promise);
+    await settled(editor);
+    const save = editor.save();
+    await put;
+    editor.close();
+    saving.reject(new TypeError("Failed to fetch"));
+    expect(await save).toBeNull();
+    expect(said.onUnheard).toHaveBeenCalledOnce();
+    expect(said.onLost).not.toHaveBeenCalled();
   });
 
   it("counts a save as landed when the reply moved to just what it sent", async () => {

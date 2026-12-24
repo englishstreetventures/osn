@@ -101,6 +101,9 @@ interface EditorOptions {
   /** A save went nowhere after its form had closed, so no form can say so.
    *  `why` is null where only opening the reply again would tell. */
   onLost: (why: string | null) => void;
+  /** The connection went before the answer to a save whose form had closed, so
+   *  whether it landed is not known. */
+  onUnheard: () => void;
 }
 
 type Got = { read: ReplyRead } | { failure: ReadFailure } | "gone" | "signedOut";
@@ -283,8 +286,13 @@ export function createReplyEditor(options: EditorOptions): ReplyEditor {
     try {
       return await send(confirmed);
     } catch (err) {
-      if (!isAuthExpired(err)) return refuse(SAVE_FAILED);
-      options.onSignedOut();
+      if (isAuthExpired(err)) {
+        options.onSignedOut();
+        return null;
+      }
+      if (!closed) return refuse(SAVE_FAILED);
+      haptic("reject");
+      options.onUnheard();
       return null;
     }
   }

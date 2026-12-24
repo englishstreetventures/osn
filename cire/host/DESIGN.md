@@ -3146,8 +3146,9 @@ with a grip, and a form that opens in a row's place.
   owner's holds "Upgrade to Gold", a `primary` `sm`, as its `action`, which
   opens `UpgradeDialog`. A viewer gets no notice.
 - **An answer that comes back late** touches only what sent it. A save that
-  lands once another question is open updates its own row and leaves the open
-  form and the focus alone. A refusal is said on the row, or in the form, it is
+  lands once another question is open, or the same one again, updates its own
+  row and leaves the open form alone. The focus moves only from the form that
+  closes, or from nowhere. A refusal is said on the row, or in the form, it is
   about; when its event is no longer on screen, in an error toast that begins
   with the event's name.
 
@@ -3178,7 +3179,8 @@ muted eyebrow, and then the one box for consent beside the button that saves.
 - **Opening another guest's form closes this one, and a save still out goes on.**
   Landed, it changes its own row and nothing else. Refused, it has no form to say
   so in, so an error toast does: "Ada Sharma's reply was not saved.", then the
-  reason, or "Open it and record it again."
+  reason, or "Open it and record it again." When the connection goes before the
+  answer: "Ada Sharma's reply may not have been saved. Open it to check."
 - **The confirmation before a deletion** is the centred `Modal` at `max-w-md`:
   "Record a no for Ada?", one sentence that names what goes, "Cancel" with the
   focus, and "Record the no" in `danger`.

@@ -33,15 +33,17 @@ export function createQuestionLists(api: QuestionsApi) {
     owed.delete(eventId);
     const before = written;
     const overtaken = () => lastRead.get(eventId) !== turn;
+    let rows: readonly RsvpQuestion[];
     try {
-      const rows = await api.list(eventId);
-      if (overtaken()) return;
-      if (writing > 0) owed.add(eventId);
-      else if (written === before) set(eventId, rows);
-      else await read(eventId);
+      rows = await api.list(eventId);
     } catch (err) {
-      if (!overtaken()) throw err;
+      if (overtaken()) return;
+      throw err;
     }
+    if (overtaken()) return;
+    if (writing > 0) owed.add(eventId);
+    else if (written === before) set(eventId, rows);
+    else await read(eventId);
   }
 
   async function write<T>(key: string, task: () => Promise<T>): Promise<T> {

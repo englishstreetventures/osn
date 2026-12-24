@@ -33,7 +33,7 @@ import {
 
 import { afterPaint } from "../lib/after-paint";
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
-import { goneWords, lostWords, type RemovalKind } from "../lib/record-reply";
+import { goneWords, lostWords, type RemovalKind, unheardWords } from "../lib/record-reply";
 import { createReplyEditor, type Landed, type ReplyEditor } from "../lib/reply-editor";
 import {
   fetchRsvpChangeRows,
@@ -494,6 +494,7 @@ export default function RsvpView(props: RsvpViewProps) {
   onCleanup(() => {
     gone = true;
     openEditor?.close();
+    openEditor = null;
   });
   onSettled(() => {
     const drawn = hasTableRsvps(props.weddingId);
@@ -620,6 +621,7 @@ export default function RsvpView(props: RsvpViewProps) {
       },
       onRenamed: () => void reload(),
       onLost: (why) => toast.error(lostWords(editor.view().form, why)),
+      onUnheard: () => toast.error(unheardWords(editor.view().form)),
     });
     openEditor = editor;
     setEdit(editor);

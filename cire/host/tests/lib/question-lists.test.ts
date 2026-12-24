@@ -70,6 +70,33 @@ describe("the lists behind the Questions page", () => {
     expect(words()).toEqual(["after", "r"]);
   });
 
+  const madeAgain = async () => {
+    const lists = held();
+    const read = lists.lists.read("e");
+    await lists.lists.write("q", async () => {});
+    lists.reads[0]!.resolve([question("stale")]);
+    await turn();
+    expect(lists.reads).toHaveLength(2);
+    return { ...lists, read };
+  };
+
+  it("fails when the read it makes again does", async () => {
+    const { reads, read, words } = await madeAgain();
+    reads[1]!.reject(new Error("again"));
+    await expect(read).rejects.toThrow("again");
+    expect(words()).toBeUndefined();
+  });
+
+  it("leaves a newer read to answer when the one it makes again fails", async () => {
+    const { lists, reads, read, words } = await madeAgain();
+    const newer = lists.read("e");
+    reads[1]!.reject(new Error("again"));
+    await expect(read).resolves.toBeUndefined();
+    reads[2]!.resolve([question("new")]);
+    await newer;
+    expect(words()).toEqual(["new"]);
+  });
+
   it("owes a read that comes back during a write, once, when the writes are done", async () => {
     const { lists, reads, words } = held();
     const slow = deferred<void>();

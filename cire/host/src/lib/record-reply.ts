@@ -540,6 +540,11 @@ export const goneWords = (eventName: string): string =>
 export const lostWords = (form: ReplyForm, why: string | null): string =>
   `${guestName(form)}'s reply was not saved. ${why ?? "Open it and record it again."}`;
 
+/** Said in place of a form that closed while its save was out, when the
+ *  connection went before the answer came. The save may have landed. */
+export const unheardWords = (form: ReplyForm): string =>
+  `${guestName(form)}'s reply may not have been saved. Open it to check.`;
+
 export const QUESTIONS_MOVED =
   "The questions have changed since you opened this. Check the answers and save again.";
 export const SAVE_FAILED = "Could not save this RSVP. Please try again.";

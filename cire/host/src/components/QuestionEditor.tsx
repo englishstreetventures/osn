@@ -141,6 +141,7 @@ export default function QuestionEditor(props: QuestionEditorProps) {
     if (label.trim() === "") return focusOn("[data-new-choice] input");
     if (!(await guarded(() => props.onAddChoice(label)))) return;
     setAdded("");
+    if (!root?.contains(document.activeElement)) return;
     focusOn(limit() === null ? "[data-new-choice] input" : "[data-editor-close]");
   };
 

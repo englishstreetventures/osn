@@ -653,6 +653,109 @@ describe("the Questions page", () => {
       expect(screen.getByRole("textbox", { name: "Question" })).toHaveFocus();
     });
 
+    it("leaves the same question's edit as it was when it was opened again", async () => {
+      const slow = deferred<Response>();
+      serve(
+        () => ({ evt_2: [SONG] }),
+        () => slow.promise,
+      );
+      show();
+      await saveSong();
+      await press("Cancel");
+      expect(screen.queryByRole("form")).toBeNull();
+      await press("Edit “Song?”");
+      const field = () => screen.getByRole("textbox", { name: "Question" });
+      type("Question", "Whose song?");
+      field().focus();
+      slow.resolve(json({ question: { ...SONG, prompt: "Which song?" } }));
+      expect(await screen.findByRole("form", { name: "Edit “Which song?”" })).toBeVisible();
+      await new Promise(requestAnimationFrame);
+      expect(field()).toHaveValue("Whose song?");
+      expect(field()).toHaveFocus();
+      await press("Cancel");
+      expect(screen.queryByRole("form")).toBeNull();
+      expect(button("Edit “Which song?”")).toHaveFocus();
+    });
+
+    it("saves an edit and leaves the focus in the new question's form", async () => {
+      const slow = deferred<Response>();
+      serve(
+        () => ({ evt_2: [SONG] }),
+        () => slow.promise,
+      );
+      show();
+      await press("Add a question");
+      await press("Edit “Song?”");
+      const editor = screen.getByRole("form", { name: "Edit “Song?”" });
+      fireEvent.input(within(editor).getByRole("textbox", { name: "Question" }), {
+        target: { value: "Which song?" },
+      });
+      fireEvent.submit(editor);
+      await waitFor(() => expect(writes).toHaveLength(1));
+      const field = screen
+        .getAllByRole("textbox", { name: "Question" })
+        .find((box) => !editor.contains(box))!;
+      field.focus();
+      slow.resolve(json({ question: { ...SONG, prompt: "Which song?" } }));
+      expect(await screen.findByRole("button", { name: "Edit “Which song?”" })).toBeVisible();
+      await new Promise(requestAnimationFrame);
+      expect(field).toHaveFocus();
+    });
+
+    it("adds a choice and leaves the focus in the new question's form", async () => {
+      const slow = deferred<Response>();
+      serve(
+        () => ({ evt_2: [DINNER] }),
+        () => slow.promise,
+      );
+      show();
+      await press("Add a question");
+      await press("Edit “Dinner?”");
+      type("New choice", "Duck");
+      await press("Add choice");
+      await waitFor(() => expect(writes).toHaveLength(1));
+      const editor = screen.getByRole("form", { name: "Edit “Dinner?”" });
+      const field = screen
+        .getAllByRole("textbox", { name: "Question" })
+        .find((box) => !editor.contains(box))!;
+      field.focus();
+      slow.resolve(json({ question: DINNER }));
+      await waitFor(() =>
+        expect(screen.getByRole("textbox", { name: "New choice" })).toHaveValue(""),
+      );
+      await new Promise(requestAnimationFrame);
+      expect(field).toHaveFocus();
+    });
+
+    it.each([
+      ["leaves the focus on another event's tab", true],
+      ["puts a focus nobody holds on the button that adds another", false],
+    ])("adds a question and %s", async (_what, moves) => {
+      const slow = deferred<Response>();
+      serve(
+        () => ({ evt_1: [DINNER], evt_2: [SONG] }),
+        () => slow.promise,
+      );
+      show({ event: "evt_1" });
+      expect(await screen.findByText("Dinner?")).toBeVisible();
+      tab("Reception");
+      await live();
+      await press("Add a question");
+      fireEvent.click(screen.getByRole("radio", { name: "A short answer" }));
+      type("Question", "Music?");
+      await press("Add question");
+      await waitFor(() => expect(writes).toHaveLength(1));
+      const ceremony = screen.getByRole("tab", { name: "Ceremony" });
+      if (moves) {
+        fireEvent.click(ceremony);
+        ceremony.focus();
+      }
+      slow.resolve(json({ question: MUSIC }));
+      await waitFor(() => expect(screen.queryByRole("form")).toBeNull());
+      await new Promise(requestAnimationFrame);
+      expect(moves ? ceremony : button("Add a question")).toHaveFocus();
+    });
+
     it("leaves an edit opened while a new question was being added", async () => {
       const slow = deferred<Response>();
       serve(

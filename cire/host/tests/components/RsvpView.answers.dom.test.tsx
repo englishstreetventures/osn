@@ -573,6 +573,33 @@ describe("recording a reply with its answers", () => {
       patKept();
     });
 
+    it("says a save may not have landed when the connection goes before its answer", async () => {
+      const slow = deferred<Response>();
+      await saveAda(slow.promise);
+      slow.reject(new TypeError("Failed to fetch"));
+      await waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      expect(toastError).toHaveBeenCalledWith(
+        "Ada Sharma's reply may not have been saved. Open it to check.",
+      );
+      patKept();
+    });
+
+    it("says whose save was lost once the page is left, when the guest is gone", async () => {
+      const slow = deferred<Response>();
+      serve({ reads: [ok(read())], saves: [() => slow.promise] });
+      await open();
+      await meal();
+      choose("maybe");
+      save();
+      await waitFor(() => expect(puts).toHaveLength(1));
+      cleanup();
+      slow.resolve(json({ error: "guest_not_found" }, 404));
+      await waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      expect(toastError).toHaveBeenCalledWith(
+        "Ada Sharma's reply was not saved. This guest is no longer invited to Reception.",
+      );
+    });
+
     it("says nothing of a read that finds the first guest gone", async () => {
       const slow = deferred<Response>();
       serve({ reads: [() => slow.promise, PAT_READ] });

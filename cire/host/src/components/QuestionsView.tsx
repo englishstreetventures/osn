@@ -73,6 +73,10 @@ interface QuestionsViewProps {
   onEvent?: (eventId: string) => void;
 }
 
+interface Opening {
+  id: string;
+}
+
 interface Problem {
   at: string;
   words: string;
@@ -154,7 +158,7 @@ export default function QuestionsView(props: QuestionsViewProps) {
   const [eventsFailed, setEventsFailed] = createSignal(false);
   const [unread, setUnread] = createSharedSignal<ReadonlyMap<string, string>>(new Map());
   const [problem, setProblem] = createSignal<Problem | null>(null);
-  const [editing, setEditing] = createSignal<string | null>(null);
+  const [editing, setEditing] = createSignal<Opening | null>(null);
   const [draft, setDraft] = createSignal<QuestionDraft | null>(null);
   const [adding, setAdding] = createSignal(false);
   const [upgrading, setUpgrading] = createSignal(false);
@@ -268,6 +272,10 @@ export default function QuestionsView(props: QuestionsViewProps) {
     }
   };
   const rowOf = (id: string) => `[data-question="${CSS.escape(id)}"]`;
+  const focusFree = (closing: string) => {
+    const held = document.activeElement;
+    return held === null || held === document.body || held.closest(closing) !== null;
+  };
 
   function report(forEvent: string, at: string, words: string) {
     if (!left && eventId() === forEvent) return setProblem({ at, words });
@@ -293,7 +301,7 @@ export default function QuestionsView(props: QuestionsViewProps) {
       haptic("reject");
       const error = err instanceof Error ? err : new Error("refused");
       const gone = error instanceof QuestionRefused && error.code === "question_not_found";
-      if (gone && editing() === at) setEditing(null);
+      if (gone && editing()?.id === at) setEditing(null);
       report(forEvent, gone ? IN_LIST : at, refusalWords(error));
       if (isOutOfDate(error) || at === IN_LIST) void read(forEvent);
     }
@@ -316,8 +324,9 @@ export default function QuestionsView(props: QuestionsViewProps) {
     if (!added) return;
     haptic("commit");
     toast.success("Question added");
+    const free = editing() === null && focusFree("[data-question-form]");
     setDraft(null);
-    if (editing() !== null) return;
+    if (!free) return;
     focusOn("[data-add-question]", `${rowOf(asked().at(-1)?.id ?? "")} button`);
   }
 
@@ -341,9 +350,12 @@ export default function QuestionsView(props: QuestionsViewProps) {
     return true;
   }
 
-  const closeEditor = (id: string) => {
-    if (editing() !== id) return;
+  const closeEditor = (opening: Opening) => {
+    if (editing() !== opening) return;
+    const { id } = opening;
+    const free = focusFree("[data-question-editor]");
     setEditing(null);
+    if (!free) return;
     focusOn(`${rowOf(id)} [data-edit]`, `${rowOf(id)} button`, "[data-add-question]");
   };
 
@@ -562,7 +574,7 @@ export default function QuestionsView(props: QuestionsViewProps) {
                     aria-label={`Edit “${question().prompt}”`}
                     onClick={() => {
                       setProblem(null);
-                      setEditing(id);
+                      setEditing({ id });
                       focusOn(`${rowOf(id)} input`, `${rowOf(id)} [data-editor-close]`);
                     }}
                   >
@@ -585,7 +597,10 @@ export default function QuestionsView(props: QuestionsViewProps) {
     const sortable = createSortable(id);
     const [dndState] = useDragDropContext()!;
     const item = reorder.item(id, i, count);
-    const open = () => writable() && editing() === id;
+    const open = () => {
+      const opening = editing();
+      return writable() && opening?.id === id ? opening : null;
+    };
     return (
       <li
         ref={sortable.ref}
@@ -606,22 +621,25 @@ export default function QuestionsView(props: QuestionsViewProps) {
       >
         <Show
           when={open()}
+          keyed
           fallback={closedRow(question, () => (
             <ReorderControls sortable={sortable} item={item} />
           ))}
         >
-          <QuestionEditor
-            question={question()}
-            isHidden={isHidden}
-            error={said(id)}
-            onSave={(next) => save(question(), next)}
-            onAddChoice={(label) => change(question(), () => api.addOption(id, label))}
-            onRetireChoice={(option, to) =>
-              void change(question(), () => api.setOptionRetired(id, option.id, to))
-            }
-            onDeleteChoice={(option, click) => deleteChoice(question(), option, click)}
-            onClose={() => closeEditor(id)}
-          />
+          {(opening) => (
+            <QuestionEditor
+              question={question()}
+              isHidden={isHidden}
+              error={said(id)}
+              onSave={(next) => save(question(), next)}
+              onAddChoice={(label) => change(question(), () => api.addOption(id, label))}
+              onRetireChoice={(option, to) =>
+                void change(question(), () => api.setOptionRetired(id, option.id, to))
+              }
+              onDeleteChoice={(option, click) => deleteChoice(question(), option, click)}
+              onClose={() => closeEditor(opening)}
+            />
+          )}
         </Show>
       </li>
     );
