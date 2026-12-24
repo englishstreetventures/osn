@@ -4077,6 +4077,29 @@ describe("enquiryService.open: when its vendor was emailed", () => {
     expect(Exit.isSuccess(second) ? second.value : second).toBeNull();
     expect(emailAtOf(db, CLAIMED_VENDOR_ID)).toBe(instantAt(0).toString());
   });
+
+  it("is not recorded by a hand-off that found the enquiry already in the chat it was given", async () => {
+    atHour(0);
+    const db = db0();
+    const mail = mailing(db, { zap: null });
+    await captureLogs(() => run(db, mail.svc.open(openInput())));
+    const chatId = "chat_held";
+    const { client, hold, provisions } = fakeZapChats();
+    hold(chatId, [ORGANISER_PROFILE_ID]);
+    const stale = {
+      ...asBuffered(db, enquiryRows(db)[0]!.id),
+      handoffChatId: chatId,
+      willEmail: true,
+    };
+    const first = await run(db, flushBufferedEnquiry(client, stale));
+    expect(Exit.isSuccess(first) && first.value?.chatId).toBe(chatId);
+    atHour(1);
+    const second = await run(db, flushBufferedEnquiry(client, stale));
+    expect(Exit.isSuccess(second) ? second.value : second).toBeNull();
+    expect(provisions).toEqual([]);
+    expect(enquiryRows(db)[0]!.zapChatId).toBe(chatId);
+    expect(emailAtOf(db, CLAIMED_VENDOR_ID)).toBe(instantAt(0).toString());
+  });
 });
 
 describe("enquiryService: an email enquiry moves to a thread only when the vendor may be emailed again", () => {

@@ -1947,6 +1947,19 @@ describe("claimReviewService.sweep: one email to a listing in 24 hours", () => {
     expect(emailAt(db)).toBe(instantAt(0).toString());
   });
 
+  it("records nothing for a thread that turns into an email its vendor already has", async () => {
+    const { db, id } = waiting(-60, -40);
+    db.update(vendorEnquiries)
+      .set({ emailedAt: instantAt(-40) })
+      .run();
+    atHour(0);
+    const mail = mailbox();
+    await runs(false, mail).daily(db);
+    expect(enquiry(db, id).routing).toBe("email");
+    expect(mail.sent).toEqual([]);
+    expect(emailAt(db)).toBe(instantAt(-40).toString());
+  });
+
   it("is not held back by an email to another wedding's enquiry", async () => {
     const { db, id } = waiting(0, null);
     insertWedding(db, { id: "wed_second", slug: "wed-second", displayName: "Jo & Lee" });
