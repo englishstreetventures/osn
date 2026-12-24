@@ -60,10 +60,10 @@ const OPENING_SHOTS: readonly {
   readonly sights: readonly Sight[];
 }[] = [
   {
-    at: 760,
+    at: 700,
     phase: "flap",
     sights: [
-      { name: "the open flap is lined", x: 200, y: 400, looks: isLining },
+      { name: "the open flap is lined", x: 200, y: 416, looks: isLining },
       { name: "the front of the pocket is lit", x: 72, y: 600, looks: isPaper },
     ],
   },
@@ -72,15 +72,15 @@ const OPENING_SHOTS: readonly {
     phase: "slide",
     sights: [
       { name: "the card stands in the mouth of the pocket", x: 200, y: 440, looks: isCard },
-      { name: "the front of the pocket is lit", x: 72, y: 760, looks: isPaper },
+      { name: "the front of the pocket is lit", x: 72, y: 600, looks: isPaper },
     ],
   },
   {
-    at: 1200,
+    at: 1350,
     phase: "fill",
     sights: [
-      { name: "the emptied envelope is lined", x: 200, y: 760, looks: isLining },
-      { name: "it has sunk below the card", x: 56, y: 824, looks: isPaper },
+      { name: "the emptied envelope is lined", x: 200, y: 580, looks: isLining },
+      { name: "it has sunk below the card", x: 72, y: 744, looks: isPaper },
     ],
   },
 ];
@@ -794,7 +794,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
 
       await reopen();
       await button.tap();
-      await advance(page, 840);
+      await advance(page, 900);
       await page.setViewportSize(PHONE.viewport);
       await bufferFits(page);
       flow.check(

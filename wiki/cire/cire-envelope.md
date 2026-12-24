@@ -10,7 +10,7 @@ related:
   - "[[eprivacy]]"
   - "[[frontend-patterns]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Envelope opening
@@ -20,7 +20,7 @@ front of their invite ([[cire-invite-builder#Organiser UI]]). On a guest's
 first visit the page opens behind it: a paper envelope sealed with wax, in a
 Three.js scene. It sails in and floats until the guest taps. Then the phone
 buzzes, the seal breaks one of three ways, the flap springs open, and the card
-comes straight out of the pocket and grows to fill the screen. The
+comes straight out of the pocket and sticks to the screen, top edge first. The
 card is the invite's own hero, drawn live into the scene with the
 HTML-in-Canvas API, so when it lands it is the page underneath pixel for pixel,
 and the overlay steps aside over an identical picture.
@@ -194,15 +194,15 @@ The overlay is painted from the moment it is added, looking exactly like the
 cover beneath it: a drawable child that is not painted has no paint record, and
 the upload throws.
 
-The card is a flat sheet ([`card-paper.ts`](../../cire/envelope/src/scene/card-paper.ts))
+The card is a sheet that bends ([`card-paper.ts`](../../cire/envelope/src/scene/card-paper.ts))
 and carries the whole of that texture. In the envelope it is the screen's shape
 at a smaller scale; it grows as it leaves until it is the viewport at `z = 0`,
 with the camera at `fitDistance` (half the viewport height over `tan(fov / 2)`).
 
 The rest of the scene is lit; the card's light is a tint on each of its points,
 worked out from the way the paper faces there, and its shadows are a second
-sheet laid over it. Both reach zero in `done`, where the paper edge is zero
-too. The texture is already
+sheet laid over it. Both reach zero in `done`, where the bend and the paper edge
+are zero too. The texture is already
 in screen colour, so the card's material drops three's output conversion
 (`colorspace_fragment`), and the texel reaches the screen unchanged. Colours
 from the theme are `oklch()`, which three's `Color` cannot read: they are painted
@@ -257,11 +257,11 @@ a vibration) and starts the opening; each tap after it steps the playback rate
 |---|---|
 | `breaking` (at least; longer only if the seal has not let go) | 0.4               |
 | `flap`                                                        | 0.4               |
-| `slide`                                                       | 0.3               |
-| `fill`                                                        | 0.56              |
+| `slide`                                                       | 0.36              |
+| `fill`                                                        | 0.74              |
 
-Two quick taps, the second at 250 ms, land within 1000 ms. The total of 1.66 s
-puts that landing at 0.72 s; a total over 2.35 s leaves so few frames to spare
+Two quick taps, the second at 250 ms, land within 1000 ms. The total of 1.9 s
+puts that landing at 0.8 s; a total over 2.35 s leaves so few frames to spare
 that the flow can miss the limit.
 
 Where the envelope and the card are at each moment is worked out in
@@ -280,17 +280,16 @@ a tap that speeds the opening up changes the pace and never the path:
 - **`breaking` and `flap`** — the snap of the wax knocks the envelope. It sinks
   and tips back as the flap is thrown open, past flat and back again. Within
   0.45 s of the tap the path no longer depends on where it was floating.
-- **`slide`** — the card is pulled up out of the pocket while the envelope squares
-  up to the viewer and slides down off it, far enough that a card taller than the
-  envelope stands clear below the top of the screen. While any of the card is
-  above the fold, the flap is held behind it.
-- **`fill`** — the card grows to the screen as one flat sheet, as wide at the
-  bottom as at the top at every moment. It does not bend: a bend shows how far
-  behind the screen the envelope hangs, and the opening should look clean before
-  it looks real. It starts to grow 0.24 s after it starts to leave, 0.06 s before
-  the last of it is clear, so it does not stop between the two moves, and it
-  lands at 0.86 s. The emptied envelope steps back as the card leaves, so the card
-  passes in front of it, and sinks.
+- **`slide`** — the card is pulled up out of the pocket and the envelope kicks
+  down. While any of the card is above the fold, the flap is held behind it.
+- **`fill`** — the card sticks to the screen: a peel run backwards. Each line
+  across the card rides the pocket until it clears the mouth, then goes straight
+  to its own place on the screen, bowed towards the viewer on the way. The top
+  line starts first and lands at 0.58 s after the card starts to leave, the
+  bottom one at 1.05 s, and the left corner of each a little ahead of the right.
+  The part out of the pocket is drawn 45% of the way to a straight sheet between
+  its two ends (`STRAIGHTER`): the one number to turn for more or less ripple.
+  The emptied envelope turns over and sinks behind it.
 
 The seal is `buildSeal({ radius, flap, drop, font })`, returning
 `{ group, break(style), update(dt), dispose() }`. `break`
@@ -314,11 +313,11 @@ The seal is a placeholder until the owner's references for the real one arrive.
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Ground             | The invite's `--color-bg`: the cover, the overlay and the canvas's clear colour behind the scene                                                                                                                                                                                                                                                                                                                                                               |
 | Envelope           | Warm ivory cotton paper (`#f5f0e6`), an ordinary envelope on every screen: 1.4 times as wide as it is tall, up to 86% of the screen's width and half its height, floating near the middle while sealed. Four sheets a few pixels apart, with a V-shaped mouth, rounded folds and a swell while the card is inside. The surface is a 256-texel tile from fixed seeds, a colour map and a normal map: soft unevenness, fibres and grain                          |
-| Flap               | Lifts from its tip, bends as it is thrown open, swings past flat and lies still as the card goes by                                                                                                                                                                                                                                                                                                                                                            |
-| Flight             | A letter in the air, not one on a table (the owner, 2026-12-24: "Almost like the floating letters in Harry Potter"), and a card that comes swiftly to the screen as one flat sheet (the same day: "we don't have to be super accurate, needs to look better. Needs to look cleaner for UX")                                                                                                                                                                    |
+| Flap               | Lifts from its tip, bends as it is thrown open, swings past flat and flutters as the card goes by                                                                                                                                                                                                                                                                                                                                                              |
+| Flight             | A letter in the air, not one on a table (the owner, 2026-12-24: "Almost like the floating letters in Harry Potter"), and a card that comes swiftly and sticks (the same day: "sort of imagine the invite being on the viewport and being peeled off the screen, the opposite of that should be the invite coming to stick to the screen")                                                                                                                      |
 | Liner              | The open flap's inside and the pocket's back: `--color-surface-raised` with a diagonal hatch in `--color-gold` that shines like foil, inside a margin of bare paper, so it follows the couple's palette                                                                                                                                                                                                                                                        |
 | Light              | One key light high and a little to the left, whose shadows fall on every sheet and the card; one soft painted shadow behind the envelope, low and to the right, which fades as it sinks; a soft fill from the sky; a weak, warm light low on the right, which foil and lifted paper catch                                                                                                                                                                      |
-| Leaving            | No paper fades: the envelope sinks below the card, and falling wax leaves by the bottom of the screen                                                                                                                                                                                                                                                                                                                                                          |
+| Leaving            | No paper fades: the envelope tumbles away below the card, and falling wax leaves by the bottom of the screen                                                                                                                                                                                                                                                                                                                                                   |
 | Seal (placeholder) | Crimson wax (`#7d1622`), an irregular poured rim, a pressed ring and a raised "C" in `--font-display`. A domed solid, cut so the pieces of a break fill the whole seal, glossy where the die pressed and dull where it broke; its light is a painted matcap. The guest site's link-preview card (`cire/invites/public/link-preview.png`, drawn by `cire/invites/scripts/link-preview.ts`) draws its own flat seal in the same colours: change the two together |
 | Card               | The hero, with a 4 px paper edge (`#fbf8f1`) that shrinks to nothing as it fills. On a phone it is taller than the envelope it comes out of, on purpose (the owner, 2026-12-24: "the fact that the invite is taller can be part of the magic")                                                                                                                                                                                                                 |
 | Prompt             | "Open your invitation", `--font-body`, 0.8125 rem, 0.2 em tracking, upper case, `--color-text-muted`, near the bottom edge, fading in over 0.6 s                                                                                                                                                                                                                                                                                                               |
@@ -342,10 +341,10 @@ only for a sealed page, so no other guest downloads `three`. `cire/invites`'s
 `build` runs `scripts/guard-no-scene-in-server.sh` after the bundle-size guard
 and fails if `WebGLRenderer` appears anywhere in `dist/server`.
 
-The scene chunk is **144,239 bytes** gzip (567,517 raw). What the Worker weighs,
+The scene chunk is **144,407 bytes** gzip (567,835 raw). What the Worker weighs,
 and its budget, are in [[bundle-size-guards]].
 
-_Measured 2026-12-24 — `bun run --cwd cire/invites build`, then `bun run scripts/guard-first-load.ts cire/invites`, which prints the chunk's gzip size; `wc -c` on `dist/client/_astro/scene.*.js` for the raw one_
+_Measured 2026-12-25 — `bun run --cwd cire/invites build`, then `bun run scripts/guard-first-load.ts cire/invites`, which prints the chunk's gzip size; `wc -c` on `dist/client/_astro/scene.*.js` for the raw one_
 
 `astro dev`'s toolbar audits every `<img>` by fetching its `src`, the card's
 `blob:` included, which logs a report-only `connect-src` line in development

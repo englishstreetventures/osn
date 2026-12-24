@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Guards with a threshold
@@ -1552,10 +1552,10 @@ its row is the measured size rounded up.
 
 | Page | First load | First paint |
 |---|---:|---:|
-| basic invite, classic / gala / atelier | 124254 / 124594 / 125277 B | 13476 / 13607 / 13860 B |
-| premium invite, classic / gala / atelier | 269408 / 269745 / 270453 B | 14556 / 14668 / 14925 B |
+| basic invite, classic / gala / atelier | 124254 / 124594 / 125277 B | 13479 / 13606 / 13860 B |
+| premium invite, classic / gala / atelier | 269576 / 269913 / 270621 B | 14555 / 14667 / 14925 B |
 
-*Measured 2026-12-24 — `bun run --cwd cire/invites build`, then `bun run
+*Measured 2026-12-25 — `bun run --cwd cire/invites build`, then `bun run
 scripts/guard-first-load.ts cire/invites`*
 
 cire/host's `/` is the one page of the other apps over 150 KB, at 358896 bytes.

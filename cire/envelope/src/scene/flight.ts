@@ -1,7 +1,7 @@
 import { Euler, Quaternion, Vector3 } from "three";
 
 import { DEPTH, type EnvelopeLayout } from "./envelope";
-import { BREAK_S, clamp01, FLAP_S, lerp, RELEASE_S, smooth, swell } from "./timeline";
+import { BREAK_S, clamp01, FLAP_S, lerp, RELEASE_S, SLIDE_S, smooth, swell } from "./timeline";
 
 /**
  * Where a sheet hangs in the air: its centre in world units, then its turn in
@@ -25,17 +25,7 @@ export interface Air {
 }
 
 const LEAN = -0.13;
-const PULL_S = 0.4;
-const PULL_PAST = 1.25;
-const GROWS_S = 0.24;
-const LANDS_S = 0.86;
-const STEP_BACK_S = 0.08;
 const TURN = Math.PI * 2;
-
-const settle = (t: number) => {
-  const x = clamp01(t);
-  return x * x * (6 - x * (8 - 3 * x));
-};
 
 const each = (a: Stance, b: Stance, f: (a: number, b: number, i: number) => number): Stance => [
   f(a[0], b[0], 0),
@@ -87,80 +77,106 @@ export function hovering(air: Air, t: number, lift: number): Stance {
 /**
  * The envelope `t` seconds after the tap, up to the moment the card leaves it:
  * the snap of the wax knocks it, it sinks and tips back as the flap comes up,
- * gathers itself, then squares up to the viewer and slides down off the card,
- * far enough that a card taller than it stands clear below the top of the screen.
+ * gathers itself, and kicks down as the card shoots out.
  */
 export function opening(air: Air, t: number): Stance {
   const { width: W, height: H, layout } = air;
   const up = smooth((t - BREAK_S * 0.8) / (FLAP_S + 0.12));
   const launch = BREAK_S + FLAP_S;
   const gather = swell(t, launch - 0.24, launch + 0.16);
-  const slide = settle((t - launch) / PULL_S);
-  const square = 1 - 0.85 * slide;
-  const drop = Math.max(
-    H * 0.045,
-    layout.openY + layout.height / 2 + layout.cardHeight * PULL_PAST - H / 2,
-  );
+  const kick = smooth((t - launch - 0.05) / SLIDE_S);
   const knock = Math.exp(-7 * t) * Math.sin(21 * t);
   return plus(
     [
-      -W * 0.02 * up * square,
-      lerp(layout.restY, layout.openY, up) + H * 0.018 * gather - drop * slide,
-      -H * 0.02 * swell(t, 0, 0.34),
-      (lerp(LEAN, -0.24, up) + 0.09 * gather) * square - 0.06 * knock,
-      0.07 * up * square,
-      0.05 * knock - 0.045 * up * square,
+      -W * 0.02 * up,
+      lerp(layout.restY, layout.openY, up) + H * (0.018 * gather - 0.045 * kick),
+      -H * (0.02 * swell(t, 0, 0.34) + 0.03 * kick),
+      lerp(LEAN, -0.24, up) + 0.09 * gather - 0.06 * knock,
+      0.07 * up,
+      0.05 * knock - 0.045 * up,
     ],
     drift(air, t + 0.8),
-    0.5 * square,
+    0.5,
   );
 }
 
-/**
- * The emptied envelope, `t` seconds after the card has left it: it steps back
- * at once, so the card passes in front of it, and sinks away.
- */
+/** The emptied envelope, `t` seconds after the card has left it: it turns over and sinks away. */
 export function sinking(air: Air, t: number): Stance {
-  const { height: H } = air;
+  const { width: W, height: H } = air;
+  const gone = t * t;
   return plus(opening(air, RELEASE_S + t), [
-    0,
-    -0.5 * H * t * t,
-    -0.09 * H * smooth(t / STEP_BACK_S),
-    0,
-    0,
-    0,
+    -W * 0.3 * gone,
+    -H * 0.95 * gone,
+    -H * 0.3 * gone,
+    -0.75 * gone,
+    -0.5 * gone,
+    0.62 * gone,
   ]);
 }
 
+const WHIP = 1.5;
+const FIRST_LANDS_S = 0.58;
+const LAST_LANDS_S = 1.05;
+const LAST_WIDENS_S = 0.64;
+const CORNER_FIRST_S = 0.07;
+const STRAIGHTER = 0.45;
+
 /** How far the card has been pulled up out of the pocket, `t` seconds after it starts to leave. */
 export function pulled(layout: EnvelopeLayout, t: number): number {
-  return (layout.cardHeight + layout.height / 2 - layout.cardTopY) * PULL_PAST * settle(t / PULL_S);
+  if (t <= 0) return 0;
+  return (layout.cardHeight + layout.height / 2 - layout.cardTopY) * (t / SLIDE_S) ** WHIP;
 }
 
 const seat = new Vector3();
+const low = new Vector3();
+const high = new Vector3();
 const turn = new Euler();
 const facing = new Quaternion();
 
 /**
- * Where the card is, `t` seconds after it starts to leave the pocket of an
- * envelope that stands at `envelope`: one flat sheet, as wide at the bottom as
- * at the top at every moment. It rides the pocket until it is clear, then grows
- * evenly to its place on the screen. From `LANDS_S` on it is exactly the
+ * Where the card's paper is, `t` seconds after it starts to leave the pocket:
+ * a peel run backwards. Each line across the card rides the pocket until it is
+ * out of the mouth, then goes to its own place on the screen, bowed towards the
+ * viewer on the way. The top line lands first and the bottom one last, a corner
+ * ahead of each, so the card sticks to the screen from the top down. It is
+ * larger there than in the pocket, and grows as it goes. The part out of the
+ * pocket is drawn `STRAIGHTER` of the way to a straight sheet between its two
+ * ends, which softens the ripple and leaves the path alone. From
+ * `LAST_LANDS_S` on, and a little more for the last corner, it is exactly the
  * viewport.
  */
-export function settling(air: Air, envelope: Stance, t: number) {
+export function sticking(air: Air, envelope: Stance, t: number) {
   const { width: W, height: H, layout } = air;
   const [ex, ey, ez, pitch, yaw, roll] = envelope;
   facing.setFromEuler(turn.set(pitch, yaw, roll));
-  const top = layout.cardTopY + pulled(layout, t);
-  const there = settle((t - GROWS_S) / (LANDS_S - GROWS_S));
-  return (u: number, v: number, out: Vector3) => {
-    const y = Math.max(layout.pocketY, top - (1 - v) * layout.cardHeight);
-    seat.set((u - 0.5) * layout.cardWidth, y, DEPTH.CARD).applyQuaternion(facing);
+  const mouth = layout.height / 2;
+  const slack = mouth - layout.cardTopY;
+  const pull = pulled(layout, t);
+  const bow = Math.min(W, H) * 0.15;
+  const coast = H * 0.16;
+  const peeled = (u: number, v: number, out: Vector3) => {
+    const x = u - 0.5;
+    const below = (1 - v) * layout.cardHeight + slack;
+    const past = pull - below;
+    const y = past > 0 ? mouth + coast * (1 - Math.exp(-past / coast)) : mouth + past;
+    seat.set(x * layout.cardWidth, Math.max(layout.pocketY, y), DEPTH.CARD).applyQuaternion(facing);
+    const leaves = SLIDE_S * (below / (layout.cardHeight + slack)) ** (1 / WHIP);
+    const lands = lerp(LAST_LANDS_S, FIRST_LANDS_S, v) + CORNER_FIRST_S * x;
+    const gone = clamp01((t - leaves) / (lands - leaves));
+    const there = smooth(gone / 0.9) ** 0.8;
+    const wide = smooth((t - leaves) / (lerp(LAST_WIDENS_S, FIRST_LANDS_S, v) - leaves));
     out.set(
-      lerp(ex + seat.x, (u - 0.5) * W, there),
+      lerp(ex + seat.x, x * W, wide),
       lerp(ey + seat.y, (v - 0.5) * H, there),
-      lerp(ez + seat.z, 0, there),
+      lerp(ez + seat.z, 0, there) + bow * swell(gone, 0, 1),
     );
+  };
+  const fold = 1 - clamp01((pull - slack) / layout.cardHeight);
+  return (u: number, v: number, out: Vector3) => {
+    peeled(u, v, out);
+    if (v <= fold || fold >= 1) return;
+    peeled(u, fold, low);
+    peeled(u, 1, high);
+    out.lerp(low.lerp(high, (v - fold) / (1 - fold)), STRAIGHTER);
   };
 }

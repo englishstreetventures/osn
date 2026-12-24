@@ -20,9 +20,9 @@ import {
   hovering,
   opening,
   pulled,
-  settling,
   sinking,
   type Stance,
+  sticking,
 } from "./scene/flight";
 import { createLight } from "./scene/light";
 import { fitDistance, nextRate } from "./scene/math";
@@ -257,14 +257,17 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     const clearance = above > 0 ? Math.PI - Math.atan2(DEPTH.CARD * 0.6, above) : 0;
     envelope.setFlap({
       angle: Math.max(Math.PI * thrown(lifted) + 0.25 * smooth(launch), clearance),
-      curl: 0.55 * swell(lifted, 0, 0.36) - 0.95 * swell(lifted, 0.14, FLAP_S + 0.04),
+      curl:
+        0.55 * swell(lifted, 0, 0.36) -
+        0.95 * swell(lifted, 0.14, 0.62) +
+        0.3 * Math.sin(8.5 * Math.min(leaving, 9)) ** 2 * Math.exp(-2.6 * leaving),
       twist: 0.12 * swell(lifted, 0.04, 0.6),
     });
     envelope.setFill(1 - smooth(launch));
 
     const edge = CARD_EDGE * (1 - smooth(flown));
     cardPaper.pose({
-      place: settling(air, away ? opening(air, RELEASE_S + flown * FILL_S) : body, leaving),
+      place: sticking(air, body, leaving),
       edge: [edge / width, edge / height],
       light: done ? 0 : 1 - clamp01(flown) ** 4,
     });
