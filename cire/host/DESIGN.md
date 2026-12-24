@@ -2701,7 +2701,8 @@ what is due next, and where it goes
   "A$350 over your A$1,000" in `--error`, then a bar, then Paid, Agreed and
   Estimated. With no total it says "No total set" and draws no bar. On a phone
   the three share one row in the middle type step and drop their notes, so the
-  card is no taller than a third of a 580px screen.
+  card is no taller than a third of a 580px screen. Three amounts of six figures
+  with cents do not fit one row there, and the last wraps to a second.
 - **The three are told apart by pattern, not colour**: paid is solid, agreed
   hatched, estimated dotted, all in `--gold-mark` on `--surface-sunk`, with a
   swatch of each beside its word. In forced colours each keeps its pattern in
