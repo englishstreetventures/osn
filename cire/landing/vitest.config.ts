@@ -2,7 +2,7 @@ import solidPlugin from "@solidjs/vite-plugin";
 import { defineConfig } from "vitest/config";
 
 /**
- * The test files that read files outside this package: cire-api's tiers and
+ * The test files that read files outside this package: cire-api's tiers, enquiry limit and
  * slug rule, the organiser portal's name cap, the guest site's brand tokens.
  * They run as the `repo` project (`test:repo`, which turbo reruns when those
  * files change, `turbo.json` here); every other file runs as the `package`

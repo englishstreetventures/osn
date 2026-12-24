@@ -600,13 +600,21 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
         const [name, price, cap] = ["[data-plan-name]", "[data-plan-price]", "[data-plan-cap]"].map(
           (part) => (article.querySelector(part)?.textContent ?? "").replace(/\s+/g, ""),
         );
-        return { name: name ?? "", price: price ?? "", cap: cap ?? "" };
+        const vendors = [...article.querySelectorAll("li")]
+          .map((item) => (item.textContent ?? "").trim())
+          .filter((item) => /vendor/i.test(item));
+        return { name: name ?? "", price: price ?? "", cap: cap ?? "", vendors };
       }),
     );
     flow.check(
       "each plan's name, price and guest cap",
       "Ivory, Free, 100 / Gold, A$79, 500 / Crimson, A$149, 1,000",
       cards.map((card) => `${card.name}, ${card.price}, ${card.cap}`).join(" / "),
+    );
+    flow.check(
+      "Ivory lists the vendor directory and enquiries, and Crimson the couple's own vendors",
+      "Ivory: Vendor directory, and enquiries to vendors / Gold: / Crimson: Your vendors in one place; Vendor quotes in your budget",
+      cards.map((card) => `${card.name}: ${card.vendors.join("; ")}`.trim()).join(" / "),
     );
     const upgrade = (await pricing.locator("[data-plan-upgrade]").textContent()) ?? "";
     flow.check("the footnote prices the move from Gold to Crimson", true, upgrade.includes("A$70"));

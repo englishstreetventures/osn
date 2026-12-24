@@ -3,7 +3,7 @@
   "extends": ["//"],
   "tasks": {
     // The `package` project reads only this package's files; the `repo`
-    // project (vitest.config.ts) also reads cire-api's tiers and slug rule, the
+    // project (vitest.config.ts) also reads cire-api's tiers, enquiry limit and slug rule, the
     // organiser portal's create form, the guest site's stylesheet and the
     // design-token contract, so only it reruns when one of those changes.
     "test": {
@@ -13,6 +13,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "!**/*.md",
+        "$TURBO_ROOT$/cire/api/src/services/enquiry-limit.ts",
         "$TURBO_ROOT$/cire/api/src/services/tiers.ts",
         "$TURBO_ROOT$/cire/api/src/lib/slug.ts",
         "$TURBO_ROOT$/cire/host/src/components/CreateWeddingForm.tsx",

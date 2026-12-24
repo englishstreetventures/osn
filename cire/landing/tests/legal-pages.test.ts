@@ -365,11 +365,36 @@ describe("legal pages", () => {
       /with any event dates, event names, area and guest number the couple chose to send/,
     );
   });
+
+  it("the terms give every plan the vendor directory and enquiries", () => {
+    expect(section(terms, "Plans")).toContain(
+      "guest import, for up to 100 guests. Every plan can browse the vendor directory and write to vendors, up to 20 new enquiries in 24 hours for each wedding.</li>",
+    );
+  });
+
+  it("the refund policy says what locks and what stays open after a Crimson refund", () => {
+    expect(section(refunds, "How refunds are processed")).toContain(
+      "which your guests stop seeing. Your own vendor list locks too. The vendor directory and your enquiries stay open on every plan. Nothing on the wedding is deleted",
+    );
+  });
+
+  it("the vendors' notice says couples on any plan see a listing", () => {
+    expect(section(vendors, "Your vendor account", ' id="your-vendor-account"')).toContain(
+      "once your listing is live, couples planning a wedding on Cire, on any plan, and the co-hosts who share their planning, can find it and see everything on it, your email and phone number included.",
+    );
+    expect(flat(vendors)).not.toMatch(/Crimson/);
+  });
+
+  it("the hosts' notice says what is kept to hold the limit on enquiries, and until when", () => {
+    expect(section(hosts, "What we collect")).toContain(
+      "A wedding can send up to 20 new enquiries in 24 hours, no more than one of them to the same listing. We keep which listings your wedding wrote to, and when each was last sent an enquiry or an email about one, to hold that limit, even if you remove the vendor. We delete it when your wedding next sends an enquiry a day or more later, or with the wedding.</li>",
+    );
+  });
 });
 
-function section(page: string, heading: string): string {
+function section(page: string, heading: string, attributes = ""): string {
   const text = flat(page);
-  const open = `<h2>${heading}</h2>`;
+  const open = `<h2${attributes}>${heading}</h2>`;
   const start = text.indexOf(open);
   expect(start).toBeGreaterThan(-1);
   const end = text.indexOf("<h2>", start + open.length);
