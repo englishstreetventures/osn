@@ -40,7 +40,8 @@ const MODES: {
   },
 ];
 
-const NARROW_BAR_REM = { guests: 44, events: 36 } as const satisfies Record<ImportKind, number>;
+const NARROW_BAR_REM = { guests: 51, events: 36 } as const satisfies Record<ImportKind, number>;
+const OWN_ROW_REM = { guests: 19, events: 0 } as const satisfies Record<ImportKind, number>;
 
 /**
  * A module's Edit sub-tab: the same data, two ways in — the on-page editor, or a
@@ -76,6 +77,10 @@ export default function EditWorkspace(props: {
     () => NARROW_BAR_REM[props.kind],
     () => props.compact ?? false,
   );
+  const { compact: ownRow } = createCompact(
+    () => OWN_ROW_REM[props.kind],
+    () => false,
+  );
   const baseId = createUniqueId();
   const hintId = (id: EditMode) => `${baseId}-${id}-hint`;
 
@@ -101,7 +106,7 @@ export default function EditWorkspace(props: {
 
   return (
     <div class="flex flex-col gap-6">
-      <ViewBar slot="end">
+      <ViewBar slot={ownRow() ? "row2" : "end"}>
         <span ref={setActionsMount} data-edit-actions class="contents [&>div]:contents" />
         <span data-bar-divider aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
         <SegmentedTabs

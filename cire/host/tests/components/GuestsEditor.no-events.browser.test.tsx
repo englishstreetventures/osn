@@ -74,7 +74,7 @@ const onScreen = (el: Element) =>
   rect(el).left >= 0 && rect(el).right <= root.clientWidth && onTop(el);
 
 function expectClear(label: string) {
-  const tabs = document.querySelector<HTMLElement>("[data-view-bar] [role=tablist]")!;
+  const tabs = rect(document.querySelector<HTMLElement>("[data-view-bar] [role=tablist]")!);
   const controls = [
     ...document.querySelectorAll<HTMLElement>(
       "[data-view-bar] button:not([role=tab]), [data-view-bar] [role=radiogroup]",
@@ -83,21 +83,23 @@ function expectClear(label: string) {
   expectPass(
     `${label}: every control is clear of the sub-tabs, on screen and on top`,
     controls.length > 1 &&
-      controls.every((el) => rect(el).left >= rect(tabs).right && onScreen(el)),
-    `tabs end ${rect(tabs).right}; ${controls.map((el) => `${el.ariaLabel ?? el.textContent} ${rect(el).left}–${rect(el).right}`).join(", ")}`,
+      controls.every(
+        (el) => (rect(el).left >= tabs.right || rect(el).top >= tabs.bottom) && onScreen(el),
+      ),
+    `tabs end ${tabs.right}; ${controls.map((el) => `${el.ariaLabel ?? el.textContent} ${rect(el).left}–${rect(el).right}`).join(", ")}`,
   );
 }
 
 describe("a guest invited to no event, among 300 households", () => {
-  for (const [width, height] of SIZES) {
+  for (const [width, height] of [[1440, 900], ...SIZES] as const) {
     it(`at ${width}: the count goes to the next one, its mark and its first box on screen`, async () => {
       await page.viewport(width, height);
       render({ module: "guests", sub: "edit" }, { ...FULL, guests });
       await loaded("edit");
-      const counter = width === 390 ? aboveList : inBar;
+      const counter = width === 1440 ? inBar : aboveList;
       await expect.element(counter()).toBeVisible();
-      const phone = (words: string) => (width === 390 ? words : null);
-      expect(sentence()).toBe(phone("2 guests are invited to no event."));
+      const above = (words: string) => (width === 1440 ? null : words);
+      expect(sentence()).toBe(above("2 guests are invited to no event."));
 
       for (const turn of [1, 2]) {
         await userEvent.click(turn === 1 ? counter() : inRow());
@@ -130,14 +132,14 @@ describe("a guest invited to no event, among 300 households", () => {
 
       await userEvent.click(document.activeElement!);
       await vi.waitFor(() => expect(marks().length).toBeLessThan(2));
-      expect(sentence()).toBe(phone("1 guest is invited to no event."));
+      expect(sentence()).toBe(above("1 guest is invited to no event."));
       await userEvent.click(inRow());
       await whenStill();
       await userEvent.click(document.activeElement!);
       await vi.waitFor(() => expect(marks()).toHaveLength(0));
       expect(counter().query()).toBeNull();
       expect(inRow().query()).toBeNull();
-      expect(sentence()).toBe(phone("Every guest is invited to an event."));
+      expect(sentence()).toBe(above("Every guest is invited to an event."));
     });
   }
 
@@ -190,7 +192,7 @@ describe("a guest invited to no event, among 300 households", () => {
       await page.viewport(1280, 800);
       const drawn = render({ module: "guests", sub: "edit" }, { ...FULL, guests: rows });
       await loaded("edit");
-      for (const rem of [57, 55, 50, 45, 44, 42, 38, 36]) {
+      for (const rem of [62, 61, 56, 52, 51, 45, 40, 39, 36, 20, 19]) {
         for (const px of [rem * 16 + 1, rem * 16 - 1]) {
           await panelTo(px);
           await whenStill();
