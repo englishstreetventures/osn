@@ -69,9 +69,9 @@ name: Production release
 # job's own token, while the deployment this run made is still the newest,
 # and its surface records nothing: the planner keeps counting the previous
 # release as what production runs, and the next release offers the surface
-# again. A rollback restores the Worker version, its code and static assets,
-# not data — the D1 migrations the job applied stay — and never crosses a
-# secret change: Cloudflare refuses that, and the script leaves it to a person.
+# again. A rollback restores the Worker's code only — the D1 migrations the
+# job applied stay — and never crosses a secret change: Cloudflare refuses
+# that, and the script leaves it to a person.
 #
 # The job names are load-bearing: the planner maps a Deployment record to a
 # surface by the name of the job that made it (scripts/deploy-surfaces.ts).
