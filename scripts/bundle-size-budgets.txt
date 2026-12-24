@@ -344,7 +344,12 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # under 20rem across the portal, Search in the phone's More menu, and breakpoints and height guesses measured from the
 # root's size. It adds no dependency. 3655 B is that branch's own: its base, main at 5d624f40c, measured 731872 B on
 # this machine. The threshold is the measured total.
-cire/host      static  735527   # measured 735527
+# cire/host is then raised by 3207 B for vendors on every plan (2026-12-25): the card in place of My vendors, a listing's
+# Enquire and "Enquired", the move of an email enquiry to a conversation, the words for a send that must wait, and the
+# enquiry dialog's own notices. It adds no dependency. 3203 B is that branch's own and 4 B is main's: built side by side
+# on this machine, the branch measured 738738 B and main at c4d5686ed 735535 B. The threshold is the measured total in
+# the app's own folder.
+cire/host      static  738734   # measured 738734
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

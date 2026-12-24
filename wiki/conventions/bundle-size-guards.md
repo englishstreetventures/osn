@@ -250,7 +250,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | shared 239550 B; largest frame 14412 B | shared 239150 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
-| cire/host | static | 735527 B | 735527 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, an enquiry to a vendor being deleted, the agent tools, the Questions page with the form a host records a reply in, the import's preview, the Checklist by due date, and text that follows the browser's own size — see below, and the budgets file for what came between)* |
+| cire/host | static | 738734 B | 738734 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, an enquiry to a vendor being deleted, the agent tools, the Questions page with the form a host records a reply in, the import's preview, the Checklist by due date, text that follows the browser's own size, and vendors on every plan — see below, and the budgets file for what came between)* |
 | cire/vendor | static | 219027 B | 219027 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency, the sign-out request that outlives its page and the details a couple sends with an enquiry, then text that follows the browser's own size — see below, and the budgets file for what came between)* |
 | cire/landing | static | 75156 B | 75156 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes, the brand's marks, `main`'s own changes since, the enquiry details' classes and text that follows the browser's own size — see below, and the budgets file for what came between)* |
 | musubi/landing | static | 35328 B | 35328 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
@@ -1392,6 +1392,21 @@ is its total less 300 B a frame, plus 500 B.
 build`, which ends with the guard's own gzip total line, on
 `fix/cire-text-size` and on `main`: at `dad60aa1b` for cire/invites, at
 `5d624f40c` for the other three.*
+
+### Vendors on every plan
+
+Below Crimson the host portal shows a card in place of My vendors, offers
+Enquire on a listing and says "Enquired" after, moves an email enquiry to a
+conversation, and says when a refused enquiry can go ([[cire-entitlements#The portal]]).
+`cire/host` grows by 3203 B and takes no dependency. `main` was 4 B over the
+threshold before it, so the threshold, the measured total, rises by 3207 B to
+738734 B.
+
+*Measured 2026-12-25 — `CLAUDECODE= bun run --cwd cire/host build` on
+`feat/cire-vendor-directory-tiers` at `e35035f71`: 738734 B across 148 files,
+the guard's own total line. The branch and `main` at `c4d5686ed` were then built
+in turn in one copy of the app's folder beside it, and their files summed as the
+guard sums them: 738738 B and 735535 B.*
 
 ### The brand's marks in the cire apps
 
