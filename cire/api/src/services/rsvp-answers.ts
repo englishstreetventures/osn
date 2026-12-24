@@ -693,11 +693,10 @@ const WRITER_OF_REPLY: SQL = fixedText(replyWriter());
  * and with it the host's attestation beside it: no dietary need, and no answer
  * that either covers. A record is proof of what someone agreed to have stored,
  * so it goes with the last thing it stood for; a dietary-only record never
- * stood for an answer. `consent_source`
- * then names who wrote the reply: while a record that covers answers stands, it
- * names whoever made the record, and a later reply by somebody else keeps it.
- * A record of a dietary-only copy keeps the source it has, since those go back
- * to before a reply said who recorded it.
+ * stood for an answer. `consent_source` then names who wrote the reply: while a
+ * record that covers answers stands, it names whoever made the record, and a
+ * later reply by somebody else keeps it. A record of a dietary-only copy keeps
+ * the source it has, since those go back to before a reply said who recorded it.
  */
 export function dropSpentConsent(db: Db, scope: SQL | undefined): BatchItem<"sqlite"> {
   return db

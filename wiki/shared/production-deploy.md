@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -1528,6 +1528,17 @@ needs it (§5.9, §6.2). As for osn-api, nothing deploys cire-api by hand (§5.1
 > --remote --command "SELECT id, status FROM wedding_upgrade_purchases WHERE status
 > IN ('refunding', 'auto_refunded', 'refund_failed')"`) and marks each `refunded`,
 > or does not roll back. See [[cire-upgrades#Retention and compliance]].
+
+> [!warning]
+> **Rolling cire-api back past `rsvps.host_attested_version` drops what a host's
+> record alone covers.** Migration `20261224010629_rsvp_host_attestation` keeps a
+> host's confirmation beside the guest's own consent record. A Worker built before
+> it reads only the guest's: it shows nobody an answer that only the host's
+> confirmation covers, and a guest-list change or the removal of a plus-one deletes
+> such an answer when it is a household's. It can also replace or clear the guest's
+> record and leave the host's alone, which the daily run clears once the newer
+> Worker is back. Roll forward instead unless the rollback cannot wait. See
+> [[cire-rsvp-questions#Two records on one reply]].
 
 ### 5.3 cire/invites (guest SSR Worker) + cire/host, cire/vendor, cire/landing (sites)
 

@@ -361,6 +361,7 @@ function writeName(
             ne(rsvps.dietaryPresets, ""),
             isNotNull(rsvps.dietaryConsentVersion),
             isNotNull(rsvps.dietaryConsentAt),
+            isNotNull(rsvps.hostAttestedVersion),
           ),
           nameDiffers,
         ),

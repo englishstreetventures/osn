@@ -50,10 +50,9 @@ function heldJson({ guestId, familyId, eventId }: ReplyRef): SQL<string> {
  * What is stored for one reply, as columns to spread into a select: everything
  * a save made over it must find unchanged, and everything it could delete. The
  * household's answers are built apart only when `leaves` says the save could
- * take them from a plus-one's reply ({@link replyAsRead}), and are NULL
- * otherwise. The
- * answers a couple may not read count like any other, so nothing here may reach
- * a response but the kinds {@link removedBy} names and a hash of `replyText`.
+ * take them ({@link replyAsRead}), and are NULL otherwise. The answers a couple
+ * may not read count like any other, so nothing here may reach a response but
+ * the kinds {@link removedBy} names and a hash of `replyText`.
  */
 export const replyFactColumns = (ref: ReplyRef, leaves: boolean) => ({
   replyText: replyText(ref).as("basis_text"),
@@ -120,40 +119,48 @@ export function removedBy(
   );
 }
 
-/** What a save read of the reply it is made over, each part to be found
- *  unchanged when it is written. A part left out is not tested. */
-export type ReplyAsRead = Partial<
-  Pick<ReplyFacts, "replyText" | "othersMayCome"> & { householdText: string }
->;
+/** What a save read of the reply it is made over, each part to be tested when
+ *  it is written. A part left out is not tested. */
+export interface ReplyAsRead {
+  /** The reply, to be found unchanged. */
+  replyText?: string;
+  /** Nobody else of the household could come, and still nobody may. */
+  nobodyElse?: true;
+  /** The household's answers the save counted as going, an empty list for none.
+   *  The write may delete those and no others. */
+  householdCounted?: string;
+}
+
+const NO_ANSWERS = "[]";
 
 /**
  * The parts of `facts` the write of `reply` tests again. `named` says the save
  * named the basis it was made over: the whole reply is then tested. Whatever
  * the reply would delete is tested named or not, so nothing goes that this save
- * did not count: a no tests the whole reply; a plus-one's reply, whose text
- * leaves the household's answers out, tests those too when it would take them;
- * and one that could take answers the household holds tests whether anyone else
- * of it may come.
+ * did not count. A no tests the whole reply. Any reply that could leave nobody
+ * of the household coming tests that the answers it would take from it are the
+ * ones it counted: those held at the read when nobody else could come then, and
+ * none when somebody could. One that did count some also tests that nobody else
+ * may come still.
  */
 export function replyAsRead(facts: ReplyFacts, reply: SavedReply, named: boolean): ReplyAsRead {
-  const leaves = leavesEvent(reply);
   const asRead: ReplyAsRead = {};
   if (named || reply.status === "declined") asRead.replyText = facts.replyText;
-  if (reply.plusOne === true && leaves && !facts.othersMayCome && facts.householdText !== null) {
-    asRead.householdText = facts.householdText;
-  }
-  if (leaves && facts.held.some(({ kind }) => kind === "household_answers")) {
-    asRead.othersMayCome = facts.othersMayCome;
+  if (!leavesEvent(reply)) return asRead;
+  const counted = facts.othersMayCome ? NO_ANSWERS : facts.householdText;
+  if (counted !== null) asRead.householdCounted = counted;
+  if (!facts.othersMayCome && facts.held.some(({ kind }) => kind === "household_answers")) {
+    asRead.nobodyElse = true;
   }
   return asRead;
 }
 
 /**
- * The statement that refuses a batch when a part of `asRead` is no longer what
- * is stored, or null when there is none to test. It inserts a row with NULL in
- * the NOT NULL `rsvps.dietary` (`isReplyChangedRefusal`), and no row at all
- * while everything is as it was read. It must be the batch's first: D1 rolls a
- * refused batch back whole, but bun:sqlite runs the statements one by one.
+ * The statement that refuses a batch when a part of `asRead` does not hold of
+ * what is stored now, or null when there is none to test. It inserts a row with
+ * NULL in the NOT NULL `rsvps.dietary` (`isReplyChangedRefusal`), and no row at
+ * all while every part holds. It must be the batch's first: D1 rolls a refused
+ * batch back whole, but bun:sqlite runs the statements one by one.
  */
 export function refuseIfMoved(
   db: Db,
@@ -163,12 +170,12 @@ export function refuseIfMoved(
 ): BatchItem<"sqlite"> | null {
   const moved: SQL[] = [];
   if (asRead.replyText !== undefined) moved.push(sql`${replyText(ref)} IS NOT ${asRead.replyText}`);
-  if (asRead.householdText !== undefined) {
-    moved.push(sql`${householdText(ref)} IS NOT ${asRead.householdText}`);
+  if (asRead.householdCounted !== undefined) {
+    moved.push(
+      sql`(NOT ${othersMayCome(ref)} AND ${householdText(ref)} NOT IN (${NO_ANSWERS}, ${asRead.householdCounted}))`,
+    );
   }
-  if (asRead.othersMayCome !== undefined) {
-    moved.push(sql`${othersMayCome(ref)} IS NOT ${asRead.othersMayCome ? 1 : 0}`);
-  }
+  if (asRead.nobodyElse === true) moved.push(othersMayCome(ref));
   if (moved.length === 0) return null;
   return db.insert(rsvps).select(
     db

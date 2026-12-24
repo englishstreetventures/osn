@@ -297,13 +297,12 @@ export interface RsvpInput {
    * (`"stamp"`, a box ticked over a reply that brings no new data). A reply
    * holding no answers clears it either way, and a no keeps one only where it
    * covers the answers held. A host's attestation beside the record is kept and
-   * cleared with it. With `dietaryConsent` for the
-   * dietary-only copy, such a reply keeps a record its own writer made for the
-   * RSVP copy, which covers the dietary needs too, and refuses the tick with
-   * {@link ConsentOutdated} over a first record another kind of writer made for
-   * it. An organiser's tick follows {@link hostTickSet}.
-   * Decided inside the write, so an answer written by another save since the
-   * caller's read still counts.
+   * cleared with it. With `dietaryConsent` for the dietary-only copy, such a
+   * reply keeps a record its own writer made for the RSVP copy, which covers the
+   * dietary needs too, and refuses the tick with {@link ConsentOutdated} over a
+   * first record another kind of writer made for it. An organiser's tick follows
+   * {@link hostTickSet}. Decided inside the write, so an answer written by
+   * another save since the caller's read still counts.
    */
   answersConsent?: "keep" | "stamp";
   /**

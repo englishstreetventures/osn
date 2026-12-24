@@ -8780,25 +8780,34 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
     expect((await stored()).household).toEqual([]);
 
     await membersSay("declined", [GUEST_1, GUEST_2]);
+    const giveBus = () =>
+      db.insert(rsvpHouseholdAnswers).values({
+        questionId: BUS,
+        familyId: FAMILY_ID,
+        eventId: EVENT_A,
+        boolValue: true,
+        answeredBy: "household",
+        updatedAt: Temporal.Now.instant(),
+      });
     const unnamed: [Save, () => Promise<unknown>][] = [
       [
         { guestId: GUEST_2 },
         () => db.update(rsvps).set({ dietary: "Halal" }).where(eq(rsvps.guestId, GUEST_2)),
       ],
+      [{ guestId: "g_d1_sam", status: "maybe" }, giveBus],
       [
         { guestId: "g_d1_sam", status: "maybe" },
-        () =>
-          db.insert(rsvpHouseholdAnswers).values({
-            questionId: BUS,
-            familyId: FAMILY_ID,
-            eventId: EVENT_A,
-            boolValue: true,
-            answeredBy: "household",
-            updatedAt: Temporal.Now.instant(),
-          }),
+        async () => {
+          await membersSay("declined", [GUEST_1]);
+          await giveBus();
+        },
       ],
     ];
-    for (const [race, move] of unnamed) {
+    for (const [i, [race, move]] of unnamed.entries()) {
+      if (i === 2) {
+        await db.delete(rsvpHouseholdAnswers);
+        await membersSay("attending", [GUEST_1]);
+      }
       let moved: Awaited<ReturnType<typeof stored>> | undefined;
       const racing = beforeFirstBatch(async () => {
         await move();

@@ -349,6 +349,35 @@ describe("plusOneService.save — a household rename", () => {
     expect((await save("Robin")).answersCleared).toBe(false);
   });
 
+  it("clears a host's record that stands alone, and says no dietary answer went", async () => {
+    const bo = guestNamed(db, "Bo");
+    const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
+    db.insert(rsvps)
+      .values({
+        id: crypto.randomUUID(),
+        guestId: samId,
+        eventId: eventsData.hindu.id,
+        status: "attending",
+        hostAttestedAt: Temporal.Now.instant(),
+        hostAttestedVersion: "organiser-plus-one-2026-12-15",
+        hostAttestedByOsnProfileId: "usr_cohost",
+        createdAt: Temporal.Now.instant(),
+      })
+      .run();
+
+    const result = await run(
+      plusOneService.save(bo.familyId, bo.id, { firstName: "Alex", lastName: "" }),
+    );
+
+    expect(result).toMatchObject({ dietaryCleared: false });
+    expect(db.select().from(rsvps).where(eq(rsvps.guestId, samId)).get()).toMatchObject({
+      status: "attending",
+      hostAttestedAt: null,
+      hostAttestedVersion: null,
+      hostAttestedByOsnProfileId: null,
+    });
+  });
+
   it("clears both consent records, and the hosts they named", async () => {
     const bo = guestNamed(db, "Bo");
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });

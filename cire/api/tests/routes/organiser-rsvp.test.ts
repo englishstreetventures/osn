@@ -2098,6 +2098,124 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
     }
   });
 
+  const leavingReplies = [
+    { of: "a member's no", plusOne: false, status: "declined" },
+    { of: "a plus-one's no", plusOne: true, status: "declined" },
+    { of: "a plus-one's maybe", plusOne: true, status: "maybe" },
+  ] as const;
+  const reply = (db: TestDb, guestId: string, status: "attending" | "declined" | "maybe") =>
+    db.update(rsvps).set({ status }).where(eq(rsvps.guestId, guestId)).run();
+
+  it("refuses a leaving reply, deleting nothing, when one household save brings the last other no and an answer before the write, with a basis or without", async () => {
+    for (const { of, plusOne, status } of leavingReplies) {
+      for (const withBasis of [true, false]) {
+        for (const dietaryEdit of WRITE_PATHS) {
+          const { db, app, path, stored } = setUp();
+          const [bo, cleo] = [guestByName(db, "Bo"), guestByName(db, "Cleo")];
+          const samId = seedPlusOne(db, bo, { firstName: "Sam" });
+          heldFor(db, samId, { status: "declined", dietaryConsentVersion: null });
+          heldFor(db, bo, { status: "maybe" });
+          heldFor(db, cleo, { status: "declined" });
+          const [target, last] = plusOne ? [samPath(db, samId), bo] : [path, cleo];
+          reply(db, cleo, plusOne ? "declined" : "maybe");
+          const { basis, removedBy } = await opened(app, target);
+          expect(removedBy[status]).toEqual([]);
+          let landed: ReturnType<typeof stored> | undefined;
+          beforeStatement(db, /^(insert|delete|update)/i, () => {
+            reply(db, last, "declined");
+            busFor(db, bo);
+            landed = stored();
+          });
+          const save = { status, ...dietaryEdit, ...(withBasis ? { basis } : {}) };
+          const res = await put(app, target, EDITOR, save);
+          expect([of, withBasis, res.status, await res.json()]).toEqual([
+            of,
+            withBasis,
+            409,
+            { error: "reply_changed" },
+          ]);
+          expect(landed?.household).toHaveLength(1);
+          expect(stored()).toEqual(landed!);
+        }
+      }
+    }
+  });
+
+  it("takes a plus-one's leaving reply when what another save of the household changed leaves it no answer to delete", async () => {
+    const landings: {
+      of: string;
+      bo: "declined" | "maybe";
+      held: boolean;
+      land: (db: TestDb, bo: string) => void;
+      left: number;
+    }[] = [
+      {
+        of: "an answer while a member may still come",
+        bo: "maybe",
+        held: false,
+        land: (db, bo) => busFor(db, bo),
+        left: 1,
+      },
+      {
+        of: "the last no and no answer",
+        bo: "maybe",
+        held: false,
+        land: (db, bo) => reply(db, bo, "declined"),
+        left: 0,
+      },
+      {
+        of: "the last no and the one answer cleared",
+        bo: "maybe",
+        held: true,
+        land: (db, bo) => {
+          reply(db, bo, "declined");
+          db.delete(rsvpHouseholdAnswers).run();
+        },
+        left: 0,
+      },
+      {
+        of: "a yes and an answer",
+        bo: "declined",
+        held: false,
+        land: (db, bo) => {
+          reply(db, bo, "attending");
+          busFor(db, bo);
+        },
+        left: 1,
+      },
+      {
+        of: "the one answer cleared",
+        bo: "declined",
+        held: true,
+        land: (db) => db.delete(rsvpHouseholdAnswers).run(),
+        left: 0,
+      },
+    ];
+    for (const { of, bo: boSaid, held, land, left } of landings) {
+      for (const status of ["declined", "maybe"] as const) {
+        for (const withBasis of held && boSaid === "declined" ? [true] : [true, false]) {
+          const { db, app, stored } = setUp();
+          const [bo, cleo] = [guestByName(db, "Bo"), guestByName(db, "Cleo")];
+          const samId = seedPlusOne(db, bo, { firstName: "Sam" });
+          heldFor(db, samId, { dietaryConsentVersion: null });
+          heldFor(db, bo, { status: boSaid });
+          heldFor(db, cleo, { status: "declined" });
+          if (held) busFor(db, bo);
+          const target = samPath(db, samId);
+          const { basis, removedBy } = await opened(app, target);
+          beforeStatement(db, /^(insert|delete|update)/i, () => land(db, bo));
+          const save = {
+            status,
+            ...(withBasis ? { basis, confirmedRemoval: removedBy[status] } : {}),
+          };
+          const res = await put(app, target, EDITOR, save);
+          expect([of, status, withBasis, res.status]).toEqual([of, status, withBasis, 200]);
+          expect(stored().household).toHaveLength(left);
+        }
+      }
+    }
+  });
+
   it("lets a change to one member's reply pass when another's save removes nothing of the household's", async () => {
     for (const confirmedRemoval of [[], ["meal"]]) {
       const { db, app, path } = setUp();

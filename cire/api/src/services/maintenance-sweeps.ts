@@ -49,7 +49,7 @@ import { SLOT_COLUMNS } from "./invite";
 import type { DeletableBucket } from "./r2-cleanup";
 import { reapR2Objects } from "./r2-cleanup";
 import { registryService } from "./registry";
-import { dropSpentConsent } from "./rsvp-answers";
+import { dropSpentConsent, NO_HOST_RECORD } from "./rsvp-answers";
 import type { StripeError } from "./stripe";
 import { changeClaimLive } from "./wedding-lifecycle";
 
@@ -397,9 +397,11 @@ export const maintenanceSweeps = {
   /**
    * Empty the dietary needs of every declined reply that still holds some, then
    * drop each no's consent record with nothing left under it
-   * ({@link dropSpentConsent}), in one batch. Every save of a no does both; this
-   * keeps it so for rows an older Worker writes, while a release lands or after
-   * a rollback. Returns the replies whose needs it emptied.
+   * ({@link dropSpentConsent}), then clear a host's attestation from every reply
+   * with no first record for it to stand beside, whatever its status, in one
+   * batch. Every save keeps all three; this keeps them for rows an older Worker
+   * writes, while a release lands or after a rollback. Returns the replies whose
+   * needs it emptied.
    */
   sweepDeclinedDietary(): Effect.Effect<number, MaintenanceSweepError, DbService> {
     return Effect.gen(function* () {
@@ -413,6 +415,12 @@ export const maintenanceSweeps = {
               .set({ dietary: "", dietaryPresets: "" })
               .where(and(declined, or(ne(rsvps.dietary, ""), ne(rsvps.dietaryPresets, "")))),
             dropSpentConsent(db, declined),
+            db
+              .update(rsvps)
+              .set(NO_HOST_RECORD)
+              .where(
+                and(isNull(rsvps.dietaryConsentVersion), isNotNull(rsvps.hostAttestedVersion)),
+              ),
           ]),
         catch: (e) => new MaintenanceSweepError({ op: "declined_dietary", reason: String(e) }),
       });

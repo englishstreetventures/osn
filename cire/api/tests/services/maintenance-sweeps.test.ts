@@ -85,7 +85,7 @@ function seedImport(
 }
 
 describe("maintenanceSweeps.sweepDeclinedDietary", () => {
-  it("empties the dietary needs of every no, drops the records nothing is left under, and touches nothing else", async () => {
+  it("empties the dietary needs of every no, drops the records nothing is left under, and any host's record with no first one, and touches nothing else", async () => {
     const db = createDb(":memory:");
     seedDb(db);
     const layer = Layer.succeed(DbService, db);
@@ -110,13 +110,16 @@ describe("maintenanceSweeps.sweepDeclinedDietary", () => {
         updatedAt: at,
       })
       .run();
+    const noHosts = {
+      hostAttestedAt: null,
+      hostAttestedVersion: null,
+      hostAttestedByOsnProfileId: null,
+    };
     const noRecord = {
       dietaryConsentAt: null,
       dietaryConsentVersion: null,
       dietaryAttestedByOsnProfileId: null,
-      hostAttestedAt: null,
-      hostAttestedVersion: null,
-      hostAttestedByOsnProfileId: null,
+      ...noHosts,
     };
     const emptied = { dietary: "", dietaryPresets: "" };
     const cases = [
@@ -143,6 +146,10 @@ describe("maintenanceSweeps.sweepDeclinedDietary", () => {
       [{ status: "maybe", ...needs, ...guestRecord }, {}, 0],
       [{ status: "attending", ...needs, ...guestRecord, ...hosts }, {}, 0],
       [{ status: "maybe", ...guestRecord }, {}, 0],
+      [{ status: "attending", ...hosts }, noHosts, 0],
+      [{ status: "maybe", ...hosts }, noHosts, 0],
+      [{ status: "declined", ...hosts }, noHosts, 0],
+      [{ status: "attending", ...guestRecord, ...hosts }, {}, 0],
     ] as const;
     for (const [seeded, changes, cleared] of cases) {
       const { song, ...reply } = { song: false, ...seeded };
