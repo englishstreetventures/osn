@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 
 import { Temporal } from "@shared/temporal";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -23,12 +24,16 @@ const OWNER = "usr_ai_owner";
 const LEFT = "wed_ai_left";
 const PURGED = "wed_ai_purged";
 const DAY_S = 86_400;
+const PROBE_TEXT = "Say in one sentence that this test call worked.";
+const CIRE_OWN_PURGE_AUDIT_ENTRY = /^\{\n  message: \[\n    'wedding purged',\n[\s\S]*?^\}\n/gm;
 
 const provider = createStandIn(PROVIDER_KEY, { answersProbes: true });
 
 let work: string;
 let booted: Booted;
 const proof: Record<string, unknown> = {};
+const walletIds = new Set<string>();
+const probeIds = new Set<string>();
 
 beforeAll(async () => {
   work = mkdtempSync(join(tmpdir(), "cire-ai-binding-"));
@@ -91,6 +96,7 @@ async function callAi(
 }
 
 async function openWallet(wallet: string, profile: string): Promise<void> {
+  walletIds.add(wallet);
   await callAi("ACCOUNT", "openWallet", { wallet });
   await insert(await aiDb(), "funds", {
     id: `fund_of_${wallet}`,
@@ -207,6 +213,8 @@ test("a probe is answered and charged to the profile's own credits, and one for 
     await aiDb(),
     "SELECT profile_id, group_id, paid_by, feature, model, input_tokens, output_tokens, charged, outcome, call_id FROM calls",
   );
+  for (const id of [answered.body.callId, refused.body.callId, String(calls[0]?.group_id)])
+    probeIds.add(id);
   const names = {
     [answered.body.callId]: "call 1",
     [refused.body.callId]: "call 2",
@@ -318,4 +326,29 @@ test("a wedding past its restore window is purged, and its id is then in no tabl
     searched: ["calls", "day_spend", "free_use", "fund_changes", "funds", "permissions", "wallets"],
     found: {},
   });
+});
+
+test("what cire-api and the Musubi AI Worker logged holds no wallet, profile, wedding or call id, and no probe text or reply", () => {
+  const logs = stripVTControlCharacters(booted.logs.join(""));
+  expect(logs).toContain("wedding purge sweep complete");
+  expect(logs).toContain("musubi_ai: call refused");
+  expect(JSON.stringify(provider.requests)).toContain(PROBE_TEXT);
+  expect({ wallets: walletIds.size, probe: probeIds.size }).toEqual({ wallets: 3, probe: 3 });
+  const kept = [
+    ...walletIds,
+    ...probeIds,
+    PAYER,
+    STRANGER,
+    LEAVER,
+    OWNER,
+    LEFT,
+    PURGED,
+    "call_ai_purged",
+    PROBE_TEXT,
+    PROBE_REPLY,
+  ];
+  const audit = logs.match(CIRE_OWN_PURGE_AUDIT_ENTRY) ?? [];
+  expect(audit).toHaveLength(1);
+  const rest = logs.replace(CIRE_OWN_PURGE_AUDIT_ENTRY, "");
+  expect(kept.filter((value) => rest.includes(value))).toEqual([]);
 });
