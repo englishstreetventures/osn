@@ -1,5 +1,15 @@
 # @cire/api
 
+## 0.92.4
+
+### Patch Changes
+
+- Updated dependencies [8bdc74e]
+- Updated dependencies [8bdc74e]
+- Updated dependencies [8bdc74e]
+  - @cire/db@0.57.4
+  - @cire/theme@0.3.19
+
 ## 0.92.3
 
 ### Patch Changes

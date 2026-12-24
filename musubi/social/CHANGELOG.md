@@ -1,5 +1,12 @@
 # @osn/social
 
+## 0.38.3
+
+### Patch Changes
+
+- @shared/design-tokens@0.14.1
+  - @shared/ui@0.31.4
+
 ## 0.38.2
 
 ### Patch Changes

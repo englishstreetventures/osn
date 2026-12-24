@@ -1,5 +1,15 @@
 # @tools/lab
 
+## 0.4.45
+
+### Patch Changes
+
+- Updated dependencies [8bdc74e]
+  - @shared/color@0.3.12
+  - @shared/design-tokens@0.14.1
+  - @cire/ui@0.13.4
+  - @shared/ui@0.31.4
+
 ## 0.4.44
 
 ### Patch Changes

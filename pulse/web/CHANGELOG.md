@@ -1,5 +1,12 @@
 # @osn/pulse
 
+## 0.26.27
+
+### Patch Changes
+
+- @shared/design-tokens@0.14.1
+  - @shared/ui@0.31.4
+
 ## 0.26.26
 
 ### Patch Changes

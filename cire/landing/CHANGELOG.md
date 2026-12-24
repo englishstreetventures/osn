@@ -1,5 +1,13 @@
 # @cire/landing
 
+## 0.5.5
+
+### Patch Changes
+
+- @shared/design-tokens@0.14.1
+  - @cire/ui@0.13.4
+  - @shared/ui@0.31.4
+
 ## 0.5.4
 
 ### Patch Changes

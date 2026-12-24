@@ -1,5 +1,17 @@
 # @cire/host
 
+## 0.91.1
+
+### Patch Changes
+
+- Updated dependencies [8bdc74e]
+- Updated dependencies [8bdc74e]
+  - @cire/theme@0.3.19
+  - @cire/waves@0.2.3
+  - @shared/design-tokens@0.14.1
+  - @cire/ui@0.13.4
+  - @shared/ui@0.31.4
+
 ## 0.91.0
 
 ### Minor Changes

@@ -1,5 +1,16 @@
 # @cire/invites
 
+## 0.45.2
+
+### Patch Changes
+
+- Updated dependencies [8bdc74e]
+- Updated dependencies [8bdc74e]
+  - @cire/theme@0.3.19
+  - @shared/design-tokens@0.14.1
+  - @cire/ui@0.13.4
+  - @shared/ui@0.31.4
+
 ## 0.45.1
 
 ### Patch Changes
