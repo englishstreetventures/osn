@@ -51,7 +51,7 @@ guests". Its ids carry a per-view prefix (`rsvp-<id>-tab-<n>`,
 
 **The address names the event**: `#/w/<weddingId>/guests/rsvps/<eventId>`
 (`cire/host/src/lib/dashboard-route.ts`), so a reload or a shared link opens
-the same event. This page, Guests → Questions and Guests → Answers are the three whose address goes
+the same event. This page and the Questions and Answers tabs of Guests are the three whose address goes
 past its sub (`isEventPage`); any other page ignores a fifth segment, and
 `parseRoute` drops a dot segment as it does for a wedding id. A tab click writes the address with `replaceState`, as a
 sub-tab switch does. With no event named, or one the API no longer returns, the
