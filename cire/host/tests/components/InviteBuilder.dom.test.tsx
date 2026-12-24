@@ -964,7 +964,8 @@ describe("InviteBuilder section states", () => {
 
   const cards = (container: HTMLElement) =>
     [...container.querySelectorAll("fieldset[data-state]")] as HTMLElement[];
-  const statusIn = (card: HTMLElement) => within(card).getByRole("status", { hidden: true });
+  const statusIn = (card: HTMLElement) =>
+    card.querySelector<HTMLOutputElement>("output[data-section-status]")!;
 
   it("marks hero, story, FAQ and footer 'Hidden — empty' for a blank invite", async () => {
     authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
@@ -1587,6 +1588,22 @@ describe("InviteBuilder UX guards", () => {
     expect(inviteAccessor("wed_1")()).toBeNull();
   });
 
+  it.each([
+    ["never arrives", () => Promise.reject(new Error("offline"))],
+    ["is not JSON", () => Promise.resolve(new Response("<html>", { status: 200 }))],
+  ])("hands the page to its error boundary when the first read %s", async (_, read) => {
+    authFetchMock.mockImplementationOnce(read);
+    render(() => (
+      <Errored fallback={<p>caught</p>}>
+        <InviteBuilder {...WEDDING} />
+      </Errored>
+    ));
+    await waitFor(() => expect(screen.getByText("caught")).toBeInTheDocument());
+    expect(screen.queryByText("Save invite")).toBeNull();
+    expect(inviteAccessor("wed_1")()).toBeNull();
+    expect(redirectSpy).not.toHaveBeenCalled();
+  });
+
   it("stops anyone drawing the cached invite once its read is refused", async () => {
     await ensureInviteLoaded("wed_1", async () => ({ ...EMPTY_CUSTOMISATION, faqs: [] }) as never);
     authFetchMock.mockResolvedValueOnce(json({ error: "Forbidden" }, 403));
@@ -1673,6 +1690,7 @@ describe("InviteBuilder UX guards", () => {
     );
     expect(screen.getByText("Save invite")).toBeInTheDocument();
     expect(document.getElementById("invite-hero")).not.toBeNull();
+    expect(inviteAccessor("wed_1")()).toBeNull();
   });
 
   it("wires the dirty state into the navigation guard across its lifecycle", async () => {

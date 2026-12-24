@@ -153,12 +153,10 @@ export default function ImageField(props: {
           </Button>
         </Show>
       </div>
-      <Show when={props.busy}>
-        {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
-        <p class="text-text-muted text-ui-sm" role="status">
-          Saving that picture…
-        </p>
-      </Show>
+      {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
+      <p class="text-text-muted text-ui-sm empty:sr-only" role="status">
+        {props.busy ? "Saving that picture…" : ""}
+      </p>
       <Show when={props.error}>
         <Notice tone="danger" alert>
           {props.error}
