@@ -535,18 +535,17 @@ describe("drainAiEndings", () => {
     expect(logs).toBe("");
   });
 
-  const failures: ReadonlyArray<readonly [string, () => unknown, string, string, number]> = [
-    ["throws", () => Promise.reject(new Error(`${P} is bad`)), "failed", "threw", 1],
-    ["answers nothing", () => null, "failed", "answer_outside_contract", 1],
-    ["answers ok as a string", () => ({ ok: "true" }), "failed", "answer_outside_contract", 1],
+  const failures: ReadonlyArray<readonly [string, () => unknown, string, string]> = [
+    ["throws", () => Promise.reject(new Error(`${P} is bad`)), "failed", "threw"],
+    ["answers nothing", () => null, "failed", "answer_outside_contract"],
+    ["answers ok as a string", () => ({ ok: "true" }), "failed", "answer_outside_contract"],
     [
       "answers an error in free text",
       () => ({ ok: false, error: `No such ${P}` }),
       "failed",
       "answer_outside_contract",
-      1,
     ],
-    ["refuses", () => ({ ok: false, error: "bad_request" }), "refused", "bad_request", 1],
+    ["refuses", () => ({ ok: false, error: "bad_request" }), "refused", "bad_request"],
     [
       "is unavailable",
       () => ({ ok: false, error: "unavailable" }),
@@ -558,12 +557,12 @@ describe("drainAiEndings", () => {
 
   it.each(failures)(
     "keeps both rows when the Worker %s, and the next run sends them again",
-    async (_label, answer, outcome, reason, passes) => {
+    async (_label, answer, outcome, reason) => {
       const db = twoRows();
       const before = [await endings("group", outcome), await endings("loans", outcome)];
       const logs = await captureLogs(async () => {
         expect(await drain(db, worker(answer).binding)).toEqual({
-          called: 2 * passes,
+          called: 2,
           cleared: 0,
           waiting: 2,
         });
@@ -573,7 +572,7 @@ describe("drainAiEndings", () => {
         { weddingId: "w_purged", profileId: "", failedAt: NOW_MS },
       ]);
       expect([await endings("group", outcome), await endings("loans", outcome)]).toEqual(
-        before.map((n) => n + passes),
+        before.map((n) => n + 1),
       );
       expect(logs).toContain("ERROR");
       expect(logs).toContain("Musubi AI ending failed");
