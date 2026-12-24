@@ -377,7 +377,7 @@ describe("while the last save is out", () => {
   };
   const refusal = () => within(setup()!).findByRole("alert");
 
-  it.each(["Back", "Finish later"])(
+  it.each(["Back", "Finish later", "Skip for now"])(
     "leaves focus on %s, dimmed, and after a refusal",
     async (name) => {
       const { refuse } = await sealing();

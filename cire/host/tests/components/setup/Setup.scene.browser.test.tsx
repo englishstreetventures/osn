@@ -15,7 +15,7 @@ vi.mock("@shared/toast", async () => {
 vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
 
 import type { WeddingSettings } from "../../../src/lib/settings-store";
-import { BOTH_PLANS, inSetup, profile } from "../../test-support/setup-api";
+import { BOTH_PLANS, FakeApi, inSetup, json, profile } from "../../test-support/setup-api";
 import { button, openPortal, question, resetPortal } from "../../test-support/setup-portal";
 
 const YEAR = new Date().getFullYear() + 1;
@@ -43,6 +43,7 @@ const frame = () => document.querySelector<HTMLElement>("[data-setup]")!;
 const part = (name: string) => frame().querySelector<HTMLElement>(`.${name}`)!;
 const box = (el: Element) => el.getBoundingClientRect();
 const opening = () => part("sc-stage").dataset.opening;
+const lineOf = (el: Element) => Number.parseFloat(getComputedStyle(el).lineHeight);
 const shown = (el: Element) => Number(getComputedStyle(el).opacity);
 const onlyDrawn = (name: string) => {
   const drawn = [...frame().querySelectorAll<HTMLElement>(name)].filter(
@@ -119,6 +120,26 @@ describe("the dark setup opens from", () => {
   });
 });
 
+it.each([390, 1280])(
+  "ends the line that says a read failed with its own action, at %i wide",
+  async (width) => {
+    await page.viewport(width, 844);
+    const api = new FakeApi({ weddings: [inSetup("size")] });
+    api.next("GET", /settings/, () => json({}, 500));
+    openPortal("/#/w/wed_a/setup/size", api);
+    const words = (await screen.findByText(/Could not read what you have saved/)).closest(
+      "[role=alert]",
+    )!;
+    const again = button("Try again");
+    const alone = words.getClientRects().length;
+    expect(box(words.parentElement!).height).toBeLessThan((alone + 1) * lineOf(words) + 1);
+    expect(box(again).height).toBeLessThan(lineOf(words) + 1);
+    expect(box(words.parentElement!).height % lineOf(words)).toBeCloseTo(0, 0);
+    await userEvent.click(again);
+    await screen.findByRole("spinbutton", { name: /Guests/ });
+  },
+);
+
 it("adds nothing to scroll to from the dark, in an engine that keeps it in the frame", async () => {
   openPortal("/#/weddings/new");
   await question("Whose wedding is it?");
@@ -157,15 +178,6 @@ describe("one question giving way to the next", () => {
 });
 
 describe("the desk", () => {
-  it("is out of the way of a keyboard and a screen reader, and keeps no heading's focus", async () => {
-    open("country", { country: "GB" });
-    const heading = await question("Where are you based?");
-    await waitFor(() => expect(document.activeElement).toBe(heading));
-    const scene = part("sc-scene");
-    expect(scene.getAttribute("aria-hidden")).toBe("true");
-    expect(scene.querySelectorAll("a, button, input, select, [tabindex]")).toHaveLength(0);
-  });
-
   it("stands beside the question in a wide window, and above it on a phone", async () => {
     open("names");
     const heading = await question("Whose wedding is it?");
@@ -314,6 +326,25 @@ describe("the month tiles", () => {
     await waitFor(() => expect(cloth()).toBe(june));
   });
 
+  it("answer the pointer at a hover's pace, and turn to the chosen look at the choice's", async () => {
+    open("month", { country: "GB", weddingMonth: `${YEAR}-06` });
+    const paces = (name: string) => {
+      const probe = document.createElement("i");
+      probe.style.cssText = `transition: opacity ${name}`;
+      frame().append(probe);
+      const { transitionDuration, transitionTimingFunction } = getComputedStyle(probe);
+      probe.remove();
+      return [transitionDuration, transitionTimingFunction];
+    };
+    const of = (el: Element) => {
+      const { transitionDuration, transitionTimingFunction } = getComputedStyle(el);
+      const once = (list: string, apart: RegExp) => [...new Set(list.split(apart))].join();
+      return [once(transitionDuration, /, /), once(transitionTimingFunction, /(?<=\)), /)];
+    };
+    expect(of(await tile("January"))).toEqual(paces("var(--dur-fast) var(--ease-out)"));
+    expect(of(await tile("June"))).toEqual(paces("var(--dur-base) var(--ease-in-out)"));
+  });
+
   it("move by the arrow keys, and the desk follows", async () => {
     open("month", { country: "GB", weddingMonth: `${YEAR}-06` });
     (await screen.findByRole("radio", { name: "June" })).focus();
@@ -359,6 +390,31 @@ const keyboardOver = () => {
     seen.dispatchEvent(new Event("resize"));
   };
 };
+
+const canHear = (list: HTMLElement) =>
+  [...list.querySelectorAll("li")].filter((el) => el.checkVisibility()).map((el) => el.textContent);
+
+it("has every answer in words on a phone, where only a co-owner's line is printed", async () => {
+  await page.viewport(390, 844);
+  openPortal("/#/w/wed_a/setup/plan", {
+    weddings: [inSetup("plan")],
+    upgrades: BOTH_PLANS,
+    profile: profile({ guestCountEstimate: 140, budgetTotalMinor: 4_000_000 }),
+  });
+  await question("Which plan suits you?");
+  await screen.findByRole("radio", { name: /Crimson/ });
+  const list = () => screen.getByRole("list", { name: "Your wedding so far" });
+  await waitFor(() => expect(canHear(list()).join()).toContain("$40,000 budget"));
+  expect(canHear(list()).join()).toContain("About 140 guests");
+  const printed = [...list().querySelectorAll("li")].filter(
+    (el) => el.checkVisibility() && el.getBoundingClientRect().width > 1,
+  );
+  expect(printed).toEqual([]);
+  expect(list().getBoundingClientRect().height).toBeLessThan(2);
+  const phone = canHear(list());
+  await page.viewport(1440, 900);
+  await waitFor(() => expect(canHear(list())).toEqual(phone));
+});
 
 describe("a window with little height", () => {
   it.each([

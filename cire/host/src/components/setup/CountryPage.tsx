@@ -139,7 +139,7 @@ function CountryForm(props: SetupPageProps & { saved: WeddingSettings }) {
       </div>
       <Foot error={save.error()}>
         <GoOn busy={save.busy() === "go"} label="Continue" />
-        <Skip busy={save.busy() === "skip"} onPress={skip}>
+        <Skip session={session} busy={save.busy() === "skip"} onPress={skip}>
           Skip for now
         </Skip>
       </Foot>

@@ -149,8 +149,15 @@
   margin-bottom: -1lh;
 }
 
+/* In the picture above already, so on a phone these are only read out. */
 .sc-ask .sc-facts .sc-own {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 @container frame (min-width: 56rem) {
@@ -265,6 +272,8 @@
   mask-image: linear-gradient(#000 78%, transparent);
   --cx: 50cqw;
   --cy: calc(var(--chrome-h) + (100cqh - var(--chrome-h)) / 2);
+  --pool: ellipse 72cqw 92cqh at 52cqw 30cqh;
+  --pane: calc(2.15 * (0.96 * max(50cqw, 50cqh) + 0.4 * min(50cqw, 50cqh)));
   --desk: oklch(83.5% 0.016 86);
   --shade: 38 26 30;
   --cast-a: 0.34;
@@ -306,11 +315,6 @@
   position: absolute;
   inset: 0;
   --out: linear-gradient(transparent 46%, var(--page) 92%);
-}
-
-.sc-scene {
-  --pool: ellipse 72cqw 92cqh at 52cqw 30cqh;
-  --pane: calc(2.15 * (0.96 * max(50cqw, 50cqh) + 0.4 * min(50cqw, 50cqh)));
 }
 
 /* The dye. A month's cloth is laid over the last one's and faded in. */
@@ -430,15 +434,12 @@
   isolation: isolate;
   /* The shade goes before the cloth does, or it leaves smudges on the page. */
   mask-image: linear-gradient(#000 56%, transparent 86%);
+  transition: opacity var(--dur-slow) var(--ease-out);
 }
 
 /* No shade falls before the light that comes through it has arrived. */
 .sc-fall:not([data-lit]) {
   opacity: 0;
-}
-
-.sc-fall {
-  transition: opacity var(--dur-slow) var(--ease-out);
 }
 
 .sc-in-shade .sc-glow {
@@ -606,7 +607,6 @@
   position: absolute;
   inset: 0;
   --rig: 1;
-  --rig-x: 0;
   --rig-y: 0;
   --card: translate(0, calc(-1 * var(--u))) rotate(-1.4deg);
   --env: translate(0, calc(130 * var(--u))) scale(0.9);
@@ -724,7 +724,7 @@
   position: absolute;
   left: var(--cx);
   top: var(--cy);
-  transform: translate(calc(var(--rig-x) * 1cqw), calc(var(--rig-y) * var(--u))) scale(var(--rig));
+  transform: translate(0, calc(var(--rig-y) * var(--u))) scale(var(--rig));
   transition: transform var(--sc-move) var(--ease-glide);
 }
 
@@ -1418,9 +1418,7 @@
 }
 
 .sc-scene[data-opening="lit"] .sc-letter {
-  animation-delay: calc(
-    860ms + var(--n, 0) * 90ms
-  ); /* motion-literal: the dark opening, played once for a new wedding */
+  animation-delay: 860ms; /* motion-literal: the dark opening, played once for a new wedding */
 }
 
 /* ── The twelve lights ────────────────────────────────────────────────────── */
@@ -1454,8 +1452,8 @@
   color: var(--on);
   background: linear-gradient(168deg, var(--lit), var(--cloth) 28%, var(--tile) 52%);
   transition:
-    box-shadow var(--dur-base) var(--ease-in-out),
-    border-color var(--dur-base) var(--ease-in-out);
+    box-shadow var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
 }
 
 /* A month that has gone keeps its place and lets go of its light. */
@@ -1469,6 +1467,8 @@
 .sc-mo[data-chosen] {
   border-color: var(--gold-ink);
   box-shadow: 0 0 0 2px var(--gold-ink);
+  transition-duration: var(--dur-base);
+  transition-timing-function: var(--ease-in-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1522,7 +1522,7 @@
   scroll-padding-block-start: calc(var(--chrome-h) + 0.75rem);
 }
 
-[data-setup][data-low] [data-setup-foot][data-setup-foot] {
+[data-setup][data-low] [data-setup-foot] {
   position: static;
   box-shadow: none;
 }
