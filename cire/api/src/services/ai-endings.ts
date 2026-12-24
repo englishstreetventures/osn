@@ -90,19 +90,20 @@ interface Sent {
 
 /**
  * What one run did: rows it sent, counted again in each pass that sent them,
- * rows the Worker answered `ok: true`, and rows still due at the end.
+ * rows the Worker answered `ok: true`, and every row still due when it last
+ * looked, those it did not send included.
  */
 export interface DrainResult {
   readonly called: number;
   readonly cleared: number;
-  readonly kept: number;
+  readonly waiting: number;
 }
 
 interface Pass extends DrainResult {
   readonly goOn: boolean;
 }
 
-const NOTHING: DrainResult = { called: 0, cleared: 0, kept: 0 };
+const NOTHING: DrainResult = { called: 0, cleared: 0, waiting: 0 };
 
 const NOT_BOUND: Failure = { outcome: "unavailable", reason: "not_bound" };
 
@@ -203,7 +204,7 @@ const drainOnce = (
             weddingId: q.weddingId,
             profileId: q.profileId,
             queuedAt: q.queuedAt,
-            waiting: sql`count(*) OVER ()`.mapWith(Number),
+            due: sql`count(*) OVER ()`.mapWith(Number),
           })
           .from(q)
           .where(
@@ -225,22 +226,24 @@ const drainOnce = (
           .all(),
       ),
     );
-    const waiting = rows[0]?.waiting;
-    if (waiting === undefined) return { ...NOTHING, goOn: false };
+    const due = rows[0]?.due;
+    if (due === undefined) return { ...NOTHING, goOn: false };
 
     if (ai === null) {
       count({ rows, failure: NOT_BOUND });
-      yield* logFailure(NOT_BOUND, rows, waiting, nowMs);
-      return { called: 0, cleared: 0, kept: waiting, goOn: false };
+      yield* logFailure(NOT_BOUND, rows, due, nowMs);
+      return { called: 0, cleared: 0, waiting: due, goOn: false };
     }
 
     const sent = yield* sendAll(ai, rows, timeoutMs);
     sent.forEach(count);
     const cleared = sent.flatMap((part) => (part.failure === null ? part.rows : []));
     const failed = sent.flatMap((part) => (part.failure === null ? [] : part.rows));
-    const failure = sent.find((part) => part.failure !== null)?.failure;
-    const kept = waiting - cleared.length;
-    if (failure) yield* logFailure(failure, failed, kept, nowMs);
+    const failures = sent.flatMap((part) => part.failure ?? []);
+    const refusal = failures.find(({ outcome }) => outcome === "refused");
+    const failure = refusal ?? failures[0];
+    const waiting = due - cleared.length;
+    if (failure) yield* logFailure(failure, failed, waiting, nowMs);
     yield* Effect.tryPromise(() =>
       commitBatch(db, [
         ...(cleared.length > 0 ? [db.delete(q).where(stillQueued(cleared))] : []),
@@ -249,12 +252,12 @@ const drainOnce = (
           : []),
       ]),
     );
-    const refusedOnly = failure?.outcome === "refused" && waiting > rows.length;
+    const splitsAnew = refusal !== undefined && rows.length > 1;
     return {
       called: rows.length,
       cleared: cleared.length,
-      kept,
-      goOn: kept > 0 && (cleared.length > 0 || refusedOnly),
+      waiting,
+      goOn: waiting > 0 && (cleared.length > 0 || splitsAnew),
     };
   });
 
@@ -273,9 +276,12 @@ const drainOnce = (
  * waits for a later one.
  *
  * The run stops when no row is left, and after a pass that cleared none,
- * unless the Worker refused it and other rows wait. With no binding it sends
- * nothing and keeps every row. Never fails: a pass that keeps rows logs one
- * error, with how many wait in all and no id.
+ * unless the Worker refused either half and the pass held more than one row:
+ * the next pass splits them anew. A Worker that takes no call at all ends it
+ * after one pass. With no binding it sends nothing and keeps every row. Never
+ * fails: a pass that keeps rows logs one error, with a refusal's reason before
+ * any other, how many wait in all and no id. A pass the database fails ends
+ * the run, which still answers what the passes before it did.
  */
 export const drainAiEndings = (
   ai: AiEndingBinding | null,
@@ -285,19 +291,22 @@ export const drainAiEndings = (
     const nowMs = options.nowMs ?? Date.now();
     let total = NOTHING;
     for (let pass = 0; pass < ENDING_PASSES; pass += 1) {
-      const { called, cleared, kept, goOn } = yield* drainOnce(ai, { ...options, nowMs });
-      total = { called: total.called + called, cleared: total.cleared + cleared, kept };
+      const done = yield* drainOnce(ai, { ...options, nowMs }).pipe(
+        Effect.catch((error) =>
+          Effect.logError("Musubi AI ending drain failed", { error: error._tag }).pipe(
+            Effect.as(null),
+          ),
+        ),
+      );
+      if (done === null) break;
+      const { called, cleared, waiting, goOn } = done;
+      total = { called: total.called + called, cleared: total.cleared + cleared, waiting };
       if (!goOn) break;
     }
     return total;
   }).pipe(
-    Effect.catch((error) =>
-      Effect.logError("Musubi AI ending drain failed", { error: error._tag }).pipe(
-        Effect.as(NOTHING),
-      ),
-    ),
-    Effect.tap(({ called, cleared, kept }) =>
-      Effect.annotateCurrentSpan({ called, cleared, kept }),
+    Effect.tap(({ called, cleared, waiting }) =>
+      Effect.annotateCurrentSpan({ called, cleared, waiting }),
     ),
     Effect.withSpan("cire.ai.endings.drain"),
   );
