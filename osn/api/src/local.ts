@@ -48,6 +48,7 @@ export async function buildAppDeps_Bun(): Promise<
     deletionRecords: r2DeletionRecordStore(bucket),
     deletionRecordBucket: bucket,
     billing: localBillingBinding(env),
+    aiOperatorSecret: env.OSN_AI_OPERATOR_SECRET ?? null,
   });
   const noticesFile = env.OSN_CHANGE_NOTICES_FILE;
   if (noticesFile && !built.envNonLocal) {

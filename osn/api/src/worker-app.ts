@@ -14,6 +14,7 @@ import { createDurableCoordination } from "./lib/coordination/durable";
 import { selectEmailLayer } from "./lib/email-layer";
 import { readOsnRateLimitBindings } from "./lib/native-rate-limiters";
 import { publishOutboundKeyInBackground } from "./lib/outbound-arc";
+import { runSecretOf } from "./lib/run-secret";
 import { osnLoggerLayer } from "./observability";
 import type { AiExportAnswer } from "./services/account-export";
 import type { OrganisationBillingBinding } from "./services/organisation-billing";
@@ -42,8 +43,23 @@ export interface AiExportInput {
   readonly after: AiExportCursor | null;
 }
 
+/** An approval for `product` to spend `wallet` for `profile`, up to `monthlyLimit` millionths of a US dollar a month. */
+export interface AiApproveInput {
+  readonly wallet: string;
+  readonly product: "cire";
+  readonly profile: string;
+  readonly monthlyLimit: number;
+}
+
+/** What `approve` answers: the permission's id. */
+export type AiPermissionAnswer =
+  | { readonly ok: true; readonly permission: string }
+  | { readonly ok: false; readonly error: string };
+
 /** The Musubi AI Worker's `AiAccount`, as osn-api calls it over the binding. */
 export interface AiAccountBinding {
+  openWallet(input: { readonly wallet: string }): Promise<AiAccountAnswer>;
+  approve(input: AiApproveInput): Promise<AiPermissionAnswer>;
   forget(input: AiForgetInput): Promise<AiAccountAnswer>;
   exportRows(input: AiExportInput): Promise<AiExportAnswer>;
   tidy(): Promise<AiAccountAnswer>;
@@ -110,6 +126,7 @@ export interface Env {
   OSN_ARC_KID_SECRET?: string;
   OSN_CHANGE_NOTICE_SECRET?: string;
   OSN_DELETION_REPLAY_SECRET?: string;
+  OSN_AI_OPERATOR_SECRET?: string;
   TURNSTILE_SECRET_KEY?: string;
   DEV_LOGIN_SECRET?: string;
   DEV_LOGIN_RETURN_ORIGINS?: string;
@@ -158,6 +175,7 @@ export async function buildAll(env: Env): Promise<BuiltWorker> {
     deletionRecordBucket: env.DELETION_RECORDS ?? null,
     billing: env.BILLING ?? null,
     ai: env.AI ?? null,
+    aiOperatorSecret: runSecretOf("OSN_AI_OPERATOR_SECRET"),
   });
 
   const { appRuntime, deletionApps } = built.deps;

@@ -29,6 +29,7 @@ import {
   selectOsnLimiters,
 } from "./lib/native-rate-limiters";
 import { createOriginGuard } from "./lib/origin-guard";
+import type { RunSecret } from "./lib/run-secret";
 import {
   createTotpKeyRing,
   generateEphemeralTotpEncryptionKey,
@@ -374,6 +375,8 @@ export interface BuildParts {
   billing?: OrganisationBillingBinding | null;
   /** The Musubi AI Worker: the `AI` service binding on Workers. Absent ⇒ `GET /health/ai` answers 503. */
   ai?: AiAccountBinding | null;
+  /** The bearer of `POST /internal/ai/wallet`, read for each request on Workers. Absent ⇒ the route answers 501. */
+  aiOperatorSecret?: RunSecret;
 }
 
 /**
@@ -568,6 +571,7 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     healthProbe: stores.healthProbe,
     healthProbeLimiter: minuteLimiters.healthProbeLimiter,
     ai: parts.ai ?? null,
+    aiOperator: { tier: env.OSN_ENV, secret: parts.aiOperatorSecret ?? null },
     aiExpected: aiExpected({ AI: parts.ai, AI_EXPECTED: env.AI_EXPECTED }),
     clientIpConfig,
     internalServiceSecret: env.INTERNAL_SERVICE_SECRET,

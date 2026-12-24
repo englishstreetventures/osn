@@ -14,6 +14,7 @@ import { now } from "./lib/clock";
 import { selectEmailLayer } from "./lib/email-layer";
 import { USER_TIERS } from "./lib/native-rate-limiters";
 import { publishOutboundKeyInBackground } from "./lib/outbound-arc";
+import { setRunSecrets } from "./lib/run-secret";
 import { osnLoggerLayer, runOsn } from "./observability";
 import * as accountErasure from "./services/account-erasure";
 import { aiExpected, drainAiForgets } from "./services/ai-forgets";
@@ -176,6 +177,7 @@ export const handler: OsnWorkerHandler = {
     const requestId = resolveRequestId(request);
     const forwarded = new Request(request, { headers: new Headers(request.headers) });
     forwarded.headers.set("x-request-id", requestId);
+    setRunSecrets(forwarded, env);
 
     const { app, publishOutboundKey } = worker;
     const response = await withBackgroundSink(ctx, async () => app.fetch(forwarded));
