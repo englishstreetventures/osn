@@ -20,6 +20,8 @@ const LIST_URL = `${API}/api/invite/${CIRE_GIFT_LIST.slug}/registry`;
 const SUMMARY_URL = `${LIST_URL}/summary`;
 const MINE_URL = `${LIST_URL}/mine`;
 const CLAIM_URL = `${API}/api/claim`;
+const LIST_ASKED = `${ORIGINS.cireApi}${new URL(LIST_URL).pathname}`;
+const MINE_ASKED = `${ORIGINS.cireApi}${new URL(MINE_URL).pathname}`;
 const MONEY_PANEL_MODULE = "/src/components/gift-registry/GiftMoneyPanel.tsx";
 
 function responseTo(page: Page, method: string, url: string) {
@@ -122,8 +124,8 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
     let listReads = 0;
     let householdReads = 0;
     page.on("request", (request) => {
-      if (request.url() === LIST_URL) listReads += 1;
-      if (request.url() === MINE_URL) householdReads += 1;
+      if (request.url() === LIST_ASKED) listReads += 1;
+      if (request.url() === MINE_ASKED) householdReads += 1;
     });
     await band.getByRole("link", { name: "See the gift list" }).click();
     const [listResponse, mineResponse] = await Promise.all([list, mine]);
