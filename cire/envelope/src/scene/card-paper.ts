@@ -15,7 +15,7 @@ import { createSheet, evenStations } from "./sheet";
 import { lerp } from "./timeline";
 
 const ROWS = 48;
-const COLUMNS = 10;
+const COLUMNS = 1;
 const FILL_LIGHT = 0.5;
 const SHADOW = 0.36;
 const FACE_BRIGHTEST = 1.05;
@@ -39,7 +39,8 @@ export interface CardPaper {
 }
 
 /**
- * The card: a sheet that bends, showing the hero's texture. Its light is a
+ * The card: a flat sheet showing the hero's texture, in rows, so the part of it
+ * below the pocket can be folded out of sight. Its light is a
  * tint on each of its points and its shadows a second sheet over the first, so
  * with no light on it every texel reaches the screen as the browser drew it:
  * the texture is already in screen colour, and the material skips the output
