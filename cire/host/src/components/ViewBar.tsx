@@ -114,9 +114,6 @@ export function createCompact(minRem: () => number, alone: () => boolean): Compa
   return { compact, known: () => bar.panelWidth() !== null };
 }
 
-const rootRem = (): number =>
-  parseFloat(getComputedStyle(document.documentElement).fontSize) || REM_PX;
-
 /**
  * Whether the module panel is at least `rem` wide, in the reader's own rem.
  * False alone, with no shell, and until the panel is measured. It has none of
@@ -125,7 +122,7 @@ const rootRem = (): number =>
  */
 export function createAtLeast(rem: number): Accessor<boolean> {
   const bar = useViewBar();
-  return createMemo(() => (bar?.panelWidth() ?? 0) >= rem * rootRem());
+  return createMemo(() => (bar?.panelWidth() ?? 0) >= rem * rootFontPx());
 }
 
 /** Whether a planning page has room for a side column beside its list. */
