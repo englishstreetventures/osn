@@ -29,14 +29,18 @@ const { level = 2 } = Astro.props
 const Section = level === 2 ? 'h2' : 'h3'
 const Sub = level === 2 ? 'h3' : 'h4'
 
-const updated = '2026-12-24'
+const updated = '2026-12-25'
 
 // The third-party lists are generated from the consent vendor registry, so the
 // notice cannot disagree with what the guest site's consent framework governs:
 // what the site stores or loads to work at all, and the third parties a guest
-// switches on.
+// switches on. The visit count is on until a guest switches it off, so it is
+// described in a paragraph of its own.
 const necessaryVendors = vendorsInCategory('necessary')
-const switchedVendors = CONSENT_VENDORS.filter((vendor) => vendor.enforcement === 'gated')
+const switchedVendors = CONSENT_VENDORS.filter(
+  (vendor) =>
+    vendor.enforcement === 'gated' && !CATEGORY_META[vendor.category].defaultGranted,
+)
 
 // The `choices` slot takes the guest site's button that opens its privacy
 // choices. Those choices are stored on the guest site's own origin, so
@@ -150,6 +154,12 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
       to your invitation after you enter your code, and server logs kept to keep the
       site secure and working.
     </li>
+    <li>
+      <strong>Visit counts</strong> — unless you switch them off: which pages of the site
+      are opened, how fast they load and respond, the page a visit came from, and the
+      country, browser and kind of device. “Cookies and content from other companies”
+      below says more.
+    </li>
   </ul>
   <p>
     Nothing else is asked for or knowingly collected through the site. You only ever
@@ -244,6 +254,11 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     <li>
       <strong>Technical records</strong> — to keep your session working and the site
       secure. Our legitimate interest in a site that functions and is not abused.
+    </li>
+    <li>
+      <strong>Visit counts</strong> — to see which pages are used and how fast they load. The
+      basis is our legitimate interest in a site that works well for guests. You can switch
+      them off at any time.
     </li>
   </ul>
   <p>
@@ -372,7 +387,8 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
   </p>
   <p>
     On our side, the site and its data are hosted on <strong>Cloudflare</strong>, which
-    provides hosting, the database and security. Emails about the wedding are sent through
+    provides hosting, the database, security and the visit counts. Emails about the
+    wedding are sent through
     <strong>Resend</strong>, in the United States, which receives the address and the message
     to deliver it. Beyond that, information is disclosed only where the law requires it.
   </p>
@@ -404,9 +420,18 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
 
   <Section>Cookies and content from other companies</Section>
   <p>
-    There is no personal tracking on the site: no advertising or tracking cookies, and no
-    analytics. The only storage the invite uses is <strong>strictly necessary</strong>,
-    and it needs no choice from you:
+    There is no personal tracking on the site: no advertising or tracking cookies.
+  </p>
+  <p>
+    We count visits with Cloudflare Web Analytics, to see which pages are used and how fast
+    they load. It records the address of the page and the country you visit from. It sets no
+    cookies and we do not use it to identify you or to follow you to other sites. To switch it
+    off, open <strong>Privacy choices</strong> in the footer of any page of the site and turn
+    off <strong>{CATEGORY_META.visits.title}</strong>.
+  </p>
+  <p>
+    The only storage the invite uses is <strong>strictly necessary</strong>, and it needs no
+    choice from you:
   </p>
   <ul>
     {necessaryVendors.map((vendor) => (
