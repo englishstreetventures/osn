@@ -385,6 +385,7 @@ export default function ModuleShell(props: ModuleShellProps) {
   let shellEl: HTMLDivElement | undefined;
   let sentinel: HTMLDivElement | undefined;
   let frameEl: HTMLDivElement | undefined;
+  let panelEl: HTMLDivElement | undefined;
   let barContent: HTMLDivElement | undefined;
 
   function stackFoot(): number {
@@ -460,7 +461,6 @@ export default function ModuleShell(props: ModuleShellProps) {
   const panelSize = createAutoSize();
 
   const [panelWidth, setPanelWidth] = createSignal<number | null>(null);
-  let panelEl: HTMLDivElement | undefined;
   onSettled(() => {
     if (!panelEl) return;
     setPanelWidth(panelEl.getBoundingClientRect().width);

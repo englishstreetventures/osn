@@ -59,9 +59,11 @@ function CardEvents(props: { events: readonly EventAvailability[] }) {
     <ul aria-label="Your events" class="flex list-none flex-col gap-2 p-0">
       <For each={props.events.slice(0, EVENTS_ON_CARD)}>
         {(event) => (
-          <li class="flex items-center justify-between gap-3">
+          <li class="flex items-center justify-between gap-3 @max-[20rem]/frame:flex-wrap @max-[20rem]/frame:gap-y-1">
             <span class="flex min-w-0 flex-col">
-              <span class="text-text text-ui-sm truncate">{event.eventName}</span>
+              <span class="text-text text-ui-sm truncate @max-[20rem]/frame:wrap-anywhere @max-[20rem]/frame:whitespace-normal">
+                {event.eventName}
+              </span>
               <span class="text-text-muted text-ui-xs">{formatDay(event.day)}</span>
             </span>
             <AvailabilityMark status={event.status} />
@@ -572,7 +574,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
         <Show when={shownListing()}>
           {(ml) => (
             <>
-              <div class="flex items-start justify-between gap-4 max-[20rem]:flex-wrap">
+              <div class="flex items-start justify-between gap-4 max-[20rem]:-mx-2 max-[20rem]:flex-wrap">
                 <h2 class="text-text text-ui-md font-medium">{ml().name}</h2>
                 <Button
                   variant="bare"
@@ -588,7 +590,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                 </Button>
               </div>
 
-              <div class="@container/listing">
+              <div class="@container/listing max-[20rem]:-mx-2">
                 <div class="flex flex-col gap-6 @2xl/listing:flex-row @2xl/listing:gap-8">
                   <div class="flex min-w-0 flex-1 flex-col gap-4 wrap-anywhere">
                     <div class="flex flex-wrap gap-1">

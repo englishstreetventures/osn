@@ -448,6 +448,19 @@ describe("a vendor's listing written to while its delete waits", () => {
     expect(server.enquiries.map((e) => e.message)).toEqual(["Again"]);
   });
 
+  it("makes that offer in an alert of its own when the vendor replies by email", async () => {
+    Object.assign(server, { offer: [CEREMONY], repliesByEmail: true });
+    deleteOneACohostAddedThenBrowse(true);
+    await openComposer();
+    const standing = screen.getByText(/will receive your email address/i);
+    pressSend("Again");
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "You can now choose what this vendor will get. Send again to go ahead.",
+    );
+    expect(standing.isConnected).toBe(true);
+    expect(standing).toHaveTextContent(/^This vendor replies by email[^.]*\.$/);
+  });
+
   it("sends without a stop when what to offer cannot be read", async () => {
     server.offer = [CEREMONY];
     deleteOneACohostAddedThenBrowse(true);

@@ -1,7 +1,7 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -14,8 +14,12 @@ import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { __resetDirectoryCache } from "../../src/lib/directory-store";
 import { __resetEnquiriesCache } from "../../src/lib/enquiries-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
+import { setBrowserText } from "../test-support/browser-text";
+import { lettersOf, lettersShown, pastTheScreen } from "../test-support/cut-text";
+import { useFallbackFonts } from "../test-support/fonts";
 import { type PageOptions, renderOrganiserPage } from "../test-support/organiser-page";
 import { backdrop, over } from "../test-support/painted";
+import { usePhoneScrollbar } from "../test-support/phone-scrollbar";
 import { enquiryRow, NO_BUDGET } from "../test-support/vendor-budget-server";
 import { calendar, EVENTS, json, LISTING, listings } from "../test-support/vendor-days";
 
@@ -115,7 +119,7 @@ beforeEach(() => {
     return json({});
   });
 });
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   __resetBudgetCache();
   __resetDirectoryCache();
@@ -124,6 +128,7 @@ afterEach(() => {
   authFetch.mockReset();
   delete document.documentElement.dataset.theme;
   document.documentElement.removeAttribute("style");
+  await setBrowserText(16);
 });
 
 async function open(look: Look, opts: Partial<PageOptions> = {}) {
@@ -332,6 +337,154 @@ describe("a refusal from a vendor who replies by email", () => {
   });
 });
 
+describe("an enquiry whose events changed, to a vendor who replies by email", () => {
+  it("says so over Send, under the email line, and leaves focus on Send", async () => {
+    const rest = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      const answer = await rest(url, init);
+      if (!url.endsWith("/reach")) return answer;
+      const { sharing } = (await answer.json()) as { sharing: unknown };
+      return json({ listing: { repliesByEmail: true, canReceive: true }, sharing });
+    });
+    send = () => json({ error: "event_details_changed" }, 409);
+    await open({ viewport: VIEWPORTS[0], theme: "light" });
+    const barn = await card("Rosewood Barn");
+    await userEvent.click(barn.getByRole("button", { name: "Enquire with Rosewood Barn" }));
+    const dialog = await composer();
+    const standing = dialog.getByText(/^This vendor replies by email/);
+    await userEvent.fill(dialog.getByRole("textbox", { name: "Your message" }), MESSAGE);
+    const button = dialog.getByRole("button", { name: "Send" });
+    await userEvent.click(button);
+    const alert = await dialog.findByRole("alert");
+    expect(alert.textContent).toMatch(/^Your events changed\./);
+    await waitFor(() => expect(document.activeElement).toBe(button));
+    expect([alert, button].map(onScreen)).toEqual([true, true]);
+    expect(standing.getBoundingClientRect().bottom).toBeLessThan(alert.getBoundingClientRect().top);
+    expectRead(standing, alert);
+  });
+});
+
+describe("vendors on Ivory at 320 px wide and 32 px text", () => {
+  const NARROW = { name: "large-text", width: 320, height: 844 } as const;
+  const openNarrow = async (sub: string) => {
+    await page.viewport(NARROW.width, NARROW.height);
+    await setBrowserText(32);
+    useFallbackFonts();
+    usePhoneScrollbar();
+    renderOrganiserPage({ module: "vendors", sub, tier: "ivory" });
+    await document.fonts.ready;
+  };
+  const cutIn = (root: Element, ...words: Element[]): string[] => {
+    const text = getComputedStyle(document.documentElement).fontSize;
+    const { right } = root.getBoundingClientRect();
+    return [
+      ...(text === "32px" ? [] : [`the text is ${text}`]),
+      ...pastTheScreen(root),
+      ...words
+        .filter((el) => {
+          const box = el.getBoundingClientRect();
+          const whole = lettersShown(el) === lettersOf(el.textContent);
+          return !whole || box.left < 0 || box.right > right + 0.5;
+        })
+        .map((el) => el.textContent),
+    ];
+  };
+  const cutDays = (list: HTMLElement): string[] => {
+    const marks = [...list.querySelectorAll("li [data-status]")];
+    if (marks.length === 0) return ["no day is marked"];
+    return marks.flatMap((mark) => {
+      const words = [...mark.previousElementSibling!.children];
+      const at = mark.getBoundingClientRect();
+      const under = words.filter((word) => {
+        const range = document.createRange();
+        range.selectNodeContents(word);
+        const drawn = range.getBoundingClientRect();
+        return drawn.right > at.left && drawn.bottom > at.top;
+      });
+      return [
+        ...cutIn(mark.closest("li")!, ...words, mark.querySelector("[data-status-label]")!),
+        ...under.map((word) => `${word.textContent} under its mark`),
+      ];
+    });
+  };
+  const shoot = async (state: string) => {
+    await atRest();
+    const { data } = await cdp().send("Page.captureScreenshot", { format: "png" });
+    await commands.writeFile(`../../e2e-artifacts/vendor-tiers/${state}-${NARROW.name}.png`, data, {
+      encoding: "base64",
+    });
+  };
+
+  it("shows the locked card whole", async () => {
+    await openNarrow("index");
+    const panel = screen.getByRole("tabpanel");
+    const parts = within(panel);
+    expect(
+      cutIn(
+        panel,
+        parts.getByRole("heading", { name: "My vendors" }),
+        parts.getByText("Included with Crimson"),
+        parts.getByText(/^Keep the vendors/),
+        parts.getByRole("button", { name: "Upgrade to Crimson" }),
+      ),
+    ).toEqual([]);
+    await shoot("locked-card");
+  });
+
+  it("shows each listing's actions whole, on its card and in its dialog", async () => {
+    await openNarrow("browse");
+    const barn = await card("Rosewood Barn");
+    const enquire = barn.getByRole("button", { name: "Enquire with Rosewood Barn" });
+    expect(
+      cutIn(enquire.closest("li")!, enquire, barn.getByRole("button", { name: "View" })),
+    ).toEqual([]);
+    expect(cutDays(barn.getByRole("list", { name: "Your events" }))).toEqual([]);
+    const quartet = await card("Quiet Quartet");
+    const link = quartet.getByRole("link", { name: "See your enquiry with Quiet Quartet" });
+    expect(cutIn(link.closest("li")!, link, quartet.getByText("Enquired"))).toEqual([]);
+    enquire.scrollIntoView({ block: "end" });
+    await shoot("browse");
+    const theirs = await openListing("Quiet Quartet");
+    const inside = theirs.getByRole("link", { name: "See your enquiry with Quiet Quartet" });
+    expect(cutIn(inside.closest("dialog")!, inside, theirs.getByText("Enquired"))).toEqual([]);
+    expect(cutDays(await theirs.findByRole("list", { name: "Your events" }))).toEqual([]);
+    inside.scrollIntoView({ block: "center" });
+    await shoot("listing-enquired");
+  });
+
+  it("shows the refusal whole, over Send", async () => {
+    const nextAt = new Date(Date.now() + 5 * 3_600_000).toISOString();
+    send = () => json({ error: "enquiry_limit", limit: 20, nextAt }, 429);
+    await openNarrow("browse");
+    const barn = await card("Rosewood Barn");
+    await userEvent.click(barn.getByRole("button", { name: "Enquire with Rosewood Barn" }));
+    const dialog = await composer();
+    await userEvent.fill(dialog.getByRole("textbox", { name: "Your message" }), MESSAGE);
+    const button = dialog.getByRole("button", { name: "Send" });
+    await userEvent.click(button);
+    const alert = await dialog.findByRole("alert");
+    await waitFor(() => expect(document.activeElement).toBe(button));
+    expect(cutIn(alert.closest("dialog")!, alert, button)).toEqual([]);
+    expect(onScreen(button)).toBe(true);
+    await shoot("refusal");
+  });
+
+  it("shows the move to a conversation whole", async () => {
+    await openNarrow("enquiries");
+    await userEvent.click(await screen.findByRole("button", { name: /^Rosewood Barn/ }));
+    const button = await screen.findByRole("button", { name: "Move to a conversation" });
+    expect(
+      cutIn(
+        screen.getByRole("tabpanel"),
+        button,
+        screen.getByText("Rosewood Barn now takes enquiries in Cire."),
+      ),
+    ).toEqual([]);
+    button.scrollIntoView({ block: "center" });
+    await shoot("move-offer");
+  });
+});
+
 describe("the keyboard and the page around the vendors", () => {
   it("draws the locked list's words as the rail's locked card draws its own", async () => {
     await open(DESKTOP, { sub: "index" });
@@ -417,6 +570,15 @@ describe("the keyboard and the page around the vendors", () => {
     shown.setTier("gold");
     expect(await screen.findByText("Included with Crimson")).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tabpanel")));
+  });
+
+  it("opens with no error in the console", async () => {
+    const logged = vi.spyOn(console, "error");
+    await open(DESKTOP);
+    await card("Rosewood Barn");
+    const errors = logged.mock.calls.flat().filter((said) => said instanceof Error);
+    logged.mockRestore();
+    expect(errors.map(String)).toEqual([]);
   });
 
   it("takes no focus when the plan changes and none was in the panel", async () => {

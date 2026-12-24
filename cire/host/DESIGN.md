@@ -2283,7 +2283,8 @@ three tabs, so an address means one place whatever the plan.
 
 `vendor-tiers.browser.test.tsx` measures the words' contrast, the places and the
 focus, and shoots the card, Browse, the listing's dialog, a refused send and the
-move at 390px and 1280px in both themes.
+move at 390px and 1280px in both themes. At 320px with 32px text it checks that
+each shows its words and controls whole.
 
 ### An enquiry thread
 
@@ -2419,18 +2420,21 @@ choice):
   a line there moves only the buttons, never the box being typed in. "This
   vendor replies by email and will receive your email address." names the
   vendor as "This vendor", since the title names it; the box names the notice
-  in its `aria-describedby`. After a refused send the same notice takes `alert`
-  and no toast repeats it: a vendor that now replies by email and events that
-  changed add "Send again to go ahead.", and an enquiry a co-host sent first
-  points to Enquiries and keeps the couple's words in the box. A send that must
-  wait has a `Notice` of its own under that one, there only while the refusal
-  stands, so it is announced and the email line stays as it was. It says why and
-  when the next can go, on the reader's own clock and rounded up to the minute: "You've sent 20 enquiries in the last 24 hours. You can send
-  the next one today at 4:20 pm.", "It's too soon to write to this vendor again.
-  You can send your enquiry tomorrow at 9:05 am." It is `info`: nothing broke.
-  The words stay in the box, Send stays on and holds the focus, and the dialog
-  scrolls so that the notice and Send both show. A vendor that
-  can't take an enquiry turns off the box and Send, and the notice says why.
+  in its `aria-describedby`. What a send finds out is an `alert`, with no toast
+  beside it, and always a new element, because a notice whose words change in
+  place may not be read out. A vendor that now replies by email puts the email
+  line there with "Send again to go ahead.", and an enquiry a co-host sent first
+  puts a line there that points to Enquiries and keeps the couple's words in the
+  box. Events that changed, and an offer to choose the details, have a `Notice`
+  of their own under the email line, which stays as it was. So does a send that
+  must wait, there only while the refusal stands. It says why and when the next
+  can go, on the reader's own clock and rounded up to the minute: "You've sent
+  20 enquiries in the last 24 hours. You can send the next one today at
+  4:20 pm.", "It's too soon to write to this vendor again. You can send your
+  enquiry tomorrow at 9:05 am." It is `info`: nothing broke. Under all three,
+  the words stay in the box, Send stays on and holds the focus, and the dialog
+  scrolls so that the notice and Send both show. A vendor that can't take an
+  enquiry turns off the box and Send, and the notice says why.
 - **A vendor the couple has already written to takes no details.** Where
   nothing would change, the box and Send are off and the notice points to
   Enquiries. Where Send can move an emailed enquiry into a conversation, both
@@ -3691,7 +3695,9 @@ above, and a chip here would read as one more category.
 over its day ("Sun, 14 Feb 2027"), with the mark at the end. Three events at
 most, then "and 2 more". An event on a day with no mark takes no line, and a
 vendor who has marked none of the couple's days shows nothing: silence means
-the vendor hasn't said, never that it is free.
+the vendor hasn't said, never that it is free. In the narrow frame (§The narrow
+frame) the mark takes a line of its own under the day, here and in the opened
+listing, and a long name wraps.
 
 **In the opened listing** an Availability section holds the same lines for
 every marked event, then the vendor's calendar. Each line is a `sm` `tile`
