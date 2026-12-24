@@ -267,6 +267,37 @@ describe("the last press", () => {
     expect(stage!.src[1] / stage!.dpr).toBeCloseTo(box.top + box.height / 2, 0);
   });
 
+  it.each([
+    [1280, 900, "size", GO],
+    [390, 844, "plan", "Start with Ivory for free"],
+  ] as const)(
+    "sends it from behind the button, which stays over the gold: %s by %s, the %s page",
+    async (width, height, last, name) => {
+      await page.viewport(width, height);
+      openPortal(`/#/w/wed_a/setup/${last}`, {
+        weddings: [inSetup(last)],
+        upgrades: last === "plan" ? BOTH_PLANS : [],
+      });
+      const go = await screen.findByRole("button", { name });
+      const box = go.getBoundingClientRect();
+      void holdGilded(0.12);
+      await userEvent.click(go);
+      await midWave();
+      const { stage } = (code.waves[0] as GildedWave).debug;
+      const { x, y, half, round } = stage!.pill!;
+      expect([x, y, half + round, round].map((v) => v / stage!.dpr)).toEqual(
+        [box.left + box.width / 2, box.top + box.height / 2, box.width / 2, box.height / 2].map(
+          (v) => expect.closeTo(v, 0),
+        ),
+      );
+      const over = "(cire-gilded-source)";
+      expect(getComputedStyle(root, `::view-transition-group${over}`).zIndex).toBe("1");
+      expect(getComputedStyle(root, `::view-transition-image-pair${over}`).opacity).toBe("1");
+      releaseGilded();
+      await atOverview();
+    },
+  );
+
   it("does nothing the second time, and nothing else can be pressed after it", async () => {
     const api = openPortal("/#/w/wed_a/setup/plan", {
       weddings: [inSetup("plan")],

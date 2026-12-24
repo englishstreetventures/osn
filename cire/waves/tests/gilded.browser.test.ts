@@ -255,6 +255,114 @@ describe("GildedWave", () => {
   });
 });
 
+describe("a wave from behind its source", () => {
+  const FACE = "--cire-gilded-face";
+  let inside: HTMLButtonElement;
+
+  const leaveFrom = async (at: string, p: number) => {
+    inside.style.cssText = `position:absolute;${at};width:180px;height:40px;border:0;border-radius:999px;background:#8a6a2f;color:#8a6a2f`;
+    wave.destroy();
+    wave = new GildedWave(frame);
+    wave.update({ revealed: true, source: inside });
+    await holdGilded(p);
+    wave.update({
+      revealed: false,
+      source: inside,
+      fromBehind: true,
+      onFinish: (r) => finishes.push(r),
+    });
+    await vi.waitFor(() => expect(mask()).toContain("radial-gradient("));
+  };
+
+  const pixels = async () => {
+    const screenful = document.createElement("div");
+    screenful.style.cssText = "position:fixed;inset:0;pointer-events:none";
+    document.body.append(screenful);
+    extra.push(screenful);
+    const shot = (await page.screenshot({ element: screenful, save: false })) as unknown as string;
+    const bytes = Uint8Array.from(atob(shot), (c) => c.charCodeAt(0));
+    const picture = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const canvas = new OffscreenCanvas(picture.width, picture.height);
+    const seen = canvas.getContext("2d")!;
+    seen.drawImage(picture, 0, 0);
+    const scale = picture.width / innerWidth;
+    return (x: number, y: number) => [
+      ...seen.getImageData(Math.floor(x * scale), Math.floor(y * scale), 1, 1).data,
+    ];
+  };
+  const apart = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - b[i]!)));
+
+  beforeEach(() => {
+    inside = document.createElement("button");
+    inside.textContent = "Go";
+    frame.append(inside);
+  });
+
+  it("pulses on every side of the button, which stays whole over it, and is cut by no edge", async () => {
+    await leaveFrom("left:120px;bottom:12px", 0);
+    const box = inside.getBoundingClientRect();
+    const still = await pixels();
+    await holdGilded(0.15);
+    const now = await pixels();
+    const moved = (x: number, y: number) => apart(still(x, y), now(x, y));
+    for (let x = box.left + 3; x < box.right - 3; x += 6) {
+      expect(moved(x, box.top + 20)).toBeLessThanOrEqual(1);
+    }
+    const [middle, level] = [box.left + 90, box.top + 20];
+    for (const [x, y] of [
+      [box.left - 5, level],
+      [box.right + 5, level],
+      [middle, box.top - 5],
+      [middle, box.bottom + 4],
+    ] as const) {
+      expect(moved(x, y)).toBeGreaterThan(8);
+    }
+    expect(moved(middle, innerHeight - 1)).toBeLessThan(6);
+  });
+
+  it("cuts the frame on that outline as the front leaves, in parts that meet", async () => {
+    await leaveFrom("left:120px;top:200px", 0.15);
+    expect(mask()).toMatch(
+      /^radial-gradient\(circle at [\d.]+px [\d.]+px, transparent 0\.0px, #000 1\.0px\)$/,
+    );
+    await holdGilded(0.176);
+    const [left, strip, right] = mask().split(/, (?=(?:linear|radial)-gradient)/);
+    const front = waveAt(wave.debug.stage!, 0.176);
+    const [, from] = /circle at ([\d.]+)px.* 0 0 \/ \1px 100% no-repeat$/.exec(left!)!;
+    const [, start, across] = /\) ([\d.]+)px 0 \/ ([\d.]+)px 100% no-repeat$/.exec(strip!)!;
+    const [, to] = /^radial-gradient\(circle at 0px .*\) ([\d.]+)px 0 \//.exec(right!)!;
+    expect(Number(start)).toBe(Number(from));
+    expect(Number(start) + Number(across)).toBe(Number(to));
+    const { dpr } = wave.debug.stage!;
+    expect(Number(from) * dpr).toBeCloseTo(front.x - front.half, -0.5);
+    expect(Number(to) * dpr).toBeCloseTo(front.x + front.half, -0.5);
+    expect(front.half).toBeGreaterThan(20);
+  });
+
+  it("leaves nothing on the button or the page once it has gone, and runs with no WebGL 2", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    await leaveFrom("left:120px;top:200px", 0.15);
+    const layer = "::view-transition-group(cire-gilded-source)";
+    expect(getComputedStyle(root, layer).zIndex).toBe("1");
+    expect(root.style.getPropertyValue(FACE)).toBe("1.000");
+    releaseGilded();
+    await vi.waitFor(() => expect(finishes).toEqual([false]));
+    expect(inside.style.viewTransitionName).toBe("");
+    expect(root.style.getPropertyValue(FACE)).toBe("");
+    expectCleared();
+  });
+
+  it("is only for a source in a frame that leaves", async () => {
+    await holdGilded(0.1);
+    wave.update({ revealed: true, source, fromBehind: true });
+    expect(wave.debug.stage!.pill).toBeUndefined();
+    releaseGilded();
+    await holdGilded(0.1);
+    wave.update({ revealed: false, source, fromBehind: true });
+    expect(wave.debug.stage!.pill).toBeUndefined();
+  });
+});
+
 describe("GildedWave's onSwap", () => {
   let events: string[];
   let atMutation: string[];
