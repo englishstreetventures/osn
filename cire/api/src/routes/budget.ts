@@ -14,7 +14,6 @@ import {
   CreateBudgetItemBody,
   CreatePaymentBody,
   LinkVendorBody,
-  ReorderBudgetItemsBody,
   SetBudgetTotalBody,
   UpdateBudgetItemBody,
   UpdatePaymentBody,
@@ -114,7 +113,6 @@ export const createBudgetReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
  * Budget v1 — WRITE surface (platform Phase 1, [[platform-plan]] §4.2):
  *
  *   POST   /budget/items                                   (weddingEditor)
- *   PATCH  /budget/items/reorder                           (weddingEditor)
  *   PATCH  /budget/items/:itemId                           (weddingEditor)
  *   DELETE /budget/items/:itemId                           (weddingEditor)
  *   POST   /budget/items/:itemId/payments                  (weddingEditor)
@@ -134,9 +132,6 @@ export const createBudgetReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
  * service re-scopes every write by wedding_id (payments via their parent item),
  * so a cross-tenant id 404s. `PUT /budget/total` delegates to the settings
  * service so `weddings.budget_total_minor` keeps ONE writer.
- *
- * NOTE `/budget/items/reorder` is registered BEFORE `/budget/items/:itemId` so
- * the literal wins over the param.
  */
 export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
   new Elysia({ prefix: "/api/organiser" })
@@ -157,21 +152,6 @@ export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) 
               Effect.provideService(DbService, db),
               Effect.catchTag("SchemaError", () => badRequest(set)),
               Effect.catchTag("EventNotInWedding", () => unknownEvent(set)),
-              Effect.catchDefect(() => internal(set)),
-            ),
-          );
-        })
-        .patch("/budget/items/reorder", manualParse, async ({ weddingId, request, set }) => {
-          if (!weddingId) return internalSync(set);
-          const raw: unknown = await request.json().catch(() => null);
-          return runCire(
-            Effect.gen(function* () {
-              const body = yield* Schema.decodeUnknownEffect(ReorderBudgetItemsBody)(raw);
-              yield* budgetService.reorderItems(weddingId, body.category, body.orderedIds);
-              return { ok: true as const };
-            }).pipe(
-              Effect.provideService(DbService, db),
-              Effect.catchTag("SchemaError", () => badRequest(set)),
               Effect.catchDefect(() => internal(set)),
             ),
           );

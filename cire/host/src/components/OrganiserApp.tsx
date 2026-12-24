@@ -4,6 +4,7 @@ import { LEGAL_ENTITY } from "@shared/legal";
 import type { SignalKind } from "@shared/realtime";
 import type { SignalEvent } from "@shared/realtime/client";
 import { useTopic } from "@shared/realtime/solid";
+import type { RpSession } from "@shared/rp-auth";
 import { AuthContext, AuthProvider, useAuth } from "@shared/rp-auth/solid";
 import { toast, Toaster } from "@shared/toast";
 import { Notice } from "@shared/ui/ui/notice";
@@ -128,9 +129,13 @@ const WEDDINGS_PATH = "/api/organiser/weddings";
 
 type TakeFirstRead = () => Promise<Response | null> | null;
 
+const hostNameOf = (session: RpSession | null | undefined): string | undefined =>
+  session?.displayName || (session?.handle ? `@${session.handle}` : undefined);
+
 function WeddingDashboard(props: {
   weddingId: string;
   wedding: WeddingSummary;
+  hostName: string | undefined;
   module: () => Module;
   sub: () => string;
   pageEvent: () => string | undefined;
@@ -170,6 +175,7 @@ function WeddingDashboard(props: {
           weddingId={props.weddingId}
           weddingName={props.wedding.displayName}
           weddingSlug={props.wedding.slug}
+          hostName={props.hostName}
           callerRole={props.wedding.role}
           canManage={surfaces().canManage}
           canEdit={surfaces().canEdit}
@@ -914,6 +920,7 @@ function Dashboard(props: {
                                 <WeddingDashboard
                                   weddingId={weddingId}
                                   wedding={summary()}
+                                  hostName={hostNameOf(session())}
                                   module={() => {
                                     const r = route();
                                     return r.view === "weddings" ? r.module : DEFAULT_MODULE;

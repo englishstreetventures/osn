@@ -15,6 +15,7 @@ vi.mock("../../src/components/RunSheetView", async (importOriginal) => {
 });
 
 import OrganiserApp from "../../src/components/OrganiserApp";
+import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetRunSheetCache } from "../../src/lib/run-sheet-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
@@ -62,6 +63,7 @@ afterEach(async () => {
   cleanup();
   document.getElementById("boot-chrome")?.remove();
   resetViewCaches();
+  __resetBudgetCache();
   __resetEventsCache();
   __resetRunSheetCache();
   __resetTasksCache();
@@ -85,6 +87,17 @@ function open(hash: string) {
   root.append(boot, island);
   document.body.append(root);
   render(() => <OrganiserApp />, { container: island });
+}
+
+async function openBudgetAtRest() {
+  answers["/budget"] = () =>
+    json({ currency: "AUD", budgetTotalMinor: null, items: [], payments: [] });
+  answers["/vendors"] = () => json({ vendors: [] });
+  open(at("/budget"));
+  await screen.findByTestId("budget-paid", undefined, { timeout: 10_000 });
+  await waitFor(() => expect(document.querySelector(".late-in")).toBeNull());
+  await frame();
+  await frame();
 }
 
 function go(hash: string) {
@@ -129,8 +142,7 @@ const FIRST_READS = [
 describe("a panel on its way", () => {
   it("counts one wait from the chunk to the first read", async () => {
     const pass = lateClock();
-    open(at("/budget"));
-    await screen.findByRole("heading", { name: "Budget" });
+    await openBudgetAtRest();
     go(at("/run-sheet"));
     const chunk = await waiting();
     expect(holdLeft(chunk)).toBeGreaterThan(0);
@@ -162,8 +174,7 @@ describe("a panel on its way", () => {
   for (const reducedMotion of ["no-preference", "reduce"] as const) {
     it(`stays unseen for 300ms on a module change, then shows, motion ${reducedMotion}`, async () => {
       await commands.emulateMedia({ reducedMotion });
-      open(at("/budget"));
-      await screen.findByRole("heading", { name: "Budget" });
+      await openBudgetAtRest();
       go(at("/seating"));
       const skeleton = await waiting();
       const hold = skeleton

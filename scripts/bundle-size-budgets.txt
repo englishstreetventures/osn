@@ -320,13 +320,18 @@ cire/invites   worker  238213 15900   # measured shared 238613, atelier 14375, g
 # and the hollow question the reply form waits with, measured together on the merge: 717552 B.
 # cire/host is then measured again with main's agent tools (englishstreetventures/osn#2209, 2026-12-24) merged in:
 # 720092 B. The threshold is the measured total.
-# cire/host is then raised by 34001 B for setting a wedding up and the wave that ends it (englishstreetventures/osn#1306,
+# cire/host is then raised by 6408 B for the Budget page's payments due and details beside the list
+# (englishstreetventures/osn#3118, 2026-12-24): the side column and the row that opens, the three figures and their bar,
+# the payments due, and the item's details, less the old rows and their drag handles. It adds no dependency. Its base,
+# main at 30b19ddb0, measured 720076 B on this machine. The threshold is the measured total.
+# cire/host is then raised by 35218 B for setting a wedding up and the wave that ends it (englishstreetventures/osn#1306,
 # 2026-12-24): six pages of questions and the scene beside them, the country field with UI SDK's combobox and the
 # country and currency lists, and the second kind of Gilded wave, all in lazy chunks; the rest is what opens them. It
 # adds no dependency. The same branch groups the portal's always-loaded code into two files
-# (cire/host/src/lib/portal-chunk.ts), so the figure is what setup adds less what the grouping saves. Its base, main at
-# 30b19ddb0, measured 720076 B on this machine. The threshold is the measured total.
-cire/host      static  754077   # measured 754077
+# (cire/host/src/lib/portal-chunk.ts), so its part is what setup adds less what the grouping saves, 34635 B. Its base,
+# main at 9eba92a49, measured 727067 B on this machine, 583 B over the line above from main's own changes since. The
+# threshold is the measured total.
+cire/host      static  761702   # measured 761702
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

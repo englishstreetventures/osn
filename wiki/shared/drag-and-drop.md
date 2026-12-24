@@ -133,9 +133,8 @@ Every item registers with the `SortableProvider` it sits under, identified by a
 item's group, so N lists on a page are N independent sortables and one
 `DragDropProvider` can wrap them all.
 
-A **list** is deliberately not cross-container: `ChecklistView` and `BudgetView`
-reorder _within_ a bucket or category and POST `{timeframeBucket, orderedIds}` /
-`{category, orderedIds}`. Dragging a task from "3 months out" to "1 month out"
+A **list** is deliberately not cross-container: `ChecklistView` reorders _within_ a
+bucket and sends `{timeframeBucket, orderedIds}`. Dragging a task from "3 months out" to "1 month out"
 would be a re-bucketing — a semantic change — not a re-order. A package test
 pins that an item can never land in a sibling list. Moving an item between
 containers on purpose is the other primitive, below.
@@ -416,7 +415,6 @@ Current adopters, all in `@cire/host`:
 - **Schedule → Edit** (`EventsEditor`) — see `[[cire-guest-event-editor]]` E7.
 - **Gift list** (`RegistryView`) — one flat list of up to 500 rows, via `registry/items/reorder`.
 - **Checklist** (`ChecklistView`) — one list per lead-time bucket, via `tasks/reorder`.
-- **Budget** (`BudgetView`) — one list per category, via `budget/items/reorder`.
 - **Invite FAQ** (`invite/FaqEditor`) — one list of up to 30 questions, via
   `PUT invite/faqs/order`. It saves moves together: a move shows at once, and one
   request with the whole order follows a short pause after the last move, since

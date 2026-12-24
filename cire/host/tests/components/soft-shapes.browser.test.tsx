@@ -205,14 +205,10 @@ describe("the budget's form fields", () => {
         await commands.emulateMedia({ reducedMotion: "reduce" });
         authFetch.mockResolvedValue(json(BUDGET));
         render(() => <BudgetView weddingId="wed_1" canEdit canManage />);
-        (await screen.findByRole("button", { name: "payments (0)" })).click();
-        screen.getByRole("button", { name: "per head" }).click();
-        screen.getByRole("button", { name: "Set a budget →" }).click();
-        await screen.findByRole("textbox", { name: "Payment label" });
+        (await screen.findByRole("button", { name: "Set a budget" })).click();
+        const total = await screen.findByRole("spinbutton", { name: "Total budget (AUD)" });
         await document.fonts.ready;
-
-        const total = screen.getByRole("spinbutton", { name: "Total budget (AUD)" });
-        const capRow = within(total.closest("div:has(> button)") as HTMLElement);
+        const capRow = within(total.closest("form")!);
         expect(
           misfits(
             { total },
@@ -222,24 +218,35 @@ describe("the budget's form fields", () => {
             },
           ),
         ).toEqual([]);
+
+        const opener = screen.getByRole("button", { name: "Add item" });
+        opener.click();
+        const service = await screen.findByRole("combobox", { name: "Service" });
         expect(
           misfits(
             {
-              category: screen.getByRole("combobox", { name: "Category" }),
+              service,
               item: screen.getByRole("textbox", { name: "Item" }),
               estimate: screen.getByRole("spinbutton", { name: "Estimate (optional)" }),
             },
-            { "Add item": screen.getByRole("button", { name: "Add item" }) },
+            { opener, "Add to budget": screen.getByRole("button", { name: "Add to budget" }) },
           ),
         ).toEqual([]);
+
+        screen.getByRole("button", { name: "Reception venue" }).click();
+        (await screen.findByRole("button", { name: "Price it per head" })).click();
+        const perHead = await screen.findByRole("spinbutton", { name: "Price per head (AUD)" });
+        const payment = screen.getByRole("textbox", { name: "Payment" });
         expect(
           misfits(
             {
+              estimate: screen.getByRole("spinbutton", { name: "Estimate" }),
               quote: screen.getByRole("spinbutton", { name: "Quote" }),
-              "payment label": screen.getByRole("textbox", { name: "Payment label" }),
+              "final price": screen.getByRole("spinbutton", { name: "Final price" }),
+              payment,
               amount: screen.getByRole("spinbutton", { name: "Amount" }),
-              "due date": screen.getByLabelText("Due date"),
-              "price per head": screen.getByRole("spinbutton", { name: "Price per head (AUD)" }),
+              due: screen.getByLabelText("Due (optional)"),
+              "price per head": perHead,
             },
             { "Add payment": screen.getByRole("button", { name: "Add payment" }) },
           ),
@@ -247,7 +254,7 @@ describe("the budget's form fields", () => {
 
         total.scrollIntoView({ block: "start" });
         await page.screenshot({ path: shot(`budget-top-${viewport.name}-${theme}`) });
-        screen.getByRole("textbox", { name: "Payment label" }).scrollIntoView({ block: "center" });
+        payment.scrollIntoView({ block: "center" });
         await page.screenshot({ path: shot(`budget-fields-${viewport.name}-${theme}`) });
       });
     }
