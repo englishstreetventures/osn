@@ -7,6 +7,7 @@ import ModuleShell from "../../src/components/ModuleShell";
 import { PAGE_MAIN } from "../../src/components/shell-layout";
 import TopBar from "../../src/components/TopBar";
 import type { Module } from "../../src/lib/dashboard-route";
+import type { Tier } from "../../src/lib/tiers";
 import { isReplyPath, replyReadOf, type RsvpList } from "./reply-read";
 import { NO_BUDGET } from "./vendor-budget-server";
 
@@ -96,6 +97,8 @@ export interface PageOptions {
   sub: string;
   canEdit?: boolean;
   canManage?: boolean;
+  /** The wedding's plan; Crimson, which locks no module, when left out. */
+  tier?: Tier;
   pageEvent?: string;
   onPageEvent?: (eventId: string) => void;
 }
@@ -172,7 +175,7 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
               setPageEvent(id);
               opts.onPageEvent?.(id);
             }}
-            tier="crimson"
+            tier={opts.tier ?? "crimson"}
             entitlements={[]}
             guestCap={1000}
           />

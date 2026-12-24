@@ -1657,6 +1657,9 @@ event.
 | 92rem and up            | the briefing over what is next and the module cards; the side cards beside it |
 | A phone held sideways   | as 30rem to 48rem, the left column 1.3 times the right                        |
 
+A plan with no module cards leaves them no row and no column: from 92rem what is
+next takes the width they would have.
+
 Up to 56rem the gap between the columns holds the middle of the window, so nothing
 crosses the fold of a phone unfolded like a book. A phone held upright and
 unfolded has its fold across the page, where the strip runs over both columns, and

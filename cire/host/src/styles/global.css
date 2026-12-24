@@ -1235,6 +1235,9 @@
  *   (`overview-rest`), so the height of the briefing opens no hole in it.
  * - From 92rem, the modules get a column of their own.
  *
+ * A plan with no module cards (`overview-modules` is empty) leaves them no row
+ * and no column: the agenda takes the width, and the side column their place.
+ *
  * Under 56rem the two columns meet in the middle of the page, where a phone
  * that opens like a book has its fold (`bench` says how). A phone held sideways
  * has no fold there, and its agenda is the wider column.
@@ -1280,6 +1283,25 @@
       grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
       grid-template-rows: auto auto 1fr;
       grid-template-areas: "brief brief" "agenda modules" "agenda side";
+    }
+  }
+  &:has(> .overview-rest > .overview-modules:empty) {
+    @container panel (30rem <= width < 56rem) {
+      grid-template-rows: auto 1fr;
+      grid-template-areas: "brief brief" "agenda side";
+    }
+    @container panel (48rem <= width < 56rem) {
+      grid-template-areas: "brief agenda" "side agenda";
+    }
+    @container panel (min-width: 92rem) {
+      grid-template-columns: minmax(0, 1fr) 26rem;
+      grid-template-areas: "brief side" "agenda side";
+    }
+    @media (orientation: landscape) and (height < 448px) {
+      @container frame (30rem <= width < 64rem) {
+        grid-template-rows: auto 1fr;
+        grid-template-areas: "brief brief" "agenda side";
+      }
     }
   }
 }

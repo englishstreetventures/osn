@@ -25,6 +25,7 @@ import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
+import type { Tier } from "../../src/lib/tiers";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { renderOrganiserPage } from "../test-support/organiser-page";
 import { resetViewCaches } from "../test-support/view-caches";
@@ -74,6 +75,7 @@ const event = (id: string, name: string, days: number) => ({
 });
 
 interface Wedding {
+  tier?: Tier;
   canManage?: boolean;
   tasks?: readonly unknown[];
   payments?: readonly unknown[];
@@ -169,7 +171,12 @@ const footOfPage = () =>
 async function open(width: number, height: number, wedding?: Wedding) {
   await page.viewport(width, height);
   route(wedding);
-  renderOrganiserPage({ module: "overview", sub: "", canManage: wedding?.canManage });
+  renderOrganiserPage({
+    module: "overview",
+    sub: "",
+    canManage: wedding?.canManage,
+    tier: wedding?.tier,
+  });
   await vi.waitFor(() => {
     const brief = document.querySelector(".overview-brief");
     if (!brief || brief.closest("[data-skeleton-outline]")) throw new Error("still the outline");
@@ -497,6 +504,49 @@ describe("what gives way in the strip", () => {
           meter.checkVisibility() && whatClips(meter, meter.getBoundingClientRect()).length === 0;
         expect.soft(seen ? meter.offsetWidth : 48, `${at}: the bar`).toBeGreaterThanOrEqual(48);
       }
+    });
+  }
+});
+
+describe("the Overview of a plan with no module cards", () => {
+  for (const [width, height, rows] of [
+    [382, 580, "brief / agenda / side"],
+    [594, 368, "brief / agenda, side"],
+    [669, 867, "brief / agenda, side"],
+    [951, 585, "brief, agenda / side"],
+    [1280, 800, "brief, side / agenda"],
+    [1920, 1080, "brief, side / agenda"],
+    [3440, 1440, "brief, side / agenda"],
+  ] as const) {
+    it(`leaves no room for them, ${width} by ${height}`, async () => {
+      await open(width, height, { tier: "ivory" });
+      const at = ["brief", "agenda", "side"].map((name) => ({
+        name,
+        box: document.querySelector(`.overview-${name}`)!.getBoundingClientRect(),
+      }));
+      const drawn = [...new Set(at.map(({ box }) => Math.round(box.top)))]
+        .toSorted((a, b) => a - b)
+        .map((top) =>
+          at
+            .filter(({ box }) => Math.round(box.top) === top)
+            .toSorted((a, b) => a.box.left - b.box.left)
+            .map(({ name }) => name)
+            .join(", "),
+        );
+      expect(drawn.join(" / ")).toBe(rows);
+      const body = document.querySelector(".overview-body")!;
+      const gaps = getComputedStyle(body);
+      const [brief, agenda, side] = at.map(({ box }) => box) as [DOMRect, DOMRect, DOMRect];
+      const across =
+        agenda.left === side.left
+          ? agenda.width
+          : agenda.width + Number.parseFloat(gaps.columnGap) + side.width;
+      expect(across, "the width the columns take").toBeCloseTo(body.clientWidth, 0);
+      const under = side.left === brief.left && agenda.left > brief.left ? side : agenda;
+      expect(under.top - brief.bottom, "the gap under the briefing").toBeCloseTo(
+        Number.parseFloat(gaps.rowGap),
+        0,
+      );
     });
   }
 });
