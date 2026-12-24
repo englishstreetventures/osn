@@ -82,6 +82,7 @@ async function distortionToEnd(page: Page): Promise<void> {
 async function choosePlace(page: Page, name: RegExp): Promise<void> {
   await page.getByRole("button", { name: /Choose a view or section/ }).click();
   await page.getByRole("menuitemradio", { name }).click();
+  await expect(page.locator('[role="menu"]')).toHaveCount(0);
 }
 
 async function frameUnderBar(page: Page): Promise<boolean> {
