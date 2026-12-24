@@ -66,6 +66,9 @@ export const test = base.extend<{ flow: Flow }>({
       turnstileServed() {
         return { script: 0, frame: 0 };
       },
+      visitCountRequests() {
+        return 0;
+      },
       cspMessages() {
         return [];
       },

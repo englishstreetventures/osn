@@ -126,9 +126,19 @@ async function standInForTurnstile(ctx: BrowserContext, served: TurnstileLog): P
   });
 }
 
-async function blockCloudflareAnalytics(ctx: BrowserContext): Promise<void> {
+interface VisitCountTraffic {
+  requests: number;
+}
+
+async function blockCloudflareAnalytics(
+  ctx: BrowserContext,
+  refused: VisitCountTraffic,
+): Promise<void> {
   for (const host of ["static.cloudflareinsights.com", "cloudflareinsights.com"]) {
-    await ctx.route(`https://${host}/**`, (route) => route.abort());
+    await ctx.route(`https://${host}/**`, (route) => {
+      refused.requests += 1;
+      return route.abort();
+    });
   }
 }
 
@@ -164,6 +174,8 @@ export interface Flow {
   realtimePings(): number;
   /** How many times the Turnstile stand-in has served its script and its frame. */
   turnstileServed(): { readonly script: number; readonly frame: number };
+  /** How many requests to Cloudflare Web Analytics' two hosts the flow's contexts have refused. */
+  visitCountRequests(): number;
   /**
    * Every Content-Security-Policy refusal so far in a document whose address
    * starts with `origin` — a blocked script, frame or connection, enforced or
@@ -202,6 +214,7 @@ export const test = base.extend<{ flow: Flow; envelope: boolean; turnstile: bool
     const assertions: Assertion[] = [];
     const hub: HubStandInLog = { topics: [], pings: 0 };
     const turnstile: TurnstileLog = { script: 0, frame: 0 };
+    const visitCount: VisitCountTraffic = { requests: 0 };
     const csp: { readonly url: string; readonly text: string }[] = [];
     const watched = new WeakSet<BrowserContext>();
     const watch = async (ctx: BrowserContext): Promise<void> => {
@@ -226,7 +239,7 @@ export const test = base.extend<{ flow: Flow; envelope: boolean; turnstile: bool
         csp.push({ url: message.page()?.url() || message.location().url, text });
       });
       await standInForCireHub(ctx, hub);
-      await blockCloudflareAnalytics(ctx);
+      await blockCloudflareAnalytics(ctx, visitCount);
       if (standIn) await standInForTurnstile(ctx, turnstile);
     };
 
@@ -265,6 +278,9 @@ export const test = base.extend<{ flow: Flow; envelope: boolean; turnstile: bool
       },
       turnstileServed() {
         return { ...turnstile };
+      },
+      visitCountRequests() {
+        return visitCount.requests;
       },
       cspMessages(origin) {
         return csp

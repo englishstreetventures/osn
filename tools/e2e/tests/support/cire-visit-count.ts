@@ -20,7 +20,7 @@ const STAND_IN = `(function () {
   }
   send("load");
   document.addEventListener("visibilitychange", function () {
-    if (document.visibilityState !== "hidden") return;
+    if (!window.__e2eHiding) return;
     window.__e2eHides = (window.__e2eHides || 0) + 1;
     if (window.__cfBeacon) send("hide");
   });
@@ -62,8 +62,9 @@ function visitCountLog(): VisitCountLog & { readonly posted: (post: string) => v
  * Give the guest site a visit-count token in this context, and answer for
  * Cloudflare's script and its collector. The stack runs with no token, so every
  * other context counts nothing. Claims are refused here (see `withCode`).
- * Throws when the module does not read the
- * token by the name the release sets.
+ * The stand-in posts on hiding only when `hideFromScript` asks for it: a post
+ * sent as a page unloads gets past Playwright's routes.
+ * Throws when the module does not read the token by the name the release sets.
  */
 export async function countVisitsIn(context: BrowserContext): Promise<VisitCountLog> {
   const log = visitCountLog();
@@ -103,11 +104,17 @@ export function withCode(address: string, separator: "?" | "&"): string {
   return `${address}${separator}${new URLSearchParams({ code: "E2E-0000" }).toString()}`;
 }
 
-/** Load `url` and wait until every island has hydrated and the token has been served to the page. */
+/**
+ * Load `url` and wait until the consent banner, which holds the visit count, has
+ * hydrated and the token has been served to the page. An invitation has other
+ * islands that wait to be scrolled to.
+ */
 export async function openCounting(page: Page, url: string, log: VisitCountLog): Promise<void> {
   const before = log.tokens;
   await page.goto(url);
-  await expect(page.locator("astro-island[ssr]")).toHaveCount(0, { timeout: 60_000 });
+  await expect(
+    page.locator('astro-island[component-export="ConsentBanner"]:not([ssr])'),
+  ).toHaveCount(1, { timeout: 60_000 });
   await expect.poll(() => log.tokens).toBeGreaterThan(before);
 }
 
@@ -117,7 +124,9 @@ export async function hideFromScript(page: Page): Promise<void> {
   const before = await hides();
   await page.evaluate(() => {
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    Reflect.set(window, "__e2eHiding", true);
     document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+    Reflect.deleteProperty(window, "__e2eHiding");
   });
   await expect.poll(hides).toBe(before + 1);
 }
