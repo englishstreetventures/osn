@@ -419,6 +419,7 @@ class Run {
       ? (Bun.which("taskpolicy") ?? Bun.which("/usr/sbin/taskpolicy"))
       : null;
     const prefix = taskpolicy === null ? [] : [taskpolicy, "-c", "utility"];
+    if (turn !== null) record(turn, entryFor(this.command, process.pid));
     const child = Bun.spawn([...prefix, ...this.command], {
       env: { ...Bun.env, OSN_HEAVY_TURN: "1" },
       stdio: ["inherit", "inherit", "inherit", ...(turn === null ? [] : [turn])],
