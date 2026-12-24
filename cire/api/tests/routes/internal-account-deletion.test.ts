@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
 
 import {
+  aiEndings,
   hostRsvpNotices,
   organiserSessions,
   registrySettings,
@@ -435,6 +436,17 @@ describe("the account-deletion calls", () => {
     expect(db.select().from(weddingHosts).where(eq(weddingHosts.osnProfileId, P)).all()).toEqual(
       [],
     );
+  });
+
+  it("erase queues the end of the person's Musubi AI loans where the Worker is expected", async () => {
+    const { db, app } = setup(undefined, undefined, undefined, {
+      ai: { binding: null, expected: true },
+    });
+    const res = await post(app, ERASE, await arc.token("account:erase"), eraseBody);
+    expect(res.status).toBe(200);
+    expect(db.select().from(aiEndings).all()).toEqual([
+      { weddingId: "w1", profileId: P, queuedAt: expect.any(Number), failedAt: null },
+    ]);
   });
 
   it.each([

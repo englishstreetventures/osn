@@ -12,7 +12,7 @@ import { localAiBinding as osnBinding } from "../../../../osn/api/src/lib/local-
 import { type Bridge, startBridge } from "../../src/bridge";
 import { readConfig } from "../../src/config";
 import { PROBE_REPLY } from "../../src/outbound";
-import { type LocalAi, startLocalAi } from "../../src/runner";
+import { type LocalAi, SECRET_HEADER, startLocalAi } from "../../src/runner";
 import { writeResult } from "./support/results";
 
 setDefaultTimeout(120_000);
@@ -272,6 +272,27 @@ test("a second start on the same folder keeps the database and applies no migrat
   } finally {
     await stop(after);
   }
+});
+
+test("the Worker's own port, which the bridge does not guard, answers neither class without the boot's secret", async () => {
+  const call = (binding: string, method: string, args: readonly unknown[], secret?: string) =>
+    fetch(ai.origin, {
+      method: "POST",
+      headers: secret === undefined ? {} : { [SECRET_HEADER]: secret },
+      body: JSON.stringify({ binding, method, args }),
+    });
+  const open = [{ wallet: "wallet_unguarded" }];
+  const refusals = await Promise.all([
+    call("ACCOUNT", "openWallet", open),
+    call("ACCOUNT", "openWallet", open, "0".repeat(64)),
+    call("CIRE", "endLoans", [{ group: GROUP }]),
+  ]);
+  expect(refusals.map(({ status }) => status)).toEqual([403, 403, 403]);
+  expect(
+    await ai.db.prepare("SELECT id FROM wallets WHERE id = 'wallet_unguarded'").all(),
+  ).toMatchObject({
+    results: [],
+  });
 });
 
 describe("the command", () => {

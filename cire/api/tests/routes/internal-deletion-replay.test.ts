@@ -1,6 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
-import { families, guests, organiserSessions, weddingReplayHolds, weddings } from "@cire/db";
+import {
+  aiEndings,
+  families,
+  guests,
+  organiserSessions,
+  weddingReplayHolds,
+  weddings,
+} from "@cire/db";
 import {
   type DeletionRecord,
   type ErasureOutcome,
@@ -694,6 +701,19 @@ describe("POST /internal/deletion-records/replay — answers", () => {
         guest_email_removed: { ...zero, unchanged: 1, refused: 1 },
       },
     });
+  });
+
+  it("queues the end of each seat's Musubi AI loans where the Worker is expected", async () => {
+    const h = await setup({ app: { ai: { binding: null, expected: true } } });
+    expect((await call(h, replayBody())).status).toBe(200);
+    const queued = h.db
+      .select({ weddingId: aiEndings.weddingId, profileId: aiEndings.profileId })
+      .from(aiEndings)
+      .all();
+    expect(queued.toSorted((a, b) => (a.weddingId < b.weddingId ? -1 : 1))).toEqual([
+      { weddingId: W_SHARED, profileId: P },
+      { weddingId: W_SOLE, profileId: P },
+    ]);
   });
 
   it("answers a dry run's counts and writes nothing", async () => {

@@ -39,14 +39,18 @@ const call = (method: Method, binding: AiBinding | null, timeoutMs?: number) => 
   return runCire(
     asked.pipe(
       Effect.match({
-        onFailure: ({ _tag, reason }) => ({ _tag, reason }),
+        onFailure: ({ _tag, reason, callId }) => ({ _tag, reason, callId }),
         onSuccess: (answered) => ({ answered }),
       }),
     ),
   );
 };
 
-const refusedWith = (reason: AiRefused["reason"]) => ({ _tag: "AiRefused", reason }) as const;
+const refusedWith = (method: Method, reason: AiRefused["reason"]) => ({
+  _tag: "AiRefused",
+  reason,
+  callId: method === "run" ? expect.stringMatching(UUID) : null,
+});
 
 const outcomes = (method: Method, outcome: string) =>
   counterValue(CIRE_METRICS.aiCalls, { method, outcome });
@@ -97,7 +101,7 @@ describe("createAiClient", () => {
         const before = await outcomes(method, reason);
         // oxlint-disable-next-line no-await-in-loop -- as above
         const logs = await captureLogs(async () => {
-          expect(await call(method, ai.binding)).toEqual(refusedWith(reason));
+          expect(await call(method, ai.binding)).toEqual(refusedWith(method, reason));
         });
         expect(logs).toBe("");
         // oxlint-disable-next-line no-await-in-loop -- as above
@@ -143,7 +147,7 @@ describe("createAiClient", () => {
     async (_what, method, binding, reason) => {
       const before = await outcomes(method, "unavailable");
       const logs = await captureLogs(async () => {
-        expect(await call(method, binding(), 20)).toEqual(refusedWith("unavailable"));
+        expect(await call(method, binding(), 20)).toEqual(refusedWith(method, "unavailable"));
       });
       expect(await outcomes(method, "unavailable")).toBe(before + 1);
       expect(logs).toContain("ERROR");
@@ -153,6 +157,21 @@ describe("createAiClient", () => {
         expect(logs).not.toContain(kept);
     },
   );
+
+  it("fails a run that got no answer with the id it sent, and puts that id in no log and no span", async () => {
+    const ai = worker(() => new Promise(() => {}));
+    let refused: unknown;
+    let spans: unknown;
+    const logs = await captureLogs(async () => {
+      spans = await captureSpans(async () => {
+        refused = await call("run", ai.binding, 20);
+      });
+    });
+    const [{ input }] = ai.calls as unknown as [{ input: { callId: string } }];
+    expect(refused).toEqual({ _tag: "AiRefused", reason: "unavailable", callId: input.callId });
+    expect(logs).toContain("timed_out");
+    expect(logs + JSON.stringify(spans)).not.toContain(input.callId);
+  });
 
   it("waits longer than the 25 seconds the Worker gives the model, and stops at 30", () => {
     expect(AI_CALL_TIMEOUT_MS).toBe(30_000);

@@ -183,15 +183,23 @@ describe("POST /internal/ai/probe", () => {
     ["refuses", () => ({ ok: false, error: "no_payer" }), "no_payer"],
     ["answers outside the contract", () => null, "unavailable"],
     ["throws", () => Promise.reject(new Error("usr_asks is bad")), "unavailable"],
-  ])("answers 502 with the reason when the Worker %s", async (_what, answer, error) => {
-    const res = await send(probe({}, answer));
-    expect(res.status).toBe(502);
-    expect(await res.json()).toEqual({ error });
-  });
+  ])(
+    "answers 502 with the reason and the id of the call when the Worker %s",
+    async (_what, answer, error) => {
+      const on = probe({}, answer);
+      const res = await send(on);
+      expect(res.status).toBe(502);
+      expect(on.calls).toHaveLength(1);
+      expect(await res.json()).toEqual({ error, callId: on.calls[0]!.callId });
+    },
+  );
 
   it("answers 502 where no Worker is bound", async () => {
     const res = await send(probe({ ai: { binding: null, expected: true } }));
     expect(res.status).toBe(502);
-    expect(await res.json()).toEqual({ error: "unavailable" });
+    expect(await res.json()).toEqual({
+      error: "unavailable",
+      callId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    });
   });
 });
