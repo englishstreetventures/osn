@@ -121,8 +121,9 @@ const savesWithin = (key: string, day: string, most: number): SQL =>
  * {@link HOUSEHOLD_SAVES_PER_DAY} addresses that day, and this one at most
  * {@link HOUSEHOLD_SAVES_PER_ADDRESS_PER_DAY} times or `asksToConfirm`, whose
  * email has a spacing of its own. Answers a row where it did. An email that
- * went to the seat's linked account and nobody answered stays, for its retry. Run it after {@link countSaveStatement}. It is written before
- * anything is sent, so a Worker cut off then leaves the email to the hourly run.
+ * went to the seat's linked account and nobody answered stays, for its retry. Run
+ * it after {@link countSaveStatement}. It is written before anything is sent, so a
+ * Worker cut off then leaves the email to the hourly run.
  */
 export const awaitMailStatement = (
   db: Db,
@@ -324,8 +325,8 @@ export const waitsQuery = (db: Db, email: WaitingEmail) =>
 
 /**
  * Leave `email` until midnight UTC, the provider's quota, the sender's limit or
- * a linked account's mailbox's limit for the day being spent. The try that found it so is not among the `attempts`
- * made.
+ * the limit of a linked account's mailbox for the day being spent. The try that
+ * found it so is not among the `attempts` made.
  */
 export const waitForNextDayStatement = (
   db: Db,

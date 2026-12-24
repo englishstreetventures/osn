@@ -264,7 +264,8 @@ export const guestEmailService = {
    * With `counting`, the save counts for its household's day and, within that,
    * makes the email that says so ({@link awaitMailStatement}): `promised`, for the
    * caller to send once it has answered. An email that already waits for the
-   * seat stays for the same address and goes for another.
+   * seat stays for the same address and goes for another, and one that went to
+   * the seat's linked account and nobody answered stays whatever the address.
    */
   setOwn(
     seat: CountedSeat,

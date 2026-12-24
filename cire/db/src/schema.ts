@@ -297,9 +297,10 @@ export const guestCommsLog = sqliteTable(
  * longer `saved_at`.
  *
  * `send_id` names the email to Resend, which sends what it knows once. While
- * `unsure_since` is set, a try since then was counted and may have gone, so every
- * later try that would go where it went goes under the same `send_id` and is not
- * counted; null says that none did either.
+ * `unsure_since` is set, a try since then was counted and may have gone: a later
+ * try at the seat's own address, where that one went, keeps the `send_id` and is
+ * not counted. A try at a linked account always takes a new one and counts. Null
+ * says that no try under this `send_id` may have gone.
  */
 export const guestMailWaiting = sqliteTable(
   "guest_mail_waiting",
@@ -329,8 +330,9 @@ export const guestMailWaiting = sqliteTable(
  * The emails a wedding has sent one mailbox to ask whether an address it
  * unsubscribed may be emailed again, which bound the next: one every
  * 7 days, or 24 hours after a guest's own save of the address, 3 in all, until a
- * guest saves an address of that mailbox or links an account that has one. `mailbox_hash` is the hash an `unsubscribed` row of the mailbox has
- * in `email_suppressions`, taken over the address's mailbox form (`guestMailbox`
+ * guest saves an address of that mailbox or links an account that has one.
+ * `mailbox_hash` is the hash an `unsubscribed` row of the mailbox has in
+ * `email_suppressions`, taken over the address's mailbox form (`guestMailbox`
  * in `@cire/guest-email`: no `+tag` at a few named providers, and no dots at
  * Gmail), so one mailbox is counted once however its address is spelled there.
  * `claim_id` names the batch that made the latest ask, so only that batch gives it
