@@ -23,7 +23,10 @@ vi.mock("../../src/lib/realtime", () => ({
   weddingTopicUrl: () => null,
   reportRealtimeFallback: () => {},
 }));
-vi.mock("../../src/components/ModuleShell", () => ({ default: () => testNode("module-shell") }));
+vi.mock("../../src/components/ModuleShell", () => ({
+  warmPanel: () => {},
+  default: () => testNode("module-shell"),
+}));
 vi.mock("../../src/components/RunSheetView", async () => {
   screenLoad.asked = true;
   await screenLoad.arrived;

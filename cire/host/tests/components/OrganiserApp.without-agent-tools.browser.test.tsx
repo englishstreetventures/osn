@@ -21,6 +21,7 @@ vi.mock("../../src/lib/realtime", () => ({
   reportRealtimeFallback: () => {},
 }));
 vi.mock("../../src/components/ModuleShell", () => ({
+  warmPanel: () => {},
   default: (props: { weddingId: string }) => {
     const node = document.createElement("div");
     node.dataset.testid = "module-shell";

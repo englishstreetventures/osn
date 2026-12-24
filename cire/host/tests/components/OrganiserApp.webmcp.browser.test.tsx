@@ -31,6 +31,7 @@ const { testNode } = vi.hoisted(() => ({
 }));
 vi.mock("../../src/components/WeddingList", () => ({ default: () => testNode("wedding-list") }));
 vi.mock("../../src/components/ModuleShell", () => ({
+  warmPanel: () => {},
   default: (props: { weddingId: string }) => testNode("module-shell", props.weddingId),
 }));
 vi.mock("../../src/components/SecurityPanel", () => ({ default: () => testNode("security") }));
