@@ -158,7 +158,8 @@ async function held(path: string): Promise<Held> {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-const reloadMessage = () => screen.queryByText("Could not reload the invite. Try again.");
+const reloadMessage = () =>
+  screen.queryByText("Could not reload the invite. Reload the page to see what was saved.");
 
 async function expectNewestRow() {
   const checked = (shown: boolean) => String(shown);
@@ -431,7 +432,9 @@ describe("InviteBuilder when writes overlap", () => {
     nextRead = read;
     upload.respond(json(ROW));
 
-    await waitFor(() => screen.getByText("Could not reload the invite. Try again."));
+    await waitFor(() =>
+      screen.getByText("Could not reload the invite. Reload the page to see what was saved."),
+    );
     expect(document.getElementById("invite-hero")).not.toBeNull();
     expect(heroThumbnail()).toBe(`https://api.test${HERO}&variant=card`);
     expect(title().value).toBe("A & B");

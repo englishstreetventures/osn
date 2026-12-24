@@ -258,7 +258,8 @@ export default function InviteBuilder(props: InviteBuilderProps) {
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const saveBarError = () =>
-    error() ?? (reloadFailed() ? "Could not reload the invite. Try again." : null);
+    error() ??
+    (reloadFailed() ? "Could not reload the invite. Reload the page to see what was saved." : null);
   const [slotErrors, setSlotErrors] = createStore<Record<ImageSlot, string | null>>({
     hero: null,
     story: null,

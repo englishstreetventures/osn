@@ -1686,7 +1686,9 @@ describe("InviteBuilder UX guards", () => {
     fireEvent.change(input);
 
     await waitFor(() =>
-      expect(screen.getByText("Could not reload the invite. Try again.")).toBeInTheDocument(),
+      expect(
+        screen.getByText("Could not reload the invite. Reload the page to see what was saved."),
+      ).toBeInTheDocument(),
     );
     expect(screen.getByText("Save invite")).toBeInTheDocument();
     expect(document.getElementById("invite-hero")).not.toBeNull();
