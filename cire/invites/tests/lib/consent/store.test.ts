@@ -50,9 +50,10 @@ describe("saveConsent — reload on granted → revoked", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it("does not reload on a FIRST-EVER refusal: no embed can have run before it", () => {
+  it("does not reload on a FIRST-EVER refusal, though the visit count has run", () => {
     resetConsentForTest();
     hydrateConsent();
+    noteGatedContentLoaded("visits", "cloudflare-web-analytics");
     setReloadPageForTest(reload);
 
     rejectAllConsent();

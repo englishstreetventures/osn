@@ -57,6 +57,18 @@ describe("buildCsp", () => {
     expect(csp).toMatch(/frame-src[^;]*https:\/\/challenges\.cloudflare\.com/);
   });
 
+  it("allows Cloudflare Web Analytics its one script and its one address, by full path", () => {
+    const named = Object.entries(CSP_DIRECTIVES).flatMap(([directive, sources]) =>
+      sources
+        .filter((source) => source.includes("cloudflareinsights"))
+        .map((source) => `${directive} ${source}`),
+    );
+    expect(named).toEqual([
+      "script-src https://static.cloudflareinsights.com/beacon.min.js",
+      "connect-src https://cloudflareinsights.com/cdn-cgi/rum",
+    ]);
+  });
+
   it("allowlists the first-party cire-api origin for JSON + image bytes", () => {
     const production = buildCsp(cspDirectives(PRODUCTION_API_ORIGIN));
     expect(production).toMatch(/img-src[^;]*https:\/\/api\.cireweddings\.com/);

@@ -2173,6 +2173,7 @@ const PRODUCTION_BUILDS: Readonly<Partial<Record<SurfaceKey, Record<string, stri
     PUBLIC_MARKETING_URL: "https://cireweddings.com",
     PUBLIC_TURNSTILE_SITEKEY: "${{ vars.PUBLIC_TURNSTILE_SITEKEY }}",
     PUBLIC_GOOGLE_MAPS_EMBED_KEY: "${{ vars.PUBLIC_GOOGLE_MAPS_EMBED_KEY }}",
+    PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN: "${{ vars.PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN }}",
     PUBLIC_BUILD_SHA: "${{ github.sha }}",
     OSN_DEPLOY_TIER: "production",
   },
@@ -2236,6 +2237,10 @@ describe("PW4: the sites job builds each production site, and the guest site's W
       expect(found[0]?.if).toBe(`needs.plan.outputs.stack_${surface(key).stack} == 'true'`);
     },
   );
+
+  test("the visit-count token reaches the release only: a repository Variable the dev build named would count dev visits as production's", () => {
+    expect(JSON.stringify(dev)).not.toContain("CLOUDFLARE_WEB_ANALYTICS_TOKEN");
+  });
 
   test("builds nothing else, and keeps every build with its hidden files", () => {
     expect(buildsOf(sitesJob)).toHaveLength(builds.length);

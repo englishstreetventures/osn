@@ -126,6 +126,28 @@ describe("guest privacy notice", () => {
     );
   });
 
+  it("says how visits are counted in the approved words, and where to switch it off", () => {
+    const flat = body.replace(/\s+/g, " ");
+    expect(flat).toContain(
+      "We count visits with Cloudflare Web Analytics, to see which pages are used and how fast they load. It records the address of the page and the country you visit from. It sets no cookies and we do not use it to identify you or to follow you to other sites.",
+    );
+    expect(flat).toContain(
+      "To switch it off, open <strong>Privacy choices</strong> in the footer of any page of the site and turn off <strong>{CATEGORY_META.visits.title}</strong>.",
+    );
+    expect(flat).not.toMatch(/no analytics/i);
+  });
+
+  it("names the visit counts among what is collected, and gives their purpose and basis", () => {
+    const entries = body.split("<strong>Visit counts</strong>");
+    expect(entries).toHaveLength(3);
+    expect(entries[1]!.replace(/\s+/g, " ")).toContain("browser");
+    expect(entries[2]!.replace(/\s+/g, " ")).toContain("our legitimate interest");
+  });
+
+  it("lists as off until allowed only what is off before a guest decides", () => {
+    expect(source).toContain("!CATEGORY_META[vendor.category].defaultGranted");
+  });
+
   it("claims no personal/household exemption from the Privacy Act", () => {
     expect(body).not.toMatch(/outside the strict reach/i);
     expect(body).not.toMatch(/not as a business/i);

@@ -73,6 +73,16 @@ describe("legal pages", () => {
     );
   });
 
+  it("says where visits are counted, and that the portals and this site count none", () => {
+    expect(flat(privacy)).toMatch(
+      /Invitations count visits with Cloudflare Web Analytics, which sets no cookies and which each guest can switch off/,
+    );
+    expect(flat(hosts)).toMatch(/Your invitation counts visits, your own included/);
+    for (const page of [privacy, hosts, vendors].map(flat)) {
+      expect(page).toMatch(/no third-party analytics or advertising trackers (in|on) /);
+    }
+  });
+
   it("the hosts' notice and the overview state both retention bounds and the hold-back", () => {
     for (const page of [hosts, privacy].map(flat)) {
       expect(page).toMatch(/one year after the wedding&rsquo;s final event/);

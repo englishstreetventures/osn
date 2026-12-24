@@ -1,6 +1,11 @@
 import type { ConsentCategory } from "@cire/ui/consent-categories";
 
-import { CONSENT_COOKIE_NAME, PREFIXED_CONSENT_COOKIE_NAME } from "../../src/lib/consent/cookie";
+import {
+  CONSENT_COOKIE_NAME,
+  PREFIXED_CONSENT_COOKIE_NAME,
+  PREFIXED_VISITS_OFF_COOKIE_NAME,
+  VISITS_OFF_COOKIE_NAME,
+} from "../../src/lib/consent/cookie";
 import {
   type ConsentGrants,
   defaultGrants,
@@ -10,14 +15,18 @@ import {
 import { resetConsentStoreForTest } from "../../src/lib/consent/store";
 
 /**
- * Delete the consent cookie — both names, since a browser-tier test running
+ * Delete the consent cookie and the visits-off marker — both names of each, since a browser-tier test running
  * on https may have left the `__Host-` form set by a real `saveConsent` call —
  * and return the store to its pre-hydration state.
  */
 export function resetConsentForTest(): void {
   if (typeof document !== "undefined") {
-    document.cookie = `${CONSENT_COOKIE_NAME}=; Path=/; Max-Age=0`;
-    document.cookie = `${PREFIXED_CONSENT_COOKIE_NAME}=; Path=/; Max-Age=0; Secure`;
+    for (const name of [CONSENT_COOKIE_NAME, VISITS_OFF_COOKIE_NAME]) {
+      document.cookie = `${name}=; Path=/; Max-Age=0`;
+    }
+    for (const name of [PREFIXED_CONSENT_COOKIE_NAME, PREFIXED_VISITS_OFF_COOKIE_NAME]) {
+      document.cookie = `${name}=; Path=/; Max-Age=0; Secure`;
+    }
   }
   resetConsentStoreForTest();
 }

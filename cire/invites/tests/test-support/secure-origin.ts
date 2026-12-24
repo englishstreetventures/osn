@@ -6,7 +6,9 @@
  * `__Host-` name (https) and the bare name (http), and jsdom serves every
  * suite over http — so the https half of the module is unreachable without
  * this. jsdom on http also refuses a `Secure` cookie outright, hence the jar:
- * it keeps whatever is assigned, and deletes on `Max-Age=0` as a browser does.
+ * it keeps what is assigned and deletes on `Max-Age=0` as a browser does, and
+ * drops a `__Host-` assignment a browser would drop: one without `Secure` and
+ * `Path=/`, or with a `Domain`.
  *
  * Read by `tests/lib/consent/cookie.test.ts`, `tests/lib/consent/store.test.ts`
  * and `tests/components/consent/ConsentBanner.test.tsx`.
@@ -32,7 +34,13 @@ export function onSecureOriginWithJar(initial: string, body: (jar: () => string)
       const separator = pair!.indexOf("=");
       const name = pair!.slice(0, separator).trim();
       const value = pair!.slice(separator + 1).trim();
-      if (attributes.some((a) => a.trim().toLowerCase() === "max-age=0")) jar.delete(name);
+      const given = attributes.map((a) => a.trim().toLowerCase());
+      const hostOnly =
+        given.includes("secure") &&
+        given.includes("path=/") &&
+        !given.some((a) => a.startsWith("domain="));
+      if (name.startsWith("__Host-") && !hostOnly) return;
+      if (given.includes("max-age=0")) jar.delete(name);
       else jar.set(name, value);
     },
   });
