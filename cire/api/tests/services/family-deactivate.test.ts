@@ -7,10 +7,12 @@ import { Effect } from "effect";
 
 import type { Db } from "../../src/db";
 import { DbService } from "../../src/db";
+import type { TestDb } from "../../src/db/setup";
 import { claimService, InvalidCredentials } from "../../src/services/claim";
 import { familyDeactivateService } from "../../src/services/family-deactivate";
 import { TestDbLayer } from "../db/test-layer";
-import { effWith } from "../test-helpers";
+import { beforeStatement, effWith } from "../test-helpers";
+import { counterValue } from "../test-helpers/metrics-harness";
 
 const withDb = effWith(TestDbLayer);
 
@@ -140,6 +142,112 @@ describe("familyDeactivateService.setDeactivated", () => {
           familyDeactivateService.setDeactivated(BOOTSTRAP_WEDDING_ID, "fam_host", true),
         );
         expect(error._tag).toBe("FamilyNotInWedding");
+      }),
+    ),
+  );
+});
+
+const toggled = (action: "deactivate" | "reactivate") =>
+  Effect.promise(() => counterValue("cire.family.deactivated", { action, result: "ok" }));
+
+describe("familyDeactivateService.setDeactivated on a household that is already there, or gone", () => {
+  it(
+    "keeps the first withdrawal's time when it is withdrawn again, and counts it once",
+    withDb(
+      Effect.gen(function* () {
+        const db = yield* DbService;
+        const fam = yield* aFamily(db);
+        const first = Temporal.Instant.from("2026-03-01T09:00:00Z");
+        db.update(families)
+          .set({ deactivatedAt: first, updatedAt: first })
+          .where(eq(families.id, fam.id))
+          .run();
+        const counted = yield* toggled("deactivate");
+
+        const again = yield* familyDeactivateService.setDeactivated(
+          BOOTSTRAP_WEDDING_ID,
+          fam.id,
+          true,
+        );
+
+        expect(again.deactivatedAt).toBe(first.epochMilliseconds);
+        const [stored] = yield* Effect.promise(() =>
+          Promise.resolve(
+            db
+              .select({ deactivatedAt: families.deactivatedAt, updatedAt: families.updatedAt })
+              .from(families)
+              .where(eq(families.id, fam.id))
+              .all(),
+          ),
+        );
+        expect(stored).toEqual({ deactivatedAt: first, updatedAt: first });
+        expect(yield* toggled("deactivate")).toBe(counted);
+      }),
+    ),
+  );
+
+  it(
+    "counts each change of state, and not a reactivate of a household that is live",
+    withDb(
+      Effect.gen(function* () {
+        const db = yield* DbService;
+        const fam = yield* aFamily(db);
+        const off = yield* toggled("deactivate");
+        const on = yield* toggled("reactivate");
+
+        yield* familyDeactivateService.setDeactivated(BOOTSTRAP_WEDDING_ID, fam.id, true);
+        yield* familyDeactivateService.setDeactivated(BOOTSTRAP_WEDDING_ID, fam.id, false);
+        yield* familyDeactivateService.setDeactivated(BOOTSTRAP_WEDDING_ID, fam.id, false);
+
+        expect(yield* toggled("deactivate")).toBe(off + 1);
+        expect(yield* toggled("reactivate")).toBe(on + 1);
+      }),
+    ),
+  );
+
+  for (const deactivate of [true, false]) {
+    it(
+      `answers FamilyNotInWedding when the household is removed first (${deactivate ? "withdraw" : "restore"})`,
+      withDb(
+        Effect.gen(function* () {
+          const db = yield* DbService;
+          const fam = yield* aFamily(db);
+          beforeStatement(db as TestDb, /^update "families"/i, () => {
+            db.delete(families).where(eq(families.id, fam.id)).run();
+          });
+
+          const error = yield* Effect.flip(
+            familyDeactivateService.setDeactivated(BOOTSTRAP_WEDDING_ID, fam.id, deactivate),
+          );
+
+          expect(error._tag).toBe("FamilyNotInWedding");
+        }),
+      ),
+    );
+  }
+
+  it(
+    "leaves another wedding's household its sessions",
+    withDb(
+      Effect.gen(function* () {
+        const db = yield* DbService;
+        const fam = yield* aFamily(db);
+        const now = Temporal.Now.instant();
+        db.insert(sessions)
+          .values({
+            id: "s_kept",
+            familyId: fam.id,
+            token: "h_kept",
+            expiresAt: now.add({ minutes: 1 }),
+            createdAt: now,
+          })
+          .run();
+
+        yield* Effect.flip(familyDeactivateService.setDeactivated("wed_other_scope", fam.id, true));
+
+        expect(db.select().from(sessions).where(eq(sessions.familyId, fam.id)).all()).toHaveLength(
+          1,
+        );
       }),
     ),
   );

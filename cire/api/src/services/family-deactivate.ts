@@ -1,10 +1,9 @@
 import { families, sessions } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { and, eq } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
-import { commitBatch, DbService, dbQuery } from "../db";
+import { commitBatchResults, DbService } from "../db";
 import { metricFamilyDeactivated } from "../metrics";
 
 class FamilyNotInWedding extends Data.TaggedError("FamilyNotInWedding") {}
@@ -22,10 +21,11 @@ interface DeactivateResult {
 export const familyDeactivateService = {
   /**
    * Toggle `familyId`'s deactivation. `deactivate === true` cuts the code off
-   * (and revokes the family's sessions); `false` restores it. Idempotent: a
-   * second deactivate just refreshes the timestamp, a second reactivate is a
-   * no-op write. Fails `FamilyNotInWedding` if the family isn't a guest family
-   * under `weddingId`.
+   * (and revokes the family's sessions); `false` restores it. A second
+   * deactivate keeps the time of the first and a second reactivate writes
+   * nothing; neither is counted, and both answer what the row holds. Fails
+   * `FamilyNotInWedding` if the family isn't a guest family under `weddingId`
+   * when the batch runs.
    */
   setDeactivated(
     weddingId: string,
@@ -35,35 +35,37 @@ export const familyDeactivateService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
 
-      const [row] = yield* dbQuery(() =>
-        db
-          .select({ id: families.id })
-          .from(families)
-          .where(
-            and(
-              eq(families.id, familyId),
-              eq(families.weddingId, weddingId),
-              eq(families.kind, "guest"),
-            ),
-          )
-          .all(),
-      );
-      if (!row) {
-        return yield* Effect.fail(new FamilyNotInWedding());
-      }
-
       const now = Temporal.Now.instant();
-      const deactivatedAt = deactivate ? now : null;
+      const household = and(
+        eq(families.id, familyId),
+        eq(families.weddingId, weddingId),
+        eq(families.kind, "guest"),
+      );
+      const toggle = db
+        .update(families)
+        .set({ deactivatedAt: deactivate ? now : null, updatedAt: now })
+        .where(
+          and(
+            household,
+            deactivate ? isNull(families.deactivatedAt) : isNotNull(families.deactivatedAt),
+          ),
+        )
+        .returning({ id: families.id });
+      const revoke = db
+        .delete(sessions)
+        .where(
+          inArray(
+            sessions.familyId,
+            db.select({ id: families.id }).from(families).where(household),
+          ),
+        );
+      const stored = db
+        .select({ deactivatedAt: families.deactivatedAt })
+        .from(families)
+        .where(household);
 
-      const statements: BatchItem<"sqlite">[] = [
-        db.update(families).set({ deactivatedAt, updatedAt: now }).where(eq(families.id, familyId)),
-      ];
-      if (deactivate) {
-        statements.push(db.delete(sessions).where(eq(sessions.familyId, familyId)));
-      }
-
-      yield* Effect.tryPromise({
-        try: () => commitBatch(db, statements),
+      const results = yield* Effect.tryPromise({
+        try: () => commitBatchResults(db, deactivate ? [toggle, stored, revoke] : [toggle, stored]),
         catch: (cause) => new DeactivateWriteError({ reason: String(cause) }),
       }).pipe(
         Effect.tapError((err) =>
@@ -71,14 +73,15 @@ export const familyDeactivateService = {
         ),
       );
 
-      return {
-        familyId,
-        deactivatedAt: deactivatedAt === null ? null : deactivatedAt.epochMilliseconds,
-      };
+      const toggled = results[0] as readonly { id: string }[];
+      const [row] = results[1] as readonly { deactivatedAt: Temporal.Instant | null }[];
+      if (!row) return yield* Effect.fail(new FamilyNotInWedding());
+      if (toggled.length > 0) {
+        metricFamilyDeactivated(deactivate ? "deactivate" : "reactivate", "ok");
+      }
+
+      return { familyId, deactivatedAt: row.deactivatedAt?.epochMilliseconds ?? null };
     }).pipe(
-      Effect.tap(() =>
-        Effect.sync(() => metricFamilyDeactivated(deactivate ? "deactivate" : "reactivate", "ok")),
-      ),
       Effect.tapError((e) =>
         e._tag === "DeactivateWriteError"
           ? Effect.sync(() =>
