@@ -11,12 +11,13 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import { and, eq, gte, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 
 import type { Db } from "../db";
-import { epochSeconds } from "../db/live-wedding";
 import { noticeBudgetDay, noticeBudgetKey } from "../lib/notice-budget";
 import {
   bindsAccount,
@@ -98,7 +99,7 @@ export type Sender =
 export interface SendContext {
   readonly weddingId: string;
   readonly sender: Sender;
-  readonly now: Date;
+  readonly now: Temporal.Instant;
 }
 
 const FIELD = {
@@ -216,7 +217,7 @@ const askBlocked = ({ sender, now }: SendContext): SQL => {
       : sql`${ASK_SPACING_S}`;
   return or(
     gte(emailConfirmationAsks.requests, MAX_ASKS_PER_MAILBOX),
-    sql`${emailConfirmationAsks.requestedAt} > ${epochSeconds(now)} - ${spacing}`,
+    sql`${emailConfirmationAsks.requestedAt} > ${toEpochSeconds(now)} - ${spacing}`,
   )!;
 };
 
@@ -239,7 +240,7 @@ export function insertLogStatement(
   claimId: string,
   rows: readonly LogRow[],
 ): BatchItem<"sqlite"> {
-  const nowS = epochSeconds(send.now);
+  const nowS = toEpochSeconds(send.now);
   const judged = sql`select key as at, value, ${refusal(send, nowS)} as refusal from json_each(${payloadOf(rows)}) where exists (select 1 from ${guests} where ${guests.id} = ${FIELD.guestId}) and (${FIELD.mailbox} is null or exists (select 1 from ${emailConfirmationAsks} where ${claimedAsk(send, claimId)}))`;
   const going = sql`(refusal is null and ${FIELD.result} = 'unknown' and ${FIELD.tag} is not null)`;
   const askFirst = sql`${FIELD.mailbox} is null, at`;
@@ -297,7 +298,7 @@ export function claimAsksStatements(
 ): BatchItem<"sqlite">[] {
   const asks = asksOf(rows);
   if (asks.length === 0) return [];
-  const nowS = epochSeconds(send.now);
+  const nowS = toEpochSeconds(send.now);
   const pair = send.sender.kind === "host" ? sql`${pairLeft(send)} > 0` : sql`true`;
   return [
     db
@@ -362,7 +363,7 @@ export function releaseStatements(
   send: SendContext,
   claimId: string,
   rows: readonly LogRow[],
-  earlierAsk: Date | null,
+  earlierAsk: Temporal.Instant | null,
 ): BatchItem<"sqlite">[] {
   const counted = countedOf(rows);
   if (counted.length === 0) return [];

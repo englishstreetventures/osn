@@ -122,6 +122,8 @@ All three write to `test-artifacts/`, not `e2e-artifacts/`, which the suite clea
 
 Another runs in CI's D1 job, through `bun run test:d1`: [`tools/local-billing/tests/d1/purchase.test.ts`](../../tools/local-billing/tests/d1/purchase.test.ts) runs Cire's billing Worker, the bundle the cire stack deploys, in workerd against local Stripe ([[billing-worker#Running it locally]]), takes one wedding purchase through payment, refund, expiry by its webhook and expiry found by the cron, and takes one vendor subscription through a trial, a cancel, a paid checkout and a second cancel. It writes each purchase step's answer to `e2e-artifacts/billing-local/purchase.json`, with session ids and times replaced by names, and the fields each subscription step checks to `subscription.json`, whether the test passes or fails; the D1 job uploads both as `billing-local`. A local run of the E2E suite after it clears those files. A test that needs Stripe's answers to the billing Worker's calls takes [`@tools/local-stripe`](../../tools/local-stripe/src/index.ts): a Stripe that lives in the test's process, answers those calls as Stripe does, moves sessions, trials and periods by a clock the test can set, and signs and delivers its events, those a call or the clock sets off one at a time in the order it made them, retrying a refused one in the background. It makes no network call.
 
+A fourth runs there too: [`tools/local-ai/tests/d1/`](../../tools/local-ai/tests/d1) runs the Musubi AI Worker, the bundle the musubi stack deploys, in workerd against a stand-in for Anthropic, and writes `e2e-artifacts/musubi-ai/results.json`, uploaded as `musubi-ai-local` ([[ai-worker#Testing it]]).
+
 A test or launcher that starts `wrangler dev` passes `--inspector-port 0`, and `--port 0` too unless the origin must be fixed before the start; with `--port 0` it reads the port from Wrangler's `Ready on` line. A port the caller picks and passes in can be taken before workerd binds it, and Wrangler then exits with `Address already in use`; for the inspector port, the message names `socket "direct:1:default"`. Left unset, the inspector port is the first free one from 9229, which cire invites' `astro dev` also picks from. The observability test passes both; the E2E stack's Musubi keeps its fixed 1422 and passes `--inspector-port 0`. The guest route comparison picks a free port before it starts its child, because the Worker must know its own origin first, and the child starts Wrangler with no inspector (`inspector: false`).
 
 A script test that needs no install but waits out seconds is named out of `bun test ./scripts/` too, since that command runs its files one after another, and gets a root script and a step of its own in the Scripts job, not in Build & Test, whose time sets when the `ci` gate finishes on a cold turbo cache. The one such test is the relay's 13 s idle-timeout test, [`scripts/tests/guest-route-parity-relay-idle.slow.ts`](../../scripts/tests/guest-route-parity-relay-idle.slow.ts), run by `bun run test:scripts:relay-idle`.
@@ -864,6 +866,18 @@ seating floor's 100-table layout runs in 13 ms plain and 382 ms instrumented,
 against a 200 ms budget (`tests/lib/seating-floor.test.ts`, G14).
 
 *Measured 2026-12-18 — `bunx --bun vitest run --project unit tests/lib/seating-floor.test.ts -t G14` in `cire/host`, and the dry run of `test:mutation --base feat/cire-seating-floor-view`.*
+
+**A Solid component's markup can fail the dry run.** Stryker wraps each mutated
+expression in a switch, and a conditional, logical or equality mutant inside
+JSX changes what Solid 2 compiles there: the unmutated component throws
+`[PRIMITIVE_IN_FORBIDDEN_SCOPE]` or draws an empty list, so `--changed` stops
+before its first mutant. Name the lines above the component's `return` with
+`--mutate 'src/components/QuestionForm.tsx:17-118'`, where every mutator works,
+and leave the markup to the browser tests and the flows.
+
+*Measured 2026-12-16 — `bun run --cwd cire/host test:mutation --dry-run` over
+five changed components, first with those mutators and the literal ones left
+out, then with each of the three let back in.*
 
 Run a long one in the background: the agent shell's foreground limit is ten
 minutes, and an interrupted run only wastes the time already spent. The report

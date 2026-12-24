@@ -272,7 +272,7 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     operatorErasureSecret: runSecretOf("CIRE_OPERATOR_ERASURE_SECRET"),
     deletionReplaySecret: runSecretOf("CIRE_DELETION_REPLAY_SECRET"),
     osnArcKidSecret: env.OSN_ARC_KID_SECRET,
-    digestStopSecret: env.CIRE_OIDC_CLIENT_SECRET ?? null,
+    derivedKeySecret: env.CIRE_OIDC_CLIENT_SECRET ?? null,
     guestLinkSecret: env.CIRE_GUEST_LINK_SECRET ?? null,
     apiOrigin: env.CIRE_API_ORIGIN,
     deployed: isDeployedTier(env),

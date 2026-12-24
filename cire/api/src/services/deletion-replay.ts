@@ -7,6 +7,7 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
+import { epochSecondsToInstant } from "@cire/db/instant";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import type { DeletionRecord } from "@shared/db-utils/deletion-records";
 import {
@@ -308,7 +309,7 @@ type CireReplayError =
 
 const sec = (ms: number): number => Math.floor(ms / 1_000);
 
-const secondAfter = (atMs: number): Date => new Date(secondsUpTo(atMs) * 1_000);
+const secondAfter = (atMs: number): Temporal.Instant => epochSecondsToInstant(secondsUpTo(atMs));
 
 const SUBJECT = {
   account: "account:",
@@ -908,7 +909,7 @@ const applyGuest = (subject: ReplaySubject<GuestRecord>, step: SubjectStep) =>
     const guestId = idOf(subject.id);
     const newest = subject.records[subject.records.length - 1]!.record;
     const db = yield* DbService;
-    const keepFrom = secondAfter(newest.at);
+    const keepFrom = new Date(secondAfter(newest.at).epochMilliseconds);
     let refused: boolean;
     let changed: boolean;
     if (step.dryRun) {
@@ -932,11 +933,16 @@ const applyGuest = (subject: ReplaySubject<GuestRecord>, step: SubjectStep) =>
       changed = row !== undefined && row.email !== null && !givenLater;
     } else {
       const now = new Date(newest.at);
+      const suppressedAt = Temporal.Instant.fromEpochMilliseconds(newest.at);
       const restored = restoredAddress(keepFrom);
       const [, , cleared, standing] = yield* guestQuery(() =>
         commitBatchResults(db, [
           leaveUnsubscribesStatement(db, { weddingId: newest.weddingId, guestId }, restored),
-          suppressCurrentStatement(db, { weddingId: newest.weddingId, guestId, now }, restored),
+          suppressCurrentStatement(
+            db,
+            { weddingId: newest.weddingId, guestId, now: suppressedAt },
+            restored,
+          ),
           db
             .update(guests)
             .set({ ...NO_ADDRESS, updatedAt: now })
@@ -990,7 +996,7 @@ const applyUnsubscribe = (subject: ReplaySubject<UnsubscribeRecord>, step: Subje
       const batch = unsubscribeStatements(
         db,
         { weddingId, mailboxes: [mailbox], spellings, osnAccountId },
-        new Date(newest.at),
+        Temporal.Instant.fromEpochMilliseconds(newest.at),
         { keepFrom: secondAfter(newest.at) },
       );
       const results = yield* unsubscribeQuery(() => commitBatchResults(db, batch.statements));

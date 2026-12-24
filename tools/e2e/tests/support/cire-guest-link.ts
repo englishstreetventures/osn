@@ -28,7 +28,7 @@ export function cireGuestLink(
       ...seat,
       emailHash: await hashGuestEmail(seat.weddingId, email),
       osnAccountId: null,
-      sentAt: new Date(${sent.sentAtS * 1000}),
+      sentAt: Temporal.Instant.fromEpochMilliseconds(${sent.sentAtS * 1000}),
     });
     process.stdout.write(links.guestLinkUrl(${JSON.stringify(ORIGINS.cireApi)}, "${kind}", token));
   `;

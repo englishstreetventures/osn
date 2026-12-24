@@ -8,6 +8,7 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -102,8 +103,8 @@ function signedIn(db: TestDb, profile: string): void {
       token: `tok_${profile}`,
       osnProfileId: profile,
       osnSub: "sub",
-      expiresAt: new Date(NOW.getTime() + DAY_MS),
-      createdAt: NOW,
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW.getTime() + DAY_MS),
+      createdAt: instantOf(NOW),
     })
     .run();
 }
@@ -444,6 +445,7 @@ const ATTRIBUTION: ReadonlyArray<
   ["registry_contributions", "note_hidden_by_osn_profile_id", (w) => `id = 'rcon_${w}'`, DELETED],
   ["rsvps", "recorded_by_osn_profile_id", (w) => `id = 'rsvp_${w}'`, DELETED],
   ["rsvps", "dietary_attested_by_osn_profile_id", (w) => `id = 'rsvp_${w}'`, DELETED],
+  ["rsvps", "host_attested_by_osn_profile_id", (w) => `id = 'rsvp_${w}'`, DELETED],
   ["rsvp_changes", "actor_osn_profile_id", (w) => `wedding_id = '${w}'`, ""],
   ["unlock_code_redemptions", "redeemed_by_osn_profile_id", (w) => `id = 'ulr_${w}'`, null],
   ["wedding_hosts", "added_by_osn_profile_id", (w) => `id = 'whost_${w}'`, DELETED],
@@ -461,7 +463,7 @@ function seedNamed(db: TestDb, w: string, profile: string, linkAccount: string, 
     `UPDATE registry_settings SET stripe_connected_by_osn_profile_id = '${profile}' WHERE wedding_id = '${w}'`,
     `UPDATE registry_claims SET thanked_at = ${s}, thanked_by = '${profile}', note_hidden_at = ${s}, note_hidden_by_osn_profile_id = '${profile}' WHERE id = 'rclm_${w}'`,
     `UPDATE registry_contributions SET thanked_at = ${s}, thanked_by = '${profile}', note_hidden_at = ${s}, note_hidden_by_osn_profile_id = '${profile}' WHERE id = 'rcon_${w}'`,
-    `UPDATE rsvps SET recorded_by_osn_profile_id = '${profile}', dietary_attested_by_osn_profile_id = '${profile}', submitted_by_guest_id = 'gst_${w}', submitted_via_link = 1 WHERE id = 'rsvp_${w}'`,
+    `UPDATE rsvps SET recorded_by_osn_profile_id = '${profile}', dietary_attested_by_osn_profile_id = '${profile}', host_attested_by_osn_profile_id = '${profile}', submitted_by_guest_id = 'gst_${w}', submitted_via_link = 1 WHERE id = 'rsvp_${w}'`,
     `UPDATE rsvp_changes SET actor_osn_profile_id = '${profile}' WHERE wedding_id = '${w}'`,
     `UPDATE unlock_code_redemptions SET redeemed_by_osn_profile_id = '${profile}' WHERE id = 'ulr_${w}'`,
     `UPDATE wedding_hosts SET added_by_osn_profile_id = '${profile}' WHERE id = 'whost_${w}'`,

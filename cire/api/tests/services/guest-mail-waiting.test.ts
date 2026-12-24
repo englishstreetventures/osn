@@ -4,6 +4,7 @@ import { families, guestMailWaiting, guests, weddings } from "@cire/db";
 import { GUEST_EMAIL_CONSENT } from "@cire/guest-email";
 import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
 import { EmailError, type EmailService } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, type Layer } from "effect";
 
@@ -23,6 +24,7 @@ import { bucketWith, replayed } from "../test-helpers/deletion-replay";
 import { acceptAll, fakeKeyedEmail, type KeyedAnswer } from "../test-helpers/fake-keyed-email";
 import {
   counterKeys,
+  dateOf,
   guestMailDb,
   household,
   later,
@@ -73,7 +75,14 @@ function emptySeat(db: TestDb, familyId = household(db)): string {
   sequence += 1;
   const id = `gst_w${String(sequence).padStart(4, "0")}`;
   db.insert(guests)
-    .values({ id, familyId, firstName: "G", sortOrder: sequence, createdAt: NOW, updatedAt: NOW })
+    .values({
+      id,
+      familyId,
+      firstName: "G",
+      sortOrder: sequence,
+      createdAt: dateOf(NOW),
+      updatedAt: dateOf(NOW),
+    })
     .run();
   return id;
 }
@@ -96,7 +105,7 @@ async function store(
   mail: ReturnType<typeof mailer>,
   guestId: string,
   address: string,
-  at: Date,
+  at: Temporal.Instant,
   weddingId = WEDDING,
 ) {
   const counting = await run(db, mail.counting(weddingId));
@@ -114,7 +123,7 @@ async function save(
   layer: Layer.Layer<EmailService>,
   guestId: string,
   address: string,
-  at: Date = NOW,
+  at: Temporal.Instant = NOW,
   over: Partial<SavedAddressMailOptions> = {},
   weddingId = WEDDING,
 ) {
@@ -127,13 +136,13 @@ async function save(
 const drain = (
   db: TestDb,
   layer: Layer.Layer<EmailService>,
-  at: Date,
+  at: Temporal.Instant,
   over: Partial<SavedAddressMailOptions> = {},
 ) => run(db, mailer(layer, over).drain(at));
 
 const waiting = (db: TestDb) => db.select().from(guestMailWaiting).all();
 
-async function drained(db: TestDb, at: Date, answer?: KeyedAnswer) {
+async function drained(db: TestDb, at: Temporal.Instant, answer?: KeyedAnswer) {
   const { calls, layer } = fakeKeyedEmail((_, inputs) => answer ?? acceptAll(inputs));
   await drain(db, layer, at);
   return { to: sentTo(calls), keys: calls.map((call) => call.idempotencyKey) };
@@ -145,7 +154,8 @@ describe("an own-save email that did not go", () => {
     const ada = emptySeat(db);
     await save(db, fakeKeyedEmail(() => tooFast).layer, ada, ADA);
     const [row] = waiting(db);
-    expect(row).toMatchObject({ guestId: ada, kind: "address_saved", nextAt: later(HOUR) });
+    expect(row).toMatchObject({ guestId: ada, kind: "address_saved" });
+    expect(row?.nextAt).toEqual(later(HOUR));
     const kept = JSON.stringify(row);
     for (const secret of [ADA, "example.test", await hashGuestEmail(WEDDING, ADA)]) {
       expect(kept).not.toContain(secret);
@@ -220,14 +230,14 @@ describe("an own-save email that did not go", () => {
 
   it("Q3b a try under the same key takes no count and gives none back, on a later day too", async () => {
     const db = guestMailDb();
-    const evening = new Date("2026-12-15T23:30:00Z");
+    const evening = Temporal.Instant.from("2026-12-15T23:30:00Z");
     const ada = emptySeat(db);
     await save(db, fakeKeyedEmail(() => "hang").layer, ada, ADA, evening);
     const tomorrow = "2026-12-16";
     const { mailbox, wedding } = await counterKeys(ADA);
     spend(db, mailbox, 5, tomorrow);
     spend(db, wedding, 3, tomorrow);
-    const at = (hours: number) => new Date(evening.getTime() + hours * HOUR);
+    const at = (hours: number) => evening.add({ hours });
     expect((await drained(db, at(1), tooFast)).to).toEqual([ADA]);
     expect([spent(db, mailbox, tomorrow), spent(db, wedding, tomorrow)]).toEqual([5, 3]);
     expect((await drained(db, at(3))).to).toEqual([ADA]);
@@ -365,7 +375,7 @@ describe("an own-save email that did not go", () => {
             email: BO,
             emailHash: await hashGuestEmail(WEDDING, BO),
             emailSource: "organiser_attested",
-            emailConsentAt: NOW,
+            emailConsentAt: dateOf(NOW),
           })
           .where(eq(guests.id, ada))
           .run(),
@@ -379,7 +389,7 @@ describe("an own-save email that did not go", () => {
             email: ADA,
             emailHash: await hashGuestEmail(WEDDING, ADA),
             emailSource: "guest",
-            emailConsentAt: NOW,
+            emailConsentAt: dateOf(NOW),
             emailConsentVersion: GUEST_EMAIL_CONSENT.version,
           })
           .where(eq(guests.id, ada))
@@ -391,7 +401,7 @@ describe("an own-save email that did not go", () => {
       (db) =>
         db
           .update(families)
-          .set({ deactivatedAt: later(MINUTE) })
+          .set({ deactivatedAt: dateOf(later(MINUTE)) })
           .run(),
     ],
     [
@@ -399,7 +409,7 @@ describe("an own-save email that did not go", () => {
       (db) =>
         db
           .update(weddings)
-          .set({ deletedAt: later(MINUTE) })
+          .set({ deletedAt: dateOf(later(MINUTE)) })
           .run(),
     ],
   ])("Q5 mails nothing once %s", async (_, change) => {
@@ -504,7 +514,7 @@ describe("an own-save email that did not go", () => {
   ])("Q7b a run stops at %s and leaves the next email as it was", async (_, answer, requests) => {
     const db = guestMailDb();
     await threeWaiting(db);
-    const second = waiting(db).find((row) => row.nextAt.getTime() === later(70 * MINUTE).getTime());
+    const second = waiting(db).find((row) => row.nextAt.equals(later(70 * MINUTE)));
     expect((await drained(db, later(2 * HOUR), answer)).to).toEqual(
       Array.from({ length: requests }, () => "g2@example.test"),
     );
@@ -539,10 +549,10 @@ describe("an own-save email that did not go", () => {
   it("Q8b a spent day's quota waits for the next UTC day and costs no try", async () => {
     const db = guestMailDb();
     await save(db, fakeKeyedEmail(() => quotaSpent).layer, emptySeat(db), ADA);
-    const midnight = new Date("2026-12-16T00:00:00Z");
-    expect(waiting(db)[0]).toMatchObject({ nextAt: midnight });
+    const midnight = Temporal.Instant.from("2026-12-16T00:00:00Z");
+    expect(waiting(db)[0]?.nextAt).toEqual(midnight);
     await drained(db, midnight, tooFast);
-    expect(waiting(db)[0]).toMatchObject({ nextAt: new Date("2026-12-16T02:00:00Z") });
+    expect(waiting(db)[0]?.nextAt).toEqual(Temporal.Instant.from("2026-12-16T02:00:00Z"));
   });
 
   it("Q8c an email held by the 1,000 of the day waits for the next UTC day, costs no try, and holds up no other", async () => {
@@ -554,9 +564,11 @@ describe("an own-save email that did not go", () => {
     const { wedding } = await counterKeys(ADA);
     spend(db, wedding, 1000);
     expect((await drained(db, later(2 * HOUR))).to).toEqual([]);
-    const midnight = new Date("2026-12-16T00:00:00Z");
+    const midnight = Temporal.Instant.from("2026-12-16T00:00:00Z");
     expect(logOf(db, ada)).toContain("address_saved skipped/sender_limit");
-    expect(waiting(db)).toMatchObject([
+    expect(
+      waiting(db).map(({ nextAt, attempts, unsureSince }) => ({ nextAt, attempts, unsureSince })),
+    ).toEqual([
       { nextAt: midnight, attempts: 0, unsureSince: null },
       { nextAt: midnight, attempts: 0, unsureSince: null },
     ]);
@@ -571,7 +583,9 @@ describe("an own-save email that did not go", () => {
     const { calls, layer } = fakeKeyedEmail();
     await save(db, layer, emptySeat(db), ADA);
     expect(calls).toEqual([]);
-    expect(waiting(db)).toMatchObject([{ nextAt: new Date("2026-12-16T00:00:00Z") }]);
+    expect(waiting(db).map((row) => row.nextAt)).toEqual([
+      Temporal.Instant.from("2026-12-16T00:00:00Z"),
+    ]);
     expect((await drained(db, later(72 * HOUR))).to).toEqual([]);
     expect(waiting(db)).toEqual([]);
   });

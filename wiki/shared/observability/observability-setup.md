@@ -8,7 +8,7 @@ related:
   - "[[shared/observability/metrics]]"
   - "[[shared/observability/logging]]"
   - "[[shared/observability/tracing]]"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-23
 ---
 
 # Observability Setup Runbook
@@ -23,7 +23,7 @@ The deployed Workers use **Cloudflare's own observability**, Workers traces and 
 |---|---|---|---|---|
 | **Bun** (`src/local.ts`) | local `@osn/api`, `@pulse/api`, `@zap/api` | redacting logger, through `initObservability()` | Effect spans over OTLP to Grafana Cloud when `OTEL_EXPORTER_OTLP_ENDPOINT` is set | none exported |
 | **Bun** (`src/local.ts`) | local `@cire/api` | redacting logger (`cireLoggerLayer`) | none exported; read the dev Worker's traces in the Cloudflare dashboard | none exported |
-| **Workers** (`src/index.ts`) | deployed API Workers and the Cire invites Worker | redacting logger, a structured object per line in Workers Logs where enabled | Workers traces where enabled (local, dev, and the production Cire invites Worker); osn-api and cire-api add their Effect spans | none exported |
+| **Workers** (`src/index.ts`) | deployed API Workers and the Cire invites Worker | redacting logger, a structured object per line in Workers Logs where enabled | Workers traces where enabled (local, dev, and the production Cire invites Worker); osn-api, cire-api and the Musubi AI Worker add their Effect spans | none exported |
 
 No metric reaches an exporter on any runtime: the factory instruments use the global `@opentelemetry/api` meter, which no service registers (englishstreetventures/osn#501).
 

@@ -2,7 +2,7 @@ import { proseLinkClass } from "@cire/ui/button";
 import { LEGAL_ENTITY } from "@shared/legal";
 import type { SignalKind } from "@shared/realtime";
 import type { SignalEvent, SubscriptionOptions } from "@shared/realtime/client";
-import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -94,11 +94,13 @@ vi.mock("../../src/components/WeddingList", () => ({
 }));
 
 let shellMounts = 0;
+const warmPanelSpy = vi.hoisted(() => vi.fn());
 vi.mock("../../src/components/ModuleShell", async () => {
   const { useAuth } = await import("@shared/rp-auth/solid");
   const { useMembersChanged } = await import("../../src/lib/members-changed");
   const { useTasksChanged } = await import("../../src/lib/tasks-changed");
   return {
+    warmPanel: (...args: unknown[]) => warmPanelSpy(...args),
     default: (props: {
       weddingId: string;
       canManage: boolean;
@@ -108,8 +110,8 @@ vi.mock("../../src/components/ModuleShell", async () => {
       tier: string;
       onModule: (m: string, sub?: string) => void;
       onSub: (s: string) => void;
-      rsvpEvent?: string;
-      onRsvpEvent?: (eventId: string) => void;
+      pageEvent?: string;
+      onPageEvent?: (eventId: string) => void;
       onWeddingUpdated?: (patch: { displayName: string; slug: string }) => void;
       onWeddingDeleted?: (restoreUntil: string) => void;
       onTierRaised?: (tier: "gold" | "crimson") => void;
@@ -132,12 +134,14 @@ vi.mock("../../src/components/ModuleShell", async () => {
           data-mount={String(mount)}
           data-members-changed={String(membersChanged())}
           data-tasks-changed={String(tasksChanged())}
-          data-rsvp-event={props.rsvpEvent ?? ""}
+          data-page-event={props.pageEvent ?? ""}
         >
           {props.weddingId}
           <button onClick={() => props.onModule("guests")}>go-guests</button>
           <button onClick={() => props.onSub("rsvps")}>go-rsvps</button>
-          <button onClick={() => props.onRsvpEvent?.("evt_2")}>pick-event</button>
+          <button onClick={() => props.onSub("questions")}>go-questions</button>
+          <button onClick={() => props.onSub("list")}>go-households</button>
+          <button onClick={() => props.onPageEvent?.("evt_2")}>pick-event</button>
           <button onClick={() => props.onModule("invite", "codes")}>go-invite-codes</button>
           <button onClick={() => props.onModule("guests", "codes")}>go-guests-codes</button>
           <button
@@ -377,6 +381,13 @@ describe("OrganiserApp Dashboard", () => {
     expect(screen.queryByTestId("wedding-list")).toBeNull();
   });
 
+  it("fetches the panel the address names as the portal starts", () => {
+    window.location.hash = "#/w/wed_1/guests/edit";
+    warmPanelSpy.mockReset();
+    render(() => <OrganiserApp />);
+    expect(warmPanelSpy.mock.calls).toEqual([["guests", "edit"]]);
+  });
+
   describe("the weddings read", () => {
     const WEDDINGS = "https://api.test/api/organiser/weddings";
     const answerWeddings = (answer: () => Promise<Response>) =>
@@ -509,6 +520,29 @@ describe("OrganiserApp Dashboard", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Run sheet" })).toBeTruthy();
     expect(screen.queryByText("The day, hour by hour, and who does what")).toBeNull();
     expect(screen.queryByTestId("preview-button")).toBeNull();
+  });
+
+  it("gives a helper a nav of one tab, the run sheet, which no plan locks", async () => {
+    authFetchMock.mockResolvedValue(
+      listResponse([
+        { id: "wed_h", slug: "h", displayName: "Helped", role: "helper", tier: "ivory" },
+      ]),
+    );
+    render(() => <OrganiserApp />);
+    await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
+    fireEvent.click(screen.getByText("select-first"));
+
+    for (const name of ["Wedding modules", "Main modules"]) {
+      const nav = screen.getByRole("navigation", { name });
+      const tabs = within(nav).getAllByRole("button");
+      expect(tabs.map((tab) => tab.textContent)).toEqual(["Run sheet"]);
+      expect(tabs[0]!.getAttribute("aria-current")).toBe("page");
+      expect(nav.textContent).toBe("Run sheet");
+    }
+    const seat = screen.getByTestId("run-sheet-seat");
+    const heading = within(seat).getByRole("heading", { level: 2, name: "Run sheet" });
+    expect(heading.classList.contains("sr-only")).toBe(true);
+    expect(seat.querySelector("hr")).toBeNull();
   });
 
   it("lets a helper leave from the run-sheet screen, which drops the wedding", async () => {
@@ -846,7 +880,7 @@ describe("OrganiserApp Dashboard", () => {
     render(() => <OrganiserApp />);
 
     await waitFor(() => expect(screen.getByTestId("module-shell")).toBeTruthy());
-    expect(screen.getByTestId("module-shell").getAttribute("data-rsvp-event")).toBe("evt_2");
+    expect(screen.getByTestId("module-shell").getAttribute("data-page-event")).toBe("evt_2");
     expect(window.location.hash).toBe("#/w/wed_a/guests/rsvps/evt_2");
   });
 
@@ -860,7 +894,7 @@ describe("OrganiserApp Dashboard", () => {
 
     history.replaceState(null, "", "#/w/wed_a/guests/rsvps/evt_3");
     fireEvent(window, new HashChangeEvent("hashchange"));
-    expect(screen.getByTestId("module-shell").getAttribute("data-rsvp-event")).toBe("evt_3");
+    expect(screen.getByTestId("module-shell").getAttribute("data-page-event")).toBe("evt_3");
   });
 
   it("writes nothing for an event reported off the RSVP page", async () => {
@@ -874,7 +908,7 @@ describe("OrganiserApp Dashboard", () => {
 
     fireEvent.click(screen.getByText("pick-event"));
     expect(window.location.hash).toBe("#/w/wed_a/guests");
-    expect(screen.getByTestId("module-shell").getAttribute("data-rsvp-event")).toBe("");
+    expect(screen.getByTestId("module-shell").getAttribute("data-page-event")).toBe("");
   });
 
   it("writes a chosen RSVP event into the address without a new history entry", async () => {
@@ -890,13 +924,30 @@ describe("OrganiserApp Dashboard", () => {
     const pushState = vi.spyOn(history, "pushState");
     fireEvent.click(screen.getByText("pick-event"));
     expect(window.location.hash).toBe("#/w/wed_a/guests/rsvps/evt_2");
-    expect(screen.getByTestId("module-shell").getAttribute("data-rsvp-event")).toBe("evt_2");
+    expect(screen.getByTestId("module-shell").getAttribute("data-page-event")).toBe("evt_2");
     expect(pushState).not.toHaveBeenCalled();
     pushState.mockRestore();
 
     fireEvent.click(screen.getByText("go-guests"));
     expect(window.location.hash).toBe("#/w/wed_a/guests");
-    expect(screen.getByTestId("module-shell").getAttribute("data-rsvp-event")).toBe("");
+    expect(screen.getByTestId("module-shell").getAttribute("data-page-event")).toBe("");
+  });
+
+  it("keeps the event between RSVPs and Questions, and drops it on another tab", async () => {
+    history.replaceState(null, "", "#/w/wed_a/guests/rsvps/evt_2");
+    authFetchMock.mockResolvedValue(
+      listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }]),
+    );
+    render(() => <OrganiserApp />);
+    await waitFor(() => expect(screen.getByTestId("module-shell")).toBeTruthy());
+
+    fireEvent.click(screen.getByText("go-questions"));
+    expect(window.location.hash).toBe("#/w/wed_a/guests/questions/evt_2");
+    fireEvent.click(screen.getByText("pick-event"));
+    fireEvent.click(screen.getByText("go-rsvps"));
+    expect(window.location.hash).toBe("#/w/wed_a/guests/rsvps/evt_2");
+    fireEvent.click(screen.getByText("go-households"));
+    expect(window.location.hash).toBe("#/w/wed_a/guests");
   });
 
   it("aliases a pre-IA bookmark (#/weddings/:id/:tab) forward to the new module route", async () => {
@@ -1197,6 +1248,22 @@ describe("OrganiserApp Dashboard", () => {
       await waitFor(() => expect(screen.getByTestId("run-sheet-seat")).toBeTruthy());
       expect(ownerOnly()).not.toBeNull();
       expect(screen.queryByRole("link", { name: "Co-hosts" })).toBeNull();
+
+      const tab = () =>
+        within(screen.getByRole("navigation", { name: "Wedding modules" })).getByRole("button");
+      fireEvent.click(tab());
+      await waitFor(() => expect(ownerOnly()).toBeNull());
+      const [entries, hash] = [history.length, window.location.hash];
+      fireEvent.click(tab());
+      expect([history.length, window.location.hash]).toEqual([entries, hash]);
+      cleanup();
+
+      history.replaceState(null, "", "#/w/wed_a");
+      render(() => <OrganiserApp />);
+      await waitFor(() => expect(screen.getByTestId("run-sheet-seat")).toBeTruthy());
+      const [before, at] = [history.length, window.location.hash];
+      fireEvent.click(tab());
+      expect([history.length, window.location.hash]).toEqual([before, at]);
     });
 
     it("releases the run sheet when the wedding leaves the helper's list", async () => {

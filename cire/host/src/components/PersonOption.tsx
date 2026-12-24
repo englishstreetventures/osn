@@ -81,7 +81,9 @@ export default function PersonOption(props: {
       ]}
     >
       {props.children}
-      <PersonAvatar fallback="blank" url={props.seat.avatarUrl} class="size-8" />
+      <span data-skeleton="block" class="flex shrink-0 rounded-full">
+        <PersonAvatar fallback="blank" url={props.seat.avatarUrl} class="size-8" />
+      </span>
       <span class="flex min-w-0 flex-1 flex-col">
         <span
           data-name

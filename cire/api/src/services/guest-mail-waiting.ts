@@ -6,22 +6,21 @@ import {
   type GuestMailKind,
   ownerNoticeBudget,
 } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
+import { Temporal } from "@shared/temporal";
 import { and, asc, eq, inArray, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 
 import type { Db } from "../db";
-import { epochSeconds } from "../db/live-wedding";
 import { noticeBudgetDay, noticeBudgetKey } from "../lib/notice-budget";
 
 const KIND = "address_saved" satisfies GuestMailKind;
 
-const HOUR_MS = 3_600_000;
-
 /** Tries of one drain run. Sign-in codes share the provider's day, so a backlog goes slowly. */
 export const WAITING_TRIES_PER_RUN = 2;
 
-const LIFE_MS = 72 * HOUR_MS;
-const SAME_KEY_LIFE_MS = 23 * HOUR_MS;
+const LIFE = { hours: 72 };
+const SAME_KEY_LIFE = { hours: 23 };
 
 /** Own saves of one household that send an email in a UTC day, whatever came of the emails. */
 export const HOUSEHOLD_SAVES_PER_DAY = 10;
@@ -57,8 +56,11 @@ export const dropOtherAddressStatement = (
     );
 
 /** Keep the email that waits for the seat valid for the address its guest saves again at `savedAt`. */
-export const keepWaitingStatement = (db: Db, guestId: string, savedAt: Date): BatchItem<"sqlite"> =>
-  db.update(guestMailWaiting).set({ savedAt }).where(waitingFor(guestId));
+export const keepWaitingStatement = (
+  db: Db,
+  guestId: string,
+  savedAt: Temporal.Instant,
+): BatchItem<"sqlite"> => db.update(guestMailWaiting).set({ savedAt }).where(waitingFor(guestId));
 
 /** Drop the email that waits for the seat. */
 export const dropWaitingStatement = (db: Db, guestId: string): BatchItem<"sqlite"> =>
@@ -70,7 +72,7 @@ export interface CountedSave {
   readonly familyId: string;
   /** The address's `mailboxTag`. */
   readonly tag: string;
-  readonly now: Date;
+  readonly now: Temporal.Instant;
 }
 
 /** Count `save` for its household's day. A past day's counts go first. */
@@ -113,8 +115,8 @@ export const awaitMailStatement = (
   asksToConfirm: SQL,
 ) => {
   const day = noticeBudgetDay(now);
-  const nowS = epochSeconds(now);
-  const nextS = nowS + HOUR_MS / 1000;
+  const nowS = toEpochSeconds(now);
+  const nextS = toEpochSeconds(now.add({ hours: 1 }));
   return db
     .insert(guestMailWaiting)
     .select(
@@ -135,13 +137,13 @@ export const awaitMailStatement = (
 };
 
 /** Drop every email 72 hours old, and every one 23 hours after a try whose outcome is not known: Resend forgets a key after 24. */
-export const dropExpiredStatement = (db: Db, now: Date) =>
+export const dropExpiredStatement = (db: Db, now: Temporal.Instant) =>
   db
     .delete(guestMailWaiting)
     .where(
       or(
-        lte(guestMailWaiting.createdAt, new Date(now.getTime() - LIFE_MS)),
-        lte(guestMailWaiting.unsureSince, new Date(now.getTime() - SAME_KEY_LIFE_MS)),
+        lte(guestMailWaiting.createdAt, now.subtract(LIFE)),
+        lte(guestMailWaiting.unsureSince, now.subtract(SAME_KEY_LIFE)),
       ),
     )
     .returning({ guestId: guestMailWaiting.guestId });
@@ -151,7 +153,7 @@ export const dropExpiredStatement = (db: Db, now: Date) =>
  * the fewest due first, and each wedding's longest due first. So a wedding with
  * many waiting holds up no other's.
  */
-export const dueQuery = (db: Db, now: Date) => {
+export const dueQuery = (db: Db, now: Temporal.Instant) => {
   const wedding = sql`partition by ${families.weddingId}`;
   const due = db
     .select({
@@ -196,12 +198,12 @@ export type DueEmail = Awaited<ReturnType<typeof dueQuery>>[number];
  * guest has saved again. The next try is due 2, 4, 8, 16 and 32 hours after
  * this one.
  */
-export const takeStatement = (db: Db, due: DueEmail, sendId: string, now: Date) =>
+export const takeStatement = (db: Db, due: DueEmail, sendId: string, now: Temporal.Instant) =>
   db
     .update(guestMailWaiting)
     .set({
       attempts: due.attempts + 1,
-      nextAt: new Date(now.getTime() + 2 ** (due.attempts + 1) * HOUR_MS),
+      nextAt: now.add({ hours: 2 ** (due.attempts + 1) }),
       sendId,
     })
     .where(
@@ -217,7 +219,12 @@ export const takeStatement = (db: Db, due: DueEmail, sendId: string, now: Date) 
  * Mark that a try at `email` may have gone, if the log row `logId` says that it is
  * about to. For the batch that counts the email, so that one marked is one counted.
  */
-export const maybeGoneStatement = (db: Db, email: WaitingEmail, logId: string, now: Date) =>
+export const maybeGoneStatement = (
+  db: Db,
+  email: WaitingEmail,
+  logId: string,
+  now: Temporal.Instant,
+) =>
   db
     .update(guestMailWaiting)
     .set({ unsureSince: now })
@@ -245,12 +252,12 @@ export const waitForNextDayStatement = (
   db: Db,
   email: WaitingEmail,
   attempts: number,
-  now: Date,
+  now: Temporal.Instant,
 ) => {
-  const tomorrow = noticeBudgetDay(new Date(now.getTime() + 24 * HOUR_MS));
+  const tomorrow = noticeBudgetDay(now.add({ hours: 24 }));
   return db
     .update(guestMailWaiting)
-    .set({ attempts, nextAt: new Date(`${tomorrow}T00:00:00Z`) })
+    .set({ attempts, nextAt: Temporal.Instant.from(`${tomorrow}T00:00:00Z`) })
     .where(waitingAs(email));
 };
 

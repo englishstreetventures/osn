@@ -7,6 +7,7 @@ import {
   withDeletionRecord,
 } from "@shared/db-utils/deletion-records";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import type { Temporal } from "@shared/temporal";
 import type { TurnstileVerifier } from "@shared/turnstile";
 import { and, eq } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
@@ -115,9 +116,10 @@ export const createClaimRoutes = (
             accountLinkGate(accountLinking, request, null, secureCookies),
           );
           const member = result.member?.guestId ?? null;
-          const session: { token: string; expiresAt: Date } | undefined = yield* sessionService
-            .create(result, SESSION_TTL_SECONDS, member)
-            .pipe(Effect.catchTag("SessionWriteError", () => Effect.succeed(undefined)));
+          const session: { token: string; expiresAt: Temporal.Instant } | undefined =
+            yield* sessionService
+              .create(result, SESSION_TTL_SECONDS, member)
+              .pipe(Effect.catchTag("SessionWriteError", () => Effect.succeed(undefined)));
           if (session && member !== null) {
             yield* Effect.sync(() => metricHouseholdMemberChosen("auto_single"));
           }

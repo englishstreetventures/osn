@@ -20,6 +20,7 @@ import {
 } from "@shared/db-utils/deletion-records";
 import { createStaticFlags } from "@shared/feature-flags";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -42,6 +43,7 @@ import { failStatements, jsonBody } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import { sendSaveTheDate } from "../test-helpers/guest-comms-send";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { suppressionKey } from "../test-helpers/suppression-key";
 
@@ -168,6 +170,12 @@ async function hostsAdded(
     })
     .where(eq(guests.id, id))
     .run();
+}
+
+function expectStoppedSince(db: TestDb, began: number) {
+  const [stop] = db.select({ at: emailSuppressions.createdAt }).from(emailSuppressions).all();
+  expect(stop!.at.epochMilliseconds).toBeGreaterThanOrEqual(began);
+  expect(stop!.at.epochMilliseconds).toBeLessThanOrEqual(Date.now());
 }
 
 function optOuts(db: TestDb) {
@@ -361,7 +369,7 @@ describe("where a member's wedding emails go", () => {
         emailHash: key(await hashGuestEmail(BOOTSTRAP_WEDDING_ID, address)),
         guestId: by === null ? null : guestId(db, by),
         reason,
-        createdAt,
+        createdAt: instantOf(createdAt),
       })
       .run();
   }
@@ -548,7 +556,7 @@ describe("where a member's wedding emails go", () => {
               guestId: bo,
               emailHash: await hashGuestEmail(BOOTSTRAP_WEDDING_ID, ADDRESS),
               osnAccountId: "acc_bo",
-              sentAt: new Date(0),
+              sentAt: Temporal.Instant.fromEpochMilliseconds(0),
             })
             .pipe(Effect.provideService(DbService, db)),
         );
@@ -592,7 +600,7 @@ describe("a removal whose guest was deleted", () => {
           emailHash,
           guestId: null,
           reason,
-          createdAt: new Date(0),
+          createdAt: Temporal.Instant.fromEpochMilliseconds(0),
         })
         .run();
       const { familyId } = db.select().from(guests).where(eq(guests.id, cleo)).get()!;
@@ -616,7 +624,7 @@ describe("a removal whose guest was deleted", () => {
         emailHash: addressKey(await hashGuestEmail(BOOTSTRAP_WEDDING_ID, ADDRESS)),
         guestId: null,
         reason: "guest_removed_own",
-        createdAt: new Date(0),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(0),
       })
       .run();
     const ada = guestId(db, "Ada");
@@ -655,7 +663,7 @@ describe("a save of an unsubscribed address", () => {
             emailHash: addressKey(await hashGuestEmail(BOOTSTRAP_WEDDING_ID, ADDRESS)),
             guestId: cleo,
             reason: "guest_removed_own",
-            createdAt: new Date(0),
+            createdAt: Temporal.Instant.fromEpochMilliseconds(0),
           })
           .run();
       },
@@ -693,7 +701,7 @@ describe("a save of an unsubscribed address", () => {
           emailHash: key(hash),
           guestId: by,
           reason,
-          createdAt: new Date(0),
+          createdAt: Temporal.Instant.fromEpochMilliseconds(0),
         })),
       );
       db.insert(emailSuppressions).values(stops).run();
@@ -742,7 +750,7 @@ describe("an address unsubscribed from the wedding", () => {
       guestId: cleo,
       emailHash,
       osnAccountId: null,
-      sentAt: new Date(),
+      sentAt: Temporal.Now.instant(),
     });
     const request = async (go: (cookie: string) => Response | Promise<Response>, as = "Cleo") => {
       tick();
@@ -913,7 +921,7 @@ const accountStopped = (db: TestDb, guest: string, emailHash: string) =>
       emailHash,
       guestId: guest,
       reason: "account_stopped",
-      createdAt: new Date(0),
+      createdAt: Temporal.Instant.fromEpochMilliseconds(0),
     })
     .run();
 
@@ -1138,6 +1146,7 @@ describe("guest email routes — the stored record", () => {
     await hostsAdded(db, cleo, ADDRESS);
     const cookie = await answeringAs(app, db, "Cleo");
 
+    const began = Math.floor(Date.now() / 1000) * 1000;
     const res = await remove(app, cookie, cleo);
     expect(res.status).toBe(200);
     expect(await jsonBody(res)).toEqual({ email: null });
@@ -1154,6 +1163,8 @@ describe("guest email routes — the stored record", () => {
         .from(emailSuppressions)
         .all(),
     ).toEqual([{ weddingId: BOOTSTRAP_WEDDING_ID, hash, guestId: cleo, reason: "guest_removed" }]);
+
+    expectStoppedSince(db, began);
 
     const again = await remove(app, cookie, cleo);
     expect(again.status).toBe(200);
@@ -1450,7 +1461,7 @@ describe("guest email routes — the member step and opt-outs", () => {
           guestId: bo,
           emailHash,
           osnAccountId: null,
-          sentAt: new Date(0),
+          sentAt: Temporal.Instant.fromEpochMilliseconds(0),
         })
         .pipe(Effect.provideService(DbService, db)),
     );
@@ -1480,7 +1491,7 @@ describe("guest email routes — the member step and opt-outs", () => {
           guestId: cleo,
           emailHash: await hashGuestEmail(BOOTSTRAP_WEDDING_ID, ACCOUNT),
           osnAccountId: "acc_cleo",
-          sentAt: new Date(0),
+          sentAt: Temporal.Instant.fromEpochMilliseconds(0),
         })
         .pipe(Effect.provideService(DbService, db)),
     );
@@ -1517,6 +1528,7 @@ describe("guest email routes — a guest's correction of a hosts' address", () =
     await hostsAdded(db, cleo, "typo@example.test");
     const cookie = await answeringAs(app, db, "Cleo");
 
+    const began = Math.floor(Date.now() / 1000) * 1000;
     expect((await save(app, cookie, cleo)).status).toBe(200);
     expect(emailRow(db, cleo)?.email).toBe(ADDRESS);
     expect(optOuts(db)).toEqual([
@@ -1526,6 +1538,7 @@ describe("guest email routes — a guest's correction of a hosts' address", () =
         reason: "guest_corrected",
       },
     ]);
+    expectStoppedSince(db, began);
   });
 
   it("records nothing when the guest replaces an address they gave themselves", async () => {

@@ -400,14 +400,24 @@ declared in `cire/infra/src/declaration.ts` (production's again in
 `cire/api/wrangler.toml`). The address it goes to is the `CIRE_OPS_EMAIL` secret,
 optional on both tiers.
 
-A deploy needs none of this set up. Until it is, the log line `guest email is
-failing` is the only signal. To set it up, once in each Cloudflare account:
+A deploy needs none of this set up: Cloudflare does not check at deploy that the
+sender's domain is onboarded
+([send bindings](https://developers.cloudflare.com/email-service/configuration/send-bindings/)).
+Until it is, the log line `guest email is failing` is the only signal, and the hourly
+run tries the alert again. To set it up, once in each Cloudflare account:
 
-1. Onboard the sender's domain to Cloudflare Email Sending: `bunx wrangler email
-   sending enable cireweddings.com` (dev: `cire.<DEV_DOMAIN>`). Read the DNS records it
-   adds first, and check that the domain's DMARC and Resend DKIM records still
-   stand after it.
-2. Verify the operator's address as a destination address in that account.
+1. Onboard the sender's domain to Cloudflare Email Sending
+   ([domains](https://developers.cloudflare.com/email-service/configuration/domains/)):
+   `bunx wrangler email sending enable cireweddings.com`, and on dev
+   `cire.<DEV_DOMAIN>`, which counts as a domain of its own
+   ([subdomains](https://developers.cloudflare.com/email-service/configuration/subdomains/)).
+   It adds MX and SPF records on `cf-bounce.<domain>`, a DKIM record on
+   `cf-bounce._domainkey.<domain>`, and a DMARC record of `p=reject` only where
+   `_dmarc.<domain>` holds none. Resend's own records stay.
+2. On dev, verify the operator's address as a destination address in that account
+   ([destination addresses](https://developers.cloudflare.com/email-service/configuration/destination-addresses/)):
+   Workers Free sends to no other. Production is on Workers Paid, which sends to any
+   address ([limits](https://developers.cloudflare.com/email-service/platform/limits/)).
 3. Set `CIRE_OPS_EMAIL`: production with `wrangler secret put`
    ([[production-deploy#5.9 Setting a production secret 🔑]]), dev as a secret of the
    `dev` GitHub Environment, which the next Deploy run uploads.

@@ -178,6 +178,23 @@ afterEach(() => {
 });
 
 for (const viewport of VIEWPORTS) {
+  it(`opens on its first card, with no title drawn over it, at ${viewport.name}`, async () => {
+    await page.viewport(viewport.width, viewport.height);
+    route();
+    renderOrganiserPage({ module: "overview", sub: "" });
+    await screen.findByText(/Next: Balance/);
+    await motionSettled();
+    await page.screenshot({ path: `${SHOTS}/page-top-${viewport.name}.png` });
+
+    const main = document.querySelector("main")!;
+    const pageTop =
+      main.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(main).paddingTop);
+    const view = document.getElementById("subpanel-overview")!;
+    expect(Math.abs(view.getBoundingClientRect().top - pageTop)).toBeLessThanOrEqual(1);
+    const heading = screen.getByRole("heading", { level: 2, name: "Overview" });
+    expect(heading.getBoundingClientRect().height).toBeLessThanOrEqual(1);
+  });
+
   it(`keeps each event's attending count on one line under the card's one label, at ${viewport.name}`, async () => {
     await page.viewport(viewport.width, viewport.height);
     route();
@@ -195,7 +212,6 @@ for (const viewport of VIEWPORTS) {
       element.scrollIntoView({ block: "center" });
       await page.screenshot({ path: `${SHOTS}/${name}-${viewport.name}.png`, element });
     };
-    await shoot("page-head", document.querySelector<HTMLElement>("main header")!);
     await shoot("rsvps-card", byEventCard);
     await shoot("budget-card", budgetCard);
 

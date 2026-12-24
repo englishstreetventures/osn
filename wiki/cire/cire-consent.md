@@ -7,7 +7,7 @@ related:
   - "[[cire-invite-designs]]"
   - "[[cire-landing]]"
   - "[[cire-envelope]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-24
 ---
 # Cire site-wide consent framework
 
@@ -47,6 +47,12 @@ privacy notice instead of being switched. The two things that need consent are
 the two third parties that see a guest's IP address and browser the moment
 they load, and each has its own switch, so a guest can allow one without the
 other.
+
+Cloudflare also sets a cookie of its own on the guest site, `cf_clearance`, from
+the bot check it runs on every page. It is strictly necessary, so it has no
+switch. No code of ours sets it, so it has no entry in the vendor registry: the
+guest notice names it in a paragraph written by hand under the list the registry
+builds ([[eprivacy#What we currently set]]).
 
 | Category | Required? | Covers |
 |---|---|---|

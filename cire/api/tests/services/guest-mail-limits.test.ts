@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { guests, weddingHosts } from "@cire/db";
 import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
 import { EmailError } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import type { TestDb } from "../../src/db/setup";
@@ -14,6 +15,7 @@ import {
   askedAt,
   askOf,
   counterKeys,
+  dateOf,
   guestMailDb,
   HOST,
   hostSend,
@@ -191,7 +193,7 @@ describe("guest email limits — a host's sends", () => {
     spend(db, pair, 2);
     spend(db, mailbox, 5);
     const { calls, layer } = fakeKeyedEmail();
-    await send(db, layer, hostSend(), { now: new Date("2026-12-16T00:00:00Z") });
+    await send(db, layer, hostSend(), { now: Temporal.Instant.from("2026-12-16T00:00:00Z") });
     expect(calls).toHaveLength(1);
     for (const key of [host, pair, mailbox]) {
       expect([spent(db, key), spent(db, key, "2026-12-16")]).toEqual([0, 1]);
@@ -391,7 +393,7 @@ describe("guest email limits — a guest's own save", () => {
       osnAccountId: "acc_ada",
       osnProfileId: "usr_ada",
       accountEmail: "account@example.test",
-      linkedAt: NOW,
+      linkedAt: dateOf(NOW),
     });
     return ada;
   };
@@ -456,7 +458,8 @@ describe("guest email limits — a guest's own save", () => {
     await unsubscribed(db, ADA);
     await askedAt(db, ADA, later(-3 * DAY));
     await send(db, fakeKeyedEmail(() => rateLimited).layer, seatSend(ada));
-    expect(await askOf(db, ADA)).toMatchObject({ requestedAt: later(-3 * DAY), requests: 1 });
+    const kept = await askOf(db, ADA);
+    expect([kept?.requestedAt, kept?.requests]).toEqual([later(-3 * DAY), 1]);
     const { calls, layer } = fakeKeyedEmail();
     await send(db, layer, hostSend());
     expect(calls).toEqual([]);

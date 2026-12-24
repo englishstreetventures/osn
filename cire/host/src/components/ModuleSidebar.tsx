@@ -103,6 +103,11 @@ const menuTileActive = "border-gold-dim bg-gold/10 text-gold-ink font-semibold";
 
 const menuTileLocked = "border-border bg-transparent text-text-faint cursor-default";
 
+const railBox =
+  "hidden shrink-0 flex-col [--rail-air:1.5rem] @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+var(--rail-air))] @2xl/shell:flex @2xl/shell:max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))] @2xl/shell:self-start";
+
+const railWidth = (collapsed: boolean) => (collapsed ? "w-10.5" : "w-52 @5xl/shell:w-56");
+
 interface NavGroup {
   section: ModuleSection;
   modules: ModuleDef[];
@@ -122,6 +127,11 @@ const SHEET_GROUPS: readonly NavGroup[] = RAIL_GROUPS.map((group) =>
     ? { ...group, modules: [...group.modules, ...FOOTER_MODULES] }
     : group,
 );
+
+/** The row a nav rail and the page beside it sit in, or the column they stack
+ *  in once the rail has gone. Its parent is the `@container/shell`. */
+export const BESIDE_RAIL =
+  "flex flex-col gap-5 pb-(--foot-h) @2xl/shell:flex-row @2xl/shell:gap-8 @2xl/shell:pb-0 @5xl/shell:gap-10";
 
 interface UpgradeOffer {
   tier: PaidTier;
@@ -712,6 +722,57 @@ function LockedRow(props: {
   );
 }
 
+/** The rail in its own rows with nothing to press, for `PortalOutline` to draw
+ *  hollow before the wedding is known. Every wedding has these rows; its plan,
+ *  its counts and its card are not known yet, and the card's room is held. */
+export function RailSample(props: { active: Module }) {
+  const collapsed = readRailCollapsed();
+  const row = (icon: ModuleDef["icon"], label: string) => (
+    <div class={`${rowLayout} ${collapsed ? "" : "gap-3"} text-ui-sm px-3 py-2`}>
+      <span class="relative flex shrink-0">
+        <ModuleIcon icon={icon} />
+      </span>
+      <span class={collapsed ? "w-0 overflow-hidden whitespace-nowrap" : "min-w-0 truncate"}>
+        {label}
+      </span>
+    </div>
+  );
+  return (
+    <div data-rail-sample="" class={`${railBox} ${railWidth(collapsed)}`}>
+      <div class="border-border mb-2 shrink-0 border-b pb-2.5">
+        <div class="flex w-fit items-center px-3 py-2">
+          <ModuleIcon icon={collapsed ? PanelLeftOpen : PanelLeftClose} />
+        </div>
+      </div>
+      <div class="flex min-h-0 flex-col">
+        <div class="-m-1 min-h-0 overflow-hidden p-1">
+          <div class={`-m-1 ${props.active === "overview" ? "h-2" : "h-27"}`} />
+          <div class="flex flex-col gap-0.5">
+            <For each={RAIL_GROUPS}>
+              {(group) => (
+                <>
+                  <Show when={group.section.heading}>
+                    {(heading) => (
+                      <RailHeading label={heading()} collapsed={collapsed} fade={false} />
+                    )}
+                  </Show>
+                  <For each={group.modules}>{(mod) => row(mod.icon, mod.label)}</For>
+                </>
+              )}
+            </For>
+          </div>
+        </div>
+        <div class="border-border mt-2 shrink-0 border-t pt-2">
+          <div class="flex flex-col gap-0.5">
+            {row(Gem, `${TIER_LABEL.ivory} plan`)}
+            <For each={FOOTER_MODULES}>{(mod) => row(mod.icon, mod.label)}</For>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * The dashboard's module nav.
  *
@@ -745,6 +806,10 @@ function LockedRow(props: {
  * browser remembers the choice (`lib/rail-preference.ts`). Collapsed, every row
  * is still one click away and still marked when active; its label moves into
  * {@link RailTip}. The sheet ignores the choice: a phone has no room to give.
+ *
+ * A seat that may open only some modules passes them as `only`. Both surfaces
+ * then hold those rows and nothing else: no group heads, wedding card, plan,
+ * Settings or More, and no row is locked, since such a seat cannot buy a plan.
  */
 export default function ModuleSidebar(props: {
   active: Module;
@@ -767,6 +832,8 @@ export default function ModuleSidebar(props: {
   /** Where the month is set, for a member who may set it. Without it a wedding
    *  with no month yet says so and offers nothing. */
   setMonthLink?: InAppLink;
+  /** The modules this seat may open, when it may not open them all. */
+  only?: readonly Module[];
   onSelect: (module: Module) => void;
 }) {
   const [settled, setSettled] = createSignal(false);
@@ -825,13 +892,18 @@ export default function ModuleSidebar(props: {
       ? sheetTrigger
       : document.querySelector<HTMLElement>('[data-rail] [aria-current="page"]');
 
+  const lockedHere = (module: Module) => !props.only && isModuleLocked(module, props.tier);
+  const railGroups = () =>
+    props.only ? [{ section: undefined, modules: props.only.map(moduleDef) }] : RAIL_GROUPS;
+  const phoneTabs = (): readonly Module[] => props.only ?? PHONE_TABS;
+
   const inMenu = () => !(PHONE_TABS as readonly Module[]).includes(props.active);
   const moreWord = () => (inMenu() ? current().label : "More");
 
   const lockedExport = (module: Module): LockedExportSpec | undefined =>
     props.canManage ? lockedExportFor(module) : undefined;
 
-  const roomOpen = () => props.active !== "overview";
+  const roomOpen = () => props.active !== "overview" && !props.only;
 
   const pill = createSlidingPill(() => props.active);
   const footerPill = createSlidingPill(() => props.active);
@@ -843,7 +915,7 @@ export default function ModuleSidebar(props: {
 
   const railRow = (mod: ModuleDef, note?: () => string) => {
     const isActive = () => props.active === mod.id;
-    const locked = () => isModuleLocked(mod.id, props.tier);
+    const locked = () => lockedHere(mod.id);
     const count = () => (locked() ? undefined : props.counts?.[mod.id]);
     const hintId = createUniqueId();
     const Body = () => (
@@ -950,7 +1022,7 @@ export default function ModuleSidebar(props: {
 
   const sheetTile = (mod: ModuleDef) => {
     const isActive = () => props.active === mod.id;
-    const locked = () => isModuleLocked(mod.id, props.tier);
+    const locked = () => lockedHere(mod.id);
     const Body = () => (
       <>
         <Show when={locked()}>
@@ -1024,11 +1096,11 @@ export default function ModuleSidebar(props: {
       <div
         data-rail=""
         onTransitionEnd={slideEnded}
-        class={`hidden shrink-0 flex-col [--rail-air:1.5rem] @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+var(--rail-air))] @2xl/shell:flex @2xl/shell:max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))] @2xl/shell:self-start ${
+        class={`${railBox} ${
           sliding() ? "transition-[width] duration-(--dur-base) ease-(--ease-in-out)" : ""
-        } ${collapsed() ? "w-10.5" : "w-52 @5xl/shell:w-56"}`}
+        } ${railWidth(collapsed())}`}
       >
-        <div class="border-border mb-2 shrink-0 border-b pb-2">
+        <div class="border-border mb-2 shrink-0 border-b pb-2.5">
           <RailTip
             enabled={!cardOpen()}
             label={collapsed() ? "Expand sidebar" : "Collapse sidebar"}
@@ -1068,10 +1140,10 @@ export default function ModuleSidebar(props: {
             </div>
             <div ref={pill.track} class="relative flex flex-col gap-0.5">
               <RailPill style={pill.style()} />
-              <For each={RAIL_GROUPS}>
+              <For each={railGroups()}>
                 {(group) => (
                   <>
-                    <Show when={group.section.heading}>
+                    <Show when={group.section?.heading}>
                       {(heading) => (
                         <RailHeading label={heading()} collapsed={collapsed()} fade={moved()} />
                       )}
@@ -1087,48 +1159,50 @@ export default function ModuleSidebar(props: {
               class="bg-bg supports-[animation-timeline:scroll()]:after:scroll-edge-fade-end pointer-events-none sticky bottom-0 h-0"
             />
           </div>
-          <div class="border-border mt-2 shrink-0 border-t pt-2">
-            <div ref={footerPill.track} class="relative flex flex-col gap-0.5">
-              <RailPill style={footerPill.style()} />
-              <RailTip enabled={railTips()} label={planName()}>
-                <TooltipTrigger
-                  data-rail-plan=""
-                  class={`${rowLayout} ${collapsed() ? "" : "gap-3"} text-text-muted text-ui-sm cursor-default px-3 py-2`}
-                  render={(attrs) => <div {...unreferenced(attrs)} />}
-                >
-                  <ModuleIcon icon={Gem} class={collapsed() ? "" : "opacity-80"} />
-                  <span
-                    data-rail-label=""
-                    class={
-                      collapsed()
-                        ? "w-0 overflow-hidden whitespace-nowrap"
-                        : `flex min-w-0 items-center gap-1.5 whitespace-nowrap ${moved() ? "rail-label" : ""}`
-                    }
+          <Show when={!props.only}>
+            <div class="border-border mt-2 shrink-0 border-t pt-2">
+              <div ref={footerPill.track} class="relative flex flex-col gap-0.5">
+                <RailPill style={footerPill.style()} />
+                <RailTip enabled={railTips()} label={planName()}>
+                  <TooltipTrigger
+                    data-rail-plan=""
+                    class={`${rowLayout} ${collapsed() ? "" : "gap-3"} text-text-muted text-ui-sm cursor-default px-3 py-2`}
+                    render={(attrs) => <div {...unreferenced(attrs)} />}
                   >
-                    {planName()}
-                    <Show when={!collapsed() && offeredTier()}>
-                      {(tier) => (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <button
-                            type="button"
-                            aria-label={`Upgrade to the ${TIER_LABEL[tier()]} plan`}
-                            onClick={(event) =>
-                              offerUpgrade(planOffer(tier(), props.active), event.currentTarget)
-                            }
-                            class={proseLinkClass()}
-                          >
-                            Upgrade
-                          </button>
-                        </>
-                      )}
-                    </Show>
-                  </span>
-                </TooltipTrigger>
-              </RailTip>
-              <For each={FOOTER_MODULES}>{(mod) => railRow(mod, planName)}</For>
+                    <ModuleIcon icon={Gem} class={collapsed() ? "" : "opacity-80"} />
+                    <span
+                      data-rail-label=""
+                      class={
+                        collapsed()
+                          ? "w-0 overflow-hidden whitespace-nowrap"
+                          : `flex min-w-0 items-center gap-1.5 whitespace-nowrap ${moved() ? "rail-label" : ""}`
+                      }
+                    >
+                      {planName()}
+                      <Show when={!collapsed() && offeredTier()}>
+                        {(tier) => (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <button
+                              type="button"
+                              aria-label={`Upgrade to the ${TIER_LABEL[tier()]} plan`}
+                              onClick={(event) =>
+                                offerUpgrade(planOffer(tier(), props.active), event.currentTarget)
+                              }
+                              class={proseLinkClass()}
+                            >
+                              Upgrade
+                            </button>
+                          </>
+                        )}
+                      </Show>
+                    </span>
+                  </TooltipTrigger>
+                </RailTip>
+                <For each={FOOTER_MODULES}>{(mod) => railRow(mod, planName)}</For>
+              </div>
             </div>
-          </div>
+          </Show>
         </nav>
       </div>
 
@@ -1144,8 +1218,10 @@ export default function ModuleSidebar(props: {
             data-tab-bar=""
             class="border-border bg-bg/95 fixed inset-x-0 bottom-0 z-30 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur-md"
           >
-            <ul class="mx-auto grid h-(--tabbar-h) max-w-lg grid-cols-5 px-1">
-              <For each={PHONE_TABS}>
+            <ul
+              class={`mx-auto grid h-(--tabbar-h) max-w-lg px-1 ${props.only ? "auto-cols-fr grid-flow-col" : "grid-cols-5"}`}
+            >
+              <For each={phoneTabs()}>
                 {(id) => {
                   const mod = moduleDef(id);
                   const isActive = () => props.active === id;
@@ -1166,64 +1242,66 @@ export default function ModuleSidebar(props: {
                   );
                 }}
               </For>
-              <li class="flex">
-                <button
-                  type="button"
-                  ref={sheetTrigger}
-                  aria-haspopup="dialog"
-                  aria-expanded={sheetOpen() ? "true" : "false"}
-                  onClick={() => setSheetOpen(true)}
-                  aria-label={`${moreWord()}, open wedding navigation`}
-                  class={`${tabBase} ${inMenu() ? tabActive : sheetOpen() ? "text-gold-ink" : tabIdle}`}
-                >
-                  <span class={`${tabMark} ${inMenu() ? "bg-gold/10" : ""}`}>
-                    <ModuleIcon icon={inMenu() ? current().icon : LayoutGrid} />
-                  </span>
-                  <span aria-hidden="true" class="max-w-full truncate">
-                    {moreWord()}
-                  </span>
-                </button>
-                <Show when={probed()}>
-                  <Loading>
-                    <MenuSheet
-                      open={sheetOpen()}
-                      onOpenChange={(open) => {
-                        if (!open) haptic("dismiss");
-                        setSheetOpen(open);
-                      }}
-                      returnFocus={returnFocus}
-                    >
-                      <nav
-                        aria-label="All wedding modules"
-                        class="flex flex-col gap-4 px-4 pt-3 pb-5"
+              <Show when={!props.only}>
+                <li class="flex">
+                  <button
+                    type="button"
+                    ref={sheetTrigger}
+                    aria-haspopup="dialog"
+                    aria-expanded={sheetOpen() ? "true" : "false"}
+                    onClick={() => setSheetOpen(true)}
+                    aria-label={`${moreWord()}, open wedding navigation`}
+                    class={`${tabBase} ${inMenu() ? tabActive : sheetOpen() ? "text-gold-ink" : tabIdle}`}
+                  >
+                    <span class={`${tabMark} ${inMenu() ? "bg-gold/10" : ""}`}>
+                      <ModuleIcon icon={inMenu() ? current().icon : LayoutGrid} />
+                    </span>
+                    <span aria-hidden="true" class="max-w-full truncate">
+                      {moreWord()}
+                    </span>
+                  </button>
+                  <Show when={probed()}>
+                    <Loading>
+                      <MenuSheet
+                        open={sheetOpen()}
+                        onOpenChange={(open) => {
+                          if (!open) haptic("dismiss");
+                          setSheetOpen(open);
+                        }}
+                        returnFocus={returnFocus}
                       >
-                        <For each={SHEET_GROUPS}>
-                          {(group) => {
-                            const headId = createUniqueId();
-                            return (
-                              <div class="flex flex-col gap-2">
-                                <Show when={group.section.heading}>
-                                  {(heading) => (
-                                    <Eyebrow as="h3" tone="muted" id={headId} class="mx-1">
-                                      {heading()}
-                                    </Eyebrow>
-                                  )}
-                                </Show>
-                                <ul
-                                  aria-labelledby={group.section.heading ? headId : undefined}
-                                  class="grid grid-cols-4 gap-2"
-                                >
-                                  <For each={group.modules}>{(mod) => sheetTile(mod)}</For>
-                                </ul>
-                              </div>
-                            );
-                          }}
-                        </For>
-                      </nav>
-                    </MenuSheet>
-                  </Loading>
-                </Show>
-              </li>
+                        <nav
+                          aria-label="All wedding modules"
+                          class="flex flex-col gap-4 px-4 pt-3 pb-5"
+                        >
+                          <For each={SHEET_GROUPS}>
+                            {(group) => {
+                              const headId = createUniqueId();
+                              return (
+                                <div class="flex flex-col gap-2">
+                                  <Show when={group.section.heading}>
+                                    {(heading) => (
+                                      <Eyebrow as="h3" tone="muted" id={headId} class="mx-1">
+                                        {heading()}
+                                      </Eyebrow>
+                                    )}
+                                  </Show>
+                                  <ul
+                                    aria-labelledby={group.section.heading ? headId : undefined}
+                                    class="grid grid-cols-4 gap-2"
+                                  >
+                                    <For each={group.modules}>{(mod) => sheetTile(mod)}</For>
+                                  </ul>
+                                </div>
+                              );
+                            }}
+                          </For>
+                        </nav>
+                      </MenuSheet>
+                    </Loading>
+                  </Show>
+                </li>
+              </Show>
             </ul>
           </nav>
         </Portal>

@@ -7,14 +7,16 @@ import {
   type GuestMailKind,
   weddings,
 } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import { and, asc, eq, inArray, not, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
 import { commitBatchResults, DbService, outerColumn } from "../db";
 import type { Db } from "../db";
-import { epochSeconds, weddingIsLive } from "../db/live-wedding";
+import { weddingIsLive } from "../db/live-wedding";
 import {
   ADDRESS_STOP,
   hashGuestEmail,
@@ -117,7 +119,7 @@ const has = (row: SeatRow, bit: number): boolean => (row.stops & bit) !== 0;
 /** The seats a send reaches: whole households, or the one whose guest gave its address at `savedAt`. */
 export type PlanScope =
   | { readonly households: readonly string[] | "all" }
-  | { readonly guestId: string; readonly savedAt: Date };
+  | { readonly guestId: string; readonly savedAt: Temporal.Instant };
 
 /** What {@link planGuestMail} plans. */
 export type PlanRequest = { readonly weddingId: string; readonly kind: GuestCommsKind } & PlanScope;
@@ -128,7 +130,7 @@ const seatsQuery = (db: Db, request: PlanRequest, nowS: number, withAccountEmail
     scope.push(
       eq(guests.id, request.guestId),
       eq(guests.emailSource, "guest"),
-      eq(guests.emailConsentAt, request.savedAt),
+      eq(guests.emailConsentAt, sql`${toEpochSeconds(request.savedAt)}`),
     );
   } else if (request.households !== "all") {
     scope.push(inArray(families.id, jsonEachIn([...request.households])));
@@ -325,7 +327,7 @@ function planSeats(
  */
 export function planGuestMail(
   request: PlanRequest,
-  now: Date,
+  now: Temporal.Instant,
   withAccountEmail: boolean,
 ): Effect.Effect<Planned, never, DbService> {
   return Effect.gen(function* () {
@@ -333,7 +335,7 @@ export function planGuestMail(
     const whole = "households" in request && request.households === "all";
     const [read, unsubscribes, older] = yield* Effect.promise(() =>
       commitBatchResults(db, [
-        seatsQuery(db, request, epochSeconds(now), withAccountEmail),
+        seatsQuery(db, request, toEpochSeconds(now), withAccountEmail),
         db
           .select({
             hash: sql<string>`${stoppedMailbox}`.as("hash"),

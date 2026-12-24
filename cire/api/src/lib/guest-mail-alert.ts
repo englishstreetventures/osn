@@ -1,6 +1,7 @@
 import { ownerNoticeBudget } from "@cire/db";
 import { type GuestMailTrouble, renderTemplate } from "@shared/email";
 import type { DeploymentEnvironment } from "@shared/observability/config";
+import type { Temporal } from "@shared/temporal";
 import { and, eq, gt, lt } from "drizzle-orm";
 import { type Duration, Effect, Option } from "effect";
 
@@ -116,7 +117,7 @@ const deliver = (
 export const alertGuestMailFailing = (
   channel: OpsAlertChannel | null,
   reason: GuestMailTrouble,
-  now: Date,
+  now: Temporal.Instant,
   timeout: Duration.Input = DEFAULT_TIMEOUT,
 ): Effect.Effect<void, never, DbService> =>
   Effect.gen(function* () {

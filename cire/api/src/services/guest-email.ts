@@ -269,7 +269,10 @@ export const guestEmailService = {
   setOwn(
     seat: CountedSeat,
     address: string,
-    { counting, now = new Date() }: { readonly counting?: SaveCounting; readonly now?: Date } = {},
+    {
+      counting,
+      now = Temporal.Now.instant(),
+    }: { readonly counting?: SaveCounting; readonly now?: Temporal.Instant } = {},
   ): Effect.Effect<SavedAddress, GuestEmailTooManyChanges | GuestEmailWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
@@ -297,6 +300,7 @@ export const guestEmailService = {
                 unsubscribedInHousehold,
               ),
             ];
+      const consentAt = new Date(now.epochMilliseconds);
       const results = yield* Effect.tryPromise({
         try: () =>
           commitBatchResults(db, [
@@ -318,10 +322,10 @@ export const guestEmailService = {
                 email: address,
                 emailHash,
                 emailSource: "guest",
-                emailConsentAt: now,
+                emailConsentAt: consentAt,
                 emailConsentVersion: GUEST_EMAIL_CONSENT.version,
                 emailAttestedByOsnProfileId: null,
-                updatedAt: now,
+                updatedAt: consentAt,
               })
               .where(eq(guests.id, seat.guestId)),
             undoOptOutStatement(db, {
@@ -361,6 +365,7 @@ export const guestEmailService = {
       if (seat.email === null) return;
       const db = yield* DbService;
       const now = new Date();
+      const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
       yield* Effect.tryPromise({
         try: () =>
           commitBatch(db, [
@@ -372,7 +377,7 @@ export const guestEmailService = {
             suppressCurrentStatement(db, {
               weddingId: seat.weddingId,
               guestId: seat.guestId,
-              now,
+              now: at,
             }),
             db
               .update(guests)

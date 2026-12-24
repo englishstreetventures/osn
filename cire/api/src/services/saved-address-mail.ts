@@ -1,5 +1,6 @@
 import { BOOTSTRAP_WEDDING_ID } from "@cire/db";
 import { EmailService } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Cause, type Duration, Effect, Exit, type Layer, Option } from "effect";
 
@@ -55,7 +56,7 @@ export interface SaveCounting {
 export interface PromisedMail {
   readonly guestId: string;
   readonly weddingId: string;
-  readonly savedAt: Date;
+  readonly savedAt: Temporal.Instant;
   readonly sendId: string;
 }
 
@@ -124,7 +125,7 @@ export function createSavedAddressMail(options: SavedAddressMailOptions) {
 
   const attempt = (
     mail: PromisedMail,
-    { again, attempts, now }: { again: boolean; attempts: number; now: Date },
+    { again, attempts, now }: { again: boolean; attempts: number; now: Temporal.Instant },
   ): Effect.Effect<boolean, never, DbService> =>
     Effect.gen(function* () {
       const { guestId, weddingId, savedAt, sendId } = mail;
@@ -166,7 +167,7 @@ export function createSavedAddressMail(options: SavedAddressMailOptions) {
   const contained = (what: string, work: Effect.Effect<void, never, DbService>) =>
     work.pipe(Effect.catchCause(() => Effect.logError(what, { reason: "defect" })));
 
-  const retry = (due: DueEmail, now: Date): Effect.Effect<boolean, never, DbService> =>
+  const retry = (due: DueEmail, now: Temporal.Instant): Effect.Effect<boolean, never, DbService> =>
     Effect.gen(function* () {
       const db = yield* DbService;
       const again = due.unsureSince !== null;
@@ -195,18 +196,21 @@ export function createSavedAddressMail(options: SavedAddressMailOptions) {
       );
     },
 
-    send(mail: PromisedMail, now: Date = new Date()): Effect.Effect<void, never, DbService> {
+    send(
+      mail: PromisedMail,
+      now: Temporal.Instant = Temporal.Now.instant(),
+    ): Effect.Effect<void, never, DbService> {
       return contained(
         "a saved address's email broke",
         attempt(mail, { again: false, attempts: 0, now }).pipe(Effect.asVoid),
       ).pipe(Effect.withSpan("cire.guest_email.mail"));
     },
 
-    drain(now: Date): Effect.Effect<void, never, DbService> {
+    drain(now: Temporal.Instant): Effect.Effect<void, never, DbService> {
       return contained(
         "the run of waiting guest emails broke",
         Effect.gen(function* () {
-          const stop = yield* restoreStopState({ ...restoreStop, nowMs: now.getTime() });
+          const stop = yield* restoreStopState({ ...restoreStop, nowMs: now.epochMilliseconds });
           if (stop.stopped) {
             yield* Effect.logWarning("waiting guest emails paused by the restore stop");
             return;

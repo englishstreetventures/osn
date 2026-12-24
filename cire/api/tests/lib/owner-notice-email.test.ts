@@ -1,4 +1,4 @@
-import { describe, it, expect } from "bun:test";
+import { afterEach, describe, it, expect, setSystemTime } from "bun:test";
 
 import { ownerNoticeBudget, weddingHosts } from "@cire/db";
 import { EmailError, EmailService } from "@shared/email";
@@ -71,6 +71,10 @@ function setup(
 }
 
 describe("createOwnerNotices", () => {
+  afterEach(() => {
+    setSystemTime();
+  });
+
   it("sends one batch, one email per distinct address", async () => {
     const { notices, run, transport } = setup();
     await run(
@@ -688,6 +692,7 @@ describe("createOwnerNotices — a payout account holder erased", () => {
   });
 
   it("spends the wedding's budget alone, and writes none keyed by a person", async () => {
+    setSystemTime(new Date("2026-07-30T23:59:00.000Z"));
     const { notices, run, transport, db } = setup({ emailsPerDay: 1 }, ["usr_a", "usr_b"]);
     const erased = () => holderErased(notices, "wed_one", ["usr_a"]);
     await run(erased());
@@ -699,8 +704,8 @@ describe("createOwnerNotices — a payout account holder erased", () => {
         .select()
         .from(ownerNoticeBudget)
         .all()
-        .map((row) => row.key),
-    ).toEqual(["wedding:wed_one"]);
+        .map((row) => [row.key, row.day]),
+    ).toEqual([["wedding:wed_one", "2026-07-30"]]);
   });
 
   it("marks each owner told by a keyed digest, and tells no marked owner again", async () => {

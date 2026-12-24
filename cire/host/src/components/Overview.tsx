@@ -11,6 +11,7 @@ import {
   createSignal,
   For,
   Match,
+  type ParentProps,
   Show,
   Switch,
   untrack,
@@ -54,6 +55,7 @@ import type { Tier } from "../lib/tiers";
 import { ensureVendors, vendorCount } from "../lib/vendors-store";
 import { formatMonth, weddingCountdown, type WeddingCountdown } from "../lib/wedding-month";
 import GettingStarted from "./GettingStarted";
+import LateIn from "./LateIn";
 import ModuleIcon from "./ModuleIcon";
 import RsvpChangesCard from "./RsvpChangesCard";
 
@@ -140,9 +142,25 @@ const SAMPLE_COUNTS = { households: 48, events: 3, estimate: 150 } as const;
 
 const cardLinkClass = cardClass({ interactive: true });
 
+function HollowCard(props: ParentProps) {
+  return (
+    <div aria-busy="true">
+      <LateIn>
+        <SkeletonOutline>
+          <div class="flex flex-col gap-3">{props.children}</div>
+        </SkeletonOutline>
+      </LateIn>
+    </div>
+  );
+}
+
+const cardFailed = (what: string) => (
+  <p class="text-text-muted text-ui-sm">{`Couldn't load your ${what}. Open it to try again.`}</p>
+);
+
 const BODY = "overview-body";
 
-export default function Overview(props: {
+interface OverviewProps {
   weddingId: string;
   /** The wedding's plan tier. A card for a module it does not include is not
    *  rendered at all, and that module's data is not read: the shell coerces a
@@ -160,138 +178,9 @@ export default function Overview(props: {
     module: "guests" | "events" | "checklist" | "budget" | "vendors" | "invite" | "settings",
     sub?: string,
   ) => void;
-}) {
-  const { authFetch } = useAuth();
+}
 
-  const checklistLocked = () => isModuleLocked("checklist", props.tier);
-  const budgetLocked = () => isModuleLocked("budget", props.tier);
-  const vendorsLocked = () => isModuleLocked("vendors", props.tier);
-
-  const rsvpChanges = rsvpChangesAccessor(props.weddingId);
-  const setRsvpChanges = (next: RsvpChanges) => setCachedRsvpChanges(props.weddingId, next);
-
-  const loadTasks = () => fetchTasks(props.weddingId, authFetch);
-
-  createEffect(
-    useTasksChanged(),
-    () => {
-      if (checklistLocked()) return;
-      rereadTasks(props.weddingId, loadTasks).catch((err: unknown) => {
-        if (isAuthExpired(err)) redirectToLogin();
-      });
-    },
-    { defer: true },
-  );
-
-  const settings = settingsAccessor(props.weddingId);
-  const replies = rsvpsAccessor(props.weddingId);
-  const eventRows = eventsAccessor(props.weddingId);
-  const guestRows = guestsAccessor(props.weddingId);
-  const budget = budgetAccessor(props.weddingId);
-  const tasks = tasksAccessor(props.weddingId);
-
-  const read = async <T,>(path: string): Promise<T> => {
-    const res = await authFetch(apiUrl(weddingPath(props.weddingId, path)));
-    if (res.status === 401) {
-      redirectToLogin();
-      throw new Error("unauthenticated");
-    }
-    if (!res.ok) throw new Error(`${path} ${res.status}`);
-    return (await res.json()) as T;
-  };
-
-  const [budgetFailed, setBudgetFailed] = createSignal(false);
-
-  const loads = (async () => {
-    const results = await Promise.allSettled([
-      ensureRsvpChangesLoaded(props.weddingId, async () => {
-        const changes = await fetchRsvpChanges(authFetch, props.weddingId);
-        if (!changes) throw new Error("rsvp-changes unavailable");
-        return changes;
-      }),
-      ensureSettings(props.weddingId, authFetch),
-      ensureReplies(props.weddingId, authFetch),
-      ensureEvents(props.weddingId, authFetch),
-      ensureGuestsLoaded(props.weddingId, () => read<OrganiserGuestRow[]>("/guests")),
-      checklistLocked() ? Promise.resolve() : ensureTasks(props.weddingId, authFetch),
-      budgetLocked()
-        ? Promise.resolve()
-        : ensureBudget(props.weddingId, authFetch).catch((err: unknown) => {
-            setBudgetFailed(true);
-            throw err;
-          }),
-      vendorsLocked() ? Promise.resolve() : ensureVendors(props.weddingId, authFetch),
-    ]);
-    for (const result of results) {
-      if (result.status === "rejected" && isAuthExpired(result.reason)) redirectToLogin();
-    }
-  })();
-
-  const [settled, setSettled] = createSignal(
-    untrack(() => {
-      const events = eventRows();
-      const guests = guestRows();
-      if (settings() === null || replies() === null || events === null || guests === null) {
-        return false;
-      }
-      const stale = !hasCachedEvents(props.weddingId) || !hasCachedGuests(props.weddingId);
-      return !(stale && events.length === 0 && guests.length === 0);
-    }),
-  );
-  void loads.finally(() => setSettled(true));
-
-  const replySummary = createMemo<Pick<OverviewData, "rsvps" | "rsvpEvents">>(() => {
-    const body = replies();
-    const rsvpEvents = (body?.events ?? []).map((e) => ({
-      id: e.id,
-      name: e.name,
-      attending: e.attending,
-    }));
-    const rsvps = body ? rsvpTotals(body.events) : null;
-    return { rsvps, rsvpEvents };
-  });
-  const data = (): OverviewData => ({
-    profile: settings(),
-    ...replySummary(),
-    events: eventRows() ?? [],
-    guests: guestRows() ?? [],
-  });
-
-  const householdCount = createMemo(() => {
-    const ids = new Set<string>();
-    for (const g of guestRows() ?? []) ids.add(g.familyId);
-    return ids.size;
-  });
-  const eventCount = createMemo(() => eventRows()?.length ?? 0);
-
-  const isFresh = createMemo(() => eventCount() === 0 && householdCount() === 0);
-
-  const budgetCurrency = () => budget()?.currency ?? data()?.profile?.currency ?? "AUD";
-
-  const nowMs = props.today ?? createDayClock();
-
-  const countdown = createMemo(() =>
-    weddingCountdown({ settings: settings(), events: eventRows(), now: nowMs() }),
-  );
-
-  const agenda = createMemo(() =>
-    buildAgenda({
-      events: (eventRows() ?? []).map((e) => ({ id: e.id, name: e.name, startAt: e.startAt })),
-      payments: budgetLocked() ? [] : (budget()?.payments ?? []),
-      tasks: checklistLocked() ? [] : (tasks() ?? []),
-      now: nowMs(),
-      currency: budgetCurrency(),
-      horizonDays: 90,
-      limit: 6,
-    }),
-  );
-
-  const vendorCountValue = createMemo(() => vendorCount(props.weddingId));
-
-  const upcomingPaymentsMemo = createMemo(() => upcomingPayments(props.weddingId));
-
-  const spentSoFarMemo = createMemo(() => spentSoFar(props.weddingId));
-
+function overviewParts(props: Pick<OverviewProps, "canManage" | "onNavigate">) {
   const whatsNext = (items: () => readonly AgendaItem[], now: () => number) => (
     <Card class="overview-agenda @container/agenda">
       <Eyebrow>What&rsquo;s next</Eyebrow>
@@ -550,30 +439,190 @@ export default function Overview(props: {
     </Card>
   );
 
+  return { briefing, whatsNext, byEvent, guestsCard };
+}
+
+/** The Overview's own layout, filled from typed samples, for a
+ *  `SkeletonOutline` to draw hollow: here while its reads are out, and in
+ *  `PortalOutline` before the wedding is known. */
+export function OverviewSample() {
+  const { briefing, whatsNext, byEvent, guestsCard } = overviewParts({
+    canManage: false,
+    onNavigate: () => {},
+  });
+  return (
+    <div class="flex flex-col gap-4">
+      {briefing(
+        () => SAMPLE_COUNTDOWN,
+        () => SAMPLE_RSVPS,
+      )}
+      <div class={BODY}>
+        {whatsNext(
+          () => SAMPLE_AGENDA,
+          () => SAMPLE_NOW,
+        )}
+        <div class="overview-side flex flex-col gap-4">
+          {byEvent(() => SAMPLE_RSVPS)}
+          {guestsCard(
+            () => SAMPLE_COUNTS.households,
+            () => SAMPLE_COUNTS.events,
+            () => SAMPLE_COUNTS.estimate,
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function Overview(props: OverviewProps) {
+  const { authFetch } = useAuth();
+
+  const checklistLocked = () => isModuleLocked("checklist", props.tier);
+  const budgetLocked = () => isModuleLocked("budget", props.tier);
+  const vendorsLocked = () => isModuleLocked("vendors", props.tier);
+
+  const rsvpChanges = rsvpChangesAccessor(props.weddingId);
+  const setRsvpChanges = (next: RsvpChanges) => setCachedRsvpChanges(props.weddingId, next);
+
+  const loadTasks = () => fetchTasks(props.weddingId, authFetch);
+
+  createEffect(
+    useTasksChanged(),
+    () => {
+      if (checklistLocked()) return;
+      rereadTasks(props.weddingId, loadTasks).catch((err: unknown) => {
+        if (isAuthExpired(err)) redirectToLogin();
+      });
+    },
+    { defer: true },
+  );
+
+  const settings = settingsAccessor(props.weddingId);
+  const replies = rsvpsAccessor(props.weddingId);
+  const eventRows = eventsAccessor(props.weddingId);
+  const guestRows = guestsAccessor(props.weddingId);
+  const budget = budgetAccessor(props.weddingId);
+  const tasks = tasksAccessor(props.weddingId);
+
+  const read = async <T,>(path: string): Promise<T> => {
+    const res = await authFetch(apiUrl(weddingPath(props.weddingId, path)));
+    if (res.status === 401) {
+      redirectToLogin();
+      throw new Error("unauthenticated");
+    }
+    if (!res.ok) throw new Error(`${path} ${res.status}`);
+    return (await res.json()) as T;
+  };
+
+  const [budgetFailed, setBudgetFailed] = createSignal(false);
+
+  const loads = (async () => {
+    const results = await Promise.allSettled([
+      ensureRsvpChangesLoaded(props.weddingId, async () => {
+        const changes = await fetchRsvpChanges(authFetch, props.weddingId);
+        if (!changes) throw new Error("rsvp-changes unavailable");
+        return changes;
+      }),
+      ensureSettings(props.weddingId, authFetch),
+      ensureReplies(props.weddingId, authFetch),
+      ensureEvents(props.weddingId, authFetch),
+      ensureGuestsLoaded(props.weddingId, () => read<OrganiserGuestRow[]>("/guests")),
+      checklistLocked() ? Promise.resolve() : ensureTasks(props.weddingId, authFetch),
+      budgetLocked()
+        ? Promise.resolve()
+        : ensureBudget(props.weddingId, authFetch).catch((err: unknown) => {
+            setBudgetFailed(true);
+            throw err;
+          }),
+      vendorsLocked() ? Promise.resolve() : ensureVendors(props.weddingId, authFetch),
+    ]);
+    for (const result of results) {
+      if (result.status === "rejected" && isAuthExpired(result.reason)) redirectToLogin();
+    }
+  })();
+
+  const [settled, setSettled] = createSignal(
+    untrack(() => {
+      const events = eventRows();
+      const guests = guestRows();
+      if (settings() === null || replies() === null || events === null || guests === null) {
+        return false;
+      }
+      const stale = !hasCachedEvents(props.weddingId) || !hasCachedGuests(props.weddingId);
+      return !(stale && events.length === 0 && guests.length === 0);
+    }),
+  );
+  const [reading, setReading] = createSignal(true);
+  void loads.finally(() => {
+    setSettled(true);
+    setReading(false);
+  });
+
+  const replySummary = createMemo<Pick<OverviewData, "rsvps" | "rsvpEvents">>(() => {
+    const body = replies();
+    const rsvpEvents = (body?.events ?? []).map((e) => ({
+      id: e.id,
+      name: e.name,
+      attending: e.attending,
+    }));
+    const rsvps = body ? rsvpTotals(body.events) : null;
+    return { rsvps, rsvpEvents };
+  });
+  const data = (): OverviewData => ({
+    profile: settings(),
+    ...replySummary(),
+    events: eventRows() ?? [],
+    guests: guestRows() ?? [],
+  });
+
+  const householdCount = createMemo(() => {
+    const ids = new Set<string>();
+    for (const g of guestRows() ?? []) ids.add(g.familyId);
+    return ids.size;
+  });
+  const eventCount = createMemo(() => eventRows()?.length ?? 0);
+
+  const isFresh = createMemo(() => eventCount() === 0 && householdCount() === 0);
+
+  const budgetCurrency = () => budget()?.currency ?? data()?.profile?.currency ?? "AUD";
+
+  const nowMs = props.today ?? createDayClock();
+
+  const countdown = createMemo(() =>
+    weddingCountdown({ settings: settings(), events: eventRows(), now: nowMs() }),
+  );
+
+  const agenda = createMemo(() =>
+    buildAgenda({
+      events: (eventRows() ?? []).map((e) => ({ id: e.id, name: e.name, startAt: e.startAt })),
+      payments: budgetLocked() ? [] : (budget()?.payments ?? []),
+      tasks: checklistLocked() ? [] : (tasks() ?? []),
+      now: nowMs(),
+      currency: budgetCurrency(),
+      horizonDays: 90,
+      limit: 6,
+    }),
+  );
+
+  const vendorCountValue = createMemo(() => vendorCount(props.weddingId));
+
+  const upcomingPaymentsMemo = createMemo(() => upcomingPayments(props.weddingId));
+
+  const spentSoFarMemo = createMemo(() => spentSoFar(props.weddingId));
+
+  const cardsWaiting = () =>
+    reading() &&
+    ((!checklistLocked() && taskCounts(props.weddingId) === null) ||
+      (!vendorsLocked() && vendorCountValue() === null) ||
+      (!budgetLocked() && !budgetFailed() && spentSoFarMemo() === null));
+
+  const { briefing, whatsNext, byEvent, guestsCard } = overviewParts(props);
+
   return (
     <div class="flex flex-col gap-8" aria-busy={settled() ? undefined : "true"}>
       <Show when={!settled()}>
         <SkeletonOutline>
-          <div class="flex flex-col gap-4">
-            {briefing(
-              () => SAMPLE_COUNTDOWN,
-              () => SAMPLE_RSVPS,
-            )}
-            <div class={BODY}>
-              {whatsNext(
-                () => SAMPLE_AGENDA,
-                () => SAMPLE_NOW,
-              )}
-              <div class="overview-side flex flex-col gap-4">
-                {byEvent(() => SAMPLE_RSVPS)}
-                {guestsCard(
-                  () => SAMPLE_COUNTS.households,
-                  () => SAMPLE_COUNTS.events,
-                  () => SAMPLE_COUNTS.estimate,
-                )}
-              </div>
-            </div>
-          </div>
+          <OverviewSample />
         </SkeletonOutline>
       </Show>
 
@@ -606,6 +655,9 @@ export default function Overview(props: {
                 {guestsCard(householdCount, eventCount, () => data()?.profile?.guestCountEstimate)}
               </div>
 
+              <Show when={cardsWaiting()}>
+                <output class="sr-only">Loading the rest of your overview…</output>
+              </Show>
               <div class="auto-grid overview-modules items-start [--auto-grid-min:15rem] empty:hidden">
                 <Show when={!checklistLocked()}>
                   <button
@@ -616,7 +668,18 @@ export default function Overview(props: {
                     <Eyebrow>Checklist</Eyebrow>
                     <Show
                       when={taskCounts(props.weddingId)}
-                      fallback={<p class="text-text-muted text-ui-sm">Loading your tasks…</p>}
+                      fallback={
+                        <Show when={reading()} fallback={cardFailed("tasks")}>
+                          <HollowCard>
+                            <p class="text-text text-ui-base">
+                              <span class="text-ui-lg font-semibold">12</span>{" "}
+                              <span>open tasks</span>
+                            </p>
+                            <p class="text-ui-sm">8 of 20 done</p>
+                            <Meter value={0} max={1} label="" />
+                          </HollowCard>
+                        </Show>
+                      }
                     >
                       {(tc) => (
                         <Show
@@ -648,7 +711,16 @@ export default function Overview(props: {
                     <Eyebrow>Vendors</Eyebrow>
                     <Show
                       when={vendorCountValue() !== null}
-                      fallback={<p class="text-text-muted text-ui-sm">Loading your vendors…</p>}
+                      fallback={
+                        <Show when={reading()} fallback={cardFailed("vendors")}>
+                          <HollowCard>
+                            <p class="text-text text-ui-base">
+                              <span class="text-ui-lg font-semibold">8</span>{" "}
+                              <span>vendors tracked</span>
+                            </p>
+                          </HollowCard>
+                        </Show>
+                      }
                     >
                       <Show
                         when={(vendorCountValue() ?? 0) > 0}
@@ -677,11 +749,15 @@ export default function Overview(props: {
                     <Show
                       when={spentSoFarMemo() !== null}
                       fallback={
-                        <p class="text-text-muted text-ui-sm">
-                          {budgetFailed()
-                            ? "Couldn't load your budget. Open it to try again."
-                            : "Loading your budget…"}
-                        </p>
+                        <Show when={reading() && !budgetFailed()} fallback={cardFailed("budget")}>
+                          <HollowCard>
+                            <p class="text-text text-ui-base">
+                              <span class="text-ui-lg font-semibold">$12,400</span>{" "}
+                              <span>of $30,000</span>
+                            </p>
+                            <Meter value={0} max={1} label="" />
+                          </HollowCard>
+                        </Show>
                       }
                     >
                       <Show

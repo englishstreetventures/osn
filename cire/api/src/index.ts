@@ -192,7 +192,8 @@ const handler: ExportedHandler<Env> = {
     const runSweep = <Result>(body: () => Promise<Result>) =>
       ctx.waitUntil(runInD1Session(d1, body));
 
-    const cronRun = cronRunOf(event.cron, new Date(event.scheduledTime));
+    const scheduledAt = Temporal.Instant.fromEpochMilliseconds(event.scheduledTime);
+    const cronRun = cronRunOf(event.cron, scheduledAt);
     if (cronRun === "unknown") {
       runSweep(() => runCire(Effect.logError("scheduled: a trigger this version does not know")));
       return;
@@ -219,9 +220,7 @@ const handler: ExportedHandler<Env> = {
         restoreStop: { bucket: env.DELETION_RECORDS, deployed: isDeployedTier(env) },
         alert: opsAlertChannelOf(env),
       });
-      runSweep(() =>
-        runCire(mail.drain(new Date(event.scheduledTime)).pipe(Effect.provide(dbLayer))),
-      );
+      runSweep(() => runCire(mail.drain(scheduledAt).pipe(Effect.provide(dbLayer))));
       return;
     }
     if (cronRun === "hand_back") {
@@ -422,6 +421,16 @@ const handler: ExportedHandler<Env> = {
         rsvpChangeService.sweepExpired().pipe(
           Effect.catch((err) =>
             Effect.logError("scheduled rsvp change sweep failed", { reason: err.reason }),
+          ),
+          Effect.provide(dbLayer),
+        ),
+      ),
+    );
+    runSweep(() =>
+      runCire(
+        maintenanceSweeps.sweepDeclinedDietary().pipe(
+          Effect.catch((err) =>
+            Effect.logError("scheduled declined dietary sweep failed", { reason: err.reason }),
           ),
           Effect.provide(dbLayer),
         ),

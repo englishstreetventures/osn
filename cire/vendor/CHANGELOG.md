@@ -1,5 +1,27 @@
 # @cire/vendor
 
+## 0.10.3
+
+### Patch Changes
+
+- Updated dependencies [3f0b660]
+  - @cire/ui@0.13.3
+  - @cire/dietary@0.3.1
+
+## 0.10.2
+
+### Patch Changes
+
+- Updated dependencies [e4114c0]
+  - @cire/ui@0.13.2
+
+## 0.10.1
+
+### Patch Changes
+
+- Updated dependencies [0b26b91]
+  - @cire/ui@0.13.1
+
 ## 0.10.0
 
 ### Minor Changes

@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { guestMailWaiting } from "@cire/db";
 import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
 import { EmailError } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -74,7 +75,7 @@ async function mailOnce(
     savedAt: at,
     sendId: crypto.randomUUID(),
     attempts: 0,
-    nextAt: new Date(at.getTime() + HOUR),
+    nextAt: at.add({ hours: 1 }),
     createdAt: at,
     unsureSince: at,
   };
@@ -96,7 +97,7 @@ async function mailOnce(
   return guestId;
 }
 
-const hourlyRun = (db: TestDb, alert: OpsAlertChannel | null, at: Date) =>
+const hourlyRun = (db: TestDb, alert: OpsAlertChannel | null, at: Temporal.Instant) =>
   Effect.runPromise(
     createSavedAddressMail({
       emailLayer: fakeKeyedEmail(() => quotaSpent).layer,
@@ -131,7 +132,7 @@ describe("the operator's alert that guest email is failing", () => {
     await mailOnce(db, "hang", channel);
     await mailOnce(db, refusedAs(429, "monthly_quota_exceeded"), channel);
     expect(new Set(got.map((message) => message.text)).size).toBe(4);
-    await mailOnce(db, quotaSpent, channel, new Date("2026-12-16T09:00:00Z"));
+    await mailOnce(db, quotaSpent, channel, Temporal.Instant.from("2026-12-16T09:00:00Z"));
     expect(got).toHaveLength(5);
   });
 
@@ -223,8 +224,9 @@ describe("the operator's alert that guest email is failing", () => {
     const { got, channel } = operator(answer);
     await mailOnce(db, quotaSpent, channel, NOW, { alertTimeout: "30 millis" });
     expect(got).toHaveLength(1);
-    expect(db.select().from(guestMailWaiting).all()).toMatchObject([
-      { nextAt: new Date("2026-12-16T00:00:00Z"), unsureSince: null },
-    ]);
+    const [row, ...others] = db.select().from(guestMailWaiting).all();
+    expect(row?.nextAt).toEqual(Temporal.Instant.from("2026-12-16T00:00:00Z"));
+    expect(row?.unsureSince).toBeNull();
+    expect(others).toEqual([]);
   });
 });

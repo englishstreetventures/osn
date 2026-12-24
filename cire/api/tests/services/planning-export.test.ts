@@ -223,8 +223,8 @@ describe("planningExportService.budgetCsv", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         name: "=Bower",
         category: "florals",
-        createdAt: at(0),
-        updatedAt: at(0),
+        createdAt: instantOf(at(0)),
+        updatedAt: instantOf(at(0)),
       })
       .run();
     insertItem(db, { id: "bit_1", category: "florals", name: "Arch", sortOrder: 0 });
@@ -256,8 +256,8 @@ describe("planningExportService.budgetCsv", () => {
         weddingId: OTHER,
         name: "Their florist",
         category: "florals",
-        createdAt: at(0),
-        updatedAt: at(0),
+        createdAt: instantOf(at(0)),
+        updatedAt: instantOf(at(0)),
       })
       .run();
     insertItem(db, { id: "bit_1", category: "florals", name: "Arch", sortOrder: 0 });

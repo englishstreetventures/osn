@@ -7,6 +7,7 @@ import {
   ownerNoticeBudget,
 } from "@cire/db";
 import type { EmailService, SendEmailInput } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { Effect, type Layer } from "effect";
 
@@ -29,12 +30,15 @@ export const WEDDING = "wed_mail";
 /** The host {@link hostSend} sends for. */
 export const HOST = "usr_host";
 /** When every seat here gave its address, and every send runs, unless told otherwise. */
-export const NOW = new Date("2026-12-15T10:00:00Z");
+export const NOW = Temporal.Instant.from("2026-12-15T10:00:00Z");
 /** {@link NOW}'s UTC day. */
 export const TODAY = "2026-12-15";
 
 /** `ms` after {@link NOW}. */
-export const later = (ms: number): Date => new Date(NOW.getTime() + ms);
+export const later = (ms: number): Temporal.Instant => NOW.add({ milliseconds: ms });
+
+/** `at` for a column that still holds a `Date`. */
+export const dateOf = (at: Temporal.Instant): Date => new Date(at.epochMilliseconds);
 
 /** Links under a test key. */
 export const LINKS: GuestCommsLinks = {
@@ -63,8 +67,8 @@ export function household(db: TestDb, weddingId = WEDDING): string {
       publicId: `PUB-${sequence}`,
       familyName: `Family ${sequence}`,
       kind: "guest",
-      createdAt: NOW,
-      updatedAt: NOW,
+      createdAt: dateOf(NOW),
+      updatedAt: dateOf(NOW),
     })
     .run();
   return id;
@@ -75,7 +79,7 @@ export async function seat(
   db: TestDb,
   familyId: string,
   email: string,
-  { weddingId = WEDDING, givenAt = NOW }: { weddingId?: string; givenAt?: Date } = {},
+  { weddingId = WEDDING, givenAt = NOW }: { weddingId?: string; givenAt?: Temporal.Instant } = {},
 ): Promise<string> {
   sequence += 1;
   const id = `gst_${String(sequence).padStart(5, "0")}`;
@@ -88,9 +92,9 @@ export async function seat(
       email,
       emailHash: await hashGuestEmail(weddingId, email),
       emailSource: "guest",
-      emailConsentAt: givenAt,
-      createdAt: NOW,
-      updatedAt: NOW,
+      emailConsentAt: dateOf(givenAt),
+      createdAt: dateOf(NOW),
+      updatedAt: dateOf(NOW),
     })
     .run();
   return id;
@@ -232,7 +236,7 @@ export const askOf = async (db: TestDb, email: string, weddingId = WEDDING) =>
     .get();
 
 /** The wedding asked `email`'s mailbox once, at `at`. */
-export const askedAt = async (db: TestDb, email: string, at: Date): Promise<void> =>
+export const askedAt = async (db: TestDb, email: string, at: Temporal.Instant): Promise<void> =>
   void db
     .insert(emailConfirmationAsks)
     .values({

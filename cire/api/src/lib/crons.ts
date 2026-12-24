@@ -1,3 +1,5 @@
+import type { Temporal } from "@shared/temporal";
+
 /**
  * cire-api's cron triggers, as `wrangler.toml` and the cire stack declare
  * them: `tests/wrangler-config.test.ts` holds both of `wrangler.toml`'s lists
@@ -28,14 +30,14 @@ export type CronRun = "daily" | "hand_back" | "hourly" | "unknown";
 const HAND_BACK_HOUR = 4;
 
 /** What the trigger `cron`, scheduled for `at`, runs. */
-export const cronRunOf = (cron: string, at: Date): CronRun => {
+export const cronRunOf = (cron: string, at: Temporal.Instant): CronRun => {
   switch (cron) {
     case DAILY_CRON:
       return "daily";
     case HAND_BACK_CRON:
       return "hand_back";
     case HOURLY_CRON:
-      return at.getUTCHours() === HAND_BACK_HOUR ? "hand_back" : "hourly";
+      return at.toZonedDateTimeISO("UTC").hour === HAND_BACK_HOUR ? "hand_back" : "hourly";
     default:
       return "unknown";
   }

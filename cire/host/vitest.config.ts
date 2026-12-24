@@ -18,6 +18,29 @@ const plugins = () => [solid(), tailwindcss()];
 
 const executablePath = process.env.VITEST_BROWSER_EXECUTABLE_PATH;
 
+/**
+ * The test files that read another package's source: the contracts with
+ * cire-api, the database schema and the guest site's FAQ, and the style rules
+ * that also scan the other cire apps and `@cire/ui`.
+ * They run as the `repo` project (`test:repo`, which turbo reruns when one of
+ * those files changes, `turbo.json` here); every other unit file runs in a
+ * `unit` project (`test`). `tests/repo-inputs.test.ts` holds this list and
+ * those inputs to the paths the tests build out of the package.
+ */
+export const READS_REPO = [
+  "tests/components/invite/faq-lockstep.contract.test.ts",
+  "tests/lib/agent-tools.contract.test.ts",
+  "tests/lib/agent-tools.household-code.contract.test.ts",
+  "tests/lib/locked-exports.contract.test.ts",
+  "tests/lib/seating-limits.contract.node.test.ts",
+  "tests/lib/tiers.contract.test.ts",
+  "tests/lib/wedding-roles.contract.node.test.ts",
+  "tests/repo-inputs.test.ts",
+  "tests/styles/checkbox-accent.test.ts",
+  "tests/styles/focus-transition.test.ts",
+  "tests/styles/readable-ink.test.ts",
+];
+
 const unitExclude = ["**/node_modules/**", "**/dist/**", "**/*.browser.test.{ts,tsx}"];
 
 // WARNING: under a UTC runner the zone tests also pass against a browserTimeZone that returns "UTC"; keep a non-UTC TZ.
@@ -25,8 +48,15 @@ const unitEnv = { TZ: "Australia/Sydney" };
 
 const TOUCH = "tests/**/*.touch.browser.test.{ts,tsx}";
 
+const WEBMCP = "tests/**/*.webmcp.browser.test.{ts,tsx}";
+
 // WARNING: touch emulation switched off leaves a Linux page with no hover, so touch tests get a browser of their own.
-function browserProject(name: string, include: string[], exclude: string[] = []) {
+function browserProject(
+  name: string,
+  include: string[],
+  exclude: string[] = [],
+  args: string[] = [],
+) {
   return {
     plugins: plugins(),
     test: {
@@ -38,7 +68,7 @@ function browserProject(name: string, include: string[], exclude: string[] = [])
         enabled: true,
         // WARNING: without this flag Chromium can lose a wake-up while it paints ahead of a scroll, and the page freezes for good.
         provider: playwright({
-          launchOptions: { args: ["--disable-best-effort-tasks"], executablePath },
+          launchOptions: { args: ["--disable-best-effort-tasks", ...args], executablePath },
         }),
         headless: true,
         instances: [{ browser: "chromium" as const }],
@@ -67,7 +97,12 @@ export default defineConfig({
           // WARNING: "node" here makes @solidjs/vite-plugin compile Solid for the server, where effects never re-run.
           environment: "happy-dom",
           include: ["tests/**/*.test.{ts,tsx}"],
-          exclude: [...unitExclude, "**/*.dom.test.{ts,tsx}", "**/*.node.test.{ts,tsx}"],
+          exclude: [
+            ...unitExclude,
+            ...READS_REPO,
+            "**/*.dom.test.{ts,tsx}",
+            "**/*.node.test.{ts,tsx}",
+          ],
           env: unitEnv,
           setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
         },
@@ -91,13 +126,24 @@ export default defineConfig({
           name: "unit-node",
           environment: "node",
           include: ["tests/**/*.node.test.{ts,tsx}"],
-          exclude: unitExclude,
+          exclude: [...unitExclude, ...READS_REPO],
           env: unitEnv,
           setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
         },
       },
-      browserProject("browser", ["tests/**/*.browser.test.{ts,tsx}"], [TOUCH]),
+      {
+        plugins: plugins(),
+        test: {
+          name: "repo",
+          environment: "node",
+          include: READS_REPO,
+          env: unitEnv,
+          setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
+        },
+      },
+      browserProject("browser", ["tests/**/*.browser.test.{ts,tsx}"], [TOUCH, WEBMCP]),
       browserProject("browser-touch", [TOUCH]),
+      browserProject("browser-webmcp", [WEBMCP], [], ["--enable-features=WebMCP"]),
     ],
   },
 });

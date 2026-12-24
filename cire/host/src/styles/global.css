@@ -878,24 +878,6 @@
   grid-area: modules;
 }
 
-/* ── Ornament ───────────────────────────────────────────────────────────────
- * The house's one piece of decoration: a rule that is a gradient rather than a
- * flat line, brightest in the middle where the eye lands. It is the only place
- * gold is allowed to touch a full-width element.
- */
-@utility gilt-rule {
-  height: 1px;
-  border: 0;
-  background: linear-gradient(
-    to right,
-    transparent,
-    var(--gold-dim) 18%,
-    var(--gold) 50%,
-    var(--gold-dim) 82%,
-    transparent
-  );
-}
-
 /* The lit top edge that turns a flat panel into an object. Paired with a
  * border, never used alone. */
 @utility lip {
@@ -1054,6 +1036,27 @@
   @media (prefers-reduced-motion: reduce) {
     display: none;
   }
+}
+
+/* ── A late outline ─────────────────────────────────────────────────────────
+ * Around `PortalOutline`: hidden for the first 300ms of a load, then shown, so
+ * a refresh that answers promptly flashes no skeleton. `--waited` is the time
+ * already spent when the outline mounts, which keeps the one drawn before the
+ * session answers and the one drawn after it on one clock. Held by
+ * `animation-delay`, which the reduced-motion block leaves alone: this is a
+ * wait, not motion, and it is the same length for everyone. By `opacity`, not
+ * `visibility`: that is inherited, and under reduced motion each level of the
+ * outline would show a frame after the one around it.
+ */
+@keyframes late-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@utility late-in {
+  /* motion-literal: a wait before the outline is drawn, not motion; every host waits the same */
+  animation: late-in 1ms step-end calc(300ms - var(--waited, 0ms)) backwards;
 }
 
 /* ── Attention glow ─────────────────────────────────────────────────────────

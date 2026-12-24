@@ -8,6 +8,7 @@ import {
   type KeyedBatchResult,
   type SendEmailInput,
 } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Cause, Data, type Duration, Effect, Exit, Option } from "effect";
@@ -99,7 +100,7 @@ export interface HostSend extends GuestMailing {
 export interface SeatSend extends GuestMailing {
   readonly guestId: string;
   /** The seat's `email_consent_at` as the save wrote it. */
-  readonly savedAt: Date;
+  readonly savedAt: Temporal.Instant;
   /** Names this email to Resend, which sends one email for one name. */
   readonly sendId: string;
   /**
@@ -126,7 +127,7 @@ export interface GuestCommsLinks {
 export interface GuestCommsOptions {
   /** `null` when `CIRE_GUEST_LINK_SECRET` or an origin is missing: delivery is off. */
   readonly links: GuestCommsLinks | null;
-  readonly now?: Date;
+  readonly now?: Temporal.Instant;
   /** How long one keyed batch may take before its outcome counts as unknown. */
   readonly timeout?: Duration.Input;
 }
@@ -356,7 +357,7 @@ interface Writer {
   readonly links: GuestCommsLinks;
   readonly keys: GuestLinkKeys;
   readonly weddingName: string;
-  readonly now: Date;
+  readonly now: Temporal.Instant;
 }
 
 async function writeMessages(
@@ -553,7 +554,9 @@ const deliver = (
       settling = [];
       resting = [];
       const [asked] =
-        earlier.length > 0 ? (answers[earlierAt] as readonly { requestedAt: Date | null }[]) : [];
+        earlier.length > 0
+          ? (answers[earlierAt] as readonly { requestedAt: Temporal.Instant | null }[])
+          : [];
       const kept = new Map((answers[first.length] as WrittenRow[]).map((r) => [r.id, r]));
       const going: Message[] = [];
       for (const m of messages) {
@@ -625,7 +628,7 @@ export const guestCommsService = {
       const delivery = guestCommsDelivery(email, options.links);
       const { plans, noAddress } = yield* planGuestMail(
         request,
-        options.now ?? new Date(),
+        options.now ?? Temporal.Now.instant(),
         delivery.state === "on",
       );
       const skipped = {
@@ -684,10 +687,10 @@ export const guestCommsService = {
     DbService | EmailService
   > {
     return Effect.gen(function* () {
-      const now = options.now ?? new Date();
+      const now = options.now ?? Temporal.Now.instant();
       const restoreStopped = restoreStopState({
         ...options.restoreStop,
-        nowMs: now.getTime(),
+        nowMs: now.epochMilliseconds,
       }).pipe(Effect.map((stop) => stop.stopped));
       if (yield* restoreStopped) {
         yield* Effect.logWarning("guest comms paused by the restore stop").pipe(
@@ -784,7 +787,7 @@ export const guestCommsService = {
    */
   unsubscribe(
     target: GuestLinkTarget,
-    at: Date = new Date(),
+    at: Temporal.Instant = Temporal.Now.instant(),
   ): Effect.Effect<Unsubscribed, GuestCommsWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;

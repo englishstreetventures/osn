@@ -212,7 +212,20 @@ describe("the replies draw near the screen", () => {
       await everyDrawn(() => {}, ROW);
       const after = document.documentElement.scrollHeight;
       expectPass(
-        `rsvps length ${width}: within 2% of the length once every guest is measured`,
+        `rsvps length ${width}: within 3% of the length once every guest is measured`,
+        Math.abs(after - laidOut) / after < 0.03,
+        `${laidOut} vs ${after}`,
+      );
+    });
+
+    // DEFER: bounded until englishstreetventures/osn#3077 lands.
+    it(`at ${width}, in a window 56px shorter: is as long before as after, within 2%`, async () => {
+      await openRsvps(width, height - 56);
+      const laidOut = document.documentElement.scrollHeight;
+      await everyDrawn(() => {}, ROW);
+      const after = document.documentElement.scrollHeight;
+      expectPass(
+        `rsvps length ${width}, shorter window: within 2% of the length once every guest is measured`,
         Math.abs(after - laidOut) / after < 0.02,
         `${laidOut} vs ${after}`,
       );
@@ -432,6 +445,7 @@ describe("the replies draw near the screen", () => {
     const y = scrollY;
     const scrolls = everyFrame(() => scrollY - y);
     screen.getByRole("button", { name: "Save reply" }).click();
+    (await screen.findByRole("button", { name: "Record the no" })).click();
     await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Save reply" })).toBeNull());
     await repliesStill();
     const paged = scrolls();

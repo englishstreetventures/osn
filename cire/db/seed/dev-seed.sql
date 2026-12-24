@@ -12,9 +12,10 @@
 -- unique index is already taken is skipped. `OR IGNORE` does not cover a
 -- foreign-key failure or a trigger's RAISE: a row that references a row the
 -- database may hold under another id (a migration backfilled it, a tester made
--- it, a unique index skipped the seed's own) finds it by query. To pick up
--- edits to existing rows, use `bun run db:reset` instead which wipes local
--- D1 state then re-pushes + re-seeds.
+-- it, a unique index skipped the seed's own) finds it by query. The last
+-- section moves the dates of rows already there; to pick up any other edit to
+-- existing rows, use `bun run db:reset` instead which wipes local D1 state
+-- then re-pushes + re-seeds.
 
 -- ────────────────────────────────────────────────────────────────────────────
 -- Sample wedding (local dev only)
@@ -43,14 +44,14 @@ INSERT OR IGNORE INTO weddings (
   created_at, updated_at
 ) VALUES (
   'wed_bootstrap', 'cire-wedding', 'Cire Wedding', 'secure',
-  '2026-11', 560, 'AUD', 10000000,
-  '2026-10-25', 'Australia/Sydney',
+  '2027-11', 560, 'AUD', 10000000,
+  '2027-10-24', 'Australia/Sydney',
   'crimson', 'comp', 'dev-seed',
   unixepoch(), unixepoch()
 );
 
 -- ────────────────────────────────────────────────────────────────────────────
--- Events (5) — Oct–Nov 2026, Sydney
+-- Events (5) — Sydney
 -- ────────────────────────────────────────────────────────────────────────────
 
 -- All events/families are scoped to the sample wedding above (`wed_bootstrap`).
@@ -71,7 +72,7 @@ INSERT OR IGNORE INTO events (
   (
     '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'wed_bootstrap', 'catholic', 'Catholic Ceremony',
     'Service commences at 10:00am. Free parking onsite.',
-    '2026-10-31T10:00:00+11:00', '2026-10-31T13:00:00+11:00', 'Australia/Sydney',
+    '2027-10-30T10:00:00+11:00', '2027-10-30T13:00:00+11:00', 'Australia/Sydney',
     '123 Example St, Sampletown NSW 2000',
     'Semiformal. Pink and green colour theme.',
     '[{"name":"Blush","color":"oklch(86.50% 0.0480 12.50)"},{"name":"Rose","color":"oklch(64.20% 0.1450 12.00)"},{"name":"Sage","color":"oklch(72.88% 0.0585 128.92)"},{"name":"Emerald","color":"oklch(46.05% 0.1156 153.58)"}]',
@@ -85,7 +86,7 @@ INSERT OR IGNORE INTO events (
   (
     '9f7a2c14-1b3d-4e5f-8a01-000000000005', 'wed_bootstrap', 'kitchen-tea', 'Kitchen Tea',
     'From 4pm to 6pm.',
-    '2026-11-20T16:00:00+11:00', '2026-11-20T18:00:00+11:00', 'Australia/Sydney',
+    '2027-11-19T16:00:00+11:00', '2027-11-19T18:00:00+11:00', 'Australia/Sydney',
     '124 Sample Avenue, Exampleville NSW 2001',
     'Smart casual / high tea. Pastel and cream colour theme.',
     '[{"name":"Blush","color":"oklch(86.50% 0.0480 12.50)"},{"name":"Sage","color":"oklch(72.88% 0.0585 128.92)"},{"name":"Cream","color":"oklch(94.80% 0.0250 90.00)"},{"name":"Dusty Rose","color":"oklch(78.63% 0.0634 48.93)"}]',
@@ -99,7 +100,7 @@ INSERT OR IGNORE INTO events (
   (
     '9f7a2c14-1b3d-4e5f-8a01-000000000002', 'wed_bootstrap', 'mehendi', 'Mehendi',
     'From 6pm.',
-    '2026-11-22T18:00:00+11:00', '2026-11-22T23:00:00+11:00', 'Australia/Sydney',
+    '2027-11-21T18:00:00+11:00', '2027-11-21T23:00:00+11:00', 'Australia/Sydney',
     '124 Sample Avenue, Exampleville NSW 2001',
     'Semicasual/Indian. Yellow and orange colour theme.',
     '[{"name":"Marigold","color":"oklch(76.36% 0.1533 75.16)"},{"name":"Saffron","color":"oklch(72.50% 0.1700 60.00)"},{"name":"Amber","color":"oklch(80.00% 0.1450 85.00)"},{"name":"Burnt Orange","color":"oklch(58.50% 0.1620 42.00)"}]',
@@ -113,7 +114,7 @@ INSERT OR IGNORE INTO events (
   (
     '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'wed_bootstrap', 'hindu', 'Hindu Ceremony',
     'Service commences at 9am. Free parking onsite and adjacent streets (some streets may be time limited).',
-    '2026-11-25T09:00:00+11:00', '2026-11-25T12:00:00+11:00', 'Australia/Sydney',
+    '2027-11-24T09:00:00+11:00', '2027-11-24T12:00:00+11:00', 'Australia/Sydney',
     '125 Placeholder Highway, Mocktown NSW 2002',
     'Formal/Indian Traditional. Earth tones colour theme.',
     '[{"name":"Terracotta","color":"oklch(58.20% 0.1240 38.50)"},{"name":"Ochre","color":"oklch(70.50% 0.1180 75.00)"},{"name":"Olive","color":"oklch(55.00% 0.0720 110.00)"},{"name":"Sand","color":"oklch(82.00% 0.0480 80.00)"}]',
@@ -127,7 +128,7 @@ INSERT OR IGNORE INTO events (
   (
     '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'wed_bootstrap', 'reception', 'Reception',
     'From 6pm. Free parking onsite.',
-    '2026-11-28T18:00:00+11:00', '2026-11-28T23:00:00+11:00', 'Australia/Sydney',
+    '2027-11-27T18:00:00+11:00', '2027-11-27T23:00:00+11:00', 'Australia/Sydney',
     '126 Example Road, Testburg NSW 2003',
     'Formal. Dark blue and dark purple colour theme.',
     '[{"name":"Midnight","color":"oklch(28.50% 0.0612 268.82)"},{"name":"Sapphire","color":"oklch(40.00% 0.1450 252.00)"},{"name":"Indigo","color":"oklch(35.00% 0.1320 290.00)"},{"name":"Plum","color":"oklch(38.22% 0.1235 340.14)"}]',
@@ -163,7 +164,7 @@ INSERT OR IGNORE INTO wedding_invite_customisations (
   updated_at, images_updated_at
 ) VALUES (
   'wed_bootstrap',
-  'Ada & Kit', '25 November 2026 · Sydney',
+  'Ada & Kit', '24 November 2027 · Sydney',
   'Our Story', 'How we got here',
   'We met in a queue for terrible coffee, argued about the coffee, and have been arguing happily ever since. Ten years, three cities and one very opinionated cat later, we would love you with us for the week we make it official.',
   'Celebrate With Us', 'Your Events',
@@ -297,14 +298,14 @@ INSERT OR IGNORE INTO payments (
   id, budget_item_id, label, amount_minor, due_at, paid_at, created_at
 ) VALUES
   ('pay_e2a1c0d4-0000-4000-8000-000000000001', 'bud_e2a1c0d4-0000-4000-8000-000000000001', 'Deposit', 690000, NULL, unixepoch() - 10368000, unixepoch()),
-  ('pay_e2a1c0d4-0000-4000-8000-000000000002', 'bud_e2a1c0d4-0000-4000-8000-000000000001', 'Balance', 2760000, '2026-10-25', NULL, unixepoch()),
+  ('pay_e2a1c0d4-0000-4000-8000-000000000002', 'bud_e2a1c0d4-0000-4000-8000-000000000001', 'Balance', 2760000, '2027-10-24', NULL, unixepoch()),
   ('pay_e2a1c0d4-0000-4000-8000-000000000003', 'bud_e2a1c0d4-0000-4000-8000-000000000002', 'Deposit', 588000, NULL, unixepoch() - 7776000, unixepoch()),
-  ('pay_e2a1c0d4-0000-4000-8000-000000000004', 'bud_e2a1c0d4-0000-4000-8000-000000000002', 'Balance', 2352000, '2026-11-10', NULL, unixepoch()),
+  ('pay_e2a1c0d4-0000-4000-8000-000000000004', 'bud_e2a1c0d4-0000-4000-8000-000000000002', 'Balance', 2352000, '2027-11-09', NULL, unixepoch()),
   ('pay_e2a1c0d4-0000-4000-8000-000000000005', 'bud_e2a1c0d4-0000-4000-8000-000000000003', 'Deposit', 200000, NULL, unixepoch() - 12960000, unixepoch()),
   ('pay_e2a1c0d4-0000-4000-8000-000000000006', 'bud_e2a1c0d4-0000-4000-8000-000000000003', 'Balance', 420000, NULL, unixepoch() - 864000, unixepoch()),
   ('pay_e2a1c0d4-0000-4000-8000-000000000007', 'bud_e2a1c0d4-0000-4000-8000-000000000007', 'Full fee', 285000, NULL, unixepoch() - 2592000, unixepoch()),
   ('pay_e2a1c0d4-0000-4000-8000-000000000008', 'bud_e2a1c0d4-0000-4000-8000-000000000008', 'Booking fee', 30000, NULL, unixepoch() - 17280000, unixepoch()),
-  ('pay_e2a1c0d4-0000-4000-8000-000000000009', 'bud_e2a1c0d4-0000-4000-8000-000000000008', 'Balance', 60000, '2026-11-20', NULL, unixepoch()),
+  ('pay_e2a1c0d4-0000-4000-8000-000000000009', 'bud_e2a1c0d4-0000-4000-8000-000000000008', 'Balance', 60000, '2027-11-19', NULL, unixepoch()),
   ('pay_e2a1c0d4-0000-4000-8000-000000000010', 'bud_e2a1c0d4-0000-4000-8000-000000000011', 'Trial', 45000, NULL, unixepoch() - 1728000, unixepoch());
 
 -- ────────────────────────────────────────────────────────────────────────────
@@ -346,7 +347,7 @@ INSERT OR IGNORE INTO tasks (
   ),
   (
     'tsk_f7d3b1e0-0000-4000-8000-000000000006', 'wed_bootstrap', 'Send the invitations', NULL,
-    '6m', '2026-08-30', 'open', 0,
+    '6m', '2027-08-29', 'open', 0,
     unixepoch(), NULL
   ),
   (
@@ -361,7 +362,7 @@ INSERT OR IGNORE INTO tasks (
   ),
   (
     'tsk_f7d3b1e0-0000-4000-8000-000000000009', 'wed_bootstrap', 'Confirm the catering menu', 'Final head count goes with the balance payment.',
-    '3m', '2026-09-15', 'open', 0,
+    '3m', '2027-09-14', 'open', 0,
     unixepoch(), NULL
   ),
   (
@@ -371,7 +372,7 @@ INSERT OR IGNORE INTO tasks (
   ),
   (
     'tsk_f7d3b1e0-0000-4000-8000-000000000011', 'wed_bootstrap', 'Chase the households who haven''t replied', NULL,
-    '1m', '2026-10-25', 'open', 0,
+    '1m', '2027-10-24', 'open', 0,
     unixepoch(), NULL
   ),
   (
@@ -381,17 +382,17 @@ INSERT OR IGNORE INTO tasks (
   ),
   (
     'tsk_f7d3b1e0-0000-4000-8000-000000000013', 'wed_bootstrap', 'Send the run sheet to every supplier', NULL,
-    '2w', '2026-11-11', 'open', 0,
+    '2w', '2027-11-10', 'open', 0,
     unixepoch(), NULL
   ),
   (
     'tsk_f7d3b1e0-0000-4000-8000-000000000014', 'wed_bootstrap', 'Pay the outstanding balances', 'Venue, catering and the celebrant — all in Budget.',
-    '2w', '2026-11-10', 'open', 1,
+    '2w', '2027-11-09', 'open', 1,
     unixepoch(), NULL
   ),
   (
     'tsk_f7d3b1e0-0000-4000-8000-000000000015', 'wed_bootstrap', 'Final head count to the caterer', NULL,
-    'week_of', '2026-11-20', 'open', 0,
+    'week_of', '2027-11-19', 'open', 0,
     unixepoch(), NULL
   ),
   (
@@ -2824,3 +2825,37 @@ INSERT OR IGNORE INTO rsvps (
   ('c1000000-0000-4000-8000-00000000009c', 'b1000000-0000-4000-8000-0000000001cd', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', 'pescatarian', unixepoch() - 2851200, '2026-12-15', 'guest', unixepoch() - 2851200),
   ('c1000000-0000-4000-8000-00000000009d', 'b1000000-0000-4000-8000-0000000001d1', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'maybe', '', '', NULL, NULL, 'guest', unixepoch() - 1209600),
   ('c1000000-0000-4000-8000-00000000009e', 'b1000000-0000-4000-8000-0000000001d1', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1209600);
+
+-- ────────────────────────────────────────────────────────────────────────────
+-- Dates moved on from an earlier seed
+-- ────────────────────────────────────────────────────────────────────────────
+
+-- A dev database is never reset, and `OR IGNORE` skips the rows it holds, so
+-- these move the sample wedding's dates there. Each one matches the value the
+-- seed wrote before: a date a tester changed stays, and a database seeded with
+-- the dates above changes nothing.
+UPDATE weddings SET wedding_month = '2027-11', updated_at = unixepoch()
+WHERE id = 'wed_bootstrap' AND wedding_month = '2026-11';
+UPDATE weddings SET rsvp_deadline = '2027-10-24', updated_at = unixepoch()
+WHERE id = 'wed_bootstrap' AND rsvp_deadline = '2026-10-25';
+UPDATE wedding_invite_customisations SET hero_subtitle = '24 November 2027 · Sydney', updated_at = unixepoch()
+WHERE wedding_id = 'wed_bootstrap' AND hero_subtitle = '25 November 2026 · Sydney';
+UPDATE events SET start_at = '2027-10-30T10:00:00+11:00', end_at = '2027-10-30T13:00:00+11:00', updated_at = unixepoch()
+WHERE id = '9f7a2c14-1b3d-4e5f-8a01-000000000001' AND start_at = '2026-10-31T10:00:00+11:00' AND end_at = '2026-10-31T13:00:00+11:00';
+UPDATE events SET start_at = '2027-11-19T16:00:00+11:00', end_at = '2027-11-19T18:00:00+11:00', updated_at = unixepoch()
+WHERE id = '9f7a2c14-1b3d-4e5f-8a01-000000000005' AND start_at = '2026-11-20T16:00:00+11:00' AND end_at = '2026-11-20T18:00:00+11:00';
+UPDATE events SET start_at = '2027-11-21T18:00:00+11:00', end_at = '2027-11-21T23:00:00+11:00', updated_at = unixepoch()
+WHERE id = '9f7a2c14-1b3d-4e5f-8a01-000000000002' AND start_at = '2026-11-22T18:00:00+11:00' AND end_at = '2026-11-22T23:00:00+11:00';
+UPDATE events SET start_at = '2027-11-24T09:00:00+11:00', end_at = '2027-11-24T12:00:00+11:00', updated_at = unixepoch()
+WHERE id = '9f7a2c14-1b3d-4e5f-8a01-000000000003' AND start_at = '2026-11-25T09:00:00+11:00' AND end_at = '2026-11-25T12:00:00+11:00';
+UPDATE events SET start_at = '2027-11-27T18:00:00+11:00', end_at = '2027-11-27T23:00:00+11:00', updated_at = unixepoch()
+WHERE id = '9f7a2c14-1b3d-4e5f-8a01-000000000004' AND start_at = '2026-11-28T18:00:00+11:00' AND end_at = '2026-11-28T23:00:00+11:00';
+UPDATE tasks SET due_at = '2027-08-29' WHERE id = 'tsk_f7d3b1e0-0000-4000-8000-000000000006' AND due_at = '2026-08-30';
+UPDATE tasks SET due_at = '2027-09-14' WHERE id = 'tsk_f7d3b1e0-0000-4000-8000-000000000009' AND due_at = '2026-09-15';
+UPDATE tasks SET due_at = '2027-10-24' WHERE id = 'tsk_f7d3b1e0-0000-4000-8000-000000000011' AND due_at = '2026-10-25';
+UPDATE tasks SET due_at = '2027-11-10' WHERE id = 'tsk_f7d3b1e0-0000-4000-8000-000000000013' AND due_at = '2026-11-11';
+UPDATE tasks SET due_at = '2027-11-09' WHERE id = 'tsk_f7d3b1e0-0000-4000-8000-000000000014' AND due_at = '2026-11-10';
+UPDATE tasks SET due_at = '2027-11-19' WHERE id = 'tsk_f7d3b1e0-0000-4000-8000-000000000015' AND due_at = '2026-11-20';
+UPDATE payments SET due_at = '2027-10-24' WHERE id = 'pay_e2a1c0d4-0000-4000-8000-000000000002' AND due_at = '2026-10-25';
+UPDATE payments SET due_at = '2027-11-09' WHERE id = 'pay_e2a1c0d4-0000-4000-8000-000000000004' AND due_at = '2026-11-10';
+UPDATE payments SET due_at = '2027-11-19' WHERE id = 'pay_e2a1c0d4-0000-4000-8000-000000000009' AND due_at = '2026-11-20';

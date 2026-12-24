@@ -41,6 +41,7 @@ import {
 } from "../../src/services/deletion-replay";
 import { hashGuestEmail, mailboxKey } from "../../src/services/email-suppression";
 import { ddlStatements } from "../test-helpers/ddl-statements";
+import { instantOf } from "../test-helpers/instant";
 import { ownerSeat } from "../test-helpers/wedding";
 
 setDefaultTimeout(30_000);
@@ -337,8 +338,8 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
         token: `tok_${profile}`,
         osnProfileId: profile,
         osnSub: "sub",
-        expiresAt: new Date(Date.now() + DAY),
-        createdAt: SEEDED,
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() + DAY),
+        createdAt: instantOf(SEEDED),
       })),
     );
 
@@ -580,16 +581,16 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
         osnProfileId: `usr_${account}`,
         accountEmail: email,
         emailNoticeVersion: "account-email-2026-12-15",
-        linkedAt: SEEDED,
-        updatedAt: SEEDED,
+        linkedAt: instantOf(SEEDED),
+        updatedAt: instantOf(SEEDED),
       })),
     );
     await db.insert(sessions).values({
       id: "ses_seed9",
       familyId: `fam_${G_LINKED}`,
       token: "tok_ses_seed9",
-      expiresAt: new Date(Date.now() + DAY),
-      createdAt: SEEDED,
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() + DAY),
+      createdAt: instantOf(SEEDED),
     });
     await db.insert(organiserSessions).values(
       [P, BYSTANDER].map((profile) => ({
@@ -597,8 +598,8 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
         token: `tok_${profile}`,
         osnProfileId: profile,
         osnSub: "sub",
-        expiresAt: new Date(Date.now() + DAY),
-        createdAt: SEEDED,
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() + DAY),
+        createdAt: instantOf(SEEDED),
       })),
     );
 
@@ -681,7 +682,11 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
         .from(guestAccountLinks)
         .orderBy(asc(guestAccountLinks.id)),
     ).toEqual([
-      { id: `gal_${G_LINKED}`, email: null, stopped: new Date(Math.floor(at(20) / S) * S) },
+      {
+        id: `gal_${G_LINKED}`,
+        email: null,
+        stopped: Temporal.Instant.fromEpochMilliseconds(Math.floor(at(20) / S) * S),
+      },
       { id: `gal_${G_OTHER}`, email: null, stopped: null },
     ]);
     const marks = await db
@@ -756,8 +761,8 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
         weddingId: W_GUESTS,
         osnAccountId: ACC_LINKED,
         osnProfileId: "usr_linked_seed9",
-        linkedAt,
-        updatedAt: linkedAt,
+        linkedAt: instantOf(linkedAt),
+        updatedAt: instantOf(linkedAt),
       });
     }
 

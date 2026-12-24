@@ -15,6 +15,7 @@ import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/del
 import { EmailError, type EmailService } from "@shared/email";
 import { createStaticFlags } from "@shared/feature-flags";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import type { Layer } from "effect";
 
@@ -214,7 +215,7 @@ describe("saving an address: the email that follows", () => {
           emailHash: mailboxKey(hash),
           guestId: null,
           reason: "unsubscribed",
-          createdAt: new Date(0),
+          createdAt: Temporal.Instant.fromEpochMilliseconds(0),
         })
         .run();
     });

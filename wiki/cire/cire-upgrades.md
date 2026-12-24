@@ -11,7 +11,7 @@ related:
   - "[[cire-auth]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-development]]"
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-24
 ---
 
 # Self-serve upgrades — buying a plan tier
@@ -545,7 +545,8 @@ pays and polls. What a batch costs in queries is in
 It sells the tier the row's lock names ([[cire-host-portal-layout]]). The
 co-host panel mounts its own, afresh for each offer too, selling the tier the
 people limit names and returning the owner to Settings
-([[cire-entitlements#People limit]]):
+([[cire-entitlements#People limit]]). So does Guests → Questions below Gold,
+returning the owner to Guests ([[cire-rsvp-questions#The page that writes them]]):
 
 - It is a `Modal`, the platform `<dialog>` ([[native-dialog-over-kobalte]]):
   Tab stays inside, Escape and the backdrop close it, and the page behind is

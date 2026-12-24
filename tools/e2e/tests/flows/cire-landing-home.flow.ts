@@ -37,7 +37,8 @@ const HERO_STATES = [
 
 const PLAN_IDS = ["ivory", "gold", "crimson"] as const;
 
-const CRAFT_PHOTO = "A beautifully laid place setting with a handwritten name card";
+const CRAFT_PHOTO =
+  "A newlywed couple hand in hand beside a pool, releasing white balloons while their guests hold up red ones";
 
 const JOURNEY = [
   { id: "invite", label: "Invite", heading: "An invitation in your colours.", gold: false },
@@ -545,6 +546,58 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
         (await page.locator("figure", { has: photo }).locator("figcaption").textContent()) ?? ""
       ).trim(),
     );
+  });
+
+  await flow.step("fetch a craft photograph with a pixel for each one drawn", async () => {
+    for (const [width, scale, fileWidth] of [
+      [1920, 1, 480],
+      [1920, 2, 854],
+      [900, 1, 480],
+      [390, 2, 720],
+      [430, 2, 760],
+    ] as const) {
+      const at = `at ${width} px and ${scale}x`;
+      const context = await browser.newContext({
+        viewport: { width, height: 1080 },
+        deviceScaleFactor: scale,
+      });
+      const sized = await flow.newPage(context);
+      await sized.goto(HOME);
+      const photo = sized.getByRole("img", { name: CRAFT_PHOTO, exact: true });
+      await photo.scrollIntoViewIfNeeded();
+      await expect
+        .poll(() => photo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
+        .toBe(true);
+      const read = await photo.evaluate(async (img: HTMLImageElement) => {
+        const file = new Image();
+        file.src = img.currentSrc;
+        await file.decode();
+        const box = img.getBoundingClientRect();
+        const cover = Math.max(box.width / file.naturalWidth, box.height / file.naturalHeight);
+        return {
+          file: file.naturalWidth,
+          widest: Math.max(
+            ...img.srcset
+              .split(",")
+              .map((entry) => parseInt(entry.trim().split(" ")[1] ?? "0", 10)),
+          ),
+          drawn: Math.round(cover * file.naturalWidth),
+          sizes: Math.round(img.naturalWidth),
+        };
+      });
+      flow.check(
+        `${at} the photograph is drawn as wide as its sizes say, to the pixel`,
+        true,
+        Math.abs(read.drawn - read.sizes) <= 1,
+      );
+      flow.check(
+        `${at} the photograph's file has a pixel for each one drawn, or is the widest`,
+        true,
+        read.file >= read.drawn * scale || read.file === read.widest,
+      );
+      flow.check(`${at} the photograph's file is this wide`, fileWidth, read.file);
+      await context.close();
+    }
   });
 
   await flow.step("read the page with JavaScript off", async () => {
