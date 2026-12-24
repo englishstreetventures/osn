@@ -351,7 +351,9 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # cire/host is then raised by 13684 B for the Answers page (englishstreetventures/osn#1404, 2026-12-25): the lazy page
 # (9884 B), its request and sections, its Download menu, and the reply form in a chunk of its own. It adds no
 # dependency. The increase is against the threshold above; main was not built again. The threshold is the measured total.
-cire/host      static  749779   # measured 749779
+# cire/host is then raised by 20 B for @cire/ui's SegmentedTabs showing the start of a choice wider than its
+# strip (2026-12-25). The threshold is the measured total.
+cire/host      static  749799   # measured 749799
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -406,7 +408,9 @@ cire/host      static  749779   # measured 749779
 # 5d624f40c, measured 218409 B on this machine. The threshold is the measured total.
 # cire/vendor is then raised by 74 B for the dense choice of @cire/ui's SegmentedTabs (englishstreetventures/osn#1404,
 # 2026-12-25). The threshold is the measured total.
-cire/vendor    static  219101   # measured 219101
+# cire/vendor is then raised by 11 B for @cire/ui's SegmentedTabs showing the start of a choice wider than its
+# strip (2026-12-25). The threshold is the measured total.
+cire/vendor    static  219112   # measured 219112
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
