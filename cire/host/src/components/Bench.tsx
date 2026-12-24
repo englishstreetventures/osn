@@ -143,6 +143,11 @@ export function createPick(): Pick {
   };
 }
 
+/** What is open, drawn here: for a form with no row of its own to open under. */
+export function PickedHere(props: { pick: Pick }) {
+  return <Held holder={props.pick.details} />;
+}
+
 /** The box of a side column's panel. */
 export const SIDE_PANEL = `${cardClass({ padding: "md" })} gap-4`;
 

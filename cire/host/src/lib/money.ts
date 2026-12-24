@@ -129,6 +129,25 @@ export function minorToInput(minor: number, currency: string): string {
   return (minor / 10 ** exponent).toFixed(exponent);
 }
 
+/** {@link minorToInput} without cents that are all nought: "1200", and "1200.50". */
+export const moneyField = (minor: number, currency: string): string =>
+  minorToInput(minor, currency).replace(/\.0+$/, "");
+
+/** An amount as typed: its minor units, `null` for an empty field, or why it
+ *  cannot be taken. */
+export type TypedMoney = { ok: true; minor: number | null } | { ok: false; refused: string };
+
+/** Read an amount field that may be left empty. */
+export function parseMoney(text: string, currency: string): TypedMoney {
+  if (text.trim() === "") return { ok: true, minor: null };
+  const minor = parseMinor(text, currency);
+  if (minor !== null) return { ok: true, minor };
+  return {
+    ok: false,
+    refused: belowSmallestUnitError(text, currency) ?? "Enter an amount of zero or more.",
+  };
+}
+
 /**
  * Format a gift the way the host should read it: the amount **as given** first,
  * with its primary-currency equivalent underneath — and a single figure when the

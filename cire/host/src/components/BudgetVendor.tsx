@@ -3,18 +3,18 @@ import Loading from "@cire/ui/loading";
 import { Field } from "@shared/ui/ui/field";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
-import { createMemo, For, Match, Show, Switch } from "solid-js";
+import { createMemo, createSignal, flush, For, Match, Show, Switch } from "solid-js";
 
 import type { BudgetItemRow } from "../lib/budget-store";
-import { ROW_FORM_CLASS } from "../lib/form-field";
+import { createRefusals } from "../lib/refusals";
 import { categoryLabel } from "../lib/service-categories";
 import type { VendorRow } from "../lib/vendors-store";
 
 /**
- * Which vendor a budget line is with. It opens on the vendor the line has, or
- * on nobody: a match by name or category is listed first and never chosen. Save
- * sends only a choice that was made, since "No vendor" also stands for a vendor
- * this page cannot name. The view holds the choice, above rows it draws again.
+ * Which vendor a budget line is with: a choice of one, and a Save once it is
+ * not the one the line has. It never saves as the choice changes, since the
+ * arrow keys step through a closed select one vendor at a time on some systems.
+ * A match by category is listed first and never chosen.
  */
 export default function BudgetVendor(props: {
   item: BudgetItemRow;
@@ -22,19 +22,17 @@ export default function BudgetVendor(props: {
   vendors: VendorRow[] | null;
   vendorsFailed: boolean;
   linkedTo: string | null;
-  /** What has been chosen since it opened: a vendor's id, `""` for nobody. */
-  picked: string | null;
-  onPick: (vendorId: string) => void;
-  /** A write is out: nothing here can be sent. */
-  busy: boolean;
-  /** That write is this form's. */
-  saving: boolean;
-  refusal: string | null;
-  onSave: (vendorId: string | null) => void;
-  onCancel: () => void;
+  /** Answers why the choice was refused, or `null`. */
+  onSave: (vendorId: string | null) => Promise<string | null>;
 }) {
+  const [picked, setPicked] = createSignal<string | null>(null);
+  const [saving, setSaving] = createSignal(false);
+  const refusals = createRefusals<"vendor">();
+  let select: HTMLSelectElement | undefined;
+
   const held = () => props.linkedTo ?? "";
-  const chosen = () => props.picked ?? held();
+  const chosen = () => picked() ?? held();
+  const changed = () => chosen() !== held();
   const alike = createMemo(() =>
     (props.vendors ?? []).filter((v) => v.category === props.item.category),
   );
@@ -44,73 +42,89 @@ export default function BudgetVendor(props: {
   const options = (vendors: VendorRow[]) => (
     <For each={vendors}>{(vendor) => <option value={vendor.id}>{vendor.name}</option>}</For>
   );
-  const submit = (e: Event) => {
-    e.preventDefault();
-    if (props.busy) return;
-    if (chosen() === held()) return props.onCancel();
-    props.onSave(chosen() || null);
+
+  const settle = () => {
+    setPicked(null);
+    refusals.say("vendor", null);
+    flush();
+    if (document.activeElement === document.body) select?.focus({ preventScroll: true });
   };
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    if (saving() || !changed()) return;
+    setSaving(true);
+    const refused = await props.onSave(chosen() || null);
+    setSaving(false);
+    if (refused === null) settle();
+    else refusals.say("vendor", refused);
+  };
+
   return (
-    <form onSubmit={submit} aria-label={`Vendor for ${props.item.name}`} class={ROW_FORM_CLASS}>
+    <form
+      onSubmit={submit}
+      aria-label={`Vendor for ${props.item.name}`}
+      class="flex flex-col items-start gap-2"
+    >
       <Show
         when={props.vendors?.length}
         fallback={
           <Switch fallback={<Loading label="Loading your vendors…" />}>
             <Match when={props.vendors !== null}>
-              <p class="text-text-muted text-ui-sm w-full">
-                No vendors yet. Add them in Vendors, then link this line.
+              <p class="text-text-muted text-ui-sm">
+                No vendors yet. Add them in Vendors, then say here who this is with.
               </p>
             </Match>
             <Match when={props.vendorsFailed}>
-              <Notice size="inline" tone="danger" alert class="w-full">
+              <Notice size="inline" tone="danger" alert>
                 Couldn't load your vendors. Refresh to try again.
               </Notice>
             </Match>
           </Switch>
         }
       >
-        <Field label="Vendor" class="w-56">
-          {(field) => (
-            <Select
-              {...field}
-              size="form-compact"
-              class="grid-cols-1"
-              value={chosen()}
-              onChange={(e) => props.onPick(e.currentTarget.value)}
+        <div class="flex w-full items-end gap-2">
+          <Field label="Vendor" class="min-w-0 flex-1">
+            {(field) => (
+              <Select
+                {...field}
+                ref={(el) => (select = el)}
+                size="form"
+                class="w-full grid-cols-1"
+                value={chosen()}
+                onChange={(e) => setPicked(e.currentTarget.value)}
+              >
+                <option value="">No vendor</option>
+                <Show when={alike().length > 0}>
+                  <optgroup label={categoryLabel(props.item.category)}>{options(alike())}</optgroup>
+                </Show>
+                <Show when={other().length > 0}>
+                  <optgroup label="Other categories">{options(other())}</optgroup>
+                </Show>
+              </Select>
+            )}
+          </Field>
+          <Show when={changed()}>
+            <Button
+              type="submit"
+              variant="primary"
+              size="form"
+              aria-disabled={saving() ? "true" : undefined}
             >
-              <option value="">No vendor</option>
-              <Show when={alike().length > 0}>
-                <optgroup label={categoryLabel(props.item.category)}>{options(alike())}</optgroup>
-              </Show>
-              <Show when={other().length > 0}>
-                <optgroup label="Other categories">{options(other())}</optgroup>
-              </Show>
-            </Select>
-          )}
-        </Field>
+              {saving() ? "Saving…" : "Save"}
+            </Button>
+            <Button type="button" variant="quiet" size="form" onClick={settle}>
+              Cancel
+            </Button>
+          </Show>
+        </div>
       </Show>
-      <Show when={props.refusal}>
+      <Show when={refusals.at("vendor")[0]}>
         {(refusal) => (
-          <Notice size="inline" tone="danger" alert class="w-full">
+          <Notice size="inline" tone="danger" alert>
             {refusal()}
           </Notice>
         )}
       </Show>
-      <div class="flex w-full items-center gap-2">
-        <Show when={props.vendors?.length}>
-          <Button
-            type="submit"
-            variant="primary"
-            size="sm"
-            aria-disabled={props.busy ? "true" : undefined}
-          >
-            {props.saving ? "Saving…" : "Save"}
-          </Button>
-        </Show>
-        <Button type="button" variant="quiet" size="sm" onClick={() => props.onCancel()}>
-          Cancel
-        </Button>
-      </div>
     </form>
   );
 }
