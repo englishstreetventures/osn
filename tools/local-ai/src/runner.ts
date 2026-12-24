@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,7 +38,16 @@ const SDK_ENVIRONMENT = {
 
 const MIGRATIONS = join(REPO_ROOT, "musubi/ai/migrations");
 
+/** The header that carries the boot's secret to the Worker in front of the two classes. */
+export const SECRET_HEADER = "x-local-ai-secret";
+
 const CALLER = `
+const trusted = (request, env) => {
+  const [given, held] = [request.headers.get("${SECRET_HEADER}") ?? "", env.SECRET].map((text) =>
+    new TextEncoder().encode(text),
+  );
+  return given.byteLength === held.byteLength && crypto.subtle.timingSafeEqual(given, held);
+};
 const outcomeOf = async (env, { binding, method, args }) => {
   try {
     return { answer: await env[binding][method](...args) };
@@ -51,6 +61,7 @@ const leaving = async (env, id) => {
 };
 export default {
   async fetch(request, env) {
+    if (!trusted(request, env)) return new Response("forbidden", { status: 403 });
     const call = await request.json();
     const outcome = outcomeOf(env, call);
     return Response.json(
@@ -107,6 +118,8 @@ export interface LocalAi {
   readonly provider: StandIn;
   /** The migration files this start applied. */
   readonly applied: readonly string[];
+  /** Where Miniflare listens, which answers 403 to anyone but this. A restart moves it. */
+  readonly origin: string;
   /** The status the Worker's own `fetch`, its default export, answers a request for `path`. */
   fetchStatus(path: string): Promise<number>;
   /** The Worker's database. A restart replaces the handle, so read it from here each time. */
@@ -151,7 +164,9 @@ const bindingsOf = (variables: AiVariables) => ({
  * when its client is not told otherwise, so a client that leaves out `baseURL`
  * calls an address the stand-in refuses, and one that leaves out `logLevel`
  * prints what it sends. The SDK adds the custom header whatever its client is
- * told. The database is new, and `stop` removes it, and so does a start that
+ * told. Any program on this machine can reach the port Miniflare listens on, so
+ * the caller Worker answers 403 to a request without the secret drawn at each
+ * start. The database is new, and `stop` removes it, and so does a start that
  * fails; with a `stateDir` it is kept there, and a start applies only the
  * migrations it has not had.
  */
@@ -165,6 +180,7 @@ export async function startLocalAi(
   const state = stateDir ?? mkdtempSync(join(tmpdir(), "local-ai-"));
   mkdirSync(state, { recursive: true });
   const departures = new Map<string, Promise<void>>();
+  const secret = randomBytes(32).toString("hex");
   let current: AiVariables = variables;
   let output = "";
   const written =
@@ -173,7 +189,7 @@ export async function startLocalAi(
       output += text;
     });
 
-  const boot = async (): Promise<{ miniflare: Miniflare; db: D1Handle }> => {
+  const boot = async (): Promise<{ miniflare: Miniflare; origin: string; db: D1Handle }> => {
     const miniflare = new Miniflare({
       cf: false,
       d1Persist: join(state, "d1"),
@@ -188,6 +204,7 @@ export async function startLocalAi(
           modules: true,
           script: CALLER,
           compatibilityDate: compatibility.date,
+          bindings: { SECRET: secret },
           serviceBindings: {
             CIRE: { name: "ai", entrypoint: "CireAi" },
             ACCOUNT: { name: "ai", entrypoint: "AiAccount" },
@@ -218,8 +235,8 @@ export async function startLocalAi(
       ],
     });
     try {
-      await miniflare.ready;
-      return { miniflare, db: await miniflare.getD1Database("DB", "ai") };
+      const { origin } = await miniflare.ready;
+      return { miniflare, origin, db: await miniflare.getD1Database("DB", "ai") };
     } catch (error) {
       await miniflare.dispose();
       throw error;
@@ -251,6 +268,7 @@ export async function startLocalAi(
       try {
         const response = await live().miniflare.dispatchFetch("http://localhost/", {
           method: "POST",
+          headers: { [SECRET_HEADER]: secret },
           body: JSON.stringify({ binding, method, args, leaveId }),
         });
         return (await response.json()) as Outcome<unknown>;
@@ -296,6 +314,9 @@ export async function startLocalAi(
     async fetchStatus(path) {
       const worker = await live().miniflare.getWorker("ai");
       return (await worker.fetch(new URL(path, "http://localhost").href)).status;
+    },
+    get origin() {
+      return live().origin;
     },
     get db() {
       return live().db;
