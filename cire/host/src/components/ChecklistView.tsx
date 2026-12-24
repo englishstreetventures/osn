@@ -227,11 +227,9 @@ export default function ChecklistView(props: ChecklistViewProps) {
     { defer: true },
   );
 
-  const patchTasks = (fn: (rows: TaskRow[]) => TaskRow[]): boolean => {
+  const patchTasks = (fn: (rows: TaskRow[]) => TaskRow[]) => {
     const cur = peekCachedTasks(weddingId);
-    if (!cur) return false;
-    setCachedTasks(weddingId, fn(cur));
-    return true;
+    if (cur) setCachedTasks(weddingId, fn(cur));
   };
   const patchRow = (taskId: string, patch: Partial<TaskRow>) =>
     patchTasks((rows) => rows.map((t) => (t.id === taskId ? Object.assign({}, t, patch) : t)));
@@ -461,10 +459,9 @@ export default function ChecklistView(props: ChecklistViewProps) {
       if (!res.ok) throw new Error(`create ${res.status}`);
       const added = readTaskRow(((await res.json()) as { task: TaskWire }).task);
       arrive(taskKey(added.id));
-      const landed = patchTasks((rows) => [...rows.filter((t) => t.id !== added.id), added]);
+      patchTasks((rows) => [...rows.filter((t) => t.id !== added.id), added]);
       if (holder !== null) holderWrites.toggle(added.id, holder);
       done();
-      if (!landed) void reload();
       haptic("commit");
       if (untrack(pick.id) === NEW_TASK) {
         unfoldRoundTask(added.id);

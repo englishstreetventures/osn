@@ -1,5 +1,5 @@
 import { resetToasts, toasts } from "@shared/toast";
-import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -176,9 +176,60 @@ describe("a change that is not saved", () => {
     await waitFor(() => expect(redirectToLogin).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
+
+  it("goes to sign in from an add too", async () => {
+    await open();
+    refuse(401);
+    fireEvent.click(screen.getByRole("button", { name: "Add task", expanded: false }));
+    const form = screen.getByRole("form", { name: "Add a task" });
+    fireEvent.input(within(form).getByLabelText("Task"), { target: { value: "Hire the marquee" } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(redirectToLogin).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });
 
 describe("two writes at once", () => {
+  const hold = () => {
+    const waiting: ((answer?: Response) => void)[] = [];
+    server.answer(({ method }) =>
+      method === "GET"
+        ? undefined
+        : (new Promise((resolve) => waiting.push(resolve as () => void)) as never),
+    );
+    return waiting;
+  };
+
+  it("sends a tick after a time still being saved, whose answer does not undo it", async () => {
+    await open({ runAt: "2098-06-20T14:30:00+10:00", runTimezone: "Australia/Sydney" });
+    const waiting = hold();
+    fireEvent.click(screen.getByRole("button", { name: /time for Book the venue/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Clear time" }));
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    fireEvent.click(tick("Book the venue"));
+    await new Promise((done) => setTimeout(done, 0));
+    expect(patches()).toEqual([{ runTime: null }]);
+    waiting[0]!();
+    await waitFor(() => expect(patches()).toEqual([{ runTime: null }, { status: "done" }]));
+    expect(tick("Book the venue")).toBeChecked();
+    waiting[1]!();
+  });
+
+  it("keeps the later of two titles on the row when the first is refused", async () => {
+    await open();
+    const waiting = hold();
+    write("Task", "Book the boathouse");
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    write("Task", "Book the barn");
+    expect(row("Book the barn")).toBeInTheDocument();
+    waiting[0]!(new Response("{}", { status: 500 }));
+    await waitFor(() => expect(waiting).toHaveLength(2));
+    expect(row("Book the barn")).toBeInTheDocument();
+    waiting[1]!();
+    await waitFor(() => expect(server.state.tasks[0]!.title).toBe("Book the barn"));
+    expect(row("Book the barn")).toBeInTheDocument();
+  });
+
   it("sends a tick made while a title is being saved after it, and keeps it on screen", async () => {
     await open();
     const waiting: (() => void)[] = [];

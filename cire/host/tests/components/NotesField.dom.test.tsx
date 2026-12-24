@@ -376,7 +376,10 @@ describe("leaving the field", () => {
   });
 
   it("keeps words that were refused, there on the next opening", async () => {
-    api({ patch: () => new Response(null, { status: 500 }), tasks: () => json({}, 500) });
+    api({
+      patch: () => new Response(null, { status: 500 }),
+      tasks: () => json({ tasks: [row({ notes: "Call first" })], viewerHostId: "whost_ana" }),
+    });
     checklist({ notes: "Call first" });
     const field = await open();
     caretToEnd(field);
@@ -386,6 +389,15 @@ describe("leaving the field", () => {
       "Couldn't save those changes. Try again.",
     );
     expect(field.value).toBe("Call first thing");
+    fireEvent.click(rowButton());
+    expect(screen.queryByRole("textbox", { name: "Notes" })).toBeNull();
+    const again = await open();
+    expect(again.value).toBe("Call first thing");
+    api();
+    leave(again);
+    await waitFor(() =>
+      expect(sent()).toEqual([{ notes: "Call first thing" }, { notes: "Call first thing" }]),
+    );
   });
 
   it("closes the list alone on an Escape while it is open", async () => {
