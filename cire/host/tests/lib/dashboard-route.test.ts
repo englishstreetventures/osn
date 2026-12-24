@@ -378,12 +378,12 @@ describe("a dot-segment wedding id", () => {
 });
 
 describe("the RSVP page's event", () => {
-  const rsvps = (rsvpEvent?: string): DashboardRoute => ({
+  const rsvps = (pageEvent?: string): DashboardRoute => ({
     view: "weddings",
     weddingId: "wed_1",
     module: "guests",
     sub: "rsvps",
-    ...(rsvpEvent === undefined ? {} : { rsvpEvent }),
+    ...(pageEvent === undefined ? {} : { pageEvent }),
   });
 
   it("parses the event from #/w/<id>/guests/rsvps/<event>", () => {
@@ -424,7 +424,7 @@ describe("the RSVP page's event", () => {
         weddingId: "wed_1",
         module: "guests",
         sub: "list",
-        rsvpEvent: "evt_2",
+        pageEvent: "evt_2",
       }),
     ).toBe("#/w/wed_1/guests");
   });

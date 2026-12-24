@@ -95,8 +95,8 @@ export interface PageOptions {
   sub: string;
   canEdit?: boolean;
   canManage?: boolean;
-  rsvpEvent?: string;
-  onRsvpEvent?: (eventId: string) => void;
+  pageEvent?: string;
+  onPageEvent?: (eventId: string) => void;
 }
 
 const WEDDING: WeddingSummary = {
@@ -133,7 +133,7 @@ export interface OrganiserPage {
 export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
   const [module, setModule] = createSignal<Module>(opts.module);
   const [sub, setSub] = createSignal(opts.sub);
-  const [rsvpEvent, setRsvpEvent] = createSignal(opts.rsvpEvent);
+  const [pageEvent, setPageEvent] = createSignal(opts.pageEvent);
   const wedding: WeddingSummary =
     opts.canManage === false ? { ...WEDDING, role: "editor" } : WEDDING;
   const result = render(() => (
@@ -166,10 +166,10 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
               setSub(nextSub ?? "");
             }}
             onSub={setSub}
-            rsvpEvent={rsvpEvent()}
-            onRsvpEvent={(id) => {
-              setRsvpEvent(id);
-              opts.onRsvpEvent?.(id);
+            pageEvent={pageEvent()}
+            onPageEvent={(id) => {
+              setPageEvent(id);
+              opts.onPageEvent?.(id);
             }}
             tier="crimson"
             entitlements={[]}

@@ -130,7 +130,7 @@ const read = (questions: readonly AskedQuestion[], answers: readonly HeldAnswer[
 async function open(width: number, height: number, reply: ReplyRead) {
   await page.viewport(width, height);
   routeFetch(authFetch, { rsvps: LIST, reply });
-  renderOrganiserPage({ module: "guests", sub: "rsvps", rsvpEvent: "evt_1" });
+  renderOrganiserPage({ module: "guests", sub: "rsvps", pageEvent: "evt_1" });
   (await screen.findByRole("button", { name: `Edit reply for ${NAME}` })).click();
   const form = (await screen.findByLabelText("Status")).closest("form")!;
   await within(form).findAllByRole("radiogroup");

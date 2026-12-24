@@ -433,8 +433,8 @@ function renderShell(opts: {
   refuseModule?: boolean;
   role?: WeddingRole;
   onLeftWedding?: () => void;
-  rsvpEvent?: string;
-  onRsvpEvent?: (eventId: string) => void;
+  pageEvent?: string;
+  onPageEvent?: (eventId: string) => void;
 }) {
   const [module, setModule] = createSignal<Module>(opts.module ?? "overview");
   const [sub, setSub] = createSignal(opts.sub ?? "index");
@@ -474,8 +474,8 @@ function renderShell(opts: {
       entitlements={opts.entitlements ?? []}
       guestCap={opts.guestCap ?? 100}
       onLeftWedding={opts.onLeftWedding}
-      rsvpEvent={opts.rsvpEvent}
-      onRsvpEvent={opts.onRsvpEvent}
+      pageEvent={opts.pageEvent}
+      onPageEvent={opts.onPageEvent}
     />
   ));
   return {
@@ -1244,11 +1244,11 @@ describe("ModuleShell", () => {
     });
 
     it("hands the RSVP view the event from the address, and reports the one picked", () => {
-      const onRsvpEvent = vi.fn();
-      renderShell({ module: "guests", sub: "rsvps", rsvpEvent: "evt_2", onRsvpEvent });
+      const onPageEvent = vi.fn();
+      renderShell({ module: "guests", sub: "rsvps", pageEvent: "evt_2", onPageEvent });
       expect(screen.getByTestId("rsvps").dataset.event).toBe("evt_2");
       fireEvent.click(screen.getByRole("button", { name: "rsvp-pick-event" }));
-      expect(onRsvpEvent).toHaveBeenCalledWith("evt_9");
+      expect(onPageEvent).toHaveBeenCalledWith("evt_9");
     });
   });
 

@@ -85,7 +85,7 @@ function open(questions: readonly RsvpQuestion[], answer?: (path: string) => unk
         : new Response(JSON.stringify(answer(url)), { status: 200 }),
     );
   }
-  renderOrganiserPage({ module: "guests", sub: "questions", rsvpEvent: "evt_1" });
+  renderOrganiserPage({ module: "guests", sub: "questions", pageEvent: "evt_1" });
 }
 
 const editButton = () => screen.findByRole("button", { name: /^Edit “Q0/ });

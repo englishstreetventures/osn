@@ -170,9 +170,9 @@ interface ModuleShellProps {
   onSub: (sub: string) => void;
   /** The event the RSVPs or Questions page shows, from the hash. Absent: the
    *  first event. */
-  rsvpEvent?: string;
+  pageEvent?: string;
   /** Report either page's event switch up so the parent updates the hash. */
-  onRsvpEvent?: (eventId: string) => void;
+  onPageEvent?: (eventId: string) => void;
   onWeddingUpdated?: (patch: { displayName: string; slug: string }) => void;
   /** An owner deleted the wedding from Settings (restorable until the ISO date). */
   onWeddingDeleted?: (restoreUntil: string) => void;
@@ -816,8 +816,8 @@ export default function ModuleShell(props: ModuleShellProps) {
                       canEdit={props.canEdit}
                       canManage={props.canManage}
                       weddingSlug={props.weddingSlug}
-                      event={props.rsvpEvent}
-                      onEvent={props.onRsvpEvent}
+                      event={props.pageEvent}
+                      onEvent={props.onPageEvent}
                     />
                   </Show>
                   <Show when={active() === "questions"}>
@@ -827,8 +827,8 @@ export default function ModuleShell(props: ModuleShellProps) {
                         tier={props.tier}
                         canEdit={props.canEdit}
                         canManage={props.canManage}
-                        event={props.rsvpEvent}
-                        onEvent={props.onRsvpEvent}
+                        event={props.pageEvent}
+                        onEvent={props.onPageEvent}
                       />
                     </Loading>
                   </Show>

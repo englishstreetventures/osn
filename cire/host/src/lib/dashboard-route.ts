@@ -82,7 +82,7 @@ export type DashboardRoute =
       sub: string;
       /** The event the RSVPs or the Questions page shows. Read and written only
        *  on those two; absent, the page shows its first event. */
-      rsvpEvent?: string;
+      pageEvent?: string;
     }
   | { view: "security"; weddingId: null; module: Module; sub: string }
   | {
@@ -200,14 +200,14 @@ export function parseRoute(hash: string): DashboardRoute {
     const rawModule = parts[2];
     const module = rawModule && isModule(rawModule) ? rawModule : DEFAULT_MODULE;
     const route = weddingRoute(weddingId, module, parts[3]);
-    const rsvpEvent = parts[4];
+    const pageEvent = parts[4];
     if (
       route.weddingId !== null &&
       isEventPage(route.module, route.sub) &&
-      rsvpEvent &&
-      !isDotSegment(rsvpEvent)
+      pageEvent &&
+      !isDotSegment(pageEvent)
     ) {
-      return { ...route, rsvpEvent };
+      return { ...route, pageEvent };
     }
     return route;
   }
@@ -238,8 +238,8 @@ export function serializeRoute(route: DashboardRoute): string {
   if (route.module === DEFAULT_MODULE && onDefaultSub) return `#/w/${id}`;
   if (onDefaultSub) return `#/w/${id}/${route.module}`;
   const page = `#/w/${id}/${route.module}/${route.sub}`;
-  if (route.rsvpEvent !== undefined && isEventPage(route.module, route.sub)) {
-    return `${page}/${encodeURIComponent(route.rsvpEvent)}`;
+  if (route.pageEvent !== undefined && isEventPage(route.module, route.sub)) {
+    return `${page}/${encodeURIComponent(route.pageEvent)}`;
   }
   return page;
 }
