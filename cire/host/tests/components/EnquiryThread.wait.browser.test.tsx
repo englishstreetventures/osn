@@ -38,7 +38,7 @@ const enquiry: EnquiryListItem = {
   weddingId: W,
   directoryVendorId: "dv_1",
   vendorId: "ven_1",
-  zapChatId: null,
+  zapChatId: "chat_1",
   routing: "thread",
   emailCarriesAddress: false,
   emailed: false,
