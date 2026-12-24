@@ -79,7 +79,7 @@ import ChangePreview, {
   type ApplyChangeBody,
   type ChangeChoice,
   type ChangePlan,
-  type ClearedHalves,
+  type RemovalCounts,
 } from "./ChangePreview";
 import { Minus, Plus } from "./icons";
 import SectionIntro from "./SectionIntro";
@@ -125,7 +125,8 @@ interface PreviewResponse {
   plan: ChangePlan;
   warnings: string[];
   baseRevision: string;
-  clears: ClearedHalves | null;
+  clears: RemovalCounts | null;
+  invitationRemoves?: number;
   emailAttestations?: number;
 }
 
@@ -906,6 +907,7 @@ export default function GuestsEditor(props: {
                 plan={p().plan}
                 warnings={p().warnings}
                 clears={p().clears}
+                invitationRemoves={p().invitationRemoves}
                 emailAttestations={p().emailAttestations ?? 0}
                 busy={busy()}
                 confirmLabel="Confirm & save"

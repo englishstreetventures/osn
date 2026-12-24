@@ -117,10 +117,10 @@ function malformedDetail(body: ImportErrorBody): string {
       return `A quoted cell in ${sheet} is never closed — there's an odd number of " marks in the file, so everything after it reads as one giant cell. This normally comes from a stray quote inside an address or a dress-code note. Re-saving the file from your spreadsheet app (rather than editing it as text) will fix the quoting for you.`;
     case "empty events sheet":
     case "empty guests sheet":
-      return "That file is empty. Check you picked the right file — it needs at least the header row.";
+      return "That file is empty. Check you picked the right file — it needs a header row and at least one row under it.";
     case "no rows in events sheet":
     case "no rows in guests sheet":
-      return "That file has no rows, only a header. Check you picked the right file.";
+      return "That file has no rows under its header. Check you picked the right file.";
 
     case "Event Name is required":
     case "Start is required":

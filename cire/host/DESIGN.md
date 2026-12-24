@@ -4001,6 +4001,15 @@ stays open while the pointer moves onto the panel and rests there. A touch, a pr
 its leaving the page closes it. A list of 300 households, four icons each,
 mounts no tooltip machinery until someone hovers.
 
+### A table of counts
+
+The diff counts in a change's preview (`PlanCounts`) are four short columns, and
+Delete, the last, is the one the preview is for. The table never scrolls
+sideways to show it: in a box under 26rem each record type is a line of its own
+instead ("guests: 1 added, 0 changed, 5 deleted"), its name in `--text` and the
+counts in `--text-muted`. The box is measured, not the panel, since the editors
+draw the preview in a dialog, and one variant is drawn at a time.
+
 ### A table that scrolls with the page
 
 A long table whose head row must stay on screen — the RSVP table, each

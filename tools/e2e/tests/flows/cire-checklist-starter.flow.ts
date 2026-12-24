@@ -1232,7 +1232,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       .click();
     await expect(page.getByText("No events yet", { exact: true })).toBeVisible();
     await previewSchedule();
-    const warned = await review.getByText(/^This removes every event \(1\)/).isVisible();
+    const warned = await review.getByText(/^This deletes every event \(1\)/).isVisible();
     return { asked, warned, ...(await applySchedule()) };
   });
   flow.check(

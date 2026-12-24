@@ -4,7 +4,7 @@ import Eyebrow from "@cire/ui/eyebrow";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Notice } from "@shared/ui/ui/notice";
 import { Table, Td, Th } from "@shared/ui/ui/table";
-import { createSignal, createUniqueId, For, Show } from "solid-js";
+import { createSignal, createUniqueId, For, onSettled, Show } from "solid-js";
 
 import EmailAttestationCheck from "./EmailAttestationCheck";
 
@@ -54,7 +54,7 @@ export interface ChangeChoice {
 export interface ApplyChangeBody {
   changeId: string;
   /** The counts the preview showed, for a change that has some to confirm. */
-  confirmClears?: ClearedHalves;
+  confirmClears?: RemovalCounts;
   /** The linked tasks to remove with their events; absent keeps them all. */
   removeLinkedTasks?: string[];
   /** The organiser attestation's version, for a change that sets guest
@@ -64,19 +64,23 @@ export interface ApplyChangeBody {
 
 /** The removals an apply must confirm (`clears` on the `changes/preview`
  *  response). For an editor save, the rows it removes from each list it leaves
- *  EMPTY, 0 for a list it keeps. For a spreadsheet, the households it deletes,
- *  and 0 events. */
-export interface ClearedHalves {
+ *  EMPTY, 0 for a list it keeps. For a spreadsheet, every event and household it
+ *  deletes. */
+export interface RemovalCounts {
   events: number;
   households: number;
 }
 
 interface ChangePreviewProps {
   plan: ChangePlan;
+  /** The invitations that go with the events, households and guests the change
+   *  deletes (`invitationRemoves` on the `changes/preview` response). Absent
+   *  from an older API, and read as 0. */
+  invitationRemoves?: number;
   /** Set when the change removes every event or every household. Rendered as
    *  its own warning, above the counts, because a whole list going is not the
    *  kind of thing a diff table row says loudly enough. */
-  clears?: ClearedHalves | null;
+  clears?: RemovalCounts | null;
   /** Impact warnings (RSVP loss on delete/un-invite, claim-code loss on
    *  household delete). Confirm-gated — surfaced but non-blocking. */
   warnings: string[];
@@ -96,12 +100,29 @@ interface ChangePreviewProps {
   confirmLabel?: string;
 }
 
+const COUNTS_TABLE_MIN_PX = 26 * 16;
+
 /**
- * The diff-counts table. Each record type shows its create / update / remove
- * counts; a household "update" is an id-matched rename, and invitations have no
- * update concept so that cell reads 0.
+ * The diff counts. Each record type shows its create / update / delete counts;
+ * a household "update" is an id-matched rename, and invitations have no update
+ * concept so that count reads 0. `invitationRemoves` joins the invitations the
+ * plan itself deletes. A table, or one line for each record type where the box
+ * it is drawn in is narrower than the table's four columns.
  */
-export function PlanCounts(props: { plan: ChangePlan }) {
+export function PlanCounts(props: { plan: ChangePlan; invitationRemoves?: number }) {
+  let box: HTMLDivElement | undefined;
+  const [narrow, setNarrow] = createSignal(false);
+  onSettled(() => {
+    if (!box) return;
+    const measure = (width: number) => setNarrow(width > 0 && width < COUNTS_TABLE_MIN_PX);
+    measure(box.clientWidth);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) measure(entry.contentRect.width);
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  });
   const rows = (): { label: string; create: number; update: number; remove: number }[] => [
     {
       label: "events",
@@ -125,41 +146,59 @@ export function PlanCounts(props: { plan: ChangePlan }) {
       label: "invitations",
       create: props.plan.eventLinkCreates.length,
       update: 0,
-      remove: props.plan.eventLinkRemoves.length,
+      remove: props.plan.eventLinkRemoves.length + (props.invitationRemoves ?? 0),
     },
   ];
 
   return (
-    <Table label="Diff counts">
-      <thead>
-        <tr>
-          <Th>
-            <span class="sr-only">Record type</span>
-          </Th>
-          <Th align="end">Create</Th>
-          <Th align="end">Update</Th>
-          <Th align="end">Remove</Th>
-        </tr>
-      </thead>
-      <tbody>
-        <For each={rows()}>
-          {(r) => (
-            <tr>
-              <Td>{r.label}</Td>
-              <Td numeric tone="muted">
-                {r.create}
-              </Td>
-              <Td numeric tone="muted">
-                {r.update}
-              </Td>
-              <Td numeric tone="muted">
-                {r.remove}
-              </Td>
-            </tr>
-          )}
-        </For>
-      </tbody>
-    </Table>
+    <div ref={box}>
+      <Show
+        when={narrow()}
+        fallback={
+          <Table label="Diff counts">
+            <thead>
+              <tr>
+                <Th>
+                  <span class="sr-only">Record type</span>
+                </Th>
+                <Th align="end">Create</Th>
+                <Th align="end">Update</Th>
+                <Th align="end">Delete</Th>
+              </tr>
+            </thead>
+            <tbody>
+              <For each={rows()}>
+                {(r) => (
+                  <tr>
+                    <Td>{r.label}</Td>
+                    <Td numeric tone="muted">
+                      {r.create}
+                    </Td>
+                    <Td numeric tone="muted">
+                      {r.update}
+                    </Td>
+                    <Td numeric tone="muted">
+                      {r.remove}
+                    </Td>
+                  </tr>
+                )}
+              </For>
+            </tbody>
+          </Table>
+        }
+      >
+        <ul aria-label="Diff counts" class="text-ui-base flex flex-col gap-1.5">
+          <For each={rows()}>
+            {(r) => (
+              <li class="text-text-muted">
+                <span class="text-text">{r.label}</span>: {r.create} added, {r.update} changed,{" "}
+                {r.remove} deleted
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+    </div>
   );
 }
 
@@ -174,7 +213,7 @@ function removedEventName(plan: ChangePlan, eventId: string): string {
       if (typeof name === "string") return name;
     }
   }
-  return "a removed event";
+  return "a deleted event";
 }
 
 /**
@@ -200,8 +239,8 @@ export function LinkedTasksChoice(props: {
       <div class="flex flex-col gap-2">
         <p>
           {count() === 1
-            ? "This checklist task is linked to an event this change removes:"
-            : `These ${count()} checklist tasks are linked to an event this change removes:`}
+            ? "This checklist task is linked to an event this change deletes:"
+            : `These ${count()} checklist tasks are linked to an event this change deletes:`}
         </p>
         <ul class="list-disc space-y-0.5 pl-5">
           <For each={props.tasks}>
@@ -231,10 +270,12 @@ export function LinkedTasksChoice(props: {
 
 /**
  * The events and households a spreadsheet deletes, and the one tick its import
- * waits for. Controlled, and never ticked for the organiser.
+ * waits for. Controlled, and never ticked for the organiser. It is drawn in
+ * answer to Preview, so the sentences are announced; the box stands outside
+ * them.
  */
 export function DeletionCheck(props: {
-  clears: ClearedHalves;
+  clears: RemovalCounts;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
@@ -251,33 +292,43 @@ export function DeletionCheck(props: {
       .filter((part) => part !== null)
       .join(" and ");
   return (
-    <Notice tone="warn">
-      <div class="flex flex-col gap-2">
-        <Show when={events() > 0}>
-          <p>{`This deletes ${count(events(), "event")}, with ${its(events())} invitations and RSVPs.`}</p>
-        </Show>
-        <Show when={households() > 0}>
-          <p>
-            {`This deletes ${count(households(), "household")}, with ${its(households())} guests, RSVPs and invite codes.`}
-          </p>
-        </Show>
-        <Checkbox
-          box="native"
-          size="sm"
-          checked={props.checked}
-          onChange={props.onChange}
-          disabled={props.disabled}
-          label={`Delete ${deleted()}`}
-        />
-      </div>
+    <Notice
+      tone="warn"
+      alert
+      action={
+        <div class="mt-2">
+          <Checkbox
+            box="native"
+            size="sm"
+            touch
+            checked={props.checked}
+            onChange={props.onChange}
+            disabled={props.disabled}
+            label={`Delete ${deleted()}`}
+          />
+        </div>
+      }
+    >
+      <Show when={events() > 0}>
+        <span class="block">
+          This deletes {count(events(), "event")}, with {its(events())} invitations and RSVPs.
+        </span>
+      </Show>
+      <Show when={households() > 0}>
+        <span class={["block", { "mt-2": events() > 0 }]}>
+          This deletes {count(households(), "household")}, with {its(households())} guests, RSVPs
+          and invite codes.
+        </span>
+      </Show>
     </Notice>
   );
 }
 
 /**
  * The shared preview block: the diff-counts table, the confirm-gated impact
- * warnings, and Confirm / Cancel actions. Both ImportPanel and the guests editor
- * render this so the two save flows are visually identical.
+ * warnings, and Confirm / Cancel actions. The events editor and the guests
+ * editor render it. ImportPanel draws its own block from the same parts, with
+ * the tick a spreadsheet's deletions need.
  */
 export default function ChangePreview(props: ChangePreviewProps) {
   const clearsId = createUniqueId();
@@ -307,17 +358,17 @@ export default function ChangePreview(props: ChangePreviewProps) {
           <Notice tone="warn" id={clearsId}>
             <Show when={clears().households > 0}>
               <p>
-                This removes every household ({clears().households}), with their guests, RSVPs and
+                This deletes every household ({clears().households}), with their guests, RSVPs and
                 invite codes.
               </p>
             </Show>
             <Show when={clears().events > 0}>
-              <p>This removes every event ({clears().events}), with their invitations and RSVPs.</p>
+              <p>This deletes every event ({clears().events}), with their invitations and RSVPs.</p>
             </Show>
           </Notice>
         )}
       </Show>
-      <PlanCounts plan={props.plan} />
+      <PlanCounts plan={props.plan} invitationRemoves={props.invitationRemoves} />
 
       <Show when={linked().length > 0}>
         <LinkedTasksChoice
@@ -330,12 +381,14 @@ export default function ChangePreview(props: ChangePreviewProps) {
       </Show>
 
       <Show when={props.warnings.length > 0}>
-        <div class="border-gold/30 bg-gold/6 flex flex-col gap-1.5 rounded-sm border p-3">
-          <Eyebrow>Before you apply</Eyebrow>
-          <ul class="text-text-muted text-ui-sm list-disc space-y-1 pl-5">
-            <For each={props.warnings}>{(w) => <li>{w}</li>}</For>
-          </ul>
-        </div>
+        <Notice tone="accent" size="sm">
+          <div class="flex flex-col gap-1.5">
+            <Eyebrow>Before you apply</Eyebrow>
+            <ul class="text-text-muted list-disc space-y-1 pl-5">
+              <For each={props.warnings}>{(w) => <li>{w}</li>}</For>
+            </ul>
+          </div>
+        </Notice>
       </Show>
 
       <Show when={needsAttestation()}>

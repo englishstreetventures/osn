@@ -8,7 +8,7 @@ import { useAuth } from "@shared/rp-auth/solid";
 import { Field } from "@shared/ui/ui/field";
 import { Notice } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, Show, For, onSettled } from "solid-js";
+import { createEffect, createSignal, createUniqueId, Show, For, onSettled } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { isChangeInProgress, isHeadMoved } from "../lib/change-revision";
@@ -34,7 +34,7 @@ import { haptic } from "../lib/touch-feedback";
 import ChangeHistory from "./ChangeHistory";
 import {
   type ApplyChangeBody,
-  type ClearedHalves,
+  type RemovalCounts,
   DeletionCheck,
   type LinkedTaskPreview,
   LinkedTasksChoice,
@@ -75,7 +75,8 @@ interface PreviewResponse {
   warnings: string[];
   scope?: ImportKind | "both";
   emailAttestations?: number;
-  clears?: ClearedHalves | null;
+  clears?: RemovalCounts | null;
+  invitationRemoves?: number;
 }
 
 interface ApplyResponse {
@@ -191,9 +192,14 @@ export default function ImportPanel(props: {
   });
   const needsDeletionCheck = () => Boolean(preview()?.clears);
   const needsAttestation = () => (preview()?.emailAttestations ?? 0) > 0;
+  const waitingId = createUniqueId();
+  const ticksMissing = () =>
+    Number(needsAttestation() && !attested()) +
+    Number(needsDeletionCheck() && !deletionConfirmed());
 
   async function handlePreview(e: Event) {
     e.preventDefault();
+    if (busy()) return;
     setError(null);
     setApplied(null);
     setPreview(null);
@@ -245,7 +251,7 @@ export default function ImportPanel(props: {
 
   async function handleApply() {
     const p = preview();
-    if (!p) return;
+    if (!p || busy()) return;
     setError(null);
     setBusy(true);
     try {
@@ -372,16 +378,20 @@ export default function ImportPanel(props: {
         </div>
 
         <Show when={file()}>
-          <p
-            aria-live="polite"
-            class="border-border bg-bg/40 text-text-muted text-ui-sm rounded-sm border p-3"
-          >
-            {copy().scopeHint}
-          </p>
+          <div aria-live="polite">
+            <Notice tone="info" size="sm">
+              {copy().scopeHint}
+            </Notice>
+          </div>
         </Show>
 
         <div class="flex flex-wrap items-center gap-3">
-          <Button type="submit" variant="outline" disabled={busy() || file() === null}>
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={file() === null}
+            aria-disabled={busy() ? "true" : undefined}
+          >
             {busy() ? "Working…" : "Preview"}
           </Button>
           <Show when={preview() || applied() || error()}>
@@ -402,16 +412,13 @@ export default function ImportPanel(props: {
         {(p) => (
           <div class={DIFF_PREVIEW_CLASS}>
             <h3 class="font-display text-gold-ink text-ui-md">Diff preview</h3>
-            <Show
-              when={p().scope !== undefined && p().scope !== props.kind}
-              fallback={<p class="text-text-muted text-ui-sm">{copy().scopeHint}</p>}
-            >
+            <Show when={p().scope !== undefined && p().scope !== props.kind}>
               <Notice tone="danger" alert>
                 This change covers more than your {copy().noun} — the server reports a scope of “
                 {p().scope}”. Check the counts below before applying; nothing is saved until you do.
               </Notice>
             </Show>
-            <PlanCounts plan={p().plan} />
+            <PlanCounts plan={p().plan} invitationRemoves={p().invitationRemoves} />
             <Show when={p().plan.linkedTasks?.length}>
               <LinkedTasksChoice
                 plan={p().plan}
@@ -443,33 +450,42 @@ export default function ImportPanel(props: {
                 />
               )}
             </Show>
-            <Button
-              variant="primary"
-              class="self-start"
-              onClick={handleApply}
-              disabled={
-                busy() ||
-                (needsAttestation() && !attested()) ||
-                (needsDeletionCheck() && !deletionConfirmed())
-              }
-            >
-              {busy() ? "Applying…" : "Apply import"}
-            </Button>
+            <div class="flex flex-wrap items-center gap-3">
+              <Button
+                variant="primary"
+                onClick={handleApply}
+                disabled={ticksMissing() > 0}
+                aria-disabled={busy() ? "true" : undefined}
+                aria-describedby={ticksMissing() > 0 ? waitingId : undefined}
+              >
+                {busy() ? "Applying…" : "Apply import"}
+              </Button>
+              <Show when={ticksMissing() > 0}>
+                <p id={waitingId} class="font-body text-text-muted text-ui-sm">
+                  {ticksMissing() > 1
+                    ? "Tick both boxes above first."
+                    : "Tick the box above first."}
+                </p>
+              </Show>
+            </div>
           </div>
         )}
       </Show>
 
       <Show when={applied()}>
         {(s) => (
-          <div class="border-gold/30 bg-gold/5 text-text text-ui-base flex flex-col gap-2 rounded-sm border p-4">
-            <p class="font-display text-gold-ink text-ui-md">Applied</p>
-            <p class="text-text-muted text-ui-xs font-ui-mono">{s().changeId}</p>
-            <p>
-              events: +{s().eventsCreated} / ~{s().eventsUpdated} / -{s().eventsRemoved} · families:
-              +{s().familiesCreated} / ~{s().familiesUpdated ?? 0} / -{s().familiesRemoved} ·
-              guests: +{s().guestsCreated} / ~{s().guestsUpdated} / -{s().guestsRemoved}
-            </p>
-          </div>
+          <Notice tone="success" alert>
+            <div class="flex flex-col gap-2">
+              <p class="font-display text-ui-md">Applied</p>
+              <p class="text-text-muted text-ui-xs font-ui-mono">{s().changeId}</p>
+              <p>
+                events: +{s().eventsCreated} / ~{s().eventsUpdated} / -{s().eventsRemoved} ·
+                households: +{s().familiesCreated} / ~{s().familiesUpdated ?? 0} / -
+                {s().familiesRemoved} · guests: +{s().guestsCreated} / ~{s().guestsUpdated} / -
+                {s().guestsRemoved}
+              </p>
+            </div>
+          </Notice>
         )}
       </Show>
 
