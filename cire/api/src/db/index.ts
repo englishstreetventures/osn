@@ -1,7 +1,12 @@
 import { type AnyColumn, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle as drizzleD1 } from "drizzle-orm/d1";
-import type { AnySQLiteColumn, SQLiteAsyncDatabase } from "drizzle-orm/sqlite-core";
+import type {
+  AnySQLiteColumn,
+  SQLiteAsyncDatabase,
+  SQLiteAsyncPreparedQuery,
+  SQLiteAsyncPreparedQueryConfig,
+} from "drizzle-orm/sqlite-core";
 import { Context, Effect } from "effect";
 
 import type { D1QueryClient } from "./d1-session";
@@ -90,9 +95,22 @@ type BatchableDb = {
   batch?: (statements: BatchStatements) => Promise<unknown[]>;
 };
 
+type LocalStatement = BatchItem<"sqlite"> & {
+  prepare(): SQLiteAsyncPreparedQuery<SQLiteAsyncPreparedQueryConfig & { type: "sync" }>;
+};
+
+function runLocalBatch(db: Db, statements: BatchItem<"sqlite">[]): unknown[] {
+  const prepared = (statements as LocalStatement[]).map((stmt) => stmt.prepare());
+  return (db as SQLiteAsyncDatabase<"sync", unknown>).transaction(
+    () => prepared.map((stmt) => stmt.execute().sync()),
+    { behavior: "immediate" },
+  );
+}
+
 /**
- * Commit a list of Drizzle write statements as one atomic D1 batch (production)
- * or sequentially on bun:sqlite (tests/local). Feature-detects `.batch()` — the
+ * Commit a list of Drizzle write statements as one atomic batch: a D1 batch in
+ * production, one transaction on bun:sqlite (tests/local), where
+ * {@link commitBatchResults} says how. Feature-detects `.batch()` — the
  * same path the importer, retention sweep, and code-rotation services use. An
  * empty list is a no-op. The atomicity is a correctness property for callers
  * that must apply all-or-nothing (e.g. rotating a code AND revoking its sessions
@@ -105,10 +123,7 @@ export async function commitBatch(db: Db, statements: BatchItem<"sqlite">[]): Pr
     await batchable.batch(statements as BatchStatements);
     return;
   }
-  await statements.reduce<Promise<unknown>>(
-    (chain, stmt) => chain.then(() => stmt),
-    Promise.resolve<unknown>(undefined),
-  );
+  runLocalBatch(db, statements);
 }
 
 /**
@@ -120,10 +135,13 @@ export async function commitBatch(db: Db, statements: BatchItem<"sqlite">[]): Pr
  * transaction it wrote in.
  *
  * Never chunked, so keep the list small; D1 refuses a batch over
- * `MAX_STATEMENTS_PER_BATCH` outright. bun:sqlite has no `.batch()`: the
- * statements run one at a time, in order, outside a transaction, which is
- * enough to test what each statement does but proves nothing about two
- * requests racing — only the Miniflare D1 tier can.
+ * `MAX_STATEMENTS_PER_BATCH` outright. bun:sqlite has no `.batch()`: every
+ * statement is prepared, as drizzle's D1 `batch()` does first, then all of them
+ * run in order in one synchronous transaction, so no other request's write
+ * lands among them and a statement that fails undoes the ones before it. Its
+ * error is the failed statement's own `DrizzleQueryError`, where a D1 batch
+ * throws the database's error bare; `driverErrorText` reads both. bun:sqlite
+ * takes statements D1 refuses, so D1's limits show only on the Miniflare tier.
  */
 export async function commitBatchResults(
   db: Db,
@@ -134,10 +152,7 @@ export async function commitBatchResults(
   if (typeof batchable.batch === "function") {
     return batchable.batch(statements as BatchStatements);
   }
-  return statements.reduce<Promise<unknown[]>>(
-    (chain, stmt) => chain.then(async (out) => [...out, await stmt]),
-    Promise.resolve<unknown[]>([]),
-  );
+  return runLocalBatch(db, statements);
 }
 
 /**
@@ -211,9 +226,7 @@ export async function commitGroupedBatchResults(
 
 /**
  * The trailing read `commitGroupedBatchesReturning` appends to the write
- * batch. It must be batchable (rides inside `db.batch()`, same as any write
- * statement) AND directly awaitable (the bun:sqlite fallback just awaits it
- * in place) — a real Drizzle select builder is both.
+ * batch: a Drizzle select builder, whose awaited type names the rows it answers.
  */
 export type ReturningTail<T> = BatchItem<"sqlite"> & PromiseLike<T[]>;
 
@@ -233,10 +246,9 @@ export type ReturningTail<T> = BatchItem<"sqlite"> & PromiseLike<T[]>;
  * batch with the writes (every earlier batch is already committed by the
  * time the next one runs) — only the saved round-trip does.
  *
- * bun:sqlite has no `.batch()`: every statement, including the tail, just
- * runs in order in-process, same as {@link commitBatch}'s fallback — chunking
- * is a D1-only concern there. An empty `groups` list is legal: the tail still
- * runs and still returns rows.
+ * bun:sqlite takes the same chunks, each one transaction, as
+ * {@link commitBatchResults} runs them. An empty `groups` list is legal: the
+ * tail still runs and still returns rows.
  *
  * Whole-set atomicity is given up beyond the ceiling, the same trade
  * `commitGroupedBatches` makes — callers must tolerate a mid-run failure
@@ -247,18 +259,6 @@ export async function commitGroupedBatchesReturning<T>(
   groups: BatchItem<"sqlite">[][],
   tail: ReturningTail<T>,
 ): Promise<T[]> {
-  const batchable = db as BatchableDb;
-  const batch = typeof batchable.batch === "function" ? batchable.batch.bind(batchable) : null;
-  if (!batch) {
-    await groups
-      .flat()
-      .reduce<Promise<unknown>>(
-        (chain, stmt) => chain.then(() => stmt),
-        Promise.resolve<unknown>(undefined),
-      );
-    return await tail;
-  }
-
   const chunks = chunkGroups(groups);
   const last = chunks.pop() ?? [];
   if (last.length + 1 <= MAX_STATEMENTS_PER_BATCH) {
@@ -270,8 +270,8 @@ export async function commitGroupedBatchesReturning<T>(
   return await chunks.reduce<Promise<T[]>>(
     (chain, c) =>
       chain.then(async () => {
-        const results = await batch(c as BatchStatements);
-        return results[results.length - 1] as T[];
+        const results = await commitBatchResults(db, c);
+        return results.at(-1) as T[];
       }),
     Promise.resolve<T[]>([]),
   );

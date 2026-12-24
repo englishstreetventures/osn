@@ -270,11 +270,13 @@ function sessionsTheRecordsLeave(db: TestDb): () => string[] {
   const client = db.$client;
   const query = client.query.bind(client);
   let signOuts = 0;
+  let putBack = false;
   let left: string[] = [];
   Object.defineProperty(client, "query", {
     configurable: true,
     value: (text: string) => {
-      if (/^delete from "sessions"$/.test(text) && signOuts === 1 && held.length > 0) {
+      if (signOuts === 1 && !putBack && held.length > 0 && text !== 'delete from "sessions"') {
+        putBack = true;
         db.insert(organiserSessions).values(held).onConflictDoNothing().run();
       }
       if (text.startsWith('delete from "organiser_sessions" where substr(')) {

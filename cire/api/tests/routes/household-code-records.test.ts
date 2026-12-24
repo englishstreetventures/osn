@@ -279,7 +279,7 @@ describe("the record a household's new code leaves outside the database", () => 
       body: { error: "Could not re-mint codes" },
     });
     const changed = households(db).filter(({ codeChangedAt }) => codeChangedAt !== null);
-    expect(changed).toHaveLength(30);
+    expect(changed).toHaveLength(24);
     expect(records.records()).toEqual([
       {
         v: 1,

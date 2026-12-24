@@ -1236,10 +1236,10 @@ describe("applyImport — the guest cap holds inside the write", () => {
     expect(error._tag).toBe("ImportError");
     expect(error._tag === "ImportError" ? error.capacity : undefined).toMatchObject({
       limit: 100,
-      current: 100,
+      current: 98,
       requiredTier: "gold",
     });
-    expect(guestCount(db)).toBe(100);
+    expect(guestCount(db)).toBe(98);
   });
 
   for (const { tier, cap, next } of [
@@ -1257,7 +1257,7 @@ describe("applyImport — the guest cap holds inside the write", () => {
 
       expect(error._tag === "ImportError" ? error.capacity : undefined).toMatchObject({
         limit: cap,
-        current: cap,
+        current: cap - 2,
         requiredTier: next,
       });
     });
