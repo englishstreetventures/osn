@@ -338,7 +338,8 @@ async function guestEmailSteps(flow: Flow, page: Page): Promise<void> {
 
 async function noEventSteps(flow: Flow, page: Page): Promise<void> {
   const { event, kept, sheet } = CIRE_ORGANISER.emails.noEvent;
-  const counter = page.getByRole("button", { name: /^\d+ with no event/ });
+  const counter = page.locator("[data-no-event-count]");
+  const counted = () => counter.getByRole("paragraph").innerText();
   const marks = page.locator("[data-no-event]");
   const openEditor = async () => {
     await page.goto("about:blank");
@@ -391,18 +392,18 @@ async function noEventSteps(flow: Flow, page: Page): Promise<void> {
     await openEditor();
     await expect(counter).toBeVisible();
   });
-  flow.check("the editor counts both guests", "2 with no event", await counter.innerText());
+  flow.check("the editor counts both guests", "2 guests are invited to no event.", await counted());
   await flow.step("shoot the marked guests", () => shoot("no-event-editor"));
 
   await flow.step("the count goes to the first of them", async () => {
-    await counter.click();
+    await counter.getByRole("button", { name: "Show next guest with no event" }).click();
     await expect(box(noAddress)).toBeFocused();
   });
   await flow.step(`tick ${event.name} for ${noAddress}`, async () => {
     await box(noAddress).check();
     await expect(marks).toHaveCount(1);
   });
-  flow.check("the count follows", "1 with no event", await counter.innerText());
+  flow.check("the count follows", "1 guest is invited to no event.", await counted());
 
   const review = page.getByRole("dialog", { name: "Review changes before applying" });
   const saved = await flow.step(`add ${kept}, invited to nothing, and save`, async () => {
