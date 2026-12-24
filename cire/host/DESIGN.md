@@ -392,7 +392,7 @@ role is. Two sets of names carry it:
 | `control` | `rounded-ui-control`              | 999px, a pill      | every action `Button` (§7); a file input's button (`@cire/ui`'s `FileInput`); the invite preview's mock Respond and Event details                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `field`   | `rounded-ui-field`                | 14px               | `Input`, `Select` and `Textarea`; `Button`'s `tile` and `field` variants and its `swatch` size; a trigger shaped like a field (the date and colour pickers); a read-only value box and the copyable invite message; a framed picture or crop box; a block pressed to choose (the code-style and remint radio cards, an enquiry inbox row)                                                                                                                                                                                                                         |
 | `lg`      | `rounded-ui-lg`                   | 16px               | `Card` and `cardClass`; the centred `Modal`; any bordered, padded block set on the page rather than inside another box — a form, a filter bar, a summary band, a panel, a list card with `py-3` or more, the guest editor's household card, the import's diff preview, the danger zone, the getting-started guide, a disclosure on the page (`Disclosure`'s card tone — change history, the import guide, "Arrange tables"), a message bubble, the login card, the command palette; and the invite preview's hero title panel, gala code card and mock event card |
-| `md`      | `rounded-md`                      | 10px               | popovers, menus, tooltips and toasts: every UI SDK popover and dropdown menu, the rail tooltip and `ActionTip`'s panel, the module card, the co-host suggestion list, the three droplet popovers, the notes editor's `@` list; What's next's Overdue block; `--toast-radius`. `@shared/ui`'s `Popover` and `DropdownMenu` write it `rounded-ui-md`, the same 10px                                                                                                                                                                                                 |
+| `md`      | `rounded-md`                      | 10px               | popovers, menus, tooltips and toasts: every UI SDK popover and dropdown menu, the rail tooltip and `ActionTip`'s panel, the module card, the co-host suggestion list, the three droplet popovers, the notes editor's `@` list; What's next's Overdue block and Payments due's; `--toast-radius`. `@shared/ui`'s `Popover` and `DropdownMenu` write it `rounded-ui-md`, the same 10px                                                                                                                                                                                                 |
 | `sm`      | `rounded-sm`                      | 6px                | the small steps, below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `hair`    | `rounded-hair`                    | 2px                | colour swatch dots, an inline code mark, the run sheet's event diamond, the reader's own mention, the import guide's sample table                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | (none)    | `rounded-[4px]`, outline only     | 4px                | a hollow row's bars and glyphs, in `SkeletonOutline` (§Hollow rows, below): a step of its own, for a bar of letters, never a role                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -562,14 +562,16 @@ heights, chosen by what the field does (the owner's choice):
   and `Select` in `src/` and fails on one without a form size but the two
   filter parts, a filter not on one, or a field carrying a height class.
 - **A boxed button in a row with a form field is 34px too** —
-  `Button`'s `form` size, with md's type — so the row lines up: Add item, Add
-  payment and the budget total's Save and Cancel, Add task, Add table and a
+  `Button`'s `form` size, with md's type — so the row lines up: Add
+  payment, Add to budget, the budget total's Save and Cancel and those of a
+  budget item's vendor, Add task, Add table and a
   table's Save and Cancel, a seating plan's rename Save and Cancel, Add
   vendor, List + invite and its Cancel, Add host, Find pictures, and on a
   household card Delete household (beside the name,
   or under it on a narrow panel) and Add guest at the card's foot. A
   borderless button (`link`, `subtle`, `bare`) draws no box and keeps its
-  size; so does a button stacked under the fields rather than beside them.
+  size; so does a button stacked under the fields rather than beside them. The
+  Budget's Add item is the same 34px beside its list's heading.
 - **A filter is 28px** — `FilterSearch` or `FilterSelect`
   (`src/components/FilterField.tsx`), the shared `sm` field, 28px of its own —
   so the 14px corner is half its height and rounds its ends: the guest-list
@@ -1253,11 +1255,14 @@ the owner's choice (2026-11-10, englishstreetventures/osn#2164). Its height
 grows from nothing as it fades in, on `--dur-base` with `--ease-out`, so the
 rows below move down with it rather than jump; it closes at once, because it
 holds fields. Where the portal draws it: a budget item's details under its row,
-its price per head, the budget's add form and its later payments, a message's time on a phone (§7, `MessageThread`),
-the name offered for a gift from its link (§7), the form that edits a vendor or
-a task (§7, Changing a row in place), a vendor's budget panel, the question an enquiry asks about an older budget line and the tasks a
-booking may finish (§7, A vendor's budget), and the form that lists a vendor in
-the directory.
+its price per head, the budget's add form and its later payments, a message's
+time on a phone (§7, `MessageThread`), the name offered for a gift from its link
+(§7), the form that edits a vendor or a task (§7, Changing a row in place), a
+vendor's budget panel, the question an enquiry asks about an older budget line
+and the tasks a booking may finish (§7, A vendor's budget), and the form that
+lists a vendor in the directory. A closed `Reveal` still takes the `gap` of the
+flex column it is in, so space above a panel goes inside it as padding, never as
+a gap beside it.
 The owner chose `--dur-base` for the budget panels on 2026-11-11: one rung
 above `--dur-fast` (200ms on touch, 150ms at a desk), a little slower than the
 comparison page's fast defaults. `Reveal` opens on `--dur-base` unless its
@@ -1269,8 +1274,9 @@ back to the layout, so a closed panel takes no height
 wrapper that outlives the content it reveals). At a card's or a page's edge that
 4px runs past it, so a `Reveal` there sits inside the edge's own padding, or in
 an `overflow-x-clip` box: without one the page gains 4px of sideways scroll. The
-clip would also cut text that runs past the edge, so a payment's label and an event's name inside a panel wrap anywhere
-(`wrap-anywhere`): either can be one 80-character word. A control inside the
+clip would also cut text that runs past the edge, so a payment's label and an
+event's name inside a panel wrap anywhere (`wrap-anywhere`): either can be one
+80-character word. A control inside the
 panel that closes it — Cancel, Save, "Use a fixed amount" — hands focus back to
 the toggle that opened it, and a payment's ✕ hands it to the next payment's
 box, or to the "Payment" field when none follows, so focus never falls to the page.
@@ -2693,8 +2699,9 @@ what is due next, and where it goes
 
 - **One card says how it stands.** "A$5,959.50 left of your A$60,000", or
   "A$350 over your A$1,000" in `--error`, then a bar, then Paid, Agreed and
-  Estimated. With no total it says "No total set" and draws no bar. On a phone the three share one row in the middle type step and
-  drop their notes, so the card is no taller than a third of a 580px screen.
+  Estimated. With no total it says "No total set" and draws no bar. On a phone
+  the three share one row in the middle type step and drop their notes, so the
+  card is no taller than a third of a 580px screen.
 - **The three are told apart by pattern, not colour**: paid is solid, agreed
   hatched, estimated dotted, all in `--gold-mark` on `--surface-sunk`, with a
   swatch of each beside its word. In forced colours each keeps its pattern in
@@ -2707,7 +2714,10 @@ what is due next, and where it goes
   a 10% `--error` wash, with its words in `--error`. Only a payment that is due,
   or has no date, has a Mark paid button; under a list a phone folds the later
   ones behind "Show 2 more". Marking one raises a toast with Undo, and focus
-  goes to the next button, or to the heading after the last.
+  goes to the next button, or to the heading after the last. "Show 2 more" hands
+  it to the Later heading.
+- **A payment's name keeps at least 8rem**, as on the Overview: an amount that
+  would take it below that drops under the date, and the date never breaks.
 - **A row is a name, one line under it, and an amount.** The line holds the
   vendor and the next payment: "Bower & Bloom · A$1,000 due 5 Jan 2027". The row
   is one press, through its name's button. Rows are at least 52px tall.
@@ -2716,7 +2726,12 @@ what is due next, and where it goes
   carries its sum.
 - **An item's details** run amounts, price per head, vendor, payments, notes,
   Delete item. An amount or a note saves as its field is left, with no Save. The
-  vendor has a Save and a Cancel, shown only once the choice has changed.
+  vendor has a Save and a Cancel, shown only once the choice has changed, under
+  the field where they would cut the name in it. The amounts stand three, two or
+  one to a row, each at least 7rem, so "120000.50" is never cut.
+- **Cormorant names what the side column holds**, the open item or Payments due.
+  The list ("Where it goes"), its services and an item's Payments are headed in
+  the working face, medium: they label rows.
 - **A figure waits rather than being wrong.** Whether a quote is agreed hangs on
   its vendor, so the three amounts are bars until the vendors are read.
 

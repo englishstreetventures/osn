@@ -431,18 +431,13 @@ export default function BudgetView(props: BudgetViewProps) {
       pick.details.querySelector<HTMLElement>("[data-new-line]")?.focus();
   };
 
-  const metaOf = (item: BudgetItemRow, line: LineFigures | undefined) => {
+  const nextOf = (item: BudgetItemRow, line: LineFigures | undefined) => {
     const next = dueGroups(paymentsOf(item.id), today())[0]?.payments[0];
     const when = dueWords(next?.dueAt ?? null, today());
     const words =
       when.text === null ? "with no date" : when.late ? `is ${when.text}` : `due ${when.text}`;
     const paidUp = line?.agreed === true && line.cost > 0 && line.paid >= line.cost;
-    return [
-      vendorOf(item)?.name,
-      paidUp ? "Paid in full" : next && `${money(next.amountMinor)} ${words}`,
-    ]
-      .filter(Boolean)
-      .join(" · ");
+    return paidUp ? "Paid in full" : next && `${money(next.amountMinor)} ${words}`;
   };
 
   const details = (item: () => BudgetItemRow) => (
@@ -463,7 +458,7 @@ export default function BudgetView(props: BudgetViewProps) {
               <Show when={vendorOf(item())}>
                 {(vendor) => (
                   <p class="text-text text-ui-base wrap-anywhere" data-testid="line-vendor">
-                    With {vendor().name}
+                    With <bdi>{vendor().name}</bdi>
                   </p>
                 )}
               </Show>
@@ -506,7 +501,17 @@ export default function BudgetView(props: BudgetViewProps) {
 
   const row = (item: () => BudgetItemRow) => {
     const line = () => figures()?.lines.get(item().id);
-    const meta = createMemo(() => metaOf(item(), line()) || undefined);
+    const vendor = createMemo(() => vendorOf(item())?.name);
+    const next = createMemo(() => nextOf(item(), line()));
+    const meta = createMemo(() =>
+      vendor() || next() ? (
+        <>
+          <bdi>{vendor()}</bdi>
+          {vendor() && next() ? " · " : ""}
+          {next()}
+        </>
+      ) : undefined,
+    );
     return (
       <PickRow
         id={item().id}
@@ -563,6 +568,7 @@ export default function BudgetView(props: BudgetViewProps) {
             nowMs={today()}
             roomy={pick.pane()}
             canEdit={props.canEdit}
+            hasItems={services().length > 0}
             onPaid={markPaid}
           />
         </Portal>
@@ -589,7 +595,7 @@ export default function BudgetView(props: BudgetViewProps) {
             <h3
               ref={(el) => (listHeading = el)}
               tabindex="-1"
-              class="text-text text-ui-md focus-visible:outline-focus rounded-ui-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
+              class="text-text text-ui-md rounded-ui-sm font-medium"
             >
               Where it goes
             </h3>

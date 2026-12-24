@@ -175,7 +175,7 @@ export default function BudgetFigures(props: {
               </dt>
               <Show
                 when={!props.waiting}
-                fallback={<Skeleton standsFor="row" class="mt-1 h-6 w-20" />}
+                fallback={<Skeleton standsFor="row" class="h-5 w-20 @lg/panel:h-8.5" />}
               >
                 <dd
                   data-testid={`budget-${part.key}`}

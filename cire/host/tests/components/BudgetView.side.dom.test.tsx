@@ -292,6 +292,42 @@ describe("payments due", () => {
     expect(due.queryByRole("button", { name: /^Show/ })).toBeNull();
   });
 
+  it("hands focus to the later payments once their button has gone", async () => {
+    await show({ width: NARROW });
+    press(screen.getByRole("button", { name: "Show 1 more" }));
+    expect(screen.getByRole("heading", { name: /^Later/ })).toHaveFocus();
+  });
+
+  it.each([
+    ["an editor with items", true, false, /^None yet\. Open an item to schedule/],
+    ["an editor with none", true, true, /^None yet\.$/],
+    ["a viewer", false, false, /^None yet\.$/],
+  ])(
+    "tells %s only what they can do when no payment is scheduled",
+    async (_, canEdit, bare, said) => {
+      server.state.payments = [];
+      if (bare) server.state.items = [];
+      await show({ canEdit }, bare ? "Add item" : "Hall hire");
+      expect(side().getByText(/^None yet/)).toHaveTextContent(said);
+    },
+  );
+
+  it("gives each of the couple's own words a direction of its own", async () => {
+    server.state.items[1]!.vendorId = "ven_1";
+    await show();
+    const own = (el: HTMLElement) => el.closest('[dir="auto"], bdi') !== null;
+    const due = () => side().getByText("Flowers balance");
+    expect([row("Hall hire"), due(), side().getAllByText("Hall hire")[0]!].map(own)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(own(await within(row("Flowers").closest("li")!).findByText("Bower & Bloom"))).toBe(true);
+    fireEvent.click(row("Hall hire"));
+    const title = side().getByRole("heading", { name: "Hall hire" });
+    expect([title, side().getByText("Deposit")].map(own)).toEqual([true, true]);
+  });
+
   it("says nothing of payments on a narrow page that has none", async () => {
     server.state.payments = [];
     await show({ width: NARROW });

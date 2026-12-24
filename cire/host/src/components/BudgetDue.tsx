@@ -1,11 +1,11 @@
 import Button from "@cire/ui/button";
 import Reveal from "@cire/ui/reveal";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, flush, For, Show } from "solid-js";
 
 import { type DueGroup, dueGroups, dueWords } from "../lib/budget-figures";
 import type { PaymentRow } from "../lib/budget-store";
 import { formatMinor } from "../lib/money";
-import { SIDE_PANEL } from "./Bench";
+import { SidePanel } from "./Bench";
 
 /**
  * The payments still to go out, soonest first: overdue, the next 30 days, and
@@ -19,6 +19,8 @@ export default function BudgetDue(props: {
   /** It has a column to itself, so nothing is folded away. */
   roomy: boolean;
   canEdit?: boolean;
+  /** The budget has an item to schedule a payment under. */
+  hasItems: boolean;
   /** Mark a payment paid. The list must be redrawn when it returns. */
   onPaid: (payment: PaymentRow) => void;
 }) {
@@ -36,21 +38,45 @@ export default function BudgetDue(props: {
     const left = buttons();
     (left[at] ?? left[at - 1] ?? heading).focus({ preventScroll: true });
   };
+  const standing = () => {
+    if (groups().length > 0) return `${money(sum())} still to go out`;
+    if (props.payments.length > 0) return "Everything scheduled is paid.";
+    return props.canEdit && props.hasItems
+      ? "None yet. Open an item to schedule its deposit or balance."
+      : "None yet.";
+  };
+  const showAll = (button: HTMLElement) => {
+    const group = button.closest("section");
+    setAllShown(true);
+    flush();
+    group?.querySelector("h4")?.focus({ preventScroll: true });
+  };
   const shut = (group: DueGroup) => group.key === "later" && !props.roomy && !allShown();
 
   const row = (payment: () => PaymentRow, group: () => DueGroup) => {
     const due = () => dueWords(payment().dueAt, props.nowMs);
     return (
-      <li class="border-border/60 flex items-center gap-3 border-t py-2 first:border-t-0">
-        <span class="min-w-0 flex-1">
-          <span class="text-text text-ui-base leading-ui-snug block wrap-anywhere">
-            {props.nameOf(payment().budgetItemId)}
+      <li
+        class={[
+          "flex flex-wrap items-center gap-x-3 gap-y-2 border-t py-2 first:border-t-0",
+          group().key === "overdue" ? "border-error/20" : "border-border/60",
+        ]}
+      >
+        <span class="flex min-w-32 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+          <span class="min-w-32 grow basis-0">
+            <span
+              dir="auto"
+              class="text-text text-ui-base leading-ui-snug block text-left wrap-anywhere"
+            >
+              {props.nameOf(payment().budgetItemId)}
+            </span>
+            <span class="text-text-muted text-ui-sm leading-ui-snug block wrap-anywhere">
+              <bdi>{payment().label}</bdi> ·{" "}
+              <span class="whitespace-nowrap">{due().text ?? "no date"}</span>
+            </span>
           </span>
-          <span class="text-text-muted text-ui-sm leading-ui-snug block wrap-anywhere">
-            {payment().label} · <span class="whitespace-nowrap">{due().text ?? "no date"}</span>
-          </span>
+          <span class="text-text text-ui-base">{money(payment().amountMinor)}</span>
         </span>
-        <span class="text-text text-ui-base">{money(payment().amountMinor)}</span>
         <Show when={props.canEdit && (group().key !== "later" || due().text === null)}>
           <Button
             variant="outline"
@@ -69,67 +95,49 @@ export default function BudgetDue(props: {
 
   return (
     <Show when={props.payments.length > 0 || props.roomy}>
-      <section ref={(el) => (root = el)} aria-label="Payments due" class={SIDE_PANEL}>
-        <div>
-          <h3
-            ref={(el) => (heading = el)}
-            tabindex="-1"
-            class="font-display text-text text-ui-lg leading-ui-tight focus-visible:outline-focus rounded-ui-sm font-light focus-visible:outline-2 focus-visible:outline-offset-2"
-          >
-            Payments due
-          </h3>
-          <p class="text-text-muted text-ui-sm leading-ui-snug">
-            <Show
-              when={groups().length > 0}
-              fallback={
-                props.payments.length > 0
-                  ? "Everything scheduled is paid."
-                  : "None yet. Open an item to schedule its deposit or balance."
-              }
-            >
-              {money(sum())} still to go out
-            </Show>
-          </p>
-        </div>
-        <For each={groups()} keyed={(group) => group.key}>
-          {(group) => (
-            <section
-              class={
-                group().key === "overdue"
-                  ? "bg-error/10 rounded-ui-md -mx-3 px-3 py-2.5"
-                  : undefined
-              }
-            >
-              <h4
-                class={[
-                  "text-ui-sm flex justify-between gap-3 font-medium",
-                  group().key === "overdue" ? "text-error" : "text-text-muted",
-                ]}
+      <section ref={(el) => (root = el)} aria-label="Payments due">
+        <SidePanel title="Payments due" sub={standing()} heading={(el) => (heading = el)}>
+          <For each={groups()} keyed={(group) => group.key}>
+            {(group) => (
+              <section
+                class={
+                  group().key === "overdue"
+                    ? "bg-error/10 rounded-ui-md -mx-3 px-3 py-2.5"
+                    : undefined
+                }
               >
-                {group().label}
-                <span>{money(group().sum)}</span>
-              </h4>
-              <Show when={shut(group())}>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  type="button"
-                  class="mt-2"
-                  onClick={() => setAllShown(true)}
+                <h4
+                  tabindex="-1"
+                  class={[
+                    "text-ui-sm rounded-ui-sm flex justify-between gap-3 font-medium",
+                    group().key === "overdue" ? "text-error" : "text-text-muted",
+                  ]}
                 >
-                  Show {group().payments.length} more
-                </Button>
-              </Show>
-              <Reveal when={!shut(group())}>
-                <ul>
-                  <For each={group().payments} keyed={(payment) => payment.id}>
-                    {(payment) => row(payment, group)}
-                  </For>
-                </ul>
-              </Reveal>
-            </section>
-          )}
-        </For>
+                  {group().label}
+                  <span>{money(group().sum)}</span>
+                </h4>
+                <Show when={shut(group())}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    class="mt-2"
+                    onClick={(e) => showAll(e.currentTarget)}
+                  >
+                    Show {group().payments.length} more
+                  </Button>
+                </Show>
+                <Reveal when={!shut(group())}>
+                  <ul>
+                    <For each={group().payments} keyed={(payment) => payment.id}>
+                      {(payment) => row(payment, group)}
+                    </For>
+                  </ul>
+                </Reveal>
+              </section>
+            )}
+          </For>
+        </SidePanel>
       </section>
     </Show>
   );

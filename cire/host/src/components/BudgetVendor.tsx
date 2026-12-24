@@ -84,14 +84,14 @@ export default function BudgetVendor(props: {
           </Switch>
         }
       >
-        <div class="flex w-full items-end gap-2">
-          <Field label="Vendor" class="min-w-0 flex-1">
+        <div class="flex w-full flex-wrap items-end gap-2">
+          <Field label="Vendor" class="min-w-0 grow basis-48">
             {(field) => (
               <Select
                 {...field}
                 ref={(el) => (select = el)}
                 size="form"
-                class="w-full grid-cols-1"
+                class="grid-cols-1"
                 value={chosen()}
                 onChange={(e) => setPicked(e.currentTarget.value)}
               >
@@ -106,17 +106,19 @@ export default function BudgetVendor(props: {
             )}
           </Field>
           <Show when={changed()}>
-            <Button
-              type="submit"
-              variant="primary"
-              size="form"
-              aria-disabled={saving() ? "true" : undefined}
-            >
-              {saving() ? "Saving…" : "Save"}
-            </Button>
-            <Button type="button" variant="quiet" size="form" onClick={settle}>
-              Cancel
-            </Button>
+            <div class="flex gap-2">
+              <Button
+                type="submit"
+                variant="primary"
+                size="form"
+                aria-disabled={saving() ? "true" : undefined}
+              >
+                {saving() ? "Saving…" : "Save"}
+              </Button>
+              <Button type="button" variant="quiet" size="form" onClick={settle}>
+                Cancel
+              </Button>
+            </div>
           </Show>
         </div>
       </Show>

@@ -2,7 +2,15 @@ import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Reveal from "@cire/ui/reveal";
 import type { JSX } from "@solidjs/web";
-import { type Accessor, createEffect, createSignal, flush, Show, untrack } from "solid-js";
+import {
+  type Accessor,
+  createEffect,
+  createSignal,
+  flush,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js";
 
 import { isReturning, returned } from "../lib/undo-delete";
 import { createPane } from "./ViewBar";
@@ -148,8 +156,74 @@ export function PickedHere(props: { pick: PickState }) {
   return <Held holder={props.pick.details} />;
 }
 
-/** The box of a side column's panel. */
-export const SIDE_PANEL = `${cardClass({ padding: "md" })} gap-4`;
+/**
+ * A panel of the side column: a heading, a quiet line under it, and what it
+ * holds. The one that can be closed is what is open in the list.
+ */
+export function SidePanel(props: {
+  title: JSX.Element;
+  sub?: string;
+  /** The heading, for a panel that hands focus to it. */
+  heading?: (el: HTMLHeadingElement) => void;
+  onClose?: () => void;
+  children: JSX.Element;
+}) {
+  return (
+    <div class={`${cardClass({ padding: "md" })} gap-4`}>
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h3
+            ref={(el) => props.heading?.(el)}
+            data-pick-heading={props.onClose ? "" : undefined}
+            tabindex="-1"
+            dir="auto"
+            class="font-display text-text text-ui-lg leading-ui-tight rounded-ui-sm text-left font-light"
+          >
+            {props.title}
+          </h3>
+          <Show when={props.sub}>
+            <p class="text-text-muted text-ui-sm leading-ui-snug">{props.sub}</p>
+          </Show>
+        </div>
+        <Show when={props.onClose}>
+          <Button variant="quiet" size="sm" type="button" onClick={() => props.onClose?.()}>
+            Close
+          </Button>
+        </Show>
+      </div>
+      {props.children}
+    </div>
+  );
+}
+
+const CONTROL = "button, input, select, textarea, a[href]";
+
+function SideColumn(props: { label: string; children: JSX.Element }) {
+  let side!: HTMLElement;
+  let inner!: HTMLDivElement;
+  const [tabStop, setTabStop] = createSignal(false);
+  onSettled(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() =>
+      setTabStop(side.scrollHeight > side.clientHeight && inner.querySelector(CONTROL) === null),
+    );
+    observer.observe(side);
+    observer.observe(inner);
+    return () => observer.disconnect();
+  });
+  return (
+    <aside
+      ref={(el) => (side = el)}
+      data-bench-side
+      aria-label={props.label}
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a box that scrolls and holds no control has no keyboard unless it takes focus (WCAG 2.1.1).
+      tabindex={tabStop() ? "0" : undefined}
+      class="bench-pane rounded-ui-lg min-w-0"
+    >
+      <div ref={(el) => (inner = el)}>{props.children}</div>
+    </aside>
+  );
+}
 
 /**
  * A page's list, with a side column where there is room for one. What rests in
@@ -161,7 +235,7 @@ export function Bench(props: {
   label: string;
   /** The open row's name, as the side column's heading. */
   title: JSX.Element;
-  sub?: JSX.Element;
+  sub?: string;
   children: JSX.Element;
 }) {
   return (
@@ -171,30 +245,13 @@ export function Bench(props: {
       </Show>
       <div class="min-w-0">{props.children}</div>
       <Show when={props.pick.pane()}>
-        <aside data-bench-side aria-label={props.label} class="bench-pane min-w-0">
+        <SideColumn label={props.label}>
           <Show when={props.pick.id() !== null} fallback={<Held holder={props.pick.resting} />}>
-            <div class={SIDE_PANEL}>
-              <div class="flex items-start justify-between gap-3">
-                <div class="min-w-0">
-                  <h3
-                    data-pick-heading
-                    tabindex="-1"
-                    class="font-display text-text text-ui-lg leading-ui-tight focus-visible:outline-focus rounded-ui-sm font-light wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2"
-                  >
-                    {props.title}
-                  </h3>
-                  <Show when={props.sub}>
-                    <p class="text-text-muted text-ui-sm leading-ui-snug">{props.sub}</p>
-                  </Show>
-                </div>
-                <Button variant="quiet" size="sm" type="button" onClick={() => props.pick.close()}>
-                  Close
-                </Button>
-              </div>
+            <SidePanel title={props.title} sub={props.sub} onClose={() => props.pick.close()}>
               <Held holder={props.pick.details} />
-            </div>
+            </SidePanel>
           </Show>
-        </aside>
+        </SideColumn>
       </Show>
     </div>
   );
@@ -235,6 +292,7 @@ export function PickRow(props: {
             data-pick={props.id}
             data-undo-key={props.undoKey}
             aria-expanded={open() ? "true" : "false"}
+            dir="auto"
             onClick={(e) => props.pick.toggle(props.id, e)}
             class="text-text text-ui-base leading-ui-snug focus-visible:after:outline-focus cursor-pointer text-left wrap-anywhere outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2"
           >

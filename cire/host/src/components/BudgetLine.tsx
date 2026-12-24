@@ -112,7 +112,7 @@ export default function BudgetLine(props: {
 
   return (
     <div class="flex flex-col gap-5">
-      <div class="grid grid-cols-3 items-start gap-3 *:min-w-0">
+      <div class="auto-grid items-start [--auto-grid-gap:0.75rem] [--auto-grid-min:7rem] *:min-w-0">
         <For each={AMOUNTS}>
           {({ key, label }) => (
             <Show
@@ -154,7 +154,7 @@ export default function BudgetLine(props: {
       </div>
 
       <Show when={perHead() || (props.canEdit && props.events)}>
-        <div class="flex flex-col items-start gap-2">
+        <div class="flex flex-col items-start">
           <Show when={perHead()}>
             <PerHeadSummary
               item={props.item}
@@ -168,35 +168,38 @@ export default function BudgetLine(props: {
               ref={(el) => (pricer = el)}
               variant="link"
               type="button"
+              class={perHead() ? "mt-2" : undefined}
               aria-expanded={pricing() ? "true" : "false"}
               onClick={() => (pricing() ? closePricing() : setPricing(true))}
             >
               {perHead() ? "Change the price per head" : "Price it per head"}
             </Button>
             <Reveal when={pricing()}>
-              <PerHeadPanel
-                item={props.item}
-                events={props.events ?? []}
-                currency={props.currency}
-                onSave={(change: PerHeadChange) =>
-                  void savePerHead({ perHead: change }, "Couldn't save the price per head.")
-                }
-                onUseFixed={() =>
-                  void savePerHead(
-                    {
-                      perHead: null,
-                      estimateMinor: lineEstimate(props.item, props.rsvpsClosed),
-                    },
-                    "Couldn't switch that item to a fixed amount.",
-                  )
-                }
-                onCancel={closePricing}
-              />
+              <div class="pt-2">
+                <PerHeadPanel
+                  item={props.item}
+                  events={props.events ?? []}
+                  currency={props.currency}
+                  onSave={(change: PerHeadChange) =>
+                    void savePerHead({ perHead: change }, "Couldn't save the price per head.")
+                  }
+                  onUseFixed={() =>
+                    void savePerHead(
+                      {
+                        perHead: null,
+                        estimateMinor: lineEstimate(props.item, props.rsvpsClosed),
+                      },
+                      "Couldn't switch that item to a fixed amount.",
+                    )
+                  }
+                  onCancel={closePricing}
+                />
+              </div>
             </Reveal>
           </Show>
           <Show when={refusals.at("perHead")[0]}>
             {(refusal) => (
-              <Notice size="inline" tone="danger" alert>
+              <Notice size="inline" tone="danger" alert class="mt-2">
                 {refusal()}
               </Notice>
             )}
@@ -346,7 +349,10 @@ function Payments(props: {
                 />
               </Show>
               <span class="min-w-0 flex-1">
-                <span class="text-text text-ui-base leading-ui-snug block wrap-anywhere">
+                <span
+                  dir="auto"
+                  class="text-text text-ui-base leading-ui-snug block text-left wrap-anywhere"
+                >
                   {payment().label}
                 </span>
                 <span
@@ -390,7 +396,7 @@ function Payments(props: {
               />
             )}
           </Field>
-          <Field label="Amount" class="w-24" errors={refusals.at("amount")}>
+          <Field label="Amount" class="w-28" errors={refusals.at("amount")}>
             {(field) => (
               <Input
                 {...field}

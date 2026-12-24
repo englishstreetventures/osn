@@ -7,6 +7,7 @@ import "../../src/styles/global.css";
 
 import BudgetView from "../../src/components/BudgetView";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
+import { formatMinor } from "../../src/lib/money";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { PanelShell } from "../test-support/panel-shell";
 import {
@@ -81,11 +82,11 @@ async function resize(width: number) {
   await twoFrames();
 }
 
-async function show(width: number) {
+async function show(width: number, canEdit = true) {
   await resize(width);
   render(() => (
     <PanelShell>
-      <BudgetView weddingId={WEDDING} canEdit canManage vendorsOpen />
+      <BudgetView weddingId={WEDDING} canEdit={canEdit} canManage={canEdit} vendorsOpen />
     </PanelShell>
   ));
   await screen.findByRole("button", { name: "Hall hire" });
@@ -279,7 +280,128 @@ describe("the page at every width", () => {
   );
 });
 
+describe("room for long amounts, names and dates", () => {
+  const LONG = 12_000_050;
+  const DUE = 1_250_050;
+
+  beforeEach(() => {
+    server.state.vendors.push(
+      vendorRow({ id: "ven_bloom", name: "Bower & Bloom", category: "florals" }),
+    );
+    server.state.items[0] = lineRow({
+      id: "hall",
+      category: "venue",
+      name: "Hall hire",
+      estimateMinor: LONG,
+      quotedMinor: LONG,
+      actualMinor: LONG,
+    });
+    server.state.payments.push(
+      paymentRow({
+        id: "far",
+        budgetItemId: "hall",
+        label: "Bond",
+        amountMinor: DUE,
+        dueAt: "2039-09-23",
+      }),
+    );
+    for (const payment of server.state.payments) payment.amountMinor = DUE;
+  });
+
+  it.each([280, 350, 896, 1220])(
+    "shows an amount of nine characters whole, at %ipx",
+    async (width) => {
+      await show(width);
+      await userEvent.click(row("Hall hire"));
+      await userEvent.fill(field("Amount"), "120000.50");
+      const cut = ["Estimate", "Quote", "Final price", "Amount"].filter(
+        (name) =>
+          field(name).value !== "120000.50" || field(name).scrollWidth > field(name).clientWidth,
+      );
+      expect(cut).toEqual([]);
+    },
+  );
+
+  it.each([280, 342, 896])(
+    "shows the vendor just chosen by its whole name, at %ipx",
+    async (width) => {
+      await show(width);
+      await userEvent.click(row("Hall hire"));
+      await waitFor(() => expect(field("Vendor")).toBeInstanceOf(HTMLSelectElement));
+      await userEvent.selectOptions(field("Vendor"), "Bower & Bloom");
+      screen.getByRole("button", { name: "Cancel" });
+      const look = getComputedStyle(field("Vendor"));
+      const pen = document.createElement("canvas").getContext("2d")!;
+      pen.font = look.font;
+      const room =
+        field("Vendor").clientWidth - parseFloat(look.paddingLeft) - parseFloat(look.paddingRight);
+      expect(room).toBeGreaterThanOrEqual(pen.measureText("Bower & Bloom").width);
+    },
+  );
+
+  it.each([280, 342, 896])(
+    "keeps a payment's name, date and amount apart, at %ipx",
+    async (width) => {
+      await show(width);
+      const due = within(screen.getByRole("region", { name: "Payments due" }));
+      const more = due.queryByRole("button", { name: /^Show/ });
+      if (more) await userEvent.click(more);
+      await twoFrames();
+      const rows = due.getAllByRole("listitem");
+      expect(rows).toHaveLength(3);
+      for (const line of rows) {
+        const parts = within(line);
+        const name = parts.getByText("Hall hire").getBoundingClientRect();
+        const date = parts.getByText(/late$|2039$/).getBoundingClientRect();
+        const amount = parts
+          .getByText(formatMinor(DUE, "AUD", { wholeUnits: "exact" }))
+          .getBoundingClientRect();
+        expect(name.width).toBeGreaterThanOrEqual(8 * 16 - 1);
+        expect(amount.left >= date.right || amount.top >= date.bottom - 1).toBe(true);
+      }
+    },
+  );
+});
+
+describe("the wait for the vendors", () => {
+  it.each([382, 900])("holds the card's height, at %ipx", async (width) => {
+    server.state.items[0] = lineRow({
+      id: "hall",
+      category: "venue",
+      name: "Hall hire",
+      quotedMinor: 480_000,
+      vendorId: "ven_hall",
+    });
+    const release = server.hold("GET /vendors");
+    await show(width);
+    const card = screen.getByRole("region", { name: "Budget so far" });
+    const waiting = card.getBoundingClientRect().height;
+    expect(screen.queryByTestId("budget-paid")).toBeNull();
+    release();
+    await screen.findByTestId("budget-paid");
+    await twoFrames();
+    expect(Math.abs(card.getBoundingClientRect().height - waiting)).toBeLessThanOrEqual(2);
+  });
+});
+
 describe("the side column beside a long list", () => {
+  it.each([
+    ["a stop for the Tab key where it scrolls and holds no control", 300, false, "0"],
+    ["no stop where it fits", 900, false, null],
+    ["no stop where its own controls are stops", 300, true, null],
+  ])("is %s", async (_, height, canEdit, stop) => {
+    server.state.payments = Array.from({ length: 8 }, (__, at) =>
+      paymentRow({ id: `p${at}`, budgetItemId: "hall", label: "Part", dueAt: "2020-01-10" }),
+    );
+    await show(WIDE, canEdit);
+    await page.viewport(WIDE, height);
+    await twoFrames();
+    await twoFrames();
+    const aside = screen.getByRole("complementary");
+    expect(aside.scrollHeight > aside.clientHeight).toBe(height === 300);
+    expect(aside.getAttribute("tabindex")).toBe(stop);
+  });
+
   it("stays in view, and scrolls on its own to its last control", async () => {
     await show(WIDE);
     await userEvent.click(row("Hall hire"));
