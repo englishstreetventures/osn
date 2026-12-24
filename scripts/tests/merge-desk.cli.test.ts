@@ -45,10 +45,16 @@ if (url.pathname.endsWith("/contents/scripts/merge-desk.ts")) {
   if (!fix.script) { console.error("HTTP 404"); process.exit(1); }
   if (args.includes("-H")) process.stdout.write(fix.script);
   else out({ sha: fix.scriptSha });
+} else if (url.pathname.includes("/contents/scripts/")) {
+  out({ sha: "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391" });
 } else if (url.pathname.includes("/actions/workflows/")) {
   out({ workflow_runs: [] });
 } else if (url.pathname.includes("/compare/main...")) {
-  out({ status: fix.onMain.includes(url.pathname.split("...")[1]) ? "behind" : "diverged" });
+  const sha = url.pathname.split("...")[1];
+  const main = Bun.spawnSync(["git", "-C", process.env.MERGE_DESK_BARE + "/main", "rev-parse", "HEAD"]).stdout.toString().trim();
+  out({ status: sha === main || fix.onMain.includes(sha) ? "behind" : "diverged" });
+} else if (url.pathname.includes("/git/trees/")) {
+  out({ truncated: false, tree: [] });
 } else if (args.includes("PATCH")) {
   if (existsSync(process.env.STUBS + "/on-patch")) {
     const { path, text } = JSON.parse(readFileSync(process.env.STUBS + "/on-patch", "utf8"));
@@ -131,6 +137,13 @@ beforeAll(() => {
   git(seed, "push", "-q", "origin", "HEAD:main");
   git(template, "clone", "-q", "--bare", origin, bare);
   git(bare, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main");
+  git(seed, "checkout", "-q", "--detach");
+  mkdirSync(join(seed, "scripts"));
+  for (const name of ["agent-guard", "stop-check"])
+    writeFileSync(join(seed, `scripts/${name}.ts`), "");
+  git(seed, "add", ".");
+  git(seed, "commit", "-q", "-m", "hooks");
+  git(seed, "push", "-q", "-f", bare, "HEAD:refs/remotes/origin/main");
 });
 
 afterAll(() => rmSync(template, { recursive: true, force: true }));
@@ -1042,6 +1055,20 @@ describe("waking", () => {
     expect(calls[1]).toContain(`.claude-two --bg --resume ${id}-sid Notice from the merge desk`);
     expect(calls[1]).toContain("#1");
     expect(existsSync(d.dir("one"))).toBe(true);
+  });
+
+  test("an opener is not woken in main/ while a file there is not what GitHub holds", () => {
+    const d = desk();
+    d.pull(1, "one", d.worktree("one"));
+    d.session({ opened: 1, idleFor: HOUR });
+    const extra = join(d.dir("main"), "scripts/extra.sh");
+    mkdirSync(dirname(extra), { recursive: true });
+    writeFileSync(extra, "");
+    d.tick();
+    expect(woken(d)).toEqual([]);
+    rmSync(extra);
+    d.tick(2 * MINUTE);
+    expect(woken(d)).not.toEqual([]);
   });
 
   test("a retired opener is resumed without a stop", () => {

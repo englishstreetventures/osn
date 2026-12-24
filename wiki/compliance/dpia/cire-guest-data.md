@@ -12,7 +12,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[cire-plus-ones]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # DPIA — Cire guest data (special-category dietary)
@@ -251,6 +251,25 @@ final sign-off now turns only on the residual retention gaps below.
   cire-api can read the bucket. The guest privacy notice says so. See
   [[data-map]], [[retention]] and
   [[backup-dr#Deletion records outside the databases]].
+- **A host's own AI agent.** Anyone with a seat on the wedding, a helper
+  included, can run an AI agent in their own browser, and it reads whatever page
+  they have open. To an owner, an editor or a viewer, never a helper, the
+  organiser portal also offers three read-only tools for that agent: the guest
+  list, the replies and the checklist ([[cire-agent-tools]]). The recipient is
+  the agent and whoever provides it, chosen by the person who runs it; cire has
+  no contract with the provider and sends it nothing itself. A tool's answer
+  holds the wedding's name, often the couple's names, and the names, households,
+  events and replies of guests, whether the hosts turned a household's
+  invitation off, or tasks' titles, statuses, timeframes and due dates. It holds
+  no household code, email address, dietary answer or task note. The guest notice
+  ("Who can see it") tells guests that a host may use an assistant, and that it
+  can read what that host can see about them, such as name, household, events,
+  replies, and any dietary requirements, meal choice, answer or email address on
+  the page the host has open;
+  the hosts' notice ("Who we share it with") tells hosts that they choose it,
+  and that what it keeps is between them and whoever provides it. Basis Art.
+  6(1)(f), wedding administration, as the rows it reads; cire stores nothing for
+  it.
 - **Data classes.** Family + guest names, RSVP status, the guest claim code
   (a credential), the guest session, each guest's email address with its
   consent record and the wedding's suppression list, and — the focus of this
@@ -680,6 +699,7 @@ final sign-off now turns only on the residual retention gaps below.
 | The suppression hash reversed by guessing | Low | Low | It is an unkeyed SHA-256 of the wedding id and the address, so anyone holding the database and a candidate address can test it. It keeps the plain address out of the table and needs no secret whose rotation would drop every opt-out. Accepted while the change history in R2 still holds addresses in plain text for up to a year. |
 | Addresses left in copies after a guest removes theirs | Medium | Low | The uploads, editor drafts, previews and before-images in `cire-sheets` keep the addresses their rows held, until the 1-year sweep, the 7-day preview sweep, the 10-change prune or the purge deletes them ([[retention]]). Not reachable from any guest-facing path. Accepted, and stated in the data map. |
 | Guest claim code (`public_id`) leaking — it is a credential | Low–Medium | Medium | Rate-limited claim endpoint; redacted in logs. Still a shared, low-entropy-looking string. |
+| Guest names and replies read by an AI agent a host runs in their own browser, and kept or passed on by whoever provides it | Medium | Low–Medium | The host picks the agent; cire has no contract with its provider and cannot see what it keeps. The portal's agent tools ([[cire-agent-tools]]) hand over the wedding's name, guests' names, households, whether an invitation is turned off, events, replies and tasks, never a household code, an email address, a dietary answer or a task's notes, say in each description that names pass to the agent and whoever runs it, and stop when the wedding closes or the host signs out. Both privacy notices name the assistant. Residual: the tools do not limit an agent. One that reads the page the host has open sees what the host sees there, dietary answers included, with or without them. An editor's or a viewer's agent can read these lists too, though only an owner can download the guest list or the replies ([organiser-weddings.ts](../../../cire/api/src/routes/organiser-weddings.ts)). Accepted: that person can already read and copy every one of these rows on screen, and only an owner gives out seats or changes a role |
 | Guest data in operator logs | Low | Medium | `@cire/api` has no redacted logger yet; deny-list is the interim guard for cross-service logs only. |
 | Third-party (Pinterest) exposure of guest IP/UA/behaviour | Low | Low–Medium | Consent-gated under its own `pinterest` switch (off until allowed, persisted), on every device; an outbound link replaces the board whenever it is not showing — refused, blocked or timed out; DPA/transfer basis TODO ([[subprocessors]]). |
 

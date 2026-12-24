@@ -137,7 +137,12 @@ const triggerFor = (title: string) =>
 const people = () => screen.queryByRole("listbox", { name: "Co-hosts" });
 
 async function still() {
-  await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
+  await Promise.all(
+    document
+      .getAnimations()
+      .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+      .map((a) => a.finished.catch(() => {})),
+  );
   await new Promise((done) => setTimeout(done, 80));
 }
 

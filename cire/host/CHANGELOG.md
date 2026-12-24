@@ -1,5 +1,22 @@
 # @cire/host
 
+## 0.88.0
+
+### Minor Changes
+
+- e4114c0: An AI agent running in a host's own Chrome can ask the organiser portal for the open wedding's guest list, replies and tasks, through three read-only WebMCP tools. Each answer opens with the wedding's name, and each household in the guest list and the replies says whether the hosts turned its invitation off. The replies can be asked for by event, by reply or both. No tool gives a household code, an email address, a dietary answer or a task's notes, and none changes anything. A browser without WebMCP runs the portal as before.
+
+### Patch Changes
+
+- Updated dependencies [e4114c0]
+  - @cire/ui@0.13.2
+
+## 0.87.6
+
+### Patch Changes
+
+- 3bf3e53: The host portal shows a skeleton of what is coming in place of "Loading…" and lines like it. A quick load shows nothing in between; the skeleton comes when a load takes longer than a moment: a module as it opens, the Overview's cards, the change history, a vendor's calendar, a task's time, notes and people, a budget line's vendor, the upgrade price, the owners in a money gifts hand-over and the weddings in "Your Cire data".
+
 ## 0.87.5
 
 ### Patch Changes

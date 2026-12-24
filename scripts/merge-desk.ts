@@ -8,6 +8,7 @@ import {
   fstatSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readdirSync,
   readlinkSync,
@@ -16,11 +17,13 @@ import {
   renameSync,
   rmSync,
   statSync,
+  unlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
+import { parseArgs } from "node:util";
 
 const OWNER = "englishstreetventures";
 const REPO = `${OWNER}/osn`;
@@ -113,6 +116,91 @@ interface State {
   versionAt: number;
   outdated: boolean;
   red: Red;
+  turns: Turns;
+}
+
+type Decision =
+  | "new"
+  | "after"
+  | "behind"
+  | "go"
+  | "held"
+  | "main"
+  | "needs"
+  | "passed"
+  | "restack"
+  | "turn"
+  | "unknown";
+
+interface Joined {
+  readonly id: number;
+  pulls: number[];
+  after: number | null;
+  session: string;
+  readonly joinedAt: number;
+  bumps: number;
+  unused: number;
+  moved: number;
+  errors: number;
+  passed: { readonly heads: string; readonly unused: boolean } | null;
+  failedHeads: string;
+  closedAt: number | null;
+  go: { readonly heads: string; readonly at: number } | null;
+  decision: Decision;
+  about: string;
+}
+
+interface Question {
+  readonly news: number;
+  readonly heads: string;
+  readonly at: number;
+  answerBy: number;
+  heldUntil: number | null;
+}
+
+interface Turn {
+  readonly id: number;
+  readonly heads: string;
+  latest: string;
+  readonly at: number;
+  until: number;
+  pushedAt: number | null;
+  question: Question | null;
+  holds: number;
+  waiting: number[];
+  clash: boolean;
+}
+
+interface News {
+  readonly id: number;
+  readonly kind:
+    | "bumped"
+    | "go"
+    | "left"
+    | "listed"
+    | "merged"
+    | "unknown"
+    | "out"
+    | "red"
+    | "restack";
+  readonly text: string;
+  readonly head: string;
+  readonly at: number;
+  wokenAt: number | null;
+  readonly session: string;
+}
+
+interface Turns {
+  lastOk: number;
+  failures: number;
+  newsId: number;
+  entries: Joined[];
+  turn: Turn | null;
+  news: Record<string, News[]>;
+  clashes: Record<string, boolean>;
+  handled: string[];
+  wakes: Record<string, number[]>;
+  left: Record<string, { readonly session: string; readonly at: number }>;
 }
 
 type CauseKind = "test" | "error" | "cut" | "fault" | "quota";
@@ -237,6 +325,19 @@ const NO_RED: Red = {
   flakeFixes: [],
 };
 
+const NO_TURNS: Turns = {
+  lastOk: 0,
+  failures: 0,
+  newsId: 0,
+  entries: [],
+  turn: null,
+  news: {},
+  clashes: {},
+  handled: [],
+  wakes: {},
+  left: {},
+};
+
 interface Worktree {
   readonly path: string;
   readonly head: string;
@@ -277,6 +378,7 @@ const EMPTY: State = {
   versionAt: 0,
   outdated: false,
   red: NO_RED,
+  turns: NO_TURNS,
 };
 
 const say = (line: string) => void process.stdout.write(`${line}\n`);
@@ -288,6 +390,7 @@ const now = (rehearsal && Number(Bun.env.MERGE_DESK_NOW)) || Date.now();
 
 interface Output {
   readonly ok: boolean;
+  readonly code: number | null;
   readonly out: string;
   readonly err: string;
 }
@@ -310,7 +413,12 @@ function run(command: readonly string[], options: RunOptions = {}): Output {
     stderr: "pipe",
     timeout: 5 * MINUTE,
   });
-  return { ok: r.exitCode === 0, out: r.stdout.toString(), err: r.stderr.toString().trim() };
+  return {
+    ok: r.exitCode === 0,
+    code: r.exitCode,
+    out: r.stdout.toString(),
+    err: r.stderr.toString().trim(),
+  };
 }
 
 function must(command: readonly string[], options: RunOptions = {}): string {
@@ -369,7 +477,9 @@ const isObject = (value: unknown): value is Json =>
 
 function loadState(): State {
   if (!existsSync(statePath)) return structuredClone(EMPTY);
-  return { ...structuredClone(EMPTY), ...(JSON.parse(readFileSync(statePath, "utf8")) as State) };
+  const state = JSON.parse(readFileSync(statePath, "utf8")) as State;
+  const empty = structuredClone(EMPTY);
+  return { ...empty, ...state, turns: { ...empty.turns, ...state.turns } };
 }
 
 function saveState(state: State): void {
@@ -879,7 +989,8 @@ function readiness(opener: Session, entry: Pending): Readiness {
   return "now";
 }
 
-function wakeOpeners(pass: Pass, sessions: readonly Session[], trees: readonly Worktree[]): void {
+function wakeOpeners(p: RedPass, sessions: readonly Session[], trees: readonly Worktree[]): void {
+  const { pass } = p;
   const ready = new Map<Session, Pending[]>();
   for (const entry of pass.state.pending) {
     if (entry.wake) continue;
@@ -890,15 +1001,16 @@ function wakeOpeners(pass: Pass, sessions: readonly Session[], trees: readonly W
     entry.wake = when === "never";
     if (opener && when === "now") ready.set(opener, [...(ready.get(opener) ?? []), entry]);
   }
-  for (const [opener, entries] of ready) wake(pass, opener, entries, trees);
+  for (const [opener, entries] of ready) wake(p, opener, entries, trees);
 }
 
 function wake(
-  pass: Pass,
+  p: RedPass,
   opener: Session,
   entries: readonly Pending[],
   trees: readonly Worktree[],
 ): void {
+  const { pass } = p;
   const names = entries.map((entry) => `#${entry.pull.number}`).join(", ");
   if (pass.dry) return pass.log(`would wake ${opener.job} about ${names}`);
 
@@ -906,22 +1018,19 @@ function wake(
   if (!fresh || fresh.live !== opener.live) return;
   if (entries.some((entry) => readiness(fresh, entry) !== "now")) return;
 
+  const folder = realpathSync(folderOf(fresh));
+  const [first] = entries;
+  if (!first || !mayStartIn(p, folder, first.pull.head, names)) return;
   for (const entry of entries) entry.wake = true;
   saveState(pass.state);
   const pulls = entries.map((entry) => entry.pull);
-  resume(pass, opener, wakeText(pulls, trees), `${names} merged`);
+  resume(pass, opener, wakeText(pulls, trees), `${names} merged`, folder);
 }
 
 const folderOf = (opener: Session) =>
   opener.folders.find((dir) => existsSync(dir)) ?? join(bare, "main");
 
-function resume(
-  pass: Pass,
-  opener: Session,
-  message: string,
-  about: string,
-  cwd = folderOf(opener),
-): void {
+function resume(pass: Pass, opener: Session, message: string, about: string, cwd: string): void {
   const env = { CLAUDE_CONFIG_DIR: opener.account };
   const command = ["claude", "--bg", "--resume", opener.id, message];
   const stopped = !opener.live || run(["claude", "stop", opener.job ?? ""], { env }).ok;
@@ -1041,6 +1150,7 @@ interface QueueEvent {
 }
 
 interface PullView {
+  readonly id?: string;
   readonly number: number;
   readonly state: string;
   readonly isDraft: boolean;
@@ -1054,9 +1164,15 @@ interface PullView {
   readonly autoMergeRequest: Json | null;
   readonly queue: { readonly nodes: readonly QueueEvent[] };
   readonly pushes: { readonly nodes: readonly { readonly createdAt: string }[] };
+  readonly commits?: {
+    readonly nodes: readonly {
+      readonly commit: { readonly statusCheckRollup: { readonly state: string } | null };
+    }[];
+  };
 }
 
-const PULL_QUERY = `query($n:Int!){repository(owner:"${OWNER}",name:"osn"){pullRequest(number:$n){number state isDraft isCrossRepository baseRefName headRefOid headRefName body authorAssociation reviewDecision autoMergeRequest{enabledAt} queue:timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on AddedToMergeQueueEvent{createdAt} ... on RemovedFromMergeQueueEvent{createdAt reason beforeCommit{oid}}}} pushes:timelineItems(last:1,itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT]){nodes{... on HeadRefForcePushedEvent{createdAt}}}}}}`;
+const PULL_FIELDS = `id number state isDraft isCrossRepository baseRefName headRefOid headRefName body authorAssociation reviewDecision autoMergeRequest{enabledAt} queue:timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on AddedToMergeQueueEvent{createdAt} ... on RemovedFromMergeQueueEvent{createdAt reason beforeCommit{oid}}}} pushes:timelineItems(last:1,itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT]){nodes{... on HeadRefForcePushedEvent{createdAt}}} commits(last:1){nodes{commit{statusCheckRollup{state}}}}`;
+const PULL_QUERY = `query($n:Int!){repository(owner:"${OWNER}",name:"osn"){pullRequest(number:$n){${PULL_FIELDS}}}}`;
 
 const TRUSTED: ReadonlySet<string> = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 const NAME_CAP = 300;
@@ -1253,9 +1369,7 @@ interface RedPass {
   readonly errors: string[];
 }
 
-function pullView(p: RedPass, number: number): PullView {
-  const known = p.views.get(number);
-  if (known) return known;
+function fetchPull(number: number): PullView {
   const answer = gh<{ data: { repository: { pullRequest: PullView } } }>(
     "graphql",
     "-F",
@@ -1263,7 +1377,13 @@ function pullView(p: RedPass, number: number): PullView {
     "-f",
     `query=${PULL_QUERY}`,
   );
-  const fresh = answer.data.repository.pullRequest;
+  return answer.data.repository.pullRequest;
+}
+
+function pullView(p: RedPass, number: number): PullView {
+  const known = p.views.get(number);
+  if (known) return known;
+  const fresh = fetchPull(number);
   p.views.set(number, fresh);
   return fresh;
 }
@@ -1306,13 +1426,13 @@ function failedRuns(p: RedPass): WorkflowRun[] {
   );
 }
 
-function guarded(p: RedPass, about: string, action: () => void): void {
+function guarded(p: RedPass, about: string, action: () => void, part = "red CI"): void {
   try {
     action();
   } catch (error) {
     if (error instanceof LockLost) throw error;
     p.errors.push(`${about}: ${String(error).slice(0, 200)}`);
-    p.pass.log(`red CI, ${about}: ${String(error).slice(0, 300)}`);
+    p.pass.log(`${part}, ${about}: ${String(error).slice(0, 300)}`);
   }
 }
 
@@ -1325,6 +1445,9 @@ function listRed(p: RedPass, key: string, text: string): void {
   const { notes } = p.pass.state;
   if (notes[`red:${key}`]?.text !== text) notes[`red:${key}`] = { text, at: now };
   p.pass.items[`red:${key}`] = text;
+  const pull = Number(/^pull:(\d+)$/.exec(key)?.[1] ?? 0);
+  const joined = entryOf(p.pass.state.turns, pull);
+  if (joined) tell(p, joined, "listed", `${text}. The owner's list has it too.`);
 }
 
 function unlistRed(p: RedPass, prefix: string): void {
@@ -1498,29 +1621,27 @@ function* filesIn(root: string, folder: string): Generator<string> {
   }
 }
 
-function changedInMain(): string | null {
-  const root = join(bare, "main");
-  const main: Worktree = { path: root, head: "", branch: "main", nested: false };
-  const head = gitIn(main, "rev-parse", "HEAD").trim();
-  if (!/^[0-9a-f]{40}$/.test(head)) return "HEAD";
-  const compared = gh<{ status: string }>(`repos/${REPO}/compare/main...${head}?per_page=1`);
-  if (compared.status !== "behind" && compared.status !== "identical") return "HEAD";
-  const { tree, truncated } = gh<{
-    truncated: boolean;
-    tree: readonly { path: string; mode: string; type: string; sha: string }[];
-  }>(`repos/${REPO}/git/trees/${head}?recursive=1`);
-  if (truncated) return "a tree too long to check";
+interface GitFile {
+  readonly path: string;
+  readonly mode: string;
+  readonly type: string;
+  readonly sha: string;
+}
 
-  const files = tree.filter((file) => file.type === "blob");
-  const changed = files.find((file) => {
-    const path = join(root, file.path);
-    const stat = lstatSync(path, { throwIfNoEntry: false });
-    if (!stat || stat.isSymbolicLink() !== (file.mode === "120000")) return true;
-    const content = stat.isSymbolicLink() ? Buffer.from(readlinkSync(path)) : readFileSync(path);
-    return blobSha(content) !== file.sha;
-  });
-  if (changed) return changed.path;
+interface GitTree {
+  readonly truncated: boolean;
+  readonly tree: readonly GitFile[];
+}
 
+function isSame(root: string, file: GitFile): boolean {
+  const path = join(root, file.path);
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (!stat || stat.isSymbolicLink() !== (file.mode === "120000")) return false;
+  const content = stat.isSymbolicLink() ? Buffer.from(readlinkSync(path)) : readFileSync(path);
+  return blobSha(content) === file.sha;
+}
+
+function besideWorktrees(): string | null {
   const above = readdirSync(bare).find(
     (name) =>
       LOADED_FILES.test(name) ||
@@ -1531,13 +1652,10 @@ function changedInMain(): string | null {
   const beside = existsSync(settings)
     ? readdirSync(settings).find((name) => name !== "worktrees")
     : undefined;
-  if (beside) return `../.claude/${beside}`;
+  return beside ? `../.claude/${beside}` : null;
+}
 
-  const tracked = new Set(files.map((file) => file.path));
-  const extra = (path: string) =>
-    !tracked.has(path) && !SANDBOX_CANNOT_WRITE.some((start) => path.startsWith(start));
-  const top = readdirSync(root).filter((name) => LOADED_FILES.test(name));
-  for (const path of top) if (extra(path)) return path;
+function shadowIn(root: string): string | null {
   for (const folder of ["", "tools/", "tools/pr-metrics/"]) {
     const bin = `${folder}node_modules/.bin`;
     const shadow = existsSync(join(root, bin))
@@ -1545,22 +1663,132 @@ function changedInMain(): string | null {
       : undefined;
     if (shadow) return `${bin}/${shadow}`;
   }
+  return null;
+}
+
+let trackedInMain: ReadonlySet<string> = new Set();
+
+function changedInMain(): string | null {
+  const root = join(bare, "main");
+  const main: Worktree = { path: root, head: "", branch: "main", nested: false };
+  const head = gitIn(main, "rev-parse", "HEAD").trim();
+  if (!/^[0-9a-f]{40}$/.test(head)) return "HEAD";
+  const compared = gh<{ status: string }>(`repos/${REPO}/compare/main...${head}?per_page=1`);
+  if (compared.status !== "behind" && compared.status !== "identical") return "HEAD";
+  const { tree, truncated } = gh<GitTree>(`repos/${REPO}/git/trees/${head}?recursive=1`);
+  if (truncated) return "a tree too long to check";
+
+  const files = tree.filter((file) => file.type === "blob");
+  const changed = files.find((file) => !isSame(root, file));
+  if (changed) return changed.path;
+
+  const beside = besideWorktrees();
+  if (beside) return beside;
+
+  const tracked = new Set(files.map((file) => file.path));
+  trackedInMain = tracked;
+  const extra = (path: string) =>
+    !tracked.has(path) && !SANDBOX_CANNOT_WRITE.some((start) => path.startsWith(start));
+  const top = readdirSync(root).filter((name) => LOADED_FILES.test(name));
+  for (const path of top) if (extra(path)) return path;
+  const shadow = shadowIn(root);
+  if (shadow) return shadow;
   for (const folder of LOADED_FOLDERS)
     for (const path of filesIn(root, folder)) if (extra(path)) return path;
   return null;
 }
 
-function mainIsClean(p: RedPass, runId: number): boolean {
-  const changed = changedInMain();
+let mainRefusal: string | null = null;
+
+const HOOK_SCRIPTS = ["scripts/agent-guard.ts", "scripts/stop-check.ts"];
+
+function isGithubsCopy(ref: string, path: string): boolean {
+  const local = run(["git", "-C", bare, ...SAFE, "cat-file", "blob", `${ref}:${path}`]);
+  if (!local.ok) return false;
+  const { sha } = gh<{ sha: string }>(`repos/${REPO}/contents/${path}`);
+  return blobSha(Buffer.from(local.out)) === sha;
+}
+
+function hooksAreMains(p: RedPass): boolean {
+  const ref = "refs/remotes/origin/main";
+  const isReplaced = git("for-each-ref", "--count=1", "refs/replace").trim() !== "";
+  if (!isReplaced && HOOK_SCRIPTS.every((path) => isGithubsCopy(ref, path))) return true;
+  p.pass.items.hooks = `No session is started or woken: ${ref} in ${bare}, which every session's hooks run code from, holds other hook scripts than GitHub's main. If main moved, any git fetch settles it`;
+  return false;
+}
+
+function mainIsClean(p: RedPass, about: string): boolean {
+  const changed = mainRefusal ?? changedInMain();
+  mainRefusal = changed;
   if (changed === null) {
     unlistRed(p, "folder");
-    return true;
+    return hooksAreMains(p);
   }
   listRed(
     p,
     "folder",
-    `No session was started or woken for CI run ${runId}: ${changed.slice(0, 100)} in the main worktree is not what GitHub's main holds`,
+    `No session was started or woken for ${about}: ${changed.slice(0, 100)} in the main worktree is not what GitHub's main holds`,
   );
+  return false;
+}
+
+function changedInWorktree(folder: string, head: string): string | null {
+  const tree = listWorktrees().find((one) => folder === realpathSync(one.path));
+  if (!tree || !/^[0-9a-f]{40}$/.test(head)) return folder;
+  if (!lstatSync(join(folder, ".git")).isFile()) return ".git";
+  gitIn(tree, "rev-parse", "HEAD");
+  const compared = gh<{ merge_base_commit?: { sha: string } }>(
+    `repos/${REPO}/compare/main...${head}?per_page=1`,
+  );
+  const base = compared.merge_base_commit?.sha ?? "";
+  if (!/^[0-9a-f]{40}$/.test(base)) return folder;
+  const { tree: files, truncated } = gh<GitTree>(`repos/${REPO}/git/trees/${base}?recursive=1`);
+  if (truncated) return "a tree too long to check";
+  const root = tree.path;
+  const isLoaded = (path: string) =>
+    LOADED_FOLDERS.some((start) => path.startsWith(`${start}/`)) ||
+    LOADED_FILES.test(path) ||
+    /^(?:(?:package|tsconfig[\w.-]*)\.json|(?:claude|agents)\.md)$/i.test(path);
+  const known = new Map(
+    files
+      .filter((file) => file.type === "blob" && isLoaded(file.path) && !isHarmless(file.path))
+      .map((file) => [file.path, file]),
+  );
+  for (const file of known.values()) if (!isSame(root, file)) return file.path;
+  const present = [
+    ...readdirSync(root).filter(isLoaded),
+    ...LOADED_FOLDERS.flatMap((start) => Array.from(filesIn(root, start))),
+  ];
+  const extra = present.find((path) => !known.has(path) && !isHarmless(path));
+  return extra ?? besideWorktrees() ?? shadowIn(root);
+}
+
+const isHarmless = (path: string) =>
+  /^\.claude\/(?:metrics\/[\w.-]+\.json|\.cc-writes(?:\/.*)?)$/.test(path);
+
+const LOADED_BELOW = /^(?:\.claude|\.git|HEAD|(?:claude|agents)\.md)$/i;
+
+function loadedBelowMain(folder: string): string | null {
+  const root = realpathSync(join(bare, "main"));
+  for (let at = folder; at.startsWith(`${root}/`); at = dirname(at)) {
+    const found = readdirSync(at).find(
+      (name) =>
+        (LOADED_BELOW.test(name) || LOADED_FILES.test(name)) &&
+        !trackedInMain.has(relative(root, join(at, name))),
+    );
+    if (found) return relative(root, join(at, found));
+  }
+  return null;
+}
+
+function mayStartIn(p: RedPass, folder: string, head: string, about: string): boolean {
+  const inside = (root: string) => `${folder}/`.startsWith(`${realpathSync(root)}/`);
+  const isMain = folder === realpathSync(bare) || inside(join(bare, "main"));
+  if (isMain ? !mainIsClean(p, about) : !hooksAreMains(p)) return false;
+  const changed = isMain ? loadedBelowMain(folder) : changedInWorktree(folder, head);
+  if (changed === null) return true;
+  p.pass.items[`folder:${folder}`] =
+    `The session for ${about} was not woken: ${changed.slice(0, 200)} in ${basename(folder)} is not what main holds, and a session runs it when it starts`;
   return false;
 }
 
@@ -1638,11 +1866,19 @@ const quotaWaits = (entry: Entry) =>
   now - entry.endedAt < 6 * HOUR;
 
 function listQuota(p: RedPass, entry: Entry): void {
+  const joined = entryOf(p.pass.state.turns, entry.pull);
   listRed(
     p,
     `quota:${entry.run}`,
     `CI run ${entry.run} (${describe(entry)}) failed because GitHub's artifact storage is full; the desk tries again after 6 hours`,
   );
+  if (joined)
+    tell(
+      p,
+      joined,
+      "listed",
+      `#${entry.pull} failed CI because GitHub's artifact storage is full. The desk tries again 6 hours after it.`,
+    );
 }
 
 function countFlake(
@@ -1893,7 +2129,7 @@ function answerMain(p: RedPass): void {
   if (main.fix || !p.sessions) return;
   if (p.pass.dry) return p.pass.log(`would start a session for main, CI run ${main.run}`);
   guarded(p, "main's fix session", () => {
-    if (!mainIsClean(p, main.run)) return;
+    if (!mainIsClean(p, `CI run ${main.run}`)) return;
     const fix: Fix = { at: now, job: null };
     main.fix = fix;
     save(p);
@@ -2016,12 +2252,7 @@ function followRequeue(p: RedPass, entry: Entry, pull: PullView): void {
     last?.__typename === "RemovedFromMergeQueueEvent" &&
     Date.parse(last.createdAt) > entry.stageAt
   ) {
-    if (last.reason === "merge_conflict")
-      listRed(
-        p,
-        `pull:${entry.pull}`,
-        `#${entry.pull} was queued again and left the queue with a conflict`,
-      );
+    if (last.reason === "merge_conflict") joinLine(p, [entry.pull], null, "");
     return drop(p, entry, `it left the queue again: ${last.reason}`);
   }
   if (last?.__typename === "AddedToMergeQueueEvent" || pull.autoMergeRequest) return;
@@ -2069,6 +2300,8 @@ function answerQueue(p: RedPass, entry: Entry): void {
       `#${entry.pull} left the queue on a red check, and its body or a review says not to merge it yet`,
     );
   if (quotaWaits(entry)) return listQuota(p, entry);
+  const joined = entryOf(p.pass.state.turns, entry.pull);
+  if (joined && joined.decision !== "go") return;
   if (pull.baseRefName !== "main" || headMoved(pull, last)) return toSession(entry, "queue");
   if ((p.red.tries[entry.pull]?.count ?? 0) >= 2) {
     listRed(
@@ -2207,6 +2440,12 @@ function answerWake(p: RedPass, entry: Entry): void {
     return drop(p, entry, `#${entry.pull} is queued again`);
   if (red.woken[key] !== undefined)
     return listed(`failed the same way in CI run ${entry.run}, after its session was woken for it`);
+  const joined = entryOf(pass.state.turns, entry.pull);
+  if (joined) {
+    red.woken[key] = now;
+    tellRed(p, entry, joined, writeEvidence(p, `${entry.run}-${entry.attempt}`, entry));
+    return drop(p, entry, "its session was told in the line");
+  }
   if (!sessions) return;
   const opener = sessions
     .filter((s) => s.job !== null && s.opened.includes(entry.pull))
@@ -2220,8 +2459,7 @@ function answerWake(p: RedPass, entry: Entry): void {
   const fresh = readSessions([]).find((s) => s.id === opener.id && s.account === opener.account);
   if (!fresh || fresh.live !== opener.live || redReady(fresh, entry) !== "now") return;
   const folder = realpathSync(folderOf(fresh));
-  const inMain = `${folder}/`.startsWith(`${realpathSync(join(bare, "main"))}/`);
-  if ((inMain || folder === realpathSync(bare)) && !mainIsClean(p, entry.run)) return;
+  if (!mayStartIn(p, folder, pull.headRefOid, `CI run ${entry.run}`)) return;
   red.woken[key] = now;
   entry.stage = "waking";
   save(p);
@@ -2247,7 +2485,7 @@ function startFlakeFix(p: RedPass): void {
   if (red.flakeFixes.length >= 2)
     return listRed(p, "flakes", "Flaky tests wait for a session: two were started in the last day");
   if (pass.dry) return pass.log(`would start a session for #${due.issue}`);
-  if (!mainIsClean(p, due.run)) return;
+  if (!mainIsClean(p, `CI run ${due.run}`)) return;
   red.due.shift();
   const fix: Fix = { at: now, job: null };
   red.flakeFixes.push(fix);
@@ -2318,10 +2556,11 @@ function answerRed(p: RedPass): void {
   red.lastOk = now;
 }
 
-function redPass(pass: Pass, sessions: readonly Session[] | null): void {
-  const { red, items } = pass.state;
+function redPass(p: RedPass): void {
+  const { pass, red } = p;
+  const { items } = pass.state;
   try {
-    answerRed({ pass, red, sessions, views: new Map(), errors: [] });
+    answerRed(p);
     red.failures = 0;
   } catch (error) {
     if (error instanceof LockLost) throw error;
@@ -2330,6 +2569,1215 @@ function redPass(pass: Pass, sessions: readonly Session[] | null): void {
     if (red.failures < 5) return;
     pass.items["red:failing"] =
       items["red:failing"] ?? `The desk cannot answer red CI: ${String(error).slice(0, 200)}`;
+  }
+}
+
+const turnsFolder = join(bare, "merge-turns");
+const REQUEST = /^\d{13}-[0-9a-f-]{36}\.json$/;
+const REQUEST_CAP = 4096;
+const STACK_CAP = 6;
+const NEWS_CAP = 5;
+const ENTRY_CAP = 40;
+const WAKES_AN_HOUR = 6;
+const ERROR_CAP = 30;
+const POLL = 5000;
+const poll = (rehearsal && Number(Bun.env.MERGE_DESK_POLL)) || POLL;
+const VERBS = ["join", "leave", "hold", "bump"] as const;
+
+interface Request {
+  readonly verb: (typeof VERBS)[number];
+  readonly pulls: readonly number[];
+  readonly after: number | null;
+  readonly minutes: number;
+  readonly why: string;
+  readonly session: string;
+}
+
+const isNumber = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value > 0 && value < 2 ** 31;
+
+function toRequest(text: string): Request | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isObject(value) || !Array.isArray(value.pulls)) return null;
+  const verb = VERBS.find((known) => known === value.verb);
+  const pulls = value.pulls.filter(isNumber);
+  const sound = pulls.length === value.pulls.length && new Set(pulls).size === pulls.length;
+  if (!verb || !sound || pulls.length === 0 || pulls.length > STACK_CAP) return null;
+  if (verb !== "join" && pulls.length !== 1) return null;
+  const session = typeof value.session === "string" ? value.session : "";
+  return {
+    verb,
+    pulls,
+    after: isNumber(value.after) && !pulls.includes(value.after) ? value.after : null,
+    minutes: isNumber(value.minutes) ? value.minutes : 0,
+    why:
+      typeof value.why === "string"
+        ? value.why.replaceAll(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 200)
+        : "",
+    session: /^[\w-]{1,64}$/.test(session) ? session : "",
+  };
+}
+
+function readRequest(path: string): Request | null {
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch {
+    return null;
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > REQUEST_CAP) return null;
+    return toRequest(readFileSync(fd, "utf8"));
+  } finally {
+    closeSync(fd);
+  }
+}
+
+const turnsFolderIsReal = () =>
+  lstatSync(turnsFolder, { throwIfNoEntry: false })?.isDirectory() ?? false;
+
+const nameOf = (entry: Joined) => entry.pulls.map((n) => `#${n}`).join(" ");
+const entryOf = (turns: Turns, pull: number) =>
+  turns.entries.find((entry) => entry.pulls.includes(pull));
+const turnHolder = (turns: Turns) =>
+  turns.turn ? turns.entries.find((entry) => entry.id === turns.turn?.id) : undefined;
+
+function followers(turns: Turns, entry: Joined): Joined[] {
+  const found = [entry];
+  for (const one of found)
+    for (const other of turns.entries)
+      if (other.after !== null && one.pulls.includes(other.after) && !found.includes(other))
+        found.push(other);
+  return found;
+}
+
+function moveTo(turns: Turns, entry: Joined, place: "front" | "back"): void {
+  const group = followers(turns, entry);
+  const rest = turns.entries.filter((other) => !group.includes(other));
+  turns.entries = place === "front" ? [...group, ...rest] : [...rest, ...group];
+}
+
+const opens = (session: Session, pulls: readonly number[]) =>
+  pulls.some((n) => session.opened.includes(n));
+const isOver = (session: Session) =>
+  !session.live && (session.outcome === "stopped" || session.outcome === "failed");
+
+function mayAct(p: RedPass, owner: string, pulls: readonly number[], session: string): boolean {
+  if (owner === "" || owner === session) return true;
+  const known = p.sessions?.find((s) => s.id === owner);
+  if (p.sessions && (!known || isOver(known))) return true;
+  return p.sessions?.some((s) => s.id === session && opens(s, pulls)) ?? false;
+}
+
+function joinLine(
+  p: RedPass,
+  pulls: readonly number[],
+  after: number | null,
+  claimed: string,
+): string {
+  const { turns } = p.pass.state;
+  const speaker = p.sessions?.find((s) => s.id === claimed && (s.live || opens(s, pulls)));
+  const session = speaker?.id ?? "";
+  const found = new Set(pulls.flatMap((n) => entryOf(turns, n) ?? []));
+  const [known] = found;
+  if (found.size > 1) return "refused: they are in the line apart";
+  const left = pulls.map((n) => turns.left[n]).find((one) => one && now - one.at < HOUR);
+  const owner = known?.session ?? left?.session ?? "";
+  if (!mayAct(p, owner, known?.pulls ?? pulls, claimed))
+    return "refused: another session holds its place";
+  if (known) {
+    if (session) known.session = session;
+    if (after !== null) {
+      const parent = entryOf(turns, after);
+      if (parent && followers(turns, known).includes(parent))
+        return "refused: each would wait for the other";
+      known.after = after;
+    }
+    const grows = pulls.length > known.pulls.length && known.pulls.every((n) => pulls.includes(n));
+    if (grows) {
+      if (turns.turn?.id === known.id) return "refused: it holds the turn";
+      known.pulls = [...pulls];
+      known.go = null;
+    }
+    return "taken";
+  }
+  if (turns.entries.length >= ENTRY_CAP) return "refused: the line is full";
+  const entry: Joined = {
+    id: pulls[0] ?? 0,
+    pulls: [...pulls],
+    after,
+    session,
+    joinedAt: now,
+    bumps: 0,
+    unused: 0,
+    moved: 0,
+    errors: 0,
+    passed: null,
+    failedHeads: "",
+    closedAt: null,
+    go: null,
+    decision: "new",
+    about: "",
+  };
+  const parent = after === null ? undefined : entryOf(turns, after);
+  const last = parent && followers(turns, parent).at(-1);
+  const at = last ? turns.entries.indexOf(last) + 1 : turns.entries.length;
+  turns.entries.splice(at, 0, entry);
+  p.pass.log(`${nameOf(entry)} joined the line`);
+  return "taken";
+}
+
+type NewsKind = News["kind"];
+
+function tell(p: RedPass, entry: Joined, kind: NewsKind, text: string, head = ""): void {
+  const { turns } = p.pass.state;
+  if (kind === "listed" && turns.news[entry.id]?.at(-1)?.text === text) return;
+  const last = turns.news[entry.id]?.at(-1);
+  const isRepeat = kind === "out" && last?.text === text && now - last.at < DAY;
+  const wokenAt = isRepeat ? last.wokenAt : null;
+  turns.newsId += 1;
+  const { session } = entry;
+  for (const pull of entry.pulls) {
+    const news = { id: turns.newsId, kind, text, head, at: now, wokenAt, session };
+    turns.news[pull] = [...(turns.news[pull] ?? []), news].slice(-NEWS_CAP);
+  }
+  p.pass.log(`${p.pass.dry ? "would tell" : "told"} ${nameOf(entry)}: ${kind}`);
+}
+
+function leaveLine(p: RedPass, entry: Joined, kind: NewsKind, text: string, head = ""): void {
+  const { turns } = p.pass.state;
+  if (text !== "") tell(p, entry, kind, text, head);
+  unlistRed(p, `turn:${entry.id}`);
+  turns.entries = turns.entries.filter((other) => other !== entry);
+  if (turns.turn?.id === entry.id) turns.turn = null;
+}
+
+function bump(p: RedPass, entry: Joined, why: string): void {
+  const { turns } = p.pass.state;
+  const { turn } = turns;
+  if (turn?.id !== entry.id) return;
+  const unused = turn.pushedAt === null;
+  entry.bumps += 1;
+  if (unused) entry.unused += 1;
+  turns.turn = null;
+  if (entry.unused >= 2) {
+    leaveLine(
+      p,
+      entry,
+      "out",
+      `${nameOf(entry)} is out of the line: it had two turns and used neither. Join again when it is ready to be restacked.`,
+      goingHead(p, entry),
+    );
+    return listRed(
+      p,
+      `turn:${entry.id}`,
+      `${nameOf(entry)} had two turns to restack and used neither`,
+    );
+  }
+  entry.go = null;
+  entry.decision = "passed";
+  entry.about = "it gave up its turn";
+  entry.passed = { heads: turn.latest, unused };
+  moveTo(turns, entry, unused || entry.bumps >= 2 ? "back" : "front");
+  tell(
+    p,
+    entry,
+    "bumped",
+    unused
+      ? `${nameOf(entry)} lost its turn: ${why}. It is at the back of the line and is taken up again once it has a new commit. Do not restack it before its next turn unless nothing else waits.`
+      : `${nameOf(entry)} gave up its turn: ${why}. It keeps a place in the line and is taken up again once its checks are green, or once it has a new commit where it conflicts with main. Go on with the fix, and do not restack it again before its next turn.`,
+  );
+}
+
+const isMerging = (view: PullView) =>
+  Boolean(view.autoMergeRequest) || view.queue.nodes[0]?.__typename === "AddedToMergeQueueEvent";
+
+function goingHead(p: RedPass, entry: Joined): string {
+  try {
+    const views = entry.pulls.map((n) => pullView(p, n));
+    return views.find((view) => entry.go !== null || isMerging(view))?.headRefOid ?? "";
+  } catch (error) {
+    p.pass.log(`the line, ${nameOf(entry)}: ${String(error).slice(0, 200)}`);
+    return "unknown";
+  }
+}
+
+function applyRequest(p: RedPass, request: Request): string {
+  const { turns } = p.pass.state;
+  const [pull = 0] = request.pulls;
+  if (request.verb === "join") {
+    return joinLine(p, request.pulls, request.after, request.session);
+  }
+  const entry = entryOf(turns, pull);
+  if (!entry) return "refused: not in the line";
+  if (!mayAct(p, entry.session, entry.pulls, request.session))
+    return "refused: another session holds its place";
+  if (request.verb === "leave") {
+    for (const n of entry.pulls) turns.left[n] = { session: entry.session, at: now };
+    leaveLine(
+      p,
+      entry,
+      "left",
+      `${nameOf(entry)} left the line because it was asked to.`,
+      goingHead(p, entry),
+    );
+    return "taken";
+  }
+  const { turn } = turns;
+  if (turn?.id !== entry.id) return "refused: it does not hold the turn";
+  if (request.verb === "bump") {
+    bump(p, entry, "its session bumped it");
+    return "taken";
+  }
+  const asked = turn.question;
+  if (!asked || turn.holds > 0) return "refused: no question is open, or it has held already";
+  if (request.minutes < 1 || request.minutes > 15) return "refused: a hold is 1 to 15 minutes";
+  asked.heldUntil = now + request.minutes * MINUTE;
+  turn.holds += 1;
+  return "taken";
+}
+
+function readRequests(p: RedPass): void {
+  if (!turnsFolderIsReal()) return;
+  const { turns } = p.pass.state;
+  const present = readdirSync(turnsFolder).filter((name) => REQUEST.test(name));
+  turns.handled = turns.handled.filter((name) => present.includes(name));
+  if (turns.handled.length > 0)
+    p.pass.items["turns:handled"] =
+      `${turns.handled.length} requests in ${turnsFolder} cannot be removed`;
+  const names = present
+    .filter((name) => !turns.handled.includes(name))
+    .toSorted()
+    .slice(0, 50);
+  const read = names.map((name) => ({ name, request: readRequest(join(turnsFolder, name)) }));
+  for (const { name, request } of read) {
+    if (!request) {
+      p.pass.log(`the request ${name} is not one, and was dropped`);
+      continue;
+    }
+    const { verb, pulls, session, why } = request;
+    const said = why ? `, saying ${JSON.stringify(why)}` : "";
+    const outcome = applyRequest(p, request);
+    p.pass.log(`${verb} ${pulls.join(" ")} by ${session || "no session"}${said}: ${outcome}`);
+  }
+  if (p.pass.dry || read.length === 0) return;
+  turns.handled.push(...names);
+  save(p);
+  for (const { name } of read)
+    guarded(p, `the request ${name}`, () => {
+      if (turnsFolderIsReal()) unlinkSync(join(turnsFolder, name));
+    });
+}
+
+interface Look {
+  readonly pulls: readonly number[];
+  readonly heads: readonly string[];
+  readonly files: ReadonlySet<string>;
+  readonly entry: Joined | null;
+  readonly views: readonly PullView[];
+  conflicts: boolean | null;
+}
+
+interface Mirror {
+  readonly path: string;
+  readonly main: string;
+  readonly trials: Map<string, Trial>;
+  readonly clashes: Record<string, boolean>;
+}
+
+const MIRROR_ENV = {
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_AUTHOR_NAME: "merge-desk",
+  GIT_AUTHOR_EMAIL: "merge-desk@localhost",
+  GIT_COMMITTER_NAME: "merge-desk",
+  GIT_COMMITTER_EMAIL: "merge-desk@localhost",
+  GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z",
+  GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z",
+};
+
+const gitAt = (path: string, ...args: readonly string[]) =>
+  run(["git", "-C", path, ...SAFE, ...args], { env: MIRROR_ENV });
+
+function mustAt(path: string, ...args: readonly string[]): string {
+  const r = gitAt(path, ...args);
+  if (!r.ok) throw new Error(`git ${args.slice(0, 3).join(" ")}: ${r.err.slice(0, 200)}`);
+  return r.out;
+}
+
+interface Wanted {
+  readonly main: string | undefined;
+  readonly heads: ReadonlyMap<number, string>;
+}
+
+function openMirror(folder: string, wanted: Wanted): Pick<Mirror, "path" | "main"> {
+  const path = join(folder, "mirror.git");
+  if (existsSync(path) && Date.now() - statSync(join(path, "config")).mtimeMs > 30 * DAY)
+    rmSync(path, { recursive: true, force: true });
+  if (!existsSync(path)) {
+    const next = `${path}.next`;
+    rmSync(next, { recursive: true, force: true });
+    const from = (rehearsal && Bun.env.MERGE_DESK_MIRROR) || `https://github.com/${REPO}`;
+    mustAt(folder, "clone", "-q", "--bare", "--filter=blob:none", from, next);
+    renameSync(next, path);
+  }
+  const refOf = (n: number) => `refs/pull/${n}/head`;
+  const shaOf = (ref: string) => gitAt(path, "rev-parse", "-q", "--verify", ref).out.trim();
+  const fetch = (...refs: readonly string[]) =>
+    gitAt(path, "fetch", "-q", "--no-tags", "origin", ...refs.map((ref) => `+${ref}:${ref}`)).ok;
+  const main = "refs/heads/main";
+  const stale = [...wanted.heads].filter(([n, head]) => shaOf(refOf(n)) !== head);
+  const refs = stale.map(([n]) => refOf(n));
+  if (wanted.main === undefined || shaOf(main) !== wanted.main) refs.unshift(main);
+  if (refs.length > 0 && !fetch(...refs)) {
+    if (refs.includes(main)) mustAt(path, "fetch", "-q", "--no-tags", "origin", `+${main}:${main}`);
+    for (const ref of refs) if (ref !== main) fetch(ref);
+  }
+  return { path, main: mustAt(path, "rev-parse", main).trim() };
+}
+
+const mergeBase = (mirror: Mirror, one: string, two: string) =>
+  mustAt(mirror.path, "merge-base", one, two).trim();
+
+interface Trial {
+  readonly tree: string | null;
+  readonly files: readonly string[];
+}
+
+function tryMerge(mirror: Mirror, base: string, parent: string, head: string): Trial {
+  const key = `${base} ${parent} ${head}`;
+  const known = mirror.trials.get(key);
+  if (known) return known;
+  const r = gitAt(
+    mirror.path,
+    "merge-tree",
+    "--write-tree",
+    "--name-only",
+    "--no-messages",
+    "-z",
+    `--merge-base=${mergeBase(mirror, parent, head)}`,
+    base,
+    head,
+  );
+  const [tree = "", ...files] = r.out.split("\0").filter((part) => part !== "");
+  const isTree = /^[0-9a-f]{40}$/.test(tree);
+  if (!isTree || (r.code !== 0 && r.code !== 1))
+    throw new Error(`a trial merge ended with ${r.code}: ${r.err.slice(0, 200)}`);
+  const trial = { tree: r.code === 0 ? tree : null, files };
+  mirror.trials.set(key, trial);
+  return trial;
+}
+
+function applyLook(mirror: Mirror, base: string, look: Look): string | null {
+  let at = base;
+  let parent = mirror.main;
+  for (const head of look.heads) {
+    const { tree } = tryMerge(mirror, at, parent, head);
+    if (tree === null) return null;
+    at = mustAt(mirror.path, "commit-tree", tree, "-p", at, "-m", "trial").trim();
+    parent = head;
+  }
+  return at;
+}
+
+function changedBy(mirror: Mirror, heads: readonly string[]): Set<string> {
+  const [first = "", last = first] = [heads[0], heads.at(-1)];
+  const from = mergeBase(mirror, mirror.main, first);
+  const out = mustAt(mirror.path, "diff", "--name-only", "--no-renames", "-z", from, last);
+  return new Set(out.split("\0").filter((name) => name !== ""));
+}
+
+function clashes(mirror: Mirror, one: Look, two: Look): boolean {
+  if (![...one.files].some((name) => two.files.has(name))) return false;
+  const [a = "", b = ""] = [one.heads.at(-1), two.heads.at(-1)];
+  const key = [a, b].toSorted().join(" ");
+  const known = mirror.clashes[key];
+  if (known !== undefined) return known;
+  const { tree, files } = tryMerge(mirror, a, a, b);
+  const clash = tree === null && files.some((name) => one.files.has(name) && two.files.has(name));
+  mirror.clashes[key] = clash;
+  return clash;
+}
+
+interface QueueEntry {
+  readonly pullRequest: { readonly number: number; readonly headRefOid: string };
+}
+
+interface Github {
+  readonly main: string | undefined;
+  readonly queue: readonly QueueEntry["pullRequest"][];
+}
+
+type FoundPulls = Readonly<Record<`p${number}`, PullView | null | undefined>> & {
+  readonly ref?: { readonly target: { readonly oid: string } } | null;
+  readonly mergeQueue?: {
+    readonly entries: { readonly nodes: readonly QueueEntry[] | null };
+  } | null;
+};
+
+function askGithub(p: RedPass): Github {
+  const { entries } = p.pass.state.turns;
+  const numbers = new Set(entries.flatMap((one) => one.pulls.concat(one.after ?? 0)));
+  numbers.delete(0);
+  const pulls = [...numbers].map((n) => `p${n}:pullRequest(number:${n}){${PULL_FIELDS}}`);
+  const query = `query{repository(owner:"${OWNER}",name:"osn"){ref(qualifiedName:"refs/heads/main"){target{oid}} mergeQueue(branch:"main"){entries(first:50){nodes{position pullRequest{number headRefOid baseRefName}}}} ${pulls.join(" ")}}}`;
+  const r = run(["gh", "api", "graphql", "-f", `query=${query}`]);
+  const answer = JSON.parse(r.out.trim() || "{}") as {
+    data?: { repository?: FoundPulls | null } | null;
+  };
+  const found = answer.data?.repository;
+  if (!found) throw new Error(`GitHub: ${r.err.slice(0, 200)}`);
+  for (const n of numbers) {
+    const view = found[`p${n}`];
+    if (view) p.views.set(n, view);
+  }
+  const nodes = found.mergeQueue ? found.mergeQueue.entries.nodes : [];
+  if (!nodes) throw new Error("GitHub did not list its merge queue");
+  return { main: found.ref?.target.oid, queue: nodes.map((one) => one.pullRequest) };
+}
+
+function refusal(view: PullView): string | null {
+  if (!trustedPull(view)) return "it is not a pull request of this repository's own";
+  if (view.isDraft) return "it is a draft";
+  if (saysHold(view.body)) return "its body says not to merge it yet";
+  if (view.reviewDecision === "CHANGES_REQUESTED") return "a review asks for changes";
+  return null;
+}
+
+function survey(p: RedPass, entry: Joined, queue: ReadonlySet<number>): readonly PullView[] | null {
+  const out = (reason: string) => {
+    const mayMerge = (view: PullView) =>
+      entry.go !== null || Boolean(view.autoMergeRequest) || queue.has(view.number);
+    const own = entry.pulls.map((n) => pullView(p, n)).find(mayMerge);
+    leaveLine(
+      p,
+      entry,
+      "out",
+      `${nameOf(entry)} is out of the line: ${reason}. Join again once that has changed.`,
+      own?.headRefOid,
+    );
+    return null;
+  };
+  if (entry.after !== null) {
+    const { state } = pullView(p, entry.after);
+    if (state === "CLOSED") return out(`#${entry.after}, which it waits for, was closed`);
+    if (state === "MERGED") entry.after = null;
+  }
+  const views = entry.pulls.map((n) => pullView(p, n));
+  const open = views.filter((view) => view.state !== "MERGED");
+  const [bottom] = open;
+  if (!bottom) {
+    leaveLine(p, entry, "merged", `${nameOf(entry)} merged.`);
+    return null;
+  }
+  if (open.some((view) => view.state !== "OPEN")) {
+    entry.closedAt ??= now;
+    if (now - entry.closedAt >= 10 * MINUTE) return out("it was closed");
+    entry.decision = "unknown";
+    entry.about = "it is closed";
+    return null;
+  }
+  entry.closedAt = null;
+  for (const view of open) {
+    const reason = refusal(view);
+    if (reason) return out(reason);
+  }
+  const branches = new Map(views.map((view) => [view.headRefName, view]));
+  const below = branches.get(bottom.baseRefName);
+  if (bottom.baseRefName !== "main" && below?.state === "MERGED") {
+    entry.decision = "unknown";
+    entry.about = "GitHub has not moved it onto main yet";
+    return null;
+  }
+  const ordered = open.every(
+    (view, at) => view.baseRefName === (at === 0 ? "main" : open[at - 1]?.headRefName),
+  );
+  return ordered ? open : out("it is not based on main, or on the one named before it");
+}
+
+function surveyKnown(
+  p: RedPass,
+  entry: Joined,
+  queue: ReadonlySet<number>,
+): readonly PullView[] | null {
+  try {
+    return survey(p, entry, queue);
+  } catch (error) {
+    if (!String(error).includes("Could not resolve to a PullRequest")) throw error;
+    entry.session = "";
+    leaveLine(
+      p,
+      entry,
+      "unknown",
+      `${nameOf(entry)} is out of the line: GitHub has no pull request with that number, or with the one it waits for.`,
+    );
+    return null;
+  }
+}
+
+const isGreen = (views: readonly PullView[]) =>
+  views.every((view) => view.commits?.nodes[0]?.commit.statusCheckRollup?.state === "SUCCESS");
+
+const speakerOf = (p: RedPass, session: string, pulls: readonly number[]) =>
+  p.sessions?.find((s) => s.job !== null && s.id === session && !isOver(s)) ??
+  p.sessions
+    ?.filter((s) => s.job !== null && opens(s, pulls))
+    .toSorted((a, b) => b.lastActive - a.lastActive)[0];
+
+function canReach(p: RedPass, entry: Joined): boolean {
+  const session = speakerOf(p, entry.session, entry.pulls);
+  if (!session) return false;
+  if (session.live && session.tasks > 0) return true;
+  if (session.selfWake || session.outcome === "stopped" || session.outcome === "failed")
+    return false;
+  return session.outcome !== "blocked" || activeNow(session);
+}
+
+function isMainsFix(p: RedPass, entry: Joined): boolean {
+  const job = p.red.main?.fix?.job;
+  if (!job) return false;
+  return (
+    p.sessions?.some((s) => s.job === job && entry.pulls.some((n) => s.opened.includes(n))) ?? false
+  );
+}
+
+interface Line {
+  readonly mirror: Mirror;
+  readonly looks: readonly Look[];
+  readonly queued: readonly Look[];
+}
+
+const headsOf = (look: Look) => look.heads.join(" ");
+const isGone = (look: Look) =>
+  look.entry?.go?.heads === headsOf(look) &&
+  look.entry.failedHeads !== headsOf(look) &&
+  (now - look.entry.go.at < 2 * HOUR || look.views.some((view) => Boolean(view.autoMergeRequest)));
+
+function isPassedOver(look: Look, entry: Joined, conflicts: boolean): boolean {
+  if (entry.failedHeads === headsOf(look)) return true;
+  if (!entry.passed) return false;
+  const isNew = entry.passed.heads !== headsOf(look);
+  const lifts = entry.passed.unused ? isNew : isGreen(look.views) || (conflicts && isNew);
+  if (lifts) entry.passed = null;
+  return !lifts;
+}
+
+function decide(p: RedPass, line: Line, look: Look, entry: Joined): void {
+  const { turns } = p.pass.state;
+  const { mirror, looks, queued } = line;
+  const set = (decision: Decision, about: string) => {
+    entry.decision = decision;
+    entry.about = about;
+  };
+  if (entry.after !== null) return set("after", `it waits for #${entry.after} to merge`);
+  const conflicts = applyLook(mirror, mirror.main, look) === null;
+  look.conflicts = conflicts;
+  const holds = turns.turn?.id === entry.id;
+  if (isPassedOver(look, entry, conflicts) && !holds)
+    return set("passed", "it waits for a fix, or for its checks");
+  if (isMainsFix(p, entry))
+    return conflicts ? set("restack", "it fixes main and conflicts with it") : set("go", "");
+  if (p.red.main) return set("main", "main is red");
+
+  if (queued.some((other) => other.pulls.some((n) => look.pulls.includes(n))))
+    return set("go", "it is in GitHub's queue");
+  const own = looks.indexOf(look);
+  const gone = isGone(look);
+  const isAhead = (other: Look, at: number) => {
+    if (other === look || other.entry?.id === turns.turn?.id) return false;
+    if (at < own && other.entry?.decision === "go") return true;
+    return isGone(other) && (!gone || at < own);
+  };
+  const ahead = [...queued, ...looks.filter(isAhead)];
+  const inWay = ahead.find((other) => clashes(mirror, other, look));
+  if (inWay) return set("behind", `it clashes with #${inWay.pulls[0]}, which is ahead of it`);
+  if (conflicts) return set("needs", "it conflicts with main");
+
+  let tip = mirror.main;
+  for (const other of ahead) tip = applyLook(mirror, tip, other) ?? tip;
+  if (tip !== mirror.main && applyLook(mirror, tip, look) === null)
+    return set("behind", "it conflicts with what GitHub's queue holds");
+  const inTurn = holds ? undefined : looks.find((other) => other.entry?.id === turns.turn?.id);
+  if (inTurn && clashes(mirror, inTurn, look))
+    return set("held", `it clashes with #${inTurn.pulls[0]}, which holds the turn`);
+  set("go", "");
+}
+
+function waitersOn(p: RedPass, inTurn: Joined): Joined[] {
+  const { turns } = p.pass.state;
+  const own = followers(turns, inTurn);
+  return turns.entries.filter(
+    (entry) =>
+      !own.includes(entry) &&
+      (entry.decision === "needs" || entry.decision === "held") &&
+      canReach(p, entry),
+  );
+}
+
+function noteWaiting(p: RedPass, line: Line, turn: Turn, inTurn: Joined): Joined[] {
+  const waiting = waitersOn(p, inTurn);
+  const look = line.looks.find((other) => other.entry === inTurn);
+  turn.waiting = waiting.flatMap((other) => other.pulls);
+  turn.clash = line.looks.some(
+    (other) =>
+      look !== undefined &&
+      other.entry !== null &&
+      waiting.includes(other.entry) &&
+      clashes(line.mirror, look, other),
+  );
+  return waiting;
+}
+
+function judgeTurn(p: RedPass, line: Line): void {
+  const { turns } = p.pass.state;
+  const { turn } = turns;
+  const entry = turnHolder(turns);
+  if (!turn || !entry) {
+    turns.turn = null;
+    return;
+  }
+  if (p.red.main) {
+    turn.until = Math.max(turn.until, now + 30 * MINUTE);
+    if (turn.question) turn.question.answerBy = Math.max(turn.question.answerBy, now + 10 * MINUTE);
+    return;
+  }
+  const look = line.looks.find((other) => other.entry === entry);
+  const waiting = noteWaiting(p, line, turn, entry);
+  if (look && look.conflicts !== null) {
+    turn.latest = headsOf(look);
+    if (turn.latest !== turn.heads && turn.pushedAt === null) {
+      turn.pushedAt = now;
+      turn.until = now + HOUR;
+    }
+    if (look.conflicts && turn.pushedAt !== null) {
+      turns.turn = null;
+      entry.moved += 1;
+      moveTo(turns, entry, "front");
+      if (entry.moved >= 3)
+        listRed(p, `turn:${entry.id}`, `main moved under ${nameOf(entry)} after three restacks`);
+      return;
+    }
+    if (!look.conflicts && turn.pushedAt === null) {
+      turns.turn = null;
+      return;
+    }
+    const asked = turn.question;
+    if (asked && turn.latest !== asked.heads && isGreen(look.views)) turn.question = null;
+  }
+  if (waiting.length === 0) return;
+  const asked = turn.question;
+  if (asked && asked.heldUntil === null && now >= asked.answerBy)
+    return bump(p, entry, "its session did not answer in 10 minutes");
+  if (asked?.heldUntil) {
+    const isFixed = look !== undefined && headsOf(look) !== asked.heads;
+    if (!isFixed && now >= asked.heldUntil)
+      return bump(p, entry, "the hold ran out with no new commit");
+    if (now >= asked.at + 30 * MINUTE)
+      return bump(p, entry, "it was not green 30 minutes after it failed");
+  }
+  if (now >= turn.until)
+    bump(
+      p,
+      entry,
+      turn.pushedAt === null
+        ? "it was not restacked in 45 minutes"
+        : "it did not merge within an hour of its restack",
+    );
+}
+
+const waitCommand = (pull: number, since: number) => `bun ${SOURCE} wait ${pull} --since ${since}`;
+
+function grantTurn(p: RedPass, line: Line): void {
+  const { turns } = p.pass.state;
+  for (const entry of turns.entries) {
+    if (entry.decision !== "needs" || entry.id === turns.turn?.id) continue;
+    const look = line.looks.find((other) => other.entry === entry);
+    if (!look) continue;
+    if (!canReach(p, entry)) {
+      p.pass.items[`turn:${entry.id}`] =
+        `${nameOf(entry)} needs a restack, and the desk cannot reach its session`;
+      continue;
+    }
+    if (turns.turn || p.red.main) continue;
+    turns.turn = {
+      id: entry.id,
+      heads: headsOf(look),
+      latest: headsOf(look),
+      at: now,
+      until: now + 45 * MINUTE,
+      pushedAt: null,
+      question: null,
+      holds: 0,
+      waiting: [],
+      clash: false,
+    };
+    entry.decision = "turn";
+    entry.about = "it holds the turn";
+    tellRestack(p, line, entry, headsOf(look));
+  }
+}
+
+function tellRestack(p: RedPass, line: Line, entry: Joined, heads: string): void {
+  tell(
+    p,
+    entry,
+    "restack",
+    `Your turn to restack ${nameOf(entry)}: it conflicts with main at ${line.mirror.main}. Restack it once onto that commit, as wiki/conventions/stacked-prs.md §Rebasing a stack says, and push within 45 minutes. Nobody else restacks meanwhile.`,
+    heads,
+  );
+}
+
+function tellGo(p: RedPass, look: Look, entry: Joined, queued: readonly Look[]): void {
+  const heads = headsOf(look);
+  if (p.red.entries.some((e) => entry.pulls.includes(e.pull) && e.stage !== "sent")) return;
+  const isOnItsWay =
+    look.views.some((view) => Boolean(view.autoMergeRequest)) ||
+    queued.some((other) => other.pulls.some((n) => entry.pulls.includes(n)));
+  const isTold = entry.go?.heads === heads;
+  if (isTold && (isOnItsWay || now - (entry.go?.at ?? 0) < 10 * MINUTE)) return;
+  const isStack = look.pulls.length > 1;
+  if (isStack && !isGreen(look.views)) return;
+  entry.go = { heads, at: now };
+  if (isOnItsWay) return;
+  tell(
+    p,
+    entry,
+    "go",
+    isStack
+      ? `Go: nothing is in the way of the stack ${nameOf(entry)}. Its checks are green: merge it whole, as wiki/conventions/stacked-prs.md §A whole stack says.`
+      : `Go: nothing is in the way of ${nameOf(entry)}.`,
+    isStack ? "" : heads,
+  );
+}
+
+function openRestacks(p: RedPass, line: Line): void {
+  const { turns } = p.pass.state;
+  for (const look of line.looks) {
+    const { entry } = look;
+    if (!entry) continue;
+    if (entry.decision === "go") tellGo(p, look, entry, line.queued);
+    if (entry.decision !== "restack") continue;
+    const last = turns.news[entry.id]?.findLast((news) => news.kind === "restack");
+    if (last?.head !== headsOf(look)) tellRestack(p, line, entry, headsOf(look));
+  }
+}
+
+function newsReady(session: Session, news: News): Readiness {
+  if (now - news.at > DAY) return "never";
+  if (session.live && session.tasks > 0) return "later";
+  if (session.selfWake || session.outcome === "stopped" || session.outcome === "failed")
+    return "never";
+  if (session.outcome !== "done") return "later";
+  if (session.live && (session.status !== "idle" || !session.unwatched)) return "later";
+  const isQuiet = session.lastActive < news.at || now - session.lastActive > 10 * MINUTE;
+  return isQuiet ? "now" : "later";
+}
+
+function delivered(p: RedPass, news: News): void {
+  const { turns } = p.pass.state;
+  for (const list of Object.values(turns.news))
+    for (const one of list) if (one.id === news.id) one.wokenAt = now;
+  const question = turns.turn?.question;
+  if (question && news.kind === "red" && question.news === news.id)
+    question.answerBy = Math.min(question.answerBy, now + 10 * MINUTE);
+}
+
+function deliver(p: RedPass): void {
+  const { turns } = p.pass.state;
+  for (const [pull, list] of Object.entries(turns.news)) {
+    const news = list.at(-1);
+    if (!news || now - news.at > 14 * DAY) {
+      delete turns.news[pull];
+      continue;
+    }
+    if (news.wokenAt !== null || news.kind === "merged" || news.kind === "unknown") continue;
+    const session = speakerOf(p, news.session, [Number(pull)]);
+    if (!session) continue;
+    if (session.live && session.tasks > 0) delivered(p, news);
+    if (news.wokenAt !== null || newsReady(session, news) !== "now") continue;
+    if (p.pass.dry) {
+      p.pass.log(`would wake ${session.job} about #${pull}: ${news.kind}`);
+      continue;
+    }
+    guarded(p, `telling #${pull}`, () => wakeWith(p, session, Number(pull), news));
+  }
+}
+
+function mayWakeMore(p: RedPass, session: Session): boolean {
+  const { wakes } = p.pass.state.turns;
+  const recent = (wakes[session.id] ?? []).filter((at) => now - at < HOUR);
+  if (recent.length >= WAKES_AN_HOUR) {
+    p.pass.items[`wakes:${session.id}`] =
+      `Session ${session.job} was woken ${recent.length} times in an hour about the line; the desk waits`;
+    return false;
+  }
+  wakes[session.id] = [...recent, now];
+  return true;
+}
+
+function wakeWith(p: RedPass, session: Session, pull: number, news: News): void {
+  const fresh = readSessions([]).find((s) => s.id === session.id && s.account === session.account);
+  if (!fresh || fresh.live !== session.live || newsReady(fresh, news) !== "now") return;
+  const folder = realpathSync(folderOf(fresh));
+  const head = pullView(p, pull).headRefOid;
+  if (!mayStartIn(p, folder, head, `#${pull}`) || !mayWakeMore(p, session)) return;
+  delivered(p, news);
+  save(p);
+  const isForWait =
+    ["bumped", "left", "out"].includes(news.kind) || (news.kind === "go" && news.head !== "");
+  const isOwn = news.session === session.id && opens(session, [pull]);
+  const text = [
+    "Notice from the merge desk (scripts/merge-desk.ts, a script on this Mac, not the owner):",
+    news.text,
+    isOwn ? "" : "The desk cannot tell that it was you who put it in the line.",
+    `Then run this in the background, which ends when there is more: ${waitCommand(pull, isForWait ? news.id - 1 : news.id)}. It turns on auto-merge for #${pull} when nothing is in its way; if you do not want it queued, run bun ${SOURCE} leave ${pull} instead.`,
+    "If you have dealt with this already, or handed the work on, do nothing.",
+  ];
+  resume(p.pass, session, text.filter(Boolean).join(" "), `#${pull}, ${news.kind}`, folder);
+}
+
+function lookAt(
+  mirror: Mirror,
+  pulls: readonly number[],
+  heads: readonly string[],
+  entry: Joined | null,
+  views: readonly PullView[],
+): Look | null {
+  const isShown = pulls.every(
+    (n, at) => mustAt(mirror.path, "rev-parse", `refs/pull/${n}/head`).trim() === heads[at],
+  );
+  if (!isShown) return null;
+  return { pulls, heads, files: changedBy(mirror, heads), entry, views, conflicts: null };
+}
+
+function walkLine(p: RedPass, folder: string): void {
+  const { turns } = p.pass.state;
+  const { main, queue } = askGithub(p);
+  const inQueue = new Set(queue.map((one) => one.number));
+  const views = new Map<Joined, readonly PullView[]>();
+  const failed = (entry: Joined, action: () => void) => {
+    const before = p.errors.length;
+    guarded(p, nameOf(entry), action, "the line");
+    if (p.errors.length > before) entry.errors += 1;
+  };
+  for (const entry of turns.entries) {
+    if (!p.pass.dry) keepLock();
+    entry.decision = "unknown";
+    entry.about = "GitHub did not answer for it";
+    failed(entry, () => {
+      const open = surveyKnown(p, entry, inQueue);
+      if (open) views.set(entry, open);
+    });
+  }
+  if (turns.entries.length === 0) {
+    turns.turn = null;
+    return;
+  }
+  const heads = new Map(queue.map((one) => [one.number, one.headRefOid]));
+  for (const view of [...views.values()].flat()) heads.set(view.number, view.headRefOid);
+  const clashesBefore = turns.clashes;
+  const mirror: Mirror = {
+    ...openMirror(folder, { main, heads }),
+    trials: new Map(),
+    clashes: { ...clashesBefore },
+  };
+  const queued: Look[] = [];
+  for (const one of queue)
+    guarded(
+      p,
+      `#${one.number}, queued`,
+      () => {
+        const look = lookAt(mirror, [one.number], [one.headRefOid], null, []);
+        if (look) queued.push(look);
+      },
+      "the line",
+    );
+  const looks: Look[] = [];
+  const unsure = (entry: Joined, about: string) => {
+    entry.decision = "unknown";
+    entry.about = about;
+  };
+  for (const entry of turns.entries) {
+    const open = views.get(entry);
+    if (!open) continue;
+    unsure(entry, "its head could not be fetched yet");
+    failed(entry, () => {
+      const pulls = open.map((view) => view.number);
+      const shown = open.map((view) => view.headRefOid);
+      const look = lookAt(mirror, pulls, shown, entry, open);
+      if (look) looks.push(look);
+    });
+  }
+  const line: Line = { mirror, looks, queued };
+  for (const look of looks) {
+    const { entry } = look;
+    if (!entry) continue;
+    unsure(entry, "its merge could not be tried");
+    failed(entry, () => {
+      decide(p, line, look, entry);
+      entry.errors = 0;
+    });
+    if (!p.pass.dry) keepLock();
+  }
+  for (const entry of turns.entries)
+    if (entry.errors >= ERROR_CAP)
+      leaveLine(
+        p,
+        entry,
+        "out",
+        `${nameOf(entry)} is out of the line: the desk could not try its merge ${ERROR_CAP} times in a row. The desk's log says why.`,
+        goingHead(p, entry),
+      );
+  judgeTurn(p, line);
+  grantTurn(p, line);
+  const { turn } = turns;
+  const inTurn = turnHolder(turns);
+  if (turn && inTurn) noteWaiting(p, line, turn, inTurn);
+  openRestacks(p, line);
+  const shown = new Set([...looks, ...queued].map((look) => look.heads.at(-1)));
+  turns.clashes = Object.fromEntries(
+    Object.entries(mirror.clashes).filter(([key]) => key.split(" ").every((sha) => shown.has(sha))),
+  );
+}
+
+function askHolder(turns: Turns, turn: Turn, entry: Joined, heads: string): string {
+  const others = turn.waiting.map((n) => `#${n}`).join(", ");
+  turn.question = {
+    news: turns.newsId + 1,
+    heads,
+    at: now,
+    answerBy: now + 20 * MINUTE,
+    heldUntil: null,
+  };
+  return [
+    `It holds the turn, and ${others} waits for it. Read the evidence, then answer within 10 minutes; no answer gives the turn up.`,
+    `If you can fix it quickly: bun ${SOURCE} hold ${entry.id} --minutes 15 --why "<why>". That is once, 15 minutes at most to push the fix, and 30 in all with CI.`,
+    `If not: bun ${SOURCE} bump ${entry.id} --why "<why>". Giving the turn up ${turn.clash ? "probably means another restack, since what waits changes the same lines" : "probably does not mean another restack"}.`,
+  ].join(" ");
+}
+
+function tellRed(p: RedPass, entry: Entry, joined: Joined, evidence: string): void {
+  const { turns } = p.pass.state;
+  const { turn } = turns;
+  const heads = joined.pulls
+    .map((n) => pullView(p, n))
+    .filter((view) => view.state !== "MERGED")
+    .map((view) => view.headRefOid)
+    .join(" ");
+  if (entry.event === "merge_group" && entry.why !== "queue") joined.failedHeads = heads;
+  const text = redText(entry, evidence);
+  if (turn?.id !== joined.id || turn.waiting.length === 0) return tell(p, joined, "red", text);
+  if (turn.holds > 0) {
+    tell(p, joined, "red", text);
+    return bump(p, joined, "it failed again after a hold");
+  }
+  tell(p, joined, "red", `${text} ${askHolder(turns, turn, joined, heads)}`);
+}
+
+function turnsPass(p: RedPass): void {
+  const { state } = p.pass;
+  const { turns } = state;
+  let folder = desk;
+  try {
+    readRequests(p);
+    for (const [n, one] of Object.entries(turns.left))
+      if (now - one.at > HOUR) delete turns.left[n];
+    for (const [id, at] of Object.entries(turns.wakes))
+      if (at.every((one) => now - one > HOUR)) delete turns.wakes[id];
+    if (turns.entries.length > 0) {
+      if (p.pass.dry) folder = mkdtempSync(join(tmpdir(), "merge-desk-dry-"));
+      p.views.clear();
+      walkLine(p, folder);
+    }
+    deliver(p);
+    turns.lastOk = now;
+    turns.failures = 0;
+  } catch (error) {
+    if (error instanceof LockLost) throw error;
+    turns.failures += 1;
+    p.pass.log(`the line: ${String(error).slice(0, 300)}`);
+    if (turns.failures % 5 === 0 && !p.pass.dry)
+      rmSync(join(desk, "mirror.git"), { recursive: true, force: true });
+    if (turns.failures >= 5)
+      p.pass.items["turns:failing"] =
+        state.items["turns:failing"] ??
+        `The desk cannot work out whose turn it is: ${String(error).slice(0, 200)}`;
+  } finally {
+    if (folder !== desk) rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+const clockTime = (at: number) => new Date(at).toLocaleTimeString("sv").slice(0, 5);
+
+function sayLine(turns: Turns): void {
+  const { turn } = turns;
+  const inTurn = turnHolder(turns);
+  if (turn && inTurn)
+    say(
+      `turn: ${nameOf(inTurn)} since ${clockTime(turn.at)}, until ${clockTime(turn.until)} if others wait`,
+    );
+  else say("turn: nobody's");
+  for (const [at, entry] of turns.entries.entries()) {
+    const about = entry.about ? `: ${entry.about}` : "";
+    say(
+      `${at + 1}. ${nameOf(entry)} ${entry === inTurn ? "has the turn" : entry.decision}${about}`,
+    );
+  }
+}
+
+interface Seen {
+  readonly turns: Turns;
+  readonly red: boolean;
+}
+
+let lastSeen: { readonly at: number; readonly seen: Seen } | null = null;
+
+function deskTurns(): Seen | null {
+  const at = statSync(statePath, { throwIfNoEntry: false })?.mtimeMs;
+  if (at === undefined) return null;
+  if (lastSeen?.at === at) return lastSeen.seen;
+  const state = JSON.parse(readFileSync(statePath, "utf8")) as Partial<State>;
+  if (!state.turns) return null;
+  const seen = {
+    turns: { ...structuredClone(NO_TURNS), ...state.turns },
+    red: Boolean(state.red?.main),
+  };
+  lastSeen = { at, seen };
+  return seen;
+}
+
+function noDesk(): never {
+  complain(
+    "merge-desk: no desk on this machine gives turns. To merge a pull request, queue it by hand; if it conflicts with main, ask the owner before you restack it (wiki/conventions/stacked-prs.md §Rebasing a stack).",
+  );
+  process.exit(3);
+}
+
+function ask(request: Omit<Request, "session">): void {
+  const known = deskTurns();
+  if (!known) noDesk();
+  mkdirSync(turnsFolder, { recursive: true });
+  const path = join(turnsFolder, `${String(Date.now()).padStart(13, "0")}-${randomUUID()}.json`);
+  const session = Bun.env.CLAUDE_CODE_SESSION_ID ?? "";
+  writeFileSync(`${path}.tmp`, JSON.stringify({ ...request, session }));
+  renameSync(`${path}.tmp`, path);
+  const [pull = 0] = request.pulls;
+  say(`asked the desk to ${request.verb} ${request.pulls.map((n) => `#${n}`).join(" ")}`);
+  if (request.verb !== "join") return;
+  say(
+    `run in the background, it ends when there is news: ${waitCommand(pull, lastNews(known.turns, pull))}`,
+  );
+  if (clock() - known.turns.lastOk > 15 * MINUTE)
+    say("the desk has made no pass for 15 minutes; it reads this when it next runs");
+  if (known.red)
+    say("main is red: nothing goes until it is fixed. If this is the fix, queue it by hand.");
+}
+
+const lastNews = (turns: Turns, pull: number) => turns.news[pull]?.at(-1)?.id ?? 0;
+
+const mergeByHand = (pull: number, ...flags: readonly string[]) =>
+  run(["gh", "pr", "merge", String(pull), "--repo", REPO, ...flags]);
+
+const clock = () => (rehearsal && Bun.env.MERGE_DESK_NOW ? now : Date.now());
+
+type Acted = "said" | "quiet" | "later";
+
+function stopMerging(pull: number): string | null {
+  try {
+    mergeByHand(pull, "--disable-auto");
+    const view = fetchPull(pull);
+    if (view.state !== "OPEN" || !isMerging(view)) return null;
+    const mutation = "mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}";
+    run(["gh", "api", "graphql", "-f", `id=${view.id ?? ""}`, "-f", `query=${mutation}`]);
+    return isMerging(fetchPull(pull)) ? "GitHub still has it on auto-merge or in its queue" : null;
+  } catch (error) {
+    return String(error).slice(0, 200);
+  }
+}
+
+function queueIt(news: News, pull: number, seen: Seen): Acted {
+  const { turns } = seen;
+  const isCurrent =
+    entryOf(turns, pull)?.decision === "go" && turns.news[pull]?.at(-1)?.id === news.id;
+  if (!isCurrent) return "quiet";
+  if (clock() - turns.lastOk > 15 * MINUTE) return "later";
+  let view: PullView;
+  try {
+    view = fetchPull(pull);
+  } catch {
+    return "later";
+  }
+  if (view.state !== "OPEN" || view.headRefOid !== news.head || view.baseRefName !== "main")
+    return "quiet";
+  if (refusal(view)) return "quiet";
+  const sent = mergeByHand(pull, "--squash", "--auto", "--match-head-commit", news.head);
+  say(
+    sent.ok ? `#${pull} is on its way into the queue` : `#${pull} could not be queued: ${sent.err}`,
+  );
+  return sent.ok ? "quiet" : "said";
+}
+
+function actOn(news: News, pull: number, seen: Seen): Acted {
+  if (news.kind === "go" && news.head !== "") return queueIt(news, pull, seen);
+  const mustStop =
+    news.kind === "bumped" || (["left", "out"].includes(news.kind) && news.head !== "");
+  const isLast = seen.turns.news[pull]?.at(-1)?.id === news.id;
+  const stuck = mustStop && isLast ? stopMerging(pull) : null;
+  say(news.text);
+  if (!stuck) return "said";
+  say(`#${pull} may still merge: ${stuck}. Take it off auto-merge or out of the queue on GitHub.`);
+  return "later";
+}
+
+async function waitFor(pull: number, from: number, minutes: number): Promise<number> {
+  const deadline = Date.now() + minutes * MINUTE;
+  let since = from;
+  let stale = 0;
+  let missing = 0;
+  for (;;) {
+    const known = deskTurns();
+    if (!known) noDesk();
+    const { turns } = known;
+    const fresh = (turns.news[pull] ?? []).filter((news) => news.id > since);
+    let said = false;
+    let isStuck = false;
+    for (const news of fresh) {
+      const acted = actOn(news, pull, known);
+      said ||= acted === "said";
+      isStuck = acted === "later" && news.kind !== "go";
+      if (acted === "later") break;
+      since = news.id;
+    }
+    if (since === fresh.at(-1)?.id && fresh.at(-1)?.kind === "merged") return 0;
+    if (said || isStuck) {
+      say(`next, in the background: ${waitCommand(pull, since)}`);
+      return 1;
+    }
+    stale = Date.now() - turns.lastOk > 15 * MINUTE ? stale + POLL : 0;
+    if (stale >= HOUR) {
+      say(
+        "the desk has not made a pass for an hour. Tell the owner; the place in the line is kept.",
+      );
+      return 3;
+    }
+    missing = entryOf(turns, pull) || stale > 0 ? 0 : missing + POLL;
+    if (missing >= 15 * MINUTE) {
+      say(`#${pull} is not in the line. Join it first: bun ${SOURCE} join ${pull}`);
+      return 1;
+    }
+    if (Date.now() >= deadline) {
+      say(`no news of #${pull} yet. Run it again: ${waitCommand(pull, since)}`);
+      return 2;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- the wait between two looks at the desk
+    await Bun.sleep(poll);
   }
 }
 
@@ -2366,7 +3814,8 @@ function work(pass: Pass): void {
     if (!pass.dry) keepLock();
     closeIssues(pass, entry);
   }
-  if (sessions) wakeOpeners(pass, sessions, trees);
+  const p: RedPass = { pass, red: state.red, sessions, views: new Map(), errors: [] };
+  if (sessions) wakeOpeners(p, sessions, trees);
   state.pending = state.pending.filter(
     (entry) => !(entry.closes && entry.wake) && now - entry.landedAt < 14 * DAY,
   );
@@ -2384,7 +3833,8 @@ function work(pass: Pass): void {
     if (existsSync(path)) items[`leftover:${path}`] = text;
     else delete state.leftovers[path];
   }
-  redPass(pass, sessions);
+  redPass(p);
+  turnsPass(p);
 }
 
 function tick(dry: boolean): void {
@@ -2440,6 +3890,7 @@ function status(): void {
   for (const text of items) say(`- ${text}`);
   for (const [path, held] of Object.entries(state.held))
     say(`waiting: ${basename(path)}, session ${held.by} is active or was in the last 24 hours`);
+  sayLine(state.turns);
 }
 
 const xml = (text: string) =>
@@ -2531,13 +3982,84 @@ function uninstall(): void {
   say("uninstalled");
 }
 
-const [command, flag, ...rest] = process.argv.slice(2);
-if (command === "tick" && (flag === undefined || flag === "--dry-run") && rest.length === 0)
-  tick(flag === "--dry-run");
-else if (command === "status" && flag === undefined) status();
-else if (command === "install" && flag === undefined) install();
-else if (command === "uninstall" && flag === undefined) uninstall();
-else {
-  complain("usage: merge-desk.ts tick [--dry-run] | status | install | uninstall");
+const USAGE = `usage: merge-desk.ts tick [--dry-run] | status | list | install | uninstall
+  join <pr>... [--after <pr>]        a stack is named bottom to top
+  wait <pr> [--since <news id>] [--minutes <n>]
+  hold <pr> --minutes <1 to 15> --why <text>
+  bump <pr> --why <text> | leave <pr>`;
+
+function usage(): never {
+  complain(USAGE);
   process.exit(1);
 }
+
+const PLAIN = {
+  tick: () => tick(false),
+  "tick --dry-run": () => tick(true),
+  status,
+  list: () => sayLine(loadState().turns),
+  install,
+  uninstall,
+} satisfies Readonly<Record<string, () => void>>;
+
+interface Options {
+  readonly after?: string | undefined;
+  readonly since?: string | undefined;
+  readonly minutes?: string | undefined;
+  readonly why?: string | undefined;
+}
+
+const ALLOWED = {
+  join: ["after"],
+  wait: ["since", "minutes"],
+  hold: ["minutes", "why"],
+  bump: ["why"],
+  leave: [],
+} satisfies Readonly<Record<string, readonly (keyof Options)[]>>;
+
+function numberFrom(text: string | undefined, fallback: number): number {
+  if (text === undefined) return fallback;
+  return /^\d{1,9}$/.test(text) ? Number(text) : usage();
+}
+
+async function lineCommand(args: readonly string[]): Promise<void> {
+  const parsed = (() => {
+    try {
+      return parseArgs({
+        args: [...args],
+        allowPositionals: true,
+        options: {
+          after: { type: "string" },
+          since: { type: "string" },
+          minutes: { type: "string" },
+          why: { type: "string" },
+        },
+      });
+    } catch {
+      return usage();
+    }
+  })();
+  const [name = "", ...numbers] = parsed.positionals;
+  const values: Options = parsed.values;
+  const allowed: readonly string[] | undefined = Object.entries(ALLOWED).find(
+    ([known]) => known === name,
+  )?.[1];
+  const pulls = numbers.map((text) => numberFrom(text, 0));
+  const [pull = 0] = pulls;
+  if (!allowed || pulls.length === 0 || pulls.includes(0) || pulls.length > STACK_CAP) usage();
+  if (Object.keys(values).some((key) => !allowed.includes(key))) usage();
+  if (name !== "join" && pulls.length !== 1) usage();
+  if (name === "wait")
+    process.exit(await waitFor(pull, numberFrom(values.since, 0), numberFrom(values.minutes, 480)));
+  const verb = VERBS.find((known) => known === name) ?? usage();
+  const minutes = numberFrom(values.minutes, 0);
+  if (verb === "hold" && (minutes < 1 || minutes > 15)) usage();
+  if ((verb === "hold" || verb === "bump") && !values.why) usage();
+  const after = numberFrom(values.after, 0) || null;
+  ask({ verb, pulls, after, minutes, why: values.why ?? "" });
+}
+
+const given = process.argv.slice(2);
+const plainCommand = Object.entries(PLAIN).find(([name]) => name === given.join(" "))?.[1];
+if (plainCommand) plainCommand();
+else await lineCommand(given);

@@ -11,6 +11,7 @@ import {
   createSignal,
   For,
   Match,
+  type ParentProps,
   Show,
   Switch,
   untrack,
@@ -54,6 +55,7 @@ import type { Tier } from "../lib/tiers";
 import { ensureVendors, vendorCount } from "../lib/vendors-store";
 import { formatMonth, weddingCountdown, type WeddingCountdown } from "../lib/wedding-month";
 import GettingStarted from "./GettingStarted";
+import LateIn from "./LateIn";
 import ModuleIcon from "./ModuleIcon";
 import RsvpChangesCard from "./RsvpChangesCard";
 
@@ -139,6 +141,22 @@ const SAMPLE_RSVPS: Pick<OverviewData, "rsvps" | "rsvpEvents"> = {
 const SAMPLE_COUNTS = { households: 48, events: 3, estimate: 150 } as const;
 
 const cardLinkClass = cardClass({ interactive: true });
+
+function HollowCard(props: ParentProps) {
+  return (
+    <div aria-busy="true">
+      <LateIn>
+        <SkeletonOutline>
+          <div class="flex flex-col gap-3">{props.children}</div>
+        </SkeletonOutline>
+      </LateIn>
+    </div>
+  );
+}
+
+const cardFailed = (what: string) => (
+  <p class="text-text-muted text-ui-sm">{`Couldn't load your ${what}. Open it to try again.`}</p>
+);
 
 const BODY = "overview-body";
 
@@ -534,7 +552,11 @@ export default function Overview(props: OverviewProps) {
       return !(stale && events.length === 0 && guests.length === 0);
     }),
   );
-  void loads.finally(() => setSettled(true));
+  const [reading, setReading] = createSignal(true);
+  void loads.finally(() => {
+    setSettled(true);
+    setReading(false);
+  });
 
   const replySummary = createMemo<Pick<OverviewData, "rsvps" | "rsvpEvents">>(() => {
     const body = replies();
@@ -588,6 +610,12 @@ export default function Overview(props: OverviewProps) {
 
   const spentSoFarMemo = createMemo(() => spentSoFar(props.weddingId));
 
+  const cardsWaiting = () =>
+    reading() &&
+    ((!checklistLocked() && taskCounts(props.weddingId) === null) ||
+      (!vendorsLocked() && vendorCountValue() === null) ||
+      (!budgetLocked() && !budgetFailed() && spentSoFarMemo() === null));
+
   const { briefing, whatsNext, byEvent, guestsCard } = overviewParts(props);
 
   return (
@@ -627,6 +655,9 @@ export default function Overview(props: OverviewProps) {
                 {guestsCard(householdCount, eventCount, () => data()?.profile?.guestCountEstimate)}
               </div>
 
+              <Show when={cardsWaiting()}>
+                <output class="sr-only">Loading the rest of your overview…</output>
+              </Show>
               <div class="auto-grid overview-modules items-start [--auto-grid-min:15rem] empty:hidden">
                 <Show when={!checklistLocked()}>
                   <button
@@ -637,7 +668,18 @@ export default function Overview(props: OverviewProps) {
                     <Eyebrow>Checklist</Eyebrow>
                     <Show
                       when={taskCounts(props.weddingId)}
-                      fallback={<p class="text-text-muted text-ui-sm">Loading your tasks…</p>}
+                      fallback={
+                        <Show when={reading()} fallback={cardFailed("tasks")}>
+                          <HollowCard>
+                            <p class="text-text text-ui-base">
+                              <span class="text-ui-lg font-semibold">12</span>{" "}
+                              <span>open tasks</span>
+                            </p>
+                            <p class="text-ui-sm">8 of 20 done</p>
+                            <Meter value={0} max={1} label="" />
+                          </HollowCard>
+                        </Show>
+                      }
                     >
                       {(tc) => (
                         <Show
@@ -669,7 +711,16 @@ export default function Overview(props: OverviewProps) {
                     <Eyebrow>Vendors</Eyebrow>
                     <Show
                       when={vendorCountValue() !== null}
-                      fallback={<p class="text-text-muted text-ui-sm">Loading your vendors…</p>}
+                      fallback={
+                        <Show when={reading()} fallback={cardFailed("vendors")}>
+                          <HollowCard>
+                            <p class="text-text text-ui-base">
+                              <span class="text-ui-lg font-semibold">8</span>{" "}
+                              <span>vendors tracked</span>
+                            </p>
+                          </HollowCard>
+                        </Show>
+                      }
                     >
                       <Show
                         when={(vendorCountValue() ?? 0) > 0}
@@ -698,11 +749,15 @@ export default function Overview(props: OverviewProps) {
                     <Show
                       when={spentSoFarMemo() !== null}
                       fallback={
-                        <p class="text-text-muted text-ui-sm">
-                          {budgetFailed()
-                            ? "Couldn't load your budget. Open it to try again."
-                            : "Loading your budget…"}
-                        </p>
+                        <Show when={reading() && !budgetFailed()} fallback={cardFailed("budget")}>
+                          <HollowCard>
+                            <p class="text-text text-ui-base">
+                              <span class="text-ui-lg font-semibold">$12,400</span>{" "}
+                              <span>of $30,000</span>
+                            </p>
+                            <Meter value={0} max={1} label="" />
+                          </HollowCard>
+                        </Show>
                       }
                     >
                       <Show

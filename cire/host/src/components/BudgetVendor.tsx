@@ -1,5 +1,4 @@
 import Button from "@cire/ui/button";
-import Loading from "@cire/ui/loading";
 import { Field } from "@shared/ui/ui/field";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
@@ -9,6 +8,7 @@ import type { BudgetItemRow } from "../lib/budget-store";
 import { ROW_FORM_CLASS } from "../lib/form-field";
 import { categoryLabel } from "../lib/service-categories";
 import type { VendorRow } from "../lib/vendors-store";
+import HollowWait from "./HollowWait";
 
 /**
  * Which vendor a budget line is with. It opens on the vendor the line has, or
@@ -50,12 +50,33 @@ export default function BudgetVendor(props: {
     if (chosen() === held()) return props.onCancel();
     props.onSave(chosen() || null);
   };
+  const vendorField = () => (
+    <Field label="Vendor" class="w-56">
+      {(field) => (
+        <Select
+          {...field}
+          size="form-compact"
+          class="grid-cols-1"
+          value={chosen()}
+          onChange={(e) => props.onPick(e.currentTarget.value)}
+        >
+          <option value="">No vendor</option>
+          <Show when={alike().length > 0}>
+            <optgroup label={categoryLabel(props.item.category)}>{options(alike())}</optgroup>
+          </Show>
+          <Show when={other().length > 0}>
+            <optgroup label="Other categories">{options(other())}</optgroup>
+          </Show>
+        </Select>
+      )}
+    </Field>
+  );
   return (
     <form onSubmit={submit} aria-label={`Vendor for ${props.item.name}`} class={ROW_FORM_CLASS}>
       <Show
         when={props.vendors?.length}
         fallback={
-          <Switch fallback={<Loading label="Loading your vendors…" />}>
+          <Switch fallback={<HollowWait says="Loading your vendors…">{vendorField()}</HollowWait>}>
             <Match when={props.vendors !== null}>
               <p class="text-text-muted text-ui-sm w-full">
                 No vendors yet. Add them in Vendors, then link this line.
@@ -69,25 +90,7 @@ export default function BudgetVendor(props: {
           </Switch>
         }
       >
-        <Field label="Vendor" class="w-56">
-          {(field) => (
-            <Select
-              {...field}
-              size="form-compact"
-              class="grid-cols-1"
-              value={chosen()}
-              onChange={(e) => props.onPick(e.currentTarget.value)}
-            >
-              <option value="">No vendor</option>
-              <Show when={alike().length > 0}>
-                <optgroup label={categoryLabel(props.item.category)}>{options(alike())}</optgroup>
-              </Show>
-              <Show when={other().length > 0}>
-                <optgroup label="Other categories">{options(other())}</optgroup>
-              </Show>
-            </Select>
-          )}
-        </Field>
+        {vendorField()}
       </Show>
       <Show when={props.refusal}>
         {(refusal) => (
