@@ -189,6 +189,32 @@ describe("legal pages", () => {
     }
   });
 
+  it.each([
+    ["the overview", privacy, "this site"],
+    ["the hosts' notice", hosts, "this site and the organiser portal"],
+    ["the vendors' notice", vendors, "this site and the vendor portal"],
+    ["the guests' notice", guestNotice, "this site"],
+  ])("%s names the cookie Cloudflare sets, in the approved words", (_name, page, hosted) => {
+    expect(flat(page)).toContain(
+      `<p> Cloudflare, which hosts ${hosted}, checks that visits come from people and not automated programs. It runs a short script in your browser and keeps the result in a cookie named cf_clearance for up to a year. We do not use it for advertising or to follow you to other sites. </p>`,
+    );
+  });
+
+  it("the overview says what the cookies are for", () => {
+    expect(flat(privacy)).toContain(
+      "use only the cookies the service needs to work and to keep out automated programs.</li>",
+    );
+  });
+
+  it.each([
+    ["hosts'", hosts, "organisers and guests"],
+    ["vendors'", vendors, "organisers, vendors and guests"],
+  ])("the %s notice says what its cookies are for", (_name, page, people) => {
+    expect(section(page, "Cookies")).toContain(
+      `<p> We use only the cookies the service needs to work (such as session cookies for signed-in ${people}) and to keep out automated programs. No advertising or cross-site tracking cookies. </p>`,
+    );
+  });
+
   it("no page says a separate merchant of record sells the plans", () => {
     for (const page of Object.values(legalPages)) {
       expect(flat(page)).not.toMatch(/merchant of record/i);

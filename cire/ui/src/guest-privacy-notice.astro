@@ -29,7 +29,7 @@ const { level = 2 } = Astro.props
 const Section = level === 2 ? 'h2' : 'h3'
 const Sub = level === 2 ? 'h3' : 'h4'
 
-const updated = '2026-12-23'
+const updated = '2026-12-24'
 
 // The third-party lists are generated from the consent vendor registry, so the
 // notice cannot disagree with what the guest site's consent framework governs:
@@ -414,6 +414,13 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
       </li>
     ))}
   </ul>
+
+  <p>
+    Cloudflare, which hosts this site, checks that visits come from people and not automated
+    programs. It runs a short script in your browser and keeps the result in a cookie named
+    cf_clearance for up to a year. We do not use it for advertising or to follow you to other
+    sites.
+  </p>
 
   <Sub>The other companies involved</Sub>
   <p>
