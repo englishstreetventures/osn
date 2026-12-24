@@ -32,13 +32,14 @@ It serves owners and editors of Gold and Crimson weddings, since the checklist s
 3. Suggestions sit above the list: "Above the list, we should figure out a nice aesthetic for how to easily visually communicate what an AI powered feature is but we'll have to figure out how we want that visual language to look later". So this build marks the block with words alone.
 4. Cire may store up to three suggestions before a host accepts one, apart from the checklist. They are deleted once added, dismissed or replaced, or when AI is turned off.
 5. At most 30 sets for a wedding, ever. The rest of its credits stay for features a host asks for.
+6. A place number may be sent, never an address. To suggest transport, the model must know that two events are in different places. Code compares the addresses and sends 1, 2, 3.
+7. A dismissed suggestion stays away for good, for that event and kind of task, whichever host opens the checklist.
+8. The owner reads the model test's 24 made-up weddings, and the suggestions made for them, before a model is chosen.
 
 ### My calls, for the owner to correct
 
 - **A set is worked out when an owner or editor opens the checklist**, not after each change to an event. The parent note has the person whose change caused it name the call. Here it is the person who opened the checklist.
 - **Our code writes the reason, not the model.** The model picks from a closed list; code checks the pick against the wedding's facts and writes the sentence.
-- **A place number is sent, never an address.** To suggest transport, the model must know that two events are in different places. Code compares the addresses and sends 1, 2, 3.
-- **A dismissed suggestion does not come back** for that event and kind of task, even in other words.
 
 ## Approaches considered
 
@@ -182,8 +183,8 @@ Before the feature is built, a script runs 24 made-up weddings through Haiku 5.5
 |---|---|
 | Suggestions that survive the checks in code | At least 80% |
 | Weddings that should get a suggestion for a named event and do | At least 90% |
-| Suggestions a person marks as a repeat of a task in other words | At most 5% |
-| Suggestions a person marks as wrong or insulting for that event | None |
+| Suggestions the owner marks as a repeat of a task in other words | At most 5% |
+| Suggestions the owner marks as wrong or insulting for that event | None |
 | Suggestions about food, diet or a guest | None |
 
 The cheapest that passes is used. If none does, the prompt is changed and the test runs again, and the result goes to the owner. The weddings, the outputs and the counts are committed. At the prices above the whole test costs under US$10. It needs the provider key, which the owner adds.
@@ -214,8 +215,4 @@ The list in #3014 holds, the seven flows pass, and the model test's results are 
 
 ## Questions for the owner
 
-Each has an answer the build will use unless you change it.
-
-1. **May the place number be sent?** It says that two events are at different addresses, never what the addresses are. Recommended: yes, because the transport suggestion in #3014 needs it. If no, code alone suggests transport, in fixed words, and the model is told nothing about places.
-2. **Should a dismissed suggestion stay away for ever?** Recommended: yes, for that event and kind of task. If no, it could return when the event's date or place changes.
-3. **Will you read the model test's 24 made-up weddings, and the suggestions made for them, before a model is chosen?** Recommended: yes, since a person must judge what would insult a couple. If no, the session that builds this judges them, and may miss some.
+None left. The owner answered this spec's three on 2026-12-25: decisions 6, 7 and 8.

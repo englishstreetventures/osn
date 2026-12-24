@@ -34,14 +34,15 @@ It serves couples who want help and have no AI plan of their own. It also protec
 5. A wedding gets its credits when an owner turns AI on, not when it is made.
 6. This build comes before suggested tasks.
 7. Suggestions may be stored before a host accepts them, so the notice's last line becomes "Nothing is added to your wedding until you accept it."
+8. Turning AI off stops every AI feature in that wedding, including one a host would pay for with their own AI. The switch is about where the wedding's details go, not about who pays.
+9. Editors see how many credits are left, since they spend them.
+10. When an operator lowers a plan after a refund, the credits fall to the lower plan's amount. What was spent stays spent, and what is left stops at 0.
 
 ### My calls, for the owner to correct
 
-- **Turning AI off stops every AI feature in that wedding**, including one a host would pay for with their own AI. The switch is about where the wedding's details go, not about who pays.
 - **Turning AI off keeps the balance.** Turning it on again does not add to it.
-- **An operator lowering a tier lowers the total.** What was spent stays spent, and what is left stops at 0.
 - **Deleting a free wedding and making another gives no new allowance.** The new wedding shows its 30 credits, and the 60 its maker has for life still counts what the deleted one spent.
-- **Editors see the credits but not the switch. Viewers and helpers see neither.**
+- **Viewers and helpers see neither the switch nor the credits.** Editors do not get the switch.
 
 ## Approaches considered
 
@@ -223,8 +224,4 @@ The list in #3019 holds, read with decision 5 and the reading above of "one plac
 
 ## Questions for the owner
 
-Each has an answer the build will use unless you change it.
-
-1. **Should turning AI off also stop a host from using their own Musubi AI in that wedding?** Recommended: yes, because the switch is about where the wedding's details go. If no, the switch covers only included AI, and the notice must be shown to each host who brings their own.
-2. **Should an editor see how many credits are left?** Recommended: yes, since they spend them. If no, an editor learns only that AI is used up.
-3. **When you lower a tier after a refund, should the credits fall too?** Recommended: yes, never below zero left. If no, a refunded Crimson keeps 600 credits.
+None left. The owner answered this spec's three on 2026-12-25: decisions 8, 9 and 10.
