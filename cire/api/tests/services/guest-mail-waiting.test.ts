@@ -442,6 +442,76 @@ describe("an own-save email that did not go", () => {
     }
   });
 
+  const DROPPED_ROW = /^delete from "guest_mail_waiting"/i;
+  async function wentButStillWaits(db: TestDb, ada: string) {
+    const { calls, layer } = fakeKeyedEmail();
+    const mail = mailer(layer);
+    const { promised } = await store(db, mail, ada, ADA, NOW);
+    const fault = failStatements(db, (text) => DROPPED_ROW.test(text));
+    await run(db, mail.send(promised!, NOW));
+    expect(fault.failed()).toBe(1);
+    fault.restore();
+    expect(waiting(db)).toHaveLength(1);
+    return sentTo(calls);
+  }
+
+  it.each<[string, boolean]>([
+    ["the seat's own address", false],
+    ["its linked account", true],
+  ])(
+    "Q3l an email that went to %s does not go again when its Worker stopped before the row was dropped",
+    async (_, toAccount) => {
+      const db = guestMailDb();
+      const ada = emptySeat(db);
+      if (toAccount) linked(db, ada, later(-HOUR));
+      const to = toAccount ? EVE : ADA;
+      expect(await wentButStillWaits(db, ada)).toEqual([to]);
+      const counted = await countedAs();
+      const logs = await captureLogs(async () => {
+        expect((await drained(db, later(HOUR))).to).toEqual([]);
+      });
+      expect(waiting(db)).toEqual([]);
+      expect(await counted()).toEqual({ sent: 1 });
+      expect(logs).not.toContain("WARN");
+      expect(spent(db, (await counterKeys(to)).mailbox)).toBe(1);
+    },
+  );
+
+  it.each<[string, boolean]>([
+    ["the seat's own address", false],
+    ["its linked account", true],
+  ])(
+    "Q3m after an email that went to %s and still has its row, a later save's email goes, and a save past the day's count makes none",
+    async (_, toAccount) => {
+      for (const past of [false, true]) {
+        const db = guestMailDb();
+        const ada = emptySeat(db);
+        if (toAccount) linked(db, ada, later(-HOUR));
+        await wentButStillWaits(db, ada);
+        if (past) spend(db, `guest-saves:${seatOf(db, ada).familyId}`, 10);
+        const mail = mailer(fakeKeyedEmail().layer);
+        const { promised } = await store(db, mail, ada, ADA, later(20 * MINUTE));
+        expect(promised === undefined).toBe(past);
+        const { to } = await drained(db, later(2 * HOUR));
+        expect(to).toEqual(past ? [] : [toAccount ? EVE : ADA]);
+        expect(waiting(db)).toEqual([]);
+      }
+    },
+  );
+
+  it("Q3n an email nobody answered waits on, though another of its seat went in the same second", async () => {
+    const db = guestMailDb();
+    const ada = emptySeat(db);
+    await save(db, fakeKeyedEmail().layer, ada, ADA);
+    const second = fakeKeyedEmail(() => "hang");
+    await save(db, second.layer, ada, ADA);
+    expect(logOf(db, ada)).toEqual(["address_saved sent/", "address_saved unknown/timeout"]);
+    expect(await drained(db, later(HOUR))).toEqual({
+      to: [ADA],
+      keys: [second.calls[0]!.idempotencyKey],
+    });
+  });
+
   const REFUSED_LOG = /^insert into "guest_comms_log"/i;
   const EVE = "eve@example.test";
   const linked = (db: TestDb, guestId: string, at: Temporal.Instant) =>

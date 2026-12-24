@@ -8438,6 +8438,18 @@ describe("a guest's own save over real D1 (Miniflare)", () => {
     await run(mailer(layer).drain(at.add({ hours: 1 })));
     expect(calls.map((c) => c.inputs.map((input) => input.to))).toEqual([["own@example.test"]]);
     expect(await db.select().from(guestMailWaiting)).toEqual([]);
+    await db.insert(guestMailWaiting).values({
+      guestId: "gst_own",
+      kind: "address_saved",
+      savedAt: at,
+      sendId: "outlived",
+      nextAt: at.add({ hours: 2 }),
+      createdAt: at,
+      unsureSince: at.add({ hours: 1 }),
+    });
+    await run(mailer(layer).drain(at.add({ hours: 2 })));
+    expect(calls).toHaveLength(1);
+    expect(await db.select().from(guestMailWaiting)).toEqual([]);
     const counts = await db
       .select({ key: ownerNoticeBudget.key, sent: ownerNoticeBudget.sent })
       .from(ownerNoticeBudget)

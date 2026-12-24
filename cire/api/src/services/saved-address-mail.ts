@@ -24,6 +24,7 @@ import {
 import {
   type DueEmail,
   dropExpiredStatement,
+  dropWentStatement,
   dueQuery,
   settleWaitingStatement,
   takeStatement,
@@ -112,8 +113,9 @@ const endOf = ({ logged, trouble }: GuestCommsSendResult): End => {
  * - `send`: the first try at the email a save made, for after the save is
  *   answered.
  * - `drain`: the hourly run. It tells the operator what an alert could not,
- *   drops the emails too old to send, and tries those due, the weddings in turn,
- *   stopping at the first that Resend does not take. While a restore's stop stands it does nothing.
+ *   drops the emails that went and those too old to send, and tries those due,
+ *   the weddings in turn, stopping at the first that Resend does not take. While a
+ *   restore's stop stands it does nothing.
  *
  * @see wiki/cire/cire-guest-comms.md
  */
@@ -227,9 +229,15 @@ export function createSavedAddressMail(options: SavedAddressMailOptions) {
           }
           yield* retryGuestMailAlerts(alert, now, alertTimeout);
           const db = yield* DbService;
-          const [expired, due] = yield* Effect.promise(() =>
-            commitBatchResults(db, [dropExpiredStatement(db, now), dueQuery(db, now)]),
+          const [went, expired, due] = yield* Effect.promise(() =>
+            commitBatchResults(db, [
+              dropWentStatement(db, now),
+              dropExpiredStatement(db, now),
+              dueQuery(db, now),
+            ]),
           );
+          const gone = (went as readonly unknown[]).length;
+          if (gone > 0) yield* Effect.sync(() => metricGuestMailWaiting("sent", gone));
           const count = (expired as readonly unknown[]).length;
           if (count > 0) {
             yield* Effect.sync(() => metricGuestMailWaiting("expired", count));

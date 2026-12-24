@@ -165,6 +165,30 @@ export const dropExpiredStatement = (db: Db, now: Temporal.Instant) =>
     )
     .returning({ guestId: guestMailWaiting.guestId });
 
+const markedTryIs = (result: "sent" | "unknown"): SQL =>
+  sql`exists (select 1 from ${guestCommsLog} where ${guestCommsLog.guestId} = ${guestMailWaiting.guestId} and ${guestCommsLog.kind} = ${guestMailWaiting.kind} and ${guestCommsLog.createdAt} = ${guestMailWaiting.unsureSince} and ${guestCommsLog.result} = ${result})`;
+
+/**
+ * Drop every email due at `now` whose marked try the log says went: its Worker
+ * stopped before it dropped the row itself. A second save that makes a new email
+ * clears the mark, so that email stays. While a try of the marked second still
+ * has no outcome, the one that went may be an earlier email of the seat's, so
+ * the row stays too. Run it before {@link dueQuery}, which would send the email
+ * again.
+ */
+export const dropWentStatement = (db: Db, now: Temporal.Instant) =>
+  db
+    .delete(guestMailWaiting)
+    .where(
+      and(
+        eq(guestMailWaiting.kind, KIND),
+        lte(guestMailWaiting.nextAt, now),
+        markedTryIs("sent"),
+        not(markedTryIs("unknown")),
+      ),
+    )
+    .returning({ guestId: guestMailWaiting.guestId });
+
 /**
  * The emails due at `now`, one run's worth: the weddings in turn, the one with
  * the fewest due first, and each wedding's longest due first. So a wedding with
