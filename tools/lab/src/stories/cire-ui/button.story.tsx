@@ -326,9 +326,15 @@ export const Locked: Story<ThemeArgs> = {
             {(variant) => (
               <div class="flex flex-col gap-1.5">
                 <Mono muted>{variant}</Mono>
-                <div class="flex flex-wrap items-center gap-6">
-                  <Specimen variant={variant} size="md" />
-                  <Specimen variant={variant} size="md" ariaDisabled />
+                <div class="flex flex-wrap items-end gap-6">
+                  <div class="flex flex-col items-start gap-1">
+                    <Mono muted>unlocked</Mono>
+                    <Specimen variant={variant} size="md" />
+                  </div>
+                  <div class="flex flex-col items-start gap-1">
+                    <Mono muted>locked</Mono>
+                    <Specimen variant={variant} size="md" ariaDisabled />
+                  </div>
                 </div>
               </div>
             )}

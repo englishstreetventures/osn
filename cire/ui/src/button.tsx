@@ -52,8 +52,8 @@ import { GLASS_CHOICE, GLASS_WORD } from "./lib/glass";
  * ## Locked
  *
  * A button locked with `aria-disabled` looks under the pointer as it does at
- * rest, so every hover here is gated on `not-aria-disabled`. A hover gated on
- * nothing else is written `not-aria-disabled:base:hover:`, which keeps the
+ * rest, so every variant's hover is gated on `not-aria-disabled`. A hover gated
+ * on nothing else is written `not-aria-disabled:base:hover:`, which keeps the
  * weight of `base:hover:`; one already gated on a state adds the lock to that
  * gate, ahead of `hover:base:`, at no weight.
  *
