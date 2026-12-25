@@ -85,7 +85,7 @@ const show = (opts: { canEdit?: boolean; listLocked?: boolean } = {}) =>
       listLocked={opts.listLocked ?? true}
     />
   ));
-const row = (name = /Rosewood Barn/) => screen.findByRole("button", { name });
+const row = (name = /^Rosewood Barn/) => screen.findByRole("button", { name });
 const openThread = async (name?: RegExp) => fireEvent.click(await row(name));
 const OFFER = "Rosewood Barn now takes enquiries in Cire.";
 const UNCHANGED = "Nothing changed: this vendor still replies by email.";
@@ -157,9 +157,9 @@ describe("the move of an email enquiry to a conversation", () => {
     show();
     await openThread();
     await moveButton();
-    await openThread(/Quiet Quartet/);
+    await openThread(/^Quiet Quartet/);
     expect(await screen.findByText("Quiet Quartet now takes enquiries in Cire.")).toBeTruthy();
-    await openThread(/Rosewood Barn/);
+    await openThread(/^Rosewood Barn/);
     expect(await screen.findByText(OFFER)).toBeTruthy();
     expect(asked("/reach")).toHaveLength(2);
   });
@@ -354,7 +354,7 @@ describe("the move of an email enquiry to a conversation", () => {
     show();
     await openThread();
     fireEvent.click(await moveButton());
-    await openThread(/Quiet Quartet/);
+    await openThread(/^Quiet Quartet/);
     answer(json({ enquiry: BY_EMAIL, outcome: "by_email" }, 201));
     await settle();
     await openThread();
@@ -452,8 +452,8 @@ describe("the move of an email enquiry to a conversation", () => {
     show();
     await openThread();
     fireEvent.click(await moveButton());
-    await openThread(/Quiet Quartet/);
-    const here = await row(/Quiet Quartet/);
+    await openThread(/^Quiet Quartet/);
+    const here = await row(/^Quiet Quartet/);
     here.focus();
     answer(json({ enquiry: MOVED, outcome: "moved" }, 201));
     await waitFor(() => expect(toasts()).toHaveLength(1));

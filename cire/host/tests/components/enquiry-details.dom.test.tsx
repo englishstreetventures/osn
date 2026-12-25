@@ -307,6 +307,7 @@ describe("EnquiryThread details", () => {
         canEdit
         onBack={() => {}}
         onSend={async () => {}}
+        onDelete={() => {}}
         {...NOT_IN_BUDGET}
       />
     ));

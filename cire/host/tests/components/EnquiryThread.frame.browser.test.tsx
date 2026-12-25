@@ -69,6 +69,7 @@ function Framed(props: {
           currency="AUD"
           canEdit
           onBack={() => {}}
+          onDelete={() => {}}
           onSend={vi.fn().mockResolvedValue(undefined)}
           inBudget={null}
           choice={props.asked ? { alike: [], other: [] } : null}

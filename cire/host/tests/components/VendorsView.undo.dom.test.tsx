@@ -81,8 +81,6 @@ const LISTING: BrowseListing = {
   priceMaxMinor: null,
   website: null,
   instagram: null,
-  email: null,
-  phone: null,
   inWedding: true,
 };
 

@@ -18,6 +18,7 @@ import {
   onCleanup,
   onSettled,
   Show,
+  untrack,
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
@@ -26,9 +27,9 @@ import {
   type BrowseListing,
   type EventAvailability,
   freshDirectoryPage,
+  hasDeletedEnquiry,
   hasLeftWedding,
   markDirectoryListingAdded,
-  markDirectoryListingEnquired,
   refuseDirectoryPage,
   setFreshDirectoryPage,
 } from "../lib/directory-store";
@@ -43,6 +44,7 @@ import EnquireDialog from "./EnquireDialog";
 import { FilterSearch, FilterSelect } from "./FilterField";
 import { Globe } from "./icons";
 import { InstagramMark, LINK_PILL_ROW, LinkPill } from "./LinkPill";
+import ListingContact from "./ListingContact";
 import ListingEnquiry from "./ListingEnquiry";
 import PanelLoading from "./PanelLoading";
 
@@ -59,7 +61,7 @@ function CardEvents(props: { events: readonly EventAvailability[] }) {
     <ul aria-label="Your events" class="flex list-none flex-col gap-2 p-0">
       <For each={props.events.slice(0, EVENTS_ON_CARD)}>
         {(event) => (
-          <li class="flex items-center justify-between gap-3 @max-[20rem]/frame:flex-wrap @max-[20rem]/frame:gap-y-1">
+          <li class="flex items-center justify-between gap-3 @max-[20rem]/frame:flex-col @max-[20rem]/frame:items-start @max-[20rem]/frame:gap-1">
             <span class="flex min-w-0 flex-col">
               <span class="text-text text-ui-sm truncate @max-[20rem]/frame:wrap-anywhere @max-[20rem]/frame:whitespace-normal">
                 {event.eventName}
@@ -172,16 +174,19 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
         return;
       }
       if (!res.ok) throw new Error(`browse ${res.status}`);
-      const body = (await res.json()) as { listings: BrowseListing[]; total: number };
+      const body = (await res.json()) as { listings: BrowseListing[]; total: number | null };
       if (seq !== pageSeq) return;
-      const data = { listings: landed(withAdded(body.listings)), total: body.total };
+      const rows = landed(withAdded(body.listings));
+      const matching = body.total ?? untrack(total);
       if (append) {
-        setListings((prev) => [...prev, ...data.listings]);
+        setListings((prev) => [...prev, ...rows]);
       } else {
-        setListings(data.listings);
-        if (firstUnfiltered) setFreshDirectoryPage(props.weddingId, data);
+        setListings(rows);
+        if (firstUnfiltered) {
+          setFreshDirectoryPage(props.weddingId, { listings: rows, total: matching });
+        }
       }
-      setTotal(data.total);
+      setTotal(matching);
       setOffset(currentOffset);
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
@@ -233,7 +238,9 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     listing.inWedding && !hasLeftWedding(props.weddingId, listing.id);
 
   const enquired = (listing: BrowseListing) =>
-    listing.enquired === true && !hasLeftWedding(props.weddingId, listing.id);
+    listing.enquired === true &&
+    !hasLeftWedding(props.weddingId, listing.id) &&
+    !hasDeletedEnquiry(props.weddingId, listing.id);
 
   const redrawListing = (id: string, now: Partial<BrowseListing>) => {
     setListings((prev) => prev.map((l) => (l.id === id ? { ...l, ...now } : l)));
@@ -248,7 +255,6 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
 
   const markEnquired = (id: string) => {
     addedHere.add(id);
-    markDirectoryListingEnquired(props.weddingId, id);
     redrawListing(id, { inWedding: true, enquired: true });
   };
 
@@ -649,14 +655,9 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                         </Show>
                       </div>
                     </Show>
-                    <div class="flex flex-col gap-1">
-                      <Show when={ml().email}>
-                        <span class="text-text-muted text-ui-sm">{ml().email}</span>
-                      </Show>
-                      <Show when={ml().phone}>
-                        <span class="text-text-muted text-ui-sm">{ml().phone}</span>
-                      </Show>
-                    </div>
+                    <Show when={ml().id} keyed>
+                      {(id) => <ListingContact weddingId={props.weddingId} listingId={id} />}
+                    </Show>
 
                     <Show when={props.enquiriesLink}>
                       {(link) => (

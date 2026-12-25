@@ -327,8 +327,10 @@ export default function ModuleShell(props: ModuleShellProps) {
   const settingsFailed = settingsFailedAccessor(props.weddingId);
   const repliesFailed = rsvpsFailedAccessor(props.weddingId);
   const eventsFailed = eventsFailedAccessor(props.weddingId);
+  const listLocked = () => !vendorListOpen(props.tier);
+  const listLockedOn = (sub: string) => module() === "vendors" && sub === "index" && listLocked();
   createEffect(
-    () => `${module()}:${active()}`,
+    () => (listLockedOn(active()) ? "vendors:locked" : `${module()}:${active()}`),
     (view) => {
       if (view !== "guests:rsvps" && untrack(replies) === null) {
         untrack(() => ensureReplies(props.weddingId, authFetch)).catch(onReadError);
@@ -432,7 +434,6 @@ export default function ModuleShell(props: ModuleShellProps) {
     };
   }
 
-  const listLocked = () => !vendorListOpen(props.tier);
   keepFocusThrough(
     listLocked,
     () => panelEl,
@@ -616,7 +617,9 @@ export default function ModuleShell(props: ModuleShellProps) {
                   tipAttribute="data-tip"
                   tabId={(sub) => tabId(module(), sub)}
                   panelId={() => panelId(module())}
-                  onIntent={(sub) => warmPanel(module(), sub)}
+                  onIntent={(sub) => {
+                    if (!listLockedOn(sub)) warmPanel(module(), sub);
+                  }}
                   class="shrink-0"
                 />
               </div>
@@ -680,7 +683,6 @@ export default function ModuleShell(props: ModuleShellProps) {
               role={subTabs().length > 1 ? "tabpanel" : undefined}
               aria-labelledby={subTabs().length > 1 ? tabId(module(), active()) : undefined}
               tabindex={subTabs().length > 1 ? 0 : undefined}
-              class="outline-none"
               style={{ "min-height": holding() ? "100svh" : undefined }}
             >
               <div

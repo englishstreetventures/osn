@@ -165,6 +165,7 @@ describe("the details in the enquiry dialog", () => {
               currency="AUD"
               canEdit
               onBack={() => {}}
+              onDelete={() => {}}
               onSend={async () => {}}
               {...NOT_IN_BUDGET}
             />

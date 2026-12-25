@@ -1,16 +1,27 @@
 import { createEffect, createSignal, untrack } from "solid-js";
 
-import { enquiryIsGone, fetchEnquiryReach, type MovedEnquiry, moveEnquiry } from "./enquiries-api";
+import {
+  enquiryIsGone,
+  fetchEnquiryReach,
+  type MovedEnquiry,
+  moveEnquiry,
+  type MoveOutcome,
+} from "./enquiries-api";
 import type { EnquiryListItem } from "./enquiries-store";
 
 type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
+/** A move that changed nothing: why, and whether the thread it landed on is still open. */
+export interface MoveKept {
+  kept: Exclude<MoveOutcome, "moved">;
+  justNow: boolean;
+}
+
 /**
  * Where an email enquiry stands with its move to a conversation: it can move,
- * the move is out, or the move found that the vendor still replies by email.
- * That answer is `just_unchanged` while the thread it landed on stays open.
+ * the move is out, or the move changed nothing.
  */
-export type EnquiryMoveState = "offered" | "moving" | "just_unchanged" | "unchanged";
+export type EnquiryMoveState = "offered" | "moving" | MoveKept;
 
 interface EnquiryMoveOptions {
   weddingId: string;
@@ -23,7 +34,7 @@ interface EnquiryMoveOptions {
   onUnchanged: (enquiry: EnquiryListItem) => void;
   /** The wedding has no such enquiry any more. */
   onGone: (enquiry: EnquiryListItem) => void;
-  onFailed: (error: unknown) => void;
+  onFailed: (error: unknown, enquiry: EnquiryListItem) => void;
 }
 
 /**
@@ -45,7 +56,9 @@ export function createEnquiryMove(options: EnquiryMoveOptions) {
 
   const ask = async ({ id, directoryVendorId }: EnquiryListItem) => {
     const { authFetch, weddingId } = options;
-    const { sharing } = await fetchEnquiryReach(authFetch, weddingId, directoryVendorId);
+    const { sharing } = await fetchEnquiryReach(authFetch, weddingId, directoryVendorId, {
+      forThread: true,
+    });
     if (sharing?.enquired === "can_move") set(id, "offered");
   };
 
@@ -67,9 +80,9 @@ export function createEnquiryMove(options: EnquiryMoveOptions) {
     (id) => {
       const left = openId;
       openId = id;
-      if (left !== null && left !== id && untrack(states).get(left) === "just_unchanged") {
-        set(left, "unchanged");
-      }
+      if (left === null || left === id) return;
+      const state = untrack(states).get(left);
+      if (typeof state === "object") set(left, { ...state, justNow: false });
     },
   );
 
@@ -79,16 +92,23 @@ export function createEnquiryMove(options: EnquiryMoveOptions) {
       if (states().get(enquiry.id) !== "offered") return;
       set(enquiry.id, "moving");
       try {
-        const now = await moveEnquiry(options.authFetch, options.weddingId, enquiry.id);
-        const moved = now.routing === "thread";
-        set(enquiry.id, moved ? null : openId === enquiry.id ? "just_unchanged" : "unchanged");
-        if (moved) options.onMoved(enquiry, now);
-        else options.onUnchanged(enquiry);
+        const { enquiry: now, outcome } = await moveEnquiry(
+          options.authFetch,
+          options.weddingId,
+          enquiry.id,
+        );
+        if (outcome === "moved") {
+          set(enquiry.id, null);
+          options.onMoved(enquiry, now);
+        } else {
+          set(enquiry.id, { kept: outcome, justNow: openId === enquiry.id });
+          options.onUnchanged(enquiry);
+        }
       } catch (error) {
         const gone = enquiryIsGone(error);
         set(enquiry.id, gone ? null : "offered");
         if (gone) options.onGone(enquiry);
-        else options.onFailed(error);
+        else options.onFailed(error, enquiry);
       }
     },
   };

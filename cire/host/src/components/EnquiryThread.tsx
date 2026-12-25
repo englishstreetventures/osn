@@ -15,6 +15,7 @@ import type { EnquiryListItem, EnquiryMessage } from "../lib/enquiries-store";
 import type { EnquiryMoveState } from "../lib/enquiry-move";
 import type { LineAction } from "../lib/line-panel";
 import { formatMinor } from "../lib/money";
+import { TEXT_BUTTON } from "../lib/question-look";
 import { categoryLabel } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
 import { type LinkableLines, OLDER_LINE_WORDS } from "../lib/vendor-budget";
@@ -33,6 +34,7 @@ interface EnquiryThreadProps {
   currency: string | null;
   canEdit: boolean;
   onBack: () => void;
+  onDelete: (click: MouseEvent) => void;
   onSend: (message: string, key: string) => Promise<void>;
   /** What the budget has for this vendor, in words; `null` when it has nothing. */
   inBudget: string | null;
@@ -56,14 +58,14 @@ interface EnquiryThreadProps {
   onMove?: () => void;
 }
 
-function emailNote(enquiry: EnquiryListItem, ownProfileId: string, movable: boolean): string {
+function emailNote(enquiry: EnquiryListItem, ownProfileId: string, moveAdvises: boolean): string {
   const vendor = enquiry.vendorName;
   if (enquiry.emailFailed) {
-    return `We couldn't email ${vendor}.${movable ? "" : " Try contacting them another way."}`;
+    return `We couldn't email ${vendor}.${moveAdvises ? "" : " Try contacting them another way."}`;
   }
   if (!enquiry.emailed) return `Sending to ${vendor} by email.`;
   if (!enquiry.emailCarriesAddress) {
-    if (movable) return `Sent to ${vendor} by email.`;
+    if (moveAdvises) return `Sent to ${vendor} by email.`;
     return `Sent to ${vendor} by email. They can reply once they subscribe to Cire Vendor Pro.`;
   }
   return enquiry.createdBy === ownProfileId
@@ -74,7 +76,10 @@ function emailNote(enquiry: EnquiryListItem, ownProfileId: string, movable: bool
 export default function EnquiryThread(props: EnquiryThreadProps) {
   const byEmail = () => props.enquiry.routing === "email";
   const move = () => (props.canEdit && byEmail() ? (props.move ?? null) : null);
-  const movable = () => move() === "offered" || move() === "moving";
+  const moveAdvises = () => {
+    const state = move();
+    return typeof state === "object" ? state?.kept === "sender_left" : state !== null;
+  };
   const waiting = () =>
     !byEmail() &&
     !props.ended &&
@@ -122,20 +127,31 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
 
   return (
     <div class="flex flex-col gap-4" data-enquiry-thread>
-      <div class="flex items-center gap-3 max-[20rem]:flex-wrap">
+      <div class="flex items-center gap-3 max-[20rem]:flex-wrap max-[20rem]:justify-between">
         <Button variant="link" type="button" onClick={props.onBack} aria-label="Back">
           ← Back
         </Button>
-        <div class="flex flex-1 flex-wrap items-center gap-2">
+        <div class="flex flex-1 flex-wrap items-center gap-2 max-[20rem]:order-last max-[20rem]:basis-full">
           <span class="text-text text-ui-base min-w-0 font-medium wrap-anywhere">
             {props.enquiry.vendorName}
           </span>
           <Chip treatment="tag">{categoryLabel(props.enquiry.category)}</Chip>
         </div>
+        <Show when={props.canEdit}>
+          <Button
+            variant="bareDanger"
+            type="button"
+            class={TEXT_BUTTON}
+            aria-label={`Delete enquiry with ${props.enquiry.vendorName}`}
+            onClick={(click) => props.onDelete(click)}
+          >
+            Delete enquiry
+          </Button>
+        </Show>
       </div>
 
       <Notice tone="info">
-        Enquiries aren't end-to-end encrypted. cire can read these messages to keep the marketplace
+        Enquiries aren't end-to-end encrypted. Cire can read these messages to keep the marketplace
         safe — please don't share passwords or card details.
       </Notice>
 
@@ -217,7 +233,7 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
       <Show when={byEmail()}>
         <Notice tone={props.enquiry.emailFailed ? "warn" : "info"} size="sm">
           <span class="wrap-anywhere">
-            {emailNote(props.enquiry, props.ownProfileId, movable())}
+            {emailNote(props.enquiry, props.ownProfileId, moveAdvises())}
           </span>
         </Notice>
       </Show>

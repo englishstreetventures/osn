@@ -1,4 +1,4 @@
-import { resetToasts, toast, toasts } from "@shared/toast";
+import { resetToasts, toast, Toaster, toasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -13,6 +13,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 
 import EnquiriesView from "../../src/components/EnquiriesView";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
+import { __resetDeletedEnquiries } from "../../src/lib/deleted-enquiries";
 import { __resetDirectoryCache } from "../../src/lib/directory-store";
 import {
   __resetEnquiriesCache,
@@ -61,6 +62,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   resetToasts();
+  __resetDeletedEnquiries();
   __resetBudgetCache();
   __resetDirectoryCache();
   __resetEnquiriesCache();
@@ -122,6 +124,7 @@ describe("deleting an enquiry from its thread", () => {
   });
 
   it("puts it back on Undo with focus on its row, and sends nothing", async () => {
+    render(() => <Toaster position="bottom-right" />);
     show();
     await press(0);
     await waitFor(() =>

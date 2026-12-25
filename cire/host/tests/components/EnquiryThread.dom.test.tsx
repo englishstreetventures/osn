@@ -60,6 +60,7 @@ const base = {
   canEdit: true,
   onBack: vi.fn(),
   onSend: vi.fn().mockResolvedValue(undefined),
+  onDelete: vi.fn(),
   inBudget: null,
   choice: null,
   busy: false,

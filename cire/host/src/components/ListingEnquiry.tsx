@@ -34,13 +34,13 @@ export default function ListingEnquiry(props: {
         </Show>
       }
     >
-      <div class="flex flex-wrap items-center gap-3">
+      <div class="flex flex-wrap items-center gap-2">
         <Chip>Enquired</Chip>
         <a
           href={props.enquiriesLink.href}
           aria-label={`See your enquiry with ${props.name}`}
           class={buttonClass({ variant: "link" })}
-          onClick={(event) => followInApp(props.enquiriesLink)(event)}
+          onClick={followInApp(props.enquiriesLink)}
         >
           See your enquiry
         </a>

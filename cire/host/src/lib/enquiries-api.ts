@@ -14,11 +14,30 @@ type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
 const base = (weddingId: string) => weddingPath(weddingId, "/enquiries");
 
 /**
- * The API refused. A send that must wait carries `nextAt`, the ISO instant the
- * next one can go, and `limit`, how many the wedding may send in 24 hours;
- * each is `null` where the API did not say.
+ * Why a send must wait: the API's code, `nextAt`, the ISO instant the next one
+ * can go, and `limit`, how many the wedding may send in 24 hours. Each is
+ * `null` where the API did not say.
  */
-export class EnquiryApiError extends Error {
+export interface SendWait {
+  code: string;
+  nextAt: string | null;
+  limit: number | null;
+}
+
+interface WaitBody {
+  error?: unknown;
+  nextAt?: unknown;
+  limit?: unknown;
+}
+
+const waitOf = (code: string, body: WaitBody | null): SendWait => ({
+  code,
+  nextAt: typeof body?.nextAt === "string" ? body.nextAt : null,
+  limit: typeof body?.limit === "number" ? body.limit : null,
+});
+
+/** The API refused. A send that must wait carries the rest of a {@link SendWait}. */
+export class EnquiryApiError extends Error implements SendWait {
   constructor(
     public code: string,
     public status: number,
@@ -32,17 +51,10 @@ export class EnquiryApiError extends Error {
 
 async function ensureOk(res: Response): Promise<void> {
   if (res.ok) return;
-  const body = (await res.json().catch(() => null)) as {
-    error?: string;
-    nextAt?: unknown;
-    limit?: unknown;
-  } | null;
-  throw new EnquiryApiError(
-    body?.error ?? `http_${res.status}`,
-    res.status,
-    typeof body?.nextAt === "string" ? body.nextAt : null,
-    typeof body?.limit === "number" ? body.limit : null,
-  );
+  const body = (await res.json().catch(() => null)) as WaitBody | null;
+  const code = typeof body?.error === "string" ? body.error : `http_${res.status}`;
+  const { nextAt, limit } = waitOf(code, body);
+  throw new EnquiryApiError(code, res.status, nextAt, limit);
 }
 
 /**
@@ -113,6 +125,8 @@ export interface EnquiryReach {
   canReceive: boolean;
   /** Absent when the read failed, or from an API that takes no details and would drop them. */
   sharing?: EnquirySharing;
+  /** Why a new enquiry would be refused now; `null` when it would not. Absent when the read failed. */
+  mustWait?: SendWait | null;
 }
 
 const UNKNOWN_REACH: EnquiryReach = { repliesByEmail: false, canReceive: true };
@@ -121,29 +135,41 @@ const UNKNOWN_REACH: EnquiryReach = { repliesByEmail: false, canReceive: true };
  * Whether a listing's vendor replies by email, and whether it can take an
  * enquiry, as cire-api would route one now. Never rejects: any failure, an
  * aborted read included, reads as {@link UNKNOWN_REACH}, so a failed read
- * never blocks a send.
+ * never blocks a send. A thread asks `forThread`: it wants to know only whether
+ * its enquiry can move.
  */
 export async function fetchEnquiryReach(
   authFetch: AuthFetch,
   weddingId: string,
   directoryVendorId: string,
-  signal?: AbortSignal,
+  options: { signal?: AbortSignal; forThread?: boolean } = {},
 ): Promise<EnquiryReach> {
   try {
     const res = await authFetch(
       apiUrl(weddingPath(weddingId, `/directory/${encodeURIComponent(directoryVendorId)}/reach`)),
-      { method: "POST", signal },
+      options.forThread
+        ? {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ for: "thread" }),
+          }
+        : { method: "POST", signal: options.signal },
     );
     if (!res.ok) return UNKNOWN_REACH;
     const body = (await res.json()) as {
       listing?: { repliesByEmail?: unknown; canReceive?: unknown };
       sharing?: EnquirySharing;
+      mustWait?: WaitBody | null;
     };
     const reach: EnquiryReach = {
       repliesByEmail: body.listing?.repliesByEmail === true,
       canReceive: body.listing?.canReceive !== false,
     };
     if (body.sharing) reach.sharing = body.sharing;
+    if (body.mustWait === null) reach.mustWait = null;
+    else if (typeof body.mustWait?.error === "string") {
+      reach.mustWait = waitOf(body.mustWait.error, body.mustWait);
+    }
     return reach;
   } catch {
     return UNKNOWN_REACH;
@@ -200,21 +226,28 @@ export async function openEnquiry(
 /** An enquiry as a move left it. Its vendor's name and category are not in the answer. */
 export type MovedEnquiry = Omit<EnquiryListItem, "vendorName" | "category">;
 
+/** One enquiry's address, for its DELETE. */
+export const enquiryUrl = (weddingId: string, enquiryId: string): string =>
+  apiUrl(`${base(weddingId)}/${encodeURIComponent(enquiryId)}`);
+
 /**
- * Move an email enquiry to a conversation, with the message it was sent with.
- * It comes back as `email` still when its vendor does not take enquiries in
- * Cire after all.
+ * What came of a move: the enquiry is a conversation now, its vendor does not
+ * take enquiries in Cire after all, or whoever wrote it cannot read the
+ * wedding's enquiries any more, so a conversation cannot open in their name.
  */
+export type MoveOutcome = "moved" | "by_email" | "sender_left";
+
+/** Move an email enquiry to a conversation, with the message it was sent with. */
 export async function moveEnquiry(
   authFetch: AuthFetch,
   weddingId: string,
   enquiryId: string,
-): Promise<MovedEnquiry> {
+): Promise<{ enquiry: MovedEnquiry; outcome: MoveOutcome }> {
   const res = await authFetch(apiUrl(`${base(weddingId)}/${encodeURIComponent(enquiryId)}/move`), {
     method: "POST",
   });
   await ensureOk(res);
-  return ((await res.json()) as { enquiry: MovedEnquiry }).enquiry;
+  return (await res.json()) as { enquiry: MovedEnquiry; outcome: MoveOutcome };
 }
 
 /** What a move that worked tells the couple: that they can talk now, or that it opens later. */
@@ -273,23 +306,27 @@ export const awaitingVendor = (err: unknown): boolean =>
 export const enquiryIsGone = (err: unknown): boolean =>
   err instanceof EnquiryApiError && err.code === "enquiry_not_found";
 
-/**
- * Why a send must wait, and when the next can go in the reader's own zone.
- * `null` when the API refused for another reason, or did not refuse.
- */
-export function waitToSend(err: unknown): string | null {
-  if (!(err instanceof EnquiryApiError)) return null;
-  const when = err.nextAt === null ? null : nextSendWords(err.nextAt, Date.now());
-  if (err.code === "enquiry_limit") {
-    const why = `You've sent ${err.limit ?? 20} enquiries in the last 24 hours.`;
+/** Whether a wait the API told of still holds: its time has not passed on the reader's clock. */
+export const stillWaits = (wait: SendWait): boolean =>
+  !(Date.parse(wait.nextAt ?? "") < Date.now());
+
+/** {@link SendWait} in words, the time in the reader's own zone. `null` for a refusal that is no wait. */
+export function waitWords({ code, nextAt, limit }: SendWait): string | null {
+  const when = nextAt === null ? null : nextSendWords(nextAt, Date.now());
+  if (code === "enquiry_limit") {
+    const why = `This wedding has sent ${limit ?? 20} enquiries in the last 24 hours.`;
     return when ? `${why} You can send the next one ${when}.` : why;
   }
-  if (err.code === "enquired_recently") {
+  if (code === "enquired_recently") {
     const why = "It's too soon to write to this vendor again.";
     return when ? `${why} You can send your enquiry ${when}.` : why;
   }
   return null;
 }
+
+/** The same of a send the API refused. `null` when it refused for another reason, or did not refuse. */
+export const waitToSend = (err: unknown): string | null =>
+  err instanceof EnquiryApiError ? waitWords(err) : null;
 
 export function enquiryErrorMessage(err: unknown): string {
   const wait = waitToSend(err);
@@ -297,6 +334,8 @@ export function enquiryErrorMessage(err: unknown): string {
   const code = err instanceof EnquiryApiError ? err.code : "";
   if (code === "vendor_chat_unavailable")
     return "Messaging is temporarily unavailable. Please try again shortly.";
+  if (code === "move_undecided")
+    return "We couldn't move your enquiry just now. Please try again shortly.";
   if (code === "conversation_ended") return CONVERSATION_ENDED;
   if (code === "read_only_role") return "You have view-only access to this wedding.";
   if (code === "vendor_cannot_receive")

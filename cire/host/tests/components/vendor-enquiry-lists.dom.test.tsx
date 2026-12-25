@@ -9,6 +9,7 @@ import EnquiriesView from "../../src/components/EnquiriesView";
 import ModuleShell from "../../src/components/ModuleShell";
 import VendorsView from "../../src/components/VendorsView";
 import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
+import { __resetDeletedEnquiries } from "../../src/lib/deleted-enquiries";
 import {
   __resetDirectoryCache,
   type BrowseListing,
@@ -239,6 +240,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   resetToasts();
+  __resetDeletedEnquiries();
   cleanup();
   await settled();
 });

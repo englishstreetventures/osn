@@ -9,7 +9,9 @@ import { Textarea } from "@shared/ui/ui/textarea";
 import { createEffect, createMemo, createSignal, createUniqueId, flush, Show } from "solid-js";
 
 import { redirectToLogin } from "../lib/api";
+import { isEnquiryDeleted } from "../lib/deleted-enquiries";
 import { isVendorDeleted } from "../lib/deleted-vendors";
+import { markDirectoryListingEnquired } from "../lib/directory-store";
 import {
   enquiryErrorMessage,
   EnquiryApiError,
@@ -18,7 +20,9 @@ import {
   fetchEnquiryReach,
   movedWords,
   openEnquiry,
+  stillWaits,
   waitToSend,
+  waitWords,
 } from "../lib/enquiries-api";
 import { invalidateEnquiries, upsertCachedEnquiry } from "../lib/enquiries-store";
 import {
@@ -30,16 +34,29 @@ import {
   previewDetails,
 } from "../lib/enquiry-draft";
 import { haptic } from "../lib/touch-feedback";
-import { leavingVendor, readVendors, settleVendorDelete } from "../lib/vendor-writes";
+import {
+  type LeavingRows,
+  leavingRows,
+  readVendors,
+  settleListingDeletes,
+} from "../lib/vendor-writes";
 import { invalidateVendors, vendorsAccessor } from "../lib/vendors-store";
 import EnquireDetails from "./EnquireDetails";
 
-type Reach = EnquiryReach & { leaving?: string | null };
+type Reach = EnquiryReach & { leaving?: LeavingRows | null };
 
 const NOTHING_SENT = "Nothing was sent: you've already enquired with this vendor.";
 
-const enquiryIsLeaving = (read: Reach | null): boolean =>
-  !!read?.sharing?.enquired && !!read.leaving && isVendorDeleted(read.leaving);
+const enquiryIsLeaving = (read: Reach | null): boolean => {
+  if (!read?.sharing?.enquired || !read.leaving) return false;
+  const { vendorId, enquiryId } = read.leaving;
+  return (
+    (vendorId !== null && isVendorDeleted(vendorId)) ||
+    (enquiryId !== null && isEnquiryDeleted(enquiryId))
+  );
+};
+const waitOf = (read: Reach | null): string | null =>
+  read?.mustWait && stillWaits(read.mustWait) ? waitWords(read.mustWait) : null;
 const toldBy = (read: Reach | null) => (enquiryIsLeaving(read) ? undefined : read?.sharing);
 
 interface EnquireDialogProps {
@@ -73,7 +90,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
   const [checkFirst, setCheckFirst] = createSignal<keyof typeof CHECK_FIRST | null>(null);
   const [foundSent, setFoundSent] = createSignal(false);
   const [areaRefused, setAreaRefused] = createSignal(false);
-  const [mustWait, setMustWait] = createSignal<string | null>(null);
+  const [refusedUntil, setRefusedUntil] = createSignal<string | null>(null);
   let areaBox: HTMLInputElement | undefined;
   let cancelButton: HTMLButtonElement | undefined;
   let sendButton: HTMLButtonElement | undefined;
@@ -87,20 +104,17 @@ export default function EnquireDialog(props: EnquireDialogProps) {
       setCheckFirst(null);
       setFoundSent(false);
       setAreaRefused(false);
-      setMustWait(null);
+      setRefusedUntil(null);
       setSending(false);
       const here = { open };
       visit = here;
       if (!open) return;
       const controller = new AbortController();
       const load = async () => {
-        const leaving = leavingVendor(weddingId, directoryVendorId);
-        const answer = await fetchEnquiryReach(
-          authFetch,
-          weddingId,
-          directoryVendorId,
-          controller.signal,
-        );
+        const leaving = leavingRows(weddingId, directoryVendorId);
+        const answer = await fetchEnquiryReach(authFetch, weddingId, directoryVendorId, {
+          signal: controller.signal,
+        });
         if (here.open) setReach({ ...answer, leaving });
       };
       void load();
@@ -119,8 +133,9 @@ export default function EnquireDialog(props: EnquireDialogProps) {
   const noticeId = createUniqueId();
   const checkId = createUniqueId();
   const waitId = createUniqueId();
+  const refusalId = createUniqueId();
 
-  const notice = (): string | null => {
+  const vendorLine = (): string | null => {
     if (enquired() === "stands") {
       return "You've already enquired with this vendor. Find it under Enquiries.";
     }
@@ -140,6 +155,9 @@ export default function EnquireDialog(props: EnquireDialogProps) {
     const why = takesNothingNew() ? null : checkFirst();
     return why && CHECK_FIRST[why];
   };
+  const refusal = () => (takesNothingNew() ? null : refusedUntil());
+  const standingWait = () =>
+    takesNothingNew() || refusedUntil() !== null ? null : waitOf(reach());
 
   const changeDraft = (next: Partial<DetailsDraft>) => {
     if (next.area !== undefined && next.area !== draft().area) setAreaRefused(false);
@@ -189,6 +207,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
       );
       if (!listed) invalidateVendors(weddingId);
       if (!props.listLocked) readVendors(weddingId, authFetch);
+      markDirectoryListingEnquired(weddingId, directoryVendorId);
       onInWedding?.(directoryVendorId);
     };
     const sayFound = () => {
@@ -209,13 +228,25 @@ export default function EnquireDialog(props: EnquireDialogProps) {
 
     setSending(true);
     setCheckFirst(null);
-    setMustWait(null);
+    setRefusedUntil(null);
     if (emailIsNews()) {
       setReach((now) => Object.assign({ canReceive: true }, now, { repliesByEmail: true }));
       setEmailIsNews(false);
     }
     try {
-      await settleVendorDelete(weddingId, directoryVendorId);
+      if (leavingRows(weddingId, directoryVendorId)) {
+        if (!moving) {
+          const now = await fetchEnquiryReach(authFetch, weddingId, directoryVendorId);
+          const wait = waitOf(now.mustWait === undefined ? atPress : now);
+          if (wait !== null) {
+            haptic("reject");
+            if (here.open) setRefusedUntil(wait);
+            else toast.error(wait);
+            return;
+          }
+        }
+        await settleListingDeletes(weddingId, directoryVendorId);
+      }
       const read = () => (here.open ? reach() : atPress);
       if (enquiryIsLeaving(read()) && here.open) {
         const now = await readAgain();
@@ -244,7 +275,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
       upsertCachedEnquiry(weddingId, item);
       if (moving && item.routing === "email") {
         haptic("reject");
-        toast.error("Nothing was sent: this vendor still replies by email.");
+        toast.error("Nothing was sent: your enquiry is still an email.");
       } else {
         haptic("commit");
         toast.success(moving ? movedWords(item) : "Enquiry sent");
@@ -270,7 +301,9 @@ export default function EnquireDialog(props: EnquireDialogProps) {
           setAreaRefused(true);
           areaBox?.focus();
         } else if (waitToSend(err) !== null) {
-          setMustWait(waitToSend(err));
+          if (moving) await readAgain();
+          if (takesNothingNew()) toast.error(enquiryErrorMessage(err));
+          else setRefusedUntil(waitToSend(err));
         } else {
           toast.error(enquiryErrorMessage(err));
         }
@@ -279,7 +312,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
       if (here.open) {
         setSending(false);
         flush();
-        if (check() || mustWait() !== null) {
+        if (check() || refusal() !== null) {
           if (document.activeElement === document.body) sendButton?.focus();
           sendButton?.scrollIntoView({ block: "nearest" });
         }
@@ -308,9 +341,10 @@ export default function EnquireDialog(props: EnquireDialogProps) {
             {...field}
             aria-describedby={
               [
-                notice() ? noticeId : undefined,
+                standingWait() ? waitId : undefined,
+                vendorLine() ? noticeId : undefined,
                 check() ? checkId : undefined,
-                mustWait() ? waitId : undefined,
+                refusal() ? refusalId : undefined,
                 field["aria-describedby"],
               ]
                 .filter(Boolean)
@@ -325,6 +359,14 @@ export default function EnquireDialog(props: EnquireDialogProps) {
           />
         )}
       </Field>
+
+      <Show when={standingWait()}>
+        {(line) => (
+          <Notice tone="info" size="sm" id={waitId}>
+            {line()}
+          </Notice>
+        )}
+      </Show>
 
       <Show when={sharing()}>
         {(offered) => (
@@ -349,7 +391,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         )}
       </Show>
 
-      <Show when={notice()} keyed>
+      <Show when={vendorLine()} keyed>
         {(line) => (
           <Notice
             tone="info"
@@ -370,9 +412,9 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         )}
       </Show>
 
-      <Show when={mustWait()}>
+      <Show when={refusal()}>
         {(line) => (
-          <Notice tone="info" size="sm" id={waitId} alert>
+          <Notice tone="info" size="sm" id={refusalId} alert>
             {line()}
           </Notice>
         )}

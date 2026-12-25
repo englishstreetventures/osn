@@ -111,7 +111,7 @@ export default function ListingAvailability(props: {
                 <Button
                   variant="tile"
                   size="sm"
-                  class="w-full justify-between text-left max-[20rem]:flex-wrap"
+                  class="w-full justify-between text-left max-[20rem]:flex-col max-[20rem]:items-start"
                   onClick={() => show(event().day)}
                 >
                   <span class="flex min-w-0 flex-col gap-0.5">

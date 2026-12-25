@@ -1,5 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
-import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
+import { resetToasts, Toaster } from "@shared/toast";
+import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
@@ -11,6 +12,7 @@ vi.mock("@shared/rp-auth/solid", () => ({
 }));
 
 import { __resetBudgetCache } from "../../src/lib/budget-store";
+import { __resetDeletedEnquiries } from "../../src/lib/deleted-enquiries";
 import { __resetDirectoryCache } from "../../src/lib/directory-store";
 import { __resetEnquiriesCache } from "../../src/lib/enquiries-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
@@ -130,6 +132,8 @@ beforeEach(() => {
   });
 });
 afterEach(async () => {
+  resetToasts();
+  __resetDeletedEnquiries();
   cleanup();
   __resetBudgetCache();
   __resetDirectoryCache();
@@ -144,6 +148,7 @@ afterEach(async () => {
 async function open(look: Look, opts: Partial<PageOptions> = {}) {
   await page.viewport(look.viewport.width, look.viewport.height);
   document.documentElement.dataset.theme = look.theme;
+  render(() => <Toaster position="bottom-right" topLayer />);
   return renderOrganiserPage({ module: "vendors", sub: "browse", tier: "ivory", ...opts });
 }
 const settle = () =>
@@ -169,6 +174,14 @@ async function picture(state: string, { viewport, theme }: Look) {
   expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
   await page.screenshot({
     path: `../../../../e2e-artifacts/vendor-tiers/${state}-${viewport.name}-${theme}.png`,
+  });
+}
+// WARNING: `page.screenshot` puts the browser's text back to 16px, so a page at larger text is shot over CDP.
+async function shootAtTextSize(name: string) {
+  await atRest();
+  const { data } = await cdp().send("Page.captureScreenshot", { format: "png" });
+  await commands.writeFile(`../../e2e-artifacts/vendor-tiers/${name}.png`, data, {
+    encoding: "base64",
   });
 }
 const read = (el: Element) => {
@@ -445,20 +458,15 @@ describe("the days beside a listing's events in the narrow frame", () => {
     const onCard = under(barn.getByRole("list", { name: "Your events" }));
     expect(onCard.length).toBeGreaterThan(1);
     expect(onCard).toEqual(onCard.map(() => true));
-    await atRest();
-    await page.screenshot({
-      path: `../../../../e2e-artifacts/vendor-tiers/marks-card-${width}-${text}.png`,
-    });
+    barn.getByRole("list", { name: "Your events" }).scrollIntoView({ block: "center" });
+    await shootAtTextSize(`marks-card-${width}-${text}`);
     const dialog = await openListing("Rosewood Barn");
     const list = await dialog.findByRole("list", { name: "Your events" });
     const inDialog = under(list);
     expect(inDialog.length).toBeGreaterThan(1);
     expect(inDialog).toEqual(inDialog.map(() => true));
     list.scrollIntoView({ block: "center" });
-    await settle();
-    await page.screenshot({
-      path: `../../../../e2e-artifacts/vendor-tiers/marks-listing-${width}-${text}.png`,
-    });
+    await shootAtTextSize(`marks-listing-${width}-${text}`);
   });
 });
 
@@ -520,6 +528,7 @@ describe("an enquiry whose events changed, to a vendor who replies by email", ()
 
 describe("vendors on Ivory at 320 px wide and 32 px text", () => {
   const NARROW = { name: "large-text", width: 320, height: 844 } as const;
+  const shoot = (state: string) => shootAtTextSize(`${state}-${NARROW.name}`);
   const openNarrow = async (sub: string) => {
     await page.viewport(NARROW.width, NARROW.height);
     await setBrowserText(32);
@@ -561,14 +570,6 @@ describe("vendors on Ivory at 320 px wide and 32 px text", () => {
       ];
     });
   };
-  const shoot = async (state: string) => {
-    await atRest();
-    const { data } = await cdp().send("Page.captureScreenshot", { format: "png" });
-    await commands.writeFile(`../../e2e-artifacts/vendor-tiers/${state}-${NARROW.name}.png`, data, {
-      encoding: "base64",
-    });
-  };
-
   it("shows the locked card whole", async () => {
     await openNarrow("index");
     const panel = screen.getByRole("tabpanel");
@@ -636,6 +637,25 @@ describe("vendors on Ivory at 320 px wide and 32 px text", () => {
     ).toEqual([]);
     button.scrollIntoView({ block: "center" });
     await shoot("move-offer");
+  });
+
+  it("gives the vendor's name the whole of its own line in the thread, under Back and Delete", async () => {
+    await openNarrow("enquiries");
+    await userEvent.click(await screen.findByRole("button", { name: /^Rosewood Barn/ }));
+    const back = await screen.findByRole("button", { name: "Back" });
+    const remove = screen.getByRole("button", { name: "Delete enquiry with Rosewood Barn" });
+    const panel = screen.getByRole("tabpanel");
+    const name = within(panel.querySelector<HTMLElement>("[data-enquiry-thread]")!).getByText(
+      "Rosewood Barn",
+    );
+    expect(cutIn(panel, back, remove, name)).toEqual([]);
+    const under = Math.max(
+      back.getBoundingClientRect().bottom,
+      remove.getBoundingClientRect().bottom,
+    );
+    expect(name.getBoundingClientRect().top).toBeGreaterThanOrEqual(under);
+    back.scrollIntoView({ block: "center" });
+    await shoot("thread-head");
   });
 });
 

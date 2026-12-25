@@ -6,6 +6,8 @@ import { createSignal, For, Show } from "solid-js";
 import type { EnquiryListItem } from "../lib/enquiries-store";
 import { formatMinor } from "../lib/money";
 import { categoryLabel } from "../lib/service-categories";
+import { isReturning, returned } from "../lib/undo-delete";
+import { enquiryKey } from "../lib/vendor-writes";
 
 function shortDate(ms: number): string {
   return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
@@ -78,9 +80,15 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
             {(item) => {
               const isOpen = () => props.selectedId != null && props.selectedId === item.id;
               return (
-                <li>
+                <li
+                  class={{ "row-return": isReturning(enquiryKey(item.id)) }}
+                  onAnimationEnd={(e) => {
+                    if (e.target === e.currentTarget) returned(enquiryKey(item.id));
+                  }}
+                >
                   <button
                     type="button"
+                    data-undo-key={enquiryKey(item.id)}
                     ref={(el) => rowButtons.set(item.id, el)}
                     onClick={() => props.onOpen(item.id)}
                     aria-current={isOpen() ? "true" : undefined}

@@ -1,5 +1,5 @@
 import Button from "@cire/ui/button";
-import { cardClass } from "@cire/ui/card";
+import Card from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
 import { createSignal, Show } from "solid-js";
 
@@ -18,11 +18,14 @@ export default function LockedVendorList(props: { weddingId: string; canManage: 
   const tier = TIER_LABEL[VENDOR_LIST_LOCK.tier];
 
   return (
-    <div class={`${cardClass({ padding: "md" })} max-w-md items-start gap-2`}>
+    <Card class="max-w-md items-start gap-2">
       <Eyebrow>Included with {tier}</Eyebrow>
       <LockHeading>{VENDOR_LIST_LOCK.title}</LockHeading>
       <LockBlurb>{VENDOR_LIST_LOCK.blurb}</LockBlurb>
-      <Show when={props.canManage}>
+      <Show
+        when={props.canManage}
+        fallback={<LockBlurb>An owner can upgrade this wedding.</LockBlurb>}
+      >
         <Button
           variant="quiet"
           size="sm"
@@ -42,6 +45,6 @@ export default function LockedVendorList(props: { weddingId: string; canManage: 
           onClose={() => setOffered(false)}
         />
       </Show>
-    </div>
+    </Card>
   );
 }

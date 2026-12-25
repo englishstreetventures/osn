@@ -27,7 +27,7 @@ import { addVendorLine, budgetWriter, linkLine, patchLine } from "../lib/budget-
 import { createDeleteRefusal, isGone } from "../lib/delete-refusal";
 import { hideVendor, isVendorDeleted, showVendor } from "../lib/deleted-vendors";
 import { markDirectoryListingLeft } from "../lib/directory-store";
-import { landVendorOnEnquiry, peekCachedEnquiries } from "../lib/enquiries-store";
+import { enquiriesAccessor, landVendorOnEnquiry } from "../lib/enquiries-store";
 import { FIELD_BAR_CLASS, ROW_FORM_CLASS } from "../lib/form-field";
 import { createLinePanel, type LineAction } from "../lib/line-panel";
 import { formatMinor } from "../lib/money";
@@ -422,7 +422,9 @@ export default function VendorsView(props: VendorsViewProps) {
   const deleteVendor = (v: VendorRow, click: MouseEvent) => {
     const url = vendorUrl(v.id);
     const { weddingId } = props;
-    const enquired = peekCachedEnquiries(weddingId)?.some((enquiry) => enquiry.vendorId === v.id);
+    const enquired = untrack(enquiriesAccessor(weddingId))?.some(
+      (enquiry) => enquiry.vendorId === v.id,
+    );
     const held = linesOf()(v.id).length;
     const stays =
       held === 0 ? "" : held === 1 ? " Its budget line stays." : ` Its ${held} budget lines stay.`;

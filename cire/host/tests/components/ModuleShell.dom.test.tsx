@@ -1338,6 +1338,20 @@ describe("ModuleShell", () => {
       expect(screen.queryByText(UNAVAILABLE)).toBeNull();
     });
 
+    it("reads the currency again for the list and not for its locked card, and once the plan rises", async () => {
+      const { setSub, setTier } = renderShell({ module: "vendors", sub: "browse", tier: "gold" });
+      await waitFor(() => expect(readsOf("/settings")).toBe(1));
+      await settle();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2 * 60_000);
+      setSub("index");
+      expect(screen.getByText("Included with Crimson")).toBeTruthy();
+      await settle();
+      expect(readsOf("/settings")).toBe(1);
+      setTier("crimson");
+      await waitFor(() => expect(readsOf("/settings")).toBe(2));
+      clock.mockRestore();
+    });
+
     it("is read again on a vendors view once it is a minute old, and a failed read keeps it", async () => {
       let respond = () => inCurrency("AUD");
       answerSettings(() => respond());
@@ -1394,20 +1408,6 @@ describe("ModuleShell", () => {
         expect(readsOf("/vendors")).toBe(0);
       });
     }
-
-    it("reads the currency again for the list and not for its locked card, and once the plan rises", async () => {
-      const { setSub, setTier } = renderShell({ module: "vendors", sub: "browse", tier: "gold" });
-      await waitFor(() => expect(readsOf("/settings")).toBe(1));
-      await settle();
-      const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2 * 60_000);
-      setSub("index");
-      expect(screen.getByText("Included with Crimson")).toBeTruthy();
-      await settle();
-      expect(readsOf("/settings")).toBe(1);
-      setTier("crimson");
-      await waitFor(() => expect(readsOf("/settings")).toBe(2));
-      clock.mockRestore();
-    });
 
     it("opens the offer of Crimson from the card, with the card's own words", async () => {
       renderShell({ module: "vendors", sub: "index", tier: "gold" });
