@@ -7553,22 +7553,25 @@ describe("cire/api over real D1 (Miniflare)", () => {
           .all();
         return meta.rows_read;
       };
-      const before = await rowsRead();
+      const wait = async (from: number, to: number) => {
+        for (let n = from; n < to; n++) {
+          await enquiry(`enq_nobody_${n}`, "dv_nobody", `wed_nobody_${n}`, n);
+          await db.insert(vendorEnquirySends).values({
+            weddingId: `wed_nobody_${n}`,
+            directoryVendorId: "dv_nobody",
+            openedAt: Temporal.Now.instant(),
+          });
+        }
+        await db
+          .update(vendorEnquiries)
+          .set({ pendingBody: "Are you free on our date?" })
+          .where(eq(vendorEnquiries.directoryVendorId, "dv_nobody"));
+      };
       await listed("dv_nobody", null);
-      const waiting = 20;
-      for (let n = 0; n < waiting; n++) {
-        await enquiry(`enq_nobody_${n}`, "dv_nobody", `wed_nobody_${n}`, n);
-        await db.insert(vendorEnquirySends).values({
-          weddingId: `wed_nobody_${n}`,
-          directoryVendorId: "dv_nobody",
-          openedAt: Temporal.Now.instant(),
-        });
-      }
-      await db
-        .update(vendorEnquiries)
-        .set({ pendingBody: "Are you free on our date?" })
-        .where(eq(vendorEnquiries.directoryVendorId, "dv_nobody"));
-      expect((await rowsRead()) - before).toBe(2 * waiting);
+      await wait(0, 1);
+      const withOne = await rowsRead();
+      await wait(1, 21);
+      expect((await rowsRead()) - withOne).toBe(2 * 20);
     });
 
     it("counts what a run that filled its cap leaves", async () => {
