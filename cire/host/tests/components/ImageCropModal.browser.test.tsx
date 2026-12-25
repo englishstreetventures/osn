@@ -23,6 +23,7 @@ const WHEEL_REST_MS = 80;
 const urls: string[] = [];
 
 afterEach(async () => {
+  vi.useRealTimers();
   cleanup();
   await commands.emulateMedia({ colorScheme: "light", forcedColors: "none" });
   vi.restoreAllMocks();
@@ -926,6 +927,18 @@ describe("the crop box after a mouse press", () => {
     },
   );
 
+  it("clicks without the ring after the keyboard has been on the box and left it", async () => {
+    await openAtBox(middle);
+    expect(ringed()).toBe(true);
+    await userEvent.tab();
+    expect(document.activeElement).not.toBe(selection());
+    const at = centre(boxRect());
+    await mouse("mousePressed", at);
+    await mouse("mouseReleased", at);
+    expect(document.activeElement).toBe(selection());
+    expect(ringed()).toBe(false);
+  });
+
   it("drags the box as far as the mouse goes, and the next arrow moves it on", async () => {
     await page.viewport(1280, 900);
     const { dialog } = open(await fixtureUrl(1600, 900), middle);
@@ -974,11 +987,15 @@ describe("the crop box from the keyboard", () => {
     const { dialog } = await openAtBox(middle);
     await pause(SPOKEN_MS);
     const heard = spokenBy(dialog);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     for (let i = 0; i < 5; i++) {
       await press("{ArrowRight}");
-      await pause(150);
+      await vi.advanceTimersByTimeAsync(300);
     }
-    await pause(2 * SPOKEN_MS);
+    expect(heard).toEqual([]);
+    await vi.advanceTimersByTimeAsync(SPOKEN_MS);
+    expect(heard).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2 * SPOKEN_MS);
     expect(heard).toHaveLength(1);
   });
 
@@ -991,32 +1008,53 @@ describe("the crop box from the keyboard", () => {
     expect(spokenNow(dialog)).toBe("");
 
     await userEvent.tab({ shift: true });
+    await pause(SPOKEN_MS);
     const heard = spokenBy(dialog);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await press("{ArrowRight}");
     await userEvent.tab();
-    await pause(SPOKEN_MS);
+    await vi.advanceTimersByTimeAsync(SPOKEN_MS);
     expect(heard).toEqual([]);
   });
 
-  it.each(["a drag", "a handle", "the wheel", "a new stage size"] as const)(
-    "empties the status when %s changes the crop",
-    async (by) => {
-      const { dialog } = await openAtBox(middle);
-      await pause(SPOKEN_MS);
-      const heard = spokenBy(dialog);
-      expect(spokenNow(dialog)).toMatch(/^30% from the left/);
-      const box = boxRect();
-      const change = {
-        "a drag": () => dragRight(centre(box), 40),
-        "a handle": () => dragRight({ x: Math.round(box.right), y: centre(box).y + 20 }, 40),
-        "the wheel": () => zoom(-100, 0),
-        "a new stage size": () => page.viewport(1280, 600),
-      };
-      await change[by]();
-      await waitFor(() => expect(spokenNow(dialog)).toBe(""));
-      expect(document.activeElement).toBe(selection());
-      await pause(SPOKEN_MS);
-      expect(heard).toEqual([]);
+  const changes = {
+    "a drag": () => dragRight(centre(boxRect()), 40),
+    "a handle": () =>
+      dragRight({ x: Math.round(boxRect().right), y: centre(boxRect()).y + 20 }, 40),
+    "the wheel": () => zoom(-100, 0),
+    "a new stage size": async () => {
+      const { width } = imageRect();
+      await page.viewport(1280, 600);
+      await expect.poll(() => imageRect().width).toBeLessThan(width - 50);
+    },
+  };
+
+  describe.each(["a drag", "a handle", "the wheel", "a new stage size"] as const)(
+    "when %s changes the crop",
+    (by) => {
+      it("empties the status", async () => {
+        const { dialog } = await openAtBox(middle);
+        await pause(SPOKEN_MS);
+        const heard = spokenBy(dialog);
+        expect(spokenNow(dialog)).toMatch(/^30% from the left/);
+        await changes[by]();
+        expect(document.activeElement).toBe(selection());
+        await waitFor(() => expect(spokenNow(dialog)).toBe(""));
+        await pause(SPOKEN_MS);
+        expect(heard).toEqual([]);
+      });
+
+      it("says nothing of the key pressed just before", async () => {
+        const { dialog } = await openAtBox(middle);
+        await pause(SPOKEN_MS);
+        const heard = spokenBy(dialog);
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        await press("{ArrowRight}");
+        await changes[by]();
+        expect(document.activeElement).toBe(selection());
+        await vi.advanceTimersByTimeAsync(SPOKEN_MS);
+        expect(heard).toEqual([]);
+      });
     },
   );
 

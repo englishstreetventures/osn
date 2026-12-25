@@ -1914,23 +1914,24 @@ key is the browser's. cropperjs's own `keyboard` mode stays off: it listens on t
 whole document wherever the focus is, has no key to resize, and Delete clears the
 box.
 
-A press on the box, or a drag that draws a new one, gives it the focus too, so
-the arrows work next. cropperjs cancels the `pointerdown` that would do it, so
-the modal calls `focus()`. The ring and, on a touch screen, the line that names
-the keys wait for a key: the ring hangs on the box's `data-keys` attribute, since
-after a scripted focus `:focus-visible` matches at once whenever the element
-focused before it was ringed.
+A left click, a tap or a drag anywhere on the stage gives the box the focus too,
+so the arrows work next. cropperjs cancels the `pointerdown` that would do it,
+so the modal calls `focus()`. The ring and, on a touch screen, the line that
+names the keys wait for a key: the ring hangs on the box's `data-keys`
+attribute, since after a scripted focus `:focus-visible` matches at once
+whenever the element focused before it was ringed.
 
 The box is a `role="application"` named "Crop box", so a screen reader passes
 the arrows through, and it is described by the line that names the keys. A
 status line says where the box stands, in whole percents of the image, 400ms
-after the keys come up or the box takes focus other than by a press, and nothing
-while a key is held. It empties, and says nothing, when a pointer, the wheel or
-a new stage size changes the crop, or the focus leaves. The line that names the
-keys shows wherever the device has a fine pointer (`any-pointer: fine`), and on
-a touch screen from the moment a keyboard reaches the box, where it takes its
-room from the stage and leaves a zoomed image zoomed. The box's focus ring is in
-`cire/host/DESIGN.md` §4, Focus.
+after the keys come up or the box takes focus, unless a left click, a tap or a
+drag gave it, and nothing while a key is held. It empties, and says nothing,
+when a pointer, the wheel or a new stage size changes the crop, or the focus
+leaves. The line that names the keys shows wherever the device has a fine
+pointer (`any-pointer: fine`), and on a touch screen from the moment a keyboard
+reaches the box, where it takes its room from the stage and leaves a zoomed
+image zoomed. The key that brings the line acts on the stage as the line leaves
+it. The box's focus ring is in `cire/host/DESIGN.md` §4, Focus.
 
 **A crop changes no stored image.** The guest page applies it in CSS, and the
 image routes resize a picture (`IMAGE_VARIANTS`) and never crop it. The editor's
