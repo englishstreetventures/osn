@@ -1335,6 +1335,40 @@ describe("D1 session routing at the entry points", () => {
     },
   );
 
+  it("hands the stale-preview sweep the sheets bucket, so a preview's sheets go with its row", async () => {
+    const keys = ["imports/cron_stale/events.csv", "imports/cron_stale/guests.csv"];
+    const stored = new Set(keys);
+    const uploaded = r2Uploaded(Temporal.Now.instant());
+    const sheets = {
+      list: () =>
+        Promise.resolve({
+          objects: [...stored].map((key) => ({ key, uploaded })),
+          truncated: false,
+        }),
+      delete: async (gone: string | string[]) => {
+        for (const key of [gone].flat()) stored.delete(key);
+      },
+      head: (key: string) => Promise.resolve(stored.has(key) ? { key, uploaded } : null),
+      get: () => Promise.resolve(null),
+      put: () => Promise.resolve(),
+    };
+    await DB.batch([
+      DB.prepare(
+        "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES ('wed_cron_stale', 'cron-stale', 'Stale', unixepoch(), unixepoch())",
+      ),
+      DB.prepare(
+        "INSERT INTO imports (id, wedding_id, uploaded_at, format, events_r2_key, guests_r2_key, summary, status) VALUES ('cron_stale', 'wed_cron_stale', 1, 'csv', ?, ?, '{}', 'preview')",
+      ).bind(...keys),
+    ]);
+    try {
+      await runCron({ SHEETS: sheets });
+      expect(await DB.prepare("SELECT id FROM imports WHERE id = 'cron_stale'").first()).toBeNull();
+      expect([...stored]).toEqual([]);
+    } finally {
+      await DB.prepare("DELETE FROM weddings WHERE id = 'wed_cron_stale'").run();
+    }
+  });
+
   const HAND_BACK_ENV = {
     STRIPE_SECRET_KEY: "sk_test_cron",
     STRIPE_CONNECT_CLIENT_ID: "ca_testcron",
