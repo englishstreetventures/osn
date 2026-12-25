@@ -389,11 +389,13 @@ Vendors opens on: My vendors on Crimson, Browse below it. Below Crimson:
 
 - **My vendors** shows a card in place of the list (`LockedVendorList.tsx`):
   "Included with Crimson", what the list does, and, for an owner, **Upgrade to
-  Crimson**.
+  Crimson**; a co-host reads that an owner can upgrade. The tab loads none of
+  the list's code and none of the settings the list would show.
 - **Browse and Enquiries work.** A listing offers Enquire and no Add to
   wedding; once the wedding has written to it, it says "Enquired" and links to
   the enquiry (`ListingEnquiry.tsx`). A quote in an enquiry shows without Add
-  to budget.
+  to budget. An owner or editor can delete an enquiry
+  ([[cire-vendors#Deleting an enquiry]]).
 - **No view asks for what the plan refuses.** The rail's vendor count, the
   Overview's Vendors card, the Budget's vendor names and the enquiry's budget
   line all come from routes behind the tier gate, so none is drawn or read.
