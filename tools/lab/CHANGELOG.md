@@ -1,5 +1,13 @@
 # @tools/lab
 
+## 0.4.52
+
+### Patch Changes
+
+- 5adb35c: The `cire/ui/Button` stories gain `Locked`: every variant locked beside unlocked, each labelled.
+- Updated dependencies [5adb35c]
+  - @cire/ui@0.14.4
+
 ## 0.4.51
 
 ### Patch Changes

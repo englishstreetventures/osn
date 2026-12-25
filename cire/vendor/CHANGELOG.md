@@ -1,5 +1,12 @@
 # @cire/vendor
 
+## 0.11.5
+
+### Patch Changes
+
+- Updated dependencies [5adb35c]
+  - @cire/ui@0.14.4
+
 ## 0.11.4
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @cire/invites
 
+## 0.45.9
+
+### Patch Changes
+
+- Updated dependencies [5adb35c]
+  - @cire/ui@0.14.4
+
 ## 0.45.8
 
 ### Patch Changes

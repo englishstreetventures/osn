@@ -1,5 +1,12 @@
 # @cire/host
 
+## 0.93.2
+
+### Patch Changes
+
+- Updated dependencies [5adb35c]
+  - @cire/ui@0.14.4
+
 ## 0.93.1
 
 ### Patch Changes

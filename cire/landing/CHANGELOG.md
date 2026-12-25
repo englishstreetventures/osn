@@ -1,5 +1,12 @@
 # @cire/landing
 
+## 0.5.10
+
+### Patch Changes
+
+- Updated dependencies [5adb35c]
+  - @cire/ui@0.14.4
+
 ## 0.5.9
 
 ### Patch Changes
