@@ -1186,7 +1186,7 @@ function disputeMove(
   from: RegistryContributionStatus,
 ): "disputed" | "succeeded" | "refunded" | null {
   if (resolution === "opened") return from === "succeeded" ? "disputed" : null;
-  if (resolution === "won") return from === "disputed" ? "succeeded" : null;
+  if (resolution === "won") return from === "disputed" || from === "succeeded" ? "succeeded" : null;
   return from === "disputed" || from === "succeeded" ? "refunded" : null;
 }
 
@@ -3396,14 +3396,23 @@ export const registryService = {
    * the strength of a missed webhook. Nothing else moves: a `refunded` or
    * `failed` row is already at an ending, and `pending` never held any money.
    *
-   * The write names the status it read. When another delivery changed the gift
-   * in between, it reads the gift once more and decides again from what it now
+   * Stripe promises no order, so a `won` also records when its dispute was
+   * opened (`disputeCreatedAt`, Stripe's own `created`), on a `succeeded` gift
+   * too, where it answers `ignored`. An `opened` or `won` for a dispute opened
+   * at or before the newest one recorded changes nothing: it is late, or a
+   * repeat. A dispute opened later still holds the gift. A null
+   * `disputeCreatedAt` is a time that could not be read: the event acts on the
+   * status alone and records nothing, so no real opening is lost.
+   *
+   * The write names the status it read, and the record. When it matches
+   * nothing, it reads the gift once more and decides again from what it now
    * is, so a lost dispute still refunds a gift its opening had just reached.
    */
   disputeContribution(input: {
     paymentIntentId: string;
     stripeAccountId: string;
     resolution: "opened" | "won" | "lost";
+    disputeCreatedAt: Temporal.Instant | null;
   }): Effect.Effect<
     "disputed" | "restored" | "refunded" | "ignored" | "unknown" | "rejected" | "ambiguous",
     never,
@@ -3431,21 +3440,36 @@ export const registryService = {
       if (!row) return "unknown";
       if (!row.ownedAccountId) return "rejected";
 
+      const openedAt = input.resolution === "lost" ? null : input.disputeCreatedAt;
+      const afterNewestWin = openedAt
+        ? or(
+            isNull(registryContributions.wonDisputeCreatedAt),
+            lt(registryContributions.wonDisputeCreatedAt, openedAt),
+          )
+        : undefined;
+      const record =
+        openedAt && input.resolution === "won" ? { wonDisputeCreatedAt: openedAt } : null;
+
       const move = (from: RegistryContributionStatus) =>
         Effect.gen(function* () {
           const next = disputeMove(input.resolution, from);
-          if (!next) return "ignored" as const;
+          if (!next || (next === from && !record)) return "ignored" as const;
           const [written] = yield* dbQuery(() =>
             db
               .update(registryContributions)
-              .set({ status: next, updatedAt: Temporal.Now.instant() })
+              .set({ status: next, ...record, updatedAt: Temporal.Now.instant() })
               .where(
-                and(eq(registryContributions.id, row.id), eq(registryContributions.status, from)),
+                and(
+                  eq(registryContributions.id, row.id),
+                  eq(registryContributions.status, from),
+                  afterNewestWin,
+                ),
               )
               .returning({ id: registryContributions.id })
               .all(),
           );
           if (!written) return null;
+          if (next === from) return "ignored" as const;
           return next === "succeeded" ? ("restored" as const) : next;
         });
 

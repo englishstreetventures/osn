@@ -117,8 +117,8 @@ delivers each event at least once. No event is lost as long as the deploy
 finishes within Stripe's retry window for the new endpoint's first
 deliveries, and the old endpoint is deleted only after that deploy has
 finished. A repeat can arrive hours after a later event for the same gift: a
-late `charge.dispute.created` after a won dispute's close moves the gift back
-to `disputed` until englishstreetventures/osn#2705 lands.
+late `charge.dispute.created` after a won dispute's close leaves the gift
+`succeeded`.
 
 The nightly Stripe test-mode run needs its sandbox's default version to equal
 the pin ([[testing-patterns#A gift against Stripe's test mode]]).

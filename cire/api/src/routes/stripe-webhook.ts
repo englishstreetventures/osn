@@ -1,3 +1,4 @@
+import { epochSecondsToInstant } from "@cire/db/instant";
 import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 import { Elysia } from "elysia";
@@ -66,12 +67,19 @@ interface ChargeObject {
 }
 
 interface DisputeObject {
+  created?: unknown;
   payment_intent?: unknown;
   status?: unknown;
 }
 
 function disputeVerdict(status: unknown): "won" | "lost" | null {
   return status === "won" ? "won" : status === "lost" ? "lost" : null;
+}
+
+function disputeOpenedAt(created: unknown, now: number): Temporal.Instant | null {
+  return typeof created === "number" && Number.isInteger(created) && created > 0 && created <= now
+    ? epochSecondsToInstant(created)
+    : null;
 }
 
 function metaString(value: unknown): string | null {
@@ -227,6 +235,7 @@ export const createStripeWebhookRoutes = (db: Db, deps: StripeWebhookDeps) =>
             paymentIntentId,
             stripeAccountId,
             resolution,
+            disputeCreatedAt: disputeOpenedAt(dispute?.created, now),
           });
           if (outcome === "unknown") yield* reportUnmatched("dispute", stripeAccountId);
           return { received: true, outcome };
