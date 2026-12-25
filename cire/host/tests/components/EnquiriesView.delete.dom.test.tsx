@@ -15,7 +15,11 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 import EnquiriesView from "../../src/components/EnquiriesView";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { __resetDeletedEnquiries } from "../../src/lib/deleted-enquiries";
-import { __resetDirectoryCache } from "../../src/lib/directory-store";
+import {
+  __resetDirectoryCache,
+  freshDirectoryPage,
+  setFreshDirectoryPage,
+} from "../../src/lib/directory-store";
 import {
   __resetEnquiriesCache,
   type EnquiryListItem,
@@ -182,6 +186,35 @@ describe("deleting an enquiry from its thread", () => {
     for (const { id } of toasts()) toast.dismiss(id);
     await waitFor(() => expect(deletes()).toHaveLength(2));
     expect(deletes().map(([url]) => String(url).split("/").at(-1))).toEqual(["enq_1", "enq_2"]);
+  });
+
+  it("reads the inbox and Browse again when the delete is refused", async () => {
+    setFreshDirectoryPage("wed_1", { listings: [], total: 0 });
+    remove = () => {
+      rows = [...rows, enquiryRow({ id: "enq_3", vendorName: "Quiet Quartet" })];
+      return json({ error: "nope" }, 500);
+    };
+    show();
+    await press();
+    toast.dismiss(toasts()[0]!.id);
+    expect(await row(/^Quiet Quartet/)).toBeTruthy();
+    expect(freshDirectoryPage("wed_1")).toBeNull();
+  });
+
+  it("reads the inbox again on Undo when a next page was refused meanwhile", async () => {
+    nextCursor = "2.enq_1";
+    show();
+    await press();
+    const rest = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (url: string, init?: RequestInit) =>
+      url.includes("cursor=") ? json({ error: "nope" }, 500) : rest(url, init),
+    );
+    const undo = toasts()[0]!.action!;
+    fireEvent.click(await screen.findByRole("button", { name: "Load more enquiries" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^The Band/ })).toBeNull());
+    undo.onClick();
+    expect(await row()).toBeTruthy();
+    expect(await row(/^The Band/)).toBeTruthy();
   });
 
   it("takes an enquiry a co-host deleted first as deleted", async () => {
