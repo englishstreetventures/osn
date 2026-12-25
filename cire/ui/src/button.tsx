@@ -49,6 +49,14 @@ import { GLASS_CHOICE, GLASS_WORD } from "./lib/glass";
  *   accent ink's edge (`--ui-accent-ink`) on no wash, so a pressed toggle
  *   still reads as pressed by its edge and ink.
  *
+ * ## Locked
+ *
+ * A button locked with `aria-disabled` looks under the pointer as it does at
+ * rest, so every variant's hover is gated on `not-aria-disabled`. A hover gated
+ * on nothing else is written `not-aria-disabled:base:hover:`, which keeps the
+ * weight of `base:hover:`; one already gated on a state adds the lock to that
+ * gate, ahead of `hover:base:`, at no weight.
+ *
  * ## No haptic here
  *
  * Tempting, and wrong. The vocabulary in `lib/haptics.ts` is deliberately five
@@ -122,20 +130,20 @@ const LOCKED = "base:aria-disabled:opacity-40";
 
 const VARIANT = {
   primary:
-    "base:border-ui-accent base:bg-ui-accent base:text-ui-on-accent base:hover:bg-ui-accent-strong",
-  cta: "base:border-ui-accent base:text-ui-accent-ink base:bg-[color:var(--pill-ground,transparent)] base:hover:bg-ui-accent base:hover:text-ui-on-accent",
+    "base:border-ui-accent base:bg-ui-accent base:text-ui-on-accent not-aria-disabled:base:hover:bg-ui-accent-strong",
+  cta: "base:border-ui-accent base:text-ui-accent-ink base:bg-[color:var(--pill-ground,transparent)] not-aria-disabled:base:hover:bg-ui-accent not-aria-disabled:base:hover:text-ui-on-accent",
   outline:
-    "base:border-ui-accent/40 base:bg-[color:var(--pill-ground,transparent)] base:text-ui-accent-ink base:hover:border-ui-accent",
+    "base:border-ui-accent/40 base:bg-[color:var(--pill-ground,transparent)] base:text-ui-accent-ink not-aria-disabled:base:hover:border-ui-accent",
   quiet:
-    "base:border-ui-hairline base:bg-[color:var(--pill-ground,transparent)] base:text-ui-ink-secondary base:hover:border-ui-accent base:hover:text-ui-accent-ink " +
+    "base:border-ui-hairline base:bg-[color:var(--pill-ground,transparent)] base:text-ui-ink-secondary not-aria-disabled:base:hover:border-ui-accent not-aria-disabled:base:hover:text-ui-accent-ink " +
     "base:aria-expanded:border-ui-accent base:aria-expanded:text-ui-accent-ink",
   bar:
     "base:border-ui-hairline base:bg-[color:var(--pill-ground,transparent)] base:text-ui-ink-secondary " +
-    "not-aria-expanded:hover:base:border-ui-accent not-aria-expanded:hover:base:bg-ui-surface/60 " +
-    "not-aria-expanded:hover:base:text-ui-ink " +
+    "not-aria-expanded:not-aria-disabled:hover:base:border-ui-accent not-aria-expanded:not-aria-disabled:hover:base:bg-ui-surface/60 " +
+    "not-aria-expanded:not-aria-disabled:hover:base:text-ui-ink " +
     "base:aria-expanded:bg-ui-surface-raised base:aria-expanded:text-ui-ink",
   quietDanger:
-    "base:border-ui-hairline base:bg-[color:var(--pill-ground,transparent)] base:text-ui-ink-secondary base:hover:border-ui-danger base:hover:text-ui-danger",
+    "base:border-ui-hairline base:bg-[color:var(--pill-ground,transparent)] base:text-ui-ink-secondary not-aria-disabled:base:hover:border-ui-danger not-aria-disabled:base:hover:text-ui-danger",
   choice:
     "base:border-ui-hairline base:bg-[color:var(--pill-ground,transparent)] base:text-ui-ink-secondary " +
     "not-aria-pressed:not-aria-checked:not-aria-disabled:hover:base:border-[color:color-mix(in_oklab,var(--ui-hairline),var(--ui-accent-mark,var(--ui-accent)))] " +
@@ -148,34 +156,34 @@ const VARIANT = {
     "base:aria-checked:ring-2 base:aria-checked:ring-ui-accent-mark/60",
   toggle:
     "base:border-ui-hairline base:bg-[color:var(--pill-ground,transparent)] base:text-ui-ink-secondary " +
-    "not-aria-pressed:hover:base:border-ui-accent not-aria-pressed:hover:base:text-ui-accent-ink " +
+    "not-aria-pressed:not-aria-disabled:hover:base:border-ui-accent not-aria-pressed:not-aria-disabled:hover:base:text-ui-accent-ink " +
     "base:aria-pressed:border-[color:var(--brand-ink,var(--ui-accent-ink))] base:aria-pressed:text-ui-ink " +
     "base:aria-pressed:shadow-[inset_0_0_0_999px_var(--brand-wash,transparent)]",
   glass: GLASS_CHOICE,
-  tile: "base:border-ui-hairline base:bg-ui-surface/30 base:text-ui-ink base:hover:border-ui-accent base:hover:bg-ui-surface/60",
+  tile: "base:border-ui-hairline base:bg-ui-surface/30 base:text-ui-ink not-aria-disabled:base:hover:border-ui-accent not-aria-disabled:base:hover:bg-ui-surface/60",
   dashed:
     "base:border-ui-hairline base:border-dashed base:bg-[color:var(--pill-ground,transparent)] base:text-ui-ink-secondary " +
-    "base:hover:border-ui-accent base:hover:text-ui-accent-ink",
+    "not-aria-disabled:base:hover:border-ui-accent not-aria-disabled:base:hover:text-ui-accent-ink",
   field:
     "base:border-ui-hairline base:bg-transparent base:text-ui-ink " +
-    "base:hover:border-ui-accent-soft",
+    "not-aria-disabled:base:hover:border-ui-accent-soft",
   danger:
-    "base:border-ui-danger/40 base:bg-[color:var(--pill-ground,transparent)] base:text-ui-danger base:hover:border-ui-danger base:hover:bg-ui-danger/10",
+    "base:border-ui-danger/40 base:bg-[color:var(--pill-ground,transparent)] base:text-ui-danger not-aria-disabled:base:hover:border-ui-danger not-aria-disabled:base:hover:bg-ui-danger/10",
   chip:
     "base:border-ui-accent/40 base:bg-ui-surface base:text-ui-accent-ink " +
-    "base:hover:border-ui-accent",
+    "not-aria-disabled:base:hover:border-ui-accent",
   round:
-    "base:border-transparent base:bg-ui-surface base:text-ui-ink-secondary base:hover:text-ui-ink",
+    "base:border-transparent base:bg-ui-surface base:text-ui-ink-secondary not-aria-disabled:base:hover:text-ui-ink",
 
-  link: "base:border-transparent base:bg-transparent base:text-ui-accent-ink base:underline-offset-4 base:hover:underline",
+  link: "base:border-transparent base:bg-transparent base:text-ui-accent-ink base:underline-offset-4 not-aria-disabled:base:hover:underline",
   subtle:
-    "base:border-transparent base:bg-transparent base:text-ui-ink-secondary base:underline-offset-4 base:hover:text-ui-ink base:hover:underline",
+    "base:border-transparent base:bg-transparent base:text-ui-ink-secondary base:underline-offset-4 not-aria-disabled:base:hover:text-ui-ink not-aria-disabled:base:hover:underline",
   touchLink:
     "base:border-transparent base:bg-transparent base:text-ui-ink-secondary " +
-    "base:underline base:underline-offset-4 base:hover:text-ui-ink",
-  bare: "base:border-transparent base:bg-transparent base:text-ui-ink-secondary base:hover:text-ui-ink",
+    "base:underline base:underline-offset-4 not-aria-disabled:base:hover:text-ui-ink",
+  bare: "base:border-transparent base:bg-transparent base:text-ui-ink-secondary not-aria-disabled:base:hover:text-ui-ink",
   bareDanger:
-    "base:border-transparent base:bg-transparent base:text-ui-ink-secondary base:hover:text-ui-danger",
+    "base:border-transparent base:bg-transparent base:text-ui-ink-secondary not-aria-disabled:base:hover:text-ui-danger",
 } satisfies Readonly<Record<ButtonVariant, string>>;
 
 const BORDERLESS = new Set<ButtonVariant>(["link", "subtle", "touchLink", "bare", "bareDanger"]);
