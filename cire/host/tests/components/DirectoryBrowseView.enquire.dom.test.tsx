@@ -34,6 +34,7 @@ beforeEach(() => {
       return json({ listing: { repliesByEmail: false, canReceive: true } });
     if (pathname.endsWith("/enquiries") && init?.method === "POST") return sent();
     if (pathname.endsWith("/directory")) return page();
+    if (pathname.endsWith("/contact")) return json({ contact: { email: null, phone: null } });
     throw new Error(`unexpected ${init?.method ?? "GET"} ${pathname}`);
   });
 });

@@ -87,7 +87,9 @@ describe("a vendor's calendar in its opened listing", () => {
     rows = [LISTING];
     const dialog = await openListing();
     expect(dialog.queryByRole("heading", { name: "Availability" })).toBeNull();
-    expect(authFetch.mock.calls.map(([url]) => String(url))).toHaveLength(1);
+    expect(
+      authFetch.mock.calls.filter(([url]) => String(url).endsWith("/availability")),
+    ).toHaveLength(0);
   });
 
   it("opens on a coming event's month, not a passed one's", async () => {

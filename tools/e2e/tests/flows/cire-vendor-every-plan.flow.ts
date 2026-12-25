@@ -305,6 +305,48 @@ test("cire-vendor-every-plan", async ({ page, context, browser, flow }) => {
     chat?.messages.map(({ side, body }) => `${side}: ${body}`).join(" | ") ?? "none",
   );
 
+  const deleted = await flow.step("the couple delete their enquiry in its thread", async () => {
+    const answer = page.waitForResponse(
+      (r) => r.request().method() === "DELETE" && /\/enquiries\/[^/]+$/.test(r.url()),
+      { timeout: 30_000 },
+    );
+    await page.getByRole("button", { name: `Delete enquiry with ${ANSWERS.name}` }).click();
+    await expect(page.getByText("No enquiries yet")).toBeVisible();
+    const said = await page.getByText(/^Deleted your enquiry with/).textContent();
+    await shoot(page, FLOW, "enquiry-deleted.png");
+    return { status: (await answer).status(), said };
+  });
+  flow.check("cire-api deletes it once the toast has gone", 200, deleted.status);
+  flow.check(
+    "the toast says what goes and what the vendor keeps",
+    `Deleted your enquiry with “${ANSWERS.name}” and what you shared with it. The vendor keeps anything they already received.`,
+    deleted.said ?? "none",
+  );
+  flow.check(
+    "the enquiry is gone; the vendor's row and the record of the send stay",
+    "0 enquiries, 1 vendors, 1 sends",
+    `${rowsOf("vendor_enquiries")} enquiries, ${rowsOf("vendors")} vendors, ${rowsOf("vendor_enquiry_sends")} sends`,
+  );
+  const tooSoon = await flow.step(
+    "its listing offers Enquire again, and the composer says it is too soon",
+    async () => {
+      await views.getByRole("tab", { name: "Browse" }).click();
+      const dialog = await openComposer(page, ANSWERS.name);
+      const words = dialog.getByText(/^It's too soon to write to this vendor again\./);
+      await expect(words).toBeVisible();
+      await shoot(page, FLOW, "too-soon.png");
+      const said = (await words.textContent()) ?? "";
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(dialog).toBeHidden();
+      return said;
+    },
+  );
+  flow.check(
+    "with when the next can go",
+    true,
+    /You can send your enquiry (today|tomorrow) at \d{1,2}:\d\d [ap]m\.$/.test(tooSoon),
+  );
+
   const oldest = await flow.step(
     `write ${EARLIER_SENDS} more enquiries into today's record`,
     async () => {
@@ -341,7 +383,7 @@ test("cire-vendor-every-plan", async ({ page, context, browser, flow }) => {
   flow.check("cire-api refuses it", "429 enquiry_limit", `${refused.status} ${refused.error}`);
   flow.check(
     "the dialog says why, and when the next can go",
-    "You've sent 20 enquiries in the last 24 hours. You can send the next one <when the oldest of the 20 is a day old>.",
+    "This wedding has sent 20 enquiries in the last 24 hours. You can send the next one <when the oldest of the 20 is a day old>.",
     refused.words.replace(refused.when, "<when the oldest of the 20 is a day old>"),
   );
   flow.check("the message is still in the box", REFUSED, refused.kept);

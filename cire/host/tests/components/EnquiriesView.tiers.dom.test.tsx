@@ -14,15 +14,20 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 }));
 
 import EnquiriesView from "../../src/components/EnquiriesView";
-import { __resetBudgetCache } from "../../src/lib/budget-store";
-import { __resetDirectoryCache, hasLeftWedding } from "../../src/lib/directory-store";
+import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
+import {
+  __resetDirectoryCache,
+  freshDirectoryPage,
+  hasLeftWedding,
+  setFreshDirectoryPage,
+} from "../../src/lib/directory-store";
 import { __resetEnquiriesCache, type EnquiryListItem } from "../../src/lib/enquiries-store";
 import {
   __resetVendorsCache,
   hasCachedVendors,
   setCachedVendors,
 } from "../../src/lib/vendors-store";
-import { enquiryRow, NO_BUDGET } from "../test-support/vendor-budget-server";
+import { enquiryRow, lineRow, NO_BUDGET } from "../test-support/vendor-budget-server";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const BY_EMAIL = enquiryRow({
@@ -37,6 +42,7 @@ const MOVED = { ...BY_EMAIL, routing: "thread", zapChatId: "chat_1", updatedAt: 
 let rows: EnquiryListItem[];
 let reach: () => Response;
 let move: () => Response | Promise<Response>;
+let messages: () => object[];
 
 beforeEach(() => {
   rows = [BY_EMAIL];
@@ -44,15 +50,16 @@ beforeEach(() => {
   move = () => {
     rows = [MOVED];
     const { vendorName: _name, category: _category, ...enquiry } = MOVED;
-    return json({ enquiry, created: false }, 201);
+    return json({ enquiry, outcome: "moved" }, 201);
   };
+  messages = () => [];
   authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
     const { pathname } = new URL(url, location.href);
     if (pathname.endsWith("/reach")) return reach();
     if (pathname.endsWith("/move")) return move();
     if (pathname.endsWith("/budget")) return json(NO_BUDGET);
     if (pathname.endsWith("/vendors")) return json({ vendors: [] });
-    if (pathname.endsWith("/messages")) return json({ messages: [], ended: false });
+    if (pathname.endsWith("/messages")) return json({ messages: messages(), ended: false });
     if (pathname.endsWith("/enquiries")) return json({ enquiries: rows, nextCursor: null });
     throw new Error(`unexpected ${init?.method ?? "GET"} ${pathname}`);
   });
@@ -82,6 +89,8 @@ const row = (name = /Rosewood Barn/) => screen.findByRole("button", { name });
 const openThread = async (name?: RegExp) => fireEvent.click(await row(name));
 const OFFER = "Rosewood Barn now takes enquiries in Cire.";
 const UNCHANGED = "Nothing changed: this vendor still replies by email.";
+const SENDER_LEFT =
+  "Nothing changed: the person who wrote this enquiry can't read this wedding's enquiries any more. To talk to this vendor in Cire, delete it and send a new one.";
 const moveButton = () =>
   screen.findByRole<HTMLButtonElement>("button", { name: "Move to a conversation" });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -110,6 +119,15 @@ describe("a quote on a plan without the vendor list", () => {
     expect(screen.getByText("Bower & Bloom", { selector: "span.min-w-0" })).toBeTruthy();
   });
 
+  it("says nothing of the budget, whatever line an earlier plan linked to the vendor", async () => {
+    setCachedBudget("wed_1", { ...NO_BUDGET, items: [lineRow({ vendorId: "ven_1" })] });
+    rows = [enquiryRow({ quotedMinor: 480_000 })];
+    show();
+    await openThread(/Bower & Bloom/);
+    await waitFor(() => expect(document.querySelector("[data-quote-card]")).not.toBeNull());
+    expect(document.querySelector("[data-quote-card]")!.textContent).not.toMatch(/budget/i);
+  });
+
   it.each([
     [true, "Ask a vendor from Browse, and the conversation lands here."],
     [false, "Ask a vendor from My vendors or Browse, and the conversation lands here."],
@@ -126,7 +144,9 @@ describe("the move of an email enquiry to a conversation", () => {
     await openThread();
     expect(await screen.findByText(OFFER)).toBeTruthy();
     expect(await moveButton()).toBeTruthy();
-    expect(asked("/reach")[0]![0]).toMatch(/\/directory\/dv_1\/reach$/);
+    const [url, init] = asked("/reach")[0]!;
+    expect(url).toMatch(/\/directory\/dv_1\/reach$/);
+    expect(JSON.parse(init.body)).toEqual({ for: "thread" });
   });
 
   it("asks once for each enquiry while the view is open", async () => {
@@ -150,6 +170,15 @@ describe("the move of an email enquiry to a conversation", () => {
     await moveButton();
     expect(screen.getByText("Sent to Rosewood Barn by email.")).toBeTruthy();
     expect(screen.queryByText(/once they subscribe/)).toBeNull();
+  });
+
+  it("does not send the couple elsewhere over a failed email while the move is offered", async () => {
+    rows = [{ ...BY_EMAIL, emailed: false, emailFailed: true }];
+    show();
+    await openThread();
+    await moveButton();
+    expect(screen.getByText("We couldn't email Rosewood Barn.")).toBeTruthy();
+    expect(screen.queryByText(/Try contacting/)).toBeNull();
   });
 
   it.each([
@@ -195,6 +224,25 @@ describe("the move of an email enquiry to a conversation", () => {
     expect(await row()).toBeTruthy();
   });
 
+  it("reads the messages again, so the first is no longer called undelivered", async () => {
+    const first = {
+      side: "couple",
+      mine: true,
+      senderName: null,
+      body: "Are you free in March?",
+      createdAt: 1,
+    };
+    rows = [{ ...BY_EMAIL, emailed: false }];
+    messages = () => [{ ...first, id: rows[0]!.routing === "email" ? "pending" : "msg_1" }];
+    show();
+    await openThread();
+    expect(await screen.findByText(/not delivered yet/i)).toBeTruthy();
+    fireEvent.click(await moveButton());
+    await waitFor(() => expect(screen.queryByText(/not delivered yet/i)).toBeNull());
+    expect(screen.getAllByText("Are you free in March?")).toHaveLength(1);
+    expect(asked("/messages")).toHaveLength(2);
+  });
+
   it.each([
     [true, /^We've emailed your message to Rosewood Barn\./],
     [false, /^Your message hasn't reached Rosewood Barn yet\./],
@@ -205,7 +253,7 @@ describe("the move of an email enquiry to a conversation", () => {
       rows = [{ ...BY_EMAIL, emailed }];
       move = () => {
         rows = [waiting];
-        return json({ enquiry: waiting, created: false }, 201);
+        return json({ enquiry: waiting, outcome: "moved" }, 201);
       };
       show();
       await openThread();
@@ -235,12 +283,12 @@ describe("the move of an email enquiry to a conversation", () => {
     fireEvent.click(button);
     expect(document.activeElement).toBe(button);
     expect(asked("/move")).toHaveLength(1);
-    answer(json({ enquiry: MOVED, created: false }, 201));
+    answer(json({ enquiry: MOVED, outcome: "moved" }, 201));
     await screen.findByRole("textbox");
   });
 
   it("says when nothing changed, in the offer's place, and offers it no more", async () => {
-    move = () => json({ enquiry: BY_EMAIL, created: false }, 201);
+    move = () => json({ enquiry: BY_EMAIL, outcome: "by_email" }, 201);
     show();
     await openThread();
     const button = await moveButton();
@@ -254,8 +302,37 @@ describe("the move of an email enquiry to a conversation", () => {
     expect(toasts()).toEqual([]);
   });
 
+  it("says when the person who wrote it can no longer read it, and offers it no more", async () => {
+    move = () => json({ enquiry: BY_EMAIL, outcome: "sender_left" }, 201);
+    show();
+    await openThread();
+    fireEvent.click(await moveButton());
+    expect((await screen.findByRole("alert")).textContent).toBe(SENDER_LEFT);
+    expect(screen.queryByText(UNCHANGED)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Move to a conversation" })).toBeNull();
+    expect(screen.queryByText(/once they subscribe/)).toBeNull();
+    expect(toasts()).toEqual([]);
+  });
+
+  it("keeps the offer when nobody can say yet, and asks to try again", async () => {
+    move = () => json({ error: "move_undecided" }, 503);
+    show();
+    await openThread();
+    const button = await moveButton();
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(toasts().map((t) => t.message)).toEqual([
+        "We couldn't move your enquiry just now. Please try again shortly.",
+      ]),
+    );
+    expect((await moveButton()).getAttribute("aria-disabled")).toBeNull();
+    expect(document.activeElement).toBe(await moveButton());
+    expect(screen.queryByText(UNCHANGED)).toBeNull();
+  });
+
   it("announces that nothing changed as it lands, and not when the thread is opened again", async () => {
-    move = () => json({ enquiry: BY_EMAIL, created: false }, 201);
+    move = () => json({ enquiry: BY_EMAIL, outcome: "by_email" }, 201);
     show();
     await openThread();
     fireEvent.click(await moveButton());
@@ -278,7 +355,7 @@ describe("the move of an email enquiry to a conversation", () => {
     await openThread();
     fireEvent.click(await moveButton());
     await openThread(/Quiet Quartet/);
-    answer(json({ enquiry: BY_EMAIL, created: false }, 201));
+    answer(json({ enquiry: BY_EMAIL, outcome: "by_email" }, 201));
     await settle();
     await openThread();
     expect(await screen.findByText(UNCHANGED)).toBeTruthy();
@@ -289,7 +366,7 @@ describe("the move of an email enquiry to a conversation", () => {
     ["and reads no vendors on a plan without the list", true, 0],
     ["and reads the vendors again on Crimson", false, 1],
   ])(
-    "takes the listing out of the wedding when it has no such enquiry, %s",
+    "offers Enquire on its listing again when the wedding has no such enquiry, %s",
     async (_label, listLocked, reads) => {
       setCachedVendors("wed_1", []);
       move = () => {
@@ -298,11 +375,11 @@ describe("the move of an email enquiry to a conversation", () => {
       };
       show({ listLocked });
       await openThread();
-      const button = await moveButton();
-      expect(hasLeftWedding("wed_1", "dv_1")).toBe(false);
-      fireEvent.click(button);
+      setFreshDirectoryPage("wed_1", { listings: [], total: 0 });
+      fireEvent.click(await moveButton());
       expect(await screen.findByText("No enquiries yet")).toBeTruthy();
-      expect(hasLeftWedding("wed_1", "dv_1")).toBe(true);
+      expect(freshDirectoryPage("wed_1")).toBeNull();
+      expect(hasLeftWedding("wed_1", "dv_1")).toBe(false);
       await settle();
       expect(asked("/vendors")).toHaveLength(reads);
       expect(hasCachedVendors("wed_1")).toBe(!listLocked);
@@ -326,6 +403,21 @@ describe("the move of an email enquiry to a conversation", () => {
       "Your enquiry with Rosewood Barn is no longer in this wedding.",
     ]);
     expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("closes a thread whose enquiry a co-host has deleted, and says so", async () => {
+    const answer = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (!url.endsWith("/messages")) return answer(url, init);
+      rows = [];
+      return json({ error: "enquiry_not_found" }, 404);
+    });
+    show();
+    await openThread();
+    expect(await screen.findByText("No enquiries yet")).toBeTruthy();
+    expect(toasts().map((t) => t.message)).toEqual([
+      "Your enquiry with Rosewood Barn is no longer in this wedding.",
+    ]);
   });
 
   it("keeps the offer when the move fails, and says so", async () => {
@@ -363,7 +455,7 @@ describe("the move of an email enquiry to a conversation", () => {
     await openThread(/Quiet Quartet/);
     const here = await row(/Quiet Quartet/);
     here.focus();
-    answer(json({ enquiry: MOVED, created: false }, 201));
+    answer(json({ enquiry: MOVED, outcome: "moved" }, 201));
     await waitFor(() => expect(toasts()).toHaveLength(1));
     expect(here.getAttribute("aria-current")).toBe("true");
     expect(document.activeElement).toBe(here);

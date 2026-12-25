@@ -12,6 +12,7 @@ import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store"
 import {
   __resetDirectoryCache,
   type BrowseListing,
+  invalidateDirectoryPage,
   setFreshDirectoryPage,
 } from "../../src/lib/directory-store";
 import {
@@ -45,9 +46,8 @@ const LISTING: BrowseListing = {
   priceMaxMinor: null,
   website: null,
   instagram: null,
-  email: null,
-  phone: null,
   inWedding: false,
+  enquired: false,
 };
 const ROSES = vendorRow({ id: "ven_old", directoryVendorId: "dv_1", name: "Blue Roses" });
 const BAND = vendorRow({ id: "ven_band", name: "The Band", category: "music" });
@@ -62,6 +62,8 @@ const server = {
   vendors: [] as VendorRow[],
   enquiries: [] as Stored[],
   second: "stands" as "stands" | "can_move",
+  sentToday: new Set<string>(),
+  limit: 20,
   log: [] as string[],
   refuseDelete: false,
   refuseSend: false,
@@ -77,6 +79,13 @@ const server = {
 };
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
+
+function refusal(listingId: string) {
+  const nextAt = new Date(Date.now() + 3 * 3_600_000).toISOString();
+  if (server.sentToday.has(listingId)) return { error: "enquired_recently", nextAt };
+  const { limit } = server;
+  return server.sentToday.size >= limit ? { error: "enquiry_limit", limit, nextAt } : null;
+}
 
 function vendorForListing(): VendorRow {
   const there = server.vendors.find((v) => v.directoryVendorId === "dv_1");
@@ -115,6 +124,11 @@ async function answer(url: string, init?: RequestInit): Promise<Response> {
     await server.hold.delete;
     if (server.refuseDelete) return json({}, 500);
     const gone = path.split("/").at(-1);
+    if (path.includes("/enquiries/")) {
+      const there = server.enquiries.some((e) => e.id === gone);
+      server.enquiries = server.enquiries.filter((e) => e.id !== gone);
+      return there ? json({ ok: true }) : json({ error: "enquiry_not_found" }, 404);
+    }
     server.vendors = server.vendors.filter((v) => v.id !== gone);
     server.enquiries = server.enquiries.filter((e) => e.vendorId !== gone);
     return json({ ok: true });
@@ -127,6 +141,7 @@ async function answer(url: string, init?: RequestInit): Promise<Response> {
     const listing = { id: "dv_1", repliesByEmail: server.repliesByEmail, canReceive: true };
     return json({
       listing,
+      mustWait: refusal(path.split("/").at(-2)!),
       sharing: { enquired, events, guestCountEstimate: enquired ? null : server.guests },
     });
   }
@@ -134,10 +149,13 @@ async function answer(url: string, init?: RequestInit): Promise<Response> {
     server.log.push("ENQUIRE");
     await server.hold.send;
     if (server.refuseSend) return json({ error: "vendor_cannot_receive" }, 409);
-    const sent = JSON.parse(String(init!.body)) as { message: string };
+    const sent = JSON.parse(String(init!.body)) as { message: string; directoryVendorId: string };
     const { message } = sent;
-    server.posted.push(sent);
     const stored = server.enquiries[0];
+    const refused = stored ? null : refusal(sent.directoryVendorId);
+    if (refused) return json(refused, refused.error === "enquiry_limit" ? 429 : 409);
+    server.posted.push(sent);
+    server.sentToday.add(sent.directoryVendorId);
     const enquiry = stored ?? { id: "enq_new", vendorId: vendorForListing().id, message };
     if (!stored) server.enquiries = [enquiry];
     return json(
@@ -163,7 +181,11 @@ async function answer(url: string, init?: RequestInit): Promise<Response> {
     await server.hold.list;
     return json({ vendors }, server.listStatus);
   }
-  if (path.endsWith("/directory")) return json({ listings: [LISTING], total: 1 });
+  if (path.endsWith("/directory")) {
+    const inWedding = server.vendors.some((v) => v.directoryVendorId === "dv_1");
+    const enquired = server.enquiries.some((e) => e.id !== "enq_band");
+    return json({ listings: [{ ...LISTING, inWedding, enquired }], total: 1 });
+  }
   if (path.endsWith("/budget")) return json(NO_BUDGET);
   if (path.endsWith("/events")) return json([]);
   if (path.endsWith("/rsvps")) return json({ events: [] });
@@ -195,6 +217,8 @@ beforeEach(() => {
     vendors: [BAND],
     enquiries: [],
     second: "stands",
+    sentToday: new Set(),
+    limit: 20,
     log: [],
     refuseDelete: false,
     refuseSend: false,
@@ -405,9 +429,11 @@ describe("a vendor's listing written to while its delete waits", () => {
     const release = held("delete");
     await openComposer();
     pressSend();
-    await waitFor(() => expect(server.log).toEqual(["DELETE"]));
+    await settled();
+    expect(server.log).toEqual([]);
     landReach();
     await screen.findByText(/will receive your email address/i);
+    await waitFor(() => expect(server.log).toEqual(["DELETE"]));
     release();
     await waitFor(() => expect(server.posted).toHaveLength(1));
     expect(server.posted[0]).toMatchObject({ repliesByEmailShown: false });
@@ -484,6 +510,72 @@ describe("a vendor's listing written to while its delete waits", () => {
     expect(server.enquiries.map((e) => e.message)).toEqual(["Again"]);
   });
 
+  const RECENT = /^It's too soon to write to this vendor again\. You can send your enquiry /;
+
+  it.each([
+    ["wrote to the vendor today", () => server.sentToday.add("dv_1"), RECENT],
+    [
+      "has sent all it may today",
+      () => Object.assign(server, { limit: 3, sentToday: new Set(["dv_7", "dv_8", "dv_9"]) }),
+      /^This wedding has sent 3 enquiries in the last 24 hours\. You can send the next one /,
+    ],
+  ])(
+    "says so as it opens and at Send, with the delete still to take back, when the wedding %s",
+    async (_label, given, words) => {
+      given();
+      deleteOneACohostAddedThenBrowse(true);
+      await openComposer();
+      expect(screen.getByText(words)).toBeInTheDocument();
+      pressSend("Again");
+      expect(await screen.findByRole("alert")).toHaveTextContent(words);
+      expect(message()).toHaveValue("Again");
+      expect(server.log).toEqual([]);
+      deleteToast()!.action!.onClick();
+      await waitFor(() => expect(enquiryStands()).not.toBeNull());
+      expect(screen.queryByText(words)).toBeNull();
+      expect(server.enquiries.map((e) => e.message)).toEqual(["First"]);
+      expect(server.log).toEqual([]);
+    },
+  );
+
+  it("learns at Send of a wait that began after it opened, before the delete goes", async () => {
+    deleteOneACohostAddedThenBrowse(true);
+    await openComposer();
+    expect(screen.queryByText(RECENT)).toBeNull();
+    server.sentToday.add("dv_1");
+    pressSend("Again");
+    expect(await screen.findByRole("alert")).toHaveTextContent(RECENT);
+    expect(server.log).toEqual([]);
+    expect(deleteToast()).toBeDefined();
+  });
+
+  it("says so in a toast, and sends nothing, when the composer was closed at Send", async () => {
+    server.sentToday.add("dv_1");
+    deleteOneACohostAddedThenBrowse(true);
+    await openComposer();
+    const landReach = held("reach");
+    pressSend("Again");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    landReach();
+    await waitFor(() => expect(said().some((words) => RECENT.test(words))).toBe(true));
+    expect(server.log).toEqual([]);
+  });
+
+  it("keeps the message and the offer when the send that follows a finished delete is refused", async () => {
+    server.sentToday.add("dv_1");
+    deleteOneACohostAddedThenBrowse(true);
+    toast.dismiss(deleteToast()!.id);
+    await waitFor(() => expect(server.log).toEqual(["DELETE"]));
+    await settled();
+    await openComposer();
+    pressSend("Again");
+    await waitFor(() => expect(server.log).toEqual(["DELETE", "ENQUIRE"]));
+    expect(await screen.findByRole("alert")).toHaveTextContent(RECENT);
+    expect(message()).toHaveValue("Again");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByRole("button", { name: "Add to wedding" })).toBeEnabled();
+  });
+
   it("adds it to the wedding again, not to the row on its way out", async () => {
     deleteOneACohostAddedThenBrowse();
     fireEvent.click(screen.getByRole("button", { name: "Add to wedding" }));
@@ -494,6 +586,112 @@ describe("a vendor's listing written to while its delete waits", () => {
     await settled();
     expect(server.vendors.map((v) => v.id)).toEqual(["ven_band", "ven_new"]);
     expect(server.log).toEqual(["DELETE", "ADD"]);
+  });
+});
+
+describe("an enquiry deleted from its thread, then its listing", () => {
+  const link = { href: "#/w/wed_1/vendors/enquiries", onOpen: () => {} };
+  const browseLocked = () =>
+    render(() => <DirectoryBrowseView weddingId="wed_1" canEdit enquiriesLink={link} />);
+  const enquire = () => screen.findByRole("button", { name: "Enquire with Blue Roses" });
+
+  async function deleteFromThread() {
+    server.vendors = [BAND, ROSES];
+    server.enquiries = [{ id: "enq_old", vendorId: ROSES.id, message: "First" }];
+    setFreshDirectoryPage("wed_1", {
+      listings: [{ ...LISTING, inWedding: true, enquired: true }],
+      total: 1,
+    });
+    const inbox = render(() => (
+      <EnquiriesView weddingId="wed_1" currency="AUD" canEdit listLocked />
+    ));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Delete enquiry/ }), { detail: 1 });
+    inbox.unmount();
+    server.log = [];
+  }
+
+  it("is offered Enquire at once, and Undo takes the offer back", async () => {
+    await deleteFromThread();
+    browseLocked();
+    expect(await enquire()).toBeEnabled();
+    expect(screen.queryByText("Enquired")).toBeNull();
+    deleteToast()!.action!.onClick();
+    expect(await screen.findByText("Enquired")).toBeInTheDocument();
+    expect(server.log).toEqual([]);
+  });
+
+  it("is still offered Enquire when the page is read while the delete waits", async () => {
+    await deleteFromThread();
+    invalidateDirectoryPage("wed_1");
+    browseLocked();
+    expect(await enquire()).toBeEnabled();
+    toast.dismiss(deleteToast()!.id);
+    await waitFor(() => expect(server.log).toEqual(["DELETE"]));
+    await settled();
+    expect(await enquire()).toBeEnabled();
+  });
+
+  it("goes out before a new enquiry, which is the one that stays", async () => {
+    await deleteFromThread();
+    browseLocked();
+    await enquire();
+    await openComposer();
+    expect(enquiryStands()).toBeNull();
+    pressSend("Again");
+    await waitFor(() => expect(said()).toContain("Enquiry sent"));
+    expect(server.log).toEqual(["DELETE", "ENQUIRE"]);
+    expect(server.enquiries.map((e) => e.message)).toEqual(["Again"]);
+    expect(await screen.findByText("Enquired")).toBeInTheDocument();
+  });
+
+  it("can still be taken back when a new one must wait", async () => {
+    server.sentToday.add("dv_1");
+    await deleteFromThread();
+    browseLocked();
+    await enquire();
+    await openComposer();
+    pressSend("Again");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^It's too soon to write/);
+    expect(server.log).toEqual([]);
+    deleteToast()!.action!.onClick();
+    await waitFor(() => expect(enquiryStands()).not.toBeNull());
+  });
+
+  it("stays written to when the delete is refused", async () => {
+    server.refuseDelete = true;
+    await deleteFromThread();
+    browseLocked();
+    await enquire();
+    toast.dismiss(deleteToast()!.id);
+    expect(await screen.findByText("Enquired")).toBeInTheDocument();
+    expect(said()).toContain(
+      "Couldn't delete your enquiry with “Blue Roses”. It is back in Enquiries.",
+    );
+  });
+});
+
+describe("an enquiry sent from My vendors", () => {
+  it("marks its listing as written to, with no new read", async () => {
+    server.vendors = [ROSES];
+    setCachedVendors("wed_1", server.vendors);
+    setFreshDirectoryPage("wed_1", { listings: [{ ...LISTING, inWedding: true }], total: 1 });
+    const mine = render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Enquire/ }));
+    await settled();
+    pressSend();
+    await waitFor(() => expect(said()).toContain("Enquiry sent"));
+    mine.unmount();
+    authFetch.mockClear();
+    render(() => (
+      <DirectoryBrowseView
+        weddingId="wed_1"
+        canEdit={true}
+        enquiriesLink={{ href: "#/w/wed_1/vendors/enquiries", onOpen: () => {} }}
+      />
+    ));
+    expect(screen.getByText("Enquired")).toBeInTheDocument();
+    expect(authFetch).not.toHaveBeenCalled();
   });
 });
 

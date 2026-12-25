@@ -1395,6 +1395,20 @@ describe("ModuleShell", () => {
       });
     }
 
+    it("reads the currency again for the list and not for its locked card, and once the plan rises", async () => {
+      const { setSub, setTier } = renderShell({ module: "vendors", sub: "browse", tier: "gold" });
+      await waitFor(() => expect(readsOf("/settings")).toBe(1));
+      await settle();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2 * 60_000);
+      setSub("index");
+      expect(screen.getByText("Included with Crimson")).toBeTruthy();
+      await settle();
+      expect(readsOf("/settings")).toBe(1);
+      setTier("crimson");
+      await waitFor(() => expect(readsOf("/settings")).toBe(2));
+      clock.mockRestore();
+    });
+
     it("opens the offer of Crimson from the card, with the card's own words", async () => {
       renderShell({ module: "vendors", sub: "index", tier: "gold" });
       fireEvent.click(upgrade()!);

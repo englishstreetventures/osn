@@ -207,9 +207,10 @@ describe("postEnquiryToBudget", () => {
 describe("moveEnquiry", () => {
   const enquiry = { id: "enq_1", routing: "thread", zapChatId: "chat_1" };
 
-  it("asks for the move with no message, and returns the enquiry as it is now", async () => {
-    const authFetch = vi.fn().mockResolvedValue(jsonRes({ enquiry, created: false }, 201));
-    expect(await moveEnquiry(authFetch, "wed_1", "enq_1")).toEqual(enquiry);
+  it("asks for the move with no message, and returns the enquiry and what came of it", async () => {
+    const answer = { enquiry, outcome: "moved" };
+    const authFetch = vi.fn().mockResolvedValue(jsonRes(answer, 201));
+    expect(await moveEnquiry(authFetch, "wed_1", "enq_1")).toEqual(answer);
     const [url, init] = authFetch.mock.calls[0]!;
     expect(String(url)).toMatch(/\/weddings\/wed_1\/enquiries\/enq_1\/move$/);
     expect(init).toEqual({ method: "POST" });
@@ -248,14 +249,23 @@ describe("a send refused until later", () => {
     [
       { error: "enquiry_limit", limit: 20, nextAt: at(25, 16, 20) },
       429,
-      "You've sent 20 enquiries in the last 24 hours. You can send the next one today at 4:20 pm.",
+      "This wedding has sent 20 enquiries in the last 24 hours. You can send the next one today at 4:20 pm.",
     ],
     [
       { error: "enquired_recently", nextAt: at(26, 9, 5) },
       409,
       "It's too soon to write to this vendor again. You can send your enquiry tomorrow at 9:05 am.",
     ],
-    [{ error: "enquiry_limit", limit: 20 }, 429, "You've sent 20 enquiries in the last 24 hours."],
+    [
+      { error: "enquiry_limit", limit: 20 },
+      429,
+      "This wedding has sent 20 enquiries in the last 24 hours.",
+    ],
+    [
+      { error: "enquiry_limit", limit: 5, nextAt: at(26, 9, 5) },
+      429,
+      "This wedding has sent 5 enquiries in the last 24 hours. You can send the next one tomorrow at 9:05 am.",
+    ],
     [{ error: "enquired_recently" }, 409, "It's too soon to write to this vendor again."],
     [
       { error: "enquired_recently", nextAt: 1_798_000_000 },
@@ -277,6 +287,12 @@ describe("a send refused until later", () => {
 });
 
 describe("enquiryErrorMessage", () => {
+  it("asks to try again when nobody can say yet whether an enquiry moves", () => {
+    expect(enquiryErrorMessage(new EnquiryApiError("move_undecided", 503))).toBe(
+      "We couldn't move your enquiry just now. Please try again shortly.",
+    );
+  });
+
   it("returns vendor_chat_unavailable copy for that code", () => {
     const err = new EnquiryApiError("vendor_chat_unavailable", 503);
     expect(enquiryErrorMessage(err)).toBe(

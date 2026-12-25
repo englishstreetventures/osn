@@ -257,7 +257,7 @@ describe("EnquireDialog details", () => {
 
   it.each([
     ["thread", /conversation in Cire/, success],
-    ["email", /still replies by email/, failure],
+    ["email", /^Nothing was sent: your enquiry is still an email\.$/, failure],
   ] as const)(
     "a send that moves an old enquiry says what came of it: %s",
     async (routing, words, toast) => {

@@ -16,7 +16,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const NOW = new Date(2027, 1, 3, 10, 0);
 const nextAt = new Date(2027, 1, 3, 13, 0).toISOString();
 const LIMIT =
-  "You've sent 20 enquiries in the last 24 hours. You can send the next one today at 1:00 pm.";
+  "This wedding has sent 20 enquiries in the last 24 hours. You can send the next one today at 1:00 pm.";
 const RECENT =
   "It's too soon to write to this vendor again. You can send your enquiry today at 1:00 pm.";
 const BY_EMAIL = "This vendor replies by email and will receive your email address.";
@@ -26,14 +26,22 @@ const accepted = () => json({ enquiry: enquiryRow(), created: true }, 201);
 
 let sends: (() => Response | Promise<Response>)[];
 let byEmail = false;
+let mustWait: object | null = null;
+let enquired: "stands" | "can_move" | null = null;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: NOW });
   sends = [];
   byEmail = false;
+  mustWait = null;
+  enquired = null;
   authFetch.mockImplementation(async (url: string) => {
     if (url.endsWith("/reach"))
-      return json({ listing: { repliesByEmail: byEmail, canReceive: true } });
+      return json({
+        listing: { repliesByEmail: byEmail, canReceive: true },
+        mustWait,
+        sharing: { enquired, events: [], guestCountEstimate: null },
+      });
     if (url.endsWith("/vendors")) return json({ vendors: [] });
     return (sends.shift() ?? accepted)();
   });
@@ -160,6 +168,53 @@ describe("an enquiry refused until later", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
     answer(limited());
     await waitFor(() => expect(failure).toHaveBeenCalledWith(LIMIT));
+  });
+});
+
+describe("a wait the API tells of before anything is sent", () => {
+  const FIVE =
+    "This wedding has sent 5 enquiries in the last 24 hours. You can send the next one today at 1:00 pm.";
+
+  it.each([
+    ["the wedding has sent all it may", { error: "enquiry_limit", limit: 5, nextAt }, FIVE],
+    ["the vendor was written to within the day", { error: "enquired_recently", nextAt }, RECENT],
+  ])("is said as the dialog opens, when %s", async (_label, wait, words) => {
+    mustWait = wait;
+    open();
+    const said = await screen.findByText(words);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(box().getAttribute("aria-describedby")!.split(" ")).toContain(said.closest("[id]")!.id);
+    expect(box().disabled).toBe(false);
+    expect(sendButton().disabled).toBe(false);
+  });
+
+  it("is said again, out loud and once, when a send is refused", async () => {
+    mustWait = { error: "enquired_recently", nextAt };
+    sends = [recent];
+    open();
+    await screen.findByText(RECENT);
+    fireEvent.click(sendButton());
+    expect((await screen.findByRole("alert")).textContent).toBe(RECENT);
+    expect(screen.getAllByText(RECENT)).toHaveLength(1);
+  });
+
+  it.each(["stands", "can_move"] as const)(
+    "holds back no enquiry that is stored already (%s)",
+    async (stored) => {
+      mustWait = { error: "enquired_recently", nextAt };
+      enquired = stored;
+      open();
+      await screen.findByText(/already enquired with this vendor/);
+      expect(screen.queryByText(RECENT)).toBeNull();
+    },
+  );
+
+  it("is not said once its time has passed", async () => {
+    byEmail = true;
+    mustWait = { error: "enquired_recently", nextAt: new Date(2027, 1, 3, 9, 59).toISOString() };
+    open();
+    await screen.findByText(BY_EMAIL);
+    expect(screen.queryByText(/too soon/)).toBeNull();
   });
 });
 

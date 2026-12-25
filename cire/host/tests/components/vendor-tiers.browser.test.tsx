@@ -38,7 +38,6 @@ const BARN = {
   name: "Rosewood Barn",
   description: "A timber barn with a walled garden, for up to 160 guests.",
   locationText: "Southern Highlands",
-  email: "hello@rosewood-barn.example",
   enquired: false,
   availability: listings()[0]!.availability,
 };
@@ -48,7 +47,6 @@ const QUARTET = {
   name: "Quiet Quartet",
   description: "Two violins, a viola and a cello, for the ceremony and the drinks after.",
   categories: ["music_entertainment"],
-  email: "play@quiet-quartet.example",
   inWedding: true,
   enquired: true,
   availability: [],
@@ -63,25 +61,37 @@ const BY_EMAIL = enquiryRow({
   lastMessageAt: Date.now() - 86_400_000,
 });
 
+const CONTACT = { email: "hello@rosewood-barn.example", phone: "02 5550 0101" };
+
 let send: () => Response;
 let move: () => Response;
+let contact: () => Response | Promise<Response>;
+let mustWait: object | null;
 let firstMessageId: string;
 
 beforeEach(() => {
   firstMessageId = "a";
+  mustWait = null;
+  contact = () => json({ contact: CONTACT });
   const root = document.documentElement;
   root.style.setProperty("--font-ui", 'system-ui, -apple-system, "Segoe UI", sans-serif');
   root.style.setProperty("--font-flair", '"Iowan Old Style", Palatino, Georgia, serif');
   send = () => json({ enquiry: enquiryRow({ directoryVendorId: "LA" }), created: true }, 201);
   move = () =>
-    json({ enquiry: { ...BY_EMAIL, routing: "thread", zapChatId: "chat_1" }, created: false }, 201);
+    json(
+      { enquiry: { ...BY_EMAIL, routing: "thread", zapChatId: "chat_1" }, outcome: "moved" },
+      201,
+    );
   authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
     const path = new URL(url, location.href).pathname.split("/wed_1")[1] ?? "";
     if (path === "/directory") return json({ listings: [BARN, QUARTET], total: 2 });
     if (path.endsWith("/availability")) return json({ availability: calendar() });
+    if (path.endsWith("/contact")) return contact();
+    if (init?.method === "DELETE") return json({ ok: true });
     if (path.endsWith("/reach"))
       return json({
         listing: { repliesByEmail: false, canReceive: true },
+        mustWait,
         sharing: {
           enquired: path.includes("/dv_1/") ? "can_move" : null,
           events: EVENTS.slice(0, 2).map((event) => ({
@@ -262,7 +272,7 @@ describe.each(LOOKS)("vendors on Ivory, $viewport.name $theme", (look) => {
     await userEvent.click(dialog.getByRole("button", { name: "Send" }));
     const alert = await dialog.findByRole("alert");
     expect(alert.textContent).toMatch(
-      /^You've sent 20 enquiries in the last 24 hours\. You can send the next one (today|tomorrow) at \d{1,2}:\d\d [ap]m\.$/,
+      /^This wedding has sent 20 enquiries in the last 24 hours\. You can send the next one (today|tomorrow) at \d{1,2}:\d\d [ap]m\.$/,
     );
     expect(box.value).toBe(MESSAGE);
     await waitFor(() =>
@@ -292,7 +302,7 @@ describe.each(LOOKS)("vendors on Ivory, $viewport.name $theme", (look) => {
 
   it("says the vendor has the message when the conversation is still to open", async () => {
     const waiting = { ...BY_EMAIL, routing: "thread", zapChatId: null };
-    move = () => json({ enquiry: waiting, created: false }, 201);
+    move = () => json({ enquiry: waiting, outcome: "moved" }, 201);
     firstMessageId = "pending";
     await open(look, { sub: "enquiries" });
     await userEvent.click(await screen.findByRole("button", { name: /^Rosewood Barn/ }));
@@ -305,6 +315,150 @@ describe.each(LOOKS)("vendors on Ivory, $viewport.name $theme", (look) => {
     expectRead(note);
     expect(onScreen(note)).toBe(true);
     await picture("moved-waiting", look);
+  });
+});
+
+describe("an enquiry deleted from its thread", () => {
+  it.each(LOOKS)("leaves the list and its toast, $viewport.name $theme", async (look) => {
+    await open(look, { sub: "enquiries" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Rosewood Barn/ }));
+    const remove = await screen.findByRole("button", {
+      name: "Delete enquiry with Rosewood Barn",
+    });
+    await screen.findByRole("button", { name: "Move to a conversation" });
+    await atRest();
+    const [back, end] = [screen.getByRole("button", { name: "Back" }), remove].map((el) =>
+      el.getBoundingClientRect(),
+    );
+    expect(Math.abs(back!.top + back!.bottom - end!.top - end!.bottom)).toBeLessThan(4);
+    expect(onScreen(remove)).toBe(true);
+    expectRead(remove);
+    await picture("delete-offer", look);
+    await userEvent.click(remove);
+    const said = await screen.findByText(/^Deleted your enquiry with “Rosewood Barn”/);
+    expect(await screen.findByText("No enquiries yet")).toBeTruthy();
+    await settle();
+    expect(onScreen(said)).toBe(true);
+    expectRead(said);
+    await picture("deleted", look);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Undo deleting your enquiry with “Rosewood Barn”" }),
+    );
+    expect(await screen.findByRole("button", { name: /^Rosewood Barn/ })).toBeTruthy();
+  });
+});
+
+describe("a move that changed nothing", () => {
+  it.each(
+    LOOKS.flatMap((look) =>
+      (
+        [
+          ["by_email", /^Nothing changed: this vendor still replies by email\.$/],
+          ["sender_left", /^Nothing changed: the person who wrote this enquiry/],
+        ] as const
+      ).map(([outcome, words]) => ({ look, outcome, words })),
+    ),
+  )(
+    "says why in the thread, $outcome, $look.viewport.name $look.theme",
+    async ({ look, outcome, words }) => {
+      move = () => json({ enquiry: BY_EMAIL, outcome }, 201);
+      await open(look, { sub: "enquiries" });
+      await userEvent.click(await screen.findByRole("button", { name: /^Rosewood Barn/ }));
+      await userEvent.click(await screen.findByRole("button", { name: "Move to a conversation" }));
+      const note = await screen.findByText(words);
+      await atRest();
+      expect(onScreen(note)).toBe(true);
+      expectRead(note);
+      await picture(`move-${outcome}`, look);
+    },
+  );
+
+  it.each(LOOKS)("keeps the offer when nobody can say yet, $viewport.name $theme", async (look) => {
+    move = () => json({ error: "move_undecided" }, 503);
+    await open(look, { sub: "enquiries" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Rosewood Barn/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Move to a conversation" }));
+    expect(await screen.findByText(/^We couldn't move your enquiry just now\./)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Move to a conversation" })).toBeTruthy();
+    await picture("move-undecided", look);
+  });
+});
+
+describe("a listing's contact details, painted", () => {
+  it.each(LOOKS)("while they load and when they fail, $viewport.name $theme", async (look) => {
+    let land: (res: Response) => void = () => {};
+    contact = () => new Promise((resolve) => (land = resolve));
+    await open(look);
+    const barn = await openListing("Rosewood Barn");
+    await barn.findByRole("grid");
+    const wait = await barn.findByText("Loading contact details…");
+    await waitFor(() => expect(getComputedStyle(wait).opacity).toBe("1"));
+    await picture("contact-loading", look);
+    land(json({ error: "x" }, 500));
+    const failed = await barn.findByText("This vendor's contact details didn't load.");
+    const again = barn.getByRole("button", { name: "Try again" });
+    expectRead(failed, again);
+    await picture("contact-failed", look);
+    contact = () => json({ contact: CONTACT });
+    await userEvent.click(again);
+    const email = await barn.findByText(CONTACT.email);
+    expectRead(email, barn.getByText(CONTACT.phone));
+    await picture("contact", look);
+  });
+});
+
+describe("a composer that must wait, painted", () => {
+  it.each(LOOKS)("says so as it opens, $viewport.name $theme", async (look) => {
+    const nextAt = new Date(Date.now() + 5 * 3_600_000).toISOString();
+    mustWait = { error: "enquired_recently", nextAt };
+    await open(look);
+    const barn = await card("Rosewood Barn");
+    await userEvent.click(barn.getByRole("button", { name: "Enquire with Rosewood Barn" }));
+    const dialog = await composer();
+    const said = dialog.getByText(/^It's too soon to write to this vendor again\./);
+    expect(onScreen(said)).toBe(true);
+    expectRead(said);
+    await picture("must-wait", look);
+  });
+});
+
+describe("the days beside a listing's events in the narrow frame", () => {
+  it.each([
+    [390, 20],
+    [320, 32],
+    [320, 20],
+    [280, 16],
+  ])("each stand on a line of their own, at %i px and %i px text", async (width, text) => {
+    await page.viewport(width, 844);
+    await setBrowserText(text);
+    useFallbackFonts();
+    renderOrganiserPage({ module: "vendors", sub: "browse", tier: "ivory" });
+    await document.fonts.ready;
+    const barn = await card("Rosewood Barn");
+    const under = (list: HTMLElement) =>
+      [...list.querySelectorAll("li [data-status]")].map((mark) => {
+        const day = mark.previousElementSibling!.getBoundingClientRect();
+        const at = mark.getBoundingClientRect();
+        const edge = mark.closest("li")!.getBoundingClientRect();
+        return at.top >= day.bottom - 0.5 && at.right <= edge.right + 0.5;
+      });
+    const onCard = under(barn.getByRole("list", { name: "Your events" }));
+    expect(onCard.length).toBeGreaterThan(1);
+    expect(onCard).toEqual(onCard.map(() => true));
+    await atRest();
+    await page.screenshot({
+      path: `../../../../e2e-artifacts/vendor-tiers/marks-card-${width}-${text}.png`,
+    });
+    const dialog = await openListing("Rosewood Barn");
+    const list = await dialog.findByRole("list", { name: "Your events" });
+    const inDialog = under(list);
+    expect(inDialog.length).toBeGreaterThan(1);
+    expect(inDialog).toEqual(inDialog.map(() => true));
+    list.scrollIntoView({ block: "center" });
+    await settle();
+    await page.screenshot({
+      path: `../../../../e2e-artifacts/vendor-tiers/marks-listing-${width}-${text}.png`,
+    });
   });
 });
 
@@ -454,7 +608,7 @@ describe("vendors on Ivory at 320 px wide and 32 px text", () => {
 
   it("shows the refusal whole, over Send", async () => {
     const nextAt = new Date(Date.now() + 5 * 3_600_000).toISOString();
-    send = () => json({ error: "enquiry_limit", limit: 20, nextAt }, 429);
+    send = () => json({ error: "enquiry_limit", limit: 5, nextAt }, 429);
     await openNarrow("browse");
     const barn = await card("Rosewood Barn");
     await userEvent.click(barn.getByRole("button", { name: "Enquire with Rosewood Barn" }));
@@ -531,6 +685,34 @@ describe("the keyboard and the page around the vendors", () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(barn.getByRole("button", { name: "Close" })),
     );
+  });
+
+  it("draws the ring on the tab panel and on the list of enquiries when focus is sent there", async () => {
+    const ring = (el: Element) => {
+      const { outlineStyle, outlineWidth, outlineColor } = getComputedStyle(el);
+      return { outlineStyle, outlineWidth, outlineColor };
+    };
+    const shown = await open(DESKTOP, { sub: "enquiries" });
+    await screen.findByRole("button", { name: /^Rosewood Barn/ });
+    screen.getByRole("tab", { name: "Enquiries" }).focus();
+    await userEvent.keyboard("{Tab}");
+    const panel = screen.getByRole("tabpanel");
+    expect(document.activeElement).toBe(panel);
+    expect(ring(panel)).toMatchObject({ outlineStyle: "solid", outlineWidth: "2px" });
+    const theirs = ring(panel);
+    move = () => json({ error: "enquiry_not_found" }, 404);
+    screen.getByRole("button", { name: /^Rosewood Barn/ }).focus();
+    await userEvent.keyboard("{Enter}");
+    (await screen.findByRole("button", { name: "Move to a conversation" })).focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Move to a conversation" })).toBeNull(),
+    );
+    const list = document.activeElement!;
+    expect(list).not.toBe(document.body);
+    expect(panel.contains(list)).toBe(true);
+    expect(ring(list)).toEqual(theirs);
+    expect(shown.sub()).toBe("enquiries");
   });
 
   it("goes from the listing's dialog to Enquiries by keyboard, with no dialog left open", async () => {
