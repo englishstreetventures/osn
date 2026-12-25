@@ -29,6 +29,8 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
   CIRE_LOCAL_DB_PATH: "read only by src/local.ts, the Bun dev server",
   CIRE_LOCAL_HOSTNAME:
     "read only by src/local.ts, the Bun dev server, which listens on the address it names; the E2E suite sets it to loopback",
+  CIRE_LOCAL_MINTED_CODES:
+    "read only through src/local.ts, the Bun dev server, to add two weddings with codes from the real generator",
   CIRE_LOCAL_VENDOR_CHAT:
     "read only by src/local.ts, the Bun dev server, which builds vendor chat for the E2E suite's Zap stand-in; the inventory forbids it on both tiers",
   CIRE_OPERATOR_ERASURE_SECRET:

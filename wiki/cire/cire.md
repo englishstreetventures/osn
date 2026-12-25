@@ -123,8 +123,22 @@ environment, it hands over the owner seat the same way, through
 `repointDevOwnerSeat` in [`cire/api/src/db/setup.ts`](../../cire/api/src/db/setup.ts).
 Set `CIRE_LOCAL_DB_PATH` to a file path and it keeps that DB in the file instead
 of in memory, so another process can read what it writes; the E2E suite does
-this ([[testing-patterns#The end-to-end suite]]). The seed runs on every boot,
-so the file must not exist yet.
+this ([[testing-patterns#The end-to-end suite]]). A file that already holds the
+sample wedding keeps its rows and is not seeded again, so delete it to pick up a
+changed seed or schema.
+
+The seed's claim codes are fixed, so tests can name them. To sign in as a guest with
+codes from the real generator, set `CIRE_LOCAL_MINTED_CODES=1` in `cire/api/.env`. The
+dev server then adds two weddings, one with `simple` codes and one with `secure`
+(`applyLocalMintedCodes` in `setup.ts`), and logs one line per household as it starts:
+
+```text
+dev: claim code NGUYEN-MERLIN-08S6H7 (The Nguyen Family, Minted simple codes)
+```
+
+Each start mints new codes; with `CIRE_LOCAL_DB_PATH` set, a restart keeps the ones in
+the file. The two weddings' owner seats go to `CIRE_DEV_OWNER_PROFILE_ID` with the
+sample wedding's.
 
 Both repoints first delete any other seat the profile holds on the sample
 wedding, because a profile holds one seat per wedding. They are two copies of
