@@ -424,6 +424,7 @@ describe("claimReviewService.sweep", () => {
     expect(asked).toEqual([]);
     expect(zap.provisions).toEqual([]);
     expect(logs).toContain("WARN");
+    expect(logs).toMatch(/withoutASeat\D+1\b/);
     expect(logs).not.toContain(COUPLE);
     expect(enquiry(db, left!)).toEqual({ ...before, updatedAt: expect.anything() });
     expect(enquiry(db, left!).updatedAt.epochMilliseconds).toBeGreaterThan(
@@ -484,6 +485,15 @@ describe("claimReviewService.sweep", () => {
       expect((await sweep(db, fakeZap().client, 2)).handedOff).toBe(2);
     });
     expect(capLines(logs)).toEqual([]);
+  });
+
+  it("counts nothing while neither cap is filled", async () => {
+    const db = db0();
+    listing(db, "dv_busy", VENDOR, null);
+    buffer(db, "dv_busy", 2);
+    const recorded = recordStatements(db);
+    expect((await sweep(db, fakeZap().client, 3)).handedOff).toBe(2);
+    expect(recorded.filter((r) => /^select count\(\*\).*'thread'/.test(r.sql))).toEqual([]);
   });
 
   it("delivers what it read when what is left cannot be counted", async () => {
@@ -1296,12 +1306,30 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(mail.sent).toHaveLength(9);
   });
 
+  it("counts what each cap left, when both left as many", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const [first, second] = buffer(db, "dv_free", 4);
+    for (const id of [first!, second!]) owe(db, id, hourAgo());
+    const logs = await captureLogs(async () => {
+      await sweepWith(db, fakeZap().client, {
+        limit: 1,
+        owedEmailLimit: 1,
+        emailOnly: delivery().emailOnly,
+      });
+    });
+    const line = logs.split("\n").find((text) => text.includes("hit a per-run cap"));
+    expect(line).toMatch(/handOffsLeft\D+1\b/);
+    expect(line).toMatch(/emailsLeft\D+1\b/);
+  });
+
   it("starts each email at least the pause after the one before, and times it from its start", async () => {
     const db = db0();
     listing(db, "dv_free", VENDOR, null);
     for (const id of buffer(db, "dv_free", 3)) owe(db, id, hourAgo());
     const starts: number[] = [];
     const swept = Effect.gen(function* () {
+      yield* TestClock.adjust("1 hour");
       const fiber = yield* Effect.forkChild(
         claimReviewService.sweep(null, {
           emailPauseMs: 4_000,
