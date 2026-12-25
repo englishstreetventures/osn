@@ -65,7 +65,6 @@ import {
 import { normaliseHostRole } from "./hosts";
 import {
   type OsnOrganiserEmailLookup,
-  type OsnProfileDisplay,
   type OsnProfileDisplayResolver,
   shownHandle,
   shownName,
