@@ -111,7 +111,7 @@ Statement 3 writes nothing when statement 2 did not, so a failed or refused open
 - A plan that changes while a page is open, as an unlock code does with no reload: what the page left unread on the lower plan is read then (T4).
 - Gold has the budget but not the budget links: the thread shows a quote and no "Add to budget" (T4).
 - The owner's rail footer offers the next plan as "Opens Vendors." on Gold (`planOffer`, `ModuleSidebar.tsx:152`), built from the modules that plan unlocks. Crimson will unlock none, so the sentence must come from somewhere else (T4).
-- Below Crimson a couple cannot remove a vendor they wrote to, so an enquiry stays until the wedding goes. The owner is asked on the pull request.
+- On every plan an owner or editor can delete an enquiry; the vendor row and the record of the send stay.
 
 ## Tests this change removes or turns round
 

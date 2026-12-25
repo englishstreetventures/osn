@@ -16,10 +16,10 @@ last-reviewed: 2026-12-25
 
 # Self-serve upgrades — buying a plan tier
 
-An owner of the wedding presses **Upgrade** on a locked module's nav row, in the
-rail's footer or on the card in place of My vendors, pays on a
-Stripe-hosted page that Cire's billing Worker opens, and the wedding moves up a plan tier — every module that
-tier includes opens at once. The tiers themselves, and what each one opens,
+An owner of the wedding presses **Upgrade** wherever the portal offers a plan
+([[#The portal]]), pays on a Stripe-hosted page that Cire's billing Worker
+opens, and the wedding moves up a plan tier — every module that tier includes
+opens at once. The tiers themselves, and what each one opens,
 are [[cire-entitlements]].
 
 Two tiers are sold: **Gold** and **Crimson**. A wedding on Ivory can buy

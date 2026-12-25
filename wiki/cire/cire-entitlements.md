@@ -38,7 +38,7 @@ everything a lower one does.
 |---|---|---|---|---|
 | `ivory` | free | The invite and its design, events, the guest list, RSVPs, import, settings, co-hosts, the vendor directory and enquiries to vendors | 100 | 6 |
 | `gold` | paid | Everything in Ivory, plus the budget, the checklist, the run sheet, the gift registry, the seating chart and the couple's own RSVP questions | 500 | 15 |
-| `crimson` | paid | Everything in Gold, plus the couple's own vendor list (the CRM), a vendor or its quote in the budget, and every premium invite design and envelope | 1,000 | 40 |
+| `crimson` | paid | Everything in Gold, plus the couple's own vendor list (the CRM), a vendor or its quote in the budget, and an envelope for the invitation | 1,000 | 40 |
 
 `cire/api/src/services/tiers.ts` is the authority (`TIERS`, `tierAtLeast`,
 `TIER_GUEST_CAP`, `TIER_PEOPLE_LIMIT`). `cire/host/src/lib/tiers.ts` mirrors the list and the
@@ -88,8 +88,8 @@ that one-off capability. Primary key `(wedding_id, entitlement)`; `source` is
 purchase.
 
 **The only key the API reads is `premium_templates`.** A wedding below Crimson
-may hold it as a one-off; Crimson includes every premium design and every
-envelope anyway. The rule, "Crimson, or the row", is one function,
+may hold it as a one-off; Crimson includes every envelope anyway. The rule,
+"Crimson, or the row", is one function,
 `mayUsePremiumTemplates(tier, holdsRow)` in `cire/api/src/services/tiers.ts`,
 and every check below decides through it:
 
