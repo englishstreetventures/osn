@@ -26,6 +26,7 @@ import {
 import { runCire } from "./observability";
 import { assetReconcileService } from "./services/asset-reconcile";
 import { createBillingClient, createPurchaseClient, vendorBillingFlags } from "./services/billing";
+import { sweepChunksFor } from "./services/chunked-sweep";
 import {
   claimReviewService,
   type ClaimReviewSweepOptions,
@@ -193,13 +194,22 @@ const handler: ExportedHandler<Env> = {
     const dbLayer = Layer.succeed(DbService, db);
 
     const d1 = env.DB;
-    const runSweep = <Result>(body: () => Promise<Result>) =>
-      ctx.waitUntil(runInD1Session(d1, body));
+    const runSweep = <Result>(name: string, body: () => Promise<Result>) => {
+      const run = async () => runInD1Session(d1, body);
+      ctx.waitUntil(
+        run().catch(async (cause: unknown) => {
+          await runCire(Effect.logError(`scheduled ${name} failed`, { reason: String(cause) }));
+          throw cause;
+        }),
+      );
+    };
 
     const scheduledAt = Temporal.Instant.fromEpochMilliseconds(event.scheduledTime);
     const cronRun = cronRunOf(event.cron, scheduledAt);
     if (cronRun === "unknown") {
-      runSweep(() => runCire(Effect.logError("scheduled: a trigger this version does not know")));
+      runSweep("report of an unknown trigger", () =>
+        runCire(Effect.logError("scheduled: a trigger this version does not know")),
+      );
       return;
     }
     if (cronRun === "hourly") return;
@@ -207,7 +217,7 @@ const handler: ExportedHandler<Env> = {
       const deauthorize = stripeConnectOAuthFromEnv(env).oauth?.deauthorize;
       const handBackStripe = createStripeClientFromEnv(env);
       if (deauthorize && handBackStripe) {
-        runSweep(() =>
+        runSweep("retired account hand-back", () =>
           runCire(
             maintenanceSweeps
               .handBackRetiredAccounts(Temporal.Now.instant(), {
@@ -228,9 +238,11 @@ const handler: ExportedHandler<Env> = {
       return;
     }
 
-    runSweep(() =>
+    const sweepChunks = sweepChunksFor(parseDeploymentEnvironment(env.OSN_ENV));
+
+    runSweep("session sweep", () =>
       runCire(
-        sessionService.sweepExpired().pipe(
+        sessionService.sweepExpired(Temporal.Now.instant(), sweepChunks).pipe(
           Effect.catch((err) =>
             Effect.logError("scheduled session sweep failed", { reason: err.reason }),
           ),
@@ -239,9 +251,9 @@ const handler: ExportedHandler<Env> = {
       ),
     );
 
-    runSweep(() =>
+    runSweep("organiser session sweep", () =>
       runCire(
-        organiserSessionService.sweepExpired().pipe(
+        organiserSessionService.sweepExpired(Temporal.Now.instant(), sweepChunks).pipe(
           Effect.catch((err) =>
             Effect.logError("scheduled organiser session sweep failed", { reason: err.reason }),
           ),
@@ -261,7 +273,7 @@ const handler: ExportedHandler<Env> = {
             )
         : undefined;
 
-    runSweep(() =>
+    runSweep("guest-data retention sweep", () =>
       runCire(
         retentionService
           .sweepExpiredGuestData(
@@ -280,9 +292,9 @@ const handler: ExportedHandler<Env> = {
       ),
     );
 
-    runSweep(() =>
+    runSweep("vendor-claim sweep", () =>
       runCire(
-        maintenanceSweeps.sweepExpiredVendorClaims().pipe(
+        maintenanceSweeps.sweepExpiredVendorClaims(Temporal.Now.instant(), sweepChunks).pipe(
           Effect.catch((err) =>
             Effect.logError("scheduled vendor-claim sweep failed", { reason: err.reason }),
           ),
@@ -344,7 +356,7 @@ const handler: ExportedHandler<Env> = {
       if (organiserEmailLookup)
         sweepOptions.emailOnly = { lookup: organiserEmailLookup, sendEmail };
     }
-    runSweep(() =>
+    runSweep("vendor claim review sweep", () =>
       runCire(
         claimReviewService.sweep(handoffZap, sweepOptions).pipe(
           Effect.catch((err) =>
@@ -357,18 +369,20 @@ const handler: ExportedHandler<Env> = {
       ),
     );
 
-    runSweep(() =>
+    runSweep("stale-preview sweep", () =>
       runCire(
-        maintenanceSweeps.sweepStalePreviews(Temporal.Now.instant(), { sheets: env.SHEETS }).pipe(
-          Effect.catch((err) =>
-            Effect.logError("scheduled stale-preview sweep failed", { reason: err.reason }),
+        maintenanceSweeps
+          .sweepStalePreviews(Temporal.Now.instant(), { sheets: env.SHEETS }, sweepChunks)
+          .pipe(
+            Effect.catch((err) =>
+              Effect.logError("scheduled stale-preview sweep failed", { reason: err.reason }),
+            ),
+            Effect.provide(dbLayer),
           ),
-          Effect.provide(dbLayer),
-        ),
       ),
     );
 
-    runSweep(() =>
+    runSweep("wedding purge", () =>
       runCire(
         purgeUnlessStopped(
           Effect.suspend(() =>
@@ -393,7 +407,7 @@ const handler: ExportedHandler<Env> = {
       ),
     );
 
-    runSweep(() =>
+    runSweep("count of waiting refunds", () =>
       runCire(
         reportRefundsWaiting.pipe(
           Effect.catchDefect((cause) =>
@@ -403,7 +417,7 @@ const handler: ExportedHandler<Env> = {
         ),
       ),
     );
-    runSweep(() =>
+    runSweep("count of refunded upgrades that hold their tier", () =>
       runCire(
         reportTiersStillHeld.pipe(
           Effect.catchDefect((cause) =>
@@ -416,9 +430,9 @@ const handler: ExportedHandler<Env> = {
       ),
     );
 
-    runSweep(() =>
+    runSweep("rsvp change sweep", () =>
       runCire(
-        rsvpChangeService.sweepExpired().pipe(
+        rsvpChangeService.sweepExpired(Temporal.Now.instant(), sweepChunks).pipe(
           Effect.catch((err) =>
             Effect.logError("scheduled rsvp change sweep failed", { reason: err.reason }),
           ),
@@ -426,7 +440,7 @@ const handler: ExportedHandler<Env> = {
         ),
       ),
     );
-    runSweep(() =>
+    runSweep("declined dietary sweep", () =>
       runCire(
         maintenanceSweeps.sweepDeclinedDietary().pipe(
           Effect.catch((err) =>
@@ -436,9 +450,9 @@ const handler: ExportedHandler<Env> = {
         ),
       ),
     );
-    runSweep(() =>
+    runSweep("realtime budget sweep", () =>
       runCire(
-        sweepRealtimeSubscribeBudget(Temporal.Now.instant()).pipe(
+        sweepRealtimeSubscribeBudget(Temporal.Now.instant(), sweepChunks).pipe(
           Effect.catch(() => Effect.logError("scheduled realtime budget sweep failed")),
           Effect.provide(dbLayer),
         ),
@@ -460,7 +474,7 @@ const handler: ExportedHandler<Env> = {
         apiOrigin && env.CIRE_OIDC_CLIENT_SECRET
           ? { apiOrigin, secret: env.CIRE_OIDC_CLIENT_SECRET }
           : undefined;
-      runSweep(() =>
+      runSweep("rsvp digest", () =>
         runCire(
           rsvpDigestService
             .sendDailyDigests({
@@ -490,7 +504,7 @@ const handler: ExportedHandler<Env> = {
         : undefined;
 
     if (!reconcilersOff) {
-      runSweep(() =>
+      runSweep("cire-assets reconciliation", () =>
         runCire(
           assetReconcileService
             .reconcileOrphans(env.ASSETS, Temporal.Now.instant(), { alertOperator: alertReconcile })
@@ -507,7 +521,7 @@ const handler: ExportedHandler<Env> = {
     }
 
     if (!reconcilersOff) {
-      runSweep(() =>
+      runSweep("cire-sheets reconciliation", () =>
         runCire(
           sheetReconcileService
             .reconcileOrphans(env.SHEETS, Temporal.Now.instant(), { alertOperator: alertReconcile })

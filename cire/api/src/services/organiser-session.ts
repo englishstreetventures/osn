@@ -12,6 +12,7 @@ import {
   metricOrganiserSessionProfileRefreshed,
   metricOrganiserSessionSwept,
 } from "../metrics";
+import { oneChunk, SWEEP_CHUNKS_PER_RUN, sweepInChunks } from "./chunked-sweep";
 import {
   clearLinkedAccountEmailsStatement,
   clearViaLinkFor,
@@ -402,26 +403,33 @@ export const organiserSessionService = {
    * Prune every session past its expiry (`<= now`). `validate` only *reports*
    * expiry, so without this the table grows without bound — the same
    * reasoning as the guest sweep. Run from the Worker's `scheduled` cron.
+   * Deletes in chunks, at most `maxChunks` a run ({@link sweepInChunks}).
    * Returns the number of rows deleted.
    */
   sweepExpired(
     now: Temporal.Instant = Temporal.Now.instant(),
+    maxChunks: number = SWEEP_CHUNKS_PER_RUN,
   ): Effect.Effect<number, OrganiserSessionWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const result = yield* Effect.tryPromise({
+      const expired = lte(organiserSessions.expiresAt, now);
+      const deleteChunk = Effect.tryPromise({
         try: () =>
           Promise.resolve(
-            db.delete(organiserSessions).where(lte(organiserSessions.expiresAt, now)).run(),
+            db
+              .delete(organiserSessions)
+              .where(oneChunk(db, organiserSessions, expired))
+              .run(),
           ),
         catch: (e) => new OrganiserSessionWriteError({ op: "sweep", reason: String(e) }),
       }).pipe(
+        Effect.map(rowsChanged),
+        Effect.tap((gone) => Effect.sync(() => metricOrganiserSessionSwept("ok", gone))),
         Effect.tapError((err) =>
           Effect.logError("organiser session sweep failed", { reason: err.reason }),
         ),
       );
-      const deleted = rowsChanged(result);
-      yield* Effect.sync(() => metricOrganiserSessionSwept("ok", deleted));
+      const deleted = yield* sweepInChunks("organiser_sessions", maxChunks, deleteChunk);
       yield* Effect.logInfo("organiser session sweep complete", { deleted });
       return deleted;
     }).pipe(

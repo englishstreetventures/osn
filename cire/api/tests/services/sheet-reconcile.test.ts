@@ -9,6 +9,7 @@ import { Effect, Exit } from "effect";
 import { DbService } from "../../src/db";
 import { createDb } from "../../src/db/setup";
 import { PREVIEW_EXPIRES_AFTER_MS } from "../../src/services/changes";
+import { maintenanceSweeps } from "../../src/services/maintenance-sweeps";
 import {
   createR2Stub,
   R2Service,
@@ -397,6 +398,85 @@ describe("sheetReconcileService.reconcileOrphans", () => {
 
         expect(yield* sheetReconcileService.reconcileOrphans(bucket, NOW)).toBe(2);
         expect(bucket.remaining()).toEqual([live.events]);
+      }),
+    ),
+  );
+
+  it(
+    "fails and deletes nothing in another database's bucket, though a new preview's sheet is in it",
+    withDb(
+      Effect.gen(function* () {
+        yield* seedChange({ status: "applied" });
+        yield* seedChange({ status: "reverted" });
+        const preview = yield* seedChange({ status: "preview", before: false });
+        const strangers = keysFor(crypto.randomUUID());
+        const bucket = createSheetsStub([
+          ...old(strangers.events, strangers.guests),
+          { key: preview.events, uploaded: FRESH },
+          { key: preview.guests, uploaded: FRESH },
+        ]);
+
+        const error = yield* Effect.flip(sheetReconcileService.reconcileOrphans(bucket, NOW));
+
+        expect(error.reason).toBe("the live sample is not an object in this bucket");
+        expect(bucket.deleted.size).toBe(0);
+      }),
+    ),
+  );
+
+  it(
+    "deletes nothing while every change is a preview",
+    withDb(
+      Effect.gen(function* () {
+        const preview = yield* seedChange({ status: "preview", before: false });
+        const orphan = keysFor(crypto.randomUUID());
+        const bucket = createSheetsStub(
+          old(preview.events, preview.guests, orphan.events, orphan.guests),
+        );
+
+        expect(yield* sheetReconcileService.reconcileOrphans(bucket, NOW)).toBe(0);
+        expect(bucket.deleted.size).toBe(0);
+      }),
+    ),
+  );
+
+  it(
+    "reaps an orphan while the preview sweep deletes the oldest row between its reads",
+    withDb(
+      Effect.gen(function* () {
+        const db = yield* DbService;
+        const preview = yield* seedChange({ status: "preview", before: false });
+        const applied = yield* seedChange({ status: "applied", before: false });
+        const orphan = keysFor(crypto.randomUUID());
+        const sheets = createSheetsStub(
+          old(
+            preview.events,
+            preview.guests,
+            applied.events,
+            applied.guests,
+            orphan.events,
+            orphan.guests,
+          ),
+        );
+        const whenPreviewsAreStale = Temporal.Now.instant().add({ hours: 24 * 30 });
+        let swept = 0;
+        const bucket: SheetsBucket = {
+          ...sheets,
+          head: async (key) => {
+            if (key !== RECONCILE_STOP_KEY)
+              swept += await Effect.runPromise(
+                maintenanceSweeps
+                  .sweepStalePreviews(whenPreviewsAreStale, { sheets })
+                  .pipe(Effect.provideService(DbService, db)),
+              );
+            return sheets.head(key);
+          },
+        };
+
+        yield* sheetReconcileService.reconcileOrphans(bucket, NOW);
+
+        expect(swept).toBe(1);
+        expect(sheets.remaining()).toEqual([applied.events, applied.guests].toSorted());
       }),
     ),
   );

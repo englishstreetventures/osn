@@ -339,7 +339,7 @@ describe("maintenanceSweeps — error channel", () => {
     );
     expect(err._tag).toBe("MaintenanceSweepError");
     expect(err.op).toBe("stale_previews");
-    expect(err.reason).toContain("boom: select");
+    expect(err.reason).toContain("boom: delete");
   });
 });
 

@@ -103,6 +103,7 @@ import {
   headRevision,
 } from "../../src/services/changes";
 import { captureBeforeImage } from "../../src/services/checkpoint";
+import { SWEEP_CHUNK_ROWS } from "../../src/services/chunked-sweep";
 import { type AccountLinkGate, claimService } from "../../src/services/claim";
 import { claimReviewService } from "../../src/services/claim-review";
 import {
@@ -5297,6 +5298,43 @@ describe("cire/api over real D1 (Miniflare)", () => {
     },
     MF_TIMEOUT_MS,
   );
+
+  it("the chunked sweeps drain more than one chunk over D1, counting each row once and reaping the deleted rows' sheets", async () => {
+    const due = SWEEP_CHUNK_ROWS + 1;
+    const now = Temporal.Instant.from("2026-07-30T04:00:00.000Z");
+    const numbers = sql.raw(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${due})`,
+    );
+    await db.run(
+      sql`${numbers} INSERT INTO sessions (id, family_id, token, expires_at, created_at) SELECT 'ses_' || i, ${FAMILY_ID}, 'token_' || i, 1, 1 FROM n`,
+    );
+    await db.run(
+      sql`${numbers} INSERT INTO imports (id, wedding_id, uploaded_at, format, events_r2_key, guests_r2_key, summary, status) SELECT 'imp_' || i, ${BOOTSTRAP_WEDDING_ID}, 1, 'csv', 'e_' || i, 'g_' || i, '{}', 'preview' FROM n`,
+    );
+    await db.run(
+      sql`INSERT INTO imports (id, wedding_id, uploaded_at, format, events_r2_key, guests_r2_key, summary, status) VALUES ('imp_kept', ${BOOTSTRAP_WEDDING_ID}, 1, 'csv', 'e_kept', 'g_kept', '{}', 'applied')`,
+    );
+    const reaped: string[] = [];
+
+    expect(await run(sessionService.sweepExpired(now))).toBe(due);
+    expect(
+      await run(
+        maintenanceSweeps.sweepStalePreviews(now, {
+          sheets: { delete: (keys) => void reaped.push(...[keys].flat()) },
+        }),
+      ),
+    ).toBe(due);
+
+    expect(await db.all<{ n: number }>(sql`SELECT count(*) AS n FROM sessions`)).toEqual([
+      { n: 0 },
+    ]);
+    expect(await db.select({ id: imports.id }).from(imports)).toEqual([{ id: "imp_kept" }]);
+    expect(reaped.toSorted()).toEqual(
+      Array.from({ length: due }, (_, i) => [`e_${i + 1}`, `g_${i + 1}`])
+        .flat()
+        .toSorted(),
+    );
+  });
 
   it(
     "sets and reads the invite's section switches over async D1",
