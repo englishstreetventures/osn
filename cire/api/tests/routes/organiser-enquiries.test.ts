@@ -28,7 +28,10 @@ import { SERVICE_CATEGORY_KEYS } from "../../src/lib/service-categories";
 import { CIRE_METRICS } from "../../src/metrics";
 import { DELETED_PROFILE } from "../../src/services/account-erasure";
 import type { BillingBinding } from "../../src/services/billing";
-import type { OsnOrganiserEmailLookup } from "../../src/services/osn-bridge";
+import type {
+  OsnOrganiserEmailLookup,
+  OsnProfileDisplayResolver,
+} from "../../src/services/osn-bridge";
 import type { Tier } from "../../src/services/tiers";
 import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { appRequest, beforeStatement, jsonBody, setTier } from "../test-helpers";
@@ -40,6 +43,7 @@ import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
+import { everyoneHasAProfile } from "../test-helpers/profiles";
 import { insertWedding } from "../test-helpers/wedding";
 
 const BOOTSTRAP_OWNER = "usr_dev_bootstrap_owner";
@@ -1387,7 +1391,11 @@ describe("POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/r
 
   const detail = async (app: ReturnType<typeof buildApp>["app"], listingId: string) => {
     const res = await reach(app, listingId);
-    const { sharing: _sharing, ...body } = (await res.json()) as Record<string, unknown>;
+    const {
+      sharing: _sharing,
+      mustWait: _mustWait,
+      ...body
+    } = (await res.json()) as Record<string, unknown>;
     return { status: res.status, body: body as unknown };
   };
 
@@ -1722,6 +1730,7 @@ describe("the directory and enquiries, on every plan", () => {
   const requests = (enquiryId: string): [string, string, string, unknown?][] => [
     ["browse", "GET", `${weddingPath}/directory`],
     ["calendar", "GET", `${weddingPath}/directory/${DV_CLAIMED}/availability`],
+    ["contact", "GET", `${weddingPath}/directory/${DV_CLAIMED}/contact`],
     ["reach", "POST", `${weddingPath}/directory/${DV_OTHER}/reach`],
     [
       "open",
@@ -1733,6 +1742,7 @@ describe("the directory and enquiries, on every plan", () => {
     ["thread", "GET", `${enquiriesPath}/${enquiryId}/messages`],
     ["reply", "POST", `${enquiriesPath}/${enquiryId}/messages`, { message: "Following up" }],
     ["move", "POST", `${enquiriesPath}/${enquiryId}/move`],
+    ["delete", "DELETE", `${enquiriesPath}/${enquiryId}`],
   ];
 
   async function answersTo(tier: Tier, profileId: string | undefined) {
@@ -1779,12 +1789,14 @@ describe("the directory and enquiries, on every plan", () => {
   const all = (answer: string) => ({
     browse: answer,
     calendar: answer,
+    contact: answer,
     reach: answer,
     open: answer,
     inbox: answer,
     thread: answer,
     reply: answer,
     move: answer,
+    delete: answer,
   });
 
   describe.each(["ivory", "gold"] as const)("%s", (tier) => {
@@ -1805,6 +1817,7 @@ describe("the directory and enquiries, on every plan", () => {
           ...all("403 read_only_role"),
           browse: "200",
           calendar: "200",
+          contact: "200",
           inbox: "200",
           thread: "200",
         },
@@ -1857,7 +1870,7 @@ describe("the directory and enquiries, on every plan", () => {
       "a helper",
       PLAN_SEATS.helper,
       { directoryLimiter: limitedToOne() },
-      ["browse", "calendar"],
+      ["browse", "calendar", "contact"],
     ],
     [
       "the enquiry reads",
@@ -1878,7 +1891,7 @@ describe("the directory and enquiries, on every plan", () => {
       "a viewer",
       PLAN_SEATS.viewer,
       { enquiryLimiter: limitedToOne() },
-      ["open", "reply", "move"],
+      ["open", "reply", "move", "delete"],
     ],
   ])(
     "on %s the role is checked before the limiter: %s gets 403 however often they ask",
@@ -2001,6 +2014,7 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
   const atMinute = (minutes: number) => setSystemTime(BEGINS + minutes * 60_000);
   const DAY = 24 * 60;
   const VIEWER = "usr_viewer_limit";
+  const CO_HOST = "usr_co_host_limit";
   const COUPLE_EMAIL = "owner@couple.test";
   afterEach(() => {
     setSystemTime();
@@ -2022,14 +2036,19 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
     });
     built.db
       .insert(weddingHosts)
-      .values({
-        id: "whost_limit_viewer",
-        weddingId: BOOTSTRAP_WEDDING_ID,
-        osnProfileId: VIEWER,
-        addedByOsnProfileId: BOOTSTRAP_OWNER,
-        role: "viewer",
-        createdAt: instantAt(0),
-      })
+      .values(
+        [
+          { osnProfileId: VIEWER, role: "viewer" as const },
+          { osnProfileId: CO_HOST, role: "editor" as const },
+        ].map(({ osnProfileId, role }) => ({
+          id: `whost_${osnProfileId}`,
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          osnProfileId,
+          addedByOsnProfileId: BOOTSTRAP_OWNER,
+          role,
+          createdAt: instantAt(0),
+        })),
+      )
       .run();
     return { ...built, billing, lookups };
   }
@@ -2179,8 +2198,407 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
     const withDetails = await send(built, { details: { guestCount: 120 } });
     expect(withDetails.status).toBe(409);
     expect(await jsonBody(withDetails)).toEqual({ error: "already_enquired" });
-    expect(everythingIn(built)).toEqual({ ...before, claims: expect.any(Array) });
+    expect(everythingIn(built)).toEqual(before);
     expect(await counterValue(CIRE_METRICS.enquiryRefused, { reason: "limit" })).toBe(counted);
+  });
+
+  const openedInAnotherTab = async (built: Built, directoryVendorId: string) => {
+    expect((await send(built, { directoryVendorId })).status).toBe(201);
+    return {
+      vendor: built.db
+        .select()
+        .from(vendors)
+        .where(eq(vendors.directoryVendorId, directoryVendorId))
+        .get()!,
+      enquiry: built.db.select().from(vendorEnquiries).get()!,
+    };
+  };
+  const refusals = async () => [
+    await counterValue(CIRE_METRICS.enquiryRefused, { reason: "limit" }),
+    await counterValue(CIRE_METRICS.enquiryRefused, { reason: "recent" }),
+  ];
+  const LIMIT_READ = /from \(select 1\)/;
+
+  it("answers with an enquiry that another tab stored after this send looked for one, and counts no refusal", async () => {
+    const { vendor, enquiry } = await openedInAnotherTab(build(), DV_UNCLAIMED);
+    const built = build();
+    beforeStatement(built.db, LIMIT_READ, () => {
+      built.db.insert(vendors).values(vendor).run();
+      built.db.insert(vendorEnquiries).values(enquiry).run();
+      record(built, DV_UNCLAIMED, instantAt(0));
+    });
+    const counted = await refusals();
+    const res = await send(built);
+    expect(res.status).toBe(201);
+    expect(await jsonBody(res)).toMatchObject({ enquiry: { id: enquiry.id }, created: false });
+    expect(built.email.recorded()).toEqual([]);
+    expect(await refusals()).toEqual(counted);
+  });
+
+  it("answers with an enquiry that another tab stored after the write was refused, and counts no refusal", async () => {
+    const { enquiry } = await openedInAnotherTab(build(), DV_UNCLAIMED);
+    const built = build();
+    for (let n = 0; n < 19; n++) record(built, `dv_sent_${n}`, instantAt(-60));
+    beforeStatement(built.db, /^insert into "vendor_enquiries"/, () => {
+      record(built, "dv_overtook", instantAt(0));
+      beforeStatement(built.db, LIMIT_READ, () => {
+        const { id: vendorId } = built.db
+          .select()
+          .from(vendors)
+          .where(eq(vendors.directoryVendorId, DV_UNCLAIMED))
+          .get()!;
+        built.db
+          .insert(vendorEnquiries)
+          .values({ ...enquiry, vendorId })
+          .run();
+      });
+    });
+    const counted = await refusals();
+    const res = await send(built);
+    expect(res.status).toBe(201);
+    expect(await jsonBody(res)).toMatchObject({ enquiry: { id: enquiry.id }, created: false });
+    expect(await refusals()).toEqual(counted);
+  });
+
+  it.each<[string, { shown?: boolean; address?: null; listingEmail?: null }]>([
+    ["the composer did not say that replies come by email", { shown: false }],
+    ["the couple has no address", { address: null }],
+    ["the listing has no address", { listingEmail: null }],
+  ])(
+    "answers with an enquiry that another tab stored while billing was asked, though %s",
+    async (_, { shown = true, address, listingEmail }) => {
+      const { vendor, enquiry } = await openedInAnotherTab(build(false), DV_CLAIMED);
+      const built = build(false);
+      if (listingEmail === null) {
+        built.db
+          .update(directoryVendors)
+          .set({ email: null })
+          .where(eq(directoryVendors.id, DV_CLAIMED))
+          .run();
+      }
+      const billing = fakeBillingBinding({
+        check: async () => {
+          if (built.db.select().from(vendorEnquiries).all().length === 0) {
+            built.db.insert(vendors).values(vendor).run();
+            built.db.insert(vendorEnquiries).values(enquiry).run();
+          }
+          return { ok: true, allowed: false, reason: "none", status: null, until: null };
+        },
+      });
+      const app = createApp(built.db, {
+        osnTestKey: auth.key,
+        enquiryZapClient: built.fakeZap.client,
+        enquiryEmailLayer: built.email.layer,
+        billingBinding: billing.binding,
+        vendorBillingEnforced: true,
+        organiserEmailLookup: async (ids) => ({
+          answered: true,
+          emails: new Map(address === null ? [] : ids.map((id) => [id, COUPLE_EMAIL])),
+        }),
+      });
+      const counted = await counterValue(CIRE_METRICS.enquiryDisclosureRefused, {});
+      const res = await send(
+        { ...built, app },
+        { directoryVendorId: DV_CLAIMED, repliesByEmailShown: shown },
+      );
+      expect(res.status).toBe(201);
+      expect(await jsonBody(res)).toMatchObject({ enquiry: { id: enquiry.id }, created: false });
+      expect(built.email.recorded()).toEqual([]);
+      expect(await counterValue(CIRE_METRICS.enquiryDisclosureRefused, {})).toBe(counted);
+    },
+  );
+
+  describe("the claim link in an email to a listing nobody owns", () => {
+    const claims = ({ db }: Built) =>
+      db.select().from(vendorClaims).where(eq(vendorClaims.directoryVendorId, DV_UNCLAIMED)).all();
+    const reachAt = ({ db }: Built, email: string | null, leadForwardEmail: string | null) =>
+      db
+        .update(directoryVendors)
+        .set({ email, leadForwardEmail })
+        .where(eq(directoryVendors.id, DV_UNCLAIMED))
+        .run();
+
+    it.each([
+      ["its own address", "unclaimed@vendor.test", null],
+      ["an address that its enquiries go to", null, "leads@vendor.test"],
+    ])("is made for a new enquiry when the listing has %s", async (_, email, leadForwardEmail) => {
+      const built = build();
+      reachAt(built, email, leadForwardEmail);
+      expect((await send(built)).status).toBe(201);
+      expect(claims(built)).toHaveLength(1);
+      expect(built.email.recorded()).toHaveLength(1);
+      expect(JSON.stringify(built.email.recorded()[0])).toContain("/claim/");
+    });
+
+    it("is not made for a listing with no address, which no email goes to", async () => {
+      const built = build();
+      reachAt(built, null, null);
+      expect((await send(built)).status).toBe(201);
+      expect(claims(built)).toEqual([]);
+      expect(built.email.recorded()).toEqual([]);
+    });
+
+    it("is not made again when the wedding has already written to the listing", async () => {
+      const built = build();
+      expect((await send(built)).status).toBe(201);
+      const first = claims(built);
+      expect(await jsonBody(await send(built))).toMatchObject({ created: false });
+      expect(claims(built)).toEqual(first);
+    });
+  });
+
+  describe("what the composer is told a new enquiry would get", () => {
+    const reach = async (
+      { app }: Built,
+      directoryVendorId: string = DV_CLAIMED,
+      body?: unknown,
+      profileId: string = BOOTSTRAP_OWNER,
+    ) => {
+      const res = await req(app, `${weddingPath}/directory/${directoryVendorId}/reach`, {
+        method: "POST",
+        profileId,
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      return {
+        status: res.status,
+        body: (await res.json()) as {
+          mustWait: unknown;
+          listing: unknown;
+          sharing: { enquired: string | null };
+        },
+      };
+    };
+
+    it("is nothing to wait for, below the limits", async () => {
+      const built = build();
+      expect((await reach(built)).body.mustWait).toBeNull();
+    });
+
+    it("is the refusal of a wedding that has opened 20 in 24 hours, until the time a send opens", async () => {
+      const built = build();
+      recordTwenty(built, -60);
+      const { body } = await reach(built);
+      expect(body.mustWait).toEqual({
+        error: "enquiry_limit",
+        limit: 20,
+        nextAt: "2027-03-02T03:00:00Z",
+      });
+      expect(body.mustWait).toEqual(
+        (await jsonBody(await send(built, { directoryVendorId: DV_CLAIMED }))) as object,
+      );
+      atMinute(DAY - 60);
+      expect((await reach(built)).body.mustWait).toBeNull();
+    });
+
+    it("is the refusal of a listing written to in the last 24 hours, and of no other", async () => {
+      const built = build();
+      record(built, DV_CLAIMED, instantAt(-90), instantAt(-30));
+      expect((await reach(built)).body.mustWait).toEqual({
+        error: "enquired_recently",
+        nextAt: "2027-03-02T03:30:00Z",
+      });
+      expect((await reach(built, DV_OTHER)).body.mustWait).toBeNull();
+    });
+
+    it("is said while an enquiry is stored too, and counts no refusal", async () => {
+      const built = build();
+      expect((await send(built, { directoryVendorId: DV_CLAIMED })).status).toBe(201);
+      const counted = await counterValue(CIRE_METRICS.enquiryRefused, { reason: "recent" });
+      const { body } = await reach(built);
+      expect(body.sharing.enquired).toBe("stands");
+      expect(body.mustWait).toEqual({
+        error: "enquired_recently",
+        nextAt: "2027-03-02T04:00:00Z",
+      });
+      expect(await counterValue(CIRE_METRICS.enquiryRefused, { reason: "recent" })).toBe(counted);
+    });
+
+    describe("asked for the thread", () => {
+      const THREAD = { for: "thread" };
+
+      async function sentByEmail(sender: string = BOOTSTRAP_OWNER) {
+        const built = build(false);
+        const sent = await send(built, { directoryVendorId: DV_CLAIMED }, sender);
+        expect(sent.status).toBe(201);
+        built.billing.calls.length = 0;
+        return built;
+      }
+
+      it("asks billing about an enquiry that could move, and says when it can", async () => {
+        const built = await sentByEmail();
+        expect((await reach(built, DV_CLAIMED, THREAD)).body).toMatchObject({
+          listing: { id: DV_CLAIMED, repliesByEmail: true, canReceive: true },
+          sharing: { enquired: "stands" },
+        });
+        expect(built.billing.calls).not.toEqual([]);
+
+        const subscribed = createApp(built.db, {
+          osnTestKey: auth.key,
+          enquiryZapClient: built.fakeZap.client,
+          enquiryEmailLayer: built.email.layer,
+          billingBinding: fakeBillingBinding(vendorProAnswer(true)).binding,
+          vendorBillingEnforced: true,
+        });
+        const { body } = await reach({ ...built, app: subscribed }, DV_CLAIMED, THREAD);
+        expect(body.sharing.enquired).toBe("can_move");
+      });
+
+      it.each<[string, Partial<typeof vendorEnquiries.$inferInsert>]>([
+        ["is a conversation already", { routing: "thread" }],
+        ["is closed", { status: "closed" }],
+        ["is being emailed", { emailedAt: null, emailDueAt: instantAt(15) }],
+      ])("asks billing nothing about an enquiry that %s", async (_, change) => {
+        const built = await sentByEmail();
+        built.db.update(vendorEnquiries).set(change).run();
+        const { status, body } = await reach(built, DV_CLAIMED, THREAD);
+        expect(status).toBe(200);
+        expect(body.sharing.enquired).toBe("stands");
+        expect(built.billing.calls).toEqual([]);
+        expect((await reach(built)).body.sharing.enquired).toBe("stands");
+        expect(built.billing.calls).not.toEqual([]);
+      });
+
+      it("offers a move while its sender sits on the wedding, and not once they have left, asking billing nothing", async () => {
+        const built = await sentByEmail(CO_HOST);
+        const app = createApp(built.db, {
+          osnTestKey: auth.key,
+          enquiryZapClient: built.fakeZap.client,
+          enquiryEmailLayer: built.email.layer,
+          billingBinding: { ...built.billing.binding, check: vendorProAnswer(true).check! },
+          vendorBillingEnforced: true,
+        });
+        const asked = { ...built, app };
+        expect((await reach(asked, DV_CLAIMED, THREAD)).body.sharing.enquired).toBe("can_move");
+        expect((await reach(asked)).body.sharing.enquired).toBe("can_move");
+
+        built.db.delete(weddingHosts).where(eq(weddingHosts.osnProfileId, CO_HOST)).run();
+        expect((await reach(asked)).body.sharing.enquired).toBe("stands");
+        built.billing.calls.length = 0;
+        const left = createApp(built.db, {
+          osnTestKey: auth.key,
+          enquiryZapClient: built.fakeZap.client,
+          enquiryEmailLayer: built.email.layer,
+          billingBinding: built.billing.binding,
+          vendorBillingEnforced: true,
+        });
+        expect(
+          (await reach({ ...built, app: left }, DV_CLAIMED, THREAD)).body.sharing.enquired,
+        ).toBe("stands");
+        expect(built.billing.calls).toEqual([]);
+      });
+
+      it("answers as the composer's when no enquiry is stored", async () => {
+        const built = build(false);
+        expect(await reach(built, DV_CLAIMED, THREAD)).toEqual(await reach(built));
+      });
+
+      it.each<[string, unknown]>([
+        ["a word it does not know", { for: "someone else" }],
+        ["a number", { for: 1 }],
+        ["a list", []],
+        ["a string", "thread"],
+      ])("answers 400, asking billing nothing, to %s", async (_, body) => {
+        const built = build(false);
+        expect((await reach(built, DV_CLAIMED, body)).status).toBe(400);
+        expect(built.billing.calls).toEqual([]);
+      });
+    });
+  });
+
+  describe("DELETE /enquiries/:id", () => {
+    const remove = (
+      { app }: Pick<Built, "app">,
+      id: string,
+      init: { profileId?: string } = { profileId: BOOTSTRAP_OWNER },
+    ) => req(app, `${enquiriesPath}/${id}`, { method: "DELETE", ...init });
+
+    async function opened(subscribed = true) {
+      const built = build(subscribed);
+      expect((await send(built, { directoryVendorId: DV_CLAIMED })).status).toBe(201);
+      return { ...built, id: built.db.select().from(vendorEnquiries).get()!.id };
+    }
+
+    it("removes the enquiry with what was sent, and keeps the vendor, its budget line and the record of the send", async () => {
+      const built = await opened();
+      const added = await req(built.app, `${enquiriesPath}/${built.id}/add-to-budget`, {
+        method: "POST",
+        profileId: BOOTSTRAP_OWNER,
+      });
+      expect(added.status).toBe(201);
+      const kept = () => ({
+        vendors: built.db.select().from(vendors).all(),
+        lines: built.db.select().from(budgetItems).all(),
+        sends: built.db.select().from(vendorEnquirySends).all(),
+        chats: [...built.fakeZap.calls],
+        emails: built.email.recorded().length,
+      });
+      const before = kept();
+      expect(before.sends).toHaveLength(1);
+
+      const res = await remove(built, built.id);
+      expect(res.status).toBe(200);
+      expect(await jsonBody(res)).toEqual({ ok: true });
+      expect(built.db.select().from(vendorEnquiries).all()).toEqual([]);
+      expect(kept()).toEqual(before);
+    });
+
+    it("lets the couple write again only when the listing may be written to again", async () => {
+      const built = await opened();
+      expect((await remove(built, built.id)).status).toBe(200);
+      const soon = await send(built, { directoryVendorId: DV_CLAIMED });
+      expect([soon.status, await jsonBody(soon)]).toEqual([
+        409,
+        { error: "enquired_recently", nextAt: "2027-03-02T04:00:00Z" },
+      ]);
+      atMinute(DAY);
+      const later = await send(built, { directoryVendorId: DV_CLAIMED });
+      expect(later.status).toBe(201);
+      expect(await jsonBody(later)).toMatchObject({ created: true });
+    });
+
+    it("answers 404 the second time, and for one that never was or belongs to another wedding, removing nothing", async () => {
+      const built = await opened();
+      expect((await remove(built, "enq_never")).status).toBe(404);
+      expect((await remove(built, built.id)).status).toBe(200);
+      const again = await remove(built, built.id);
+      expect([again.status, await jsonBody(again)]).toEqual([404, { error: "enquiry_not_found" }]);
+
+      const other = await opened();
+      other.db.update(vendorEnquiries).set({ weddingId: OTHER_WEDDING_ID }).run();
+      expect((await remove(other, other.id)).status).toBe(404);
+      expect(other.db.select().from(vendorEnquiries).all()).toHaveLength(1);
+    });
+
+    it.each([
+      ["someone who can only view the wedding", { profileId: VIEWER }, 403, "read_only_role"],
+      ["a stranger", { profileId: OTHER_OWNER }, 403, "forbidden"],
+      ["no token", {}, 401, "unauthorised"],
+    ] as const)("refuses %s, removing nothing", async (_, init, status, error) => {
+      const built = await opened();
+      const res = await remove(built, built.id, init);
+      expect([res.status, await jsonBody(res)]).toEqual([status, { error }]);
+      expect(built.db.select().from(vendorEnquiries).all()).toHaveLength(1);
+    });
+
+    it("spends the same per-user budget as a send", async () => {
+      const built = await opened();
+      const app = createApp(built.db, {
+        osnTestKey: auth.key,
+        enquiryLimiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
+      });
+      expect((await remove({ app }, "enq_never")).status).toBe(404);
+      expect((await remove({ app }, built.id)).status).toBe(429);
+      expect(built.db.select().from(vendorEnquiries).all()).toHaveLength(1);
+    });
+
+    it("answers 500 when it cannot be removed", async () => {
+      const built = await opened();
+      built.db.run(
+        `CREATE TRIGGER kept BEFORE DELETE ON vendor_enquiries BEGIN SELECT RAISE(ABORT, 'kept'); END`,
+      );
+      const res = await remove(built, built.id);
+      expect([res.status, await jsonBody(res)]).toEqual([500, { error: "Internal error" }]);
+    });
   });
 
   it("answers 404 for a listing that is not live, and 400 for a body it cannot read, at the limit too", async () => {
@@ -2234,19 +2652,33 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
       init: RequestInit & { profileId?: string } = { profileId: BOOTSTRAP_OWNER },
     ) => req(app, `${enquiriesPath}/${id}/move`, { method: "POST", ...init });
 
-    async function emailed(subscribed: boolean, limiter?: ReturnType<typeof createRateLimiter>) {
+    const FLIP = /^update "vendor_enquiries" set "routing"/;
+
+    async function emailed(
+      subscribed: boolean | null,
+      {
+        limiter,
+        sender = BOOTSTRAP_OWNER,
+        profiles = everyoneHasAProfile,
+      }: {
+        limiter?: ReturnType<typeof createRateLimiter>;
+        sender?: string;
+        profiles?: OsnProfileDisplayResolver;
+      } = {},
+    ) {
       const built = build(false);
-      expect((await send(built, { directoryVendorId: DV_CLAIMED })).status).toBe(201);
+      expect((await send(built, { directoryVendorId: DV_CLAIMED }, sender)).status).toBe(201);
       const [row] = built.db.select().from(vendorEnquiries).all();
       expect(row!.routing).toBe("email");
       expect(row!.emailedAt?.toString()).toBe(instantAt(0).toString());
-      const later = fakeBillingBinding(vendorProAnswer(subscribed));
+      const later = fakeBillingBinding(subscribed === null ? {} : vendorProAnswer(subscribed));
       const app = createApp(built.db, {
         osnTestKey: auth.key,
         enquiryZapClient: built.fakeZap.client,
         enquiryEmailLayer: built.email.layer,
         billingBinding: later.binding,
         vendorBillingEnforced: true,
+        resolveOsnProfileDisplays: profiles,
         enquiryLimiter: limiter ?? createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
       });
       return { ...built, app, billing: later, id: row!.id, row: row! };
@@ -2259,10 +2691,12 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
       atMinute(5);
       const res = await move(built.app, built.id);
       expect(res.status).toBe(201);
-      expect(await jsonBody(res)).toMatchObject({
+      const body = await jsonBody(res);
+      expect(body).toMatchObject({
         enquiry: { id: built.id, routing: "thread", emailed: true, status: "open" },
-        created: false,
       });
+      expect(Object.keys(body as object).toSorted()).toEqual(["enquiry", "outcome"]);
+      expect((body as { outcome: string }).outcome).toBe("moved");
       expect(built.fakeZap.posted.map((message) => message.body)).toEqual([
         "Are you free on our date?",
       ]);
@@ -2271,11 +2705,148 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
       expect(built.db.select().from(vendorEnquiries).all()).toHaveLength(1);
     });
 
-    it("answers as a second send does", async () => {
+    it("answers moved for an enquiry that is a conversation already, asking billing nothing", async () => {
       const built = await emailed(true);
       const moved = await jsonBody(await move(built.app, built.id));
+      built.billing.calls.length = 0;
+      const again = await move(built.app, built.id);
+      expect([again.status, await jsonBody(again)]).toEqual([201, moved]);
+      expect(built.billing.calls).toEqual([]);
+      expect(built.fakeZap.posted).toHaveLength(1);
+    });
+
+    it("answers the enquiry as a second send does", async () => {
+      const built = await emailed(true);
+      const moved = (await jsonBody(await move(built.app, built.id))) as Record<string, never>;
       const sent = await jsonBody(await send(built, { directoryVendorId: DV_CLAIMED }));
-      expect(moved).toEqual(sent);
+      expect(sent).toEqual({ enquiry: moved.enquiry!, created: false });
+    });
+
+    it("moves a co-host's enquiry, opening its chat in their name", async () => {
+      const built = await emailed(true, { sender: CO_HOST });
+      const res = await move(built.app, built.id);
+      expect(res.status).toBe(201);
+      expect(await jsonBody(res)).toMatchObject({
+        enquiry: { id: built.id, routing: "thread", createdBy: CO_HOST },
+        outcome: "moved",
+      });
+      expect(built.fakeZap.provisions).toHaveLength(1);
+      expect(JSON.stringify(built.fakeZap.provisions[0])).toContain(CO_HOST);
+      expect(JSON.stringify(built.fakeZap.provisions[0])).not.toContain(BOOTSTRAP_OWNER);
+      expect(built.fakeZap.posted.map((message) => message.senderProfileId)).toEqual([CO_HOST]);
+    });
+
+    it("answers sender_left, changing nothing and asking nobody, once the co-host who sent it has left the wedding", async () => {
+      const profiles: string[][] = [];
+      const built = await emailed(true, {
+        sender: CO_HOST,
+        profiles: async (ids) => {
+          profiles.push([...ids]);
+          return everyoneHasAProfile(ids);
+        },
+      });
+      built.db.delete(weddingHosts).where(eq(weddingHosts.osnProfileId, CO_HOST)).run();
+      const before = everythingIn(built);
+      const res = await move(built.app, built.id);
+      expect(res.status).toBe(201);
+      expect(await jsonBody(res)).toMatchObject({
+        enquiry: { id: built.id, routing: "email", createdBy: CO_HOST },
+        outcome: "sender_left",
+      });
+      expect(everythingIn(built)).toEqual(before);
+      expect(profiles).toEqual([]);
+
+      const again = await send(built, { directoryVendorId: DV_CLAIMED });
+      expect([again.status, await jsonBody(again)]).toMatchObject([
+        201,
+        { enquiry: { id: built.id, routing: "email" }, created: false },
+      ]);
+      expect(built.fakeZap.calls).toEqual([]);
+    });
+
+    it("opens no chat for a co-host who leaves while billing is being asked", async () => {
+      const built = await emailed(true, { sender: CO_HOST });
+      beforeStatement(built.db, FLIP, () => {
+        built.db.delete(weddingHosts).where(eq(weddingHosts.osnProfileId, CO_HOST)).run();
+      });
+      const res = await move(built.app, built.id);
+      expect([res.status, await jsonBody(res)]).toMatchObject([201, { outcome: "sender_left" }]);
+      expect(built.db.select().from(vendorEnquiries).all()).toEqual([built.row]);
+      expect(built.fakeZap.calls).toEqual([]);
+    });
+
+    describe("when the first email did not reach the vendor", () => {
+      async function notTaken(reason: "rate_limited" | "api_unreachable") {
+        const built = build(false);
+        built.db.run(
+          `UPDATE weddings SET display_name = 'Ada and Grace' WHERE id = '${BOOTSTRAP_WEDDING_ID}'`,
+        );
+        const appWith = (subscribed: boolean, layer: AppOptions["enquiryEmailLayer"]) => {
+          const billing = fakeBillingBinding(vendorProAnswer(subscribed));
+          const app = createApp(built.db, {
+            osnTestKey: auth.key,
+            enquiryZapClient: built.fakeZap.client,
+            enquiryEmailLayer: layer!,
+            billingBinding: billing.binding,
+            vendorBillingEnforced: true,
+            organiserEmailLookup: async (ids) => ({
+              answered: true,
+              emails: new Map(ids.map((id) => [id, COUPLE_EMAIL])),
+            }),
+          });
+          return { app, billing };
+        };
+        const failing = Layer.succeed(EmailService, {
+          send: () => Effect.fail(new EmailError({ reason })),
+        });
+        const first = { ...built, app: appWith(false, failing).app };
+        expect((await send(first, { directoryVendorId: DV_CLAIMED })).status).toBe(201);
+        const row = built.db.select().from(vendorEnquiries).get()!;
+        expect(row).toMatchObject({ routing: "email", emailedAt: null });
+        return { ...built, ...appWith(true, built.email.layer), id: row.id };
+      }
+      const outcomeOf = async (built: Pick<Built, "app"> & { id: string }) => {
+        const res = await move(built.app, built.id);
+        const body = (await res.json()) as { outcome?: string; error?: string };
+        return [res.status, body.outcome ?? body.error];
+      };
+      const delivered = (built: Built) => ({
+        chats: built.fakeZap.provisions.map((chat) => chat.title),
+        emails: built.email
+          .recorded()
+          .map((sent) => [sent.to, JSON.stringify(sent).includes("Ada and Grace")]),
+        recorded: built.db.select().from(vendorEnquirySends).get()?.emailAt?.toString(),
+      });
+
+      it("a refused one moves an hour later, with one email that names the wedding", async () => {
+        const built = await notTaken("rate_limited");
+        atMinute(60);
+        expect(await outcomeOf(built)).toEqual([201, "moved"]);
+        expect(delivered(built)).toEqual({
+          chats: ["Ada and Grace"],
+          emails: [["claimed@vendor.test", true]],
+          recorded: instantAt(60).toString(),
+        });
+      });
+
+      it("one that nobody answered for moves 24 hours after it went, and not before, when billing is not asked", async () => {
+        const built = await notTaken("api_unreachable");
+        setSystemTime(BEGINS + DAY * 60_000 - 1_000);
+        expect(await outcomeOf(built)).toEqual([503, "move_undecided"]);
+        expect(built.billing.calls).toEqual([]);
+        expect(delivered(built)).toEqual({
+          chats: [],
+          emails: [],
+          recorded: instantAt(0).toString(),
+        });
+        atMinute(DAY);
+        expect(await outcomeOf(built)).toEqual([201, "moved"]);
+        expect(delivered(built)).toEqual({
+          chats: ["Ada and Grace"],
+          emails: [["claimed@vendor.test", true]],
+          recorded: instantAt(DAY).toString(),
+        });
+      });
     });
 
     it("takes no message: what a body holds goes nowhere", async () => {
@@ -2291,18 +2862,96 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
       expect(built.db.select().from(vendorEnquiries).all()).toHaveLength(1);
     });
 
-    it("changes nothing for an enquiry whose vendor does not subscribe", async () => {
+    it("answers by_email, changing nothing, for an enquiry whose vendor does not subscribe", async () => {
       const built = await emailed(false);
       atMinute(5);
       const res = await move(built.app, built.id);
       expect(res.status).toBe(201);
       expect(await jsonBody(res)).toMatchObject({
         enquiry: { id: built.id, routing: "email" },
-        created: false,
+        outcome: "by_email",
       });
       expect(built.db.select().from(vendorEnquiries).all()).toEqual([built.row]);
       expect(built.fakeZap.calls).toEqual([]);
       expect(built.email.recorded()).toHaveLength(1);
+    });
+
+    it("answers by_email with the stored enquiry, asking nobody, once its listing has been deleted", async () => {
+      const built = await emailed(true);
+      built.db.delete(directoryVendors).where(eq(directoryVendors.id, DV_CLAIMED)).run();
+      const before = everythingIn(built);
+      expect(before.enquiries).toHaveLength(1);
+      const res = await move(built.app, built.id);
+      expect(res.status).toBe(201);
+      expect(await jsonBody(res)).toMatchObject({
+        enquiry: { id: built.id, routing: "email", directoryVendorId: DV_CLAIMED },
+        outcome: "by_email",
+      });
+      expect(everythingIn(built)).toEqual(before);
+    });
+
+    it("answers by_email for a closed enquiry, asking nobody", async () => {
+      const built = await emailed(true);
+      built.db.update(vendorEnquiries).set({ status: "closed" }).run();
+      const res = await move(built.app, built.id);
+      expect([res.status, await jsonBody(res)]).toMatchObject([201, { outcome: "by_email" }]);
+      expect(built.billing.calls).toEqual([]);
+    });
+
+    describe("answers 503 move_undecided, changing nothing", () => {
+      const undecided = async (built: Awaited<ReturnType<typeof emailed>>) => {
+        const before = everythingIn(built);
+        const res = await move(built.app, built.id);
+        expect([res.status, await jsonBody(res)]).toEqual([503, { error: "move_undecided" }]);
+        expect({ ...everythingIn(built), billing: before.billing }).toEqual(before);
+      };
+
+      it("while billing does not answer", async () => {
+        const built = await emailed(null);
+        await undecided(built);
+        expect(built.billing.calls).not.toEqual([]);
+      });
+
+      it.each<[string, OsnProfileDisplayResolver]>([
+        [
+          "does not answer",
+          async () => {
+            throw new Error("osn-api is away");
+          },
+        ],
+        ["names no profile for the co-host who sent it", async () => new Map()],
+      ])("while osn-api %s", async (_, profiles) => {
+        await undecided(await emailed(true, { sender: CO_HOST, profiles }));
+      });
+
+      const HELD = { emailedAt: null, emailDueAt: instantAt(15) };
+
+      it("while the daily run holds the enquiry, asking billing nothing", async () => {
+        const built = await emailed(true);
+        built.db.update(vendorEnquiries).set(HELD).run();
+        await undecided(built);
+        expect(built.billing.calls).toEqual([]);
+      });
+
+      it("when the daily run takes the enquiry while billing is being asked", async () => {
+        const built = await emailed(true);
+        beforeStatement(built.db, FLIP, () => {
+          built.db.update(vendorEnquiries).set(HELD).run();
+        });
+        const res = await move(built.app, built.id);
+        expect([res.status, await jsonBody(res)]).toEqual([503, { error: "move_undecided" }]);
+        expect(built.fakeZap.calls).toEqual([]);
+      });
+    });
+
+    it("answers 404, opening no chat, when the enquiry is deleted while billing is being asked", async () => {
+      const built = await emailed(true);
+      beforeStatement(built.db, FLIP, () => {
+        built.db.delete(vendorEnquiries).run();
+      });
+      const res = await move(built.app, built.id);
+      expect([res.status, await jsonBody(res)]).toEqual([404, { error: "enquiry_not_found" }]);
+      expect(built.fakeZap.calls).toEqual([]);
     });
 
     it.each<[string, (built: Awaited<ReturnType<typeof emailed>>) => string]>([
@@ -2343,7 +2992,9 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
     });
 
     it("spends the same per-user budget as a send", async () => {
-      const built = await emailed(true, createRateLimiter({ maxRequests: 1, windowMs: 60_000 }));
+      const built = await emailed(true, {
+        limiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
+      });
       expect((await send(built, { directoryVendorId: DV_CLAIMED })).status).toBe(201);
       expect((await move(built.app, built.id)).status).toBe(429);
     });

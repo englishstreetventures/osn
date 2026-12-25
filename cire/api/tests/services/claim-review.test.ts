@@ -12,7 +12,7 @@ import { epochSecondsToInstant } from "@cire/db/instant";
 import type { SendEmailInput } from "@shared/email";
 import { Temporal } from "@shared/temporal";
 import { and, eq, sql } from "drizzle-orm";
-import { Effect, Fiber } from "effect";
+import { Clock, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 
 import { DbService } from "../../src/db";
@@ -25,6 +25,8 @@ import {
   type ClaimReviewSweepOptions,
   owedEmailsQuery,
   type PendingClaimsSummary,
+  perRunCap,
+  waitingEnquiriesQuery,
 } from "../../src/services/claim-review";
 import type { EmailOutcome } from "../../src/services/enquiries";
 import type {
@@ -368,6 +370,130 @@ describe("claimReviewService.sweep", () => {
     });
     expect(logs).toContain("WARN");
     expect(logs).not.toContain(COUPLE);
+  });
+
+  const leaveSeat = (db: TestDb, id: string) =>
+    db
+      .delete(weddingHosts)
+      .where(
+        and(
+          eq(weddingHosts.weddingId, enquiry(db, id).weddingId),
+          eq(weddingHosts.osnProfileId, COUPLE),
+        ),
+      )
+      .run();
+  const sitAgain = (db: TestDb, id: string) =>
+    db
+      .insert(weddingHosts)
+      .values({
+        id: `whost_again_${id}`,
+        weddingId: enquiry(db, id).weddingId,
+        osnProfileId: COUPLE,
+        addedByOsnProfileId: COUPLE,
+        role: "editor",
+        createdAt: Temporal.Now.instant(),
+      })
+      .run();
+
+  it("delivers a waiting enquiry only for a sender who still sits on the wedding, and lets the others wait", async () => {
+    const db = db0();
+    listing(db, "dv_seats", VENDOR, null);
+    const [left, here] = buffer(db, "dv_seats", 2);
+    leaveSeat(db, left!);
+    const updatedAt = Temporal.Now.instant().subtract({ hours: 3 });
+    db.update(vendorEnquiries).set({ updatedAt }).where(eq(vendorEnquiries.id, left!)).run();
+    const before = enquiry(db, left!);
+    const asked: string[][] = [];
+    const zap = fakeZap();
+    const daily = (limit: number) =>
+      sweepWith(db, zap.client, {
+        limit,
+        resolveDisplays: async (ids) => {
+          asked.push([...ids]);
+          return everyoneHasAProfile(ids);
+        },
+      });
+
+    let first: Awaited<ReturnType<typeof daily>> | undefined;
+    const logs = await captureLogs(async () => {
+      first = await daily(1);
+    });
+    expect(first!.handedOff).toBe(0);
+    expect(asked).toEqual([]);
+    expect(zap.provisions).toEqual([]);
+    expect(logs).toContain("WARN");
+    expect(logs).not.toContain(COUPLE);
+    expect(enquiry(db, left!)).toEqual({ ...before, updatedAt: expect.anything() });
+    expect(enquiry(db, left!).updatedAt.epochMilliseconds).toBeGreaterThan(
+      updatedAt.epochMilliseconds,
+    );
+
+    expect((await daily(10)).handedOff).toBe(1);
+    expect(zap.sent).toEqual(["body dv_seats 1"]);
+    expect(enquiry(db, here!).zapChatId).toBe("chat_1");
+
+    sitAgain(db, left!);
+    expect((await daily(10)).handedOff).toBe(1);
+    expect(zap.sent).toEqual(["body dv_seats 1", "body dv_seats 0"]);
+  });
+
+  it("opens no chat for a sender who leaves the wedding between the run's read and its claim", async () => {
+    const db = db0();
+    listing(db, "dv_seats", VENDOR, null);
+    const [id] = buffer(db, "dv_seats", 1);
+    beforeStatement(db, /^update "vendor_enquiries" set "handoff_until"/, () => {
+      leaveSeat(db, id!);
+    });
+    const before = enquiry(db, id!);
+    const zap = fakeZapChats();
+    expect((await sweep(db, zap.client)).handedOff).toBe(0);
+    expect(zap.calls).toEqual([]);
+    expect(enquiry(db, id!)).toEqual(before);
+  });
+
+  it("delivers 10 enquiries a run when nothing else is set, and counts what is left", async () => {
+    const db = db0();
+    listing(db, "dv_busy", VENDOR, null);
+    buffer(db, "dv_busy", 13);
+    const zap = fakeZap();
+    const daily = async () => {
+      let handedOff = 0;
+      const logs = await captureLogs(async () => {
+        ({ handedOff } = await sweep(db, zap.client));
+      });
+      return { handedOff, capped: capLines(logs) };
+    };
+    const first = await daily();
+    expect(first.handedOff).toBe(10);
+    expect(first.capped).toHaveLength(1);
+    expect(first.capped[0]).toMatch(/handOffsLeft\D+3\b/);
+    expect(first.capped[0]).toMatch(/emailsLeft\D+0\b/);
+    expect(await daily()).toEqual({ handedOff: 3, capped: [] });
+  });
+
+  const capLines = (logs: string) =>
+    logs.split("\n").filter((line) => line.includes("hit a per-run cap"));
+
+  it("says nothing of a cap that the last waiting enquiry filled", async () => {
+    const db = db0();
+    listing(db, "dv_busy", VENDOR, null);
+    buffer(db, "dv_busy", 2);
+    const logs = await captureLogs(async () => {
+      expect((await sweep(db, fakeZap().client, 2)).handedOff).toBe(2);
+    });
+    expect(capLines(logs)).toEqual([]);
+  });
+
+  it("delivers what it read when what is left cannot be counted", async () => {
+    const db = db0();
+    listing(db, "dv_busy", VENDOR, null);
+    buffer(db, "dv_busy", 3);
+    const broken = failStatements(db, (text) => /^select count\(\*\).*'thread'/.test(text));
+    const zap = fakeZap();
+    await captureLogs(async () => {
+      expect((await sweep(db, zap.client, 2)).handedOff).toBe(2);
+    });
+    expect(broken.failed()).toBe(1);
   });
 
   it("does not email the operator when no claim waits", async () => {
@@ -1132,6 +1258,80 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(mail.asked).toEqual([[COUPLE]]);
     expect(mail.sent).toEqual([withoutAddress("dv_free")]);
     expect(enquiry(db, id!)).toMatchObject({ emailDueAt: null, emailCarriesAddress: false });
+  });
+
+  it("turns a thread into an email for a sender who has left the wedding too", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const [id] = buffer(db, "dv_free", 1);
+    db.delete(weddingHosts)
+      .where(eq(weddingHosts.weddingId, enquiry(db, id!).weddingId))
+      .run();
+    const mail = delivery();
+    await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: mail.emailOnly });
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0]).not.toHaveProperty("replyTo");
+    expect(mail.asked).toEqual([]);
+  });
+
+  it("sends 5 owed emails a run when nothing else is set, as many as it is told to, and counts what is left", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    for (const id of buffer(db, "dv_free", 9)) owe(db, id, hourAgo());
+    const mail = delivery();
+    const daily = (options: ClaimReviewSweepOptions = {}) =>
+      captureLogs(async () => {
+        await sweepWith(db, fakeZap().client, { emailOnly: mail.emailOnly, ...options });
+      });
+    const logs = await daily();
+    expect(mail.sent).toHaveLength(5);
+    const line = logs.split("\n").find((text) => text.includes("hit a per-run cap"));
+    expect(line).toMatch(/handOffsLeft\D+0\b/);
+    expect(line).toMatch(/emailsLeft\D+4\b/);
+    await daily({ owedEmailLimit: 1 });
+    expect(mail.sent).toHaveLength(6);
+    await daily({ owedEmailLimit: 20 });
+    expect(mail.sent).toHaveLength(9);
+  });
+
+  it("starts each email at least the pause after the one before, and times it from its start", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    for (const id of buffer(db, "dv_free", 3)) owe(db, id, hourAgo());
+    const starts: number[] = [];
+    const swept = Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(
+        claimReviewService.sweep(null, {
+          emailPauseMs: 4_000,
+          emailOnly: {
+            lookup: async () => ({ answered: true, emails: new Map() }),
+            sendEmail: () =>
+              Effect.gen(function* () {
+                starts.push(yield* Clock.currentTimeMillis);
+                yield* Effect.sleep("3 seconds");
+                return "taken" as const;
+              }),
+          },
+        }),
+      );
+      for (let second = 0; second < 15; second += 1) {
+        yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 0)));
+        yield* TestClock.adjust("1 second");
+      }
+      return yield* Fiber.join(fiber);
+    });
+    await Effect.runPromise(
+      swept.pipe(Effect.provideService(DbService, db), Effect.provide(TestClock.layer())),
+    );
+    expect(starts).toHaveLength(3);
+    expect(starts.map((at) => at - starts[0]!)).toEqual([0, 4_000, 8_000]);
+    expect(
+      db
+        .select()
+        .from(vendorEnquiries)
+        .all()
+        .filter((row) => row.emailedAt === null),
+    ).toEqual([]);
   });
 
   it("sends no owed email for a closed enquiry or a soft-deleted wedding", async () => {
@@ -2228,7 +2428,7 @@ describe("claimReviewService.sweep: one email to a listing in 24 hours", () => {
     const { db } = waiting(-40, null);
     const recorded = recordStatements(db);
     await sweep(db, null);
-    const read = recorded.find((r) => /^select .*'thread'/.test(r.sql));
+    const read = recorded.find((r) => /^select "vendor_enquiries".*'thread'/.test(r.sql));
     const plan = (
       db.$client
         .query(`EXPLAIN QUERY PLAN ${read!.sql}`)
@@ -2245,5 +2445,54 @@ describe("claimReviewService.sweep: one email to a listing in 24 hours", () => {
     );
     expect(plan).not.toMatch(/SCAN vendor_enquir(y_send|ie)s\b(?! USING INDEX)/);
     expect(plan).not.toMatch(/TEMP B-TREE/);
+  });
+});
+
+describe("claimReviewService.sweep: what its reads cost", () => {
+  const planOf = (db: TestDb, { sql: text, params }: { sql: string; params: unknown[] }) =>
+    (
+      db.$client.query(`EXPLAIN QUERY PLAN ${text}`).all(...(params as never[])) as Array<{
+        detail: string;
+      }>
+    )
+      .map((row) => row.detail)
+      .join("\n");
+
+  it("looks for a listing's last email only once the listing is known to have an owner", () => {
+    const db = db0();
+    const { sql: text } = waitingEnquiriesQuery(db, Temporal.Now.instant(), 10).toSQL();
+    expect(text).toMatch(
+      /"vendor_enquiry_sends"\."directory_vendor_id" = "directory_vendors"\."id"/,
+    );
+  });
+
+  it("counts the claims that wait for an operator from their index", async () => {
+    const db = db0();
+    const recorded = recordStatements(db);
+    await sweep(db, null);
+    const read = recorded.find((r) =>
+      r.sql.includes('min("directory_vendors"."review_requested_at")'),
+    );
+    expect(planOf(db, read!)).toMatch(
+      /SEARCH directory_vendors USING (COVERING )?INDEX directory_vendors_review_org_uniq/,
+    );
+  });
+});
+
+describe("perRunCap", () => {
+  it.each<[string | undefined, number | "invalid"]>([
+    [undefined, 10],
+    ["", 10],
+    ["  ", 10],
+    ["1", 1],
+    ["20", 20],
+    ["100", 100],
+    ["0", "invalid"],
+    ["101", "invalid"],
+    ["-1", "invalid"],
+    ["1.5", "invalid"],
+    ["ten", "invalid"],
+  ])("reads %p as %p", (raw, cap) => {
+    expect(perRunCap(raw, 10)).toBe(cap);
   });
 });

@@ -288,9 +288,9 @@ describe("vendor directory browse route", () => {
     const statements = recordStatements(db);
     const res = await req(app, `${base}?offset=999999`, VIEWER);
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { listings: unknown[]; total: number };
+    const body = (await res.json()) as { listings: unknown[]; total: number | null };
     expect(body.listings).toHaveLength(0);
-    expect(body.total).toBeGreaterThan(0);
+    expect(body.total).toBeNull();
     expect(browseOffset(statements)).toBe(10_000);
   });
 
@@ -318,11 +318,13 @@ describe("vendor directory browse route", () => {
     }
   });
 
-  it("GET /directory, a calendar and an add spend one per-user budget", async () => {
-    const app = buildApp({ limit: 2 });
+  it("GET /directory, a calendar, a contact and an add spend one per-user budget", async () => {
+    const app = buildApp({ limit: 3 });
     expect((await req(app, base, OWNER)).status).toBe(200);
     expect((await req(app, `${base}/dv_venue_1/availability`, OWNER)).status).toBe(200);
+    expect((await req(app, `${base}/dv_venue_1/contact`, OWNER)).status).toBe(200);
     expect((await req(app, base, OWNER)).status).toBe(429);
+    expect((await req(app, `${base}/dv_venue_1/contact`, OWNER)).status).toBe(429);
     expect((await req(app, `${base}/dv_venue_1/availability`, OWNER)).status).toBe(429);
     expect((await postAdd(app, "dv_venue_1", { category: "venue" }, OWNER)).status).toBe(429);
     expect((await req(app, base, EDITOR)).status).toBe(200);
@@ -422,6 +424,53 @@ async function postAdd(
     },
   );
 }
+
+describe("GET /directory/:directoryVendorId/contact", () => {
+  const contact = (app: ReturnType<typeof buildWriteApp>, id: string, profileId?: string) =>
+    req(app, `${base}/${id}/contact`, profileId);
+
+  it.each(["ivory", "gold", "crimson"] as const)(
+    "answers the listing's address and phone number on %s, to a viewer too",
+    async (tier) => {
+      const app = buildWriteApp({ tier });
+      for (const profileId of [OWNER, EDITOR, VIEWER]) {
+        const res = await contact(app, LA, profileId);
+        expect([res.status, await jsonBody(res)]).toEqual([
+          200,
+          { contact: { email: "hello@apricothall.test", phone: "+61400000001" } },
+        ]);
+      }
+    },
+  );
+
+  it("answers null for what the listing does not give", async () => {
+    const { app, db } = buildWriteFixture();
+    db.update(directoryVendors)
+      .set({ email: null, phone: null })
+      .where(eq(directoryVendors.id, LA))
+      .run();
+    expect(await jsonBody(await contact(app, LA, OWNER))).toEqual({
+      contact: { email: null, phone: null },
+    });
+  });
+
+  it.each([LD, "dv_missing"])("answers 404 listing_not_found for %s", async (id) => {
+    const res = await contact(buildWriteApp(), id, OWNER);
+    expect([res.status, await jsonBody(res)]).toEqual([404, { error: "listing_not_found" }]);
+  });
+
+  it("refuses a caller with no token, and one with no seat on the wedding", async () => {
+    expect((await contact(buildWriteApp(), LA)).status).toBe(401);
+    expect((await contact(buildWriteApp(), LA, STRANGER)).status).toBe(403);
+  });
+
+  it("answers 500 when the listing cannot be read", async () => {
+    const { app, db } = buildWriteFixture();
+    db.run("ALTER TABLE directory_vendors RENAME TO directory_vendors_gone");
+    const res = await contact(app, LA, OWNER);
+    expect([res.status, await jsonBody(res)]).toEqual([500, { error: "Internal error" }]);
+  });
+});
 
 describe("vendor directory write routes (add-from-directory)", () => {
   it("editor adds a live listing to the CRM, snapshotting contact + chosen category", async () => {

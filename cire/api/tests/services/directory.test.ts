@@ -22,7 +22,7 @@ import {
   OrgAlreadyHasListing,
 } from "../../src/services/directory";
 import { VendorNotInWedding } from "../../src/services/vendors";
-import { beforeStatement, refusal, recordStatements } from "../test-helpers";
+import { beforeStatement, failStatements, refusal, recordStatements } from "../test-helpers";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER_WEDDING = "wed_other";
@@ -1535,12 +1535,53 @@ describe("directoryService.browse + getLiveListingById", () => {
     ).toEqual(["LB"]);
   });
 
-  it("paginates with a stable order and reports total", async () => {
-    const page1 = await run(svc.browse("W1", { limit: 1, offset: 0 }));
-    const page2 = await run(svc.browse("W1", { limit: 1, offset: 1 }));
-    expect(page1.total).toBe(2);
-    expect(page2.total).toBe(2);
-    expect(page1.listings[0]!.id).not.toBe(page2.listings[0]!.id);
+  it("paginates with a stable order, and counts the listings for the first page alone", async () => {
+    const db = makeDb();
+    const page = async (offset: number) => {
+      const statements = recordStatements(db);
+      const answer = await Effect.runPromise(
+        svc.browse("W1", { limit: 1, offset }).pipe(Effect.provideService(DbService, db)),
+      );
+      return {
+        total: answer.total,
+        ids: answer.listings.map((listing) => listing.id),
+        counts: statements.filter(({ sql }) => /count\(/i.test(sql)).length,
+      };
+    };
+    expect(await page(0)).toEqual({ total: 2, ids: ["LA"], counts: 1 });
+    expect(await page(1)).toEqual({ total: null, ids: ["LB"], counts: 0 });
+    expect(await page(2)).toEqual({ total: null, ids: [], counts: 0 });
+  });
+
+  it.each([
+    [0, 0],
+    [24, null],
+  ])(
+    "answers an empty page at offset %d, total %p, when it cannot be read",
+    async (offset, total) => {
+      const db = makeDb();
+      failStatements(db, (text) => text.includes('from "directory_vendors"'));
+      expect(
+        await Effect.runPromise(
+          svc.browse("W1", { limit: 24, offset }).pipe(Effect.provideService(DbService, db)),
+        ),
+      ).toEqual({ listings: [], total });
+    },
+  );
+
+  it("puts no address and no phone number on a page", async () => {
+    const { listings } = await run(svc.browse("W1", { limit: 24, offset: 0 }));
+    expect(listings).toHaveLength(2);
+    for (const listing of listings) {
+      expect(Object.keys(listing)).not.toContain("email");
+      expect(Object.keys(listing)).not.toContain("phone");
+    }
+  });
+
+  it("getLiveContact answers a live listing's address and phone number, and nothing for a draft or a missing one", async () => {
+    expect(await run(svc.getLiveContact("LA"))).toEqual({ email: "hello@acorn.com", phone: null });
+    expect(await run(svc.getLiveContact("LD"))).toBeNull();
+    expect(await run(svc.getLiveContact("nope"))).toBeNull();
   });
 
   it("sets inWedding true only for listings already in THIS wedding's CRM", async () => {

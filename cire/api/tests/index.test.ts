@@ -1597,6 +1597,40 @@ describe("D1 session routing at the entry points", () => {
     30_000,
   );
 
+  it.each<[string, Record<string, unknown>, [number, number], number]>([
+    ["its defaults with neither set", {}, [10, 5], 0],
+    [
+      "what production sets",
+      { ENQUIRY_HANDOFFS_PER_RUN: "20", ENQUIRY_OWED_EMAILS_PER_RUN: "10" },
+      [20, 10],
+      0,
+    ],
+    [
+      "its defaults, with a warning each, for figures it cannot use",
+      { ENQUIRY_HANDOFFS_PER_RUN: "many", ENQUIRY_OWED_EMAILS_PER_RUN: "0" },
+      [10, 5],
+      2,
+    ],
+  ])(
+    "caps the daily run's hand-offs and owed emails at %s, five emails a second",
+    async (_, vars, caps, warnings) => {
+      const swept = spyOn(claimReviewService, "sweep");
+      try {
+        const logs = await captureLogs(async () => {
+          await runCron(vars);
+        });
+        const options = swept.mock.calls[0]?.[1];
+        expect([options?.limit, options?.owedEmailLimit]).toEqual(caps);
+        expect(options?.emailPauseMs).toBe(200);
+        expect(
+          logs.split("\n").filter((line) => /WARN.*_PER_RUN|_PER_RUN.*WARN/.test(line)),
+        ).toHaveLength(warnings);
+      } finally {
+        swept.mockRestore();
+      }
+    },
+  );
+
   it("hands neither R2 reconciler to the cron while CIRE_R2_RECONCILE_DISABLED is set, and says so", async () => {
     let listed = 0;
     const bucket = {

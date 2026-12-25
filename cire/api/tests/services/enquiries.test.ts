@@ -7,6 +7,7 @@ import {
   vendorEnquiries,
   vendorEnquirySends,
   vendors,
+  weddingHosts,
   weddings,
 } from "@cire/db";
 import type { SendEmailInput } from "@shared/email";
@@ -70,6 +71,16 @@ function db0(): TestDb {
   const db = createDb(":memory:");
   seedDb(db);
   const now = Temporal.Now.instant();
+  db.insert(weddingHosts)
+    .values({
+      id: "whost_organiser",
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnProfileId: ORGANISER_PROFILE_ID,
+      addedByOsnProfileId: ORGANISER_PROFILE_ID,
+      role: "editor",
+      createdAt: now,
+    })
+    .run();
   db.insert(directoryVendors)
     .values({
       id: CLAIMED_VENDOR_ID,
@@ -2195,9 +2206,9 @@ describe("enquiryService.open: an email enquiry opened again", () => {
       expect(Exit.isSuccess(exit) && exit.value.routing).toBe("email");
       expect(enquiryRows(db)).toEqual(before);
       expect(billing.calls).toEqual([]);
-      expect(svc.secondSend({ ...before[0]!, emailAt: null }, listing, "subscribed")).toBe(
-        "stands",
-      );
+      expect(
+        svc.secondSend({ ...before[0]!, emailAt: null, senderSeated: true }, listing, "subscribed"),
+      ).toBe("stands");
     },
   );
 

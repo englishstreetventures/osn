@@ -106,7 +106,7 @@ import {
 import { captureBeforeImage } from "../../src/services/checkpoint";
 import { SWEEP_CHUNK_ROWS } from "../../src/services/chunked-sweep";
 import { type AccountLinkGate, claimService } from "../../src/services/claim";
-import { claimReviewService } from "../../src/services/claim-review";
+import { claimReviewService, waitingEnquiriesQuery } from "../../src/services/claim-review";
 import {
   holdWedding,
   placeWeddingHolds,
@@ -7279,6 +7279,14 @@ describe("cire/api over real D1 (Miniflare)", () => {
           createdAt: now,
           updatedAt: now,
         });
+        await db.insert(weddingHosts).values({
+          id: `whost_${weddingId}`,
+          weddingId,
+          osnProfileId: "usr_test",
+          addedByOsnProfileId: "usr_test",
+          role: "owner",
+          createdAt: now,
+        });
       }
       await db.insert(vendors).values({
         id: `ven_${id}`,
@@ -7536,6 +7544,33 @@ describe("cire/api over real D1 (Miniflare)", () => {
       db.select().from(vendorEnquirySends).where(eq(vendorEnquirySends.weddingId, weddingId));
 
     const takeRecordsAgain = () => d1.prepare("DROP TRIGGER IF EXISTS record_refused").run();
+    it("reads two rows, never the record of the send, for an enquiry that waits on a listing nobody owns", async () => {
+      const rowsRead = async () => {
+        const read = waitingEnquiriesQuery(db, Temporal.Now.instant(), 10).toSQL();
+        const { meta } = await d1
+          .prepare(read.sql)
+          .bind(...read.params)
+          .all();
+        return meta.rows_read;
+      };
+      const before = await rowsRead();
+      await listed("dv_nobody", null);
+      const waiting = 20;
+      for (let n = 0; n < waiting; n++) {
+        await enquiry(`enq_nobody_${n}`, "dv_nobody", `wed_nobody_${n}`, n);
+        await db.insert(vendorEnquirySends).values({
+          weddingId: `wed_nobody_${n}`,
+          directoryVendorId: "dv_nobody",
+          openedAt: Temporal.Now.instant(),
+        });
+      }
+      await db
+        .update(vendorEnquiries)
+        .set({ pendingBody: "Are you free on our date?" })
+        .where(eq(vendorEnquiries.directoryVendorId, "dv_nobody"));
+      expect((await rowsRead()) - before).toBe(2 * waiting);
+    });
+
     const refuseRecordsOf = async (directoryVendorId: string) => {
       await takeRecordsAgain();
       await d1
