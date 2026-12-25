@@ -1,5 +1,52 @@
 # @cire/host
 
+## 0.93.2
+
+### Patch Changes
+
+- Updated dependencies [5adb35c]
+  - @cire/ui@0.14.4
+
+## 0.93.1
+
+### Patch Changes
+
+- Updated dependencies [17bd64c]
+  - @cire/ui@0.14.3
+
+## 0.93.0
+
+### Minor Changes
+
+- 5735858: Guests gets an Answers page: how many guests chose each dish, who must choose again and who has not chosen, then every other question's answers, one event at a time. An editor opens a waiting guest's reply in place, and an owner downloads the answers, the catering list and the meal totals from one menu.
+
+### Patch Changes
+
+- Updated dependencies [5735858]
+  - @cire/ui@0.14.2
+
+## 0.92.5
+
+### Patch Changes
+
+- 8809077: A starter task no longer gets a due date that has already passed when the couple choose their wedding month, add a first event or move the wedding. It is left with no date, and gets one if the wedding later moves far enough away. A task that was already overdue keeps its date until the wedding moves. Adding tasks from the starter checklist first checks that the wedding has not moved since the dialog opened, and shows the new dates to check when it has. A task somebody else removed in the meantime is not added back, and the keyboard stays on Add throughout.
+
+## 0.92.4
+
+### Patch Changes
+
+- 8c0e817: An image upload in the invite builder updates the page from the upload's answer, and reloads the invite when that answer is not a customisation.
+
+  While a picture uploads, its picker, crop and remove buttons wait, and a line says it is saving. When changes are saved at the same time, the builder reads the invite again after they have all answered, and the page can be edited and saved while it reads. If that read fails, the next change reads the invite again.
+
+  The lines that say a picture is being saved or looked for, in the invite builder and on the gift list, are status regions that stay in place while they are silent.
+
+## 0.92.3
+
+### Patch Changes
+
+- 326933b: The closing section's preview holds its box while the image loads. The crop editor's heading reads "Frame the image" and names the dialog. Its text says how to move, resize and zoom, and what the invite does with the frame: the hero keeps its middle in view, with more around it or its edges trimmed on other screens, and a shared link's preview can show the whole photo; the story and event images show the frame and may trim its top or bottom; the closing image shows all of it. It also says that anyone who opens the image itself still sees all of it. The editor shows the image whole and centred when it opens, in a short window too, and again when a phone turns or a window changes size, with the box over the same part of the image. Save stores only the part of the box that is on the image, and asks the host to move the box when none of it is.
+
 ## 0.92.2
 
 ### Patch Changes

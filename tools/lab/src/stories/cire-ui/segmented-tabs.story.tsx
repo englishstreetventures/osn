@@ -87,6 +87,7 @@ function Working<V extends string>(props: {
   label: string;
   semantics: "tabs" | "radio" | "current";
   iconOnly?: boolean;
+  dense?: boolean;
   scroll?: boolean;
   refuse?: V;
 }) {
@@ -102,6 +103,7 @@ function Working<V extends string>(props: {
         label={props.label}
         semantics={props.semantics}
         iconOnly={props.iconOnly}
+        dense={props.dense}
         tipAttribute="data-tip"
         scroll={props.scroll}
         tabId={(v) => `lab-${props.label}-${v}`}
@@ -183,6 +185,32 @@ export const Icons: Story<ThemeArgs> = {
       </Panels>
     );
   },
+};
+
+/** Five views as icons, with less room at each side: the Guests page on a phone. */
+export const DenseIcons: Story<ThemeArgs> = {
+  args: { cireTheme: "both" },
+  controls: themeControl,
+  render: (args) => (
+    <Panels theme={args.cireTheme}>
+      {() => (
+        <Working
+          items={[
+            { value: "households", label: "Households", icon: Rows },
+            { value: "edit", label: "Edit", icon: Pencil },
+            { value: "rsvps", label: "RSVPs", icon: Check },
+            { value: "questions", label: "Questions", icon: EyeOff },
+            { value: "answers", label: "Answers", icon: Sheet },
+          ]}
+          initial="answers"
+          label="Views (dense icons)"
+          semantics="tabs"
+          iconOnly
+          dense
+        />
+      )}
+    </Panels>
+  ),
 };
 
 /** The edit modes: a radiogroup. Spreadsheet import is refused here, as an unsaved draft refuses it. */

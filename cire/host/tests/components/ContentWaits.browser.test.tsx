@@ -20,6 +20,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
   redirectToLogin: () => {},
 }));
 
+import AnswerReply from "../../src/components/AnswerReply";
 import BudgetVendor from "../../src/components/BudgetVendor";
 import ChangeHistory from "../../src/components/ChangeHistory";
 import ChecklistTask from "../../src/components/ChecklistTask";
@@ -34,6 +35,7 @@ import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { __resetEventsCache, ensureEvents } from "../../src/lib/events-store";
 import { __resetGuestsCache, ensureGuestsLoaded } from "../../src/lib/guests-store";
 import { __resetHostsCache, type HostSeat } from "../../src/lib/hosts-store";
+import { createReplyEditor, type ReplyEditor } from "../../src/lib/reply-editor";
 import { ensureReplies } from "../../src/lib/rsvps-store";
 import { ensureSettings } from "../../src/lib/settings-store";
 import { __resetTasksCache, type TaskRow } from "../../src/lib/tasks-store";
@@ -208,6 +210,42 @@ interface Wait {
   said: string;
   open: () => Promise<unknown>;
   land: () => Promise<unknown>;
+}
+
+const nothing = () => {};
+const replyEditor = () =>
+  createReplyEditor({
+    weddingId: W,
+    authFetch,
+    opened: {
+      eventId: "e_1",
+      eventName: "The day",
+      guestId: "g_1",
+      firstName: "Ada",
+      lastName: "Alpha",
+      familyName: "Alpha",
+      plusOne: false,
+      reply: null,
+    },
+    onSignedOut: nothing,
+    onGone: nothing,
+    onRenamed: nothing,
+    onLost: nothing,
+    onUnheard: nothing,
+  });
+
+function Reply(props: { editor: ReplyEditor }) {
+  return (
+    <AnswerReply
+      editor={props.editor}
+      name="Ada Alpha"
+      compact={false}
+      othersComing={false}
+      focus
+      onSave={nothing}
+      onCancel={nothing}
+    />
+  );
 }
 
 const WAITS: readonly Wait[] = [
@@ -397,6 +435,30 @@ const WAITS: readonly Wait[] = [
     land: async () => {
       answer({ "/hosts": { hosts: [seat("me"), seat("sam")] } });
       await screen.findByText(/They go to @sam/);
+    },
+  },
+  {
+    name: "answer-reply",
+    said: "Loading this reply…",
+    open: async () => {
+      const editor = replyEditor();
+      show(() => <Reply editor={editor} />);
+    },
+    land: async () => {
+      answer({
+        "/guests/g_1/rsvps/e_1": {
+          name: "Ada Alpha",
+          plusOne: false,
+          reply: null,
+          canAsk: true,
+          questions: [],
+          answers: [],
+          hidden: [],
+          removedBy: { declined: [], maybe: [] },
+          basis: "basis-1",
+        },
+      });
+      await screen.findByRole("combobox", { name: "Status" });
     },
   },
 ];

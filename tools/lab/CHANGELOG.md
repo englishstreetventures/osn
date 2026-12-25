@@ -1,5 +1,28 @@
 # @tools/lab
 
+## 0.4.52
+
+### Patch Changes
+
+- 5adb35c: The `cire/ui/Button` stories gain `Locked`: every variant locked beside unlocked, each labelled.
+- Updated dependencies [5adb35c]
+  - @cire/ui@0.14.4
+
+## 0.4.51
+
+### Patch Changes
+
+- Updated dependencies [17bd64c]
+  - @cire/ui@0.14.3
+
+## 0.4.50
+
+### Patch Changes
+
+- 5735858: `SegmentedTabs` takes `dense`, which narrows each choice so that five icons fit where four did.
+- Updated dependencies [5735858]
+  - @cire/ui@0.14.2
+
 ## 0.4.49
 
 ### Patch Changes

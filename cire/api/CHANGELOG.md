@@ -1,5 +1,23 @@
 # @cire/api
 
+## 0.94.6
+
+### Patch Changes
+
+- e6fa56d: The daily sweeps of guest sessions, organiser sessions, vendor claims, stale import previews, RSVP changes and the realtime subscribe budget delete 500 rows a statement, with a cap a night for each tier and a warning when a sweep reaches it. The error line of a scheduled job that fails names the job. A D1 bind error names the types bound and no value, and an answer from D1 that is not JSON is left out of its error.
+
+## 0.94.5
+
+### Patch Changes
+
+- 8809077: A starter task no longer gets a due date that has already passed when the couple choose their wedding month, add a first event or move the wedding. It is left with no date, and gets one if the wedding later moves far enough away. A task that was already overdue keeps its date until the wedding moves. Adding tasks from the starter checklist first checks that the wedding has not moved since the dialog opened, and shows the new dates to check when it has. A task somebody else removed in the meantime is not added back, and the keyboard stays on Add throughout.
+
+## 0.94.4
+
+### Patch Changes
+
+- 8c0e817: A crop save writes the crop and `updatedAt` only. An invite image upload answers the whole customisation, as the other invite writes do.
+
 ## 0.94.3
 
 ### Patch Changes

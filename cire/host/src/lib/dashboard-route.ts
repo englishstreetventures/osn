@@ -51,7 +51,7 @@ export const MODULE_SUBS = {
   budget: ["index"],
   vendors: ["index", "browse", "enquiries"],
   registry: ["list", "gifts", "settings"],
-  guests: ["list", "edit", "rsvps", "questions"],
+  guests: ["list", "edit", "rsvps", "questions", "answers"],
   seating: ["list", "floor"],
   invite: INVITE_VIEWS,
   settings: ["wedding", "hosts", "export"],
@@ -80,8 +80,8 @@ export type DashboardRoute =
       weddingId: string;
       module: Module;
       sub: string;
-      /** The event the RSVPs or the Questions page shows. Read and written only
-       *  on those two; absent, the page shows its first event. */
+      /** The event the RSVPs, Questions or Answers page shows. Read and written
+       *  only on those three; absent, the page shows its first event. */
       pageEvent?: string;
     }
   | { view: "security"; weddingId: null; module: Module; sub: string }
@@ -98,10 +98,12 @@ export type DashboardRoute =
       code?: string;
     };
 
-/** Whether a module and sub are the RSVPs or the Questions page, the two whose
- *  address names an event. */
+const EVENT_PAGES: ReadonlySet<string> = new Set(["rsvps", "questions", "answers"]);
+
+/** Whether a module and sub are the RSVPs, Questions or Answers page, the three
+ *  whose address names an event. */
 export function isEventPage(module: Module, sub: string): boolean {
-  return module === "guests" && (sub === "rsvps" || sub === "questions");
+  return module === "guests" && EVENT_PAGES.has(sub);
 }
 
 export const LIST_ROUTE: DashboardRoute = {

@@ -284,6 +284,7 @@ export function SectionSample(props: {
                 src={previewVariantSrc(url())!}
                 alt="Closing section artwork"
                 class="mx-auto block max-h-24 w-full shrink-0 object-cover"
+                style={{ "aspect-ratio": `auto ${LEGACY_CROP_ASPECT}` }}
               />
             }
           >

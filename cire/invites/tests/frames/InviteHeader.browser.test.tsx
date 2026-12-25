@@ -107,21 +107,6 @@ function animationsOf(glyph: SVGSVGElement) {
 
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
-async function mountToScroll(InviteHeader: Header, [width, height]: Viewport) {
-  const resized =
-    innerWidth === width && innerHeight === height
-      ? Promise.resolve()
-      : new Promise<void>((resolve) =>
-          window.addEventListener("resize", () => resolve(), { once: true }),
-        );
-  await page.viewport(width, height);
-  await resized;
-  const mounted = await mount(InviteHeader, invite());
-  await nextFrame();
-  await nextFrame();
-  return mounted;
-}
-
 function scrollPageTo(top: number) {
   window.scrollTo({ top, behavior: "instant" });
 }
@@ -136,6 +121,8 @@ afterEach(async () => {
   await vi.waitFor(() => {
     if (window.scrollY !== 0) throw new Error(`page still scrolled to ${window.scrollY}`);
   });
+  await nextFrame();
+  await nextFrame();
   await emulate({ reducedMotion: "no-preference" });
   await page.viewport(...DEFAULT);
 });
@@ -181,7 +168,8 @@ describe.each(PACKS)("%s hero scroll cue", (pack, InviteHeader, align) => {
     });
 
     it("fades out on the first scroll and does not come back at the top", async () => {
-      const { cue, glyph } = await mountToScroll(InviteHeader, size);
+      await page.viewport(...size);
+      const { cue, glyph } = await mount(InviteHeader, invite());
       animationsOf(glyph).entry!.finish();
 
       scrollPageTo(200);
@@ -267,7 +255,8 @@ describe.each(PACKS)("%s hero scroll cue", (pack, InviteHeader, align) => {
 
   it("stays, still, when the guest asks for less motion — and still hides on scroll", async () => {
     await emulate({ reducedMotion: "reduce" });
-    const { cue, glyph } = await mountToScroll(InviteHeader, PHONE);
+    await page.viewport(...PHONE);
+    const { cue, glyph } = await mount(InviteHeader, invite());
 
     await vi.waitFor(() => expect(getComputedStyle(glyph).opacity).toBe("1"));
     expect(glyph.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })).toBe(true);

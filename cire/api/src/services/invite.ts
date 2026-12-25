@@ -799,9 +799,8 @@ export const inviteService = {
 
   /**
    * Set which frame pack the wedding's invite renders as. The id has already
-   * passed catalog + entitlement checks at the route boundary. Bumps
-   * `updatedAt` only — NEVER `imagesUpdatedAt` — a frame switch changes no
-   * stored image bytes, so the guest image transform caches stay warm.
+   * passed catalog + entitlement checks at the route boundary. Writes this
+   * column and `updatedAt` only: a frame switch changes no stored image bytes.
    * Answers with the customisation as written.
    */
   setFrame(
@@ -832,9 +831,8 @@ export const inviteService = {
   /**
    * Set which envelope the wedding's guests open first, or none (`null`). The
    * id has already passed the catalog and entitlement checks at the route
-   * boundary. Writes this column and `updatedAt` only — NEVER
-   * `imagesUpdatedAt`: an envelope changes no stored image bytes. Answers with
-   * the customisation as written.
+   * boundary. Writes this column and `updatedAt` only: an envelope changes no
+   * stored image bytes. Answers with the customisation as written.
    */
   setEnvelope(
     weddingId: string,
@@ -865,10 +863,8 @@ export const inviteService = {
    * Set the visibility switches the body names; a section the body leaves out
    * keeps its stored switch (a first write gives it the column default, on).
    * The content of a switched-off section is never touched, so switching it
-   * back on restores it as it was. Bumps `updatedAt` only — NEVER
-   * `imagesUpdatedAt`: a switch changes no stored image bytes, and bumping the
-   * image version would make every guest re-fetch images that have not changed.
-   * Answers with the customisation as written.
+   * back on restores it as it was. Bumps `updatedAt` only: a switch changes no
+   * stored image bytes. Answers with the customisation as written.
    */
   setVisibility(
     weddingId: string,
@@ -904,8 +900,7 @@ export const inviteService = {
 
   /**
    * Store an uploaded image for a slot and point the row at it, deleting the
-   * superseded object best-effort. Returns the slot's new link for the organiser
-   * portal (`organiserImagePath`).
+   * superseded object best-effort. Answers with the customisation as written.
    */
   setImage(
     weddingId: string,
@@ -913,7 +908,7 @@ export const inviteService = {
     slot: InviteImageSlot,
     bytes: ArrayBuffer,
     contentType: string,
-  ): Effect.Effect<string, AssetR2Error, DbService | AssetsR2Service> {
+  ): Effect.Effect<InviteCustomisation, AssetR2Error, DbService | AssetsR2Service> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const keyColumn = SLOT_COLUMNS[slot].key;
@@ -932,7 +927,7 @@ export const inviteService = {
       const write = cropResetsFor(slot);
       write[keyColumn] = newKey;
 
-      yield* dbQuery(() =>
+      const rows = yield* dbQuery(() =>
         db
           .insert(weddingInviteCustomisations)
           .values({ weddingId, ...write, updatedAt: now, imagesUpdatedAt: now })
@@ -940,7 +935,8 @@ export const inviteService = {
             target: weddingInviteCustomisations.weddingId,
             set: { ...write, updatedAt: now, imagesUpdatedAt: now },
           })
-          .run(),
+          .returning()
+          .all(),
       );
 
       if (existing?.key) {
@@ -953,7 +949,7 @@ export const inviteService = {
 
       yield* Effect.logInfo("invite image uploaded", { weddingId });
       yield* Effect.sync(() => metricInviteAssetUploaded("ok", bytes.byteLength));
-      return organiserImagePath({ id: weddingId, slug }, slot, now.epochMilliseconds.toString());
+      return fromWritten(slug, rows);
     }).pipe(
       Effect.tapError(() => Effect.sync(() => metricInviteAssetUploaded("error"))),
       Effect.withSpan("cire.invite.setImage"),
@@ -1013,9 +1009,9 @@ export const inviteService = {
    * Save (or clear, with `crop: null`) the crop rectangle for a wedding-level
    * image slot. The rectangle has already passed the bounds validation at the
    * route boundary (`ImageCropBody`), so by the time it reaches here it is safe
-   * to JSON-encode and persist. Bumping `updatedAt` is what makes the new crop
-   * surface on the guest invite's next no-store read (and freshens the image
-   * URL's `?v=` cache-buster, harmless under the CSS-render path).
+   * to JSON-encode and persist. Writes the crop column and `updatedAt` only. A
+   * crop is applied in CSS and changes no stored image bytes, so the image's
+   * `?v=` and transform cache key stay the same.
    *
    * `screen` picks which rectangle a hero save targets (migration 0046):
    * `desktop` (the default — every pre-0046 caller) writes `heroImageCrop`,
@@ -1041,10 +1037,10 @@ export const inviteService = {
       const rows = yield* dbQuery(() =>
         db
           .insert(weddingInviteCustomisations)
-          .values({ weddingId, ...write, updatedAt: now, imagesUpdatedAt: now })
+          .values({ weddingId, ...write, updatedAt: now })
           .onConflictDoUpdate({
             target: weddingInviteCustomisations.weddingId,
-            set: { ...write, updatedAt: now, imagesUpdatedAt: now },
+            set: { ...write, updatedAt: now },
           })
           .returning()
           .all(),

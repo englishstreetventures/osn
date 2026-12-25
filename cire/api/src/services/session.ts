@@ -8,6 +8,7 @@ import { Effect, Data } from "effect";
 import { bound, commitBatchResults, DbService, dbQuery } from "../db";
 import { weddingIsLive } from "../db/live-wedding";
 import { metricSessionCreated, metricSessionSwept } from "../metrics";
+import { oneChunk, SWEEP_CHUNKS_PER_RUN, sweepInChunks } from "./chunked-sweep";
 
 export class SessionInvalid extends Data.TaggedError("SessionInvalid")<{
   reason: "missing" | "expired";
@@ -327,21 +328,31 @@ export const sessionService = {
    * deleted on the read path (`validate` only *reports* expiry); without this
    * the table grows unbounded. Run from the Worker's `scheduled`
    * cron handler. Boundary is inclusive so a row expiring exactly at `now` is
-   * swept. Returns the number of rows deleted.
+   * swept. Deletes in chunks, at most `maxChunks` a run
+   * ({@link sweepInChunks}). Returns the number of rows deleted.
    */
   sweepExpired(
     now: Temporal.Instant = Temporal.Now.instant(),
+    maxChunks: number = SWEEP_CHUNKS_PER_RUN,
   ): Effect.Effect<number, SessionWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const result = yield* Effect.tryPromise({
-        try: () => Promise.resolve(db.delete(sessions).where(lte(sessions.expiresAt, now)).run()),
+      const expired = lte(sessions.expiresAt, now);
+      const deleteChunk = Effect.tryPromise({
+        try: () =>
+          Promise.resolve(
+            db
+              .delete(sessions)
+              .where(oneChunk(db, sessions, expired))
+              .run(),
+          ),
         catch: (e) => new SessionWriteError({ op: "sweep", reason: String(e) }),
       }).pipe(
+        Effect.map(rowsChanged),
+        Effect.tap((gone) => Effect.sync(() => metricSessionSwept("ok", gone))),
         Effect.tapError((err) => Effect.logError("session sweep failed", { reason: err.reason })),
       );
-      const deleted = rowsChanged(result);
-      yield* Effect.sync(() => metricSessionSwept("ok", deleted));
+      const deleted = yield* sweepInChunks("guest_sessions", maxChunks, deleteChunk);
       yield* Effect.logInfo("session sweep complete", { deleted });
       return deleted;
     }).pipe(

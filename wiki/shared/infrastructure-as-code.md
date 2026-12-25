@@ -507,7 +507,7 @@ Rehearse it on the dev account before production's store holds secrets (englishs
 `apiWorkerProps()`, and so `apiWorker()`, throws `ProductionObservabilityError` for a production stage whose input:
 
 - sets `redactQueryString: false`, for any Worker;
-- turns native traces on, for any Worker but the guest site's (`GUEST_WORKER`, cire-invites). Production request paths carry ids and slugs, which no setting redacts; the owner accepted the wedding slug in the guest Worker's traced paths;
+- turns native traces on, for any Worker but the guest site's (`GUEST_WORKER`, cire-invites). Production request paths carry ids and slugs, which no setting redacts; the owner accepted the wedding slug in the guest Worker's traced paths. The runtime's own database spans carry D1's error text as it stands;
 - turns invocation logs on for cire-api or cire-invites (`WEDDING_PATH_WORKERS`), whose request paths name weddings and couples.
 
 These are the rules `scripts/check-trace-redaction.ts` holds the committed Wrangler configs to, in the `script-tests` job of `ci.yml` (`checkApiWorker`, `checkGuestWorker`); each stack's parity test holds its production declaration to those configs. The cire stack gives cire-invites one observability value on every tier, `GUEST_OBSERVABILITY` in `cire/infra/src/declaration.ts`: every request traced, query strings redacted, invocation logs off. PO1 in `cire/infra/tests/parity.test.ts` holds it equal to the block `cire/invites/wrangler.jsonc` deploys to production and checks `apiWorkerProps()` accepts it there. Workers Issues (`issues: true`) is not in that file; P3 checks it against live.

@@ -199,7 +199,7 @@ describe("InviteBuilder envelope picker, refusals", () => {
     await waitFor(() => expect(seal.textContent).toContain("Locked"));
     expect(seal.getAttribute("aria-disabled")).toBe("true");
     expect(seal.getAttribute("aria-checked")).toBe("false");
-    expect(none.getAttribute("aria-disabled")).toBeNull();
+    await waitFor(() => expect(none.getAttribute("aria-disabled")).toBeNull());
     expect(toastError).toHaveBeenCalledWith("Could not update the envelope");
 
     fireEvent.click(seal);

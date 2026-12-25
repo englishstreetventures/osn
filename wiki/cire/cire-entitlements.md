@@ -423,6 +423,9 @@ On every surface:
 - **Guests → Questions** is not a locked module: below Gold it opens, shows the
   questions read only and offers an owner the upgrade
   ([[cire-rsvp-questions#The page that writes them]]).
+- **The Guests Answers page** is not a locked module either: below Gold it still shows
+  and downloads what guests answered, with the same offer to an owner, and
+  offers no "Edit reply" ([[cire-rsvp-questions#The page that shows them]]).
 - **Overview** shows no card for a locked module, nor one for vendors where
   the vendor list is locked, and makes no read for them:
   `/tasks`, `/budget` and `/vendors` answer 402 below their tier, and a refused

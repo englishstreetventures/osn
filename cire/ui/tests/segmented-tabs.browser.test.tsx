@@ -374,4 +374,65 @@ describe("a strip that scrolls", () => {
     expect(scroller.getBoundingClientRect().width).toBeLessThanOrEqual(98);
     expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
   });
+
+  it("draws five dense icons in the room four take, and in less in a narrow container", () => {
+    const Dot = () => <svg class="size-3.5 shrink-0" />;
+    const strip = (label: string, count: number, dense: boolean) => (
+      <SegmentedTabs
+        items={FIVE.slice(0, count).map(({ value, label: word }) => ({
+          value,
+          label: word,
+          icon: Dot,
+        }))}
+        value="hero"
+        onChange={() => {}}
+        label={label}
+        semantics="tabs"
+        iconOnly
+        dense={dense}
+      />
+    );
+    render(() => (
+      <Ramp ramp="dark">
+        {strip("Four", 4, false)}
+        {strip("Five", 5, true)}
+        <div class="@container" style={{ width: "240px" }}>
+          {strip("Narrow", 5, true)}
+        </div>
+      </Ramp>
+    ));
+    const width = (name: string) =>
+      screen.getByRole("tablist", { name }).getBoundingClientRect().width;
+    expect(width("Five")).toBeLessThanOrEqual(width("Four"));
+    expect(width("Narrow")).toBeLessThan(width("Five"));
+  });
+
+  it("shows the start of a choice wider than its strip", async () => {
+    render(() => <Strip scroll width="80px" initial="story" />);
+    await settle();
+    const tab = screen.getByRole("tab", { name: "Our story" });
+    const start = () => {
+      const strip = tab.closest("[role=tablist]")!.parentElement!.getBoundingClientRect();
+      const box = tab.getBoundingClientRect();
+      expect(box.width).toBeGreaterThan(strip.width - 8);
+      return Math.round(box.left - strip.left);
+    };
+    expect(start()).toBe(4);
+  });
+
+  it("shows the start of a too-wide choice the arrows reach", async () => {
+    render(() => <Strip scroll width="80px" initial="hero" />);
+    await settle();
+    const tab = screen.getByRole("tab", { name: "Our story" });
+    const start = () =>
+      Math.round(
+        tab.getBoundingClientRect().left -
+          tab.closest("[role=tablist]")!.parentElement!.getBoundingClientRect().left,
+      );
+    expect(start()).not.toBe(4);
+    screen.getByRole("tab", { name: "Hero" }).focus({ preventScroll: true });
+    await userEvent.keyboard("{ArrowRight}");
+    await settle();
+    expect(start()).toBe(4);
+  });
 });

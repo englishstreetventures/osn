@@ -668,10 +668,10 @@ jobs:
           path: .turbo/cire-api
           key: ${{ runner.os }}-turbo-cire-api-${{ github.sha }}
 
-  # `@cire/invites`' unit tests: its `test` script's `unit`, `unit-node` and
-  # `ssr` Vitest projects. On a runner of their own, Vitest's workers get every
-  # core, so the RsvpPanel tests stay well inside the 5000 ms default they ran
-  # past in Build & Test. Its `browser` project runs in the `browser` job's
+  # `@cire/invites`' unit tests: its `test` script's `unit*` and `ssr` Vitest
+  # projects. On a runner of their own, Vitest's workers get every core, so the
+  # RsvpPanel tests stay well inside the 5000 ms default they ran past in
+  # Build & Test. Its `browser` project runs in the `browser` job's
   # `cire-invites` leg. No workspace package it depends on has a build step,
   # so, like the job above, it needs no Build.
   cire-invites-tests:
@@ -1537,7 +1537,7 @@ jobs:
     if: github.event_name == 'pull_request' && needs.changes.outputs.docs-only != 'true'
     runs-on: ubuntu-latest
     # Room for the setup and two whole runs of the flows at their limit.
-    timeout-minutes: 45
+    timeout-minutes: 52
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -1545,14 +1545,14 @@ jobs:
 
       - uses: ./.github/actions/e2e-setup
 
-      # One run takes 10 to 12 minutes (58 pull-request runs to 2026-12-16);
-      # each is cut at fifteen. scripts/e2e-with-retry.sh says why
+      # One run takes 11 to 15 minutes (21 pull-request runs, 2026-12-25), and
+      # longer on a slow runner; each is cut at eighteen. e2e-with-retry.sh says why
       # the retry is the whole run and never one flow, and moves the failed
       # run's artifacts to e2e-artifacts-attempt-1/ before the next run clears
       # e2e-artifacts/.
       - name: E2E flows, and the whole run once more if it fails
-        timeout-minutes: 32
-        run: bash scripts/e2e-with-retry.sh 2 900 bun run test:e2e
+        timeout-minutes: 38
+        run: bash scripts/e2e-with-retry.sh 2 1080 bun run test:e2e
 
       # The failed first run's traces, screenshots, results.json and server
       # logs, when the suite ran a second time. Nothing to upload otherwise.

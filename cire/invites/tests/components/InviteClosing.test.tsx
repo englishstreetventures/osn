@@ -14,6 +14,7 @@ import {
   bandMaxWidth,
   InviteClosing,
 } from "../../src/components/InviteClosing";
+import { readAspectRatio, readBackgroundSize } from "../test-support/crop-styles";
 
 const API = "https://api.test";
 const IMG = "/api/invite/anita-ben/image/footer?v=7";
@@ -206,7 +207,9 @@ describe("InviteClosing", () => {
       expect(img.className).toContain("h-auto");
       expect(img.className).toContain("max-h-[85dvh]");
       expect(img.className).toContain("object-cover");
-      expect(img.style.getPropertyValue("aspect-ratio")).toBe(`auto ${16 / 9}`);
+      const shape = readAspectRatio(img.style.getPropertyValue("aspect-ratio"));
+      expect(shape.auto).toBe(true);
+      expect(shape.ratio).toBeCloseTo(16 / 9, 4);
     });
 
     it("publishes the crop the organiser framed — exact region, exact shape", () => {
@@ -223,8 +226,14 @@ describe("InviteClosing", () => {
       const layer = wideCropLayer(section) as HTMLElement;
       expect(layer).toBeTruthy();
       expect(layer.style.getPropertyValue("background-image")).toContain(`${API}${IMG}`);
-      expect(layer.style.getPropertyValue("background-size")).toBe("200%");
-      expect(layer.style.getPropertyValue("aspect-ratio")).toBe("2 / 1");
+      expect(readBackgroundSize(layer.style.getPropertyValue("background-size"))).toEqual({
+        width: 200,
+        height: "auto",
+      });
+      expect(readAspectRatio(layer.style.getPropertyValue("aspect-ratio"))).toEqual({
+        auto: false,
+        ratio: 2,
+      });
       expect(layer.className).toContain("w-full");
       expect(layer.style.getPropertyValue("max-height")).toBe("");
     });
@@ -241,8 +250,14 @@ describe("InviteClosing", () => {
 
       const narrow = section.querySelector("[aria-hidden='true'].md\\:hidden") as HTMLElement;
       expect(narrow).toBeTruthy();
-      expect(narrow.style.getPropertyValue("background-size")).toBe("200%");
-      expect(narrow.style.getPropertyValue("aspect-ratio")).toBe("2 / 1");
+      expect(readBackgroundSize(narrow.style.getPropertyValue("background-size"))).toEqual({
+        width: 200,
+        height: "auto",
+      });
+      expect(readAspectRatio(narrow.style.getPropertyValue("aspect-ratio"))).toEqual({
+        auto: false,
+        ratio: 2,
+      });
 
       const wide = wideCropLayer(section) as HTMLElement;
       expect(wide.style.getPropertyValue("background-image")).toContain("variant=hero");
@@ -290,7 +305,9 @@ describe("InviteClosing", () => {
 
       expect(section.querySelector("[aria-hidden='true']")).toBeNull();
       expect(img).toBeTruthy();
-      expect(img.style.getPropertyValue("aspect-ratio")).toBe(`auto ${16 / 9}`);
+      const shape = readAspectRatio(img.style.getPropertyValue("aspect-ratio"));
+      expect(shape.auto).toBe(true);
+      expect(shape.ratio).toBeCloseTo(16 / 9, 4);
     });
 
     it("falls back to the editor's 16:9 frame for a legacy crop with no dims", () => {
@@ -298,7 +315,9 @@ describe("InviteClosing", () => {
         <InviteClosing apiUrl={API} imageUrl={IMG} imageCrop={{ x: 0, y: 0, w: 0.5, h: 0.5 }} />
       ));
       const layer = wideCropLayer(closing(container) as HTMLElement) as HTMLElement;
-      expect(layer.style.getPropertyValue("aspect-ratio")).toBe(`${16 / 9} / 1`);
+      const shape = readAspectRatio(layer.style.getPropertyValue("aspect-ratio"));
+      expect(shape.auto).toBe(false);
+      expect(shape.ratio).toBeCloseTo(16 / 9, 4);
     });
   });
 

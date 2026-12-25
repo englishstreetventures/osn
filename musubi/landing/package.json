@@ -1,6 +1,6 @@
 {
   "name": "@musubi/landing",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -36,7 +36,7 @@
     "@shared/dev-urls": "workspace:*",
     "@shared/typescript-config": "workspace:*",
     "@solidjs/vite-plugin": "^3.0.1",
-    "jsdom": "^30.0.1",
+    "jsdom": "^31.0.1",
     "typescript": "7.1.0-beta",
     "vitest": "5.1.2"
   }

@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, setSystemTime } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, events, tasks, weddings } from "@cire/db";
 import { Temporal } from "@shared/temporal";
@@ -23,8 +23,12 @@ let auth: OsnTestAuth;
 let bearer: string;
 
 beforeAll(async () => {
+  setSystemTime(Temporal.Instant.from("2025-06-01T00:00:00Z").epochMilliseconds);
   auth = await makeOsnTestAuth();
   bearer = await auth.sign(OWNER);
+});
+afterAll(() => {
+  setSystemTime();
 });
 
 function build() {

@@ -11,7 +11,7 @@ import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
 import { Select } from "@shared/ui/ui/select";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { createMemo, createUniqueId, flush, For, onSettled, Show } from "solid-js";
+import { createMemo, createUniqueId, flush, For, onSettled, Show, untrack } from "solid-js";
 
 import { optionalLabel } from "../lib/optional-label";
 import { CIRE_MARKETING_URL } from "../lib/osn";
@@ -27,18 +27,22 @@ import {
   guestName,
   hiddenNote,
   isPlusOne,
+  land,
   maybeNote,
+  openForm,
+  type OpenedRow,
   type QuestionScope,
   quoted,
   type RemovalKind,
   removalWords,
   renamedTo,
+  type ReplyRead,
   savable,
   shortName,
   statusOf,
   unreadWords,
 } from "../lib/record-reply";
-import { CONSENT_BOX, type ReplyEditor } from "../lib/reply-editor";
+import { CONSENT_BOX, type EditorView, type ReplyEditor } from "../lib/reply-editor";
 import type { RsvpStatus } from "../lib/rsvp-filter";
 import HollowWait from "./HollowWait";
 
@@ -81,6 +85,53 @@ const SAMPLE_ROW: AnswerRow = {
   cleared: false,
   given: null,
 };
+
+/**
+ * The form while its reply is being read, for a page that knows only whose it
+ * is: the form itself on a sample yes, to be drawn hollow.
+ */
+export function ReplyFormSample(props: { opened: OpenedRow; compact: boolean }) {
+  const { opened } = untrack(() => props);
+  const read: ReplyRead = {
+    name: `${opened.firstName} ${opened.lastName}`.trim(),
+    plusOne: false,
+    reply: { status: "attending", dietary: "", dietaryPresets: [], consentSource: "guest" },
+    canAsk: true,
+    questions: [SAMPLE_QUESTION],
+    answers: [],
+    hidden: [],
+    removedBy: { declined: [], maybe: [] },
+    basis: "",
+  };
+  const view: EditorView = {
+    form: land(openForm(opened), read),
+    reading: false,
+    unread: null,
+    error: null,
+    confirming: null,
+    saving: false,
+  };
+  const nothing = () => {};
+  return (
+    <RecordReplyForm
+      editor={{
+        opened,
+        view: () => view,
+        change: nothing,
+        answer: nothing,
+        tick: nothing,
+        retry: nothing,
+        keepForm: nothing,
+        save: async () => null,
+        close: nothing,
+      }}
+      compact={props.compact}
+      othersComing={false}
+      onSave={nothing}
+      onCancel={nothing}
+    />
+  );
+}
 
 /**
  * The form an editor records one guest's reply in: the status, the dietary
