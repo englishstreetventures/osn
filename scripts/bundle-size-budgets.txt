@@ -358,9 +358,10 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # enquiry dialog's own notices. It adds no dependency. 3203 B is that branch's own and 4 B is main's: built side by side
 # on this machine, the branch measured 738738 B and main at c4d5686ed 735535 B. The threshold is the measured total in
 # the app's own folder. The same branch then adds deleting an enquiry, a listing's contact details read as it opens,
-# the wait said as the composer opens and the reasons a move changes nothing. With those its part is 5661 B, against
+# the wait said as the composer opens, the reasons a move changes nothing, and what to do about an enquiry whose sender
+# may not read enquiries. With those its part is 5836 B, against
 # main's threshold at 92747d20a, 749799 B; main was not built again. The threshold is the measured total.
-cire/host      static  755460   # measured 755460
+cire/host      static  755635   # measured 755635
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
