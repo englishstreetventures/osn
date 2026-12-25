@@ -142,6 +142,19 @@ const sweepWith = (db: TestDb, zap: ZapChatClient | null, options: ClaimReviewSw
 const enquiry = (db: TestDb, id: string) =>
   db.select().from(vendorEnquiries).where(eq(vendorEnquiries.id, id)).get()!;
 
+const sit = (db: TestDb, id: string, osnProfileId: string) =>
+  db
+    .insert(weddingHosts)
+    .values({
+      id: `whost_${osnProfileId}_${id}`,
+      weddingId: enquiry(db, id).weddingId,
+      osnProfileId,
+      addedByOsnProfileId: COUPLE,
+      role: "editor",
+      createdAt: Temporal.Now.instant(),
+    })
+    .run();
+
 describe("claimReviewService.sweep", () => {
   it.each([
     ["its claimant", VENDOR],
@@ -320,6 +333,7 @@ describe("claimReviewService.sweep", () => {
         .set({ createdBy, updatedAt })
         .where(eq(vendorEnquiries.id, id))
         .run();
+      sit(db, id, createdBy);
     }
     const waiting = [gone!, leaving!].map((id) => enquiry(db, id));
     const mailed: SendEmailInput[] = [];
@@ -382,18 +396,6 @@ describe("claimReviewService.sweep", () => {
         ),
       )
       .run();
-  const sitAgain = (db: TestDb, id: string) =>
-    db
-      .insert(weddingHosts)
-      .values({
-        id: `whost_again_${id}`,
-        weddingId: enquiry(db, id).weddingId,
-        osnProfileId: COUPLE,
-        addedByOsnProfileId: COUPLE,
-        role: "editor",
-        createdAt: Temporal.Now.instant(),
-      })
-      .run();
 
   it("delivers a waiting enquiry only for a sender who still sits on the wedding, and lets the others wait", async () => {
     const db = db0();
@@ -432,7 +434,7 @@ describe("claimReviewService.sweep", () => {
     expect(zap.sent).toEqual(["body dv_seats 1"]);
     expect(enquiry(db, here!).zapChatId).toBe("chat_1");
 
-    sitAgain(db, left!);
+    sit(db, left!, COUPLE);
     expect((await daily(10)).handedOff).toBe(1);
     expect(zap.sent).toEqual(["body dv_seats 1", "body dv_seats 0"]);
   });
@@ -2470,9 +2472,7 @@ describe("claimReviewService.sweep: what its reads cost", () => {
     const db = db0();
     const recorded = recordStatements(db);
     await sweep(db, null);
-    const read = recorded.find((r) =>
-      r.sql.includes('min("directory_vendors"."review_requested_at")'),
-    );
+    const read = recorded.find((r) => /min\(.*review_requested_at/.test(r.sql));
     expect(planOf(db, read!)).toMatch(
       /SEARCH directory_vendors USING (COVERING )?INDEX directory_vendors_review_org_uniq/,
     );

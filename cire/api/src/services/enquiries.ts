@@ -1,4 +1,4 @@
-import { directoryVendors, vendorEnquiries, vendors, weddings } from "@cire/db";
+import { directoryVendors, vendorEnquiries, vendors, weddingHosts, weddings } from "@cire/db";
 import { epochSecondsToInstant, toEpochSeconds } from "@cire/db/instant";
 import { detailRows, type EnquiryDetails } from "@cire/dietary/enquiry-details";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
@@ -23,7 +23,7 @@ import {
 import { unionAll } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Fiber, type Types } from "effect";
 
-import { commitBatchResults, type Db, DbService, dbQuery } from "../db";
+import { commitBatchResults, type Db, DbService, dbQuery, outerColumn } from "../db";
 import { weddingIsLive } from "../db/live-wedding";
 import {
   encodeEnquiryCursor,
@@ -50,7 +50,7 @@ import {
   type WrittenDetailColumns,
 } from "./enquiry-details";
 import {
-  checkEnquiryLimit,
+  enquiryRefusal,
   type EnquiryRefused,
   lastEmailAt,
   lateEmailRecord,
@@ -80,6 +80,12 @@ import {
 } from "./zap-bridge";
 
 class EnquiryNotFound extends Data.TaggedError("EnquiryNotFound") {}
+/**
+ * Nobody can say yet whether an email enquiry becomes a conversation: billing
+ * or osn-api did not answer, or another writer holds the enquiry. Nothing is
+ * written, and a later try may move it. 503 `move_undecided`.
+ */
+export class MoveUndecided extends Data.TaggedError("MoveUndecided") {}
 /** A reply or quote on an enquiry with no chat yet. 409 `awaiting_vendor`. */
 export class EnquiryAwaitingVendor extends Data.TaggedError("EnquiryAwaitingVendor") {}
 /**
@@ -164,11 +170,22 @@ export interface EnquiryRow extends WrittenDetailColumns {
   updatedAt: Temporal.Instant;
 }
 
-/** A stored enquiry, and when its listing was last emailed about one from this wedding. */
+/** A stored enquiry, when its listing was last emailed about one from this wedding, and whether its sender still has a seat. */
 export interface StoredEnquiry extends EnquiryRow {
   /** Null when no email is recorded, or the mail service refused the last. */
   emailAt: Temporal.Instant | null;
+  /** Whether `createdBy` has a seat on the wedding, in any role. No chat opens in the name of someone who has none. */
+  senderSeated: boolean;
 }
+
+/**
+ * What a move did. `moved`: the enquiry is a conversation, now or already.
+ * `by_email`: it stays an email, since its vendor does not subscribe, or since
+ * no answer could make it a conversation: it is closed, or its listing has been
+ * deleted. `sender_left`: it stays an email, since the person who sent it has
+ * no seat on the wedding.
+ */
+export type MoveOutcome = "moved" | "by_email" | "sender_left";
 
 /** How an enquiry reaches its vendor. */
 export type EnquiryRouting = "thread" | "email";
@@ -751,7 +768,22 @@ interface AddToBudgetInput {
   enquiry: EnquiryRow;
 }
 
-const storedColumns = { ...getTableColumns(vendorEnquiries), emailAt: lastEmailAt };
+/** Whether the sender of the `vendor_enquiries` row around it has a seat on its wedding, in any role. */
+export const senderSeated: SQL<boolean> =
+  sql`EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(vendorEnquiries.weddingId)} AND ${weddingHosts.osnProfileId} = ${outerColumn(vendorEnquiries.createdBy)})`.mapWith(
+    Boolean,
+  );
+
+const storedColumns = {
+  ...getTableColumns(vendorEnquiries),
+  emailAt: lastEmailAt,
+  senderSeated,
+};
+
+type Reopened = {
+  readonly row: EnquiryRow;
+  readonly outcome: MoveOutcome | "undecided";
+};
 
 const settleEmail = (
   outcome: EmailOutcome,
@@ -845,6 +877,7 @@ const vendorInboxColumns = {
   weddingName: weddings.displayName,
   currency: weddings.currency,
   listingEmail: directoryVendors.email,
+  senderSeated: senderSeated.as("sender_seated"),
 };
 
 /**
@@ -1217,18 +1250,21 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       return row;
     });
 
-  const couldMove = (
-    row: StoredEnquiry,
-    ownerOrgId: string | null,
-    now: Temporal.Instant,
-  ): boolean =>
-    row.routing === "email" &&
-    row.status === "open" &&
-    row.zapChatId === null &&
-    row.pendingBody !== null &&
-    (row.emailedAt !== null || mayEmailAfter(row.emailAt, now)) &&
-    !(row.emailDueAt !== null && row.emailDueAt.epochMilliseconds > now.epochMilliseconds) &&
-    !(ownerOrgId !== null && !deps.zap);
+  const settled = (row: StoredEnquiry): MoveOutcome | null => {
+    if (row.routing === "thread") return "moved";
+    if (row.status !== "open" || row.zapChatId !== null || row.pendingBody === null) {
+      return "by_email";
+    }
+    return row.senderSeated ? null : "sender_left";
+  };
+
+  const isHeld = (row: StoredEnquiry, ownerOrgId: string | null, now: Temporal.Instant): boolean =>
+    (row.emailedAt === null && !mayEmailAfter(row.emailAt, now)) ||
+    (row.emailDueAt !== null && row.emailDueAt.epochMilliseconds > now.epochMilliseconds) ||
+    (ownerOrgId !== null && !deps.zap);
+
+  const couldMove = (row: StoredEnquiry, listing: Pick<ListingReach, "ownerOrgId">): boolean =>
+    settled(row) === null && !isHeld(row, listing.ownerOrgId, Temporal.Now.instant());
 
   const takesThreads = (gate: VendorGateAnswer): boolean =>
     !routesByEmail(gate) && gate !== "unavailable";
@@ -1251,15 +1287,20 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
     row: StoredEnquiry,
     listing: DirectoryVendorRow,
     { weddingName, createdBy: askedBy }: Pick<OpenEnquiryInput, "weddingName" | "createdBy">,
-  ): Effect.Effect<EnquiryRow, never, DbService> =>
-    Effect.gen(function* () {
+  ): Effect.Effect<Reopened, EnquiryNotFound, DbService> =>
+    Effect.gen(function* (): Effect.fn.Return<Reopened, EnquiryNotFound, DbService> {
+      const already = settled(row);
+      if (already !== null) return { row, outcome: already };
       const now = Temporal.Now.instant();
-      const zap = listing.ownerOrgId === null ? null : deps.zap;
-      if (!couldMove(row, listing.ownerOrgId, now)) return row;
-      if (!takesThreads(yield* gateFor(listing))) return row;
-      if (!(yield* mayOpenFor(row, askedBy))) return row;
+      if (isHeld(row, listing.ownerOrgId, now)) return { row, outcome: "undecided" };
+      const gate = yield* gateFor(listing);
+      if (!takesThreads(gate)) {
+        return { row, outcome: routesByEmail(gate) ? "by_email" : "undecided" };
+      }
+      if (!(yield* mayOpenFor(row, askedBy))) return { row, outcome: "undecided" };
 
       const db = yield* DbService;
+      const zap = listing.ownerOrgId === null ? null : deps.zap;
       const handoffUntil = zap ? handoffClaimUntil(now) : null;
       const [flipped] = yield* dbQuery(() =>
         db
@@ -1279,6 +1320,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
               isNotNull(vendorEnquiries.pendingBody),
               or(isNotNull(vendorEnquiries.emailedAt), mayEmail(now)),
               or(isNull(vendorEnquiries.emailDueAt), lte(vendorEnquiries.emailDueAt, now)),
+              senderSeated,
             ),
           )
           .returning({ emailedAt: vendorEnquiries.emailedAt })
@@ -1308,37 +1350,58 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         }
       }
       const [current] = yield* dbQuery(() =>
-        db.select().from(vendorEnquiries).where(eq(vendorEnquiries.id, row.id)).all(),
+        db.select(storedColumns).from(vendorEnquiries).where(eq(vendorEnquiries.id, row.id)).all(),
       );
-      return current ?? row;
+      if (!current) return yield* Effect.fail(new EnquiryNotFound());
+      return { row: current, outcome: settled(current) ?? "undecided" };
     }).pipe(Effect.withSpan("cire.enquiries.reopen"));
 
   const refuseAsEnquired = Effect.annotateCurrentSpan("refused", "already_enquired").pipe(
     Effect.andThen(Effect.fail(new AlreadyEnquired())),
   );
 
+  const answerStored = (
+    stored: StoredEnquiry,
+    listing: DirectoryVendorRow,
+    input: OpenEnquiryInput,
+  ): Effect.Effect<OpenedEnquiry, AlreadyEnquired | EnquiryNotFound, DbService> =>
+    input.details
+      ? refuseAsEnquired
+      : reopen(stored, listing, input).pipe(Effect.map(({ row }) => foundEnquiry(row, listing)));
+
+  const unlessStored = <E>(
+    listing: DirectoryVendorRow,
+    input: OpenEnquiryInput,
+    refuse: Effect.Effect<never, E>,
+  ): Effect.Effect<OpenedEnquiry, E | AlreadyEnquired | EnquiryNotFound, DbService> =>
+    Effect.gen(function* () {
+      const stored = yield* storedEnquiry(input.weddingId, input.directoryVendorId);
+      return yield* stored ? answerStored(stored, listing, input) : refuse;
+    });
+
   const insertUnlessStored = (
     row: EnquiryRow,
     listing: DirectoryVendorRow,
     input: OpenEnquiryInput,
     emails: boolean,
-  ): Effect.Effect<EnquiryRow | null, AlreadyEnquired | EnquiryRefused, DbService> =>
+  ): Effect.Effect<
+    OpenedEnquiry | null,
+    AlreadyEnquired | EnquiryNotFound | EnquiryRefused,
+    DbService
+  > =>
     Effect.gen(function* () {
       const db = yield* DbService;
       const [, written] = yield* dbQuery(() =>
         commitBatchResults(db, [...openingStatements(db, row, emails)]),
       );
       if ((written as readonly { id: string }[]).length > 0) return null;
-      const stored = yield* storedEnquiry(row.weddingId, row.directoryVendorId);
-      if (stored) {
-        if (storedDetails(row)) return yield* refuseAsEnquired;
-        return yield* reopen(stored, listing, input);
-      }
-      yield* checkEnquiryLimit(row.weddingId, row.directoryVendorId, row.createdAt).pipe(
-        Effect.catchTag("EnquiryRefused", refuseEnquiry),
-      );
-      return yield* Effect.die(
-        new Error("vendor_enquiries: an enquiry nothing refuses was not stored"),
+      const refused = yield* enquiryRefusal(row.weddingId, row.directoryVendorId, row.createdAt);
+      return yield* unlessStored(
+        listing,
+        input,
+        refused
+          ? refuseEnquiry(refused)
+          : Effect.die(new Error("vendor_enquiries: an enquiry nothing refuses was not stored")),
       );
     });
 
@@ -1348,16 +1411,25 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
   ): Effect.Effect<OpenedEnquiry, OpenError, DbService> =>
     Effect.gen(function* () {
       const to = listing.email;
-      if (!to) return yield* Effect.fail(new EnquiryNoReplyAddress());
+      if (!to) {
+        return yield* unlessStored(listing, input, Effect.fail(new EnquiryNoReplyAddress()));
+      }
       if (!input.repliesByEmailShown) {
-        yield* Effect.sync(metricEnquiryDisclosureRefused);
-        yield* Effect.annotateCurrentSpan("refused", "replies_by_email");
-        return yield* Effect.fail(new EmailNotDisclosed());
+        return yield* unlessStored(
+          listing,
+          input,
+          Effect.sync(metricEnquiryDisclosureRefused).pipe(
+            Effect.andThen(Effect.annotateCurrentSpan("refused", "replies_by_email")),
+            Effect.andThen(Effect.fail(new EmailNotDisclosed())),
+          ),
+        );
       }
       const addresses = yield* coupleEmails(deps.organiserEmail, [input.createdBy]);
       if (addresses === null) return yield* Effect.fail(new CoupleEmailUnavailable());
       const coupleEmail = addresses.get(input.createdBy);
-      if (!coupleEmail) return yield* Effect.fail(new CoupleEmailMissing());
+      if (!coupleEmail) {
+        return yield* unlessStored(listing, input, Effect.fail(new CoupleEmailMissing()));
+      }
 
       const db = yield* DbService;
       const vendorId = yield* ensureVendorRow(
@@ -1393,7 +1465,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         updatedAt: now,
       };
       const stored = yield* insertUnlessStored(row, listing, input, true);
-      if (stored) return foundEnquiry(stored, listing);
+      if (stored) return stored;
       yield* Effect.sync(() => metricEnquiryRouting("email", "open"));
       yield* countDetails(input.details);
       const outcome = yield* sendEmail(
@@ -1502,14 +1574,14 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
 
     storedEnquiry,
 
+    couldMove,
+
     secondSend(
       row: StoredEnquiry,
       listing: Pick<ListingReach, "ownerOrgId">,
       gate: VendorGateAnswer,
     ): "stands" | "can_move" {
-      return couldMove(row, listing.ownerOrgId, Temporal.Now.instant()) && takesThreads(gate)
-        ? "can_move"
-        : "stands";
+      return couldMove(row, listing) && takesThreads(gate) ? "can_move" : "stands";
     },
 
     checkDetails(input: {
@@ -1546,10 +1618,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           input.stored === undefined
             ? yield* storedEnquiry(input.weddingId, input.directoryVendorId)
             : input.stored;
-        if (existing) {
-          if (input.details) return yield* refuseAsEnquired;
-          return foundEnquiry(yield* reopen(existing, listing, input), listing);
-        }
+        if (existing) return yield* answerStored(existing, listing, input);
 
         if (listing.listed !== "live") return yield* Effect.fail(new EnquiryNotFound());
 
@@ -1598,7 +1667,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         };
         const unownedTo = owned ? null : listing.email || listing.leadForwardEmail;
         const stored = yield* insertUnlessStored(row, listing, input, Boolean(unownedTo));
-        if (stored) return foundEnquiry(stored, listing);
+        if (stored) return stored;
         if (owned && !zap) yield* logUndelivered(row.id, "vendor chat not configured");
         const handedOff = zap
           ? yield* flushBufferedEnquiry(zap, {
@@ -1652,7 +1721,11 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       readonly weddingId: string;
       readonly enquiryId: string;
       readonly askedBy: string;
-    }): Effect.Effect<OpenedEnquiry, EnquiryNotFound, DbService> {
+    }): Effect.Effect<
+      { readonly enquiry: CoupleEnquiryDto; readonly outcome: MoveOutcome },
+      EnquiryNotFound | MoveUndecided,
+      DbService
+    > {
       return Effect.gen(function* () {
         const db = yield* DbService;
         const [found] = yield* dbQuery(() =>
@@ -1663,8 +1736,8 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
               weddingName: weddings.displayName,
             })
             .from(vendorEnquiries)
-            .innerJoin(directoryVendors, eq(directoryVendors.id, vendorEnquiries.directoryVendorId))
             .innerJoin(weddings, eq(weddings.id, vendorEnquiries.weddingId))
+            .leftJoin(directoryVendors, eq(directoryVendors.id, vendorEnquiries.directoryVendorId))
             .where(
               and(
                 eq(vendorEnquiries.id, input.enquiryId),
@@ -1675,11 +1748,30 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         );
         if (!found) return yield* Effect.fail(new EnquiryNotFound());
         const { enquiry, listing, weddingName } = found;
-        return foundEnquiry(
-          yield* reopen(enquiry, listing, { weddingName, createdBy: input.askedBy }),
-          listing,
-        );
+        const { row, outcome } = listing
+          ? yield* reopen(enquiry, listing, { weddingName, createdBy: input.askedBy })
+          : ({
+              row: enquiry,
+              outcome: enquiry.routing === "thread" ? "moved" : "by_email",
+            } as const);
+        yield* Effect.annotateCurrentSpan("outcome", outcome);
+        if (outcome === "undecided") return yield* Effect.fail(new MoveUndecided());
+        return { enquiry: forCouple(row, listing ?? { ownerOrgId: null }), outcome };
       }).pipe(Effect.withSpan("cire.enquiries.move"));
+    },
+
+    remove(weddingId: string, enquiryId: string): Effect.Effect<void, EnquiryNotFound, DbService> {
+      return Effect.gen(function* () {
+        const db = yield* DbService;
+        const gone = yield* dbQuery(() =>
+          db
+            .delete(vendorEnquiries)
+            .where(and(eq(vendorEnquiries.id, enquiryId), eq(vendorEnquiries.weddingId, weddingId)))
+            .returning({ id: vendorEnquiries.id })
+            .all(),
+        );
+        if (gone.length === 0) return yield* Effect.fail(new EnquiryNotFound());
+      }).pipe(Effect.withSpan("cire.enquiries.remove"));
     },
 
     list(
@@ -1765,6 +1857,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
                 r.status === "open" &&
                 r.zapChatId === null &&
                 r.emailedAt === null &&
+                r.senderSeated &&
                 Boolean(r.listingEmail),
             }),
         );

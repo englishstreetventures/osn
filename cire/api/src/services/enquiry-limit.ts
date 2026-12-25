@@ -2,6 +2,7 @@ import { vendorEnquiries, vendorEnquirySends } from "@cire/db";
 import { toEpochSeconds } from "@cire/db/instant";
 import type { Temporal } from "@shared/temporal";
 import { and, eq, getTableColumns, gt, isNull, lte, or, type SQL, sql } from "drizzle-orm";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
 import { bound, type Db, DbService, dbQuery, outerColumn } from "../db";
@@ -47,6 +48,20 @@ const lastToListing = (
 ): SQL<Temporal.Instant | null> =>
   sql`(SELECT max(${vendorEnquirySends.openedAt}, coalesce(${vendorEnquirySends.emailAt}, ${vendorEnquirySends.openedAt})) FROM ${vendorEnquirySends} WHERE ${vendorEnquirySends.weddingId} = ${weddingId} AND ${vendorEnquirySends.directoryVendorId} = ${directoryVendorId} AND (${gt(vendorEnquirySends.openedAt, since)} OR ${gt(vendorEnquirySends.emailAt, since)}))`.mapWith(
     vendorEnquirySends.openedAt,
+  );
+
+/**
+ * {@link checkEnquiryLimit} as a value: the refusal a new enquiry would get at
+ * `now`, or null when it may open.
+ */
+export const enquiryRefusal = (
+  weddingId: string,
+  directoryVendorId: string,
+  now: Temporal.Instant,
+): Effect.Effect<EnquiryRefused | null, never, DbService> =>
+  checkEnquiryLimit(weddingId, directoryVendorId, now).pipe(
+    Effect.as(null),
+    Effect.catchTag("EnquiryRefused", (refused) => Effect.succeed(refused)),
   );
 
 /**
@@ -169,20 +184,26 @@ export const lateEmailRecord = (db: Db, enquiries: SQL, now: Temporal.Instant) =
     )
     .onConflictDoUpdate({ target: sendKey, set: { emailAt: sql`excluded.email_at` } });
 
-const recordOfEnquiry = sql`${vendorEnquirySends.weddingId} = ${outerColumn(vendorEnquiries.weddingId)} AND ${vendorEnquirySends.directoryVendorId} = ${outerColumn(vendorEnquiries.directoryVendorId)}`;
+const recordOfEnquiry = (listingId: SQLiteColumn): SQL =>
+  sql`${vendorEnquirySends.weddingId} = ${outerColumn(vendorEnquiries.weddingId)} AND ${vendorEnquirySends.directoryVendorId} = ${outerColumn(listingId)}`;
 
 /** When the listing of the `vendor_enquiries` row around it was last emailed for that wedding. */
 export const lastEmailAt: SQL<Temporal.Instant | null> =
-  sql`(SELECT ${vendorEnquirySends.emailAt} FROM ${vendorEnquirySends} WHERE ${recordOfEnquiry})`.mapWith(
+  sql`(SELECT ${vendorEnquirySends.emailAt} FROM ${vendorEnquirySends} WHERE ${recordOfEnquiry(vendorEnquiries.directoryVendorId)})`.mapWith(
     vendorEnquirySends.emailAt,
   );
 
 /**
  * That the listing of the `vendor_enquiries` row around it may be emailed at
- * `now`: it was not emailed for that wedding in the 24 hours before.
+ * `now`: it was not emailed for that wedding in the 24 hours before. A read
+ * that joins the listing and drops some passes that table's own `id`, so that
+ * SQLite looks up the record only for a listing it keeps.
  */
-export const mayEmail = (now: Temporal.Instant): SQL =>
-  sql`NOT EXISTS (SELECT 1 FROM ${vendorEnquirySends} WHERE ${recordOfEnquiry} AND ${gt(vendorEnquirySends.emailAt, windowStart(now))})`;
+export const mayEmail = (
+  now: Temporal.Instant,
+  listingId: SQLiteColumn = vendorEnquiries.directoryVendorId,
+): SQL =>
+  sql`NOT EXISTS (SELECT 1 FROM ${vendorEnquirySends} WHERE ${recordOfEnquiry(listingId)} AND ${gt(vendorEnquirySends.emailAt, windowStart(now))})`;
 
 /** {@link mayEmail} for an enquiry already read, whose listing was last emailed at `emailAt`. */
 export const mayEmailAfter = (emailAt: Temporal.Instant | null, now: Temporal.Instant): boolean =>

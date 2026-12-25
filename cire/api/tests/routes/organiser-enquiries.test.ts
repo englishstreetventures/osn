@@ -2033,6 +2033,7 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
           return { answered: true, emails: new Map(ids.map((id) => [id, COUPLE_EMAIL])) };
         },
       },
+      enquiryReachLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
     });
     built.db
       .insert(weddingHosts)
@@ -2416,6 +2417,16 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
     describe("asked for the thread", () => {
       const THREAD = { for: "thread" };
 
+      const askedOver = (built: Built, billingBinding: BillingBinding) =>
+        createApp(built.db, {
+          osnTestKey: auth.key,
+          enquiryZapClient: built.fakeZap.client,
+          enquiryEmailLayer: built.email.layer,
+          enquiryReachLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
+          billingBinding,
+          vendorBillingEnforced: true,
+        });
+
       async function sentByEmail(sender: string = BOOTSTRAP_OWNER) {
         const built = build(false);
         const sent = await send(built, { directoryVendorId: DV_CLAIMED }, sender);
@@ -2432,13 +2443,7 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
         });
         expect(built.billing.calls).not.toEqual([]);
 
-        const subscribed = createApp(built.db, {
-          osnTestKey: auth.key,
-          enquiryZapClient: built.fakeZap.client,
-          enquiryEmailLayer: built.email.layer,
-          billingBinding: fakeBillingBinding(vendorProAnswer(true)).binding,
-          vendorBillingEnforced: true,
-        });
+        const subscribed = askedOver(built, fakeBillingBinding(vendorProAnswer(true)).binding);
         const { body } = await reach({ ...built, app: subscribed }, DV_CLAIMED, THREAD);
         expect(body.sharing.enquired).toBe("can_move");
       });
@@ -2460,12 +2465,9 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
 
       it("offers a move while its sender sits on the wedding, and not once they have left, asking billing nothing", async () => {
         const built = await sentByEmail(CO_HOST);
-        const app = createApp(built.db, {
-          osnTestKey: auth.key,
-          enquiryZapClient: built.fakeZap.client,
-          enquiryEmailLayer: built.email.layer,
-          billingBinding: { ...built.billing.binding, check: vendorProAnswer(true).check! },
-          vendorBillingEnforced: true,
+        const app = askedOver(built, {
+          ...built.billing.binding,
+          check: vendorProAnswer(true).check!,
         });
         const asked = { ...built, app };
         expect((await reach(asked, DV_CLAIMED, THREAD)).body.sharing.enquired).toBe("can_move");
@@ -2474,13 +2476,7 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
         built.db.delete(weddingHosts).where(eq(weddingHosts.osnProfileId, CO_HOST)).run();
         expect((await reach(asked)).body.sharing.enquired).toBe("stands");
         built.billing.calls.length = 0;
-        const left = createApp(built.db, {
-          osnTestKey: auth.key,
-          enquiryZapClient: built.fakeZap.client,
-          enquiryEmailLayer: built.email.layer,
-          billingBinding: built.billing.binding,
-          vendorBillingEnforced: true,
-        });
+        const left = askedOver(built, built.billing.binding);
         expect(
           (await reach({ ...built, app: left }, DV_CLAIMED, THREAD)).body.sharing.enquired,
         ).toBe("stands");

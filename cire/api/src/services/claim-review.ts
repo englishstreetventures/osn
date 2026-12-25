@@ -1,4 +1,4 @@
-import { directoryVendors, vendorEnquiries, weddingHosts, weddings } from "@cire/db";
+import { directoryVendors, vendorEnquiries, weddings } from "@cire/db";
 import { toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import { Temporal } from "@shared/temporal";
@@ -7,6 +7,7 @@ import {
   asc,
   count,
   eq,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -17,9 +18,9 @@ import {
   sql,
 } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { Data, Effect } from "effect";
+import { Clock, Data, Effect } from "effect";
 
-import { commitBatchResults, type Db, DbService, dbQuery, outerColumn } from "../db";
+import { commitBatchResults, type Db, DbService, dbQuery } from "../db";
 import { weddingIsLive } from "../db/live-wedding";
 import { metricEnquiryRouting, metricVendorClaimReview } from "../metrics";
 import {
@@ -36,6 +37,7 @@ import {
   handoffClaimUntil,
   havingAProfile,
   routesByEmail,
+  senderSeated,
   timedSender,
   vendorGate,
   type VendorGateAnswer,
@@ -51,9 +53,23 @@ class ClaimReviewSweepError extends Data.TaggedError("ClaimReviewSweepError")<{
   reason: string;
 }> {}
 
-const HANDOFFS_PER_RUN = 10;
+/** Waiting enquiries one run hands off while `ENQUIRY_HANDOFFS_PER_RUN` is not set. */
+export const HANDOFFS_PER_RUN = 10;
 
-const OWED_EMAILS_PER_RUN = 5;
+/** Owed emails one run sends while `ENQUIRY_OWED_EMAILS_PER_RUN` is not set. */
+export const OWED_EMAILS_PER_RUN = 5;
+
+const MOST_PER_RUN = 100;
+
+/**
+ * A per-run cap as a variable gives it: `byDefault` when it is absent or blank,
+ * and `"invalid"` for anything but a whole number from 1 to 100.
+ */
+export const perRunCap = (raw: string | undefined, byDefault: number): number | "invalid" => {
+  if (raw === undefined || raw.trim() === "") return byDefault;
+  const cap = Number(raw);
+  return Number.isInteger(cap) && cap >= 1 && cap <= MOST_PER_RUN ? cap : "invalid";
+};
 
 interface ClaimReviewSweepResult {
   handedOff: number;
@@ -67,8 +83,12 @@ export interface PendingClaimsSummary {
 }
 
 export interface ClaimReviewSweepOptions {
-  /** Buffered enquiries handed off this run. */
+  /** Buffered enquiries handed off this run, {@link HANDOFFS_PER_RUN} when absent. */
   limit?: number;
+  /** Owed emails sent this run, {@link OWED_EMAILS_PER_RUN} when absent. */
+  owedEmailLimit?: number;
+  /** The least time between the starts of two emails to vendors, in milliseconds. Absent, they do not wait. */
+  emailPauseMs?: number;
   /**
    * Called once when at least one claim waits. It must not fail: the caller
    * absorbs a transport error, so a mail outage cannot stop the hand-off.
@@ -98,11 +118,11 @@ interface DueEnquiry extends DetailColumns {
   vendorName: string;
   vendorEmail: string | null;
   weddingName: string;
+  senderSeated: boolean;
 }
 
 interface OwedEnquiry extends DueEnquiry {
   emailCarriesAddress: boolean;
-  creatorSeated: boolean;
 }
 
 const dueColumns = {
@@ -113,12 +133,46 @@ const dueColumns = {
   vendorName: directoryVendors.name,
   vendorEmail: directoryVendors.email,
   weddingName: weddings.displayName,
+  senderSeated,
   sharedEvents: vendorEnquiries.sharedEvents,
   sharedArea: vendorEnquiries.sharedArea,
   sharedGuestCount: vendorEnquiries.sharedGuestCount,
 };
 
 const liveWedding = and(eq(weddings.id, vendorEnquiries.weddingId), weddingIsLive);
+
+const waitingForThread = (now: Temporal.Instant) =>
+  and(
+    // WARNING: literals, not bound values: SQLite uses the partial vendor_enquiries_buffered_idx only when this WHERE visibly implies its own.
+    sql`${vendorEnquiries.status} = 'open'`,
+    sql`${vendorEnquiries.routing} = 'thread'`,
+    isNull(vendorEnquiries.zapChatId),
+    isNotNull(vendorEnquiries.pendingBody),
+    isNotNull(directoryVendors.ownerOrgId),
+    or(isNotNull(vendorEnquiries.emailedAt), mayEmail(now, directoryVendors.id)),
+  );
+
+const owedAnEmail = (now: Temporal.Instant) =>
+  and(lte(vendorEnquiries.emailDueAt, now), sql`${vendorEnquiries.status} = 'open'`, mayEmail(now));
+
+const itsListing = eq(directoryVendors.id, vendorEnquiries.directoryVendorId);
+
+/**
+ * The open enquiries that wait for a chat with the owner of their listing,
+ * least recently tried first, on live weddings, to listings not emailed for
+ * that wedding in the last 24 hours unless about this enquiry. Reads
+ * `vendor_enquiries_buffered_idx` in order, and passes over an enquiry to a
+ * listing nobody owns before it looks for that email.
+ */
+export const waitingEnquiriesQuery = (db: Db, now: Temporal.Instant, limit: number) =>
+  db
+    .select(dueColumns)
+    .from(vendorEnquiries)
+    .innerJoin(directoryVendors, itsListing)
+    .innerJoin(weddings, liveWedding)
+    .where(waitingForThread(now))
+    .orderBy(asc(vendorEnquiries.updatedAt), asc(vendorEnquiries.id))
+    .limit(limit);
 
 /**
  * The open email enquiries whose email is still owed and due by `now`, least
@@ -131,23 +185,66 @@ export const owedEmailsQuery = (db: Db, now: Temporal.Instant, limit: number) =>
     .select({
       ...dueColumns,
       emailCarriesAddress: vendorEnquiries.emailCarriesAddress,
-      creatorSeated:
-        sql<boolean>`EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(vendorEnquiries.weddingId)} AND ${weddingHosts.osnProfileId} = ${outerColumn(vendorEnquiries.createdBy)})`.mapWith(
-          Boolean,
-        ),
     })
     .from(vendorEnquiries)
-    .innerJoin(directoryVendors, eq(directoryVendors.id, vendorEnquiries.directoryVendorId))
+    .innerJoin(directoryVendors, itsListing)
     .innerJoin(weddings, liveWedding)
-    .where(
-      and(
-        lte(vendorEnquiries.emailDueAt, now),
-        sql`${vendorEnquiries.status} = 'open'`,
-        mayEmail(now),
-      ),
-    )
+    .where(owedAnEmail(now))
     .orderBy(asc(vendorEnquiries.updatedAt), asc(vendorEnquiries.id))
     .limit(limit);
+
+const logWhatIsLeft = (
+  now: Temporal.Instant,
+  handOffs: { readonly cap: number; readonly read: number },
+  emails: { readonly cap: number; readonly read: number },
+): Effect.Effect<void, never, DbService> =>
+  Effect.gen(function* () {
+    if (handOffs.read < handOffs.cap && emails.read < emails.cap) return;
+    const db = yield* DbService;
+    const counting = () =>
+      db
+        .select({ n: count() })
+        .from(vendorEnquiries)
+        .innerJoin(directoryVendors, itsListing)
+        .innerJoin(weddings, liveWedding);
+    const [[waiting], [owed]] = yield* dbQuery(() =>
+      commitBatchResults(db, [
+        counting().where(waitingForThread(now)),
+        counting().where(owedAnEmail(now)),
+      ]),
+    ).pipe(Effect.map((results) => results as [[{ n: number }], [{ n: number }]]));
+    const handOffsLeft = waiting.n - handOffs.read;
+    const emailsLeft = owed.n - emails.read;
+    if (handOffsLeft + emailsLeft === 0) return;
+    yield* Effect.logInfo(
+      "cire.claimReview: the run hit a per-run cap; the rest wait for a later run",
+      {
+        handOffCap: handOffs.cap,
+        handOffsLeft,
+        emailCap: emails.cap,
+        emailsLeft,
+      },
+    );
+  }).pipe(
+    Effect.catchDefect((cause) =>
+      Effect.logWarning("cire.claimReview: what a capped run leaves could not be counted", {
+        reason: String(cause),
+      }),
+    ),
+  );
+
+const pacer = (pauseMs: number) => {
+  let nextStart = 0;
+  return (send: VendorMail["sendEmail"]): VendorMail["sendEmail"] =>
+    (msg) =>
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        const start = Math.max(now, nextStart);
+        nextStart = start + pauseMs;
+        if (start > now) yield* Effect.sleep(start - now);
+        return yield* send(msg);
+      });
+};
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -190,7 +287,7 @@ const sendAsEmail = (
 
     const unsendable = owed.filter((row) => !row.vendorEmail || row.pendingBody === null);
     const owedLeft = owed.filter((row) => !unsendable.includes(row));
-    const wantsAddress = (row: OwedEnquiry) => row.emailCarriesAddress && row.creatorSeated;
+    const wantsAddress = (row: OwedEnquiry) => row.emailCarriesAddress && row.senderSeated;
     const askFor = [...new Set(owedLeft.filter(wantsAddress).map((row) => row.createdBy))];
     const addresses =
       delivery && askFor.length > 0
@@ -465,21 +562,26 @@ const handOff = (
     };
   });
 
-const withAProfile = (
+const withASenderHere = (
   resolve: OsnProfileDisplayResolver | undefined,
   rows: readonly DueEnquiry[],
 ): Effect.Effect<DueEnquiry[], never, DbService> =>
   Effect.gen(function* () {
-    if (rows.length === 0) return [];
-    const senders = [...new Set(rows.map((row) => row.createdBy))];
-    const present = yield* havingAProfile(resolve, senders);
-    const kept = rows.filter((row) => present.has(row.createdBy));
-    const left = rows.filter((row) => !present.has(row.createdBy));
+    const seated = rows.filter((row) => row.senderSeated);
+    const senders = [...new Set(seated.map((row) => row.createdBy))];
+    const present =
+      senders.length > 0 ? yield* havingAProfile(resolve, senders) : new Set<string>();
+    const kept = seated.filter((row) => present.has(row.createdBy));
+    const left = rows.filter((row) => !kept.includes(row));
     if (left.length === 0) return kept;
 
     yield* Effect.logWarning(
-      "cire.claimReview: osn-api did not say that a waiting enquiry's sender has a profile; left for a later run",
-      { enquiries: left.length, due: rows.length },
+      "cire.claimReview: a waiting enquiry's sender has no seat on the wedding, or osn-api did not say that they have a profile; left for a later run",
+      {
+        enquiries: left.length,
+        withoutASeat: rows.length - seated.length,
+        due: rows.length,
+      },
     );
     const db = yield* DbService;
     yield* dbQuery(() =>
@@ -495,7 +597,7 @@ const withAProfile = (
         .run(),
     ).pipe(Effect.catchDefect(() => Effect.void));
     return kept;
-  }).pipe(Effect.withSpan("cire.claimReview.withAProfile"));
+  }).pipe(Effect.withSpan("cire.claimReview.withASenderHere"));
 
 const claimHandoffs = (
   ids: readonly string[],
@@ -519,6 +621,7 @@ const claimHandoffs = (
             eq(vendorEnquiries.routing, "thread"),
             isNull(vendorEnquiries.zapChatId),
             or(isNull(vendorEnquiries.handoffUntil), lte(vendorEnquiries.handoffUntil, now)),
+            senderSeated,
           ),
         )
         .returning({
@@ -548,13 +651,15 @@ export const claimReviewService = {
     options: ClaimReviewSweepOptions = {},
   ): Effect.Effect<ClaimReviewSweepResult, ClaimReviewSweepError, DbService> {
     const limit = options.limit ?? HANDOFFS_PER_RUN;
+    const owedEmailLimit = options.owedEmailLimit ?? OWED_EMAILS_PER_RUN;
+    const paced = pacer(options.emailPauseMs ?? 0);
     const vendorMail = options.vendorMail && {
       ...options.vendorMail,
-      sendEmail: timedSender(options.vendorMail.sendEmail),
+      sendEmail: paced(timedSender(options.vendorMail.sendEmail)),
     };
     const emailOnly = options.emailOnly && {
       ...options.emailOnly,
-      sendEmail: timedSender(options.emailOnly.sendEmail),
+      sendEmail: paced(timedSender(options.emailOnly.sendEmail)),
     };
     return Effect.gen(function* () {
       const db = yield* DbService;
@@ -562,30 +667,7 @@ export const claimReviewService = {
       const now = Temporal.Now.instant();
       const [due, [counted], owed] = yield* Effect.all(
         [
-          dbQuery(() =>
-            db
-              .select(dueColumns)
-              .from(vendorEnquiries)
-              .innerJoin(
-                directoryVendors,
-                eq(directoryVendors.id, vendorEnquiries.directoryVendorId),
-              )
-              .innerJoin(weddings, liveWedding)
-              .where(
-                and(
-                  // WARNING: literals, not bound values: SQLite uses the partial vendor_enquiries_buffered_idx only when this WHERE visibly implies its own.
-                  sql`${vendorEnquiries.status} = 'open'`,
-                  sql`${vendorEnquiries.routing} = 'thread'`,
-                  isNull(vendorEnquiries.zapChatId),
-                  isNotNull(vendorEnquiries.pendingBody),
-                  isNotNull(directoryVendors.ownerOrgId),
-                  or(isNotNull(vendorEnquiries.emailedAt), mayEmail(now)),
-                ),
-              )
-              .orderBy(asc(vendorEnquiries.updatedAt), asc(vendorEnquiries.id))
-              .limit(limit)
-              .all(),
-          ),
+          dbQuery(() => waitingEnquiriesQuery(db, now, limit).all()),
           dbQuery(() =>
             db
               .select({
@@ -595,14 +677,20 @@ export const claimReviewService = {
                 ),
               })
               .from(directoryVendors)
-              .where(isNotNull(directoryVendors.reviewOrgId))
+              .where(gt(directoryVendors.reviewOrgId, ""))
               .all(),
           ),
-          dbQuery(() => owedEmailsQuery(db, now, OWED_EMAILS_PER_RUN).all()),
+          dbQuery(() => owedEmailsQuery(db, now, owedEmailLimit).all()),
         ],
         { concurrency: 3 },
       ).pipe(
         Effect.catchDefect((e) => Effect.fail(new ClaimReviewSweepError({ reason: String(e) }))),
+      );
+
+      yield* logWhatIsLeft(
+        now,
+        { cap: limit, read: due.length },
+        { cap: owedEmailLimit, read: owed.length },
       );
 
       const pending = counted?.n ?? 0;
@@ -665,7 +753,7 @@ export const claimReviewService = {
         return { handedOff: 0, pending };
       }
 
-      const deliverable = yield* withAProfile(options.resolveDisplays, threads);
+      const deliverable = yield* withASenderHere(options.resolveDisplays, threads);
       const claimed =
         deliverable.length > 0 ? yield* claimHandoffs(deliverable.map((row) => row.id)) : null;
       const mine = deliverable.flatMap((row) => {

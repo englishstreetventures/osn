@@ -7571,6 +7571,22 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect((await rowsRead()) - before).toBe(2 * waiting);
     });
 
+    it("counts what a run that filled its cap leaves", async () => {
+      await listed("dv_capped", "org_capped");
+      for (let n = 0; n < 3; n++) {
+        await enquiry(`enq_capped_${n}`, "dv_capped", `wed_capped_${n}`, n);
+      }
+      const capped = eq(vendorEnquiries.directoryVendorId, "dv_capped");
+      await db.update(vendorEnquiries).set({ pendingBody: "Are you free?" }).where(capped);
+      const waiting = (await waitingEnquiriesQuery(db, Temporal.Now.instant(), 100)).length;
+      const logs = await captureLogs(async () => {
+        await run(claimReviewService.sweep(null, { limit: 1 }));
+      });
+      const line = logs.split("\n").find((text) => text.includes("hit a per-run cap"));
+      expect(line).toMatch(new RegExp(`handOffsLeft\\D+${waiting - 1}\\b`));
+      await db.delete(vendorEnquiries).where(capped);
+    });
+
     const refuseRecordsOf = async (directoryVendorId: string) => {
       await takeRecordsAgain();
       await d1

@@ -30,7 +30,10 @@ import { sweepChunksFor } from "./services/chunked-sweep";
 import {
   claimReviewService,
   type ClaimReviewSweepOptions,
+  HANDOFFS_PER_RUN,
+  OWED_EMAILS_PER_RUN,
   type PendingClaimsSummary,
+  perRunCap,
 } from "./services/claim-review";
 import { type EmailOutcome, emailOutcomeOf, vendorEnquiriesUrl } from "./services/enquiries";
 import { maintenanceSweeps } from "./services/maintenance-sweeps";
@@ -76,6 +79,8 @@ interface Cached {
   built?: BuiltWorker;
   readonly dbBinding: D1Database;
 }
+
+const ENQUIRY_EMAIL_PAUSE_MS = 200;
 
 let cached: Cached | undefined;
 let keptAppWarned = false;
@@ -320,7 +325,23 @@ const handler: ExportedHandler<Env> = {
               Effect.provide(makeResendEmailLive(resendConfig)),
             )
         : undefined;
+    const capFrom = async (
+      name: "ENQUIRY_HANDOFFS_PER_RUN" | "ENQUIRY_OWED_EMAILS_PER_RUN",
+      byDefault: number,
+    ): Promise<number> => {
+      const cap = perRunCap(env[name], byDefault);
+      if (cap !== "invalid") return cap;
+      await runCire(
+        Effect.logWarning(`${name} is not a whole number from 1 to 100; using the default`, {
+          default: byDefault,
+        }),
+      );
+      return byDefault;
+    };
     const sweepOptions: ClaimReviewSweepOptions = {
+      limit: await capFrom("ENQUIRY_HANDOFFS_PER_RUN", HANDOFFS_PER_RUN),
+      owedEmailLimit: await capFrom("ENQUIRY_OWED_EMAILS_PER_RUN", OWED_EMAILS_PER_RUN),
+      emailPauseMs: ENQUIRY_EMAIL_PAUSE_MS,
       gate: {
         billing: env.BILLING ? createBillingClient(env.BILLING, env.OSN_ISSUER_URL) : null,
         enforced: vendorBillingFlags(env).enforced,

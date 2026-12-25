@@ -482,6 +482,8 @@ export function cireProductionApis(input: {
         ZAP_API_URL: origin(hosts.zapApi),
         GROWTHBOOK_API_HOST: "https://cdn.growthbook.io",
         CIRE_R2_RECONCILE_DISABLED: "false",
+        ENQUIRY_HANDOFFS_PER_RUN: "20",
+        ENQUIRY_OWED_EMAILS_PER_RUN: "10",
       },
       bindings: {
         DB: { kind: "d1" },

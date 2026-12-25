@@ -241,7 +241,12 @@ function seedVendorEnquiry(
 ): void {
   const now = Temporal.Now.instant();
   if (!db.select().from(weddings).where(eq(weddings.id, e.wedding)).get()) {
-    insertWedding(db, { id: e.wedding, slug: e.wedding, displayName: `Wedding ${e.wedding}` });
+    insertWedding(db, {
+      id: e.wedding,
+      slug: e.wedding,
+      displayName: `Wedding ${e.wedding}`,
+      owners: [ORGANISER_PROFILE_ID],
+    });
   }
   const vendorId = `ven_${e.id}`;
   db.insert(vendors)
@@ -1327,6 +1332,7 @@ describe("enquiryService.vendorInbox", () => {
       ["an email about it has gone", { row: { emailedAt: at(50) } }],
       ["the listing has no address", { listingEmail: null }],
       ["the listing's address is blank", { listingEmail: "" }],
+      ["its sender has no seat on the wedding", { row: { createdBy: "usr_left" } }],
     ];
     for (const [when, over] of REFUSALS) {
       it(`is no when ${when}`, async () => {
@@ -3835,7 +3841,7 @@ describe("enquiryService.open: 20 new enquiries in 24 hours, and one to a listin
     const db = db0();
     beforeStatement(db, /^insert into "vendor_enquiries"/, () => {
       recordOpenings(db, 20, instantAt(-1));
-      beforeStatement(db, /^select .* from "vendor_enquiries"/, () => {
+      beforeStatement(db, /from \(select 1\)/, () => {
         db.delete(vendorEnquirySends).run();
       });
     });

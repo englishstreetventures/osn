@@ -16,7 +16,7 @@ import { type Db, DbService, dbQuery } from "../db";
  * - `gold` — adds budget, the checklist, the gift registry and the seating
  *   chart.
  * - `crimson` — adds the couple's own vendor list, its links to the budget and
- *   every premium invite template.
+ *   an envelope for the invitation.
  */
 export const TIERS = ["ivory", "gold", "crimson"] as const;
 export type Tier = (typeof TIERS)[number];
@@ -280,8 +280,8 @@ export function legacyEntitlementKeys(tier: Tier, holdsPremiumTemplates: boolean
 }
 
 /**
- * Whether a wedding may use premium invite templates (premium designs and
- * envelopes): Crimson includes them, and a wedding below it may hold the
+ * Whether a wedding may use premium invite templates (an envelope for the
+ * invitation; every frame in the catalogue is free): Crimson includes them, and a wedding below it may hold the
  * one-off `premium_templates` row. The rule in one place: the design and
  * envelope saves decide through {@link tierService.hasPremiumTemplates}, and the
  * invite reads call this on the tier and the row they select.
