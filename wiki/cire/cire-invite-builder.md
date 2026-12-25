@@ -1907,6 +1907,41 @@ stores nothing and asks the host to move the box onto the image. A box wholly of
 the image gets a fresh one in the chosen shape when the stage changes width; a
 change of height alone, which the notice itself causes, leaves it where it is.
 
+**The crop box takes the focus** and answers the keyboard itself (`answerKeys`,
+with the sums in `lib/image-crop.ts`):
+
+| Key | What it does |
+|---|---|
+| Arrow | moves the box 5px |
+| Shift and an arrow | moves the box's right side (left and right) or bottom side (up and down) 5px, keeping a chosen shape |
+| `+` or `=`, `-` or `_` | zooms the image a tenth in or out under the box, from the whole image to five times that |
+
+A key stops the box exactly on the image's edge, shrinks no side under 24px
+(`MIN_BOX_SIDE`), and pans a zoomed image so the box stays on the stage. A resize
+also stops at the stage's width and height. With Control, Alt or Command held the
+key is the browser's. cropperjs's own `keyboard` mode stays off: it listens on the
+whole document wherever the focus is, has no key to resize, and Delete clears the
+box.
+
+A left click, a tap or a drag anywhere on the stage gives the box the focus too,
+so the arrows work next. cropperjs cancels the `pointerdown` that would do it,
+so the modal calls `focus()`. The ring and, on a touch screen, the line that
+names the keys wait for a key: the ring hangs on the box's `data-keys`
+attribute, since after a scripted focus `:focus-visible` matches at once
+whenever the element focused before it was ringed.
+
+The box is a `role="application"` named "Crop box", so a screen reader passes
+the arrows through, and it is described by the line that names the keys. A
+status line says where the box stands, in whole percents of the image, 400ms
+after the keys come up or the box takes focus, unless a left click, a tap or a
+drag gave it, and nothing while a key is held. It empties, and says nothing,
+when a pointer, the wheel or a new stage size changes the crop, or the focus
+leaves. The line that names the keys shows wherever the device has a fine
+pointer (`any-pointer: fine`), and on a touch screen from the moment a keyboard
+reaches the box, where it takes its room from the stage and leaves a zoomed
+image zoomed. The key that brings the line acts on the stage as the line leaves
+it. The box's focus ring is in `cire/host/DESIGN.md` §4, Focus.
+
 **A crop changes no stored image.** The guest page applies it in CSS, and the
 image routes resize a picture (`IMAGE_VARIANTS`) and never crop it. The editor's
 text says so, and says per slot what the invite does with the frame:
