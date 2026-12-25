@@ -88,9 +88,10 @@ const show = (opts: { canEdit?: boolean; listLocked?: boolean } = {}) =>
 const row = (name = /^Rosewood Barn/) => screen.findByRole("button", { name });
 const openThread = async (name?: RegExp) => fireEvent.click(await row(name));
 const OFFER = "Rosewood Barn now takes enquiries in Cire.";
-const UNCHANGED = "Nothing changed: this vendor still replies by email.";
-const SENDER_LEFT =
-  "Nothing changed: the person who wrote this enquiry can't read this wedding's enquiries any more. To talk to this vendor in Cire, delete it and send a new one.";
+const UNCHANGED = "Nothing changed: this enquiry is still an email.";
+const ADVICE =
+  "person who wrote this enquiry can't read this wedding's enquiries any more. To talk to this vendor in Cire, delete it and send a new one.";
+const SENDER_LEFT = `Nothing changed: the ${ADVICE}`;
 const moveButton = () =>
   screen.findByRole<HTMLButtonElement>("button", { name: "Move to a conversation" });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -314,6 +315,29 @@ describe("the move of an email enquiry to a conversation", () => {
     expect(toasts()).toEqual([]);
   });
 
+  it("is not offered for an enquiry whose writer cannot read it, and the thread says why", async () => {
+    reach = () => json({ listing: {}, sharing: { enquired: "sender_left", events: [] } });
+    rows = [{ ...BY_EMAIL, senderLeft: true }];
+    show();
+    await openThread();
+    expect(await screen.findByText(`The ${ADVICE}`)).toBeTruthy();
+    expect(screen.getByText("Sent to Rosewood Barn by email.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Move to a conversation" })).toBeNull();
+    expect(asked("/move")).toHaveLength(0);
+  });
+
+  it("drops the word of what a press did once the thread is opened again", async () => {
+    move = () => json({ enquiry: BY_EMAIL, outcome: "sender_left" }, 201);
+    show();
+    await openThread();
+    fireEvent.click(await moveButton());
+    await screen.findByText(SENDER_LEFT);
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await openThread();
+    expect(await screen.findByText(`The ${ADVICE}`)).toBeTruthy();
+  });
+
   it("keeps the offer when nobody can say yet, and asks to try again", async () => {
     move = () => json({ error: "move_undecided" }, 503);
     show();
@@ -415,6 +439,26 @@ describe("the move of an email enquiry to a conversation", () => {
     show();
     await openThread();
     expect(await screen.findByText("No enquiries yet")).toBeTruthy();
+    expect(toasts().map((t) => t.message)).toEqual([
+      "Your enquiry with Rosewood Barn is no longer in this wedding.",
+    ]);
+  });
+
+  it("closes a thread whose enquiry a co-host has deleted when a reply finds it gone", async () => {
+    rows = [{ ...MOVED, lastMessageAt: 2 }];
+    const answer = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (!url.endsWith("/messages") || init?.method !== "POST") return answer(url, init);
+      rows = [];
+      return json({ error: "enquiry_not_found" }, 404);
+    });
+    show();
+    await openThread();
+    fireEvent.input(await screen.findByRole("textbox"), { target: { value: "Is March free?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("No enquiries yet")).toBeTruthy();
+    await settle();
+    expect(document.querySelector("[data-enquiry-thread]")).toBeNull();
     expect(toasts().map((t) => t.message)).toEqual([
       "Your enquiry with Rosewood Barn is no longer in this wedding.",
     ]);

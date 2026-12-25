@@ -319,7 +319,7 @@ test("cire-vendor-every-plan", async ({ page, context, browser, flow }) => {
   flow.check("cire-api deletes it once the toast has gone", 200, deleted.status);
   flow.check(
     "the toast says what goes and what the vendor keeps",
-    `Deleted your enquiry with “${ANSWERS.name}” and what you shared with it. The vendor keeps anything they already received.`,
+    `Deleted your enquiry with “${ANSWERS.name}” and what you shared with it. The vendor keeps any email they already got.`,
     deleted.said ?? "none",
   );
   flow.check(

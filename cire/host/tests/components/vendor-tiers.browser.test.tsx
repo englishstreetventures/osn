@@ -14,7 +14,7 @@ vi.mock("@shared/rp-auth/solid", () => ({
 import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { __resetDeletedEnquiries } from "../../src/lib/deleted-enquiries";
 import { __resetDirectoryCache } from "../../src/lib/directory-store";
-import { __resetEnquiriesCache } from "../../src/lib/enquiries-store";
+import { __resetEnquiriesCache, type EnquiryListItem } from "../../src/lib/enquiries-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { setBrowserText } from "../test-support/browser-text";
 import { lettersOf, lettersShown, pastTheScreen } from "../test-support/cut-text";
@@ -69,11 +69,15 @@ let send: () => Response;
 let move: () => Response;
 let contact: () => Response | Promise<Response>;
 let mustWait: object | null;
+let enquired: "can_move" | "sender_left";
+let inbox: EnquiryListItem[];
 let firstMessageId: string;
 
 beforeEach(() => {
   firstMessageId = "a";
   mustWait = null;
+  enquired = "can_move";
+  inbox = [BY_EMAIL];
   contact = () => json({ contact: CONTACT });
   const root = document.documentElement;
   root.style.setProperty("--font-ui", 'system-ui, -apple-system, "Segoe UI", sans-serif');
@@ -95,7 +99,7 @@ beforeEach(() => {
         listing: { repliesByEmail: false, canReceive: true },
         mustWait,
         sharing: {
-          enquired: path.includes("/dv_1/") ? "can_move" : null,
+          enquired: path.includes("/dv_1/") ? enquired : null,
           events: EVENTS.slice(0, 2).map((event) => ({
             id: event.eventId,
             name: event.eventName,
@@ -106,7 +110,7 @@ beforeEach(() => {
         },
       });
     if (path === "/enquiries" && init?.method === "POST") return send();
-    if (path === "/enquiries") return json({ enquiries: [BY_EMAIL], nextCursor: null });
+    if (path === "/enquiries") return json({ enquiries: inbox, nextCursor: null });
     if (path.endsWith("/move")) return move();
     if (path.endsWith("/messages"))
       return json({
@@ -366,7 +370,7 @@ describe("a move that changed nothing", () => {
     LOOKS.flatMap((look) =>
       (
         [
-          ["by_email", /^Nothing changed: this vendor still replies by email\.$/],
+          ["by_email", /^Nothing changed: this enquiry is still an email\.$/],
           ["sender_left", /^Nothing changed: the person who wrote this enquiry/],
         ] as const
       ).map(([outcome, words]) => ({ look, outcome, words })),
@@ -394,6 +398,34 @@ describe("a move that changed nothing", () => {
     expect(await screen.findByText(/^We couldn't move your enquiry just now\./)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Move to a conversation" })).toBeTruthy();
     await picture("move-undecided", look);
+  });
+});
+
+describe("an enquiry whose sender may not read enquiries, painted", () => {
+  const ADVICE = /person who wrote this enquiry can't read this wedding's enquiries any more\./;
+
+  it.each(
+    LOOKS.flatMap((look) =>
+      (
+        [
+          ["email", { routing: "email" }],
+          ["waiting", { routing: "thread", zapChatId: null }],
+        ] as const
+      ).map(([state, given]) => ({ look, state, given })),
+    ),
+  )("says what to do, $state, $look.viewport.name $look.theme", async ({ look, state, given }) => {
+    enquired = "sender_left";
+    inbox = [{ ...BY_EMAIL, ...given, senderLeft: true }];
+    firstMessageId = "pending";
+    await open(look, { sub: "enquiries" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Rosewood Barn/ }));
+    const note = await screen.findByText(ADVICE);
+    await atRest();
+    expect(screen.queryByText(/within a day|once they subscribe/)).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(onScreen(note)).toBe(true);
+    expectRead(note);
+    await picture(`sender-left-${state}`, look);
   });
 });
 

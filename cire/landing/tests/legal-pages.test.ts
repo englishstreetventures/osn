@@ -408,7 +408,7 @@ describe("legal pages", () => {
 
   it("the hosts' notice says how long an enquiry stays, and what is left of it after", () => {
     expect(section(hosts, "What we collect")).toContain(
-      "The enquiry itself, with everything you sent in it, stays until an owner or editor deletes it, which every plan allows, until you remove the vendor from your list, or until the wedding is deleted. The messages of a conversation that has opened stay after that, though nobody can open it in Cire: when someone who wrote in it deletes their Musubi account, the words they wrote are erased.</li>",
+      "The enquiry itself, with everything you sent in it, stays until an owner or editor deletes it, which every plan allows, until you remove the vendor from your list, until the wedding is deleted or, while no conversation has opened, until whoever sent it removes their Cire data. The messages of a conversation that has opened stay after that, though nobody can open it in Cire: when someone who wrote in it deletes their Musubi account, the words they wrote are erased.</li>",
     );
   });
 });

@@ -74,6 +74,7 @@ const server = {
   hold: {} as Record<string, Promise<void> | undefined>,
   posted: [] as Record<string, unknown>[],
   repliesByEmail: false,
+  canReceive: true,
   refuseReach: false,
   guests: null as number | null,
   offer: [] as { id: string; name: string; date: string; canSendName: boolean }[],
@@ -107,6 +108,7 @@ const inboxRow = ({ id, vendorId }: Stored) => ({
   emailed: false,
   emailFailed: false,
   emailedUnclaimed: false,
+  senderLeft: false,
   status: "open" as const,
   createdBy: "p_me",
   quotedMinor: null,
@@ -139,7 +141,8 @@ async function answer(url: string, init?: RequestInit): Promise<Response> {
     const events = enquired ? [] : server.offer;
     await server.hold.reach;
     if (server.refuseReach) return json({}, 500);
-    const listing = { id: "dv_1", repliesByEmail: server.repliesByEmail, canReceive: true };
+    const { repliesByEmail, canReceive } = server;
+    const listing = { id: "dv_1", repliesByEmail, canReceive };
     return json({
       listing,
       mustWait: refusal(path.split("/").at(-2)!),
@@ -229,6 +232,7 @@ beforeEach(() => {
     hold: {},
     posted: [],
     repliesByEmail: false,
+    canReceive: true,
     refuseReach: false,
     guests: null,
     offer: [],
@@ -424,22 +428,83 @@ describe("a vendor's listing written to while its delete waits", () => {
     },
   );
 
-  it("tells the server only what the composer showed when Send was pressed", async () => {
+  const BY_EMAIL = "This vendor replies by email and will receive your email address.";
+  const NO_ADDRESS = "This vendor can't take enquiries yet: their listing has no email address.";
+
+  it("says at Send that the vendor gets the couple's address, before the delete goes", async () => {
+    deleteOneACohostAddedThenBrowse(true);
+    await openComposer();
+    expect(screen.queryByText(BY_EMAIL)).toBeNull();
+    server.repliesByEmail = true;
+    pressSend("Again");
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      `${BY_EMAIL} Send again to go ahead.`,
+    );
+    expect(message()).toHaveValue("Again");
+    expect(server.log).toEqual([]);
+    expect(deleteToast()).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(server.posted).toHaveLength(1));
+    expect(server.posted[0]).toMatchObject({ message: "Again", repliesByEmailShown: true });
+    expect(server.log.slice(0, 2)).toEqual(["DELETE", "ENQUIRE"]);
+  });
+
+  it("stops for it when Send was pressed before the composer had read it", async () => {
     server.repliesByEmail = true;
     deleteOneACohostAddedThenBrowse();
     const landReach = held("reach");
-    const release = held("delete");
     await openComposer();
     pressSend();
     await settled();
     expect(server.log).toEqual([]);
     landReach();
-    await screen.findByText(/will receive your email address/i);
-    await waitFor(() => expect(server.log).toEqual(["DELETE"]));
-    release();
-    await waitFor(() => expect(server.posted).toHaveLength(1));
-    expect(server.posted[0]).toMatchObject({ repliesByEmailShown: false });
+    expect(await screen.findByText(`${BY_EMAIL} Send again to go ahead.`)).toBeInTheDocument();
+    await settled();
+    expect(server.log).toEqual([]);
   });
+
+  it("asks for no second Send when the composer showed it from the start", async () => {
+    server.repliesByEmail = true;
+    deleteOneACohostAddedThenBrowse(true);
+    await openComposer();
+    expect(screen.getByText(BY_EMAIL)).toBeInTheDocument();
+    pressSend("Again");
+    await waitFor(() => expect(said()).toContain("Enquiry sent"));
+    expect(server.posted[0]).toMatchObject({ repliesByEmailShown: true });
+  });
+
+  it("says at Send that the vendor can't take enquiries, before the delete goes", async () => {
+    deleteOneACohostAddedThenBrowse(true);
+    await openComposer();
+    server.canReceive = false;
+    pressSend("Again");
+    expect(await screen.findByRole("alert")).toHaveTextContent(NO_ADDRESS);
+    expect(message()).toHaveValue("Again");
+    expect(server.log).toEqual([]);
+    deleteToast()!.action!.onClick();
+    await waitFor(() => expect(enquiryStands()).not.toBeNull());
+    expect(server.enquiries.map((e) => e.message)).toEqual(["First"]);
+  });
+
+  it.each([
+    ["can't take enquiries", { canReceive: false }, /can't take enquiries/],
+    ["replies by email", { repliesByEmail: true }, /repl(y|ies) by email/],
+  ])(
+    "says so in a toast, and sends nothing, when it was closed at Send and the vendor %s",
+    async (_label, given, words) => {
+      deleteOneACohostAddedThenBrowse(true);
+      await openComposer();
+      Object.assign(server, given);
+      const landReach = held("reach");
+      pressSend("Again");
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      landReach();
+      await waitFor(() => expect(said().some((line) => words.test(line))).toBe(true));
+      await settled();
+      expect(server.log).toEqual([]);
+      expect(deleteToast()).toBeDefined();
+    },
+  );
 
   it("sends the details as they were when Send was pressed", async () => {
     deleteOneACohostAddedThenBrowse();

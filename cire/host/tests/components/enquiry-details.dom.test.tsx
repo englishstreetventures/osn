@@ -293,6 +293,7 @@ describe("EnquiryThread details", () => {
     emailed: false,
     emailFailed: false,
     emailedUnclaimed: false,
+    senderLeft: false,
   };
   const thread = (over: Partial<EnquiryListItem>) =>
     render(() => (

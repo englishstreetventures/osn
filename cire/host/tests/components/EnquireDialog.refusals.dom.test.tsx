@@ -27,7 +27,7 @@ const accepted = () => json({ enquiry: enquiryRow(), created: true }, 201);
 let sends: (() => Response | Promise<Response>)[];
 let byEmail = false;
 let mustWait: object | null = null;
-let enquired: "stands" | "can_move" | null = null;
+let enquired: "stands" | "can_move" | "sender_left" | null = null;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: NOW });
@@ -216,6 +216,15 @@ describe("a wait the API tells of before anything is sent", () => {
     await screen.findByText(BY_EMAIL);
     expect(screen.queryByText(/too soon/)).toBeNull();
   });
+});
+
+it("sends nothing to a vendor whose enquiry stands under a sender who may not read it", async () => {
+  enquired = "sender_left";
+  open();
+  await screen.findByText("You've already enquired with this vendor. Find it under Enquiries.");
+  expect(box().disabled).toBe(true);
+  expect(sendButton().disabled).toBe(true);
+  expect(screen.queryByRole("region", { name: "What this vendor will get" })).toBeNull();
 });
 
 describe("a send that moves an earlier email enquiry", () => {

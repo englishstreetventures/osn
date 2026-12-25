@@ -37,13 +37,15 @@ const BAND = enquiryRow({
   vendorName: "The Band",
 });
 const SAID =
-  "Deleted your enquiry with “Blue Roses” and what you shared with it. The vendor keeps anything they already received.";
+  "Deleted your enquiry with “Blue Roses” and what you shared with it. The vendor keeps any email they already got.";
 
 let rows: EnquiryListItem[];
+let nextCursor: string | null;
 let remove: () => Response | Promise<Response>;
 
 beforeEach(() => {
   rows = [ROSES, BAND];
+  nextCursor = null;
   remove = () => {
     rows = rows.filter((row) => row.id !== ROSES.id);
     return json({ ok: true });
@@ -55,7 +57,7 @@ beforeEach(() => {
       return json({ listing: {}, mustWait: null, sharing: { enquired: "can_move", events: [] } });
     if (pathname.endsWith("/budget")) return json(NO_BUDGET);
     if (pathname.endsWith("/messages")) return json({ messages: [], ended: false });
-    if (pathname.endsWith("/enquiries")) return json({ enquiries: rows, nextCursor: null });
+    if (pathname.endsWith("/enquiries")) return json({ enquiries: rows, nextCursor });
     throw new Error(`unexpected ${init?.method ?? "GET"} ${pathname}`);
   });
 });
@@ -137,6 +139,21 @@ describe("deleting an enquiry from its thread", () => {
     expect(said()).toContain("Restored your enquiry with “Blue Roses”");
     await settle();
     expect(deletes()).toHaveLength(0);
+  });
+
+  it("leaves the way to older enquiries when every one shown was deleted", async () => {
+    rows = [ROSES];
+    nextCursor = "2.enq_1";
+    show();
+    await press();
+    expect(screen.queryByText("No enquiries yet")).toBeNull();
+    const more = await screen.findByRole("button", { name: "Load more enquiries" });
+    rows = [BAND];
+    nextCursor = null;
+    fireEvent.click(more);
+    await waitFor(async () => expect(document.activeElement).toBe(await row(/^The Band/)));
+    expect(gone()).toBeNull();
+    expect(screen.queryByRole("button", { name: "Load more enquiries" })).toBeNull();
   });
 
   it("puts it back when the delete is refused, and says so over the list", async () => {

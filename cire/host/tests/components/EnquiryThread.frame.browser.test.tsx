@@ -19,6 +19,7 @@ const enquiry: EnquiryListItem = {
   emailed: false,
   emailFailed: false,
   emailedUnclaimed: false,
+  senderLeft: false,
   status: "open",
   createdBy: "p_organiser",
   quotedMinor: null,

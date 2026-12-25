@@ -60,6 +60,7 @@ const enquiry = (id: string, vendorId: string): EnquiryListItem => ({
   emailed: false,
   emailFailed: false,
   emailedUnclaimed: false,
+  senderLeft: false,
   status: "open",
   createdBy: "p_1",
   quotedMinor: null,

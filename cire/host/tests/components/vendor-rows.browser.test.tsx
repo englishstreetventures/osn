@@ -46,6 +46,7 @@ const ENQUIRY: EnquiryListItem = {
   emailed: false,
   emailFailed: false,
   emailedUnclaimed: false,
+  senderLeft: false,
   status: "quoted",
   createdBy: "p_organiser",
   quotedMinor: QUOTE,
