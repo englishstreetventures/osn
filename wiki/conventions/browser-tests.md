@@ -554,6 +554,16 @@ sized `right: calc(100% - 100vw)`, before it is offered as an option.
 
 *Measured 2026-10-22 — a throwaway test in `cire/invites`, `bunx --bun vitest run --project browser`, at 414×896, macOS 27.0.1 on Apple silicon with `AppleShowScrollBars` unset (the default), `chromium_headless_shell-1234` (HeadlessChrome 151.0.7922.34): the root given `overflow: hidden; scrollbar-gutter: stable` left `<body>` at 414px with no scrollbar rule and with each of `::-webkit-scrollbar`, `html::-webkit-scrollbar`, `body::-webkit-scrollbar` and `:root::-webkit-scrollbar` set to `{ width: 15px }`; a `<div>` 200px wide with the same two properties had a `clientWidth` of 200 with no rule and 185 under `::-webkit-scrollbar { width: 15px }`. Through the wrapper below, with no rule, `<body>` went to 399px and the `<div>` to 185*
 
+**A picture's pixels are found from the element it shows.** With no `element`,
+`page.screenshot` takes `<body>`, which the gutter leaves 15px narrower than
+`innerWidth`, so a scale of picture width over `innerWidth` reads the wrong
+column in CI. Pass the element, take its rectangle, and count pixels from the
+rectangle's top left corner rounded down, at `devicePixelRatio` pixels to one
+CSS pixel. `pictureOf` in `ImageCropModal.browser.test.tsx` does this, and fails
+if the picture is not the size the rectangle says.
+
+*Measured 2026-12-25 — `ImageCropModal.browser.test.tsx` at 1280×900 under the wrapper below: `innerWidth` 1280, picture 1265px wide, a 2px ring at columns 323 and 324 looked for at column 319*
+
 **Classic scrollbars on a Mac.** To run the tier with the scrollbars CI has,
 point `VITEST_BROWSER_EXECUTABLE_PATH` at an executable wrapper that hands
 Chromium `-AppleShowScrollBars Always`. Playwright refuses that pair in

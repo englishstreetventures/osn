@@ -883,6 +883,29 @@ const boxOutline = () => {
   return { outlineStyle, outlineWidth, outlineColor, outlineOffset };
 };
 
+async function pictureOf(element: Element, path: string) {
+  const { left, top, right, bottom } = element.getBoundingClientRect();
+  const [x0, y0] = [Math.floor(left), Math.floor(top)];
+  const shot = await page.screenshot({ element, base64: true, path });
+  const picture = new Image();
+  picture.src = `data:image/png;base64,${shot.base64}`;
+  await picture.decode();
+  const [width, height] = [Math.ceil(right) - x0, Math.ceil(bottom) - y0];
+  expect([picture.width, picture.height]).toEqual([
+    width * devicePixelRatio,
+    height * devicePixelRatio,
+  ]);
+  const read = document.createElement("canvas");
+  [read.width, read.height] = [picture.width, picture.height];
+  const pixels = read.getContext("2d")!;
+  pixels.drawImage(picture, 0, 0);
+  return (x: number, y: number) => {
+    const [column, row] = [(x - x0) * devicePixelRatio, (y - y0) * devicePixelRatio];
+    const [r, g, b] = pixels.getImageData(Math.floor(column), Math.floor(row), 1, 1).data;
+    return `rgb(${r}, ${g}, ${b})`;
+  };
+}
+
 const spokenNow = (dialog: HTMLDialogElement) => dialog.querySelector("output")!.textContent;
 
 describe("the crop box after a mouse press", () => {
@@ -1357,28 +1380,13 @@ describe("the crop box from the keyboard", () => {
       const ctx = canvas.getContext("2d")!;
       ctx.fillStyle = photo;
       ctx.fillRect(0, 0, 1600, 900);
-      await openAtBox(null, canvas.toDataURL());
+      const { dialog } = await openAtBox(null, canvas.toDataURL());
 
-      const box = boxRect();
       const file = `focus-${theme}-${photo.slice(1)}-${forced}`;
-      const shot = await page.screenshot({ base64: true, path: `${ARTIFACTS}/${file}.png` });
-      const picture = new Image();
-      picture.src = `data:image/png;base64,${shot.base64}`;
-      await picture.decode();
-      const read = document.createElement("canvas");
-      [read.width, read.height] = [picture.width, picture.height];
-      const pixels = read.getContext("2d")!;
-      pixels.drawImage(picture, 0, 0);
-      const scale = picture.width / window.innerWidth;
-      const at = (inset: number) => {
-        const [r, g, b] = pixels.getImageData(
-          Math.floor((Math.round(box.left) + inset + 0.5) * scale),
-          Math.floor((box.top + box.height * 0.2) * scale),
-          1,
-          1,
-        ).data;
-        return `rgb(${r}, ${g}, ${b})`;
-      };
+      const colourAt = await pictureOf(dialog, `${ARTIFACTS}/${file}.png`);
+      const box = boxRect();
+      const left = Math.round(box.left * devicePixelRatio) / devicePixelRatio;
+      const at = (inset: number) => colourAt(left + inset + 0.5, box.top + box.height * 0.2);
       const [outer, ring, ringToo, inner] = [at(0), at(1), at(2), at(3)];
       expect(ring).toBe(ringToo);
       expect(contrastRatio(ring, outer)!).toBeGreaterThanOrEqual(4.5);
