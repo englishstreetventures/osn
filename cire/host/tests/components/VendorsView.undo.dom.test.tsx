@@ -159,7 +159,7 @@ describe("deleting a vendor", () => {
   });
 
   it("names the enquiry it knows of", () => {
-    setCachedEnquiries("wed_1", [enquiry("enq_a", "a")]);
+    setCachedEnquiries("wed_1", [enquiry("enq_a", "a"), enquiry("enq_z", "z")]);
     press("Bower");
     expect(messages()).toEqual(["Deleted “Bower” and its enquiry"]);
   });

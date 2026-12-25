@@ -479,6 +479,7 @@ describe("a vendor's listing written to while its delete waits", () => {
     server.canReceive = false;
     pressSend("Again");
     expect(await screen.findByRole("alert")).toHaveTextContent(NO_ADDRESS);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus());
     expect(message()).toHaveValue("Again");
     expect(server.log).toEqual([]);
     deleteToast()!.action!.onClick();
@@ -616,6 +617,26 @@ describe("a vendor's listing written to while its delete waits", () => {
     expect(deleteToast()).toBeDefined();
   });
 
+  it("goes by what it read as it opened when Send cannot read it again", async () => {
+    server.sentToday.add("dv_1");
+    deleteOneACohostAddedThenBrowse(true);
+    await openComposer();
+    server.refuseReach = true;
+    pressSend("Again");
+    expect(await screen.findByRole("alert")).toHaveTextContent(RECENT);
+    expect(server.log).toEqual([]);
+  });
+
+  it("sends once Send reads that the wait it opened with is over", async () => {
+    server.sentToday.add("dv_1");
+    deleteOneACohostAddedThenBrowse(true);
+    await openComposer();
+    server.sentToday.clear();
+    pressSend("Again");
+    await waitFor(() => expect(said()).toContain("Enquiry sent"));
+    expect(server.enquiries.map((e) => e.message)).toEqual(["Again"]);
+  });
+
   it("says so in a toast, and sends nothing, when the composer was closed at Send", async () => {
     server.sentToday.add("dv_1");
     deleteOneACohostAddedThenBrowse(true);
@@ -697,6 +718,30 @@ describe("an enquiry deleted from its thread, then its listing", () => {
     await waitFor(() => expect(server.log).toEqual(["DELETE"]));
     await settled();
     expect(await enquire()).toBeEnabled();
+  });
+
+  it("reads as written to again once a co-host has written after the delete", async () => {
+    await deleteFromThread();
+    toast.dismiss(deleteToast()!.id);
+    await waitFor(() => expect(server.log).toEqual(["DELETE"]));
+    await settled();
+    server.enquiries = [{ id: "enq_cohost", vendorId: ROSES.id, message: "Theirs" }];
+    invalidateDirectoryPage("wed_1");
+    browseLocked();
+    expect(await screen.findByText("Enquired")).toBeInTheDocument();
+  });
+
+  it("does not hide a co-host's later enquiry from the composer", async () => {
+    await deleteFromThread();
+    toast.dismiss(deleteToast()!.id);
+    browseLocked();
+    fireEvent.click(await enquire());
+    await waitFor(() => expect(server.log).toEqual(["DELETE"]));
+    await settled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    server.enquiries = [{ id: "enq_cohost", vendorId: ROSES.id, message: "Theirs" }];
+    fireEvent.click(await enquire());
+    await waitFor(() => expect(enquiryStands()).not.toBeNull());
   });
 
   it("goes out before a new enquiry, which is the one that stays", async () => {

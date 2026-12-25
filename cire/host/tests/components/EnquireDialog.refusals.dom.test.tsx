@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
-import { createSignal, Show } from "solid-js";
+import { createSignal, flush, Show } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
@@ -246,6 +246,55 @@ describe("a send that moves an earlier email enquiry", () => {
     fireEvent.click(sendButton());
     await waitFor(() => expect(success).toHaveBeenCalledWith(words));
   });
+});
+
+describe("a move that must wait", () => {
+  it("says so in a toast while the earlier enquiry stands", async () => {
+    enquired = "can_move";
+    sends = [recent];
+    open();
+    await screen.findByText(/isn't sent/);
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(failure).toHaveBeenCalledWith(RECENT));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says so in the dialog when the earlier enquiry has gone", async () => {
+    enquired = "can_move";
+    sends = [recent];
+    open();
+    await screen.findByText(/isn't sent/);
+    enquired = null;
+    fireEvent.click(sendButton());
+    expect((await screen.findByRole("alert")).textContent).toBe(RECENT);
+    expect(failure).not.toHaveBeenCalled();
+  });
+});
+
+it("asks how the vendor replies with a POST, and says no old refusal when opened again", async () => {
+  sends = [limited];
+  const [shown, setShown] = createSignal(true);
+  render(() => (
+    <EnquireDialog
+      open={shown()}
+      weddingId="wed_1"
+      directoryVendorId="dv_1"
+      category="florals"
+      vendorName="Blue Roses"
+      listLocked
+      onClose={() => setShown(false)}
+    />
+  ));
+  expect(authFetch.mock.calls.find(([url]) => url.endsWith("/reach"))![1].method).toBe("POST");
+  fireEvent.input(box(), { target: { value: "Hello" } });
+  fireEvent.click(sendButton());
+  await screen.findByText(LIMIT);
+  setShown(false);
+  flush();
+  setShown(true);
+  flush();
+  await screen.findByRole("textbox", { name: "Your message" });
+  expect(screen.queryByText(LIMIT)).toBeNull();
 });
 
 describe("the vendor list after a send", () => {

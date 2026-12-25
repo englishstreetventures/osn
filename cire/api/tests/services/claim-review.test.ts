@@ -2669,6 +2669,17 @@ describe("claimReviewService.sweep: one email to a listing in 24 hours", () => {
     expect(lines(logs)[0]).toContain("template broke");
   });
 
+  it("gives up an email that dies on its last try", async () => {
+    const { db, id } = waiting(-40, null);
+    owe(db);
+    db.update(vendorEnquiries).set({ emailAttempts: 4 }).run();
+    atHour(0);
+    const dying = { sent: [], sendEmail: () => Effect.die(new Error("template broke")) };
+    await captureLogs(() => runs(false, dying).daily(db));
+    expect(enquiry(db, id)).toMatchObject({ emailAttempts: 5, emailDueAt: null });
+    expect(enquiry(db, id).emailFailedAt).not.toBeNull();
+  });
+
   it("does not give up an email the mail service took on its last try, when that cannot be stored", async () => {
     const { db, id } = waiting(-40, null);
     owe(db);

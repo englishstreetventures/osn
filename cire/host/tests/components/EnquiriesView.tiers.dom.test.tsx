@@ -147,6 +147,10 @@ describe("the move of an email enquiry to a conversation", () => {
     expect(await moveButton()).toBeTruthy();
     const [url, init] = asked("/reach")[0]!;
     expect(url).toMatch(/\/directory\/dv_1\/reach$/);
+    expect(init).toMatchObject({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    });
     expect(JSON.parse(init.body)).toEqual({ for: "thread" });
   });
 
@@ -298,6 +302,7 @@ describe("the move of an email enquiry to a conversation", () => {
     const said = await screen.findByText(UNCHANGED);
     expect(screen.queryByRole("button", { name: "Move to a conversation" })).toBeNull();
     expect(screen.queryByText(OFFER)).toBeNull();
+    expect(screen.getByText(/once they subscribe/)).toBeTruthy();
     await waitFor(() => expect(document.activeElement?.contains(said)).toBe(true));
     expect(document.activeElement).not.toBe(document.body);
     expect(toasts()).toEqual([]);
@@ -317,7 +322,6 @@ describe("the move of an email enquiry to a conversation", () => {
 
   it("is not offered for an enquiry whose writer cannot read it, and the thread says why", async () => {
     reach = () => json({ listing: {}, sharing: { enquired: "sender_left", events: [] } });
-    rows = [{ ...BY_EMAIL, senderLeft: true }];
     show();
     await openThread();
     expect(await screen.findByText(`The ${ADVICE}`)).toBeTruthy();
@@ -429,19 +433,47 @@ describe("the move of an email enquiry to a conversation", () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 
-  it("closes a thread whose enquiry a co-host has deleted, and says so", async () => {
+  const QUARTET = enquiryRow({
+    id: "enq_2",
+    directoryVendorId: "dv_2",
+    vendorName: "Quiet Quartet",
+    zapChatId: "chat_2",
+    lastMessageAt: 9,
+  });
+
+  it("closes a thread whose enquiry a co-host has deleted, and says which", async () => {
+    rows = [QUARTET, BY_EMAIL];
     const answer = authFetch.getMockImplementation()!;
     authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
       if (!url.endsWith("/messages")) return answer(url, init);
-      rows = [];
+      rows = [QUARTET];
       return json({ error: "enquiry_not_found" }, 404);
     });
     show();
     await openThread();
-    expect(await screen.findByText("No enquiries yet")).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /^Rosewood Barn/ })).toBeNull(),
+    );
+    expect(await row(/^Quiet Quartet/)).toBeTruthy();
+    expect(document.querySelector("[data-enquiry-thread]")).toBeNull();
     expect(toasts().map((t) => t.message)).toEqual([
       "Your enquiry with Rosewood Barn is no longer in this wedding.",
     ]);
+  });
+
+  it("leaves another thread open when the move it left finds its enquiry gone", async () => {
+    let answer: (res: Response) => void = () => {};
+    move = () => new Promise((resolve) => (answer = resolve));
+    rows = [QUARTET, BY_EMAIL];
+    show();
+    await openThread();
+    fireEvent.click(await moveButton());
+    await openThread(/^Quiet Quartet/);
+    rows = [QUARTET];
+    answer(json({ error: "enquiry_not_found" }, 404));
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    await settle();
+    expect(document.querySelector("[data-enquiry-thread]")!.textContent).toContain("Quiet Quartet");
   });
 
   it("closes a thread whose enquiry a co-host has deleted when a reply finds it gone", async () => {

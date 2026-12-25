@@ -1,3 +1,4 @@
+import { AuthExpiredError } from "@shared/rp-auth";
 import { resetToasts, toast, Toaster, toasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -138,6 +139,7 @@ describe("deleting an enquiry from its thread", () => {
     expect(document.activeElement).toBe(await row());
     expect(said()).toContain("Restored your enquiry with “Blue Roses”");
     await settle();
+    expect(document.querySelector("[data-enquiry-thread]")).toBeNull();
     expect(deletes()).toHaveLength(0);
   });
 
@@ -165,6 +167,21 @@ describe("deleting an enquiry from its thread", () => {
       "Couldn't delete your enquiry with “Blue Roses”.",
     );
     expect(await row()).toBeTruthy();
+    resetToasts();
+    await press();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("sends both deletes when a second enquiry goes while the first waits", async () => {
+    show();
+    await press();
+    fireEvent.click(await row(/^The Band/));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete enquiry with The Band" }), {
+      detail: 1,
+    });
+    for (const { id } of toasts()) toast.dismiss(id);
+    await waitFor(() => expect(deletes()).toHaveLength(2));
+    expect(deletes().map(([url]) => String(url).split("/").at(-1))).toEqual(["enq_1", "enq_2"]);
   });
 
   it("takes an enquiry a co-host deleted first as deleted", async () => {
@@ -178,12 +195,23 @@ describe("deleting an enquiry from its thread", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("goes to sign in when the session has ended", async () => {
-    remove = () => json({ error: "unauthorized" }, 401);
+  it.each([
+    ["the API answers so", () => json({ error: "unauthorized" }, 401)],
+    [
+      "the refresh fails",
+      () => {
+        throw new AuthExpiredError();
+      },
+    ],
+  ])("goes to sign in when the session has ended, and %s", async (_label, answer) => {
+    remove = answer;
     show();
     await press();
     toast.dismiss(toasts()[0]!.id);
     await waitFor(() => expect(redirect).toHaveBeenCalled());
+    await settle();
+    expect(gone()).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("leaves the vendor in My vendors", async () => {
