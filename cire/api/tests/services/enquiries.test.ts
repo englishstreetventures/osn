@@ -2360,8 +2360,8 @@ describe("enquiryService.open: an email enquiry opened again", () => {
     expect(email.sent).toHaveLength(1);
   });
 
-  it.each<[string, OsnProfileDisplayResolver | undefined]>([
-    ["osn-api knows no such profile", async () => new Map()],
+  it.each<[string, OsnProfileDisplayResolver | undefined, boolean]>([
+    ["osn-api knows no such profile", async () => new Map(), false],
     [
       "the sender's account is being deleted",
       async (ids) =>
@@ -2371,10 +2371,11 @@ describe("enquiryService.open: an email enquiry opened again", () => {
             { handle: "deleted_0123456789ab", displayName: null, avatarUrl: null },
           ]),
         ),
+      false,
     ],
-    ["osn-api does not answer", () => Promise.reject(new Error("osn-api down"))],
-    ["no lookup is wired", undefined],
-  ])("stays as it is for a co-host while %s", async (_, senders) => {
+    ["osn-api does not answer", () => Promise.reject(new Error("osn-api down")), true],
+    ["no lookup is wired", undefined, true],
+  ])("stays as it is for a co-host while %s", async (_, senders, warns) => {
     const { db, listing } = await emailEnquiry(VENDOR_PROFILE_ID, true);
     db.update(vendorEnquiries)
       .set({ emailDueAt: Temporal.Now.instant().subtract({ minutes: 1 }) })
@@ -2397,7 +2398,7 @@ describe("enquiryService.open: an email enquiry opened again", () => {
     expect(enquiryRows(db)).toEqual(before);
     expect(zap.calls).toEqual([]);
     expect(email.sent).toEqual([]);
-    expect(logs).toContain("WARN");
+    expect(logs.includes("WARN")).toBe(warns);
     expect(logs).not.toContain(ORGANISER_PROFILE_ID);
   });
 

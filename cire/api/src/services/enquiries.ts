@@ -20,7 +20,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { unionAll } from "drizzle-orm/sqlite-core";
+import { type SQLiteColumn, unionAll } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Fiber, type Types } from "effect";
 
 import { commitBatchResults, type Db, DbService, dbQuery, outerColumn } from "../db";
@@ -185,7 +185,8 @@ export interface StoredEnquiry extends EnquiryRow {
  * `by_email`: it stays an email, since its vendor does not subscribe, or since
  * no answer could make it a conversation: it is closed, or its listing has been
  * deleted. `sender_left`: it stays an email, since the person who sent it has
- * no seat on the wedding, or a helper's, which reads no enquiry.
+ * no seat on the wedding, or a helper's, which reads no enquiry, or osn-api
+ * names no profile for them.
  */
 export type MoveOutcome = "moved" | "by_email" | "sender_left";
 
@@ -232,6 +233,12 @@ export interface CoupleEnquiryDto extends EnquiryDto {
    * whose listing has no owner, and an email the mail service took.
    */
   emailedUnclaimed: boolean;
+  /**
+   * Whether no conversation can open for it, since whoever sent it has no seat
+   * on the wedding that may read enquiries: an open enquiry with no chat,
+   * waiting for one or sent by email.
+   */
+  senderLeft: boolean;
 }
 
 /** The enquiry a send wrote, or the one the wedding had already sent this vendor. */
@@ -344,8 +351,12 @@ const toVendorDto = (r: EnquiryDtoSource): VendorEnquiryDto => {
 
 type ListingOwner = Pick<DirectoryVendorRow, "ownerOrgId">;
 
-const forCouple = (row: EnquiryRow, listing: ListingOwner): CoupleEnquiryDto =>
+const forCouple = (
+  row: EnquiryRow & Pick<StoredEnquiry, "senderSeated">,
+  listing: ListingOwner,
+): CoupleEnquiryDto =>
   Object.assign(toDto(row), {
+    senderLeft: !row.senderSeated && row.status === "open" && row.zapChatId === null,
     emailedUnclaimed:
       listing.ownerOrgId === null &&
       row.unclaimedEmailedAt !== null &&
@@ -355,8 +366,8 @@ const forCouple = (row: EnquiryRow, listing: ListingOwner): CoupleEnquiryDto =>
   });
 
 const newEnquiry = (row: EnquiryRow, listing: ListingOwner): OpenedEnquiry =>
-  Object.assign(forCouple(row, listing), { created: true });
-const foundEnquiry = (row: EnquiryRow, listing: ListingOwner): OpenedEnquiry =>
+  Object.assign(forCouple({ ...row, senderSeated: true }, listing), { created: true });
+const foundEnquiry = (row: StoredEnquiry, listing: ListingOwner): OpenedEnquiry =>
   Object.assign(forCouple(row, listing), { created: false });
 
 interface EnquiryServiceDeps {
@@ -486,24 +497,28 @@ export const timedSender =
 /**
  * Which of `profileIds` osn-api names a profile for: the people a chat may be
  * opened in the name of. A handle it reserves for a deleted account is no
- * profile, and while no lookup is wired or osn-api does not answer, nobody has
- * one. Never fails.
+ * profile. `null` when nobody can say: no lookup is wired, or osn-api did not
+ * answer. Never fails.
  */
 export const havingAProfile = (
   resolve: OsnProfileDisplayResolver | undefined,
   profileIds: readonly string[],
-): Effect.Effect<ReadonlySet<string>> =>
+): Effect.Effect<ReadonlySet<string> | null> =>
   resolve === undefined
-    ? Effect.succeed(new Set())
-    : Effect.tryPromise(() => resolve([...profileIds])).pipe(
-        Effect.catch(() => Effect.succeed(new Map<string, OsnProfileDisplay>())),
-        Effect.map(
-          (displays): ReadonlySet<string> =>
-            new Set(
+    ? Effect.succeed(null)
+    : Effect.tryPromise(async () => {
+        let answered = true;
+        const displays = await resolve([...profileIds], {
+          unanswered: () => {
+            answered = false;
+          },
+        });
+        return answered
+          ? new Set(
               [...displays].flatMap(([id, display]) => (shownHandle(display) === null ? [] : [id])),
-            ),
-        ),
-      );
+            )
+          : null;
+      }).pipe(Effect.catch(() => Effect.succeed(null)));
 
 /**
  * The couple's addresses by profile id, from osn-api; `null` when no lookup is
@@ -706,6 +721,12 @@ type HandoffEnquiry = Pick<
   readonly weddingName: string;
   /** Whether the caller will email the vendor once the chat is stored: storing it then records that email. */
   readonly willEmail: boolean;
+  /**
+   * Whether to read, just before a chat is made and before the message goes
+   * into it, that the claim in `handoffUntil` still stands, and to stop when it
+   * does not. The daily run's, which claims many enquiries at once.
+   */
+  readonly checksClaim?: boolean;
 };
 
 /** The chat a buffered enquiry was handed to. */
@@ -780,12 +801,16 @@ const seatReadsEnquiries = inArray(weddingHosts.role, ENQUIRY_READER_ROLES);
 /**
  * Whether the sender of the `vendor_enquiries` row around it has a seat on its
  * wedding that may read enquiries: an owner's, an editor's or a viewer's, never
- * a helper's.
+ * a helper's. A read that joins `weddings` last passes that table's own `id`,
+ * so that SQLite looks for the seat only for a row the other tables keep.
  */
-export const senderSeated: SQL<boolean> =
-  sql`EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(vendorEnquiries.weddingId)} AND ${weddingHosts.osnProfileId} = ${outerColumn(vendorEnquiries.createdBy)} AND ${seatReadsEnquiries})`.mapWith(
+export const senderSeatedOn = (weddingId: SQLiteColumn): SQL<boolean> =>
+  sql`EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(weddingId)} AND ${weddingHosts.osnProfileId} = ${outerColumn(vendorEnquiries.createdBy)} AND ${seatReadsEnquiries})`.mapWith(
     Boolean,
   );
+
+/** {@link senderSeatedOn} by the enquiry's own column. */
+export const senderSeated = senderSeatedOn(vendorEnquiries.weddingId);
 
 const storedColumns = {
   ...getTableColumns(vendorEnquiries),
@@ -794,7 +819,7 @@ const storedColumns = {
 };
 
 type Reopened = {
-  readonly row: EnquiryRow;
+  readonly row: StoredEnquiry;
   readonly outcome: MoveOutcome | "undecided";
 };
 
@@ -837,6 +862,7 @@ export const weddingEnquiriesQuery = (db: Db, weddingId: string, page: EnquiryPa
   db
     .select({
       enquiry: vendorEnquiries,
+      senderSeated,
       vendorName: vendors.name,
       category: vendors.category,
       ownerOrgId: directoryVendors.ownerOrgId,
@@ -1083,6 +1109,10 @@ export const asZapMessage = (stored: string): string => {
  * the record and the failure path release it. The failure path writes only
  * while the claim is still the one the caller passes in `handoffUntil`: a slow
  * attempt can outlive its claim, and the row is then another writer's.
+ *
+ * With `checksClaim`, nothing goes to Zap for an enquiry the couple deleted, or
+ * another writer claimed, since the caller's claim: one read before the chat is
+ * made and one before the message. A chat made by then is left empty.
  */
 export function flushBufferedEnquiry(
   zap: ZapChatClient,
@@ -1090,6 +1120,34 @@ export function flushBufferedEnquiry(
 ): Effect.Effect<HandedOffEnquiry | null, never, DbService> {
   return Effect.suspend(() => flushOnce(zap, enq));
 }
+
+const handoffStands = ({
+  id,
+  handoffUntil,
+}: Pick<HandoffEnquiry, "id" | "handoffUntil">): Effect.Effect<boolean, never, DbService> =>
+  Effect.gen(function* () {
+    if (handoffUntil === null) return false;
+    const db = yield* DbService;
+    const held = yield* dbQuery(() =>
+      db
+        .select({ id: vendorEnquiries.id })
+        .from(vendorEnquiries)
+        .where(
+          and(
+            eq(vendorEnquiries.id, id),
+            eq(vendorEnquiries.handoffUntil, handoffUntil),
+            eq(vendorEnquiries.status, "open"),
+            isNull(vendorEnquiries.zapChatId),
+          ),
+        )
+        .all(),
+    );
+    if (held.length > 0) return true;
+    yield* Effect.logInfo(
+      "[enquiries] an enquiry was deleted or claimed by another writer during its hand-off; nothing more is sent",
+    );
+    return false;
+  });
 
 function flushOnce(
   zap: ZapChatClient,
@@ -1100,9 +1158,11 @@ function flushOnce(
     if (enq.pendingBody === null) return null;
     const body = asZapMessage(enq.pendingBody);
     const db = yield* DbService;
+    const maySend = enq.checksClaim ? handoffStands(enq) : Effect.succeed(true);
 
     let alreadySent = false;
     if (chatId === null) {
+      if (!(yield* maySend)) return null;
       const provisioned = yield* Effect.promise(() =>
         zap.provisionC2bChat({
           memberProfileIds: [enq.createdBy],
@@ -1119,6 +1179,7 @@ function flushOnce(
 
     const deliverTo = chatId;
     if (!alreadySent) {
+      if (!(yield* maySend)) return null;
       yield* Effect.promise(() =>
         zap.sendC2bMessage(deliverTo, {
           senderProfileId: enq.createdBy,
@@ -1282,19 +1343,19 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
   const takesThreads = (gate: VendorGateAnswer): boolean =>
     !routesByEmail(gate) && gate !== "unavailable";
 
-  const mayOpenFor = (row: EnquiryRow, askedBy: string): Effect.Effect<boolean> =>
-    row.createdBy === askedBy
-      ? Effect.succeed(true)
-      : havingAProfile(deps.resolveSenders, [row.createdBy]).pipe(
-          Effect.map((present) => present.has(row.createdBy)),
-          Effect.tap((present) =>
-            present
-              ? Effect.void
-              : Effect.logWarning(
-                  "[enquiries] an email enquiry stays one: osn-api did not say its sender has a profile",
-                ).pipe(Effect.annotateLogs({ enquiryId: row.id })),
-          ),
-        );
+  const mayOpenFor = (
+    row: EnquiryRow,
+    askedBy: string,
+  ): Effect.Effect<"yes" | "sender_left" | "undecided"> =>
+    Effect.gen(function* () {
+      if (row.createdBy === askedBy) return "yes";
+      const present = yield* havingAProfile(deps.resolveSenders, [row.createdBy]);
+      if (present) return present.has(row.createdBy) ? "yes" : "sender_left";
+      yield* Effect.logWarning(
+        "[enquiries] an email enquiry stays one: osn-api did not say whether its sender has a profile",
+      ).pipe(Effect.annotateLogs({ enquiryId: row.id }));
+      return "undecided";
+    });
 
   const reopen = (
     row: StoredEnquiry,
@@ -1310,7 +1371,8 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       if (!takesThreads(gate)) {
         return { row, outcome: routesByEmail(gate) ? "by_email" : "undecided" };
       }
-      if (!(yield* mayOpenFor(row, askedBy))) return { row, outcome: "undecided" };
+      const opens = yield* mayOpenFor(row, askedBy);
+      if (opens !== "yes") return { row, outcome: opens };
 
       const db = yield* DbService;
       const zap = listing.ownerOrgId === null ? null : deps.zap;
@@ -1593,7 +1655,8 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       row: StoredEnquiry,
       listing: Pick<ListingReach, "ownerOrgId">,
       gate: VendorGateAnswer,
-    ): "stands" | "can_move" {
+    ): "stands" | "can_move" | "sender_left" {
+      if (settled(row) === "sender_left") return "sender_left";
       return couldMove(row, listing) && takesThreads(gate) ? "can_move" : "stands";
     },
 
@@ -1799,7 +1862,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           page.limit,
           (r) => r.enquiry,
           (r): EnquiryListItem =>
-            Object.assign(forCouple(r.enquiry, r), {
+            Object.assign(forCouple({ ...r.enquiry, senderSeated: r.senderSeated }, r), {
               vendorName: r.vendorName,
               category: r.category,
             }),

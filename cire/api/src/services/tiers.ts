@@ -281,10 +281,11 @@ export function legacyEntitlementKeys(tier: Tier, holdsPremiumTemplates: boolean
 
 /**
  * Whether a wedding may use premium invite templates (an envelope for the
- * invitation; every frame in the catalogue is free): Crimson includes them, and a wedding below it may hold the
- * one-off `premium_templates` row. The rule in one place: the design and
- * envelope saves decide through {@link tierService.hasPremiumTemplates}, and the
- * invite reads call this on the tier and the row they select.
+ * invitation; every frame in the catalogue is free): Crimson includes them, and
+ * a wedding below it may hold the one-off `premium_templates` row. The rule in
+ * one place: the design and envelope saves decide through
+ * {@link tierService.hasPremiumTemplates}, and the invite reads call this on the
+ * tier and the row they select.
  */
 export function mayUsePremiumTemplates(tier: Tier, holdsPremiumTemplates: boolean): boolean {
   return tierAtLeast(tier, "crimson") || holdsPremiumTemplates;

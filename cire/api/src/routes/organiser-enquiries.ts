@@ -141,7 +141,9 @@ const loadEnquiryInWedding = (
  *    or not one is stored. A thread asks with the body `{ "for": "thread" }`,
  *    since it uses `sharing.enquired` alone: when no answer from billing could
  *    move its enquiry, billing is not asked and `listing` answers as while
- *    billing cannot say. Any other `for` is a 400.
+ *    billing cannot say. Any other `for` is a 400. `sharing.enquired` is
+ *    `sender_left` for an email enquiry whose sender has no seat that reads
+ *    enquiries, whatever billing says.
  *
  * Every plan has these routes but one. `POST /enquiries/:id/add-to-budget`
  * needs Crimson, as the couple's vendor list does, and answers a wedding below

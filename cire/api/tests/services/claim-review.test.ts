@@ -2227,7 +2227,7 @@ describe("claimReviewService.sweep: one email to a listing in 24 hours", () => {
     it.each(EMAILS)("is not emailed: $path", async ({ subscribed, owed }) => {
       const { db, ids } = several(2);
       if (owed) owe(db);
-      setSystemTime();
+      atHour(0);
       const mail = mailbox(() => {
         gone(db, ids[1]!);
         return "taken";
@@ -2331,6 +2331,7 @@ describe("claimReviewService.sweep: one email to a listing in 24 hours", () => {
       async ({ subscribed, owed }) => {
         const { db } = waiting(-60, "no record");
         if (owed) owe(db);
+        db.update(vendorEnquiries).set({ emailAttempts: 4 }).run();
         atHour(0);
         const broken = failStatements(db, (text) => CHECK.test(text));
         const mail = mailbox();
