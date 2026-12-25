@@ -4,7 +4,7 @@
 # <attempts> runs, each cut at <seconds>, through scripts/retry.sh.
 #
 # usage: e2e-with-retry.sh <attempts> <seconds> <command> [args...]
-#   CI:  e2e-with-retry.sh 2 720 bun run test:e2e
+#   CI:  e2e-with-retry.sh 2 1080 bun run test:e2e
 #
 # The whole run, never one flow: each run boots the stack afresh, on newly
 # seeded databases with empty in-memory rate-limit windows. The flows spend
