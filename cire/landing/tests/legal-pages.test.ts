@@ -387,13 +387,28 @@ describe("legal pages", () => {
 
   it("the vendors' notice says how long a couple's copy stays, on every plan", () => {
     expect(section(vendors, "Your vendor account", ' id="your-vendor-account"')).toContain(
-      "any quote in their list of vendors or budget — stays with their wedding until the wedding is permanently deleted, or until they remove it, if their plan lets them.</li>",
+      "any quote in their list of vendors or budget — stays with their wedding until the wedding is permanently deleted, or until they remove it. Any couple can delete an enquiry. A couple whose plan includes a list of vendors can also remove you from it, which deletes the enquiry too.</li>",
+    );
+    expect(section(vendors, "Your vendor account", ' id="your-vendor-account"')).toContain(
+      "they stay even when the couple deletes the enquiry or their wedding.",
+    );
+  });
+
+  it("the vendors' notice says a couple adds a quote to their budget only if their plan includes it", () => {
+    expect(section(vendors, "Your vendor account", ' id="your-vendor-account"')).toContain(
+      "A quote is also saved in the couple&rsquo;s list of vendors and, if their plan includes it, they can add it to their budget.",
     );
   });
 
   it("the hosts' notice says what is kept to hold the limit on enquiries, and until when", () => {
     expect(section(hosts, "What we collect")).toContain(
-      "A wedding can send up to 20 new enquiries in 24 hours, no more than one of them to the same listing. We keep which listings your wedding wrote to, and when each was last sent an enquiry or an email about one, to hold that limit, even if you remove the vendor. We delete it when your wedding next sends an enquiry a day or more later, or with the wedding.</li>",
+      "A wedding can send up to 20 new enquiries in 24 hours, no more than one of them to the same listing. We keep which listings your wedding wrote to, and when each was last sent an enquiry or an email about one, to hold that limit, even if you remove the vendor. We delete it when your wedding next sends an enquiry a day or more later, or with the wedding.",
+    );
+  });
+
+  it("the hosts' notice says how long an enquiry stays, and what is left of it after", () => {
+    expect(section(hosts, "What we collect")).toContain(
+      "The enquiry itself, with everything you sent in it, stays until an owner or editor deletes it, which every plan allows, until you remove the vendor from your list, or until the wedding is deleted. The messages of a conversation that has opened stay after that, though nobody can open it in Cire: when someone who wrote in it deletes their Musubi account, the words they wrote are erased.</li>",
     );
   });
 });
