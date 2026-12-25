@@ -576,7 +576,7 @@ const withASenderHere = (
     if (left.length === 0) return kept;
 
     yield* Effect.logWarning(
-      "cire.claimReview: a waiting enquiry's sender has no seat on the wedding, or osn-api did not say that they have a profile; left for a later run",
+      "cire.claimReview: a waiting enquiry's sender has no seat on the wedding that reads enquiries, or osn-api did not say that they have a profile; left for a later run",
       {
         enquiries: left.length,
         withoutASeat: rows.length - seated.length,

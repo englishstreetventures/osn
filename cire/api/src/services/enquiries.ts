@@ -32,6 +32,7 @@ import {
 } from "../lib/enquiry-page";
 import { formatMinor } from "../lib/money";
 import { metricEnquiryDisclosureRefused, metricEnquiryRouting } from "../metrics";
+import { decideCapability } from "../middleware/wedding-role";
 import type { EnquiryDetailsBody } from "../schemas/enquiry-details";
 import { askVendorPro, type BillingClient } from "./billing";
 import { budgetService, type VendorLine } from "./budget";
@@ -61,6 +62,7 @@ import {
   refuseEnquiry,
   releaseRefused,
 } from "./enquiry-limit";
+import { normaliseHostRole } from "./hosts";
 import {
   type OsnOrganiserEmailLookup,
   type OsnProfileDisplay,
@@ -170,11 +172,11 @@ export interface EnquiryRow extends WrittenDetailColumns {
   updatedAt: Temporal.Instant;
 }
 
-/** A stored enquiry, when its listing was last emailed about one from this wedding, and whether its sender still has a seat. */
+/** A stored enquiry, when its listing was last emailed about one from this wedding, and whether its sender may still read it. */
 export interface StoredEnquiry extends EnquiryRow {
   /** Null when no email is recorded, or the mail service refused the last. */
   emailAt: Temporal.Instant | null;
-  /** Whether `createdBy` has a seat on the wedding, in any role. No chat opens in the name of someone who has none. */
+  /** Whether `createdBy` has a seat on the wedding that may read enquiries, which a helper's may not. No chat opens in the name of someone who has none. */
   senderSeated: boolean;
 }
 
@@ -183,7 +185,7 @@ export interface StoredEnquiry extends EnquiryRow {
  * `by_email`: it stays an email, since its vendor does not subscribe, or since
  * no answer could make it a conversation: it is closed, or its listing has been
  * deleted. `sender_left`: it stays an email, since the person who sent it has
- * no seat on the wedding.
+ * no seat on the wedding, or a helper's, which reads no enquiry.
  */
 export type MoveOutcome = "moved" | "by_email" | "sender_left";
 
@@ -768,9 +770,20 @@ interface AddToBudgetInput {
   enquiry: EnquiryRow;
 }
 
-/** Whether the sender of the `vendor_enquiries` row around it has a seat on its wedding, in any role. */
+const ENQUIRY_READER_ROLES = weddingHosts.role.enumValues.filter(
+  (stored) => decideCapability(normaliseHostRole(stored), "member").allowed,
+);
+
+// oxlint-disable-next-line house/no-unbounded-in-array -- at most the column's five declared values
+const seatReadsEnquiries = inArray(weddingHosts.role, ENQUIRY_READER_ROLES);
+
+/**
+ * Whether the sender of the `vendor_enquiries` row around it has a seat on its
+ * wedding that may read enquiries: an owner's, an editor's or a viewer's, never
+ * a helper's.
+ */
 export const senderSeated: SQL<boolean> =
-  sql`EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(vendorEnquiries.weddingId)} AND ${weddingHosts.osnProfileId} = ${outerColumn(vendorEnquiries.createdBy)})`.mapWith(
+  sql`EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(vendorEnquiries.weddingId)} AND ${weddingHosts.osnProfileId} = ${outerColumn(vendorEnquiries.createdBy)} AND ${seatReadsEnquiries})`.mapWith(
     Boolean,
   );
 
