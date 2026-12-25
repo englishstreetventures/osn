@@ -149,8 +149,9 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
   };
 
   const handleSend = async (message: string, key: string) => {
-    const id = selectedId();
-    if (!id) return;
+    const row = selectedEnquiry();
+    if (!row) return;
+    const { id } = row;
     let sent: EnquiryMessage;
     try {
       sent = await replyEnquiry(authFetch, props.weddingId, id, message, key);
@@ -160,6 +161,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
         setMessages({ enquiryId: id, items: [], ended: { justNow: true } });
         setMessagesLoading(false);
       }
+      if (enquiryIsGone(err)) enquiryGone(row);
       throw err;
     }
     const current = selectedEnquiry();
@@ -308,7 +310,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     deleteWithUndo(
       {
         key: enquiryKey(id),
-        message: `Deleted your enquiry with “${vendorName}” and what you shared with it. The vendor keeps anything they already received.`,
+        message: `Deleted your enquiry with “${vendorName}” and what you shared with it. The vendor keeps any email they already got.`,
         undoName: `Undo deleting your enquiry with “${vendorName}”`,
         restored: `Restored your enquiry with “${vendorName}”`,
         hide: () => {

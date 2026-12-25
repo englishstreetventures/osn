@@ -10,7 +10,12 @@ import { Notice } from "@shared/ui/ui/notice";
 import { createSignal, Show } from "solid-js";
 
 import type { BudgetItemRow } from "../lib/budget-store";
-import { awaitingVendor, CONVERSATION_ENDED, endedConversation } from "../lib/enquiries-api";
+import {
+  awaitingVendor,
+  CONVERSATION_ENDED,
+  endedConversation,
+  enquiryIsGone,
+} from "../lib/enquiries-api";
 import type { EnquiryListItem, EnquiryMessage } from "../lib/enquiries-store";
 import type { EnquiryMoveState } from "../lib/enquiry-move";
 import type { LineAction } from "../lib/line-panel";
@@ -19,7 +24,7 @@ import { TEXT_BUTTON } from "../lib/question-look";
 import { categoryLabel } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
 import { type LinkableLines, OLDER_LINE_WORDS } from "../lib/vendor-budget";
-import EnquiryMove from "./EnquiryMove";
+import EnquiryMove, { SENDER_LEFT_ADVICE } from "./EnquiryMove";
 import { LineChoice } from "./VendorBudget";
 
 interface EnquiryThreadProps {
@@ -65,7 +70,7 @@ function emailNote(enquiry: EnquiryListItem, ownProfileId: string, moveAdvises: 
   }
   if (!enquiry.emailed) return `Sending to ${vendor} by email.`;
   if (!enquiry.emailCarriesAddress) {
-    if (moveAdvises) return `Sent to ${vendor} by email.`;
+    if (moveAdvises || enquiry.senderLeft) return `Sent to ${vendor} by email.`;
     return `Sent to ${vendor} by email. They can reply once they subscribe to Cire Vendor Pro.`;
   }
   return enquiry.createdBy === ownProfileId
@@ -88,7 +93,7 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
   const wentByEmail = () => props.enquiry.emailedUnclaimed || props.enquiry.emailed;
   const [refusedAsWaiting, setRefusedAsWaiting] = createSignal(false);
   const waitingNote = () => {
-    const { vendorName, emailedUnclaimed } = props.enquiry;
+    const { vendorName, emailedUnclaimed, senderLeft } = props.enquiry;
     const [waits, writeAgain] = wentByEmail()
       ? [
           `We've emailed your message to ${vendorName}.`,
@@ -97,7 +102,8 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
             : "You can write again here once the conversation opens, usually within a day.",
         ]
       : [`Your message hasn't reached ${vendorName} yet.`, "You can write again once it has."];
-    return props.canEdit ? `${waits} ${writeAgain}` : waits;
+    if (!props.canEdit) return waits;
+    return `${waits} ${senderLeft ? SENDER_LEFT_ADVICE : writeAgain}`;
   };
   const messages = () =>
     props.messages.map((m): MessageThreadItem => ({
@@ -115,6 +121,7 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
     try {
       await props.onSend(text, key);
     } catch (err) {
+      if (enquiryIsGone(err)) throw err;
       haptic("reject");
       if (awaitingVendor(err)) setRefusedAsWaiting(true);
       else if (!endedConversation(err)) {

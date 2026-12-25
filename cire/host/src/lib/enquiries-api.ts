@@ -106,8 +106,12 @@ export interface EnquirySharing {
   events: OfferedEvent[];
   /** The guest number in Settings, for the couple to press; never filled in for them. */
   guestCountEstimate: number | null;
-  /** Set once the wedding has written to this vendor: a second send changes nothing, or moves the first message into a thread. */
-  enquired: "stands" | "can_move" | null;
+  /**
+   * Set once the wedding has written to this vendor: a second send changes
+   * nothing, or moves the first message into a thread. `sender_left` changes
+   * nothing either: whoever wrote it cannot read the wedding's enquiries.
+   */
+  enquired: "stands" | "can_move" | "sender_left" | null;
 }
 
 /** The details a couple chose. A picked event carries what the composer showed, for the server to check against its own. */

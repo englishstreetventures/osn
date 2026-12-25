@@ -390,7 +390,7 @@ Vendors opens on: My vendors on Crimson, Browse below it. Below Crimson:
 - **My vendors** shows a card in place of the list (`LockedVendorList.tsx`):
   "Included with Crimson", what the list does, and, for an owner, **Upgrade to
   Crimson**; a co-host reads that an owner can upgrade. The tab loads none of
-  the list's code and none of the settings the list would show.
+  the list's code and asks for no settings of its own.
 - **Browse and Enquiries work.** A listing offers Enquire and no Add to
   wedding; once the wedding has written to it, it says "Enquired" and links to
   the enquiry (`ListingEnquiry.tsx`). A quote in an enquiry shows without Add

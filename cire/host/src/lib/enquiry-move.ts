@@ -11,7 +11,7 @@ import type { EnquiryListItem } from "./enquiries-store";
 
 type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
-/** A move that changed nothing: why, and whether the thread it landed on is still open. */
+/** An enquiry that stays an email: why, and whether a press here just found that out. */
 export interface MoveKept {
   kept: Exclude<MoveOutcome, "moved">;
   justNow: boolean;
@@ -19,7 +19,7 @@ export interface MoveKept {
 
 /**
  * Where an email enquiry stands with its move to a conversation: it can move,
- * the move is out, or the move changed nothing.
+ * the move is out, or it stays an email.
  */
 export type EnquiryMoveState = "offered" | "moving" | MoveKept;
 
@@ -60,6 +60,7 @@ export function createEnquiryMove(options: EnquiryMoveOptions) {
       forThread: true,
     });
     if (sharing?.enquired === "can_move") set(id, "offered");
+    if (sharing?.enquired === "sender_left") set(id, { kept: "sender_left", justNow: false });
   };
 
   createEffect(

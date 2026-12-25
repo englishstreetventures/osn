@@ -89,6 +89,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
   const [draft, setDraft] = createSignal<DetailsDraft>(EMPTY_DRAFT);
   const [checkFirst, setCheckFirst] = createSignal<keyof typeof CHECK_FIRST | null>(null);
   const [foundSent, setFoundSent] = createSignal(false);
+  const [foundShut, setFoundShut] = createSignal(false);
   const [areaRefused, setAreaRefused] = createSignal(false);
   const [refusedUntil, setRefusedUntil] = createSignal<string | null>(null);
   let areaBox: HTMLInputElement | undefined;
@@ -103,6 +104,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
       setDraft(EMPTY_DRAFT);
       setCheckFirst(null);
       setFoundSent(false);
+      setFoundShut(false);
       setAreaRefused(false);
       setRefusedUntil(null);
       setSending(false);
@@ -127,7 +129,10 @@ export default function EnquireDialog(props: EnquireDialogProps) {
   const repliesByEmail = () => emailIsNews() || reach()?.repliesByEmail === true;
   const canReceive = () => reach()?.canReceive !== false;
   const told = () => toldBy(reach());
-  const enquired = () => told()?.enquired ?? (foundSent() ? "stands" : null);
+  const enquired = () => {
+    const stored = told()?.enquired ?? (foundSent() ? "stands" : null);
+    return stored === "sender_left" ? "stands" : stored;
+  };
   const canWrite = () => enquired() !== "stands" && (enquired() !== null || canReceive());
   const sharing = () => (enquired() === null && canReceive() ? told() : undefined);
   const noticeId = createUniqueId();
@@ -243,6 +248,17 @@ export default function EnquireDialog(props: EnquireDialogProps) {
             if (here.open) setRefusedUntil(wait);
             else toast.error(wait);
             return;
+          }
+          if (!now.canReceive) {
+            if (!here.open) throw new EnquiryApiError("vendor_cannot_receive", 409);
+            haptic("reject");
+            setReach({ ...now, leaving: leavingRows(weddingId, directoryVendorId) });
+            setFoundShut(true);
+            if (document.activeElement === document.body) cancelButton?.focus();
+            return;
+          }
+          if (now.repliesByEmail && !repliesByEmailShown) {
+            throw new EnquiryApiError("replies_by_email", 409);
           }
         }
         await settleListingDeletes(weddingId, directoryVendorId);
@@ -397,7 +413,12 @@ export default function EnquireDialog(props: EnquireDialogProps) {
             tone="info"
             size="sm"
             id={noticeId}
-            alert={emailIsNews() || foundSent() || (checkFirst() !== null && takesNothingNew())}
+            alert={
+              emailIsNews() ||
+              foundSent() ||
+              (foundShut() && enquired() === null) ||
+              (checkFirst() !== null && takesNothingNew())
+            }
           >
             {line}
           </Notice>

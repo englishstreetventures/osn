@@ -33,6 +33,11 @@ export interface EnquiryListItem {
    * Cire yet, so it waits here for them to join.
    */
   emailedUnclaimed: boolean;
+  /**
+   * Whether it has no conversation and its sender may not read the wedding's
+   * enquiries, so none can open in their name.
+   */
+  senderLeft: boolean;
   /** open | quoted | closed */
   status: "open" | "quoted" | "closed";
   createdBy: string;

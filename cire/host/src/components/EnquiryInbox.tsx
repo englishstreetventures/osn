@@ -65,14 +65,16 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
       <Show
         when={props.items.length > 0}
         fallback={
-          <EmptyState
-            title="No enquiries yet"
-            description={
-              props.canEdit
-                ? `Ask a vendor from ${props.listLocked ? "" : "My vendors or "}Browse, and the conversation lands here.`
-                : "The wedding's owners and editors ask vendors, and the conversations land here."
-            }
-          />
+          <Show when={!props.hasMore}>
+            <EmptyState
+              title="No enquiries yet"
+              description={
+                props.canEdit
+                  ? `Ask a vendor from ${props.listLocked ? "" : "My vendors or "}Browse, and the conversation lands here.`
+                  : "The wedding's owners and editors ask vendors, and the conversations land here."
+              }
+            />
+          </Show>
         }
       >
         <ul class="flex flex-col gap-1">
@@ -123,17 +125,17 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
             }}
           </For>
         </ul>
-        <Show when={props.hasMore}>
-          <Button
-            variant="quiet"
-            size="sm"
-            class="self-start"
-            aria-disabled={props.loadingMore ? "true" : undefined}
-            onClick={() => void loadMore()}
-          >
-            {props.loadingMore ? "Loading…" : "Load more enquiries"}
-          </Button>
-        </Show>
+      </Show>
+      <Show when={props.hasMore}>
+        <Button
+          variant="quiet"
+          size="sm"
+          class="self-start"
+          aria-disabled={props.loadingMore ? "true" : undefined}
+          onClick={() => void loadMore()}
+        >
+          {props.loadingMore ? "Loading…" : "Load more enquiries"}
+        </Button>
       </Show>
     </div>
   );

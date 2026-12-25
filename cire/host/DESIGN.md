@@ -2273,13 +2273,13 @@ three tabs, so an address means one place whatever the plan.
   the panel's top left, never a dialog and never a blurred copy of the list. The
   words are the dwell card's own parts (`LockWords`): the accent `Eyebrow`
   "Included with Crimson", the title in the display face, one sentence in
-  `--text-muted`, and for an owner a `quiet` `sm` "Upgrade to Crimson" that opens
-  `UpgradeDialog`. The title is an `h3` here, since the page's outline reads it.
-  A co-host sees "An owner can upgrade this wedding." in the button's place.
-  The tab loads none of the list's code, and reads none of the settings the list
-  would show. When the plan rises or falls and takes
-  away what held the focus, the panel takes it (`keepFocusThrough`) and shows the
-  ring, and focus that was elsewhere stays there. An open composer goes with the list.
+  `--text-muted`, and for an owner a `quiet` `sm` "Upgrade to Crimson" that
+  opens `UpgradeDialog`. The title is an `h3` here, since the page's outline
+  reads it. A co-host sees "An owner can upgrade this wedding." in the button's
+  place. The tab loads none of the list's code, and asks for no settings of its
+  own. When the plan rises or falls and takes away what held the focus, the
+  panel takes it (`keepFocusThrough`) and shows the ring, and focus that was
+  elsewhere stays there. An open composer goes with the list.
 - **Browse offers Enquire where it offers "Add to wedding" on Crimson**
   (`ListingEnquiry`), as the card's one `primary` button, `sm` on the card and
   `md` in the listing's dialog. A listing the wedding has written to shows a
@@ -2295,9 +2295,9 @@ three tabs, so an address means one place whatever the plan.
 `vendor-tiers.browser.test.tsx` measures the words' contrast, the places and the
 focus, and shoots the card, Browse, the listing's dialog with its contact
 details loading, there and failed, a send that must wait, each answer of the
-move, and an enquiry's delete with its toast, at 390px and 1280px in both
-themes. At 320px with 32px text it checks that
-each shows its words and controls whole.
+move, a thread whose sender may not read enquiries, and an enquiry's delete with
+its toast, at 390px and 1280px in both themes. At 320px with 32px text it checks
+that each shows its words and controls whole.
 
 ### An enquiry thread
 
@@ -2395,34 +2395,36 @@ choice):
   thread header's name does.
 - **An email enquiry can move to a conversation** once its vendor takes
   enquiries in Cire. A second `info` `Notice` at `sm`, under the first
-  (`EnquiryMove`), says "Rosewood Barn now takes enquiries in Cire." and ends
-  in one `primary` `sm` button, "Move to a conversation", its `action`, on a
-  line of its own as the co-host limit's upgrade is. While
-  it stands, the note above keeps to what was sent and drops its advice on how
-  the vendor answers. It is on every plan, for an owner or editor, on an open
-  enquiry. The button reads "Moving…" while the move is out and stays
-  focusable (`aria-disabled`). After it, a toast says the enquiry is now a
-  conversation and the reply box takes the focus the button held. Where the
-  conversation is still to open, the toast says "Your enquiry moves to a
-  conversation in Cire, usually within a day" and the waiting note below stands
-  in the box's place. Or the same notice says why nothing changed, as an
-  `alert` only as the answer lands on the open thread, takes the focus itself
-  and has no button. There are two reasons: "Nothing changed: this vendor still
-  replies by email.", and, where whoever wrote the enquiry has left the wedding
-  or is a helper now, "Nothing changed: the person who wrote this enquiry can't
-  read this wedding's enquiries any more. To talk to this vendor in Cire, delete
-  it and send a new one." When nobody can say yet, the offer stays as it was,
-  the button keeps the focus, and a toast says "We couldn't move your enquiry
-  just now. Please try again shortly." An enquiry the wedding no longer has
-  closes, a toast says so, focus goes to the list, which shows the ring, and
-  Browse offers Enquire on its listing again.
+  (`EnquiryMove`), says "Rosewood Barn now takes enquiries in Cire." and ends in
+  one `primary` `sm` button, "Move to a conversation", its `action`, on a line
+  of its own as the co-host limit's upgrade is. While it stands, the note above
+  keeps to what was sent and drops its advice on how the vendor answers. It is
+  on every plan, for an owner or editor, on an open enquiry. The button reads
+  "Moving…" while the move is out and stays focusable (`aria-disabled`). After
+  it, a toast says the enquiry is now a conversation and the reply box takes the
+  focus the button held. Where the conversation is still to open, the toast says
+  "Your enquiry moves to a conversation in Cire, usually within a day" and the
+  waiting note below stands in the box's place. Or the same notice says why
+  nothing changed, as an `alert` only as the answer lands on the open thread,
+  takes the focus itself and has no button. There are two reasons: "Nothing
+  changed: this enquiry is still an email.", and, where whoever wrote the
+  enquiry has left the wedding or is a helper, "Nothing changed: the person who
+  wrote this enquiry can't read this wedding's enquiries any more. To talk to
+  this vendor in Cire, delete it and send a new one." Where the API says so as
+  the thread opens, that second reason stands from the start, from "The person
+  who wrote this enquiry", with no button and never as an `alert`. When nobody
+  can say yet, the offer stays as it was, the button keeps the focus, and a
+  toast says "We couldn't move your enquiry just now. Please try again shortly."
+  An enquiry the wedding no longer has, as a move, a reply or the opening of its
+  thread may find, closes, a toast says so, focus goes to the list, which shows
+  the ring, and Browse offers Enquire on its listing again.
 - **An enquiry is deleted from its thread**, on every plan, by an owner or
   editor. "Delete enquiry" ends the thread's header row: borderless, muted at
   rest and in the danger ink under the pointer, as a question's Delete is, and
   named "Delete enquiry with Rosewood Barn". It goes by the one-click delete's
   rules (§4): the thread closes, the row leaves the list, and the toast says
   "Deleted your enquiry with “Rosewood Barn” and what you shared with it. The
-  vendor keeps anything they already received." Focus goes to the list, or to
+  vendor keeps any email they already got." Focus goes to the list, or to
   Undo from the keyboard; Undo brings the row back to the list with the focus on
   it, and leaves the thread closed. A delete the API refuses brings it back too,
   and a `danger` notice over the list says so, or a toast once the view has been
@@ -2431,16 +2433,20 @@ choice):
   line, and the vendor's name has the next one whole.
 - **A first message still waiting for its vendor** has an `info` `Notice` at
   `sm` in place of the reply box, never `alert`: "Your message hasn't reached
-  Rosewood Barn yet. You can write again once it has." Where the message went
-  by email to a listing nobody has claimed (`emailedUnclaimed`), it reads
-  "We've emailed your message to Rosewood Barn. You can write again here once
-  they join Cire." instead. Where the message went by email and its
-  conversation is still to open, as after a move, the second sentence is "You
-  can write again here once the conversation opens, usually within a day."
-  Neither message is called undelivered. A co-host who can only look sees the
-  first sentence alone. The box is back once the conversation opens. When a send
-  finds out that the vendor is still to get the first message, the same notice
-  is an `alert` under the box, with no toast, and the box keeps the words.
+  Rosewood Barn yet. You can write again once it has." Where the message went by
+  email to a listing nobody has claimed (`emailedUnclaimed`), it reads "We've
+  emailed your message to Rosewood Barn. You can write again here once they join
+  Cire." instead. Where the message went by email and its conversation is still
+  to open, as after a move, the second sentence is "You can write again here
+  once the conversation opens, usually within a day." Neither message is called
+  undelivered. Where whoever wrote the enquiry has left the wedding or is a
+  helper, no conversation can open, so the second sentence gives way to "The
+  person who wrote this enquiry can't read this wedding's enquiries any more. To
+  talk to this vendor in Cire, delete it and send a new one." A co-host who can
+  only look sees the first sentence alone. The box is back once the conversation
+  opens. When a send finds out that the vendor is still to get the first
+  message, the same notice is an `alert` under the box, with no toast, and the
+  box keeps the words.
 - **A conversation that has ended** has no messages, no reply box and no "No
   messages yet". An `info` `Notice` at `sm` stands in their place and says why;
   the couple's adds that the vendor's contact details are still on the listing.
@@ -2467,7 +2473,10 @@ choice):
   enquiry tomorrow at 9:05 am." It is `info`: nothing broke. Under all three,
   the words stay in the box, Send stays on and holds the focus, and the dialog
   scrolls so that the notice and Send both show. A vendor that can't take an
-  enquiry turns off the box and Send, and the notice says why.
+  enquiry turns off the box and Send, and the notice says why. While a delete of
+  this vendor or its enquiry waits on its toast, Send finds out about a wait,
+  the vendor's email replies and a vendor that can't take an enquiry before the
+  delete goes, and says each in these places, with Undo still there.
 - **A wait is said as the composer opens**, where the API already knows of one:
   the same words in an `info` `Notice` directly under the message box, never an
   `alert`. It stands there and not above Send because on a phone Send is below
