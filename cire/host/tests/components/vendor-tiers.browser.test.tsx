@@ -564,10 +564,11 @@ describe("vendors on Ivory at 320 px wide and 32 px text", () => {
         const drawn = range.getBoundingClientRect();
         return drawn.right > at.left && drawn.bottom > at.top;
       });
-      return [
-        ...cutIn(mark.closest("li")!, ...words, mark.querySelector("[data-status-label]")!),
-        ...under.map((word) => `${word.textContent} under its mark`),
-      ];
+      return cutIn(
+        mark.closest("li")!,
+        ...words,
+        mark.querySelector("[data-status-label]")!,
+      ).concat(under.map((word) => `${word.textContent} under its mark`));
     });
   };
   it("shows the locked card whole", async () => {
