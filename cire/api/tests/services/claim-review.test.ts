@@ -155,6 +155,17 @@ const sit = (db: TestDb, id: string, osnProfileId: string) =>
     })
     .run();
 
+const seatOf = (db: TestDb, id: string) =>
+  and(eq(weddingHosts.weddingId, enquiry(db, id).weddingId), eq(weddingHosts.osnProfileId, COUPLE));
+
+const giveRole = (db: TestDb, id: string, role: typeof weddingHosts.$inferInsert.role) =>
+  db.update(weddingHosts).set({ role }).where(seatOf(db, id)).run();
+
+const LOSES_ENQUIRIES: Array<[string, (db: TestDb, id: string) => unknown]> = [
+  ["has left the wedding", (db, id) => db.delete(weddingHosts).where(seatOf(db, id)).run()],
+  ["is a helper", (db, id) => giveRole(db, id, "helper")],
+];
+
 describe("claimReviewService.sweep", () => {
   it.each([
     ["its claimant", VENDOR],
@@ -386,73 +397,77 @@ describe("claimReviewService.sweep", () => {
     expect(logs).not.toContain(COUPLE);
   });
 
-  const leaveSeat = (db: TestDb, id: string) =>
-    db
-      .delete(weddingHosts)
-      .where(
-        and(
-          eq(weddingHosts.weddingId, enquiry(db, id).weddingId),
-          eq(weddingHosts.osnProfileId, COUPLE),
-        ),
-      )
-      .run();
+  it.each(LOSES_ENQUIRIES)(
+    "leaves waiting an enquiry whose sender %s, and delivers the others",
+    async (_, loses) => {
+      const db = db0();
+      listing(db, "dv_seats", VENDOR, null);
+      const [left, here] = buffer(db, "dv_seats", 2);
+      loses(db, left!);
+      const updatedAt = Temporal.Now.instant().subtract({ hours: 3 });
+      db.update(vendorEnquiries).set({ updatedAt }).where(eq(vendorEnquiries.id, left!)).run();
+      const before = enquiry(db, left!);
+      const asked: string[][] = [];
+      const zap = fakeZap();
+      const daily = (limit: number) =>
+        sweepWith(db, zap.client, {
+          limit,
+          resolveDisplays: async (ids) => {
+            asked.push([...ids]);
+            return everyoneHasAProfile(ids);
+          },
+        });
 
-  it("delivers a waiting enquiry only for a sender who still sits on the wedding, and lets the others wait", async () => {
-    const db = db0();
-    listing(db, "dv_seats", VENDOR, null);
-    const [left, here] = buffer(db, "dv_seats", 2);
-    leaveSeat(db, left!);
-    const updatedAt = Temporal.Now.instant().subtract({ hours: 3 });
-    db.update(vendorEnquiries).set({ updatedAt }).where(eq(vendorEnquiries.id, left!)).run();
-    const before = enquiry(db, left!);
-    const asked: string[][] = [];
-    const zap = fakeZap();
-    const daily = (limit: number) =>
-      sweepWith(db, zap.client, {
-        limit,
-        resolveDisplays: async (ids) => {
-          asked.push([...ids]);
-          return everyoneHasAProfile(ids);
-        },
+      let first: Awaited<ReturnType<typeof daily>> | undefined;
+      const logs = await captureLogs(async () => {
+        first = await daily(1);
       });
+      expect(first!.handedOff).toBe(0);
+      expect(asked).toEqual([]);
+      expect(zap.provisions).toEqual([]);
+      expect(logs).toContain("WARN");
+      expect(logs).toMatch(/withoutASeat\D+1\b/);
+      expect(logs).not.toContain(COUPLE);
+      expect(enquiry(db, left!)).toEqual({ ...before, updatedAt: expect.anything() });
+      expect(enquiry(db, left!).updatedAt.epochMilliseconds).toBeGreaterThan(
+        updatedAt.epochMilliseconds,
+      );
 
-    let first: Awaited<ReturnType<typeof daily>> | undefined;
-    const logs = await captureLogs(async () => {
-      first = await daily(1);
-    });
-    expect(first!.handedOff).toBe(0);
-    expect(asked).toEqual([]);
-    expect(zap.provisions).toEqual([]);
-    expect(logs).toContain("WARN");
-    expect(logs).toMatch(/withoutASeat\D+1\b/);
-    expect(logs).not.toContain(COUPLE);
-    expect(enquiry(db, left!)).toEqual({ ...before, updatedAt: expect.anything() });
-    expect(enquiry(db, left!).updatedAt.epochMilliseconds).toBeGreaterThan(
-      updatedAt.epochMilliseconds,
-    );
+      expect((await daily(10)).handedOff).toBe(1);
+      expect(zap.sent).toEqual(["body dv_seats 1"]);
+      expect(enquiry(db, here!).zapChatId).toBe("chat_1");
 
-    expect((await daily(10)).handedOff).toBe(1);
-    expect(zap.sent).toEqual(["body dv_seats 1"]);
-    expect(enquiry(db, here!).zapChatId).toBe("chat_1");
+      db.delete(weddingHosts).where(seatOf(db, left!)).run();
+      sit(db, left!, COUPLE);
+      expect((await daily(10)).handedOff).toBe(1);
+      expect(zap.sent).toEqual(["body dv_seats 1", "body dv_seats 0"]);
+    },
+  );
 
-    sit(db, left!, COUPLE);
-    expect((await daily(10)).handedOff).toBe(1);
-    expect(zap.sent).toEqual(["body dv_seats 1", "body dv_seats 0"]);
-  });
-
-  it("opens no chat for a sender who leaves the wedding between the run's read and its claim", async () => {
+  it("delivers an enquiry whose sender may now only view the wedding", async () => {
     const db = db0();
     listing(db, "dv_seats", VENDOR, null);
     const [id] = buffer(db, "dv_seats", 1);
-    beforeStatement(db, /^update "vendor_enquiries" set "handoff_until"/, () => {
-      leaveSeat(db, id!);
-    });
-    const before = enquiry(db, id!);
-    const zap = fakeZapChats();
-    expect((await sweep(db, zap.client)).handedOff).toBe(0);
-    expect(zap.calls).toEqual([]);
-    expect(enquiry(db, id!)).toEqual(before);
+    giveRole(db, id!, "viewer");
+    expect((await sweep(db, fakeZap().client)).handedOff).toBe(1);
   });
+
+  it.each(LOSES_ENQUIRIES)(
+    "opens no chat when the sender %s between the run's read and its claim",
+    async (_, loses) => {
+      const db = db0();
+      listing(db, "dv_seats", VENDOR, null);
+      const [id] = buffer(db, "dv_seats", 1);
+      beforeStatement(db, /^update "vendor_enquiries" set "handoff_until"/, () => {
+        loses(db, id!);
+      });
+      const before = enquiry(db, id!);
+      const zap = fakeZapChats();
+      expect((await sweep(db, zap.client)).handedOff).toBe(0);
+      expect(zap.calls).toEqual([]);
+      expect(enquiry(db, id!)).toEqual(before);
+    },
+  );
 
   it("delivers 10 enquiries a run when nothing else is set, and counts what is left", async () => {
     const db = db0();
@@ -1242,22 +1257,22 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(enquiry(db, id!).emailDueAt).toBeNull();
   });
 
-  it("sends an owed email without the couple's address once its creator holds no seat on the wedding, and asks osn-api nothing for them", async () => {
-    const db = db0();
-    listing(db, "dv_free", VENDOR, null);
-    const [id] = buffer(db, "dv_free", 1);
-    owe(db, id!, hourAgo());
-    const weddingId = enquiry(db, id!).weddingId;
-    db.delete(weddingHosts)
-      .where(and(eq(weddingHosts.weddingId, weddingId), eq(weddingHosts.osnProfileId, COUPLE)))
-      .run();
-    const mail = delivery();
+  it.each(LOSES_ENQUIRIES)(
+    "sends an owed email without the couple's address when the sender %s, and asks osn-api nothing for them",
+    async (_, loses) => {
+      const db = db0();
+      listing(db, "dv_free", VENDOR, null);
+      const [id] = buffer(db, "dv_free", 1);
+      owe(db, id!, hourAgo());
+      loses(db, id!);
+      const mail = delivery();
 
-    await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: mail.emailOnly });
-    expect(mail.sent).toEqual([withoutAddress("dv_free")]);
-    expect(mail.asked).toEqual([]);
-    expect(enquiry(db, id!)).toMatchObject({ emailDueAt: null, emailCarriesAddress: false });
-  });
+      await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: mail.emailOnly });
+      expect(mail.sent).toEqual([withoutAddress("dv_free")]);
+      expect(mail.asked).toEqual([]);
+      expect(enquiry(db, id!)).toMatchObject({ emailDueAt: null, emailCarriesAddress: false });
+    },
+  );
 
   it("sends an owed email without the couple's address when their account no longer holds one", async () => {
     const db = db0();
