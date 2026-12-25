@@ -2474,7 +2474,7 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
       });
 
       it.each(LOSES_ENQUIRIES)(
-        "offers no move once its sender %s, asking billing nothing",
+        "says sender_left once its sender %s, to the composer and the thread, which asks billing nothing",
         async (_, loses) => {
           const built = await sentByEmail(CO_HOST);
           const app = askedOver(built, {
@@ -2486,13 +2486,16 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
           expect((await reach(asked)).body.sharing.enquired).toBe("can_move");
 
           loses(built);
-          expect((await reach(asked)).body.sharing.enquired).toBe("stands");
+          expect((await reach(asked)).body.sharing.enquired).toBe("sender_left");
           built.billing.calls.length = 0;
           const left = askedOver(built, built.billing.binding);
           expect(
             (await reach({ ...built, app: left }, DV_CLAIMED, THREAD)).body.sharing.enquired,
-          ).toBe("stands");
+          ).toBe("sender_left");
           expect(built.billing.calls).toEqual([]);
+
+          built.db.update(vendorEnquiries).set({ status: "closed" }).run();
+          expect((await reach(asked, DV_CLAIMED, THREAD)).body.sharing.enquired).toBe("stands");
         },
       );
 
@@ -2654,6 +2657,55 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
     expect((await send(built)).status).toBe(201);
   });
 
+  describe("whether the inbox says that an enquiry's sender has left", () => {
+    const said = async ({ app }: Built, profileId: string = BOOTSTRAP_OWNER) => {
+      const res = await req(app, enquiriesPath, { profileId });
+      return ((await res.json()) as { enquiries: { senderLeft: boolean }[] }).enquiries.map(
+        (row) => row.senderLeft,
+      );
+    };
+
+    it.each(LOSES_ENQUIRIES)(
+      "is yes for one that waits, or went by email, once the co-host who sent it %s",
+      async (_, loses) => {
+        for (const subscribed of [true, false]) {
+          const built = build(subscribed);
+          // eslint-disable-next-line no-await-in-loop
+          const sent = await send(built, { directoryVendorId: DV_CLAIMED }, CO_HOST);
+          // eslint-disable-next-line no-await-in-loop
+          expect(await jsonBody(sent)).toMatchObject({ enquiry: { senderLeft: false } });
+          built.db.update(vendorEnquiries).set({ zapChatId: null }).run();
+          // eslint-disable-next-line no-await-in-loop
+          expect(await said(built)).toEqual([false]);
+          loses(built);
+          // eslint-disable-next-line no-await-in-loop
+          expect(await said(built)).toEqual([true]);
+          // eslint-disable-next-line no-await-in-loop
+          expect(await said(built, VIEWER)).toEqual([true]);
+        }
+      },
+    );
+
+    it.each([
+      ["has a chat", { zapChatId: "chat_open" }],
+      ["is closed", { zapChatId: null, status: "closed" }],
+    ] as const)("is no for one that %s", async (_, change) => {
+      const built = build();
+      await send(built, { directoryVendorId: DV_CLAIMED }, CO_HOST);
+      LOSES_ENQUIRIES[0]![1](built);
+      built.db.update(vendorEnquiries).set(change).run();
+      expect(await said(built)).toEqual([false]);
+    });
+
+    it("is no while its sender may only look", async () => {
+      const built = build();
+      await send(built, { directoryVendorId: DV_CLAIMED }, CO_HOST);
+      built.db.update(vendorEnquiries).set({ zapChatId: null }).run();
+      givenRole("viewer")(built);
+      expect(await said(built)).toEqual([false]);
+    });
+  });
+
   describe("POST /enquiries/:id/move", () => {
     const move = (
       app: Built["app"],
@@ -2772,7 +2824,7 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
         const res = await move(built.app, built.id);
         expect(res.status).toBe(201);
         expect(await jsonBody(res)).toMatchObject({
-          enquiry: { id: built.id, routing: "email", createdBy: CO_HOST },
+          enquiry: { id: built.id, routing: "email", createdBy: CO_HOST, senderLeft: true },
           outcome: "sender_left",
         });
         expect(everythingIn(built)).toEqual(before);
@@ -2784,6 +2836,32 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
           { enquiry: { id: built.id, routing: "email" }, created: false },
         ]);
         expect(built.fakeZap.calls).toEqual([]);
+      },
+    );
+
+    it.each<[string, OsnProfileDisplayResolver]>([
+      ["names no profile", async () => new Map()],
+      [
+        "names a handle it keeps for a deleted account",
+        async (ids) =>
+          new Map(
+            ids.map((id) => [
+              id,
+              { handle: "deleted_0123456789ab", displayName: null, avatarUrl: null },
+            ]),
+          ),
+      ],
+    ])(
+      "answers sender_left, changing nothing, when osn-api %s for the co-host who sent it",
+      async (_, profiles) => {
+        const built = await emailed(true, { sender: CO_HOST, profiles });
+        const before = everythingIn(built);
+        const res = await move(built.app, built.id);
+        expect([res.status, await jsonBody(res)]).toMatchObject([
+          201,
+          { enquiry: { id: built.id, routing: "email" }, outcome: "sender_left" },
+        ]);
+        expect({ ...everythingIn(built), billing: before.billing }).toEqual(before);
       },
     );
 
@@ -2979,7 +3057,13 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
             throw new Error("osn-api is away");
           },
         ],
-        ["names no profile for the co-host who sent it", async () => new Map()],
+        [
+          "answers with an error",
+          async (_, options) => {
+            options?.unanswered?.();
+            return new Map();
+          },
+        ],
       ])("while osn-api %s", async (_, profiles) => {
         await undecided(await emailed(true, { sender: CO_HOST, profiles }));
       });

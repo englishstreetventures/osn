@@ -7544,7 +7544,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       db.select().from(vendorEnquirySends).where(eq(vendorEnquirySends.weddingId, weddingId));
 
     const takeRecordsAgain = () => d1.prepare("DROP TRIGGER IF EXISTS record_refused").run();
-    it("reads two rows, never the record of the send, for an enquiry that waits on a listing nobody owns", async () => {
+    it("reads four rows, never the record of the send, for an enquiry that waits on a listing nobody owns", async () => {
       const rowsRead = async () => {
         const read = waitingEnquiriesQuery(db, Temporal.Now.instant(), 10).toSQL();
         const { meta } = await d1
@@ -7571,7 +7571,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await wait(0, 1);
       const withOne = await rowsRead();
       await wait(1, 21);
-      expect((await rowsRead()) - withOne).toBe(2 * 20);
+      expect((await rowsRead()) - withOne).toBe(4 * 20);
     });
 
     it("counts what a run that filled its cap leaves", async () => {

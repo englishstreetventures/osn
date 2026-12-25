@@ -372,11 +372,19 @@ describe("claimReviewService.sweep", () => {
     expect(zap.sent).toEqual(["body dv_senders 2", "body dv_senders 1"]);
   });
 
-  it.each<[string, OsnProfileDisplayResolver | undefined]>([
-    ["is not configured", undefined],
-    ["does not answer", async () => new Map()],
-    ["throws", () => Promise.reject(new Error("osn-api down"))],
-  ])("delivers nothing while the profile lookup %s", async (_, resolveDisplays) => {
+  it.each<[string, OsnProfileDisplayResolver | undefined, boolean]>([
+    ["is not configured", undefined, false],
+    [
+      "does not answer",
+      async (_, options) => {
+        options?.unanswered?.();
+        return new Map();
+      },
+      false,
+    ],
+    ["throws", () => Promise.reject(new Error("osn-api down")), false],
+    ["names no profile", async () => new Map(), true],
+  ])("delivers nothing while the profile lookup %s", async (_, resolveDisplays, answered) => {
     const db = db0();
     listing(db, "dv_senders", VENDOR, null);
     const [id] = buffer(db, "dv_senders", 1);
@@ -394,11 +402,12 @@ describe("claimReviewService.sweep", () => {
       pendingBody: "body dv_senders 0",
     });
     expect(logs).toContain("WARN");
+    expect(logs).toMatch(new RegExp(`osnAnswered\\W+${answered}\\b`));
     expect(logs).not.toContain(COUPLE);
   });
 
   it.each(LOSES_ENQUIRIES)(
-    "leaves waiting an enquiry whose sender %s, and delivers the others",
+    "leaves waiting an enquiry whose sender %s, and gives its place to one it may deliver",
     async (_, loses) => {
       const db = db0();
       listing(db, "dv_seats", VENDOR, null);
@@ -409,9 +418,9 @@ describe("claimReviewService.sweep", () => {
       const before = enquiry(db, left!);
       const asked: string[][] = [];
       const zap = fakeZap();
-      const daily = (limit: number) =>
+      const daily = () =>
         sweepWith(db, zap.client, {
-          limit,
+          limit: 1,
           resolveDisplays: async (ids) => {
             asked.push([...ids]);
             return everyoneHasAProfile(ids);
@@ -420,11 +429,12 @@ describe("claimReviewService.sweep", () => {
 
       let first: Awaited<ReturnType<typeof daily>> | undefined;
       const logs = await captureLogs(async () => {
-        first = await daily(1);
+        first = await daily();
       });
-      expect(first!.handedOff).toBe(0);
-      expect(asked).toEqual([]);
-      expect(zap.provisions).toEqual([]);
+      expect(first!.handedOff).toBe(1);
+      expect(asked).toEqual([[COUPLE]]);
+      expect(zap.sent).toEqual(["body dv_seats 1"]);
+      expect(enquiry(db, here!).zapChatId).toBe("chat_1");
       expect(logs).toContain("WARN");
       expect(logs).toMatch(/withoutASeat\D+1\b/);
       expect(logs).not.toContain(COUPLE);
@@ -433,16 +443,31 @@ describe("claimReviewService.sweep", () => {
         updatedAt.epochMilliseconds,
       );
 
-      expect((await daily(10)).handedOff).toBe(1);
-      expect(zap.sent).toEqual(["body dv_seats 1"]);
-      expect(enquiry(db, here!).zapChatId).toBe("chat_1");
+      asked.length = 0;
+      expect((await daily()).handedOff).toBe(0);
+      expect(asked).toEqual([]);
+      expect(zap.provisions).toHaveLength(1);
 
       db.delete(weddingHosts).where(seatOf(db, left!)).run();
       sit(db, left!, COUPLE);
-      expect((await daily(10)).handedOff).toBe(1);
+      expect((await daily()).handedOff).toBe(1);
       expect(zap.sent).toEqual(["body dv_seats 1", "body dv_seats 0"]);
     },
   );
+
+  it("fills its places with enquiries it may deliver, however many older ones it may not", async () => {
+    const db = db0();
+    listing(db, "dv_seats", VENDOR, null);
+    const ids = buffer(db, "dv_seats", 14);
+    for (const id of ids.slice(0, 12)) {
+      db.delete(weddingHosts).where(seatOf(db, id)).run();
+      const updatedAt = Temporal.Now.instant().subtract({ hours: 3 });
+      db.update(vendorEnquiries).set({ updatedAt }).where(eq(vendorEnquiries.id, id)).run();
+    }
+    const zap = fakeZap();
+    expect((await sweep(db, zap.client, 2)).handedOff).toBe(2);
+    expect(zap.sent.toSorted()).toEqual(["body dv_seats 12", "body dv_seats 13"]);
+  });
 
   it("delivers an enquiry whose sender may now only view the wedding", async () => {
     const db = db0();
@@ -1301,6 +1326,44 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(mail.asked).toEqual([]);
   });
 
+  it("sends by email, in its turn, an enquiry whose sender has left, and no more in all than the cap", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const ids = buffer(db, "dv_free", 4);
+    const [left] = ids;
+    db.delete(weddingHosts)
+      .where(eq(weddingHosts.weddingId, enquiry(db, left!).weddingId))
+      .run();
+    const mail = delivery();
+    const daily = () =>
+      sweepWith(db, fakeZap().client, {
+        limit: 2,
+        gate: gated("no").gate,
+        emailOnly: mail.emailOnly,
+      });
+    await daily();
+    expect(mail.sent).toEqual([withoutAddress("dv_free", 0), withoutAddress("dv_free", 1)]);
+    await daily();
+    expect(mail.sent).toHaveLength(4);
+  });
+
+  it("asks billing about at most five more organisations than its cap", async () => {
+    const db = db0();
+    for (let n = 0; n < 12; n++) {
+      listing(db, `dv_seat_${n}`, VENDOR, null);
+      listing(db, `dv_left_${n}`, VENDOR, null);
+      buffer(db, `dv_seat_${n}`, 1);
+      const [left] = buffer(db, `dv_left_${n}`, 1);
+      db.delete(weddingHosts)
+        .where(eq(weddingHosts.weddingId, enquiry(db, left!).weddingId))
+        .run();
+    }
+    const { gate, calls } = gated("yes");
+    const zap = fakeZap();
+    expect((await sweepWith(db, zap.client, { limit: 3, gate })).handedOff).toBe(3);
+    expect(calls).toHaveLength(8);
+  });
+
   it("sends 5 owed emails a run when nothing else is set, as many as it is told to, and counts what is left", async () => {
     const db = db0();
     listing(db, "dv_free", VENDOR, null);
@@ -2147,6 +2210,157 @@ describe("claimReviewService.sweep: one email to a listing in 24 hours", () => {
     },
   );
 
+  describe("an enquiry deleted once the run has claimed it", () => {
+    const EMAILS = PATHS.filter((path) => !path.subscribed);
+    const CHECK = /^select "id" from "vendor_enquiries" where/;
+    const gone = (db: TestDb, id: string) =>
+      db.delete(vendorEnquiries).where(eq(vendorEnquiries.id, id)).run();
+
+    function several(count: number) {
+      atHour(-60);
+      const db = db0();
+      listing(db, LISTING, VENDOR, null);
+      const ids = buffer(db, LISTING, count);
+      return { db, ids };
+    }
+
+    it.each(EMAILS)("is not emailed: $path", async ({ subscribed, owed }) => {
+      const { db, ids } = several(2);
+      if (owed) owe(db);
+      setSystemTime();
+      const mail = mailbox(() => {
+        gone(db, ids[1]!);
+        return "taken";
+      });
+      const billing = fakeBillingBinding({
+        check: async () => ({
+          ok: true,
+          allowed: subscribed,
+          reason: "none",
+          status: null,
+          until: null,
+        }),
+      });
+      await sweepWith(db, fakeZapChats().client, {
+        emailPauseMs: 30,
+        gate: {
+          billing: createBillingClient(billing.binding, "https://id.musubi.test"),
+          enforced: true,
+        },
+        emailOnly: {
+          lookup: async () => ({ answered: true, emails: new Map() }),
+          sendEmail: mail.sendEmail,
+        },
+      });
+      expect(mail.sent).toEqual([`body ${LISTING} 0`]);
+      expect(db.select().from(vendorEnquiries).all()).toMatchObject([
+        { id: ids[0], emailDueAt: null },
+      ]);
+    });
+
+    it("has no chat opened for it", async () => {
+      const { db, ids } = several(6);
+      atHour(0);
+      const mail = mailbox();
+      const zap = fakeZapChats();
+      const client: ZapChatClient = {
+        ...zap.client,
+        sendC2bMessage: async (chatId, input) => {
+          gone(db, ids[5]!);
+          return zap.client.sendC2bMessage(chatId, input);
+        },
+      };
+      await runs(true, mail, zap).daily(db, client);
+      expect(zap.provisions).toHaveLength(5);
+      expect(zap.posted.map((m) => m.body)).not.toContain(`body ${LISTING} 5`);
+      expect(mail.sent).toHaveLength(5);
+    });
+
+    it.each([
+      ["opened by this run", null, ["provision"]],
+      ["left by an earlier one", "chat_left", ["list"]],
+    ])("has no message put in its chat, %s", async (_, left, calls) => {
+      const { db, id } = waiting(-60, "no record");
+      const zap = fakeZapChats();
+      if (left !== null) zap.hold(left, [COUPLE]);
+      db.update(vendorEnquiries).set({ handoffChatId: left }).run();
+      atHour(0);
+      const mail = mailbox();
+      const client: ZapChatClient = {
+        ...zap.client,
+        provisionC2bChat: async (input) => {
+          gone(db, id);
+          return zap.client.provisionC2bChat(input);
+        },
+        listC2bMessages: async (chatId, opts) => {
+          gone(db, id);
+          return zap.client.listC2bMessages(chatId, opts);
+        },
+      };
+      const { daily } = runs(true, mail, zap);
+      expect((await daily(db, client)).handedOff).toBe(0);
+      expect(zap.calls).toEqual(calls as typeof zap.calls);
+      expect(zap.posted).toEqual([]);
+      expect(mail.sent).toEqual([]);
+      expect(db.select().from(vendorEnquiries).all()).toEqual([]);
+    });
+
+    it("leaves alone an enquiry that another writer has claimed since", async () => {
+      const { db, id } = waiting(-60, "no record");
+      atHour(0);
+      const zap = fakeZapChats();
+      const client: ZapChatClient = {
+        ...zap.client,
+        provisionC2bChat: async (input) => {
+          db.update(vendorEnquiries)
+            .set({ handoffUntil: instantAt(5) })
+            .run();
+          return zap.client.provisionC2bChat(input);
+        },
+      };
+      const mail = mailbox();
+      await runs(true, mail, zap).daily(db, client);
+      expect(zap.posted).toEqual([]);
+      expect(mail.sent).toEqual([]);
+      expect(enquiry(db, id)).toMatchObject({ zapChatId: null, pendingBody: `body ${LISTING} 0` });
+      expect(enquiry(db, id).handoffUntil?.toString()).toBe(instantAt(5).toString());
+    });
+
+    it.each(PATHS)(
+      "sends nothing about $path while nobody can say whether it stands, and sends it later",
+      async ({ subscribed, owed }) => {
+        const { db } = waiting(-60, "no record");
+        if (owed) owe(db);
+        atHour(0);
+        const broken = failStatements(db, (text) => CHECK.test(text));
+        const mail = mailbox();
+        const { daily, zap } = runs(subscribed, mail);
+        await captureLogs(() => daily(db));
+        expect(broken.failed()).toBe(1);
+        expect(mail.sent).toEqual([]);
+        expect(zap.calls).toEqual([]);
+        expect(emailAt(db)).toBeNull();
+
+        broken.restore();
+        atHour(1);
+        await daily(db);
+        expect(mail.sent).toEqual([`body ${LISTING} 0`]);
+      },
+    );
+
+    it("costs one read for an email, and two for a chat and its message", async () => {
+      for (const { subscribed, owed } of PATHS) {
+        const { db } = waiting(-60, "no record");
+        if (owed) owe(db);
+        atHour(0);
+        const recorded = recordStatements(db);
+        // eslint-disable-next-line no-await-in-loop
+        await runs(subscribed, mailbox()).daily(db);
+        expect(recorded.filter((r) => CHECK.test(r.sql))).toHaveLength(subscribed ? 2 : 1);
+      }
+    });
+  });
+
   it.each(PATHS)(
     "leaves an enquiry waiting while an email of the last 24 hours holds, and then sends one: $path",
     async ({ subscribed, owed }) => {
@@ -2473,7 +2687,7 @@ describe("claimReviewService.sweep: one email to a listing in 24 hours", () => {
     const { db } = waiting(-40, null);
     const recorded = recordStatements(db);
     await sweep(db, null);
-    const read = recorded.find((r) => /^select "vendor_enquiries".*'thread'/.test(r.sql));
+    const read = recorded.find((r) => /'thread'.* union all /.test(r.sql));
     const plan = (
       db.$client
         .query(`EXPLAIN QUERY PLAN ${read!.sql}`)
@@ -2484,7 +2698,9 @@ describe("claimReviewService.sweep: one email to a listing in 24 hours", () => {
       .map((row) => row.detail)
       .join("\n");
     expect(read!.sql).toContain('"vendor_enquiry_sends"');
-    expect(plan).toMatch(/vendor_enquiries USING INDEX vendor_enquiries_buffered_idx/);
+    expect(plan.match(/vendor_enquiries USING INDEX vendor_enquiries_buffered_idx/g)).toHaveLength(
+      2,
+    );
     expect(plan).toMatch(
       /SEARCH vendor_enquiry_sends USING INDEX sqlite_autoindex_vendor_enquiry_sends_1 \(wedding_id=\? AND directory_vendor_id=\?\)/,
     );
@@ -2535,6 +2751,10 @@ describe("perRunCap", () => {
     ["-1", "invalid"],
     ["1.5", "invalid"],
     ["ten", "invalid"],
+    ["0x14", "invalid"],
+    ["2e1", "invalid"],
+    ["+5", "invalid"],
+    [" 7 ", 7],
   ])("reads %p as %p", (raw, cap) => {
     expect(perRunCap(raw, 10)).toBe(cap);
   });
