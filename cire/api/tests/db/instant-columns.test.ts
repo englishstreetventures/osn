@@ -138,7 +138,7 @@ function contract(open: () => Promise<Db>) {
         columns += 1;
       }
     }
-    expect(columns).toBe(33);
+    expect(columns).toBe(34);
   });
 
   it.each([
