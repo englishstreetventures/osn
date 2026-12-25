@@ -757,3 +757,155 @@ describe("what goes wrong", () => {
     expect(submitted).not.toHaveBeenCalled();
   });
 });
+
+describe("one of a kind, and what a second look finds", () => {
+  it("shows the new code of a household after a re-mint, and copies it", async () => {
+    server.answer = () =>
+      json(preview({ households: [said("a", "no_address"), said("b"), said("c")] }));
+    const { remint } = mount();
+    await pass(LONG_ENOUGH);
+    server.homes = [home("a", "Sharma", { publicId: "SHARMA-NEW-77" }), JONES, PATEL];
+    remint();
+    await pass(LONG_ENOUGH);
+
+    expect(listReads()).toBe(2);
+    expect(tick("Sharma").closest("label")?.textContent).toContain("SHARMA-NEW-77");
+    click(screen.getByRole("button", { name: "Copy Sharma's invite message" }));
+    await pass(0);
+    expect(writeText.mock.calls[0]?.[0]).toContain("SHARMA-NEW-77");
+  });
+
+  it("marks only the household copied as sent", async () => {
+    server.answer = () =>
+      json(preview({ households: [said("a", "no_address"), said("b", "no_address")] }));
+    mount();
+    await pass(LONG_ENOUGH);
+    click(screen.getByRole("button", { name: "Copy Sharma's invite message" }));
+    await pass(0);
+
+    const rows = within(noAddress()!).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent?.includes("Sent"))).toEqual([true, false]);
+  });
+
+  it("speaks of one in the singular", async () => {
+    server.answer = () =>
+      json(
+        preview({
+          addresses: 1,
+          linkedAccounts: 1,
+          skipped: { ...NOTHING_SKIPPED, same_address: 1, withdrawn: 2 },
+          households: [said("a", "reached", true), said("b", "no_address"), said("c", "withdrawn")],
+        }),
+      );
+    mount();
+    await pass(LONG_ENOUGH);
+
+    expect(figure("household")?.textContent).toBe("1");
+    expect(figure("address")?.textContent).toBe("1");
+    expect(figure("linked account")?.textContent).toBe("1");
+    expect(answerText()).toContain("since you last sent it an invite email");
+    expect(answerText()).toContain("1 household has no email address");
+    expect(answerText()).toContain("Copy its message by hand.");
+    expect(answerText()).toContain("1 shares an address with someone in their household");
+    expect(answerText()).toContain("2 are in a deactivated household");
+    expect(answer().querySelector("output")?.textContent).toBe(
+      "1 of 3 households, 1 address, 1 linked account. 1 household has no email address.",
+    );
+  });
+
+  it("tells a screen reader nobody is reached, and names no missing address where none is", async () => {
+    server.answer = () =>
+      json(preview({ addresses: 0, households: [said("a", "skipped"), said("b", "skipped")] }));
+    mount();
+    await pass(LONG_ENOUGH);
+
+    expect(answer().querySelector("output")?.textContent).toBe(
+      "None of these households would get an invite email.",
+    );
+    expect(noAddress()).toBeNull();
+    expect(answerText()).not.toContain("no email address");
+  });
+
+  it("asks a host to copy by hand only where a message can be copied", async () => {
+    server.answer = () =>
+      json(preview({ households: [said("a", "no_address"), said("b", "no_address")] }));
+    mount();
+    await pass(LONG_ENOUGH);
+    expect(answerText()).toContain("Copy each one's message by hand.");
+
+    cleanup();
+    __resetHouseholdsCache();
+    server.homes = [home("a", "Sharma", { guestCount: 0 }), home("b", "Jones", { guestCount: 0 })];
+    mount();
+    await pass(LONG_ENOUGH);
+    expect(answerText()).toContain("2 households have no email address");
+    expect(answerText()).not.toContain("by hand");
+  });
+
+  it("tries again as often as it is told to", async () => {
+    server.answer = () => json({}, 500);
+    mount();
+    await pass(LONG_ENOUGH);
+    click(screen.getByRole("button", { name: "Try again" }));
+    await pass(LONG_ENOUGH);
+    server.answer = () => json(preview());
+    click(screen.getByRole("button", { name: "Try again" }));
+    await pass(LONG_ENOUGH);
+
+    expect(asked).toHaveLength(3);
+    expect(figure("households")?.textContent).toBe("2");
+  });
+
+  it("refuses an answer it cannot read", async () => {
+    server.answer = () => json({ delivery: "on" });
+    mount();
+    await pass(LONG_ENOUGH);
+    expect(answerText()).toContain("Could not check who an invite email would reach.");
+  });
+
+  it("sends its pick as JSON", async () => {
+    mount();
+    await pass(LONG_ENOUGH);
+    const [, init] = authFetchMock.mock.calls.find(([url]) => url.endsWith("/preview"))!;
+    expect(init?.headers).toEqual({ "Content-Type": "application/json" });
+  });
+
+  it("counts several picked households that have gone, until the pick changes", async () => {
+    mount();
+    await pass(LONG_ENOUGH);
+    click(some());
+    click(screen.getByRole("button", { name: "Pick all" }));
+    server.homes = [SHARMA];
+    server.answer = () => json(preview({ households: [said("a")] }));
+    await pass(LONG_ENOUGH);
+    const line = "2 households you picked are no longer on your guest list.";
+    expect(screen.getByText(line)).toBeTruthy();
+
+    click(every());
+    expect(screen.queryByText(line)).toBeNull();
+  });
+
+  it("speaks of no lost pick while every household is picked", async () => {
+    server.answer = () => {
+      server.homes = [SHARMA, PATEL];
+      return json(preview({ households: [said("a"), said("c")] }));
+    };
+    mount();
+    await pass(LONG_ENOUGH);
+    expect(screen.getByText("2 of 2 picked")).toBeTruthy();
+    expect(screen.queryByText(/you picked/)).toBeNull();
+  });
+
+  it("searches past stray spaces, and offers to pick where nothing matches", async () => {
+    mount();
+    await pass(LONG_ENOUGH);
+    const box = screen.getByRole("searchbox", { name: "Search households" });
+    fireEvent.input(box, { target: { value: "  jones " } });
+    flush();
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    fireEvent.input(box, { target: { value: "nobody" } });
+    flush();
+    expect(screen.getByRole("button", { name: "Pick all shown" })).toBeTruthy();
+    expect(fireEvent.keyDown(box, { key: "a" })).toBe(true);
+  });
+});
