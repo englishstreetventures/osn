@@ -1,5 +1,11 @@
 # @cire/ui
 
+## 0.14.3
+
+### Patch Changes
+
+- 17bd64c: A scrolling `SegmentedTabs` shows the start of a choice wider than its strip. `test:mutation` says how to mutate around a component's markup when a run on one fails.
+
 ## 0.14.2
 
 ### Patch Changes
