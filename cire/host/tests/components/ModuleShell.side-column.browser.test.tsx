@@ -20,6 +20,7 @@ import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { taskRow } from "../test-support/checklist-server";
 import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
+import { vendorRow } from "../test-support/vendor-budget-server";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const REM = 16;
@@ -42,12 +43,16 @@ describe("a phone unfolded like a book, its rail collapsed", () => {
   it.each([
     ["checklist", "The months ahead and task details"],
     ["budget", "Payments and details"],
+    ["vendors", "What is coming up, and vendor details"],
   ] as const)("starts the %s's side column just past the middle", async (module, label) => {
     await page.viewport(900, 900);
     root.style.scrollbarGutter = "auto";
     root.style.overflow = "hidden";
     writeRailChoice("collapsed");
-    routeFetch(authFetch, { tasks: { tasks: [taskRow()], viewerHostId: null } });
+    routeFetch(authFetch, {
+      tasks: { tasks: [taskRow()], viewerHostId: null },
+      vendors: { vendors: [vendorRow({})] },
+    });
     renderOrganiserPage({ module, sub: "" });
     const side = await screen.findByRole("complementary", { name: label });
     await document.fonts.ready;
