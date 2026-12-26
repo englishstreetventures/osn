@@ -2921,7 +2921,9 @@ editor. It opens inside the vendor's open details, under their buttons:
   one, on its name. A quote waits, disabled, until
   the wedding's currency is known; the other fields do not.
 - **A vendor's notes stand in their details**, `text-ui-base` in `--text-muted`,
-  whole and with their line breaks. A tile shows their first three lines.
+  whole and with their line breaks, after the word "Notes": they are the couple's
+  words, beside a quote that is the vendor's. A tile shows their first three
+  lines.
 - **Deleting a vendor says what goes with it.** With an enquiry in the inbox
   already read: "Deleted “Bower & Bloom” and its enquiry". Otherwise the portal
   cannot tell, and says so: "Deleted “Bower & Bloom”. Any enquiry with them goes
@@ -3006,7 +3008,8 @@ Budget: a list, a side column, and one vendor open at a time.
   quotes yet" or "Nobody yet". Services with a quote come first, then those with a
   candidate, then those with nobody.
 - **A candidate is a tile**: name, quote in the middle type step, how far that is
-  from the couple's estimate, three lines of notes, and Book. Tiles stand side by
+  from the couple's estimate, three lines of notes under the word "Notes", and
+  Book. Tiles stand side by
   side, cheapest first, and share the row's width; under 11rem each they wrap.
   Hairlines part them. A vendor with no quote has "Add quote" in Book's place and
   no figure, never a dash or a zero.

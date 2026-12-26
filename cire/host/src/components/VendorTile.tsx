@@ -111,11 +111,8 @@ export default function VendorTile(props: {
       </Show>
       <Show when={props.vendor.notes}>
         {(notes) => (
-          <p
-            dir="auto"
-            class="text-text-muted text-ui-sm leading-ui-snug mt-1 line-clamp-3 text-left wrap-anywhere"
-          >
-            {notes()}
+          <p class="text-text-muted text-ui-sm leading-ui-snug mt-1 line-clamp-3 wrap-anywhere">
+            Notes: <bdi>{notes()}</bdi>
           </p>
         )}
       </Show>

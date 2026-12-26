@@ -118,11 +118,8 @@ export default function VendorDetails(props: {
 
       <Show when={props.vendor.notes}>
         {(notes) => (
-          <p
-            dir="auto"
-            class="text-text-muted text-ui-base max-w-prose text-left wrap-anywhere whitespace-pre-line"
-          >
-            {notes()}
+          <p class="text-text-muted text-ui-base max-w-prose wrap-anywhere whitespace-pre-line">
+            Notes: <bdi>{notes()}</bdi>
           </p>
         )}
       </Show>
