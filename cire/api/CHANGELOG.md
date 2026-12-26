@@ -1,5 +1,16 @@
 # @cire/api
 
+## 0.96.0
+
+### Minor Changes
+
+- 30e5a16: `POST /vendors/:vendorId/book` books a vendor, writes their budget line and ticks the checklist's venue task in one batch, all or none, and answers a receipt. `POST /vendors/:vendorId/unbook` takes that receipt and puts all three back, leaving alone any part changed since, and the task while another vendor of the service is booked. Either answers 409 `booking_changed`, with nothing written, when what the page showed has changed.
+
+### Patch Changes
+
+- Updated dependencies [30e5a16]
+  - @cire/db@0.59.1
+
 ## 0.95.0
 
 ### Minor Changes

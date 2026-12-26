@@ -1,5 +1,11 @@
 # @cire/db
 
+## 0.59.1
+
+### Patch Changes
+
+- 30e5a16: A checklist task's `status` can only be stored as `open` or `done`: two triggers on `tasks` refuse any other value.
+
 ## 0.59.0
 
 ### Minor Changes

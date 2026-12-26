@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.3.62
+
+### Patch Changes
+
+- 30e5a16: `cire-registry-money` books a vendor at a new quote and takes it back, then adds and books a venue, which makes a budget line and ticks a task that one Undo puts back.
+
 ## 0.3.61
 
 ### Patch Changes
