@@ -1,5 +1,95 @@
 # @cire/api
 
+## 0.94.6
+
+### Patch Changes
+
+- e6fa56d: The daily sweeps of guest sessions, organiser sessions, vendor claims, stale import previews, RSVP changes and the realtime subscribe budget delete 500 rows a statement, with a cap a night for each tier and a warning when a sweep reaches it. The error line of a scheduled job that fails names the job. A D1 bind error names the types bound and no value, and an answer from D1 that is not JSON is left out of its error.
+
+## 0.94.5
+
+### Patch Changes
+
+- 8809077: A starter task no longer gets a due date that has already passed when the couple choose their wedding month, add a first event or move the wedding. It is left with no date, and gets one if the wedding later moves far enough away. A task that was already overdue keeps its date until the wedding moves. Adding tasks from the starter checklist first checks that the wedding has not moved since the dialog opened, and shows the new dates to check when it has. A task somebody else removed in the meantime is not added back, and the keyboard stays on Add throughout.
+
+## 0.94.4
+
+### Patch Changes
+
+- 8c0e817: A crop save writes the crop and `updatedAt` only. An invite image upload answers the whole customisation, as the other invite writes do.
+
+## 0.94.3
+
+### Patch Changes
+
+- 2bcbc84: On bun:sqlite (the local server and the fast tests) a batch now runs as one transaction, as it does on D1: no other request's write lands between its statements, and a statement that fails undoes the ones before it. D1 batches are unchanged.
+
+## 0.94.2
+
+### Patch Changes
+
+- 0bb1d1e: Hold every wedding, host, household, guest, event and invite time as an exact moment (`Temporal.Instant`), and move the last `Date` calls in `cire/api` and `cire/db` to Temporal. What a row stores does not change.
+- 0bb1d1e: Writes that decide from an earlier read now check again as they write: withdrawing an invite, an event's picture, a guest's address, wedding settings, creating a wedding, and the daily guest-data sweep.
+- Updated dependencies [0bb1d1e]
+  - @cire/db@0.58.1
+
+## 0.94.1
+
+### Patch Changes
+
+- Updated dependencies [9a59724]
+  - @cire/theme@0.3.20
+
+## 0.94.0
+
+### Minor Changes
+
+- 5d624f4: Anyone in a vendor's organisation can read a couple's enquiry, answer it and send a quote under their own name; only its admins can claim a listing or change it. An enquiry to a listing an organisation owns opens a conversation as it is sent, unless the organisation's plan sends enquiries by email. One the messaging service does not take is kept for a daily run to deliver.
+
+  While a couple's first message waits, a line stands in place of the reply box: it says that we have emailed the message and they can write again once the vendor joins, when an email to an unclaimed listing went, and otherwise that the message has not reached the vendor yet. A vendor reads when an enquiry is still opening or goes out by email. The couple see the name of whoever writes for the vendor, and colleagues see each other's names; someone on the reader's own side with no name shows as "Your co-host" or "A colleague".
+
+  A message sent again after a failure is kept once, and a quote replaces only the price its sender had seen. A message holds up to 8,000 characters. When the person who started a conversation deletes their account before anyone else has written in it, both sides see that it has ended.
+
+  The claim page says what failed when a claim does not go through or the invite cannot be opened, and keeps the invite so it can be tried again. The email about a new enquiry to a listing an organisation owns links to the vendor's Enquiries page. The hosts' and vendors' privacy notices say who at a vendor sees and answers an enquiry.
+
+### Patch Changes
+
+- Updated dependencies [5d624f4]
+  - @cire/db@0.58.0
+
+## 0.93.0
+
+### Minor Changes
+
+- a8ad9e8: An app is on for one profile, not for a whole account. osn-api keeps one record for each profile and app, `profile_apps`, and a migration fills it from the consents and app enrolments people already have. `GET /authorize` signs a person in as the one profile that has the app on. It shows the profile picker when several have it on, and for one of our own apps when none does and the account has more than one profile; `prompt=none` then answers `account_selection_required`. `GET /authorize/context` answers `linkedProfileIds`, every profile the app is on for, and the sign-in page says what the app will know for none, one, and two or more. Connected apps in Musubi lists each profile's apps, shows the profile's handle, whole and on a line of its own, on an app two profiles have on, names each Revoke by its app and profile, and revokes an app for that profile alone: `DELETE /oidc/connections/:clientId` now needs `profileId`. The data export gains `profile_apps`, and its `oidc_consents` keeps only the consents no profile has an app record for.
+
+  A person signs in to Cire as their account's main profile, with no picker. Cire's co-host search suggests main profiles, and adding a co-host by the handle of another profile answers that no such handle exists. Where a page sent a person to another of their profiles for a seat, it now asks them to write to us, says what for, and that it comes before they remove their data. When the list of weddings a host can open fails to load, Remove my Cire data says so and offers it again. The vendor portal sends a person with no organisation to Musubi's Organisations page and says to create one as their main profile. When an operator's replay after a database restore deletes a profile again, Cire hears of that profile and no other.
+
+### Patch Changes
+
+- Updated dependencies [a8ad9e8]
+  - @shared/observability@0.30.9
+  - @shared/crypto@0.20.7
+  - @shared/email@0.28.4
+  - @shared/realtime@0.3.14
+  - @shared/osn-auth-client@0.10.7
+
+## 0.92.4
+
+### Patch Changes
+
+- Updated dependencies [8bdc74e]
+- Updated dependencies [8bdc74e]
+- Updated dependencies [8bdc74e]
+  - @cire/db@0.57.4
+  - @cire/theme@0.3.19
+
+## 0.92.3
+
+### Patch Changes
+
+- 05708b2: The checklist sorts tasks by when they are due: overdue, the next 30 days, no date yet, then a closed line for each later month. A strip of names narrows it to one person's tasks, and two people of one name show their handles. On a wide screen the tasks per month up to the wedding stand beside the list, and a task's details open there. Ticking a task keeps the keyboard focus on it. The drag handles are gone, and so is `PATCH /tasks/reorder` in cire-api.
+
 ## 0.92.2
 
 ### Patch Changes

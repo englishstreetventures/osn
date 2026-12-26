@@ -40,6 +40,8 @@ export interface PageRoutes {
   events?: Body;
   /** `GET …/rsvp-questions`, and the answer to every write under it. */
   questions?: Body;
+  /** `GET …/rsvp-answers`. */
+  answers?: Body;
   /** `GET …/settings`, which the rail's wedding card and the Overview read. */
   settings?: Body;
   households?: Body;
@@ -53,6 +55,8 @@ export interface PageRoutes {
   tasks?: Body;
   /** `GET …/vendors`, which the shell reads for the rail's count on Crimson. */
   vendors?: Body;
+  /** `GET …/budget`. Left out, a budget that holds nothing. */
+  budget?: Body;
 }
 
 const json = (body: unknown) =>
@@ -80,6 +84,9 @@ export function routeFetch(authFetch: Mock, routes: PageRoutes): void {
     }
     if (path.endsWith("/guests")) return answer(routes.guests ?? []);
     if (path.includes("/rsvp-questions")) return answer(routes.questions ?? { questions: [] });
+    if (path.endsWith("/rsvp-answers")) {
+      return answer(routes.answers ?? { answers: [], complete: true, meal: null });
+    }
     if (path.endsWith("/events")) return answer(routes.events ?? []);
     if (path.endsWith("/settings")) return answer(routes.settings ?? {});
     if (path.endsWith("/households")) return answer(routes.households ?? []);
@@ -87,7 +94,7 @@ export function routeFetch(authFetch: Mock, routes: PageRoutes): void {
     if (path.endsWith("/changes/head")) return json({ revision: routes.head ?? "rev_1" });
     if (path.endsWith("/tasks")) return answer(routes.tasks ?? { tasks: [] });
     if (path.endsWith("/vendors")) return answer(routes.vendors ?? { vendors: [] });
-    if (path.endsWith("/budget")) return json(NO_BUDGET);
+    if (path.endsWith("/budget")) return answer(routes.budget ?? NO_BUDGET);
     return json({});
   });
 }
@@ -101,6 +108,8 @@ export interface PageOptions {
   tier?: Tier;
   pageEvent?: string;
   onPageEvent?: (eventId: string) => void;
+  /** Opens the search palette, from the top bar and the phone's More menu. */
+  onSearch?: () => void;
 }
 
 const WEDDING: WeddingSummary = {
@@ -153,7 +162,7 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
           onSecurity={() => {}}
           onRemoveData={() => {}}
           onSignOut={() => {}}
-          onOpenPalette={() => {}}
+          onOpenPalette={() => opts.onSearch?.()}
         />
         <main class={PAGE_MAIN}>
           <ModuleShell
@@ -170,6 +179,7 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
               setSub(nextSub ?? "");
             }}
             onSub={setSub}
+            onSearch={() => opts.onSearch?.()}
             pageEvent={pageEvent()}
             onPageEvent={(id) => {
               setPageEvent(id);

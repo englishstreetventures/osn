@@ -416,7 +416,7 @@
           "cire/host/tests/lib/run-time-write.test.ts": 1,
           "cire/host/tests/lib/tasks-store.test.ts": 2,
           "cire/invites/tests/components/AnimatedModal.browser.test.tsx": 1,
-          "cire/invites/tests/components/EventSheet.browser.test.tsx": 4,
+          "cire/invites/tests/components/EventSheet.browser.test.tsx": 3,
           "cire/invites/tests/components/LoginSection.warm-no-plus-one.test.tsx": 1,
           "cire/ui/tests/file-input.browser.test.tsx": 1,
           "cire/ui/tests/message-thread.browser.test.tsx": 4,
@@ -450,7 +450,7 @@
       "error",
       {
         "allow": {
-          "cire/api/tests/db/d1-integration.test.ts": 112,
+          "cire/api/tests/db/d1-integration.test.ts": 111,
           "cire/api/tests/db/d1-session.test.ts": 5,
           "cire/api/tests/db/migrate-wrapper.test.ts": 4,
           "cire/api/tests/index.test.ts": 18,
@@ -526,17 +526,7 @@
       // everywhere.
       "files": [
         ".claude/mods/branch-gates/**",
-        "cire/api/scripts/**",
-        "cire/api/src/db/**",
-        "cire/api/src/index.ts",
-        "cire/api/src/lib/deletion-records.ts",
-        "cire/api/src/lib/owner-notice-email.ts",
-        "cire/api/src/metrics.ts",
-        "cire/api/src/routes/**",
-        "cire/api/src/services/**",
-        "cire/api/tests/**",
         "cire/build-tools/**",
-        "cire/db/tests/**",
         "cire/host/**",
         "cire/infra/**",
         "cire/invites/**",
@@ -557,49 +547,6 @@
       ],
       "rules": {
         "house/no-date": "off"
-      }
-    },
-    {
-      // Files that have moved to Temporal inside a folder the entry above
-      // still lists: the rule holds in them again. This entry comes second
-      // because the last match wins.
-      "files": [
-        "cire/api/src/routes/auth-oidc.ts",
-        "cire/api/src/routes/guest-comms-links.ts",
-        "cire/api/src/routes/registry-guest.ts",
-        "cire/api/src/routes/registry-stripe-oauth.ts",
-        "cire/api/src/services/account-link.ts",
-        "cire/api/src/services/budget.ts",
-        "cire/api/src/services/claim-review.ts",
-        "cire/api/src/services/directory.ts",
-        "cire/api/src/services/email-suppression.ts",
-        "cire/api/src/services/enquiries.ts",
-        "cire/api/src/services/gift-export.ts",
-        "cire/api/src/services/guest-comms-log.ts",
-        "cire/api/src/services/guest-comms-plan.ts",
-        "cire/api/src/services/guest-comms.ts",
-        "cire/api/src/services/invite-faq.ts",
-        "cire/api/src/services/organiser-session.ts",
-        "cire/api/src/services/planning-export.ts",
-        "cire/api/src/services/registry.ts",
-        "cire/api/src/services/rsvp-changes.ts",
-        "cire/api/src/services/rsvp-digest.ts",
-        "cire/api/src/services/rsvp-questions.ts",
-        "cire/api/src/services/rsvp.ts",
-        "cire/api/src/services/seating-layout.ts",
-        "cire/api/src/services/seating-seats.ts",
-        "cire/api/src/services/seating.ts",
-        "cire/api/src/services/session.ts",
-        "cire/api/src/services/task-templates.ts",
-        "cire/api/src/services/tasks.ts",
-        "cire/api/src/services/unlock-codes.ts",
-        "cire/api/src/services/upgrade-settle.ts",
-        "cire/api/src/services/upgrade-shop.ts",
-        "cire/api/src/services/vendor-export.ts",
-        "cire/api/src/services/vendors.ts"
-      ],
-      "rules": {
-        "house/no-date": "error"
       }
     },
     {

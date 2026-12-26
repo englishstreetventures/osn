@@ -10,8 +10,9 @@ related:
   - "[[cire-rsvp-table]]"
   - "[[cire-rsvp-questions]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-26
 ---
+
 # Host Portal Layout System
 
 How `cire/host` decides how wide things are. One page because the answer
@@ -20,13 +21,15 @@ and because getting it wrong is visible on every screen the portal is used on.
 
 Two rules cover almost every case:
 
-1. **A container query when the layout changes *shape*** — rail or bottom bar, one
+1. **A container query when the layout changes _shape_** — rail or bottom bar, one
    column or two, agenda above the stats or beside them.
-2. **An intrinsic value when it only needs to *scale*** — page gutters, card
+2. **An intrinsic value when it only needs to _scale_** — page gutters, card
    counts, field counts.
 
-Neither is a viewport query. The one exception is the window's height, which no
-container can tell: a phone held sideways ([[#A phone held sideways]]).
+Neither is a viewport query. There are two exceptions: the window's height,
+which no container can tell, for a phone held sideways
+([[#A phone held sideways]]), and a window under 20rem, for enlarged text, where
+a part has no frame above it.
 
 ## The root's scrollbar gutter
 
@@ -37,7 +40,7 @@ Two things follow:
 - **The overlay scroll lock must not pad the root.** A lock that pads `<html>` by `innerWidth − clientWidth`, to stand in for the scrollbar it hides, pads it by the gutter, which is still there under `overflow: hidden`: the page would narrow twice and every right-aligned control would jump as the overlay opens. No overlay here pads it. `@shared/ui`'s `DropdownMenu` locks nothing (`modal="pointer"`), and UI SDK's lock, which `Dialog` and the command palette use ([[ui-sdk-pilot]]), sets `overflow: hidden` and `scrollbar-gutter: stable` on the scroller and pads it only where the browser has no `scrollbar-gutter` (Safari before 18.2, on the support floor), its only stand-in there.
 - **Nothing paints in the gutter.** A fixed box, a top-layer dialog and its `::backdrop`, and the root's own background all stop at it: Chromium on macOS draws it as an empty scrollbar track. On a short view a veil or a right-edge drawer ends 15px short of the window. Accepted: on a long page the live scrollbar already stood there.
 
-*Measured 2026-12-04 — throwaway browser test in `cire/host` under the classic-scrollbar wrapper ([[browser-tests#Width]], "Classic scrollbars on a Mac"), 600×400: a `position: fixed` box and a `showModal()` dialog laid out to 600px, a screenshot over the gutter showed neither, nor `html { background: lime }`; `::backdrop` 585px*
+_Measured 2026-12-04 — throwaway browser test in `cire/host` under the classic-scrollbar wrapper ([[browser-tests#Width]], "Classic scrollbars on a Mac"), 600×400: a `position: fixed` box and a `showModal()` dialog laid out to 600px, a screenshot over the gutter showed neither, nor `html { background: lime }`; `::backdrop` 585px_
 
 The browser tier pins both rules: `cire/host/tests/styles/scroll-gutter.browser.test.tsx`.
 
@@ -52,6 +55,10 @@ The browser tier pins both rules: `cire/host/tests/styles/scroll-gutter.browser.
   max-width: var(--page-max, none);
   margin-inline: auto;
   padding-inline: clamp(1.25rem, 3cqi, 1.75rem);
+
+  @media (width < 20rem) {
+    padding-inline: 0.5rem;
+  }
 }
 ```
 
@@ -62,7 +69,20 @@ The browser tier pins both rules: `cire/host/tests/styles/scroll-gutter.browser.
   breakpoint. They resolve against `@container/frame` on the document wrapper.
 - **`--page-max` is the knob.** The login page sets `[--page-max:30rem]` — a
   sign-in card has one job and shouldn't grow with the screen.
-
+- **The portal follows the browser's text size.** `html` is `font-size: 100%`,
+  16px by default, and every named container's rem steps with it, so larger text
+  brings the narrow layouts sooner. Code that compares a measured width with a
+  layout's rem reads the root's size from `rootFontPx()` (`src/lib/root-font.ts`),
+  never 16, and a guessed row height is scaled by it (`scaledGuess`).
+- **Under 20rem the frame is narrow.** A phone meets that only with its text
+  enlarged: 390px from 20px text, 320px from anything above 16px. Rows wrap,
+  gutters close to half a rem, the top bar keeps Preview, the account menu and
+  the wedding's name and leaves Search to the More menu, and the view bar, the
+  household bars and the invite builder's save bar scroll with the page.
+  Classes ask with `@max-[20rem]/frame:`; what is portalled out of the frame, or
+  comes from `@cire/ui`, asks the window with `max-[20rem]:`. `cire/host/DESIGN.md`
+  §5 The narrow frame holds the rules. In a frame under 24rem the invite
+  editor's section cards shrink to their column (`SectionCard`).
 ## The page beside the sidebar: `beside-rail`
 
 `beside-rail` lays out the sidebar and the page. `ModuleShell`, a helper's
@@ -97,7 +117,7 @@ The browser tier pins both rules: `cire/host/tests/styles/scroll-gutter.browser.
   as a length. A layout that has to find the middle of the window adds half of it
   to half of its own panel, since up to 56rem of panel the page ends where the
   shell does. It has to inherit, so it is set only on the pages that read it:
-  `splitsAtFold` in `shell-layout.tsx` names them (the Overview and Budget), and
+  `splitsAtFold` in `shell-layout.tsx` names them (the Overview, the Checklist and Budget), and
   `ModuleShell` and `PortalOutline` put `data-splits-at-fold` on the row. **A page
   that takes `bench` or finds the middle of the window goes on that list**; off
   it the value is 0px, and its columns part to the right of the fold, so the left
@@ -150,10 +170,11 @@ plan, and there is no bar at the foot, which would take a sixth of the screen.
 The top bar is 3rem and scrolls away, so `--chrome-h`, how much of it stays
 stuck, is `0px` there while `--top-bar-h` is its height.
 
-The heights are in px because a rem in a media query is the browser's default
-size, never the page's. The widths are container queries: the lower one keeps a
-page zoomed to 400% on the bar at the foot, and the upper one leaves a low
-window on a desktop alone.
+The heights are in px because they describe a screen: a phone on its side is
+under 448px high whatever size its text is. The widths are container queries in
+rem: the lower one keeps a page zoomed to 400%, or a phone with much larger
+text, on the bar at the foot, and the upper one leaves a low window on a desktop
+alone.
 
 ## Intrinsic card grids: `auto-grid`
 
@@ -170,7 +191,7 @@ columns of at least the minimum as there is room for, then shares the remainder.
 
 Why not more container-query steps? Because a `grid-cols-2 @3xl:grid-cols-3`
 ladder encodes today's widest screen and has to be extended by hand for the next
-one — and it measures the *container*, which is often not the box the cards are
+one — and it measures the _container_, which is often not the box the cards are
 actually in (the invite builder's field grids were querying the builder while
 sitting in the narrower form column). An intrinsic grid is right in both places
 with no ladder.
@@ -195,14 +216,13 @@ guarded by `cire/host/tests/styles/layout-utilities.test.ts`. Tailwind ignores
 a class it doesn't recognise and CSS ignores a custom property nobody reads, so a
 rename or a typo (`[--autogrid-min:20rem]`) produces no build error, no lint
 error and no component-test failure — just every grid collapsing to one column.
-That guard is the one CSS-layer risk here that *is* mechanically checkable.
+That guard is the one CSS-layer risk here that _is_ mechanically checkable.
 
 ### Current minimums
 
 | Surface | `--auto-grid-min` | Why |
 |---|---|---|
 | Wedding list | 20rem | Slug + display name + CTA line. |
-| Checklist buckets | 22rem | A task row with a checkbox and reorder arrows. |
 | Event cards | 26rem | Header, details grid, palette chips, links. |
 | Directory listings | 19rem | Name + category chips + a line of meta. |
 | Settings fields, import steps | 17rem | A single input or a short paragraph. |
@@ -210,14 +230,15 @@ That guard is the one CSS-layer risk here that *is* mechanically checkable.
 
 ## A list with a side column
 
-`Bench.tsx` lays out a planning page as a list with one column beside it. The Budget uses it. The column holds what is open, and what the page rests on (Payments due) while nothing is.
+`Bench.tsx` lays out a planning page as a list with one column beside it. The Budget and the Checklist use it. The column holds what is open, and what the page rests on while nothing is: Payments due on the Budget, the months to the wedding on the Checklist.
 
 | Panel width | Layout |
 |---|---|
 | Under 48rem | One column. What is open stands under its row; what rests stands above the list |
 | 48rem to 56rem | Two. The side column starts just past the middle of the window, so on a phone unfolded like a book the fold falls in the gap |
 | 56rem and up | The list takes up to 52rem and the column the rest, at least 20rem |
-| 92rem and up | The list splits into two halves inside one box |
+| 80rem and up | The Checklist's later months and done tasks stand in a second column of the list |
+| 92rem and up | The Budget's list splits into two halves inside one box |
 
 - **The script decides, not the stylesheet.** `createPane` in `ViewBar.tsx` reads the panel's width in the reader's own rem and sets `data-pane`; the `bench` utility follows the attribute. A container query beside it would be a second reader of the same line, and the two part company for a reader with larger text.
 - **The middle of the window** is half the panel and half of `--rail-beside` ([[#The page beside the sidebar: `beside-rail`]]). The Overview finds it the same way.
@@ -385,8 +406,8 @@ sits on a descendant.
   the shell's container query hides decides whether it mounts. While it shows,
   `<html>` carries `data-tab-bar` and `--foot-h` is the bar's height plus the
   safe-area inset (0 today: the viewport meta has no `viewport-fit=cover`);
-  the editors' save bars, the invite builder's narrow preview and the toasts
-  stand at `bottom: var(--foot-h)`, and the shell pads its foot
+  the editors' save bars, the invite builder's save bar and narrow preview, and
+  the toasts stand at `bottom: var(--foot-h)`, and the shell pads its foot
   by the same. `cire/host/DESIGN.md` §5 The bar at the foot, on a phone holds
   the design.
 - **Module icons** — every mark for a module is an inline SVG. All but one
@@ -470,6 +491,7 @@ sits on a descendant.
   Reach for this pattern only when mounting is what's expensive. Hiding with a
   container query remains the default — it needs no JS and no threshold in two
   places.
+
 - **Enquiries** (`EnquiriesView`) — `@3xl/enquiries` shows the inbox and the
   thread together. The inbox stays **mounted** while a thread is open and is
   hidden with `@max-3xl/enquiries:hidden`, so widening the panel mid-conversation
@@ -485,7 +507,7 @@ sits on a descendant.
      can click row B while replying to row A, which keeps an unkeyed `Show`
      truthy — Solid then reuses the same `EnquiryThread`, and the draft its reply
      box holds hands vendor A's half-typed reply to vendor B.
-  2. Solid's `Show` only *calls* a children function whose **arity is ≥ 1** (it
+  2. Solid's `Show` only _calls_ a children function whose **arity is ≥ 1** (it
      tests `children.length`). A zero-argument `{() => …}` is returned as a plain
      child, so `keyed` silently does nothing — which is exactly how the first fix
      failed. The children function consumes the keyed id.
@@ -494,7 +516,7 @@ sits on a descendant.
      **previous** thread. So the value carries its own `enquiryId`, and
      `messagesFor(id)` refuses messages that aren't the named enquiry's —
      otherwise A's correspondence renders under B's name for a round-trip; a
-     read that a later one overtook is dropped (`readSeq`). Re-fetching the *same* enquiry
+     read that a later one overtook is dropped (`readSeq`). Re-fetching the _same_ enquiry
      (after sending) still matches, so the thread doesn't blank.
   4. `handleSend` refreshes the list with `setCachedEnquiries` — it
      already holds the new row, so writing it straight in skips a pointless
@@ -502,13 +524,13 @@ sits on a descendant.
      the sent message, so `handleSend` puts it at the head of the loaded
      thread (the API lists a thread newest first) instead of reading the
      thread again. Only a thread still loading, or showing another enquiry,
-     is read again. What *has* changed is
+     is read again. What _has_ changed is
      `invalidateEnquiries` itself: it no longer does `cache.delete(...)` (the
      historical bug this note used to warn about, which minted a new signal
      the always-mounted inbox never saw). It now marks the wedding `stale`,
      bumps the generation, and drops the inflight slot instead — see
      "Organiser client caches: stale-while-revalidate" below. The rule for
-     the *other* kind of reload — recovering after a failed write, rather
+     the _other_ kind of reload — recovering after a failed write, rather
      than folding in a response you already have — is the mirror image of
      `handleSend`'s: go through `invalidateXxx` + `ensureXxxLoaded`, never a
      bare `setCachedXxx`, because only `ensureXxxLoaded` carries the
@@ -517,11 +539,12 @@ sits on a descendant.
      `RegistryView` and `VendorsView`'s `reload()` do. The store-level fix
      is shipped — PR #860 (write through the signal instead of
      deleting the entry) and PR #864 (stale-while-revalidate).
+
 - **Event cards** (`EventTable`) — cards flow in an `auto-grid`; each card is its
   own `@container/card` and its details grid switches at `@md/card`.
 - **The view bar** (`ModuleShell`, `ViewBar.tsx`) — every module with sub-tabs
   opens with one compact bar that sticks under the top bar: the
-  sub-tabs (icon and label, icons alone below a 36rem panel), then the controls
+  sub-tabs (icon and label, icons alone below a 36rem panel, 50rem on Guests), then the controls
   the open view lends it with `<ViewBar slot="end">` or `slot="row2"`. Under it
   each long view's own layers stick — the whole stack, its offsets and its
   limits (220px on a laptop, 200px on a phone) are `cire/host/DESIGN.md` §The
@@ -551,6 +574,7 @@ sits on a descendant.
     `--rsvp-head-h` (2.75rem, its hairline counted in), so the table's stuck
     stack is `--chrome-h + --bar-h + --rsvp-head-h`, which the rows' scroll
     margin and the list's foot both read.
+
 - **Households** (`GuestTable`) — one group and one table per household under
   one head strip, each household's bar held while it is on screen; below a
   47rem panel the rows stack and the household's actions go behind a "⋯". One
@@ -597,12 +621,11 @@ sits on a descendant.
   above the day. Printing swaps the whole portal for the run sheet's paper form
   (`lib/print-sheet.ts`, [[cire-run-sheet#Print and export]]). The look
   is in `cire/host/DESIGN.md` §7, the behaviour in [[cire-run-sheet#In the portal]].
-- **Checklist row** (`ChecklistView`) — the task's time on the day sits between
-  the title and the holders' stack: an empty dotted slot or a pill for an owner
-  or editor (`RunTimeEditor`), the pill as text for anyone else. The time,
-  the holders and delete are one group at the row's end: where the title
-  would fall under 8rem beside them, the group wraps onto a line of its own,
-  still at the end, and the title keeps the row's width.
+- **Checklist** (`ChecklistView`) — a list with a side column
+  ([[#A list with a side column]]) for a task's details, and for the months
+  ahead while none is open. From 80rem of panel the later months and the done
+  tasks stand in a second column of the list; below that they follow the rest.
+  See [[cire-checklist-tasks#The page]].
 
 ## Organiser client caches: stale-while-revalidate
 
@@ -615,8 +638,8 @@ one factory with a one-minute age on top ([[#View caches: one factory, one minut
 ten copies that drift — a module's own page
 (e.g. [[cire-checklist-tasks]]) documents only what is genuinely that
 module's. `hosts-store.ts` holds the wedding's seats for the checklist, which
-names and pictures who holds each task and offers every seat in its assign
-popover. It has no `setCached`/`peekCached`: besides its own loads, only
+names and pictures who holds each task and offers every seat in a task's
+details. It has no `setCached`/`peekCached`: besides its own loads, only
 `setFreshHosts` writes seats into it. The co-host panel (`HostsPanel.tsx`) calls
 that with the list it reads on opening, photos included, so a checklist opened
 after the panel reads none of its own, and marks the seats stale after each
@@ -667,22 +690,22 @@ rows a newer, still-in-flight load (or a newer success) has already claimed.
 
 Shared export surface, and what each does under a stale mark:
 
-| Export | Under a stale mark |
-|---|---|
-| `hasCachedXxx(id)` | `false` — the refetch trigger, not a render gate |
-| `xxxAccessor(id)` | Unchanged: still the last-known rows. A list with undo deletes leaves out the rows being deleted |
-| `peekCachedXxx(id)` | Also still returns the last-known rows — deliberately does **not** consult the stale mark (see the gap below) |
-| `setCachedXxx(id, rows)` | Writes the signal. Does **not** clear the stale mark |
-| `invalidateXxx(id)` | Marks stale, bumps the generation, drops any inflight slot. Does **not** touch the signal |
+| Export                         | Under a stale mark                                                                                                                                                                 |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hasCachedXxx(id)`             | `false` — the refetch trigger, not a render gate                                                                                                                                   |
+| `xxxAccessor(id)`              | Unchanged: still the last-known rows. A list with undo deletes leaves out the rows being deleted                                                                                   |
+| `peekCachedXxx(id)`            | Also still returns the last-known rows — deliberately does **not** consult the stale mark (see the gap below)                                                                      |
+| `setCachedXxx(id, rows)`       | Writes the signal. Does **not** clear the stale mark                                                                                                                               |
+| `invalidateXxx(id)`            | Marks stale, bumps the generation, drops any inflight slot. Does **not** touch the signal                                                                                          |
 | `ensureXxxLoaded(id, fetcher)` | No-op if already fresh; otherwise dedupes and fetches. Success writes the rows and clears the stale mark; failure blanks the signal and rethrows. Both branches generation-guarded |
-| `dropXxx(id)` | Not a stale mark: forgets the wedding. See "Lifetime" below |
+| `dropXxx(id)`                  | Not a stale mark: forgets the wedding. See "Lifetime" below                                                                                                                        |
 
 **The enquiries cache is paged.** Beside the rows it keeps the cursor after
 the last page loaded, and two exports the other caches do not have:
 
-| Export | What it does |
-|---|---|
-| `enquiriesNextCursor(id)` | The cursor accessor; `null` once every page is loaded |
+| Export                           | What it does                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `enquiriesNextCursor(id)`        | The cursor accessor; `null` once every page is loaded                                                                                                                                                                                                                                                                                                                                                   |
 | `loadMoreEnquiries(id, fetcher)` | Fetches the next page and merges it into the rows as they are when it arrives, in the server's order. Fetches nothing for a closed wedding, with no cursor or no rows, or while the wedding is stale, since a page from the old cursor would land below a fresh page one with rows missing between them. A refused page blanks rows and cursor and rethrows, like a refused refetch. Generation-guarded |
 
 `ensureEnquiriesLoaded` stores page one and its cursor; a refetch after an
@@ -761,15 +784,15 @@ and the builder on its own read. Both still write every server answer they
 hold into the cache, for the rail's wedding card, the Overview, the guest list
 and Getting started.
 
-| Cache | File | Read | Readers | Kept right by |
-|---|---|---|---|---|
-| Settings | `settings-store.ts` | `GET …/settings` | the rail's wedding card, Overview, the starter dialog, which only reads what is held (Settings › Profile reads on every visit and writes in) | the profile's read and save write their answers; the budget total patches it |
-| RSVP replies | `rsvps-store.ts` | `GET …/rsvps` | the rail's Guests count and wedding card, Overview tallies, the RSVP table | `guestListChanged`; a reply the table records is written in; `watchReplies` reads again every minute and on the tab's return |
-| RSVP changes card | `rsvps-store.ts` | `GET …/rsvp-changes` | Overview card | the digest switch writes in; once the table's `seen` POST is saved, `noteRsvpChangesSeen` writes the card as nothing unseen (when the badge rows were under the API's 500-pair cap) and marks it stale |
-| Invite | `invite-store.ts` | `GET …/invite` | guest list (message), Getting started (the builder reads on every visit and writes in) | the builder writes every body it holds, read or saved, with its FAQs; any tier change marks it stale (`WeddingCacheScope`) |
-| Starter preview | `starter-store.ts` | `GET …/tasks/templates/starter` | the starter checklist dialog | every change `tasks-store.ts` learns of drops it |
-| Co-hosts panel | `hosts-store.ts` (beside the seats) | `GET …/hosts` | Settings › Co-hosts | `invalidateHosts` drops it; so does the panel's run-sheet scope write |
-| Directory first page | `directory-store.ts` | `GET …/directory`, unfiltered | Vendors › Browse | an add patches the listing; a vendor deleted drops it |
+| Cache                | File                                | Read                            | Readers                                                                                                                                      | Kept right by                                                                                                                                                                                          |
+| -------------------- | ----------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Settings             | `settings-store.ts`                 | `GET …/settings`                | the rail's wedding card, Overview, the starter dialog, which only reads what is held (Settings › Profile reads on every visit and writes in) | the profile's read and save write their answers; the budget total patches it; a move the starter dialog finds marks it stale                                                                           |
+| RSVP replies         | `rsvps-store.ts`                    | `GET …/rsvps`                   | the rail's Guests count and wedding card, Overview tallies, the RSVP table                                                                   | `guestListChanged`; a reply the table records is written in; `watchReplies` reads again every minute and on the tab's return                                                                           |
+| RSVP changes card    | `rsvps-store.ts`                    | `GET …/rsvp-changes`            | Overview card                                                                                                                                | the digest switch writes in; once the table's `seen` POST is saved, `noteRsvpChangesSeen` writes the card as nothing unseen (when the badge rows were under the API's 500-pair cap) and marks it stale |
+| Invite               | `invite-store.ts`                   | `GET …/invite`                  | guest list (message), Getting started (the builder reads on every visit and writes in)                                                       | the builder writes every body it holds, read or saved, with its FAQs; any tier change marks it stale (`WeddingCacheScope`)                                                                             |
+| Starter preview      | `starter-store.ts`                  | `GET …/tasks/templates/starter` | the starter checklist dialog                                                                                                                 | every change `tasks-store.ts` learns of drops it; the dialog's Add reads past it, and drops it when it has to draw the list again                                                                      |
+| Co-hosts panel       | `hosts-store.ts` (beside the seats) | `GET …/hosts`                   | Settings › Co-hosts                                                                                                                          | `invalidateHosts` drops it; so does the panel's run-sheet scope write                                                                                                                                  |
+| Directory first page | `directory-store.ts`                | `GET …/directory`, unfiltered   | Vendors › Browse                                                                                                                             | an add patches the listing; a vendor deleted drops it                                                                                                                                                  |
 
 **The RSVP table and its badges.** The table marks the guests' changes it shows
 as seen, from the badge rows it reads beside the replies
@@ -950,11 +973,11 @@ The views below read from the same socket, never one of their own.
 `Dashboard` sorts each signal by its kind and counts it in one of two
 contexts:
 
-| Event | Caches marked stale | Context bumped | Read by |
-|---|---|---|---|
+| Event             | Caches marked stale       | Context bumped                                                                             | Read by                                                |
+| ----------------- | ------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
 | `members-changed` | the seats (`hosts-store`) | `MembersChangedContext` ([members-changed.ts](../../cire/host/src/lib/members-changed.ts)) | the co-host panel; the checklist, for its holder faces |
-| `tasks-changed` | the tasks (`tasks-store`) | `TasksChangedContext` ([tasks-changed.ts](../../cire/host/src/lib/tasks-changed.ts)) | the checklist; Overview's checklist card |
-| a reconnect | both | both | all of the above |
+| `tasks-changed`   | the tasks (`tasks-store`) | `TasksChangedContext` ([tasks-changed.ts](../../cire/host/src/lib/tasks-changed.ts))       | the checklist; Overview's checklist card               |
+| a reconnect       | both                      | both                                                                                       | all of the above                                       |
 
 Marking a cache stale sends nothing and leaves a read in flight alone: a view
 that is not on screen reads again when it next mounts. A view that is on
@@ -974,7 +997,7 @@ writes are over.
   stays `aria-busy` until the write ends.
 - **The checklist** (`ChecklistView`) reads `GET /tasks` again on
   `tasks-changed`, and `GET /hosts` on `members-changed` once it has needed the
-  seats. Its own create, tick, delete, move and holder writes are marked out
+  seats. Its own create, tick, edit, delete and holder writes are marked out
   in `tasks-store` (`beginTaskWrite`): a signal's re-read waits while one is
   out, a read that lands while one is out, or was sent before one ended, is
   dropped, and one read goes once the last write ends. So a re-read never
@@ -992,7 +1015,7 @@ writes are over.
 happy-dom does not evaluate container queries, so both surfaces of a two-surface
 component are in the DOM during tests and neither is hidden. Scope queries to the
 landmark you mean (the nav tests do this for the rail vs the module menu, the
-checklist/budget tests for each bucket or category `<section>`) rather than
+budget tests for each category `<section>`) rather than
 asserting on visibility. Do not assert on class strings.
 
 The invite builder's cards are a different case worth knowing:
@@ -1011,7 +1034,8 @@ What that leaves testable, and where it lives:
 | What | Where |
 |---|---|
 | Utility names + custom-property wiring (the silent-collapse failure mode) | `styles/layout-utilities.test.ts` — static text, no DOM |
-| DOM containment of grid siblings, and per-group reorder indices | `ChecklistView.dom.test.tsx` |
+| The Checklist's groups, its filter, and a task's details in either place, with focus and unsaved fields kept across the change of layout | `ChecklistView.dom.test.tsx`, `ChecklistView.side.dom.test.tsx` |
+| The same in a real browser: a ticked box keeping the focus in every frame, a date typed part by part, and no sideways scroll from 288 to 1600px of panel | `ChecklistView.dates.browser.test.tsx` |
 | The Budget's side column: what is open in either place, focus and unsaved fields kept across the change of layout, and what a refused write leaves | `BudgetView.side.dom.test.tsx` |
 | The same in a real browser: the tracks at each width with no sideways scroll, a field's text, cursor and focus kept as it moves, no half-typed amount sent, and the bar's parts at their share | `BudgetView.bench.browser.test.tsx` |
 | Master-detail behaviour: draft-per-enquiry, no cross-thread messages, placeholder, `aria-current` cardinality, post-reply refresh | `EnquiriesView.dom.test.tsx`, `EnquiryInbox.dom.test.tsx` |
@@ -1022,7 +1046,7 @@ What that leaves testable, and where it lives:
 | The page on every frame of the sidebar's slide, and `--rail-beside` on the pages that split at the fold alone | `ModuleSidebar.slide.browser.test.tsx` |
 | The bars' sizes either side of 90, 115 and 155rem, and the room over a stuck bar | `ViewBar.strip.browser.test.tsx` |
 | The collapsed rail: icons and toggle that do not move, collapsed icons at 3:1 and the tooltip's text at 4.5:1 in both themes, the tooltip's place and stacking, a label closed with a transition running inside it gone in one frame, labels only on the collapsed rail, Chrome's names and descriptions, labels kept off a locked row's card and no dwell, a locked row's label back on Escape and gone once the focus leaves the row, the label fade only after a press, the slide only on a press, reduced motion, and the phone's menu ignoring the choice at 390; the phone's bottom bar absent at 1280 with `--foot-h` at 0px, at 390 a fixed box at `bottom: var(--foot-h)` and a toast region standing on its top, and an open menu closed by widening past the rail breakpoint | `ModuleSidebar.collapse.browser.test.tsx`, real Chromium, real `ModuleShell`; clears `cire.host.rail` before and after each test, since the browser context is shared across files. Its frame-time measurement runs only with `VITE_RAIL_SLIDE_BENCH=1`. The toggle, the stored choice across a reload, a locked card opened and closed from the narrow rail and the rail sticking below the real top bar are in the `cire-checklist-starter` E2E flow |
-| The stuck stack on Guests → Households, Edit and RSVPs at 1280 and 390, under the real `TopBar`: layers meeting to the pixel inside the height limits, the household bar on screen, the household list drawn near the screen (at most 30 of 300 drawn, the last reachable, focus and an open menu's household kept, Tab and Shift+Tab past the drawn edge, a search drawing matches edge to edge, the households drawn meeting edge to edge halfway down, across 47rem and after a print, nothing jumping as the page scrolls up or the panel narrows, every household in print, the hidden range line), the editor's cards drawn near the screen (at most 30 drawn and under 4,000 elements before and after the first key, Tab and Shift+Tab past the drawn edge, Add household and "Fix 1 error" landing focus on screen, an open popover's card kept, a card's sideways scroll kept, the cut-short heads read from a card still drawn, the page still as a card gains and loses a guest, the card at the stack's foot held through Undo, Discard and Reload and keep my edits far above, a deleted card closed over, nothing jumping as the page scrolls up three windows, every card in print, the hidden range line), searches, reply filters, sorts, event and sub-tab changes landing at the stack's foot, a first reply recorded deep under every reply order leaving the page where it was, the panel's hold letting go, `--bar-h` ahead of the bar's slide and gone with the bar, focus kept clear, an invite-message link's view on screen, no sideways scroll on a phone, each view's narrow line, the invite builder's two tiers in the bar (one row at 1280, two at 1024, the phone's pill and menu at 390), one tooltip and no per-household popup | `GuestsStack.browser.test.tsx` and its six `GuestsStack.*.browser.test.tsx` siblings (the household list, the editor's cards and the replies, split so Vitest runs them side by side), 300 households in the real `ModuleShell`; a pass or fail per check in `cire/host/.vitest/guests-stack/results-<part>.json`, one per file |
+| The stuck stack on Households, Edit and RSVPs under Guests at 1280 and 390, under the real `TopBar`: layers meeting to the pixel inside the height limits, the household bar on screen, the household list drawn near the screen (at most 30 of 300 drawn, the last reachable, focus and an open menu's household kept, Tab and Shift+Tab past the drawn edge, a search drawing matches edge to edge, the households drawn meeting edge to edge halfway down, across 47rem and after a print, nothing jumping as the page scrolls up or the panel narrows, every household in print, the hidden range line), the editor's cards drawn near the screen (at most 30 drawn and under 4,000 elements before and after the first key, Tab and Shift+Tab past the drawn edge, Add household and "Fix 1 error" landing focus on screen, an open popover's card kept, a card's sideways scroll kept, the cut-short heads read from a card still drawn, the page still as a card gains and loses a guest, the card at the stack's foot held through Undo, Discard and Reload and keep my edits far above, a deleted card closed over, nothing jumping as the page scrolls up three windows, every card in print, the hidden range line), searches, reply filters, sorts, event and sub-tab changes landing at the stack's foot, a first reply recorded deep under every reply order leaving the page where it was, the panel's hold letting go, `--bar-h` ahead of the bar's slide and gone with the bar, focus kept clear, an invite-message link's view on screen, no sideways scroll on a phone, each view's narrow line, the invite builder's two tiers in the bar (one row at 1280, two at 1024, the phone's pill and menu at 390), one tooltip and no per-household popup | `GuestsStack.browser.test.tsx` and its six `GuestsStack.*.browser.test.tsx` siblings (the household list, the editor's cards and the replies, split so Vitest runs them side by side), 300 households in the real `ModuleShell`; a pass or fail per check in `cire/host/.vitest/guests-stack/results-<part>.json`, one per file |
 | The arriving view's fade in the module panel: the first view not fading, a sub-tab press under the stuck bar, a module change to a view with no `Suspense`, the `Suspense` hand-off, the run sheet's day replacing its own loading row at once, reduced motion, the invite builder not re-faded, and the Guests and Events editors' save bars outside the fade | `ModuleShell.view-arrive.browser.test.tsx`, real Chromium, real `ModuleShell` under the real `TopBar`; a pass or fail per check in `cire/host/.vitest/view-arrive/results.json`, and pictures of a sub-tab press at 390 and 1280 in light and dark in `e2e-artifacts/cire-host/view-arrive/` |
 | The page's one tooltip: hover after its delay (none if the pointer leaves first, kept while it moves within the control), the skip window, never for a touch or a tap, keyboard focus at once, closed by Escape, activation, a press, leaving or blur, gone with its control, in `<body>` over a sticky bar, `TipNote` a tab stop described once by its text, ringed inside its edge, its keyboard tip or one in a modal keeping Escape, the scale-in on a delayed open only and from the near edge when flipped below, open while the pointer crosses to the panel and rests there, a closing panel gone in one frame, the next tip on a scripted focus move, and one Escape closing both the tip and an earlier popover | `ActionTip.browser.test.tsx`, real Chromium |
 | The editors' unsaved-changes bar rising from the window's foot, gone at once on Discard, still under reduced motion, and a control Tab reaches behind it scrolling clear | `unsaved-bar.browser.test.tsx`, real Chromium, both editors |

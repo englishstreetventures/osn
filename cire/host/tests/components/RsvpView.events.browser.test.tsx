@@ -257,7 +257,7 @@ describe("the RSVP page's event tabs", () => {
     const tabNames = nodes
       .filter((node) => !node.ignored && node.role?.value === "tab")
       .map((node) => node.name?.value);
-    expect(tabNames.slice(4)).toEqual([
+    expect(tabNames.slice(5)).toEqual([
       `Ceremony, ${rowsOf(THREE, 0)} guests`,
       `Reception, ${rowsOf(THREE, 1)} guests, changed since you last looked`,
       `Farewell brunch, ${rowsOf(THREE, 2)} guests`,
@@ -323,21 +323,21 @@ describe("the RSVP page's event tabs", () => {
     const main = document.querySelector("main")!.getBoundingClientRect();
     expect(track.getBoundingClientRect().right).toBeLessThanOrEqual(main.right);
 
-    const inStrip = (tab: Element) => {
-      const t = tab.getBoundingClientRect();
+    const nameInStrip = (tab: Element) => {
+      const t = tab.querySelector("[data-label]")!.getBoundingClientRect();
       const s = track.getBoundingClientRect();
       return t.left >= s.left - 0.5 && t.right <= s.right + 0.5;
     };
     expect(track.scrollLeft).toBeGreaterThan(0);
-    expect(inStrip(eventTab("Farewell brunch"))).toBe(true);
+    expect(nameInStrip(eventTab("Farewell brunch"))).toBe(true);
     expect(window.scrollY).toBe(0);
 
     eventTab("Farewell brunch").focus({ preventScroll: true });
     await userEvent.keyboard("{Home}");
     expect(document.activeElement).toBe(eventTab("Welcome drinks"));
-    expect(inStrip(eventTab("Welcome drinks"))).toBe(true);
+    expect(nameInStrip(eventTab("Welcome drinks"))).toBe(true);
     await userEvent.keyboard("{End}");
-    expect(inStrip(eventTab("Airport transfers"))).toBe(true);
+    expect(nameInStrip(eventTab("Airport transfers"))).toBe(true);
     expect(window.scrollY).toBe(0);
 
     await page.screenshot({

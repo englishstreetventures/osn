@@ -7,15 +7,15 @@ import {
   weddings,
 } from "@cire/db";
 import { toEpochSeconds } from "@cire/db/instant";
-import { rowsChanged } from "@shared/db-utils";
 import { Temporal } from "@shared/temporal";
-import { and, asc, eq, exists, isNotNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, exists, isNotNull, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
-import { bound, commitBatchResults, commitGroupedBatchResults, DbService, dbQuery } from "../db";
+import { bound, commitBatchResults, DbService, dbQuery } from "../db";
 import type { Db } from "../db";
+import { furthestDay } from "../lib/calendar-day";
 import type { TimeframeBucket } from "../lib/checklist-buckets";
 import { stampEventOffset } from "../lib/event-time";
 import { mentionedSeats } from "../lib/mentions";
@@ -90,7 +90,6 @@ interface UpdateTaskPatch {
   notes?: string | null;
   dueAt?: string | null;
   status?: TaskStatus;
-  sortOrder?: number;
   /** The task's whole run time; `null` makes it untimed. */
   runTime?: RunTimePatch | null;
 }
@@ -350,36 +349,46 @@ export const weddingAnchorDay = (weddingId: string): SQL<string | null> => {
 };
 
 /**
- * A seeded task's due date: the wedding's {@link weddingAnchorDay}, read as
- * stored, moved by `offset` days in SQLite's own date arithmetic. NULL when
- * the wedding has neither a month nor a readable event, or the item no offset,
- * so nothing is ever guessed.
+ * The date a wedding gives a seeded task, passed or not: its
+ * {@link weddingAnchorDay}, read as stored, moved by `offset` days in SQLite's
+ * own date arithmetic. NULL when the wedding has neither a month nor a readable
+ * event, or the item no offset, so nothing is ever guessed. What a task that is
+ * re-dated or reopened gets from it is {@link reanchorTemplateDueDates}'s rule.
  */
 export const anchoredDueAt = (weddingId: string, offset: SQL): SQL =>
   sql`date(${weddingAnchorDay(weddingId)}, ${offset} || ' days')`;
 
+const followingDueAt = (weddingId: string): SQL => {
+  const anchored = anchoredDueAt(weddingId, sql`${tasks.dueOffsetDays}`);
+  const today = furthestDay(Temporal.Now.instant());
+  return sql`CASE WHEN ${tasks.dueAt} IS ${anchored} OR ${anchored} >= ${today} THEN ${anchored} END`;
+};
+
 /**
  * Re-date every open task of `weddingId` whose due date follows the wedding,
- * from its month and events as stored. A done task keeps the date it was done
+ * from its month and events as stored. A new date that has already passed
+ * ({@link furthestDay}) is stored as NULL, and the task still follows the
+ * wedding, so a later move can date it. A task already on its date keeps it,
+ * passed or not: that one is overdue. A done task keeps the date it was done
  * against, and a date the couple set (`due_source = 'manual'`) is never
- * touched. A task already on the right date is not written, so a change that
+ * touched. A task with nothing to change is not written, so a change that
  * does not move the day they count from writes no task row. Returned unrun, so
  * a settings save commits it in the same batch as the month it reads, and an
  * event change in the same batch as the last event it writes; it answers the id
  * of each task it re-dated.
  */
 export const reanchorTemplateDueDates = (db: Db, weddingId: string) => {
-  const anchored = anchoredDueAt(weddingId, sql`${tasks.dueOffsetDays}`);
+  const dueAt = followingDueAt(weddingId);
   return db
     .update(tasks)
-    .set({ dueAt: anchored })
+    .set({ dueAt })
     .where(
       and(
         eq(tasks.weddingId, weddingId),
         isNotNull(tasks.templateId),
         eq(tasks.dueSource, "template"),
         eq(tasks.status, "open"),
-        sql`${tasks.dueAt} IS NOT ${anchored}`,
+        sql`${tasks.dueAt} IS NOT ${dueAt}`,
       ),
     )
     .returning({ id: tasks.id });
@@ -412,44 +421,33 @@ export const tasksService = {
   create(input: CreateTaskInput): Effect.Effect<TaskDto, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const [agg] = yield* dbQuery(() =>
+      const nextInBand = db
+        .select({ next: sql`coalesce(max(${tasks.sortOrder}), -1) + 1` })
+        .from(tasks)
+        .where(
+          and(
+            eq(tasks.weddingId, input.weddingId),
+            eq(tasks.timeframeBucket, input.timeframeBucket),
+          ),
+        );
+      const [row] = yield* dbQuery(() =>
         db
-          .select({ max: sql<number | null>`max(${tasks.sortOrder})`.mapWith(Number) })
-          .from(tasks)
-          .where(
-            and(
-              eq(tasks.weddingId, input.weddingId),
-              eq(tasks.timeframeBucket, input.timeframeBucket),
-            ),
-          )
-          .all(),
+          .insert(tasks)
+          .values({
+            id: `tsk_${crypto.randomUUID()}`,
+            weddingId: input.weddingId,
+            title: input.title,
+            notes: input.notes,
+            timeframeBucket: input.timeframeBucket,
+            dueAt: input.dueAt,
+            status: "open",
+            sortOrder: sql`${nextInBand}`,
+            createdAt: Temporal.Now.instant(),
+            dueSource: "manual",
+          })
+          .returning(),
       );
-      const sortOrder = (agg?.max ?? -1) + 1;
-      const id = `tsk_${crypto.randomUUID()}`;
-      const now = Temporal.Now.instant();
-      const row: TaskRow = {
-        id,
-        weddingId: input.weddingId,
-        title: input.title,
-        notes: input.notes,
-        timeframeBucket: input.timeframeBucket,
-        dueAt: input.dueAt,
-        status: "open",
-        sortOrder,
-        createdAt: now,
-        completedAt: null,
-        templateId: null,
-        templateItem: null,
-        dueOffsetDays: null,
-        dueSource: "manual",
-        runAt: null,
-        runTimezone: null,
-        eventId: null,
-        runOffsetMinutes: null,
-        eventRemovedAt: null,
-      };
-      yield* dbQuery(() => db.insert(tasks).values(row).run());
-      return toDto(row, [], NO_EVENTS);
+      return toDto(row!, [], NO_EVENTS);
     }).pipe(Effect.withSpan("cire.tasks.create"));
   },
 
@@ -489,7 +487,6 @@ export const tasksService = {
         set.dueAt = patch.dueAt;
         set.dueSource = sql`CASE WHEN ${tasks.dueAt} IS ${patch.dueAt} THEN ${tasks.dueSource} ELSE 'manual' END`;
       }
-      if (patch.sortOrder !== undefined) set.sortOrder = patch.sortOrder;
       if (patch.status !== undefined) {
         set.status = patch.status;
         set.completedAt =
@@ -497,7 +494,7 @@ export const tasksService = {
             ? sql`CASE WHEN ${tasks.status} = 'done' AND ${tasks.completedAt} IS NOT NULL THEN ${tasks.completedAt} ELSE ${toEpochSeconds(Temporal.Now.instant())} END`
             : null;
         if (patch.status === "open" && patch.dueAt === undefined) {
-          set.dueAt = sql`CASE WHEN ${tasks.dueSource} = 'template' AND ${tasks.status} = 'done' THEN ${anchoredDueAt(weddingId, sql`${tasks.dueOffsetDays}`)} ELSE ${tasks.dueAt} END`;
+          set.dueAt = sql`CASE WHEN ${tasks.dueSource} = 'template' AND ${tasks.status} = 'done' THEN ${followingDueAt(weddingId)} ELSE ${tasks.dueAt} END`;
         }
       }
 
@@ -725,40 +722,5 @@ export const tasksService = {
       const [removed] = results[1] as readonly { id: string }[];
       if (!removed) return yield* Effect.fail(new TaskNotInWedding());
     }).pipe(Effect.withSpan("cire.tasks.remove"));
-  },
-
-  /**
-   * Give each id its array index as `sort_order`, and answer how many tasks
-   * moved. A foreign or wrong-bucket id, and a task already at its index,
-   * match nothing, so an order that changes nothing answers 0 and writes no
-   * row.
-   */
-  reorder(
-    weddingId: string,
-    bucket: TimeframeBucket,
-    orderedIds: readonly string[],
-  ): Effect.Effect<number, never, DbService> {
-    return Effect.gen(function* () {
-      const db = yield* DbService;
-      const results = yield* dbQuery(() =>
-        commitGroupedBatchResults(
-          db,
-          orderedIds.map((id, index) => [
-            db
-              .update(tasks)
-              .set({ sortOrder: index })
-              .where(
-                and(
-                  eq(tasks.id, id),
-                  eq(tasks.weddingId, weddingId),
-                  eq(tasks.timeframeBucket, bucket),
-                  ne(tasks.sortOrder, index),
-                ),
-              ),
-          ]),
-        ),
-      );
-      return results.reduce<number>((moved, result) => moved + rowsChanged(result), 0);
-    }).pipe(Effect.withSpan("cire.tasks.reorder"));
   },
 };

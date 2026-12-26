@@ -5,7 +5,7 @@ import { and, eq, isNotNull, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
-import { commitBatch, commitBatchResults, type Db, DbService, dbQuery, outerColumn } from "../db";
+import { commitBatchResults, type Db, DbService, dbQuery, outerColumn } from "../db";
 import { isRsvpClosed } from "../lib/rsvp-deadline";
 import { metricGuestEmailChanged } from "../metrics";
 import type { MailDelivery, MemberEmail } from "../schemas/claim";
@@ -16,6 +16,7 @@ import {
   leaveUnsubscribesStatement,
   NO_ADDRESS,
   optsOutSeat,
+  seatHolds,
   storedAddressListed,
   suppressCurrentStatement,
   suppressReplacedStatement,
@@ -79,6 +80,10 @@ export interface MemberMail {
   readonly email?: MemberEmail;
   readonly delivery?: MailDelivery;
 }
+
+const SEAT_WRITE_INDEX = 2;
+
+const seatGone = () => Effect.fail(new GuestEmailSeatRefused({ reason: "member_required" }));
 
 const stopper = alias(guests, "stopper");
 
@@ -242,12 +247,17 @@ export const guestEmailService = {
    * mailbox to confirm. Once the seat holds {@link MAX_OPT_OUTS_PER_SEAT}
    * opt-outs it may give back only an address it withdrew itself, which takes
    * one away. Answers with what the seat's mail
-   * is once the batch has run, read inside it.
+   * is once the batch has run, read inside it; a seat removed since it was
+   * read is refused as {@link resolveSeat} refuses one it cannot find.
    */
   setOwn(
     seat: CountedSeat,
     address: string,
-  ): Effect.Effect<MemberMail, GuestEmailTooManyChanges | GuestEmailWriteError, DbService> {
+  ): Effect.Effect<
+    MemberMail,
+    GuestEmailSeatRefused | GuestEmailTooManyChanges | GuestEmailWriteError,
+    DbService
+  > {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const emailHash = yield* Effect.promise(() => hashGuestEmail(seat.weddingId, address));
@@ -259,8 +269,7 @@ export const guestEmailService = {
         });
         if (!givesOwnBack) return yield* Effect.fail(new GuestEmailTooManyChanges());
       }
-      const now = new Date();
-      const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
+      const now = Temporal.Now.instant();
       const results = yield* Effect.tryPromise({
         try: () =>
           commitBatchResults(db, [
@@ -273,7 +282,7 @@ export const guestEmailService = {
               weddingId: seat.weddingId,
               guestId: seat.guestId,
               replacementHash: emailHash,
-              now: at,
+              now,
             }),
             db
               .update(guests)
@@ -286,17 +295,23 @@ export const guestEmailService = {
                 emailAttestedByOsnProfileId: null,
                 updatedAt: now,
               })
-              .where(eq(guests.id, seat.guestId)),
+              .where(eq(guests.id, seat.guestId))
+              .returning({ id: guests.id }),
             undoOptOutStatement(db, {
               weddingId: seat.weddingId,
               emailHash,
               guestId: seat.guestId,
             }),
-            resetAsksStatement(db, { weddingId: seat.weddingId, emailHash }),
+            resetAsksStatement(
+              db,
+              { weddingId: seat.weddingId, emailHash },
+              seatHolds({ guestId: seat.guestId, emailHash }),
+            ),
             memberMailQuery(db, eq(guests.id, seat.guestId)),
           ]),
         catch: (cause) => new GuestEmailWriteError({ cause }),
       });
+      if ((results[SEAT_WRITE_INDEX] as readonly unknown[]).length === 0) return yield* seatGone();
       metricGuestEmailChanged("guest", "set");
       const [row] = results.at(-1) as MemberMailRow[];
       return memberMailFrom(row);
@@ -313,17 +328,20 @@ export const guestEmailService = {
    * address the row holds when the batch runs, so an organiser's change that
    * lands between the seat read and the batch is the one recorded and cleared, and
    * an unsubscribe that lands there leaves nothing to record.
-   * Removing a seat with no address changes nothing.
+   * Removing from a seat with no address changes nothing and is not counted,
+   * and a seat removed since it was read is refused as {@link resolveSeat}
+   * refuses one it cannot find.
    */
-  removeOwn(seat: Seat): Effect.Effect<void, GuestEmailWriteError, DbService> {
+  removeOwn(
+    seat: Seat,
+  ): Effect.Effect<void, GuestEmailSeatRefused | GuestEmailWriteError, DbService> {
     return Effect.gen(function* () {
       if (seat.email === null) return;
       const db = yield* DbService;
-      const now = new Date();
-      const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
-      yield* Effect.tryPromise({
+      const now = Temporal.Now.instant();
+      const results = yield* Effect.tryPromise({
         try: () =>
-          commitBatch(db, [
+          commitBatchResults(db, [
             leaveUnsubscribesStatement(
               db,
               { weddingId: seat.weddingId, guestId: seat.guestId },
@@ -332,15 +350,22 @@ export const guestEmailService = {
             suppressCurrentStatement(db, {
               weddingId: seat.weddingId,
               guestId: seat.guestId,
-              now: at,
+              now,
             }),
             db
               .update(guests)
               .set({ ...NO_ADDRESS, updatedAt: now })
-              .where(eq(guests.id, seat.guestId)),
+              .where(and(eq(guests.id, seat.guestId), isNotNull(guests.email)))
+              .returning({ id: guests.id }),
           ]),
         catch: (cause) => new GuestEmailWriteError({ cause }),
       });
+      if ((results[SEAT_WRITE_INDEX] as readonly unknown[]).length === 0) {
+        const [left] = yield* dbQuery(() =>
+          db.select({ id: guests.id }).from(guests).where(eq(guests.id, seat.guestId)).all(),
+        );
+        return yield* left ? Effect.void : seatGone();
+      }
       metricGuestEmailChanged("guest", "cleared");
     }).pipe(Effect.withSpan("cire.guest_email.clear"));
   },

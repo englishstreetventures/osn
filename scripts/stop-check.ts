@@ -218,22 +218,76 @@ export function removedLines(diff: string): string[] {
 
 interface Ran {
   readonly status: number | null;
+  readonly stdout: string;
   readonly out: string;
 }
 
-function run(cwd: string, command: string, args: readonly string[], timeout = 240_000): Ran {
+const QUIET: readonly (readonly [string, string])[] = [
+  ["core.fsmonitor", "false"],
+  ["core.hooksPath", "/dev/null"],
+];
+
+function gitEnv(settings: readonly (readonly [string, string])[]): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    GIT_NO_LAZY_FETCH: "1",
+    GIT_CONFIG_COUNT: String(settings.length),
+  };
+  settings.forEach(([key, value], at) => {
+    env[`GIT_CONFIG_KEY_${at}`] = key;
+    env[`GIT_CONFIG_VALUE_${at}`] = value;
+  });
+  return env;
+}
+
+function withoutFilters(dir: string): NodeJS.ProcessEnv | null {
+  const listed = process
+    .getBuiltinModule("node:child_process")
+    .spawnSync("git", ["-C", dir, "config", "--null", "--name-only", "--list"], {
+      encoding: "utf8",
+      env: gitEnv(QUIET),
+      maxBuffer: 32 * 1024 * 1024,
+      timeout: 5000,
+    });
+  if (listed.error !== undefined || listed.status !== 0) return null;
+  const commands = listed.stdout
+    .split("\0")
+    .filter((key) => /^filter[.][^]*[.](?:clean|smudge|process|required)$/.test(key));
+  if (commands.some((key) => key.includes("\uFFFD"))) return null;
+  const filters = commands.map((key): [string, string] => [
+    key,
+    key.endsWith(".required") ? "false" : "",
+  ]);
+  return gitEnv([...QUIET, ...filters]);
+}
+
+function run(
+  cwd: string,
+  command: string,
+  args: readonly string[],
+  timeout = 240_000,
+  env: NodeJS.ProcessEnv = process.env,
+): Ran {
   const result = process.getBuiltinModule("node:child_process").spawnSync(command, [...args], {
     cwd,
     encoding: "utf8",
+    env,
     timeout,
     maxBuffer: 32 * 1024 * 1024,
   });
-  return { status: result.status, out: `${result.stdout ?? ""}${result.stderr ?? ""}` };
+  const stdout = result.stdout ?? "";
+  return { status: result.status, stdout, out: `${stdout}${result.stderr ?? ""}` };
 }
 
-function git(dir: string, args: readonly string[]): string | null {
-  const result = run(dir, "git", ["--no-optional-locks", "-C", dir, ...args], 10_000);
-  return result.status === 0 ? result.out.replace(/\n$/, "") : null;
+function git(dir: string, args: readonly string[], env = gitEnv(QUIET)): string | null {
+  const result = run(dir, "git", ["--no-optional-locks", "-C", dir, ...args], 10_000, env);
+  return result.status === 0 ? result.stdout.replace(/\n$/, "") : null;
+}
+
+function gitDiff(dir: string, args: readonly string[]): string | null {
+  const env = withoutFilters(dir);
+  const quiet = ["--no-ext-diff", "--no-textconv", "--ignore-submodules=all"];
+  return env === null ? null : git(dir, ["diff", ...quiet, ...args], env);
 }
 
 const nulList = (out: string): string[] => out.split("\0").filter((p) => p !== "");
@@ -246,7 +300,7 @@ const untrackedFiles = (root: string): string[] | null => {
 };
 
 function changedFiles(root: string, base: string, untracked: readonly string[]): string[] {
-  const tracked = nulList(git(root, ["diff", "--name-only", "-z", "--diff-filter=d", base]) ?? "");
+  const tracked = nulList(gitDiff(root, ["--name-only", "-z", "--diff-filter=d", base]) ?? "");
   return [...new Set([...tracked, ...untracked])];
 }
 
@@ -280,7 +334,7 @@ function checkLock(root: string, lock: { sha: string; paths: string[] }): string
     missing.length === 0
       ? []
       : [`locked tests: not in ${lock.sha}, so they lock nothing: ${missing.join(", ")}`];
-  const diff = git(root, ["diff", "--no-ext-diff", "--unified=0", lock.sha, "--", ...lock.paths]);
+  const diff = gitDiff(root, ["--unified=0", lock.sha, "--", ...lock.paths]);
   if (diff === null) return [...failures, `locked tests: git diff against ${lock.sha} failed`];
   const removed = removedLines(diff);
   return removed.length === 0
@@ -374,7 +428,7 @@ function contentId(path: string): string {
 
 function fingerprint(root: string): Fingerprint | null {
   const head = git(root, ["rev-parse", "HEAD"]);
-  const status = git(root, ["diff", "--name-status", "--no-renames", "-z", "HEAD"]);
+  const status = gitDiff(root, ["--name-status", "--no-renames", "-z", "HEAD"]);
   const untracked = untrackedFiles(root);
   if (head === null || status === null || untracked === null) return null;
   const entries = nulList(status);

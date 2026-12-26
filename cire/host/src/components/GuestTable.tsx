@@ -64,6 +64,7 @@ import {
   supportsPlusOnes,
   withPermission,
 } from "../lib/plus-one-permission";
+import { isNarrowFrame, rootScale, scaledGuess } from "../lib/root-font";
 import { plusOneShort } from "../lib/rsvp-filter";
 import { chromeFoot, scrollDelta } from "../lib/scroll-to-results";
 import { createWindowList } from "../lib/window-list";
@@ -239,7 +240,7 @@ interface GuestTableProps {
 }
 
 const TABLE_MIN_REM = { plusOnes: 47, plain: 41 } as const;
-const COUNT_IN_BAR_REM = 55;
+const COUNT_IN_BAR_REM = 61;
 
 const HOUSEHOLD_STACK_VAR =
   "[--hh-stack:calc(var(--chrome-h)+var(--bar-h,0px)+var(--heads-h,0px))]";
@@ -250,10 +251,11 @@ const ROWS_SCROLL_MARGIN =
 const HOUSEHOLD_GUESS = {
   wide: { fixed: 46, perPart: 56 },
   compact: { fixed: 70, perPart: 120 },
+  narrow: { fixed: 98, perPart: 120 },
 } as const;
 
 const HOUSEHOLD_BAR =
-  "border-border bg-surface sticky top-(--hh-stack) z-5 flex h-(--hh-bar-h) items-center gap-3 border-b px-4 whitespace-nowrap";
+  "border-border bg-surface sticky top-(--hh-stack) z-5 flex h-(--hh-bar-h) items-center gap-3 border-b px-4 whitespace-nowrap @max-[20rem]/frame:static @max-[20rem]/frame:h-auto @max-[20rem]/frame:min-h-(--hh-bar-h) @max-[20rem]/frame:flex-wrap @max-[20rem]/frame:gap-y-1 @max-[20rem]/frame:py-2";
 
 const sampleMember = (
   key: string,
@@ -1020,7 +1022,7 @@ export default function GuestTable(props: GuestTableProps) {
       <DropdownMenuHandle ref={(menu) => (householdMenu = menu)} />
       <DropdownMenuContent
         variant="accent"
-        class="min-w-48"
+        class="min-w-[min(12rem,100vw-1rem)]"
         aria-label={`Actions for ${menuFamily()?.familyName ?? "this household"}`}
         finalFocus={menuActionsButton}
       >
@@ -1325,12 +1327,14 @@ export default function GuestTable(props: GuestTableProps) {
   function WindowedHouseholds(p: { list: () => readonly FamilyGroup[] }) {
     const keyOfFamily = (familyId: string | null | undefined) =>
       familyId ? families.find((f) => f.familyId === familyId)?.key : undefined;
+    const scale = rootScale();
+    const stacked = isNarrowFrame() ? HOUSEHOLD_GUESS.narrow : HOUSEHOLD_GUESS.compact;
     const windowed = createWindowList<FamilyGroup>({
       items: p.list,
       key: (family) => family.key,
       parts: (family) => membersShown(family).length,
       layout: listLayout,
-      guess: (name) => (name === "compact" ? HOUSEHOLD_GUESS.compact : HOUSEHOLD_GUESS.wide),
+      guess: (name) => scaledGuess(name === "compact" ? stacked : HOUSEHOLD_GUESS.wide, scale),
       pins: () => {
         const key = keyOfFamily(menuHeld());
         return key === undefined ? [] : [key];
@@ -1437,10 +1441,10 @@ export default function GuestTable(props: GuestTableProps) {
         style={at ? { top: `${at.top()}px` } : undefined}
       >
         <div class={HOUSEHOLD_BAR} data-household-bar>
-          <div class="flex min-w-0 flex-1 items-center gap-3">
+          <div class="flex min-w-0 flex-1 items-center gap-3 @max-[20rem]/frame:basis-full @max-[20rem]/frame:flex-wrap @max-[20rem]/frame:gap-y-1">
             <span
               id={nameId}
-              class={`font-display text-ui-md min-w-12 truncate ${
+              class={`font-display text-ui-md min-w-12 truncate @max-[20rem]/frame:wrap-anywhere @max-[20rem]/frame:whitespace-normal ${
                 isDeactivated(family) ? "text-text-muted" : "text-text"
               }`}
             >

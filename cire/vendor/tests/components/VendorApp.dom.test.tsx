@@ -28,7 +28,7 @@ vi.mock("../../src/lib/vendor-store", async (importOriginal) => {
   return {
     ...actual,
     listMyOrgs: vi.fn(),
-    fetchListing: vi.fn().mockResolvedValue(null),
+    fetchListing: vi.fn().mockResolvedValue({ listing: null, canEdit: true }),
   };
 });
 vi.mock("../../src/lib/enquiries-store", async (importOriginal) => {
@@ -36,7 +36,9 @@ vi.mock("../../src/lib/enquiries-store", async (importOriginal) => {
   return {
     ...actual,
     listEnquiries: vi.fn(),
-    getEnquiryMessages: vi.fn().mockResolvedValue([]),
+    getEnquiryMessages: vi
+      .fn()
+      .mockResolvedValue({ messages: [], ended: false, quotedMinor: null }),
   };
 });
 vi.mock("../../src/lib/billing-store", async (importOriginal) => {
@@ -107,9 +109,11 @@ const enquiry = (id: string, weddingName: string, lastMessageAt: number) =>
     weddingId: `w_${id}`,
     directoryVendorId: "dv1",
     vendorId: "v1",
-    zapChatId: "chat_1",
     status: "open",
-    createdBy: "p1",
+    canReply: true,
+    willEmail: false,
+    routing: "thread",
+    emailed: false,
     quotedMinor: null,
     currency: "AUD",
     lastMessageAt,

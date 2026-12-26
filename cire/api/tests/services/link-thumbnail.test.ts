@@ -1,6 +1,8 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
 
 import { linkThumbTransforms } from "@cire/db";
+import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { Cause, Effect, Exit, Option } from "effect";
 
 import { DbService } from "../../src/db";
@@ -114,7 +116,8 @@ function run(
   );
 }
 
-const thisMonth = () => new Date().toISOString().slice(0, 7);
+const thisMonth = () =>
+  epochMillisecondsToIso(Temporal.Now.instant().epochMilliseconds).slice(0, 7);
 
 function failTag(exit: Exit.Exit<unknown, { _tag: string }>): string | null {
   if (Exit.isSuccess(exit)) return null;
@@ -365,6 +368,10 @@ function imagesError(code: number): Error & { code: number } {
 }
 
 describe("createTransformBreaker", () => {
+  afterEach(() => {
+    setSystemTime();
+  });
+
   it("pauses after three failures inside the window", () => {
     const c = clock();
     const b = createTransformBreaker({ now: c.now });
@@ -378,11 +385,11 @@ describe("createTransformBreaker", () => {
   });
 
   it("starts the count again when the failures are spread past the window", () => {
-    const c = clock();
-    const b = createTransformBreaker({ now: c.now });
+    setSystemTime(1_000_000);
+    const b = createTransformBreaker();
     b.failed();
     b.failed();
-    c.advance(60_001);
+    setSystemTime(1_060_001);
     b.failed();
     expect(b.admit()).toBe("go");
   });

@@ -100,6 +100,23 @@ export interface InviteCustomisation {
   envelopeEntitled?: boolean;
 }
 
+const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
+
+/** Whether a write's answer is a customisation: checks the four top-level objects. */
+export function isInviteCustomisation(body: unknown): body is InviteCustomisation {
+  return (
+    isObject(body) &&
+    "hero" in body &&
+    isObject(body.hero) &&
+    "story" in body &&
+    isObject(body.story) &&
+    "heroDisplay" in body &&
+    isObject(body.heroDisplay) &&
+    "theme" in body &&
+    isObject(body.theme)
+  );
+}
+
 /** Whether a catalog design is locked for this wedding: premium, with no
  *  `premium_templates` among the wedding list's entitlement keys. The API puts
  *  that key there for a Crimson wedding as well as for one holding the one-off

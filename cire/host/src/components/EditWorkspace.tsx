@@ -40,7 +40,7 @@ const MODES: {
   },
 ];
 
-const NARROW_BAR_REM = { guests: 51, events: 36 } as const satisfies Record<ImportKind, number>;
+const NARROW_BAR_REM = { guests: 56, events: 36 } as const satisfies Record<ImportKind, number>;
 const OWN_ROW_REM = { guests: 19, events: 0 } as const satisfies Record<ImportKind, number>;
 
 /**
@@ -108,7 +108,11 @@ export default function EditWorkspace(props: {
     <div class="flex flex-col gap-6">
       <ViewBar slot={ownRow() ? "row2" : "end"}>
         <span ref={setActionsMount} data-edit-actions class="contents [&>div]:contents" />
-        <span data-bar-divider aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
+        <span
+          data-bar-divider
+          aria-hidden="true"
+          class="bg-border h-5 w-px shrink-0 @max-[20rem]/frame:hidden"
+        />
         <SegmentedTabs
           items={MODES.map((m) => ({
             value: m.id,

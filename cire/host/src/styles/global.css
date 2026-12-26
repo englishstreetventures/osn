@@ -355,6 +355,20 @@
   --chrome-h: var(--top-bar-h);
 }
 
+/* With text enlarged on a phone a toast's action takes a line of its own, so
+   the message has the row and breaks between words. */
+@media (width < 20rem) {
+  :root .ui-toast {
+    flex-wrap: wrap;
+  }
+  :root .ui-toast__message {
+    flex: 1 1 calc(100% - 3rem);
+  }
+  :root .ui-toast__action {
+    margin-left: 0;
+  }
+}
+
 @container frame (min-width: 42rem) {
   .chrome-scope {
     --top-bar-h: calc(4rem + 1px);
@@ -373,7 +387,6 @@
  */
 :root {
   --strip-h: 1.75rem;
-  --strip-px: 0.75rem;
   --strip-icon: 0.875rem;
   --strip-text: 0.72rem;
   --strip-field-text: 0.82rem;
@@ -444,7 +457,14 @@
 
 [data-view-bar] :has(> span > [data-segmented-glass]) > button {
   height: calc(var(--strip-h) - 6px);
-  padding-inline: var(--strip-px);
+}
+
+/* Under the first step a choice keeps the component's own padding, which is
+ * less in a strip of five icons and in a window under 20rem. */
+@container frame (min-width: 90rem) {
+  [data-view-bar] :has(> span > [data-segmented-glass]) > button {
+    padding-inline: var(--strip-px);
+  }
 }
 
 [data-view-bar] :has(> span > [data-segmented-glass]) > button > svg {
@@ -475,9 +495,9 @@
  * small spacings of the bars and of a panel's cards, for a short window or a
  * narrow one, and `stacked` is a panel with one column of cards.
  *
- * The heights are in px: a media query's rem is the browser's default size,
- * and this page sets its own to 16px. The widths are the frame's. `short` has a
- * floor, so a page zoomed to 320px keeps the bottom bar, and both have a
+ * The heights are in px: a phone on its side is this low whatever size its text
+ * is. The widths are the frame's, in rem. `short` has a floor, so a page zoomed
+ * to 320px, or with much larger text, keeps the bottom bar, and both have a
  * ceiling, so a low window on a desktop is left alone.
  */
 @custom-variant tight {
@@ -846,7 +866,7 @@
 
 @layer base {
   html {
-    font-size: 16px;
+    font-size: 100%;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     /* `clip`, never `hidden`: `hidden` on the root turns the document into a
@@ -936,6 +956,29 @@
 }
 
 @layer base {
+  /* A field asks for its column's width at most: a native select or file input
+     is otherwise as wide as its longest words, and a fieldset as its content. */
+  @media (width < 20rem) {
+    input,
+    select,
+    textarea {
+      max-width: 100%;
+    }
+
+    fieldset {
+      min-width: 0;
+    }
+
+    /* The boxes a field sits in: its own, and the label's round that. */
+    :where(div, label, span):has(> :is(input, select)),
+    :where(div, label, span):has(> span > select) {
+      min-width: 0;
+      max-width: 100%;
+    }
+  }
+}
+
+@layer base {
   @media (prefers-reduced-motion: reduce) {
     /* A `Modal` panel keeps its own reduced-motion fade, which moves nothing. */
     *:not(.ui-modal),
@@ -986,6 +1029,10 @@
   max-width: var(--page-max, none);
   margin-inline: auto;
   padding-inline: clamp(1.25rem, 3cqi, 1.75rem);
+
+  @media (width < 20rem) {
+    padding-inline: 0.5rem;
+  }
 }
 
 /**
@@ -1689,12 +1736,11 @@
   }
 }
 
-/* ── A row's popover: a droplet ─────────────────────────────────────────────
- * The popovers on a checklist row — the one that puts people on a task and
- * the one that sets its time on the day — grow out of the control that opened
- * them: from 40% of their size, their corners round, they grow to the panel
- * while the corners square to 10px, all on one ease-out curve over the slow
- * rung, so the growth and the squaring are one movement, with no overshoot.
+/* ── A task's time popover: a droplet ───────────────────────────────────────
+ * The popover that sets a task's time on the day grows out of the control
+ * that opened it: from 40% of its size, its corners round, it grows to the
+ * panel while the corners square to 10px, all on one ease-out curve over the
+ * slow rung, so the growth and the squaring are one movement, with no overshoot.
  * The panel is opaque by 30% of the run, and what is inside fades in from 20%,
  * while the panel is still growing. `transform-origin` is the panel's corner
  * at the trigger, from the `data-side` and `data-align` UI SDK sets as it
@@ -1810,22 +1856,6 @@
   }
 }
 
-/* The tick landing in a person's circle as they go on a task. */
-@keyframes tick-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.4);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@utility tick-pop {
-  animation: tick-pop var(--dur-base) var(--ease-spring);
-}
-
 /* ── A menu or picker opening: menu-pop ─────────────────────────────────────
  * The plain popovers — the date and colour pickers, the rail's locked-module
  * card and the RSVP key, `@shared/ui`'s `Popover` with `motion="menu-pop"` —
@@ -1834,7 +1864,7 @@
  * (`@shared/ui` `menu-classes.ts`, on this file's `--dur-fast` and
  * `--ease-out`). Short and with no overshoot: a menu is
  * reached for many times a session, and the droplet's longer growth is kept
- * for the checklist row it belongs to.
+ * for a task's time.
  *
  * Entry only: a menu closes at once. UI SDK keeps a closing panel mounted
  * while any animation runs on it, so the keyframes sit on `[data-open]`,
@@ -2122,6 +2152,10 @@
     inset-inline-start: calc(var(--rs-pad) + var(--rs-time) + var(--rs-gap) / 2 - 0.5px);
     inline-size: 1px;
     background: var(--gold-dim);
+
+    @media (width < 20rem) {
+      display: none;
+    }
   }
 }
 
@@ -2138,6 +2172,10 @@
   @container run-sheet (min-width: 36rem) {
     grid-template-columns: var(--rs-time) minmax(0, 1fr) auto;
   }
+
+  @media (width < 20rem) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @utility run-sheet-mark {
@@ -2152,6 +2190,10 @@
   inset-block-start: calc(0.75rem + 0.5lh - 5px);
   inline-size: 10px;
   block-size: 10px;
+
+  @media (width < 20rem) {
+    display: none;
+  }
 }
 
 /* An event's band: a card's hairline, which the row's padding and marker
@@ -2168,6 +2210,10 @@
   @container run-sheet (min-width: 36rem) {
     grid-column: 3;
     grid-row: 1;
+  }
+
+  @media (width < 20rem) {
+    grid-column: 1;
   }
 }
 

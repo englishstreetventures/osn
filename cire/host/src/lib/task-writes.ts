@@ -63,5 +63,5 @@ function createWriteTracker(): WriteTracker {
 }
 
 /** The portal's checklist task writes: a create, an edit, a tick, a delete, a
- *  reorder, a starter apply, a holder put on or taken off, a run time. */
+ *  starter apply, a holder put on or taken off, a run time. */
 export const taskWrites = createWriteTracker();

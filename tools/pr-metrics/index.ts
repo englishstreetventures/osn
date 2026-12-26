@@ -1414,6 +1414,44 @@ export function repoRoot(): string {
   return memoisedRepoRoot;
 }
 
+function enterCardFolder(root: string): string | null {
+  const fs = process.getBuiltinModule("node:fs");
+  let at = fs.realpathSync(root);
+  process.chdir(at);
+  for (const folder of [".claude", "metrics"]) {
+    fs.mkdirSync(folder, { recursive: true });
+    process.chdir(folder);
+    at = `${at}/${folder}`;
+    if (process.cwd() !== at) return at;
+  }
+  return null;
+}
+
+function writeCard(outDir: string | null, name: string, text: string): void {
+  const fs = process.getBuiltinModule("node:fs");
+  const from = process.cwd();
+  if (outDir === null) {
+    const linked = enterCardFolder(repoRoot());
+    if (linked !== null) {
+      process.stderr.write(`❌ pr-metrics: ${linked} is a symlink. Nothing was written.\n`);
+      process.exit(1);
+    }
+  } else {
+    fs.mkdirSync(outDir, { recursive: true });
+    process.chdir(outDir);
+  }
+  const temporary = `${name}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(temporary, text, { flag: "wx" });
+    fs.renameSync(temporary, name);
+  } catch (error) {
+    fs.rmSync(temporary, { force: true });
+    throw error;
+  } finally {
+    process.chdir(from);
+  }
+}
+
 /** Where cards live, resolved against the repository rather than the cwd. */
 export function defaultMetricsDir(): string {
   return `${repoRoot()}/.claude/metrics`;
@@ -3330,8 +3368,11 @@ if (import.meta.main) {
   }
 
   if (existing === null || !sameApartFromGeneratedAt(existing, card)) {
-    require("node:fs").mkdirSync(outDir, { recursive: true });
-    require("node:fs").writeFileSync(outPath, `${JSON.stringify(card, null, 2)}\n`);
+    writeCard(
+      flag("out-dir"),
+      outPath.slice(outDir.length + 1),
+      `${JSON.stringify(card, null, 2)}\n`,
+    );
   }
 
   if (records.length === 0) {

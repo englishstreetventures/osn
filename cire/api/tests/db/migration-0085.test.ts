@@ -3,6 +3,8 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { Temporal } from "@shared/temporal";
+
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
 const MIGRATIONS_DIR = join(
@@ -72,7 +74,7 @@ function claims(db: Database): Map<string, Row> {
 describe("migration 0085 — preview households hold no gifts", () => {
   it("releases every live claim a host preview household holds, on every wedding", () => {
     const db = seeded();
-    const before = Math.floor(Date.now() / 1000);
+    const before = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     apply(db, MIG_0085);
     const after = claims(db);
     for (const id of ["rcl_host_reserved", "rcl_host_purchased", "rcl_host_other"]) {

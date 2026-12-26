@@ -548,7 +548,8 @@ export default function QuestionsView(props: QuestionsViewProps) {
 
   const body =
     "flex min-w-0 flex-1 flex-col gap-3 @xl/questions:flex-row @xl/questions:items-start @xl/questions:gap-6";
-  const actions = "flex shrink-0 items-center gap-4 empty:hidden";
+  const actions =
+    "flex shrink-0 items-center gap-4 empty:hidden max-[20rem]:max-w-full max-[20rem]:flex-wrap";
   const returning = (id: string) => ({ "row-return": isReturning(questionKey(id)) });
   const settleReturn = (id: string) => (e: AnimationEvent) => {
     if (e.target === e.currentTarget) returned(questionKey(id));
@@ -782,7 +783,11 @@ export default function QuestionsView(props: QuestionsViewProps) {
           when={events() !== null}
           fallback={
             <Show when={!eventsFailed()}>
-              <span data-bar-divider aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
+              <span
+                data-bar-divider
+                aria-hidden="true"
+                class="bg-border h-5 w-px shrink-0 @max-[20rem]/frame:hidden"
+              />
               <Skeleton standsFor="pill" class="mr-auto h-(--strip-h) w-56 max-w-full min-w-0" />
             </Show>
           }

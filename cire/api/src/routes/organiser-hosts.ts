@@ -162,7 +162,7 @@ export const createOrganiserHostsReadRoutes = (
                       hostId: h.id,
                       osnProfileId: h.osnProfileId,
                       role: h.role,
-                      createdAt: h.createdAt.getTime(),
+                      createdAt: h.createdAt.epochMilliseconds,
                       addedByOsnProfileId:
                         h.addedByOsnProfileId === DELETED_PROFILE
                           ? undefined
@@ -340,7 +340,7 @@ export const createOrganiserHostsWriteRoutes = (
                     osnProfileId: host.osnProfileId,
                     handle: resolution.handle,
                     role: host.role,
-                    createdAt: host.createdAt.getTime(),
+                    createdAt: host.createdAt.epochMilliseconds,
                   },
                   peopleLimit: host.peopleLimit,
                 };
@@ -455,7 +455,7 @@ export const createOrganiserHostsWriteRoutes = (
                   host: {
                     osnProfileId: host.osnProfileId,
                     role: host.role,
-                    createdAt: host.createdAt.getTime(),
+                    createdAt: host.createdAt.epochMilliseconds,
                     ...helperScope(host),
                   },
                   peopleLimit: host.peopleLimit,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { weddingHosts } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -18,14 +19,21 @@ const O = "usr_other";
 const run = <A>(db: TestDb, effect: Effect.Effect<A, unknown, DbService>) =>
   Effect.runPromise(effect.pipe(Effect.provideService(DbService, db)) as Effect.Effect<A>);
 
-function wedding(db: TestDb, id: string, owners: string[], deletedAt: Date | null = null) {
+function wedding(
+  db: TestDb,
+  id: string,
+  owners: string[],
+  deletedAt: Temporal.Instant | null = null,
+) {
   insertWedding(db, {
     id,
     slug: `slug-${id}`,
     displayName: id,
     owners,
     deletedAt,
-    createdAt: new Date(Date.now() - 86_400_000),
+    createdAt: Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds - 86_400_000,
+    ),
   });
 }
 
@@ -35,7 +43,7 @@ describe("accountRemovalService.seats", () => {
     wedding(db, "w_alone", [P]);
     wedding(db, "w_both_profiles", [P, P2]);
     wedding(db, "w_shared", [P, O]);
-    wedding(db, "w_deleted", [P], new Date());
+    wedding(db, "w_deleted", [P], Temporal.Now.instant());
     wedding(db, "w_theirs", [O]);
     db.insert(weddingHosts)
       .values({
@@ -44,7 +52,7 @@ describe("accountRemovalService.seats", () => {
         osnProfileId: P,
         addedByOsnProfileId: O,
         role: "editor",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     wedding(db, "w_not_mine", [O]);
@@ -108,7 +116,7 @@ describe("accountRemovalService.seats", () => {
           osnProfileId: P,
           addedByOsnProfileId: O,
           role,
-          createdAt: new Date(),
+          createdAt: Temporal.Now.instant(),
         })
         .run();
     }
@@ -122,7 +130,7 @@ describe("accountRemovalService.seats", () => {
 
 describe("accountRemovalService.guestPlan", () => {
   function linkedSeat(db: TestDb, weddingId: string, accountId: string, profileId: string) {
-    const s = Math.floor(Date.now() / 1000);
+    const s = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     const id = `${weddingId}_${profileId}`;
     db.run(
       sql.raw(

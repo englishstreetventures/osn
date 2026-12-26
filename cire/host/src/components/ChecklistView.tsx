@@ -1,43 +1,62 @@
 import Button from "@cire/ui/button";
-import Eyebrow from "@cire/ui/eyebrow";
+import { cardBoxClass, cardClass } from "@cire/ui/card";
 import Reveal from "@cire/ui/reveal";
+import SegmentedTabs from "@cire/ui/segmented-tabs";
 import { useAuth } from "@shared/rp-auth/solid";
-import {
-  closestCenter,
-  createSortable,
-  createSortableList,
-  DragDropProvider,
-  DragDropSensors,
-  maybeTransformStyle,
-  SortableProvider,
-  useDragDropContext,
-} from "@shared/sortable";
 import { toast } from "@shared/toast";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { EmptyState } from "@shared/ui/ui/empty-state";
-import { Field } from "@shared/ui/ui/field";
-import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { Select } from "@shared/ui/ui/select";
-import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { type JSX, Portal } from "@solidjs/web";
+import {
+  children,
+  createEffect,
+  createMemo,
+  createSignal,
+  flush,
+  For,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
-import { TIMEFRAME_BUCKETS, type TimeframeBucket } from "../lib/checklist-buckets";
+import {
+  bandOf,
+  checklistGroups,
+  type HeldSpot,
+  isReadable,
+  type MonthAhead,
+  monthsAhead,
+  monthWords,
+  type Place,
+  placeOfMonth,
+  placeOfTask,
+} from "../lib/checklist-groups";
+import { createDayClock } from "../lib/day-clock";
 import { createDeleteRefusal, isGone } from "../lib/delete-refusal";
-import { ensureEventsLoaded, type EventRow, eventsAccessor } from "../lib/events-store";
-import { FIELD_BAR_CLASS } from "../lib/form-field";
+import { dueWords, SOON_DAYS } from "../lib/due-dates";
+import {
+  ensureEvents,
+  type EventRow,
+  eventsAccessor,
+  eventsFailedAccessor,
+} from "../lib/events-store";
 import { createHolderWrites, readerFirst } from "../lib/holder-writes";
 import {
   ensureHostsLoaded,
   type HostSeat,
   hostsAccessor,
   invalidateHosts,
+  seatName,
+  sharedNames,
+  tellingHandle,
 } from "../lib/hosts-store";
 import { useMembersChanged } from "../lib/members-changed";
 import { type Draft, hasMention } from "../lib/mentions";
-import { optionalLabel } from "../lib/optional-label";
-import { createRowEdit, createRowEdits } from "../lib/row-edits";
-import { inTaskTurn } from "../lib/task-patch";
+import { editRefusal } from "../lib/row-edits";
+import { ensureSettings, settingsAccessor, settingsFailedAccessor } from "../lib/settings-store";
+import { patchTask, type TaskPatch } from "../lib/task-patch";
 import { useTasksChanged } from "../lib/tasks-changed";
 import {
   beginTaskWrite,
@@ -54,87 +73,132 @@ import {
   viewerHostIdOf,
 } from "../lib/tasks-store";
 import { haptic } from "../lib/touch-feedback";
-import { deleteWithUndo, isReturning, returned } from "../lib/undo-delete";
+import { arrive, deleteWithUndo } from "../lib/undo-delete";
+import { weddingAnchorDay } from "../lib/wedding-month";
 import { needsSignIn } from "../lib/wedding-read";
 import { normaliseWeddingRole } from "../lib/wedding-roles";
+import { Bench, createPick, PickedHere, PickRow } from "./Bench";
+import ChecklistRun from "./ChecklistRun";
 import ChecklistStarter from "./ChecklistStarter";
-import MentionText from "./MentionText";
-import NotesEditor from "./NotesEditor";
-import ReorderControls from "./ReorderControls";
-import { PencilGlyph } from "./RunGlyphs";
-import RunTimeEditor, { RunTimeChip } from "./RunTimeEditor";
-import TaskEditor, { type TaskEdit } from "./TaskEditor";
+import ChecklistTask, { AddTask, type NewTask, TaskWords } from "./ChecklistTask";
+import { ChevronDown } from "./icons";
+import { MentionWords } from "./MentionText";
+import PanelLoading from "./PanelLoading";
+import { runTimeWords } from "./RunTimeEditor";
 import TaskHolders, { type Holder } from "./TaskHolders";
-const NO_TASKS: TaskRow[] = [];
 
+const NEW_TASK = "new";
+const EVERYONE = "all";
+const NOBODY = "none";
+const DONE = "done";
+
+const LIST = `${cardBoxClass()} overflow-clip`;
+const LATE_LIST = `${cardBoxClass({ fill: "none", tone: "danger" })} bg-error/8 overflow-clip`;
+
+const taskKey = (taskId: string) => `task:${taskId}`;
+const isOpen = (task: TaskRow) => task.status === "open";
+const NOT_HELD: readonly string[] = [];
 const sameRows = <T,>(a: readonly T[], b: readonly T[]): boolean =>
   a.length === b.length && a.every((row, k) => row === b[k]);
 
-const taskKey = (taskId: string) => `task:${taskId}`;
-
-function TaskTitle(props: { task: TaskRow }) {
-  return (
-    <span
-      class={`text-ui-base min-w-0 wrap-break-word ${
-        props.task.status === "done" ? "text-text-muted line-through" : "text-text"
-      }`}
-    >
-      {props.task.title}
-      <Show when={props.task.dueAt}>
-        {" "}
-        <span class="text-text-muted text-ui-xs">
-          · <span class="whitespace-nowrap">{`due ${props.task.dueAt}`}</span>
-        </span>
-      </Show>
-    </span>
-  );
-}
-
 interface ChecklistViewProps {
   weddingId: string;
-  /** Owner/editor may add, edit, complete, reorder; a viewer sees a read-only list. */
+  /** Owner/editor may add, edit and complete; a viewer sees a read-only list. */
   canEdit?: boolean;
   /** Owner? Decides how the starter checklist asks for a missing month or event. */
   canManage?: boolean;
 }
 
+/**
+ * The wedding's tasks by when they are due: overdue, the next 30 days, no date
+ * yet, then a closed row for each later month and one for what is done. A task
+ * opens to its details, beside the list or under its row.
+ *
+ * A row keeps its place while someone is working on it. A tick leaves it where
+ * it stands, struck, until the page is next opened or the filter changes, and
+ * a date changed under its row moves it as it is closed.
+ */
 export default function ChecklistView(props: ChecklistViewProps) {
   const { authFetch } = useAuth();
-  const tasks = tasksAccessor(props.weddingId);
+  const weddingId = untrack(() => props.weddingId);
+  const tasks = tasksAccessor(weddingId);
   const [error, setError] = createSignal<string | null>(null);
   const refuseDelete = createDeleteRefusal(setError);
-  const [newTitle, setNewTitle] = createSignal("");
-  const [newBucket, setNewBucket] = createSignal<TimeframeBucket>(TIMEFRAME_BUCKETS[0]!.key);
-  const [newDue, setNewDue] = createSignal("");
-  const [arriving, setArriving] = createSignal<ReadonlySet<string>>(new Set());
-  const arrived = (taskId: string) =>
-    setArriving((ids) => {
-      if (!ids.has(taskId)) return ids;
-      const rest = new Set(ids);
-      rest.delete(taskId);
-      return rest;
-    });
+  const today = createDayClock();
+  const find = (taskId: string) => peekCachedTasks(weddingId)?.find((t) => t.id === taskId);
+  let list!: HTMLDivElement;
 
-  const listUrl = () => apiUrl(weddingPath(props.weddingId, "/tasks"));
-
-  const load = (): Promise<TaskRow[]> => fetchTasks(props.weddingId, authFetch);
-
+  const load = (): Promise<TaskRow[]> => fetchTasks(weddingId, authFetch);
   onSettled(() => {
-    ensureTasksLoaded(props.weddingId, load).catch((err) => {
+    ensureTasksLoaded(weddingId, load).catch((err) => {
       if (needsSignIn(err)) return redirectToLogin();
       setError("Couldn't load your checklist. Refresh to try again.");
     });
   });
+  const refreshed = async (read: Promise<boolean>) => {
+    try {
+      await read;
+    } catch (err) {
+      if (needsSignIn(err)) return redirectToLogin();
+      setError("Couldn't refresh your checklist.");
+    }
+  };
+  const reload = () => {
+    invalidateTasks(weddingId);
+    return refreshed(ensureTasksLoaded(weddingId, load));
+  };
+  createEffect(
+    useTasksChanged(),
+    () => {
+      void refreshed(rereadTasks(weddingId, load));
+    },
+    { defer: true },
+  );
 
-  const seats = hostsAccessor(props.weddingId);
+  const settings = settingsAccessor(weddingId);
+  const settingsFailed = settingsFailedAccessor(weddingId);
+  const events = eventsAccessor(weddingId);
+  const eventsFailed = eventsFailedAccessor(weddingId);
+  const signInAgain = (err: unknown) => {
+    if (needsSignIn(err)) redirectToLogin();
+  };
+  const readEvents = () => void ensureEvents(weddingId, authFetch).catch(signInAgain);
+  onSettled(() => {
+    void ensureSettings(weddingId, authFetch).catch(signInAgain);
+    readEvents();
+  });
+  const weddingDay = createMemo(() => {
+    const profile = settings();
+    const all = events();
+    return profile && all ? weddingAnchorDay(profile, all) : null;
+  });
+  const dayUnread = () =>
+    (settings() === null && !settingsFailed()) || (events() === null && !eventsFailed());
+  const waiting = createMemo<boolean>((was = true) => {
+    const rows = tasks();
+    if (!was || rows === null) return was;
+    return dayUnread() && rows.some((t) => isOpen(t) && !isReadable(t.dueAt, today()));
+  });
+
+  const seats = hostsAccessor(weddingId);
   const seatById = createMemo(() => new Map(seats()?.map((s) => [s.hostId, s])));
+  const seatOf = (hostId: string) => seatById().get(hostId);
+  const shared = createMemo(() => sharedNames(seats() ?? []));
+  const fullName = (seat: HostSeat) =>
+    [seatName(seat), tellingHandle(seat, shared())].filter(Boolean).join(" ");
   const [seatsFailed, setSeatsFailed] = createSignal(false);
   let seatsReadThisVisit = false;
-  const viewerHostId = () => viewerHostIdOf(props.weddingId);
+  const viewerHostId = () => viewerHostIdOf(weddingId);
+  const seatsInOrder = createMemo(() => {
+    const all = seats();
+    if (!all) return null;
+    const isReader = (seat: HostSeat) => seat.hostId === viewerHostId();
+    return [...all.filter(isReader), ...all.filter((seat) => !isReader(seat))];
+  });
 
   const loadSeats = async (): Promise<HostSeat[]> => {
     seatsReadThisVisit = true;
-    const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/hosts")));
+    const res = await authFetch(apiUrl(weddingPath(weddingId, "/hosts")));
     if (res.status === 401) {
       redirectToLogin();
       return [];
@@ -144,75 +208,58 @@ export default function ChecklistView(props: ChecklistViewProps) {
     for (const seat of hosts) seat.role = normaliseWeddingRole(seat.role);
     return hosts;
   };
-
   const ensureSeats = () => {
     setSeatsFailed(false);
-    return ensureHostsLoaded(props.weddingId, loadSeats).catch((err: unknown) => {
+    return untrack(() => ensureHostsLoaded(weddingId, loadSeats)).catch((err: unknown) => {
       if (isAuthExpired(err)) return redirectToLogin();
       setSeatsFailed(true);
     });
   };
-
-  const events = eventsAccessor(props.weddingId);
-  const [eventsFailed, setEventsFailed] = createSignal(false);
-  const openEvents = () => {
-    setEventsFailed(false);
-    ensureEventsLoaded(props.weddingId, async () => {
-      const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/events")));
-      if (res.status === 401) redirectToLogin();
-      if (!res.ok) throw new Error(`Failed to load the events (${res.status})`);
-      return (await res.json()) as EventRow[];
-    }).catch((err: unknown) => {
-      if (isAuthExpired(err)) return redirectToLogin();
-      setEventsFailed(true);
-    });
+  const readSeats = () => {
+    if (!seatsReadThisVisit) invalidateHosts(weddingId);
+    void ensureSeats();
   };
-
   const anyoneNamed = createMemo(() =>
     (tasks() ?? []).some((t) => t.assigneeHostIds.length > 0 || hasMention(t.notes)),
   );
   createEffect(anyoneNamed, (named) => {
     if (named) void ensureSeats();
   });
-  const noteDrafts = new Map<string, Draft>();
-  const edits = createRowEdits<TaskEdit>();
-  const toggleEdit = (task: TaskRow) => {
-    const open = edits.of(task.id);
-    if (!open)
-      return edits.open(task.id, createRowEdit(task, { title: task.title, due: task.dueAt ?? "" }));
-    if (!open.saving()) edits.close(task.id);
-  };
+  createEffect(
+    useMembersChanged(),
+    () => {
+      if (!anyoneNamed() && !seatsReadThisVisit) return;
+      invalidateHosts(weddingId);
+      void ensureSeats();
+    },
+    { defer: true },
+  );
 
-  const openPeople = () => {
-    if (!seatsReadThisVisit) invalidateHosts(props.weddingId);
-    void ensureSeats();
+  const patchTasks = (fn: (rows: TaskRow[]) => TaskRow[]) => {
+    const cur = peekCachedTasks(weddingId);
+    if (cur) setCachedTasks(weddingId, fn(cur));
   };
+  const patchRow = (taskId: string, patch: Partial<TaskRow>) =>
+    patchTasks((rows) => rows.map((t) => (t.id === taskId ? Object.assign({}, t, patch) : t)));
 
   const holderWrites = createHolderWrites({
     send: async (taskId, hostId, putOn) => {
-      const done = beginTaskWrite(props.weddingId);
+      const done = beginTaskWrite(weddingId);
       try {
-        return await authFetch(
-          apiUrl(
-            weddingPath(
-              props.weddingId,
-              `/tasks/${encodeURIComponent(taskId)}/assignees/${encodeURIComponent(hostId)}`,
-            ),
-          ),
-          { method: putOn ? "PUT" : "DELETE" },
-        );
+        const path = `/tasks/${encodeURIComponent(taskId)}/assignees/${encodeURIComponent(hostId)}`;
+        return await authFetch(apiUrl(weddingPath(weddingId, path)), {
+          method: putOn ? "PUT" : "DELETE",
+        });
       } finally {
         done();
       }
     },
-    holdersOf: (taskId) =>
-      peekCachedTasks(props.weddingId)?.find((t) => t.id === taskId)?.assigneeHostIds,
-    setHolders: (taskId, assigneeHostIds) =>
-      patchTasks((rows) => rows.map((t) => (t.id === taskId ? { ...t, assigneeHostIds } : t))),
+    holdersOf: (taskId) => find(taskId)?.assigneeHostIds,
+    setHolders: (taskId, assigneeHostIds) => patchRow(taskId, { assigneeHostIds }),
     isAuthExpired,
     onSignedOut: redirectToLogin,
     onSeatGone: () => {
-      invalidateHosts(props.weddingId);
+      invalidateHosts(weddingId);
       void ensureSeats();
     },
     onRefused: (why) => {
@@ -225,132 +272,257 @@ export default function ChecklistView(props: ChecklistViewProps) {
       void reload();
     },
   });
-
-  const holdersOf = (holding: readonly string[]): Holder[] => {
-    const ids = readerFirst(holding, viewerHostId());
-    if (seats() === null) return ids.map((hostId) => ({ hostId }));
-    return ids.flatMap((hostId) => {
-      const seat = seatById().get(hostId);
-      return seat ? [{ hostId, seat }] : [];
+  const heldBy = createMemo(
+    () => new Map((tasks() ?? []).map((t) => [t.id, holderWrites.shown(t.id, t.assigneeHostIds)])),
+  );
+  const holdersOf = (task: () => TaskRow) => {
+    const held = createMemo(() => heldBy().get(task().id) ?? NOT_HELD, { equals: sameRows });
+    return createMemo<Holder[]>(() => {
+      const ids = readerFirst(held(), viewerHostId());
+      if (seats() === null) return ids.map((hostId) => ({ hostId }));
+      return ids.flatMap((hostId) => {
+        const seat = seatOf(hostId);
+        return seat ? [{ hostId, seat }] : [];
+      });
     });
   };
 
-  const refreshed = async (read: Promise<boolean>) => {
-    try {
-      await read;
-    } catch (err) {
-      if (needsSignIn(err)) return redirectToLogin();
-      setError("Couldn't refresh your checklist.");
-    }
+  const [chosen, setChosen] = createSignal(EVERYONE);
+  const who = createMemo(() => {
+    const is = chosen();
+    const stands = is === NOBODY || is === viewerHostId() || seatById().has(is);
+    return stands ? is : EVERYONE;
+  });
+  const newHolder = () => (who() === EVERYONE || who() === NOBODY ? null : who());
+  const newHolderName = () => {
+    const holder = newHolder();
+    if (holder === null) return null;
+    if (holder === viewerHostId()) return "you";
+    const seat = seatOf(holder);
+    return seat ? `${fullName(seat)}${seat.role === "helper" ? " (helper)" : ""}` : null;
   };
-
-  const reload = () => {
-    invalidateTasks(props.weddingId);
-    return refreshed(ensureTasksLoaded(props.weddingId, load));
+  const isFor = (task: TaskRow, whose: string) => {
+    if (whose === EVERYONE) return true;
+    const ids = heldBy().get(task.id) ?? NOT_HELD;
+    return whose === NOBODY ? ids.length === 0 : ids.includes(whose);
   };
-
-  createEffect(
-    useTasksChanged(),
-    () => {
-      void refreshed(rereadTasks(props.weddingId, load));
-    },
-    { defer: true },
-  );
-  createEffect(
-    useMembersChanged(),
-    () => {
-      if (!anyoneNamed() && !seatsReadThisVisit) return;
-      invalidateHosts(props.weddingId);
-      void ensureSeats();
-    },
-    { defer: true },
-  );
-
-  const tasksByBucket = createMemo(() => {
-    const byBucket = new Map<TimeframeBucket, TaskRow[]>();
+  const left = createMemo(() => {
+    const counts = new Map<string, number>();
+    const count = (whose: string) => counts.set(whose, (counts.get(whose) ?? 0) + 1);
     for (const task of tasks() ?? []) {
-      const bucket = byBucket.get(task.timeframeBucket as TimeframeBucket);
-      if (bucket) bucket.push(task);
-      else byBucket.set(task.timeframeBucket as TimeframeBucket, [task]);
+      if (!isOpen(task)) continue;
+      count(EVERYONE);
+      const ids = heldBy().get(task.id) ?? NOT_HELD;
+      if (ids.length === 0) count(NOBODY);
+      for (const hostId of ids) count(hostId);
     }
-    for (const bucket of byBucket.values()) bucket.sort((a, c) => a.sortOrder - c.sortOrder);
-    return byBucket;
+    return counts;
+  });
+  const leftFor = (whose: string) => left().get(whose) ?? 0;
+  const choices = createMemo(() => {
+    const me = viewerHostId();
+    const holding = new Set([...heldBy().values()].flat());
+    if (holding.size === 0 && who() === EVERYONE) return [];
+    const people = (seats() ?? []).filter(
+      ({ hostId }) => hostId !== me && (holding.has(hostId) || hostId === who()),
+    );
+    return [
+      { value: EVERYONE, label: "Everyone" },
+      ...(me === null ? [] : [{ value: me, label: "Mine" }]),
+      ...people.map((seat) => ({
+        value: seat.hostId,
+        label: shared().has(seat.hostId) ? fullName(seat) : seatName(seat),
+      })),
+      { value: NOBODY, label: "Nobody yet" },
+    ];
   });
 
-  const patchTasks = (fn: (rows: TaskRow[]) => TaskRow[]): boolean => {
-    const cur = peekCachedTasks(props.weddingId);
-    if (!cur) return false;
-    setCachedTasks(props.weddingId, fn(cur));
-    return true;
+  const names = createMemo(() =>
+    choices().map((choice) => ({
+      value: choice.value,
+      label: choice.label,
+      name: `${choice.label}, ${leftFor(choice.value)} to do`,
+      after: () => <span class="font-ui-mono tabular-nums">{leftFor(choice.value)}</span>,
+    })),
+  );
+
+  const [unfolded, setUnfolded] = createSignal<ReadonlySet<string>>(new Set());
+  const setFold = (key: string, open: boolean) =>
+    setUnfolded((keys) => {
+      const next = new Set(keys);
+      if (open) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  const unfoldRoundTask = (taskId: string) => {
+    const task = find(taskId);
+    if (!task) return;
+    const place = placeOfTask(
+      checklistGroups([task], {
+        weddingDay: untrack(weddingDay),
+        nowMs: untrack(today),
+        held: untrack(ticked),
+      }),
+      taskId,
+    );
+    if (place !== null) setFold(place, true);
   };
 
-  const addTask = async (e: Event) => {
-    e.preventDefault();
-    const title = newTitle().trim();
-    if (!title) return;
+  const pick = createPick({ leaving: unfoldRoundTask });
+  const [ticked, setTicked] = createSignal<ReadonlyMap<string, HeldSpot>>(new Map());
+  const pinned = createMemo<[string, HeldSpot] | null>(() => {
+    const id = pick.id();
+    if (id === null || pick.pane()) return null;
+    const task = untrack(() => find(id));
+    return task ? [id, { dueAt: task.dueAt }] : null;
+  });
+  const held = createMemo(() => {
+    const pin = pinned();
+    if (!pin) return ticked();
+    const [id, spot] = pin;
+    return new Map(ticked()).set(id, { ...ticked().get(id), ...spot });
+  });
+  const opened = createMemo<{ who: string; ids: readonly string[] }>((was) => {
+    const id = pick.id();
+    const before = was?.who === who() ? was.ids : [];
+    return { who: who(), ids: id === null || before.includes(id) ? before : [...before, id] };
+  });
+
+  const theirs = createMemo(() => (tasks() ?? []).filter((t) => isFor(t, who())), { lazy: true });
+  const listed = createMemo(
+    () =>
+      (tasks() ?? []).filter(
+        (t) => isFor(t, who()) || ticked().has(t.id) || opened().ids.includes(t.id),
+      ),
+    { equals: sameRows },
+  );
+  const groups = createMemo(() =>
+    checklistGroups(listed(), { weddingDay: weddingDay(), nowMs: today(), held: held() }),
+  );
+  const openPlace = createMemo(() => {
+    const id = pick.id();
+    return id === null ? null : placeOfTask(groups(), id);
+  });
+  const isUnfolded = (key: string) => unfolded().has(key) || (!pick.pane() && openPlace() === key);
+  const toggleFold = (key: string) => {
+    const open = !isUnfolded(key);
+    if (!open && !pick.pane() && openPlace() === key) pick.drop();
+    setFold(key, open);
+  };
+
+  const chooseWho = (next: string) => {
+    if (next === who()) return;
+    const id = pick.id();
+    const task = id === null ? undefined : find(id);
+    if (task && !isFor(task, next)) pick.drop();
+    setTicked(new Map<string, HeldSpot>());
+    setChosen(next);
+  };
+
+  const listHeading = () => list.querySelector<HTMLElement>("h3[tabindex]");
+  const controlOf = (el: HTMLElement) => {
+    const tickOf = el.closest<HTMLElement>("[data-tick]")?.dataset.tick;
+    if (tickOf !== undefined) return `[data-tick="${CSS.escape(tickOf)}"] input`;
+    const id = el.dataset.pick;
+    return id === undefined ? null : `[data-pick="${CSS.escape(id)}"]`;
+  };
+  createEffect(
+    () => {
+      groups();
+      const at = document.activeElement;
+      const inList = at instanceof HTMLElement && list?.contains(at);
+      return { at: inList ? at : null };
+    },
+    ({ at }) => {
+      if (at === null || document.activeElement !== document.body) return;
+      const again = at.isConnected
+        ? at
+        : list.querySelector<HTMLElement>(controlOf(at) ?? ":not(*)");
+      (again ?? listHeading())?.focus({ preventScroll: true });
+    },
+  );
+
+  const save = async (taskId: string, patch: TaskPatch): Promise<string | null> => {
+    const before = find(taskId);
+    if (!before) return editRefusal(404, "task");
+    const shown: Partial<TaskRow> = patch.status
+      ? { ...patch, completedAt: patch.status === "done" ? Date.now() : null }
+      : patch;
+    patchRow(taskId, shown);
+    haptic("commit");
+    const result = await patchTask(authFetch, weddingId, taskId, patch);
+    if (result.ok) return null;
+    if (result.reason === "signed_out") {
+      redirectToLogin();
+      return null;
+    }
+    haptic("reject");
+    const now = find(taskId);
+    const refused = (Object.keys(shown) as (keyof TaskPatch)[]).filter(
+      (field) => now?.[field] === shown[field],
+    );
+    patchRow(taskId, Object.fromEntries(refused.map((field) => [field, before[field]])));
+    void reload();
+    return editRefusal(result.status, "task");
+  };
+
+  const saveField = (taskId: string, patch: TaskPatch) => {
+    const saved = save(taskId, patch);
+    if (patch.dueAt !== undefined && pick.pane()) unfoldRoundTask(taskId);
+    flush();
+    return saved;
+  };
+
+  const tick = async (task: TaskRow) => {
     setError(null);
-    const body = {
-      title,
-      timeframeBucket: newBucket(),
-      dueAt: newDue() || null,
-    };
-    setNewTitle("");
-    setNewDue("");
-    const done = beginTaskWrite(props.weddingId);
+    setTicked((spots) =>
+      spots.has(task.id)
+        ? spots
+        : new Map(spots).set(task.id, { status: task.status, completedAt: task.completedAt }),
+    );
+    const refused = await save(task.id, { status: isOpen(task) ? "done" : "open" });
+    if (refused !== null) setError("Couldn't update that task.");
+  };
+
+  const addTask = async (task: NewTask): Promise<string | null> => {
+    const band = (task.dueAt && bandOf(task.dueAt, weddingDay())) || task.band;
+    const holder = newHolder();
+    const done = beginTaskWrite(weddingId);
     try {
-      const res = await authFetch(listUrl(), {
+      const res = await authFetch(apiUrl(weddingPath(weddingId, "/tasks")), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ title: task.title, timeframeBucket: band, dueAt: task.dueAt }),
       });
-      if (res.status === 401) return redirectToLogin();
+      if (res.status === 401) {
+        redirectToLogin();
+        return null;
+      }
       if (!res.ok) throw new Error(`create ${res.status}`);
-      const task = readTaskRow(((await res.json()) as { task: TaskWire }).task);
-      setArriving((ids) => new Set(ids).add(task.id));
-      const added = patchTasks((rows) => [...rows, task]);
+      const added = readTaskRow(((await res.json()) as { task: TaskWire }).task);
+      arrive(taskKey(added.id));
+      patchTasks((rows) => [...rows.filter((t) => t.id !== added.id), added]);
+      if (holder !== null) holderWrites.toggle(added.id, holder);
       done();
-      if (!added) void reload();
       haptic("commit");
+      if (untrack(pick.id) === NEW_TASK) {
+        unfoldRoundTask(added.id);
+        pick.show(added.id);
+      }
+      return null;
     } catch {
       done();
       haptic("reject");
-      setError("Couldn't add that task.");
       void reload();
-    } finally {
-      done();
-    }
-  };
-
-  const toggleDone = async (task: TaskRow) => {
-    const nextStatus = task.status === "done" ? "open" : "done";
-    const done = beginTaskWrite(props.weddingId);
-    patchTasks((rows) => rows.map((t) => (t.id === task.id ? { ...t, status: nextStatus } : t)));
-    haptic("commit");
-    try {
-      const res = await inTaskTurn(task.id, () =>
-        authFetch(apiUrl(weddingPath(props.weddingId, `/tasks/${encodeURIComponent(task.id)}`)), {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: nextStatus }),
-        }),
-      );
-      if (res.status === 401) return redirectToLogin();
-      if (!res.ok) throw new Error(`patch ${res.status}`);
-      const updated = readTaskRow(((await res.json()) as { task: TaskWire }).task);
-      patchTasks((rows) => rows.map((t) => (t.id === updated.id ? updated : t)));
-    } catch {
-      done();
-      haptic("reject");
-      setError("Couldn't update that task.");
-      void reload();
+      return "Couldn't add that task.";
     } finally {
       done();
     }
   };
 
   const deleteTask = (task: TaskRow, click: MouseEvent) => {
-    const kept = peekCachedTasks(props.weddingId)?.find((t) => t.id === task.id) ?? task;
-    const done = beginTaskWrite(props.weddingId);
+    const kept = find(task.id) ?? task;
+    const done = beginTaskWrite(weddingId);
     const drop = () => patchTasks((rows) => rows.filter((t) => t.id !== task.id));
     deleteWithUndo(
       {
@@ -361,16 +533,16 @@ export default function ChecklistView(props: ChecklistViewProps) {
         hide: drop,
         restore: () => {
           patchTasks((rows) => (rows.some((t) => t.id === task.id) ? rows : [...rows, kept]));
+          unfoldRoundTask(task.id);
           done();
         },
         commit: async ({ keepalive }) => {
           try {
             const res = await authFetch(
-              apiUrl(weddingPath(props.weddingId, `/tasks/${encodeURIComponent(task.id)}`)),
+              apiUrl(weddingPath(weddingId, `/tasks/${encodeURIComponent(task.id)}`)),
               { method: "DELETE", keepalive },
             );
             if (!isGone(res)) throw new Error(`delete ${res.status}`);
-            edits.close(task.id);
             drop();
           } catch (err) {
             done();
@@ -389,325 +561,368 @@ export default function ChecklistView(props: ChecklistViewProps) {
     );
   };
 
-  const move = async (bucket: TimeframeBucket, from: number, to: number, onFailure: () => void) => {
-    const items = tasksByBucket().get(bucket) ?? [];
-    if (from === to || to < 0 || to >= items.length) return;
-    const reordered = [...items];
-    const [moved] = reordered.splice(from, 1);
-    reordered.splice(to, 0, moved!);
-    const orderedIds = reordered.map((t) => t.id);
-    const bySort = new Map(orderedIds.map((id, i) => [id, i]));
-    const done = beginTaskWrite(props.weddingId);
-    const moves = patchTasks((rows) =>
-      rows.map((t) => {
-        const next = t.timeframeBucket === bucket ? bySort.get(t.id) : undefined;
-        return next === undefined || next === t.sortOrder ? t : { ...t, sortOrder: next };
-      }),
-    );
-    if (!moves) return done();
-    try {
-      const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/tasks/reorder")), {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ timeframeBucket: bucket, orderedIds }),
+  const taskById = createMemo(() => new Map((tasks() ?? []).map((t) => [t.id, t])));
+  const openGone = createMemo(() => {
+    const id = pick.id();
+    return id !== null && id !== NEW_TASK && !taskById().has(id);
+  });
+  createEffect(openGone, (gone) => {
+    if (gone)
+      queueMicrotask(() => {
+        if (untrack(openGone) && pick.drop()) listHeading()?.focus({ preventScroll: true });
       });
-      if (res.status === 401) return redirectToLogin();
-      if (!res.ok) throw new Error(`reorder ${res.status}`);
-    } catch {
-      done();
-      haptic("reject");
-      setError("Couldn't save the new order.");
-      onFailure();
-      void reload();
-    } finally {
-      done();
-    }
+  });
+  const openTask = createMemo<TaskRow | undefined>((was) => {
+    const id = pick.id();
+    return id === null || id === NEW_TASK ? undefined : (taskById().get(id) ?? was);
+  });
+  createEffect(
+    () => props.canEdit === true && pick.id() !== null && pick.id() !== NEW_TASK && pick.id(),
+    (open) => {
+      if (open) readSeats();
+    },
+  );
+  const noteDrafts = new Map<string, Draft>();
+
+  const openNew = (click: MouseEvent & { pointerType?: string }) => {
+    pick.toggle(NEW_TASK, click);
+    if (click.detail === 0 || click.pointerType === "mouse")
+      pick.details.querySelector<HTMLElement>("[data-new-task]")?.focus();
+  };
+
+  const months = createMemo(
+    () => monthsAhead(theirs(), events() ?? [], { weddingDay: weddingDay(), nowMs: today() }),
+    { lazy: true },
+  );
+  const goTo = (place: Place) => {
+    const isFold = unfolded().has(place) || groups().months.some((month) => month.key === place);
+    if (isFold) setFold(place, true);
+    flush();
+    const target = list.querySelector<HTMLElement>(
+      isFold ? `[data-fold="${CSS.escape(place)}"]` : `[data-group="${CSS.escape(place)}"] h3`,
+    );
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: "center" });
+  };
+  const goToMonth = (month: MonthAhead<EventRow>) => {
+    const place = placeOfMonth(month, groups());
+    if (place !== null) goTo(place);
+  };
+
+  const row = (task: () => TaskRow) => {
+    const holders = holdersOf(task);
+    const due = createMemo(() => dueWords(task().dueAt, today()));
+    const when = () => {
+      if (!isOpen(task())) return "Done";
+      return (due().text ?? "No date").replace(/^./, (first) => first.toUpperCase());
+    };
+    return (
+      <PickRow
+        id={task().id}
+        pick={pick}
+        name={task().title}
+        struck={!isOpen(task())}
+        undoKey={taskKey(task().id)}
+        lead={
+          props.canEdit ? (
+            <Checkbox
+              box="native"
+              data-tick={task().id}
+              aria-label={task().title}
+              checked={!isOpen(task())}
+              onChange={() => void tick(task())}
+            />
+          ) : undefined
+        }
+        meta={
+          <span class="line-clamp-2">
+            <span class={{ "text-error": isOpen(task()) && due().late }}>{when()}</span>
+            <Show when={runTimeWords(task())}>{(words) => ` · ${words()}`}</Show>
+            <Show when={task().notes}>
+              {(notes) => (
+                <>
+                  {" · "}
+                  <bdi>
+                    <MentionWords notes={notes()} seatOf={seatOf} viewerHostId={viewerHostId()} />
+                  </bdi>
+                </>
+              )}
+            </Show>
+          </span>
+        }
+        end={<TaskHolders open={isOpen(task())} holders={holders()} />}
+      />
+    );
+  };
+  const rows = (tasksHere: () => readonly TaskRow[], place: string, box?: string) => (
+    <ul class={box} data-testid={`tasks-${place}`}>
+      <For each={tasksHere()} keyed={(task) => task.id}>
+        {(task) => row(task)}
+      </For>
+    </ul>
+  );
+
+  const fold = (key: string, name: () => string, tasksHere: () => readonly TaskRow[]) => {
+    const count = () => (key === DONE ? tasksHere() : tasksHere().filter(isOpen)).length;
+    return (
+      <section class="border-border/60 border-t first:border-t-0">
+        <h4>
+          <button
+            type="button"
+            data-fold={key}
+            aria-expanded={isUnfolded(key) ? "true" : "false"}
+            onClick={() => toggleFold(key)}
+            class="hover:bg-surface/60 focus-visible:outline-focus transition-ui-colors flex min-h-12 w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left duration-(--dur-fast) focus-visible:outline-2 focus-visible:-outline-offset-2"
+          >
+            <ChevronDown
+              aria-hidden="true"
+              class={`text-text-muted size-4 shrink-0 transition-transform duration-(--dur-base) ease-(--ease-in-out) ${isUnfolded(key) ? "" : "-rotate-90"}`}
+            />
+            <span class="text-text text-ui-base min-w-20 shrink-0">{name()}</span>{" "}
+            <span
+              aria-hidden="true"
+              dir="auto"
+              class="text-text-muted text-ui-sm min-w-0 flex-1 truncate text-left"
+            >
+              {isUnfolded(key)
+                ? ""
+                : tasksHere()
+                    .map((t) => t.title)
+                    .join(", ")}
+            </span>{" "}
+            <span class="text-text-muted text-ui-sm tabular-nums">
+              {count()}
+              <span class="sr-only">{key === DONE ? " done" : " to do"}</span>
+            </span>
+          </button>
+        </h4>
+        <Reveal when={isUnfolded(key)}>
+          <div class="border-border/60 border-t">{rows(tasksHere, key)}</div>
+        </Reveal>
+      </section>
+    );
+  };
+
+  const details = (task: () => TaskRow) => {
+    const holders = holdersOf(task);
+    return (
+      <Show
+        when={props.canEdit}
+        fallback={
+          <TaskWords
+            task={task()}
+            holders={holders()}
+            seatOf={seatOf}
+            viewerHostId={viewerHostId()}
+          />
+        }
+      >
+        <ChecklistTask
+          weddingId={weddingId}
+          task={task()}
+          seats={seatsInOrder()}
+          seatsFailed={seatsFailed()}
+          seatOf={seatOf}
+          viewerHostId={viewerHostId()}
+          holders={holders()}
+          holdersBusy={holderWrites.busy(task().id)}
+          onToggleHolder={(hostId) => {
+            haptic("commit");
+            holderWrites.toggle(task().id, hostId);
+          }}
+          events={events()}
+          eventsFailed={eventsFailed()}
+          onOpenEvents={readEvents}
+          noteDrafts={noteDrafts}
+          onSave={(patch) => saveField(task().id, patch)}
+          onDelete={(click) => deleteTask(task(), click)}
+        />
+      </Show>
+    );
   };
 
   return (
-    <div class="flex flex-col gap-6">
+    <div class="flex flex-col gap-6 @3xl/panel:gap-8">
       <Show when={error()}>
         <Notice tone="danger" alert>
           {error()}
         </Notice>
       </Show>
-
-      <Show when={props.canEdit}>
-        <ChecklistStarter
-          weddingId={props.weddingId}
-          canManage={props.canManage}
-          taskCount={tasks()?.length ?? null}
-        />
-      </Show>
-
-      <Show when={props.canEdit}>
-        <form onSubmit={addTask} class={FIELD_BAR_CLASS}>
-          <Field label="Task" class="min-w-48 flex-1">
-            {(field) => (
-              <Input
-                size="form"
-                {...field}
-                value={newTitle()}
-                onInput={(e) => setNewTitle(e.currentTarget.value)}
-                placeholder="Book the venue"
-              />
-            )}
-          </Field>
-          <Field label="When">
-            {(field) => (
-              <Select
-                size="form"
-                {...field}
-                value={newBucket()}
-                onChange={(e) => setNewBucket(e.currentTarget.value as TimeframeBucket)}
-              >
-                <For each={TIMEFRAME_BUCKETS}>
-                  {(b) => <option value={b.key}>{b.label}</option>}
-                </For>
-              </Select>
-            )}
-          </Field>
-          <Field label={optionalLabel("Due")}>
-            {(field) => (
-              <Input
-                size="form"
-                {...field}
-                type="date"
-                value={newDue()}
-                onInput={(e) => setNewDue(e.currentTarget.value)}
-              />
-            )}
-          </Field>
-          <Button type="submit" variant="primary" size="form">
-            Add task
-          </Button>
-        </form>
-      </Show>
-
-      <Show when={tasks()?.length === 0}>
-        <EmptyState
-          title="No tasks yet"
-          description={
-            props.canEdit
-              ? "Add one above with the time before the day it is due, or start from the suggested checklist."
-              : "The wedding's owners and editors add its planning tasks here."
-          }
-        />
-      </Show>
-      <div
-        class={`auto-grid items-start [--auto-grid-gap:1.5rem] [--auto-grid-min:22rem]${
-          tasks()?.length === 0 ? " hidden" : ""
-        }`}
+      <Show
+        when={tasks() !== null && !waiting()}
+        fallback={error() === null ? <PanelLoading /> : undefined}
       >
-        <For each={TIMEFRAME_BUCKETS}>
-          {(bucket) => {
-            const bucketTasks = createMemo(() => tasksByBucket().get(bucket.key) ?? NO_TASKS, {
-              equals: sameRows,
-            });
-            const count = createMemo(() => bucketTasks().length);
-            const ids = createMemo(() => bucketTasks().map((t) => t.id));
-            const taskById = createMemo(() => new Map(bucketTasks().map((t) => [t.id, t])));
-            const reorder = createSortableList({
-              ids,
-              labelFor: (id) => taskById().get(String(id))?.title ?? "task",
-              noun: "task",
-              onMove: (from, to) => void move(bucket.key, from, to, reorder.clearAnnouncement),
-              onPhase: (phase) => haptic(phase),
-            });
-            return (
-              <section class="flex flex-col gap-2">
-                <Eyebrow as="h3" tone="muted">
-                  {bucket.label}
-                </Eyebrow>
-                <Show
-                  when={bucketTasks().length > 0}
-                  fallback={<p class="text-text-muted text-ui-sm">Nothing due in this window.</p>}
+        <Show when={pick.pane()}>
+          <Portal mount={pick.resting}>
+            <ChecklistRun
+              months={months()}
+              done={theirs().filter((t) => !isOpen(t)).length}
+              total={theirs().length}
+              nowMs={today()}
+              leads={(month) => placeOfMonth(month, groups()) !== null}
+              onLead={goToMonth}
+            />
+          </Portal>
+        </Show>
+        <Show when={pick.id()} keyed>
+          {(id) => (
+            <Portal mount={pick.details}>
+              <Show
+                when={id !== NEW_TASK}
+                fallback={<AddTask goesTo={newHolderName()} onAdd={addTask} />}
+              >
+                <Show when={openTask()}>{(task) => details(task)}</Show>
+              </Show>
+            </Portal>
+          )}
+        </Show>
+
+        <Bench
+          pick={pick}
+          label="The months ahead and task details"
+          title={pick.id() === NEW_TASK ? "Add a task" : openTask()?.title}
+        >
+          <div ref={(el) => (list = el)} class="flex flex-col gap-6 @3xl/panel:gap-8">
+            <div class="flex flex-wrap items-center justify-end gap-x-2 gap-y-3 empty:hidden">
+              <Show when={choices().length > 0}>
+                <div class="max-w-full min-w-0 grow">
+                  <SegmentedTabs
+                    semantics="radio"
+                    scroll
+                    label="Whose tasks"
+                    value={who()}
+                    onChange={chooseWho}
+                    items={names()}
+                  />
+                </div>
+              </Show>
+              <Show when={props.canEdit}>
+                <ChecklistStarter
+                  weddingId={weddingId}
+                  canManage={props.canManage}
+                  taskCount={tasks()?.length ?? null}
                 >
-                  <DragDropProvider {...reorder.dragHandlers} collisionDetector={closestCenter}>
-                    <DragDropSensors />
-                    <ul class="flex flex-col gap-1" data-testid={`tasks-${bucket.key}`}>
-                      <SortableProvider ids={ids()}>
-                        <For each={ids()}>
-                          {(id, i) => {
-                            const row = createMemo(() => taskById().get(id), {
-                              equals: (a, b) => a?.id === b?.id,
-                            });
-                            return (
-                              <Show when={row()} keyed>
-                                {(first) => {
-                                  const task = createMemo(() => taskById().get(id) ?? first);
-                                  const sortable = createSortable(id);
-                                  const [dndState] = useDragDropContext()!;
-                                  const item = reorder.item(id, i, count);
-                                  const holding = createMemo(
-                                    () => holderWrites.shown(id, task().assigneeHostIds),
-                                    { equals: sameRows },
-                                  );
-                                  const holders = createMemo(() => holdersOf(holding()));
-                                  return (
-                                    <li
-                                      ref={sortable.ref}
-                                      style={maybeTransformStyle(sortable.transform())}
-                                      class={[
-                                        "border-border bg-surface/10 relative rounded-sm border px-3 py-2",
-                                        {
-                                          "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)":
-                                            sortable.isActiveDraggable(),
-                                          "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
-                                            dndState.dragging() && !sortable.isActiveDraggable(),
-                                          "row-return":
-                                            isReturning(taskKey(id)) || arriving().has(id),
-                                        },
-                                      ]}
-                                      onAnimationEnd={(e) => {
-                                        if (e.target !== e.currentTarget) return;
-                                        returned(taskKey(id));
-                                        arrived(id);
-                                      }}
-                                    >
-                                      <div
-                                        class={`flex flex-wrap gap-x-3 gap-y-2 ${task().notes ? "items-start" : "items-center"}`}
-                                      >
-                                        <Show when={props.canEdit}>
-                                          <ReorderControls sortable={sortable} item={item} />
-                                        </Show>
-                                        <Checkbox
-                                          box="native"
-                                          class={task().notes ? "mt-1" : undefined}
-                                          aria-label={task().title}
-                                          checked={task().status === "done"}
-                                          disabled={!props.canEdit}
-                                          onChange={() => props.canEdit && toggleDone(task())}
-                                        />
-                                        <div
-                                          class={`flex flex-1 flex-col gap-1 ${
-                                            task().notes ? "min-w-48" : "min-w-32"
-                                          }`}
-                                        >
-                                          <Show
-                                            when={props.canEdit}
-                                            fallback={<TaskTitle task={task()} />}
-                                          >
-                                            <Button
-                                              variant="bare"
-                                              size="swatch"
-                                              class="group/title min-h-6 max-w-full justify-start self-start text-start whitespace-normal"
-                                              aria-expanded={edits.of(id) ? "true" : "false"}
-                                              aria-disabled={
-                                                edits.of(id)?.saving() ? "true" : undefined
-                                              }
-                                              data-edit-key={taskKey(id)}
-                                              onClick={() => toggleEdit(task())}
-                                            >
-                                              <span class="text-ui-base min-w-0">
-                                                <span class="sr-only">Edit </span>
-                                                <TaskTitle task={task()} />{" "}
-                                                <PencilGlyph class="group-hover/title:text-gold-ink transition-ui-colors inline-block size-3 duration-(--dur-fast) ease-(--ease-out)" />
-                                              </span>
-                                            </Button>
-                                          </Show>
-                                          <Show when={task().notes}>
-                                            {(notes) => (
-                                              <MentionText
-                                                notes={notes()}
-                                                seatOf={(hostId) => seatById().get(hostId)}
-                                                viewerHostId={viewerHostId()}
-                                              />
-                                            )}
-                                          </Show>
-                                        </div>
-                                        <div class="ms-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-2">
-                                          <Show
-                                            when={props.canEdit}
-                                            fallback={<RunTimeChip task={task()} />}
-                                          >
-                                            <div class="flex items-center gap-1.5">
-                                              <NotesEditor
-                                                weddingId={props.weddingId}
-                                                task={task()}
-                                                seats={seats()}
-                                                seatsFailed={seatsFailed()}
-                                                seatOf={(hostId) => seatById().get(hostId)}
-                                                viewerHostId={viewerHostId()}
-                                                drafts={noteDrafts}
-                                                onOpen={openPeople}
-                                              />
-                                              <RunTimeEditor
-                                                weddingId={props.weddingId}
-                                                task={task()}
-                                                events={events()}
-                                                eventsFailed={eventsFailed()}
-                                                onOpen={openEvents}
-                                              />
-                                            </div>
-                                          </Show>
-                                          <div class="flex items-center gap-3">
-                                            <TaskHolders
-                                              title={task().title}
-                                              open={task().status === "open"}
-                                              holders={holders()}
-                                              canAssign={props.canEdit === true}
-                                              seats={seats()}
-                                              seatsFailed={seatsFailed()}
-                                              viewerHostId={viewerHostId()}
-                                              holds={(hostId) => holding().includes(hostId)}
-                                              busy={holderWrites.busy(id)}
-                                              onOpen={openPeople}
-                                              onToggle={(hostId) => {
-                                                haptic("commit");
-                                                holderWrites.toggle(id, hostId);
-                                              }}
-                                            />
-                                            <Show when={props.canEdit}>
-                                              <Button
-                                                variant="bareDanger"
-                                                type="button"
-                                                aria-label={`Delete ${task().title}`}
-                                                data-undo-key={taskKey(id)}
-                                                onClick={(e) => deleteTask(task(), e)}
-                                              >
-                                                ✕
-                                              </Button>
-                                            </Show>
-                                          </div>
-                                        </div>
-                                      </div>
-                                      <Show when={props.canEdit}>
-                                        <Reveal when={edits.of(id) !== undefined}>
-                                          <Show when={edits.of(id)} keyed>
-                                            {(edit) => (
-                                              <div class="pt-2">
-                                                <TaskEditor
-                                                  weddingId={props.weddingId}
-                                                  edit={edit}
-                                                  editKey={taskKey(id)}
-                                                  onClose={() => edits.close(id, edit)}
-                                                />
-                                              </div>
-                                            )}
-                                          </Show>
-                                        </Reveal>
-                                      </Show>
-                                    </li>
-                                  );
-                                }}
-                              </Show>
-                            );
-                          }}
-                        </For>
-                      </SortableProvider>
-                    </ul>
-                  </DragDropProvider>
+                  <Button
+                    variant="primary"
+                    size="form"
+                    data-pick={NEW_TASK}
+                    aria-expanded={pick.id() === NEW_TASK ? "true" : "false"}
+                    onClick={openNew}
+                  >
+                    Add task
+                  </Button>
+                </ChecklistStarter>
+              </Show>
+            </div>
+            <Show when={!pick.pane() && pick.id() === NEW_TASK}>
+              <div class={cardClass({ padding: "md" })}>
+                <PickedHere pick={pick} />
+              </div>
+            </Show>
+
+            <Show
+              when={(tasks()?.length ?? 0) > 0}
+              fallback={
+                <EmptyState
+                  title="No tasks yet"
+                  description={
+                    props.canEdit
+                      ? "Add one with the date it is due or a rough time, or start from the suggested checklist."
+                      : "The wedding's owners and editors add its planning tasks here."
+                  }
+                />
+              }
+            >
+              <div class="grid items-start gap-6 @3xl/panel:gap-8 @min-[80rem]/panel:grid-cols-2">
+                <div class="flex min-w-0 flex-col gap-6 @3xl/panel:gap-8">
+                  <Show when={groups().late.length > 0}>
+                    <section data-group="late">
+                      <Head late end={<ToDo tasks={groups().late} />}>
+                        Overdue
+                      </Head>
+                      {rows(() => groups().late, "late", LATE_LIST)}
+                    </section>
+                  </Show>
+                  <section data-group="soon">
+                    <Head
+                      end={groups().soon.length > 0 ? <ToDo tasks={groups().soon} /> : undefined}
+                    >
+                      Next {SOON_DAYS} days
+                    </Head>
+                    <Show
+                      when={groups().soon.length > 0}
+                      fallback={
+                        <p class="text-text-muted text-ui-base px-1">
+                          Nothing due in the next {SOON_DAYS} days.
+                        </p>
+                      }
+                    >
+                      {rows(() => groups().soon, "soon", LIST)}
+                    </Show>
+                  </section>
+                  <Show when={groups().undated.length > 0}>
+                    <section data-group="undated">
+                      <Head end={weddingDay() === null ? undefined : "usually done by now"}>
+                        No date yet
+                      </Head>
+                      {rows(() => groups().undated, "undated", LIST)}
+                    </section>
+                  </Show>
+                </div>
+                <Show when={groups().months.length > 0 || groups().done.length > 0}>
+                  <section class="min-w-0">
+                    <Head>Later</Head>
+                    <div class={LIST}>
+                      <For each={groups().months} keyed={(month) => month.key}>
+                        {(month) =>
+                          fold(
+                            untrack(month).key,
+                            () => monthWords(month().key, today()),
+                            () => month().tasks,
+                          )
+                        }
+                      </For>
+                      <Show when={groups().done.length > 0}>
+                        {fold(
+                          DONE,
+                          () => "Done",
+                          () => groups().done,
+                        )}
+                      </Show>
+                    </div>
+                  </section>
                 </Show>
-                <Show when={props.canEdit}>
-                  <p {...reorder.hintProps()}>{reorder.hintText}</p>
-                  <p {...reorder.liveRegionProps()}>{reorder.announcement()}</p>
-                </Show>
-              </section>
-            );
-          }}
-        </For>
-      </div>
+              </div>
+            </Show>
+          </div>
+        </Bench>
+      </Show>
     </div>
+  );
+}
+
+function Head(props: { late?: boolean; end?: JSX.Element; children: JSX.Element }) {
+  const end = children(() => props.end);
+  return (
+    <div class="mb-2 flex items-baseline justify-between gap-3 px-1">
+      <h3
+        tabindex="-1"
+        class={["text-ui-md rounded-ui-sm font-medium", props.late ? "text-error" : "text-text"]}
+      >
+        {props.children}
+      </h3>
+      <Show when={end()}>
+        <span class="text-text-muted text-ui-sm">{end()}</span>
+      </Show>
+    </div>
+  );
+}
+
+function ToDo(props: { tasks: readonly TaskRow[] }) {
+  return (
+    <>
+      {props.tasks.filter(isOpen).length}
+      <span class="sr-only"> to do</span>
+    </>
   );
 }

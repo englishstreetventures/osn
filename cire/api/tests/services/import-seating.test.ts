@@ -7,6 +7,7 @@ import {
   seatingPlans,
   seatingTables,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -17,7 +18,6 @@ import { currentEventsAsParsed } from "../../src/services/changes";
 import { applyImport, diffAgainstDb } from "../../src/services/import";
 import { seatingLoss } from "../../src/services/seating";
 import { parseEventsCsv, parseGuestsCsv } from "../../src/services/spreadsheet";
-import { instantOf } from "../test-helpers/instant";
 
 const RECEPTION = "9f7a2c14-1b3d-4e5f-8a01-000000000004";
 const HINDU = "9f7a2c14-1b3d-4e5f-8a01-000000000003";
@@ -45,7 +45,7 @@ const guestId = (db: TestDb, firstName: string) =>
   db.select({ id: guests.id }).from(guests).where(eq(guests.firstName, firstName)).get()!.id;
 
 function addPlan(db: TestDb, id: string, eventId: string, selected: boolean) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(seatingPlans)
     .values({
       id,
@@ -53,8 +53,8 @@ function addPlan(db: TestDb, id: string, eventId: string, selected: boolean) {
       eventId,
       name: id,
       selected,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
 }
@@ -66,7 +66,7 @@ function addTable(
   eventId: string,
   seated: readonly string[] = [],
 ) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(seatingTables)
     .values({
       id,
@@ -75,8 +75,8 @@ function addTable(
       planId,
       name: id,
       capacity: 8,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   for (const name of seated) {
@@ -86,7 +86,7 @@ function addTable(
         planId,
         eventId,
         guestId: guestId(db, name),
-        createdAt: instantOf(now),
+        createdAt: now,
       })
       .run();
   }

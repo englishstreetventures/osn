@@ -152,8 +152,8 @@ function guestExists(db: Db, where: SQL | undefined): SQL {
  *  3. The `plus_one_added` change row, written only when the row statement 1
  *     inserts is there — so a skipped insert logs nothing.
  *
- * Exported for the tests that drive the skipped paths directly: bun:sqlite runs
- * statements one at a time, so a real race cannot be staged there.
+ * Exported for the tests that drive the skipped paths directly: they build the
+ * statements and run them without the read that would refuse first.
  */
 export function buildCreatePlusOne(
   db: Db,
@@ -164,7 +164,7 @@ export function buildCreatePlusOne(
     weddingId: string;
     sortOrder: number;
     name: PlusOneName;
-    now: Date;
+    now: Temporal.Instant;
     /** The household member making the change, for the change log. */
     actorGuestId?: string | null;
   },
@@ -321,7 +321,11 @@ function writeName(
     const db = yield* DbService;
     const rename = db
       .update(guests)
-      .set({ firstName: clean.firstName, lastName: clean.lastName, updatedAt: new Date() })
+      .set({
+        firstName: clean.firstName,
+        lastName: clean.lastName,
+        updatedAt: Temporal.Now.instant(),
+      })
       .where(and(eq(guests.id, plusOne.guestId), scope));
 
     if (!clear.dietary) {
@@ -418,7 +422,7 @@ function writePermission(
 ): Effect.Effect<{ removed: number }, PlusOneNamed, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const targets =
       scope.kind === "guest"
         ? eq(guests.id, scope.guestId)
@@ -563,7 +567,7 @@ export const plusOneService = {
               weddingId: context.weddingId,
               sortOrder: context.inviter.sortOrder,
               name: clean,
-              now: new Date(),
+              now: Temporal.Now.instant(),
               actorGuestId,
             }),
           ],

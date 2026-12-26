@@ -4,6 +4,7 @@ import { realtimeSubscribeBudget, weddingHosts, weddings } from "@cire/db";
 import { hashToken } from "@shared/crypto/tokens";
 import { createRateLimiter } from "@shared/rate-limit";
 import type { HubNamespace } from "@shared/realtime/server";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Elysia } from "elysia";
@@ -83,7 +84,7 @@ function seat(
       addedByOsnProfileId: OWNER,
       role,
       runSheetScope,
-      createdAt: new Date(),
+      createdAt: Temporal.Now.instant(),
     })
     .run();
 }
@@ -170,7 +171,7 @@ describe("createRealtimeRoute — refused", () => {
   it("refuses a wedding its owner deleted, as an unknown one", async () => {
     const { db, route, hub } = setup();
     db.update(weddings)
-      .set({ deletedAt: new Date(), deletedByOsnProfileId: OWNER })
+      .set({ deletedAt: Temporal.Now.instant(), deletedByOsnProfileId: OWNER })
       .where(eq(weddings.id, WEDDING_ID))
       .run();
     expect((await upgrade(route, await bearer(OWNER))).status).toBe(403);

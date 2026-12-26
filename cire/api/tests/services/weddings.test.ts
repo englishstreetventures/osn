@@ -1,13 +1,14 @@
 import { describe, it, expect } from "bun:test";
 
 import { weddingHosts, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
 import { createDb } from "../../src/db/setup";
 import { weddingsService } from "../../src/services/weddings";
-import { recordStatements } from "../test-helpers";
+import { failAfterRunning, failStatements, recordStatements } from "../test-helpers";
 import { insertWedding } from "../test-helpers/wedding";
 
 describe("weddingsService.createForOwner", () => {
@@ -43,6 +44,45 @@ describe("weddingsService.createForOwner", () => {
     expect(a.id).not.toBe(b.id);
   });
 
+  it("makes one wedding when the first attempt lands and its answer is lost", async () => {
+    const db = createDb(":memory:");
+    let lost = false;
+    failAfterRunning(db, (sql) => {
+      if (lost || !/^insert into "wedding_hosts"/i.test(sql)) return false;
+      lost = true;
+      return true;
+    });
+
+    const summary = await run(db, weddingsService.createForOwner("usr_owner", "Beach Wedding"));
+
+    expect(lost).toBe(true);
+    const made = db.select({ id: weddings.id, slug: weddings.slug }).from(weddings).all();
+    expect(made).toEqual([{ id: summary.id, slug: summary.slug }]);
+    expect(
+      db
+        .select({ weddingId: weddingHosts.weddingId, role: weddingHosts.role })
+        .from(weddingHosts)
+        .all(),
+    ).toEqual([{ weddingId: summary.id, role: "owner" }]);
+  });
+
+  it("tries again after an attempt that wrote nothing", async () => {
+    const db = createDb(":memory:");
+    let refused = false;
+    failStatements(db, (sql) => {
+      if (refused || !/^insert into "weddings"/i.test(sql)) return false;
+      refused = true;
+      return true;
+    });
+
+    const summary = await run(db, weddingsService.createForOwner("usr_owner", "Beach Wedding"));
+
+    expect(refused).toBe(true);
+    expect(db.select({ id: weddings.id, slug: weddings.slug }).from(weddings).all()).toEqual([
+      { id: summary.id, slug: summary.slug },
+    ]);
+  });
+
   it("fails with WeddingCreateError when the insert keeps throwing", async () => {
     const db = createDb(":memory:");
     const failing = {
@@ -72,37 +112,37 @@ describe("weddingsService.listForMember", () => {
 
   it("returns the owner's weddings oldest-first and excludes other owners", async () => {
     const db = createDb(":memory:");
-    const now = Date.now();
+    const now = Temporal.Now.instant().epochMilliseconds;
     insertWedding(db, {
       id: "wed_mid",
       slug: "mid",
       displayName: "Middle",
-      createdAt: new Date(now + 2_000),
-      updatedAt: new Date(now + 2_000),
+      createdAt: Temporal.Instant.fromEpochMilliseconds(now + 2_000),
+      updatedAt: Temporal.Instant.fromEpochMilliseconds(now + 2_000),
       owners: ["usr_owner"],
     });
     insertWedding(db, {
       id: "wed_first",
       slug: "first",
       displayName: "First",
-      createdAt: new Date(now + 1_000),
-      updatedAt: new Date(now + 1_000),
+      createdAt: Temporal.Instant.fromEpochMilliseconds(now + 1_000),
+      updatedAt: Temporal.Instant.fromEpochMilliseconds(now + 1_000),
       owners: ["usr_owner"],
     });
     insertWedding(db, {
       id: "wed_last",
       slug: "last",
       displayName: "Last",
-      createdAt: new Date(now + 3_000),
-      updatedAt: new Date(now + 3_000),
+      createdAt: Temporal.Instant.fromEpochMilliseconds(now + 3_000),
+      updatedAt: Temporal.Instant.fromEpochMilliseconds(now + 3_000),
       owners: ["usr_owner"],
     });
     insertWedding(db, {
       id: "wed_other",
       slug: "other",
       displayName: "Other",
-      createdAt: new Date(now),
-      updatedAt: new Date(now),
+      createdAt: Temporal.Instant.fromEpochMilliseconds(now),
+      updatedAt: Temporal.Instant.fromEpochMilliseconds(now),
       owners: ["usr_someone_else"],
     });
 
@@ -113,21 +153,21 @@ describe("weddingsService.listForMember", () => {
 
   it("includes co-hosted weddings with their seat role, oldest seat first", async () => {
     const db = createDb(":memory:");
-    const now = Date.now();
+    const now = Temporal.Now.instant().epochMilliseconds;
     insertWedding(db, {
       id: "wed_owned",
       slug: "owned",
       displayName: "Owned",
-      createdAt: new Date(now + 1_000),
-      updatedAt: new Date(now + 1_000),
+      createdAt: Temporal.Instant.fromEpochMilliseconds(now + 1_000),
+      updatedAt: Temporal.Instant.fromEpochMilliseconds(now + 1_000),
       owners: ["usr_member"],
     });
     insertWedding(db, {
       id: "wed_cohosted",
       slug: "cohosted",
       displayName: "Co-hosted",
-      createdAt: new Date(now),
-      updatedAt: new Date(now),
+      createdAt: Temporal.Instant.fromEpochMilliseconds(now),
+      updatedAt: Temporal.Instant.fromEpochMilliseconds(now),
       owners: ["usr_other_owner"],
     });
     db.insert(weddingHosts)
@@ -136,7 +176,7 @@ describe("weddingsService.listForMember", () => {
         weddingId: "wed_cohosted",
         osnProfileId: "usr_member",
         addedByOsnProfileId: "usr_other_owner",
-        createdAt: new Date(now + 5_000),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(now + 5_000),
       })
       .run();
 
@@ -163,10 +203,11 @@ describe("weddingsService.listForMember", () => {
 
   describe("a soft-deleted wedding", () => {
     const DAY_S = 24 * 60 * 60;
-    const NOW = new Date("2026-10-01T12:00:00Z");
-    const deletedDaysAgo = (days: number) => new Date(NOW.getTime() - days * DAY_S * 1000);
+    const NOW = Temporal.Instant.from("2026-10-01T12:00:00Z");
+    const deletedDaysAgo = (days: number) =>
+      Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - days * DAY_S * 1000);
 
-    function seed(deletedAt: Date) {
+    function seed(deletedAt: Temporal.Instant) {
       const db = createDb(":memory:");
       insertWedding(db, {
         id: "wed_gone",
@@ -200,9 +241,11 @@ describe("weddingsService.listForMember", () => {
           id: "wed_gone",
           slug: "gone",
           displayName: "Gone",
-          deletedAt: new Date(Math.floor(deletedDaysAgo(2).getTime() / 1000) * 1000),
-          restoreUntil: new Date(
-            Math.floor(deletedDaysAgo(2).getTime() / 1000) * 1000 + 7 * DAY_S * 1000,
+          deletedAt: Temporal.Instant.fromEpochMilliseconds(
+            Math.floor(deletedDaysAgo(2).epochMilliseconds / 1000) * 1000,
+          ),
+          restoreUntil: Temporal.Instant.fromEpochMilliseconds(
+            Math.floor(deletedDaysAgo(2).epochMilliseconds / 1000) * 1000 + 7 * DAY_S * 1000,
           ),
         },
       ]);
@@ -224,7 +267,7 @@ describe("weddingsService.listForMember", () => {
 describe("weddingsService.listForMember cost", () => {
   it("reads owned, co-hosted and restorable weddings in one statement", async () => {
     const db = createDb(":memory:");
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id: "wed_owned",
       slug: "owned",
@@ -260,7 +303,10 @@ describe("weddingsService.listForMember cost", () => {
       owners: ["usr_member"],
     });
     db.update(weddings)
-      .set({ deletedAt: new Date(now.getTime() - 60_000), deletedByOsnProfileId: "usr_member" })
+      .set({
+        deletedAt: Temporal.Instant.fromEpochMilliseconds(now.epochMilliseconds - 60_000),
+        deletedByOsnProfileId: "usr_member",
+      })
       .where(eq(weddings.id, "wed_gone"))
       .run();
 

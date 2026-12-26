@@ -44,6 +44,7 @@ import type { Module } from "../../src/lib/dashboard-route";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { __resetHouseholdsCache } from "../../src/lib/households-store";
+import type { RsvpAnswersView } from "../../src/lib/rsvp-answers-api";
 import type { RsvpQuestion } from "../../src/lib/rsvp-questions-api";
 import { EVENTS_300, GUESTS_300, HOUSEHOLDS_300, RSVPS_300 } from "../test-support/guests-300";
 import { renderOrganiserPage } from "../test-support/organiser-page";
@@ -57,7 +58,7 @@ const HOSTS = [
   { hostId: "whost_cy", osnProfileId: "usr_cy", handle: "cy", role: "editor", createdAt: 3 },
 ];
 
-type Read = "rsvps" | "guests" | "events" | "households" | "hosts" | "questions";
+type Read = "rsvps" | "guests" | "events" | "households" | "hosts" | "questions" | "answers";
 
 const QUESTIONS: readonly RsvpQuestion[] = ["Which dish?", "Which song?"].map((prompt, i) => ({
   id: `rqu_${i}`,
@@ -72,6 +73,33 @@ const QUESTIONS: readonly RsvpQuestion[] = ["Which dish?", "Which song?"].map((p
   retiredSelections: 0,
   options: [],
 }));
+
+const DISHES = ["Lamb", "Pie"];
+const DINNER: RsvpQuestion = {
+  ...QUESTIONS[0]!,
+  id: "rqu_dinner",
+  kind: "meal",
+  prompt: "Dinner?",
+  options: DISHES.map((label, sortOrder) => ({
+    id: label,
+    label,
+    sortOrder,
+    retired: false,
+    chosen: false,
+    shownCount: 0,
+  })),
+};
+const ANSWERS: RsvpAnswersView = {
+  answers: [],
+  complete: true,
+  meal: {
+    questionId: DINNER.id,
+    attending: 1,
+    confirmed: DISHES.map((label) => ({ optionId: label, label, count: 0 })),
+    needsReview: [],
+    noChoice: [{ guestId: "g_1", firstName: "Cy", lastName: "Okoro", familyName: "Okoro" }],
+  },
+};
 
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -96,7 +124,9 @@ function serve(held: Read, fail = false): () => void {
     if (path.endsWith("/rsvps")) return read("rsvps", RSVPS_300);
     if (path.endsWith("/guests")) return read("guests", GUESTS_300);
     if (path.endsWith("/events")) return read("events", EVENTS_300);
-    if (path.endsWith("/rsvp-questions")) return read("questions", { questions: QUESTIONS });
+    if (path.endsWith("/rsvp-questions"))
+      return read("questions", { questions: [...QUESTIONS, DINNER] });
+    if (path.endsWith("/rsvp-answers")) return read("answers", ANSWERS);
     if (path.endsWith("/households")) return read("households", HOUSEHOLDS_300);
     if (path.endsWith("/hosts")) {
       return read("hosts", { hosts: HOSTS, total: HOSTS.length, peopleLimit: null });
@@ -290,7 +320,7 @@ function checkLanded(name: string, scope: Element, actions: number) {
 }
 
 interface Hollow {
-  width: 1280 | 900 | 390;
+  width: 1440 | 1280 | 390;
   module: Module;
   sub: string;
   held: Read;
@@ -330,7 +360,7 @@ const HOLLOW: Record<string, Hollow> = {
         ?.closest("div"),
   },
   households: {
-    width: 1280,
+    width: 1440,
     module: "guests",
     sub: "list",
     held: "guests",
@@ -361,8 +391,18 @@ const HOLLOW: Record<string, Hollow> = {
     grounds: ["ul > li"],
   },
 };
+HOLLOW.answers = {
+  width: 1280,
+  module: "guests",
+  sub: "answers",
+  held: "answers",
+  arrived: (scope) => scope.querySelector("[data-answer-edit]") !== null,
+  grounds: ["details, section > div > div > div"],
+};
+HOLLOW["answers, before its events"] = { ...HOLLOW.answers, held: "events" };
+HOLLOW["answers, phone"] = { ...HOLLOW.answers, width: 390 };
 HOLLOW["questions, phone"] = { ...HOLLOW.questions!, width: 390 };
-HOLLOW["households, narrow"] = { ...HOLLOW.households!, width: 900, barCount: false };
+HOLLOW["households, narrow"] = { ...HOLLOW.households!, width: 1280, barCount: false };
 HOLLOW["overview, phone"] = {
   ...HOLLOW.overview!,
   width: 390,

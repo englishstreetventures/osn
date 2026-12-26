@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 import { Elysia } from "elysia";
 
@@ -98,7 +99,7 @@ export const createStripeWebhookRoutes = (db: Db, deps: StripeWebhookDeps) =>
       set.status = 400;
       return { error: "invalid_signature", reason: "malformed" };
     }
-    const now = Math.floor(Date.now() / 1000);
+    const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
 
     return runCire(
       Effect.gen(function* () {

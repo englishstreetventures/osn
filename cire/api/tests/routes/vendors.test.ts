@@ -10,6 +10,7 @@ import {
 import { EmailError, EmailService, makeLogEmailLive, type LogEmailTransport } from "@shared/email";
 import { LEGAL_ENTITY } from "@shared/legal";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -48,7 +49,7 @@ function buildWithDb({
 }: { tier?: Tier; emailLayer?: Layer.Layer<EmailService>; allowance?: number } = {}) {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(weddingHosts)
     .values({
       id: "whost_editor",

@@ -5,18 +5,20 @@ import {
   memoryDeletionRecordBucket,
   SWEEP_STOP_KEY,
 } from "@shared/db-utils/deletion-replay";
+import { Temporal } from "@shared/temporal";
 import { Effect, Logger } from "effect";
 
 import { type PurgeStopOptions, purgeUnlessStopped } from "../../src/services/purge-stop";
+import { r2Uploaded } from "../test-helpers/library-dates";
 
-const NOW_MS = Date.parse("2026-12-08T04:00:00.000Z");
+const NOW_MS = Temporal.Instant.from("2026-12-08T04:00:00.000Z").epochMilliseconds;
 const DAY_MS = 86_400_000;
 
 const UNREADABLE = "deletion sweep stop unreadable; the wedding purge waits";
 const STOPPED = "deletion sweeps stopped";
 
 const stoppedSince = (uploaded: number): Pick<DeletionRecordBucket, "head"> => ({
-  head: async () => ({ uploaded: new Date(uploaded) }),
+  head: async () => ({ uploaded: r2Uploaded(Temporal.Instant.fromEpochMilliseconds(uploaded)) }),
 });
 
 async function runStop(options: Partial<PurgeStopOptions>) {
@@ -48,7 +50,10 @@ describe("purgeUnlessStopped", () => {
   it("skips the purge while sweep/stop stands, with a warning that counts its age", async () => {
     const bucket = memoryDeletionRecordBucket();
     await bucket.put(SWEEP_STOP_KEY, "restore");
-    const { ran, logs } = await runStop({ bucket, nowMs: Date.now() });
+    const { ran, logs } = await runStop({
+      bucket,
+      nowMs: Temporal.Now.instant().epochMilliseconds,
+    });
     expect(ran).toBe(0);
     expect(logs).toEqual([{ level: "Warn", message: [STOPPED, { age_days: 0 }] }]);
   });
@@ -94,7 +99,11 @@ describe("purgeUnlessStopped", () => {
   it("reads a bound bucket on a local run too", async () => {
     const bucket = memoryDeletionRecordBucket();
     await bucket.put(SWEEP_STOP_KEY, "restore");
-    const { ran, logs } = await runStop({ bucket, deployed: false, nowMs: Date.now() });
+    const { ran, logs } = await runStop({
+      bucket,
+      deployed: false,
+      nowMs: Temporal.Now.instant().epochMilliseconds,
+    });
     expect(ran).toBe(0);
     expect(logs).toEqual([{ level: "Warn", message: [STOPPED, { age_days: 0 }] }]);
   });

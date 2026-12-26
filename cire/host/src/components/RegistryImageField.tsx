@@ -368,7 +368,7 @@ export default function RegistryImageField(props: {
       <Show when={mode() === "link"}>
         <div class="flex flex-col gap-2">
           <div class="flex flex-wrap items-end gap-2">
-            <Field label="Shop link" class="min-w-60 flex-1">
+            <Field label="Shop link" class="min-w-60 flex-1 max-[20rem]:min-w-[min(100%,15rem)]">
               {(field) => (
                 <Input
                   {...field}
@@ -391,12 +391,10 @@ export default function RegistryImageField(props: {
             </Button>
           </div>
 
-          <Show when={busy() === "preview"}>
-            {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
-            <p class="text-text-muted text-ui-sm" role="status">
-              Looking for pictures on that page…
-            </p>
-          </Show>
+          {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
+          <p class="text-text-muted text-ui-sm empty:sr-only" role="status">
+            {busy() === "preview" ? "Looking for pictures on that page…" : ""}
+          </p>
 
           <Show when={noImages()}>
             <Notice tone="info">
@@ -477,12 +475,10 @@ export default function RegistryImageField(props: {
         </div>
       </Show>
 
-      <Show when={busy() === "save" && mode() !== "link"}>
-        {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
-        <p class="text-text-muted text-ui-sm" role="status">
-          Saving that picture…
-        </p>
-      </Show>
+      {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
+      <p class="text-text-muted text-ui-sm empty:sr-only" role="status">
+        {busy() === "save" && mode() !== "link" ? "Saving that picture…" : ""}
+      </p>
 
       <Show when={error()}>
         <Notice tone="danger" alert>

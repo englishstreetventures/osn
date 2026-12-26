@@ -5,8 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetStarterPreview } from "../../src/lib/starter-store";
 
 vi.mock("@shared/rp-auth/solid", async () => {
-  const { rpAuthSolidMock } = await import("../test-support/mocks");
-  return rpAuthSolidMock();
+  const { authFetchMock: starterFetch } = await import("../test-support/mocks");
+  return {
+    useAuth: () => ({
+      authFetch: async (url: string, init?: RequestInit) =>
+        /\/(settings|events|hosts)$/.test(url)
+          ? new Response("{}", { status: 500 })
+          : starterFetch(url, init),
+    }),
+  };
 });
 vi.mock("@shared/toast", async () => {
   const { toastMock } = await import("../test-support/mocks");
@@ -131,14 +138,14 @@ describe("where the starter checklist is offered", () => {
   it("is not offered to a viewer", async () => {
     setCachedTasks("wed_1", []);
     renderChecklist({ canEdit: false, canManage: false });
-    await screen.findByRole("heading", { name: "12+ months out" });
+    await screen.findByText("No tasks yet");
     expect(screen.queryByRole("button", { name: /starter checklist/i })).not.toBeInTheDocument();
   });
 
   it("is not offered before the checklist has loaded", async () => {
     authFetchMock.mockReturnValueOnce(new Promise(() => {}));
     renderChecklist();
-    await screen.findByRole("heading", { name: "12+ months out" });
+    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("button", { name: /starter checklist/i })).not.toBeInTheDocument();
   });
 
@@ -171,7 +178,7 @@ describe("the starter's preview", () => {
     const dialog = await openPreview();
     expect(
       await dialog.findByText(
-        "Set your wedding month in Settings, or add your first event, and these tasks get due dates. Until then they are added without one.",
+        "Set your wedding month in Settings, or add your first event, and the tasks still ahead get due dates. Until then they are added without one.",
       ),
     ).toBeInTheDocument();
     expect(dialog.getByRole("checkbox", { name: /agree on an overall budget/i })).toBeChecked();
@@ -188,7 +195,7 @@ describe("the starter's preview", () => {
     const dialog = await openPreview();
     expect(
       await dialog.findByText(
-        "When the wedding month or a first event is added, these tasks get due dates. Until then they are added without one.",
+        "When the wedding month or a first event is added, the tasks still ahead get due dates. Until then they are added without one.",
       ),
     ).toBeInTheDocument();
     expect(dialog.queryByText(/in settings/i)).not.toBeInTheDocument();
@@ -448,6 +455,7 @@ describe("the starter with a day to count from", () => {
   it("leaves a past-due item and a removed one unticked, and sends neither", async () => {
     setCachedTasks("wed_1", [task({ title: "Agree on an overall budget" })]);
     authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
+    authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
     authFetchMock.mockResolvedValueOnce(json({ added: 2, tasks: [] }));
     renderChecklist();
     const dialog = await openPreview("Starter checklist");
@@ -480,6 +488,7 @@ describe("the starter with a day to count from", () => {
 
   it("sends a past-due or removed item once the couple ticks it, and drops one unticked", async () => {
     setCachedTasks("wed_1", []);
+    authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
     authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
     authFetchMock.mockResolvedValueOnce(
       json({ added: 3, tasks: [{ ...task({}), templateItem: "book-venues" }] }),
@@ -514,6 +523,7 @@ describe("the starter with a day to count from", () => {
   it("shows the applied tasks from the answer, closes, and keeps the answer as the list", async () => {
     setCachedTasks("wed_1", []);
     authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
+    authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
     let answer!: (res: Response) => void;
     authFetchMock.mockReturnValueOnce(new Promise<Response>((r) => (answer = r)));
     renderChecklist();
@@ -521,7 +531,7 @@ describe("the starter with a day to count from", () => {
     fireEvent.click(await dialog.findByRole("button", { name: "Add 2 tasks" }));
 
     const adding = await dialog.findByRole("button", { name: "Adding…" });
-    expect(adding).toBeDisabled();
+    expect(adding).toHaveAttribute("aria-disabled", "true");
     expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
 
     answer(
@@ -537,16 +547,18 @@ describe("the starter with a day to count from", () => {
         ],
       }),
     );
-    const three = await screen.findByTestId("tasks-3m");
-    expect(within(three).getByText("Send your invitations")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /^March/, hidden: true }));
+    const march = screen.getByTestId("tasks-2027-03");
+    expect(within(march).getByText("Send your invitations")).toBeInTheDocument();
     await waitFor(() => expect(dialogNamed()).toBeNull());
     expect(toastSuccess).toHaveBeenCalledWith("Added 1 task to your checklist.");
-    expect(authFetchMock).toHaveBeenCalledTimes(2);
+    expect(authFetchMock).toHaveBeenCalledTimes(3);
     expect(hasCachedTasks("wed_1")).toBe(true);
   });
 
   it("shows the applied tasks from an API that names no holders on them", async () => {
     setCachedTasks("wed_1", []);
+    authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
     authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
     const applied: Partial<TaskRow> & { assignedHostId: null } = {
       ...task({
@@ -563,13 +575,10 @@ describe("the starter with a day to count from", () => {
     const dialog = await openPreview();
     fireEvent.click(await dialog.findByRole("button", { name: "Add 2 tasks" }));
 
-    const three = await screen.findByTestId("tasks-3m");
-    expect(within(three).getByText("Send your invitations")).toBeInTheDocument();
-    expect(
-      screen
-        .getByRole("button", { name: "Assign people to Send your invitations" })
-        .querySelectorAll("[data-holder]"),
-    ).toHaveLength(0);
+    fireEvent.click(await screen.findByRole("button", { name: /^March/, hidden: true }));
+    const march = screen.getByTestId("tasks-2027-03");
+    expect(within(march).getByText("Send your invitations")).toBeInTheDocument();
+    expect(march.querySelectorAll("[data-holder]")).toHaveLength(0);
     await waitFor(() => expect(dialogNamed()).toBeNull());
   });
 
@@ -608,6 +617,7 @@ describe("the starter with a day to count from", () => {
   it("closes on Escape mid-apply, reports a failure there as a toast, and opens again", async () => {
     setCachedTasks("wed_1", []);
     authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
+    authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
     let answer!: (res: Response) => void;
     authFetchMock.mockReturnValueOnce(new Promise<Response>((r) => (answer = r)));
     renderChecklist();
@@ -631,6 +641,7 @@ describe("the starter with a day to count from", () => {
   it("says when nothing was new to add", async () => {
     setCachedTasks("wed_1", []);
     authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
+    authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
     authFetchMock.mockResolvedValueOnce(json({ added: 0, tasks: [] }));
     renderChecklist();
     const dialog = await openPreview();
@@ -642,6 +653,7 @@ describe("the starter with a day to count from", () => {
 
   it("keeps the dialog open after a failed apply, says so, and lets the couple try again", async () => {
     setCachedTasks("wed_1", []);
+    authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
     authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
     authFetchMock.mockResolvedValueOnce(json({ error: "Internal error" }, 500));
     renderChecklist();
@@ -667,6 +679,7 @@ describe("the starter with a day to count from", () => {
     ],
   ])("sends an organiser to sign in when the apply %s", async (_case, arrange) => {
     setCachedTasks("wed_1", []);
+    authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
     authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
     arrange();
     renderChecklist();

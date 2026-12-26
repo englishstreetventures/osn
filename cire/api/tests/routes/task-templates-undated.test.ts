@@ -1,7 +1,8 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, setSystemTime } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, events, taskTemplateDismissals } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -24,7 +25,11 @@ interface Task {
 
 let auth: OsnTestAuth;
 beforeAll(async () => {
+  setSystemTime(Temporal.Instant.from("2025-06-01T00:00:00Z").epochMilliseconds);
   auth = await makeOsnTestAuth();
+});
+afterAll(() => {
+  setSystemTime();
 });
 
 async function build() {

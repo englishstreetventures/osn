@@ -7,6 +7,7 @@ import {
   memoryDeletionRecordBucket,
   SWEEP_STOP_KEY,
 } from "@shared/db-utils/deletion-replay";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import type { TestDb } from "../../src/db/setup";
@@ -57,7 +58,9 @@ function restored(row: { givenAtMs?: number; linkedAtMs?: number; account?: stri
       email: ADDRESS,
       emailHash: HASH,
       emailSource: "guest",
-      ...(row.givenAtMs === undefined ? {} : { emailConsentAt: new Date(row.givenAtMs) }),
+      ...(row.givenAtMs === undefined
+        ? {}
+        : { emailConsentAt: Temporal.Instant.fromEpochMilliseconds(row.givenAtMs) }),
     })
     .where(eq(guests.id, G))
     .run();
@@ -203,7 +206,7 @@ describe("one guest who repeats what a guest can do", () => {
       () => {
         const db = restored();
         db.update(families)
-          .set({ codeChangedAt: new Date(between) })
+          .set({ codeChangedAt: Temporal.Instant.fromEpochMilliseconds(between) })
           .where(eq(families.id, F))
           .run();
         return db;

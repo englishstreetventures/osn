@@ -46,14 +46,14 @@ const ORNAMENT: readonly { file: string; line: string; why: string }[] = [
     why: "the phone menu's icons, each over its module's name",
   },
   {
+    file: "cire/host/src/components/ModuleSidebar.tsx",
+    line: '<ModuleIcon icon={Search} class="text-gold-dim" />',
+    why: "the phone menu's Search icon, beside the word",
+  },
+  {
     file: "cire/host/src/components/SeatingView.tsx",
     line: 'class="text-text-faint hover:text-text min-h-6 min-w-6 cursor-grab touch-none active:cursor-grabbing"',
     why: "a guest's drag grip, a graphic at 3:1 beside the name",
-  },
-  {
-    file: "cire/host/src/components/TaskHolders.tsx",
-    line: 'class="text-text-faint size-3.5 shrink-0"',
-    why: "the magnifier inside the holder search field",
   },
   {
     file: "cire/host/src/components/WeddingSwitcher.tsx",

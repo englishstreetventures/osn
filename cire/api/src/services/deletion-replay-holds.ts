@@ -1,6 +1,7 @@
 import { weddingHosts, weddingReplayHolds, weddings } from "@cire/db";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import type { OperatorEntry } from "@shared/db-utils/deletion-replay";
+import { Temporal } from "@shared/temporal";
 import { and, count, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -46,7 +47,7 @@ export const replayHoldStands = (): SQL =>
 const placeable = (sinceMs: number, untilMs: number): SQL =>
   sql`${weddings.deletedAt} < ${Math.ceil(untilMs / 1_000)} AND ${weddings.deletedAt} > ${seconds(sinceMs) - RESTORE_WINDOW_S} AND ${ownerSeatOn(outerColumn(weddings.id))} AND NOT EXISTS (SELECT 1 FROM ${weddingReplayHolds} WHERE ${weddingReplayHolds.weddingId} = ${outerColumn(weddings.id)} AND ${weddingReplayHolds.since} = ${sinceMs})`;
 
-const holdColumns = (sinceMs: number, placedAt: Date) => ({
+const holdColumns = (sinceMs: number, placedAt: Temporal.Instant) => ({
   weddingId: weddings.id,
   since: bound(sinceMs, weddingReplayHolds.since),
   deletedAt: weddings.deletedAt,
@@ -54,7 +55,9 @@ const holdColumns = (sinceMs: number, placedAt: Date) => ({
   key: newKey(),
 });
 
-const now = Clock.currentTimeMillis.pipe(Effect.map((ms) => new Date(ms)));
+const now = Clock.currentTimeMillis.pipe(
+  Effect.map((ms) => Temporal.Instant.fromEpochMilliseconds(ms)),
+);
 
 /**
  * Holds every wedding the replay of the restore at `sinceMs`, finished by
@@ -99,7 +102,7 @@ export const placeWeddingHolds = (
     return rowsChanged(result);
   }).pipe(Effect.withSpan("cire.deletion_replay.place_holds", { attributes: { dry_run: dryRun } }));
 
-const holdStatement = (db: Db, which: SQL, sinceMs: number, placedAt: Date) =>
+const holdStatement = (db: Db, which: SQL, sinceMs: number, placedAt: Temporal.Instant) =>
   db
     .insert(weddingReplayHolds)
     .select(
@@ -123,7 +126,7 @@ export const holdWeddingsStatement = (
   db: Db,
   weddingIds: ReadonlyArray<string>,
   sinceMs: number,
-  placedAt: Date,
+  placedAt: Temporal.Instant,
 ): BatchItem<"sqlite"> =>
   holdStatement(db, inArray(weddings.id, jsonEachIn(weddingIds)), sinceMs, placedAt);
 
@@ -181,7 +184,7 @@ export const readWeddingHolds = (
     return rows.map((row): OperatorEntry => ({
       key: row.key,
       kind: HELD_WEDDING_KIND,
-      reason: (seconds(row.deletedAt.getTime()) <= passedAtS
+      reason: (seconds(row.deletedAt.epochMilliseconds) <= passedAtS
         ? "window_passed"
         : "window_open") satisfies CireHoldReason,
       subject: row.weddingId,

@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 
 import { CI_USER_AGENT } from "../../../scripts/smoke-check";
+import { epochMillisecondsToIso } from "../../../shared/temporal/src/iso";
+import { epochMilliseconds } from "../../../shared/temporal/src/now/default";
 
 export const MIN_SAMPLES = 25;
 export const MAX_SAMPLES = 100;
@@ -57,7 +59,8 @@ export interface Summary {
 
 export interface ProbeRun {
   readonly url: string;
-  readonly startedAt: Date;
+  /** Epoch milliseconds. */
+  readonly startedAt: number;
   readonly windowSeconds: number;
   /** The runner's own report of its region; `null` when it gave none. */
   readonly region: string | null;
@@ -255,7 +258,7 @@ export function renderReport(run: ProbeRun): string {
   const summary = summarise(run.pairs);
   const colos = coloList(run.colos);
   const region = run.region ?? "not reported";
-  const date = run.startedAt.toISOString().slice(0, 10);
+  const date = epochMillisecondsToIso(run.startedAt).slice(0, 10);
   const row = (label: string, s: Spread) =>
     `| ${label} | ${ms(s.p10)} | ${ms(s.p50)} | ${ms(s.p90)} |`;
 
@@ -276,7 +279,7 @@ export function renderReport(run: ProbeRun): string {
     `| Cloudflare colo (from \`cf-ray\`; ×N counts requests) | ${colos} |`,
     `| Pairs | ${summary.n} measured, ${run.warmUpPairs} warm-up pairs discarded, arm order alternating |`,
     `| Spacing | ${run.spacingMs} ms between requests |`,
-    `| Window | from ${run.startedAt.toISOString()}, ${Math.round(run.windowSeconds)} s |`,
+    `| Window | from ${epochMillisecondsToIso(run.startedAt)}, ${Math.round(run.windowSeconds)} s |`,
     "",
     "| Measure | p10 | p50 | p90 |",
     "|---|---|---|---|",
@@ -427,7 +430,7 @@ async function main(): Promise<number> {
   const requests = probeRequests(target.origin, randomToken());
   const region = await runnerRegion();
 
-  const startedAt = new Date();
+  const startedAt = epochMilliseconds();
   const started = performance.now();
   const { pairs, colos } = await measurePairs({
     warmUp: WARM_UP_PAIRS,

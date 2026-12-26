@@ -18,7 +18,7 @@ import {
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
-import { budgetFigures, dueGroups, dueWords, type LineFigures } from "../lib/budget-figures";
+import { budgetFigures, dueGroups, type LineFigures } from "../lib/budget-figures";
 import {
   type BudgetItemRow,
   type BudgetSnapshot,
@@ -46,6 +46,7 @@ import {
 import { createDayClock } from "../lib/day-clock";
 import { createDeleteRefusal, isGone } from "../lib/delete-refusal";
 import { isVendorDeleted } from "../lib/deleted-vendors";
+import { dueWords } from "../lib/due-dates";
 import { formatMinor } from "../lib/money";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
 import { patchBudgetTotal } from "../lib/settings-store";

@@ -8,6 +8,7 @@ import {
   memoryDeletionRecordStore,
 } from "@shared/db-utils/deletion-records";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -32,7 +33,9 @@ const REQUEST = "req_0123456789abcdef";
 const CODE = "code_0123456789abcdefghij";
 const SECRET = "operator-erasure-".repeat(3);
 const PORTAL = "https://host.example.test";
-const EARLIER = new Date(Date.now() - 86_400_000);
+const EARLIER = Temporal.Instant.fromEpochMilliseconds(
+  Temporal.Now.instant().epochMilliseconds - 86_400_000,
+);
 
 let auth: OsnTestAuth;
 let arc: Awaited<ReturnType<typeof osnArc>>;
@@ -164,12 +167,12 @@ function tickPerStatement(db: TestDb): { readonly writes: number[] } {
   const client = db.$client;
   const query = client.query.bind(client);
   const writes: number[] = [];
-  let now = Date.now();
+  let now = Temporal.Now.instant().epochMilliseconds;
   Object.defineProperty(client, "query", {
     configurable: true,
     value: (sql: string) => {
       now += 1_000;
-      setSystemTime(new Date(now));
+      setSystemTime(now);
       if (/^(insert|update|delete)/i.test(sql)) writes.push(now);
       return query(sql);
     },

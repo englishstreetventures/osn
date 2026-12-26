@@ -10,9 +10,9 @@ Status: outline
 
 ## Scope
 
-- `/authorize`'s chooser: the main profile ticked for a first-party app with none enabled, none ticked for a third-party one; the profiles already enabled when there are two or more, with "Add another profile" showing the rest; "Use another account" as today. States 4 and 5 in `wiki/musubi/authorize-ui.md` are rewritten.
+- `/authorize`'s chooser: the main profile ticked for a first-party app with none enabled, none ticked for a third-party one; the profiles already enabled when there are two or more, with "Add another profile" showing the rest; "Use another account" as today. It also answers `prompt=consent`, and a third-party app with no profile on, which phase 2 leaves on today's consent screen (`reason=consent`). States 4 and 5 in `wiki/musubi/authorize-ui.md` are rewritten.
 - Settings' connected apps become each profile's apps, grouped by profile, the main one first. Turning a first-party app off here is still a plain revoke; its seven days come in phase 4. Musubi itself is not listed.
-- Cire's sign-in offers another profile through `prompt=select_account`, which its callback already passes on.
+- Cire is for the main profile alone (phase 2): its sign-in draws one profile and no chooser, and `prompt=select_account` shows which account is signed in and offers another account.
 - The builder is `designer`.
 
 ## Files

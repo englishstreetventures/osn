@@ -1,6 +1,7 @@
 import { describe, it, expect } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, events, families, guests } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -139,7 +140,7 @@ describe("hostCodeService.ensureForWedding", () => {
   it("two first previews at once share one household and its one guest", async () => {
     const db = createDb(":memory:");
     seedDb(db);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     beforeStatement(db, /^insert into "families"/i, () => {
       db.insert(families)
         .values({

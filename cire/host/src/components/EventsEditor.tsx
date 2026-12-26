@@ -567,7 +567,7 @@ export default function EventsEditor(props: { weddingId: string }) {
             <Portal>
               <div
                 ref={saveBar}
-                class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur"
+                class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur max-[20rem]:max-h-[40svh] max-[20rem]:overflow-y-auto max-[20rem]:overscroll-contain"
               >
                 <div class="save-bar-column flex flex-wrap items-center justify-between gap-3 py-3">
                   <span class="font-body text-text-muted text-ui-sm">
@@ -604,6 +604,7 @@ export default function EventsEditor(props: { weddingId: string }) {
                       Discard changes
                     </Button>
                     <Button
+                      class="max-[20rem]:order-first"
                       variant="primary"
                       size="sm"
                       onClick={() => void handleSave()}
@@ -691,7 +692,7 @@ function EventRowCard(props: {
         },
       ]}
     >
-      <div class="flex items-center">
+      <div class="flex items-center max-[20rem]:flex-wrap">
         <Button
           variant="bare"
           size="icon"
@@ -709,10 +710,10 @@ function EventRowCard(props: {
       </div>
 
       <div class="min-w-0 flex-1">
-        <p class="font-display text-text text-ui-md truncate">
+        <p class="font-display text-text text-ui-md truncate @max-[20rem]/frame:wrap-anywhere @max-[20rem]/frame:whitespace-normal">
           {props.event.name || <span class="text-text-muted not-italic">{UNNAMED_EVENT}</span>}
         </p>
-        <p class="font-body text-text-muted text-ui-sm truncate">
+        <p class="font-body text-text-muted text-ui-sm truncate @max-[20rem]/frame:whitespace-normal">
           <Show when={props.event.startAt} fallback="No start time set">
             {formatEventWhen(props.event.startAt, props.event.endAt, props.event.timezone)}
           </Show>
@@ -727,13 +728,13 @@ function EventRowCard(props: {
           </Notice>
         </Show>
         <Show when={props.event.id === null}>
-          <Chip variant="outline" tone="accent" class="mt-1">
+          <Chip variant="outline" tone="accent" class="mt-1 max-[20rem]:whitespace-normal">
             New — saved on apply
           </Chip>
         </Show>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 @max-[20rem]/frame:basis-full @max-[20rem]/frame:flex-wrap">
         <Button variant="outline" size="sm" onClick={props.onEdit}>
           Edit
         </Button>
@@ -983,7 +984,7 @@ function EventDrawer(props: {
 
           <Fieldset legend="Guest policy (optional)">
             <div class="flex flex-wrap gap-3">
-              <Field label="Children" class="min-w-44 flex-1">
+              <Field label="Children" class="min-w-44 flex-1 max-[20rem]:min-w-[min(100%,11rem)]">
                 {(field) => (
                   <Select
                     size="form"
@@ -999,7 +1000,7 @@ function EventDrawer(props: {
                   </Select>
                 )}
               </Field>
-              <Field label="Plus-ones" class="min-w-44 flex-1">
+              <Field label="Plus-ones" class="min-w-44 flex-1 max-[20rem]:min-w-[min(100%,11rem)]">
                 {(field) => (
                   <Select
                     size="form"
@@ -1304,7 +1305,7 @@ function RunOfShowRow(props: {
       }}
     >
       <div class="flex flex-wrap items-center gap-2">
-        <div class="flex items-center">
+        <div class="flex items-center max-[20rem]:flex-wrap">
           <Button
             variant="bare"
             size="icon"
@@ -1330,7 +1331,7 @@ function RunOfShowRow(props: {
             </For>
           </span>
         </div>
-        <div class="flex min-w-34 flex-1 flex-wrap items-center gap-2">
+        <div class="flex min-w-34 flex-1 flex-wrap items-center gap-2 max-[20rem]:min-w-[min(100%,8.5rem)]">
           <Field
             labelHidden
             label={`Time of item ${props.number}`}
@@ -1356,7 +1357,7 @@ function RunOfShowRow(props: {
             labelHidden
             label={`Item ${props.number}`}
             errors={props.labelErrors}
-            class="min-w-32 flex-1"
+            class="min-w-32 flex-1 max-[20rem]:min-w-[min(100%,8rem)]"
           >
             {(field) => (
               <Input

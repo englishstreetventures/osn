@@ -72,7 +72,7 @@ export interface ReplyBody extends Partial<ReplyRead> {
 /** Whether a 200 from the read is a reply this page can open on. */
 export const isReplyRead = (body: ReplyBody | null): body is ReplyRead => body?.basis !== undefined;
 
-/** The row of the RSVPs table a form was opened on. */
+/** The guest a form was opened on, and what the page that opened it knows. */
 export interface OpenedRow {
   eventId: string;
   eventName: string;

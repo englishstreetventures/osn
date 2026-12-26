@@ -27,6 +27,11 @@ export interface EnquiryListItem {
   emailed: boolean;
   /** Whether Cire gave its email up, so the vendor never got it. */
   emailFailed: boolean;
+  /**
+   * Whether its first message went by email to a vendor who has not joined
+   * Cire yet, so it waits here for them to join.
+   */
+  emailedUnclaimed: boolean;
   /** open | quoted | closed */
   status: "open" | "quoted" | "closed";
   createdBy: string;
@@ -48,9 +53,19 @@ export interface EnquiryPage {
 
 export interface EnquiryMessage {
   id: string;
-  senderProfileId: string;
+  side: "couple" | "vendor";
+  /** Whether the reader wrote it, from either side. */
+  mine: boolean;
+  /** Who wrote it for the vendor. Null for the couple's, and where no name is known. */
+  senderName: string | null;
   body: string;
   createdAt: number;
+}
+
+/** What an enquiry's conversation holds. Once it has ended there are no messages to read. */
+export interface EnquiryConversation {
+  messages: EnquiryMessage[];
+  ended: boolean;
 }
 
 interface CacheEntry {

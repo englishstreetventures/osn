@@ -23,7 +23,7 @@ vi.mock("@shared/rp-auth/solid", () => ({
 vi.mock("../../src/lib/vendor-store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/vendor-store")>()),
   listMyOrgs: vi.fn().mockResolvedValue([]),
-  fetchListing: vi.fn().mockResolvedValue(null),
+  fetchListing: vi.fn().mockResolvedValue({ listing: null, canEdit: true }),
 }));
 vi.mock("../../src/lib/enquiries-store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/enquiries-store")>()),

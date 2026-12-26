@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
 
 import { CIRE_GUEST, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { rsvpSaid } from "../support/cire-rsvp-form";
 import { cookieNamed, expect, onSuiteClock, queryOne, test } from "../support/fixtures";
 
 const CEREMONY_ID = "9f7a2c14-1b3d-4e5f-8a01-000000000001";
@@ -314,7 +315,7 @@ test("cire-rsvp", async ({ page, context, flow }) => {
 
   await flow.step("RSVP attending", async () => {
     await page.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
+    await rsvpSaid(page, "Catholic Ceremony");
   });
 
   const row = queryOne<{ status: string; created_at: number; sender: string | null }>(

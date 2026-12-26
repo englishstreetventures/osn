@@ -17,7 +17,7 @@ export default function SectionIntro(props: {
    * description already says what the view is (as RsvpView's hidden h2).
    */
   hideTitle?: boolean;
-  description?: string;
+  description?: JSX.Element;
   /** Right-aligned controls (a button, a count) that belong with this header. */
   actions?: JSX.Element;
   /**
@@ -30,7 +30,7 @@ export default function SectionIntro(props: {
 }) {
   return (
     <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-      <div class="flex flex-col gap-1">
+      <div class="flex min-w-0 flex-col gap-1">
         <h2
           class={["font-display text-text text-ui-lg font-light", { "sr-only": props.hideTitle }]}
         >
@@ -45,7 +45,7 @@ export default function SectionIntro(props: {
       <Show when={props.actions}>
         <div
           data-intro-actions
-          class={["flex shrink-0 items-center gap-3", { invisible: props.holdActions }]}
+          class={["flex max-w-full shrink-0 items-center gap-3", { invisible: props.holdActions }]}
         >
           {props.actions}
         </div>

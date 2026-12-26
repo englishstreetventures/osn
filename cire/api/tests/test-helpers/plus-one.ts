@@ -1,4 +1,5 @@
 import { BOOTSTRAP_WEDDING_ID, families, guestEvents, guests, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import type { TestDb } from "../../src/db/setup";
@@ -53,7 +54,7 @@ export function seedPlusOne(
     .get();
   if (!inviter) throw new Error(`no inviter ${inviterId}`);
   const id = crypto.randomUUID();
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.update(guests).set({ plusOneAllowed: true }).where(eq(guests.id, inviterId)).run();
   db.insert(guests)
     .values({
@@ -80,7 +81,7 @@ export function seedPlusOne(
  * is one too many.
  */
 export function fillToCap(db: TestDb): void {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(families)
     .values({
       id: "fam_fill",

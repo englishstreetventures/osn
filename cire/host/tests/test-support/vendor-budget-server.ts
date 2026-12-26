@@ -71,6 +71,7 @@ export const enquiryRow = (over: Partial<EnquiryListItem> = {}): EnquiryListItem
   emailCarriesAddress: false,
   emailed: false,
   emailFailed: false,
+  emailedUnclaimed: false,
   status: "quoted",
   createdBy: "p_me",
   quotedMinor: 480_000,
@@ -231,7 +232,7 @@ export function createVendorBudgetServer() {
     if (method === "GET" && path === "/tasks") return json({ tasks: state.tasks });
     if (method === "GET" && path === "/enquiries")
       return json({ enquiries: state.enquiries, nextCursor: null });
-    if (method === "GET" && path.endsWith("/messages")) return json({ messages: [] });
+    if (method === "GET" && path.endsWith("/messages")) return json({ messages: [], ended: false });
     if (method === "GET" && path === "/settings")
       return json({ wedding: { id: WEDDING, currency: "AUD" } });
     if (method === "POST" && last === "budget-lines")

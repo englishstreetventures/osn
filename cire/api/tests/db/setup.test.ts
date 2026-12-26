@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import * as schema from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 
 import {
@@ -57,8 +58,8 @@ describe("multi-tenant schema", () => {
             weddingId: "wed_does_not_exist",
             publicId: "ORPHAN-1",
             familyName: "Orphan",
-            createdAt: new Date(),
-            updatedAt: new Date(),
+            createdAt: Temporal.Now.instant(),
+            updatedAt: Temporal.Now.instant(),
           })
           .run(),
       ),
@@ -67,7 +68,7 @@ describe("multi-tenant schema", () => {
 
   it("cascades wedding delete to families", () => {
     const db = createDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(schema.weddings)
       .values({
         id: "wed_t",
@@ -139,7 +140,7 @@ describe("repointDevOwnerSeat", () => {
       .values({
         weddingId: SAMPLE,
         addedByOsnProfileId: DEV_OWNER_PROFILE_ID,
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
         ...seat,
       })
       .run();
@@ -168,7 +169,7 @@ describe("repointDevOwnerSeat", () => {
 
   it("leaves the profile's seats on other weddings alone", () => {
     const db = seeded();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(schema.weddings)
       .values({
         id: "wed_other",
@@ -233,7 +234,7 @@ describe("repointDevOwnerSeat", () => {
 
     function crowded(): TestDb {
       const db = seeded();
-      const now = new Date();
+      const now = Temporal.Now.instant();
       db.insert(schema.weddings)
         .values({
           id: "wed_other",

@@ -1,7 +1,7 @@
 import * as schema from "@osn/db/schema";
 import type { DbService } from "@osn/db/service";
 import { jsonEachIn } from "@shared/db-utils";
-import { and, asc, eq, gt, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 
 import { appTarget, DELETION_APPS, type DeletionAppsConfig } from "./deletion-apps";
@@ -18,6 +18,7 @@ const {
   organisationMembers,
   organisations,
   passkeys,
+  profileApps,
   recoveryCodes,
   securityEvents,
   sessions,
@@ -37,6 +38,7 @@ const EXPORT_SECTIONS = [
   "security_events",
   "recovery_codes",
   "email_changes",
+  "profile_apps",
   "oidc_consents",
   "oidc_clients_owned",
   "connections",
@@ -402,6 +404,45 @@ export async function* exportLines(opts: {
   for await (const row of keyset(async (cursor) =>
     db
       .select({
+        _cursor: profileApps.id,
+        profileId: profileApps.profileId,
+        app: profileApps.app,
+        clientName: oauthClients.name,
+        scope: profileApps.scope,
+        enabledAt: profileApps.enabledAt,
+        disabledAt: profileApps.disabledAt,
+      })
+      .from(profileApps)
+      .innerJoin(users, eq(users.id, profileApps.profileId))
+      .leftJoin(
+        oauthClients,
+        or(
+          eq(oauthClients.app, profileApps.app),
+          and(isNull(oauthClients.app), eq(oauthClients.clientId, profileApps.app)),
+        ),
+      )
+      .where(and(eq(users.accountId, accountId), gt(profileApps.id, cursor)))
+      .orderBy(asc(profileApps.id))
+      .limit(PAGE_SIZE),
+  )) {
+    const { _cursor, ...record } = row;
+    void _cursor;
+    yield jsonLine({ section: "profile_apps", record });
+  }
+
+  const replacedBy = db
+    .select({ id: profileApps.id })
+    .from(profileApps)
+    .innerJoin(users, eq(users.id, profileApps.profileId))
+    .where(
+      and(
+        eq(users.accountId, accountId),
+        eq(profileApps.app, sql`coalesce(${oauthClients.app}, ${oauthConsents.clientId})`),
+      ),
+    );
+  for await (const row of keyset(async (cursor) =>
+    db
+      .select({
         _cursor: oauthConsents.id,
         clientId: oauthConsents.clientId,
         clientName: oauthClients.name,
@@ -412,7 +453,13 @@ export async function* exportLines(opts: {
       })
       .from(oauthConsents)
       .leftJoin(oauthClients, eq(oauthClients.clientId, oauthConsents.clientId))
-      .where(and(eq(oauthConsents.accountId, accountId), gt(oauthConsents.id, cursor)))
+      .where(
+        and(
+          eq(oauthConsents.accountId, accountId),
+          gt(oauthConsents.id, cursor),
+          notExists(replacedBy),
+        ),
+      )
       .orderBy(asc(oauthConsents.id))
       .limit(PAGE_SIZE),
   )) {

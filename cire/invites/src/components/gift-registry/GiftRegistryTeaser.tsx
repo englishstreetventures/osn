@@ -43,7 +43,7 @@ export function GiftRegistryTeaser(props: GiftRegistryTeaserProps) {
   return (
     <section
       data-gift-teaser
-      class="border-border border-t px-6 py-16 md:px-8 md:py-20"
+      class="border-border border-t px-6 py-16 max-[20rem]:px-4 md:px-8 md:py-20"
       style={{
         ...props.themeVars,
         "background-color": "var(--invite-section-bg)",
@@ -51,7 +51,7 @@ export function GiftRegistryTeaser(props: GiftRegistryTeaserProps) {
     >
       <div class="md:max-w-ui-xl max-w-column-lg mx-auto text-center">
         <Eyebrow class="mb-3">{eyebrow()}</Eyebrow>
-        <h2 class="font-display text-text leading-ui-none mb-5 text-[calc(clamp(2rem,5vw,3rem)*var(--invite-heading-scale,1))] [font-weight:var(--invite-heading-weight,300)] break-words [font-style:var(--invite-heading-style,normal)]">
+        <h2 class="font-display text-text leading-ui-none invite-heading-[clamp(2rem,5vw,3rem)] mb-5 break-words">
           {heading()}
         </h2>
 
@@ -75,7 +75,7 @@ export function GiftRegistryTeaser(props: GiftRegistryTeaserProps) {
                   <img
                     src={variantSrc(imageBase(name), "thumb")}
                     srcset={buildSrcSet(imageBase(name), ["thumb", "card"])}
-                    sizes="(min-width: 768px) 8rem, 30vw"
+                    sizes="(min-width: 48rem) 8rem, 30vw"
                     alt=""
                     loading="lazy"
                     decoding="async"

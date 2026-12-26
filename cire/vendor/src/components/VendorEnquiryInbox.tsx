@@ -90,8 +90,8 @@ export default function VendorEnquiryInbox(props: VendorEnquiryInboxProps) {
                   onClick={() => props.onOpen(item)}
                   class={ROW_CLASS}
                 >
-                  <div class="flex items-center justify-between gap-3">
-                    <span class="font-body text-text min-w-0 truncate font-medium">
+                  <div class="flex items-center justify-between gap-3 max-[20rem]:flex-wrap">
+                    <span class="font-body text-text min-w-0 truncate font-medium max-[20rem]:wrap-anywhere max-[20rem]:whitespace-normal">
                       {item.weddingName}
                     </span>
                     <Chip tone={statusTone(item.status)}>{item.status}</Chip>

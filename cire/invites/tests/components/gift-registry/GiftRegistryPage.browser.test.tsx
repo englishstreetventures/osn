@@ -7,6 +7,7 @@ import "../../../src/styles/page.css";
 import { GiftRegistryPage } from "../../../src/components/gift-registry/GiftRegistryPage";
 import type { GiftRegistry } from "../../../src/lib/gift-registry-read";
 import { Z_LAYER } from "../../../src/lib/z-index";
+import { setBrowserText } from "../../test-support/browser-text";
 
 const API = "https://api.test";
 const SLUG = "anita-and-ben";
@@ -37,8 +38,9 @@ const LIST: GiftRegistry = {
   ],
 };
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  await setBrowserText(16);
   resetToasts();
   document.cookie = "cire_claimed=; Path=/; Max-Age=0";
   vi.unstubAllGlobals();
@@ -110,4 +112,39 @@ describe("GiftRegistryPage — the closed-fund toast", () => {
     ).toBeLessThanOrEqual(3 * lineHeight + 1);
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
   });
+});
+
+describe("GiftRegistryPage — the money panel on a phone, at the reader's text size", () => {
+  it.each([
+    { width: 390, text: 16 },
+    { width: 390, text: 32 },
+    { width: 320, text: 32 },
+  ])(
+    "holds every fund, amount and field inside it, at $width px wide and $text px text",
+    async ({ width, text }) => {
+      await page.viewport(width, 800);
+      await setBrowserText(text);
+      document.cookie = "cire_claimed=1; Path=/";
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL) =>
+          json(String(input).endsWith("/registry/mine") ? { claims: [] } : LIST),
+        ),
+      );
+      const { container } = render(() => (
+        <GiftRegistryPage apiUrl={API} slug={SLUG} inviteHref={`/${SLUG}`} />
+      ));
+      await screen.findByRole("radio", { name: /Honeymoon in Kyoto/ });
+      const panel = container.querySelector("[data-gift-money]")!;
+      const edge = panel.getBoundingClientRect().right;
+      expect(edge).toBeLessThanOrEqual(width);
+      const parts = [...panel.querySelectorAll("label, input:not(.sr-only), textarea, button")];
+      expect(parts.length).toBeGreaterThan(5);
+      expect(
+        parts
+          .filter((part) => part.getBoundingClientRect().right > edge)
+          .map((part) => part.textContent),
+      ).toEqual([]);
+    },
+  );
 });

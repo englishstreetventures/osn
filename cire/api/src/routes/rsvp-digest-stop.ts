@@ -1,5 +1,6 @@
 import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 import { Elysia } from "elysia";
 
@@ -129,7 +130,7 @@ export const createRsvpDigestStopRoutes = (
             {
               v: 1,
               kind: "rsvp_digest_stopped",
-              at: Date.now(),
+              at: Temporal.Now.instant().epochMilliseconds,
               weddingId: target.weddingId,
               profileId: target.osnProfileId,
             },

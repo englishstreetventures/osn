@@ -68,7 +68,6 @@ import { beforeStatement, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
 import { fullWeddingStatements } from "../test-helpers/full-wedding";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -76,14 +75,15 @@ const S = 1_000;
 const MIN = 60 * S;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
-const SINCE_MS = Date.parse("2026-12-01T00:00:00.000Z");
+const SINCE_MS = Temporal.Instant.from("2026-12-01T00:00:00.000Z").epochMilliseconds;
 const UNTIL_MS = SINCE_MS + 6 * HOUR;
 const NOW_MS = UNTIL_MS + HOUR;
 const RUN = NOW_MS;
-const SEEDED = new Date(SINCE_MS - 90 * DAY);
+const SEEDED = Temporal.Instant.fromEpochMilliseconds(SINCE_MS - 90 * DAY);
 const RESTORE_WINDOW_MS = 7 * DAY;
 const at = (minutes: number): number => SINCE_MS + minutes * MIN + 789;
-const seconds = (ms: number): Date => new Date(Math.floor(ms / S) * S);
+const seconds = (ms: number): Temporal.Instant =>
+  Temporal.Instant.fromEpochMilliseconds(Math.floor(ms / S) * S);
 
 const ACCOUNT = "acc_erased";
 const P = "usr_erased";
@@ -101,7 +101,12 @@ const makeDb = (): TestDb => createDb(":memory:");
 const run = <A, E>(db: TestDb, effect: Effect.Effect<A, E, DbService>) =>
   Effect.runPromise(effect.pipe(Effect.provideService(DbService, db)));
 
-function wedding(db: TestDb, id: string, deletedAt: Date | null = null, deletedBy?: string) {
+function wedding(
+  db: TestDb,
+  id: string,
+  deletedAt: Temporal.Instant | null = null,
+  deletedBy?: string,
+) {
   insertWedding(db, {
     id,
     slug: `slug-${id}`,
@@ -120,7 +125,7 @@ function seat(db: TestDb, weddingId: string, profile: string, role: Role, daysAg
       osnProfileId: profile,
       addedByOsnProfileId: profile,
       role,
-      createdAt: new Date(SINCE_MS - daysAgo * DAY),
+      createdAt: Temporal.Instant.fromEpochMilliseconds(SINCE_MS - daysAgo * DAY),
     })
     .run();
 }
@@ -133,7 +138,7 @@ function signedIn(db: TestDb, profile: string) {
       osnProfileId: profile,
       osnSub: "sub",
       expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW_MS + DAY),
-      createdAt: instantOf(SEEDED),
+      createdAt: SEEDED,
     })
     .run();
 }
@@ -265,11 +270,13 @@ function sessionsTheRecordsLeave(db: TestDb): () => string[] {
   const client = db.$client;
   const query = client.query.bind(client);
   let signOuts = 0;
+  let putBack = false;
   let left: string[] = [];
   Object.defineProperty(client, "query", {
     configurable: true,
     value: (text: string) => {
-      if (/^delete from "sessions"$/.test(text) && signOuts === 1 && held.length > 0) {
+      if (signOuts === 1 && !putBack && held.length > 0 && text !== 'delete from "sessions"') {
+        putBack = true;
         db.insert(organiserSessions).values(held).onConflictDoNothing().run();
       }
       if (text.startsWith('delete from "organiser_sessions" where substr(')) {
@@ -384,7 +391,12 @@ async function liveErase(db: TestDb, kind: ErasureKind, atMs: number): Promise<D
   const { result } = await run(
     db,
     accountErasureService.eraseWithOutcomes(
-      { accountId: ACCOUNT, profileIds: PROFILES, scope: SCOPE[kind], now: new Date(atMs) },
+      {
+        accountId: ACCOUNT,
+        profileIds: PROFILES,
+        scope: SCOPE[kind],
+        now: Temporal.Instant.fromEpochMilliseconds(atMs),
+      },
       progress,
     ),
   );
@@ -398,7 +410,7 @@ async function liveDelete(db: TestDb, weddingId: string, profileId: string, atMs
       weddingId,
       osnProfileId: profileId,
       confirmSlug: `slug-${weddingId}`,
-      now: new Date(atMs),
+      now: Temporal.Instant.fromEpochMilliseconds(atMs),
     }),
   );
   return deleted(weddingId, profileId, atMs);
@@ -407,7 +419,11 @@ async function liveDelete(db: TestDb, weddingId: string, profileId: string, atMs
 async function liveRestore(db: TestDb, weddingId: string, profileId: string, atMs: number) {
   await run(
     db,
-    weddingLifecycleService.restore({ weddingId, osnProfileId: profileId, now: new Date(atMs) }),
+    weddingLifecycleService.restore({
+      weddingId,
+      osnProfileId: profileId,
+      now: Temporal.Instant.fromEpochMilliseconds(atMs),
+    }),
   );
   return restored(weddingId, profileId, atMs);
 }
@@ -628,16 +644,14 @@ describe("each kind replays its live call on the rows restored to before it", ()
 
     expect(tally(result!.counts)).toEqual({ wedding_deleted: { applied: 1 } });
     expect(rowsOf(db)).toEqual(signedOut(rowsOf(live)));
-    expect(weddingRow(db, "w_del")).toMatchObject({
-      deletedAt: seconds(at(30)),
-      deletedByOsnProfileId: P,
-    });
+    expect(weddingRow(db, "w_del")).toMatchObject({ deletedByOsnProfileId: P });
+    expect(weddingRow(db, "w_del")?.deletedAt).toEqual(seconds(at(30)));
     expect(bystanderRows(db)).toEqual(signedOut(bystander));
   });
 
   it("wedding_restored restores the wedding inside its window as at the record's time, and ends its hold", async () => {
     const seed = (db: TestDb) => {
-      wedding(db, "w_res", new Date(SINCE_MS - DAY), P);
+      wedding(db, "w_res", Temporal.Instant.fromEpochMilliseconds(SINCE_MS - DAY), P);
       seat(db, "w_res", P, "owner");
       seedBystander(db);
     };
@@ -656,6 +670,27 @@ describe("each kind replays its live call on the rows restored to before it", ()
     expect(result!.held).toBe(0);
     expect(await readList(bucket, HOLDS_LIST_KEY)).toEqual([]);
   });
+
+  it.each([
+    ["wedding_deleted", deleted, false],
+    ["wedding_deleted", deleted, true],
+    ["wedding_restored", restored, false],
+    ["wedding_restored", restored, true],
+  ] as const)(
+    "%s goes to the operator when the stored deletion time names no moment",
+    async (kind, record, dryRun) => {
+      const db = makeDb();
+      wedding(db, "w_bad", seconds(SINCE_MS - DAY), P);
+      seat(db, "w_bad", P, "owner");
+      db.run(sql`UPDATE weddings SET deleted_at = 'not a time' WHERE id = 'w_bad'`);
+      const { bucket } = await bucketWith([record("w_bad", P, at(30))]);
+      const result = await replay(db, bucket, { dryRun });
+      expect(tally(result.counts)).toEqual({ [kind]: { needs_operator: 1 } });
+      expect(
+        db.all(sql`SELECT deleted_at AS at, deleted_by_osn_profile_id AS actor FROM weddings`),
+      ).toEqual([{ at: "not a time", actor: P }]);
+    },
+  );
 
   const unsubscribed = async (db: TestDb, weddingId: string, guestId: string, address: string) =>
     db
@@ -713,7 +748,7 @@ describe("each kind replays its live call on the rows restored to before it", ()
         .from(emailSuppressions)
         .where(eq(emailSuppressions.reason, "guest_removed_own"))
         .all(),
-    ).toEqual([{ at: instantOf(seconds(at(30))) }]);
+    ).toEqual([{ at: seconds(at(30)) }]);
     expect(bystanderRows(db)).toEqual(signedOut(bystander));
 
     const other = makeDb();
@@ -753,7 +788,7 @@ describe("each kind replays its live call on the rows restored to before it", ()
           email: address,
           emailHash: await hashGuestEmail(`w_${guestId}`, address),
           emailSource: source,
-          emailConsentAt: new Date(consentAt),
+          emailConsentAt: Temporal.Instant.fromEpochMilliseconds(consentAt),
         })
         .where(eq(guests.id, guestId))
         .run();
@@ -828,7 +863,10 @@ describe("each kind replays its live call on the rows restored to before it", ()
       db.update(guests).set(fields).where(eq(guests.id, guestId)).run();
     stamp("gst_edge", { emailConsentAt: seconds(at(10)) });
     stamp("gst_unstamped", { emailConsentAt: null });
-    stamp("gst_unsourced", { emailSource: null, emailConsentAt: new Date(UNTIL_MS + MIN) });
+    stamp("gst_unsourced", {
+      emailSource: null,
+      emailConsentAt: Temporal.Instant.fromEpochMilliseconds(UNTIL_MS + MIN),
+    });
     const { bucket } = await bucketWith([
       emailRemoved("w_edge", "gst_edge", at(10)),
       emailRemoved("w_unstamped", "gst_unstamped", at(20)),
@@ -882,7 +920,7 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
   const W2 = "w_unsub_other";
   const ADA = "ada@example.test";
   const ACCT = "acct@example.test";
-  const LATER = new Date(UNTIL_MS + MIN);
+  const LATER = Temporal.Instant.fromEpochMilliseconds(UNTIL_MS + MIN);
 
   const hashIn = (weddingId: string, address: string) => hashGuestEmail(weddingId, address);
 
@@ -898,7 +936,7 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
     address: string | null,
     { source = "organiser_attested", consentAt = SEEDED } = {} as {
       source?: "guest" | "organiser_attested";
-      consentAt?: Date;
+      consentAt?: Temporal.Instant;
     },
   ) => {
     db.insert(families)
@@ -947,8 +985,8 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
         accountEmail,
         emailNoticeVersion: accountEmail === null ? null : "account-email-2026-12-15",
         mailStoppedAt: null,
-        linkedAt: instantOf(madeAt),
-        updatedAt: instantOf(madeAt),
+        linkedAt: madeAt,
+        updatedAt: madeAt,
       })
       .run();
 
@@ -1006,7 +1044,7 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
           guestId: "gst_a",
           emailHash: await hashIn(W, ADA),
           osnAccountId: null,
-          sentAt: instantOf(SEEDED),
+          sentAt: SEEDED,
         },
         Temporal.Instant.fromEpochMilliseconds(at(30)),
       ),
@@ -1021,7 +1059,7 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
     const ids = { email_suppressions: ["id"] };
     expect(rowsOf(db, ids)).toEqual(rowsOf(live, ids));
     expect(linksOf(db)).toEqual([
-      { id: "gal_gst_c", accountEmail: null, mailStoppedAt: instantOf(seconds(at(30))) },
+      { id: "gal_gst_c", accountEmail: null, mailStoppedAt: seconds(at(30)) },
     ]);
     expect(addressOf(db, "gst_other")).toBe(ADA);
     expect(await operatorEntries(bucket)).toEqual([]);
@@ -1033,13 +1071,13 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
     await addSeat(db, W, "gst_a", ADA);
     link(db, W, "gst_a", "acc_x", ACCT);
     await addSeat(db, W, "gst_b", "bo@example.test");
-    link(db, W, "gst_b", "acc_x", ACCT, new Date(UNTIL_MS));
+    link(db, W, "gst_b", "acc_x", ACCT, Temporal.Instant.fromEpochMilliseconds(UNTIL_MS));
     const { bucket } = await bucketWith([
       unsubscribeRecord(W, await hashIn(W, ACCT), "acc_x", at(30)),
     ]);
 
     expect(tallyAll(await replayAll(db, bucket))).toEqual({ guest_unsubscribed: { applied: 1 } });
-    const t = instantOf(seconds(at(30)));
+    const t = seconds(at(30));
     expect(stops(db, W)).toEqual(
       sorted([
         {
@@ -1074,7 +1112,10 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
   it("P3 an address its guest gave after the unsubscribe stays, and the mailbox is still stopped; one the hosts gave since is cleared", async () => {
     const db = makeDb();
     weddingOf(db, W);
-    await addSeat(db, W, "gst_a", ADA, { source: "guest", consentAt: new Date(UNTIL_MS) });
+    await addSeat(db, W, "gst_a", ADA, {
+      source: "guest",
+      consentAt: Temporal.Instant.fromEpochMilliseconds(UNTIL_MS),
+    });
     weddingOf(db, W2);
     await addSeat(db, W2, "gst_b", ADA, { consentAt: LATER });
     const { bucket } = await bucketWith([
@@ -1089,7 +1130,7 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
         hash: mailboxKey(await hashIn(W, ADA)),
         guestId: null,
         reason: "unsubscribed",
-        at: instantOf(seconds(at(10))),
+        at: seconds(at(10)),
       },
     ]);
     expect(addressOf(db, "gst_b")).toBeNull();
@@ -1098,21 +1139,23 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
         hash: mailboxKey(await hashIn(W2, ADA)),
         guestId: "gst_b",
         reason: "unsubscribed",
-        at: instantOf(seconds(at(20))),
+        at: seconds(at(20)),
       },
     ]);
   });
 
   it("P3b an unsubscribe in the minute before the restore point takes what was there then, and leaves an address its guest gave and a link made between it and the restore point", async () => {
-    const before = new Date(SINCE_MS - 40 * S);
-    const between = new Date(SINCE_MS - 10 * S);
+    const before = Temporal.Instant.fromEpochMilliseconds(SINCE_MS - 40 * S);
+    const between = Temporal.Instant.fromEpochMilliseconds(SINCE_MS - 10 * S);
     const db = makeDb();
     weddingOf(db, W);
     await addSeat(db, W, "gst_gave_before", ADA, { source: "guest", consentAt: before });
     await addSeat(db, W, "gst_gave_between", ADA, { source: "guest", consentAt: between });
     await addSeat(db, W, "gst_gave_next_second", ADA, {
       source: "guest",
-      consentAt: new Date(seconds(SINCE_MS - 30 * S).getTime() + S),
+      consentAt: Temporal.Instant.fromEpochMilliseconds(
+        seconds(SINCE_MS - 30 * S).epochMilliseconds + S,
+      ),
     });
     await addSeat(db, W, "gst_linked_before", null);
     await addSeat(db, W, "gst_linked_between", null);
@@ -1128,7 +1171,7 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
     expect(addressOf(db, "gst_gave_between")).toBe(ADA);
     expect(addressOf(db, "gst_gave_next_second")).toBe(ADA);
     expect(linksOf(db).map(({ id, mailStoppedAt }) => ({ id, mailStoppedAt }))).toEqual([
-      { id: "gal_gst_linked_before", mailStoppedAt: instantOf(seconds(SINCE_MS - 25 * S)) },
+      { id: "gal_gst_linked_before", mailStoppedAt: seconds(SINCE_MS - 25 * S) },
       { id: "gal_gst_linked_between", mailStoppedAt: null },
     ]);
     expect(stops(db, W).map((stop) => stop.hash)).toContain(mailboxKey(await hashIn(W, ADA)));
@@ -1139,14 +1182,19 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
     weddingOf(db, W);
     await addSeat(db, W, "gst_a", ADA);
     link(db, W, "gst_a", "acc_x", ACCT);
-    const EARLIER = new Date(SINCE_MS - DAY);
-    const row = (id: string, emailHash: string, guestId: string | null, createdAt: Date) => ({
+    const EARLIER = Temporal.Instant.fromEpochMilliseconds(SINCE_MS - DAY);
+    const row = (
+      id: string,
+      emailHash: string,
+      guestId: string | null,
+      createdAt: Temporal.Instant,
+    ) => ({
       id,
       weddingId: W,
       emailHash,
       guestId,
       reason: "account_stopped" as const,
-      createdAt: instantOf(createdAt),
+      createdAt: createdAt,
     });
     db.insert(emailSuppressions)
       .values([
@@ -1168,13 +1216,13 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
         .all()
         .toSorted((a, b) => a.id.localeCompare(b.id)),
     ).toEqual([
-      { id: "sup_link", at: instantOf(LATER) },
-      { id: "sup_mailbox", at: instantOf(LATER) },
-      { id: "sup_no_seat", at: instantOf(EARLIER) },
-      { id: "sup_seat", at: instantOf(LATER) },
+      { id: "sup_link", at: LATER },
+      { id: "sup_mailbox", at: LATER },
+      { id: "sup_no_seat", at: EARLIER },
+      { id: "sup_seat", at: LATER },
     ]);
     expect(linksOf(db)).toEqual([
-      { id: "gal_gst_a", accountEmail: null, mailStoppedAt: instantOf(seconds(at(30))) },
+      { id: "gal_gst_a", accountEmail: null, mailStoppedAt: seconds(at(30)) },
     ]);
   });
 
@@ -1216,7 +1264,7 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
       guestId,
       emailHash: await hashIn(W, address),
       osnAccountId,
-      sentAt: instantOf(SEEDED),
+      sentAt: SEEDED,
     });
     await run(
       db,
@@ -1267,13 +1315,12 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
         hash: mailboxKey(hash),
         guestId: "gst_a",
         reason: "unsubscribed",
-        at: instantOf(seconds(at(30))),
+        at: seconds(at(30)),
       },
     ]);
-    expect(db.select().from(guests).where(eq(guests.id, "gst_a")).get()).toMatchObject({
-      email: null,
-      updatedAt: seconds(at(30)),
-    });
+    const guest = db.select().from(guests).where(eq(guests.id, "gst_a")).get();
+    expect(guest?.email).toBeNull();
+    expect(guest?.updatedAt).toEqual(seconds(at(30)));
   });
 
   it("P6b applies one mailbox's records from two accounts apart, each stopping its own account's links", async () => {
@@ -1349,8 +1396,8 @@ describe("the sign-out after a restore", () => {
         accountEmail: ADA,
         emailNoticeVersion: "account-email-2026-12-15",
         mailStoppedAt: null,
-        linkedAt: instantOf(SEEDED),
-        updatedAt: instantOf(SEEDED),
+        linkedAt: SEEDED,
+        updatedAt: SEEDED,
       })
       .run();
   };
@@ -1441,7 +1488,7 @@ describe("the sign-out after a restore", () => {
         .from(guestAccountLinks)
         .where(eq(guestAccountLinks.id, "gal_spelt"))
         .get(),
-    ).toEqual({ at: instantOf(seconds(at(30))) });
+    ).toEqual({ at: seconds(at(30)) });
   });
 
   it("S3 a dry run's first call counts the sessions and addresses and writes nothing", async () => {
@@ -1544,8 +1591,8 @@ describe("the records of one account", () => {
           weddingId: "w",
           stripeAccountId: "acct_w",
           stripeConnectedByOsnProfileId: connector,
-          createdAt: instantOf(SEEDED),
-          updatedAt: instantOf(SEEDED),
+          createdAt: SEEDED,
+          updatedAt: SEEDED,
         })
         .run();
     };
@@ -1585,8 +1632,8 @@ describe("the records of one account", () => {
         weddingId: "w_c",
         stripeAccountId: "acct_c",
         stripeConnectedByOsnProfileId: P,
-        createdAt: instantOf(SEEDED),
-        updatedAt: instantOf(SEEDED),
+        createdAt: SEEDED,
+        updatedAt: SEEDED,
       })
       .run();
     seedBystander(db);
@@ -1629,7 +1676,7 @@ describe("the records of one account", () => {
           osnProfileId: profile,
           addedByOsnProfileId: Q,
           role: "owner",
-          createdAt: new Date(atMs),
+          createdAt: Temporal.Instant.fromEpochMilliseconds(atMs),
         })
         .run();
     const db = makeDb();
@@ -1720,7 +1767,7 @@ describe("the records of one account", () => {
     const since = UNTIL_MS + 30 * DAY;
     const db = makeDb();
     seedNamed(db, "w_restored", Q, P, ACCOUNT);
-    seedNamed(db, "w_since", P, P, ACCOUNT, new Date(since));
+    seedNamed(db, "w_since", P, P, ACCOUNT, Temporal.Instant.fromEpochMilliseconds(since));
     db.run(
       sql.raw(
         `UPDATE weddings SET deleted_at = ${Math.floor(since / S)}, deleted_by_osn_profile_id = '${P}' WHERE id = 'w_since'`,
@@ -1965,7 +2012,7 @@ describe("the records of one account", () => {
   it("a finished record clears every deleter naming the account; otherwise one a seat keeps goes to the operator", async () => {
     const seed = () => {
       const db = makeDb();
-      wedding(db, "w_d", new Date(SINCE_MS - 20 * DAY), P);
+      wedding(db, "w_d", Temporal.Instant.fromEpochMilliseconds(SINCE_MS - 20 * DAY), P);
       wedding(db, "w_x");
       seat(db, "w_x", Q, "owner");
       seat(db, "w_x", P2, "editor");
@@ -2016,9 +2063,9 @@ describe("the records of one account", () => {
     "a deleter naming the account, once an unfinished removal's clean-up ran, on a wedding %s",
     async (_name, madeAt, reasons) => {
       const db = makeDb();
-      wedding(db, "w_d", new Date(at(30)), P);
+      wedding(db, "w_d", Temporal.Instant.fromEpochMilliseconds(at(30)), P);
       db.update(weddings)
-        .set({ createdAt: new Date(at(madeAt)) })
+        .set({ createdAt: Temporal.Instant.fromEpochMilliseconds(at(madeAt)) })
         .where(eq(weddings.id, "w_d"))
         .run();
       wedding(db, "w_x");
@@ -2041,7 +2088,7 @@ describe("the records of one account", () => {
     seat(db, "w", Q, "owner");
     seat(db, "w", P, "editor");
     db.update(weddingHosts)
-      .set({ createdAt: new Date(at(60)) })
+      .set({ createdAt: Temporal.Instant.fromEpochMilliseconds(at(60)) })
       .where(eq(weddingHosts.osnProfileId, P))
       .run();
     const removedSeats = [{ weddingId: "w", profileId: P }];
@@ -2108,7 +2155,7 @@ describe("the records of one account", () => {
       statements.filter((s) => s.sql.startsWith('update "weddings" set "deleted_at"')),
     ).toHaveLength(REPLAY_ERASURE_COST.deleteWeddings);
     for (const [i, id] of ids.entries()) {
-      expect(weddingRow(db, id)).toMatchObject({ deletedAt: seconds(at(10 + i)) });
+      expect(weddingRow(db, id)?.deletedAt).toEqual(seconds(at(10 + i)));
     }
     expect(await operatorEntries(bucket)).toEqual([]);
     expect(bystanderRows(db)).toEqual(signedOut(bystander));
@@ -2219,7 +2266,7 @@ describe("the records of one account", () => {
 });
 
 describe("a wedding's delete and restore", () => {
-  const seedOwned = (db: TestDb, deletedAt: Date | null = null) => {
+  const seedOwned = (db: TestDb, deletedAt: Temporal.Instant | null = null) => {
     wedding(db, "w", deletedAt, deletedAt === null ? undefined : P);
     seat(db, "w", P, "owner");
     seat(db, "w", Q, "owner");
@@ -2290,10 +2337,8 @@ describe("a wedding's delete and restore", () => {
     ]);
     const [result] = await replayAll(db, bucket);
 
-    expect(weddingRow(db, "w")).toMatchObject({
-      deletedAt: seconds(at(30)),
-      deletedByOsnProfileId: Q,
-    });
+    expect(weddingRow(db, "w")).toMatchObject({ deletedByOsnProfileId: Q });
+    expect(weddingRow(db, "w")?.deletedAt).toEqual(seconds(at(30)));
     expect(holdsOf(db).map((h) => [h.weddingId, h.deletedAt, h.releasedAt])).toEqual([
       ["w", seconds(at(30)), null],
     ]);
@@ -2305,16 +2350,18 @@ describe("a wedding's delete and restore", () => {
   });
 
   it("wedding_deleted then a refused wedding_restored ends deleted, held and on the operator list", async () => {
-    const deletedAt = new Date(seconds(at(120)).getTime() - RESTORE_WINDOW_MS);
+    const deletedAt = Temporal.Instant.fromEpochMilliseconds(
+      seconds(at(120)).epochMilliseconds - RESTORE_WINDOW_MS,
+    );
     const db = makeDb();
     seedOwned(db, deletedAt);
     const bystander = bystanderRows(db);
     const { bucket, keys } = await bucketWith([deleted("w", Q, at(60)), restored("w", P, at(120))]);
     const [result] = await replayAll(db, bucket);
 
-    expect(weddingRow(db, "w")?.deletedAt).toEqual(seconds(deletedAt.getTime()));
+    expect(weddingRow(db, "w")?.deletedAt).toEqual(seconds(deletedAt.epochMilliseconds));
     expect(holdsOf(db).map((h) => [h.weddingId, h.deletedAt])).toEqual([
-      ["w", seconds(deletedAt.getTime())],
+      ["w", seconds(deletedAt.epochMilliseconds)],
     ]);
     expect(tally(result!.counts)).toEqual({
       wedding_deleted: { unchanged: 1 },
@@ -2374,7 +2421,7 @@ describe("a wedding's delete and restore", () => {
     const db = makeDb();
     seedOwned(db);
     const bystander = bystanderRows(db);
-    const elsewhere = new Date(SINCE_MS + 5 * HOUR);
+    const elsewhere = Temporal.Instant.fromEpochMilliseconds(SINCE_MS + 5 * HOUR);
     beforeStatement(db, /^update "weddings"/, () => {
       db.update(weddings).set({ deletedAt: elsewhere }).where(eq(weddings.id, "w")).run();
     });
@@ -2391,9 +2438,9 @@ describe("a wedding's delete and restore", () => {
 
   it("a restore whose wedding is deleted again between the replay's read and its write goes to the operator as raced, and the hold follows the later delete", async () => {
     const db = makeDb();
-    seedOwned(db, new Date(SINCE_MS - DAY));
+    seedOwned(db, Temporal.Instant.fromEpochMilliseconds(SINCE_MS - DAY));
     const bystander = bystanderRows(db);
-    const later = new Date(SINCE_MS + 5 * HOUR);
+    const later = Temporal.Instant.fromEpochMilliseconds(SINCE_MS + 5 * HOUR);
     beforeStatement(db, /^update "weddings"/, () => {
       db.update(weddings)
         .set({ deletedAt: later, deletedByOsnProfileId: Q })
@@ -2407,7 +2454,8 @@ describe("a wedding's delete and restore", () => {
     expect(await operatorEntries(bucket)).toEqual([
       { reason: "raced", subject: "w", key: keys[0], kind: "wedding_restored" },
     ]);
-    expect(weddingRow(db, "w")).toMatchObject({ deletedAt: later, deletedByOsnProfileId: Q });
+    expect(weddingRow(db, "w")).toMatchObject({ deletedByOsnProfileId: Q });
+    expect(weddingRow(db, "w")?.deletedAt).toEqual(later);
     expect(holdsOf(db)).toEqual([
       { weddingId: "w", deletedAt: later, releasedAt: null, key: expect.any(String) },
     ]);
@@ -2431,10 +2479,8 @@ describe("a wedding's delete and restore", () => {
 
     expect(tally(result!.counts)).toEqual(neither);
     expect(rowsOf(db)).toEqual(signedOut(rows));
-    expect(weddingRow(db, "w")).toMatchObject({
-      deletedAt: seconds(liveDeleteAt),
-      deletedByOsnProfileId: Q,
-    });
+    expect(weddingRow(db, "w")).toMatchObject({ deletedByOsnProfileId: Q });
+    expect(weddingRow(db, "w")?.deletedAt).toEqual(seconds(liveDeleteAt));
     expect(holdsOf(db).map((h) => [h.weddingId, h.deletedAt, h.releasedAt])).toEqual([
       ["w", seconds(liveDeleteAt), null],
     ]);
@@ -2972,7 +3018,7 @@ describe("a run", () => {
       {
         records: [erasure("account_erased", at(10), outcome({ finished: true }))],
         seed: (db: TestDb) => {
-          wedding(db, "w_by", new Date(SINCE_MS - DAY), P);
+          wedding(db, "w_by", Temporal.Instant.fromEpochMilliseconds(SINCE_MS - DAY), P);
           seat(db, "w_by", Q, "owner");
         },
       },
@@ -3017,7 +3063,7 @@ describe("a run", () => {
       {
         records: [erasure("organiser_data_removed", at(10), outcome({ cleanUp: "done" }))],
         seed: (db: TestDb) => {
-          wedding(db, "w_by", new Date(SINCE_MS - DAY), P);
+          wedding(db, "w_by", Temporal.Instant.fromEpochMilliseconds(SINCE_MS - DAY), P);
           seat(db, "w_by", Q, "owner");
           db.insert(weddingHosts)
             .values({
@@ -3048,7 +3094,7 @@ describe("a run", () => {
 
   it("a wedding already as its record left it sends its hold alone, and counts the hold it places", async () => {
     const db = makeDb();
-    wedding(db, "w_old", new Date(SINCE_MS - 8 * DAY), Q);
+    wedding(db, "w_old", Temporal.Instant.fromEpochMilliseconds(SINCE_MS - 8 * DAY), Q);
     seat(db, "w_old", Q, "owner");
     const { bucket } = await bucketWith([deleted("w_old", Q, at(40))]);
     const batches = batchesOf(db);
@@ -3245,9 +3291,9 @@ describe("a run", () => {
 
   it("an unreadable wedding_restored goes to the operator and holds nothing more", async () => {
     const db = makeDb();
-    wedding(db, "w_held", new Date(SINCE_MS - DAY), P);
+    wedding(db, "w_held", Temporal.Instant.fromEpochMilliseconds(SINCE_MS - DAY), P);
     seat(db, "w_held", P, "owner");
-    wedding(db, "w_old", new Date(SINCE_MS - 8 * DAY), P);
+    wedding(db, "w_old", Temporal.Instant.fromEpochMilliseconds(SINCE_MS - 8 * DAY), P);
     seat(db, "w_old", P, "owner");
     const { bucket } = await bucketWith([]);
     const key = `records/${String(at(30)).padStart(13, "0")}-wedding_restored-${"ab".repeat(16)}.json`;
@@ -3264,11 +3310,11 @@ describe("a run", () => {
 
 describe("the stop and the holds", () => {
   const seedDeleted = (db: TestDb) => {
-    wedding(db, "w_held", new Date(SINCE_MS - DAY), P);
+    wedding(db, "w_held", Temporal.Instant.fromEpochMilliseconds(SINCE_MS - DAY), P);
     seat(db, "w_held", P, "owner");
-    wedding(db, "w_old", new Date(SINCE_MS - 8 * DAY), P);
+    wedding(db, "w_old", Temporal.Instant.fromEpochMilliseconds(SINCE_MS - 8 * DAY), P);
     seat(db, "w_old", P, "owner");
-    wedding(db, "w_ownerless", new Date(SINCE_MS - DAY), P);
+    wedding(db, "w_ownerless", Temporal.Instant.fromEpochMilliseconds(SINCE_MS - DAY), P);
     seat(db, "w_ownerless", P, "editor");
   };
 
@@ -3335,7 +3381,7 @@ describe("the stop and the holds", () => {
       held: 1,
     });
     db.update(weddings)
-      .set({ deletedAt: new Date(SINCE_MS - HOUR) })
+      .set({ deletedAt: Temporal.Instant.fromEpochMilliseconds(SINCE_MS - HOUR) })
       .where(eq(weddings.id, "w_old"))
       .run();
     const second = await replay(db, bucket, { budget, cursor: first.cursor });
@@ -3535,7 +3581,7 @@ describe("what leaves the process", () => {
     const cases = [
       {
         step: "wedding",
-        pattern: /^select "deleted_at" from "weddings"/,
+        pattern: /^select "deleted_at".* from "weddings"/,
         records: [deleted("w_fail", P, at(10))],
       },
       {
@@ -3635,6 +3681,29 @@ describe("what leaves the process", () => {
     }
   });
 
+  it("a replaced code is replaced again for a household whose creation time names no moment", async () => {
+    const db = makeDb();
+    await seedGuest(db, "w_code", "gst_code", "code@example.test", "guest");
+    db.run(sql`UPDATE families SET created_at = 'not a time' WHERE id = 'fam_gst_code'`);
+    const codeOf = () =>
+      db.all<{ code: string }>(
+        sql`SELECT public_id AS code FROM families WHERE id = 'fam_gst_code'`,
+      )[0]!.code;
+    const before = codeOf();
+    const { bucket } = await bucketWith([
+      {
+        v: 1,
+        kind: "household_code_replaced",
+        at: at(10),
+        weddingId: "w_code",
+        familyId: "fam_gst_code",
+      },
+    ]);
+    const result = await replay(db, bucket);
+    expect(tally(result.counts)).toEqual({ household_code_replaced: { applied: 1 } });
+    expect(codeOf()).not.toBe(before);
+  });
+
   it("counts every record of a guest whose newest alone is read", async () => {
     const db = makeDb();
     await seedGuest(db, "w_count", "gst_count", "count@example.test", "organiser_attested");
@@ -3656,7 +3725,7 @@ describe("what leaves the process", () => {
     const db = makeDb();
     wedding(db, "w");
     seat(db, "w", P, "owner");
-    wedding(db, "w_held", new Date(SINCE_MS - DAY), P);
+    wedding(db, "w_held", Temporal.Instant.fromEpochMilliseconds(SINCE_MS - DAY), P);
     seat(db, "w_held", P, "owner");
     const { bucket } = await bucketWith([deleted("w", P, at(10))]);
     await bucket.put(

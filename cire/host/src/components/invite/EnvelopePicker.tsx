@@ -107,7 +107,7 @@ export default function EnvelopePicker(props: {
                     props.onSelect(choice.id);
                   }}
                   onKeyDown={(e) => onKeyDown(e, index())}
-                  class="flex min-w-32 flex-col items-start gap-1 text-left aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                  class="flex min-w-32 flex-col items-start gap-1 text-left aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-[20rem]:min-w-[min(100%,8rem)]"
                 >
                   <EnvelopeSketch sealed={choice.id !== null} />
                   <span class="font-body text-ui-sm">{choice.name}</span>

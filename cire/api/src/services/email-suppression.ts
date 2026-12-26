@@ -23,9 +23,6 @@ import { Effect } from "effect";
 
 import { bound, type Db, DbService, dbQuery, outerColumn } from "../db";
 
-// oxlint-disable-next-line house/no-date -- drizzle takes a Date
-const toDate = (at: Temporal.Instant): Date => new Date(at.epochMilliseconds);
-
 type Reason = typeof emailSuppressions.$inferSelect.reason;
 
 const REMOVED_OWN = "guest_removed_own" satisfies Reason;
@@ -494,7 +491,7 @@ interface Unsubscribe {
  * later choice. An address the hosts gave is taken whenever they gave it: no
  * column dates it.
  */
-export const restoredAddress = (keepFrom: Date): SQL =>
+export const restoredAddress = (keepFrom: Temporal.Instant): SQL =>
   or(
     isNull(guests.emailSource),
     ne(guests.emailSource, "guest"),
@@ -562,7 +559,7 @@ export function unsubscribeStatements(
   const held = and(
     inArray(mailboxKeyOf(guests.emailHash), jsonEachIn([...mailboxes])),
     ofWedding,
-    replay === undefined ? undefined : restoredAddress(toDate(replay.keepFrom)),
+    replay === undefined ? undefined : restoredAddress(replay.keepFrom),
   );
   const linksOfWedding = and(
     eq(guestAccountLinks.weddingId, weddingId),
@@ -660,7 +657,7 @@ export function unsubscribeStatements(
         noSeatRow(UNSUBSCRIBED, shownByAddress),
         db
           .update(guests)
-          .set({ ...NO_ADDRESS, updatedAt: toDate(now) })
+          .set({ ...NO_ADDRESS, updatedAt: now })
           .where(held),
         stop(keptSpelling),
       ],
@@ -773,12 +770,23 @@ export function confirmAddressStatement(
     );
 }
 
+/** Whether the seat `guestId` holds the address `emailHash` when the statement runs. */
+export const seatHolds = ({
+  guestId,
+  emailHash,
+}: {
+  readonly guestId: string;
+  readonly emailHash: string;
+}): SQL =>
+  sql`exists (select 1 from ${guests} where ${outerColumn(guests.id)} = ${guestId} and ${outerColumn(guests.emailHash)} = ${emailHash})`;
+
 /**
  * Undo the opt-outs of an address that `guestId` has just given again, in the
  * batch that stores it: the one that seat made, and one that binds the wedding
  * whose own guest has been deleted, since nobody else is left to undo it.
  * Another guest's opt-out stays theirs to undo, and an unsubscribe stays until
- * the mailbox confirms ({@link confirmAddressStatement}).
+ * the mailbox confirms ({@link confirmAddressStatement}). Nothing is undone
+ * unless the seat holds the address by then ({@link seatHolds}).
  */
 export function undoOptOutStatement(
   db: Db,
@@ -795,6 +803,7 @@ export function undoOptOutStatement(
           eq(emailSuppressions.guestId, row.guestId),
           and(isNull(emailSuppressions.guestId), not(isSeatOnly)),
         ),
+        seatHolds(row),
       ),
     );
 }

@@ -24,7 +24,6 @@ import { createDb, seedDb } from "../../src/db/setup";
 import { setExecutionCtx } from "../../src/lib/execution-ctx";
 import { hostCodeService } from "../../src/services/host-code";
 import { appRequest, eff } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { eventIdsOf, guestNamed } from "../test-helpers/plus-one";
 
@@ -298,7 +297,7 @@ describe("POST /api/claim event imageUrl", () => {
       .set({
         rsvpDeadline: "2999-09-01",
         rsvpDeadlineTimezone: "Australia/Sydney",
-        updatedAt: new Date(),
+        updatedAt: Temporal.Now.instant(),
       })
       .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
       .run();
@@ -316,7 +315,7 @@ describe("POST /api/claim event imageUrl", () => {
     });
 
     db.update(weddings)
-      .set({ rsvpDeadline: null, rsvpDeadlineTimezone: null, updatedAt: new Date() })
+      .set({ rsvpDeadline: null, rsvpDeadlineTimezone: null, updatedAt: Temporal.Now.instant() })
       .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
       .run();
   });
@@ -347,10 +346,10 @@ describe("POST /api/claim FAQ", () => {
   const setFaqSwitch = (faqVisible: boolean) =>
     db
       .insert(weddingInviteCustomisations)
-      .values({ weddingId: BOOTSTRAP_WEDDING_ID, faqVisible, updatedAt: new Date() })
+      .values({ weddingId: BOOTSTRAP_WEDDING_ID, faqVisible, updatedAt: Temporal.Now.instant() })
       .onConflictDoUpdate({
         target: weddingInviteCustomisations.weddingId,
-        set: { faqVisible, updatedAt: new Date() },
+        set: { faqVisible, updatedAt: Temporal.Now.instant() },
       })
       .run();
 
@@ -467,11 +466,11 @@ describe("GET /api/claim/session", () => {
       .values({
         weddingId: BOOTSTRAP_WEDDING_ID,
         footerMessage: "With love, always",
-        updatedAt: new Date(),
+        updatedAt: Temporal.Now.instant(),
       })
       .onConflictDoUpdate({
         target: weddingInviteCustomisations.weddingId,
-        set: { footerMessage: "With love, always", updatedAt: new Date() },
+        set: { footerMessage: "With love, always", updatedAt: Temporal.Now.instant() },
       })
       .run();
     db.insert(weddingFaqs)
@@ -533,7 +532,7 @@ describe("GET /api/claim/session", () => {
     expect((await getSession(cookie)).status).toBe(200);
 
     db.update(families)
-      .set({ deactivatedAt: new Date() })
+      .set({ deactivatedAt: Temporal.Now.instant() })
       .where(eq(families.id, body.familyId))
       .run();
 
@@ -573,8 +572,8 @@ describe("GET /api/claim/session", () => {
         id: "wed_other_restore",
         slug: "someone-elses-wedding",
         displayName: "Other Wedding",
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .onConflictDoNothing()
       .run();
@@ -816,7 +815,7 @@ describe("account-link state on POST /api/claim and GET /api/claim/session", () 
       .innerJoin(families, eq(guests.familyId, families.id))
       .where(and(eq(guests.firstName, firstName), eq(families.publicId, "TESTTWO-OAK-BB22")))
       .all();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     linkDb
       .insert(guestAccountLinks)
       .values({
@@ -826,8 +825,8 @@ describe("account-link state on POST /api/claim and GET /api/claim/session", () 
         weddingId: guest!.weddingId,
         osnAccountId: "acc_secret",
         osnProfileId: "usr_secret",
-        linkedAt: instantOf(now),
-        updatedAt: instantOf(now),
+        linkedAt: now,
+        updatedAt: now,
       })
       .run();
     return guest!.id;
@@ -1085,7 +1084,7 @@ describe("account-link state on POST /api/claim and GET /api/claim/session", () 
       .split("=")[1]!;
     httpsDb
       .update(families)
-      .set({ deactivatedAt: new Date() })
+      .set({ deactivatedAt: Temporal.Now.instant() })
       .where(eq(families.publicId, "TESTFOR-JOY-DD44"))
       .run();
 

@@ -31,6 +31,7 @@ import { Data, Effect } from "effect";
 import type { Db } from "../db";
 import { DbService } from "../db";
 import { metricRsvpChangeSwept } from "../metrics";
+import { oneChunk, SWEEP_CHUNKS_PER_RUN, sweepInChunks } from "./chunked-sweep";
 
 /** Change rows older than this are deleted by the daily cron. */
 export const RSVP_CHANGE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
@@ -662,20 +663,32 @@ export const rsvpChangeService = {
     }).pipe(Effect.withSpan("cire.rsvp_changes.setDigest"));
   },
 
-  /** Delete change rows past the retention window. Returns rows deleted. */
+  /**
+   * Delete change rows past the retention window in chunks, at most `maxChunks`
+   * a run ({@link sweepInChunks}). Returns rows deleted.
+   */
   sweepExpired(
     now: Temporal.Instant = Temporal.Now.instant(),
+    maxChunks: number = SWEEP_CHUNKS_PER_RUN,
   ): Effect.Effect<number, RsvpChangeError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const cutoff = now.subtract({ milliseconds: RSVP_CHANGE_RETENTION_MS });
-      const result = yield* Effect.tryPromise({
+      const past = lt(rsvpChanges.createdAt, cutoff);
+      const deleteChunk = Effect.tryPromise({
         try: () =>
-          Promise.resolve(db.delete(rsvpChanges).where(lt(rsvpChanges.createdAt, cutoff)).run()),
+          Promise.resolve(
+            db
+              .delete(rsvpChanges)
+              .where(oneChunk(db, rsvpChanges, past))
+              .run(),
+          ),
         catch: (e) => new RsvpChangeError({ op: "sweep", reason: String(e) }),
-      });
-      const deleted = rowsChanged(result);
-      yield* Effect.sync(() => metricRsvpChangeSwept("ok", deleted));
+      }).pipe(
+        Effect.map(rowsChanged),
+        Effect.tap((gone) => Effect.sync(() => metricRsvpChangeSwept("ok", gone))),
+      );
+      const deleted = yield* sweepInChunks("rsvp_changes", maxChunks, deleteChunk);
       yield* Effect.logInfo("rsvp change sweep complete", { deleted });
       return deleted;
     }).pipe(

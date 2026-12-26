@@ -22,19 +22,26 @@ import { type Db, DbService, dbQuery, outerColumn } from "../db";
 import { weddingIsLive } from "../db/live-wedding";
 import { metricEnquiryRouting, metricVendorClaimReview } from "../metrics";
 import {
+  asZapMessage,
   coupleEmails,
   EMAIL_ATTEMPTS,
   emailClaimUntil,
+  emailOpenedChat,
   type EmailOnlyDelivery,
   emailOnlyEnquiry,
   type EnquiryGate,
   flushBufferedEnquiry,
   handoffClaimUntil,
+  havingAProfile,
   routesByEmail,
+  timedSender,
   vendorGate,
   type VendorGateAnswer,
+  type VendorMail,
+  withinEmailTime,
 } from "./enquiries";
 import { type DetailColumns, storedDetails } from "./enquiry-details";
+import type { OsnProfileDisplayResolver } from "./osn-bridge";
 import type { ZapChatClient } from "./zap-bridge";
 
 class ClaimReviewSweepError extends Data.TaggedError("ClaimReviewSweepError")<{
@@ -68,14 +75,22 @@ export interface ClaimReviewSweepOptions {
   gate?: EnquiryGate;
   /** How a non-subscriber's enquiry is sent as an email. Absent, such an enquiry stays buffered. */
   emailOnly?: EmailOnlyDelivery;
+  /**
+   * How a vendor is told of each enquiry this run delivered, unless an email
+   * about it already reached them. Absent, they are not.
+   */
+  vendorMail?: VendorMail;
+  /**
+   * Says which senders still have a profile. A waiting enquiry is delivered
+   * only for one who does, so while this is absent or does not answer, none is.
+   */
+  resolveDisplays?: OsnProfileDisplayResolver | undefined;
 }
 
 interface DueEnquiry extends DetailColumns {
   id: string;
   createdBy: string;
   pendingBody: string | null;
-  handoffChatId: string | null;
-  vendorProfileId: string | null;
   ownerOrgId: string | null;
   vendorName: string;
   vendorEmail: string | null;
@@ -91,8 +106,6 @@ const dueColumns = {
   id: vendorEnquiries.id,
   createdBy: vendorEnquiries.createdBy,
   pendingBody: vendorEnquiries.pendingBody,
-  handoffChatId: vendorEnquiries.handoffChatId,
-  vendorProfileId: directoryVendors.claimedByProfileId,
   ownerOrgId: directoryVendors.ownerOrgId,
   vendorName: directoryVendors.name,
   vendorEmail: directoryVendors.email,
@@ -349,9 +362,12 @@ const sendAsEmail = (
       );
       const givenUp = ended === undefined ? 0 : rowsChanged(ended);
       if (givenUp > 0) {
-        yield* Effect.logError("vendor enquiry emails could not be sent and are no longer tried", {
-          enquiries: givenUp,
-        });
+        yield* Effect.logError(
+          "cire.claimReview: vendor enquiry emails could not be sent and are no longer tried",
+          {
+            enquiries: givenUp,
+          },
+        );
       }
     }
 
@@ -373,7 +389,7 @@ const sendAsEmail = (
           .run(),
       ).pipe(Effect.catchDefect(() => Effect.void));
       yield* Effect.logWarning(
-        "vendor enquiries cannot be sent as an email yet; left for a later run",
+        "cire.claimReview: vendor enquiries cannot be sent as an email yet; left for a later run",
         { enquiries: waiting.length, deliveryWired: delivery !== undefined },
       );
     }
@@ -381,9 +397,74 @@ const sendAsEmail = (
     return accepted.length;
   }).pipe(Effect.withSpan("cire.claimReview.sendAsEmail"));
 
+interface ClaimedHandoff {
+  readonly id: string;
+  readonly pendingBody: string | null;
+  readonly handoffChatId: string | null;
+  readonly emailedAt: Temporal.Instant | null;
+}
+
+const emailHandedOff = (
+  row: DueEnquiry,
+  claim: ClaimedHandoff,
+  mail: VendorMail | undefined,
+): Effect.Effect<void> =>
+  mail && row.vendorEmail && claim.pendingBody !== null && claim.emailedAt === null
+    ? emailOpenedChat(mail.sendEmail, row.id, {
+        to: row.vendorEmail,
+        vendorName: row.vendorName,
+        weddingName: row.weddingName,
+        message: asZapMessage(claim.pendingBody),
+        details: storedDetails(row),
+        enquiriesUrl: mail.enquiriesUrl,
+      }).pipe(
+        Effect.catchDefect((cause) =>
+          Effect.logError("cire.claimReview: a vendor could not be told of an enquiry").pipe(
+            Effect.annotateLogs({ enquiryId: row.id, reason: String(cause) }),
+          ),
+        ),
+      )
+    : Effect.void;
+
+const withAProfile = (
+  resolve: OsnProfileDisplayResolver | undefined,
+  rows: readonly DueEnquiry[],
+): Effect.Effect<DueEnquiry[], never, DbService> =>
+  Effect.gen(function* () {
+    if (rows.length === 0) return [];
+    const senders = [...new Set(rows.map((row) => row.createdBy))];
+    const present = yield* havingAProfile(resolve, senders);
+    const kept = rows.filter((row) => present.has(row.createdBy));
+    const left = rows.filter((row) => !present.has(row.createdBy));
+    if (left.length === 0) return kept;
+
+    yield* Effect.logWarning(
+      "cire.claimReview: osn-api did not say that a waiting enquiry's sender has a profile; left for a later run",
+      { enquiries: left.length, due: rows.length },
+    );
+    const db = yield* DbService;
+    yield* dbQuery(() =>
+      db
+        .update(vendorEnquiries)
+        .set({ updatedAt: Temporal.Now.instant() })
+        .where(
+          and(
+            inArray(vendorEnquiries.id, jsonEachIn(left.map((row) => row.id))),
+            isNull(vendorEnquiries.zapChatId),
+          ),
+        )
+        .run(),
+    ).pipe(Effect.catchDefect(() => Effect.void));
+    return kept;
+  }).pipe(Effect.withSpan("cire.claimReview.withAProfile"));
+
 const claimHandoffs = (
   ids: readonly string[],
-): Effect.Effect<{ held: Set<string>; handoffUntil: Temporal.Instant }, never, DbService> =>
+): Effect.Effect<
+  { held: Map<string, ClaimedHandoff>; handoffUntil: Temporal.Instant },
+  never,
+  DbService
+> =>
   Effect.gen(function* () {
     const db = yield* DbService;
     const now = Temporal.Now.instant();
@@ -401,16 +482,21 @@ const claimHandoffs = (
             or(isNull(vendorEnquiries.handoffUntil), lte(vendorEnquiries.handoffUntil, now)),
           ),
         )
-        .returning({ id: vendorEnquiries.id })
+        .returning({
+          id: vendorEnquiries.id,
+          pendingBody: vendorEnquiries.pendingBody,
+          handoffChatId: vendorEnquiries.handoffChatId,
+          emailedAt: vendorEnquiries.emailedAt,
+        })
         .all(),
     ).pipe(
       Effect.catchDefect((cause) =>
         Effect.logError("cire.claimReview: buffered enquiries could not be claimed for hand-off", {
           reason: String(cause),
-        }).pipe(Effect.as([] as Array<{ id: string }>)),
+        }).pipe(Effect.as([] as ClaimedHandoff[])),
       ),
     );
-    return { held: new Set(claimed.map((row) => row.id)), handoffUntil };
+    return { held: new Map(claimed.map((claim) => [claim.id, claim])), handoffUntil };
   });
 
 export const claimReviewService = {
@@ -423,6 +509,14 @@ export const claimReviewService = {
     options: ClaimReviewSweepOptions = {},
   ): Effect.Effect<ClaimReviewSweepResult, ClaimReviewSweepError, DbService> {
     const limit = options.limit ?? HANDOFFS_PER_RUN;
+    const vendorMail = options.vendorMail && {
+      ...options.vendorMail,
+      sendEmail: timedSender(options.vendorMail.sendEmail),
+    };
+    const emailOnly = options.emailOnly && {
+      ...options.emailOnly,
+      sendEmail: timedSender(options.emailOnly.sendEmail),
+    };
     return Effect.gen(function* () {
       const db = yield* DbService;
 
@@ -445,7 +539,7 @@ export const claimReviewService = {
                   sql`${vendorEnquiries.routing} = 'thread'`,
                   isNull(vendorEnquiries.zapChatId),
                   isNotNull(vendorEnquiries.pendingBody),
-                  isNotNull(directoryVendors.claimedByProfileId),
+                  isNotNull(directoryVendors.ownerOrgId),
                 ),
               )
               .orderBy(asc(vendorEnquiries.updatedAt), asc(vendorEnquiries.id))
@@ -473,16 +567,20 @@ export const claimReviewService = {
 
       const pending = counted?.n ?? 0;
       if (pending > 0) {
-        yield* Effect.logWarning("vendor claims awaiting operator review", { pending });
+        yield* Effect.logWarning("cire.claimReview: vendor claims awaiting operator review", {
+          pending,
+        });
         if (options.alertOperator) {
           const oldestMs = counted?.oldest != null ? counted.oldest * 1000 : now.epochMilliseconds;
           const oldestWaitingDays = Math.max(
             0,
             Math.floor((now.epochMilliseconds - oldestMs) / DAY_MS),
           );
-          yield* options
-            .alertOperator({ pending, oldestWaitingDays })
-            .pipe(Effect.withSpan("cire.claimReview.alertOperator"));
+          yield* withinEmailTime(
+            options.alertOperator({ pending, oldestWaitingDays }),
+            "vendor-claim-review-pending",
+            undefined,
+          ).pipe(Effect.withSpan("cire.claimReview.alertOperator"));
         }
       }
 
@@ -509,33 +607,40 @@ export const claimReviewService = {
         );
       }
 
-      const emailed =
-        free.length + owed.length > 0 ? yield* sendAsEmail(free, owed, options.emailOnly) : 0;
+      const emailed = free.length + owed.length > 0 ? yield* sendAsEmail(free, owed, emailOnly) : 0;
 
       if (!zap) {
         if (threads.length > 0) {
-          yield* Effect.logWarning("vendor claim hand-off waiting: vendor chat is not configured", {
-            due: threads.length,
-          });
+          yield* Effect.logWarning(
+            "cire.claimReview: waiting enquiries not delivered: vendor chat is not configured",
+            {
+              due: threads.length,
+            },
+          );
         }
         return { handedOff: 0, pending };
       }
 
+      const deliverable = yield* withAProfile(options.resolveDisplays, threads);
       const claimed =
-        threads.length > 0 ? yield* claimHandoffs(threads.map((row) => row.id)) : null;
-      const mine = threads.filter((row) => claimed?.held.has(row.id));
+        deliverable.length > 0 ? yield* claimHandoffs(deliverable.map((row) => row.id)) : null;
+      const mine = deliverable.flatMap((row) => {
+        const claim = claimed?.held.get(row.id);
+        return claim ? [{ row, claim }] : [];
+      });
       const outcomes = yield* Effect.all(
-        mine.map((row) =>
-          flushBufferedEnquiry(
-            zap,
-            {
-              id: row.id,
-              createdBy: row.createdBy,
-              pendingBody: row.pendingBody,
-              handoffChatId: row.handoffChatId,
-              handoffUntil: claimed?.handoffUntil ?? null,
-            },
-            row.vendorProfileId!,
+        mine.map(({ row, claim }) =>
+          flushBufferedEnquiry(zap, {
+            id: row.id,
+            createdBy: row.createdBy,
+            pendingBody: claim.pendingBody,
+            handoffChatId: claim.handoffChatId,
+            handoffUntil: claimed?.handoffUntil ?? null,
+            weddingName: row.weddingName,
+          }).pipe(
+            Effect.tap((delivered) =>
+              delivered ? emailHandedOff(row, claim, vendorMail) : Effect.void,
+            ),
           ),
         ),
         { concurrency: 5 },
@@ -545,12 +650,12 @@ export const claimReviewService = {
       yield* Effect.sync(() => {
         if (handedOff > 0) metricVendorClaimReview("handed_off", handedOff);
         if (failed > 0) metricVendorClaimReview("handoff_error", failed);
-        for (const row of mine) {
+        for (const { row } of mine) {
           metricEnquiryRouting(gateOf(row) === "unavailable" ? "fallback" : "thread", "handoff");
         }
       });
 
-      yield* Effect.logInfo("vendor claim review sweep complete", {
+      yield* Effect.logInfo("cire.claimReview: sweep complete", {
         handedOff,
         failed,
         emailed,

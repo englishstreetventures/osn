@@ -283,6 +283,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
             disabled={!canWrite()}
             value={message()}
             onInput={(e) => setMessage(e.currentTarget.value)}
+            maxlength={8000}
             placeholder="Introduce yourselves and ask your question…"
             rows={5}
           />
@@ -325,7 +326,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         )}
       </Show>
 
-      <div class="flex items-center gap-3">
+      <div class="flex items-center gap-3 max-[20rem]:flex-wrap">
         <Button
           variant="primary"
           size="sm"
