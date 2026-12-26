@@ -11,6 +11,8 @@ const ADD_URL = `${WEDDING_API}/enquiries/${quoted.enquiryId}/add-to-budget`;
 const UNDO_WINDOW_MS = 5_000;
 const FURTHER_LINE = "Arch hire";
 const HALL = "Rosewood Hall";
+const VENUE_LINE = "Venue hire";
+const VENUE_FREE = `${VENUE_LINE} - with nobody`;
 
 const linked = (): string =>
   queryOne<{ lines: string | null }>(
@@ -85,8 +87,8 @@ export async function budgetFigures(page: Page): Promise<string> {
  * The quoted vendor's budget line, made from their enquiry in the step before,
  * followed from both views: asked for again, a payment made, their quote
  * changed, then booked and taken back, their new quote taken by hand, and booked
- * again. A venue is added and booked, which makes a line and ticks a task, and
- * taken back too. Then a further line is named, unlinked and linked again, and
+ * again. A venue is added and booked, which takes the free venue line a co-host
+ * has just put in the budget and ticks a task, and taken back too. Then a further line is named, unlinked and linked again, and
  * the vendor deleted with both lines and the payment left. `page` is signed in
  * as the owner.
  */
@@ -255,6 +257,17 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
     `${linked()}, ${standing(quoted.name)}`,
   );
 
+  const venueLine = await flow.step("cire-api: a co-host puts a venue in the budget", async () => {
+    const url = `${WEDDING_API}/budget/items`;
+    const response = await page.context().request.post(url, {
+      headers: { origin: ORIGINS.cireHost },
+      data: { category: "venue", name: VENUE_LINE, estimateMinor: 800_000 },
+    });
+    flow.recordRequest("POST", url, response.status());
+    return response.status();
+  });
+  flow.check("cire-api adds the venue's line", 200, venueLine);
+
   const hall = await flow.step("My vendors: add a venue, and book it", async () => {
     await page.getByRole("button", { name: "Add vendor", exact: true }).click();
     await page.getByLabel("Vendor name", { exact: true }).fill(HALL);
@@ -269,19 +282,19 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
   });
   flow.check(
     "one message names the budget and the checklist",
-    `Booked ${HALL}. Added to your budget at $9,000, and ticked “Visit and book your venues”.`,
+    `Booked ${HALL}. “${VENUE_LINE}” in your budget is now theirs, at $9,000, and ticked “Visit and book your venues”.`,
     hall,
   );
   flow.check(
-    "the venue has a line of its own, and its task is done",
-    `${quoted.name} 500000 with ${quoted.name}; ${HALL} 900000 with ${HALL}, done`,
+    "the free venue line is theirs, with no other made, and the task is done",
+    `${quoted.name} 500000 with ${quoted.name}; ${VENUE_LINE} 900000 with ${HALL}, done`,
     `${linked()}, ${task("book-venues")}`,
   );
 
   await flow.step("My vendors: undo the venue's booking", () => pressUndo(HALL));
   flow.check(
     "one undo takes back the booking, the line and the tick",
-    `${quoted.name} 500000 with ${quoted.name}, quoted, open`,
+    `${quoted.name} 500000 with ${quoted.name}; ${VENUE_FREE}, quoted, open`,
     `${linked()}, ${standing(HALL)}, ${task("book-venues")}`,
   );
 
@@ -296,7 +309,7 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
   });
   flow.check(
     "booking the vendor turns their quote into what is agreed",
-    "paid $1,000, agreed $4,000, estimated $0",
+    "paid $1,000, agreed $4,000, estimated $8,000",
     agreed,
   );
 
@@ -313,7 +326,7 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
   });
   flow.check(
     "the further line has its own name and no quote",
-    `${FURTHER_LINE} - with ${quoted.name}; ${quoted.name} 500000 with ${quoted.name}`,
+    `${FURTHER_LINE} - with ${quoted.name}; ${quoted.name} 500000 with ${quoted.name}; ${VENUE_FREE}`,
     linked(),
   );
 
@@ -333,7 +346,7 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
   });
   flow.check(
     "the unlinked line stays, with nobody",
-    `${FURTHER_LINE} - with nobody; ${quoted.name} 500000 with ${quoted.name}`,
+    `${FURTHER_LINE} - with nobody; ${quoted.name} 500000 with ${quoted.name}; ${VENUE_FREE}`,
     linked(),
   );
 
@@ -343,7 +356,7 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
   });
   flow.check(
     "the line is linked again",
-    `${FURTHER_LINE} - with ${quoted.name}; ${quoted.name} 500000 with ${quoted.name}`,
+    `${FURTHER_LINE} - with ${quoted.name}; ${quoted.name} 500000 with ${quoted.name}; ${VENUE_FREE}`,
     linked(),
   );
 
@@ -374,7 +387,7 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
   );
   flow.check(
     "both lines stay, with nobody",
-    `${FURTHER_LINE} - with nobody; ${quoted.name} 500000 with nobody`,
+    `${FURTHER_LINE} - with nobody; ${quoted.name} 500000 with nobody; ${VENUE_FREE}`,
     linked(),
   );
   flow.check("its payment stays", "Deposit 100000", payments());

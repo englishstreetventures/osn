@@ -374,6 +374,8 @@ describe("VendorsView", () => {
       expect(JSON.parse(init.body)).toMatchObject({ name: "Band", quotedMinor: 50_000 });
       expect(name).toHaveValue("Second band");
       expect(quote).toHaveValue(750);
+      expect(screen.getByLabelText("Vendor name")).toHaveValue("Second band");
+      expect(screen.getByLabelText(/^quote/i)).toHaveValue(750);
     });
 
     it("sends no quote when the currency it read was dropped, and keeps the fields", async () => {

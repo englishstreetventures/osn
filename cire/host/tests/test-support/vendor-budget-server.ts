@@ -142,7 +142,8 @@ const json = (body: unknown, status = 200) =>
  * answers one request with a status; `hold` keeps one back until released.
  * A request is served when it is sent, and a held one answers with what it was
  * served then, as a slow network does. `drop` serves one and loses its answer.
- * `writes` lists what was sent as `METHOD /path`.
+ * `writes` lists what was sent as `METHOD /path`. As in cire-api, a booking
+ * answers an item it did not make without its events or its headcount.
  */
 export function createVendorBudgetServer() {
   const state = {
@@ -238,6 +239,8 @@ export function createVendorBudgetServer() {
     return editLine(id, { vendorId: body.vendorId });
   };
 
+  const asAnswered = ({ eventIds: _events, headcount: _headcount, ...item }: BudgetItemRow) => item;
+
   let clock = 1000;
   const book = (id: string, seen: number | null) => {
     const vendor = state.vendors.find((v) => v.id === id);
@@ -294,7 +297,10 @@ export function createVendorBudgetServer() {
     return json({
       booked: true,
       vendor,
-      line: line && { change: line.change, item: line.item },
+      line: line && {
+        change: line.change,
+        item: line.change === "made" ? line.item : asAnswered(line.item),
+      },
       task: task ?? null,
       undo: {
         status,
@@ -318,7 +324,7 @@ export function createVendorBudgetServer() {
       return json({ error: "booking_changed" }, 409);
     clock += 1000;
     const kept: string[] = [];
-    let line: { item: BudgetItemRow } | { removed: string } | null = null;
+    let line: { item: ReturnType<typeof asAnswered> } | { removed: string } | null = null;
     const item = state.items.find((it) => it.id === receipt.line?.id);
     if (receipt.line && item) {
       const paid = state.payments.some((p) => p.budgetItemId === item.id);
@@ -331,7 +337,7 @@ export function createVendorBudgetServer() {
       } else {
         Object.assign(item, { quotedMinor: was, updatedAt: clock });
         if (change === "linked") item.vendorId = null;
-        line = { item };
+        line = { item: asAnswered(item) };
       }
     }
     const done = state.tasks.find((t) => t.id === receipt.task?.id && t.status === "done");

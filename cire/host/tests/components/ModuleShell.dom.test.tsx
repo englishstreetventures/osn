@@ -344,8 +344,12 @@ vi.mock("../../src/components/WeddingExport", () => ({
   ),
 }));
 vi.mock("../../src/components/VendorsView", () => ({
-  default: (p: { weddingId: string; currency: string | null }) => (
-    <div data-testid="vendors" data-currency={p.currency ?? "unknown"}>
+  default: (p: { weddingId: string; currency: string | null; browse?: { href: string } }) => (
+    <div
+      data-testid="vendors"
+      data-currency={p.currency ?? "unknown"}
+      data-browse-href={p.browse?.href}
+    >
       {p.weddingId}
     </div>
   ),
@@ -1390,7 +1394,8 @@ describe("ModuleShell", () => {
     it("renders the vendors feature views on Crimson", async () => {
       renderShell({ module: "vendors", sub: "index", tier: "crimson" });
       expect(screen.queryByTestId("overview")).toBeNull();
-      expect(await screen.findByTestId("vendors")).toBeTruthy();
+      const vendors = await screen.findByTestId("vendors");
+      expect(vendors.dataset["browseHref"]).toMatch(/[?#&/]browse$|sub=browse/);
     });
 
     it("renders the browse sub-view on Crimson when active() is 'browse'", async () => {

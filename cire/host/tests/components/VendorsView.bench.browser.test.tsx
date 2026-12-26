@@ -9,7 +9,7 @@ import "../../src/styles/global.css";
 import VendorsView from "../../src/components/VendorsView";
 import { __resetBookings } from "../../src/lib/booking";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
-import { __resetVendorsCache, type VendorRow } from "../../src/lib/vendors-store";
+import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
 import { setBrowserText } from "../test-support/browser-text";
 import { PanelShell } from "../test-support/panel-shell";
 import { pictureViewport, settle } from "../test-support/picture-each";
@@ -396,6 +396,68 @@ describe("what comes up next, where its column is narrowest", () => {
     for (const name of names) expect(box(name).width).toBeGreaterThanOrEqual(128);
     expect(spilling()).toEqual([]);
     await pictureViewport(`${SHOTS}/coming-up-${width}.png`);
+  });
+});
+
+describe("what comes up next", () => {
+  const side = () => within(screen.getByRole("complementary"));
+  const rowsUnder = (title: string) => {
+    const part = side().getByRole("heading", { name: title });
+    return [...part.closest("section")!.querySelectorAll("li")].map((row) => row.textContent);
+  };
+
+  beforeEach(() => {
+    server.state.vendors.push(at("band", "The Lowtides", "music_entertainment", "booked", 90_000));
+    server.state.items.push(
+      lineRow({ id: "band", category: "music_entertainment", vendorId: "band" }),
+    );
+    server.state.payments = [
+      ["sixth", "hall", 600_000, "2090-06-01"],
+      ["third", "band", 300_000, "2090-03-01"],
+      ["first", "hall", 100_000, "2090-01-01"],
+      ["nobody's", "cars", 150_000, "2090-01-15"],
+      ["fourth", "hall", 400_000, "2090-04-01"],
+      ["second", "band", 200_000, "2090-02-01"],
+    ].map(([label, budgetItemId, amountMinor, dueAt]) =>
+      paymentRow({ id: label, label, budgetItemId, amountMinor, dueAt } as Parameters<
+        typeof paymentRow
+      >[0]),
+    );
+  });
+
+  it("names the next four payments to vendors, soonest first, and who has yet to quote", async () => {
+    await show(WIDE);
+    expect(rowsUnder("Payments to vendors")).toEqual([
+      expect.stringMatching(/^Rosewood Hall.*first.*A?\$1,000/),
+      expect.stringMatching(/^The Lowtides.*second.*A?\$2,000/),
+      expect.stringMatching(/^The Lowtides.*third.*A?\$3,000/),
+      expect.stringMatching(/^Rosewood Hall.*fourth.*A?\$4,000/),
+    ]);
+    expect(rowsUnder("Waiting for a quote")).toEqual([
+      expect.stringContaining("Ada Films of the Lower Mountains"),
+    ]);
+    expect(side().getByRole("button")).toHaveAccessibleName(
+      "Add quote from Ada Films of the Lower Mountains",
+    );
+  });
+
+  it("gives a viewer the same rows, and no control", async () => {
+    await show(WIDE, "Luna Photo", "AUD", false);
+    expect(rowsUnder("Payments to vendors")).toHaveLength(4);
+    expect(rowsUnder("Waiting for a quote")).toHaveLength(1);
+    expect(side().queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("comes back, with focus on the heading, when the open vendor is deleted elsewhere", async () => {
+    await show(WIDE);
+    await userEvent.click(nameOf("Luna Photo"));
+    status("Luna Photo").focus();
+    setCachedVendors(
+      WEDDING,
+      server.state.vendors.filter(({ id }) => id !== "luna"),
+    );
+    await waitFor(() => expect(side().getByText("Coming up")).toBeVisible());
+    expect(screen.getByRole("heading", { name: /services booked/ })).toHaveFocus();
   });
 });
 

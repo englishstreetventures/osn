@@ -1,6 +1,7 @@
 import { resetToasts, toast, Toaster, toasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
+import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import BudgetView from "../../src/components/BudgetView";
@@ -8,8 +9,19 @@ import VendorsView from "../../src/components/VendorsView";
 import { __resetBookings } from "../../src/lib/booking";
 import { __resetBudgetCache, budgetAccessor } from "../../src/lib/budget-store";
 import { formatMinor } from "../../src/lib/money";
-import { __resetTasksCache, ensureTasks, peekCachedTasks } from "../../src/lib/tasks-store";
-import { __resetVendorsCache, peekCachedVendors } from "../../src/lib/vendors-store";
+import {
+  __resetTasksCache,
+  ensureTasks,
+  fetchTasks,
+  peekCachedTasks,
+  rereadTasks,
+} from "../../src/lib/tasks-store";
+import { statusWord } from "../../src/lib/vendor-words";
+import {
+  __resetVendorsCache,
+  peekCachedVendors,
+  setCachedVendors,
+} from "../../src/lib/vendors-store";
 import {
   createVendorBudgetServer,
   lineRow,
@@ -67,11 +79,11 @@ afterEach(() => {
   cleanup();
 });
 
-const show = async (canEdit = true) => {
+const show = async (canEdit = true, currency: string | null = "AUD") => {
   await ensureTasks(WEDDING, server.authFetch);
   const view = render(() => (
     <>
-      <VendorsView weddingId={WEDDING} currency="AUD" canEdit={canEdit} />
+      <VendorsView weddingId={WEDDING} currency={currency} canEdit={canEdit} />
       <Toaster />
     </>
   ));
@@ -194,6 +206,48 @@ describe("booking a vendor", () => {
       "Booked Rosewood Hall. They have no quote yet, so nothing was added to your budget. Ticked “Visit and book your venues”.",
     );
     expect([lines(), doneTasks()]).toEqual([[], ["tsk_venue"]]);
+  });
+
+  it("names the task alone for a venue the budget has at that quote", async () => {
+    server.state.vendors = [structuredClone(HALL)];
+    server.state.items = [
+      lineRow({ category: "venue", vendorId: "ven_hall", quotedMinor: 900_000 }),
+    ];
+    await show();
+    await pressBook("Rosewood Hall");
+    await expectSaid("Booked Rosewood Hall. Ticked “Visit and book your venues”.");
+    expect(doneTasks()).toEqual(["tsk_venue"]);
+  });
+
+  it("names no amount before the currency is read, when only a status can book", async () => {
+    await show(true, null);
+    expect(screen.queryByRole("button", { name: /^Book/ })).not.toBeInTheDocument();
+    choose(await openStatus(), "booked");
+    await expectSaid("Booked Luna Photo. Added to your budget.");
+  });
+
+  it("shows them booked when an earlier status is still out", async () => {
+    await show();
+    const release = server.hold("PATCH /vendors/ven_1");
+    choose(await openStatus(), "contacted");
+    expect(statusOf()).toHaveValue("contacted");
+    await pressBook();
+    expect(statusOf()).toHaveValue("booked");
+    release();
+    await waitFor(() => expect(cachedStatus()).toBe("booked"));
+    expect(server.writes()).toEqual(["PATCH /vendors/ven_1", BOOK]);
+  });
+
+  it("keeps its tick when a read of the checklist sent before it answers after", async () => {
+    server.state.vendors = [structuredClone(HALL)];
+    await show();
+    const release = server.hold("GET /tasks");
+    const read = rereadTasks(WEDDING, () => fetchTasks(WEDDING, server.authFetch));
+    await pressBook("Rosewood Hall");
+    await waitFor(() => expect(undoOf("Rosewood Hall")).toBeDefined());
+    release();
+    await read;
+    expect(doneTasks()).toEqual(["tsk_venue"]);
   });
 
   it("changes no other item, payment or task, and nor does its Undo", async () => {
@@ -597,6 +651,32 @@ describe("taking a booking back", () => {
     await waitFor(() => expect(redirectToLogin).toHaveBeenCalledOnce());
   });
 
+  it("goes before a status chosen while it is out", async () => {
+    const undo = await booked();
+    const release = server.hold(UNBOOK);
+    undo.onClick();
+    choose(await openStatus(), "declined");
+    const change = "PATCH /vendors/ven_1";
+    const sentEarly = waitFor(() => expect(server.writes()).toContain(change), { timeout: 100 });
+    await expect(sentEarly).rejects.toThrow(change);
+    release();
+    await waitFor(() => expect(server.writes()).toEqual([BOOK, UNBOOK, change]));
+    await waitFor(() => expect(cachedStatus()).toBe("declined"));
+    expect(server.state.vendors[0]!.status).toBe("declined");
+  });
+
+  it("is no longer offered once they are listed in the directory", async () => {
+    await booked();
+    await openStatus();
+    fireEvent.click(screen.getByRole("button", { name: "List in directory: Luna Photo" }));
+    const address = screen.getByLabelText<HTMLInputElement>(/vendor email/i);
+    fireEvent.input(address, { target: { value: "hello@luna.example" } });
+    expect(undoOf()).toBeDefined();
+    server.refuse("POST /vendors/ven_1/list-in-directory", 500);
+    fireEvent.submit(address.closest("form")!);
+    await waitFor(() => expect(undoOf()).toBeUndefined());
+  });
+
   it("is no longer offered once this page writes to the vendor again", async () => {
     await booked();
     choose(await openStatus(), "declined");
@@ -643,6 +723,24 @@ describe("a booking and a change to the same budget item", () => {
     ];
     await pressBook();
     await waitFor(() => expect(lines()).toEqual([["Photos", "ven_1", 480_000]]));
+  });
+
+  it("reads a co-host's item for what the booking does not answer about it", async () => {
+    server.state.items = [];
+    await show();
+    const headcount = { expected: 80, confirmed: 60 };
+    server.state.items = [
+      lineRow({
+        category: "photography",
+        vendorId: "ven_1",
+        quotedMinor: 100,
+        unitPriceMinor: 5_000,
+        headcount,
+      }),
+    ];
+    await pressBook();
+    await waitFor(() => expect(lines()).toHaveLength(1));
+    expect(budgetAccessor(WEDDING)()!.items[0]).toMatchObject({ unitPriceMinor: 5_000, headcount });
   });
 
   it("shows the quote a co-host gave their item before the press", async () => {
@@ -743,7 +841,166 @@ describe("a booking and a change to the same budget item", () => {
   });
 });
 
+describe("what the page says about money", () => {
+  it("sets each candidate's quote against the estimate for the service", async () => {
+    const candidate = (id: string, name: string, quotedMinor: number | null, over = {}) =>
+      vendorRow({ id, name, category: "photography", status: "quoted", quotedMinor, ...over });
+    server.state.vendors = [
+      candidate("a", "Luna Photo", 480_000),
+      candidate("b", "Sol Studio", 400_000),
+      candidate("c", "Ada Films", 350_000, { status: "contacted" }),
+      candidate("d", "Snap Happy", null, { status: "researching" }),
+    ];
+    server.state.items = [
+      { ...PHOTOGRAPHER, estimateMinor: 400_000 },
+      lineRow({ id: "bit_cars", category: "transport", quotedMinor: null, estimateMinor: null }),
+    ];
+    await show();
+    const tile = (name: string) => nameOf(name).closest("li")!;
+    expect(tile("Luna Photo")).toHaveTextContent(`${aud(80_000)} over your estimate`);
+    expect(tile("Sol Studio")).toHaveTextContent("Matches your estimate");
+    expect(tile("Ada Films")).toHaveTextContent(
+      `${statusWord("contacted")} · ${aud(50_000)} under your estimate`,
+    );
+    expect(tile("Snap Happy")).toHaveTextContent(`${statusWord("researching")}, no quote yet`);
+    const toBook = within(screen.getByTestId("vendors-open"));
+    expect(toBook.getByText(`3 quotes, ${aud(350_000)} to ${aud(480_000)}`)).toBeInTheDocument();
+    expect(toBook.getByText("In your budget, with no price yet")).toBeInTheDocument();
+  });
+
+  it("says what each booked vendor has been paid, and what is due next", async () => {
+    const hired = (id: string, name: string, category: string) =>
+      vendorRow({ id, name, category, status: "booked", quotedMinor: 900_000 });
+    server.state.vendors = [
+      structuredClone(LUNA),
+      hired("hall", "Rosewood Hall", "venue"),
+      hired("band", "The Lowtides", "music_entertainment"),
+      hired("cake", "Crumb", "cake"),
+      hired("cars", "Old Wheels", "transport"),
+    ];
+    const none = { quotedMinor: null, estimateMinor: null, actualMinor: null };
+    server.state.items = [
+      lineRow({ id: "i_hall", category: "venue", vendorId: "hall", quotedMinor: 900_000 }),
+      lineRow({ id: "i_cake", category: "cake", vendorId: "cake", quotedMinor: 60_000 }),
+      lineRow({ id: "i_cars", category: "transport", vendorId: "cars", ...none }),
+    ];
+    server.state.payments = [
+      paymentRow({ id: "p1", budgetItemId: "i_hall", amountMinor: 100_000, paidAt: 9 }),
+      paymentRow({ id: "p2", budgetItemId: "i_hall", amountMinor: 500_000, dueAt: "2090-06-01" }),
+      paymentRow({ id: "p3", budgetItemId: "i_hall", amountMinor: 300_000, dueAt: "2090-03-01" }),
+      paymentRow({ id: "p4", budgetItemId: "i_cake", amountMinor: 60_000, paidAt: 9 }),
+    ];
+    await show();
+    const row = (name: string) => nameOf(name).closest("li")!;
+    expect(row("Rosewood Hall")).toHaveTextContent(`${aud(100_000)} of ${aud(900_000)} paid`);
+    expect(row("Rosewood Hall")).toHaveTextContent(new RegExp(`\\${aud(300_000)}due .*2090`));
+    expect(row("Rosewood Hall")).not.toHaveTextContent(aud(500_000));
+    expect(row("The Lowtides")).toHaveTextContent("Not in your budget yet");
+    expect(row("Crumb")).toHaveTextContent(`${aud(60_000)}, paid in full`);
+    expect(row("Old Wheels")).toHaveTextContent("In your budget, with no price yet");
+  });
+});
+
+describe("the ways into a service", () => {
+  it("opens the form on the service nobody is in, at the name", async () => {
+    server.state.items = [lineRow({ category: "transport", quotedMinor: null })];
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Add your own for Transport" }), POINTER);
+    expect(screen.getByLabelText("Service")).toHaveValue("transport");
+    expect(screen.getByLabelText("Vendor name")).toHaveFocus();
+  });
+
+  it("puts a keyboard press on Add vendor in the name", async () => {
+    await show();
+    const opener = screen.getByRole("button", { name: "Add vendor" });
+    opener.focus();
+    fireEvent.click(opener, KEYBOARD);
+    expect(screen.getByLabelText("Vendor name")).toHaveFocus();
+  });
+
+  it("opens a vendor with no quote at their quote", async () => {
+    server.state.vendors = [{ ...LUNA, quotedMinor: null, status: "contacted" }];
+    await show();
+    const [add] = screen.getAllByRole("button", { name: "Add quote from Luna Photo" });
+    fireEvent.click(add!, POINTER);
+    expect(within(screen.getByTestId("vendor-details")).getByLabelText(/^Quote/)).toHaveFocus();
+  });
+
+  it("shuts the fold of declined vendors with the one open in it, who has no Book", async () => {
+    server.state.vendors.push(
+      vendorRow({ id: "ven_no", name: "Sol", category: "photography", status: "declined" }),
+    );
+    await show();
+    const fold = screen.getByRole("button", { name: /^Declined/ });
+    fireEvent.click(fold, POINTER);
+    fireEvent.click(nameOf("Sol"), POINTER);
+    expect(screen.getByTestId("vendor-details")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Book / })).toEqual([
+      screen.getByRole("button", { name: "Book Luna Photo" }),
+    ]);
+    fireEvent.click(fold, POINTER);
+    expect(screen.queryByTestId("vendor-details")).not.toBeInTheDocument();
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("hands focus to the heading when the open vendor is deleted elsewhere", async () => {
+    server.state.vendors.push(structuredClone(HALL));
+    await show();
+    (await openStatus()).focus();
+    setCachedVendors(WEDDING, [structuredClone(HALL)]);
+    await waitFor(() => expect(screen.queryByTestId("vendor-details")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: /services booked/ })).toHaveFocus(),
+    );
+  });
+});
+
+describe("the add form", () => {
+  const ADD = "POST /vendors";
+  const open = async (name: string) => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Add vendor" }), POINTER);
+    const field = screen.getByLabelText<HTMLInputElement>("Vendor name");
+    fireEvent.input(field, { target: { value: name } });
+    return field.closest("form")!;
+  };
+
+  it("asks for a name, and sends nothing without one", async () => {
+    fireEvent.submit(await open("  "));
+    expect(await screen.findByText("Say who it is.")).toBeInTheDocument();
+    expect(server.writes()).toEqual([]);
+  });
+
+  it("adds one vendor for two presses of Enter", async () => {
+    const release = server.hold(ADD);
+    const form = await open("The Lowtides");
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    await waitFor(() => expect(server.writes()).toEqual([ADD]));
+    release();
+    await waitFor(() => expect(cachedStatus("ven_new")).toBe("researching"));
+    expect(server.writes()).toEqual([ADD]);
+  });
+
+  it("goes to sign-in when the session is over, and says nothing", async () => {
+    server.refuse(ADD, 401);
+    fireEvent.submit(await open("The Lowtides"));
+    await waitFor(() => expect(redirectToLogin).toHaveBeenCalledOnce());
+    expect(screen.queryByText("Couldn't add that vendor.")).not.toBeInTheDocument();
+  });
+});
+
 describe("what the page can show", () => {
+  it("lists nothing until the budget has answered too", async () => {
+    const release = server.hold("GET /budget");
+    const shown = show();
+    await waitFor(() => expect(peekCachedVendors(WEDDING)).not.toBeNull());
+    flush();
+    expect(screen.queryByTestId("vendors-open")).not.toBeInTheDocument();
+    release();
+    await shown;
+  });
+
   it("lists the vendors alone, and books them, when the budget cannot be read", async () => {
     server.state.items = [lineRow({ category: "transport", vendorId: null })];
     server.refuse("GET /budget", 500);
