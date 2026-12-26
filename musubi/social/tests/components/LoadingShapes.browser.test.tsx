@@ -113,7 +113,7 @@ function authValue() {
   return {
     sessionError: () => undefined,
     session: resource(session),
-    profiles: resource([]),
+    profiles: resource([{ ...person("ada", "Ada"), id: "prof_1" }]),
     maxProfiles: () => 5,
     mainProfileId: () => null,
     activeProfileId: () => null,

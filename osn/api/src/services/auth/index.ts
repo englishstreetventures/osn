@@ -23,7 +23,7 @@ import { createTotpModule } from "./totp";
 export type { OidcErrorCode } from "./errors";
 export type { AuthConfig } from "./config";
 export type { AuthorizeSession } from "./oidc";
-export { validateClientRegistration } from "./oidc";
+export { authorizeNeeds, validateClientRegistration } from "./oidc";
 export type { PublicProfile } from "./types";
 
 export function createAuthService(config: AuthConfig) {

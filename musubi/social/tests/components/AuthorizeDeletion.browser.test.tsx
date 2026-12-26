@@ -129,6 +129,9 @@ function context(client: AuthorizeClientInfo, pendingDeletion = true) {
     pendingDeletion,
     profiles: pendingDeletion ? [] : [alice],
     linkedProfileIds: [],
+    mainProfileId: pendingDeletion ? null : alice.id,
+    chooseProfile: false,
+    readyProfileIds: [],
   };
 }
 
