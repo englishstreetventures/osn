@@ -198,6 +198,7 @@ describe("booking a vendor", () => {
 
   it("changes no other item, payment or task, and nor does its Undo", async () => {
     server.state.vendors = [structuredClone(HALL)];
+    server.state.tasks.reverse();
     server.state.items = [lineRow({ id: "bit_flowers" })];
     server.state.payments = [paymentRow({ budgetItemId: "bit_flowers" })];
     await show();
@@ -364,8 +365,9 @@ describe("a booking that did not go as asked", () => {
   });
 
   it("names no new quote when theirs has been taken away", async () => {
+    server.state.vendors.unshift(structuredClone(HALL));
     await show();
-    server.state.vendors[0]!.quotedMinor = null;
+    server.state.vendors[1]!.quotedMinor = null;
     await pressBook();
     await expectSaid(
       "Luna Photo or your budget has just changed, so nothing was booked. Check them, then press Book again.",
@@ -464,6 +466,14 @@ describe("taking a booking back", () => {
     server.state.items = [{ ...PHOTOGRAPHER, quotedMinor: 100 }];
     (await booked()).onClick();
     await waitFor(() => expect(lines()).toEqual([["Photographer", null, 100]]));
+  });
+
+  it("lets them be booked again", async () => {
+    (await booked()).onClick();
+    await waitFor(() => expect(cachedStatus()).toBe("quoted"));
+    await pressBook();
+    await waitFor(() => expect(cachedStatus()).toBe("booked"));
+    expect(server.writes()).toEqual([BOOK, UNBOOK, BOOK]);
   });
 
   it("is sent once, however often it is pressed", async () => {
@@ -636,11 +646,12 @@ describe("a booking and a change to the same budget item", () => {
   });
 
   it("shows the quote a co-host gave their item before the press", async () => {
+    server.state.items.unshift(lineRow({ id: "bit_other", vendorId: "ven_other" }));
     await show();
-    server.state.items[0]!.quotedMinor = 480_000;
+    server.state.items[1]!.quotedMinor = 480_000;
     await pressBook();
     await expectSaid("Booked Luna Photo.");
-    await waitFor(() => expect(lines()).toEqual([["Photographer", "ven_1", 480_000]]));
+    await waitFor(() => expect(lines()[1]).toEqual(["Photographer", "ven_1", 480_000]));
   });
 
   it("waits for a change to their item in another service", async () => {
