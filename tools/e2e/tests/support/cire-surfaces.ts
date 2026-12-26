@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
-import type { Locator, Page, Route } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { CIRE_GUEST, CIRE_ORGANISER, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { eyebrowOver } from "./cire-eyebrows";
@@ -167,10 +167,11 @@ export async function loginSurfaces(flow: Flow, page: Page): Promise<void> {
     "surfaces: press the sign-in button at 390px with the start leg held",
     async () => {
       await page.setViewportSize(PHONE);
-      const held: Route[] = [];
-      await page.route("**/api/auth/oidc/start**", (route) => {
-        held.push(route);
+      let arrive: () => void = () => {};
+      const held = new Promise<void>((done) => {
+        arrive = done;
       });
+      await page.route("**/api/auth/oidc/start**", () => arrive());
       const before = await proceed.boundingBox();
       const after = await proceed.evaluate((button) => {
         (button as HTMLButtonElement).click();
@@ -183,9 +184,9 @@ export async function loginSurfaces(flow: Flow, page: Page): Promise<void> {
         `${before?.width}×${before?.height}`,
         `${after.width}×${after.height}`,
       );
-      for (const route of held) await route.abort();
-      await page.unroute("**/api/auth/oidc/start**");
+      await held;
       await page.goto(`${ORIGINS.cireHost}/login`);
+      await page.unroute("**/api/auth/oidc/start**");
       await expect(proceed).toBeVisible();
     },
   );
