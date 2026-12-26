@@ -119,8 +119,11 @@ describe("vendor-store", () => {
       );
     const listing = await consumeClaim(authFetch, "tok", "o1");
     expect(listing.ownerOrgId).toBe("o1");
-    expect(String(authFetch.mock.calls[0]![0])).toContain("/api/vendor/claims/tok/consume");
-    expect(JSON.parse(authFetch.mock.calls[0]![1].body)).toEqual({ orgId: "o1" });
+    const [url, init] = authFetch.mock.calls[0]!;
+    expect(String(url)).toContain("/api/vendor/claims/tok/consume");
+    expect(init.method).toBe("POST");
+    expect(new Headers(init.headers).get("Content-Type")).toBe("application/json");
+    expect(JSON.parse(init.body)).toEqual({ orgId: "o1" });
   });
 
   it("consumeClaim throws OrgHasListingError on 409 org_has_listing", async () => {
