@@ -346,7 +346,8 @@ describe("the catalogue", () => {
           tier: "gold",
           fromTier: "ivory",
           title: "Gold",
-          blurb: "Your budget, checklist, gift registry and seating chart, for up to 500 guests.",
+          blurb:
+            "Your budget, checklist, run sheet, gift registry and seating chart, for up to 500 guests.",
           amountMinor: 7900,
           currency: "AUD",
         },
@@ -355,7 +356,7 @@ describe("the catalogue", () => {
           fromTier: "ivory",
           title: "Crimson",
           blurb:
-            "Everything in Gold, plus vendors and premium invite frames, for up to 1,000 guests.",
+            "Everything in Gold, plus one place to plan with everyone involved and message your vendors, and an envelope for your invitation, for up to 1,000 guests.",
           amountMinor: 14_900,
           currency: "AUD",
         },

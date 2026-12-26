@@ -87,7 +87,7 @@ first screen's only line saying what Cire makes, since the heading and the lede
 never say "wedding". "See it live" carries none, because its lede and the demo's
 frame already say the invitation is live (`cire/host/DESIGN.md` §3, "An eyebrow
 over a heading says what the screen does not"). No visible copy uses the
-em-dash or the word "premium" (Classic and Gala are free;
+em-dash or the word "premium" (Classic, Gala and Atelier are free;
 `tools/e2e/tests/flows/cire-landing-home.flow.ts` checks both over every text
 node, hidden states included).
 
@@ -284,9 +284,9 @@ from a closed stack (0.9s, inside `prefers-reduced-motion: no-preference`).
 ## Pricing
 
 `src/lib/plans.ts` holds the offer, and `Pricing.astro` renders it: Ivory free
-for up to 100 guests, Gold A$79 for 500, Crimson A$149 for 1,000, each paid
-once per wedding; a wedding on Gold moves to Crimson for A$70. Each plan lists
-what it adds ([[cire-entitlements]]); Classic and Gala are free, so no plan
+for up to 100 guests, Gold A$99 for 500, Crimson A$149 for 1,000, each paid
+once per wedding; a wedding on Gold moves to Crimson for A$50. Each plan lists
+what it adds ([[cire-entitlements]]); Classic, Gala and Atelier are free, so no plan
 promises designs. Every plan's call to action is the same "Create your
 invitation": a couple starts on Ivory and upgrades from the dashboard
 ([[cire-upgrades]]). Gold is the raised card, with the gold-filled button. The

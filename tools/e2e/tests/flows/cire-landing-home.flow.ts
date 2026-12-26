@@ -605,11 +605,11 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
     );
     flow.check(
       "each plan's name, price and guest cap",
-      "Ivory, Free, 100 / Gold, A$79, 500 / Crimson, A$149, 1,000",
+      "Ivory, Free, 100 / Gold, A$99, 500 / Crimson, A$149, 1,000",
       cards.map((card) => `${card.name}, ${card.price}, ${card.cap}`).join(" / "),
     );
     const upgrade = (await pricing.locator("[data-plan-upgrade]").textContent()) ?? "";
-    flow.check("the footnote prices the move from Gold to Crimson", true, upgrade.includes("A$70"));
+    flow.check("the footnote prices the move from Gold to Crimson", true, upgrade.includes("A$50"));
     const faq = ((await page.locator("#faq").textContent()) ?? "").replace(/\s+/g, " ");
     flow.check(
       "the FAQ gives each plan the price and guest cap its card shows",

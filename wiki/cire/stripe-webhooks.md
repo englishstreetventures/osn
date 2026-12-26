@@ -8,7 +8,7 @@ related:
   - "[[cire-registry]]"
   - "[[cire-entitlements]]"
   - "[[subprocessors]]"
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-24
 ---
 
 # Stripe webhooks (cire-api)
@@ -347,7 +347,7 @@ endpoint. As a wedding **owner** on Ivory, open a locked module's nav row,
 press **Upgrade to Gold**, and pay with a Stripe test card (`4242 4242 4242 4242`, any
 future expiry and CVC). You should land back in the portal with a toast naming
 Gold, and the wedding's Gold modules open. Then buy Crimson from the Vendors
-row: the dialog should read **Upgrade from Gold** at 70.00. Its rows read
+row: the dialog should read **Upgrade from Gold** at 50.00. Its rows read
 `billing_shape = 'billing_worker'`; the Worker's purchase change settled them
 ([[cire-upgrades#Settling a purchase the billing Worker holds]]).
 

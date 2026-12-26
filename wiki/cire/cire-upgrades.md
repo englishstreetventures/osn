@@ -86,9 +86,9 @@ the products and their prices live in `cire/billing/src/products.ts`
 
 | Move | Product | Price (AUD, tax included) |
 | --- | --- | --- |
-| Ivory to Gold | `wedding_gold` | 79.00 |
+| Ivory to Gold | `wedding_gold` | 99.00 |
 | Ivory to Crimson | `wedding_crimson` | 149.00 |
-| Gold to Crimson | `wedding_crimson_from_gold` | 70.00 |
+| Gold to Crimson | `wedding_crimson_from_gold` | 50.00 |
 
 A product the Worker does not list, lists as unavailable, or lists with no
 amount is not for sale. A Gold wedding is never offered `wedding_crimson`. The
@@ -201,8 +201,9 @@ cire-api stores no price. What each move costs is the billing Worker's product
 (`cire/billing/src/products.ts`, [[#Buying through the billing Worker]]), and
 the amount a person paid is what the Worker reports once the page is paid. The
 marketing site publishes the offer as text in `cire/landing/src/lib/plans.ts`
-(Gold A$79, Crimson A$149, A$70 from Gold to Crimson), checked by hand against
-those products before a release: change a product, change that file
+(Gold A$99, Crimson A$149, A$50 from Gold to Crimson), and
+`cire/landing/tests/lib/plans.test.ts` fails when the two differ: change a
+product, change that file
 ([[cire-landing#Pricing]]). The title and blurb for each tier are product copy
 that ships with the release (`UPGRADE_COPY` in
 `cire/api/src/services/upgrade-shop.ts`).
@@ -567,6 +568,8 @@ returning the owner to Guests ([[cire-rsvp-questions#The page that writes them]]
   reopening the dialog tries again.
 - The eyebrow reads **Upgrade from Gold** when the entry's `fromTier` is Gold,
   so the smaller figure is not read as Crimson's full price.
+- With a price to show, it says "One payment for this wedding. No
+  subscription." above the payment button.
 - A catalogue `tier` at or above the one on offer reads as already held, and
   offers no button; so does a tier the catalogue does not list ("not available
   on this site yet").
@@ -668,7 +671,7 @@ The E2E suite buys Gold through the local billing Worker:
 `cire-checklist-starter` opens a page, has it close quietly, opens a second,
 pays with the tab closed and is granted Gold; it pays for a deleted wedding's
 page, which the Worker refunds and whose owner is mailed once; and its Gold
-wedding is offered Crimson at 70.00 ([[testing-patterns]] §An upgrade bought and
+wedding is offered Crimson at 50.00 ([[testing-patterns]] §An upgrade bought and
 refunded).
 
 ---

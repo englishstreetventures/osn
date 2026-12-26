@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { PLANS } from "../../src/lib/plans";
+import { GOLD_TO_CRIMSON_PRICE, PLANS } from "../../src/lib/plans";
 
 const TIERS_SOURCE = readFileSync(
   join(import.meta.dirname, "../../../api/src/services/tiers.ts"),
@@ -31,7 +31,36 @@ function readGuestCaps(source: string): Map<string, number> {
   return caps;
 }
 
+function readProductAmounts(): Map<string, number> {
+  const source = readFileSync(
+    join(import.meta.dirname, "../../../billing/src/products.ts"),
+    "utf8",
+  );
+  return new Map(
+    source
+      .split("defineProduct({")
+      .slice(1)
+      .map((product) => {
+        const id = product.match(/\bid: "(\w+)"/)?.[1];
+        const amount = product.match(/currency: "AUD", amount: ([\d_]+)/)?.[1];
+        if (!id || !amount)
+          throw new Error("products.ts no longer gives each product an AUD amount");
+        return [id, Number(amount.replaceAll("_", ""))];
+      }),
+  );
+}
+
 describe("the published plans", () => {
+  it("publish the prices the billing Worker charges", () => {
+    const paid = PLANS.filter((plan) => plan.price > 0);
+    expect(
+      new Map([
+        ...paid.map((plan): [string, number] => [`wedding_${plan.id}`, plan.price * 100]),
+        ["wedding_crimson_from_gold", GOLD_TO_CRIMSON_PRICE * 100],
+      ]),
+    ).toEqual(readProductAmounts());
+  });
+
   it("advertise each tier's guest cap as cire-api enforces it", () => {
     const caps = readGuestCaps(TIERS_SOURCE);
     expect(PLANS.map((plan) => [plan.id, plan.guestCap])).toEqual(
