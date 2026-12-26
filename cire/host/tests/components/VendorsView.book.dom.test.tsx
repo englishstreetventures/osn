@@ -186,6 +186,49 @@ describe("booking a vendor", () => {
     expect(server.sent.find((s) => s.method === "POST")!.body).toEqual({ quotedMinor: null });
   });
 
+  it("says why nothing was added for a venue with no quote, and still ticks its task", async () => {
+    server.state.vendors = [{ ...HALL, quotedMinor: null }];
+    await show();
+    choose(await openStatus("Rosewood Hall"), "booked");
+    await expectSaid(
+      "Booked Rosewood Hall. They have no quote yet, so nothing was added to your budget. Ticked “Visit and book your venues”.",
+    );
+    expect([lines(), doneTasks()]).toEqual([[], ["tsk_venue"]]);
+  });
+
+  it("changes no other item, payment or task, and nor does its Undo", async () => {
+    server.state.vendors = [structuredClone(HALL)];
+    server.state.items = [lineRow({ id: "bit_flowers" })];
+    server.state.payments = [paymentRow({ budgetItemId: "bit_flowers" })];
+    await show();
+    const others = () => [
+      budgetAccessor(WEDDING)()?.items.filter(({ id }) => id === "bit_flowers"),
+      budgetAccessor(WEDDING)()?.payments,
+      peekCachedTasks(WEDDING)?.filter(({ id }) => id !== "tsk_venue"),
+    ];
+    const before = structuredClone(others());
+    await pressBook("Rosewood Hall");
+    await waitFor(() => expect(undoOf("Rosewood Hall")).toBeDefined());
+    expect([lines().length, doneTasks()]).toEqual([2, ["tsk_venue"]]);
+    expect(others()).toEqual(before);
+    undoOf("Rosewood Hall")!.onClick();
+    await waitFor(() => expect(cachedStatus("ven_hall")).toBe("contacted"));
+    expect([lines().length, doneTasks()]).toEqual([1, []]);
+    expect(others()).toEqual(before);
+  });
+
+  it("stays out until its own answer comes, whatever another booking's says", async () => {
+    server.state.vendors.push(structuredClone(HALL));
+    const release = server.hold(BOOK);
+    await show();
+    await pressBook();
+    await pressBook("Rosewood Hall");
+    await waitFor(() => expect(cachedStatus("ven_hall")).toBe("booked"));
+    expect(screen.getByRole("button", { name: "Booking… Luna Photo" })).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(cachedStatus()).toBe("booked"));
+  });
+
   it("names the item it took for a vendor with no quote, and no price", async () => {
     server.state.vendors = [{ ...LUNA, quotedMinor: null }];
     server.state.items = [structuredClone(PHOTOGRAPHER)];
@@ -294,6 +337,18 @@ describe("a booking that did not go as asked", () => {
     expect(placeOf()).toBe("vendors-booked");
   });
 
+  it("shows what the co-host's booking did to the budget and the checklist", async () => {
+    server.state.vendors = [structuredClone(HALL)];
+    await show();
+    server.state.vendors[0]!.status = "booked";
+    server.state.items = [lineRow({ category: "venue", vendorId: "ven_hall", name: "Hall" })];
+    Object.assign(server.state.tasks[0]!, { status: "done", completedAt: 5 });
+    await pressBook("Rosewood Hall");
+    await expectSaid("Rosewood Hall is already booked.");
+    await waitFor(() => expect(lines()).toEqual([["Hall", "ven_hall", 480_000]]));
+    await waitFor(() => expect(doneTasks()).toEqual(["tsk_venue"]));
+  });
+
   it("says their quote has moved, shows it, and books at it on the next press", async () => {
     await show();
     server.state.vendors[0]!.quotedMinor = 650_000;
@@ -306,6 +361,16 @@ describe("a booking that did not go as asked", () => {
     resetToasts();
     await pressBook();
     await expectSaid(`Booked Luna Photo. Added to your budget at ${aud(650_000)}.`);
+  });
+
+  it("names no new quote when theirs has been taken away", async () => {
+    await show();
+    server.state.vendors[0]!.quotedMinor = null;
+    await pressBook();
+    await expectSaid(
+      "Luna Photo or your budget has just changed, so nothing was booked. Check them, then press Book again.",
+    );
+    expect(screen.getByRole("button", { name: "Add quote from Luna Photo" })).toBeInTheDocument();
   });
 
   it("says something else has moved when their quote has not", async () => {
@@ -432,6 +497,8 @@ describe("taking a booking back", () => {
     expect(cachedStatus("ven_hall")).toBe("contacted");
     expect(lines()).toEqual([["Rosewood Hall", "ven_hall", 900_000]]);
     expect(doneTasks()).toEqual(["tsk_venue"]);
+    await waitFor(() => expect(budgetAccessor(WEDDING)()?.payments).toHaveLength(1));
+    await waitFor(() => expect(peekCachedTasks(WEDDING)?.[0]?.completedAt).toBe(7));
   });
 
   it("names the other booked venue the task stays ticked for", async () => {
@@ -468,6 +535,23 @@ describe("taking a booking back", () => {
       expect(said()).toContain("Luna Photo has changed since, so nothing was undone."),
     );
     expect(placeOf()).toBe("vendors-booked");
+  });
+
+  it("says they are gone when a co-host has deleted them", async () => {
+    const undo = await booked();
+    server.state.vendors = [];
+    undo.onClick();
+    await waitFor(() => expect(said()).toContain("Luna Photo is no longer in My vendors."));
+    await waitFor(() => expect(screen.queryByText("Luna Photo")).not.toBeInTheDocument());
+  });
+
+  it("leaves focus where the couple has taken it", async () => {
+    const undo = await booked();
+    const elsewhere = screen.getByRole("button", { name: "Add vendor" });
+    elsewhere.focus();
+    undo.onClick();
+    await waitFor(() => expect(cachedStatus()).toBe("quoted"));
+    expect(elsewhere).toHaveFocus();
   });
 
   it.each([403, 404, 429])("says a %i left them booked", async (status) => {
@@ -551,6 +635,43 @@ describe("a booking and a change to the same budget item", () => {
     await waitFor(() => expect(lines()).toEqual([["Photos", "ven_1", 480_000]]));
   });
 
+  it("shows the quote a co-host gave their item before the press", async () => {
+    await show();
+    server.state.items[0]!.quotedMinor = 480_000;
+    await pressBook();
+    await expectSaid("Booked Luna Photo.");
+    await waitFor(() => expect(lines()).toEqual([["Photographer", "ven_1", 480_000]]));
+  });
+
+  it("waits for a change to their item in another service", async () => {
+    server.state.items[0]!.category = "other";
+    const release = server.hold(UNLINK);
+    await showOpen();
+    await unlink();
+    await pressBook();
+    await whatIsNotHeldLands();
+    expect(server.writes()).toEqual([UNLINK]);
+    release();
+    await waitFor(() => expect(server.writes()).toEqual([UNLINK, BOOK]));
+  });
+
+  it("does not wait for a change to an item it cannot touch", async () => {
+    server.state.vendors.push(vendorRow({ id: "ven_2", quotedMinor: null }));
+    server.state.items.push(lineRow({ id: "bit_2", vendorId: "ven_2" }));
+    const release = server.hold("PUT /budget/items/bit_2/vendor");
+    await show();
+    fireEvent.click(nameOf("Bower & Bloom"), POINTER);
+    fireEvent.click(screen.getByRole("button", { name: "Budget for Bower & Bloom" }), POINTER);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Unlink Flowers from Bower & Bloom" }),
+      POINTER,
+    );
+    await pressBook();
+    await waitFor(() => expect(cachedStatus()).toBe("booked"));
+    release();
+    await waitFor(() => expect(lines().find(([name]) => name === "Flowers")?.[1]).toBeNull());
+  });
+
   it.each([
     ["their one item is at their quote", [480_000]],
     ["they have several", [100, 7]],
@@ -622,6 +743,12 @@ describe("what the page can show", () => {
     await pressBook();
     await waitFor(() => expect(placeOf()).toBe("vendors-booked"));
     expect(server.state.items).toHaveLength(2);
+  });
+
+  it("says a viewer's vendor is quoted once, beside the quote", async () => {
+    await show(false);
+    fireEvent.click(nameOf(), POINTER);
+    expect(within(screen.getByTestId("vendor-details")).getAllByText(/quoted/i)).toHaveLength(1);
   });
 
   it("shows a viewer every vendor and no control that writes", async () => {

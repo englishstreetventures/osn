@@ -1139,7 +1139,7 @@ async function enquirySteps(flow: Flow, page: Page): Promise<void> {
     await expect(page.getByText(SEEDED_CHAT.message)).toBeVisible();
     const add = page.getByRole("button", { name: "Add to budget" });
     await expect(add).toBeVisible();
-    const card = add.locator("..").getByText("$4,800.00", { exact: true });
+    const card = add.locator("..").getByText("$4,800", { exact: true });
     return { status, card: await card.count() };
   });
   flow.check("its messages come from the vendor chat", 200, quote.status);
@@ -1153,8 +1153,8 @@ async function enquirySteps(flow: Flow, page: Page): Promise<void> {
     );
     await page.getByRole("button", { name: "Add to budget" }).click();
     const status = (await answered).status();
-    await expect(page.getByText("Added to budget at $4,800.00")).toBeVisible();
-    await expect(page.getByText("In your budget at $4,800.00")).toBeVisible();
+    await expect(page.getByText("Added to budget at $4,800")).toBeVisible();
+    await expect(page.getByText("In your budget at $4,800")).toBeVisible();
     return status;
   });
   flow.check("cire-api adds the quote to the budget", 201, budgeted);

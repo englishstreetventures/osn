@@ -100,7 +100,7 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
 
                     <Show when={item.quotedMinor != null && props.currency !== null}>
                       <span class="text-text text-ui-sm">
-                        {formatMinor(item.quotedMinor!, props.currency!)}
+                        {formatMinor(item.quotedMinor!, props.currency!, { wholeUnits: "exact" })}
                       </span>
                     </Show>
 

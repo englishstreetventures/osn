@@ -58,7 +58,7 @@ const open = async () => {
   await openRow();
   return choice();
 };
-const aud = (minor: number) => formatMinor(minor, "AUD");
+const aud = (minor: number) => formatMinor(minor, "AUD", { wholeUnits: "exact" });
 const differences = () => screen.queryAllByTestId("quote-difference").map((el) => el.textContent);
 const saveOf = (select: HTMLElement) =>
   within(select.closest("form")!).queryByRole("button", { name: "Save" });
@@ -350,7 +350,7 @@ describe("two writes to one line", () => {
     Object.assign(server.state.items[0]!, { unitPriceMinor: 2_500 });
     await type("Estimate", "3000");
     expect(await screen.findByTestId("per-head-summary")).toHaveTextContent(
-      `${aud(2_500)} per head`,
+      `${formatMinor(2_500, "AUD")} per head`,
     );
   });
 

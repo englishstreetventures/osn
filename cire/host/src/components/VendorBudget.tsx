@@ -30,7 +30,7 @@ export function QuoteDifference(props: {
   /** Absent for a viewer. */
   onUse?: (line: BudgetItemRow, quotedMinor: number) => void;
 }) {
-  const money = (minor: number) => formatMinor(minor, props.currency);
+  const money = (minor: number) => formatMinor(minor, props.currency, { wholeUnits: "exact" });
   const ours = () => {
     const { lines, ours: held } = props.apart;
     if (lines > 1) return `Their ${lines} lines come to ${money(held ?? 0)}.`;
@@ -61,7 +61,7 @@ export function QuoteDifference(props: {
   );
 }
 
-/** A vendor's lines under their row, in the Budget's own figures, and where the
+/** A vendor's lines in their details, in the Budget's own figures, and where the
  *  two quotes differ. Draws nothing for a vendor with no line. */
 export function VendorBudgetFigures(props: {
   quotedMinor: number | null;
@@ -73,7 +73,7 @@ export function VendorBudgetFigures(props: {
 }) {
   return (
     <Show when={props.lines.length > 0}>
-      <div class="mt-2 flex flex-col gap-1">
+      <div class="flex flex-col gap-1">
         <For each={props.lines}>
           {(line) => (
             <p class="text-text-muted text-ui-sm wrap-anywhere" data-testid="vendor-budget-line">
@@ -178,7 +178,7 @@ export function LineChoice(props: {
                 </optgroup>
               </Show>
               <Show when={props.lines.other.length > 0}>
-                <optgroup label="Other categories">{options(props.lines.other)}</optgroup>
+                <optgroup label="Other services">{options(props.lines.other)}</optgroup>
               </Show>
               <Show when={props.offersNew}>
                 <option value={NEW_LINE}>A new line</option>
@@ -233,7 +233,7 @@ export function LineChoice(props: {
 }
 
 /**
- * A vendor's budget, opened under their row: unlink a line, put them in the
+ * A vendor's budget, opened under their details: unlink a line, put them in the
  * budget, or say which line is theirs.
  */
 export function VendorBudgetPanel(props: {

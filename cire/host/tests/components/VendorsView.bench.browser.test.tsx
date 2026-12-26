@@ -7,8 +7,10 @@ import { commands, page, userEvent } from "vitest/browser";
 import "../../src/styles/global.css";
 
 import VendorsView from "../../src/components/VendorsView";
+import { __resetBookings } from "../../src/lib/booking";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { __resetVendorsCache, type VendorRow } from "../../src/lib/vendors-store";
+import { setBrowserText } from "../test-support/browser-text";
 import { PanelShell } from "../test-support/panel-shell";
 import { pictureViewport, settle } from "../test-support/picture-each";
 import {
@@ -40,6 +42,7 @@ const at = (
 ) => vendorRow({ id, name, category, status, quotedMinor, ...more });
 
 beforeEach(() => {
+  __resetBookings();
   __resetBudgetCache();
   __resetVendorsCache();
   server = createVendorBudgetServer();
@@ -89,7 +92,7 @@ async function resize(width: number) {
   await twoFrames();
 }
 
-async function show(width: number, first = "Luna Photo", currency = "AUD") {
+async function show(width: number, first = "Luna Photo", currency = "AUD", canEdit = true) {
   await resize(width);
   render(() => (
     <div class="bg-bg" style={{ width: `${panelWidth()}px` }}>
@@ -97,7 +100,7 @@ async function show(width: number, first = "Luna Photo", currency = "AUD") {
         <VendorsView
           weddingId={WEDDING}
           currency={currency}
-          canEdit
+          canEdit={canEdit}
           browse={{ href: "#browse", onOpen: () => {} }}
         />
       </PanelShell>
@@ -341,4 +344,143 @@ describe("colours the system picks", () => {
     expect(within(toBook()).getByRole("heading", { level: 5, name: "Luna Photo" })).toBeVisible();
     await pictureViewport(`${SHOTS}/forced-colours-700.png`);
   });
+});
+
+describe("text the reader has enlarged", () => {
+  afterEach(() => setBrowserText(16));
+
+  it.each([
+    [390, 20],
+    [390, 24],
+    [390, 32],
+    [320, 32],
+  ])("keeps every word on a screen of %ipx with letters of %ipx", async (width, text) => {
+    server.state.vendors.push(at("fern", "Fern Garden", "venue", "declined", 700_000));
+    await setBrowserText(text);
+    await show(width);
+    const fold = within(toBook()).getByRole("button", { name: /^Declined/ });
+    expect(fold.scrollWidth).toBeLessThanOrEqual(fold.clientWidth);
+    expect(box(fold.lastElementChild!).right).toBeLessThanOrEqual(box(fold).right - text);
+    await userEvent.click(fold);
+    await settle();
+    expect(spilling()).toEqual([]);
+    for (const name of ["Rosewood Hall", "Snap Happy", "Luna Photo"])
+      expect(box(nameOf(name).parentElement!).width).toBeGreaterThan(text * 6);
+    await pictureViewport(`${SHOTS}/text-${text}-${width}.png`);
+
+    for (const name of ["Luna Photo", "Rosewood Hall"]) {
+      await userEvent.click(nameOf(name));
+      await settle();
+      expect(spilling()).toEqual([]);
+      details().scrollIntoView({ block: "start" });
+      await pictureViewport(`${SHOTS}/text-${text}-${width}-${name.split(" ")[0]}.png`);
+    }
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+  });
+});
+
+describe("what comes up next, where its column is narrowest", () => {
+  it.each([768, 1024])("keeps each name whole beside a large amount, at %ipx", async (width) => {
+    server.state.payments = [1, 2, 3, 4].map((n) =>
+      paymentRow({
+        id: `due_${n}`,
+        budgetItemId: "hall",
+        label: "Second instalment of the hire",
+        amountMinor: 88_888_800,
+        dueAt: `2020-02-1${n}`,
+      }),
+    );
+    await show(width);
+    const names = within(screen.getByRole("complementary")).getAllByText("Rosewood Hall");
+    expect(names).toHaveLength(4);
+    for (const name of names) expect(box(name).width).toBeGreaterThanOrEqual(128);
+    expect(spilling()).toEqual([]);
+    await pictureViewport(`${SHOTS}/coming-up-${width}.png`);
+  });
+});
+
+describe("a page with parts missing", () => {
+  it.each([390, 1280])("leaves a viewer no empty band, at %ipx", async (width) => {
+    server.state.vendors.push(at("cake", "Tier Two", "cake", "declined", 60_000));
+    await show(width, "Luna Photo", "AUD", false);
+    const fold = within(toBook())
+      .getAllByRole("button", { name: /^Declined/ })
+      .find((el) => el.textContent.includes("Tier Two"))!;
+    const beside = fold.closest(".bench-group")!.lastElementChild!;
+    expect(box(fold).top - box(beside).top).toBeLessThanOrEqual(1);
+    await pictureViewport(`${SHOTS}/viewer-${width}.png`);
+  });
+
+  it.each(["light", "dark"] as const)(
+    "says the budget is missing and lists the vendors, in %s",
+    async (theme) => {
+      document.documentElement.dataset.theme = theme;
+      server.refuse("GET /budget", 500);
+      await show(390);
+      await screen.findByText(/Couldn't load your budget/);
+      expect(nameOf("Rosewood Hall").parentElement!.textContent).toBe("Rosewood Hall");
+      expect(spilling()).toEqual([]);
+      await pictureViewport(`${SHOTS}/no-budget-390-${theme}.png`);
+    },
+  );
+});
+
+describe("a booking still out", () => {
+  it.each([320, 1280])("holds its wider button in its place, at %ipx", async (width) => {
+    await show(width);
+    await userEvent.click(within(booked()).getByRole("button", { name: /^Others/ }));
+    await settle();
+    for (const [name, id] of [
+      ["Luna Photo", "luna"],
+      ["Oak Barn", "barn"],
+    ] as const) {
+      server.hold(`POST /vendors/${id}/book`);
+      const lines = box(nameOf(name)).height;
+      await userEvent.click(screen.getByRole("button", { name: `Book ${name}` }));
+      const out = box(await screen.findByRole("button", { name: `Booking… ${name}` }));
+      const row = box(tile(name));
+      expect([out.left >= row.left, out.right <= row.right]).toEqual([true, true]);
+      expect(box(nameOf(name)).height).toBe(lines);
+    }
+    expect(spilling()).toEqual([]);
+    await pictureViewport(`${SHOTS}/booking-${width}.png`);
+  });
+});
+
+describe("many candidates, with names of every kind", () => {
+  it.each([390, 1024, 1800])("wrap in rows of equal tiles, at %ipx", async (width) => {
+    const names = ["Q", "山田写真館と花の庭", "📷✨", "Joy & Pip Gypsy Grey", "Ed", "Flo", "Gus"];
+    server.state.vendors.push(
+      ...names.map((name, i) => at(`v${i}`, name, "photography", "quoted", 500_000 + i)),
+    );
+    await show(width);
+    const row = names.concat("Luna Photo", "Sol Studio").map((name) => box(tile(name)));
+    expect(spilling()).toEqual([]);
+    for (const { left, right, width: wide } of row) {
+      expect(wide).toBeGreaterThanOrEqual(175);
+      expect([left >= 0, right <= width]).toEqual([true, true]);
+    }
+    await userEvent.click(nameOf("Joy & Pip Gypsy Grey"));
+    await settle();
+    await pictureViewport(`${SHOTS}/many-${width}.png`);
+  });
+
+  it.each(["none", "active"] as const)(
+    "draw all four sides of the outline round the one in focus, with forced colours %s",
+    async (forcedColors) => {
+      await commands.emulateMedia({ forcedColors });
+      await show(390);
+      for (const name of ["Sol Studio", "Luna Photo", "Ada Films of the Lower Mountains"]) {
+        nameOf(name).focus();
+        await userEvent.keyboard("{Shift}");
+        const ring = getComputedStyle(nameOf(name), "::after");
+        expect([ring.outlineStyle, ring.outlineWidth, ring.outlineOffset]).toEqual([
+          "solid",
+          "2px",
+          "-2px",
+        ]);
+        await pictureViewport(`${SHOTS}/focus-${forcedColors}-${name.split(" ")[0]}.png`);
+      }
+    },
+  );
 });

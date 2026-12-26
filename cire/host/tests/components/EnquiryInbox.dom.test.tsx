@@ -52,7 +52,7 @@ describe("EnquiryInbox", () => {
       variant: "filled",
       treatment: "tag",
     });
-    expect(screen.getByText(/\$2,500\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/\$2,500(?!\.)/)).toBeInTheDocument();
     fireEvent.click(screen.getByText("Blue Roses"));
     expect(onOpen).toHaveBeenCalledWith("enq_1");
   });

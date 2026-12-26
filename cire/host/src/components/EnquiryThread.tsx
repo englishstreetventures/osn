@@ -135,7 +135,7 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
               Quote
             </Eyebrow>
             <span class="text-text text-ui-base flex-1 font-medium">
-              {formatMinor(props.enquiry.quotedMinor!, props.currency!)}
+              {formatMinor(props.enquiry.quotedMinor!, props.currency!, { wholeUnits: "exact" })}
             </span>
             <Show
               when={props.inBudget}

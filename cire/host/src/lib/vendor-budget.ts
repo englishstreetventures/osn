@@ -47,13 +47,13 @@ export function linkableLines(snapshot: BudgetSnapshot | null, category: string)
   };
 }
 
-/** A line's figures in words, as the Budget has them: `quote $4,800.00 · $1,000.00 paid of $2,000.00`. */
+/** A line's figures in words, as the Budget has them: `quote $4,800 · $1,000 paid of $2,000`. */
 export function lineFigures(
   line: BudgetItemRow,
   snapshot: BudgetSnapshot,
   currency: string,
 ): string {
-  const money = (minor: number) => formatMinor(minor, currency);
+  const money = (minor: number) => formatMinor(minor, currency, { wholeUnits: "exact" });
   const estimate = lineEstimate(line, snapshot.rsvpsClosed ?? false);
   const { paid, total } = paymentTotals(
     snapshot.payments.filter((p) => p.budgetItemId === line.id),
@@ -94,7 +94,7 @@ export function quotesApart(
 export function saidOfAdd({ created, item }: AddedLine, currency: string | null): string {
   if (created === false) return "Already in your budget";
   return item?.quotedMinor != null && currency !== null
-    ? `Added to budget at ${formatMinor(item.quotedMinor, currency)}`
+    ? `Added to budget at ${formatMinor(item.quotedMinor, currency, { wholeUnits: "exact" })}`
     : "Added to budget";
 }
 
@@ -105,5 +105,5 @@ export function inBudgetText(lines: readonly BudgetItemRow[], currency: string):
   if (lines.length > 1) return `In your budget: ${lines.length} lines`;
   return line.quotedMinor === null
     ? "In your budget, with no quote yet"
-    : `In your budget at ${formatMinor(line.quotedMinor, currency)}`;
+    : `In your budget at ${formatMinor(line.quotedMinor, currency, { wholeUnits: "exact" })}`;
 }

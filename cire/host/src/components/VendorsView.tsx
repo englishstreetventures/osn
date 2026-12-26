@@ -677,7 +677,7 @@ export default function VendorsView(props: VendorsViewProps) {
                     {(browse) => (
                       <a
                         href={browse().href}
-                        class={buttonClass({ variant: "quiet", size: "form" })}
+                        class={buttonClass({ variant: "outline", size: "form" })}
                         onClick={(e) => followInApp(browse())(e)}
                       >
                         Find vendors

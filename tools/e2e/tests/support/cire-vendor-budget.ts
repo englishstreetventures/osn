@@ -164,12 +164,12 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
   });
   flow.check(
     "My vendors shows the line's quote and what is paid",
-    `In the budget: ${quoted.name} · quote $4,800.00 · $1,000.00 paid of $1,000.00`,
+    `In the budget: ${quoted.name} · quote $4,800 · $1,000 paid of $1,000`,
     raised.before,
   );
   flow.check(
     "both quotes are said",
-    "Their quote is $5,000.00. This line's is $4,800.00. Use $5,000.00",
+    "Their quote is $5,000. This line's is $4,800. Use $5,000",
     raised.said,
   );
   flow.check(
@@ -241,7 +241,7 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
   await flow.step("My vendors: take the new quote", async () => {
     await difference.getByRole("button", { name: /^Use / }).click();
     await expect(difference).toHaveCount(0);
-    await expect(figures).toContainText("quote $5,000.00");
+    await expect(figures).toContainText("quote $5,000");
   });
   flow.check("the line holds the new quote", `${quoted.name} 500000 with ${quoted.name}`, linked());
 

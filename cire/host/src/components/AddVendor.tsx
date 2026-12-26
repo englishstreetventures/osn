@@ -78,7 +78,7 @@ export default function AddVendor(props: {
             autocomplete="off"
             value={name()}
             onInput={(e) => setName(e.currentTarget.value)}
-            placeholder="Florist, photographer…"
+            placeholder="Bower & Bloom"
           />
         )}
       </Field>
@@ -87,7 +87,7 @@ export default function AddVendor(props: {
           {(field) => (
             <Select
               size="form"
-              class="w-full min-w-0"
+              class="w-full"
               {...field}
               value={props.service}
               onChange={(e) => props.onService(e.currentTarget.value)}

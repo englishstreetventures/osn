@@ -60,7 +60,13 @@ export default function VendorDetails(props: {
         </Show>
         <Show
           when={props.canEdit}
-          fallback={<p class="text-text text-ui-base">{statusWord(props.status)}</p>}
+          fallback={
+            <Show
+              when={props.status !== "quoted" || props.vendor.quotedMinor === null || !props.money}
+            >
+              <p class="text-text text-ui-base">{statusWord(props.status)}</p>
+            </Show>
+          }
         >
           <Field label="Status" class="w-40">
             {(field) => (

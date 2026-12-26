@@ -35,7 +35,7 @@ beforeEach(() => {
   server.state.enquiries = [enquiryRow()];
 });
 
-const aud = (minor: number) => formatMinor(minor, "AUD");
+const aud = (minor: number) => formatMinor(minor, "AUD", { wholeUnits: "exact" });
 
 afterEach(() => {
   resetToasts();

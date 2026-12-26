@@ -37,15 +37,17 @@ export default function Fold(props: {
             aria-hidden="true"
             class={`text-text-muted size-4 shrink-0 transition-transform duration-(--dur-base) ease-(--ease-in-out) ${props.open ? "" : "-rotate-90"}`}
           />
-          <span class="text-text text-ui-base min-w-20 shrink-0">{props.name}</span>{" "}
+          <span class="text-text text-ui-base min-w-20 shrink-0 max-[20rem]:min-w-0">
+            {props.name}
+          </span>{" "}
           <span
             aria-hidden="true"
             dir="auto"
-            class="text-text-muted text-ui-sm min-w-0 flex-1 truncate text-left"
+            class="text-text-muted text-ui-sm min-w-0 flex-1 truncate text-left max-[20rem]:hidden"
           >
             {props.open ? "" : props.preview}
           </span>{" "}
-          <span class="text-text-muted text-ui-sm tabular-nums">
+          <span class="text-text-muted text-ui-sm ml-auto tabular-nums">
             {props.count}
             <span class="sr-only"> {props.counts}</span>
           </span>

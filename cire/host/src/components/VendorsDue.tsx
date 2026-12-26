@@ -3,9 +3,9 @@ import { createMemo, For, Show } from "solid-js";
 
 import { dueGroups } from "../lib/budget-figures";
 import type { BudgetSnapshot, PaymentRow } from "../lib/budget-store";
-import { dueWords } from "../lib/due-dates";
 import type { VendorRow } from "../lib/vendors-store";
 import { SidePanel } from "./Bench";
+import { PaymentToGo } from "./BudgetDue";
 
 const SHOWN = 4;
 
@@ -55,30 +55,16 @@ export default function VendorsDue(props: {
             <h4 class="text-text-muted text-ui-sm font-medium">Payments to vendors</h4>
             <ul>
               <For each={due()} keyed={({ payment }) => payment.id}>
-                {(row) => {
-                  const when = () => dueWords(row().payment.dueAt, props.nowMs);
-                  return (
-                    <li class="border-border/60 flex flex-wrap items-baseline gap-x-3 border-t py-2 first:border-t-0">
-                      <span class="min-w-32 flex-1">
-                        <span
-                          dir="auto"
-                          class="text-text text-ui-base leading-ui-snug block text-left wrap-anywhere"
-                        >
-                          {row().vendor.name}
-                        </span>
-                        <span class="text-text-muted text-ui-sm leading-ui-snug block wrap-anywhere">
-                          <bdi>{row().payment.label}</bdi> ·{" "}
-                          <span class={["whitespace-nowrap", { "text-error": when().late }]}>
-                            {when().text ?? "no date"}
-                          </span>
-                        </span>
-                      </span>
-                      <span class="text-text text-ui-base">
-                        {money()(row().payment.amountMinor)}
-                      </span>
-                    </li>
-                  );
-                }}
+                {(row) => (
+                  <PaymentToGo
+                    payment={row().payment}
+                    name={row().vendor.name}
+                    money={money()}
+                    nowMs={props.nowMs}
+                    markLate
+                    class="border-border/60"
+                  />
+                )}
               </For>
             </ul>
           </section>
@@ -99,7 +85,7 @@ export default function VendorsDue(props: {
                   </span>
                   <Show when={props.canEdit}>
                     <Button
-                      variant="outline"
+                      variant="quiet"
                       size="sm"
                       type="button"
                       aria-label={`Add quote from ${vendor().name}`}

@@ -415,7 +415,7 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   inside the centred `Modal`, the RSVP reply editor in its table cell or phone
   row, the colour area in its popover, a step card inside the import guide, a
   `Disclosure` set inside another box (`nested`);
-- a compact row (`px-3 py-2`) of text and glyphs — a registry item, a seat, a vendor, an FAQ entry, a couple's question
+- a compact row (`px-3 py-2`) of text and glyphs — a registry item, a seat, an FAQ entry, a couple's question
   (`py-3`, §The couple's questions) — and the run sheet's
   bands and rows, whose coming-up wash is a table highlight;
 - a menu row's or a nav row's highlight — the command palette, every portal
@@ -1395,9 +1395,9 @@ holds fields. Where the portal draws it: a budget item's details under its row,
 its price per head, the budget's add form and its later payments, a message's
 time on a phone (§7, `MessageThread`), the name offered for a gift from its link
 (§7), the form that edits a vendor (§7, Changing a row in place), a row's details
-under it on the Budget and the Checklist, a later month's tasks, a
+under it on the Budget, the Checklist and My vendors, a later month's tasks, a
 vendor's budget panel, the question an enquiry asks about an older budget line
-and the tasks a booking may finish (§7, A vendor's budget), and the form that
+(§7, A vendor's budget), and the form that
 lists a vendor in the directory or sends its invite again (§7, A vendor's
 invite). A closed `Reveal` still takes the `gap` of the flex column it is in, so
 space above a panel goes inside it as padding, never as a gap beside it.
@@ -1484,8 +1484,8 @@ the row at once. A drag that catches a settling row picks it up where it is.
 ([drag-and-drop](../../wiki/shared/drag-and-drop.md) §A dropped row settles
 into its slot).
 
-**A one-click delete can be taken back.** A task's, a gift's
-or a vendor's ✕, and Delete item in a budget item's details, takes the row off at once, since it holds live controls, and
+**A one-click delete can be taken back.** A gift's ✕, and
+Delete in the details of a budget item, a task or a vendor, takes the row off at once, since it holds live controls, and
 raises a `@shared/toast` toast that offers Undo for five seconds (`lib/undo-delete.ts`,
 the owner's choice of a toast over an in-place strip, englishstreetventures/osn#2164).
 The toast's own clock is the window, so it pauses while the pointer or focus
@@ -1643,7 +1643,7 @@ The portal has two jobs to do with width, and they want different tools.
 
 **Container queries** decide _shape_ — rail or sheet, one column or two, agenda
 above the stats or beside them. Named containers: `@container/frame`, `/page`,
-`/shell`, `/panel`, `/builder`, `/card`, `/enquiries`, `/run-sheet`. There are **no viewport
+`/shell`, `/panel`, `/list`, `/builder`, `/card`, `/enquiries`, `/run-sheet`. There are **no viewport
 media queries in the shell**. Each surface measures the box it was actually
 given, so a 600px-wide panel behaves like a phone even on a 2560px monitor.
 One exception, for enlarged text, is below (§The narrow frame).
@@ -1768,13 +1768,16 @@ screen, be cut to a letter or two, or lie under something else. The rules:
   40% of the screen at most and scroll inside themselves, Save first.
 - **A reply's guest has the row's first line alone**, on a phone: the status
   and Edit stand under the name.
+- **A planning row's end drops under its name** (`PickRow`): an amount, a date or
+  Book takes the next line, at the right, once the name would have under 10rem.
+  A shut fold keeps its name and count, and leaves out the names inside.
 - **A guessed row height scales with the root** (`scaledGuess`), so a long list's
   scrollbar is near true before its rows are measured.
 - **The tab bar's words shrink before they are cut**, to 5% of the screen's width
   at most, and each tab is at least as wide as its word.
 
 `TopBar.text-size`, `ModuleShell.text-size`, `ViewBar.text-size`,
-`invite/SectionCard.text-size` and `InviteBuilder.save-bar`
+`invite/SectionCard.text-size`, `VendorsView.bench` and `InviteBuilder.save-bar`
 (`tests/components/*.browser.test.tsx`) hold these in Chromium at 390 and
 320px, with the browser's text at 16, 20, 24 and 32px.
 
@@ -2898,7 +2901,7 @@ editor. It opens inside the vendor's open details, under their buttons:
   the form without saving.
 - **The form is set in by a hairline** (`ROW_FORM_CLASS`, the gift editor's too)
   and takes `form-compact` fields, wrapping as they need. On a phone each
-  field fills the row, or shares it with one other. Category fills its row in a
+  field fills the row, or shares it with one other. Service fills its row in a
   narrow pane (`@lg/panel`), whatever the window's width. Fields line up on their
   labels, since Notes grows with its text.
 - **It grows open through `Reveal`**, on `--dur-base`, and closes at once (§4).
@@ -2918,7 +2921,7 @@ editor. It opens inside the vendor's open details, under their buttons:
   (`lib/row-edits.ts`).
 - **Nothing is filled in.** An empty field opens empty, with no example in it: a
   grey "Jane Smith" would read as the vendor's own contact. The add form keeps
-  one, on its name. A quote waits, disabled, until
+  one, on its name, and it is a name: "Bower & Bloom". A quote waits, disabled, until
   the wedding's currency is known; the other fields do not.
 - **A vendor's notes stand in their details**, `text-ui-base` in `--text-muted`,
   whole and with their line breaks, after the word "Notes": they are the couple's
@@ -2999,8 +3002,9 @@ My vendors answers what is still to book, and who with
 ([cire-vendors](../../wiki/cire/cire-vendors.md) §In the portal). It copies the
 Budget: a list, a side column, and one vendor open at a time.
 
-- **It is headed by the count**, "2 of 7 services booked", with Find vendors and
-  Add vendor (the page's one gold button) beside it. A viewer gets neither.
+- **It is headed by the count**, "2 of 7 services booked", with Find vendors
+  (`outline`, as every link drawn as a pill) and Add vendor (the page's one gold
+  button) beside it. A viewer gets neither.
 - **Still to book stands above Booked**, and beside it from 92rem of panel, each a
   card of services. A service names
   itself beside its vendors where the list is 32rem or wider and above them where
@@ -3013,7 +3017,7 @@ Budget: a list, a side column, and one vendor open at a time.
   side, cheapest first, and share the row's width; under 11rem each they wrap.
   Hairlines part them. A vendor with no quote has "Add quote" in Book's place and
   no figure, never a dash or a zero.
-- **Book is `outline` and Add quote `quiet`**, so the page keeps one gold button
+- **Book is `outline` and Add quote `quiet`**, on a tile and in the column, so the page keeps one gold button
   however many vendors are on it. The tile is one press, through its name's
   button, and Book stands above that press.
 - **A service with nobody** says what the budget sets aside for it, with Find one
@@ -3026,14 +3030,17 @@ Budget: a list, a side column, and one vendor open at a time.
   in your budget yet", and the next payment at the end, its date in `--error` once
   it is late.
 - **Details** run quote and status, contact, notes, budget items, then the
-  buttons, 34px and `quiet`: Edit, Budget, the invite, Enquire, Delete. Each form
+  buttons, 28px and `quiet`, with Delete `quietDanger`: Edit, Budget, the invite,
+  Enquire, Delete. Each form
   opens under the buttons. Under a tile, the details repeat the vendor's name in
   Cormorant when the service has more than one candidate, since the row above
   holds several.
 - **An open tile is marked by the tint alone**, as the Budget's open row is.
 - **Coming up** is what the column rests on: the next four payments to vendors,
   then those asked for a quote who have not sent one. It is not drawn where there
-  is no column, since each row there says the same.
+  is no column, since each row there says the same. A late payment has its date in
+  `--error` and no tinted ground: the list is not split into late and later, as
+  Payments due is.
 - **An open vendor stays put** where there is no column. One booked or declined
   while open keeps their place until they are closed, so nothing typed is lost;
   the words and counts change at once. Closing opens the fold they now belong in
@@ -3101,13 +3108,13 @@ A budget line and a vendor can be linked from either side
 what the other holds, in the same figures:
 
 - **In the vendor's details**, one line of `text-ui-sm` in `--text-muted` for each
-  budget line: "In the budget: Flowers · quote $4,800.00 · $1,000.00 paid of
-  $3,000.00". A vendor with none says nothing.
+  budget line: "In the budget: Flowers · quote $4,800 · $1,000 paid of
+  $3,000". A vendor with none says nothing.
 - **On the budget item**, the vendor's name leads the line under the item's own,
   and its details hold the choice of vendor. Someone who cannot change it reads
   "With Bower & Bloom" there.
-- **Two quotes that differ are both said**: "Their quote is $5,000.00. This
-  line's is $4,200.00." and a `link` button, "Use $5,000.00". The figure is on
+- **Two quotes that differ are both said**: "Their quote is $5,000. This
+  line's is $4,200." and a `link` button, "Use $5,000". The figure is on
   the button, because the press overwrites the line's own. Several lines are
   compared by their total, once, with no button: on the Budget, in the details of
   the first of them. It is a fact and not a fault, so it takes no colour and no `Notice`.
@@ -3126,11 +3133,11 @@ what the other holds, in the same figures:
   describes the `Select` for a screen reader. A refusal is a `danger` `Notice`
   above Save while that panel is open, and a toast once it is not.
 - **An add or a link closes the panel** and hands focus to the button that opened
-  it; an add also says "Added to budget at $4,800.00" in a toast. On the
+  it; an add also says "Added to budget at $4,800" in a toast. On the
   vendor, Unlink keeps the panel open, with focus on the "Budget line" select, since
   linking another is the likely next press. On the budget item, a saved choice
   stays in the field, its Save goes, and focus moves to the field.
-- **In an enquiry**, Add to budget gives way to "In your budget at $4,800.00",
+- **In an enquiry**, Add to budget gives way to "In your budget at $4,800",
   which takes the focus. When it has to ask about an older line the question
   stands in the button's place, with focus on its select.
 - **A budget that cannot be read** is a `warn` `Notice` above the vendors, and no

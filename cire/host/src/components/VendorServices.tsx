@@ -1,7 +1,6 @@
 import Button, { buttonClass } from "@cire/ui/button";
 import { cardBoxClass } from "@cire/ui/card";
 import Reveal from "@cire/ui/reveal";
-import type { JSX } from "@solidjs/web";
 import { createMemo, For, Show } from "solid-js";
 
 import { budgetFigures, dueGroups } from "../lib/budget-figures";
@@ -12,7 +11,7 @@ import { estimateFor, quoteWords, type VendorService } from "../lib/vendor-servi
 import { statusWord } from "../lib/vendor-words";
 import { vendorKey } from "../lib/vendor-writes";
 import type { VendorRow } from "../lib/vendors-store";
-import { PickedHere, PickRow, type PickState } from "./Bench";
+import { ListHead, PickedHere, PickRow, type PickState, ServiceGroup } from "./Bench";
 import Fold from "./Fold";
 import VendorTile, { BookButton, isBookable } from "./VendorTile";
 
@@ -35,24 +34,6 @@ export interface ServiceDesk {
 }
 
 const LIST = `${cardBoxClass()} @container/list overflow-clip`;
-
-function Head(props: { children: JSX.Element }) {
-  return <h3 class="text-text text-ui-md mb-2 font-medium">{props.children}</h3>;
-}
-
-function Ledger(props: { name: string; note?: string; children: JSX.Element }) {
-  return (
-    <section class="bench-group border-border/60 border-t first:border-t-0">
-      <div class="px-4 pt-3 pb-1 @lg/list:py-3">
-        <h4 class="text-text text-ui-sm leading-ui-snug font-medium">{props.name}</h4>
-        <Show when={props.note}>
-          <p class="text-text-muted text-ui-sm leading-ui-snug">{props.note}</p>
-        </Show>
-      </div>
-      <div class="min-w-0">{props.children}</div>
-    </section>
-  );
-}
 
 const namesOf = (vendors: readonly VendorRow[]) => vendors.map(({ name }) => name).join(", ");
 
@@ -128,29 +109,31 @@ function NobodyYet(props: {
     return props.service.free.length > 0 ? "In your budget, with no price yet" : "";
   };
   return (
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-      <Show when={words()}>{(said) => <p class="text-text-muted text-ui-base">{said()}</p>}</Show>
-      <Show when={props.canEdit}>
-        <span class="flex flex-wrap gap-2 @lg/list:ml-auto">
-          <Show when={props.browse}>
-            {(browse) => (
-              <a
-                href={browse().href}
-                class={buttonClass({ variant: "outline", size: "sm" })}
-                onClick={(e) => followInApp(browse())(e)}
-              >
-                Find one
-                <span class="sr-only"> for {props.service.label}</span>
-              </a>
-            )}
-          </Show>
-          <Button variant="quiet" size="sm" type="button" onClick={() => props.onAdd()}>
-            Add your own
-            <span class="sr-only"> for {props.service.label}</span>
-          </Button>
-        </span>
-      </Show>
-    </div>
+    <Show when={props.canEdit || words()}>
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+        <Show when={words()}>{(said) => <p class="text-text-muted text-ui-base">{said()}</p>}</Show>
+        <Show when={props.canEdit}>
+          <span class="flex flex-wrap gap-2 @lg/list:ml-auto">
+            <Show when={props.browse}>
+              {(browse) => (
+                <a
+                  href={browse().href}
+                  class={buttonClass({ variant: "outline", size: "sm" })}
+                  onClick={(e) => followInApp(browse())(e)}
+                >
+                  Find one
+                  <span class="sr-only"> for {props.service.label}</span>
+                </a>
+              )}
+            </Show>
+            <Button variant="quiet" size="sm" type="button" onClick={() => props.onAdd()}>
+              Add your own
+              <span class="sr-only"> for {props.service.label}</span>
+            </Button>
+          </span>
+        </Show>
+      </div>
+    </Show>
   );
 }
 
@@ -183,11 +166,11 @@ export function StillToBook(props: {
   };
   return (
     <section class="min-w-0" data-testid="vendors-open">
-      <Head>Still to book</Head>
+      <ListHead>Still to book</ListHead>
       <div class={LIST}>
         <For each={props.services} keyed={(service) => service.key}>
           {(service) => (
-            <Ledger name={service().label} note={note(service())}>
+            <ServiceGroup name={service().label} note={note(service())}>
               <Show
                 when={service().choosing.length > 0}
                 fallback={
@@ -218,9 +201,11 @@ export function StillToBook(props: {
                     }}
                   </For>
                 </ul>
-                <div class="px-4">
+                <div
+                  class={["px-4", { "border-border/60 border-t": openIn(service()) !== undefined }]}
+                >
                   <Reveal when={openIn(service()) !== undefined}>
-                    <div class="border-border/60 flex flex-col gap-3 border-t py-4">
+                    <div class="flex flex-col gap-3 py-4">
                       <Show when={service().choosing.length > 1 && openIn(service())}>
                         {(vendor) => (
                           <h5
@@ -242,7 +227,7 @@ export function StillToBook(props: {
                 vendors={service().declined}
                 desk={props.desk}
               />
-            </Ledger>
+            </ServiceGroup>
           )}
         </For>
       </div>
@@ -280,11 +265,11 @@ export function BookedServices(props: { services: VendorService[]; desk: Service
 
   return (
     <section class="min-w-0" data-testid="vendors-booked">
-      <Head>Booked</Head>
+      <ListHead>Booked</ListHead>
       <div class={LIST}>
         <For each={props.services} keyed={(service) => service.key}>
           {(service) => (
-            <Ledger name={service().label}>
+            <ServiceGroup name={service().label}>
               <ul>
                 <For each={service().booked} keyed={(vendor) => vendor.id}>
                   {(listed) => {
@@ -324,7 +309,7 @@ export function BookedServices(props: { services: VendorService[]; desk: Service
                 vendors={[...service().choosing, ...service().declined]}
                 desk={props.desk}
               />
-            </Ledger>
+            </ServiceGroup>
           )}
         </For>
       </div>
