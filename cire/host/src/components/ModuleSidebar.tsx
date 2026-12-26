@@ -367,7 +367,7 @@ function createToggled(collapsed: () => boolean, pressed: () => boolean) {
     const byPress = pressed();
     if (was === undefined) return { collapsed: now, toggled: false };
     if (was.collapsed === now) return was;
-    return { collapsed: now, toggled: was.toggled || byPress };
+    return { collapsed: now, toggled: byPress };
   });
   return () => seen().toggled;
 }

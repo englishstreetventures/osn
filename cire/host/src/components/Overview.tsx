@@ -527,9 +527,7 @@ function overviewParts(props: Pick<OverviewProps, "canManage" | "setMonthLink" |
     return (
       <div
         data-overview-strip=""
-        class={`${cardBoxClass({ tone: "accent" })} font-body text-text-muted text-ui-sm leading-ui-tight snug:flex hidden flex-wrap items-center gap-y-1.5 overflow-clip py-2 pr-4 @md/brief:py-1.5 @md/brief:pr-0 ${
-          counted()?.kind === "none" ? "" : "short:flex-nowrap"
-        }`}
+        class={`${cardBoxClass({ tone: "accent" })} font-body text-text-muted text-ui-sm leading-ui-tight snug:flex short:@md/brief:flex-nowrap hidden flex-wrap items-center gap-y-1.5 overflow-clip py-2 pr-4 @md/brief:py-1.5 @md/brief:pr-0`}
       >
         {countdownLine(counted)}
         <Show when={replies()}>

@@ -266,8 +266,8 @@ for one, and never on a phone held sideways. An event's name is the one thing th
 is cut short: the count, "tomorrow" and the replies always show whole. From 28rem
 of strip a hairline parts the facts, and none starts a line. The name asks for
 12rem there; where the rest does not fit beside that, the replies take a second
-line, except on a phone held sideways, where the name gives way and the strip
-stays one line (`Overview.window.browser.test.tsx`).
+line, except on a phone held sideways that has those 28rem, where the name gives
+way and the strip stays one line (`Overview.window.browser.test.tsx`).
 
 **An event's name reads from its own side.** A couple writes it, so it takes
 `dir="auto"` wherever the Overview or the rail's card draws it: a name in Arabic

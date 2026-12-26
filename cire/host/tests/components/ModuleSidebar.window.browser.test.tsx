@@ -73,6 +73,16 @@ describe("the rail with no choice made", () => {
     await expect.poll(railWidth).toBe(ICONS);
     expect(stored()).toBeNull();
   });
+
+  it("draws no tab bar as the window crosses the line", async () => {
+    await open(1300, 800);
+    const bars = () => document.querySelectorAll("[data-tab-bar]").length;
+    await expect.poll(bars).toBe(0);
+    await page.viewport(1100, 800);
+    await expect.poll(railWidth).toBe(ICONS);
+    await nextFrame();
+    expect(bars()).toBe(0);
+  });
 });
 
 describe("the host's choice", () => {
@@ -118,6 +128,64 @@ describe("the host's choice", () => {
     await page.viewport(1100, 800);
     await expect.poll(railWidth).toBe(ICONS);
   });
+});
+
+describe("the words of the rail as it opens", () => {
+  const partOf = (el: Element) => {
+    if (el.closest("[data-rail-card]")) return "card";
+    return el.closest("[data-rail-label]") ? "row" : "heading";
+  };
+
+  async function fadesWhile(act: () => Promise<unknown>) {
+    const parts = new Set<string>();
+    const note = (event: AnimationEvent) => {
+      const el = event.target as Element;
+      if (event.animationName === "rail-label-in" && rail().contains(el)) parts.add(partOf(el));
+    };
+    document.addEventListener("animationstart", note, true);
+    try {
+      await act();
+      await nextFrame();
+      await nextFrame();
+    } finally {
+      document.removeEventListener("animationstart", note, true);
+    }
+    return [...parts].toSorted();
+  }
+
+  const byWindow = async () => {
+    await page.viewport(1100, 800);
+    await expect.poll(railWidth).toBe(ICONS);
+    await page.viewport(1300, 800);
+    await expect.poll(railWidth).toBe(OPEN);
+  };
+  const byPress = async () => {
+    await press("Collapse sidebar");
+    await expect.poll(railWidth).toBe(ICONS);
+    await press("Expand sidebar");
+    await expect.poll(railWidth).toBe(OPEN);
+  };
+
+  for (const [card, module] of [
+    ["the welcome", "overview"],
+    ["the wedding's month", "budget"],
+  ] as const) {
+    it(`fade in after a press and never for the window, with ${card} in the card`, async () => {
+      routeFetch(authFetch, {
+        customisation: EMPTY_CUSTOMISATION,
+        invite: EMPTY_CUSTOMISATION,
+        settings: { wedding: { id: "wed_1", weddingMonth: "2099-03" } },
+      });
+      const load = () => open(1300, 800, module);
+      expect(await fadesWhile(load)).toEqual([]);
+      await vi.waitFor(() => {
+        if (!document.querySelector("[data-rail-card] p")) throw new Error("no words in the card");
+      });
+      expect(await fadesWhile(byWindow)).toEqual([]);
+      expect(await fadesWhile(byPress)).toEqual(["card", "heading", "row"]);
+      expect(await fadesWhile(byWindow)).toEqual([]);
+    });
+  }
 });
 
 describe("a phone held sideways", () => {
@@ -244,6 +312,32 @@ describe("the open module's row in a short rail", () => {
       .toContain("Registry");
     await expect.poll(inScroller).toBe(true);
   });
+
+  it("is scrolled up to when it stands above the rows on screen", async () => {
+    const shown = await open(594, 368, "registry");
+    await expect.poll(inScroller).toBe(true);
+    const down = document.querySelector("[data-rail-scroll]")!.scrollTop;
+    expect(down).toBeGreaterThan(50);
+    shown.setModule("overview");
+    await expect
+      .poll(() => rail().querySelector("[aria-current=page]")?.textContent)
+      .toContain("Overview");
+    await expect.poll(inScroller).toBe(true);
+  });
+
+  it("leaves the rail still when it is on screen already", async () => {
+    const shown = await open(594, 368, "registry");
+    await expect.poll(inScroller).toBe(true);
+    const at = () => document.querySelector("[data-rail-scroll]")!.scrollTop;
+    const before = at();
+    shown.setModule("invite");
+    await expect
+      .poll(() => rail().querySelector("[aria-current=page]")?.textContent)
+      .toContain("Invite");
+    await nextFrame();
+    expect(inScroller()).toBe(true);
+    expect(at()).toBe(before);
+  });
 });
 
 describe("either side of the short window's lines", () => {
@@ -264,6 +358,16 @@ describe("either side of the short window's lines", () => {
       await expect.poll(() => document.querySelector("nav[data-tab-bar]")).toBeNull();
     });
   }
+
+  it("gives the rail the host opened back when only the height grows", async () => {
+    localStorage.setItem(RAIL_PREFERENCE_KEY, "expanded");
+    await open(932, 430, "settings");
+    await expect.poll(railWidth).toBe(ICONS);
+    await page.viewport(932, 700);
+    await expect.poll(railWidth).toBeGreaterThan(200);
+    await page.viewport(932, 430);
+    await expect.poll(railWidth).toBe(ICONS);
+  });
 
   it("is not one a pixel taller, at 932 by 448", async () => {
     await open(932, 448, "settings");

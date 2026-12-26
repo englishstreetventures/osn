@@ -454,6 +454,21 @@ describe("the right of a row: counts and plans", () => {
     expect(arrived.map((el) => el.textContent).join("")).toBe("84/120");
     expect(countOf(row(/^Guests/))!.querySelector(".rail-count-old")).toBeNull();
   });
+
+  it("fades a count in when it arrives after a change of width has collapsed and opened the rail", async () => {
+    await page.viewport(1280, 800);
+    const setCounts = mountRail("gold");
+    setCounts({ checklist: COUNTS.checklist });
+    const shell = rail().closest<HTMLElement>('[class*="@container/shell"]')!;
+    shell.style.width = "1000px";
+    await expect.poll(() => width(rail())).toBe(COLLAPSED);
+    shell.style.width = "1200px";
+    await expect.poll(() => width(rail())).toBe(EXPANDED);
+    await nextFrame();
+    setCounts(COUNTS);
+    const arrived = [...countOf(row(/^Guests/))!.querySelectorAll(".rail-count-new")];
+    expect(arrived.map((el) => el.textContent).join("")).toBe("84/120");
+  });
 });
 
 describe("the collapsed rail at desktop width", () => {
@@ -557,12 +572,19 @@ describe("the collapsed rail at desktop width", () => {
       expect(rule.borderTopWidth).toBe("1px");
       await page.screenshot({ path: shot(`${theme}-1280-sections`) });
 
-      await userEvent.click(toggle());
-      await nextFrame();
-      await nextFrame();
+      toggle().click();
+      flush();
+      const sliding = rail()
+        .getAnimations()
+        .filter((part) => part instanceof CSSTransition);
+      for (const part of sliding) {
+        part.pause();
+        part.currentTime = Number(part.effect!.getComputedTiming().endTime) / 2;
+      }
       expect(width(rail()), "the rail is mid-slide").toBeGreaterThan(COLLAPSED);
       expect(width(rail())).toBeLessThan(EXPANDED);
       for (const each of dividers()) expect(width(each), "a rule mid-slide").toBe(18);
+      for (const part of sliding) part.play();
       await expect.poll(() => width(rail())).toBe(COLLAPSED);
       expect(box(plan).width).toBeLessThanOrEqual(1);
       expect(dividers()).toHaveLength(2);

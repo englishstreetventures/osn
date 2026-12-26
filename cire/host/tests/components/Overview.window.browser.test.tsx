@@ -220,6 +220,33 @@ describe("a small window opens on what is late", () => {
   }
 });
 
+it("stands what is late, and nothing else, on the error ground under an error heading", async () => {
+  await open(1280, 900, {
+    tasks: [longTask("t_1", -3), longTask("t_2", 1), longTask("t_3", 30)],
+    events: [event("ev_1", "Ceremony", 200)],
+  });
+  const looks = within(document.querySelector<HTMLElement>(".overview-agenda")!)
+    .getAllByRole("list")
+    .map((list) => {
+      const heading = document.getElementById(list.getAttribute("aria-labelledby")!)!;
+      let ground: Element | null = list;
+      while (ground && getComputedStyle(ground).backgroundColor === "rgba(0, 0, 0, 0)") {
+        ground = ground.parentElement;
+      }
+      return {
+        name: heading.textContent!.trim(),
+        ground: getComputedStyle(ground!).backgroundColor,
+        ink: getComputedStyle(heading).color,
+      };
+    });
+  expect(looks[0]!.name).toBe("Overdue");
+  expect(looks.length).toBeGreaterThan(1);
+  for (const other of looks.slice(1)) {
+    expect(other.ground, `${other.name}`).not.toBe(looks[0]!.ground);
+    expect(other.ink, `${other.name}`).not.toBe(looks[0]!.ink);
+  }
+});
+
 describe("later tasks on a small window", () => {
   const wedding = {
     tasks: [longTask("t_1", -3), longTask("t_2", 20), longTask("t_3", 30)],
@@ -370,6 +397,7 @@ function whatClips(el: HTMLElement, box: DOMRect): string[] {
 }
 
 const LONG_NAME = "Ceremony and blessing at the old boathouse by the river bend";
+const BIG_COUNTS = { invited: 5000, attending: 1000, responded: 1000 } as const;
 
 describe("what gives way in the strip", () => {
   it("shows the whole of a short name on a folded phone held sideways", async () => {
@@ -399,6 +427,42 @@ describe("what gives way in the strip", () => {
       expect(name.clientWidth).toBeGreaterThan(40);
     });
   }
+
+  const stripHeight = () => strip().getBoundingClientRect().height;
+
+  it("stays one line on a small phone held sideways, the name giving way", async () => {
+    await open(568, 320, { events: [event("ev_1", LONG_NAME, 135)], counts: BIG_COUNTS });
+    await expect.poll(stripWords).toContain("1000 of 5000 replied");
+    expect(stripHeight()).toBeLessThan(48);
+    expect(within(strip()).getByText(LONG_NAME).clientWidth).toBeGreaterThan(40);
+  });
+
+  it("takes a second line where one would leave the name no room", async () => {
+    await open(480, 320, { events: [event("ev_1", LONG_NAME, 1234)], counts: BIG_COUNTS });
+    await expect.poll(stripWords).toContain("1000 of 5000 replied");
+    expect(within(strip()).getByText(LONG_NAME).clientWidth).toBeGreaterThan(56);
+    expect(stripHeight()).toBeLessThanOrEqual(81);
+  });
+
+  it("shows the way to the month and the replies whole on a small phone held sideways", async () => {
+    await open(568, 320, { events: [], month: null, counts: BIG_COUNTS });
+    await expect.poll(stripWords).toContain("1000 of 5000 replied");
+    for (const width of [480, 500, 510, 520, 530, 540, 568]) {
+      await page.viewport(width, 320);
+      const box = strip().getBoundingClientRect();
+      for (const fact of [
+        within(strip()).getByRole("link", { name: "Set the month" }),
+        within(strip()).getByRole("button", { name: /replied/ }),
+      ]) {
+        const words = document.createRange();
+        words.selectNodeContents(fact);
+        const at = words.getBoundingClientRect();
+        expect(at.right, `${width}px: ${fact.textContent}`).toBeLessThanOrEqual(box.right - 8);
+        expect(whatClips(fact, at), `${width}px: ${fact.textContent}`).toEqual([]);
+        expect(fact.offsetHeight, `${width}px: ${fact.textContent}`).toBeGreaterThanOrEqual(24);
+      }
+    }
+  });
 
   it("keeps the first word of a name written from right to left", async () => {
     const arabic = "حفل الاستقبال الكبير في القاعة الملكية على ضفاف النهر الجميل";
@@ -447,7 +511,6 @@ describe("what gives way in the strip", () => {
     }
   });
 
-  const MANY = { invited: 5000, attending: 1000, responded: 1000 } as const;
   const named = (name: string, days: number): Wedding => ({ events: [event("ev_1", name, days)] });
   for (const [state, says, wedding] of [
     ["a short name", "135 days to Ceremony", {}],
@@ -461,9 +524,13 @@ describe("what gives way in the strip", () => {
     [
       "four-figure counts",
       "1000 of 5000 replied",
-      { ...named("Ceremony and tea too", 135), counts: MANY },
+      { ...named("Ceremony and tea too", 135), counts: BIG_COUNTS },
     ],
-    ["four-figure counts, far off", "1234 days to", { ...named(LONG_NAME, 1234), counts: MANY }],
+    [
+      "four-figure counts, far off",
+      "1234 days to",
+      { ...named(LONG_NAME, 1234), counts: BIG_COUNTS },
+    ],
     ["a month", "Wedding month: September 2099", { events: [], month: "2099-09" }],
     ["no month", "No wedding month yet", { events: [], month: null }],
     [

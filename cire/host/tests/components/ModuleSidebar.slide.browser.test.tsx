@@ -150,5 +150,9 @@ describe("the page beside a rail that slides", () => {
     shown.setModule("budget");
     await expect.poll(() => inPanel("--rail-beside")).toBe("256px");
     expect(inPanel("--rail-w")).toBe("");
+    shown.setModule("guests");
+    await expect.poll(() => inPanel("--rail-beside")).toBe("0px");
+    shown.setModule("checklist");
+    await expect.poll(() => inPanel("--rail-beside")).toBe("256px");
   });
 });
