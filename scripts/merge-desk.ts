@@ -1729,7 +1729,7 @@ function besideWorktrees(folder: string, root: string): string | null {
 }
 
 function loadedAbove(root: string): string | null {
-  const top = realpathSync(dirname(bare));
+  const top = dirname(bare);
   const folders = new Set([bare]);
   for (let at = dirname(root); at.startsWith(`${top}/`); at = dirname(at)) folders.add(at);
   for (const folder of folders) {
@@ -1818,7 +1818,8 @@ function mainIsClean(p: RedPass, about: string): boolean {
 
 function changedInWorktree(folder: string, head: string): string | null {
   const tree = listWorktrees().find((one) => folder === one.path);
-  if (!tree || !folder.startsWith(`${realpathSync(dirname(bare))}/`)) return folder;
+  const places = [bare, bare.replace(/\.git$/, "")];
+  if (!tree || !places.some((place) => folder.startsWith(`${place}/`))) return folder;
   if (!/^[0-9a-f]{40}$/.test(head)) return folder;
   if (!lstatSync(join(folder, ".git")).isFile()) return ".git";
   gitIn(tree, "rev-parse", "HEAD");

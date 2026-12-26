@@ -1700,6 +1700,7 @@ describe.concurrent("where a session may not be woken", () => {
       "in a worktree outside the bare folder's parent",
       (d: Desk) => join(`${dirname(d.bare)}-far`, "one"),
     ],
+    ["in a worktree straight beside the bare folder", (d: Desk) => join(dirname(d.bare), "one")],
     ["in a worktree now reached through a link", (d: Desk) => join(dirname(d.bare), "osn/one")],
   ] as const)
     test(name, async () => {
