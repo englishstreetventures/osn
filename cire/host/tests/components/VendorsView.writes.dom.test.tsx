@@ -15,6 +15,12 @@ import {
   type VendorRow,
 } from "../../src/lib/vendors-store";
 import { NO_BUDGET } from "../test-support/vendor-budget-server";
+import {
+  openAddVendor,
+  openVendor,
+  sendNewVendor,
+  vendorDetails,
+} from "../test-support/vendor-page";
 
 const authFetch = vi.fn();
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -92,7 +98,11 @@ afterEach(() => {
   resetToasts();
 });
 
-const mount = () => render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} />);
+const show = () => render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} />);
+const mount = () => {
+  show();
+  openVendor(FLORIST.name);
+};
 const editButton = () => screen.getByRole("button", { name: `Edit ${FLORIST.name}` });
 const theForm = () => screen.getByRole("form", { name: `Edit ${FLORIST.name}` });
 const inForm = (name: string) => within(theForm()).getByRole("button", { name });
@@ -149,10 +159,10 @@ describe("a vendor's writes", () => {
     await waitFor(() => expect(reads()).toHaveLength(2));
     held.reads[0]!(Response.json({ vendors: [FLORIST] }));
     await settled();
-    expect(editButton().closest("li")).toHaveTextContent("0400 999 999");
+    expect(vendorDetails()).toHaveTextContent("0400 999 999");
     held.reads[1]!(Response.json({ vendors: [server] }));
     await settled();
-    expect(editButton().closest("li")).toHaveTextContent("0400 999 999");
+    expect(vendorDetails()).toHaveTextContent("0400 999 999");
   });
 
   it("says nothing when the read a save replaced then fails", async () => {
@@ -160,28 +170,34 @@ describe("a vendor's writes", () => {
     invalidateVendors("wed_1");
     mount();
     await waitFor(() => expect(reads()).toHaveLength(1));
-    choose("booked");
+    choose("contacted");
     await waitFor(() => expect(reads()).toHaveLength(2));
     held.reads[1]!(Response.json({ vendors: [server] }));
     held.reads[0]!(new Response("{}", { status: 500 }));
     await settled();
-    expect(status()).toHaveValue("booked");
+    expect(status()).toHaveValue("contacted");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("keeps an added vendor when the first read was out before it", async () => {
+  it("keeps an added vendor when a read was out before it", async () => {
     __resetVendorsCache();
     held.reads = [];
-    mount();
+    show();
+    await waitFor(() => expect(reads()).toHaveLength(1));
+    held.reads[0]!(Response.json({ vendors: [] }));
+    await screen.findByText("No vendors yet");
+    invalidateVendors("wed_1");
+    void ensureVendors("wed_1", authFetch);
+    await waitFor(() => expect(reads()).toHaveLength(2));
     const added = { ...FLORIST, id: "ven_2", name: "Kyoto Lanterns" };
     held.writes = [];
-    fireEvent.input(screen.getByLabelText("Vendor name"), { target: { value: added.name } });
-    fireEvent.click(screen.getByRole("button", { name: "Add vendor" }));
+    fireEvent.input(openAddVendor(), { target: { value: added.name } });
+    sendNewVendor();
     await waitFor(() => expect(sent("POST")).toHaveLength(1));
     held.writes[0]!(Response.json({ vendor: added }));
-    await waitFor(() => expect(reads()).toHaveLength(2));
-    held.reads[0]!(Response.json({ vendors: [FLORIST] }));
-    held.reads[1]!(Response.json({ vendors: [FLORIST, added] }));
+    await waitFor(() => expect(reads()).toHaveLength(3));
+    held.reads[1]!(Response.json({ vendors: [FLORIST] }));
+    held.reads[2]!(Response.json({ vendors: [FLORIST, added] }));
     expect(await screen.findByText("Kyoto Lanterns")).toBeInTheDocument();
   });
 
@@ -189,17 +205,17 @@ describe("a vendor's writes", () => {
     held.writes = [];
     mount();
     choose("contacted");
-    choose("booked");
+    choose("quoted");
     await settled();
     expect(sent("PATCH")).toEqual([{ status: "contacted" }]);
     held.writes[0]!(answered({ status: "contacted" }));
     await waitFor(() =>
-      expect(sent("PATCH")).toEqual([{ status: "contacted" }, { status: "booked" }]),
+      expect(sent("PATCH")).toEqual([{ status: "contacted" }, { status: "quoted" }]),
     );
-    expect(status()).toHaveValue("booked");
-    held.writes[1]!(answered({ status: "booked" }));
+    expect(status()).toHaveValue("quoted");
+    held.writes[1]!(answered({ status: "quoted" }));
     await settled();
-    expect(status()).toHaveValue("booked");
+    expect(status()).toHaveValue("quoted");
   });
 
   it("holds a third status until the second is answered", async () => {
@@ -209,24 +225,24 @@ describe("a vendor's writes", () => {
     choose("quoted");
     held.writes[0]!(answered({ status: "contacted" }));
     await waitFor(() => expect(sent("PATCH")).toHaveLength(2));
-    choose("booked");
+    choose("declined");
     await settled();
     expect(sent("PATCH")).toHaveLength(2);
     held.writes[1]!(answered({ status: "quoted" }));
-    await waitFor(() => expect(sent("PATCH")[2]).toEqual({ status: "booked" }));
+    await waitFor(() => expect(sent("PATCH")[2]).toEqual({ status: "declined" }));
   });
 
   it("lists an added vendor once when a read brought it before the add was answered", async () => {
     const added = { ...FLORIST, id: "ven_2", name: "Kyoto Lanterns" };
     held.writes = [];
     mount();
-    fireEvent.input(screen.getByLabelText("Vendor name"), { target: { value: added.name } });
-    fireEvent.click(screen.getByRole("button", { name: "Add vendor" }));
+    fireEvent.input(openAddVendor(), { target: { value: added.name } });
+    sendNewVendor();
     await waitFor(() => expect(held.writes).toHaveLength(1));
     setCachedVendors("wed_1", [FLORIST, added]);
     held.writes[0]!(Response.json({ vendor: added }));
     await settled();
-    expect(screen.getAllByText(added.name)).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: added.name })).toHaveLength(1);
     expect(screen.getByText(FLORIST.name)).toBeInTheDocument();
   });
 
@@ -234,19 +250,19 @@ describe("a vendor's writes", () => {
     held.writes = [];
     mount();
     choose("contacted");
-    choose("booked");
+    choose("quoted");
     held.writes[0]!(new Response("{}", { status: 500 }));
     await waitFor(() => expect(sent("PATCH")).toHaveLength(2));
-    held.writes[1]!(answered({ status: "booked" }));
+    held.writes[1]!(answered({ status: "quoted" }));
     await settled();
-    expect(status()).toHaveValue("booked");
+    expect(status()).toHaveValue("quoted");
     expect(screen.queryByText("Couldn't update that vendor.")).not.toBeInTheDocument();
   });
 
   it("puts the stored status back when the only change is refused", async () => {
     held.writes = [];
     mount();
-    choose("booked");
+    choose("contacted");
     held.writes[0]!(new Response("{}", { status: 500 }));
     expect(await screen.findByText("Couldn't update that vendor.")).toBeInTheDocument();
     await waitFor(() => expect(status()).toHaveValue("researching"));
@@ -301,23 +317,11 @@ describe("a vendor's writes", () => {
     expect(screen.queryByText("Couldn't delete that vendor.")).not.toBeInTheDocument();
   });
 
-  it("refuses notes too long to add, sends nothing and keeps the words", async () => {
-    mount();
-    fireEvent.input(screen.getByLabelText("Vendor name"), { target: { value: "Band" } });
-    fireEvent.input(screen.getByLabelText(/^notes/i), { target: { value: "n".repeat(2001) } });
-    fireEvent.click(screen.getByRole("button", { name: "Add vendor" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "These notes are 1 character too long.",
-    );
-    expect(sent("POST")).toEqual([]);
-    expect(screen.getByLabelText("Vendor name")).toHaveValue("Band");
-  });
-
   it("says so when cire-api refuses a new vendor", async () => {
     held.writes = [];
     mount();
-    fireEvent.input(screen.getByLabelText("Vendor name"), { target: { value: "Band" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add vendor" }));
+    fireEvent.input(openAddVendor(), { target: { value: "Band" } });
+    sendNewVendor();
     await waitFor(() => expect(held.writes).toHaveLength(1));
     held.writes![0]!(new Response("{}", { status: 500 }));
     expect(await screen.findByText("Couldn't add that vendor.")).toBeInTheDocument();
@@ -358,7 +362,7 @@ describe("a vendor's writes", () => {
   it("leaves focus where it has gone while the save was out", async () => {
     held.writes = [];
     mount();
-    const elsewhere = screen.getByLabelText("Vendor name");
+    const elsewhere = screen.getByRole("button", { name: "Add vendor" });
     fireEvent.click(editButton());
     typePhone("0400 999 999");
     field(/^phone/i).focus();
@@ -383,14 +387,14 @@ describe("a vendor's writes", () => {
     setCachedVendors("wed_1", [FLORIST, other]);
     held.writes = [];
     mount();
-    choose("booked");
-    expect(await screen.findByRole("heading", { name: "Booked" })).toBeInTheDocument();
-    expect(screen.getByLabelText(`Status for ${other.name}`)).toHaveValue("researching");
-    held.writes[0]!(answered({ status: "booked", phone: "0400 999 999" }));
-    await waitFor(() =>
-      expect(screen.getByText(FLORIST.name).closest("li")).toHaveTextContent("0400 999 999"),
-    );
-    expect(screen.getByText(other.name).closest("li")).toHaveTextContent("075 000");
+    const tile = (name: string) => screen.getByRole("button", { name }).closest("li");
+    choose("contacted");
+    await waitFor(() => expect(tile(FLORIST.name)).toHaveTextContent("Contacted"));
+    expect(tile(other.name)).toHaveTextContent("Researching");
+    held.writes[0]!(answered({ status: "contacted", phone: "0400 999 999" }));
+    await waitFor(() => expect(vendorDetails()).toHaveTextContent("0400 999 999"));
+    openVendor(other.name);
+    expect(vendorDetails()).toHaveTextContent("075 000");
   });
 
   it("does not send a field nobody touched, whatever spaces it was stored with", async () => {
@@ -408,10 +412,10 @@ describe("a vendor's writes", () => {
     invalidateVendors("wed_1");
     mount();
     await waitFor(() => expect(reads()).toHaveLength(1));
-    choose("booked");
+    choose("contacted");
     held.reads[0]!(Response.json({ vendors: [FLORIST] }));
     await settled();
-    expect(status()).toHaveValue("booked");
+    expect(status()).toHaveValue("contacted");
   });
 
   it("reads the list again when Undo finds none to put the vendor back in", async () => {

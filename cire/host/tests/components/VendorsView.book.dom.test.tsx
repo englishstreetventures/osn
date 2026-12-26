@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import BudgetView from "../../src/components/BudgetView";
 import VendorsView from "../../src/components/VendorsView";
+import { __resetBookings } from "../../src/lib/booking";
 import { __resetBudgetCache, budgetAccessor } from "../../src/lib/budget-store";
 import { formatMinor } from "../../src/lib/money";
 import { __resetTasksCache, ensureTasks, peekCachedTasks } from "../../src/lib/tasks-store";
@@ -51,6 +52,7 @@ const UNBOOK = "POST /vendors/ven_1/unbook";
 const aud = (minor: number) => formatMinor(minor, "AUD", { wholeUnits: "exact" });
 
 beforeEach(() => {
+  __resetBookings();
   __resetBudgetCache();
   __resetVendorsCache();
   __resetTasksCache();

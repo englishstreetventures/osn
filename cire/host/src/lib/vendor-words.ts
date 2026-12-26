@@ -4,6 +4,21 @@ import type { VendorRow } from "./vendors-store";
 const MAX_NAME_CHARS = 200;
 const MAX_NOTES_CHARS = 2000;
 
+/** Where a vendor stands, in the order a couple moves through them. */
+export const VENDOR_STATUSES = [
+  { key: "researching", label: "Researching" },
+  { key: "contacted", label: "Contacted" },
+  { key: "quoted", label: "Quoted" },
+  { key: "booked", label: "Booked" },
+  { key: "declined", label: "Declined" },
+] as const;
+
+export type VendorStatus = (typeof VENDOR_STATUSES)[number]["key"];
+
+/** A stored status as the page says it. */
+export const statusWord = (status: string): string =>
+  VENDOR_STATUSES.find(({ key }) => key === status)?.label ?? status;
+
 /** A vendor's details as they are typed, the quote apart (`quote-entry.ts`). */
 export interface VendorWords {
   name: string;

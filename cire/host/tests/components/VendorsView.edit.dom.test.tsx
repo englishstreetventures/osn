@@ -1,3 +1,4 @@
+import { resetToasts, toasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { createSignal } from "solid-js";
@@ -12,6 +13,7 @@ import {
 } from "../../src/lib/settings-store";
 import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
 import { NO_BUDGET } from "../test-support/vendor-budget-server";
+import { openVendor, vendorDetails } from "../test-support/vendor-page";
 
 const authFetch = vi.fn();
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -88,11 +90,14 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  resetToasts();
   vi.useRealTimers();
 });
 
-const mount = (currency: string | null = "AUD", canEdit = true) =>
+const mount = (currency: string | null = "AUD", canEdit = true) => {
   render(() => <VendorsView weddingId="wed_1" currency={currency} canEdit={canEdit} />);
+  openVendor(FLORIST.name);
+};
 const editButton = () => screen.getByRole("button", { name: `Edit ${FLORIST.name}` });
 const theForm = () => screen.getByRole("form", { name: `Edit ${FLORIST.name}` });
 const formOpen = () => screen.queryByRole("form", { name: `Edit ${FLORIST.name}` }) !== null;
@@ -101,12 +106,12 @@ const field = (label: RegExp) =>
 const type = (label: RegExp, value: string) => fireEvent.input(field(label), { target: { value } });
 const save = () => fireEvent.click(within(theForm()).getByRole("button", { name: "Save" }));
 const closed = () => waitFor(() => expect(formOpen()).toBe(false));
-const theRow = () => editButton().closest("li")!;
+const theRow = () => vendorDetails();
 
 describe("editing a vendor", () => {
   it("offers no viewer an edit, and shows them the notes", () => {
     mount("AUD", false);
-    expect(screen.getByText("Peonies in October")).toBeInTheDocument();
+    expect(within(theRow()).getByText("Peonies in October")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^edit/i })).not.toBeInTheDocument();
   });
 
@@ -115,7 +120,7 @@ describe("editing a vendor", () => {
     fireEvent.click(editButton());
     expect(editButton()).toHaveAttribute("aria-expanded", "true");
     expect(field(/^vendor name/i)).toHaveValue("Bower & Bloom");
-    expect(field(/^category/i)).toHaveValue("florals");
+    expect(field(/^service/i)).toHaveValue("florals");
     expect(field(/^contact/i)).toHaveValue("Jo Park");
     expect(field(/^email/i)).toHaveValue("jo@bower.test");
     expect(field(/^phone/i)).toHaveValue("0400 000 001");
@@ -138,7 +143,7 @@ describe("editing a vendor", () => {
     mount();
     fireEvent.click(editButton());
     type(/^vendor name/i, "Bower");
-    fireEvent.change(field(/^category/i), { target: { value: "venue" } });
+    fireEvent.change(field(/^service/i), { target: { value: "venue" } });
     type(/^contact/i, "Sam");
     type(/^email/i, "sam@bower.test");
     type(/^quote/i, "5000.50");
@@ -156,7 +161,7 @@ describe("editing a vendor", () => {
         },
       ]),
     );
-    expect(await screen.findByText("Dahlias")).toBeInTheDocument();
+    expect(await within(theRow()).findByText("Dahlias")).toBeInTheDocument();
   });
 
   it("sends null for each optional field that was cleared", async () => {
@@ -266,6 +271,7 @@ describe("editing a vendor", () => {
   it("fills the quote in once the currency arrives", () => {
     const [currency, setCurrency] = createSignal<string | null>(null);
     render(() => <VendorsView weddingId="wed_1" currency={currency()} canEdit={true} />);
+    openVendor(FLORIST.name);
     fireEvent.click(editButton());
     setCurrency("AUD");
     return waitFor(() => {
@@ -313,14 +319,13 @@ describe("editing a vendor", () => {
     fireEvent.click(editButton());
     type(/^phone/i, "0400 999 999");
     fireEvent.change(screen.getByLabelText(`Status for ${FLORIST.name}`), {
-      target: { value: "booked" },
+      target: { value: "quoted" },
     });
-    expect(await screen.findByRole("heading", { name: "Booked" })).toBeInTheDocument();
-    await waitFor(() => expect(stored.status).toBe("booked"));
+    await waitFor(() => expect(stored.status).toBe("quoted"));
     expect(field(/^phone/i)).toHaveValue("0400 999 999");
     save();
     await closed();
-    expect(patches()).toEqual([{ status: "booked" }, { phone: "0400 999 999" }]);
+    expect(patches()).toEqual([{ status: "quoted" }, { phone: "0400 999 999" }]);
   });
 
   it("sends a status still on its way first, so no late answer puts old values back", async () => {
@@ -330,18 +335,18 @@ describe("editing a vendor", () => {
     fireEvent.click(editButton());
     type(/^phone/i, "0400 999 999");
     fireEvent.change(screen.getByLabelText(`Status for ${FLORIST.name}`), {
-      target: { value: "booked" },
+      target: { value: "contacted" },
     });
     await waitFor(() => expect(patches()).toHaveLength(1));
     save();
     await within(theForm()).findByRole("button", { name: "Saving…" });
     expect(screen.getByLabelText(`Status for ${FLORIST.name}`)).toBeDisabled();
-    expect(patches()).toEqual([{ status: "booked" }]);
+    expect(patches()).toEqual([{ status: "contacted" }]);
     answerPatch = null;
-    stored = { ...stored, status: "booked" };
+    stored = { ...stored, status: "contacted" };
     answerStatus(Response.json({ vendor: stored }));
     await closed();
-    expect(patches()).toEqual([{ status: "booked" }, { phone: "0400 999 999" }]);
+    expect(patches()).toEqual([{ status: "contacted" }, { phone: "0400 999 999" }]);
     expect(theRow()).toHaveTextContent("0400 999 999");
   });
 
@@ -359,6 +364,27 @@ describe("editing a vendor", () => {
     save();
     await closed();
     expect(patches()).toEqual([{ phone: "0400 999 999" }]);
+  });
+
+  it("names the vendor in a toast when a save is refused after another was opened", async () => {
+    const other = { ...FLORIST, id: "ven_2", name: "Fern" };
+    setCachedVendors("wed_1", [stored, other]);
+    let refuse: (res: Response) => void = () => {};
+    answerPatch = () => new Promise((resolve) => (refuse = resolve));
+    mount();
+    fireEvent.click(editButton());
+    type(/^phone/i, "0400 999 999");
+    save();
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    openVendor(other.name);
+    refuse(new Response("{}", { status: 500 }));
+    await waitFor(() =>
+      expect(toasts().map((t) => t.message)).toEqual([
+        `${FLORIST.name}: Couldn't save those changes. Try again.`,
+      ]),
+    );
+    openVendor(FLORIST.name);
+    expect(field(/^phone/i)).toHaveValue("0400 999 999");
   });
 
   it("goes to sign in when the session has ended", async () => {
@@ -390,21 +416,5 @@ describe("editing a vendor", () => {
 
     fireEvent.click(editButton());
     expect(field(/^phone/i)).toHaveValue("0400 999 999");
-  });
-});
-
-describe("adding a vendor", () => {
-  it("takes a phone number and notes", async () => {
-    setCachedVendors("wed_1", []);
-    mount();
-    fireEvent.input(screen.getByLabelText("Vendor name"), { target: { value: "Band" } });
-    fireEvent.input(screen.getByLabelText(/^phone/i), { target: { value: "0400 123 456" } });
-    fireEvent.input(screen.getByLabelText(/^notes/i), { target: { value: "Two sets" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add vendor" }));
-    expect(await screen.findByText("Two sets")).toBeInTheDocument();
-    const [, init] = authFetch.mock.calls.find(([, sent]) => sent?.method === "POST")!;
-    expect(JSON.parse(init.body)).toMatchObject({ phone: "0400 123 456", notes: "Two sets" });
-    expect(screen.getByLabelText(/^notes/i)).toHaveValue("");
-    expect(screen.getByLabelText(/^phone/i)).toHaveValue("");
   });
 });

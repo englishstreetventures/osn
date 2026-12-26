@@ -15,6 +15,7 @@ import {
   vendorRow,
   WEDDING,
 } from "../test-support/vendor-budget-server";
+import { openVendor } from "../test-support/vendor-page";
 
 let server: ReturnType<typeof createVendorBudgetServer>;
 vi.mock("@shared/rp-auth/solid", () => ({
@@ -111,6 +112,7 @@ describe("a budget line's vendor", () => {
     render(() => <VendorsView weddingId={WEDDING} currency="AUD" canEdit />);
     show();
     await waitFor(() => expect(linked()).toBe("Bower & Bloom"));
+    openVendor("Bower & Bloom");
     fireEvent.click(screen.getByRole("button", { name: "Delete Bower & Bloom" }));
     await waitFor(() => expect(linked()).toBeNull());
     const select = await open();
@@ -356,6 +358,8 @@ describe("two writes to one line", () => {
     render(() => <VendorsView weddingId={WEDDING} currency="AUD" canEdit />);
     show();
     const release = server.hold("PUT /budget/items/bit_1/vendor");
+    await screen.findByRole("button", { name: "Bower & Bloom" });
+    openVendor("Bower & Bloom");
     fireEvent.click(await screen.findByRole("button", { name: "Budget for Bower & Bloom" }));
     const line = await screen.findByLabelText("Budget line");
     fireEvent.change(line, { target: { value: "bit_1" } });
@@ -376,6 +380,8 @@ describe("two writes to one line", () => {
     show();
     server.refuse("PUT /budget/items/bit_1/vendor", 500);
     const release = server.hold("PUT /budget/items/bit_1/vendor");
+    await screen.findByRole("button", { name: "Bower & Bloom" });
+    openVendor("Bower & Bloom");
     fireEvent.click(await screen.findByRole("button", { name: "Budget for Bower & Bloom" }));
     const line = await screen.findByLabelText("Budget line");
     fireEvent.change(line, { target: { value: "bit_1" } });

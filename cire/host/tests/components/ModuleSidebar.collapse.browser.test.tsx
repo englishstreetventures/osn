@@ -327,7 +327,7 @@ describe("the right of a row: counts and plans", () => {
     const worst = {
       guests: { shown: "4999/5000", spoken: "4999 of 5000 replied" },
       checklist: { shown: "999 due", spoken: "999 tasks due within 14 days" },
-      vendors: { shown: "99 to book", spoken: "99 vendors to book" },
+      vendors: { shown: "99 to book", spoken: "99 services to book" },
     };
     const baseline = (el: Element) => {
       const probe = document.createElement("span");

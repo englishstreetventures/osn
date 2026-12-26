@@ -78,7 +78,7 @@ const controls = { tier: { kind: "select", options: TIERS } } as const;
 const COUNTS: RailCounts = {
   guests: { shown: "84/120", spoken: "84 of 120 replied" },
   checklist: { shown: "6 due", spoken: "6 tasks due within 14 days" },
-  vendors: { shown: "3 to book", spoken: "3 vendors to book" },
+  vendors: { shown: "3 to book", spoken: "3 services to book" },
 };
 
 const CARD: RailCard = {
