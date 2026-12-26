@@ -5,20 +5,19 @@ import { toast } from "@shared/toast";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, onCleanup, onSettled, Show } from "solid-js";
+import { createSignal, Errored, lazy, Loading, onCleanup, onSettled, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { invalidateBudget, peekCachedBudget } from "../lib/budget-store";
 import type { InAppLink } from "../lib/link-click";
-import { invalidateRegistry, peekCachedRegistry } from "../lib/registry-store";
+import { ANSWER_REFUSALS } from "../lib/settings-refusals";
+import { inSettingsTurn, settingsSaved } from "../lib/settings-saved";
 import {
   ensureSettingsLoaded,
   invalidateSettings,
-  setFreshSettings,
   settingsAccessor,
   type WeddingSettings,
 } from "../lib/settings-store";
-import { invalidateTasks } from "../lib/tasks-store";
 import { TIER_LABEL } from "../lib/tiers";
 import type { PaidTier, Tier } from "../lib/tiers";
 import { browserTimeZone, describeTimeZone } from "../lib/timezones";
@@ -28,8 +27,12 @@ import DatePicker from "./DatePicker";
 import DeleteWeddingDialog from "./DeleteWeddingDialog";
 import LockedModuleDownloads from "./LockedModuleDownloads";
 import MonthField, { hintClass } from "./MonthField";
+import PlaceFieldsHeld from "./PlaceFieldsHeld";
 import SectionIntro from "./SectionIntro";
 import UnlockCodeDialog from "./UnlockCodeDialog";
+
+const loadPlaceFields = () => import("./PlaceFields");
+const PlaceFields = lazy(loadPlaceFields);
 
 const PANEL_CLASS = `${cardClass({ padding: "lg" })} gap-6`;
 
@@ -49,6 +52,7 @@ interface WeddingSettingsPatch extends RsvpDeadlinePatch {
   weddingDate: string | null;
   guestCountEstimate: number | null;
   currency: string;
+  country?: string | null;
 }
 
 interface SettingsPanelProps {
@@ -95,6 +99,14 @@ export default function SettingsPanel(props: SettingsPanelProps) {
   const [weddingMonth, setWeddingMonth] = createSignal<string | null>(null);
   const [guestCount, setGuestCount] = createSignal("");
   const [currency, setCurrency] = createSignal("AUD");
+  const [country, setCountry] = createSignal<string | null>(null);
+  const [unmatchedCountry, setUnmatchedCountry] = createSignal<string | null>(null);
+  const [countryRefused, setCountryRefused] = createSignal(false);
+  const [saved, setSaved] = createSignal<{
+    month: string | null;
+    country: string | null;
+    currency: string;
+  }>({ month: null, country: null, currency: "AUD" });
   const [rsvpDeadline, setRsvpDeadline] = createSignal("");
   const [rsvpDeadlineTimezone, setRsvpDeadlineTimezone] = createSignal<string | null>(null);
   const [seededRsvpDeadline, setSeededRsvpDeadline] = createSignal("");
@@ -114,6 +126,12 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     answeredDate = profile.weddingDate;
     setGuestCount(profile.guestCountEstimate === null ? "" : String(profile.guestCountEstimate));
     setCurrency(profile.currency);
+    setCountry(profile.country ?? null);
+    setSaved({
+      month: monthOf(profile),
+      country: profile.country ?? null,
+      currency: profile.currency,
+    });
     setRsvpDeadline(profile.rsvpDeadline ?? "");
     setSeededRsvpDeadline(profile.rsvpDeadline ?? "");
     setRsvpDeadlineTimezone(profile.rsvpDeadlineTimezone);
@@ -150,6 +168,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     setLoadError("Could not load the wedding profile. Is the API running?");
   }
   onSettled(() => {
+    if (props.canManage) loadPlaceFields().catch(() => {});
     void (async () => {
       try {
         await load();
@@ -198,33 +217,34 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     const name = displayName().trim();
     if (!name) return { error: "Give the wedding a name." };
 
-    const curr = currency().trim().toUpperCase();
-    if (!/^[A-Z]{3}$/.test(curr)) {
-      return { error: "Currency must be a 3-letter code, like AUD." };
-    }
-
     const guests = guestCount().trim();
     const guestNum = guests === "" ? null : Number(guests);
     if (guestNum !== null && (!Number.isInteger(guestNum) || guestNum < 1 || guestNum > 10_000)) {
       return { error: "Guest count must be a whole number between 1 and 10,000." };
     }
 
-    return {
-      body: {
-        displayName: name,
-        weddingMonth: weddingMonth(),
-        // DEFER: weddingDate is sent beside weddingMonth until englishstreetventures/osn#2979 lands.
-        weddingDate: legacyDate(weddingMonth(), answeredDate),
-        guestCountEstimate: guestNum,
-        currency: curr,
-        ...rsvpDeadlineFields(),
-      },
+    const body: WeddingSettingsPatch = {
+      displayName: name,
+      weddingMonth: weddingMonth(),
+      // DEFER: weddingDate is sent beside weddingMonth until englishstreetventures/osn#2979 lands.
+      weddingDate: legacyDate(weddingMonth(), answeredDate),
+      guestCountEstimate: guestNum,
+      currency: currency(),
+      ...rsvpDeadlineFields(),
     };
+    if (country() !== saved().country) body.country = country();
+    return { body };
   }
 
-  async function save(e: Event) {
+  async function save(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
     e.preventDefault();
     if (saving() || !canSave()) return;
+    if (!readOnly() && unmatchedCountry() !== null) {
+      haptic("reject");
+      setCountryRefused(true);
+      e.currentTarget.querySelector<HTMLElement>('[name="country"]')?.focus();
+      return;
+    }
     const built = buildBody();
     if ("error" in built) {
       haptic("reject");
@@ -233,30 +253,32 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     }
     setSaving(true);
     try {
-      const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/settings")), {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(built.body),
-      });
+      const { weddingId } = props;
+      const res = await inSettingsTurn(weddingId, (signal) =>
+        authFetch(apiUrl(weddingPath(weddingId, "/settings")), {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(built.body),
+          signal,
+        }),
+      );
+      if (res === null) return;
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) {
         haptic("reject");
+        const refused = (await res.json().catch(() => null)) as { error?: string } | null;
         toast.error(
           res.status === 403
             ? "You don't have permission to change these settings. Reload the page to see your current access."
             : res.status === 409
               ? "Money gifts are on, and Stripe pays this wedding out in another currency or hasn't said which, so the currency can't change. Turn money gifts off in Registry settings first. If someone else changed the currency, reload to see it."
-              : "Could not save the settings. Please check the fields and try again.",
+              : (ANSWER_REFUSALS.get(refused?.error) ??
+                "Could not save the settings. Please check the fields and try again."),
         );
         return;
       }
       const body = (await res.json()) as { wedding: WeddingProfile };
-      setFreshSettings(props.weddingId, body.wedding);
-      if ("weddingMonth" in built.body) invalidateTasks(props.weddingId);
-      const registry = peekCachedRegistry(props.weddingId);
-      if (registry && registry.currency !== body.wedding.currency) {
-        invalidateRegistry(props.weddingId);
-      }
+      settingsSaved(props.weddingId, body.wedding, built.body);
       if (peekCachedBudget(props.weddingId)?.currency !== body.wedding.currency) {
         invalidateBudget(props.weddingId);
       }
@@ -337,6 +359,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
             <MonthField
               label="Wedding month"
               value={weddingMonth()}
+              saved={saved().month}
               onChange={setWeddingMonth}
               readOnly={readOnly()}
               disabled={saving()}
@@ -370,6 +393,37 @@ export default function SettingsPanel(props: SettingsPanelProps) {
               </Show>
             </div>
 
+            <Show
+              when={props.canManage}
+              fallback={<PlaceFieldsHeld isReadOnly country={country()} currency={currency()} />}
+            >
+              <Errored
+                fallback={
+                  <PlaceFieldsHeld
+                    country={country()}
+                    currency={currency()}
+                    note="The lists of countries and currencies did not load. Reload the page to change these two."
+                  />
+                }
+              >
+                <Loading fallback={<PlaceFieldsHeld country={country()} currency={currency()} />}>
+                  <PlaceFields
+                    country={country()}
+                    onCountry={setCountry}
+                    onUnmatched={(text) => {
+                      setUnmatchedCountry(text);
+                      setCountryRefused(false);
+                    }}
+                    refused={countryRefused()}
+                    currency={currency()}
+                    onCurrency={setCurrency}
+                    savedCurrency={saved().currency}
+                    disabled={saving()}
+                  />
+                </Loading>
+              </Errored>
+            </Show>
+
             <Field label="Expected guests">
               {(field) => (
                 <Input
@@ -381,24 +435,6 @@ export default function SettingsPanel(props: SettingsPanelProps) {
                   step="1"
                   value={guestCount()}
                   onInput={(e) => setGuestCount(e.currentTarget.value)}
-                  disabled={disabled()}
-                />
-              )}
-            </Field>
-
-            <Field
-              label="Currency"
-              hint="Your main currency — the one your budget and payments are counted in, even if some events happen in another country."
-            >
-              {(field) => (
-                <Input
-                  size="form"
-                  {...field}
-                  value={currency()}
-                  maxlength={3}
-                  autocomplete="off"
-                  placeholder="AUD"
-                  onInput={(e) => setCurrency(e.currentTarget.value.toUpperCase())}
                   disabled={disabled()}
                 />
               )}

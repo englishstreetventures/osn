@@ -12,6 +12,12 @@ interface Subscription {
   readonly status: string;
 }
 
+/** The two addresses cire-api gave a purchase page: after a payment, and after none. */
+export interface CheckoutReturns {
+  readonly successUrl: string;
+  readonly cancelUrl: string;
+}
+
 interface Answer {
   readonly ok: boolean;
   readonly url?: string;
@@ -121,6 +127,16 @@ export async function payCheckout(sessionId: string): Promise<void> {
   await stripe(`sessions/${encodeURIComponent(sessionId)}/complete`);
 }
 
+/** Where a purchase page at local Stripe sends its buyer, read from the session itself. */
+export async function checkoutReturns(sessionId: string): Promise<CheckoutReturns> {
+  const answer = await fetch(
+    `${ORIGINS.billing}/__local/stripe/sessions/${encodeURIComponent(sessionId)}`,
+    { signal: AbortSignal.timeout(CALL_LIMIT_MS) },
+  );
+  if (!answer.ok) throw new Error(`billing: no session ${sessionId}: ${answer.status}`);
+  return (await answer.json()) as CheckoutReturns;
+}
+
 /** Closes an open page at local Stripe without telling the Worker, so only a read finds it expired. */
 export async function expireCheckoutQuietly(sessionId: string): Promise<void> {
   await post(`/__local/stripe/sessions/${encodeURIComponent(sessionId)}/expire-quietly`);
@@ -135,4 +151,14 @@ export async function workerPurchase(
     readonly acknowledgedStatus?: string | null;
   };
   return { status: answer.status ?? "none", acknowledgedStatus: answer.acknowledgedStatus ?? null };
+}
+
+/** What the Worker sells a product for now, in its currency's smallest unit. */
+export async function productPrice(productId: string): Promise<number> {
+  const { products = [] } = (await post("/products", [])) as Answer & {
+    readonly products?: ReadonlyArray<{ productId: string; unitAmount: number | null }>;
+  };
+  const amount = products.find((product) => product.productId === productId)?.unitAmount;
+  if (typeof amount !== "number") throw new Error(`billing sells no ${productId}`);
+  return amount;
 }

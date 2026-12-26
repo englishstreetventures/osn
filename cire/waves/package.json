@@ -11,6 +11,7 @@
   "type": "module",
   "exports": {
     "./distortion": "./src/distortion/DistortionWave.tsx",
+    "./cloth": "./src/gilded/cloth.ts",
     "./gilded": "./src/gilded/gilded.ts"
   },
   "scripts": {

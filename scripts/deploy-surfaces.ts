@@ -67,7 +67,7 @@ export const SURFACES: readonly Surface[] = [
   {
     key: "cire_api",
     paths:
-      /^(cire\/api\/|cire\/db\/|cire\/dietary\/|cire\/guest-email\/|cire\/envelope\/(src\/index\.ts|package\.json)$|cire\/invite-frames\/|cire\/theme\/|scripts\/(cire-db-|migration-files))/,
+      /^(cire\/api\/|cire\/db\/|cire\/dietary\/|cire\/guest-email\/|cire\/envelope\/(src\/index\.ts|package\.json)$|cire\/invite-frames\/|cire\/places\/|cire\/theme\/|scripts\/(cire-db-|migration-files))/,
     stack: "cire",
     production: { id: "record-cire-api", name: "Record cire/api — production" },
     dev: { id: "deploy-cire-api-dev", name: "Deploy cire/api — dev" },
@@ -90,7 +90,7 @@ export const SURFACES: readonly Surface[] = [
   {
     key: "cire_host",
     paths:
-      /^(cire\/host\/|cire\/build-tools\/|cire\/dietary\/|cire\/envelope\/(src\/index\.ts|package\.json)$|cire\/guest-email\/|cire\/invite-frames\/|cire\/theme\/|cire\/ui\/|cire\/waves\/)/,
+      /^(cire\/host\/|cire\/build-tools\/|cire\/dietary\/|cire\/envelope\/(src\/index\.ts|package\.json)$|cire\/guest-email\/|cire\/invite-frames\/|cire\/places\/|cire\/theme\/|cire\/ui\/|cire\/waves\/)/,
     stack: "cire",
     production: siteDeploy("cire_host", {
       id: "record-cire-host",

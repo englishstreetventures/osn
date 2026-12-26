@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
@@ -22,7 +23,8 @@ import { __resetEventsCache, invalidateEvents } from "../../src/lib/events-store
 import { __resetGuestsCache, invalidateGuests, setCachedGuests } from "../../src/lib/guests-store";
 import { peekCachedRsvps, rsvpChangesAccessor } from "../../src/lib/rsvps-store";
 import { settingsAccessor } from "../../src/lib/settings-store";
-import { __resetTasksCache } from "../../src/lib/tasks-store";
+import { __resetTasksCache, ensureTasks } from "../../src/lib/tasks-store";
+import type { Tier } from "../../src/lib/tiers";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { authFetchMock, redirectSpy, resetOrganiserMocks } from "../test-support/mocks";
 import { NO_BUDGET } from "../test-support/vendor-budget-server";
@@ -500,6 +502,109 @@ describe("Overview", () => {
     const requested = authFetchMock.mock.calls.map(([url]) => String(url));
     expect(requested.some((url) => url.endsWith("/tasks"))).toBe(true);
     expect(requested.some((url) => url.endsWith("/budget"))).toBe(true);
+  });
+
+  describe("when the plan changes while it is open", () => {
+    const POPULATED = {
+      settings: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null },
+      rsvps: RSVPS,
+      events: EVENTS,
+      guests: GUESTS,
+      tasks: [],
+    };
+    const FAILED = /Couldn't load your/;
+    const reads = (path: string) =>
+      authFetchMock.mock.calls.filter(([url]) => String(url).endsWith(path)).length;
+    const card = async (name: string) => (await screen.findByText(name)).closest("button")!;
+    const isHollow = (one: HTMLElement) => one.querySelector("[data-skeleton-outline]") !== null;
+
+    function holdReads(path: string) {
+      const routed = authFetchMock.getMockImplementation()!;
+      const answers: ((res: Response) => void)[] = [];
+      authFetchMock.mockImplementation((url: string) =>
+        url.endsWith(path) ? new Promise((resolve) => answers.push(resolve)) : routed(url),
+      );
+      return answers;
+    }
+
+    async function on(first: Tier) {
+      const [tier, setTier] = createSignal<Tier>(first);
+      render(() => <Overview weddingId="wed_1" tier={tier()} canManage onNavigate={vi.fn()} />);
+      await screen.findByText(/attending across 2 events/i);
+      return (next: Tier) => {
+        setTier(next);
+        flush();
+      };
+    }
+
+    it("reads what each plan opens, once, and shows its card waiting and never failed", async () => {
+      routeFetch(POPULATED);
+      const tasks = holdReads("/tasks");
+      const move = await on("ivory");
+      move("gold");
+      const checklist = await card("Checklist");
+      expect(isHollow(checklist)).toBe(true);
+      expect(screen.queryByText(FAILED)).toBeNull();
+      expect(screen.getByText("Loading the rest of your overview…")).toBeTruthy();
+      await waitFor(() => expect(tasks).toHaveLength(1));
+      tasks[0]!(json({ tasks: [] }));
+      await screen.findByText(/No tasks yet/i);
+      await screen.findByText(/No budget yet/i);
+      await waitFor(() =>
+        expect(screen.queryByText("Loading the rest of your overview…")).toBeNull(),
+      );
+      expect(reads("/vendors")).toBe(0);
+      move("crimson");
+      await screen.findByText(/No vendors yet/i);
+      expect(screen.queryByText(FAILED)).toBeNull();
+      expect([reads("/tasks"), reads("/budget"), reads("/vendors")]).toEqual([1, 1, 1]);
+    });
+
+    it("says that a read the plan opened has failed, in its own card alone", async () => {
+      routeFetch(POPULATED);
+      const tasks = holdReads("/tasks");
+      const move = await on("ivory");
+      move("gold");
+      await waitFor(() => expect(tasks).toHaveLength(1));
+      tasks[0]!(json({}, 500));
+      expect(await screen.findByText(FAILED)).toHaveTextContent("your tasks");
+      await screen.findByText(/No budget yet/i);
+      expect(redirectSpy).not.toHaveBeenCalled();
+    });
+
+    it("sends a signed-out organiser to sign in from a read the plan opened", async () => {
+      routeFetch(POPULATED);
+      const tasks = holdReads("/tasks");
+      const move = await on("ivory");
+      move("gold");
+      await waitFor(() => expect(tasks).toHaveLength(1));
+      tasks[0]!(json({}, 401));
+      await waitFor(() => expect(redirectSpy).toHaveBeenCalled());
+    });
+
+    it("shows no failure for a read still out when its plan was taken away, nor once it is back", async () => {
+      routeFetch(POPULATED);
+      const tasks = holdReads("/tasks");
+      const move = await on("ivory");
+      move("gold");
+      await waitFor(() => expect(tasks).toHaveLength(1));
+      move("ivory");
+      expect(screen.queryByText("Checklist")).toBeNull();
+      const stillOut = ensureTasks("wed_1", authFetchMock);
+      expect(tasks).toHaveLength(1);
+      tasks[0]!(json({ error: "payment_required", tier: "gold" }, 402));
+      await expect(stillOut).rejects.toThrow("402");
+      flush();
+      expect(screen.queryByText(FAILED)).toBeNull();
+      expect(screen.queryByText("Loading the rest of your overview…")).toBeNull();
+      expect(redirectSpy).not.toHaveBeenCalled();
+      move("gold");
+      expect(isHollow(await card("Checklist"))).toBe(true);
+      expect(screen.queryByText(FAILED)).toBeNull();
+      await waitFor(() => expect(tasks).toHaveLength(2));
+      tasks[1]!(json({ tasks: [] }));
+      await screen.findByText(/No tasks yet/i);
+    });
   });
 
   it("renders the RSVP progress bar and per-event attending breakdown", async () => {

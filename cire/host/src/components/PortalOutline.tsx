@@ -7,7 +7,7 @@ import { BESIDE_RAIL, RailSample } from "./ModuleSidebar";
 import { OverviewSample } from "./Overview";
 import { PanelBlocks } from "./PanelLoading";
 import { SHELL_PANEL } from "./shell-layout";
-import WeddingTile, { CreateAffordance } from "./WeddingTile";
+import WeddingTile, { PlanAffordance } from "./WeddingTile";
 
 const SAMPLE_WEDDING = { displayName: "Amelia & James", slug: "amelia-and-james" } as const;
 
@@ -25,8 +25,8 @@ const SAMPLE_WEDDING = { displayName: "Amelia & James", slug: "amelia-and-james"
 export default function PortalOutline(props: { route: DashboardRoute; waited: number }) {
   const soFar = joinWait(performance.now() - untrack(() => props.waited));
   const page = () => {
-    const { view, weddingId, module } = props.route;
-    if (view !== "weddings") return "account";
+    if (props.route.view !== "weddings" || props.route.setup) return "blocks";
+    const { weddingId, module } = props.route;
     return weddingId === null ? "list" : module;
   };
   return (
@@ -36,7 +36,7 @@ export default function PortalOutline(props: { route: DashboardRoute; waited: nu
         {(drawn) => (
           <SkeletonOutline>
             <Switch fallback={<ModuleSample module={props.route.module} />}>
-              <Match when={drawn === "account"}>
+              <Match when={drawn === "blocks"}>
                 <PanelBlocks />
               </Match>
               <Match when={drawn === "list"}>
@@ -45,7 +45,7 @@ export default function PortalOutline(props: { route: DashboardRoute; waited: nu
                     <WeddingTile wedding={SAMPLE_WEDDING} onSelect={() => {}} />
                   </div>
                   <div class="flex">
-                    <CreateAffordance onClick={() => {}} />
+                    <PlanAffordance onClick={() => {}} />
                   </div>
                 </div>
               </Match>

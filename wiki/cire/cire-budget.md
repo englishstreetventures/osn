@@ -220,6 +220,7 @@ Every amount is an integer in minor units of `weddings.currency`, and a minor un
 - **Display** — the Budget page, the Overview's budget card and the agenda's payment rows format through `formatMinor`. The Budget page leaves out the decimals of a whole amount.
 - **Vendor quotes** — the forms that add and edit a vendor in My vendors parse a quote the same way, through `quote-entry.ts`, and the vendor list, the enquiry list and the enquiry's quote card print quotes in full. Their currency comes from the wedding's settings (`settings-store.ts`), never from the budget snapshot. The quote field's label names the currency. Until the settings are read the field is disabled and no figure is drawn, and a failed read says so above the list. A vendor saved with a new quote reads the settings again first when the copy is over a minute old, and is not sent if the read fails or the currency is not the one the quote was typed in. An edit that leaves the quote alone skips the check and does not send it.
 - **The vendor portal** has its own `parseMinor` and `formatMinor` in `cire/vendor/src/lib/money.ts`, which reads the exponent from `Intl` too. How a quote names its currency is in [[cire#Vendor enquiries (S4)]].
+- **Where the currency comes from.** A new wedding holds AUD until setup's country page gives it the couple's own ([[cire-organiser#Setup]]). An owner changes it on setup's size page or in Settings › Profile, from the list in `@cire/places`; cire-api refuses a currency off that list (`unknown_currency`) unless the wedding already holds it.
 - **Changing currency rescales nothing.** A settings change writes the new code and leaves every stored amount as it was, so the same integers are read in the new unit.
 - **Changing currency waits for money gifts.** While money gifts are on and the couple's Stripe account pays out in anything but the new currency, the change answers 409 `currency_locked_by_cash_gifts`: every gift is charged in the wedding's currency. See [[cire-registry#One currency, held three ways]].
 
@@ -237,7 +238,7 @@ An amount or a note saves as its field is left. The vendor has its own Save, bec
 
 ## The total
 
-The owner sets the wedding's one budget total on the Budget page, not in Settings. `PUT .../budget/total` sits behind `weddingOwner()`; an editor sees the total and no control for it.
+The owner sets the wedding's one budget total on the Budget page, or on setup's size page before that ([[cire-organiser#Setup]]), not in Settings. `PUT .../budget/total` sits behind `weddingOwner()`; an editor sees the total and no control for it.
 
 ## End to end
 

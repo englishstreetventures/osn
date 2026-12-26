@@ -20,7 +20,6 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 
 import Eyebrow from "@cire/ui/eyebrow";
 
-import CreateWeddingForm from "../../src/components/CreateWeddingForm";
 import EnquireDialog from "../../src/components/EnquireDialog";
 import ImageCropModal from "../../src/components/ImageCropModal";
 import RemintPanel from "../../src/components/RemintPanel";
@@ -112,18 +111,6 @@ describe("a view's heading stands without an eyebrow", () => {
     expect(eyebrowOver(heading)).toBe("");
   });
 
-  it("on the new-wedding form", async () => {
-    useFallbackFonts();
-    render(() => (
-      <main class="page-frame @container/page py-8">
-        <CreateWeddingForm onCreated={() => {}} />
-      </main>
-    ));
-    const heading = screen.getByRole("heading", { name: "Start a new celebration" });
-    expect(eyebrowOver(heading)).toBe("");
-    await pictureEach("create-wedding");
-  });
-
   it("in the enquiry dialog", async () => {
     useFallbackFonts();
     authFetch.mockResolvedValue(
@@ -199,7 +186,7 @@ describe("a view's heading stands without an eyebrow", () => {
             },
           ]}
           onSelect={() => {}}
-          onCreated={() => {}}
+          onPlan={() => {}}
         />
       </main>
     ));

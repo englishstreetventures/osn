@@ -874,8 +874,9 @@ describe("PR3: ci.yml runs the unit, scripts and browser tiers once, and the who
     throughTheWrapper(
       "browser",
       /\bturbo run test:browser\b(?!.*--dry)/,
-      'bash scripts/test-with-retry.sh 2 420 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize --log-order=stream -- --reporter=verbose --silent=passed-only',
+      'bash scripts/test-with-retry.sh 2 420 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize --log-order=stream -- --reporter=verbose --silent=passed-only ${SHARD:+--shard="$SHARD"}',
     );
+    expect(ci.jobs.browser?.env?.SHARD).toBe("${{ matrix.shard }}");
   });
 
   test.each([
@@ -1889,7 +1890,17 @@ describe("ci.yml's browser legs run every package with a `test:browser` script, 
       .map((pkg) => pkg.name)
       .toSorted();
     expect(withScript.length).toBeGreaterThan(0);
-    expect(legs.flatMap(named).toSorted()).toEqual(withScript);
+    expect([...new Set(legs.flatMap(named))].toSorted()).toEqual(withScript);
+  });
+
+  test("a package is in one leg, or in one leg of its own for each of its shards, and each leg has its own name", () => {
+    expect(new Set(legs.map((leg) => leg.leg)).size).toBe(legs.length);
+    for (const name of new Set(legs.flatMap(named))) {
+      const its = legs.filter((leg) => named(leg).includes(name));
+      const whole = its.length === 1 ? ["whole"] : its.map((_leg, i) => `${i + 1}/${its.length}`);
+      expect({ [name]: its.map((leg) => leg.shard ?? "whole") }).toEqual({ [name]: whole });
+      if (its.length > 1) expect(its.map(named)).toEqual(its.map(() => [name]));
+    }
   });
 
   test("every package's `test:browser` script runs `vitest run`, which takes the Vitest flags the legs pass through turbo", () => {

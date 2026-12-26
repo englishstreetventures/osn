@@ -474,12 +474,30 @@ export function OverviewSample() {
   );
 }
 
+function createPlanRead(isLocked: () => boolean, ensure: () => Promise<boolean>) {
+  const [ended, setEnded] = createSignal(false);
+  const read = () => ensure().finally(() => setEnded(true));
+  const first = untrack(isLocked) ? Promise.resolve() : read();
+  createEffect(
+    isLocked,
+    (locked) => {
+      if (locked) return;
+      setEnded(false);
+      read().catch((err: unknown) => {
+        if (isAuthExpired(err)) redirectToLogin();
+      });
+    },
+    { defer: true },
+  );
+  return { first, ended };
+}
+
 export default function Overview(props: OverviewProps) {
   const { authFetch } = useAuth();
 
-  const checklistLocked = () => isModuleLocked("checklist", props.tier);
-  const budgetLocked = () => isModuleLocked("budget", props.tier);
-  const vendorsLocked = () => isModuleLocked("vendors", props.tier);
+  const checklistLocked = createMemo(() => isModuleLocked("checklist", props.tier));
+  const budgetLocked = createMemo(() => isModuleLocked("budget", props.tier));
+  const vendorsLocked = createMemo(() => isModuleLocked("vendors", props.tier));
 
   const rsvpChanges = rsvpChangesAccessor(props.weddingId);
   const setRsvpChanges = (next: RsvpChanges) => setCachedRsvpChanges(props.weddingId, next);
@@ -514,7 +532,13 @@ export default function Overview(props: OverviewProps) {
     return (await res.json()) as T;
   };
 
-  const [budgetFailed, setBudgetFailed] = createSignal(false);
+  const checklistRead = createPlanRead(checklistLocked, () =>
+    ensureTasks(props.weddingId, authFetch),
+  );
+  const budgetRead = createPlanRead(budgetLocked, () => ensureBudget(props.weddingId, authFetch));
+  const vendorsRead = createPlanRead(vendorsLocked, () =>
+    ensureVendors(props.weddingId, authFetch),
+  );
 
   const loads = (async () => {
     const results = await Promise.allSettled([
@@ -527,14 +551,9 @@ export default function Overview(props: OverviewProps) {
       ensureReplies(props.weddingId, authFetch),
       ensureEvents(props.weddingId, authFetch),
       ensureGuestsLoaded(props.weddingId, () => read<OrganiserGuestRow[]>("/guests")),
-      checklistLocked() ? Promise.resolve() : ensureTasks(props.weddingId, authFetch),
-      budgetLocked()
-        ? Promise.resolve()
-        : ensureBudget(props.weddingId, authFetch).catch((err: unknown) => {
-            setBudgetFailed(true);
-            throw err;
-          }),
-      vendorsLocked() ? Promise.resolve() : ensureVendors(props.weddingId, authFetch),
+      checklistRead.first,
+      budgetRead.first,
+      vendorsRead.first,
     ]);
     for (const result of results) {
       if (result.status === "rejected" && isAuthExpired(result.reason)) redirectToLogin();
@@ -552,11 +571,7 @@ export default function Overview(props: OverviewProps) {
       return !(stale && events.length === 0 && guests.length === 0);
     }),
   );
-  const [reading, setReading] = createSignal(true);
-  void loads.finally(() => {
-    setSettled(true);
-    setReading(false);
-  });
+  void loads.finally(() => setSettled(true));
 
   const replySummary = createMemo<Pick<OverviewData, "rsvps" | "rsvpEvents">>(() => {
     const body = replies();
@@ -611,10 +626,9 @@ export default function Overview(props: OverviewProps) {
   const spentSoFarMemo = createMemo(() => spentSoFar(props.weddingId));
 
   const cardsWaiting = () =>
-    reading() &&
-    ((!checklistLocked() && taskCounts(props.weddingId) === null) ||
-      (!vendorsLocked() && vendorCountValue() === null) ||
-      (!budgetLocked() && !budgetFailed() && spentSoFarMemo() === null));
+    (!checklistLocked() && !checklistRead.ended() && taskCounts(props.weddingId) === null) ||
+    (!vendorsLocked() && !vendorsRead.ended() && vendorCountValue() === null) ||
+    (!budgetLocked() && !budgetRead.ended() && spentSoFarMemo() === null);
 
   const { briefing, whatsNext, byEvent, guestsCard } = overviewParts(props);
 
@@ -669,7 +683,7 @@ export default function Overview(props: OverviewProps) {
                     <Show
                       when={taskCounts(props.weddingId)}
                       fallback={
-                        <Show when={reading()} fallback={cardFailed("tasks")}>
+                        <Show when={!checklistRead.ended()} fallback={cardFailed("tasks")}>
                           <HollowCard>
                             <p class="text-text text-ui-base">
                               <span class="text-ui-lg font-semibold">12</span>{" "}
@@ -712,7 +726,7 @@ export default function Overview(props: OverviewProps) {
                     <Show
                       when={vendorCountValue() !== null}
                       fallback={
-                        <Show when={reading()} fallback={cardFailed("vendors")}>
+                        <Show when={!vendorsRead.ended()} fallback={cardFailed("vendors")}>
                           <HollowCard>
                             <p class="text-text text-ui-base">
                               <span class="text-ui-lg font-semibold">8</span>{" "}
@@ -749,7 +763,7 @@ export default function Overview(props: OverviewProps) {
                     <Show
                       when={spentSoFarMemo() !== null}
                       fallback={
-                        <Show when={reading() && !budgetFailed()} fallback={cardFailed("budget")}>
+                        <Show when={!budgetRead.ended()} fallback={cardFailed("budget")}>
                           <HollowCard>
                             <p class="text-text text-ui-base">
                               <span class="text-ui-lg font-semibold">$12,400</span>{" "}

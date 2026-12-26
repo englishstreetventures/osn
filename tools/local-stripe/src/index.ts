@@ -108,6 +108,12 @@ export interface LocalStripeOptions {
   readonly store?: LocalStripeStore;
 }
 
+/** The two addresses a Checkout session was made with. */
+export interface SessionReturns {
+  readonly successUrl: string | null;
+  readonly cancelUrl: string | null;
+}
+
 export interface LocalStripe {
   /** Answers one Stripe API request, as `https://api.stripe.com` would. */
   handle(request: StripeApiRequest): Promise<Response>;
@@ -121,6 +127,8 @@ export interface LocalStripe {
   expireSession(id: string): Promise<AdminAnswer>;
   /** An open session runs out and its event never arrives, so only a read finds it expired. */
   expireSessionQuietly(id: string): AdminAnswer;
+  /** Where a session sends the buyer once they have paid, or have turned back; null for no such session. */
+  returnsOf(id: string): SessionReturns | null;
   /** A subscription ends: `customer.subscription.deleted`. */
   cancelSubscription(id: string): Promise<AdminAnswer>;
   /** Moves what the clock has passed: open sessions past `expires_at` expire, trials end, periods renew. */
@@ -968,6 +976,13 @@ export function createLocalStripe(options: LocalStripeOptions): LocalStripe {
       persist();
       if (typeof expired === "string") return { ok: false, error: expired };
       return { ok: true, deliveries: [] };
+    },
+
+    returnsOf(id) {
+      const session = sessions.get(id);
+      return session === undefined
+        ? null
+        : { successUrl: session.success_url, cancelUrl: session.cancel_url };
     },
 
     async cancelSubscription(id) {

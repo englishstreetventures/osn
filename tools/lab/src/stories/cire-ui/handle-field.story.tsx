@@ -44,7 +44,7 @@ export const Empty = () => (
         size="form"
         placeholder="alice"
         autocomplete="off"
-        aria-label={`OSN handle, ${theme}`}
+        aria-label={`Musubi handle, ${theme}`}
       />
     )}
   </BothThemes>
@@ -59,7 +59,7 @@ export const Filled = () => (
         placeholder="alice"
         value="flora212"
         autocomplete="off"
-        aria-label={`OSN handle, ${theme}`}
+        aria-label={`Musubi handle, ${theme}`}
       />
     )}
   </BothThemes>
@@ -75,7 +75,7 @@ export const Invalid = () => (
         value="no-such-handle"
         autocomplete="off"
         aria-invalid="true"
-        aria-label={`OSN handle, ${theme}`}
+        aria-label={`Musubi handle, ${theme}`}
       />
     )}
   </BothThemes>
@@ -91,7 +91,7 @@ export const Disabled = () => (
         value="flora212"
         autocomplete="off"
         disabled
-        aria-label={`OSN handle, ${theme}`}
+        aria-label={`Musubi handle, ${theme}`}
       />
     )}
   </BothThemes>

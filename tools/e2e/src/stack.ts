@@ -137,7 +137,8 @@ function cireStripeEnv(testMode: StripeTestModeSettings | undefined): AppSpec["e
 /**
  * Boot order matters: pulse-api registers its service key with osn-api once, at
  * start. `cireArc` is cire-api's ARC key, which `seedOsn` registered with
- * osn-api; without it cire-api finds no owner's address and mails no owner.
+ * osn-api; without it cire-api finds no owner's address, mails no owner and
+ * adds nobody to a wedding by handle.
  * `stripeTestMode` replaces cire-api's Stripe settings (`cireStripeEnv`).
  * The billing Worker runs off the suite clock: workerd and the Stripe it talks
  * to read the real one, and no flow compares its times with the suite's.

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { WeddingSummary } from "../../src/components/CreateWeddingForm";
+import type { WeddingSummary } from "../../src/lib/wedding-summary";
 
 vi.mock("../../src/components/PreviewInviteButton", () => ({
   default: (p: { weddingId: string }) => <div data-testid="preview">{p.weddingId}</div>,

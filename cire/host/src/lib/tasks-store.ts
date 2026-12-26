@@ -137,6 +137,12 @@ export function peekCachedTasks(weddingId: string): TaskRow[] | null {
   return cache.peek(weddingId);
 }
 
+/** Whether a view has asked for the wedding's tasks: they are held, or a read of
+ *  them is out. Not reactive. */
+export function areTasksWanted(weddingId: string): boolean {
+  return cache.peek(weddingId) !== null || cache.isLoading(weddingId);
+}
+
 /**
  * Mark the wedding's rows out of date without touching a read in flight: the
  * tab was told its tasks changed, but no view of them is open. The next view
