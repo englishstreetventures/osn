@@ -205,7 +205,7 @@ describe("the droplet, caught mid-flight", () => {
   async function scales(dialog: HTMLElement, ms: number) {
     const seen: number[] = [];
     const end = performance.now() + ms;
-    while (performance.now() < end && dialog.isConnected) {
+    while ((performance.now() < end || seen.length < 5) && dialog.isConnected) {
       await frame();
       if (dialog.isConnected) seen.push(painted(dialog).scale);
     }
@@ -317,13 +317,14 @@ describe("the droplet, caught mid-flight", () => {
   it("leaves by shrinking towards 60% and fading, drawn until its exit has run", async () => {
     await page.viewport(1280, 800);
     const trigger = await openedTask();
-    document.documentElement.style.setProperty("--motion-scale", "5");
+    document.documentElement.style.setProperty("--motion-scale", "10");
     const { dialog } = await closedWhile(trigger, async (panel) => {
-      await settled(panel);
-      expect(painted(panel)).toEqual({ scale: 1, opacity: 1 });
+      await waitFor(() => expect(painted(panel)).toEqual({ scale: 1, opacity: 1 }), {
+        timeout: 10_000,
+      });
     });
     const leaving: { scale: number; opacity: number }[] = [];
-    while (dialog.isConnected && leaving.length < 120) {
+    while (dialog.isConnected && leaving.length < 1200) {
       await frame();
       if (dialog.isConnected) leaving.push(painted(dialog));
     }
@@ -339,14 +340,27 @@ describe("the droplet, caught mid-flight", () => {
   it("grows at full speed with no jump and no wobble, its corners squaring as it grows", async () => {
     await page.viewport(1280, 800);
     const trigger = await openedTask();
+    const slowed = 20;
+    document.documentElement.style.setProperty("--motion-scale", String(slowed));
     trigger.click();
     const dialog = await timeDialog();
+    const runs = await waitFor(() => {
+      const begun = dialog.getAnimations();
+      expect(begun.map((run) => (run as CSSTransition).transitionProperty)).toEqual(
+        expect.arrayContaining(["transform", "border-top-left-radius"]),
+      );
+      return begun;
+    });
+    for (const run of runs) run.pause();
+    const lasts = Math.max(...runs.map((run) => Number(run.effect!.getComputedTiming().duration)));
+    const step = (slowed * 1000) / 60;
     const frames: { scale: number; radius: number }[] = [];
-    while (frames.length < 40) {
-      await frame();
+    for (let at = 0; at < lasts + step; at += step) {
+      for (const run of runs) run.currentTime = at;
       frames.push({ scale: painted(dialog).scale, radius: radiusPx(dialog) });
-      if (frames.length > 3 && frames.at(-1)!.scale === 1 && frames.at(-2)!.scale === 1) break;
     }
+    expect(frames[0]!.scale).toBeCloseTo(0.4, 2);
+    expect(frames.at(-1)!.scale).toBe(1);
     const growth = frames.map((f, i) => (i === 0 ? 0 : f.scale - frames[i - 1]!.scale));
     expect(growth.every((g) => g >= -0.0005)).toBe(true);
     expect(Math.max(...frames.map((f) => f.scale))).toBeLessThanOrEqual(1);

@@ -10,12 +10,12 @@ import {
   untrack,
 } from "solid-js";
 
+import { type GildedModule, loadGilded } from "../../lib/gilded-loader";
 import { chromeFoot, scrollToResults } from "../../lib/scroll-to-results";
 import PreviewPane, { type PreviewPaneProps } from "./PreviewPane";
 
 export type PreviewWave = "gilded" | "distortion";
 
-type GildedModule = typeof import("@cire/waves/gilded");
 type DistortionModule = typeof import("@cire/waves/distortion");
 
 /** The wave a page asks for: `?preview-wave=distortion`, or Gilded for anything else. */
@@ -23,16 +23,7 @@ export function previewWaveFrom(search: string): PreviewWave {
   return new URLSearchParams(search).get("preview-wave") === "distortion" ? "distortion" : "gilded";
 }
 
-let gildedLoad: Promise<GildedModule> | undefined;
 let distortionLoad: Promise<DistortionModule> | undefined;
-
-function loadGilded(): Promise<GildedModule> {
-  gildedLoad ??= import("@cire/waves/gilded").catch((error: unknown) => {
-    gildedLoad = undefined;
-    throw error;
-  });
-  return gildedLoad;
-}
 
 function loadDistortion(): Promise<DistortionModule> {
   distortionLoad ??= import("@cire/waves/distortion").catch((error: unknown) => {

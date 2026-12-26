@@ -3,7 +3,7 @@ import { AuthContext } from "@osn/client/solid";
 import { cleanup, screen, waitFor } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { cdp, page, userEvent } from "vitest/browser";
 
 import "../../src/App.css";
 
@@ -56,8 +56,16 @@ const ada = {
   avatarUrl: null,
 };
 const work = { ...ada, id: "usr_ada_work", handle: "ada_work", displayName: null };
+const studio = { ...ada, id: "usr_ada_studio", handle: "ada_studio", displayName: "Ada Studio" };
 
-function context(overrides: Record<string, unknown> = {}) {
+function context(
+  overrides: Record<string, unknown> & {
+    profiles?: readonly { id: string }[];
+    linkedProfileIds?: string[];
+  } = {},
+) {
+  const listed = overrides.profiles ?? [ada];
+  const on = overrides.linkedProfileIds ?? [];
   return {
     client: { clientId: "cli_abc", name: "Cire", logoUrl: null, firstParty: false },
     scopes: ["openid", "profile", "email"],
@@ -65,6 +73,9 @@ function context(overrides: Record<string, unknown> = {}) {
     pendingDeletion: false,
     profiles: [ada],
     linkedProfileIds: [],
+    mainProfileId: listed[0]?.id ?? null,
+    chooseProfile: listed.length > 1 && on.length !== 1,
+    readyProfileIds: on,
     ...overrides,
   };
 }
@@ -149,7 +160,7 @@ const SCREENS: Screen[] = [
   {
     name: "account",
     search: "&reason=select_account",
-    context: { profiles: [ada, work], linkedProfileIds: ["usr_ada"] },
+    context: { linkedProfileIds: ["usr_ada"] },
     raise: async () => {
       api.decline = failing;
       await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
@@ -161,7 +172,7 @@ const SCREENS: Screen[] = [
     expectedAfter: "Cancel",
   },
   {
-    name: "picker",
+    name: "chooser",
     search: "",
     context: { profiles: [ada, work] },
     raise: async () => {
@@ -290,11 +301,11 @@ const SPACED: Spaced[] = [
   {
     name: "account",
     search: "&reason=select_account",
-    context: { profiles: [ada, work], linkedProfileIds: ["usr_ada"] },
+    context: { linkedProfileIds: ["usr_ada"] },
     raise: "Cancel",
-    rows: 2,
+    rows: 0,
   },
-  { name: "picker", search: "", context: { profiles: [ada, work] }, raise: "Cancel", rows: 2 },
+  { name: "chooser", search: "", context: { profiles: [ada, work] }, raise: "Cancel", rows: 2 },
   { name: "consent", search: "", context: {}, raise: "Allow", rows: 0 },
 ];
 
@@ -339,6 +350,192 @@ describe.each(SPACED)("/authorize's $name screen, measured", (where) => {
   });
 });
 
+describe("/authorize's chooser for an app two of three profiles have on", () => {
+  const chosen = () => screen.getAllByRole<HTMLInputElement>("radio");
+  const rows = () => [...document.querySelectorAll<HTMLElement>("[data-profile-choice]")];
+
+  it.each([
+    [PHONE, 40],
+    [DESKTOP, 32],
+  ])(
+    "at $0.width px lists the two, then the third under them, its button $1 px tall",
+    async (viewport, tall) => {
+      await page.viewport(viewport.width, viewport.height);
+      api.context = context({
+        profiles: [ada, work, studio],
+        linkedProfileIds: ["usr_ada", "usr_ada_work"],
+      });
+      openAt("");
+      const add = await screen.findByRole("button", { name: "Show other profiles" });
+      const shoot = async (when: string) => {
+        for (const theme of ["light", "dark"] as const) {
+          document.documentElement.classList.toggle("dark", theme === "dark");
+          await settled();
+          await page.screenshot({
+            path: `${SHOTS}/chooser-${when}-${viewport.width}-${theme}.png`,
+          });
+        }
+      };
+      await settled();
+      const last = rows().at(-1)!;
+      expect(rows()).toHaveLength(2);
+      expect(box(add).height).toBe(tall);
+      expect(box(add).top - box(last).bottom).toBe(12);
+      expect(box(add).left).toBe(box(last).left);
+      await shoot("two-on");
+
+      await userEvent.click(add);
+      await waitFor(() => expect(rows()).toHaveLength(3));
+      await settled();
+      expect(chosen().map((radio) => radio.checked)).toEqual([false, false, false]);
+      expect(document.activeElement).toBe(chosen()[2]);
+      expect(add.isConnected).toBe(false);
+      expect(rows().map((row) => box(row).height)).toEqual([58, 58, 58]);
+      expect(box(rows()[2]!).top - box(rows()[1]!).bottom).toBe(8);
+      expect(document.documentElement.scrollWidth).toBe(viewport.width);
+      await shoot("all-three");
+    },
+  );
+});
+
+describe("/authorize's consent, as Continue leads to it", () => {
+  const PRESSES = [
+    { by: "mouse", viewport: DESKTOP },
+    { by: "finger", viewport: PHONE },
+  ] as const;
+  const three = { profiles: [ada, work, studio], scopes: ["openid", "profile"] };
+  const button = (name: string) => screen.queryByRole<HTMLButtonElement>("button", { name });
+  const decisions = vi.fn((_body: unknown) => new Promise<never>(() => {}));
+  const declines = vi.fn((_id: string) => new Promise<never>(() => {}));
+  const answer = { profileId: "usr_ada", approved: true, consentShown: true };
+
+  async function drawn(name: string): Promise<HTMLButtonElement> {
+    for (let frame = 0; frame < 600; frame++) {
+      const found = button(name);
+      if (found) return found;
+      // eslint-disable-next-line no-await-in-loop -- a frame at a time, on a clock no test froze
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    }
+    throw new Error(`no ${name} button`);
+  }
+
+  const middle = (element: Element) => {
+    const { left, top, width, height } = box(element);
+    return { x: left + width / 2, y: top + height / 2 };
+  };
+
+  async function pressAt(point: { x: number; y: number }, by: "mouse" | "finger", nth: number) {
+    const frame = window.frameElement!.getBoundingClientRect();
+    const scale = frame.width / innerWidth;
+    const at = { x: frame.left + point.x * scale, y: frame.top + point.y * scale };
+    if (by === "finger") {
+      await cdp().send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+      await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      return;
+    }
+    for (const type of ["mousePressed", "mouseReleased"] as const) {
+      // eslint-disable-next-line no-await-in-loop -- down, then up
+      await cdp().send("Input.dispatchMouseEvent", {
+        ...at,
+        type,
+        button: "left",
+        clickCount: nth,
+      });
+    }
+  }
+
+  async function chooseAda(viewport: { width: number; height: number }) {
+    await page.viewport(viewport.width, viewport.height);
+    api.context = context(three);
+    openAt("");
+    await screen.findByRole("heading", { name: "Choose a profile" });
+    await userEvent.click(document.querySelector("[data-profile-choice]")!);
+    await waitFor(() => expect(button("Continue")!.disabled).toBe(false));
+    await settled();
+  }
+
+  beforeEach(() => {
+    decisions.mockClear();
+    declines.mockClear();
+    api.submitDecision = decisions;
+    api.decline = declines;
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  });
+
+  it.each(PRESSES)(
+    "takes no second press of a $by where Continue was, and takes one a moment later",
+    async ({ by, viewport }) => {
+      const touches = by === "finger";
+      await cdp().send("Emulation.setTouchEmulationEnabled", {
+        enabled: touches,
+        ...(touches && { maxTouchPoints: 1 }),
+      });
+      await chooseAda(viewport);
+      const clicks: number[] = [];
+      const count = (event: MouseEvent) => clicks.push(event.detail);
+      document.addEventListener("click", count, { capture: true });
+      try {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        const point = middle(button("Continue")!);
+        await pressAt(point, by, 1);
+        const allow = await drawn("Allow");
+        const under = box(allow);
+        expect(point.y).toBeGreaterThan(under.top);
+        expect(point.y).toBeLessThan(under.bottom);
+        expect(getComputedStyle(allow).opacity).toBe("1");
+
+        await pressAt(point, by, 2);
+        await vi.waitUntil(() => clicks.length === 2);
+        expect(decisions).not.toHaveBeenCalled();
+        expect(declines).not.toHaveBeenCalled();
+        expect(button("Allow")).toBe(allow);
+        expect(getSelection()!.toString().trim()).toBe("");
+
+        vi.advanceTimersByTime(500);
+        await drawn("Allow");
+        await pressAt(point, by, 1);
+        await vi.waitUntil(() => clicks.length === 3);
+        expect(decisions).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(answer));
+      } finally {
+        document.removeEventListener("click", count, { capture: true });
+      }
+    },
+  );
+
+  it("takes a key at once", async () => {
+    await chooseAda(DESKTOP);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    button("Continue")!.focus();
+    await userEvent.keyboard("{Enter}");
+    (await drawn("Allow")).focus();
+    await userEvent.keyboard("{Enter}");
+
+    expect(decisions).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(answer));
+  });
+
+  it("lets Playwright's own wait find when a click can land", async () => {
+    await chooseAda(DESKTOP);
+    await userEvent.click(button("Continue")!);
+    await userEvent.click(await screen.findByRole("button", { name: "Allow" }));
+
+    expect(decisions).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(answer));
+  });
+
+  it("takes a press at once as the page's first screen", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    api.context = context();
+    openAt("");
+    const allow = await drawn("Allow");
+    await pressAt(middle(allow), "mouse", 1);
+
+    expect(decisions).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(answer));
+  });
+});
+
 describe("/authorize's sign-in screen, measured", () => {
   it.each([PHONE, DESKTOP])(
     "holds its notice 16px above the panel at $width px",
@@ -356,7 +553,7 @@ describe("/authorize's sign-in screen, measured", () => {
 
 describe.each([
   { name: "account", search: "&reason=select_account", context: SPACED[0]!.context },
-  { name: "picker", search: "", context: SPACED[1]!.context },
+  { name: "chooser", search: "", context: SPACED[1]!.context },
   { name: "consent", search: "", context: {} },
 ])("/authorize's $name screen while Cancel waits", (where) => {
   it("holds Cancel busy and every other action disabled", async () => {

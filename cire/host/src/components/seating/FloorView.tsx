@@ -18,6 +18,7 @@ import {
   untrack,
 } from "solid-js";
 
+import { graphemes } from "../../lib/graphemes";
 import {
   guestName,
   type SeatingChart,
@@ -53,7 +54,6 @@ import {
   floorBox,
   floorScale,
   footprint,
-  graphemes,
   HEIGHT_CAP_PX,
   HEIGHT_CAP_SHARE,
   joinBox,

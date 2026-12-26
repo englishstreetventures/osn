@@ -174,6 +174,15 @@ describe("the portal's outline", () => {
     expect(lateNow().textContent).not.toContain("What’s next");
   });
 
+  it("draws plain blocks alone for setup, which covers whatever page is beneath", () => {
+    open("#/w/wed_1/setup/size");
+    expect(lateNow().querySelector("[data-rail-sample], .overview-agenda")).toBeNull();
+    const blocks = [...lateNow().querySelectorAll("[class*=pulse]")].filter(
+      (el) => el.getBoundingClientRect().height === 96,
+    );
+    expect(blocks).toHaveLength(3);
+  });
+
   for (const [when, arrive] of [
     ["before", async () => {}],
     [
@@ -191,7 +200,7 @@ describe("the portal's outline", () => {
       history.replaceState(null, "", "#/weddings");
       window.dispatchEvent(new HashChangeEvent("hashchange"));
       await waitFor(() => expect(lateNow().querySelector(".overview-agenda")).toBeNull());
-      expect(lateNow().textContent).toContain("Create a wedding");
+      expect(lateNow().textContent).toContain("Plan another wedding");
     });
   }
 

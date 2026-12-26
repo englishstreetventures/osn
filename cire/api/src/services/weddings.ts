@@ -67,6 +67,8 @@ class WeddingCreateError extends Data.TaggedError("WeddingCreateError")<{
   readonly cause?: unknown;
 }> {}
 
+const FIRST_SETUP_STEP: OnboardingStep = "partner";
+
 function mintWeddingId(): string {
   return `wed_${crypto.randomUUID().replace(/-/g, "")}`;
 }
@@ -184,6 +186,8 @@ export const weddingsService = {
    * wedding ever exists without an owner. The seat names its own holder as the
    * one who added it.
    *
+   * It starts in setup at the partner page, as its names are what created it.
+   *
    * Every attempt writes the same wedding id under a new slug, so an attempt
    * that landed though its answer was lost is found by that id and answered,
    * and never made twice.
@@ -207,6 +211,7 @@ export const weddingsService = {
         tier: "ivory",
         entitlements: [],
         guestCap: capForTier("ivory"),
+        setup: { step: FIRST_SETUP_STEP },
       });
 
       const MAX_ATTEMPTS = 5;
@@ -221,6 +226,7 @@ export const weddingsService = {
               slug,
               displayName: trimmed,
               codeStyle,
+              onboardingStep: FIRST_SETUP_STEP,
               createdAt: now,
               updatedAt: now,
             }),

@@ -35,11 +35,11 @@ describe("the claim field's slug preview", () => {
 
   it("caps the field at the length cire-api and the portal accept", () => {
     const portal = readFileSync(
-      join(import.meta.dirname, "../../../host/src/components/CreateWeddingForm.tsx"),
+      join(import.meta.dirname, "../../../host/src/lib/wedding-summary.ts"),
       "utf8",
     ).match(/const MAX_DISPLAY_NAME = (\d+);/)?.[1];
     if (portal === undefined) {
-      throw new Error("CreateWeddingForm.tsx no longer declares `const MAX_DISPLAY_NAME = <n>;`");
+      throw new Error("wedding-summary.ts no longer declares `const MAX_DISPLAY_NAME = <n>;`");
     }
     expect([MAX_NAME_LENGTH, Number(portal)]).toEqual([MAX_DISPLAY_NAME, MAX_DISPLAY_NAME]);
   });

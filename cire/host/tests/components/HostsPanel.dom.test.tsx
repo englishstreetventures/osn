@@ -66,7 +66,7 @@ function json(body: unknown, status = 200) {
 }
 
 function handleInput() {
-  return screen.getByRole("combobox", { name: /OSN handle/i });
+  return screen.getByRole("combobox", { name: /Musubi handle/i });
 }
 
 function typeHandle(value: string) {
@@ -636,7 +636,9 @@ describe("HostsPanel", () => {
 
     typeHandle("ghost");
     fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
-    await waitFor(() => expect(screen.getByText(/No OSN account found for @ghost/i)).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByText(/No Musubi account found for @ghost/i)).toBeTruthy(),
+    );
   });
 
   it("shows an already-a-host message on 409", async () => {
@@ -647,7 +649,7 @@ describe("HostsPanel", () => {
 
     typeHandle("bob");
     fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
-    await waitFor(() => expect(screen.getByText(/already a host/i)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/already part of this wedding/)).toBeTruthy());
   });
 
   it("explains when adding hosts is unavailable (503)", async () => {
@@ -658,9 +660,7 @@ describe("HostsPanel", () => {
 
     typeHandle("bob");
     fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
-    await waitFor(() =>
-      expect(screen.getByText(/isn't available on this deployment/i)).toBeTruthy(),
-    );
+    await waitFor(() => expect(screen.getByText(/cannot add people just now/)).toBeTruthy());
   });
 
   it("does not call the API when the handle is blank", async () => {
@@ -670,7 +670,7 @@ describe("HostsPanel", () => {
 
     typeHandle("   ");
     fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
-    await waitFor(() => expect(screen.getByText(/Enter an OSN handle/i)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Enter a Musubi handle/i)).toBeTruthy());
     expect(authFetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -1094,7 +1094,7 @@ describe("HostsPanel", () => {
       pick("@bob", "own");
 
       await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
-      expect(String(toastError.mock.calls[0]![0])).toMatch(/aren't a helper any more/i);
+      expect(String(toastError.mock.calls[0]![0])).toMatch(/aren’t a helper any more/);
       expect(haptic).toHaveBeenLastCalledWith("reject");
       expect(scopeSelect("@bob").value).toBe("full");
       expect(toastSuccess).not.toHaveBeenCalled();
@@ -1534,7 +1534,7 @@ describe("HostsPanel", () => {
     expect(String(url)).toBe("https://api.test/api/organiser/handle-search?q=z");
   });
 
-  it("shows the organiser's OSN connections on focus, before a keystroke", async () => {
+  it("shows the organiser's Musubi connections on focus, before a keystroke", async () => {
     authFetchMock.mockResolvedValueOnce(json({ hosts: [] }));
     authFetchMock.mockResolvedValueOnce(
       searchJson([
@@ -1551,7 +1551,7 @@ describe("HostsPanel", () => {
     expect(handleInput().getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("@alina")).toBeTruthy();
     expect(screen.getByText("@zoe")).toBeTruthy();
-    expect(screen.getByText("From your OSN connections")).toBeTruthy();
+    expect(screen.getByText("From your Musubi connections")).toBeTruthy();
     const [url] = authFetchMock.mock.calls[1]!;
     expect(String(url)).toBe("https://api.test/api/organiser/handle-search?q=");
 
@@ -1597,7 +1597,7 @@ describe("HostsPanel", () => {
     expect(within(options[0]!).getByText("@alina")).toBeTruthy();
     expect(within(options[0]!).getByText(/Connected/i)).toBeTruthy();
     expect(within(options[1]!).queryByText(/Connected/i)).toBeNull();
-    expect(screen.queryByText("From your OSN connections")).toBeNull();
+    expect(screen.queryByText("From your Musubi connections")).toBeNull();
   });
 
   it("omits the per-row badge when the whole list is connections", async () => {
@@ -1610,7 +1610,7 @@ describe("HostsPanel", () => {
 
     focusHandle();
     await waitFor(() => expect(screen.getByRole("listbox")).toBeTruthy());
-    expect(screen.getByText("From your OSN connections")).toBeTruthy();
+    expect(screen.getByText("From your Musubi connections")).toBeTruthy();
     expect(within(screen.getByRole("option")).queryByText(/Connected/i)).toBeNull();
   });
 
@@ -1632,7 +1632,7 @@ describe("HostsPanel", () => {
 
     await new Promise((r) => setTimeout(r, 50));
     expect(authFetchMock).toHaveBeenCalledTimes(2);
-    expect(screen.queryByText("From your OSN connections")).toBeNull();
+    expect(screen.queryByText("From your Musubi connections")).toBeNull();
   });
 
   it("serves the cached connections on backspace-to-empty instead of refetching", async () => {
@@ -1655,7 +1655,7 @@ describe("HostsPanel", () => {
 
     typeHandle("");
     await waitFor(() => expect(screen.getByText("@zoe")).toBeTruthy());
-    expect(screen.getByText("From your OSN connections")).toBeTruthy();
+    expect(screen.getByText("From your Musubi connections")).toBeTruthy();
     expect(authFetchMock).toHaveBeenCalledTimes(3);
   });
 
@@ -1673,7 +1673,7 @@ describe("HostsPanel", () => {
 
     focusHandle();
     await waitFor(() => expect(screen.getByRole("option")).toBeTruthy());
-    fireEvent.mouseDown(screen.getByRole("option", { name: /@zoe/i }));
+    fireEvent.click(screen.getByRole("option", { name: /@zoe/i }));
     fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
 
@@ -1711,7 +1711,7 @@ describe("HostsPanel", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.getByText("@alice")).toBeTruthy();
     expect(screen.queryByText("@zoe")).toBeNull();
-    expect(screen.queryByText("From your OSN connections")).toBeNull();
+    expect(screen.queryByText("From your Musubi connections")).toBeNull();
   });
 
   it("fails soft (no dropdown) when the connections fetch errors on focus", async () => {
@@ -1737,7 +1737,7 @@ describe("HostsPanel", () => {
     typeHandle("al");
     await waitFor(() => expect(screen.getByRole("option")).toBeTruthy());
 
-    fireEvent.mouseDown(screen.getByRole("option", { name: /@alice/i }));
+    fireEvent.click(screen.getByRole("option", { name: /@alice/i }));
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
     expect((handleInput() as HTMLInputElement).value).toBe("alice");
   });
@@ -1769,6 +1769,69 @@ describe("HostsPanel", () => {
       (c) => (c[1] as RequestInit | undefined)?.method === "POST",
     );
     expect(String(postCall?.[0])).toBe("https://api.test/api/organiser/weddings/wed_a/hosts");
+  });
+
+  it("closes its list when the handle is sent, and keeps the refusal until another is typed", async () => {
+    authFetchMock.mockImplementation(() => Promise.resolve(searchJson([])));
+    authFetchMock.mockResolvedValueOnce(json({ hosts: [] }));
+    authFetchMock.mockResolvedValueOnce(
+      searchJson([
+        { profileId: "usr_alice", handle: "alice", displayName: null, connected: false },
+      ]),
+    );
+    authFetchMock.mockResolvedValueOnce(json({ error: "unknown" }, 404));
+    render(() => <HostsPanel weddingId="wed_a" callerRole="owner" />);
+    await waitFor(() => expect(screen.getByText(/No co-hosts yet/i)).toBeTruthy());
+
+    typeHandle("al");
+    await waitFor(() => expect(screen.getByRole("option")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
+    await waitFor(() => expect(screen.getByText(/No Musubi account found for @al\./)).toBeTruthy());
+    expect(screen.queryByRole("option")).toBeNull();
+
+    focusHandle();
+    await waitFor(() => expect(screen.getByRole("option")).toBeTruthy());
+    fireEvent.click(screen.getByRole("option", { name: /@alice/i }));
+    await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
+    expect(screen.getByText(/No Musubi account found for @al\./)).toBeTruthy();
+
+    typeHandle("bo");
+    await waitFor(() => expect(screen.queryByText(/No Musubi account found/)).toBeNull());
+  });
+
+  it("says its list is closed once somebody is added and the rows are gone", async () => {
+    let answer!: (response: Response) => void;
+    const answered = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    let markSent!: () => void;
+    const sent = new Promise<void>((resolve) => {
+      markSent = resolve;
+    });
+    authFetchMock.mockResolvedValueOnce(json({ hosts: [] }));
+    authFetchMock.mockResolvedValueOnce(
+      searchJson([{ profileId: "usr_zoe", handle: "zoe", displayName: null, connected: false }]),
+    );
+    authFetchMock.mockImplementationOnce(() => {
+      markSent();
+      return answered;
+    });
+    render(() => <HostsPanel weddingId="wed_a" callerRole="owner" />);
+    await waitFor(() => expect(screen.getByText(/No co-hosts yet/i)).toBeTruthy());
+
+    typeHandle("zoe");
+    await waitFor(() => expect(screen.getByRole("option")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
+    await sent;
+    focusHandle();
+    await waitFor(() => expect(handleInput().getAttribute("aria-expanded")).toBe("true"));
+
+    answer(
+      json({ host: { osnProfileId: "usr_zoe", handle: "zoe", role: "editor", createdAt: 2 } }, 201),
+    );
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(handleInput().getAttribute("aria-expanded")).toBe("false");
   });
 
   describe("the people limit", () => {
@@ -1821,7 +1884,7 @@ describe("HostsPanel", () => {
       expect(screen.getByText(/reached its plan's limit of 6 people/i).textContent).toBe(
         "This wedding has reached its plan's limit of 6 people. Remove someone, or upgrade to Gold.",
       );
-      expect(screen.queryByRole("combobox", { name: /OSN handle/i })).toBeNull();
+      expect(screen.queryByRole("combobox", { name: /Musubi handle/i })).toBeNull();
       expect(screen.queryByRole("button", { name: /Add host/i })).toBeNull();
 
       fireEvent.click(screen.getByRole("button", { name: "Upgrade to Gold" }));

@@ -2,10 +2,10 @@ import { render } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import type { Mock } from "vitest";
 
-import type { WeddingSummary } from "../../src/components/CreateWeddingForm";
 import ModuleShell from "../../src/components/ModuleShell";
 import TopBar from "../../src/components/TopBar";
 import type { Module } from "../../src/lib/dashboard-route";
+import type { WeddingSummary } from "../../src/lib/wedding-summary";
 import { isReplyPath, replyReadOf, type RsvpList } from "./reply-read";
 import { NO_BUDGET } from "./vendor-budget-server";
 

@@ -16,6 +16,7 @@ import {
   writeRow,
   type Flow,
 } from "../support/fixtures";
+import { AUTHORIZE_TITLES, authorizeShots } from "../support/musubi-surfaces";
 
 test.use({ turnstile: true });
 
@@ -907,9 +908,10 @@ test("cire-helper-scope", async ({ page, flow }) => {
   );
   flow.check("after a sign-out: Musubi offers another account", 1, asked.another);
 
-  await flow.step("go on as the same account", async () => {
+  flow.check("authorize account: names its tab", AUTHORIZE_TITLES.account, await page.title());
+  await authorizeShots(flow, page, "account", signedInAs);
+  await flow.step("go on as the same account, with no consent screen", async () => {
     await page.getByRole("button", { name: "Continue", exact: true }).click();
-    await page.getByRole("button", { name: "Allow", exact: true }).click();
     await expect(page).toHaveURL(`${ORIGINS.cireHost}/#/weddings`);
   });
   flow.check("both of that sign-in's legs went from the decline address", 5, legs.sent());

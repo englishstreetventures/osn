@@ -1,5 +1,18 @@
 # @tools/e2e
 
+## 0.3.60
+
+### Patch Changes
+
+- c9d6fcc: The `cire-checklist-starter` flow sets a wedding up from the marketing site's link to the dashboard, through every page of setup.
+- c9d6fcc: The `cire-setup-checkout` flow sets a wedding up with a partner, leaves and comes back, turns back from a payment and then pays; local Stripe says where a session sends its buyer at `GET /__local/stripe/sessions/:id`.
+
+## 0.3.59
+
+### Patch Changes
+
+- a0d8ccf: Signing in to an app with several profiles asks which one to use. `/authorize` lists the profiles, with the main one marked and, when the app is already on for two or more, "Show other profiles" for the rest; Continue goes straight to the app when it needs no consent. `GET /authorize/context` answers with `mainProfileId`, `chooseProfile` and `readyProfileIds`, and `POST /authorize/decision` takes `consentShown` and refuses with `consent_required` when a consent screen is needed after all. Settings' Connected apps lists each profile's apps under that profile.
+
 ## 0.3.58
 
 ### Patch Changes

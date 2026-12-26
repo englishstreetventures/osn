@@ -1,6 +1,6 @@
 {
   "name": "@cire/host",
-  "version": "0.93.3",
+  "version": "0.94.0",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -27,6 +27,7 @@
     "@cire/envelope": "workspace:*",
     "@cire/guest-email": "workspace:*",
     "@cire/invite-frames": "workspace:*",
+    "@cire/places": "workspace:*",
     "@cire/theme": "workspace:*",
     "@cire/ui": "workspace:*",
     "@cire/waves": "workspace:*",

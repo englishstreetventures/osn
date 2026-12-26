@@ -1,30 +1,95 @@
 import { isDotSegment, isModule, type Module } from "./dashboard-route";
 
-interface UpgradeReturn {
-  purchaseId: string;
-  weddingId: string;
-  /** Where to land once it settles. Absent when the param was not a module. */
-  module: Module | null;
+/** A return from Stripe's page, read from the address. */
+export type UpgradeReturn = { weddingId: string } & (
+  | { purchaseId: string; module: Module | "setup" | null }
+  | { purchaseId: null; module: "setup" }
+);
+
+const SETUP_CHECKOUT_KEY = "cire.setup.checkout";
+const SAID_KEY = "cire.upgrades.said";
+
+/** Keeps, for this tab, the wedding whose checkout setup has just begun. */
+export function rememberSetupCheckout(weddingId: string): void {
+  try {
+    window.sessionStorage.setItem(SETUP_CHECKOUT_KEY, weddingId);
+  } catch {}
+}
+
+/** Forgets it: a checkout began elsewhere, or a return has been read. */
+export function forgetSetupCheckout(): void {
+  try {
+    window.sessionStorage.removeItem(SETUP_CHECKOUT_KEY);
+  } catch {}
+}
+
+/** The wedding whose checkout setup last began in this tab, or null. */
+export function setupCheckout(): string | null {
+  try {
+    return window.sessionStorage.getItem(SETUP_CHECKOUT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** What tells one return from another. */
+export const keyOf = ({ weddingId, purchaseId }: UpgradeReturn) =>
+  `${weddingId}:${purchaseId ?? ""}`;
+
+function saidInThisTab(): string[] {
+  const kept: unknown = JSON.parse(window.sessionStorage.getItem(SAID_KEY) ?? "[]");
+  return Array.isArray(kept) ? kept.filter((key) => typeof key === "string") : [];
+}
+
+/** Keeps, for this tab, that this purchase's outcome has been said. A cancel is
+ *  not kept: the next one names no purchase either. */
+export function rememberSaid(found: UpgradeReturn): void {
+  if (found.purchaseId === null) return;
+  try {
+    const keys = new Set([...saidInThisTab(), keyOf(found)]);
+    window.sessionStorage.setItem(SAID_KEY, JSON.stringify([...keys]));
+  } catch {}
+}
+
+/** Whether this purchase's outcome has been said in this tab. */
+export function wasSaid(found: UpgradeReturn): boolean {
+  try {
+    return saidInThisTab().includes(keyOf(found));
+  } catch {
+    return false;
+  }
 }
 
 /**
  * Read the receipt out of a URL's query, or `null` when there isn't one.
  *
- * `m` is validated against the real module list rather than trusted: it decides
- * a route, and an unknown value would otherwise put the shell into a state its
- * parser cannot produce.
+ * `m` is where the organiser left for Stripe from. `setup` opens setup at its
+ * plan page, which says how the payment ended. A module's name is only checked
+ * against the real list, and an unknown one reads as `null`: either way a toast
+ * says it, over the list of weddings.
+ *
+ * `begunInSetup` is the wedding {@link setupCheckout} remembers. A return for it
+ * is setup's whatever `m` says, since a checkout begun on the dashboard and
+ * taken up again in setup keeps the address it was made with.
+ *
+ * A `null` purchase means the organiser cancelled at Stripe. Only a return to
+ * setup reads that way; one to a module with no purchase is not a receipt.
  */
-export function readUpgradeReturn(search: string): UpgradeReturn | null {
+export function readUpgradeReturn(
+  search: string,
+  begunInSetup: string | null = null,
+): UpgradeReturn | null {
   const params = new URLSearchParams(search);
   const purchaseId = params.get("upgrade");
   const weddingId = params.get("w");
-  if (!purchaseId || !weddingId) return null;
-  if (isDotSegment(purchaseId) || isDotSegment(weddingId)) return null;
-  const rawModule = params.get("m");
+  if (!weddingId || isDotSegment(weddingId)) return null;
+  const from = weddingId === begunInSetup ? "setup" : params.get("m");
+  if (!purchaseId) return from === "setup" ? { weddingId, purchaseId: null, module: from } : null;
+  if (isDotSegment(purchaseId)) return null;
   return {
     purchaseId,
     weddingId,
-    module: rawModule && isModule(rawModule) ? rawModule : null,
+    module: from !== null && (from === "setup" || isModule(from)) ? from : null,
   };
 }
 
@@ -32,10 +97,9 @@ export function readUpgradeReturn(search: string): UpgradeReturn | null {
  * Strip the receipt params, keeping everything else.
  *
  * Required, not tidiness: `OrganiserApp` rebuilds the URL as
- * `pathname + search + hash` on EVERY hash write, and the login bounce carries
- * `search` through too — so an unstripped `?upgrade=` survives every later
- * navigation, refresh and bookmark, and the handler re-polls and re-toasts each
- * time.
+ * `pathname + search + hash` on EVERY hash write, so an unstripped `?upgrade=`
+ * would be copied into every entry pushed after it. `lib/entry-state.ts` holds
+ * the receipt instead, in the one history entry it came back on.
  */
 export function clearUpgradeParams(url: URL): string {
   const next = new URL(url.href);

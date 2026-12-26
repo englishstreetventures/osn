@@ -1,5 +1,20 @@
 # @cire/api
 
+## 0.95.0
+
+### Minor Changes
+
+- c9d6fcc: `PUT …/settings` on the Cire API takes `startingCurrency: { from, to }`, which moves a wedding's currency only while it still holds `from` and has no budget. It holds every rule about the country, currency, month and reply-by date to the row as it is written, takes a body of at most 4 KB, and 60 saves a minute from one person.
+- c9d6fcc: An owner who buys a Cire plan in setup comes back from Stripe to setup, whether they paid or cancelled: `POST …/upgrade/session` takes `"setup"` as `module`.
+- c9d6fcc: A Cire wedding can hold the country its couple are based in (`country` on `PUT …/settings`, an ISO 3166 code or null), checked with the currency against the one list in the new `@cire/places`, and `PUT …/settings` refuses a new month that is already over (`wedding_month_in_past`); a new wedding starts in setup at its partner page, with a country page before the month.
+
+### Patch Changes
+
+- c9d6fcc: The cached D1 and Worker tests run again when `@cire/places` changes, and a change to that package alone deploys the Cire API.
+- Updated dependencies [c9d6fcc]
+  - @cire/db@0.59.0
+  - @cire/places@0.1.0
+
 ## 0.94.6
 
 ### Patch Changes

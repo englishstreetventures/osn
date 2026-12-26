@@ -163,7 +163,9 @@ osn/auth-ui/src/
 cire/ui/src/
 ├── button.tsx  card.tsx  disclosure.tsx  eyebrow.tsx  loading.tsx  note.tsx
 ├── file-input.tsx          ← a file input whose button is the quiet pill (FILE_BUTTON)
+├── combobox.tsx            ← Combobox: one choice from a list that narrows as you type
 ├── dietary-presets.tsx     dietary-presets-popover.tsx
+├── plans.ts                ← PLANS: each plan's name, guest limit and what it adds, with no price
 ├── reveal.tsx              ← opens a block to its own height; the wrapper outlives the content
 ├── enquiry-details.tsx     ← EnquiryDetails, EnquiryDetailsBox: what a couple sent with an enquiry, as labelled rows
 ├── message-thread.tsx      ← MessageThread: an enquiry's messages in timed segments, and the reply box
@@ -1277,11 +1279,11 @@ RSVP table ([[cire-rsvp-table]]) and household tables, in page mode.
 
 Each layer has its own specifier shape, and they do not agree on default versus
 named. `@shared/ui` exports a **named** binding per component. `@osn/auth-ui`
-exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-two
-components — `availability-calendar`, `availability-mark`, `button`, `card`, `dietary-presets`, `dietary-presets-popover`,
+exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-three
+components — `availability-calendar`, `availability-mark`, `button`, `card`, `combobox`, `dietary-presets`, `dietary-presets-popover`,
 `disclosure`, `enquiry-details`, `eyebrow`, `file-input`, `loading`, `message-thread`, `note`, `person-avatar`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
 `card` carries named `cardClass` / `cardBoxClass` / `CardCta` / `CardCtaButton` beside its
-default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
+default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
 `sign-in-panel` the `SignInAuth` type, `skeleton` the `SkeletonStandIn` type, `skeleton-outline` the `SkeletonOutlineProps` type, `sign-in-press` `createSignInPress` and `SIGN_IN_PENDING_RESET_MS`, and
 `wordmark` a named `WordmarkPlaceholder`. `sign-in-card.astro`, `site-footer.astro` and `legal-layout.astro` are Astro components, imported by default. So a named `Button` import from `@cire/ui/button` resolves to nothing:
 
@@ -2779,6 +2781,40 @@ rather than loaded by Node (`server.deps.inline`, set in the `unit-dom` project 
 loaded by Node, its plain modules bring a second Solid and a part cannot find
 its root's context.
 
+### cire's `Combobox` — one choice, found by typing
+
+`Combobox` (`cire/ui/src/combobox.tsx`) is UI SDK's combobox as a form-height
+field over the accent menu's panel and rows. The host portal's country field
+(`cire/host/src/components/CountryField.tsx`) is it with the places.
+
+- **The caller searches.** `search` answers the rows for the text typed, the
+  likeliest first, and every row for none; `labelOf` names a value, so the
+  field can show one no row holds. A row's `detail` is seen and not read out.
+- **Clearing the text clears the choice**, and `onChange` answers null. With
+  nothing typed no row is highlighted but the chosen one, so Enter chooses
+  nothing until an arrow or the pointer moves to a row.
+- **Text left in the field is taken when it means one value.** When focus
+  leaves, a press lands outside or the form is sent, the component takes the
+  value `meantBy` answers, or the one row left.
+- **Other text stays in the field, and the caller refuses it.** `onUnmatched`
+  is told the text no choice has been made for, and null once there is none or
+  the field goes. `value` is still the earlier choice, so a form must send
+  nothing while there is such text: say so with the `Field`'s `errors` and focus
+  the input by its `name`, as `CountryPage` and `SettingsPanel` do.
+- **Escape closes the list and puts the choice back**, and with the list closed
+  over text left in the field it still puts the choice back. It closes nothing
+  else, inside a `Modal` too: the list is drawn in the top layer, beside the
+  field in the document.
+- **It says each choice aloud** in a polite live region of its own, the same
+  row chosen again included. UI SDK says how many rows are left.
+- **A row is 44px tall** in a window 40rem wide or less or under a coarse
+  pointer, and in a contrast theme the lit row has an outline.
+- **It takes listed values only, and searches at once.** A field that also takes
+  what no row holds, or that asks the network, is not it: the host portal's
+  handle search (`cire/host/src/components/HandleSearch.tsx`) draws its own list.
+- **Import it from a lazy chunk** where the page's first load is watched. The
+  portal's Settings does ([[#Adding a new component]]).
+
 ### cire's waves — the builder's narrow preview, opened by a wave
 
 `@cire/waves` holds the two waves the invite builder's narrow preview opens
@@ -2791,7 +2827,8 @@ it, and `scripts/tests/deploy-surface-map.test.ts` fails if that filter drops it
 
 | Export | What it is | Fallbacks |
 |---|---|---|
-| `@cire/waves/gilded` — `GildedWave` | Ours. Takes a frame the caller positions and owns its `hidden`. A change of `revealed` runs a same-document View Transition: the frame's picture is held and cut by a feathered circle on the wave's front (`--cire-gilded-mask`, rules scoped to `:root.cire-gilded`), and a WebGL 2 canvas draws the gold band, its crest, the colour left on the frame's edges and the dust. Front, mask and gold come from one function of progress (`src/gilded/wave.ts`). It never pictures the page | no WebGL 2, or shaders that will not build: the transition alone. No View Transitions, or reduced motion: an opacity fade on `--dur-slow` |
+| `@cire/waves/gilded` — `GildedWave` | Ours. Takes a frame the caller positions and owns its `hidden`. A change of `revealed` runs a same-document View Transition: the frame's picture is held and cut by a feathered circle on the wave's front (`--cire-gilded-mask`, rules scoped to `:root.cire-gilded`), and a WebGL 2 canvas draws the gold band, its crest, the colour left on the frame's edges and the dust. Front, mask and gold come from one function of progress (`src/gilded/wave.ts`). It never pictures the page. With `fromBehind` set to the cloth (below) the gold gathers round the source's outline and leaves as one fold of cloth, the source whole above it, as setup's last press does; `prepare` makes either kind's canvas and shader ready while the page is idle. `onSwap` comes in the turn the frame shows or hides: as a wave or a fade in starts, and as a fade out ends; `onHandover` comes when the new side is live, later in the run; `onFinish` when the gold is gone | no WebGL 2, or shaders that will not build: the transition alone. No View Transitions, or reduced motion: an opacity fade on `--dur-slow` |
+| `@cire/waves/cloth` — `CLOTH` | The second kind of Gilded wave, handed to `GildedWave` as `fromBehind`: its path, its shader and its dust. An entry of its own, so a caller that only wants the band, as the invite preview does, loads none of it (`cire/waves/tests/hooks.test.ts`) | as `GildedWave` |
 | `@cire/waves/distortion` — `DistortionWave` | A Solid port of the React wrapper of Jakub Antalik's Distortion Waves round its core, vendored unedited in `cire/waves/vendor/` (MIT). Upstream's defaults: it pictures the element for its lens, takes the first picture at idle, uses the type's own palette. No `overlay` slot; the handle carries `reset`, the element and the controller. The MIT notice ships in the bundle as `DistortionWave.licence`, since a minified Vite 8 build keeps no comment | reduced motion or no WebGL 2: the controller's 300 ms crossfade. A controller call that throws: the crossfade from then on |
 
 Both are dynamic imports in the builder, so neither is in the portal's first

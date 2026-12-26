@@ -1,5 +1,11 @@
 # @cire/ui
 
+## 0.15.0
+
+### Minor Changes
+
+- c9d6fcc: `@cire/ui/combobox` is a field that picks one row from a list that narrows as you type, with rows of 44px on a phone, and `@cire/ui/plans` holds each Cire plan's name, guest limit and what it adds, with no price.
+
 ## 0.14.4
 
 ### Patch Changes

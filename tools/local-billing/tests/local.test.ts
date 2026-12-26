@@ -14,6 +14,7 @@ const routes = (ready = true) =>
       completeSession: async () => ({ ok: false, error: "no_such_session" }),
       expireSession: async () => ({ ok: false, error: "no_such_session" }),
       expireSessionQuietly: () => ({ ok: false, error: "no_such_session" }),
+      returnsOf: () => ({ successUrl: "https://cire.test/paid", cancelUrl: "https://cire.test/" }),
       cancelSubscription: async () => ({ ok: false, error: "no_such_subscription" }),
     },
   });
@@ -32,6 +33,7 @@ describe("the Node side refuses any request without the boot's secret", () => {
       ["GET", "/__local/events", undefined],
       ["POST", "/__local/scheduled", undefined],
       ["POST", "/__local/stripe/sessions/cs_1/complete", undefined],
+      ["GET", "/__local/stripe/sessions/cs_1", undefined],
       ["POST", "/internal/calls", JSON.stringify(call)],
       ["POST", "/internal/outbox", JSON.stringify({ id: "m1", attempt: 1, body: {} })],
     ] as const) {

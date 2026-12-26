@@ -1,5 +1,25 @@
 # @cire/host
 
+## 0.94.0
+
+### Minor Changes
+
+- c9d6fcc: In the Cire host portal, Settings, Profile shows the country the couple are based in and offers the currency from a list; a month that has passed is no longer on offer, and the co-hosts page speaks of Musubi handles and connections. Its handle search says how many people it found, and its rows are 44px tall on a phone.
+- c9d6fcc: Planning a new Cire wedding now goes through setup, one question to a page, while its invitation is made on a desk beside the questions: the names, the partner, the country, the month, the size and budget, and the plan. Each page saves, "Finish later" keeps the place, a plan paid for comes back to setup, and a wave of gold ends it at the dashboard. When a wedding's plan changes while its Overview is open, the cards it opens read their data then, and no longer say that they couldn't load.
+
+### Patch Changes
+
+- c9d6fcc: The Cire host portal opens with two script files in place of 117, every way into setup starts reading its code early, and the dashboard is drawn beneath setup's last page only once that page has arrived.
+- c9d6fcc: An owner who buys a Cire plan in setup comes back from Stripe to setup, whether they paid or cancelled: `POST …/upgrade/session` takes `"setup"` as `module`.
+- c9d6fcc: Two owners can set up one Cire wedding at once: a budget is saved with the currency it was typed in, saves of the settings go one at a time, a late answer undoes nothing, and a couple whose first press got no answer goes on with the wedding only where they are its one host. Setup and Settings say what a change of country does to the currency, and a refused co-host is explained in plain words.
+- Updated dependencies [c9d6fcc]
+- Updated dependencies [c9d6fcc]
+- Updated dependencies [c9d6fcc]
+- Updated dependencies [c9d6fcc]
+  - @cire/waves@0.3.0
+  - @cire/ui@0.15.0
+  - @cire/places@0.1.0
+
 ## 0.93.3
 
 ### Patch Changes

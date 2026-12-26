@@ -1,12 +1,14 @@
 import Button, { buttonClass } from "@cire/ui/button";
 
-import type { WeddingSummary } from "./CreateWeddingForm";
+import type { WeddingSummary } from "../lib/wedding-summary";
 import { Plus } from "./icons";
 
 /** One wedding on the list, and the tile `PortalOutline` draws hollow. */
 export default function WeddingTile(props: {
   wedding: Pick<WeddingSummary, "displayName" | "slug">;
   onSelect: () => void;
+  /** The pointer or the focus has come to it. */
+  onNear?: () => void;
 }) {
   return (
     <Button
@@ -15,6 +17,8 @@ export default function WeddingTile(props: {
       type="button"
       data-skeleton="text"
       onClick={() => props.onSelect()}
+      onPointerEnter={() => props.onNear?.()}
+      onFocus={() => props.onNear?.()}
       class="group relative flex w-full flex-col overflow-hidden text-left whitespace-normal"
     >
       <span
@@ -40,17 +44,20 @@ export default function WeddingTile(props: {
   );
 }
 
-/** The dashed tile that opens the create form, last on the list. */
-export function CreateAffordance(props: { onClick: () => void }) {
+/** The dashed tile that opens setup for a new wedding, last on the list. */
+export function PlanAffordance(props: { onClick: () => void; onNear?: () => void }) {
   return (
     <button
       type="button"
+      data-plan-wedding
       data-skeleton="text"
       onClick={() => props.onClick()}
+      onPointerEnter={() => props.onNear?.()}
+      onFocus={() => props.onNear?.()}
       class={`${buttonClass({ variant: "dashed", size: "lg" })} rounded-ui-field w-full flex-col gap-2 py-6`}
     >
       <Plus aria-hidden="true" strokeWidth={1.75} class="size-4.5" />
-      Create a wedding
+      Plan another wedding
     </button>
   );
 }

@@ -1,7 +1,7 @@
 import type { AuthFetch } from "@shared/rp-auth";
 
-import type { DeletedWeddingSummary } from "../components/CreateWeddingForm";
 import { apiUrl, weddingPath } from "./api";
+import type { DeletedWeddingSummary } from "./wedding-summary";
 
 const DELETE_REFUSALS = {
   confirmation_mismatch: "That is not this wedding's link name. Type it exactly as shown.",

@@ -30,6 +30,8 @@ interface RereadCache<T> {
   setFresh(weddingId: string, value: T): void;
   /** The value, without minting the entry. Subscribes only when it exists. */
   peek(weddingId: string): T | null;
+  /** A load is in flight. Not reactive. */
+  isLoading(weddingId: string): boolean;
   /** The value is known out of date: keep showing it, read again on the next
    *  load, and drop any load in flight. */
   invalidate(weddingId: string): void;
@@ -182,6 +184,7 @@ export function createRereadCache<T>(options: RereadCacheOptions): RereadCache<T
       stale.delete(weddingId);
     },
     peek: (weddingId) => cache.get(weddingId)?.value() ?? null,
+    isLoading: (weddingId) => inflight.has(weddingId),
     invalidate(weddingId) {
       stale.add(weddingId);
       inflight.delete(weddingId);

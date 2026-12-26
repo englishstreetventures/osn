@@ -20,6 +20,7 @@ import {
   taskRow,
   timesListed,
 } from "../support/cire-checklist";
+import { SETUP_ARRIVAL, setUpWedding } from "../support/cire-setup";
 import { buyGold, refundGold } from "../support/cire-upgrade";
 import {
   expect,
@@ -252,38 +253,10 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       creates.push(request.url());
   };
   page.on("request", watchCreates);
-  await signInToCireHost(flow, page, { arriveAt: CLAIM_ARRIVAL });
-
-  const form = page.locator("form").filter({
-    has: page.getByRole("textbox", { name: "Wedding name" }),
-  });
-  const arrived = await flow.step("find the names in the create form", async () => {
-    const field = form.getByRole("textbox", { name: "Wedding name" });
-    await expect(field).toBeVisible();
-    mkdirSync(resolve(SCREENSHOT_DIR, "cire-checklist-starter"), { recursive: true });
-    const toolbar = await page.addStyleTag({
-      content: "astro-dev-toolbar { display: none !important; }",
-    });
-    await form.screenshot({
-      path: resolve(SCREENSHOT_DIR, "cire-checklist-starter", "portal-name-prefill.png"),
-      animations: "disabled",
-    });
-    await toolbar.evaluate((style) => style.parentNode?.removeChild(style));
-    return {
-      value: await field.inputValue(),
-      search: await page.evaluate(() => window.location.search),
-    };
-  });
-  flow.check("portal: the create form opens with the couple's names", "Amara & Sam", arrived.value);
-  flow.check("portal: the names leave the address once read", "", arrived.search);
-
-  await flow.step("cancel the create form", async () => {
-    await form.getByRole("button", { name: "Cancel" }).click();
-    await expect(page.getByRole("button", { name: /Create a wedding/ })).toBeVisible();
-    await expect(form).toHaveCount(0);
-  });
+  await signInToCireHost(flow, page, { arriveAt: CLAIM_ARRIVAL, landsAt: SETUP_ARRIVAL });
+  await setUpWedding(flow, page);
   page.off("request", watchCreates);
-  flow.check("portal: nothing asked cire-api to create a wedding", 0, creates.length);
+  flow.check("setup: cire-api was asked once to make a wedding", 1, creates.length);
 
   await flow.step("open the wedding's checklist", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/checklist`);
