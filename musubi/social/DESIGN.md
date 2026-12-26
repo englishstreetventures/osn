@@ -1671,10 +1671,11 @@ apart by its underline or by standing alone at 500.
   pictures would compete with them. A profile with no app on says "No apps
   yet." in `text-body` and the secondary ink; the dashed empty note
   (§Empty states and failed loads) stands alone, with no headings, when no
-  profile has one. Apps whose profile the account's list lacks, or all of
-  them when that list failed to load, come last under "Another of your
-  profiles". An account whose apps are all one profile's, with no other
-  profile listed, gets its rows and no heading.
+  profile has one. Apps whose profile the account's list lacks come last
+  under "Another of your profiles". When that list failed to load, the apps of
+  several profiles stand under one heading, "Your profiles". An account whose
+  apps are all one profile's, with no other profile listed, gets its rows and
+  no heading.
   Revoke keeps its one word; its accessible name adds the app and, where the
   groups have headings, the profile: "Revoke Kite for @mira_studio",
   "Revoking Kite for @mira_studio…" while busy, "Revoke Kite for another of
@@ -1905,7 +1906,7 @@ in both schemes, and the main profile's row as tall as the others with a
 30-character handle at 320px; and the wash under the pointer, apart from the
 avatar's circle in both schemes.
 
-**"Add another profile"** stands under the rows when the app is on for two or
+**"Show other profiles"** stands under the rows when the app is on for two or
 more of the profiles and not for all: only the ones it is on for are listed,
 the main one first. It is `secondary`, `sm`, `max-md:h-10`, 12px under the
 last row at its start edge, so it reads as the list's own and not as one of

@@ -67,7 +67,7 @@ export function ProfileRow(props: JSX.HTMLAttributes<HTMLDivElement>) {
  * of the radio's visually hidden input. The edge follows the value this part
  * is given, not `:has(:checked)`, which the oldest browsers Musubi serves lack.
  *
- * With profiles in `more`, "Add another profile" follows the rows. Pressing it
+ * With profiles in `more`, "Show other profiles" follows the rows. Pressing it
  * asks the caller to list them after the others (`onShowMore`), chooses
  * nothing, and moves focus to the first one added, since the button goes.
  */
@@ -134,7 +134,7 @@ export function ProfileChoice(props: {
           disabled={props.disabled}
           onClick={showMore}
         >
-          Add another profile
+          Show other profiles
         </Button>
       </Show>
     </div>

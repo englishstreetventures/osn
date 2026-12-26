@@ -12,9 +12,11 @@ export const appGroupHeadingId = (key: AppGroup["key"]) => `connected-apps-${key
  * One profile's apps in Settings → Connected apps, under a heading that says
  * whose they are (DESIGN.md §Links, Connected apps): the profile's name and
  * its whole handle, with the outline tag "Main profile" on the main one, or
- * "Another of your profiles" for apps whose profile is not known. `children`
- * is the group's rows, or the placeholder that holds their place, so the two
- * stand under the same heading.
+ * "Another of your profiles" for apps whose profile is not known. "Your
+ * profiles" takes its place when the account's list of profiles failed to
+ * load, since the apps can then be several profiles'. `children` is the
+ * group's rows, or the placeholder that holds their place, so the two stand
+ * under the same heading.
  *
  * The heading takes focus when the row that held it is revoked, so it has a
  * `tabindex` and draws no focus mark, since Tab never reaches it.
@@ -24,6 +26,8 @@ export function ProfileApps(props: {
   groupKey: AppGroup["key"];
   profile: Pick<PublicProfile, "handle" | "displayName"> | null;
   isMain: boolean;
+  /** Whether the account's list of profiles failed to load. */
+  isListMissing?: boolean;
   children: JSX.Element;
 }) {
   const id = () => appGroupHeadingId(props.groupKey);
@@ -37,7 +41,9 @@ export function ProfileApps(props: {
         <Show
           when={props.profile}
           fallback={
-            <span class="text-foreground text-title font-medium">Another of your profiles</span>
+            <span class="text-foreground text-title font-medium">
+              {props.isListMissing ? "Your profiles" : "Another of your profiles"}
+            </span>
           }
         >
           {(profile) => (

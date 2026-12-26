@@ -169,7 +169,7 @@ keeps its place and its address stays off the request for the page.
    profile" on the main one), with state 4's three buttons. It comes before
    states 4 and 6.
    - **Listed:** every profile, when the app is on for none or one. With two or
-     more on, those alone, the main one first, then **Add another profile**,
+     more on, those alone, the main one first, then **Show other profiles**,
      which puts the rest under them, chooses nothing and moves focus to the
      first one added. There is no such button when none is left, and the rest
      show from the start when the choice in force is one of them. A row once

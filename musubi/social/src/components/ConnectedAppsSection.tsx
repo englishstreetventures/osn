@@ -160,6 +160,7 @@ export function ConnectedAppsSection() {
                     groupKey={group().key}
                     profile={group().profile}
                     isMain={group().profile !== null && group().key === mainProfileId()}
+                    isListMissing={profiles() === null}
                   >
                     <Show
                       when={group().apps.length > 0}

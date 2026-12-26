@@ -900,13 +900,13 @@ describe("<AuthorizePage />", () => {
         context({ profiles: [dave, erin, finn], linkedProfileIds: ["usr_4", "usr_5"] }),
       );
       renderPage();
-      await press("Add another profile");
+      await press("Show other profiles");
       pick("usr_1");
       await press("Continue");
 
       await waitFor(() => expect(listed()).toEqual(["usr_4", "usr_5"]));
       expect(ticked()).toEqual([]);
-      expect(button("Add another profile")).toBeDefined();
+      expect(button("Show other profiles")).toBeDefined();
       expect(alerts()).toEqual([DIFFERENT_ACCOUNT]);
     });
 
@@ -1130,7 +1130,7 @@ describe("<AuthorizePage />", () => {
       await chooser();
       expect(listed()).toEqual(["usr_1", "usr_3"]);
 
-      await press("Add another profile");
+      await press("Show other profiles");
 
       await waitFor(() => expect(listed()).toEqual(["usr_1", "usr_3", "usr_2"]));
     });
@@ -1162,7 +1162,7 @@ describe("<AuthorizePage />", () => {
 
       await waitFor(() => expect(ticked()).toEqual(["usr_1"]));
       expect(listed()).toEqual(["usr_1", "usr_2", "usr_3"]);
-      expect(screen.queryByRole("button", { name: "Add another profile" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Show other profiles" })).toBeNull();
     });
 
     it("leaves a failed Cancel's words behind on the way to consent (T-S1)", async () => {
@@ -1190,7 +1190,7 @@ describe("<AuthorizePage />", () => {
       await press("Continue");
       await screen.findByRole("button", { name: "Continuing…" });
 
-      expect(button("Add another profile").disabled).toBe(true);
+      expect(button("Show other profiles").disabled).toBe(true);
     });
   });
 

@@ -11,7 +11,7 @@
 ## Global Constraints
 
 - Continuing with a profile turns the app on for that profile only.
-- The words are "Main profile" and "Add another profile".
+- The words are "Main profile" and "Show other profiles".
 - A new E2E section joins an existing sign-in: organiser sign-ins are capped at seven (`tools/e2e/tests/flows.test.ts`).
 - No step reads a production database; each migration settles the rows itself (`AGENTS.md` §Standing rules, Production data). This phase has no migration.
 - Public text never names or describes a tracker finding.
@@ -20,8 +20,9 @@
 
 ## Decided
 
-- The chooser starts on the main profile for a first-party app with none on, and with none ticked for a third-party one; it lists only the profiles already on when there are two or more, with "Add another profile" showing the rest; it also answers `prompt=consent` — the approved outline and #2778.
+- The chooser starts on the main profile for a first-party app with none on, and with none ticked for a third-party one; it lists only the profiles already on when there are two or more, with "Show other profiles" showing the rest; it also answers `prompt=consent` — the approved outline and #2778.
 - Cire draws one profile and no chooser; `prompt=select_account` still shows which account is signed in and offers another — the owner, 2026-12-23: "cire should be a main profile only thing".
+- The chooser's button says "Show other profiles", since "Add another profile" is the title of the Settings card that makes one; and Settings' heading over the apps of an account whose list of profiles failed to load says "Your profiles" — the owner, 2026-12-26.
 - Turning an app off in Settings stays a plain revoke, and keeps the word "Revoke", until phase 4 — the outline.
 - osn-api tells the page what it needs, in the context, rather than the page working it out from `reason` — this plan. `reason` cannot carry it: `consent` means "asked by the app", "nothing on" or "wider scopes", and each wants a different screen, while the locked test fixes its values.
 - Continue is the answer when osn-api needs no consent screen for the chosen profile; otherwise it leads to consent, whose Allow is the answer — this plan. The spec gives first-party apps no consent screen, so a Continue followed by an Allow would ask twice.
@@ -105,7 +106,7 @@ export interface AuthorizeNeeds {
 **The chooser** replaces today's picker and the account screen's radios.
 
 - Heading "Choose a profile", tab "Choose a profile · Musubi". Continue, Use another account, Cancel, in that order. Use another account is new to the picker and works as it does on the account screen.
-- Rows: every listed profile when none or one is on. With two or more on, those alone, main first, then "Add another profile", a button that is absent when no profile is left to show. Pressing it puts the rest under the rows already there, chooses nothing, moves focus to the first added radio, and goes away.
+- Rows: every listed profile when none or one is on. With two or more on, those alone, main first, then "Show other profiles", a button that is absent when no profile is left to show. Pressing it puts the rest under the rows already there, chooses nothing, moves focus to the first added radio, and goes away.
 - Ticked to start: a choice already made (after Change); else the one profile on; else, with none on, the main one for a first-party app and none for a third-party one; else none. Continue is disabled while none is ticked. A choice already made that is not on shows the rest from the start.
 - The main profile's row says "Main profile". So does the chosen profile's row on consent when several are listed. The mark ends the radio's name for a screen reader ("Ada @ada Main profile"). The passkey flow's `radioOf` ends its pattern at the handle (`musubi-passkey.flow.ts:1937`), so it changes in the same commit to allow the mark after it.
 - The words over and under the list say what is true for the number on: `PickSays` and the caption are kept, and "Picking one it doesn't know adds another." shows only while a profile that is not on is listed.
@@ -132,7 +133,7 @@ Consent's Allow posts `consentShown: true`.
 - One group per profile, in the account's order, which puts the main one first. Each is a `section` named by its heading: the profile's name and handle, and "Main profile" on the main one.
 - An account with one profile gets its rows with no head, as today. With no app on for any profile, today's empty note stands alone.
 - With several profiles, one with no apps says "No apps yet." under its head.
-- A connection whose profile is not in the list, or when the list of profiles failed to load, goes in a last group, "Another of your profiles". When the list failed and every connection is one profile's, there is no head.
+- A connection whose profile is not in the list goes in a last group, "Another of your profiles". When the list of profiles failed to load, the connections of several profiles go in one group, "Your profiles". When the list failed and every connection is one profile's, there is no head.
 - Heads are drawn when there is more than one group, or when one group holds connections of more than one profile. So one profile's rows never gain a head, whether or not the list of profiles loaded.
 - Rows are drawn once both the list and the profiles have landed or failed; until then the placeholder stands. Musubi itself never appears: osn-api does not list it.
 - A row loses its handle line. Revoke's accessible name keeps naming the profile when heads are drawn: "Revoke Pulse for @mira". The error line names the same two.
@@ -223,8 +224,8 @@ In `osn/api/tests/routes/oidc.test.ts`, after the reviews:
 |---|---|
 | one profile; two and none on; two and one on; two and two on; each for both kinds of client | no chooser; chooser; consent; chooser |
 | ticked at the start in each | first-party none on: main. Third-party none on: none, Continue disabled. Two on: none |
-| three profiles, two on | two rows and "Add another profile"; pressed: three rows, nothing ticked, focus on the added radio, the button gone |
-| two profiles, both on | no "Add another profile" |
+| three profiles, two on | two rows and "Show other profiles"; pressed: three rows, nothing ticked, focus on the added radio, the button gone |
+| two profiles, both on | no "Show other profiles" |
 | Continue, ready profile | one decision, `consentShown: false`, that profile; "Continuing…"; the rest disabled; a second press sends nothing |
 | Continue, profile not ready | consent; Allow posts `consentShown: true` |
 | Change, another profile, Continue | back to consent with it, no decision sent |
@@ -232,7 +233,7 @@ In `osn/api/tests/routes/oidc.test.ts`, after the reviews:
 | `consent_required`, the new context lists another account's profiles | the chooser afresh, the notice, nothing offered for a profile nobody chose |
 | `consent_required`, the read after it fails, Try again | consent for the chosen profile |
 | Change, Use another account, an account with one profile; then one with several | consent for the one, no chooser; the chooser afresh, nothing carried over |
-| three profiles, two on; the third chosen after the reveal; Change | all three listed, the third ticked, no "Add another profile" |
+| three profiles, two on; the third chosen after the reveal; Change | all three listed, the third ticked, no "Show other profiles" |
 | three profiles, two on: the caption before and after the reveal; three on | no "adds another" sentence; the sentence; never the sentence |
 | `login_required` on the account screen's Continue, the replay fails on the network | the account screen, its notice, Continue live |
 | `login_required` on Continue, same account signs in | the same profile and `consentShown: false` replayed once |
@@ -248,7 +249,7 @@ In `osn/api/tests/routes/oidc.test.ts`, after the reviews:
 |---|---|
 | account screen, a profile that is not ready, Continue | consent, nothing sent; Allow then posts `consentShown: true` |
 | account screen, Continue, Allow answered `access_denied`, the read after it fails, another account signs in elsewhere, Try again | "Signed in as" for the second account, with the "different account" notice |
-| the same with several profiles, the rest revealed before | the second account's other profiles hidden behind "Add another profile" |
+| the same with several profiles, the rest revealed before | the second account's other profiles hidden behind "Show other profiles" |
 | Try again finds the same account with one profile more | the choice kept, no notice |
 | Use another account, Back, then that sign-in lands as another account | its chooser afresh, with the notice; nothing sent |
 | the same, landing while Continue's answer is out | no second read; the answer goes on |
@@ -265,7 +266,7 @@ In `osn/api/tests/routes/oidc.test.ts`, after the reviews:
 | all three listed and the third ticked, the app turned on for a second one meanwhile, then another row ticked | all three stay listed |
 | one profile, consent | no "Main profile" |
 | a failed Cancel on the chooser, then Continue with a profile that is not ready | consent with no alert |
-| three profiles, two on, an answer out | "Add another profile" disabled |
+| three profiles, two on, an answer out | "Show other profiles" disabled |
 
 **`musubi/social/tests/components/ConnectedAppsSection.dom.test.tsx`** (existing file)
 
@@ -274,7 +275,7 @@ In `osn/api/tests/routes/oidc.test.ts`, after the reviews:
 | two profiles, Pulse on for the second | Pulse in the second's group; the main's says "No apps yet." |
 | one profile | rows, no head |
 | no apps, several profiles | the empty note alone |
-| a connection for an unlisted profile; profiles failed to load | last group "Another of your profiles"; rows still drawn and revocable |
+| a connection for an unlisted profile; profiles failed to load | last group "Another of your profiles", and "Your profiles" when the list failed; rows still drawn and revocable |
 | profiles still loading | placeholder, no rows |
 | the same app on two profiles, revoke one | one DELETE with that profile; the other row stays; focus on the group's heading |
 | revoke one of two apps of an account with one profile | focus on the list's container |

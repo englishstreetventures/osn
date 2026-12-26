@@ -147,7 +147,7 @@ describe("which screen, and what is ticked", () => {
       expect(offered()).toEqual([alice.id, bob.id]);
       expect(ticked()).toEqual(ticks);
       expect(button("Continue").disabled).toBe(ticks.length === 0);
-      expect(screen.queryByRole("button", { name: "Add another profile" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Show other profiles" })).toBeNull();
     },
   );
 
@@ -170,7 +170,7 @@ describe("which screen, and what is ticked", () => {
 });
 
 describe("the profiles an app is not on for", () => {
-  it("stay out of the list until Add another profile puts them under the others", async () => {
+  it("stay out of the list until Show other profiles puts them under the others", async () => {
     mocks.getContext.mockResolvedValue(
       context({ profiles: [alice, bob, carol], on: [alice, bob] }),
     );
@@ -179,12 +179,12 @@ describe("the profiles an app is not on for", () => {
     expect(offered()).toEqual([alice.id, bob.id]);
     expect(text()).not.toContain(ADDS_ANOTHER);
 
-    press("Add another profile");
+    press("Show other profiles");
 
     await waitFor(() => expect(offered()).toEqual([alice.id, bob.id, carol.id]));
     expect(ticked()).toEqual([]);
     expect((document.activeElement as HTMLInputElement).value).toBe(carol.id);
-    expect(screen.queryByRole("button", { name: "Add another profile" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show other profiles" })).toBeNull();
     expect(text()).toContain(ADDS_ANOTHER);
   });
 
@@ -196,7 +196,7 @@ describe("the profiles an app is not on for", () => {
     await chooser();
 
     expect(offered()).toHaveLength(3);
-    expect(screen.queryByRole("button", { name: "Add another profile" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show other profiles" })).toBeNull();
     expect(text()).not.toContain(ADDS_ANOTHER);
   });
 
@@ -206,7 +206,7 @@ describe("the profiles an app is not on for", () => {
     );
     open();
     await chooser();
-    press("Add another profile");
+    press("Show other profiles");
     await waitFor(() => expect(offered()).toHaveLength(3));
     pick(carol);
     press("Continue");
@@ -217,7 +217,7 @@ describe("the profiles an app is not on for", () => {
 
     expect(offered()).toEqual([alice.id, bob.id, carol.id]);
     expect(ticked()).toEqual([carol.id]);
-    expect(screen.queryByRole("button", { name: "Add another profile" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show other profiles" })).toBeNull();
   });
 });
 
@@ -374,7 +374,7 @@ describe("another account", () => {
     mocks.getContext.mockResolvedValue(next);
     open();
     await chooser();
-    press("Add another profile");
+    press("Show other profiles");
     await waitFor(() => expect(offered()).toHaveLength(3));
     pick(carol);
     press("Continue");
@@ -398,7 +398,7 @@ describe("another account", () => {
 
     await waitFor(() => expect(offered()).toEqual([dave.id, erin.id]));
     expect(ticked()).toEqual([]);
-    expect(button("Add another profile")).toBeDefined();
+    expect(button("Show other profiles")).toBeDefined();
     pick(erin);
     press("Continue");
     await waitFor(() => expect(sent()).toEqual([answer(erin, false)]));
@@ -410,7 +410,7 @@ describe("another account", () => {
     );
     open();
     await chooser();
-    press("Add another profile");
+    press("Show other profiles");
     await waitFor(() => expect(offered()).toHaveLength(3));
     pick(carol);
     press("Use another account");
@@ -449,7 +449,7 @@ describe("an answer osn-api wants a fresh sign-in for", () => {
     );
     open();
     await chooser();
-    press("Add another profile");
+    press("Show other profiles");
     await waitFor(() => expect(offered()).toHaveLength(3));
     pick(carol);
     press("Continue");

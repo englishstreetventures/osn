@@ -284,7 +284,7 @@ describe("<ConnectedAppsSection /> — whose each app is", () => {
   });
 
   it.each([
-    ["two profiles' apps under one head", "usr_2", [[UNLISTED, "Pulse", "Kite"]]],
+    ["two profiles' apps under one head", "usr_2", [["Your profiles", "Pulse", "Kite"]]],
     ["one profile's apps with no head", "usr_1", []],
   ])("draws, when the profiles failed to load, %s", async (_, second, drawn) => {
     list.apps = [PULSE, app("client_2", "Kite", second)];

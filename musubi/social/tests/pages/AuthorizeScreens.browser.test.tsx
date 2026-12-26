@@ -366,7 +366,7 @@ describe("/authorize's chooser for an app two of three profiles have on", () => 
         linkedProfileIds: ["usr_ada", "usr_ada_work"],
       });
       openAt("");
-      const add = await screen.findByRole("button", { name: "Add another profile" });
+      const add = await screen.findByRole("button", { name: "Show other profiles" });
       const shoot = async (when: string) => {
         for (const theme of ["light", "dark"] as const) {
           document.documentElement.classList.toggle("dark", theme === "dark");
