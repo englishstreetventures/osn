@@ -406,10 +406,10 @@ export const bookingService = {
    * nothing written, when the vendor is not booked by that booking any more.
    * The line and the task go back only as the booking left them, and one that
    * has changed since stays and is named in `kept`. So does the task while
-   * another vendor of the service is booked, whom `heldBy` names. A payment on a line that was
-   * linked or re-quoted stays on it; a line the booking made stays with its
-   * payment. Times are stored in whole seconds, so a change in the same second
-   * as the booking is not told apart from it.
+   * another vendor of the service is booked, whom `heldBy` names. A payment on
+   * a line that was linked or re-quoted stays on it; a line the booking made
+   * stays with its payment. Times are stored in whole seconds, so a change in
+   * the same second as the booking is not told apart from it.
    */
   unbook(input: {
     weddingId: string;

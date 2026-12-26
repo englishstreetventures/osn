@@ -551,6 +551,22 @@ describe("a booking and a change to the same budget item", () => {
     await waitFor(() => expect(lines()).toEqual([["Photos", "ven_1", 480_000]]));
   });
 
+  it.each([
+    ["their one item is at their quote", [480_000]],
+    ["they have several", [100, 7]],
+  ])("reads the budget no more when %s", async (_what, quotes) => {
+    server.state.items = quotes.map((quotedMinor, i) =>
+      lineRow({ id: `bit_${i}`, category: "photography", vendorId: "ven_1", quotedMinor }),
+    );
+    await show();
+    const before = server.reads("/budget");
+    await pressBook();
+    await expectSaid("Booked Luna Photo.");
+    await whatIsNotHeldLands();
+    expect(server.reads("/budget")).toBe(before);
+    expect(lines()).toEqual(stored());
+  });
+
   it("goes in the order they were pressed when the change is first", async () => {
     const release = server.hold(UNLINK);
     await showOpen();

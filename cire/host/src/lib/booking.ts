@@ -209,6 +209,15 @@ function landLine(page: BookingPage, item: BookedLine): void {
   );
 }
 
+function showsAsBooked({ weddingId }: BookingPage, { booked, vendor }: Booking): boolean {
+  const lines = (peekCachedBudget(weddingId)?.items ?? []).filter(
+    ({ vendorId }) => vendorId === vendor.id,
+  );
+  const [line] = lines;
+  if (!booked || line === undefined) return false;
+  return lines.length > 1 || [null, line.quotedMinor].includes(vendor.quotedMinor);
+}
+
 function landTask({ weddingId }: BookingPage, task: BookedTask): void {
   const rows = peekCachedTasks(weddingId);
   const held = rows?.find(({ id }) => id === task.id);
@@ -341,9 +350,9 @@ function offerTakeBack(page: BookingPage, booking: Booking, takesFocus: boolean)
  *
  * It goes at the quote `vendor` shows, in the vendor's turn and in that of each
  * budget item it may change, once a delete that would change the answer has been
- * seen through. A second call while one is out
- * does nothing. `click` is the press on Book: from a keyboard it moves focus to
- * Undo, unless focus has been taken elsewhere meanwhile.
+ * seen through. A second call while one is out does nothing. `click` is the
+ * press on Book: from a keyboard it moves focus to Undo, unless focus has been
+ * taken elsewhere meanwhile.
  */
 export async function bookVendor(
   page: BookingPage,
@@ -381,7 +390,7 @@ export async function bookVendor(
   }
   const booking = result.answer;
   if (booking.line) landLine(page, booking.line.item);
-  else rereadBudget(page);
+  else if (!showsAsBooked(page, booking)) rereadBudget(page);
   if (booking.task) landTask(page, booking.task);
   if (!booking.booked) rereadChecklist(page);
   page.landVendor(booking.vendor);

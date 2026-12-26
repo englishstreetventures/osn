@@ -457,14 +457,13 @@ describe("booking: a write between, with no free item to take", () => {
     expect(lines()).toEqual([{ name: "Flowers", vendorId: FLORIST, quotedMinor: QUOTE }]);
   });
 
-  it("puts a vendor with no quote on the item a co-host has just given them", async () => {
+  it("books a vendor with no quote beside the item a co-host has just given them", async () => {
     setVendor({ quotedMinor: null });
-    beforeStatement(db, /^update "vendors"/i, () => {
-      item("bit_theirs", { vendorId: FLORIST });
-      setVendor({ quotedMinor: 9 });
-    });
-    expect(await refusal(book(FLORIST, null))).toBeInstanceOf(BookingChanged);
-    expect(statusOf()).toBe("quoted");
+    beforeStatement(db, /^update "vendors"/i, () =>
+      item("bit_theirs", { vendorId: FLORIST, quotedMinor: 9 }),
+    );
+    expect(await run(book(FLORIST, null))).toMatchObject({ booked: true, line: null });
+    expect(lines()).toEqual([{ name: "Flowers", vendorId: FLORIST, quotedMinor: 9 }]);
   });
 });
 
@@ -506,6 +505,53 @@ describe("booking: a write between, for a vendor with an item", () => {
     item("bit_w", { vendorId: FLORIST, quotedMinor: 7 });
     beforeStatement(db, /^update "vendors"/i, () => setItem("bit_w", { vendorId: null }));
     expect((await run(book())).undo?.line).toMatchObject({ id: "bit_v", was: 100 });
+  });
+});
+
+describe("booking: what it answers and counts", () => {
+  it("keeps the quote on their item when they have none", async () => {
+    setVendor({ quotedMinor: null });
+    item("bit_v", { vendorId: FLORIST, quotedMinor: 100 });
+    expect(await run(book(FLORIST, null))).toMatchObject({ booked: true, line: null });
+    expect(lineOf("bit_v")?.quotedMinor).toBe(100);
+  });
+
+  it("answers an item it made whole, and one it linked without a headcount it did not read", async () => {
+    const made = await run(book());
+    expect(made.line?.item).toHaveProperty("headcount", null);
+    vendor(RIVAL, { name: "Petal", category: "cake" });
+    item("bit_c", { category: "cake" });
+    const linked = await run(book(RIVAL));
+    expect(linked.line?.change).toBe("linked");
+    expect(linked.line?.item).not.toHaveProperty("headcount");
+  });
+
+  it("counts each booking by how it ended and what it did to the budget", async () => {
+    const counted = async (act: () => Promise<unknown>, attrs: Record<string, string>) => {
+      const of = { action: "book", line: "none", ...attrs };
+      const before = await counterValue("cire.vendors.bookings", of);
+      await act();
+      return (await counterValue("cire.vendors.bookings", of)) - before;
+    };
+    vendor(RIVAL, { name: "Petal", category: "cake" });
+    vendor(HALL, { name: "Rosewood Hall", category: "venue" });
+    item("bit_c", { category: "cake" });
+    expect([
+      await counted(() => run(book()), { result: "ok", line: "made" }),
+      await counted(() => run(book()), { result: "already" }),
+      await counted(() => run(book(RIVAL)), { result: "ok", line: "linked" }),
+      await counted(() => refusal(book(HALL, 1)), { result: "changed" }),
+      await counted(() => refusal(book("ven_none")), { result: "not_found" }),
+    ]).toEqual([1, 1, 1, 1, 1]);
+    db.$client.run(
+      `CREATE TRIGGER refuse_booking BEFORE UPDATE ON vendors BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+    );
+    expect(
+      await counted(
+        () => Effect.runPromiseExit(book(HALL).pipe(Effect.provideService(DbService, db))),
+        { result: "error" },
+      ),
+    ).toBe(1);
   });
 });
 
