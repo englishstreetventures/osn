@@ -8,8 +8,11 @@ const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 
 import VendorsView from "../../src/components/VendorsView";
+import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
 import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
 import { pictureViewport, settle } from "../test-support/picture-each";
+import { NO_BUDGET } from "../test-support/vendor-budget-server";
+import { openVendor, vendorDetails } from "../test-support/vendor-page";
 
 const SHOTS = "../../../../e2e-artifacts/cire-host/vendor-invite";
 const LONG = "unbrokenaddressthatrunsonandonwithoutasinglebreakinitatall@example.com";
@@ -44,6 +47,7 @@ const LISTED: VendorRow = {
 
 let answerSend: (res: Response) => void;
 beforeEach(() => {
+  __resetBudgetCache();
   __resetVendorsCache();
   authFetch.mockReset();
   authFetch.mockImplementation(
@@ -79,12 +83,14 @@ const heightOf = (el: Element) => el.getBoundingClientRect().height;
 const show = async (width: number, theme: "light" | "dark", vendors: VendorRow[]) => {
   await page.viewport(width, 900);
   document.documentElement.dataset.theme = theme;
+  setCachedBudget("wed_1", NO_BUDGET);
   setCachedVendors("wed_1", vendors);
   render(() => (
     <div class="@container/panel" style={{ padding: "16px" }}>
       <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} />
     </div>
   ));
+  openVendor(vendors[0]!.name);
   return async (row: HTMLElement, state: string) => {
     await settle();
     expect(spilling(row)).toEqual([]);
@@ -99,7 +105,7 @@ describe("a vendor's invite panel", () => {
       it(`stays inside its row in every state of a send again at ${width}px, ${theme}`, async () => {
         const picture = await show(width, theme, [LISTED, UNLISTED]);
         const opener = button("Send invite again to Bower & Bloom");
-        const row = opener.closest("li")!;
+        const row = vendorDetails().closest("section")!;
         await picture(row, "closed");
         fireEvent.click(opener);
         await picture(row, "form");
@@ -138,7 +144,7 @@ describe("a vendor's invite panel", () => {
       it(`stays inside its row in every state of a first listing at ${width}px, ${theme}`, async () => {
         const picture = await show(width, theme, [{ ...UNLISTED, name: LONG_NAME }]);
         const opener = button(/^List in directory/);
-        const row = opener.closest("li")!;
+        const row = vendorDetails().closest("section")!;
         fireEvent.click(opener);
         await picture(row, "list-form");
 

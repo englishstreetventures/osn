@@ -1,15 +1,13 @@
 import Button from "@cire/ui/button";
 import { cardBoxClass, cardClass } from "@cire/ui/card";
-import Reveal from "@cire/ui/reveal";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
-import { type JSX, Portal } from "@solidjs/web";
+import { Portal } from "@solidjs/web";
 import {
-  children,
   createEffect,
   createMemo,
   createSignal,
@@ -77,11 +75,11 @@ import { arrive, deleteWithUndo } from "../lib/undo-delete";
 import { weddingAnchorDay } from "../lib/wedding-month";
 import { needsSignIn } from "../lib/wedding-read";
 import { normaliseWeddingRole } from "../lib/wedding-roles";
-import { Bench, createPick, PickedHere, PickRow } from "./Bench";
+import { Bench, createPick, ListHead, PickedHere, PickRow } from "./Bench";
 import ChecklistRun from "./ChecklistRun";
 import ChecklistStarter from "./ChecklistStarter";
 import ChecklistTask, { AddTask, type NewTask, TaskWords } from "./ChecklistTask";
-import { ChevronDown } from "./icons";
+import Fold from "./Fold";
 import { MentionWords } from "./MentionText";
 import PanelLoading from "./PanelLoading";
 import { runTimeWords } from "./RunTimeEditor";
@@ -662,46 +660,22 @@ export default function ChecklistView(props: ChecklistViewProps) {
     </ul>
   );
 
-  const fold = (key: string, name: () => string, tasksHere: () => readonly TaskRow[]) => {
-    const count = () => (key === DONE ? tasksHere() : tasksHere().filter(isOpen)).length;
-    return (
-      <section class="border-border/60 border-t first:border-t-0">
-        <h4>
-          <button
-            type="button"
-            data-fold={key}
-            aria-expanded={isUnfolded(key) ? "true" : "false"}
-            onClick={() => toggleFold(key)}
-            class="hover:bg-surface/60 focus-visible:outline-focus transition-ui-colors flex min-h-12 w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left duration-(--dur-fast) focus-visible:outline-2 focus-visible:-outline-offset-2"
-          >
-            <ChevronDown
-              aria-hidden="true"
-              class={`text-text-muted size-4 shrink-0 transition-transform duration-(--dur-base) ease-(--ease-in-out) ${isUnfolded(key) ? "" : "-rotate-90"}`}
-            />
-            <span class="text-text text-ui-base min-w-20 shrink-0">{name()}</span>{" "}
-            <span
-              aria-hidden="true"
-              dir="auto"
-              class="text-text-muted text-ui-sm min-w-0 flex-1 truncate text-left"
-            >
-              {isUnfolded(key)
-                ? ""
-                : tasksHere()
-                    .map((t) => t.title)
-                    .join(", ")}
-            </span>{" "}
-            <span class="text-text-muted text-ui-sm tabular-nums">
-              {count()}
-              <span class="sr-only">{key === DONE ? " done" : " to do"}</span>
-            </span>
-          </button>
-        </h4>
-        <Reveal when={isUnfolded(key)}>
-          <div class="border-border/60 border-t">{rows(tasksHere, key)}</div>
-        </Reveal>
-      </section>
-    );
-  };
+  const fold = (key: string, name: () => string, tasksHere: () => readonly TaskRow[]) => (
+    <Fold
+      id={key}
+      as="h4"
+      name={name()}
+      preview={tasksHere()
+        .map((t) => t.title)
+        .join(", ")}
+      count={(key === DONE ? tasksHere() : tasksHere().filter(isOpen)).length}
+      counts={key === DONE ? "done" : "to do"}
+      open={isUnfolded(key)}
+      onToggle={() => toggleFold(key)}
+    >
+      {rows(tasksHere, key)}
+    </Fold>
+  );
 
   const details = (task: () => TaskRow) => {
     const holders = holdersOf(task);
@@ -837,18 +811,18 @@ export default function ChecklistView(props: ChecklistViewProps) {
                 <div class="flex min-w-0 flex-col gap-6 @3xl/panel:gap-8">
                   <Show when={groups().late.length > 0}>
                     <section data-group="late">
-                      <Head late end={<ToDo tasks={groups().late} />}>
+                      <ListHead late end={<ToDo tasks={groups().late} />}>
                         Overdue
-                      </Head>
+                      </ListHead>
                       {rows(() => groups().late, "late", LATE_LIST)}
                     </section>
                   </Show>
                   <section data-group="soon">
-                    <Head
+                    <ListHead
                       end={groups().soon.length > 0 ? <ToDo tasks={groups().soon} /> : undefined}
                     >
                       Next {SOON_DAYS} days
-                    </Head>
+                    </ListHead>
                     <Show
                       when={groups().soon.length > 0}
                       fallback={
@@ -862,16 +836,16 @@ export default function ChecklistView(props: ChecklistViewProps) {
                   </section>
                   <Show when={groups().undated.length > 0}>
                     <section data-group="undated">
-                      <Head end={weddingDay() === null ? undefined : "usually done by now"}>
+                      <ListHead end={weddingDay() === null ? undefined : "usually done by now"}>
                         No date yet
-                      </Head>
+                      </ListHead>
                       {rows(() => groups().undated, "undated", LIST)}
                     </section>
                   </Show>
                 </div>
                 <Show when={groups().months.length > 0 || groups().done.length > 0}>
                   <section class="min-w-0">
-                    <Head>Later</Head>
+                    <ListHead>Later</ListHead>
                     <div class={LIST}>
                       <For each={groups().months} keyed={(month) => month.key}>
                         {(month) =>
@@ -896,23 +870,6 @@ export default function ChecklistView(props: ChecklistViewProps) {
             </Show>
           </div>
         </Bench>
-      </Show>
-    </div>
-  );
-}
-
-function Head(props: { late?: boolean; end?: JSX.Element; children: JSX.Element }) {
-  const end = children(() => props.end);
-  return (
-    <div class="mb-2 flex items-baseline justify-between gap-3 px-1">
-      <h3
-        tabindex="-1"
-        class={["text-ui-md rounded-ui-sm font-medium", props.late ? "text-error" : "text-text"]}
-      >
-        {props.children}
-      </h3>
-      <Show when={end()}>
-        <span class="text-text-muted text-ui-sm">{end()}</span>
       </Show>
     </div>
   );

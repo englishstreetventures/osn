@@ -814,7 +814,7 @@ describe("ModuleSidebar", () => {
       const COUNTS = {
         guests: { shown: "84/120", spoken: "84 of 120 replied" },
         checklist: { shown: "6 due", spoken: "6 tasks due within 14 days" },
-        vendors: { shown: "3 to book", spoken: "3 vendors to book" },
+        vendors: { shown: "3 to book", spoken: "3 services to book" },
       };
       const withCounts = (tier: Tier, shown: typeof COUNTS | Record<string, never> = COUNTS) =>
         render(() => (
@@ -838,7 +838,7 @@ describe("ModuleSidebar", () => {
         const counted = [
           "Guests, 84 of 120 replied",
           "Checklist, 6 tasks due within 14 days",
-          "Vendors, 3 vendors to book",
+          "Vendors, 3 services to book",
         ];
         for (const name of counted) {
           expect(within(rail()).getByRole("button", { name })).toBeTruthy();

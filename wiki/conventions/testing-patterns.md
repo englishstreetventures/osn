@@ -14,7 +14,7 @@ related:
   - "[[tracing]]"
   - "[[billing-worker]]"
   - "[[sessions]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-26
 ---
 
 # Testing Patterns
@@ -1716,6 +1716,19 @@ whether the job runs again and whether the test counts as a flake
 
 `deploy.yml` and `production-release.yml` run their unit steps once, with no
 second run.
+
+### An amount or a date in the wrong locale
+
+A test that prints an amount or a date with no locale named takes the machine's. On
+the owner's Mac a Vitest run inside the Bash sandbox gets `en-AU` and one outside it
+gets `en-US`, so A$3,000 reads `$3,000` in the first and `A$3,000` in the second. A
+case can then pass every time in the sandbox and fail in the full run. Expect what the
+page's own formatter gives (`formatMinor` in `cire/host`), as a string: a regular
+expression built from it holds a `$`, which matches the end of the text.
+
+*Measured 2026-12-26 — `bunx --bun vitest run --project 'unit*'` in `cire/host`, on a
+test that prints `Intl.DateTimeFormat().resolvedOptions().locale`, in the sandbox and
+outside it.*
 
 ### Changed tests run several times
 

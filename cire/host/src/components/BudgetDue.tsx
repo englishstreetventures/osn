@@ -1,5 +1,6 @@
 import Button from "@cire/ui/button";
 import Reveal from "@cire/ui/reveal";
+import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, flush, For, Show } from "solid-js";
 
 import { type DueGroup, dueGroups } from "../lib/budget-figures";
@@ -7,6 +8,50 @@ import type { PaymentRow } from "../lib/budget-store";
 import { dueWords } from "../lib/due-dates";
 import { formatMinor } from "../lib/money";
 import { SidePanel } from "./Bench";
+
+/** A payment not made yet, in a list of them: who it is to, what for, when and how much. */
+export function PaymentToGo(props: {
+  payment: PaymentRow;
+  name: string;
+  money: (minor: number) => string;
+  nowMs: number;
+  /** Colour the date once it has passed. For a list that does not set late ones apart. */
+  markLate?: boolean;
+  /** The colour of the rule over it. */
+  class: string;
+  children?: JSX.Element;
+}) {
+  const due = () => dueWords(props.payment.dueAt, props.nowMs);
+  return (
+    <li
+      class={[
+        "flex flex-wrap items-center gap-x-3 gap-y-2 border-t py-2 first:border-t-0",
+        props.class,
+      ]}
+    >
+      <span class="flex min-w-32 flex-1 flex-wrap items-center gap-x-3 gap-y-1 max-[20rem]:min-w-[min(100%,8rem)]">
+        <span class="min-w-32 grow basis-0 max-[20rem]:min-w-[min(100%,8rem)]">
+          <span
+            dir="auto"
+            class="text-text text-ui-base leading-ui-snug block text-left wrap-anywhere"
+          >
+            {props.name}
+          </span>
+          <span class="text-text-muted text-ui-sm leading-ui-snug block wrap-anywhere">
+            <bdi>{props.payment.label}</bdi> ·{" "}
+            <span
+              class={["whitespace-nowrap", { "text-error": props.markLate === true && due().late }]}
+            >
+              {due().text ?? "no date"}
+            </span>
+          </span>
+        </span>
+        <span class="text-text text-ui-base">{props.money(props.payment.amountMinor)}</span>
+      </span>
+      {props.children}
+    </li>
+  );
+}
 
 /**
  * The payments still to go out, soonest first: overdue, the next 30 days, and
@@ -57,27 +102,13 @@ export default function BudgetDue(props: {
   const row = (payment: () => PaymentRow, group: () => DueGroup) => {
     const due = () => dueWords(payment().dueAt, props.nowMs);
     return (
-      <li
-        class={[
-          "flex flex-wrap items-center gap-x-3 gap-y-2 border-t py-2 first:border-t-0",
-          group().key === "overdue" ? "border-error/20" : "border-border/60",
-        ]}
+      <PaymentToGo
+        payment={payment()}
+        name={props.nameOf(payment().budgetItemId)}
+        money={money}
+        nowMs={props.nowMs}
+        class={group().key === "overdue" ? "border-error/20" : "border-border/60"}
       >
-        <span class="flex min-w-32 flex-1 flex-wrap items-center gap-x-3 gap-y-1 max-[20rem]:min-w-[min(100%,8rem)]">
-          <span class="min-w-32 grow basis-0 max-[20rem]:min-w-[min(100%,8rem)]">
-            <span
-              dir="auto"
-              class="text-text text-ui-base leading-ui-snug block text-left wrap-anywhere"
-            >
-              {props.nameOf(payment().budgetItemId)}
-            </span>
-            <span class="text-text-muted text-ui-sm leading-ui-snug block wrap-anywhere">
-              <bdi>{payment().label}</bdi> ·{" "}
-              <span class="whitespace-nowrap">{due().text ?? "no date"}</span>
-            </span>
-          </span>
-          <span class="text-text text-ui-base">{money(payment().amountMinor)}</span>
-        </span>
         <Show when={props.canEdit && (group().key !== "later" || due().text === null)}>
           <Button
             variant="outline"
@@ -90,7 +121,7 @@ export default function BudgetDue(props: {
             Mark paid
           </Button>
         </Show>
-      </li>
+      </PaymentToGo>
     );
   };
 

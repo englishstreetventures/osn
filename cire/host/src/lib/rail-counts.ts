@@ -1,9 +1,11 @@
+import type { BudgetSnapshot } from "./budget-store";
 import type { Module } from "./dashboard-route";
 import { isModuleLocked } from "./module-nav";
 import { toLocalDateKey } from "./overview-agenda";
 import { type RsvpEvent, rsvpTotals } from "./rsvps-store";
 import type { TaskRow } from "./tasks-store";
 import type { Tier } from "./tiers";
+import { servicesToBook } from "./vendor-services";
 import type { VendorRow } from "./vendors-store";
 
 /** A count on a rail row: `shown` is what the row draws ("84/120"), `spoken`
@@ -70,16 +72,18 @@ export function checklistCount(
   };
 }
 
-/** Vendors still to book: neither booked nor declined. None at zero. */
+/** Services still to book, as My vendors lists them. None at zero, or before
+ *  the vendors and the budget are read. */
 export function vendorsCount(
-  vendors: readonly Pick<VendorRow, "status">[] | null,
+  vendors: readonly VendorRow[] | null,
+  budget: Pick<BudgetSnapshot, "items"> | null,
 ): RailCount | null {
-  if (!vendors) return null;
-  const open = vendors.filter((v) => v.status !== "booked" && v.status !== "declined").length;
+  if (!vendors || !budget) return null;
+  const open = servicesToBook(vendors, budget);
   if (open === 0) return null;
   return {
     shown: `${open} to book`,
-    spoken: `${open} ${plural(open, "vendor", "vendors")} to book`,
+    spoken: `${open} ${plural(open, "service", "services")} to book`,
   };
 }
 
@@ -88,7 +92,8 @@ export function railCounts(input: {
   tier: Tier;
   replies: readonly RsvpEvent[] | null;
   tasks: readonly Pick<TaskRow, "status" | "dueAt">[] | null;
-  vendors: readonly Pick<VendorRow, "status">[] | null;
+  vendors: readonly VendorRow[] | null;
+  budget: Pick<BudgetSnapshot, "items"> | null;
   now: number;
 }) {
   const open = (module: Module, count: RailCount | null) =>
@@ -96,6 +101,6 @@ export function railCounts(input: {
   return {
     guests: open("guests", guestsCount(input.replies)),
     checklist: open("checklist", checklistCount(input.tasks, input.now)),
-    vendors: open("vendors", vendorsCount(input.vendors)),
+    vendors: open("vendors", vendorsCount(input.vendors, input.budget)),
   } satisfies RailCounts;
 }

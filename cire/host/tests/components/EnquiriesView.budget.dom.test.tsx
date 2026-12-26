@@ -16,6 +16,7 @@ import {
   vendorRow,
   WEDDING,
 } from "../test-support/vendor-budget-server";
+import { openVendor } from "../test-support/vendor-page";
 
 let server: ReturnType<typeof createVendorBudgetServer>;
 vi.mock("@shared/rp-auth/solid", () => ({
@@ -34,7 +35,7 @@ beforeEach(() => {
   server.state.enquiries = [enquiryRow()];
 });
 
-const aud = (minor: number) => formatMinor(minor, "AUD");
+const aud = (minor: number) => formatMinor(minor, "AUD", { wholeUnits: "exact" });
 
 afterEach(() => {
   resetToasts();
@@ -88,9 +89,11 @@ describe("adding an enquiry to the budget", () => {
     server.state.items = [lineRow({ name: "Photographer", category: "photography" })];
     await show();
     render(() => <VendorsView weddingId={WEDDING} currency="AUD" canEdit />);
-    fireEvent.click(await screen.findByRole("button", { name: "Edit Bower & Bloom" }));
+    await screen.findByRole("button", { name: "Bower & Bloom" });
+    openVendor("Bower & Bloom");
+    fireEvent.click(screen.getByRole("button", { name: "Edit Bower & Bloom" }));
     const form = await screen.findByRole("form", { name: "Edit Bower & Bloom" });
-    fireEvent.change(within(form).getByLabelText(/^category/i), {
+    fireEvent.change(within(form).getByLabelText(/^service/i), {
       target: { value: "photography" },
     });
     fireEvent.input(within(form).getByLabelText(/^vendor name/i), { target: { value: "Fern" } });

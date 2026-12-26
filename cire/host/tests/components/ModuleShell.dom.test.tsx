@@ -129,11 +129,13 @@ beforeEach(() => {
   __resetSettingsCache();
   __resetTasksCache();
   __resetVendorsCache();
+  __resetBudgetCache();
   authFetch.mockReset();
   authFetch.mockImplementation(async (input: unknown) => {
     const path = String(input).split("?")[0]!;
     if (path.endsWith("/tasks")) return json({ tasks: [{ ...TASK, dueAt: soon() }] });
     if (path.endsWith("/vendors")) return json({ vendors: [VENDOR] });
+    if (path.endsWith("/budget")) return json(NO_BUDGET);
     if (path.endsWith("/rsvps")) return json({ events: [REPLY_EVENT] });
     if (path.endsWith("/settings")) return json({ wedding: SETTINGS });
     if (path.endsWith("/events")) return json([startsIn(12)]);
@@ -342,8 +344,12 @@ vi.mock("../../src/components/WeddingExport", () => ({
   ),
 }));
 vi.mock("../../src/components/VendorsView", () => ({
-  default: (p: { weddingId: string; currency: string | null }) => (
-    <div data-testid="vendors" data-currency={p.currency ?? "unknown"}>
+  default: (p: { weddingId: string; currency: string | null; browse?: { href: string } }) => (
+    <div
+      data-testid="vendors"
+      data-currency={p.currency ?? "unknown"}
+      data-browse-href={p.browse?.href}
+    >
       {p.weddingId}
     </div>
   ),
@@ -421,6 +427,7 @@ vi.mock("../../src/components/EnquiriesView", () => ({
 }));
 
 import ModuleShell, { PANEL_LOADER_KEYS } from "../../src/components/ModuleShell";
+import { lineRow, NO_BUDGET } from "../test-support/vendor-budget-server";
 
 function renderShell(opts: {
   canManage?: boolean;
@@ -508,14 +515,14 @@ describe("ModuleShell", () => {
       const { setModule } = renderShell({ tier: "crimson" });
       await waitFor(() => expect(named("Guests, 1 of 4 replied")).toBeTruthy());
       await waitFor(() => expect(named("Checklist, 1 task due within 14 days")).toBeTruthy());
-      await waitFor(() => expect(named("Vendors, 1 vendor to book")).toBeTruthy());
+      await waitFor(() => expect(named("Vendors, 1 service to book")).toBeTruthy());
       for (const module of ["events", "invite", "settings", "overview"] as const) setModule(module);
-      expect([readsOf("/rsvps"), readsOf("/tasks"), readsOf("/vendors")]).toEqual([1, 1, 1]);
+      expect(["/rsvps", "/tasks", "/vendors", "/budget"].map(readsOf)).toEqual([1, 1, 1, 1]);
     });
 
     it("follows a ticked task and a booked vendor without reading again", async () => {
       renderShell({ tier: "crimson" });
-      await waitFor(() => expect(named("Vendors, 1 vendor to book")).toBeTruthy());
+      await waitFor(() => expect(named("Vendors, 1 service to book")).toBeTruthy());
       await waitFor(() => expect(named("Checklist, 1 task due within 14 days")).toBeTruthy());
       setCachedTasks("wed_1", [{ ...TASK, dueAt: soon(), status: "done" }]);
       setCachedVendors("wed_1", [{ ...VENDOR, status: "booked" }]);
@@ -540,12 +547,12 @@ describe("ModuleShell", () => {
     it("reads a module's count once when the plan rises to include it, and not again", async () => {
       const { setTier } = renderShell({ tier: "ivory" });
       await waitFor(() => expect(named("Guests, 1 of 4 replied")).toBeTruthy());
-      expect([readsOf("/tasks"), readsOf("/vendors")]).toEqual([0, 0]);
+      expect(["/tasks", "/vendors", "/budget"].map(readsOf)).toEqual([0, 0, 0]);
       setTier("crimson");
-      await waitFor(() => expect(named("Vendors, 1 vendor to book")).toBeTruthy());
+      await waitFor(() => expect(named("Vendors, 1 service to book")).toBeTruthy());
       await waitFor(() => expect(named("Checklist, 1 task due within 14 days")).toBeTruthy());
       setTier("crimson");
-      expect([readsOf("/tasks"), readsOf("/vendors")]).toEqual([1, 1]);
+      expect(["/tasks", "/vendors", "/budget"].map(readsOf)).toEqual([1, 1, 1]);
     });
 
     const answering = (path: string, status: number) => {
@@ -596,7 +603,28 @@ describe("ModuleShell", () => {
     it("reads nothing for a module the plan locks", async () => {
       renderShell({ tier: "ivory" });
       await waitFor(() => expect(named("Guests, 1 of 4 replied")).toBeTruthy());
-      expect([readsOf("/tasks"), readsOf("/vendors")]).toEqual([0, 0]);
+      expect(["/tasks", "/vendors", "/budget"].map(readsOf)).toEqual([0, 0, 0]);
+    });
+
+    it("counts a service set aside in the budget that nobody has been added for", async () => {
+      renderShell({ tier: "crimson" });
+      await waitFor(() => expect(named("Vendors, 1 service to book")).toBeTruthy());
+      setCachedBudget("wed_1", { ...NO_BUDGET, items: [lineRow({ category: "transport" })] });
+      flush();
+      expect(named("Vendors, 2 services to book")).toBeTruthy();
+    });
+
+    it("counts by the vendors alone when the budget cannot be read", async () => {
+      answering("/budget", 500);
+      renderShell({ tier: "crimson" });
+      await waitFor(() => expect(named("Vendors, 1 service to book")).toBeTruthy());
+      expect(auth.redirect).not.toHaveBeenCalled();
+    });
+
+    it("sends a signed-out organiser to sign in from the budget read", async () => {
+      answering("/budget", 401);
+      renderShell({ tier: "crimson" });
+      await waitFor(() => expect(auth.redirect).toHaveBeenCalledTimes(1));
     });
   });
 
@@ -1366,7 +1394,8 @@ describe("ModuleShell", () => {
     it("renders the vendors feature views on Crimson", async () => {
       renderShell({ module: "vendors", sub: "index", tier: "crimson" });
       expect(screen.queryByTestId("overview")).toBeNull();
-      expect(await screen.findByTestId("vendors")).toBeTruthy();
+      const vendors = await screen.findByTestId("vendors");
+      expect(vendors.dataset["browseHref"]).toMatch(/[?#&/]browse$|sub=browse/);
     });
 
     it("renders the browse sub-view on Crimson when active() is 'browse'", async () => {

@@ -35,6 +35,7 @@ import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 import type { Tier } from "../../src/lib/tiers";
 import { rangeTotal } from "../test-support/reveal";
 import { eventPayload, guestList } from "../test-support/rsvp-guests";
+import { NO_BUDGET } from "../test-support/vendor-budget-server";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const EXPANDED = 224;
@@ -46,8 +47,8 @@ const shot = (name: string) =>
 function renderPage(guests = 12, tier: Tier = "gold") {
   const payload = { events: [eventPayload("evt_ceremony", "Ceremony", guestList(guests), 0)] };
   authFetch.mockImplementation(
-    async () =>
-      new Response(JSON.stringify(payload), {
+    async (input: unknown) =>
+      new Response(JSON.stringify(String(input).endsWith("/budget") ? NO_BUDGET : payload), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       }),
@@ -356,7 +357,7 @@ describe("the right of a row: counts and plans", () => {
     const worst = {
       guests: { shown: "4999/5000", spoken: "4999 of 5000 replied" },
       checklist: { shown: "999 due", spoken: "999 tasks due within 14 days" },
-      vendors: { shown: "99 to book", spoken: "99 vendors to book" },
+      vendors: { shown: "99 to book", spoken: "99 services to book" },
     };
     const baseline = (el: Element) => {
       const probe = document.createElement("span");

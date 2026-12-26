@@ -17,6 +17,7 @@ import {
 } from "solid-js";
 
 import { isAuthExpired, redirectToLogin } from "../lib/api";
+import { budgetAccessor, ensureBudget } from "../lib/budget-store";
 import {
   DEFAULT_MODULE,
   defaultSub,
@@ -123,6 +124,8 @@ type PanelModule = { readonly default: Component<never> };
 interface PanelLoaders {
   readonly [key: `${Module}:${string}`]: (() => Promise<PanelModule>) | undefined;
 }
+
+const NO_ITEMS = { items: [] };
 
 const PANEL_LOADERS: PanelLoaders = {
   "events:edit": loadEventsEditor,
@@ -342,6 +345,7 @@ export default function ModuleShell(props: ModuleShellProps) {
       ensureSettings(props.weddingId, authFetch).catch(onReadError);
     },
   );
+  const [budgetFailed, setBudgetFailed] = createSignal(false);
   createEffect(
     () => props.tier,
     (tier) => {
@@ -350,11 +354,16 @@ export default function ModuleShell(props: ModuleShellProps) {
       }
       if (!isModuleLocked("vendors", tier)) {
         ensureVendors(props.weddingId, authFetch).catch(onReadError);
+        ensureBudget(props.weddingId, authFetch).catch((err: unknown) => {
+          setBudgetFailed(true);
+          onReadError(err);
+        });
       }
     },
   );
   const tasks = tasksAccessor(props.weddingId);
   const vendors = vendorsAccessor(props.weddingId);
+  const budget = budgetAccessor(props.weddingId);
   const today = createDayClock();
   const counts = createMemo(() =>
     railCounts({
@@ -362,6 +371,7 @@ export default function ModuleShell(props: ModuleShellProps) {
       replies: replies()?.events ?? null,
       tasks: tasks(),
       vendors: vendors() ?? null,
+      budget: budget() ?? (budgetFailed() ? NO_ITEMS : null),
       now: today(),
     }),
   );
@@ -765,6 +775,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                         currency={settings()?.currency ?? null}
                         canEdit={props.canEdit}
                         canManage={props.canManage}
+                        browse={placeLink({ module: "vendors", sub: "browse" })}
                       />
                     </Show>
                     <Show when={active() === "browse"}>

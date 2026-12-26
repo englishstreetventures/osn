@@ -118,8 +118,8 @@ The browser tier pins both rules: `cire/host/tests/styles/scroll-gutter.browser.
   as a length. A layout that has to find the middle of the window adds half of it
   to half of its own panel, since up to 56rem of panel the page ends where the
   shell does. It has to inherit, so it is set only on the pages that read it:
-  `splitsAtFold` in `shell-layout.tsx` names them (the Overview, the Checklist and Budget), and
-  `ModuleShell` and `PortalOutline` put `data-splits-at-fold` on the row. **A page
+  `splitsAtFold` in `shell-layout.tsx` names them (the Overview, the Checklist,
+  the Budget and Vendors), and `ModuleShell` and `PortalOutline` put `data-splits-at-fold` on the row. **A page
   that takes `bench` or finds the middle of the window goes on that list**; off
   it the value is 0px, and its columns part to the right of the fold, so the left
   one crosses it. On a
@@ -231,15 +231,15 @@ That guard is the one CSS-layer risk here that _is_ mechanically checkable.
 
 ## A list with a side column
 
-`Bench.tsx` lays out a planning page as a list with one column beside it. The Budget and the Checklist use it. The column holds what is open, and what the page rests on while nothing is: Payments due on the Budget, the months to the wedding on the Checklist.
+`Bench.tsx` lays out a planning page as a list with one column beside it. The Budget, the Checklist and My vendors use it. The column holds what is open, and what the page rests on while nothing is: Payments due on the Budget, the months to the wedding on the Checklist, Coming up on My vendors.
 
 | Panel width | Layout |
 |---|---|
-| Under 48rem | One column. What is open stands under its row; what rests stands above the list |
+| Under 48rem | One column. What is open stands under its row; what rests stands above the list, but for Coming up, which is not drawn |
 | 48rem to 56rem | Two. The side column starts just past the middle of the window, so on a phone unfolded like a book the fold falls in the gap |
 | 56rem and up | The list takes up to 52rem and the column the rest, at least 20rem |
 | 80rem and up | The Checklist's later months and done tasks stand in a second column of the list |
-| 92rem and up | The Budget's list splits into two halves inside one box |
+| 92rem and up | The Budget's list splits into two halves inside one box; on My vendors the booked services stand beside those still to book |
 
 - **The script decides, not the stylesheet.** `createPane` in `ViewBar.tsx` reads the panel's width in the reader's own rem and sets `data-pane`; the `bench` utility follows the attribute. A container query beside it would be a second reader of the same line, and the two part company for a reader with larger text.
 - **The middle of the window** is half the panel and half of `--rail-beside` ([[#The page beside the sidebar: `beside-rail`]]). The Overview finds it the same way.
@@ -350,16 +350,16 @@ sits on a descendant.
   edge, in muted text: Guests the replies over the invitations summed across
   events ("84/120", the Overview's RSVP meter, `rsvpTotals` in
   `src/lib/rsvps-store.ts`), shown once anyone is invited; Checklist the open
-  tasks due within 14 days, overdue ones included ("6 due"); Vendors those not
-  booked or declined ("3 to book"). Those two show nothing at zero, and a
-  locked row shows no count. Collapsed, a counted row shows a dot on its icon
+  tasks due within 14 days, overdue ones included ("6 due"); Vendors the services
+  still to book ("3 to book"), as My vendors counts them. Those two show nothing
+  at zero, and a locked row shows no count. Collapsed, a counted row shows a dot on its icon
   and the count as its tooltip's last line. The row's name carries it
   ("Guests, 84 of 120 replied"). `ModuleShell` builds the counts
-  (`src/lib/rail-counts.ts`) from the replies, tasks and vendors caches, and
-  asks each cache for its value as the wedding opens (`ensureReplies`,
-  `ensureTasks`, `ensureVendors`): a cache already holding a fresh value sends
-  nothing, and every reader joins a read already out, so the rail and the
-  Overview share one read of each. The rail never waits for them; a count
+  (`src/lib/rail-counts.ts`) from the replies, tasks, vendors and budget caches,
+  and asks each cache for its value as the wedding opens (`ensureReplies`,
+  `ensureTasks`, `ensureVendors`, `ensureBudget`): a cache already holding a
+  fresh value sends nothing, and every reader joins a read already out, so the
+  rail and the Overview share one read of each. The rail never waits for them; a count
   appears when its value does. It skips the replies when the wedding opens on
   the RSVPs tab, whose own read fills the cache, and asks for them again on a
   move while it holds none. A count follows every write
@@ -627,6 +627,15 @@ sits on a descendant.
   ahead while none is open. From 80rem of panel the later months and the done
   tasks stand in a second column of the list; below that they follow the rest.
   See [[cire-checklist-tasks#The page]].
+- **My vendors** (`VendorsView`) — a list with a side column
+  ([[#A list with a side column]]) for a vendor's details, and for Coming up
+  while none is open. Each service names itself beside its vendors where the list
+  is 32rem or wider (`@container/list`, the `bench-group` utility the Budget's
+  services use) and above them where it is not. Candidates stand side by side, as
+  many to a row as fit at 11rem each. Without a side column an open vendor stays in
+  the service, list and fold they were opened in until they are closed, even once
+  their status belongs elsewhere: moving the element would drop what is typed in
+  it. See [[cire-vendors#In the portal]].
 
 ## Organiser client caches: stale-while-revalidate
 

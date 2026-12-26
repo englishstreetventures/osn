@@ -364,6 +364,13 @@ const followingDueAt = (weddingId: string): SQL => {
   return sql`CASE WHEN ${tasks.dueAt} IS ${anchored} OR ${anchored} >= ${today} THEN ${anchored} END`;
 };
 
+/** The SET that opens a finished task: one whose date follows the wedding is dated by it again. */
+export const reopenedTask = (weddingId: string) => ({
+  status: "open",
+  completedAt: null,
+  dueAt: sql`CASE WHEN ${tasks.dueSource} = 'template' AND ${tasks.status} = 'done' THEN ${followingDueAt(weddingId)} ELSE ${tasks.dueAt} END`,
+});
+
 /**
  * Re-date every open task of `weddingId` whose due date follows the wedding,
  * from its month and events as stored. A new date that has already passed
@@ -494,7 +501,7 @@ export const tasksService = {
             ? sql`CASE WHEN ${tasks.status} = 'done' AND ${tasks.completedAt} IS NOT NULL THEN ${tasks.completedAt} ELSE ${toEpochSeconds(Temporal.Now.instant())} END`
             : null;
         if (patch.status === "open" && patch.dueAt === undefined) {
-          set.dueAt = sql`CASE WHEN ${tasks.dueSource} = 'template' AND ${tasks.status} = 'done' THEN ${followingDueAt(weddingId)} ELSE ${tasks.dueAt} END`;
+          set.dueAt = reopenedTask(weddingId).dueAt;
         }
       }
 

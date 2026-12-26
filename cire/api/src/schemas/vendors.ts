@@ -44,6 +44,34 @@ export const UpdateVendorBody = Schema.Struct({
   quotedMinor: OptMinor,
 });
 
+const Id = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64));
+const Amount = Schema.Union([Minor, Schema.Null]);
+const Stamp = Schema.Number.check(
+  Schema.isInt(),
+  Schema.isGreaterThanOrEqualTo(0),
+  Schema.isLessThanOrEqualTo(8_640_000_000_000_000),
+);
+
+/** Organiser books a vendor, at the quote their page showed. */
+export const BookVendorBody = Schema.Struct({ quotedMinor: Amount });
+
+/** Organiser takes a booking back, by the receipt it answered. */
+export const UnbookVendorBody = Schema.Struct({
+  status: Schema.Literals(VENDOR_STATUSES.filter((status) => status !== "booked")),
+  bookedAt: Stamp,
+  line: Schema.Union([
+    Schema.Struct({
+      id: Id,
+      change: Schema.Literals(["made", "linked", "quoted"]),
+      quotedMinor: Amount,
+      was: Amount,
+      at: Stamp,
+    }),
+    Schema.Null,
+  ]),
+  task: Schema.Union([Schema.Struct({ id: Id, completedAt: Stamp }), Schema.Null]),
+});
+
 export const ReorderVendorsBody = Schema.Struct({
   status: Status,
   orderedIds: Schema.Array(Schema.String.check(Schema.isMinLength(1))).check(

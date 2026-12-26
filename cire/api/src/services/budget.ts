@@ -11,7 +11,7 @@ import {
 } from "@cire/db";
 import { toEpochSeconds } from "@cire/db/instant";
 import { Temporal } from "@shared/temporal";
-import { and, asc, desc, eq, exists, isNull, ne, notExists, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, isNull, ne, notExists, or, type SQL, sql } from "drizzle-orm";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
@@ -71,7 +71,7 @@ export interface BudgetItemDto {
  * events and headcount of a per-head line are read from elsewhere, and a link
  * changes neither.
  */
-type LinkedLineDto = Omit<BudgetItemDto, "eventIds" | "headcount">;
+export type LinkedLineDto = Omit<BudgetItemDto, "eventIds" | "headcount">;
 
 /** One of the wedding's events, as the per-head event picker lists it. */
 interface BudgetEventDto {
@@ -165,7 +165,7 @@ export interface Invitation {
   status: "attending" | "declined" | "maybe" | null;
 }
 
-interface ItemRow {
+export interface ItemRow {
   id: string;
   weddingId: string;
   category: string;
@@ -214,7 +214,7 @@ interface PaymentRow {
   createdAt: Temporal.Instant;
 }
 
-const toLinkedLineDto = (r: ItemRow): LinkedLineDto => ({
+export const toLinkedLineDto = (r: ItemRow): LinkedLineDto => ({
   id: r.id,
   weddingId: r.weddingId,
   category: r.category,
@@ -235,6 +235,9 @@ const toItemDto = (r: ItemRow, perHead: PerHeadFields): BudgetItemDto => ({
   eventIds: perHead.eventIds,
   headcount: perHead.headcount,
 });
+
+/** A line at a fixed price, which no event or headcount goes with. */
+export const toFixedLineDto = (r: ItemRow): BudgetItemDto => toItemDto(r, FIXED_LINE);
 
 const toPaymentDto = (r: PaymentRow): PaymentDto => ({
   id: r.id,
@@ -453,7 +456,8 @@ const vendorInWedding = (db: Db, weddingId: string, vendorId: string) =>
       .where(and(eq(vendors.id, vendorId), eq(vendors.weddingId, weddingId))),
   );
 
-const linesWith = (db: Db, weddingId: string, vendorId: string) =>
+/** The lines linked to a vendor. */
+export const linesWith = (db: Db, weddingId: string, vendorId: string) =>
   db
     .select()
     .from(budgetItems)
@@ -466,6 +470,48 @@ const endOfCategory = (db: Db, weddingId: string, category: ServiceCategory) =>
     .where(and(eq(budgetItems.weddingId, weddingId), eq(budgetItems.category, category)))}`.as(
     "next_sort_order",
   );
+
+/**
+ * An INSERT of a line for a vendor at a fixed quote, after the category's other
+ * lines, that writes nothing unless `where` holds. Unrun, and returning the row.
+ */
+export const newVendorLine = (
+  db: Db,
+  line: {
+    id: string;
+    weddingId: string;
+    vendorId: string;
+    category: ServiceCategory;
+    name: string;
+    quotedMinor: number | null;
+    now: Temporal.Instant;
+  },
+  where: SQL | undefined,
+) =>
+  db
+    .insert(budgetItems)
+    .select(
+      db
+        .select({
+          id: bound(line.id, budgetItems.id),
+          weddingId: bound(line.weddingId, budgetItems.weddingId),
+          category: bound(line.category, budgetItems.category),
+          name: bound(line.name, budgetItems.name),
+          estimateMinor: bound(null, budgetItems.estimateMinor),
+          quotedMinor: bound(line.quotedMinor, budgetItems.quotedMinor),
+          actualMinor: bound(null, budgetItems.actualMinor),
+          unitPriceMinor: bound(null, budgetItems.unitPriceMinor),
+          perHeadEventIds: bound(null, budgetItems.perHeadEventIds),
+          notes: bound(null, budgetItems.notes),
+          sortOrder: endOfCategory(db, line.weddingId, line.category),
+          createdAt: bound(line.now, budgetItems.createdAt),
+          updatedAt: bound(line.now, budgetItems.updatedAt),
+          vendorId: bound(line.vendorId, budgetItems.vendorId),
+        })
+        .from(sql`(select 1)`)
+        .where(where),
+    )
+    .returning();
 
 function nextSortOrder(
   weddingId: string,
@@ -733,35 +779,22 @@ export const budgetService = {
       const first = input.name === undefined;
       const quotedMinor = input.quotedMinor === undefined ? vendor.quotedMinor : input.quotedMinor;
       const now = Temporal.Now.instant();
-      const insert = db
-        .insert(budgetItems)
-        .select(
-          db
-            .select({
-              id: bound(`bit_${crypto.randomUUID()}`, budgetItems.id),
-              weddingId: bound(weddingId, budgetItems.weddingId),
-              category: bound(category, budgetItems.category),
-              name: bound(input.name ?? vendor.name, budgetItems.name),
-              estimateMinor: bound(null, budgetItems.estimateMinor),
-              quotedMinor: bound(first ? quotedMinor : null, budgetItems.quotedMinor),
-              actualMinor: bound(null, budgetItems.actualMinor),
-              unitPriceMinor: bound(null, budgetItems.unitPriceMinor),
-              perHeadEventIds: bound(null, budgetItems.perHeadEventIds),
-              notes: bound(null, budgetItems.notes),
-              sortOrder: endOfCategory(db, weddingId, category),
-              createdAt: bound(now, budgetItems.createdAt),
-              updatedAt: bound(now, budgetItems.updatedAt),
-              vendorId: bound(vendorId, budgetItems.vendorId),
-            })
-            .from(sql`(select 1)`)
-            .where(
-              and(
-                vendorInWedding(db, weddingId, vendorId),
-                first ? notExists(linesWith(db, weddingId, vendorId)) : undefined,
-              ),
-            ),
-        )
-        .returning();
+      const insert = newVendorLine(
+        db,
+        {
+          id: `bit_${crypto.randomUUID()}`,
+          weddingId,
+          vendorId,
+          category,
+          name: input.name ?? vendor.name,
+          quotedMinor: first ? quotedMinor : null,
+          now,
+        },
+        and(
+          vendorInWedding(db, weddingId, vendorId),
+          first ? notExists(linesWith(db, weddingId, vendorId)) : undefined,
+        ),
+      );
       const oldest = linesWith(db, weddingId, vendorId)
         .orderBy(asc(budgetItems.createdAt), asc(budgetItems.id))
         .limit(1);

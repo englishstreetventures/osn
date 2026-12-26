@@ -1,70 +1,39 @@
-import Button from "@cire/ui/button";
-import Eyebrow from "@cire/ui/eyebrow";
+import Button, { buttonClass } from "@cire/ui/button";
+import { cardClass } from "@cire/ui/card";
 import Reveal from "@cire/ui/reveal";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
-import { Chip } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
-import { Field } from "@shared/ui/ui/field";
-import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { Select } from "@shared/ui/ui/select";
-import {
-  createMemo,
-  createSignal,
-  flush,
-  For,
-  onCleanup,
-  onSettled,
-  Show,
-  untrack,
-} from "solid-js";
+import { Portal } from "@solidjs/web";
+import { createEffect, createMemo, createSignal, flush, onSettled, Show, untrack } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
-import { tasksToOffer } from "../lib/booking-tasks";
+import { type BookingPage, bookVendor, isBooking, overtakeBooking } from "../lib/booking";
 import { budgetAccessor, clearVendorLinks, ensureBudget } from "../lib/budget-store";
 import { addVendorLine, budgetWriter, linkLine, patchLine } from "../lib/budget-writes";
+import { createDayClock } from "../lib/day-clock";
 import { createDeleteRefusal, isGone } from "../lib/delete-refusal";
-import { hideVendor, isVendorDeleted, showVendor } from "../lib/deleted-vendors";
+import { hideVendor, showVendor } from "../lib/deleted-vendors";
 import { markDirectoryListingLeft } from "../lib/directory-store";
 import { landVendorOnEnquiry, peekCachedEnquiries } from "../lib/enquiries-store";
-import { FIELD_BAR_CLASS, ROW_FORM_CLASS } from "../lib/form-field";
 import { createLinePanel, type LineAction } from "../lib/line-panel";
+import { followInApp, type InAppLink } from "../lib/link-click";
 import { formatMinor } from "../lib/money";
-import { createQuoteEntry } from "../lib/quote-entry";
+import { createQuoteEntry, type QuoteEntry } from "../lib/quote-entry";
 import { createRowEdit, createRowEdits, editRefusal, type SaveResult } from "../lib/row-edits";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
-import { patchTask } from "../lib/task-patch";
-import {
-  ensureTasks,
-  peekCachedTasks,
-  setCachedTasks,
-  type TaskRow,
-  tasksAccessor,
-} from "../lib/tasks-store";
 import { haptic } from "../lib/touch-feedback";
-import { deleteWithUndo, isReturning, returned } from "../lib/undo-delete";
+import { arrive, deleteWithUndo } from "../lib/undo-delete";
 import { linesByVendor, linkableLines, saidOfAdd } from "../lib/vendor-budget";
 import {
-  INVITE_TIMEOUT_MS,
-  type InvitePanel,
-  inviteKind,
-  type InviteRefusal,
-  inviteRefusal,
-  inviteSent,
-  noAnswer,
-  notSent,
-  type RefusalAnswer,
-  sendLabel,
-} from "../lib/vendor-invite";
-import { holdInvite, inVendorTurn, isInviteOut } from "../lib/vendor-turns";
-import {
-  detailsOf,
-  type VendorChanges,
-  type VendorWords,
-  wordsOf,
-  wordsRefusal,
-} from "../lib/vendor-words";
+  bookedServices,
+  stillToBook,
+  type VendorService,
+  vendorServices,
+} from "../lib/vendor-services";
+import { inVendorTurn } from "../lib/vendor-turns";
+import { type VendorChanges, type VendorStatus, wordsOf } from "../lib/vendor-words";
 import { noteVendorDelete, vendorKey } from "../lib/vendor-writes";
 import {
   ensureVendorsLoaded,
@@ -77,81 +46,158 @@ import {
   vendorsAccessor,
 } from "../lib/vendors-store";
 import { needsSignIn } from "../lib/wedding-read";
-import BookedTasks from "./BookedTasks";
+import AddVendor, { type Added, type NewVendor } from "./AddVendor";
+import { Bench, createPick, PickedHere } from "./Bench";
 import EnquireDialog from "./EnquireDialog";
+import PanelLoading from "./PanelLoading";
 import { VendorBudgetFigures, VendorBudgetPanel } from "./VendorBudget";
+import VendorDetails from "./VendorDetails";
 import VendorEditor, { type VendorEdit } from "./VendorEditor";
-import VendorFields from "./VendorFields";
+import VendorInvite, { createVendorInvites } from "./VendorInvite";
+import VendorsDue from "./VendorsDue";
+import { BookedServices, type ServiceDesk, StillToBook } from "./VendorServices";
 
-const VENDOR_STATUSES = [
-  { key: "researching", label: "Researching" },
-  { key: "contacted", label: "Contacted" },
-  { key: "quoted", label: "Quoted" },
-  { key: "booked", label: "Booked" },
-  { key: "declined", label: "Declined" },
-] as const;
-
-type VendorStatus = (typeof VENDOR_STATUSES)[number]["key"];
-
-const NO_WORDS: VendorWords = {
-  name: "",
-  category: SERVICE_CATEGORIES[0]!.key,
-  contactName: "",
-  email: "",
-  phone: "",
-  notes: "",
-};
+const NEW_VENDOR = "new";
 
 interface VendorsViewProps {
   weddingId: string;
   /** The wedding's currency, which every quote is in. `null` until the settings are read: no quote is shown or taken. */
   currency: string | null;
-  /** Owner/editor may add/edit/delete vendors and list in directory. */
+  /** Owner/editor may add, book, edit and delete vendors and list them in the directory. */
   canEdit?: boolean;
   /** Owner-only operations (reserved; pass through canManage for parity). */
   canManage?: boolean;
+  /** The way to Browse, where vendors are found. */
+  browse?: InAppLink;
 }
 
+function foldOf(vendorId: string, services: readonly VendorService[]): string | null {
+  const folded = ({ booked, choosing, declined }: VendorService) =>
+    booked.length > 0 ? [...choosing, ...declined] : declined;
+  return services.find((service) => folded(service).some(({ id }) => id === vendorId))?.key ?? null;
+}
+
+/**
+ * The wedding's vendors by service: those still to book first, with their
+ * candidates side by side, then those booked. A vendor opens to their details,
+ * beside the lists or in their place in them. Booking one writes their budget
+ * item and their checklist task too (`lib/booking.ts`).
+ */
 export default function VendorsView(props: VendorsViewProps) {
   const { authFetch } = useAuth();
-  const vendors = createMemo(vendorsAccessor(props.weddingId));
+  const weddingId = untrack(() => props.weddingId);
+  const vendors = createMemo(vendorsAccessor(weddingId));
+  const budget = createMemo(budgetAccessor(weddingId));
+  const [budgetUnread, setBudgetUnread] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const refuseDelete = createDeleteRefusal(setError);
+  const today = createDayClock();
+  let list!: HTMLDivElement;
+  let heading!: HTMLHeadingElement;
 
-  const quoteFor = (stored: number | null) =>
-    createQuoteEntry({
-      weddingId: props.weddingId,
-      authFetch,
-      currency: () => props.currency,
-      stored,
-    });
-
-  const [newWords, setNewWords] = createSignal<VendorWords>(NO_WORDS);
-  const newQuote = untrack(() => quoteFor(null));
-  const [newStatus, setNewStatus] = createSignal<VendorStatus>("researching");
-  const [adding, setAdding] = createSignal(false);
-
-  const edits = createRowEdits<VendorEdit>();
-
-  const [enquireVendor, setEnquireVendor] = createSignal<VendorRow | null>(null);
-
-  const [inviting, setInviting] = createSignal<InvitePanel | null>(null);
-  const [inviteAddress, setInviteAddress] = createSignal("");
-  let up = true;
-  onCleanup(() => {
-    up = false;
+  const rows = () => vendors() ?? [];
+  const vendorById = createMemo(() => new Map(rows().map((v) => [v.id, v])));
+  const waiting = createMemo<boolean>(
+    (was = true) => was && (vendors() === null || (budget() === null && !budgetUnread())),
+  );
+  const money = createMemo(() => {
+    const { currency } = props;
+    return currency === null
+      ? null
+      : (minor: number) => formatMinor(minor, currency, { wholeUnits: "exact" });
   });
 
-  const budget = createMemo(budgetAccessor(props.weddingId));
+  const services = createMemo(() => vendorServices(rows(), budget()));
+  const [unfolded, setUnfolded] = createSignal<ReadonlySet<string>>(new Set());
+  const setFold = (service: string, open: boolean) =>
+    setUnfolded((keys) => {
+      const next = new Set(keys);
+      if (open) next.add(service);
+      else next.delete(service);
+      return next;
+    });
+  const pick = createPick({
+    leaving: (id) => {
+      const fold = foldOf(id, untrack(services));
+      if (fold !== null) setFold(fold, true);
+    },
+  });
+  const pinned = createMemo<VendorRow | null>(() => {
+    const id = pick.id();
+    if (id === null || pick.pane()) return null;
+    return untrack(() => vendorById().get(id)) ?? null;
+  });
+  const listed = createMemo(() => {
+    const pin = pinned();
+    const now = pin && vendorById().get(pin.id);
+    if (!now) return services();
+    const { status, category, quotedMinor } = pin;
+    const placed = { ...now, status, category, quotedMinor };
+    return vendorServices(
+      rows().map((v) => (v === now ? placed : v)),
+      budget(),
+    );
+  });
+  const openFold = createMemo(() => {
+    const id = pick.id();
+    return id === null || pick.pane() ? null : foldOf(id, listed());
+  });
+  const isUnfolded = (service: string) => unfolded().has(service) || openFold() === service;
+  const toggleFold = (service: string) => {
+    const open = !isUnfolded(service);
+    if (!open && openFold() === service) pick.drop();
+    setFold(service, open);
+  };
+
+  const heldBy = (at: HTMLElement) =>
+    at.closest<HTMLElement>("[data-vendor]")?.dataset.vendor ??
+    at.dataset.pick ??
+    (pick.details.contains(at) ? untrack(pick.id) : null);
+  createEffect(
+    () => {
+      listed();
+      const at = document.activeElement;
+      return at instanceof HTMLElement && list?.contains(at) ? { at, id: heldBy(at) } : null;
+    },
+    (had) => {
+      if (had === null) return;
+      queueMicrotask(() => {
+        if (document.activeElement !== document.body || !list.isConnected) return;
+        const { at, id } = had;
+        const name = id && list.querySelector<HTMLElement>(`[data-pick="${CSS.escape(id)}"]`);
+        (at.isConnected ? at : name || heading).focus({ preventScroll: true });
+      });
+    },
+  );
+
+  const openGone = createMemo(() => {
+    const id = pick.id();
+    return id !== null && id !== NEW_VENDOR && !vendorById().has(id);
+  });
+  createEffect(openGone, (gone) => {
+    if (gone)
+      queueMicrotask(() => {
+        if (untrack(openGone) && pick.drop()) heading.focus({ preventScroll: true });
+      });
+  });
+  const openVendor = createMemo<VendorRow | undefined>((was) => {
+    const id = pick.id();
+    return id === null || id === NEW_VENDOR ? undefined : (vendorById().get(id) ?? was);
+  });
+
+  const quoteFor = (stored: number | null) =>
+    createQuoteEntry({ weddingId, authFetch, currency: () => props.currency, stored });
+  const edits = createRowEdits<VendorEdit>();
+  const [enquireVendor, setEnquireVendor] = createSignal<VendorRow | null>(null);
+
   const linesOf = createMemo(() => linesByVendor(budget()));
-  const [budgetUnread, setBudgetUnread] = createSignal(false);
-  const writer = untrack(() => budgetWriter(props.weddingId, authFetch));
+  const writer = budgetWriter(weddingId, authFetch);
   const budgetToggle = (vendorId: string) =>
     document.querySelector<HTMLElement>(`[data-budget-key="${CSS.escape(vendorId)}"]`);
   const panel = createLinePanel(budgetToggle);
 
   onSettled(() => {
-    ensureBudget(props.weddingId, authFetch).catch((err) => {
+    ensureBudget(weddingId, authFetch).catch((err) => {
       if (needsSignIn(err)) return redirectToLogin();
       setBudgetUnread(true);
     });
@@ -201,85 +247,38 @@ export default function VendorsView(props: VendorsViewProps) {
     if (document.activeElement === document.body) budgetToggle(v.id)?.focus();
   };
 
-  const tasks = createMemo(tasksAccessor(props.weddingId));
-  const [booked, setBooked] = createSignal<{ vendorId: string; tasks: TaskRow[] } | null>(null);
+  const vendorUrl = (vendorId: string) =>
+    apiUrl(weddingPath(weddingId, `/vendors/${encodeURIComponent(vendorId)}`));
 
-  const offerTasks = async (vendorId: string) => {
-    try {
-      await ensureTasks(props.weddingId, authFetch);
-    } catch (err) {
-      if (needsSignIn(err)) redirectToLogin();
-      return;
-    }
-    const vendor = peekCachedVendors(props.weddingId)?.find((v) => v.id === vendorId);
-    if (vendor?.status !== "booked") return;
-    const matching = tasksToOffer(peekCachedTasks(props.weddingId) ?? [], vendor.category);
-    if (matching.length > 0) setBooked({ vendorId, tasks: matching });
-  };
-
-  const bookedWords = () => {
-    const offer = booked();
-    return offer && !isVendorDeleted(offer.vendorId)
-      ? "Booked. Some checklist tasks may be finished: see under the vendor."
-      : "";
-  };
-
-  const closeBooked = () => {
-    const vendorId = booked()?.vendorId ?? "";
-    setBooked(null);
-    flush();
-    if (document.activeElement !== document.body) return;
-    document
-      .querySelector<HTMLElement>(`[data-status-key="${CSS.escape(vendorId)}"]`)
-      ?.focus({ preventScroll: true });
-  };
-
-  const isTaskDone = (taskId: string): boolean =>
-    tasks()?.find((t) => t.id === taskId)?.status === "done";
-
-  const tickTask = async (task: TaskRow, done: boolean): Promise<boolean> => {
-    const show = (status: TaskRow["status"]) => {
-      const rows = peekCachedTasks(props.weddingId);
-      if (rows)
-        setCachedTasks(
-          props.weddingId,
-          rows.map((t) => (t.id === task.id ? Object.assign({}, t, { status }) : t)),
-        );
-    };
-    show(done ? "done" : "open");
-    haptic("commit");
-    const result = await patchTask(authFetch, props.weddingId, task.id, {
-      status: done ? "done" : "open",
+  const [chosen, setChosen] = createSignal<ReadonlyMap<string, { status: VendorStatus }>>(
+    new Map(),
+  );
+  const choose = (vendorId: string, to: { status: VendorStatus } | null) =>
+    setChosen((all) => {
+      const next = new Map(all);
+      if (to) next.set(vendorId, to);
+      else next.delete(vendorId);
+      return next;
     });
-    if (result.ok) return true;
-    if (result.reason === "signed_out") {
-      redirectToLogin();
-      return true;
-    }
-    haptic("reject");
-    show(done ? "open" : "done");
-    return false;
-  };
-
-  const vendorsUrl = () => apiUrl(weddingPath(props.weddingId, "/vendors"));
-
-  const chosenStatus = new Map<string, { status: VendorStatus }>();
-  const asChosen = (v: VendorRow): VendorRow => ({ ...v, ...chosenStatus.get(v.id) });
+  const chosenFor = (vendorId: string) => untrack(chosen).get(vendorId);
+  const asChosen = (v: VendorRow): VendorRow => ({ ...v, ...chosenFor(v.id) });
+  const statusOf = (v: VendorRow) =>
+    chosen().get(v.id)?.status ?? (isBooking(v.id) ? "booked" : v.status);
 
   const load = async (): Promise<VendorRow[]> =>
-    (await fetchVendors(props.weddingId, authFetch)).map(asChosen);
+    (await fetchVendors(weddingId, authFetch)).map(asChosen);
 
   onSettled(() => {
-    ensureVendorsLoaded(props.weddingId, load).catch((err) => {
+    ensureVendorsLoaded(weddingId, load).catch((err) => {
       if (needsSignIn(err)) return redirectToLogin();
       setError("Couldn't load your vendors. Refresh to try again.");
     });
   });
 
   const reload = async () => {
-    invalidateVendors(props.weddingId);
+    invalidateVendors(weddingId);
     try {
-      await ensureVendorsLoaded(props.weddingId, load);
+      await ensureVendorsLoaded(weddingId, load);
     } catch (err) {
       if (needsSignIn(err)) return redirectToLogin();
       setError("Couldn't refresh your vendors.");
@@ -287,75 +286,76 @@ export default function VendorsView(props: VendorsViewProps) {
   };
 
   const patchVendors = (fn: (vs: VendorRow[]) => VendorRow[]) => {
-    const cur = peekCachedVendors(props.weddingId);
-    if (cur) setCachedVendors(props.weddingId, fn(cur));
+    const cur = peekCachedVendors(weddingId);
+    if (cur) setCachedVendors(weddingId, fn(cur));
   };
 
   const landVendors = (fn: (vs: VendorRow[]) => VendorRow[], readAgain = false) => {
     patchVendors(fn);
-    if (readAgain || isReadingVendors(props.weddingId)) void reload();
+    if (readAgain || isReadingVendors(weddingId)) void reload();
   };
-
-  const grouped = createMemo(() => {
-    const rows = vendors() ?? [];
-    return VENDOR_STATUSES.map((s) => ({
-      status: s,
-      vendors: rows.filter((v) => v.status === s.key).toSorted((a, b) => a.sortOrder - b.sortOrder),
-    })).filter((g) => g.vendors.length > 0);
-  });
+  const landVendor = (vendor: VendorRow, readAgain = false) => {
+    landVendors(
+      (vs) => vs.map((x) => (x.id === vendor.id ? asChosen({ ...x, ...vendor }) : x)),
+      readAgain,
+    );
+    landVendorOnEnquiry(weddingId, vendor);
+  };
 
   const refuse = (message: string) => {
     haptic("reject");
     setError(message);
   };
 
-  const addVendor = async (e: Event) => {
-    e.preventDefault();
-    const typed = newWords();
-    if (!typed.name.trim() || adding()) return;
-    const quoted = newQuote.text();
-    const status = newStatus();
-    setError(null);
-    const unsendable = wordsRefusal(typed);
-    if (unsendable) return refuse(unsendable);
-    setAdding(true);
-    const read = await newQuote.read("add the vendor");
-    setAdding(false);
-    if ("refused" in read) {
-      if (read.refused) refuse(read.refused);
-      return;
-    }
-    const body = { ...detailsOf(typed), status, quotedMinor: read.minor };
-    const unlessRetyped = (now: string, was: string) => (now === was ? "" : now);
-    setNewWords((now) => ({
-      name: unlessRetyped(now.name, typed.name),
-      category: now.category,
-      contactName: unlessRetyped(now.contactName, typed.contactName),
-      email: unlessRetyped(now.email, typed.email),
-      phone: unlessRetyped(now.phone, typed.phone),
-      notes: unlessRetyped(now.notes, typed.notes),
-    }));
-    newQuote.type(unlessRetyped(newQuote.text(), quoted));
-    try {
-      const res = await authFetch(vendorsUrl(), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (res.status === 401) return redirectToLogin();
-      if (!res.ok) throw new Error(`create ${res.status}`);
-      const { vendor } = (await res.json()) as { vendor: VendorRow };
-      landVendors((vs) => [...vs.filter((v) => v.id !== vendor.id), vendor]);
-      haptic("commit");
-      if (vendor.status === "booked") void offerTasks(vendor.id);
-    } catch {
-      haptic("reject");
-      setError("Couldn't add that vendor.");
-      void reload();
-    }
+  const invites = createVendorInvites({
+    weddingId,
+    authFetch,
+    land: landVendors,
+    reread: () => void reload(),
+  });
+
+  const [newService, setNewService] = createSignal<string>(SERVICE_CATEGORIES[0]!.key);
+  const newQuote = createMemo<QuoteEntry | null>(() =>
+    pick.id() === NEW_VENDOR ? quoteFor(null) : null,
+  );
+  const focusNewName = () => pick.details.querySelector<HTMLElement>("[data-new-vendor]")?.focus();
+  const openNew = (click: MouseEvent & { pointerType?: string }) => {
+    pick.toggle(NEW_VENDOR, click);
+    if (click.detail === 0 || click.pointerType === "mouse") focusNewName();
+  };
+  const openNewFor = (service: string) => {
+    setNewService(service);
+    pick.show(NEW_VENDOR);
+    focusNewName();
   };
 
-  const vendorUrl = (vendorId: string) => `${vendorsUrl()}/${encodeURIComponent(vendorId)}`;
+  const addVendor = async (typed: NewVendor): Promise<Added> => {
+    setError(null);
+    try {
+      const res = await authFetch(apiUrl(weddingPath(weddingId, "/vendors")), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...typed,
+          status: typed.quotedMinor === null ? "researching" : "quoted",
+        }),
+      });
+      if (res.status === 401) {
+        redirectToLogin();
+        return { refused: null };
+      }
+      if (!res.ok) throw new Error(`create ${res.status}`);
+      const { vendor } = (await res.json()) as { vendor: VendorRow };
+      arrive(vendorKey(vendor.id));
+      landVendors((vs) => [...vs.filter((v) => v.id !== vendor.id), vendor]);
+      haptic("commit");
+      return { id: vendor.id };
+    } catch {
+      haptic("reject");
+      void reload();
+      return { refused: "Couldn't add that vendor." };
+    }
+  };
 
   const patchVendor = async (
     vendorId: string,
@@ -372,17 +372,12 @@ export default function VendorsView(props: VendorsViewProps) {
         return { refused: null };
       }
       if (!res.ok) return { refused: editRefusal(res.status, "vendor") };
-      const { vendor: updated } = (await res.json()) as { vendor: VendorRow };
-      const before = peekCachedVendors(props.weddingId)?.find((x) => x.id === vendorId);
-      landVendors(
-        (vs) => vs.map((x) => (x.id === updated.id ? asChosen({ ...x, ...updated }) : x)),
-        before !== undefined && before.directoryVendorId !== updated.directoryVendorId,
+      const { vendor } = (await res.json()) as { vendor: VendorRow };
+      const before = peekCachedVendors(weddingId)?.find((x) => x.id === vendorId);
+      landVendor(
+        vendor,
+        before !== undefined && before.directoryVendorId !== vendor.directoryVendorId,
       );
-      landVendorOnEnquiry(props.weddingId, updated);
-      if (patch.category !== undefined && booked()?.vendorId === vendorId) {
-        setBooked(null);
-        void offerTasks(vendorId);
-      }
       return "saved";
     } catch (err) {
       if (!isAuthExpired(err)) return { refused: editRefusal(0, "vendor") };
@@ -391,37 +386,59 @@ export default function VendorsView(props: VendorsViewProps) {
     }
   };
 
-  const queuePatch = (vendorId: string, patch: VendorChanges & { status?: VendorStatus }) =>
-    inVendorTurn(vendorId, () => patchVendor(vendorId, patch));
+  const queuePatch = (vendorId: string, patch: VendorChanges & { status?: VendorStatus }) => {
+    overtakeBooking(vendorId);
+    return inVendorTurn(vendorId, () => patchVendor(vendorId, patch));
+  };
+
+  const bookingPage: BookingPage = {
+    weddingId,
+    authFetch,
+    currency: () => props.currency,
+    landVendor,
+    rereadVendors: reload,
+  };
+  const book = (v: VendorRow, click?: MouseEvent) => {
+    choose(v.id, null);
+    void bookVendor(bookingPage, v, click);
+  };
 
   const patchStatus = async (v: VendorRow, status: VendorStatus) => {
-    patchVendors((vs) => vs.map((x) => (x.id === v.id ? { ...x, status } : x)));
-    if (booked()?.vendorId === v.id) setBooked(null);
-    haptic("commit");
+    if (status === "booked") return book(v);
     const mine = { status };
-    chosenStatus.set(v.id, mine);
+    choose(v.id, mine);
+    patchVendors((vs) => vs.map((x) => (x.id === v.id ? { ...x, status } : x)));
+    haptic("commit");
     const result = await queuePatch(v.id, { status });
-    if (chosenStatus.get(v.id) !== mine) return;
-    chosenStatus.delete(v.id);
-    if (result === "saved" && status === "booked") void offerTasks(v.id);
+    if (chosenFor(v.id) !== mine) return;
+    choose(v.id, null);
     if (result === "saved" || result.refused === null) return;
     refuse("Couldn't update that vendor.");
     void reload();
   };
 
+  const openEdit = (v: VendorRow) =>
+    edits.open(v.id, { ...createRowEdit(v, wordsOf(v)), quote: quoteFor(v.quotedMinor) });
   const toggleEdit = (v: VendorRow) => {
     const open = edits.of(v.id);
-    if (!open)
-      return edits.open(v.id, {
-        ...createRowEdit(v, wordsOf(v)),
-        quote: quoteFor(v.quotedMinor),
-      });
-    if (!open.saving()) edits.close(v.id);
+    if (!open) openEdit(v);
+    else if (!open.saving()) edits.close(v.id);
   };
+  const addQuote = (v: VendorRow) => {
+    if (untrack(pick.id) !== v.id) pick.show(v.id);
+    if (!edits.of(v.id)) openEdit(v);
+    flush();
+    pick.details.querySelector<HTMLElement>("[data-vendor-quote]")?.focus();
+  };
+
+  createEffect(pick.id, (_, left) => {
+    if (left === undefined || left === null) return;
+    panel.drop(left);
+    invites.drop(left);
+  });
 
   const deleteVendor = (v: VendorRow, click: MouseEvent) => {
     const url = vendorUrl(v.id);
-    const { weddingId } = props;
     const enquired = peekCachedEnquiries(weddingId)?.some((enquiry) => enquiry.vendorId === v.id);
     const held = linesOf()(v.id).length;
     const stays =
@@ -436,8 +453,9 @@ export default function VendorsView(props: VendorsViewProps) {
         undoName: `Undo deleting “${v.name}”`,
         restored: `Restored “${v.name}”`,
         hide: () => {
+          overtakeBooking(v.id);
           panel.drop(v.id);
-          setInviting((open) => (open?.vendorId === v.id ? null : open));
+          invites.drop(v.id);
           hideVendor(v.id);
         },
         restore: () => {
@@ -468,459 +486,268 @@ export default function VendorsView(props: VendorsViewProps) {
     );
   };
 
-  const inviteOf = (vendorId: string) => {
-    const open = inviting();
-    return open?.vendorId === vendorId ? open : null;
-  };
-
-  const kindOf = (v: VendorRow) => inviteKind(inviteOf(v.id)?.opened ?? "list", v.inviteEmail);
-
-  const openInvite = (v: VendorRow) => {
-    const listed = v.directoryVendorId !== null;
-    setInviteAddress((listed ? v.inviteEmail : v.email) ?? "");
-    setInviting({
-      vendorId: v.id,
-      opened: listed ? "again" : "list",
-      refusal: null,
-      sent: null,
-    });
-  };
-
-  const closeInvite = () => {
-    const vendorId = inviting()?.vendorId ?? "";
-    setInviting(null);
-    flush();
-    const opener =
-      document.querySelector<HTMLElement>(`[data-invite-key="${CSS.escape(vendorId)}"]`) ??
-      document.querySelector<HTMLElement>(`[data-edit-key="${CSS.escape(vendorKey(vendorId))}"]`);
-    opener?.focus({ preventScroll: true });
-  };
-
-  const sendInvite = async (e: Event, v: VendorRow) => {
-    e.preventDefault();
-    if (!inviteOf(v.id) || isInviteOut(v.id)) return;
-    const { weddingId } = props;
-    const kind = kindOf(v);
-    const email = inviteAddress().trim();
-    const row = () => peekCachedVendors(weddingId)?.find((x) => x.id === v.id) ?? v;
-    const isOpen = () => up && inviteOf(v.id) !== null;
-    const tell = (change: Partial<InvitePanel>) =>
-      setInviting((open) => (open?.vendorId === v.id ? { ...open, ...change } : open));
-    const refuseInvite = (refusal: InviteRefusal) => {
-      haptic("reject");
-      if (isOpen()) tell({ refusal });
-      else toast.error(`${row().name}: ${refusal.words}`);
-    };
-    const send = async () => {
-      const { name, category } = row();
-      const res = await authFetch(
-        `${vendorUrl(v.id)}/${kind === "list" ? "list-in-directory" : "invite"}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(
-            kind === "list" ? { name, email, categories: [category] } : { email },
-          ),
-          signal: AbortSignal.timeout(INVITE_TIMEOUT_MS),
-        },
-      );
-      if (res.status === 401) return redirectToLogin();
-      if (!res.ok) {
-        const answer = (await res.json().catch(() => ({}))) as RefusalAnswer;
-        if (answer.addressChanged)
-          landVendors((vs) => vs.map((x) => (x.id === v.id ? { ...x, inviteEmail: email } : x)));
-        refuseInvite(inviteRefusal(kind, res.status, answer));
-        if (res.status === 409) void reload();
-        return;
+  const details = (v: () => VendorRow) => (
+    <VendorDetails
+      vendor={v()}
+      status={statusOf(v())}
+      money={money()}
+      canEdit={props.canEdit}
+      onStatus={(status) => void patchStatus(v(), status)}
+      figures={
+        <Show when={props.currency !== null && budget()}>
+          {(snapshot) => (
+            <VendorBudgetFigures
+              quotedMinor={v().quotedMinor}
+              lines={linesOf()(v().id)}
+              snapshot={snapshot()}
+              currency={props.currency!}
+              busy={panel.busy()}
+              onUse={
+                props.canEdit
+                  ? (line, quotedMinor) => void takeQuote(v(), line.id, quotedMinor)
+                  : undefined
+              }
+            />
+          )}
+        </Show>
       }
-      const { invited, ...listed } = (await res.json()) as {
-        directoryVendorId?: string;
-        invited: boolean;
-      };
-      landVendors((vs) =>
-        vs.map((x) => (x.id === v.id ? { ...x, ...listed, inviteEmail: email } : x)),
-      );
-      if (!invited) return refuseInvite(notSent(kind, email));
-      haptic("commit");
-      if (!isOpen()) return;
-      tell({ sent: inviteSent(kind, name, email) });
-      flush();
-      if (document.activeElement === document.body)
-        document.querySelector<HTMLElement>("[data-invite-done]")?.focus({ preventScroll: true });
-    };
+      edit={{
+        open: edits.of(v().id) !== undefined,
+        saving: edits.of(v().id)?.saving() ?? false,
+        onToggle: () => toggleEdit(v()),
+      }}
+      budget={
+        budget()?.vendorLinks
+          ? {
+              open: panel.isOpen(v().id),
+              onToggle: () => (panel.isOpen(v().id) ? panel.close() : panel.show(v().id)),
+            }
+          : undefined
+      }
+      invite={
+        !v().directoryVendorId || v().inviteEmail
+          ? {
+              open: invites.of(v().id) !== null,
+              onToggle: () => (invites.of(v().id) ? invites.close() : invites.open(v())),
+            }
+          : undefined
+      }
+      onEnquire={v().directoryVendorId ? () => setEnquireVendor(v()) : undefined}
+      onDelete={(click) => deleteVendor(v(), click)}
+    >
+      <Reveal when={panel.isOpen(v().id) && budget()?.vendorLinks === true}>
+        <div class="pt-4" data-vendor-budget>
+          <VendorBudgetPanel
+            vendorName={v().name}
+            lines={linesOf()(v().id)}
+            linkable={linkableLines(budget(), v().category)}
+            busy={panel.busy()}
+            out={panel.out(v().id)}
+            refusal={panel.refusal()}
+            onAdd={() => void addLine(v(), "add")}
+            onNew={(name) => void addLine(v(), "choose", name)}
+            onLink={(line) => void linkTo(v(), line.id)}
+            onUnlink={(line) => void unlink(v(), line.id)}
+            onCancel={panel.close}
+          />
+        </div>
+      </Reveal>
+      <Reveal when={edits.of(v().id) !== undefined}>
+        <Show when={edits.of(v().id)} keyed>
+          {(edit) => (
+            <div class="pt-4">
+              <VendorEditor
+                edit={edit}
+                editKey={vendorKey(v().id)}
+                currency={props.currency}
+                onSave={(changes) => queuePatch(edit.opened.id, changes)}
+                onClose={() => edits.close(edit.opened.id, edit)}
+              />
+            </div>
+          )}
+        </Show>
+      </Reveal>
+      <Reveal when={invites.of(v().id) !== null}>
+        <div class="pt-4">
+          <VendorInvite vendor={v()} invites={invites} />
+        </div>
+      </Reveal>
+    </VendorDetails>
+  );
 
-    tell({ refusal: null });
-    const release = holdInvite(v.id);
-    try {
-      await inVendorTurn(v.id, send);
-    } catch (err) {
-      if (isAuthExpired(err)) redirectToLogin();
-      else if (err instanceof DOMException && err.name === "TimeoutError") {
-        refuseInvite(noAnswer(kind));
-        void reload();
-      } else refuseInvite(inviteRefusal(kind, 0));
-    } finally {
-      release();
-    }
+  const desk: ServiceDesk = {
+    pick,
+    now: (v) => vendorById().get(v.id) ?? v,
+    get budget() {
+      return budget();
+    },
+    linesOf: (vendorId) => linesOf()(vendorId),
+    get money() {
+      return money();
+    },
+    get nowMs() {
+      return today();
+    },
+    get canEdit() {
+      return props.canEdit;
+    },
+    isUnfolded,
+    onFold: toggleFold,
+    onBook: book,
+    onQuote: addQuote,
   };
+  const toBook = createMemo(() => stillToBook(listed()));
+  const booked = createMemo(() => bookedServices(listed()));
 
   return (
-    <div class="flex flex-col gap-6">
+    <div class="flex flex-col gap-6 @3xl/panel:gap-8">
       <Show when={error()}>
         <Notice tone="danger" alert>
           {error()}
         </Notice>
       </Show>
-
       <Show when={budgetUnread() && budget() === null}>
         <Notice tone="warn" size="sm">
           Couldn't load your budget, so what it holds for each vendor isn't shown. Refresh to try
           again.
         </Notice>
       </Show>
-      <output class="sr-only">{bookedWords()}</output>
 
-      <Show when={props.canEdit}>
-        <form onSubmit={addVendor} class={`${FIELD_BAR_CLASS} items-start`}>
-          <VendorFields
-            words={newWords()}
-            onType={(change) => setNewWords((now) => ({ ...now, ...change }))}
-            quote={newQuote}
-            currency={props.currency}
-            afterCategory={
-              <Field label="Status" class="grow @lg/panel:grow-0">
-                {(field) => (
-                  <Select
-                    size="form"
-                    {...field}
-                    value={newStatus()}
-                    onChange={(e) => setNewStatus(e.currentTarget.value as VendorStatus)}
-                  >
-                    <For each={VENDOR_STATUSES}>
-                      {(s) => <option value={s.key}>{s.label}</option>}
-                    </For>
-                  </Select>
-                )}
-              </Field>
-            }
-          />
-          <Button
-            type="submit"
-            variant="primary"
-            size="form"
-            class="self-end"
-            aria-disabled={adding() ? "true" : undefined}
-          >
-            {adding() ? "Adding…" : "Add vendor"}
-          </Button>
-        </form>
-      </Show>
-
-      <Show when={vendors()?.length === 0}>
-        <EmptyState
-          title="No vendors yet"
-          description={
-            props.canEdit
-              ? "Add one above, or find one in Browse."
-              : "The wedding's owners and editors add its vendors here."
-          }
-        />
-      </Show>
-
-      <Show when={(vendors() ?? []).length > 0}>
-        <For each={grouped()} keyed={(group) => group.status.key}>
-          {(group) => (
-            <section class="flex flex-col gap-2">
-              <Eyebrow as="h3" tone="muted">
-                {group().status.label}
-              </Eyebrow>
-              <ul class="flex flex-col gap-1">
-                <For each={group().vendors} keyed={(vendor) => vendor.id}>
-                  {(v) => (
-                    <li
-                      class={[
-                        "border-border bg-surface/10 rounded-sm border px-3 py-2",
-                        { "row-return": isReturning(vendorKey(v().id)) },
-                      ]}
-                      onAnimationEnd={(e) => {
-                        if (e.target === e.currentTarget) returned(vendorKey(v().id));
-                      }}
-                    >
-                      <div class="flex flex-wrap items-center gap-3">
-                        <span class="text-text text-ui-base min-w-40 flex-1 font-medium wrap-anywhere max-[20rem]:min-w-[min(100%,10rem)]">
-                          {v().name}
-                        </span>
-                        <Chip treatment="tag">{categoryLabel(v().category)}</Chip>
-                        <Show when={v().contactName ?? v().email ?? v().phone}>
-                          <span class="text-text-muted text-ui-sm wrap-anywhere">
-                            {v().contactName}
-                            {v().contactName && (v().email || v().phone) ? " · " : ""}
-                            {v().email}
-                            {v().email && v().phone ? " · " : ""}
-                            {v().phone}
-                          </span>
-                        </Show>
-                        <Show when={v().quotedMinor != null && props.currency !== null}>
-                          <span class="text-text text-ui-sm">
-                            {formatMinor(v().quotedMinor!, props.currency!)}
-                          </span>
-                        </Show>
-
-                        <Show when={props.canEdit}>
-                          <div class="flex flex-wrap items-center gap-2">
-                            <Select
-                              size="form-compact"
-                              class="w-auto"
-                              aria-label={`Status for ${v().name}`}
-                              data-status-key={v().id}
-                              value={v().status}
-                              disabled={edits.of(v().id)?.saving()}
-                              onChange={(e) =>
-                                patchStatus(v(), e.currentTarget.value as VendorStatus)
-                              }
-                            >
-                              <For each={VENDOR_STATUSES}>
-                                {(s) => <option value={s.key}>{s.label}</option>}
-                              </For>
-                            </Select>
-                            <Button
-                              variant="link"
-                              type="button"
-                              aria-label={`Edit ${v().name}`}
-                              aria-expanded={edits.of(v().id) ? "true" : "false"}
-                              aria-disabled={edits.of(v().id)?.saving() ? "true" : undefined}
-                              data-edit-key={vendorKey(v().id)}
-                              onClick={() => toggleEdit(v())}
-                            >
-                              Edit
-                            </Button>
-                            <Show when={budget()?.vendorLinks}>
-                              <Button
-                                variant="link"
-                                type="button"
-                                aria-label={`Budget for ${v().name}`}
-                                aria-expanded={panel.isOpen(v().id) ? "true" : "false"}
-                                data-budget-key={v().id}
-                                onClick={() =>
-                                  panel.isOpen(v().id) ? panel.close() : panel.show(v().id)
-                                }
-                              >
-                                Budget
-                              </Button>
-                            </Show>
-                            <Show when={!v().directoryVendorId || v().inviteEmail}>
-                              <Button
-                                variant="link"
-                                type="button"
-                                aria-label={
-                                  v().directoryVendorId
-                                    ? `Send invite again to ${v().name}`
-                                    : `List in directory: ${v().name}`
-                                }
-                                aria-expanded={inviteOf(v().id) ? "true" : "false"}
-                                data-invite-key={v().id}
-                                onClick={() => (inviteOf(v().id) ? closeInvite() : openInvite(v()))}
-                              >
-                                {v().directoryVendorId ? "Send invite again" : "List in directory"}
-                              </Button>
-                            </Show>
-                            <Show when={v().directoryVendorId}>
-                              <Button
-                                variant="link"
-                                type="button"
-                                aria-label={`Enquire with ${v().name}`}
-                                onClick={() => setEnquireVendor(v())}
-                              >
-                                Enquire
-                              </Button>
-                            </Show>
-                            <Button
-                              variant="bareDanger"
-                              type="button"
-                              aria-label={`Delete ${v().name}`}
-                              data-undo-key={vendorKey(v().id)}
-                              onClick={(e) => deleteVendor(v(), e)}
-                            >
-                              ✕
-                            </Button>
-                          </div>
-                        </Show>
-                      </div>
-
-                      <Show when={v().notes}>
-                        <p class="text-text-muted text-ui-sm mt-2 max-w-prose wrap-anywhere whitespace-pre-line">
-                          {v().notes}
-                        </p>
-                      </Show>
-
-                      <Show when={props.currency !== null && budget()}>
-                        {(snapshot) => (
-                          <VendorBudgetFigures
-                            quotedMinor={v().quotedMinor}
-                            lines={linesOf()(v().id)}
-                            snapshot={snapshot()}
-                            currency={props.currency!}
-                            busy={panel.busy()}
-                            onUse={
-                              props.canEdit
-                                ? (line, quotedMinor) => void takeQuote(v(), line.id, quotedMinor)
-                                : undefined
-                            }
-                          />
-                        )}
-                      </Show>
-
-                      <div class="flex flex-col">
-                        <Show when={props.canEdit}>
-                          <Reveal when={booked()?.vendorId === v().id}>
-                            <div class="pt-2">
-                              <BookedTasks
-                                tasks={booked()?.tasks ?? []}
-                                isDone={isTaskDone}
-                                onTick={tickTask}
-                                onClose={closeBooked}
-                              />
-                            </div>
-                          </Reveal>
-                          <Reveal when={panel.isOpen(v().id) && budget()?.vendorLinks === true}>
-                            <div class="pt-2" data-vendor-budget>
-                              <VendorBudgetPanel
-                                vendorName={v().name}
-                                lines={linesOf()(v().id)}
-                                linkable={linkableLines(budget(), v().category)}
-                                busy={panel.busy()}
-                                out={panel.out(v().id)}
-                                refusal={panel.refusal()}
-                                onAdd={() => void addLine(v(), "add")}
-                                onNew={(name) => void addLine(v(), "choose", name)}
-                                onLink={(line) => void linkTo(v(), line.id)}
-                                onUnlink={(line) => void unlink(v(), line.id)}
-                                onCancel={panel.close}
-                              />
-                            </div>
-                          </Reveal>
-                          <Reveal when={edits.of(v().id) !== undefined}>
-                            <Show when={edits.of(v().id)} keyed>
-                              {(edit) => (
-                                <div class="pt-2">
-                                  <VendorEditor
-                                    edit={edit}
-                                    editKey={vendorKey(v().id)}
-                                    currency={props.currency}
-                                    onSave={(changes) => queuePatch(edit.opened.id, changes)}
-                                    onClose={() => edits.close(edit.opened.id, edit)}
-                                  />
-                                </div>
-                              )}
-                            </Show>
-                          </Reveal>
-                        </Show>
-
-                        <Reveal when={inviteOf(v().id) !== null}>
-                          <div class="pt-2">
-                            <div class={`${ROW_FORM_CLASS} flex-col`}>
-                              <output
-                                class={
-                                  inviteOf(v().id)?.sent
-                                    ? "text-text text-ui-sm block wrap-anywhere"
-                                    : "sr-only"
-                                }
-                              >
-                                {inviteOf(v().id)?.sent}
-                              </output>
-                              <Show
-                                when={inviteOf(v().id)?.sent}
-                                fallback={
-                                  <form
-                                    aria-label={`Invite ${v().name}`}
-                                    onSubmit={(e) => sendInvite(e, v())}
-                                    class="flex w-full flex-wrap items-end gap-3"
-                                  >
-                                    <Show when={inviteOf(v().id)?.refusal}>
-                                      {(refusal) => (
-                                        <Notice
-                                          tone={refusal().tone}
-                                          size="sm"
-                                          alert
-                                          class="w-full wrap-anywhere"
-                                        >
-                                          {refusal().words}
-                                        </Notice>
-                                      )}
-                                    </Show>
-                                    <Field label="Vendor email (for claim invite)" class="w-56">
-                                      {(field) => (
-                                        <Input
-                                          {...field}
-                                          size="form-compact"
-                                          type="email"
-                                          required
-                                          aria-describedby={
-                                            [
-                                              field["aria-describedby"],
-                                              kindOf(v()) === "again" && `invite-note-${v().id}`,
-                                            ]
-                                              .filter(Boolean)
-                                              .join(" ") || undefined
-                                          }
-                                          value={inviteAddress()}
-                                          onInput={(e) => setInviteAddress(e.currentTarget.value)}
-                                          placeholder="vendor@example.com"
-                                        />
-                                      )}
-                                    </Field>
-                                    <div class="flex items-end gap-2 max-[20rem]:flex-wrap">
-                                      <Button
-                                        type="submit"
-                                        variant="primary"
-                                        size="form"
-                                        aria-disabled={isInviteOut(v().id) ? "true" : undefined}
-                                      >
-                                        {sendLabel(kindOf(v()), isInviteOut(v().id))}
-                                      </Button>
-                                      <Button variant="quiet" size="form" onClick={closeInvite}>
-                                        Cancel
-                                      </Button>
-                                    </div>
-                                    <Show when={kindOf(v()) === "again"}>
-                                      <p
-                                        id={`invite-note-${v().id}`}
-                                        class="text-text-muted text-ui-sm w-full"
-                                      >
-                                        If you change the address, the link sent to the old one
-                                        stops working.
-                                      </p>
-                                    </Show>
-                                  </form>
-                                }
-                              >
-                                <Button
-                                  variant="quiet"
-                                  size="sm"
-                                  data-invite-done
-                                  onClick={closeInvite}
-                                >
-                                  Done
-                                </Button>
-                              </Show>
-                            </div>
-                          </div>
-                        </Reveal>
-                      </div>
-                    </li>
-                  )}
-                </For>
-              </ul>
-            </section>
+      <Show when={!waiting()} fallback={error() === null ? <PanelLoading /> : undefined}>
+        <Show when={pick.pane()}>
+          <Portal mount={pick.resting}>
+            <VendorsDue
+              vendors={rows()}
+              budget={budget()}
+              money={money()}
+              nowMs={today()}
+              canEdit={props.canEdit}
+              onQuote={addQuote}
+            />
+          </Portal>
+        </Show>
+        <Show when={pick.id()} keyed>
+          {(id) => (
+            <Portal mount={pick.details}>
+              <Show
+                when={id !== NEW_VENDOR}
+                fallback={
+                  <Show when={newQuote()} keyed>
+                    {(quote) => (
+                      <AddVendor
+                        service={newService()}
+                        onService={setNewService}
+                        quote={quote}
+                        currency={props.currency}
+                        onAdd={addVendor}
+                        onDone={(vendorId) => {
+                          if (untrack(pick.id) === NEW_VENDOR) pick.show(vendorId);
+                        }}
+                      />
+                    )}
+                  </Show>
+                }
+              >
+                <Show when={openVendor()}>{(vendor) => details(vendor)}</Show>
+              </Show>
+            </Portal>
           )}
-        </For>
+        </Show>
+
+        <Bench
+          pick={pick}
+          label="What is coming up, and vendor details"
+          title={pick.id() === NEW_VENDOR ? "Add a vendor" : openVendor()?.name}
+          sub={openVendor() ? categoryLabel(openVendor()!.category) : undefined}
+        >
+          <div ref={(el) => (list = el)} class="flex flex-col gap-6 @3xl/panel:gap-8">
+            <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+              <h3
+                ref={(el) => (heading = el)}
+                tabindex="-1"
+                class="text-text text-ui-md rounded-ui-sm font-medium"
+              >
+                <Show when={services().length > 0} fallback="Services">
+                  {bookedServices(services()).length} of {services().length} services booked
+                </Show>
+              </h3>
+              <Show when={props.canEdit}>
+                <div class="flex flex-wrap items-center gap-2">
+                  <Show when={props.browse}>
+                    {(browse) => (
+                      <a
+                        href={browse().href}
+                        class={buttonClass({ variant: "outline", size: "form" })}
+                        onClick={(e) => followInApp(browse())(e)}
+                      >
+                        Find vendors
+                      </a>
+                    )}
+                  </Show>
+                  <Button
+                    variant="primary"
+                    size="form"
+                    type="button"
+                    data-pick={NEW_VENDOR}
+                    aria-expanded={pick.id() === NEW_VENDOR ? "true" : "false"}
+                    onClick={openNew}
+                  >
+                    Add vendor
+                  </Button>
+                </div>
+              </Show>
+            </div>
+            <Show when={!pick.pane() && pick.id() === NEW_VENDOR}>
+              <div class={cardClass({ padding: "md" })}>
+                <PickedHere pick={pick} />
+              </div>
+            </Show>
+
+            <Show
+              when={services().length > 0}
+              fallback={
+                <EmptyState
+                  title="No vendors yet"
+                  description={
+                    props.canEdit
+                      ? "Add one above, or find one in Browse."
+                      : "The wedding's owners and editors add its vendors here."
+                  }
+                />
+              }
+            >
+              <div
+                class={[
+                  "grid items-start gap-6 @3xl/panel:gap-8",
+                  {
+                    "@min-[92rem]/panel:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]":
+                      toBook().length > 0 && booked().length > 0,
+                  },
+                ]}
+              >
+                <Show when={toBook().length > 0}>
+                  <StillToBook
+                    services={toBook()}
+                    serviceNow={(key) => services().find((service) => service.key === key)}
+                    desk={desk}
+                    browse={props.browse}
+                    onAdd={openNewFor}
+                  />
+                </Show>
+                <Show when={booked().length > 0}>
+                  <BookedServices services={booked()} desk={desk} />
+                </Show>
+              </div>
+            </Show>
+          </div>
+        </Bench>
       </Show>
 
       <Show when={enquireVendor()}>
         {(v) => (
           <EnquireDialog
             open={true}
-            weddingId={props.weddingId}
+            weddingId={weddingId}
             directoryVendorId={v().directoryVendorId!}
             category={v().category}
             vendorName={v().name}

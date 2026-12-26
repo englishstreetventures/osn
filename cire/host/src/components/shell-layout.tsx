@@ -8,7 +8,7 @@ export const PAGE_MAIN =
 /** The second column of `beside-rail`. */
 export const SHELL_PANEL = "@container/panel relative col-start-2 min-w-0 flex-1";
 
-const SPLIT_AT_FOLD: ReadonlySet<Module> = new Set(["overview", "checklist", "budget"]);
+const SPLIT_AT_FOLD: ReadonlySet<Module> = new Set(["overview", "checklist", "budget", "vendors"]);
 
 /**
  * Does this module's page put its columns either side of the window's middle?
