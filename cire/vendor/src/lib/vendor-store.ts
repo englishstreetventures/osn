@@ -149,8 +149,8 @@ export class OrgHasListingError extends Error {
 
 /**
  * A claim went out and no answer to it could be read: the connection dropped,
- * or a yes was cut short. The API stores a claim before it answers, so the
- * organisation may own the listing already.
+ * or a yes was cut short. The API stores a claim before it answers, so this one
+ * may be waiting for an operator already.
  */
 export class ClaimAnswerLostError extends Error {
   constructor() {

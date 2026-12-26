@@ -321,12 +321,12 @@ describe.each(LOOKS)("a vendor's member, $viewport.name $theme", (look) => {
       links: [],
     },
     {
-      who: "whose claim loses its answer is sent to Listings, and the invite stays",
+      who: "whose claim loses its answer is pointed to Listings, and the invite stays",
       refusal: () => {
         throw new TypeError("Failed to fetch");
       },
       said: /We couldn't tell whether your claim went through\. Check your listings before you try again\.$/,
-      state: "claim-unsure",
+      state: "claim-answer-lost",
       links: [["Check your listings", "/"]],
     },
   ])("$who", async ({ refusal, said, state, links }) => {

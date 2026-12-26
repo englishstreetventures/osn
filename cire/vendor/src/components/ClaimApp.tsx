@@ -37,7 +37,7 @@ type Invite =
 
 type Refusal =
   | { why: "has_listing" | "needs_admin"; org: OrgSummary }
-  | { why: "unanswered" }
+  | { why: "answer_lost" }
   | { why: "failed"; words: string };
 
 function Refused(props: { refusal: Refusal }) {
@@ -50,7 +50,7 @@ function Refused(props: { refusal: Refusal }) {
 
 function refusalWords(refusal: Refusal) {
   if (refusal.why === "failed") return refusal.words;
-  if (refusal.why === "unanswered") {
+  if (refusal.why === "answer_lost") {
     return (
       <>
         We couldn't tell whether your claim went through.{" "}
@@ -136,7 +136,7 @@ function ClaimContent() {
   const refusalOf = (err: unknown, org: OrgSummary): Refusal => {
     if (err instanceof OrgHasListingError) return { why: "has_listing", org };
     if (needsAdmin(err)) return { why: "needs_admin", org };
-    if (err instanceof ClaimAnswerLostError) return { why: "unanswered" };
+    if (err instanceof ClaimAnswerLostError) return { why: "answer_lost" };
     const notAMember = err instanceof Error && err.message === "not_org_member";
     return { why: "failed", words: notAMember ? friendlyError(err) : CLAIM_FAILED };
   };
