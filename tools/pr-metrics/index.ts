@@ -140,6 +140,7 @@ export interface SessionRecord {
   type?: string;
   sessionId?: string;
   gitBranch?: string;
+  cwd?: string;
   /** Stable per API call. The dedupe key: one conversation is sometimes
    * written into two session files, and both copies carry this. */
   requestId?: string;
@@ -1910,22 +1911,33 @@ export function encodeProjectDir(path: string): string {
 
 /** Every worktree of this repository, plus the common git dir that a
  * bare-repo-root session records. Used to decide which project directories
- * under `~/.claude/projects` belong to this checkout. */
-export function repoProjectPaths(): string[] {
+ * under `~/.claude/projects` belong to this checkout.
+ *
+ * A bare `<name>.git` also owns the folder `<name>/` beside it, which holds
+ * worktrees too. It is returned with its trailing slash, in place of the
+ * worktrees in it, so one that has since been removed still counts. */
+export function repoProjectPaths(cwd: string = process.cwd()): string[] {
   const paths = new Set<string>();
 
-  const worktrees = Bun.spawnSync(["git", "worktree", "list", "--porcelain"], { stdout: "pipe" });
+  const worktrees = Bun.spawnSync(["git", "worktree", "list", "--porcelain"], {
+    cwd,
+    stdout: "pipe",
+  });
   for (const line of worktrees.stdout.toString().split("\n")) {
     if (line.startsWith("worktree ")) paths.add(line.slice("worktree ".length).trim());
   }
 
   const common = Bun.spawnSync(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], {
+    cwd,
     stdout: "pipe",
   });
   const dir = common.stdout.toString().trim();
   if (dir) paths.add(dir.replace(/\/\.git$/, ""));
 
-  return [...paths].filter(Boolean);
+  const beside = /[^/]\.git$/.test(dir) ? dir.replace(/\.git$/, "/") : null;
+  if (beside === null) return [...paths].filter(Boolean);
+
+  return [...[...paths].filter((path) => path && !path.startsWith(beside)), beside];
 }
 
 /** Options both readers share. */
@@ -1939,7 +1951,13 @@ export interface ReadOptions {
    * `skills` and `subagents` keyed verbatim from the transcript — MCP server
    * and private skill names among them. A marker is an attribution hint an
    * agent wrote, not a proof of provenance, so it is never sufficient on its
-   * own. */
+   * own. A `gitBranch` is not proof either: another project can have a branch
+   * of the same name, so a record that counts by its `gitBranch` needs a `cwd`
+   * in these paths, or, when it names none, a transcript under one of them.
+   *
+   * A path that ends in `/` is a folder of worktrees. Its encoded name also
+   * starts its neighbours' (`osn/a` and `osn-a` encode alike), so there the
+   * transcript's first `cwd` must be in one of these paths too. */
   repoPaths?: string[];
 }
 
@@ -1972,7 +1990,6 @@ function transcriptFiles(
   sessionsDir: SessionsRoots,
   repoPaths?: string[],
 ): { file: string; isSubagent: boolean; ownedByRepo: boolean }[] {
-  const prefixes = repoPaths?.map(encodeProjectDir);
   const files: { file: string; isSubagent: boolean; ownedByRepo: boolean }[] = [];
 
   for (const root of [sessionsDir].flat()) {
@@ -1990,7 +2007,7 @@ function transcriptFiles(
       ].toSorted();
 
       for (const file of matches) {
-        files.push({ file, isSubagent, ownedByRepo: ownedByRepo(root, file, prefixes) });
+        files.push({ file, isSubagent, ownedByRepo: ownedByRepo(root, file, repoPaths) });
       }
     }
   }
@@ -2022,12 +2039,36 @@ function readHead(file: string, bytes: number): { text: string; whole: boolean }
   }
 }
 
-function ownedByRepo(root: string, file: string, prefixes: string[] | undefined): boolean {
-  if (!prefixes || prefixes.length === 0) return true;
+function madeHere(record: SessionRecord, isOwned: boolean, repoPaths: string[] = []): boolean {
+  if (repoPaths.length === 0) return true;
+
+  return record.cwd === undefined ? isOwned : isInRepo(record.cwd, repoPaths);
+}
+
+function isInRepo(cwd: unknown, repoPaths: readonly string[]): boolean {
+  if (typeof cwd !== "string") return false;
+
+  return repoPaths.some((path) => `${cwd}/`.startsWith(path.endsWith("/") ? path : `${path}/`));
+}
+
+function firstCwd(file: string): string | null {
+  const quoted = /"cwd":("(?:[^"\\]|\\.)*")/.exec(readHead(file, 64 * 1024)?.text ?? "")?.[1];
+
+  return quoted === undefined ? null : (JSON.parse(quoted) as string);
+}
+
+function ownedByRepo(root: string, file: string, repoPaths: string[] | undefined): boolean {
+  if (!repoPaths || repoPaths.length === 0) return true;
 
   const project = file.slice(root.length + 1).split("/")[0] ?? "";
 
-  return prefixes.some((prefix) => project === prefix || project.startsWith(`${prefix}-`));
+  return repoPaths.some((path) => {
+    const prefix = encodeProjectDir(path);
+    if (path.endsWith("/"))
+      return project.startsWith(prefix) && isInRepo(firstCwd(file), repoPaths);
+
+    return project === prefix || project.startsWith(`${prefix}-`);
+  });
 }
 
 function dedupeKey(record: SessionRecord): string | null {
@@ -2113,9 +2154,10 @@ export function recordsByBranch(
         continue;
       }
 
-      const branch =
-        resolved ?? (sessionBranch && fallbackClaims(record) ? sessionBranch : record.gitBranch);
+      const claimed = resolved ?? (fallbackClaims(record) ? sessionBranch : null);
+      const branch = claimed ?? record.gitBranch;
       if (!branch || branch === "main" || branch === "HEAD") continue;
+      if (claimed === null && !madeHere(record, ownedByRepo, options.repoPaths)) continue;
 
       const key = dedupeKey(record);
       if (key !== null) {
@@ -2175,7 +2217,8 @@ export function readRecordsForBranch(
 
       if (resolved === null) {
         const matches =
-          record.gitBranch === branch || (sessionFallbackApplies && fallbackClaims(record));
+          (record.gitBranch === branch && madeHere(record, ownedByRepo, options.repoPaths)) ||
+          (sessionFallbackApplies && fallbackClaims(record));
         if (!matches) continue;
       }
 

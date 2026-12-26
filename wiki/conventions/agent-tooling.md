@@ -8,7 +8,7 @@ related:
   - "[[contributing]]"
   - "[[wiki-search]]"
   - "[[review-findings]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-26
 ---
 
 # Agent tooling
@@ -17,7 +17,13 @@ last-reviewed: 2026-12-25
 
 ## Where sessions start
 
-Locally the repository is the bare `~/.work/osn.git`, and every worktree — `main/` among them — is a subdirectory of it. The parent is not a worktree: it has no `AGENTS.md`, no `.claude/settings.json` and no skills, so a session started there gets no hooks and no instructions, and nothing says so. Moving afterwards does not help, because Claude Code reads project settings from the directory the session started in. Git there has no working tree, so `status`, `add`, `checkout` and `stash` exit 128 with `fatal: this operation must be run in a work tree`.
+Locally the repository is the bare `~/.work/osn.git`. `main/`, `claude-mods/` and every worktree a skill cuts are subdirectories of it. A worktree may also sit beside it, at `~/.work/osn/<dir>`: `git worktree list` names both, and the merge desk, the session-metrics collector, `/afk` and `/active` treat them alike.
+
+Start a session that works in `~/.work/osn/<dir>` in that folder. From a session started in another worktree, sandboxed Bash cannot write there ([[#The sandbox]]), a subagent cannot enter it, and `EnterWorktree` asks the owner each time, which stalls a background session until they answer. No skill cuts a worktree there for these reasons.
+
+Neither parent folder is a worktree, and a session started in `~/.work/osn/` gets no hooks, no instructions and no warning. Claude Code reads files above the folder it starts in, so the merge desk wakes no session in a worktree while `CLAUDE.md`, a `.claude/` with more in it than `worktrees` and an empty `.cc-writes`, or another file that Claude Code or Bun loads lies in the bare folder, or in a folder above the worktree and below `~/.work`. The start-up warning described below counts too: while it is in the bare folder, the desk starts and wakes no session. Nor does it wake one in a worktree anywhere but these two places, or in one reached through a link.
+
+The bare folder is not a worktree: it has no `AGENTS.md`, no `.claude/settings.json` and no skills, so a session started there gets no hooks and no instructions, and nothing says so. Moving afterwards does not help, because Claude Code reads project settings from the directory the session started in. Git there has no working tree, so `status`, `add`, `checkout` and `stash` exit 128 with `fatal: this operation must be run in a work tree`.
 
 `bun run scripts/bootstrap-bare-root.ts` (part of `scripts/setup.sh`) writes a `SessionStart` hook into that directory saying so, links its `.claude/skills` to `main`'s, and creates the `claude-mods` worktree when it is missing ([[#Mods]]). It is idempotent and never overwrites a settings file it did not write. It writes each file by an atomic rename, because Claude Code writes every worktree session's approvals into the `settings.local.json` beside it at the same time. It resolves paths with `realpath` before comparing them, since macOS resolves `/tmp` to `/private/tmp` and git reports whichever form it was given.
 
@@ -89,7 +95,7 @@ A deny at any settings level wins over every allow, so a rule here cannot be lif
 
 ### The sandbox
 
-The owner's Claude Code configs turn on Claude Code's OS sandbox for Bash: writes stay inside the bare repository and the bun cache, `~/.ssh` and other stored credentials are hidden, and the network reaches only GitHub, the npm registry and the Cloudflare API, plus local ports for dev servers. Nothing in this repository sets it, so a cloud session or another contributor runs without it. Inside it:
+The owner's Claude Code configs turn on Claude Code's OS sandbox for Bash: writes stay inside the session's own worktree, the bare folder, the temporary folder and the bun cache, `~/.ssh` and other stored credentials are hidden, and the network reaches only GitHub, the npm registry and the Cloudflare API, plus local ports for dev servers. Nothing in this repository sets it, so a cloud session or another contributor runs without it. Inside it:
 
 - `git commit` runs outside the sandbox (`excludedCommands`), because commits are signed with an SSH key the sandbox hides; lefthook's pre-commit runs outside with it. A compound or piped command (`git add x && git commit`, `git commit … | tail`) and `git -C <dir> commit` stay inside and fail to sign: run a plain `git commit` on its own, from the worktree, with the message inline (`-m`) or in a file inside the worktree, since `$TMPDIR` differs outside the sandbox.
 - `bun install --frozen-lockfile` installs everything, then ends with `lefthook install` failing on `operation not permitted` for the shared `hooks/` directory. The sandbox keeps hooks out of reach on purpose, since they run unsandboxed. When the hooks already exist (`git rev-parse --git-path hooks/pre-commit` names a file), ignore that error.
