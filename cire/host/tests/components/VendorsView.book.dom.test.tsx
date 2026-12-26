@@ -893,7 +893,8 @@ describe("what the page says about money", () => {
     await show();
     const row = (name: string) => nameOf(name).closest("li")!;
     expect(row("Rosewood Hall")).toHaveTextContent(`${aud(100_000)} of ${aud(900_000)} paid`);
-    expect(row("Rosewood Hall")).toHaveTextContent(new RegExp(`\\${aud(300_000)}due .*2090`));
+    expect(row("Rosewood Hall")).toHaveTextContent(`${aud(300_000)}due`);
+    expect(row("Rosewood Hall")).toHaveTextContent(/Mar.*2090/);
     expect(row("Rosewood Hall")).not.toHaveTextContent(aud(500_000));
     expect(row("The Lowtides")).toHaveTextContent("Not in your budget yet");
     expect(row("Crumb")).toHaveTextContent(`${aud(60_000)}, paid in full`);
