@@ -20,7 +20,6 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 }));
 
 import { cancelButton } from "../../../../shared/ui/tests/test-support/cancel-button";
-import CreateWeddingForm from "../../src/components/CreateWeddingForm";
 import { FilterSearch, FilterSelect } from "../../src/components/FilterField";
 import EnvelopePicker from "../../src/components/invite/EnvelopePicker";
 import FramePicker from "../../src/components/invite/FramePicker";
@@ -97,15 +96,7 @@ const CHOSEN_AND_HALFWAY = {
 };
 
 describe("a code-style card", () => {
-  it("is marked as a chosen answer on a new wedding, and goes halfway under the pointer", async () => {
-    render(() => <CreateWeddingForm onCreated={() => {}} />);
-    const radios = screen.getAllByRole("radio");
-    const chosen = radios.find((r) => (r as HTMLInputElement).checked)!.closest("label")!;
-    const idle = radios.find((r) => !(r as HTMLInputElement).checked)!.closest("label")!;
-    expect(await measure(chosen, idle)).toEqual(CHOSEN_AND_HALFWAY);
-  });
-
-  it("is marked the same way in the re-mint panel", async () => {
+  it("is marked as a chosen answer in the re-mint panel, and goes halfway under the pointer", async () => {
     authFetch.mockResolvedValue(
       new Response(JSON.stringify([]), { headers: { "Content-Type": "application/json" } }),
     );

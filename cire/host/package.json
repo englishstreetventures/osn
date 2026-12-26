@@ -27,6 +27,7 @@
     "@cire/envelope": "workspace:*",
     "@cire/guest-email": "workspace:*",
     "@cire/invite-frames": "workspace:*",
+    "@cire/places": "workspace:*",
     "@cire/theme": "workspace:*",
     "@cire/ui": "workspace:*",
     "@cire/waves": "workspace:*",

@@ -10,8 +10,8 @@ vi.mock("../../src/lib/api", async () => ({
   redirectToLogin: () => redirect(),
 }));
 
-import type { GuestDataBound } from "../../src/components/CreateWeddingForm";
 import OrganiserApp from "../../src/components/OrganiserApp";
+import type { WeddingSummary } from "../../src/lib/wedding-summary";
 import { holdOf, opacityAcrossHold, pauseHolds, stopClock } from "../test-support/late-in";
 import { resetViewCaches } from "../test-support/view-caches";
 
@@ -55,7 +55,7 @@ function deferred() {
 
 let answerSession: () => void;
 let failSession: () => void;
-let answerWeddings: (over?: { guestDataBound: GuestDataBound }) => void;
+let answerWeddings: (over?: Pick<WeddingSummary, "guestDataBound" | "setup">) => void;
 
 beforeEach(() => {
   const session = deferred();
@@ -189,6 +189,15 @@ describe("the portal's outline", () => {
     expect(lateNow().textContent).not.toContain("What’s next");
   });
 
+  it("draws plain blocks alone for setup, which covers whatever page is beneath", () => {
+    open("#/w/wed_1/setup/size");
+    expect(lateNow().querySelector("[data-rail-sample], .overview-agenda")).toBeNull();
+    const blocks = [...lateNow().querySelectorAll("[class*=pulse]")].filter(
+      (el) => el.getBoundingClientRect().height === 96,
+    );
+    expect(blocks).toHaveLength(3);
+  });
+
   for (const [when, arrive] of [
     ["before", async () => {}],
     [
@@ -206,7 +215,7 @@ describe("the portal's outline", () => {
       history.replaceState(null, "", "#/weddings");
       window.dispatchEvent(new HashChangeEvent("hashchange"));
       await waitFor(() => expect(lateNow().querySelector(".overview-agenda")).toBeNull());
-      expect(lateNow().textContent).toContain("Create a wedding");
+      expect(lateNow().textContent).toContain("Plan another wedding");
     });
   }
 
@@ -299,6 +308,11 @@ describe("the portal's outline", () => {
     ["the wedding list", "#/weddings", () => screen.findByRole("button", { name: /Amy & Jo/ })],
     ["Security", "#/security", () => screen.findByRole("heading", { name: /passkeys/ })],
     ["a wedding's notice", "#/w/wed_1/vendors", () => screen.findByTestId("guest-data-bound")],
+    [
+      "the way back into setup",
+      "#/w/wed_1/vendors",
+      () => screen.findByRole("link", { name: "Finish setting up" }),
+    ],
   ] as const) {
     it(`gives ${name} the page's column in an ultrawide window`, async () => {
       await page.viewport(3440, 1440);
@@ -312,6 +326,7 @@ describe("the portal's outline", () => {
           events: [],
           eventCount: 0,
         },
+        setup: { step: "size" },
       });
       const el = await there();
       const [left, , width] = box(el.closest("main .page-measure"));

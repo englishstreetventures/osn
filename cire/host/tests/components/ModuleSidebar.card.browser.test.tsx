@@ -98,7 +98,14 @@ function answer({
     if (path.endsWith("/settings")) {
       await hold;
       return json({
-        wedding: { id: "wed_1", slug: "r-and-v", displayName: "R & V", weddingMonth: month },
+        wedding: {
+          id: "wed_1",
+          slug: "r-and-v",
+          displayName: "R & V",
+          weddingMonth: month,
+          country: null,
+          currency: "AUD",
+        },
       });
     }
     if (path.endsWith("/events")) {

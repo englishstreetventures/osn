@@ -283,7 +283,9 @@ from a closed stack (0.9s, inside `prefers-reduced-motion: no-preference`).
 
 ## Pricing
 
-`src/lib/plans.ts` holds the offer, and `Pricing.astro` renders it: Ivory free
+Each plan's name, guest limit and what it adds are in
+[`@cire/ui/plans`](../../cire/ui/src/plans.ts), which holds no price;
+`src/lib/plans.ts` adds the prices, and `Pricing.astro` renders the offer: Ivory free
 for up to 100 guests, Gold A$79 for 500, Crimson A$149 for 1,000, each paid
 once per wedding; a wedding on Gold moves to Crimson for A$70. Each plan lists
 what it adds ([[cire-entitlements]]); Classic and Gala are free, so no plan
@@ -321,11 +323,11 @@ carries the names to the organiser portal.
   `maxlength` is 120, the API's limit.
 - **Without JavaScript** the field does nothing and the link opens the portal
   with no name.
-- **In the portal**, `WeddingList` reads `?name=`, opens the create form with
-  the names in its field and drops the parameter from the address
+- **In the portal**, setup's names page reads `?name=`, fills its fields from it
+  and drops the parameter from the address
   ([[cire-organiser#Arriving from the marketing site]]). A signed-out visitor keeps it
   through `/login/?returnTo=`; the `cire-checklist-starter` flow signs in from
-  that address and finds the names in the form.
+  that address.
 - **Held to the API by a test.** `tests/lib/slug-preview.test.ts` imports
   `cire/api/src/lib/slug.ts` and compares the two rules on a corpus of names
   (ampersands, accents, emoji, repeated spaces, punctuation, a 120-character

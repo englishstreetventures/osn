@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   submitDecision: vi.fn(),
   decline: vi.fn(),
 }));
+const island = vi.hoisted(() => ({ finish: () => {} }));
 
 vi.mock("../../src/lib/authorize", () => ({ authorizeClient: mocks }));
 vi.mock("../../src/components/AuthorizeDeletionWindow", () => ({
@@ -37,23 +38,26 @@ vi.mock("../../src/components/AuthorizeSignIn", () => ({
     onSuccess: () => void;
     initialMode?: string;
     onHoldChange?: (held: boolean) => void;
-  }) => (
-    <>
-      <button
-        type="button"
-        data-initial-mode={props.initialMode ?? "signIn"}
-        onClick={() => props.onSuccess()}
-      >
-        finish sign-in
-      </button>
-      <button type="button" onClick={() => props.onHoldChange?.(true)}>
-        island hold
-      </button>
-      <button type="button" onClick={() => props.onHoldChange?.(false)}>
-        island release
-      </button>
-    </>
-  ),
+  }) => {
+    island.finish = () => props.onSuccess();
+    return (
+      <>
+        <button
+          type="button"
+          data-initial-mode={props.initialMode ?? "signIn"}
+          onClick={() => props.onSuccess()}
+        >
+          finish sign-in
+        </button>
+        <button type="button" onClick={() => props.onHoldChange?.(true)}>
+          island hold
+        </button>
+        <button type="button" onClick={() => props.onHoldChange?.(false)}>
+          island release
+        </button>
+      </>
+    );
+  },
 }));
 vi.mock("../../src/lib/authClients", () => ({
   loginClient: {},
@@ -96,7 +100,14 @@ const carol = {
   avatarUrl: null,
 };
 
-function context(overrides: Record<string, unknown> = {}) {
+function context(
+  overrides: Record<string, unknown> & {
+    profiles?: readonly { id: string }[];
+    linkedProfileIds?: string[];
+  } = {},
+) {
+  const listed = overrides.profiles ?? [alice];
+  const on = overrides.linkedProfileIds ?? [];
   return {
     client: {
       clientId: "cli_abc",
@@ -109,6 +120,9 @@ function context(overrides: Record<string, unknown> = {}) {
     pendingDeletion: false,
     profiles: [alice],
     linkedProfileIds: [],
+    mainProfileId: listed[0]?.id ?? null,
+    chooseProfile: listed.length > 1 && on.length !== 1,
+    readyProfileIds: on,
     ...overrides,
   };
 }
@@ -238,13 +252,16 @@ describe("<AuthorizePage />", () => {
     mocks.submitDecision.mockResolvedValue({ redirectTo });
 
     renderPage();
-    fireEvent.click(await screen.findByText("Allow"));
+    const allow = await screen.findByText("Allow");
+    expect(document.querySelector("main")!.textContent).not.toContain("Main profile");
+    fireEvent.click(allow);
 
     await waitFor(() =>
       expect(mocks.submitDecision).toHaveBeenCalledWith({
         requestId: REQUEST_ID,
         profileId: "usr_1",
         approved: true,
+        consentShown: true,
       }),
     );
     await waitFor(() => expect(assign).toHaveBeenCalledWith(redirectTo));
@@ -451,7 +468,7 @@ describe("<AuthorizePage />", () => {
     expect(screen.getByText(paragraph("Go back to Cire and start again."))).toBeDefined();
   });
 
-  it("leads with the profile picker, nothing chosen, when the app has seen none of several profiles", async () => {
+  it("leads with the chooser, nothing chosen, when the app has seen none of several profiles", async () => {
     mocks.getContext.mockResolvedValue(context({ profiles: [alice, bob] }));
     mocks.submitDecision.mockResolvedValue({ redirectTo: "https://app.example.com/cb" });
 
@@ -475,11 +492,12 @@ describe("<AuthorizePage />", () => {
         requestId: REQUEST_ID,
         profileId: "usr_2",
         approved: true,
+        consentShown: true,
       }),
     );
   });
 
-  it("skips the picker and defaults to the profile the app already knows", async () => {
+  it("skips the chooser and defaults to the profile the app already knows", async () => {
     mocks.getContext.mockResolvedValue(
       context({ profiles: [alice, bob], linkedProfileIds: ["usr_2"] }),
     );
@@ -493,6 +511,7 @@ describe("<AuthorizePage />", () => {
         requestId: REQUEST_ID,
         profileId: "usr_2",
         approved: true,
+        consentShown: true,
       }),
     );
   });
@@ -504,14 +523,15 @@ describe("<AuthorizePage />", () => {
     const KNOWS_ONE =
       "Cire already knows one of these profiles. Picking a different one looks like a different person to it.";
     const KNOWS_MORE =
-      "Cire already knows more than one of these profiles, and may be able to tell they are yours. Picking one it doesn't know adds another.";
+      "Cire already knows more than one of these profiles, and may be able to tell they are yours.";
+    const ADDS_ANOTHER = "adds another";
 
     it.each([
       ["none", [], ONLY_THAT_ONE, null],
       ["one", ["usr_2"], ONLY_THAT_ONE, KNOWS_ONE],
       ["two", ["usr_1", "usr_2"], AS_THE_PICK, KNOWS_MORE],
       ["three", ["usr_1", "usr_2", "usr_3"], AS_THE_PICK, KNOWS_MORE],
-    ])("says it on the picker, with %s", async (_, linkedProfileIds, lead, caption) => {
+    ])("says it on the chooser, with %s", async (_, linkedProfileIds, lead, caption) => {
       mocks.getContext.mockResolvedValue(
         context({ profiles: [alice, bob, carol], linkedProfileIds }),
       );
@@ -525,23 +545,10 @@ describe("<AuthorizePage />", () => {
       expect([KNOWS_ONE, KNOWS_MORE].filter((words) => text().includes(words))).toEqual(
         caption === null ? [] : [caption],
       );
+      expect(text()).not.toContain(ADDS_ANOTHER);
       expect(
         screen.getAllByRole<HTMLInputElement>("radio").filter((radio) => radio.checked),
       ).toHaveLength(linkedProfileIds.length === 1 ? 1 : 0);
-    });
-
-    it.each([
-      ["none", [], ONLY_THAT_ONE],
-      ["one", ["usr_2"], ONLY_THAT_ONE],
-      ["two", ["usr_1", "usr_2"], AS_THE_PICK],
-    ])("says it on the account screen, with %s", async (_, linkedProfileIds, lead) => {
-      mocks.getContext.mockResolvedValue(context({ profiles: [alice, bob], linkedProfileIds }));
-      renderPage(`?request=${REQUEST_ID}&reason=select_account`);
-      await screen.findByRole("heading", { name: "Signed in as" });
-
-      expect([ONLY_THAT_ONE, AS_THE_PICK].filter((words) => text().includes(words))).toEqual([
-        lead,
-      ]);
     });
   });
 
@@ -560,58 +567,6 @@ describe("<AuthorizePage />", () => {
       expect(screen.queryByText("Allow")).toBeNull();
     });
 
-    it("shows the account to a first-party app too, and Continue leads to consent", async () => {
-      mocks.getContext.mockResolvedValue(
-        context({
-          linkedProfileIds: ["usr_1"],
-          client: { clientId: "cli_abc", name: "Cire", logoUrl: null, firstParty: true },
-        }),
-      );
-      mocks.submitDecision.mockResolvedValue({ redirectTo: "https://app.example.com/cb" });
-
-      renderPage(SELECT);
-      fireEvent.click(await screen.findByText("Continue"));
-      expect(mocks.submitDecision).not.toHaveBeenCalled();
-
-      const allow = await screen.findByText("Allow");
-      expect(screen.getByText("Verified by Musubi")).toBeDefined();
-      expect(screen.queryByText("Third-party app")).toBeNull();
-      fireEvent.click(allow);
-      await waitFor(() =>
-        expect(mocks.submitDecision).toHaveBeenCalledWith({
-          requestId: REQUEST_ID,
-          profileId: "usr_1",
-          approved: true,
-        }),
-      );
-    });
-
-    it("lists every profile and carries the one picked through Continue", async () => {
-      mocks.getContext.mockResolvedValue(
-        context({ profiles: [alice, bob], linkedProfileIds: ["usr_1"] }),
-      );
-      mocks.submitDecision.mockResolvedValue({ redirectTo: "https://app.example.com/cb" });
-
-      renderPage(SELECT);
-      const radio = (name: RegExp) => screen.getByRole("radio", { name }) as HTMLInputElement;
-      await screen.findByText("Bob");
-      expect(radio(/Alice/).checked).toBe(true);
-      fireEvent.click(radio(/Bob/));
-      expect(radio(/Bob/).checked).toBe(true);
-      expect(radio(/Alice/).checked).toBe(false);
-      fireEvent.click(screen.getByText("Continue"));
-
-      expect(screen.queryByText("Choose a profile")).toBeNull();
-      fireEvent.click(await screen.findByText("Allow"));
-      await waitFor(() =>
-        expect(mocks.submitDecision).toHaveBeenCalledWith({
-          requestId: REQUEST_ID,
-          profileId: "usr_2",
-          approved: true,
-        }),
-      );
-    });
-
     it("signs in as another account and continues as that account", async () => {
       mocks.getContext.mockResolvedValueOnce(context({ linkedProfileIds: ["usr_1"] }));
       mocks.getContext.mockResolvedValue(context({ profiles: [carol] }));
@@ -621,7 +576,9 @@ describe("<AuthorizePage />", () => {
       fireEvent.click(await screen.findByText("Use another account"));
       fireEvent.click(await screen.findByText("finish sign-in"));
 
-      fireEvent.click(await screen.findByText("Allow"));
+      const allow = await screen.findByText("Allow");
+      expect(screen.queryByRole("alert")).toBeNull();
+      fireEvent.click(allow);
       expect(screen.getByText("@carol")).toBeDefined();
       expect(screen.queryByText("Use another account")).toBeNull();
       await waitFor(() =>
@@ -629,6 +586,7 @@ describe("<AuthorizePage />", () => {
           requestId: REQUEST_ID,
           profileId: "usr_3",
           approved: true,
+          consentShown: true,
         }),
       );
       expect(mocks.getContext).toHaveBeenCalledTimes(2);
@@ -699,7 +657,7 @@ describe("<AuthorizePage />", () => {
     });
   });
 
-  it("drops the picker's choice when the account changes under it", async () => {
+  it("drops the chooser's choice when the account changes under it", async () => {
     const dave = { ...carol, id: "usr_4", handle: "dave", displayName: "Dave" };
     mocks.getContext.mockResolvedValueOnce(context({ profiles: [alice, bob] }));
     mocks.getContext.mockResolvedValue(context({ profiles: [carol, dave] }));
@@ -866,6 +824,374 @@ describe("<AuthorizePage />", () => {
     fireEvent.click(screen.getByText("Try again"));
 
     expect(await screen.findByText("Allow")).toBeDefined();
+  });
+
+  describe("from one screen to the next", () => {
+    const SELECT = `?request=${REQUEST_ID}&reason=select_account`;
+    const DIFFERENT_ACCOUNT =
+      "You signed in as a different account — check this before continuing.";
+    const dave = { ...carol, id: "usr_4", handle: "dave", displayName: "Dave" };
+    const erin = { ...carol, id: "usr_5", handle: "erin", displayName: "Erin" };
+    const finn = { ...carol, id: "usr_6", handle: "finn", displayName: "Finn" };
+
+    const refused = (code: "consent_required" | "login_required" | "access_denied") =>
+      new AuthorizeError(code, 400, "PLANTED server text");
+    const offline = () => new AuthorizeError("unknown", 0, "PLANTED no answer");
+    const signedOut = () => context({ signedIn: false, profiles: [] });
+    const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
+    const press = async (name: string) =>
+      fireEvent.click(await screen.findByRole("button", { name }));
+    const pick = (id: string) => fireEvent.click(radios().find(({ value }) => value === id)!);
+    const radios = () => screen.queryAllByRole<HTMLInputElement>("radio");
+    const listed = () => radios().map(({ value }) => value);
+    const ticked = () => radios().flatMap((radio) => (radio.checked ? [radio.value] : []));
+    const chooser = () => screen.findByRole("heading", { name: "Choose a profile" });
+    const accountScreen = () => screen.findByRole("heading", { name: "Signed in as" });
+    const consent = () => screen.findByRole("button", { name: "Allow" });
+    const signInPanel = () => screen.findByText("finish sign-in");
+    const alerts = () => screen.queryAllByRole("alert").map(({ textContent }) => textContent);
+    const settledAlerts = async () => {
+      await new Promise((resolve) => setTimeout(resolve));
+      return alerts();
+    };
+    const sent = () =>
+      mocks.submitDecision.mock.calls.map(([body]) => [body.profileId, body.consentShown]);
+
+    beforeEach(() => {
+      for (const mock of Object.values(mocks)) mock.mockReset();
+      mocks.submitDecision.mockResolvedValue({ redirectTo: "https://app.example.com/cb" });
+    });
+
+    it("goes from the account screen to consent for a profile that is not ready (T-E1)", async () => {
+      mocks.getContext.mockResolvedValue(context());
+      renderPage(SELECT);
+      await accountScreen();
+      await press("Continue");
+
+      await consent();
+      expect(sent()).toEqual([]);
+      await press("Allow");
+      await waitFor(() => expect(sent()).toEqual([["usr_1", true]]));
+    });
+
+    it("asks a second account that signed in elsewhere to check itself, once the failed read is tried again (G-L1)", async () => {
+      mocks.submitDecision.mockRejectedValueOnce(refused("access_denied"));
+      mocks.getContext.mockResolvedValueOnce(context());
+      mocks.getContext.mockRejectedValueOnce(offline());
+      mocks.getContext.mockResolvedValue(context({ profiles: [dave] }));
+      renderPage(SELECT);
+      await accountScreen();
+      await press("Continue");
+      await press("Allow");
+      await press("Try again");
+
+      await accountScreen();
+      expect(screen.getByText("@dave")).toBeDefined();
+      expect(alerts()).toEqual([DIFFERENT_ACCOUNT]);
+      expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+    });
+
+    it("hides the second account's other profiles again, with the first's revealed (G-L1)", async () => {
+      mocks.submitDecision.mockRejectedValueOnce(refused("access_denied"));
+      mocks.getContext.mockResolvedValueOnce(
+        context({ profiles: [alice, bob, carol], linkedProfileIds: ["usr_1", "usr_2"] }),
+      );
+      mocks.getContext.mockResolvedValue(
+        context({ profiles: [dave, erin, finn], linkedProfileIds: ["usr_4", "usr_5"] }),
+      );
+      renderPage();
+      await press("Show other profiles");
+      pick("usr_1");
+      await press("Continue");
+
+      await waitFor(() => expect(listed()).toEqual(["usr_4", "usr_5"]));
+      expect(ticked()).toEqual([]);
+      expect(button("Show other profiles")).toBeDefined();
+      expect(alerts()).toEqual([DIFFERENT_ACCOUNT]);
+    });
+
+    it("keeps the choice when the same account comes back with one profile more", async () => {
+      mocks.submitDecision.mockRejectedValueOnce(refused("access_denied"));
+      mocks.getContext.mockResolvedValueOnce(
+        context({ profiles: [alice, bob], readyProfileIds: ["usr_1", "usr_2"] }),
+      );
+      mocks.getContext.mockRejectedValueOnce(offline());
+      mocks.getContext.mockResolvedValue(context({ profiles: [alice, bob, carol] }));
+      renderPage();
+      await chooser();
+      pick("usr_2");
+      await press("Continue");
+      await press("Try again");
+
+      await chooser();
+      expect(listed()).toEqual(["usr_1", "usr_2", "usr_3"]);
+      expect(ticked()).toEqual(["usr_2"]);
+      expect(await settledAlerts()).toEqual([]);
+    });
+
+    it("says so when a sign-in lands as another account after Back (G-L2)", async () => {
+      mocks.getContext.mockResolvedValueOnce(context({ profiles: [alice, bob] }));
+      mocks.getContext.mockResolvedValueOnce(context({ profiles: [alice, bob] }));
+      mocks.getContext.mockResolvedValue(context({ profiles: [dave, erin] }));
+      renderPage();
+      await press("Use another account");
+      await signInPanel();
+      const late = island.finish;
+      await press("Back");
+      await chooser();
+      pick("usr_2");
+
+      late();
+
+      await waitFor(() => expect(listed()).toEqual(["usr_4", "usr_5"]));
+      expect(ticked()).toEqual([]);
+      expect(alerts()).toEqual([DIFFERENT_ACCOUNT]);
+      expect(sent()).toEqual([]);
+    });
+
+    it("leaves an answer that is out alone when a sign-in lands after Back (G-L2)", async () => {
+      mocks.submitDecision.mockReturnValue(new Promise(() => {}));
+      mocks.getContext.mockResolvedValue(
+        context({ profiles: [alice, bob], readyProfileIds: ["usr_1", "usr_2"] }),
+      );
+      renderPage();
+      await press("Use another account");
+      await signInPanel();
+      const late = island.finish;
+      await press("Back");
+      await chooser();
+      pick("usr_2");
+      await press("Continue");
+      await screen.findByRole("button", { name: "Continuing…" });
+
+      late();
+
+      expect(await settledAlerts()).toEqual([]);
+      expect(mocks.getContext).toHaveBeenCalledTimes(2);
+      expect(button("Continuing…")).toBeDefined();
+      expect(sent()).toEqual([["usr_2", false]]);
+    });
+
+    it.each([
+      [
+        "the words that asked for consent",
+        () => mocks.submitDecision.mockRejectedValueOnce(refused("consent_required")),
+        ["Continue"],
+        /needs your OK first/,
+      ],
+      [
+        "a failed Allow's words",
+        () => mocks.submitDecision.mockRejectedValueOnce(offline()),
+        ["Continue", "Allow"],
+        /couldn't connect/,
+      ],
+    ])("leaves %s behind when Change opens the chooser (G-L3)", async (_, fail, steps, words) => {
+      fail();
+      mocks.getContext.mockResolvedValue(
+        context({
+          profiles: [alice, bob],
+          readyProfileIds: steps.length === 1 ? ["usr_1", "usr_2"] : [],
+        }),
+      );
+      renderPage();
+      await chooser();
+      pick("usr_2");
+      for (const step of steps) {
+        // eslint-disable-next-line no-await-in-loop -- one press after the other
+        await press(step);
+      }
+      expect((await screen.findByRole("alert")).textContent).toMatch(words);
+
+      await press("Change");
+
+      await chooser();
+      expect(await settledAlerts()).toEqual([]);
+    });
+
+    it.each([
+      ["login_required", "a sign-in whose session did not hold (G-L3)", true],
+      ["consent_required", "a session that has ended (T-E3)", false],
+    ] as const)("says nothing of accounts when %s meets %s", async (code, _, signsIn) => {
+      mocks.submitDecision.mockRejectedValueOnce(refused(code));
+      mocks.getContext.mockResolvedValueOnce(
+        context({ profiles: [alice, bob], readyProfileIds: ["usr_1", "usr_2"] }),
+      );
+      mocks.getContext.mockResolvedValue(signedOut());
+      renderPage();
+      await chooser();
+      pick("usr_2");
+      await press("Continue");
+      if (signsIn) fireEvent.click(await signInPanel());
+
+      await waitFor(() => expect(mocks.getContext).toHaveBeenCalledTimes(2));
+      await signInPanel();
+      expect(await settledAlerts()).toEqual([]);
+      expect(sent()).toHaveLength(1);
+    });
+
+    it("sends no held answer for a profile the same account no longer has", async () => {
+      mocks.submitDecision.mockRejectedValueOnce(refused("login_required"));
+      mocks.getContext.mockResolvedValueOnce(
+        context({ profiles: [alice, bob, carol], readyProfileIds: ["usr_1", "usr_2", "usr_3"] }),
+      );
+      mocks.getContext.mockResolvedValue(context({ profiles: [alice, bob] }));
+      renderPage();
+      await chooser();
+      pick("usr_3");
+      await press("Continue");
+      fireEvent.click(await signInPanel());
+
+      await chooser();
+      expect(ticked()).toEqual([]);
+      expect(await settledAlerts()).toEqual([]);
+      expect(sent()).toHaveLength(1);
+    });
+
+    it("forgets a refusal once another account has been shown (T-E3)", async () => {
+      mocks.submitDecision.mockRejectedValueOnce(refused("consent_required"));
+      mocks.getContext.mockResolvedValueOnce(
+        context({ profiles: [alice, bob], readyProfileIds: ["usr_1", "usr_2"] }),
+      );
+      mocks.getContext.mockResolvedValueOnce(context({ profiles: [dave, erin] }));
+      mocks.getContext.mockResolvedValueOnce(context({ profiles: [dave, erin] }));
+      mocks.getContext.mockResolvedValue(context({ profiles: [alice, bob] }));
+      renderPage();
+      await chooser();
+      pick("usr_2");
+      await press("Continue");
+      await waitFor(() => expect(alerts()).toEqual([DIFFERENT_ACCOUNT]));
+      await press("Use another account");
+      await press("Back");
+
+      await chooser();
+      expect(listed()).toEqual(["usr_4", "usr_5"]);
+      expect(await settledAlerts()).toEqual([]);
+
+      await press("Use another account");
+      fireEvent.click(await signInPanel());
+      await chooser();
+      await press("Use another account");
+      await press("Back");
+
+      await waitFor(() => expect(mocks.getContext).toHaveBeenCalledTimes(5));
+      await chooser();
+      expect(listed()).toEqual(["usr_1", "usr_2"]);
+      expect(await settledAlerts()).toEqual([]);
+    });
+
+    it("goes to consent when the answer sent again after a sign-in needs one (T-E2)", async () => {
+      mocks.submitDecision.mockRejectedValueOnce(refused("login_required"));
+      mocks.submitDecision.mockRejectedValueOnce(refused("consent_required"));
+      mocks.getContext.mockResolvedValue(
+        context({ profiles: [alice, bob], readyProfileIds: ["usr_1", "usr_2"] }),
+      );
+      renderPage();
+      await chooser();
+      pick("usr_2");
+      await press("Continue");
+      fireEvent.click(await signInPanel());
+
+      await consent();
+      expect(screen.getByText("@bob")).toBeDefined();
+      await press("Allow");
+      await waitFor(() =>
+        expect(sent()).toEqual([
+          ["usr_2", false],
+          ["usr_2", false],
+          ["usr_2", true],
+        ]),
+      );
+    });
+
+    it("shows another account's consent, not a chooser, when the app is on for one of its two (T-E4)", async () => {
+      mocks.submitDecision.mockRejectedValueOnce(refused("login_required"));
+      mocks.getContext.mockResolvedValueOnce(
+        context({ profiles: [alice, bob], readyProfileIds: ["usr_1", "usr_2"] }),
+      );
+      mocks.getContext.mockResolvedValue(
+        context({ profiles: [dave, erin], linkedProfileIds: ["usr_5"] }),
+      );
+      renderPage();
+      await chooser();
+      pick("usr_2");
+      await press("Continue");
+      fireEvent.click(await signInPanel());
+
+      await consent();
+      expect(screen.getByText("@erin")).toBeDefined();
+      expect(screen.queryByRole("heading", { name: "Choose a profile" })).toBeNull();
+    });
+
+    it("puts the profiles it adds under the ones already listed (T-U2)", async () => {
+      mocks.getContext.mockResolvedValue(
+        context({ profiles: [alice, bob, carol], linkedProfileIds: ["usr_1", "usr_3"] }),
+      );
+      renderPage();
+      await chooser();
+      expect(listed()).toEqual(["usr_1", "usr_3"]);
+
+      await press("Show other profiles");
+
+      await waitFor(() => expect(listed()).toEqual(["usr_1", "usr_3", "usr_2"]));
+    });
+
+    it("keeps every row listed as the tick moves, once the app is on for a second profile", async () => {
+      mocks.submitDecision.mockRejectedValueOnce(refused("access_denied"));
+      const three = [alice, bob, carol];
+      const chooseProfile = true;
+      mocks.getContext.mockResolvedValueOnce(
+        context({
+          profiles: three,
+          linkedProfileIds: ["usr_1"],
+          chooseProfile,
+          readyProfileIds: three.map(({ id }) => id),
+        }),
+      );
+      mocks.getContext.mockResolvedValue(
+        context({ profiles: three, linkedProfileIds: ["usr_1", "usr_2"], chooseProfile }),
+      );
+      renderPage();
+      await chooser();
+      pick("usr_3");
+      await press("Continue");
+      await waitFor(() => expect(mocks.getContext).toHaveBeenCalledTimes(2));
+      await chooser();
+      expect(ticked()).toEqual(["usr_3"]);
+
+      pick("usr_1");
+
+      await waitFor(() => expect(ticked()).toEqual(["usr_1"]));
+      expect(listed()).toEqual(["usr_1", "usr_2", "usr_3"]);
+      expect(screen.queryByRole("button", { name: "Show other profiles" })).toBeNull();
+    });
+
+    it("leaves a failed Cancel's words behind on the way to consent (T-S1)", async () => {
+      mocks.decline.mockRejectedValue(offline());
+      mocks.getContext.mockResolvedValue(context({ profiles: [alice, bob] }));
+      renderPage();
+      await chooser();
+      await press("Cancel");
+      await screen.findByRole("alert");
+      pick("usr_2");
+      await press("Continue");
+
+      await consent();
+      expect(await settledAlerts()).toEqual([]);
+    });
+
+    it("lists no more profiles while an answer is out (T-S4)", async () => {
+      mocks.submitDecision.mockReturnValue(new Promise(() => {}));
+      mocks.getContext.mockResolvedValue(
+        context({ profiles: [alice, bob, carol], linkedProfileIds: ["usr_1", "usr_2"] }),
+      );
+      renderPage();
+      await chooser();
+      pick("usr_2");
+      await press("Continue");
+      await screen.findByRole("button", { name: "Continuing…" });
+
+      expect(button("Show other profiles").disabled).toBe(true);
+    });
   });
 
   describe("an account whose deletion is pending", () => {

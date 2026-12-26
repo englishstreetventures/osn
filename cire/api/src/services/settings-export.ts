@@ -18,6 +18,8 @@ export const MAX_QUESTION_EXPORT_ROWS = 100;
 
 const FIELD_HEADER = ["Field", "Value"];
 
+const countryNames = new Intl.DisplayNames(["en-AU"], { type: "region" });
+
 const yesNo = (value: boolean): string => (value ? "Yes" : "No");
 const tierName = (tier: string): string => {
   const known = normaliseTier(tier);
@@ -32,6 +34,7 @@ const tierName = (tier: string): string => {
 export const WEDDING_SETTINGS_COLUMNS = {
   displayName: weddings.displayName,
   slug: weddings.slug,
+  country: weddings.country,
   weddingMonth: weddings.weddingMonth,
   guestCountEstimate: weddings.guestCountEstimate,
   currency: weddings.currency,
@@ -47,6 +50,7 @@ export const WEDDING_SETTINGS_COLUMNS = {
 export interface WeddingSettingsRow {
   readonly displayName: string;
   readonly slug: string;
+  readonly country: string | null;
   readonly weddingMonth: string | null;
   readonly guestCountEstimate: number | null;
   readonly currency: string;
@@ -64,6 +68,10 @@ export function weddingCsvOf(row: WeddingSettingsRow | undefined): string {
   return serialiseCsv(FIELD_HEADER, [
     ["Name", row.displayName],
     ["Invite address", row.slug],
+    [
+      "Where you are based",
+      row.country === null ? "" : (countryNames.of(row.country) ?? row.country),
+    ],
     ["Wedding month", row.weddingMonth ?? ""],
     [
       "Guests expected",

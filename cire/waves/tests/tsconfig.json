@@ -3,5 +3,6 @@
   // `@types/node`, whose library references are newer than the floor, so they
   // stay out of `../tsconfig.json`, which covers only the shipped source.
   "extends": "../tsconfig.json",
+  "compilerOptions": { "lib": ["ES2023", "DOM", "DOM.Iterable"] },
   "include": ["./**/*", "../src/**/*", "../vendor/**/*"]
 }

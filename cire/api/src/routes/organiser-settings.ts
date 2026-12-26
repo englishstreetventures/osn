@@ -1,19 +1,24 @@
-import { Effect, Schema } from "effect";
+import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Effect } from "effect";
 import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
+import { PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
 import { metricSettingsOwnerOnlyRefused } from "../metrics";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
+import { rateLimitMiddlewareByUser } from "../middleware/rate-limit";
 import { weddingEditor } from "../middleware/wedding-editor";
 import { weddingMember } from "../middleware/wedding-member";
 import { runCire } from "../observability";
-import { ownerOnlySettingsIn, UpdateSettingsBody } from "../schemas/settings";
+import { decodeSettingsBody, onlyCountryRefused, ownerOnlySettingsIn } from "../schemas/settings";
 import { createWeddingSignals, type WeddingSignals } from "../services/realtime";
 import { weddingSettingsService } from "../services/wedding-settings";
 
 const manualParse = { parse: () => ({}) };
+
+const MAX_SETTINGS_BYTES = 4 * 1024;
 
 /**
  * Wedding-profile Settings routes (platform Phase 0), mounted under
@@ -28,7 +33,8 @@ const manualParse = { parse: () => ({}) };
  *    `read_only_role`), and the handler rejects a non-owner patch that reaches
  *    past the deadline with 403 `owner_only_fields`. Rejected, never silently
  *    dropped — a save that reports success while discarding half the form is
- *    the worse failure.
+ *    the worse failure. Behind its gate it takes `writeLimiter`, per organiser,
+ *    and a body of at most 4 KB, answering 429 and 413 past them.
  *
  * There is no separate event "location config" here: an event's place is its
  * venue name and free-text `address` (what the guest map queries). The
@@ -39,6 +45,7 @@ const manualParse = { parse: () => ({}) };
 export const createOrganiserSettingsRoutes = (
   db: Db,
   osnAuthOptions: OsnAuthOptions,
+  writeLimiter: RateLimiterBackend,
   signals: WeddingSignals = createWeddingSignals(undefined),
 ) => {
   return new Elysia({ prefix: "/api/organiser" })
@@ -72,6 +79,7 @@ export const createOrganiserSettingsRoutes = (
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingEditor(db))
+        .use(rateLimitMiddlewareByUser(writeLimiter))
         .put(
           "/settings",
           manualParse,
@@ -80,10 +88,14 @@ export const createOrganiserSettingsRoutes = (
               set.status = 500;
               return { error: "Internal error" };
             }
-            const raw: unknown = await request.json().catch(() => null);
+            const raw = await readBoundedJson(request, MAX_SETTINGS_BYTES);
+            if (raw === null) {
+              set.status = 413;
+              return PAYLOAD_TOO_LARGE;
+            }
             return runCire(
               Effect.gen(function* () {
-                const patch = yield* Schema.decodeUnknownEffect(UpdateSettingsBody)(raw);
+                const patch = yield* decodeSettingsBody(raw.value);
                 const ownerOnly = weddingIsOwner ? [] : ownerOnlySettingsIn(patch);
                 if (ownerOnly.length > 0) {
                   yield* Effect.logWarning("settings owner-only fields refused", {
@@ -104,10 +116,14 @@ export const createOrganiserSettingsRoutes = (
               }).pipe(
                 Effect.provideService(DbService, db),
                 Effect.catchTags({
-                  SchemaError: () =>
+                  SchemaError: (refused) =>
                     Effect.sync(() => {
                       set.status = 400;
-                      return { error: "Missing or invalid fields" };
+                      return {
+                        error: onlyCountryRefused(refused)
+                          ? "unknown_country"
+                          : "Missing or invalid fields",
+                      };
                     }),
                   WeddingNotFound: () =>
                     Effect.sync(() => {
@@ -123,6 +139,21 @@ export const createOrganiserSettingsRoutes = (
                     Effect.sync(() => {
                       set.status = 400;
                       return { error: "rsvp_deadline_in_past" };
+                    }),
+                  UnknownCountry: () =>
+                    Effect.sync(() => {
+                      set.status = 400;
+                      return { error: "unknown_country" };
+                    }),
+                  UnknownCurrency: () =>
+                    Effect.sync(() => {
+                      set.status = 400;
+                      return { error: "unknown_currency" };
+                    }),
+                  WeddingMonthInPast: () =>
+                    Effect.sync(() => {
+                      set.status = 400;
+                      return { error: "wedding_month_in_past" };
                     }),
                   RsvpDeadlineMoved: () =>
                     Effect.sync(() => {

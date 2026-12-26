@@ -35,9 +35,12 @@ import {
   isSubOf,
   LIST_ROUTE,
   type Module,
+  NEW_WEDDING_ROUTE,
+  overviewRoute,
   parseRoute,
   serializeRoute,
 } from "../lib/dashboard-route";
+import { stateFor } from "../lib/entry-state";
 import { watchForbidden } from "../lib/forbidden-watch";
 import { invalidateHosts } from "../lib/hosts-store";
 import { invalidateInvite } from "../lib/invite-store";
@@ -45,6 +48,7 @@ import { MembersChangedContext } from "../lib/members-changed";
 import { isModuleLocked, moduleDef } from "../lib/module-nav";
 import { CIRE_API_URL } from "../lib/osn";
 import { initTheme } from "../lib/preferences";
+import { watchPurchase } from "../lib/purchase-outcome";
 import { reportRealtimeFallback, weddingTopicUrl } from "../lib/realtime";
 import { takeRemovalCode } from "../lib/removal-code";
 import { markRunSheetStale } from "../lib/run-sheet-store";
@@ -60,19 +64,14 @@ import { markTasksStale } from "../lib/tasks-store";
 import { TIER_LABEL, tierOf } from "../lib/tiers";
 import type { PaidTier, Tier } from "../lib/tiers";
 import { confirmNavigation } from "../lib/unsaved-guard";
-import { fetchPurchase } from "../lib/upgrade-api";
-import {
-  clearUpgradeParams,
-  POLL_ATTEMPTS,
-  pollDelayMs,
-  readUpgradeReturn,
-} from "../lib/upgrade-return";
 import { invalidateCatalogue } from "../lib/upgrade-store";
 import { dropWeddingCaches, openWeddingCaches } from "../lib/wedding-caches";
 import { deletedWeddingsOf, restoreUntilLabel } from "../lib/wedding-lifecycle";
 import { normaliseWeddingRole, surfacesFor } from "../lib/wedding-roles";
 import type { WeddingRole } from "../lib/wedding-roles";
-import type { DeletedWeddingSummary, WeddingSummary } from "./CreateWeddingForm";
+import type { DeletedWeddingSummary, WeddingSummary } from "../lib/wedding-summary";
+import { whenNoModalOpen } from "../lib/when-no-modal";
+import FinishSetupLink from "./FinishSetupLink";
 import { GuestDataBoundBanner } from "./GuestDataBoundNotice";
 import LeaveWedding from "./LeaveWedding";
 import ModuleShell, { warmPanel } from "./ModuleShell";
@@ -82,6 +81,7 @@ import PortalOutline from "./PortalOutline";
 import RemovalDone from "./RemovalDone";
 import type { RemovalPlace } from "./RemoveCireData";
 import SecurityPanel from "./SecurityPanel";
+import { createSetupHost, setupPageOf, warmSetupAt } from "./setup/setup-host";
 import { PAGE_MAIN } from "./shell-layout";
 import TopBar from "./TopBar";
 import { OwnerOnlyNote } from "./WeddingExport";
@@ -155,6 +155,7 @@ function WeddingDashboard(props: {
   onTierRaised: (tier: PaidTier) => void;
   onLeft: () => void;
   onOwnRoleChanged: (role: WeddingRole) => void;
+  onFinishSetup: () => void;
 }) {
   const surfaces = () => surfacesFor(props.wedding.role);
 
@@ -176,6 +177,7 @@ function WeddingDashboard(props: {
         callerRole={props.wedding.role}
         onFix={() => props.onModule("events", "edit")}
       />
+      <FinishSetupLink wedding={props.wedding} onOpen={props.onFinishSetup} />
       <WeddingCacheScope weddingId={props.weddingId} tier={tierOf(props.wedding)}>
         <ModuleShell
           weddingId={props.weddingId}
@@ -270,15 +272,6 @@ function initialRoute(): DashboardRoute {
   return parseRoute(window.location.hash);
 }
 
-function whenNoModalOpen(show: () => void): void {
-  const open = document.querySelector("dialog[open]");
-  if (!open) {
-    show();
-    return;
-  }
-  open.addEventListener("close", () => whenNoModalOpen(show), { once: true });
-}
-
 function Dashboard(props: {
   removalCode: string | undefined;
   onRemoved: () => void;
@@ -352,16 +345,16 @@ function Dashboard(props: {
     stillWanted: () => boolean = () => true,
   ): Promise<WeddingSummary[] | null> {
     const since = recheckSeq;
+    const version = listVersion;
     const res = await authFetch(apiUrl(WEDDINGS_PATH));
     if (!res.ok) return null;
     const body = (await res.json()) as { weddings: WeddingSummary[] };
-    if (stillWanted() && appliedSeq <= since) {
-      const list = body.weddings.map(withKnownRole);
-      setWeddings(list);
-      setDeletedWeddings(deletedWeddingsOf(body));
-      return list;
-    }
-    return untrack(weddings) ?? [];
+    if (!stillWanted() || appliedSeq > since) return untrack(weddings) ?? [];
+    if (version !== listVersion) return readListOutsideRecheck(stillWanted);
+    const list = body.weddings.map(withKnownRole);
+    setWeddings(list);
+    setDeletedWeddings(deletedWeddingsOf(body));
+    return list;
   }
 
   function recheckIfDue(): void {
@@ -428,7 +421,9 @@ function Dashboard(props: {
     setPaletteOpen(open);
   }
 
-  createCommandShortcut(() => setPalette(!paletteOpen()));
+  createCommandShortcut(() => {
+    if (!setup.held()) setPalette(!paletteOpen());
+  });
 
   onSettled(() => {
     const warm = () => void import("./CommandPalette");
@@ -440,34 +435,47 @@ function Dashboard(props: {
     return () => clearTimeout(id);
   });
 
-  function setRoute(next: DashboardRoute, mode: "push" | "replace" = "replace") {
+  function setRoute(
+    next: DashboardRoute,
+    mode: "push" | "replace" = "replace",
+    setupDepth?: number,
+  ) {
     if (serializeRoute(next) !== serializeRoute(route()) && !confirmNavigation({ next })) return;
     setRouteSignal(next);
     if (typeof window === "undefined") return;
     const hash = serializeRoute(next);
     if (window.location.hash === hash) return;
     const url = `${window.location.pathname}${window.location.search}${hash}`;
-    if (mode === "push") history.pushState(null, "", url);
-    else history.replaceState(null, "", url);
+    const isPlain = mode === "push" && setupDepth === undefined && !setup.isUp();
+    const state = isPlain ? null : stateFor(mode, setupDepth);
+    if (mode === "push") history.pushState(state, "", url);
+    else history.replaceState(state, "", url);
   }
 
   function onHashChange() {
     takeRemovalCode();
     setRouteSignal(parseRoute(window.location.hash));
   }
+  function onPopState() {
+    setup.arrived(parseRoute(window.location.hash));
+    onHashChange();
+  }
   onSettled(() => {
     window.addEventListener("hashchange", onHashChange);
+    window.addEventListener("popstate", onPopState);
     const canonical = serializeRoute(parseRoute(window.location.hash));
     if (window.location.hash !== canonical) {
       history.replaceState(
-        null,
+        history.state,
         "",
         `${window.location.pathname}${window.location.search}${canonical}`,
       );
     }
   });
   onCleanup(() => {
-    if (typeof window !== "undefined") window.removeEventListener("hashchange", onHashChange);
+    if (typeof window === "undefined") return;
+    window.removeEventListener("hashchange", onHashChange);
+    window.removeEventListener("popstate", onPopState);
   });
 
   const view = () => route().view;
@@ -504,15 +512,7 @@ function Dashboard(props: {
   }
 
   function selectWedding(wedding: WeddingSummary) {
-    setRoute(
-      {
-        view: "weddings",
-        weddingId: wedding.id,
-        module: DEFAULT_MODULE,
-        sub: defaultSub(DEFAULT_MODULE),
-      },
-      "push",
-    );
+    setRoute(overviewRoute(wedding.id, setupPageOf(wedding)), "push");
   }
 
   function backToList() {
@@ -696,13 +696,19 @@ function Dashboard(props: {
   }
 
   async function handleTierRaised(weddingId: string, tier: PaidTier) {
-    setWeddings((prev) => {
-      const list = prev ?? [];
-      const at = list.findIndex((w) => w.id === weddingId);
-      return at === -1 ? list : list.with(at, { ...list[at]!, tier });
-    });
-    invalidateCatalogue(weddingId);
     toast.success(`Code accepted. This wedding is now on ${TIER_LABEL[tier]}.`);
+    await raiseTier(weddingId, tier);
+  }
+
+  async function raiseTier(weddingId: string, tier: PaidTier | null) {
+    if (tier) {
+      setWeddings((prev) => {
+        const list = prev ?? [];
+        const at = list.findIndex((w) => w.id === weddingId);
+        return at === -1 ? list : list.with(at, { ...list[at]!, tier });
+      });
+    }
+    invalidateCatalogue(weddingId);
     try {
       await readListOutsideRecheck();
     } catch (err) {
@@ -730,55 +736,43 @@ function Dashboard(props: {
     if (typeof window === "undefined") return;
     const outcome = readStripeConnectReturn(window.location.search);
     if (!outcome) return;
-    history.replaceState(null, "", clearStripeConnectParam(new URL(window.location.href)));
+    history.replaceState(history.state, "", clearStripeConnectParam(new URL(window.location.href)));
     const words = stripeConnectWords(outcome);
     toast[words.tone](words.text);
   });
 
-  onSettled(() => {
-    if (typeof window === "undefined") return;
-    const receipt = readUpgradeReturn(window.location.search);
-    if (!receipt) return;
-    history.replaceState(null, "", clearUpgradeParams(new URL(window.location.href)));
+  const stop = new AbortController();
+  onCleanup(() => stop.abort());
 
-    let cancelled = false;
-    let pollTimer: ReturnType<typeof setTimeout> | undefined;
+  function sayPurchaseOutcome(weddingId: string, purchaseId: string, done: () => void) {
+    const { signal } = stop;
 
     void (async () => {
-      // oxlint-disable no-await-in-loop, no-unmodified-loop-condition
-      for (let attempt = 0; attempt < POLL_ATTEMPTS && !cancelled; attempt += 1) {
-        let state: Awaited<ReturnType<typeof fetchPurchase>> = null;
-        try {
-          state = await fetchPurchase(authFetch, receipt.weddingId, receipt.purchaseId);
-        } catch {}
-        if (cancelled) return;
+      const result = await watchPurchase(authFetch, weddingId, purchaseId, signal).catch(
+        () => null,
+      );
+      if (result === null || signal.aborted) return;
 
-        if (state?.status === "succeeded") {
-          invalidateCatalogue(receipt.weddingId);
+      switch (result.outcome) {
+        case "paid":
+          invalidateCatalogue(weddingId);
           try {
-            await readListOutsideRecheck(() => !cancelled);
+            await readListOutsideRecheck(() => !signal.aborted);
           } catch {}
-          if (!cancelled) {
-            toast.success(
-              state.tier
-                ? `Upgrade complete — this wedding is on ${TIER_LABEL[state.tier]}.`
-                : "Upgrade complete.",
-            );
-          }
-          return;
-        }
-        if (state?.status === "failed" || state?.status === "expired") {
-          if (!cancelled) toast.error("That payment did not go through. Nothing was charged.");
-          return;
-        }
-        if (
-          state?.status === "refunding" ||
-          state?.status === "auto_refunded" ||
-          state?.status === "refund_failed"
-        ) {
+          if (signal.aborted) return;
+          toast.success(
+            result.tier
+              ? `Upgrade complete — this wedding is on ${TIER_LABEL[result.tier]}.`
+              : "Upgrade complete.",
+          );
+          return done();
+        case "failed":
+          toast.error("That payment did not go through. Nothing was charged.");
+          return done();
+        case "refunding": {
           const contact = LEGAL_ENTITY.supportEmail;
           whenNoModalOpen(() => {
-            if (cancelled) return;
+            if (signal.aborted) return;
             toast.error(
               <span>
                 Your payment could not upgrade this wedding, so we are refunding it in full.
@@ -790,33 +784,34 @@ function Dashboard(props: {
               </span>,
               { duration: Number.POSITIVE_INFINITY, dismissible: true },
             );
+            done();
           });
           return;
         }
-        if (state?.status === "refunded") {
+        case "refunded":
           toast.info("That purchase was refunded, so it no longer applies to this wedding.");
-          return;
-        }
-        if (attempt === POLL_ATTEMPTS - 1) break;
-        await new Promise((resolve) => {
-          pollTimer = setTimeout(resolve, pollDelayMs(attempt));
-        });
+          return done();
+        case "pending":
+          toast.info("Your payment is still being confirmed. This page will show it once it is.");
+          return done();
       }
-      // oxlint-enable no-await-in-loop, no-unmodified-loop-condition
-      if (!cancelled) {
-        toast.info("Your payment is still being confirmed. This page will show it once it is.");
-      }
+      const _exhaustive: never = result;
+      return _exhaustive;
     })();
-    return () => {
-      cancelled = true;
-      if (pollTimer !== undefined) clearTimeout(pollTimer);
-    };
-  });
-
-  function handleCreated(wedding: WeddingSummary) {
-    setWeddings((prev) => [...(prev ?? []), wedding]);
-    selectWedding(wedding);
   }
+
+  const setup = createSetupHost({
+    route,
+    setRoute,
+    weddings,
+    setWeddings,
+    deleted: deletedWeddings,
+    failed: () => loadError() !== null,
+    raiseTier,
+    sayOutcome: sayPurchaseOutcome,
+    recheck: () => void recheckWeddings(Date.now()),
+    onShown: () => setPaletteOpen(false),
+  });
 
   async function signOut() {
     closeAgentTools();
@@ -843,7 +838,7 @@ function Dashboard(props: {
     <AuthContext value={watchedAuth}>
       <MembersChangedContext value={membersChanged}>
         <TasksChangedContext value={tasksChanged}>
-          <div class="chrome-scope contents">
+          <div ref={setup.setChrome} class="chrome-scope contents" inert={setup.held()}>
             <TopBar
               session={session()}
               wedding={selected()}
@@ -874,7 +869,7 @@ function Dashboard(props: {
             </Show>
 
             <main
-              class={PAGE_MAIN}
+              class={`${PAGE_MAIN} outline-none`}
               aria-busy={view() === "weddings" && !loaded() ? "true" : undefined}
             >
               <Show when={view() === "security"}>
@@ -922,7 +917,11 @@ function Dashboard(props: {
                     )}
                   </Show>
 
-                  <Show when={!loadError() && weddings()}>
+                  <Show when={!loadError() && !setup.showsBeneath()}>
+                    <PanelLoading says="Opening setup…" />
+                  </Show>
+
+                  <Show when={!loadError() && setup.showsBeneath() && weddings()}>
                     {(list) => (
                       <Show
                         when={selected()}
@@ -932,7 +931,7 @@ function Dashboard(props: {
                               weddings={list()}
                               deleted={deletedWeddings()}
                               onSelect={(w) => selectWedding(w)}
-                              onCreated={handleCreated}
+                              onPlan={() => setRoute(NEW_WEDDING_ROUTE, "push")}
                               onRestored={(id) => void handleWeddingRestored(id)}
                               onRestoreExpired={handleRestoreExpired}
                             />
@@ -977,6 +976,7 @@ function Dashboard(props: {
                                   onTierRaised={(tier) => void handleTierRaised(weddingId, tier)}
                                   onLeft={() => handleLeftWedding(weddingId)}
                                   onOwnRoleChanged={(role) => handleOwnRoleChanged(weddingId, role)}
+                                  onFinishSetup={() => selectWedding(summary())}
                                 />
                               );
                             }}
@@ -989,6 +989,7 @@ function Dashboard(props: {
               </Show>
             </main>
           </div>
+          <setup.Frame />
         </TasksChangedContext>
       </MembersChangedContext>
     </AuthContext>
@@ -1029,8 +1030,9 @@ function Portal(props: { removalCode: string | undefined; onRemoved: () => void 
     window.addEventListener("hashchange", follow);
     return () => window.removeEventListener("hashchange", follow);
   });
-  const { module, sub } = untrack(route);
-  warmPanel(module, sub);
+  const opensAt = untrack(route);
+  warmPanel(opensAt.module, opensAt.sub);
+  warmSetupAt(opensAt);
 
   return (
     <RequireAuth frame={gateFrame(startedAt, route)} onSignedOut={redirectToLogin}>

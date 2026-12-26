@@ -6,8 +6,8 @@ import "../../src/styles/global.css";
 
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch: vi.fn() }) }));
 
-import type { WeddingSummary } from "../../src/components/CreateWeddingForm";
 import TopBar from "../../src/components/TopBar";
+import type { WeddingSummary } from "../../src/lib/wedding-summary";
 import { setBrowserText } from "../test-support/browser-text";
 import { lettersOf, lettersShown, pastTheScreen } from "../test-support/cut-text";
 import { useFallbackFonts } from "../test-support/fonts";

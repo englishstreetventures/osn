@@ -214,11 +214,13 @@ async function accessibilityTree(): Promise<AXNode[]> {
 const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
 
 async function describedAs(name: string): Promise<string> {
-  const buttons = (await accessibilityTree()).filter(
-    (node) => !node.ignored && node.role?.value === "button" && same(node.name?.value, name),
-  );
-  expect(buttons, `buttons named ${JSON.stringify(name)}`).toHaveLength(1);
-  return buttons[0]!.description?.value ?? "";
+  return vi.waitFor(async () => {
+    const buttons = (await accessibilityTree()).filter(
+      (node) => !node.ignored && node.role?.value === "button" && same(node.name?.value, name),
+    );
+    expect(buttons, `buttons named ${JSON.stringify(name)}`).toHaveLength(1);
+    return buttons[0]!.description?.value ?? "";
+  });
 }
 
 async function readOut(text: string): Promise<number> {

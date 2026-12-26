@@ -302,6 +302,8 @@ export interface AppOptions {
   seatingPlanLimiter?: RateLimiterBackend;
   /** Override the seating layout, room-feature and table create + delete rate limiter (useful for testing). */
   seatingLayoutLimiter?: RateLimiterBackend;
+  /** Override the wedding-settings write rate limiter (useful for testing). */
+  settingsWriteLimiter?: RateLimiterBackend;
   /** Override the RSVP question write rate limiter (useful for testing). */
   rsvpQuestionLimiter?: RateLimiterBackend;
   /** Override the RSVP questions and answers read rate limiter (useful for testing). */
@@ -743,6 +745,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     runSheetReadLimiter = defaultRunSheetReadLimiter,
     seatingPlanLimiter = defaultSeatingPlanLimiter,
     seatingLayoutLimiter = defaultSeatingLayoutLimiter,
+    settingsWriteLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 }),
     rsvpQuestionLimiter = defaultRsvpQuestionLimiter,
     rsvpQuestionReadLimiter = defaultRsvpQuestionReadLimiter,
     handleSearchLimiter = defaultHandleSearchLimiter,
@@ -1134,7 +1137,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       ),
     )
     .use(createOrganiserChangeRoutes(db, r2, osnAuthOptions, weddingSignals))
-    .use(createOrganiserSettingsRoutes(db, osnAuthOptions, weddingSignals))
+    .use(createOrganiserSettingsRoutes(db, osnAuthOptions, settingsWriteLimiter, weddingSignals))
     .use(
       createOrganiserRsvpRoutes(
         db,

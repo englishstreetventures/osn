@@ -1,10 +1,13 @@
 import { registrySettings, weddings } from "@cire/db";
+import { isCountryCode, isCurrencyCode } from "@cire/places";
 import { Temporal } from "@shared/temporal";
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, ne, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { commitBatchResults, DbService, dbQuery, outerColumn } from "../db";
 import { isRsvpClosed } from "../lib/rsvp-deadline";
+import { hasMonthPassed } from "../lib/wedding-month";
 import { metricWeddingSettingsSaved } from "../metrics";
 import type { UpdateSettingsBody } from "../schemas/settings";
 import { showsNothing } from "../schemas/wedding-name";
@@ -19,6 +22,8 @@ type WeddingProfile = {
   id: string;
   slug: string;
   displayName: string;
+  /** Where the couple are based, an ISO 3166 code, or null while they have not said. */
+  country: string | null;
   /** The month the wedding starts in (`YYYY-MM`), or null while not decided. */
   weddingMonth: string | null;
   // DEFER: weddingDate, the month's 1st, is answered beside weddingMonth until englishstreetventures/osn#2979 lands.
@@ -50,6 +55,11 @@ class RsvpDeadlineInPast extends Data.TaggedError("RsvpDeadlineInPast")<{
   readonly timezone: string | null;
 }> {}
 
+class UnknownCountry extends Data.TaggedError("UnknownCountry") {}
+
+class UnknownCurrency extends Data.TaggedError("UnknownCurrency") {}
+
+class WeddingMonthInPast extends Data.TaggedError("WeddingMonthInPast") {}
 class RsvpDeadlineMoved extends Data.TaggedError("RsvpDeadlineMoved") {}
 
 /**
@@ -70,6 +80,7 @@ const PROFILE_COLUMNS = {
   id: weddings.id,
   slug: weddings.slug,
   displayName: weddings.displayName,
+  country: weddings.country,
   weddingMonth: weddings.weddingMonth,
   guestCountEstimate: weddings.guestCountEstimate,
   currency: weddings.currency,
@@ -84,6 +95,9 @@ type SettingsSaveError =
   | WeddingNameShowsNothing
   | RsvpDeadlineInPast
   | RsvpDeadlineMoved
+  | UnknownCountry
+  | UnknownCurrency
+  | WeddingMonthInPast
   | CurrencyLockedByCashGifts;
 
 type SavedProfile = Omit<WeddingProfile, "weddingDate">;
@@ -99,6 +113,84 @@ const monthIn = (patch: UpdateSettingsBody): string | null | undefined => {
   // DEFER: weddingDate alone sets the month until englishstreetventures/osn#2979 lands.
   if (patch.weddingDate === undefined || patch.weddingDate === null) return patch.weddingDate;
   return patch.weddingDate.slice(0, 7);
+};
+
+const giftsSettleIn = (currency: string): SQL =>
+  sql`not exists (select 1 from ${registrySettings} where ${registrySettings.weddingId} = ${outerColumn(weddings.id)} and ${registrySettings.cashGiftsEnabled} = 1 and ${registrySettings.stripeAccountId} is not null and (${registrySettings.stripeDefaultCurrency} is null or upper(${registrySettings.stripeDefaultCurrency}) <> ${currency}))`;
+
+type StartingCurrency = NonNullable<UpdateSettingsBody["startingCurrency"]>;
+
+const movedFrom = ({ from, to }: StartingCurrency): SQL<string> =>
+  sql`case when ${weddings.currency} = ${from} and ${weddings.budgetTotalMinor} is null then ${to} else ${weddings.currency} end`;
+
+const startingCurrencyIn = (patch: UpdateSettingsBody): StartingCurrency | undefined =>
+  patch.currency === undefined ? patch.startingCurrency : undefined;
+
+const deadlineAfter = (patch: UpdateSettingsBody, current: WeddingProfile) => {
+  const { rsvpDeadline: date = current.rsvpDeadline } = patch;
+  const { rsvpDeadlineTimezone: timezone = current.rsvpDeadlineTimezone } = patch;
+  const isSent = patch.rsvpDeadline !== undefined || patch.rsvpDeadlineTimezone !== undefined;
+  const hasPassed = isSent && date !== null && isRsvpClosed(date, timezone, Temporal.Now.instant());
+  return { date, timezone, isSent, hasPassed };
+};
+
+const passedMonthIn = (patch: UpdateSettingsBody): string | null => {
+  const month = monthIn(patch);
+  return month && hasMonthPassed(month, Temporal.Now.instant()) ? month : null;
+};
+
+const refuseNewValues = (patch: UpdateSettingsBody, current: WeddingProfile) =>
+  Effect.gen(function* () {
+    const { displayName, country, currency } = patch;
+    if (
+      displayName !== undefined &&
+      showsNothing(displayName) &&
+      displayName.trim() !== current.displayName.trim()
+    ) {
+      return yield* new WeddingNameShowsNothing();
+    }
+    if (country && country !== current.country && !isCountryCode(country)) {
+      return yield* new UnknownCountry();
+    }
+    const starting = startingCurrencyIn(patch);
+    if (currency !== undefined && currency !== current.currency && !isCurrencyCode(currency)) {
+      return yield* new UnknownCurrency();
+    }
+    if (starting && !isCurrencyCode(starting.to)) return yield* new UnknownCurrency();
+    const month = passedMonthIn(patch);
+    if (month !== null && month !== current.weddingMonth) return yield* new WeddingMonthInPast();
+    const { date, timezone, hasPassed } = deadlineAfter(patch, current);
+    const isMoved = date !== current.rsvpDeadline || timezone !== current.rsvpDeadlineTimezone;
+    if (hasPassed && isMoved) return yield* new RsvpDeadlineInPast({ date: date!, timezone });
+  });
+
+const stillHolds = (patch: UpdateSettingsBody, current: WeddingProfile): (SQL | undefined)[] => {
+  const { country, currency } = patch;
+  const starting = startingCurrencyIn(patch);
+  const month = passedMonthIn(patch);
+  const deadline = deadlineAfter(patch, current);
+  return [
+    country && !isCountryCode(country) ? eq(weddings.country, country) : undefined,
+    currency === undefined
+      ? undefined
+      : or(
+          eq(weddings.currency, currency),
+          isCurrencyCode(currency) ? giftsSettleIn(currency) : undefined,
+        ),
+    starting &&
+      or(
+        ne(weddings.currency, starting.from),
+        isNotNull(weddings.budgetTotalMinor),
+        giftsSettleIn(starting.to),
+      ),
+    month !== null ? eq(weddings.weddingMonth, month) : undefined,
+    deadline.hasPassed
+      ? and(
+          eq(weddings.rsvpDeadline, deadline.date!),
+          sql`${weddings.rsvpDeadlineTimezone} is ${deadline.timezone}`,
+        )
+      : undefined,
+  ];
 };
 
 export const weddingSettingsService = {
@@ -146,10 +238,19 @@ export const weddingSettingsService = {
    * same batch, every open task whose due date follows the wedding and is
    * not the one the new month gives, and an open checklist shows those dates. The
    * profile is read back from the write itself, so it holds what another
-   * owner's save stored in the meantime. A patch naming one half of the
-   * deadline takes the other from the wedding, and writes only while the
-   * wedding still holds the pair it read; when another save moves it, the
-   * patch is decided once more on what that save stored.
+   * owner's save stored in the meantime.
+   *
+   * A country or currency that is not on `@cire/places`' lists, and a month or
+   * deadline that has passed, are refused only where they differ from the saved
+   * ones, so a wedding that already holds one can still save the rest of its
+   * settings. The write's own `WHERE` holds each of these rules and the
+   * money-gifts lock to the row as it is written, so a save that another owner's
+   * lands inside is refused as if it had come after; `startingCurrency` moves the
+   * currency there too, or leaves it.
+   *
+   * A patch naming one half of the deadline takes the other from the wedding, and
+   * writes only while the wedding still holds the pair it read; when another
+   * save moves it, the patch is decided once more on what that save stored.
    */
   save(
     weddingId: string,
@@ -163,34 +264,18 @@ export const weddingSettingsService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const weddingMonth = monthIn(patch);
-      const displayName =
-        patch.displayName !== undefined && !showsNothing(patch.displayName)
-          ? patch.displayName
-          : undefined;
+      const starting = startingCurrencyIn(patch);
       const namesOneHalf =
         (patch.rsvpDeadline === undefined) !== (patch.rsvpDeadlineTimezone === undefined);
-      const touchesDeadline =
-        patch.rsvpDeadline !== undefined || patch.rsvpDeadlineTimezone !== undefined;
-      const unlocked =
-        patch.currency === undefined
-          ? undefined
-          : or(
-              eq(weddings.currency, patch.currency),
-              sql`not exists (select 1 from ${registrySettings} where ${registrySettings.weddingId} = ${outerColumn(weddings.id)} and ${registrySettings.cashGiftsEnabled} = 1 and ${registrySettings.stripeAccountId} is not null and (${registrySettings.stripeDefaultCurrency} is null or upper(${registrySettings.stripeDefaultCurrency}) <> ${patch.currency}))`,
-            );
 
       const writeAgainst = (current: WeddingProfile) =>
         Effect.gen(function* () {
-          if (
-            patch.displayName !== undefined &&
-            displayName === undefined &&
-            patch.displayName.trim() !== current.displayName.trim()
-          ) {
-            return yield* new WeddingNameShowsNothing();
-          }
+          yield* refuseNewValues(patch, current);
 
           const changes: Partial<typeof weddings.$inferInsert> = {
-            ...(displayName !== undefined && { displayName }),
+            ...(patch.displayName !== undefined &&
+              !showsNothing(patch.displayName) && { displayName: patch.displayName }),
+            ...(patch.country !== undefined && { country: patch.country }),
             ...(weddingMonth !== undefined && { weddingMonth }),
             ...(patch.guestCountEstimate !== undefined && {
               guestCountEstimate: patch.guestCountEstimate,
@@ -205,17 +290,8 @@ export const weddingSettingsService = {
             }),
           };
 
-          const { rsvpDeadline: date = current.rsvpDeadline } = patch;
-          const { rsvpDeadlineTimezone: timezone = current.rsvpDeadlineTimezone } = patch;
-          if (touchesDeadline && date === null) changes.rsvpDeadlineTimezone = null;
-
-          const movesDeadline =
-            date !== current.rsvpDeadline || timezone !== current.rsvpDeadlineTimezone;
-          if (touchesDeadline && movesDeadline && date !== null) {
-            if (isRsvpClosed(date, timezone, Temporal.Now.instant())) {
-              return yield* new RsvpDeadlineInPast({ date, timezone });
-            }
-          }
+          const deadline = deadlineAfter(patch, current);
+          if (deadline.isSent && deadline.date === null) changes.rsvpDeadlineTimezone = null;
 
           const pairAsRead = namesOneHalf
             ? and(
@@ -225,8 +301,13 @@ export const weddingSettingsService = {
             : undefined;
           const write = db
             .update(weddings)
-            .set({ ...changes, updatedByOsnProfileId, updatedAt: Temporal.Now.instant() })
-            .where(and(eq(weddings.id, weddingId), unlocked, pairAsRead))
+            .set({
+              ...changes,
+              ...(starting && { currency: movedFrom(starting) }),
+              updatedByOsnProfileId,
+              updatedAt: Temporal.Now.instant(),
+            })
+            .where(and(eq(weddings.id, weddingId), ...stillHolds(patch, current), pairAsRead))
             .returning(PROFILE_COLUMNS);
 
           return yield* Effect.tryPromise({
@@ -250,8 +331,12 @@ export const weddingSettingsService = {
         const deadlineMoved =
           now.rsvpDeadline !== current.rsvpDeadline ||
           now.rsvpDeadlineTimezone !== current.rsvpDeadlineTimezone;
-        if (patch.currency !== undefined && !(namesOneHalf && deadlineMoved)) {
-          return yield* new CurrencyLockedByCashGifts();
+        const movesCurrency = patch.currency !== undefined || starting !== undefined;
+        if (!namesOneHalf || (movesCurrency && !deadlineMoved)) {
+          yield* refuseNewValues(patch, now);
+          return yield* movesCurrency
+            ? new CurrencyLockedByCashGifts()
+            : new SettingsWriteError({ reason: "changed meanwhile" });
         }
         current = now;
       }

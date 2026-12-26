@@ -349,6 +349,10 @@ export interface PendingAuthorizeRequest {
    * exceeded at `/authorize`. Null when any live session may decide.
    */
   requireAuthAfter: number | null;
+  /** The app sent `prompt=select_account`. Absent on a request an older Worker parked: read as true. */
+  asksAccount?: boolean;
+  /** The app sent `prompt=consent`. Absent on a request an older Worker parked: read as true. */
+  asksConsent?: boolean;
   /**
    * SHA-256 hex of the browser-binding secret handed out as a short-TTL
    * HttpOnly cookie alongside the interaction redirect. The decision (and

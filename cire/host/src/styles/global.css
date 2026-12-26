@@ -342,6 +342,20 @@
   --rsvp-head-h: 2.75rem;
 }
 
+/* Setup covers the window, so the page under it must not scroll. An attribute of
+   its own: the palette and the dialogs write `overflow` on the same element, and
+   each puts back what it found. Nothing paints in the room kept for a
+   scrollbar, so setup has that too, and the page has it back as setup goes. */
+:root[data-setup-open] {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+/* The phone's bottom bar is in `<body>`, outside what setup makes inert. */
+:root[data-setup-open] nav[data-tab-bar] {
+  visibility: hidden;
+}
+
 :root[data-tab-bar] {
   --foot-h: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
 }

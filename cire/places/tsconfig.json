@@ -1,0 +1,11 @@
+{
+  "extends": "@shared/typescript-config/base.json",
+  "compilerOptions": {
+    // The portal ships this source to browsers and the API runs it on workerd,
+    // so it checks at the floor in the root `.browserslistrc` with no ambient
+    // types. The tests run under Bun and get theirs from `tests/tsconfig.json`.
+    "lib": ["ES2022"],
+    "types": []
+  },
+  "include": ["src/**/*"]
+}

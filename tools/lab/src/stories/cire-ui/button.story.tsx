@@ -79,7 +79,7 @@ const LABEL = {
   toggle: "Seat 2 together",
   glass: "Desktop",
   tile: "Open dashboard",
-  dashed: "Create a wedding",
+  dashed: "Plan another wedding",
   field: "Vegetarian, no nuts",
   danger: "Delete wedding",
   chip: "See details",
