@@ -208,11 +208,13 @@ function landLine(page: BookingPage, item: BookedLine): void {
 
 function landTask({ weddingId }: BookingPage, task: BookedTask): void {
   const rows = peekCachedTasks(weddingId);
-  if (rows)
-    setCachedTasks(
-      weddingId,
-      rows.map((row) => (row.id === task.id ? { ...row, ...task } : row)),
-    );
+  const held = rows?.find(({ id }) => id === task.id);
+  if (!rows || !held) return;
+  const landed = { ...held, ...task };
+  setCachedTasks(
+    weddingId,
+    rows.map((row) => (row === held ? landed : row)),
+  );
 }
 
 async function settleDeletesRound({ weddingId }: BookingPage, vendor: VendorRow): Promise<void> {

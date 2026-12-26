@@ -137,6 +137,7 @@ function lineStep(
         .where(
           and(
             eq(budgetItems.id, id),
+            eq(budgetItems.weddingId, weddingId),
             eq(budgetItems.vendorId, vendorId),
             holds(budgetItems.quotedMinor, quote),
           ),
@@ -158,6 +159,7 @@ function lineStep(
         .where(
           and(
             eq(budgetItems.id, line.id),
+            eq(budgetItems.weddingId, weddingId),
             eq(budgetItems.vendorId, vendorId),
             holds(budgetItems.quotedMinor, line.quotedMinor),
             only,

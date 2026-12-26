@@ -126,6 +126,27 @@ describe("VendorsView", () => {
     expect(screen.queryByRole("button", { name: /list in directory/i })).not.toBeInTheDocument();
   });
 
+  it("addresses mail to a vendor's whole email, whatever they wrote there", async () => {
+    const written = "hello@bloom.example?bcc=else@bloom.example&body=Hi";
+    setCachedVendors("wed_1", [
+      vendor({ id: "a", name: "Bower", email: "hello+wed@bower.example" }),
+      vendor({ id: "b", name: "Bloom", email: written }),
+    ]);
+    render(() => (
+      <VendorsView weddingId="wed_1" currency="AUD" canEdit={false} canManage={false} />
+    ));
+    await screen.findByText("Bower");
+    const mailTo = (email: string) =>
+      new URL(screen.getByRole<HTMLAnchorElement>("link", { name: email }).href);
+    openVendor("Bower");
+    expect(decodeURIComponent(mailTo("hello+wed@bower.example").pathname)).toBe(
+      "hello+wed@bower.example",
+    );
+    openVendor("Bloom");
+    expect(mailTo(written).search).toBe("");
+    expect(decodeURIComponent(mailTo(written).pathname)).toBe(written);
+  });
+
   it("offers an editor the add form and 'List in directory'", async () => {
     setCachedVendors("wed_1", [vendor({ id: "a", name: "Venue Hall" })]);
     render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} canManage={true} />);

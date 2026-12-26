@@ -129,10 +129,12 @@ export default function VendorsView(props: VendorsViewProps) {
   });
   const listed = createMemo(() => {
     const pin = pinned();
-    if (pin === null) return services();
+    const now = pin && vendorById().get(pin.id);
+    if (!now) return services();
     const { status, category, quotedMinor } = pin;
+    const placed = { ...now, status, category, quotedMinor };
     return vendorServices(
-      rows().map((v) => (v.id === pin.id ? { ...v, status, category, quotedMinor } : v)),
+      rows().map((v) => (v === now ? placed : v)),
       budget(),
     );
   });

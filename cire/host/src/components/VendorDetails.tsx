@@ -8,6 +8,8 @@ import { statusWord, VENDOR_STATUSES, type VendorStatus } from "../lib/vendor-wo
 import { vendorKey } from "../lib/vendor-writes";
 import type { VendorRow } from "../lib/vendors-store";
 
+const mailTo = (address: string) => `mailto:${encodeURIComponent(address).replaceAll("%40", "@")}`;
+
 /** A button that opens one of a vendor's forms, and whether it has. */
 export interface Opens {
   open: boolean;
@@ -93,7 +95,7 @@ export default function VendorDetails(props: {
           <Show when={props.vendor.email}>
             {(email) => (
               <li>
-                <a href={`mailto:${email()}`} class={`${proseLinkClass()} wrap-anywhere`}>
+                <a href={mailTo(email())} class={`${proseLinkClass()} wrap-anywhere`}>
                   {email()}
                 </a>
               </li>
