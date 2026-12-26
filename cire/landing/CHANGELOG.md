@@ -1,5 +1,14 @@
 # @cire/landing
 
+## 0.5.11
+
+### Patch Changes
+
+- c9d6fcc: Cire's privacy notice for hosts names the country, month, guest number and currency a couple tell us, and says that the country and currency setup suggests are worked out in the browser.
+- c9d6fcc: The `cire-setup-checkout` flow sets a wedding up with a partner, leaves and comes back, turns back from a payment and then pays; local Stripe says where a session sends its buyer at `GET /__local/stripe/sessions/:id`.
+- Updated dependencies [c9d6fcc]
+  - @cire/ui@0.15.0
+
 ## 0.5.10
 
 ### Patch Changes
