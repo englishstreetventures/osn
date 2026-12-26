@@ -2,7 +2,7 @@ import { toast } from "@shared/toast";
 
 import { apiUrl, type AuthFetch, isAuthExpired, redirectToLogin, weddingPath } from "./api";
 import { type BudgetItemRow, landBudget, peekCachedBudget } from "./budget-store";
-import { budgetKey, budgetWriter } from "./budget-writes";
+import { budgetKey, budgetWriter, inTurnOfLines } from "./budget-writes";
 import { formatMinor } from "./money";
 import { createSharedSignal } from "./shared-signal";
 import {
@@ -54,12 +54,14 @@ export interface Booking {
   undo: BookingReceipt | null;
 }
 
-/** What it answers an Undo. `kept` is what stays because it has changed since. */
+/** What it answers an Undo. `kept` is what stays: it has changed since, or the task is still done for `heldBy`. */
 export interface BookingUndone {
   vendor: VendorRow;
   line: { item: BookedLine } | { removed: string } | null;
   task: BookedTask | null;
   kept: ("budget" | "checklist")[];
+  /** Another booked vendor of the service. */
+  heldBy: string | null;
 }
 
 /** The page a vendor is booked from. All of it is used after the page has gone, too. */
@@ -127,11 +129,12 @@ export function saidOfBooking(
     : `Booked ${vendor.name}. ${first}. ${second}.`;
 }
 
-function saidOfUndo({ vendor, kept }: BookingUndone): string {
+function saidOfUndo({ vendor, kept, heldBy }: BookingUndone): string {
   return [
     `${vendor.name} is no longer booked.`,
     kept.includes("budget") && "Their budget item stays, since it has changed.",
-    kept.includes("checklist") && "The task stays ticked, since it has changed.",
+    kept.includes("checklist") &&
+      `The task stays ticked, since ${heldBy === null ? "it has changed" : `${heldBy} is booked`}.`,
   ]
     .filter((part) => part !== false)
     .join(" ");
@@ -217,16 +220,21 @@ function landTask({ weddingId }: BookingPage, task: BookedTask): void {
   );
 }
 
-async function settleDeletesRound({ weddingId }: BookingPage, vendor: VendorRow): Promise<void> {
+function linesAround({ weddingId }: BookingPage, vendor: VendorRow): string[] {
   const service = serviceOf(vendor.category);
-  const lines = (peekCachedBudget(weddingId)?.items ?? []).filter(
-    (item) => item.vendorId === vendor.id || serviceOf(item.category) === service,
-  );
+  return (peekCachedBudget(weddingId)?.items ?? [])
+    .filter((item) => item.vendorId === vendor.id || serviceOf(item.category) === service)
+    .map(({ id }) => id);
+}
+
+async function settleDeletesRound(page: BookingPage, vendor: VendorRow): Promise<void> {
+  const { weddingId } = page;
+  const service = serviceOf(vendor.category);
   const others = (peekCachedVendors(weddingId) ?? []).filter(
     ({ id, category }) => id !== vendor.id && serviceOf(category) === service,
   );
   await Promise.all(
-    [...lines.map(({ id }) => budgetKey(id)), ...others.map(({ id }) => vendorKey(id))].map(
+    [...linesAround(page, vendor).map(budgetKey), ...others.map(({ id }) => vendorKey(id))].map(
       settleDelete,
     ),
   );
@@ -278,7 +286,9 @@ async function takeBack(
 ): Promise<void> {
   haptic("commit");
   const result = await inVendorTurn(vendor.id, () =>
-    post<BookingUndone>(page, vendor.id, "unbook", receipt),
+    inTurnOfLines(receipt.line ? [receipt.line.id] : [], () =>
+      post<BookingUndone>(page, vendor.id, "unbook", receipt),
+    ),
   );
   if (!result.ok) {
     if (result.status === "signed_out") return redirectToLogin();
@@ -298,8 +308,8 @@ async function takeBack(
       () => rereadBudget(page),
     );
   else if (line) landLine(page, line.item);
+  else if (receipt.line) rereadBudget(page);
   if (task) landTask(page, task);
-  if (kept.includes("budget")) rereadBudget(page);
   if (kept.includes("checklist")) rereadChecklist(page);
   page.landVendor(answer.vendor);
   toast.success(saidOfUndo(answer));
@@ -329,8 +339,9 @@ function offerTakeBack(page: BookingPage, booking: Booking, takesFocus: boolean)
  * checklist task about their service, and the answer goes into all three caches
  * at once. It says what changed in a toast whose Undo reverses all of it.
  *
- * It goes at the quote `vendor` shows, in the vendor's turn, once a delete that
- * would change the answer has been seen through. A second call while one is out
+ * It goes at the quote `vendor` shows, in the vendor's turn and in that of each
+ * budget item it may change, once a delete that would change the answer has been
+ * seen through. A second call while one is out
  * does nothing. `click` is the press on Book: from a keyboard it moves focus to
  * Undo, unless focus has been taken elsewhere meanwhile.
  */
@@ -348,7 +359,9 @@ export async function bookVendor(
   const pressed = click?.currentTarget;
   const result = await inVendorTurn(vendor.id, async () => {
     await settleDeletesRound(page, vendor);
-    return post<Booking>(page, vendor.id, "book", { quotedMinor: vendor.quotedMinor });
+    return inTurnOfLines(linesAround(page, vendor), () =>
+      post<Booking>(page, vendor.id, "book", { quotedMinor: vendor.quotedMinor }),
+    );
   });
   const active = document.activeElement;
   const takesFocus =
@@ -368,11 +381,9 @@ export async function bookVendor(
   }
   const booking = result.answer;
   if (booking.line) landLine(page, booking.line.item);
+  else rereadBudget(page);
   if (booking.task) landTask(page, booking.task);
-  if (!booking.booked) {
-    rereadBudget(page);
-    rereadChecklist(page);
-  }
+  if (!booking.booked) rereadChecklist(page);
   page.landVendor(booking.vendor);
   answered();
   if (booking.booked && !mine.overtaken) offerTakeBack(page, booking, takesFocus);

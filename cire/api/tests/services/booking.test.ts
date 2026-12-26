@@ -11,6 +11,7 @@ import { BookingChanged, type BookingReceipt, bookingService } from "../../src/s
 import { taskTemplatesService } from "../../src/services/task-templates";
 import { vendorsService, VendorNotInWedding } from "../../src/services/vendors";
 import { beforeStatement } from "../test-helpers";
+import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
@@ -411,6 +412,103 @@ describe("booking: a write between its read and its own", () => {
   });
 });
 
+describe("booking: a write between, with no free item to take", () => {
+  it("finishes no task for a venue whose quote moved", async () => {
+    vendor(HALL, { name: "Rosewood Hall", category: "venue" });
+    beforeStatement(db, LINE_WRITE, () => setVendor({ quotedMinor: 650_000 }, HALL));
+    expect(await refusal(book(HALL))).toBeInstanceOf(BookingChanged);
+    expect([statusOf(HALL), ticked(), lines()]).toEqual(["quoted", [], []]);
+  });
+
+  it("finishes no task for a venue whose own item changed, until it books on that", async () => {
+    vendor(HALL, { name: "Rosewood Hall", category: "venue" });
+    item("bit_v", { category: "venue", vendorId: HALL, quotedMinor: QUOTE });
+    beforeStatement(db, /^update "tasks"/i, () => {
+      setItem("bit_v", { quotedMinor: 1 });
+      beforeStatement(db, LINE_WRITE, () => setVendor({ quotedMinor: 650_000 }, HALL));
+    });
+    expect(await refusal(book(HALL))).toBeInstanceOf(BookingChanged);
+    expect([statusOf(HALL), ticked(), lineOf("bit_v")?.quotedMinor]).toEqual(["quoted", [], 1]);
+  });
+
+  it("adds no item at a quote that moved", async () => {
+    beforeStatement(db, LINE_WRITE, () => setVendor({ quotedMinor: 650_000 }));
+    expect(await refusal(book())).toBeInstanceOf(BookingChanged);
+    expect(lines()).toEqual([]);
+  });
+
+  it("names the item it makes as they are now called", async () => {
+    beforeStatement(db, LINE_WRITE, () => setVendor({ name: "Bower" }));
+    expect((await run(book())).line).toMatchObject({ change: "made", item: { name: "Bower" } });
+    expect(lines()).toEqual([{ name: "Bower", vendorId: FLORIST, quotedMinor: QUOTE }]);
+  });
+
+  it("adds no second item beside one a co-host has just added for them", async () => {
+    beforeStatement(db, LINE_WRITE, () =>
+      item("bit_theirs", { vendorId: FLORIST, quotedMinor: QUOTE }),
+    );
+    expect(await run(book())).toMatchObject({ booked: true, line: null });
+    expect(lines()).toEqual([{ name: "Flowers", vendorId: FLORIST, quotedMinor: QUOTE }]);
+  });
+
+  it("takes the one free item that has just appeared", async () => {
+    beforeStatement(db, LINE_WRITE, () => item("bit_f"));
+    expect((await run(book())).line?.change).toBe("linked");
+    expect(lines()).toEqual([{ name: "Flowers", vendorId: FLORIST, quotedMinor: QUOTE }]);
+  });
+
+  it("puts a vendor with no quote on the item a co-host has just given them", async () => {
+    setVendor({ quotedMinor: null });
+    beforeStatement(db, /^update "vendors"/i, () => {
+      item("bit_theirs", { vendorId: FLORIST });
+      setVendor({ quotedMinor: 9 });
+    });
+    expect(await refusal(book(FLORIST, null))).toBeInstanceOf(BookingChanged);
+    expect(statusOf()).toBe("quoted");
+  });
+});
+
+describe("booking: a write between, for a vendor with an item", () => {
+  it("puts their quote over the one the item now has, and can put that one back", async () => {
+    item("bit_v", { vendorId: FLORIST, quotedMinor: 100 });
+    beforeStatement(db, LINE_WRITE, () => setItem("bit_v", { quotedMinor: 222_000 }));
+    const answer = await run(book());
+    expect(answer.undo?.line).toMatchObject({ change: "quoted", was: 222_000 });
+    await run(unbook(undoOf(answer)));
+    expect(lineOf("bit_v")).toMatchObject({ vendorId: FLORIST, quotedMinor: 222_000 });
+  });
+
+  it("leaves the item's quote when theirs moved", async () => {
+    item("bit_v", { vendorId: FLORIST, quotedMinor: 100 });
+    beforeStatement(db, LINE_WRITE, () => setVendor({ quotedMinor: 650_000 }));
+    expect(await refusal(book())).toBeInstanceOf(BookingChanged);
+    expect(lineOf("bit_v")?.quotedMinor).toBe(100);
+  });
+
+  it("changes neither item once a co-host has given them a second", async () => {
+    item("bit_v", { vendorId: FLORIST, quotedMinor: 100 });
+    beforeStatement(db, LINE_WRITE, () => item("bit_w", { vendorId: FLORIST, quotedMinor: 7 }));
+    expect(await run(book())).toMatchObject({ booked: true, line: null });
+    expect([lineOf("bit_v")?.quotedMinor, lineOf("bit_w")?.quotedMinor]).toEqual([100, 7]);
+  });
+
+  it("takes no free item once a co-host has given them another", async () => {
+    item("bit_f");
+    beforeStatement(db, LINE_WRITE, () =>
+      item("bit_theirs", { category: "other", vendorId: FLORIST, quotedMinor: QUOTE }),
+    );
+    expect(await run(book())).toMatchObject({ booked: true, line: null });
+    expect(lineOf("bit_f")).toMatchObject({ vendorId: null, quotedMinor: null });
+  });
+
+  it("books on the one item left when a co-host has unlinked the other", async () => {
+    item("bit_v", { vendorId: FLORIST, quotedMinor: 100 });
+    item("bit_w", { vendorId: FLORIST, quotedMinor: 7 });
+    beforeStatement(db, /^update "vendors"/i, () => setItem("bit_w", { vendorId: null }));
+    expect((await run(book())).undo?.line).toMatchObject({ id: "bit_v", was: 100 });
+  });
+});
+
 it("a booking whose last write fails leaves the budget and the checklist alone", async () => {
   vendor(HALL, { name: "Rosewood Hall", category: "venue" });
   db.$client.run(
@@ -513,6 +611,59 @@ describe("taking a booking back", () => {
     const before = everything();
     expect(await refusal(unbook(undoOf(answer), HALL))).toBeInstanceOf(BookingChanged);
     expect(everything()).toEqual(before);
+  });
+
+  describe("a venue, while another is booked", () => {
+    const GARDEN = "ven_garden";
+    const receipts = async () => {
+      vendor(HALL, { name: "Rosewood Hall", category: "venue" });
+      vendor(GARDEN, { name: "Fern Garden", category: "venue" });
+      return [undoOf(await run(book(HALL))), undoOf(await run(book(GARDEN)))] as const;
+    };
+
+    it("leaves their task done from the first, and names who holds it", async () => {
+      const [hall] = await receipts();
+      const { completedAt } = task("book-venues");
+      expect(await run(unbook(hall, HALL))).toMatchObject({
+        vendor: { status: "quoted" },
+        task: null,
+        kept: ["checklist"],
+        heldBy: "Fern Garden",
+      });
+      expect(task("book-venues")).toMatchObject({ status: "done", completedAt });
+    });
+
+    it("opens their task again once the other is not booked", async () => {
+      const [hall, garden] = await receipts();
+      await run(unbook(garden, GARDEN));
+      expect(await run(unbook(hall, HALL))).toMatchObject({ kept: [], heldBy: null });
+      expect(task("book-venues").status).toBe("open");
+    });
+
+    it("counts no vendor of another service or another wedding", async () => {
+      vendor(HALL, { name: "Rosewood Hall", category: "venue" });
+      vendor(RIVAL, { name: "Petal", status: "booked" });
+      vendor("ven_theirs", { weddingId: OTHER, category: "venue", status: "booked" });
+      const receipt = undoOf(await run(book(HALL)));
+      expect(await run(unbook(receipt, HALL))).toMatchObject({ kept: [], heldBy: null });
+      expect(task("book-venues").status).toBe("open");
+    });
+
+    it("names nobody for a task that was opened again by hand", async () => {
+      const [hall] = await receipts();
+      db.update(tasks).set({ status: "open", completedAt: null }).run();
+      expect(await run(unbook(hall, HALL))).toMatchObject({ kept: [], heldBy: null });
+    });
+  });
+
+  it("counts an item as taken back only when it was", async () => {
+    const count = (line: "made" | "none") =>
+      counterValue("cire.vendors.bookings", { action: "unbook", result: "ok", line });
+    const before = [await count("made"), await count("none")];
+    const answer = await run(book());
+    pay(answer.line!.item.id);
+    await run(unbook(undoOf(answer)));
+    expect([await count("made"), await count("none")]).toEqual([before[0]!, before[1]! + 1]);
   });
 
   it("refuses a second time", async () => {

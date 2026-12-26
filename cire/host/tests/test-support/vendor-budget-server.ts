@@ -335,11 +335,22 @@ export function createVendorBudgetServer() {
       }
     }
     const done = state.tasks.find((t) => t.id === receipt.task?.id && t.status === "done");
-    const reopens = done?.completedAt === receipt.task?.completedAt;
+    const holder = receipt.task
+      ? state.vendors.find(
+          (v) => v.id !== id && v.category === vendor.category && v.status === "booked",
+        )
+      : undefined;
+    const reopens = !holder && done?.completedAt === receipt.task?.completedAt;
     if (done && reopens) Object.assign(done, { status: "open", completedAt: null });
     else if (done) kept.push("checklist");
     Object.assign(vendor, { status: receipt.status, updatedAt: clock });
-    return json({ vendor, line, task: done && reopens ? done : null, kept });
+    return json({
+      vendor,
+      line,
+      task: done && reopens ? done : null,
+      kept,
+      heldBy: (done && holder?.name) ?? null,
+    });
   };
 
   const serve = ({ method, path, body }: Sent): Response => {

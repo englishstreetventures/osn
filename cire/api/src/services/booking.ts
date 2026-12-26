@@ -1,6 +1,6 @@
 import { budgetItems, payments, tasks, vendors, type VendorStatus } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { type AnyColumn, and, eq, exists, isNull, notExists, type SQL, sql } from "drizzle-orm";
+import { type AnyColumn, and, eq, exists, isNull, ne, notExists, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Data, Effect } from "effect";
 
@@ -69,8 +69,10 @@ export interface BookingUndone {
   vendor: VendorDto;
   line: { item: LinkedLineDto } | { removed: string } | null;
   task: BookedTask | null;
-  /** What was left as it is, because it has changed since the booking. */
+  /** What was left as it is: it has changed since the booking, or `heldBy` needs it. */
   kept: ("budget" | "checklist")[];
+  /** Another booked vendor of the service, for whom the task stays done. */
+  heldBy: string | null;
 }
 
 type TaskRow = typeof tasks.$inferSelect;
@@ -267,6 +269,7 @@ const tryBooking = (
     const unchanged = and(
       ours,
       eq(vendors.status, before),
+      eq(vendors.name, vendor.name),
       eq(vendors.category, vendor.category),
       holds(vendors.quotedMinor, vendor.quotedMinor),
     );
@@ -402,7 +405,8 @@ export const bookingService = {
    * Take a booking back by its receipt, in one batch. `BookingChanged`, with
    * nothing written, when the vendor is not booked by that booking any more.
    * The line and the task go back only as the booking left them, and one that
-   * has changed since stays and is named in `kept`. A payment on a line that was
+   * has changed since stays and is named in `kept`. So does the task while
+   * another vendor of the service is booked, whom `heldBy` names. A payment on a line that was
    * linked or re-quoted stays on it; a line the booking made stays with its
    * payment. Times are stored in whole seconds, so a change in the same second
    * as the booking is not told apart from it.
@@ -474,6 +478,18 @@ export const bookingService = {
             .from(budgetItems)
             .where(and(eq(budgetItems.id, line.id), eq(budgetItems.weddingId, weddingId)));
 
+        const service = db.select({ category: vendors.category }).from(vendors).where(ours);
+        const others = db
+          .select({ name: vendors.name })
+          .from(vendors)
+          .where(
+            and(
+              eq(vendors.weddingId, weddingId),
+              eq(vendors.category, sql`${service}`),
+              eq(vendors.status, "booked"),
+              ne(vendors.id, vendorId),
+            ),
+          );
         const done =
           task &&
           and(eq(tasks.id, task.id), eq(tasks.weddingId, weddingId), eq(tasks.status, "done"));
@@ -482,10 +498,18 @@ export const bookingService = {
             ? db
                 .update(tasks)
                 .set(reopenedTask(weddingId))
-                .where(and(done, eq(tasks.completedAt, instantOf(task.completedAt)), stands))
+                .where(
+                  and(
+                    done,
+                    eq(tasks.completedAt, instantOf(task.completedAt)),
+                    notExists(others),
+                    stands,
+                  ),
+                )
                 .returning()
             : undefined;
         const taskLeft = done ? db.select({ id: tasks.id }).from(tasks).where(done) : undefined;
+        const holder = task ? others.limit(1) : undefined;
 
         const statusBack = db
           .update(vendors)
@@ -500,6 +524,7 @@ export const bookingService = {
           statusBack,
           lineLeft ?? undefined,
           taskLeft,
+          holder,
           vendorLeft,
         ]);
         const vendor = firstRow<VendorRow>(statusBack);
@@ -512,7 +537,8 @@ export const bookingService = {
         const reopened = firstRow<TaskRow>(taskBack);
         const kept: BookingUndone["kept"] = [];
         if (!putBack && firstRow(lineLeft ?? undefined)) kept.push("budget");
-        if (!reopened && firstRow(taskLeft)) kept.push("checklist");
+        const stillDone = !reopened && firstRow(taskLeft) !== undefined;
+        if (stillDone) kept.push("checklist");
         return {
           vendor: toVendorDto(vendor),
           line: !putBack
@@ -522,9 +548,14 @@ export const bookingService = {
               : { item: toLinkedLineDto(putBack) },
           task: reopened ? toBookedTask(reopened) : null,
           kept,
+          heldBy: (stillDone && firstRow<{ name: string }>(holder)?.name) || null,
         };
       }),
-      () => ({ action: "unbook", result: "ok", line: line?.change ?? "none" }),
+      ({ line: back }) => ({
+        action: "unbook",
+        result: "ok",
+        line: (back && line?.change) ?? "none",
+      }),
     );
   },
 };

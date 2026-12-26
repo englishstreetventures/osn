@@ -43,7 +43,7 @@ run-time columns and `tasks_event_idx`, again in place ([[cire-run-sheet]]).
 | `notes` | `text` | nullable, at most 2,000 characters; may mention people on the wedding ([[#Notes and mentions]]) |
 | `timeframe_bucket` | `text` NOT NULL | one of the eight bucket keys (see below) |
 | `due_at` | `text` | nullable ISO-date string; optional, independent of the bucket |
-| `status` | `text` NOT NULL | `'open'` (default) or `'done'` |
+| `status` | `text` NOT NULL | `'open'` (default) or `'done'`; two triggers refuse any other value |
 | `sort_order` | `integer` NOT NULL | default 0; a new task takes the next number in its bucket and nothing changes it after. It orders the list read and the CSV within a bucket; the page sorts by date |
 | `created_at` | `integer` NOT NULL | unix seconds; the API answers ms-epoch |
 | `completed_at` | `integer` | nullable unix seconds; set when `status` flips to `'done'` and kept when a done task is marked done again, cleared on reopen |
@@ -807,8 +807,8 @@ open, in the same batch as the vendor and the budget
 ([[cire-vendors#Booking a vendor]]). The task is matched by its starter key,
 never by its words, so a task the couple typed is never ticked, and renaming the
 key breaks the match as well as the starter's own memory of the item. Undo on the
-booking opens the task again, unless somebody has changed it since, and dates it
-as any reopened task is.
+booking opens the task again and dates it as any reopened task is. It stays done
+if somebody has changed it since, or while another venue is booked.
 
 A vendor in any other service ticks nothing. `book-key-suppliers` and
 `book-other-suppliers` are about several suppliers at once, and the portal cannot

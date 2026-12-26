@@ -1086,6 +1086,16 @@ WHEN NEW.kind NOT IN ('guest', 'host') AND NEW.kind IS NOT OLD.kind
 BEGIN
   SELECT RAISE(ABORT, 'household kind is not a known value');
 END;
+CREATE TRIGGER IF NOT EXISTS tasks_status_value BEFORE INSERT ON tasks
+WHEN NEW.status NOT IN ('open', 'done')
+BEGIN
+  SELECT RAISE(ABORT, 'task status is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS tasks_status_value_update BEFORE UPDATE OF status ON tasks
+WHEN NEW.status NOT IN ('open', 'done') AND NEW.status IS NOT OLD.status
+BEGIN
+  SELECT RAISE(ABORT, 'task status is not a known value');
+END;
 CREATE TRIGGER IF NOT EXISTS rsvps_status_value BEFORE INSERT ON rsvps
 WHEN NEW.status NOT IN ('attending', 'declined', 'maybe')
 BEGIN

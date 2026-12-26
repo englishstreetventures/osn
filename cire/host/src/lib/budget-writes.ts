@@ -77,6 +77,19 @@ const lineUrl = (weddingId: string, itemId: string) =>
 
 const inLineTurn = createWriteQueue();
 
+/**
+ * Sends a write that may change any of these lines in the turn of each, so that
+ * its answer and a line's own write cannot cross. The turns are taken in one
+ * order, so two of these never wait for each other.
+ */
+export const inTurnOfLines = <T>(
+  itemIds: readonly string[],
+  request: () => Promise<T>,
+): Promise<T> =>
+  itemIds
+    .toSorted()
+    .reduceRight<() => Promise<T>>((next, id) => () => inLineTurn(id, next), request)();
+
 const newest = new Map<string, symbol>();
 
 /** What a PATCH of a line may send. */

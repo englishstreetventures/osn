@@ -434,6 +434,32 @@ describe("taking a booking back", () => {
     expect(doneTasks()).toEqual(["tsk_venue"]);
   });
 
+  it("names the other booked venue the task stays ticked for", async () => {
+    server.state.vendors = [
+      structuredClone(HALL),
+      vendorRow({ id: "ven_garden", name: "Fern Garden", category: "venue", status: "quoted" }),
+    ];
+    const undo = await booked("Rosewood Hall");
+    fireEvent.click(screen.getByRole("button", { name: /^Others/ }), POINTER);
+    choose(await openStatus("Fern Garden"), "booked");
+    await waitFor(() => expect(server.state.vendors[1]!.status).toBe("booked"));
+    undo.onClick();
+    await waitFor(() =>
+      expect(said()).toContain(
+        "Rosewood Hall is no longer booked. The task stays ticked, since Fern Garden is booked.",
+      ),
+    );
+    expect(doneTasks()).toEqual(["tsk_venue"]);
+  });
+
+  it("shows no item that a co-host has deleted since", async () => {
+    const undo = await booked();
+    server.state.items = [];
+    undo.onClick();
+    await waitFor(() => expect(cachedStatus()).toBe("quoted"));
+    await waitFor(() => expect(lines()).toEqual([]));
+  });
+
   it("says nothing was undone when the vendor has changed since", async () => {
     const undo = await booked();
     server.state.vendors[0]!.updatedAt += 1000;
@@ -491,6 +517,81 @@ describe("taking a booking back", () => {
     await waitFor(() => expect(undoOf()).toBeUndefined());
     for (const { id } of toasts()) toast.dismiss(id);
     await waitFor(() => expect(server.writes()).toEqual([BOOK, "DELETE /vendors/ven_1"]));
+  });
+});
+
+describe("a booking and a change to the same budget item", () => {
+  const UNLINK = "PUT /budget/items/bit_1/vendor";
+  const stored = () =>
+    server.state.items.map((line) => [line.name, line.vendorId, line.quotedMinor]);
+  const unlink = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Budget for Luna Photo" }), POINTER);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Unlink Photographer from Luna Photo" }),
+      POINTER,
+    );
+  };
+  const showOpen = async () => {
+    await show();
+    fireEvent.click(nameOf(), POINTER);
+  };
+  const whatIsNotHeldLands = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  beforeEach(() => {
+    server.state.items = [{ ...PHOTOGRAPHER, vendorId: "ven_1", quotedMinor: 100 }];
+  });
+
+  it("shows what a co-host put in the budget before the press", async () => {
+    server.state.items = [];
+    await show();
+    server.state.items = [
+      lineRow({ id: "bit_theirs", category: "photography", vendorId: "ven_1", name: "Photos" }),
+    ];
+    await pressBook();
+    await waitFor(() => expect(lines()).toEqual([["Photos", "ven_1", 480_000]]));
+  });
+
+  it("goes in the order they were pressed when the change is first", async () => {
+    const release = server.hold(UNLINK);
+    await showOpen();
+    await unlink();
+    await pressBook();
+    await whatIsNotHeldLands();
+    release();
+    await whatIsNotHeldLands();
+    await waitFor(() => expect(cachedStatus()).toBe("booked"));
+    expect(server.writes()).toEqual([UNLINK, BOOK]);
+    await waitFor(() => expect(lines()).toEqual(stored()));
+    expect(lines()).toEqual([["Photographer", "ven_1", 480_000]]);
+  });
+
+  it("goes in the order they were pressed when the booking is first", async () => {
+    const release = server.hold(BOOK);
+    await showOpen();
+    await pressBook();
+    await waitFor(() => expect(server.writes()).toEqual([BOOK]));
+    await unlink();
+    await whatIsNotHeldLands();
+    release();
+    await whatIsNotHeldLands();
+    await waitFor(() => expect(server.writes()).toEqual([BOOK, UNLINK]));
+    await waitFor(() => expect(lines()).toEqual([["Photographer", null, 480_000]]));
+    expect(stored()).toEqual(lines());
+  });
+
+  it("goes in the order they were pressed when the Undo is first", async () => {
+    await showOpen();
+    await pressBook();
+    await waitFor(() => expect(undoOf()).toBeDefined());
+    const release = server.hold(UNBOOK);
+    undoOf()!.onClick();
+    await unlink();
+    await whatIsNotHeldLands();
+    release();
+    await whatIsNotHeldLands();
+    await waitFor(() => expect(server.writes()).toEqual([BOOK, UNBOOK, UNLINK]));
+    await waitFor(() => expect(lines()).toEqual([["Photographer", null, 100]]));
+    expect(stored()).toEqual(lines());
   });
 });
 
