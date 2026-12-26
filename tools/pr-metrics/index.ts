@@ -1952,8 +1952,8 @@ export interface ReadOptions {
    * and private skill names among them. A marker is an attribution hint an
    * agent wrote, not a proof of provenance, so it is never sufficient on its
    * own. A `gitBranch` is not proof either: another project can have a branch
-   * of the same name, so from a transcript outside these paths only the records
-   * whose `cwd` is inside them count.
+   * of the same name, so a record that counts by its `gitBranch` needs a `cwd`
+   * in these paths, or, when it names none, a transcript under one of them.
    *
    * A path that ends in `/` is a folder of worktrees. Its encoded name also
    * starts its neighbours' (`osn/a` and `osn-a` encode alike), so there the
@@ -2039,6 +2039,12 @@ function readHead(file: string, bytes: number): { text: string; whole: boolean }
   }
 }
 
+function madeHere(record: SessionRecord, isOwned: boolean, repoPaths: string[] = []): boolean {
+  if (repoPaths.length === 0) return true;
+
+  return record.cwd === undefined ? isOwned : isInRepo(record.cwd, repoPaths);
+}
+
 function isInRepo(cwd: unknown, repoPaths: readonly string[]): boolean {
   if (typeof cwd !== "string") return false;
 
@@ -2046,9 +2052,9 @@ function isInRepo(cwd: unknown, repoPaths: readonly string[]): boolean {
 }
 
 function firstCwd(file: string): string | null {
-  const name = /"cwd":("(?:[^"\\]|\\.)*")/.exec(readHead(file, 64 * 1024)?.text ?? "")?.[1];
+  const quoted = /"cwd":("(?:[^"\\]|\\.)*")/.exec(readHead(file, 64 * 1024)?.text ?? "")?.[1];
 
-  return name === undefined ? null : (JSON.parse(name) as string);
+  return quoted === undefined ? null : (JSON.parse(quoted) as string);
 }
 
 function ownedByRepo(root: string, file: string, repoPaths: string[] | undefined): boolean {
@@ -2148,10 +2154,10 @@ export function recordsByBranch(
         continue;
       }
 
-      const branch =
-        resolved ?? (sessionBranch && fallbackClaims(record) ? sessionBranch : record.gitBranch);
+      const claimed = resolved ?? (fallbackClaims(record) ? sessionBranch : null);
+      const branch = claimed ?? record.gitBranch;
       if (!branch || branch === "main" || branch === "HEAD") continue;
-      if (!ownedByRepo && !isInRepo(record.cwd, options.repoPaths ?? [])) continue;
+      if (claimed === null && !madeHere(record, ownedByRepo, options.repoPaths)) continue;
 
       const key = dedupeKey(record);
       if (key !== null) {
@@ -2211,9 +2217,9 @@ export function readRecordsForBranch(
 
       if (resolved === null) {
         const matches =
-          record.gitBranch === branch || (sessionFallbackApplies && fallbackClaims(record));
+          (record.gitBranch === branch && madeHere(record, ownedByRepo, options.repoPaths)) ||
+          (sessionFallbackApplies && fallbackClaims(record));
         if (!matches) continue;
-        if (!ownedByRepo && !isInRepo(record.cwd, options.repoPaths ?? [])) continue;
       }
 
       const key = dedupeKey(record);

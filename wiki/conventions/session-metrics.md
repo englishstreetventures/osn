@@ -390,9 +390,9 @@ Six things about it worth keeping:
   `<name>.git`, the folder `<name>/` beside it. That folder's encoded name also
   starts its neighbours', so there the transcript's first `cwd` must be in the
   repository too. Two checkouts sharing a branch name is a collision, not an
-  attack, and it must not publish one project's metadata from the other: from
-  any other project directory, only records whose own `cwd` is in the repository
-  count.
+  attack, and it must not publish one project's metadata from the other: a
+  record that counts by its `gitBranch` needs a `cwd` in the repository, or, when
+  it names none, a project directory the repository owns.
 - **The marker is read from the first three lines**, and the value has to look
   like a ref. Dispatch prompts quote text nobody here wrote — issue bodies,
   review comments, fetched pages — and a planted `TASK-BRANCH:` line further

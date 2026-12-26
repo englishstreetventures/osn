@@ -27,7 +27,7 @@ Go through the rows of `ListAgents` only. Take the first line that fits:
 |---|---|
 | A subagent this session dispatched | No: this session answers for it |
 | Marked offline | No |
-| Not known to be in this repository: its `cwd` is under neither `/Users/ac/.work/osn.git/` nor `/Users/ac/.work/osn/`, or the CLI does not list it, as with a cloud session | No, unless the owner's addition names it. Name it in the report |
+| Not known to be in this repository: its `cwd` is neither in `/Users/ac/.work/osn.git` nor in `/Users/ac/.work/osn`, or the CLI does not list it, as with a cloud session | No, unless the owner's addition names it. Name it in the report |
 | Busy, waiting or `shell` | Yes |
 | Idle, state `done` or `stopped` | No: it has nothing left to do, and a message would cost it a turn |
 | Idle, any other state | Yes: `blocked` means it is stopped on the owner |

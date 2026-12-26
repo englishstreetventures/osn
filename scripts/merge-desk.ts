@@ -1708,13 +1708,13 @@ function isSame(root: string, file: GitFile): boolean {
   return blobSha(content) === file.sha;
 }
 
-function besideWorktrees(folder: string): string | null {
+function besideWorktrees(folder: string, root: string): string | null {
   const above = readdirSync(folder).find(
     (name) =>
       LOADED_FILES.test(name) ||
       /^(?:node_modules|package\.json|(?:CLAUDE|AGENTS)\.md)$/i.test(name),
   );
-  if (above) return `../${above}`;
+  if (above) return relative(root, join(folder, above));
   const settings = join(folder, ".claude");
   const isEmpty = (name: string) => {
     const path = join(settings, name);
@@ -1725,19 +1725,15 @@ function besideWorktrees(folder: string): string | null {
         (name) => name !== "worktrees" && !(name === ".cc-writes" && isEmpty(name)),
       )
     : undefined;
-  return beside ? `../.claude/${beside}` : null;
+  return beside ? relative(root, join(settings, beside)) : null;
 }
 
-function aboveWorktree(root: string): string | null {
+function loadedAbove(root: string): string | null {
+  const top = realpathSync(dirname(bare));
   const folders = new Set([bare]);
-  const top = dirname(bare);
-  let at = dirname(root);
-  do {
-    folders.add(at);
-    at = dirname(at);
-  } while (at.startsWith(`${top}/`));
+  for (let at = dirname(root); at.startsWith(`${top}/`); at = dirname(at)) folders.add(at);
   for (const folder of folders) {
-    const found = besideWorktrees(folder);
+    const found = besideWorktrees(folder, root);
     if (found) return found;
   }
   return null;
@@ -1770,7 +1766,7 @@ function changedInMain(): string | null {
   const changed = files.find((file) => !isSame(root, file));
   if (changed) return changed.path;
 
-  const beside = besideWorktrees(bare);
+  const beside = besideWorktrees(bare, root);
   if (beside) return beside;
 
   const tracked = new Set(files.map((file) => file.path));
@@ -1821,8 +1817,9 @@ function mainIsClean(p: RedPass, about: string): boolean {
 }
 
 function changedInWorktree(folder: string, head: string): string | null {
-  const tree = listWorktrees().find((one) => folder === realpathSync(one.path));
-  if (!tree || !/^[0-9a-f]{40}$/.test(head)) return folder;
+  const tree = listWorktrees().find((one) => folder === one.path);
+  if (!tree || !folder.startsWith(`${realpathSync(dirname(bare))}/`)) return folder;
+  if (!/^[0-9a-f]{40}$/.test(head)) return folder;
   if (!lstatSync(join(folder, ".git")).isFile()) return ".git";
   gitIn(tree, "rev-parse", "HEAD");
   const compared = gh<{ merge_base_commit?: { sha: string } }>(
@@ -1848,7 +1845,7 @@ function changedInWorktree(folder: string, head: string): string | null {
     ...LOADED_FOLDERS.flatMap((start) => Array.from(filesIn(root, start))),
   ];
   const extra = present.find((path) => !known.has(path) && !isHarmless(path));
-  return extra ?? aboveWorktree(root) ?? shadowIn(root);
+  return extra ?? loadedAbove(root) ?? shadowIn(root);
 }
 
 const isHarmless = (path: string) =>

@@ -470,6 +470,24 @@ for (const [name, project, gitBranch, first, later, counted] of [
   ],
   ["marked, with no cwd", "-w-osn-one", "main", null, null, false],
   ["on a branch of the same name elsewhere", "-w-other", "feat/x", "/w/other", null, false],
+  ["of another project, with no cwd", "-w-other", "feat/x", null, null, false],
+  [
+    "begun here, on a branch of the same name elsewhere",
+    "-w-osn-git-main",
+    "feat/x",
+    "/w/other",
+    null,
+    false,
+  ],
+  [
+    "begun here, in a folder whose name starts alike",
+    "-w-osn-git-main",
+    "feat/x",
+    "/w/osn.git-old",
+    null,
+    false,
+  ],
+  ["begun here, with no cwd", "-w-osn-git-main", "feat/x", null, null, true],
   ["begun elsewhere, on the branch here", "-w-other", "feat/x", "/w/other", "/w/osn/one", true],
 ] as const)
   test(`a transcript ${name} is ${counted ? "counted" : "not counted"}`, async () => {

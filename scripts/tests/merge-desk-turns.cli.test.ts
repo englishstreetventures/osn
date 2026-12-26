@@ -1669,6 +1669,8 @@ describe.concurrent("who may speak for an entry", () => {
     ["osn/one", "osn.git/.claude/.cc-writes/", 1],
     ["osn/one", "osn.git/.claude/.cc-writes/x", 0],
     ["osn.git/one", "osn.git/.claude/.cc-writes/", 1],
+    ["osn/one", "osn/.claude/.cc-writes", 0],
+    ["osn/one", "osn/.claude/.cc-writes@", 0],
   ] as const)
     test(`a session in ${name} is ${wakes ? "woken" : "not woken"} with ${file ?? "nothing"} above it`, async () => {
       const d = await desk();
@@ -1678,7 +1680,10 @@ describe.concurrent("who may speak for an entry", () => {
       if (file?.endsWith("/")) mkdirSync(join(root, file), { recursive: true });
       else if (file) {
         mkdirSync(dirname(join(root, file)), { recursive: true });
-        writeFileSync(join(root, file), "{}");
+        if (file.endsWith("@")) {
+          mkdirSync(join(root, "empty"));
+          symlinkSync(join(root, "empty"), join(root, file.slice(0, -1)));
+        } else writeFileSync(join(root, file), "{}");
       }
       d.pull(1, { "b.txt": "one\n" });
       d.main({ "b.txt": "main\n" });
@@ -1686,6 +1691,33 @@ describe.concurrent("who may speak for an entry", () => {
       await d.join(1);
       await d.tick();
       expect(d.wakes()).toHaveLength(wakes);
+    });
+});
+
+describe.concurrent("where a session may not be woken", () => {
+  for (const [name, place] of [
+    [
+      "in a worktree outside the bare folder's parent",
+      (d: Desk) => join(`${dirname(d.bare)}-far`, "one"),
+    ],
+    ["in a worktree now reached through a link", (d: Desk) => join(dirname(d.bare), "osn/one")],
+  ] as const)
+    test(name, async () => {
+      const d = await desk();
+      const tree = place(d);
+      roots.push(`${dirname(d.bare)}-far`);
+      git(d.bare, "worktree", "add", "-q", tree, "-b", "feat/p1");
+      if (name.includes("link")) {
+        const moved = join(dirname(d.bare), "moved");
+        renameSync(tree, moved);
+        symlinkSync(moved, tree);
+      }
+      d.pull(1, { "b.txt": "one\n" });
+      d.main({ "b.txt": "main\n" });
+      d.session(1, { cwd: tree });
+      await d.join(1);
+      await d.tick();
+      expect(d.calls()).toEqual([]);
     });
 });
 
