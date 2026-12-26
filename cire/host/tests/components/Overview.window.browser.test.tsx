@@ -126,6 +126,8 @@ function route(wedding: Wedding = {}) {
             maybe: 8,
             responded: 160,
             noResponse: 80,
+            guests: [],
+            unresponded: [],
             ...wedding.counts,
           },
         ],
@@ -281,6 +283,15 @@ describe("the summary strip", () => {
     await open(382, 580, { replies: false });
     await expect.poll(stripWords).toContain("days to Ceremony");
     expect(stripWords()).not.toContain("replied");
+  });
+
+  it("opens the replies from their count", async () => {
+    await open(382, 580);
+    const count = "160 of 240 replied. See replies per event";
+    await userEvent.click(await within(strip()).findByRole("button", { name: count }));
+    await expect
+      .poll(() => screen.queryByRole("tab", { name: "RSVPs" })?.getAttribute("aria-selected"))
+      .toBe("true");
   });
 
   it("offers an owner the month setting", async () => {
