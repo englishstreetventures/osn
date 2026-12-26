@@ -318,6 +318,14 @@ describe.each(LOOKS)("a vendor's member, $viewport.name $theme", (look) => {
       said: /Your claim didn't go through\. Your invite still works, so pick the organisation again\.$/,
       state: "claim-failed",
     },
+    {
+      who: "whose claim loses its answer is sent to Listings, and the invite stays",
+      refusal: () => {
+        throw new TypeError("Failed to fetch");
+      },
+      said: /We couldn't tell whether your claim went through\. Check your listings before you try again\.$/,
+      state: "claim-unsure",
+    },
   ])("$who", async ({ refusal, said, state }) => {
     answers({ "/api/vendor/claims/tok/consume": refusal });
     vi.stubGlobal("fetch", async () => invite());

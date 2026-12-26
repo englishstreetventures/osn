@@ -305,7 +305,6 @@ describe("ClaimApp", () => {
   });
 
   it.each([
-    ["the network fails", new TypeError("Failed to fetch"), CLAIM_FAILED],
     ["the API fails", new Error("Internal error"), CLAIM_FAILED],
     ["there are too many tries", new Error("Too many requests"), CLAIM_FAILED],
     [
@@ -321,6 +320,28 @@ describe("ClaimApp", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(said);
     expect(screen.queryByText(/no longer valid/i)).not.toBeInTheDocument();
+    expect(sessionStorage.getItem("cire.vendor.claim-token")).toBe("valid-token");
+    expect(screen.getByText("Preview Co")).toBeInTheDocument();
+
+    mockConsumeClaim = () =>
+      Promise.resolve({ id: "l1", ownerOrgId: "org1", name: "N", categories: [] });
+    screen.getByTestId("mock-org-picker").click();
+    await waitFor(() => expect(sessionStorage.getItem("cire.vendor.claim-token")).toBeNull());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("when the answer to a claim is lost → does not call it failed, links to Listings, and keeps the token, the listing and the picker", async () => {
+    const { ClaimAnswerLostError } = await import("../../src/lib/vendor-store");
+    mockConsumeClaim = () => Promise.reject(new ClaimAnswerLostError());
+    renderClaim("valid-token");
+    (await screen.findByTestId("mock-org-picker")).click();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /^Warning: We couldn't tell whether your claim went through\. Check your listings before you try again\.$/,
+    );
+    const listings = screen.getByRole("link", { name: "Check your listings" });
+    expect(listings).toHaveAttribute("href", "/");
+    expect(listings.className).toBe(proseLinkClass());
     expect(sessionStorage.getItem("cire.vendor.claim-token")).toBe("valid-token");
     expect(screen.getByText("Preview Co")).toBeInTheDocument();
 
@@ -436,7 +457,7 @@ describe("ClaimApp", () => {
     );
     org.click();
     await waitFor(() => expect(refuse).toHaveLength(3));
-    refuse[2]!(new TypeError("Failed to fetch"));
+    refuse[2]!(new Error("Internal error"));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(CLAIM_FAILED));
   });
 

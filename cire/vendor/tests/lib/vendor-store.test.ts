@@ -1,6 +1,8 @@
+import { AuthExpiredError } from "@shared/rp-auth";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  ClaimAnswerLostError,
   consumeClaim,
   OrgHasListingError,
   fetchClaimPreview,
@@ -132,6 +134,26 @@ describe("vendor-store", () => {
     expect(err).toBeInstanceOf(Error);
     expect(err).not.toBeInstanceOf(OrgHasListingError);
     expect((err as Error).message).toBe("other");
+  });
+
+  it.each([
+    ["the request fails on the network", () => Promise.reject(new TypeError("Failed to fetch"))],
+    [
+      "a yes is cut short",
+      () => Promise.resolve(new Response('{"listing":{"id":"l1"', { status: 200 })),
+    ],
+    ["a yes holds no listing", () => Promise.resolve(jsonRes({}))],
+  ])("consumeClaim says the answer was lost when %s", async (_, answer) => {
+    await expect(consumeClaim(vi.fn(answer), "tok", "o1")).rejects.toBeInstanceOf(
+      ClaimAnswerLostError,
+    );
+  });
+
+  it("consumeClaim passes an expired session on as it is", async () => {
+    const expired = new AuthExpiredError();
+    await expect(consumeClaim(vi.fn().mockRejectedValue(expired), "tok", "o1")).rejects.toBe(
+      expired,
+    );
   });
 
   it("putListing throws with the server error message on non-2xx", async () => {
