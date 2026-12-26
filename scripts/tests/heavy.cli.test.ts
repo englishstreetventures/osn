@@ -72,7 +72,7 @@ const heavy = (script: string, extra?: Readonly<Record<string, string>>) =>
   start([process.execPath, HEAVY, "run", "sh", "-c", script], extra);
 
 const hold = (name: string) =>
-  `echo "+${name}" >> '${log}'; while [ ! -e '${dir}/go-${name}' ]; do sleep 0.02; done; echo "-${name}" >> '${log}'`;
+  `echo "+${name}" >> '${log}'; while [ ! -e '${dir}/go-${name}' ] && [ -d '${dir}' ]; do sleep 0.02; done; [ -e '${dir}/go-${name}' ] && echo "-${name}" >> '${log}'`;
 
 const mark = (name: string) => `echo "+${name}" >> '${log}'; echo "-${name}" >> '${log}'`;
 
