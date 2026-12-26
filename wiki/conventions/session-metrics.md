@@ -14,7 +14,7 @@ related:
   - "[[shared/observability/metrics]]"
   - "[[conventions/review-findings]]"
   - "[[conventions/stacked-prs]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-26
 ---
 
 # Session Metrics
@@ -386,9 +386,13 @@ Six things about it worth keeping:
   carrying `tool_calls`, `skills` and `subagents` keyed verbatim from the
   transcript — MCP server and private skill names among them. So a marked
   transcript is admitted only from a project directory this repository owns,
-  derived from `git worktree list` and the common git dir. Two checkouts sharing
-  a branch name is a collision, not an attack, and it must not publish one
-  project's metadata from the other.
+  derived from `git worktree list`, the common git dir and, for a bare
+  `<name>.git`, the folder `<name>/` beside it. That folder's encoded name also
+  starts its neighbours', so there the transcript's first `cwd` must be in the
+  repository too. Two checkouts sharing a branch name is a collision, not an
+  attack, and it must not publish one project's metadata from the other: from
+  any other project directory, only records whose own `cwd` is in the repository
+  count.
 - **The marker is read from the first three lines**, and the value has to look
   like a ref. Dispatch prompts quote text nobody here wrote — issue bodies,
   review comments, fetched pages — and a planted `TASK-BRANCH:` line further
