@@ -25,6 +25,7 @@ vi.mock("../../../src/lib/api", async (importOriginal) => ({
 import { __resetEventsCache } from "../../../src/lib/events-store";
 import { SEATING_SWAP_CLASS } from "../../../src/lib/seating-swap";
 import { renderOrganiserPage } from "../../test-support/organiser-page";
+import { NO_BUDGET } from "../../test-support/vendor-budget-server";
 import { resetViewCaches } from "../../test-support/view-caches";
 
 const ARTIFACTS = "../../../.vitest/attachments/seating";
@@ -125,6 +126,7 @@ function route(chart: object = CHART) {
   authFetch.mockImplementation(async (input: unknown) => {
     const path = String(input).split("?")[0]!;
     if (path.includes("/seating")) return json(chart);
+    if (path.endsWith("/budget")) return json(NO_BUDGET);
     if (path.endsWith("/events")) return json([EVENT]);
     if (path.endsWith("/changes/head")) return json({ revision: "rev_1" });
     return json({});

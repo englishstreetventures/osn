@@ -23,6 +23,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 
 import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { renderOrganiserPage } from "../test-support/organiser-page";
+import { NO_BUDGET } from "../test-support/vendor-budget-server";
 
 const SHOTS = "../../../../e2e-artifacts/cire-host/checklist-starter-line";
 
@@ -173,6 +174,7 @@ for (const viewport of VIEWPORTS) {
     authFetch.mockImplementation(async (input: unknown) => {
       const path = String(input).split("?")[0]!;
       if (path.endsWith("/tasks")) return tasks;
+      if (path.endsWith("/budget")) return json(NO_BUDGET);
       if (path.endsWith("/events")) return json([]);
       if (path.endsWith("/changes/head")) return json({ revision: "rev_1" });
       return json({});

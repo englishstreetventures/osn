@@ -34,6 +34,7 @@ import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 import type { Tier } from "../../src/lib/tiers";
 import { rangeTotal } from "../test-support/reveal";
 import { eventPayload, guestList } from "../test-support/rsvp-guests";
+import { NO_BUDGET } from "../test-support/vendor-budget-server";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const EXPANDED = 224;
@@ -45,8 +46,8 @@ const shot = (name: string) =>
 function renderPage(guests = 12, tier: Tier = "gold") {
   const payload = { events: [eventPayload("evt_ceremony", "Ceremony", guestList(guests), 0)] };
   authFetch.mockImplementation(
-    async () =>
-      new Response(JSON.stringify(payload), {
+    async (input: unknown) =>
+      new Response(JSON.stringify(String(input).endsWith("/budget") ? NO_BUDGET : payload), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       }),
