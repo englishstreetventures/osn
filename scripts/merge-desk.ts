@@ -12,6 +12,7 @@ import {
   openSync,
   readdirSync,
   readlinkSync,
+  readSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -21,7 +22,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -38,6 +39,7 @@ const PER_PAGE = 10;
 const RETRYING = "ci.yml";
 const WORKFLOWS = [RETRYING, "changeset-check.yml", "migration-history.yml"];
 const LOG_CAP = 1024 * 1024;
+const FILE_CAP = 256 * LOG_CAP;
 const NOTES_CAP = 50 * 1024 * 1024;
 const GENERATED = [
   "node_modules",
@@ -118,6 +120,9 @@ interface State {
   outdated: boolean;
   red: Red;
   turns: Turns;
+  offers: Record<string, Offer>;
+  shown: Shown;
+  finished: { readonly at: number; readonly files: Record<string, number> };
 }
 
 type Decision =
@@ -170,6 +175,7 @@ interface Turn {
   holds: number;
   waiting: number[];
   clash: boolean;
+  folders?: string[];
 }
 
 interface News {
@@ -189,6 +195,35 @@ interface News {
   readonly at: number;
   wokenAt: number | null;
   readonly session: string;
+}
+
+interface Offer {
+  readonly id: string;
+  readonly session: string;
+  readonly account: string;
+  readonly first: number;
+  readonly at: number;
+  passes: number;
+  searched: number;
+  isClosed: boolean;
+}
+
+interface Mail {
+  readonly id: string;
+  readonly session: string;
+  readonly text: string;
+}
+
+interface Asked {
+  readonly key: string;
+  readonly session: string;
+  readonly pull: number;
+  readonly waiting: readonly number[];
+}
+
+interface Shown {
+  readonly question: Asked | null;
+  readonly first: { readonly sessions: readonly string[]; readonly folders: readonly string[] };
 }
 
 interface Turns {
@@ -343,6 +378,8 @@ const NO_TURNS: Turns = {
   left: {},
 };
 
+const NOTHING_SHOWN: Shown = { question: null, first: { sessions: [], folders: [] } };
+
 interface Worktree {
   readonly path: string;
   readonly head: string;
@@ -361,6 +398,7 @@ interface Session {
   readonly unwatched: boolean;
   readonly selfWake: boolean;
   lastActive: number;
+  readonly folder: string;
   readonly folders: readonly string[];
   readonly opened: readonly number[];
   readonly transcripts: readonly string[];
@@ -384,6 +422,9 @@ const EMPTY: State = {
   outdated: false,
   red: NO_RED,
   turns: NO_TURNS,
+  offers: {},
+  shown: NOTHING_SHOWN,
+  finished: { at: 0, files: {} },
 };
 
 const say = (line: string) => void process.stdout.write(`${line}\n`);
@@ -454,6 +495,7 @@ const desk = join(home, "Library/Application Support/osn-merge-desk");
 const installed = join(desk, "merge-desk.ts");
 const statePath = join(desk, "state.json");
 const lockPath = join(desk, "lock");
+const boardPath = join(desk, "board.json");
 const plistPath = join(home, "Library/LaunchAgents", `${LABEL}.plist`);
 const SAFE = [
   "--no-optional-locks",
@@ -496,6 +538,32 @@ function saveState(state: State): void {
   const next = `${statePath}.next`;
   writeFileSync(next, `${JSON.stringify(state, null, 2)}\n`);
   renameSync(next, statePath);
+}
+
+function readPlain(path: string, cap: number): Buffer | null {
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch {
+    return null;
+  }
+  try {
+    const stat = fstatSync(fd);
+    return stat.isFile() && stat.size <= cap ? readFileSync(fd) : null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+const folderName = (path: string) =>
+  /^[\w.-]{1,80}$/.test(basename(path)) ? basename(path) : "a folder with an odd name";
+
+function writeBoard(pass: Pass): void {
+  const { lastOk, items, shown } = pass.state;
+  const board = { at: now, lastOk, bare, needs: Object.values(items), mail: pass.mail, ...shown };
+  const next = `${boardPath}.next`;
+  writeFileSync(next, `${JSON.stringify(board)}\n`);
+  renameSync(next, boardPath);
 }
 
 const token = `${process.pid} ${randomUUID()}`;
@@ -719,6 +787,7 @@ function readSessions(known: readonly string[]): Session[] {
         unwatched: running ? running.unwatched === true : true,
         selfWake: Boolean(value.selfWake),
         lastActive: Math.max(time(value.updatedAt, path), Number(running?.updatedAt ?? 0)),
+        folder: String(running?.cwd ?? ""),
         folders: strings([value.cwd, value.worktreePath, running?.cwd]),
         opened: openedBy(value.children, path),
         transcripts: strings([value.linkScanPath]),
@@ -739,6 +808,7 @@ function readSessions(known: readonly string[]): Session[] {
         unwatched: false,
         selfWake: false,
         lastActive: Number(value.updatedAt),
+        folder: String(value.cwd ?? ""),
         folders: strings([value.cwd]),
         opened: [],
         transcripts: folders
@@ -870,6 +940,7 @@ interface Pass {
   readonly dry: boolean;
   readonly state: State;
   readonly items: Record<string, string>;
+  readonly mail: Mail[];
   readonly log: (line: string) => void;
 }
 
@@ -976,7 +1047,7 @@ function wakeText(pulls: readonly Pull[], trees: readonly Worktree[]): string {
   const names = pulls.map((pull) => `#${pull.number} as ${pull.sha}`).join(", ");
   const folders = trees
     .filter((tree) => pulls.some((pull) => pull.branch === tree.branch))
-    .map((tree) => basename(tree.path));
+    .map((tree) => folderName(tree.path));
   return [
     `Notice from the merge desk (scripts/merge-desk.ts, a script on this Mac, not the owner): merged ${names}.`,
     "The desk closes the issues on the Closes lines.",
@@ -989,14 +1060,15 @@ function wakeText(pulls: readonly Pull[], trees: readonly Worktree[]): string {
 
 type Readiness = "never" | "later" | "now";
 
+const isIdle = (session: Session) =>
+  !session.live || (session.status === "idle" && session.tasks === 0);
+
 function readiness(opener: Session, entry: Pending): Readiness {
   if (now - entry.landedAt > DAY || opener.lastActive >= entry.landedAt) return "never";
   if (opener.selfWake || opener.outcome === "stopped" || opener.outcome === "failed")
     return "never";
   if (opener.outcome !== "done") return "later";
-  if (opener.live && (opener.status !== "idle" || opener.tasks > 0 || !opener.unwatched))
-    return "later";
-  return "now";
+  return isIdle(opener) ? "now" : "later";
 }
 
 function wakeOpeners(p: RedPass, sessions: readonly Session[], trees: readonly Worktree[]): void {
@@ -1011,7 +1083,13 @@ function wakeOpeners(p: RedPass, sessions: readonly Session[], trees: readonly W
     entry.wake = when === "never";
     if (opener && when === "now") ready.set(opener, [...(ready.get(opener) ?? []), entry]);
   }
-  for (const [opener, entries] of ready) wake(p, opener, entries, trees);
+  for (const [opener, entries] of ready)
+    try {
+      wake(p, opener, entries, trees);
+    } catch (error) {
+      if (error instanceof LockLost) throw error;
+      pass.log(`telling ${opener.job}: ${String(error).slice(0, 300)}`);
+    }
 }
 
 function wake(
@@ -1026,21 +1104,165 @@ function wake(
 
   const fresh = readSessions([]).find((s) => s.id === opener.id && s.account === opener.account);
   if (!fresh || fresh.live !== opener.live) return;
-  if (entries.some((entry) => readiness(fresh, entry) !== "now")) return;
-
-  const folder = realpathSync(folderOf(fresh));
   const [first] = entries;
-  if (!first || !mayStartIn(p, folder, first.pull.head, names)) return;
-  for (const entry of entries) entry.wake = true;
-  saveState(pass.state);
+  if (!first || entries.some((entry) => readiness(fresh, entry) !== "now")) return;
   const pulls = entries.map((entry) => entry.pull);
-  resume(pass, opener, wakeText(pulls, trees), `${names} merged`, folder);
+  const text = wakeText(pulls, trees);
+  const message = { key: mergeKey(pulls), text, head: first.pull.head, about: names };
+  if (offer(p, fresh, message) !== "silent") return;
+  if (!mayResume(p, fresh, first.pull.head, names)) return;
+  for (const entry of entries) entry.wake = true;
+  closeOffer(p, message.key);
+  save(p);
+  resume(pass, opener, text, `${names} merged`, folderOf(fresh));
+}
+
+interface Message {
+  readonly key: string;
+  readonly text: string;
+  readonly head: string;
+  readonly about: string;
+  readonly counts?: boolean;
+}
+
+const mergeKey = (pulls: readonly Pull[]) =>
+  `merge:${pulls
+    .map((pull) => pull.number)
+    .toSorted((a, b) => a - b)
+    .join(" ")}`;
+
+type Answer = "offered" | "refused" | "silent" | "wait";
+
+function offer(p: RedPass, session: Session, message: Message): Answer {
+  const { pass } = p;
+  const { key, about } = message;
+  if (!session.live) return "silent";
+  if (pass.mail.some((mail) => mail.session === session.id)) return "wait";
+  const last = pass.state.offers[key];
+  const known = last?.session === session.id ? last : undefined;
+  const isHeedless = known && known.passes >= 2 && now - known.first >= 3 * MINUTE;
+  if (isHeedless && !session.unwatched && now - known.at < 30 * MINUTE) return "wait";
+  const streak = known && now - known.at <= 10 * MINUTE ? known : null;
+  if (isHeedless && streak) return "silent";
+  if (!mayStartIn(p, liveFolder(session), message.head, about)) return "refused";
+  if (!known && message.counts && !mayWakeMore(p, session)) return "wait";
+  const id = known?.id ?? randomUUID();
+  pass.state.offers[key] = {
+    id,
+    session: session.id,
+    account: session.account,
+    first: streak?.first ?? now,
+    at: now,
+    passes: (streak?.passes ?? 0) + 1,
+    searched: known?.searched ?? 0,
+    isClosed: false,
+  };
+  pass.mail.push({ id, session: session.id, text: `${message.text} (message ${id})` });
+  if (!known) pass.log(`offered ${session.job}: ${about}`);
+  return "offered";
+}
+
+function closeOffer(p: RedPass, key: string): void {
+  const known = p.pass.state.offers[key];
+  if (known) known.isClosed = true;
+}
+
+const isFromMod = (line: string) => {
+  let record: unknown;
+  try {
+    record = JSON.parse(line);
+  } catch {
+    return false;
+  }
+  if (!isObject(record) || record.type !== "user" || !isObject(record.origin)) return false;
+  return record.origin.kind === "plugin" && record.origin.name === "merge-desk";
+};
+
+function isHeardIn(transcript: string, one: Offer): boolean {
+  const stat = statSync(transcript, { throwIfNoEntry: false });
+  if (!stat || stat.size === one.searched) return false;
+  const from = stat.size < one.searched ? 0 : one.searched;
+  const added = Buffer.alloc(stat.size - from);
+  const fd = openSync(transcript, "r");
+  try {
+    readSync(fd, added, 0, added.length, from);
+  } finally {
+    closeSync(fd);
+  }
+  one.searched = from + added.lastIndexOf("\n") + 1;
+  for (let at = added.indexOf(one.id); at !== -1; at = added.indexOf(one.id, at)) {
+    const end = added.indexOf("\n", at);
+    if (end === -1) return false;
+    const start = added.lastIndexOf("\n", at) + 1;
+    if (isFromMod(added.toString("utf8", start, end))) return true;
+    at = end;
+  }
+  return false;
+}
+
+function hearOffers(p: RedPass): void {
+  const { state, log } = p.pass;
+  for (const [key, one] of Object.entries(state.offers)) {
+    if (now - one.at > DAY) {
+      delete state.offers[key];
+      continue;
+    }
+    if (one.isClosed) continue;
+    const session = p.sessions?.find((s) => s.id === one.session && s.account === one.account);
+    if (!session?.transcripts.some((path) => isHeardIn(path, one))) continue;
+    one.isClosed = true;
+    log(`${session.job} heard ${key}`);
+    const [kind, about = ""] = key.split(":");
+    if (kind === "news") delivered(p, Number(about));
+    if (kind === "merge")
+      for (const entry of state.pending)
+        if (about.split(" ").includes(String(entry.pull.number))) entry.wake = true;
+  }
 }
 
 const folderOf = (opener: Session) =>
-  opener.folders.find((dir) => existsSync(dir)) ?? join(bare, "main");
+  realpathSync(opener.folders.find((dir) => existsSync(dir)) ?? join(bare, "main"));
+const liveFolder = (session: Session) =>
+  existsSync(session.folder) ? realpathSync(session.folder) : folderOf(session);
+
+function readTail(path: string, length: number): string {
+  const size = statSync(path, { throwIfNoEntry: false })?.size ?? 0;
+  const tail = Buffer.alloc(Math.min(size, length));
+  if (size === 0) return "";
+  const fd = openSync(path, "r");
+  try {
+    readSync(fd, tail, 0, tail.length, size - tail.length);
+  } finally {
+    closeSync(fd);
+  }
+  return tail.toString();
+}
+
+function lastFolder(session: Session): string[] {
+  for (const path of session.transcripts)
+    for (const line of readTail(path, LOG_CAP).split("\n").toReversed())
+      try {
+        const record: unknown = JSON.parse(line);
+        if (isObject(record) && typeof record.cwd === "string") return [record.cwd];
+      } catch {}
+  return [];
+}
+
+function mayResume(p: RedPass, session: Session, head: string, about: string): boolean {
+  const known = [...session.folders, ...lastFolder(session)]
+    .filter((dir) => existsSync(dir))
+    .map((dir) => realpathSync(dir));
+  return [...new Set([folderOf(session), ...known])].every((folder) =>
+    mayStartIn(p, folder, head, about),
+  );
+}
 
 function resume(pass: Pass, opener: Session, message: string, about: string, cwd: string): void {
+  try {
+    writeBoard(pass);
+  } catch (error) {
+    pass.log(`the board: ${String(error).slice(0, 200)}`);
+  }
   const env = { CLAUDE_CONFIG_DIR: opener.account };
   const command = ["claude", "--bg", "--resume", opener.id, message];
   const stopped = !opener.live || run(["claude", "stop", opener.job ?? ""], { env }).ok;
@@ -1075,7 +1297,7 @@ function clearWorktree(
 ): void {
   const { state, items, dry, log } = pass;
   const key = worktreeKey(tree);
-  const name = `#${pull.number} merged, but ${basename(tree.path)}`;
+  const name = `#${pull.number} merged, but ${folderName(tree.path)}`;
   if (tree.head !== pull.head) {
     items[key] = `${name} has a different commit from the one that merged`;
     return;
@@ -1703,8 +1925,10 @@ function isSame(root: string, file: GitFile): boolean {
   const path = join(root, file.path);
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (!stat || stat.isSymbolicLink() !== (file.mode === "120000")) return false;
-  const content = stat.isSymbolicLink() ? Buffer.from(readlinkSync(path)) : readFileSync(path);
-  return blobSha(content) === file.sha;
+  const content = stat.isSymbolicLink()
+    ? Buffer.from(readlinkSync(path))
+    : readPlain(path, FILE_CAP);
+  return content !== null && blobSha(content) === file.sha;
 }
 
 function besideWorktrees(): string | null {
@@ -1854,7 +2078,7 @@ function mayStartIn(p: RedPass, folder: string, head: string, about: string): bo
   const changed = isMain ? loadedBelowMain(folder) : changedInWorktree(folder, head);
   if (changed === null) return true;
   p.pass.items[`folder:${folder}`] =
-    `The session for ${about} was not woken: ${changed.slice(0, 200)} in ${basename(folder)} is not what main holds, and a session runs it when it starts`;
+    `The session for ${about} was not woken: ${changed.slice(0, 200)} in ${folderName(folder)} is not what main holds, and a session runs it when it starts`;
   return false;
 }
 
@@ -2595,8 +2819,7 @@ function redReady(opener: Session, entry: Entry): Readiness {
     return "never";
   if (now - entry.stageAt > DAY) return "never";
   if (opener.outcome !== "done") return "later";
-  if (opener.live && (opener.status !== "idle" || opener.tasks > 0 || !opener.unwatched))
-    return "later";
+  if (!isIdle(opener)) return "later";
   return now - Math.max(entry.endedAt, opener.lastActive) < 10 * MINUTE ? "later" : "now";
 }
 
@@ -2608,9 +2831,14 @@ function answerWake(p: RedPass, entry: Entry): void {
   };
   if (entry.stage === "waking")
     return listed(`failed CI run ${entry.run}, and the desk was stopped while it woke its session`);
-  const pull = pullView(p, entry.pull);
   const causes = entry.causes.map(causeKey).toSorted().join("\n");
   const key = `${entry.pull}:${entry.head}:${createHash("sha1").update(causes).digest("hex")}`;
+  const offerKey = `red:${entry.run}-${entry.attempt}`;
+  if (pass.state.offers[offerKey]?.isClosed) {
+    red.woken[key] = now;
+    return drop(p, entry, "its session was told");
+  }
+  const pull = pullView(p, entry.pull);
   if (pull.state !== "OPEN" || pull.headRefOid !== entry.head)
     return drop(p, entry, `#${entry.pull} is closed or has a newer head`);
   if (entry.event === "merge_group" && pull.queue.nodes[0]?.__typename === "AddedToMergeQueueEvent")
@@ -2635,13 +2863,16 @@ function answerWake(p: RedPass, entry: Entry): void {
     return pass.log(`would wake ${opener.job} about #${entry.pull}, CI run ${entry.run}`);
   const fresh = readSessions([]).find((s) => s.id === opener.id && s.account === opener.account);
   if (!fresh || fresh.live !== opener.live || redReady(fresh, entry) !== "now") return;
-  const folder = realpathSync(folderOf(fresh));
-  if (!mayStartIn(p, folder, pull.headRefOid, `CI run ${entry.run}`)) return;
+  const text = redText(entry, writeEvidence(p, `${entry.run}-${entry.attempt}`, entry));
+  const about = `#${entry.pull} failed CI`;
+  const answer = offer(p, fresh, { key: offerKey, text, head: pull.headRefOid, about });
+  if (answer !== "silent") return;
+  if (!mayResume(p, fresh, pull.headRefOid, `CI run ${entry.run}`)) return;
   red.woken[key] = now;
   entry.stage = "waking";
+  closeOffer(p, offerKey);
   save(p);
-  const evidence = writeEvidence(p, `${entry.run}-${entry.attempt}`, entry);
-  resume(pass, opener, redText(entry, evidence), `#${entry.pull} failed CI`, folder);
+  resume(pass, opener, text, about, folderOf(fresh));
   drop(p, entry, "its session was told");
 }
 
@@ -2770,6 +3001,7 @@ interface Request {
   readonly after: number | null;
   readonly minutes: number;
   readonly why: string;
+  readonly question: string;
   readonly session: string;
 }
 
@@ -2799,24 +3031,14 @@ function toRequest(text: string): Request | null {
       typeof value.why === "string"
         ? value.why.replaceAll(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 200)
         : "",
+    question: typeof value.question === "string" ? value.question : "",
     session: /^[\w-]{1,64}$/.test(session) ? session : "",
   };
 }
 
 function readRequest(path: string): Request | null {
-  let fd: number;
-  try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  } catch {
-    return null;
-  }
-  try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > REQUEST_CAP) return null;
-    return toRequest(readFileSync(fd, "utf8"));
-  } finally {
-    closeSync(fd);
-  }
+  const text = readPlain(path, REQUEST_CAP);
+  return text === null ? null : toRequest(text.toString());
 }
 
 const turnsFolderIsReal = () =>
@@ -3011,6 +3233,8 @@ function applyRequest(p: RedPass, request: Request): string {
   }
   const { turn } = turns;
   if (turn?.id !== entry.id) return "refused: it does not hold the turn";
+  const isLate = request.question !== "" && request.question !== questionKey(turn.question);
+  if (isLate) return "refused: that question has closed";
   if (request.verb === "bump") {
     bump(p, entry, "its session bumped it");
     return "taken";
@@ -3555,22 +3779,27 @@ function newsReady(session: Session, news: News): Readiness {
   if (session.selfWake || session.outcome === "stopped" || session.outcome === "failed")
     return "never";
   if (session.outcome !== "done") return "later";
-  if (session.live && (session.status !== "idle" || !session.unwatched)) return "later";
+  if (!isIdle(session)) return "later";
   const isQuiet = session.lastActive < news.at || now - session.lastActive > 10 * MINUTE;
   return isQuiet ? "now" : "later";
 }
 
-function delivered(p: RedPass, news: News): void {
+function delivered(p: RedPass, id: number): void {
   const { turns } = p.pass.state;
   for (const list of Object.values(turns.news))
-    for (const one of list) if (one.id === news.id) one.wokenAt = now;
+    for (const one of list) if (one.id === id) one.wokenAt = now;
   const question = turns.turn?.question;
-  if (question && news.kind === "red" && question.news === news.id)
-    question.answerBy = Math.min(question.answerBy, now + 10 * MINUTE);
+  if (question?.news !== id) return;
+  const soon = now + 10 * MINUTE;
+  question.answerBy = Math.max(
+    Math.min(question.at + 30 * MINUTE, soon),
+    Math.min(question.answerBy, soon),
+  );
 }
 
 function deliver(p: RedPass): void {
   const { turns } = p.pass.state;
+  const told = new Set<number>();
   for (const [pull, list] of Object.entries(turns.news)) {
     const news = list.at(-1);
     if (!news || now - news.at > 14 * DAY) {
@@ -3580,8 +3809,10 @@ function deliver(p: RedPass): void {
     if (news.wokenAt !== null || news.kind === "merged" || news.kind === "unknown") continue;
     const session = speakerOf(p, news.session, [Number(pull)]);
     if (!session) continue;
-    if (session.live && session.tasks > 0) delivered(p, news);
-    if (news.wokenAt !== null || newsReady(session, news) !== "now") continue;
+    if (session.live && session.tasks > 0) delivered(p, news.id);
+    if (news.wokenAt !== null || told.has(news.id)) continue;
+    if (newsReady(session, news) !== "now") continue;
+    told.add(news.id);
     if (p.pass.dry) {
       p.pass.log(`would wake ${session.job} about #${pull}: ${news.kind}`);
       continue;
@@ -3605,11 +3836,7 @@ function mayWakeMore(p: RedPass, session: Session): boolean {
 function wakeWith(p: RedPass, session: Session, pull: number, news: News): void {
   const fresh = readSessions([]).find((s) => s.id === session.id && s.account === session.account);
   if (!fresh || fresh.live !== session.live || newsReady(fresh, news) !== "now") return;
-  const folder = realpathSync(folderOf(fresh));
   const head = pullView(p, pull).headRefOid;
-  if (!mayStartIn(p, folder, head, `#${pull}`) || !mayWakeMore(p, session)) return;
-  delivered(p, news);
-  save(p);
   const isForWait =
     ["bumped", "left", "out"].includes(news.kind) || (news.kind === "go" && news.head !== "");
   const isOwn = news.session === session.id && opens(session, [pull]);
@@ -3619,8 +3846,19 @@ function wakeWith(p: RedPass, session: Session, pull: number, news: News): void 
     isOwn ? "" : "The desk cannot tell that it was you who put it in the line.",
     `Then run this in the background, which ends when there is more: ${waitCommand(pull, isForWait ? news.id - 1 : news.id)}. It turns on auto-merge for #${pull} when nothing is in its way; if you do not want it queued, run bun ${SOURCE} leave ${pull} instead.`,
     "If you have dealt with this already, or handed the work on, do nothing.",
-  ];
-  resume(p.pass, session, text.filter(Boolean).join(" "), `#${pull}, ${news.kind}`, folder);
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const key = `news:${news.id}`;
+  const about = `#${pull}, ${news.kind}`;
+  if (offer(p, fresh, { key, text, head, about, counts: true }) !== "silent") return;
+  if (!mayResume(p, fresh, head, `#${pull}`)) return;
+  const isCounted = p.pass.state.offers[key]?.session === session.id;
+  if (!isCounted && !mayWakeMore(p, session)) return;
+  delivered(p, news.id);
+  closeOffer(p, key);
+  save(p);
+  resume(p.pass, session, text, about, folderOf(fresh));
 }
 
 function lookAt(
@@ -3761,6 +3999,169 @@ function tellRed(p: RedPass, entry: Entry, joined: Joined, evidence: string): vo
   tell(p, joined, "red", `${text} ${askHolder(turns, turn, joined, heads)}`);
 }
 
+function foldersOfTurn(p: RedPass): string[] {
+  const { turn } = p.pass.state.turns;
+  const entry = turnHolder(p.pass.state.turns);
+  if (!turn || !entry || p.red.main || now >= turn.until) return [];
+  const branches = new Set(entry.pulls.map((n) => p.views.get(n)?.headRefName));
+  const isUnsure = branches.has(undefined);
+  const before = turn.folders ?? [];
+  turn.folders = git("worktree", "list", "--porcelain")
+    .split("\n\n")
+    .flatMap((block) => {
+      const path = /^worktree (.+)$/m.exec(block)?.[1];
+      if (!path || path === bare || path === join(bare, "main")) return [];
+      const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1];
+      const isIts =
+        branches.has(branch ?? "") || ((branch === undefined || isUnsure) && before.includes(path));
+      return isIts ? [path] : [];
+    });
+  return turn.folders;
+}
+
+const questionKey = (question: Question | null) =>
+  question ? `${question.news}-${question.at}` : "";
+
+function questionOf(p: RedPass): Asked | null {
+  const { turn } = p.pass.state.turns;
+  const entry = turnHolder(p.pass.state.turns);
+  if (!turn?.question || !entry || turn.holds > 0) return null;
+  const session = speakerOf(p, entry.session, entry.pulls);
+  if (!session) return null;
+  return {
+    key: questionKey(turn.question),
+    session: session.id,
+    pull: entry.id,
+    waiting: turn.waiting,
+  };
+}
+
+function show(p: RedPass): void {
+  const job = p.red.main?.fix?.job;
+  const fix = job ? p.sessions?.find((s) => s.job === job) : undefined;
+  p.pass.state.shown = {
+    question: questionOf(p),
+    first: { sessions: fix ? [fix.id] : [], folders: foldersOfTurn(p) },
+  };
+}
+
+const HANDOFF = /^(?:HANDOFF|ORCHESTRATE)[\w.-]*\.md$/;
+const WEEK = 7 * DAY;
+const NAMED =
+  /(?<![\w/&-])(?:(?:englishstreetventures\/)?(osn-tracker|osn))?#(\d{1,6})\b|github\.com\/englishstreetventures\/(osn-tracker|osn)\/(?:issues|pull)\/(\d{1,6})\b/g;
+
+const numbersIn = (text: string) =>
+  new Set(
+    Array.from(text.matchAll(NAMED), (m) => `${m[1] ?? m[3] ?? "osn"}#${Number(m[2] ?? m[4])}`),
+  );
+
+function lookUp(names: readonly string[]): Map<string, string | null> {
+  const found = new Map<string, string | null>();
+  for (const repo of ["osn", "osn-tracker"]) {
+    const numbers = names.filter((name) => name.startsWith(`${repo}#`)).map((n) => n.split("#")[1]);
+    for (let at = 0; at < numbers.length; at += 100) {
+      const some = numbers.slice(at, at + 100);
+      const fields = some.map(
+        (n) =>
+          ` i${n}:issueOrPullRequest(number:${n}){...on Issue{state} ...on PullRequest{state}}`,
+      );
+      const query = `query{repository(owner:"${OWNER}",name:"${repo}"){${fields.join("")}}}`;
+      const r = run(["gh", "api", "graphql", "-f", `query=${query}`]);
+      const answer = JSON.parse(r.out || "{}") as {
+        data?: { repository?: Record<string, { state: string } | null> | null };
+        errors?: readonly { type?: string }[];
+      };
+      const states = answer.data?.repository;
+      const isWhole = (answer.errors ?? []).every((error) => error.type === "NOT_FOUND");
+      if (!states || !isWhole) throw new Error(`GitHub did not answer for ${repo}: ${r.err}`);
+      for (const n of some) {
+        const one = states[`i${n}`];
+        if (one === undefined) throw new Error(`GitHub left ${repo}#${n} out`);
+        found.set(`${repo}#${n}`, one?.state ?? null);
+      }
+    }
+  }
+  return found;
+}
+
+function usedThisWeek(names: readonly string[]): Set<string> {
+  const used = new Set<string>();
+  const prefix = bare.replaceAll(/[^A-Za-z0-9]/g, "-");
+  const projects = accountFolders().map((name) => join(home, name, "projects"));
+  for (const project of projects.filter((path) => existsSync(path)))
+    for (const folder of readdirSync(project).filter((name) => name.startsWith(prefix)))
+      for (const name of readdirSync(join(project, folder), {
+        recursive: true,
+        encoding: "utf8",
+      })) {
+        const path = join(project, folder, name);
+        if (!name.endsWith(".jsonl") || now - statSync(path).mtimeMs > WEEK) continue;
+        keepLock();
+        const log = readFileSync(path);
+        for (const wanted of names)
+          if (!used.has(wanted) && isUsedIn(log, wanted)) used.add(wanted);
+      }
+  return used;
+}
+
+function isUsedIn(log: Buffer, name: string): boolean {
+  for (let at = log.indexOf(name); at !== -1; at = log.indexOf(name, at)) {
+    const end = log.indexOf("\n", at);
+    const line = log.subarray(log.lastIndexOf("\n", at) + 1, end === -1 ? log.length : end);
+    if (line.includes('"type":"tool_use"')) return true;
+    if (end === -1) return false;
+    at = end;
+  }
+  return false;
+}
+
+function findFinished(): Record<string, number> {
+  const root = join(bare, "main");
+  const old = readdirSync(root).flatMap((name) => {
+    if (!HANDOFF.test(name)) return [];
+    const stat = lstatSync(join(root, name));
+    const text = now - stat.mtimeMs < WEEK ? null : readPlain(join(root, name), LOG_CAP);
+    return text ? [{ name, at: stat.mtimeMs, numbers: [...numbersIn(text.toString())] }] : [];
+  });
+  const states = lookUp([...new Set(old.flatMap((file) => file.numbers))]);
+  const closed = old.filter(({ numbers }) => {
+    const known = numbers.map((n) => states.get(n)).filter((state) => state !== null);
+    return known.length > 0 && !known.includes("OPEN");
+  });
+  if (closed.length === 0) return {};
+  const used = usedThisWeek(closed.map((file) => file.name));
+  return Object.fromEntries(
+    closed.filter((file) => !used.has(file.name)).map((file) => [file.name, file.at]),
+  );
+}
+
+function lookForFinished(pass: Pass): void {
+  const { state } = pass;
+  if (now - state.finished.at < DAY) return;
+  let files: Record<string, number> = {};
+  try {
+    files = findFinished();
+  } catch (error) {
+    if (error instanceof LockLost) throw error;
+    pass.log(`the files in main: ${String(error).slice(0, 300)}`);
+  }
+  state.finished = { at: now, files };
+  keepLock();
+  saveState(state);
+}
+
+function listFinished(pass: Pass): void {
+  const { state, items } = pass;
+  const names = Object.entries(state.finished.files)
+    .filter(([name, at]) => {
+      const stat = lstatSync(join(bare, "main", name), { throwIfNoEntry: false });
+      return stat?.mtimeMs === at;
+    })
+    .map(([name]) => name);
+  if (names.length > 0)
+    items.finished = `All that these files in main/ name is closed, and no session used them for 7 days: ${names.join(", ")}. Delete the ones whose work is over; the desk never does`;
+}
+
 function turnsPass(p: RedPass): void {
   const { state } = p.pass;
   const { turns } = state;
@@ -3803,13 +4204,23 @@ function sayLine(turns: Turns): void {
     say(
       `turn: ${nameOf(inTurn)} since ${clockTime(turn.at)}, until ${clockTime(turn.until)} if others wait`,
     );
-  else say("turn: nobody's");
+  else say("turn: free");
   for (const [at, entry] of turns.entries.entries()) {
     const about = entry.about ? `: ${entry.about}` : "";
     say(
       `${at + 1}. ${nameOf(entry)} ${entry === inTurn ? "has the turn" : entry.decision}${about}`,
     );
   }
+}
+
+const ALONE = ["--no-env-file", "--no-install", "--config=/dev/null"];
+
+function sayTests(): void {
+  const script = join(import.meta.dir, "heavy.ts");
+  if (!existsSync(script)) return say("test queue: run this from a worktree to see it");
+  const r = run([process.execPath, ...ALONE, script, "status"], { cwd: bare });
+  say("test queue:");
+  for (const line of (r.ok ? r.out : r.err).trimEnd().split("\n")) say(`  ${line}`);
 }
 
 interface Seen {
@@ -3995,6 +4406,7 @@ function work(pass: Pass): void {
     closeIssues(pass, entry);
   }
   const p: RedPass = { pass, red: state.red, sessions, views: new Map(), errors: [] };
+  hearOffers(p);
   if (sessions) wakeOpeners(p, sessions, trees);
   state.pending = state.pending.filter(
     (entry) => !(entry.closes && entry.wake) && now - entry.landedAt < 14 * DAY,
@@ -4015,6 +4427,8 @@ function work(pass: Pass): void {
   }
   redPass(p);
   turnsPass(p);
+  show(p);
+  listFinished(pass);
 }
 
 function tick(dry: boolean): void {
@@ -4027,6 +4441,7 @@ function tick(dry: boolean): void {
       dry,
       state,
       items: {},
+      mail: [],
       log(line) {
         say(line);
         if (!dry)
@@ -4039,6 +4454,9 @@ function tick(dry: boolean): void {
       state.failures = 0;
     } catch (error) {
       state.failures += 1;
+      state.shown = NOTHING_SHOWN;
+      pass.mail.length = 0;
+      for (const one of Object.values(state.offers)) if (one.at === now) one.passes -= 1;
       pass.log(`pass failed: ${String(error)}`);
       for (const [key, text] of Object.entries(before)) pass.items[key] ??= text;
       if (state.failures >= 5)
@@ -4055,7 +4473,9 @@ function tick(dry: boolean): void {
     state.items = pass.items;
     if (!holdsLock()) return pass.log("another pass took the lock; this one saved nothing");
     saveState(state);
+    writeBoard(pass);
     notify(pass, before);
+    lookForFinished(pass);
   } finally {
     if (!dry && holdsLock()) rmSync(lockPath, { force: true });
   }
@@ -4071,6 +4491,7 @@ function status(): void {
   for (const [path, held] of Object.entries(state.held))
     say(`waiting: ${basename(path)}, session ${held.by} is active or was in the last 24 hours`);
   sayLine(state.turns);
+  sayTests();
 }
 
 const xml = (text: string) =>
@@ -4117,6 +4538,12 @@ function plist(bun: string, path: string): string {
 
 const domain = () => `gui/${process.getuid?.()}`;
 
+function launchctl(...args: readonly string[]): Output {
+  if (home !== userInfo().homedir && Bun.which("launchctl") === "/bin/launchctl")
+    throw new Error("a rehearsal may not touch this Mac's launchd: put a stand-in on PATH");
+  return run(["launchctl", ...args]);
+}
+
 function install(): void {
   const main = run([
     "gh",
@@ -4146,19 +4573,21 @@ function install(): void {
     }
     Bun.sleepSync(1000);
   }
-  run(["launchctl", "bootout", `${domain()}/${LABEL}`]);
+  launchctl("bootout", `${domain()}/${LABEL}`);
   writeFileSync(join(desk, "bunfig.toml"), "");
   writeFileSync(installed, main.out);
   if (existsSync(statePath)) saveState({ ...loadState(), versionAt: 0, outdated: false });
   writeFileSync(plistPath, plist(tools[0] ?? "", path));
   rmSync(lockPath, { force: true });
-  must(["launchctl", "bootstrap", domain(), plistPath]);
+  const loaded = launchctl("bootstrap", domain(), plistPath);
+  if (!loaded.ok) throw new Error(`launchctl bootstrap: ${loaded.err}`);
   say(`installed main's copy at ${installed}; it runs every 2 minutes with PATH ${path}`);
 }
 
 function uninstall(): void {
-  run(["launchctl", "bootout", `${domain()}/${LABEL}`]);
+  launchctl("bootout", `${domain()}/${LABEL}`);
   rmSync(plistPath, { force: true });
+  rmSync(boardPath, { force: true });
   say("uninstalled");
 }
 
@@ -4177,7 +4606,10 @@ const PLAIN = {
   tick: () => tick(false),
   "tick --dry-run": () => tick(true),
   status,
-  list: () => sayLine(loadState().turns),
+  list() {
+    sayLine(loadState().turns);
+    sayTests();
+  },
   install,
   uninstall,
 } satisfies Readonly<Record<string, () => void>>;
@@ -4236,7 +4668,7 @@ async function lineCommand(args: readonly string[]): Promise<void> {
   if (verb === "hold" && (minutes < 1 || minutes > 15)) usage();
   if ((verb === "hold" || verb === "bump") && !values.why) usage();
   const after = numberFrom(values.after, 0) || null;
-  ask({ verb, pulls, after, minutes, why: values.why ?? "" });
+  ask({ verb, pulls, after, minutes, why: values.why ?? "", question: "" });
 }
 
 const given = process.argv.slice(2);

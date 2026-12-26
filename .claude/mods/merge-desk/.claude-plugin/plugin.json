@@ -1,0 +1,7 @@
+{
+  "name": "merge-desk",
+  "version": "0.1.0",
+  "description": "In englishstreetventures/osn: hands this session the merge desk's messages, shows what the desk needs from the owner above the prompt, and offers hold and bump as buttons",
+  "author": { "name": "englishstreetventures" },
+  "types": "./types/index.d.ts"
+}
