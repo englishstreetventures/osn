@@ -82,12 +82,12 @@ export default function AddVendor(props: {
           />
         )}
       </Field>
-      <div class="grid grid-cols-2 items-start gap-3 *:min-w-0">
+      <div class="flex flex-wrap items-start gap-3 *:min-w-0 *:grow *:basis-48">
         <Field label="Service">
           {(field) => (
             <Select
               size="form"
-              class="w-full"
+              class="w-full min-w-0"
               {...field}
               value={props.service}
               onChange={(e) => props.onService(e.currentTarget.value)}

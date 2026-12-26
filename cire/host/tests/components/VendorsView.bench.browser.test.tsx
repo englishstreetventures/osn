@@ -183,6 +183,23 @@ describe("the page at every width", () => {
     },
   );
 
+  it.each([320, 390, 768, 1024, 1280, 1800])(
+    "keeps the add form's fields apart, and in line where they share a row, at %ipx",
+    async (width) => {
+      await show(width);
+      await userEvent.click(screen.getByRole("button", { name: "Add vendor" }));
+      await settle();
+      const service = screen.getByLabelText("Service");
+      const [left, right] = [box(service), box(screen.getByLabelText(/^Quote/))];
+      const under = right.top >= left.bottom;
+      const beside = right.left >= left.right && right.top === left.top;
+      expect([under, beside]).toContain(true);
+      expect(left.right).toBeLessThanOrEqual(box(service.closest("form")!).right);
+      expect(spilling()).toEqual([]);
+      await pictureViewport(`${SHOTS}/add-${width}.png`);
+    },
+  );
+
   it.each([
     [1280, "under"],
     [1800, "beside"],
