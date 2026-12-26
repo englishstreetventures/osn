@@ -21,10 +21,10 @@ await run(app, process.argv.slice(2), {
     return proc.exitCode === 0 ? proc.stdout.toString() : undefined;
   },
   spawn: (cmd, cwd) => {
-    const child = Bun.spawn([...cmd], { cwd, stdio: ["inherit", "inherit", "inherit"] });
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
       process.on(signal, () => child.kill(signal));
     }
+    const child = Bun.spawn([...cmd], { cwd, stdio: ["inherit", "inherit", "inherit"] });
     return child.exited;
   },
 });
