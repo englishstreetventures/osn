@@ -353,11 +353,11 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # dependency. The increase is against the threshold above; main was not built again. The threshold is the measured total.
 # cire/host is then raised by 20 B for @cire/ui's SegmentedTabs showing the start of a choice wider than its
 # strip (2026-12-25). The threshold is the measured total.
-# cire/host is then raised by 6464 B for the portal filling the window (englishstreetventures/osn#3125, 2026-12-26):
+# cire/host is then raised by 6478 B for the portal filling the window (englishstreetventures/osn#3125, 2026-12-26):
 # the sidebar's rule for when it is icons and its probes, the Overview's one-line strip and folded list, the bars'
 # size steps and the classes for a phone held sideways. It adds no dependency. Its base is the line above, 749799 B.
 # The threshold is the measured total.
-cire/host      static  756263   # measured 756263
+cire/host      static  756277   # measured 756277
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
