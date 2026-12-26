@@ -1,0 +1,530 @@
+import { resetToasts, toast, Toaster, toasts } from "@shared/toast";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import "@testing-library/jest-dom/vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import BudgetView from "../../src/components/BudgetView";
+import VendorsView from "../../src/components/VendorsView";
+import { __resetBudgetCache, budgetAccessor } from "../../src/lib/budget-store";
+import { formatMinor } from "../../src/lib/money";
+import { __resetTasksCache, ensureTasks, peekCachedTasks } from "../../src/lib/tasks-store";
+import { __resetVendorsCache, peekCachedVendors } from "../../src/lib/vendors-store";
+import {
+  createVendorBudgetServer,
+  lineRow,
+  paymentRow,
+  taskRow,
+  vendorRow,
+  WEDDING,
+} from "../test-support/vendor-budget-server";
+
+let server: ReturnType<typeof createVendorBudgetServer>;
+vi.mock("@shared/rp-auth/solid", () => ({
+  useAuth: () => ({
+    authFetch: (url: string, init?: RequestInit) => server.authFetch(url, init),
+  }),
+}));
+
+const redirectToLogin = vi.fn();
+vi.mock("../../src/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/lib/api")>()),
+  redirectToLogin: () => redirectToLogin(),
+}));
+
+const LUNA = vendorRow({ name: "Luna Photo", category: "photography", status: "quoted" });
+const HALL = vendorRow({
+  id: "ven_hall",
+  name: "Rosewood Hall",
+  category: "venue",
+  status: "contacted",
+  quotedMinor: 900_000,
+});
+const PHOTOGRAPHER = lineRow({ name: "Photographer", category: "photography", quotedMinor: null });
+const VENUE_TASK = taskRow({
+  id: "tsk_venue",
+  title: "Visit and book your venues",
+  templateItem: "book-venues",
+});
+const BOOK = "POST /vendors/ven_1/book";
+const UNBOOK = "POST /vendors/ven_1/unbook";
+
+const aud = (minor: number) => formatMinor(minor, "AUD", { wholeUnits: "exact" });
+
+beforeEach(() => {
+  __resetBudgetCache();
+  __resetVendorsCache();
+  __resetTasksCache();
+  redirectToLogin.mockReset();
+  server = createVendorBudgetServer();
+  server.state.vendors = [structuredClone(LUNA)];
+  server.state.tasks = [structuredClone(VENUE_TASK), taskRow()];
+});
+
+afterEach(() => {
+  resetToasts();
+  cleanup();
+});
+
+const show = async (canEdit = true) => {
+  await ensureTasks(WEDDING, server.authFetch);
+  const view = render(() => (
+    <>
+      <VendorsView weddingId={WEDDING} currency="AUD" canEdit={canEdit} />
+      <Toaster />
+    </>
+  ));
+  await screen.findByTestId("vendors-open");
+  return view;
+};
+const POINTER = { detail: 1 };
+const KEYBOARD = { detail: 0 };
+const pressBook = async (name = "Luna Photo", click = POINTER) => {
+  const button = await screen.findByRole("button", { name: `Book ${name}` });
+  button.focus();
+  fireEvent.click(button, click);
+};
+const nameOf = (vendor = "Luna Photo") => screen.getByRole("button", { name: vendor });
+const placeOf = (vendor?: string) =>
+  nameOf(vendor).closest<HTMLElement>("[data-testid^='vendors-']")?.dataset.testid;
+const statusOf = (vendor = "Luna Photo") =>
+  screen.getByLabelText<HTMLSelectElement>(`Status for ${vendor}`);
+const openStatus = async (vendor = "Luna Photo") => {
+  fireEvent.click(await screen.findByRole("button", { name: vendor }), POINTER);
+  return statusOf(vendor);
+};
+const choose = (select: HTMLSelectElement, value: string) =>
+  fireEvent.change(select, { target: { value } });
+const said = () => toasts().map((t) => t.message);
+const expectSaid = (words: string) => waitFor(() => expect(said()).toEqual([words]));
+const undoOf = (name = "Luna Photo") =>
+  toasts().find((t) => t.action?.ariaLabel === `Undo booking ${name}`)?.action;
+const lines = () =>
+  (budgetAccessor(WEDDING)()?.items ?? []).map((line) => [
+    line.name,
+    line.vendorId,
+    line.quotedMinor,
+  ]);
+const doneTasks = () =>
+  (peekCachedTasks(WEDDING) ?? []).filter((t) => t.status === "done").map((t) => t.id);
+const cachedStatus = (id = "ven_1") => peekCachedVendors(WEDDING)?.find((v) => v.id === id)?.status;
+const readsOfAll = () => ["/vendors", "/budget", "/tasks"].map((path) => server.reads(path));
+const NOTHING_CHANGED = "Nothing changed in your vendors, budget or checklist.";
+
+describe("booking a vendor", () => {
+  it("sends the quote it shows, once for two presses, and says so while it is out", async () => {
+    const release = server.hold(BOOK);
+    await show();
+    await pressBook();
+    const out = await screen.findByRole("button", { name: "Booking… Luna Photo" });
+    fireEvent.click(out, POINTER);
+    expect(server.writes()).toEqual([BOOK]);
+    expect(server.sent.at(-1)!.body).toEqual({ quotedMinor: 480_000 });
+    expect(await openStatus()).toHaveValue("booked");
+    release();
+    await expectSaid(`Booked Luna Photo. Added to your budget at ${aud(480_000)}.`);
+    fireEvent.click(nameOf(), POINTER);
+    expect(placeOf()).toBe("vendors-booked");
+    expect(server.writes()).toEqual([BOOK]);
+  });
+
+  it("adds them to the budget at their quote", async () => {
+    await show();
+    await pressBook();
+    await expectSaid(`Booked Luna Photo. Added to your budget at ${aud(480_000)}.`);
+    expect(lines()).toEqual([["Luna Photo", "ven_1", 480_000]]);
+    expect(doneTasks()).toEqual([]);
+  });
+
+  it("names both changes for a venue, whose task it ticks", async () => {
+    server.state.vendors = [structuredClone(HALL)];
+    await show();
+    await pressBook("Rosewood Hall");
+    await expectSaid(
+      `Booked Rosewood Hall. Added to your budget at ${aud(900_000)}, and ticked “Visit and book your venues”.`,
+    );
+    expect(lines()).toEqual([["Rosewood Hall", "ven_hall", 900_000]]);
+    expect(doneTasks()).toEqual(["tsk_venue"]);
+  });
+
+  it("names the item it took for them", async () => {
+    server.state.items = [structuredClone(PHOTOGRAPHER)];
+    await show();
+    await pressBook();
+    await expectSaid(
+      `Booked Luna Photo. “Photographer” in your budget is now theirs, at ${aud(480_000)}.`,
+    );
+    expect(lines()).toEqual([["Photographer", "ven_1", 480_000]]);
+  });
+
+  it("names their own item when its quote changes", async () => {
+    server.state.items = [{ ...PHOTOGRAPHER, vendorId: "ven_1", quotedMinor: 100 }];
+    await show();
+    await pressBook();
+    await expectSaid(`Booked Luna Photo. “Photographer” in your budget is now ${aud(480_000)}.`);
+    expect(lines()).toEqual([["Photographer", "ven_1", 480_000]]);
+  });
+
+  it("says no more than Booked when the budget has them at that quote", async () => {
+    server.state.items = [{ ...PHOTOGRAPHER, vendorId: "ven_1", quotedMinor: 480_000 }];
+    await show();
+    await pressBook();
+    await expectSaid("Booked Luna Photo.");
+    expect(lines()).toEqual([["Photographer", "ven_1", 480_000]]);
+  });
+
+  it("says why nothing was added for a vendor with no quote, booked by their status", async () => {
+    server.state.vendors = [{ ...LUNA, quotedMinor: null }];
+    await show();
+    expect(screen.queryByRole("button", { name: "Book Luna Photo" })).not.toBeInTheDocument();
+    choose(await openStatus(), "booked");
+    await expectSaid(
+      "Booked Luna Photo. They have no quote yet, so nothing was added to your budget.",
+    );
+    expect(server.writes()).toEqual([BOOK]);
+    expect(server.sent.find((s) => s.method === "POST")!.body).toEqual({ quotedMinor: null });
+  });
+
+  it("names the item it took for a vendor with no quote, and no price", async () => {
+    server.state.vendors = [{ ...LUNA, quotedMinor: null }];
+    server.state.items = [structuredClone(PHOTOGRAPHER)];
+    await show();
+    choose(await openStatus(), "booked");
+    await expectSaid("Booked Luna Photo. “Photographer” in your budget is now theirs.");
+    expect(lines()).toEqual([["Photographer", "ven_1", null]]);
+  });
+
+  it("hands focus to the vendor's name in its new place after a pointer", async () => {
+    await show();
+    await pressBook();
+    await waitFor(() => expect(placeOf()).toBe("vendors-booked"));
+    await waitFor(() => expect(nameOf()).toHaveFocus());
+  });
+
+  it("hands focus to Undo after a keyboard press, and Undo hands it to the name", async () => {
+    await show();
+    await pressBook("Luna Photo", KEYBOARD);
+    const undo = await screen.findByRole("button", { name: "Undo booking Luna Photo" });
+    await waitFor(() => expect(undo).toHaveFocus());
+    fireEvent.click(undo, KEYBOARD);
+    await waitFor(() => expect(placeOf()).toBe("vendors-open"));
+    await waitFor(() => expect(nameOf()).toHaveFocus());
+  });
+
+  it("leaves focus where the couple has taken it since", async () => {
+    const release = server.hold(BOOK);
+    server.state.vendors.push(structuredClone(HALL));
+    await show();
+    await pressBook("Luna Photo", KEYBOARD);
+    await screen.findByRole("button", { name: "Booking… Luna Photo" });
+    nameOf("Rosewood Hall").focus();
+    release();
+    await waitFor(() => expect(placeOf()).toBe("vendors-booked"));
+    expect(nameOf("Rosewood Hall")).toHaveFocus();
+  });
+
+  it("sees a delete of the item it would take through first", async () => {
+    server.state.items = [structuredClone(PHOTOGRAPHER)];
+    const budget = render(() => (
+      <BudgetView weddingId={WEDDING} canEdit canManage vendorsOpen={true} />
+    ));
+    fireEvent.click(await screen.findByRole("button", { name: "Photographer" }), POINTER);
+    fireEvent.click(screen.getByRole("button", { name: "Delete item" }), POINTER);
+    budget.unmount();
+    await show();
+    await pressBook();
+    await waitFor(() => expect(lines()).toEqual([["Luna Photo", "ven_1", 480_000]]));
+    expect(server.writes()).toEqual(["DELETE /budget/items/bit_1", BOOK]);
+  });
+
+  it("sees a delete of another vendor of the service through first, and takes their item", async () => {
+    server.state.vendors.push(vendorRow({ id: "ven_2", name: "Sol", category: "photography" }));
+    server.state.items = [{ ...PHOTOGRAPHER, vendorId: "ven_2" }];
+    await show();
+    await openStatus("Sol");
+    fireEvent.click(screen.getByRole("button", { name: "Delete Sol" }), POINTER);
+    await pressBook();
+    await waitFor(() => expect(lines()).toEqual([["Photographer", "ven_1", 480_000]]));
+    expect(server.writes()).toEqual(["DELETE /vendors/ven_2", BOOK]);
+  });
+
+  it("books by the status as by the button", async () => {
+    await show();
+    choose(await openStatus(), "booked");
+    await expectSaid(`Booked Luna Photo. Added to your budget at ${aud(480_000)}.`);
+    expect(server.writes()).toEqual([BOOK]);
+    expect(undoOf()).toBeDefined();
+  });
+
+  it("sends a status chosen while it is out after it, which wins and has no Undo", async () => {
+    const release = server.hold(BOOK);
+    await show();
+    await pressBook();
+    choose(await openStatus(), "contacted");
+    expect(server.writes()).toEqual([BOOK]);
+    release();
+    await waitFor(() => expect(server.writes()).toEqual([BOOK, "PATCH /vendors/ven_1"]));
+    await waitFor(() => expect(cachedStatus()).toBe("contacted"));
+    expect(server.sent.at(-1)!.body).toEqual({ status: "contacted" });
+    expect(statusOf()).toHaveValue("contacted");
+    expect(undoOf()).toBeUndefined();
+  });
+
+  it("leaves the budget and the checklist alone when Booked is taken off by the status", async () => {
+    server.state.vendors = [{ ...HALL, status: "booked" }, structuredClone(LUNA)];
+    server.state.items = [lineRow({ category: "venue", vendorId: "ven_hall" })];
+    server.state.tasks[0] = { ...VENUE_TASK, status: "done", completedAt: 5 };
+    await show();
+    choose(await openStatus("Rosewood Hall"), "declined");
+    await waitFor(() => expect(server.writes()).toEqual(["PATCH /vendors/ven_hall"]));
+    expect(server.sent.at(-1)!.body).toEqual({ status: "declined" });
+    expect(lines()).toEqual([["Flowers", "ven_hall", 480_000]]);
+    expect(doneTasks()).toEqual(["tsk_venue"]);
+  });
+});
+
+describe("a booking that did not go as asked", () => {
+  it("says a co-host has booked them already, with nothing to undo", async () => {
+    await show();
+    server.state.vendors[0]!.status = "booked";
+    await pressBook();
+    await expectSaid("Luna Photo is already booked.");
+    expect(undoOf()).toBeUndefined();
+    expect(placeOf()).toBe("vendors-booked");
+  });
+
+  it("says their quote has moved, shows it, and books at it on the next press", async () => {
+    await show();
+    server.state.vendors[0]!.quotedMinor = 650_000;
+    await pressBook();
+    await expectSaid(
+      `Luna Photo's quote is now ${aud(650_000)}, so nothing was booked. Check it, then press Book again.`,
+    );
+    expect(placeOf()).toBe("vendors-open");
+    expect(screen.getByTestId("vendors-open")).toHaveTextContent(aud(650_000));
+    resetToasts();
+    await pressBook();
+    await expectSaid(`Booked Luna Photo. Added to your budget at ${aud(650_000)}.`);
+  });
+
+  it("says something else has moved when their quote has not", async () => {
+    server.refuse(BOOK, 409, { error: "booking_changed" });
+    await show();
+    await pressBook();
+    await expectSaid(
+      "Luna Photo or your budget has just changed, so nothing was booked. Check them, then press Book again.",
+    );
+    expect(placeOf()).toBe("vendors-open");
+  });
+
+  it.each([400, 402, 403, 404, 429])(
+    "says a %i changed nothing, and keeps them",
+    async (status) => {
+      server.refuse(BOOK, status, { error: "no" });
+      await show();
+      const before = readsOfAll();
+      await pressBook();
+      await expectSaid(`Couldn't book Luna Photo. ${NOTHING_CHANGED}`);
+      await waitFor(() => expect(readsOfAll()).toEqual(before.map((n) => n + 1)));
+      await waitFor(() => expect(placeOf()).toBe("vendors-open"));
+      expect(await openStatus()).toHaveValue("quoted");
+    },
+  );
+
+  it("says they are gone when a co-host has deleted them", async () => {
+    server.state.vendors.push(structuredClone(HALL));
+    await show();
+    server.state.vendors.shift();
+    await pressBook();
+    await expectSaid("Luna Photo is no longer in My vendors.");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Luna Photo" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("cannot tell after a 500, and reads all three again", async () => {
+    server.refuse(BOOK, 500);
+    await show();
+    const before = readsOfAll();
+    await pressBook();
+    await expectSaid(
+      "We can't tell if Luna Photo was booked. Check here, your budget and your checklist.",
+    );
+    await waitFor(() => expect(readsOfAll()).toEqual(before.map((n) => n + 1)));
+  });
+
+  it("cannot tell when no answer comes, and shows what the server then has", async () => {
+    server.drop(BOOK);
+    await show();
+    await pressBook();
+    await expectSaid(
+      "We can't tell if Luna Photo was booked. Check here, your budget and your checklist.",
+    );
+    await waitFor(() => expect(placeOf()).toBe("vendors-booked"));
+    await waitFor(() => expect(lines()).toEqual([["Luna Photo", "ven_1", 480_000]]));
+    expect(undoOf()).toBeUndefined();
+  });
+
+  it("goes to sign-in when the session is over, and says nothing", async () => {
+    server.refuse(BOOK, 401);
+    await show();
+    await pressBook();
+    await waitFor(() => expect(redirectToLogin).toHaveBeenCalledOnce());
+    expect(said()).toEqual([]);
+  });
+});
+
+describe("taking a booking back", () => {
+  const booked = async (name = "Luna Photo") => {
+    await show();
+    await pressBook(name);
+    await waitFor(() => expect(undoOf(name)).toBeDefined());
+    return undoOf(name)!;
+  };
+
+  it("puts back the status, the budget and the task in one request", async () => {
+    server.state.vendors = [structuredClone(HALL)];
+    const undo = await booked("Rosewood Hall");
+    undo.onClick();
+    await waitFor(() => expect(said()).toContain("Rosewood Hall is no longer booked."));
+    expect([cachedStatus("ven_hall"), lines(), doneTasks()]).toEqual(["contacted", [], []]);
+    expect(server.writes()).toEqual([
+      "POST /vendors/ven_hall/book",
+      "POST /vendors/ven_hall/unbook",
+    ]);
+  });
+
+  it("puts back the item it took, with the quote it had", async () => {
+    server.state.items = [{ ...PHOTOGRAPHER, quotedMinor: 100 }];
+    (await booked()).onClick();
+    await waitFor(() => expect(lines()).toEqual([["Photographer", null, 100]]));
+  });
+
+  it("is sent once, however often it is pressed", async () => {
+    const undo = await booked();
+    undo.onClick();
+    undo.onClick();
+    await waitFor(() => expect(cachedStatus()).toBe("quoted"));
+    expect(server.writes()).toEqual([BOOK, UNBOOK]);
+  });
+
+  it("works after the page has been left, for every view that shows them", async () => {
+    const undo = await booked();
+    cleanup();
+    undo.onClick();
+    await waitFor(() => expect(cachedStatus()).toBe("quoted"));
+    expect(lines()).toEqual([]);
+    expect(said()).toContain("Luna Photo is no longer booked.");
+  });
+
+  it("says which parts stay because they have changed", async () => {
+    server.state.vendors = [structuredClone(HALL)];
+    const undo = await booked("Rosewood Hall");
+    server.state.payments = [paymentRow({ budgetItemId: server.state.items[0]!.id })];
+    server.state.tasks[0]!.completedAt = 7;
+    undo.onClick();
+    await waitFor(() =>
+      expect(said()).toContain(
+        "Rosewood Hall is no longer booked. Their budget item stays, since it has changed. The task stays ticked, since it has changed.",
+      ),
+    );
+    expect(cachedStatus("ven_hall")).toBe("contacted");
+    expect(lines()).toEqual([["Rosewood Hall", "ven_hall", 900_000]]);
+    expect(doneTasks()).toEqual(["tsk_venue"]);
+  });
+
+  it("says nothing was undone when the vendor has changed since", async () => {
+    const undo = await booked();
+    server.state.vendors[0]!.updatedAt += 1000;
+    undo.onClick();
+    await waitFor(() =>
+      expect(said()).toContain("Luna Photo has changed since, so nothing was undone."),
+    );
+    expect(placeOf()).toBe("vendors-booked");
+  });
+
+  it.each([403, 404, 429])("says a %i left them booked", async (status) => {
+    const undo = await booked();
+    server.refuse(UNBOOK, status);
+    undo.onClick();
+    await waitFor(() =>
+      expect(said()).toContain(
+        "Couldn't undo that. Luna Photo is still booked, with your budget and checklist as they were.",
+      ),
+    );
+    expect(placeOf()).toBe("vendors-booked");
+  });
+
+  it.each(["500", "no answer"])("cannot tell after %s, and reads all three again", async (how) => {
+    const undo = await booked();
+    const before = readsOfAll();
+    if (how === "500") server.refuse(UNBOOK, 500);
+    else server.drop(UNBOOK);
+    undo.onClick();
+    await waitFor(() =>
+      expect(said()).toContain(
+        "We can't tell if that was undone. Check here, your budget and your checklist.",
+      ),
+    );
+    await waitFor(() => expect(readsOfAll()).toEqual(before.map((n) => n + 1)));
+  });
+
+  it("goes to sign-in when the session is over", async () => {
+    const undo = await booked();
+    server.refuse(UNBOOK, 401);
+    undo.onClick();
+    await waitFor(() => expect(redirectToLogin).toHaveBeenCalledOnce());
+  });
+
+  it("is no longer offered once this page writes to the vendor again", async () => {
+    await booked();
+    choose(await openStatus(), "declined");
+    await waitFor(() => expect(undoOf()).toBeUndefined());
+    await waitFor(() => expect(cachedStatus()).toBe("declined"));
+  });
+
+  it("is no longer offered once the vendor is deleted", async () => {
+    await booked();
+    await openStatus();
+    fireEvent.click(screen.getByRole("button", { name: "Delete Luna Photo" }), POINTER);
+    await waitFor(() => expect(undoOf()).toBeUndefined());
+    for (const { id } of toasts()) toast.dismiss(id);
+    await waitFor(() => expect(server.writes()).toEqual([BOOK, "DELETE /vendors/ven_1"]));
+  });
+});
+
+describe("what the page can show", () => {
+  it("lists the vendors alone, and books them, when the budget cannot be read", async () => {
+    server.state.items = [lineRow({ category: "transport", vendorId: null })];
+    server.refuse("GET /budget", 500);
+    await show();
+    expect(await screen.findByText(/Couldn't load your budget/)).toBeInTheDocument();
+    expect(placeOf()).toBe("vendors-open");
+    expect(screen.queryByText("Transport")).not.toBeInTheDocument();
+    await pressBook();
+    await waitFor(() => expect(placeOf()).toBe("vendors-booked"));
+    expect(server.state.items).toHaveLength(2);
+  });
+
+  it("shows a viewer every vendor and no control that writes", async () => {
+    server.state.vendors = [
+      structuredClone(LUNA),
+      { ...HALL, status: "booked" },
+      vendorRow({ id: "ven_other", name: "Oak Barn", category: "venue" }),
+      vendorRow({ id: "ven_no", name: "Sol", category: "photography", status: "declined" }),
+    ];
+    server.state.items = [structuredClone(PHOTOGRAPHER), lineRow({ category: "transport" })];
+    await show(false);
+    for (const fold of screen.getAllByRole("button", { name: /^(Others|Declined)/ }))
+      fireEvent.click(fold, POINTER);
+    for (const name of ["Luna Photo", "Rosewood Hall", "Oak Barn", "Sol"]) {
+      fireEvent.click(nameOf(name), POINTER);
+      expect(
+        screen.queryAllByRole("button").filter((el) => !el.hasAttribute("aria-expanded")),
+      ).toEqual([]);
+    }
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("vendors-open")).getByText("Transport")).toBeInTheDocument();
+    expect(server.writes()).toEqual([]);
+  });
+});

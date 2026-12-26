@@ -112,6 +112,19 @@ export const taskRow = (over: Partial<TaskRow> = {}): TaskRow => ({
   ...over,
 });
 
+interface BookingReceipt {
+  status: string;
+  bookedAt: number;
+  line: {
+    id: string;
+    change: "made" | "linked" | "quoted";
+    quotedMinor: number | null;
+    was: number | null;
+    at: number;
+  } | null;
+  task: { id: string; completedAt: number } | null;
+}
+
 export interface Sent {
   method: string;
   path: string;
@@ -128,8 +141,8 @@ const json = (body: unknown, status = 200) =>
  * cire-api's vendor, budget and task routes over rows held here. `refuse`
  * answers one request with a status; `hold` keeps one back until released.
  * A request is served when it is sent, and a held one answers with what it was
- * served then, as a slow network does. `writes` lists what was sent as
- * `METHOD /path`.
+ * served then, as a slow network does. `drop` serves one and loses its answer.
+ * `writes` lists what was sent as `METHOD /path`.
  */
 export function createVendorBudgetServer() {
   const state = {
@@ -144,6 +157,7 @@ export function createVendorBudgetServer() {
   const sent: Sent[] = [];
   const refusals: Array<{ of: string; status: number; body: unknown }> = [];
   const holds: Array<{ of: string; until: Promise<void> }> = [];
+  const drops: Array<{ of: string }> = [];
   let made = 0;
 
   const snapshot = (): BudgetSnapshot => ({
@@ -224,6 +238,110 @@ export function createVendorBudgetServer() {
     return editLine(id, { vendorId: body.vendorId });
   };
 
+  let clock = 1000;
+  const book = (id: string, seen: number | null) => {
+    const vendor = state.vendors.find((v) => v.id === id);
+    if (!vendor) return json({ error: "vendor_not_found" }, 404);
+    if (vendor.status === "booked")
+      return json({ booked: false, vendor, line: null, task: null, undo: null });
+    if (vendor.quotedMinor !== seen) return json({ error: "booking_changed" }, 409);
+    clock += 1000;
+    const { status, quotedMinor } = vendor;
+    const theirs = state.items.filter((it) => it.vendorId === id);
+    const free = state.items.filter(
+      (it) => it.category === vendor.category && it.vendorId === null && it.actualMinor === null,
+    );
+    const [only] = theirs;
+    const [one] = free;
+    let line: {
+      change: "made" | "linked" | "quoted";
+      item: BudgetItemRow;
+      was: number | null;
+    } | null = null;
+    if (only) {
+      if (theirs.length === 1 && quotedMinor !== null && quotedMinor !== only.quotedMinor) {
+        line = { change: "quoted", item: only, was: only.quotedMinor };
+        Object.assign(only, { quotedMinor, updatedAt: clock });
+      }
+    } else if (
+      one &&
+      free.length === 1 &&
+      vendor.category !== "other" &&
+      (quotedMinor !== null || one.quotedMinor === null)
+    ) {
+      line = { change: "linked", item: one, was: one.quotedMinor };
+      Object.assign(one, { vendorId: id, quotedMinor, updatedAt: clock });
+    } else if (quotedMinor !== null) {
+      made += 1;
+      const item = lineRow({
+        id: `bit_new${made}`,
+        name: vendor.name,
+        category: vendor.category,
+        quotedMinor,
+        createdAt: clock,
+        updatedAt: clock,
+        vendorId: id,
+      });
+      state.items.push(item);
+      line = { change: "made", item, was: null };
+    }
+    const task =
+      vendor.category === "venue"
+        ? state.tasks.find((t) => t.templateItem === "book-venues" && t.status === "open")
+        : undefined;
+    if (task) Object.assign(task, { status: "done", completedAt: clock });
+    Object.assign(vendor, { status: "booked", updatedAt: clock });
+    return json({
+      booked: true,
+      vendor,
+      line: line && { change: line.change, item: line.item },
+      task: task ?? null,
+      undo: {
+        status,
+        bookedAt: clock,
+        line: line && {
+          id: line.item.id,
+          change: line.change,
+          quotedMinor: line.item.quotedMinor,
+          was: line.was,
+          at: clock,
+        },
+        task: task ? { id: task.id, completedAt: clock } : null,
+      },
+    });
+  };
+
+  const unbook = (id: string, receipt: BookingReceipt) => {
+    const vendor = state.vendors.find((v) => v.id === id);
+    if (!vendor) return json({ error: "vendor_not_found" }, 404);
+    if (vendor.status !== "booked" || vendor.updatedAt !== receipt.bookedAt)
+      return json({ error: "booking_changed" }, 409);
+    clock += 1000;
+    const kept: string[] = [];
+    let line: { item: BudgetItemRow } | { removed: string } | null = null;
+    const item = state.items.find((it) => it.id === receipt.line?.id);
+    if (receipt.line && item) {
+      const paid = state.payments.some((p) => p.budgetItemId === item.id);
+      const { change, at, was } = receipt.line;
+      if (item.vendorId !== id || item.updatedAt !== at || (change === "made" && paid))
+        kept.push("budget");
+      else if (change === "made") {
+        state.items = state.items.filter((it) => it !== item);
+        line = { removed: item.id };
+      } else {
+        Object.assign(item, { quotedMinor: was, updatedAt: clock });
+        if (change === "linked") item.vendorId = null;
+        line = { item };
+      }
+    }
+    const done = state.tasks.find((t) => t.id === receipt.task?.id && t.status === "done");
+    const reopens = done?.completedAt === receipt.task?.completedAt;
+    if (done && reopens) Object.assign(done, { status: "open", completedAt: null });
+    else if (done) kept.push("checklist");
+    Object.assign(vendor, { status: receipt.status, updatedAt: clock });
+    return json({ vendor, line, task: done && reopens ? done : null, kept });
+  };
+
   const serve = ({ method, path, body }: Sent): Response => {
     const [, collection, id, last] = path.split("/").map(decodeURIComponent);
     const patch = (body ?? {}) as Record<string, unknown>;
@@ -235,6 +353,9 @@ export function createVendorBudgetServer() {
     if (method === "GET" && path.endsWith("/messages")) return json({ messages: [], ended: false });
     if (method === "GET" && path === "/settings")
       return json({ wedding: { id: WEDDING, currency: "AUD" } });
+    if (method === "POST" && last === "book")
+      return book(id!, patch["quotedMinor"] as number | null);
+    if (method === "POST" && last === "unbook") return unbook(id!, body as BookingReceipt);
     if (method === "POST" && last === "budget-lines")
       return addFirst(id!, undefined, patch["name"] as string | undefined);
     if (method === "POST" && last === "add-to-budget") {
@@ -306,6 +427,7 @@ export function createVendorBudgetServer() {
       ? json(refusal.body, refusal.status)
       : json(...(await served(serve(request))));
     await take(holds, name)?.until;
+    if (take(drops, name)) throw new TypeError("Failed to fetch");
     return answer;
   };
   const served = async (res: Response): Promise<[unknown, number]> => [
@@ -320,6 +442,7 @@ export function createVendorBudgetServer() {
     writes: () => sent.filter((s) => s.method !== "GET").map((s) => `${s.method} ${s.path}`),
     reads: (path: string) => sent.filter((s) => s.method === "GET" && s.path === path).length,
     refuse: (of: string, status: number, body: unknown = {}) => refusals.push({ of, status, body }),
+    drop: (of: string) => drops.push({ of }),
     hold(of: string): () => void {
       let release = () => {};
       holds.push({ of, until: new Promise<void>((resolve) => (release = resolve)) });
