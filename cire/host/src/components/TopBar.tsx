@@ -28,7 +28,10 @@ import WeddingSwitcher from "./WeddingSwitcher";
  * it is a trap for anyone not looking at it.
  *
  * Sticky rather than fixed so it participates in flow and the page below needs
- * no compensating top padding. `overflow-x: clip` (not `hidden`) on the
+ * no compensating top padding; on a phone held sideways it scrolls away with
+ * the page (`short`). What stands on the left keeps to its own half of the bar,
+ * so a long wedding name is cut short before the middle of the window.
+ * `overflow-x: clip` (not `hidden`) on the
  * document is load-bearing for that: `hidden` would make the document a scroll
  * container and strand the bar mid-page.
  */
@@ -63,46 +66,51 @@ export default function TopBar(props: {
   };
 
   return (
-    <header class="border-border bg-bg/95 sticky top-0 z-30 border-b backdrop-blur-md">
-      <div class="page-frame flex h-[calc(var(--chrome-h)-1px)] items-center gap-2 @max-[20rem]/frame:gap-1">
-        <div class={`contents ${props.wedding ? "@max-[12rem]/frame:hidden" : ""}`}>
-          <Wordmark label="Cire — all weddings" onClick={() => props.onAll()} />
+    <header class="border-border bg-bg/95 short:relative sticky top-0 z-30 border-b backdrop-blur-md">
+      <div class="page-frame flex h-[calc(var(--top-bar-h)-1px)] items-center gap-2 @max-[20rem]/frame:gap-1">
+        <div class="flex min-w-0 items-center gap-2 @max-[20rem]/frame:gap-1 @2xl/frame:max-w-[calc(50%-1rem)]">
+          <div class={`contents ${props.wedding ? "@max-[12rem]/frame:hidden" : ""}`}>
+            <Wordmark label="Cire — all weddings" onClick={() => props.onAll()} />
+          </div>
+
+          <Show when={props.wedding || props.sectionLabel}>
+            <span
+              aria-hidden="true"
+              class="bg-border h-5 w-px shrink-0 @max-[20rem]/frame:hidden"
+            />
+          </Show>
+
+          <Show
+            when={props.wedding}
+            fallback={
+              <span class="font-body text-text-muted text-ui-xs tracking-ui-widest min-w-0 truncate px-2 uppercase @max-[20rem]/frame:px-1 @max-[20rem]/frame:tracking-normal @max-[20rem]/frame:whitespace-normal @max-[20rem]/frame:normal-case @max-[12rem]/frame:hidden">
+                {props.sectionLabel}
+              </span>
+            }
+          >
+            {(wedding) => (
+              <>
+                <WeddingSwitcher
+                  current={wedding()}
+                  weddings={props.weddings}
+                  onSelect={props.onWedding}
+                  onAll={props.onAll}
+                />
+                <Show when={role()}>
+                  {(known) => (
+                    <span data-badge-tip class="hidden shrink-0 @2xl/frame:inline-flex">
+                      <Tooltip text={ROLE_COPY[known()].badgeTitle}>
+                        <Chip variant="outline" tone="accent">
+                          {ROLE_COPY[known()].label}
+                        </Chip>
+                      </Tooltip>
+                    </span>
+                  )}
+                </Show>
+              </>
+            )}
+          </Show>
         </div>
-
-        <Show when={props.wedding || props.sectionLabel}>
-          <span aria-hidden="true" class="bg-border h-5 w-px shrink-0 @max-[20rem]/frame:hidden" />
-        </Show>
-
-        <Show
-          when={props.wedding}
-          fallback={
-            <span class="font-body text-text-muted text-ui-xs tracking-ui-widest min-w-0 truncate px-2 uppercase @max-[20rem]/frame:px-1 @max-[20rem]/frame:tracking-normal @max-[20rem]/frame:whitespace-normal @max-[20rem]/frame:normal-case @max-[12rem]/frame:hidden">
-              {props.sectionLabel}
-            </span>
-          }
-        >
-          {(wedding) => (
-            <>
-              <WeddingSwitcher
-                current={wedding()}
-                weddings={props.weddings}
-                onSelect={props.onWedding}
-                onAll={props.onAll}
-              />
-              <Show when={role()}>
-                {(known) => (
-                  <span data-badge-tip class="hidden shrink-0 @2xl/frame:inline-flex">
-                    <Tooltip text={ROLE_COPY[known()].badgeTitle}>
-                      <Chip variant="outline" tone="accent">
-                        {ROLE_COPY[known()].label}
-                      </Chip>
-                    </Tooltip>
-                  </span>
-                )}
-              </Show>
-            </>
-          )}
-        </Show>
 
         <div class="ml-auto flex shrink-0 items-center gap-2 @max-[20rem]/frame:gap-1">
           <button
@@ -110,7 +118,7 @@ export default function TopBar(props: {
             aria-label="Search and jump to"
             aria-keyshortcuts="Meta+K Control+K"
             onClick={() => props.onOpenPalette()}
-            class={`${buttonClass({ variant: "bar", size: "sm" })} h-9 w-9 px-0 @2xl/frame:w-auto @2xl/frame:px-3 ${previewable() ? "@max-[20rem]/frame:hidden" : ""}`}
+            class={`${buttonClass({ variant: "bar", size: "sm" })} h-(--bar-button) w-(--bar-button) px-0 @2xl/frame:w-auto @2xl/frame:px-3 ${previewable() ? "@max-[20rem]/frame:hidden" : ""}`}
           >
             <Search aria-hidden="true" strokeWidth={1.75} class="size-4 shrink-0" />
             <span

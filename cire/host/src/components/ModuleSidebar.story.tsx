@@ -46,8 +46,11 @@ import ModuleSidebar from "./ModuleSidebar";
 export const meta = { title: "cire/host/ModuleSidebar", layout: "padded" as const };
 
 const RAIL_IN_LAB = `
+  .lab-shell { --rail-text: 0.82rem; --rail-row-py: 0.5rem; --strip-h: 1.75rem; }
+  .lab-shell > div { --rail-w: 14rem; }
+  .lab-shell > div:has([data-collapsed]) { --rail-w: 2.625rem; }
   .lab-shell [data-rail] { display: flex; }
-  .lab-shell [data-rail] + span { display: none; }
+  .lab-shell [data-rail] ~ span { display: none; }
 `;
 
 function Shell(props: { width: string; wide?: boolean; children: JSX.Element }) {

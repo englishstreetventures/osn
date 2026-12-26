@@ -300,7 +300,7 @@ describe("the editor's cards draw near the screen", () => {
     expectPass("heads: the first card is no longer drawn", cardFor(0) === undefined);
     const main = document.querySelector<HTMLElement>("main")!;
     await page.viewport(3840, 800);
-    main.style.setProperty("--page-max", "3800px");
+    main.style.setProperty("--shell-measure", "3800px");
     try {
       const fits = () =>
         [...document.querySelectorAll<HTMLElement>("[data-event-head]")].every(
@@ -316,7 +316,7 @@ describe("the editor's cards draw near the screen", () => {
           document.querySelector("[data-head-strip] span[data-event-head]") !== null,
       );
     } finally {
-      main.style.removeProperty("--page-max");
+      main.style.removeProperty("--shell-measure");
     }
   });
 
@@ -390,6 +390,67 @@ describe("the editor's cards draw near the screen", () => {
       );
     });
   }
+
+  for (const width of [390, 1280, 1920, 3440]) {
+    it(`at ${width}: the save bar's words and buttons stand in the panel's column`, async () => {
+      await page.viewport(width, 900);
+      render({ module: "guests", sub: "edit" });
+      await loaded("edit");
+      setField(cards()[0]!.querySelector<HTMLInputElement>("input[aria-label='Nickname']")!, "Bee");
+      const bar = await barUp();
+      const panel = rect(document.querySelector('[class*="@container/panel"]')!);
+      const words = rect(within(bar).getByText("You have unsaved changes."));
+      const last = rect(within(bar).getByRole("button", { name: "Save changes" }));
+      expectPass(
+        `save bar ${width}: it starts and ends with the panel`,
+        Math.abs(words.left - panel.left) <= 1 &&
+          (width === 390 ? last.right <= panel.right + 1 : Math.abs(last.right - panel.right) <= 1),
+        `words ${words.left}, last ${last.right}, panel ${panel.left}–${panel.right}`,
+      );
+      expectPass(
+        `save bar ${width}: its ground still runs the window's width`,
+        rect(bar).left === 0 && rect(bar).width === rect(document.documentElement).width,
+      );
+    });
+  }
+
+  const columnOf = (bar: HTMLElement) => {
+    const panel = rect(document.querySelector('[class*="@container/panel"]')!);
+    const words = rect(within(bar).getByText(/You have unsaved changes\.|before saving\./));
+    const last = rect(within(bar).getByRole("button", { name: "Save changes" }));
+    return {
+      panel: [Math.round(panel.left), Math.round(panel.right)],
+      bar: [Math.round(words.left), Math.round(last.right)],
+    };
+  };
+
+  it("at 2200: the save bar follows the panel when the sidebar moves it without resizing it", async () => {
+    await page.viewport(2200, 900);
+    render({ module: "guests", sub: "edit" });
+    await loaded("edit");
+    setField(cards()[0]!.querySelector<HTMLInputElement>("input[aria-label='Nickname']")!, "Bee");
+    const bar = await barUp();
+    const open = columnOf(bar);
+    expect(open.bar, "beside an open sidebar").toEqual(open.panel);
+    await userEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    await expect.poll(() => rect(document.querySelector("[data-rail]")!).width).toBeLessThan(50);
+    await whenStill();
+    const collapsed = columnOf(bar);
+    expect(collapsed.bar, "beside the icons").toEqual(collapsed.panel);
+    expect(open.panel[0]! - collapsed.panel[0]!).toBeGreaterThan(50);
+    localStorage.clear();
+  });
+
+  it("at 1920: the events editor's save bar stands in the panel's column too", async () => {
+    await page.viewport(1920, 900);
+    render({ module: "events", sub: "edit" });
+    const add = await screen.findByRole("button", { name: /^Add (an )?event/ });
+    await userEvent.click(add);
+    const bar = await barUp();
+    await whenStill();
+    const stands = columnOf(bar);
+    expect(stands.bar).toEqual(stands.panel);
+  });
 
   it("at 1280×400: Fix 1 error on the last guest of a tall card shows that guest, not the card's top", async () => {
     await page.viewport(1280, 400);

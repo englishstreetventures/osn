@@ -810,7 +810,13 @@ export default function GuestsEditor(props: {
               </Button>
             }
           >
-            <IconButton variant="bar" size="icon" label="Add household" onClick={addHousehold}>
+            <IconButton
+              variant="bar"
+              size="icon"
+              label="Add household"
+              class="size-(--strip-h)"
+              onClick={addHousehold}
+            >
               <Plus aria-hidden="true" strokeWidth={1.75} class="size-4" />
             </IconButton>
           </Show>
@@ -943,14 +949,14 @@ export default function GuestsEditor(props: {
 
       <Show when={store.loaded() && store.dirty()}>
         {(_shown) => {
-          const saveBar = saveBarHeight(() => rowsBox);
+          const saveBar = saveBarHeight(() => rowsBox, { column: true });
           return (
             <Portal>
               <div
                 ref={saveBar}
                 class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur max-[20rem]:max-h-[40svh] max-[20rem]:overflow-y-auto max-[20rem]:overscroll-contain"
               >
-                <div class="page-frame flex flex-wrap items-center justify-between gap-3 py-3">
+                <div class="save-bar-column flex flex-wrap items-center justify-between gap-3 py-3">
                   <span class="font-body text-text-muted text-ui-sm">
                     <Show when={hasErrors()} fallback="You have unsaved changes.">
                       <span class="text-error">
@@ -1012,7 +1018,7 @@ export default function GuestsEditor(props: {
                   </div>
                 </div>
                 <Show when={saveError()}>
-                  <div class="page-frame pb-3">
+                  <div class="save-bar-column pb-3">
                     <Notice
                       tone="danger"
                       alert
@@ -1234,7 +1240,7 @@ function FamilyCard(props: {
       <Table
         label={`Guests in ${props.family.familyName || "this household"}`}
         frame="none"
-        class={`-mx-4 [&>table]:w-(--edit-table-w) [&>table]:table-fixed ${ROWS_SCROLL_MARGIN}`}
+        class={`relative -mx-4 [&>table]:w-(--edit-table-w) [&>table]:table-fixed ${ROWS_SCROLL_MARGIN}`}
       >
         <EditorColumns events={props.events} />
         <thead>

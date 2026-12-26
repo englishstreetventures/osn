@@ -562,14 +562,14 @@ export default function EventsEditor(props: { weddingId: string }) {
 
       <Show when={store.loaded() && store.dirty()}>
         {(_shown) => {
-          const saveBar = saveBarHeight(() => rowsBox);
+          const saveBar = saveBarHeight(() => rowsBox, { column: true });
           return (
             <Portal>
               <div
                 ref={saveBar}
                 class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur max-[20rem]:max-h-[40svh] max-[20rem]:overflow-y-auto max-[20rem]:overscroll-contain"
               >
-                <div class="page-frame flex flex-wrap items-center justify-between gap-3 py-3">
+                <div class="save-bar-column flex flex-wrap items-center justify-between gap-3 py-3">
                   <span class="font-body text-text-muted text-ui-sm">
                     <Show when={hasErrors()} fallback="You have unsaved changes.">
                       <span class="text-error">
@@ -615,14 +615,14 @@ export default function EventsEditor(props: { weddingId: string }) {
                   </div>
                 </div>
                 <Show when={store.warnings().length > 0 && !hasErrors()}>
-                  <div class="page-frame pb-3">
+                  <div class="save-bar-column pb-3">
                     <Notice tone="warn" size="inline">
                       {store.warnings().join(" ")}
                     </Notice>
                   </div>
                 </Show>
                 <Show when={saveError()}>
-                  <div class="page-frame pb-3">
+                  <div class="save-bar-column pb-3">
                     <Notice
                       tone="danger"
                       alert

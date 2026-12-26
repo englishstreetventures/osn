@@ -112,6 +112,7 @@ export default function ImageField(props: {
           ref={(el) => {
             picker = el;
           }}
+          class="max-w-full"
           disabled={props.busy}
           accept="image/jpeg,image/png,image/webp"
           aria-label={`${props.label}: choose a picture`}

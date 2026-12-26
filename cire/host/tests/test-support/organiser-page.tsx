@@ -3,8 +3,10 @@ import { createSignal } from "solid-js";
 import type { Mock } from "vitest";
 
 import ModuleShell from "../../src/components/ModuleShell";
+import { PAGE_MAIN } from "../../src/components/shell-layout";
 import TopBar from "../../src/components/TopBar";
 import type { Module } from "../../src/lib/dashboard-route";
+import type { Tier } from "../../src/lib/tiers";
 import type { WeddingSummary } from "../../src/lib/wedding-summary";
 import { isReplyPath, replyReadOf, type RsvpList } from "./reply-read";
 import { NO_BUDGET } from "./vendor-budget-server";
@@ -102,6 +104,8 @@ export interface PageOptions {
   sub: string;
   canEdit?: boolean;
   canManage?: boolean;
+  /** The wedding's plan; Crimson, which locks no module, when left out. */
+  tier?: Tier;
   pageEvent?: string;
   onPageEvent?: (eventId: string) => void;
   /** Opens the search palette, from the top bar and the phone's More menu. */
@@ -160,7 +164,7 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
           onSignOut={() => {}}
           onOpenPalette={() => opts.onSearch?.()}
         />
-        <main class="page-frame @container/page flex flex-col gap-8 py-8 @2xl/frame:py-10">
+        <main class={PAGE_MAIN}>
           <ModuleShell
             weddingId="wed_1"
             weddingName="Rosa & Viktor"
@@ -181,7 +185,7 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
               setPageEvent(id);
               opts.onPageEvent?.(id);
             }}
-            tier="crimson"
+            tier={opts.tier ?? "crimson"}
             entitlements={[]}
             guestCap={1000}
           />

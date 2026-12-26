@@ -788,7 +788,7 @@ export default function QuestionsView(props: QuestionsViewProps) {
                 aria-hidden="true"
                 class="bg-border h-5 w-px shrink-0 @max-[20rem]/frame:hidden"
               />
-              <Skeleton standsFor="pill" class="mr-auto h-7 w-56 max-w-full min-w-0" />
+              <Skeleton standsFor="pill" class="mr-auto h-(--strip-h) w-56 max-w-full min-w-0" />
             </Show>
           }
         >

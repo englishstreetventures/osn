@@ -53,6 +53,7 @@ import type { WeddingSummary } from "../../src/lib/wedding-summary";
 import { EVENTS_300, GUESTS_300, HOUSEHOLDS_300, RSVPS_300 } from "../test-support/guests-300";
 import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
 import { backdrop, over } from "../test-support/painted";
+import { resetViewCaches } from "../test-support/view-caches";
 
 const THEMES = ["light", "dark"] as const;
 
@@ -215,6 +216,72 @@ for (const theme of THEMES) {
           vendors: (await vi.waitFor(() => screen.getByText(/tracked/))).querySelector("span")!,
         }),
       ]).toEqual([theme, []]);
+    });
+
+    it("reads the overview strip's day, counts, way to the month and failure", async () => {
+      document.documentElement.dataset.theme = theme;
+      await page.viewport(390, 800);
+      const replies = {
+        events: [
+          {
+            id: "e1",
+            name: "Ceremony",
+            invited: 10,
+            attending: 6,
+            declined: 2,
+            maybe: 1,
+            responded: 9,
+            noResponse: 1,
+          },
+        ],
+      };
+      const settings = { wedding: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null } };
+      const guests = [{ guestId: "g", familyId: "fam_a", familyName: "Al", firstName: "Al" }];
+      const strip = async (words: string | RegExp) => {
+        const found = await vi.waitFor(() => {
+          const at = [...document.querySelectorAll<HTMLElement>("[data-overview-strip]")].find(
+            (el) => el.closest("[data-skeleton-outline]") === null,
+          );
+          if (!at) throw new Error("no strip yet");
+          return within(at).getByText(words);
+        });
+        expect(found.getBoundingClientRect().height).toBeGreaterThan(0);
+        return found;
+      };
+      routeFetch(authFetch, {
+        events: [{ id: "e1", name: "Ceremony", startAt: todayAtNoon() }],
+        guests,
+        rsvps: replies,
+        settings,
+      });
+      const { unmount } = renderOrganiserPage({ module: "overview", sub: "" });
+      const drawn = {
+        today: await strip("today"),
+        event: await strip("Ceremony"),
+        attending: await strip("6"),
+        replied: await strip(/of 10 replied/),
+      };
+      expect([theme, unreadable(drawn)]).toEqual([theme, []]);
+      unmount();
+      __resetEventsCache();
+      routeFetch(authFetch, { events: [], guests, rsvps: replies, settings });
+      renderOrganiserPage({ module: "overview", sub: "" });
+      const month = {
+        "no month": await strip("No wedding month yet"),
+        "set the month": await strip("Set the month"),
+      };
+      expect([theme, unreadable(month)]).toEqual([theme, []]);
+      cleanup();
+      __resetEventsCache();
+      resetViewCaches();
+      routeFetch(authFetch, { events: [], guests, rsvps: replies });
+      const routed = authFetch.getMockImplementation()!;
+      authFetch.mockImplementation(async (input: unknown) =>
+        String(input).endsWith("/settings") ? new Response("{}", { status: 500 }) : routed(input),
+      );
+      renderOrganiserPage({ module: "overview", sub: "" });
+      const failure = { failure: await strip(/^Couldn't load your wedding month/) };
+      expect([theme, unreadable(failure)]).toEqual([theme, []]);
     });
 
     it("reads the getting-started count and a step's number", async () => {

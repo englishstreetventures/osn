@@ -13,7 +13,7 @@ export default function FinishSetupLink(props: { wedding: WeddingSummary; onOpen
   return (
     <Show when={setupPageOf(props.wedding)}>
       {(page) => (
-        <p class="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <p class="page-measure flex flex-wrap items-center gap-x-4 gap-y-2">
           <span class="font-body text-text-muted text-ui-sm">Setup is not finished.</span>
           <a
             href={serializeRoute(overviewRoute(props.wedding.id, page()))}

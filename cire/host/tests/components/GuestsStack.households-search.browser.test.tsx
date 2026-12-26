@@ -67,7 +67,7 @@ useGuestsStack("households-search", authFetch);
 
 describe("the count of guests and households", () => {
   it("is drawn whole, clear of the sub-tabs, at every width of the panel", async () => {
-    await page.viewport(1440, 900);
+    await page.viewport(1439, 900);
     render({ module: "guests", sub: "list" });
     await loaded("list");
     for (const rem of [62, 61, 50, 48, 47, 41]) {

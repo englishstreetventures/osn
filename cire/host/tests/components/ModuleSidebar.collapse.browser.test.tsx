@@ -27,7 +27,8 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 }));
 
 import ModuleShell from "../../src/components/ModuleShell";
-import ModuleSidebar from "../../src/components/ModuleSidebar";
+import ModuleSidebar, { BESIDE_RAIL } from "../../src/components/ModuleSidebar";
+import { PAGE_MAIN } from "../../src/components/shell-layout";
 import type { Module } from "../../src/lib/dashboard-route";
 import type { RailCounts } from "../../src/lib/rail-counts";
 import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
@@ -59,11 +60,11 @@ function renderPage(guests = 12, tier: Tier = "gold") {
           data-top-bar
           class="border-border bg-bg/95 sticky top-0 z-30 border-b backdrop-blur-md"
         >
-          <div class="page-frame flex h-[calc(var(--chrome-h)-1px)] items-center gap-2">
+          <div class="page-frame flex h-[calc(var(--top-bar-h)-1px)] items-center gap-2">
             <WordmarkPlaceholder />
           </div>
         </header>
-        <main class="page-frame @container/page flex flex-col gap-8 py-8 @2xl/frame:py-10">
+        <main class={PAGE_MAIN}>
           <ModuleShell
             weddingId="wed_1"
             weddingName="Rosa & Viktor"
@@ -213,11 +214,13 @@ async function accessibilityTree(): Promise<AXNode[]> {
 const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
 
 async function describedAs(name: string): Promise<string> {
-  const buttons = (await accessibilityTree()).filter(
-    (node) => !node.ignored && node.role?.value === "button" && same(node.name?.value, name),
-  );
-  expect(buttons, `buttons named ${JSON.stringify(name)}`).toHaveLength(1);
-  return buttons[0]!.description?.value ?? "";
+  return vi.waitFor(async () => {
+    const buttons = (await accessibilityTree()).filter(
+      (node) => !node.ignored && node.role?.value === "button" && same(node.name?.value, name),
+    );
+    expect(buttons, `buttons named ${JSON.stringify(name)}`).toHaveLength(1);
+    return buttons[0]!.description?.value ?? "";
+  });
 }
 
 async function readOut(text: string): Promise<number> {
@@ -254,15 +257,17 @@ describe("the right of a row: counts and plans", () => {
     const [counts, setCounts] = createSignal<RailCounts>(COUNTS);
     render(() => (
       <div class="@container/shell" style={{ width: "1200px" }}>
-        <ModuleSidebar
-          weddingId="wed_1"
-          weddingSlug="rosa-and-viktor"
-          canManage={false}
-          active="overview"
-          tier={tier}
-          counts={counts()}
-          onSelect={() => {}}
-        />
+        <div class={BESIDE_RAIL}>
+          <ModuleSidebar
+            weddingId="wed_1"
+            weddingSlug="rosa-and-viktor"
+            canManage={false}
+            active="overview"
+            tier={tier}
+            counts={counts()}
+            onSelect={() => {}}
+          />
+        </div>
       </div>
     ));
     return (next: RailCounts) => {
@@ -322,7 +327,31 @@ describe("the right of a row: counts and plans", () => {
     });
   }
 
+  it("keeps the space in a count while its characters change", async () => {
+    await page.viewport(1280, 800);
+    const setCounts = mountRail("crimson");
+    await document.fonts.ready;
+    const due = (shown: string) => ({
+      ...COUNTS,
+      checklist: { shown, spoken: `${shown} within 14 days` },
+    });
+    setCounts(due("99 due"));
+    const count = countOf(row(/^Checklist/))!;
+    const settled = async () => {
+      await Promise.all(count.getAnimations({ subtree: true }).map((a) => a.finished));
+      await expect.poll(() => count.querySelector(".rail-count-new")).toBeNull();
+      return width(count);
+    };
+    const atRest = await settled();
+    setCounts(due("100 due"));
+    expect(count.querySelectorAll(".rail-count-new")).toHaveLength(7);
+    const changing = width(count);
+    expect(changing).toBeCloseTo(await settled(), 1);
+    expect(changing).toBeGreaterThan(atRest);
+  });
+
   it("fits every name beside its plan or its largest count on the narrow rail, on the label's baseline", async () => {
+    localStorage.setItem(RAIL_PREFERENCE_KEY, "expanded");
     await page.viewport(1000, 800);
     const worst = {
       guests: { shown: "4999/5000", spoken: "4999 of 5000 replied" },
@@ -340,15 +369,17 @@ describe("the right of a row: counts and plans", () => {
     for (const tier of ["ivory", "crimson"] as const) {
       const { unmount } = render(() => (
         <div class="@container/shell" style={{ width: "900px" }}>
-          <ModuleSidebar
-            weddingId="wed_1"
-            weddingSlug="rosa-and-viktor"
-            canManage={false}
-            active="overview"
-            tier={tier}
-            counts={worst}
-            onSelect={() => {}}
-          />
+          <div class={BESIDE_RAIL}>
+            <ModuleSidebar
+              weddingId="wed_1"
+              weddingSlug="rosa-and-viktor"
+              canManage={false}
+              active="overview"
+              tier={tier}
+              counts={worst}
+              onSelect={() => {}}
+            />
+          </div>
         </div>
       ));
       await document.fonts.ready;
@@ -424,6 +455,21 @@ describe("the right of a row: counts and plans", () => {
     const arrived = [...countOf(row(/^Guests/))!.querySelectorAll(".rail-count-new")];
     expect(arrived.map((el) => el.textContent).join("")).toBe("84/120");
     expect(countOf(row(/^Guests/))!.querySelector(".rail-count-old")).toBeNull();
+  });
+
+  it("fades a count in when it arrives after a change of width has collapsed and opened the rail", async () => {
+    await page.viewport(1280, 800);
+    const setCounts = mountRail("gold");
+    setCounts({ checklist: COUNTS.checklist });
+    const shell = rail().closest<HTMLElement>('[class*="@container/shell"]')!;
+    shell.style.width = "1000px";
+    await expect.poll(() => width(rail())).toBe(COLLAPSED);
+    shell.style.width = "1200px";
+    await expect.poll(() => width(rail())).toBe(EXPANDED);
+    await nextFrame();
+    setCounts(COUNTS);
+    const arrived = [...countOf(row(/^Guests/))!.querySelectorAll(".rail-count-new")];
+    expect(arrived.map((el) => el.textContent).join("")).toBe("84/120");
   });
 });
 
@@ -528,12 +574,19 @@ describe("the collapsed rail at desktop width", () => {
       expect(rule.borderTopWidth).toBe("1px");
       await page.screenshot({ path: shot(`${theme}-1280-sections`) });
 
-      await userEvent.click(toggle());
-      await nextFrame();
-      await nextFrame();
+      toggle().click();
+      flush();
+      const sliding = rail()
+        .getAnimations()
+        .filter((part) => part instanceof CSSTransition);
+      for (const part of sliding) {
+        part.pause();
+        part.currentTime = Number(part.effect!.getComputedTiming().endTime) / 2;
+      }
       expect(width(rail()), "the rail is mid-slide").toBeGreaterThan(COLLAPSED);
       expect(width(rail())).toBeLessThan(EXPANDED);
       for (const each of dividers()) expect(width(each), "a rule mid-slide").toBe(18);
+      for (const part of sliding) part.play();
       await expect.poll(() => width(rail())).toBe(COLLAPSED);
       expect(box(plan).width).toBeLessThanOrEqual(1);
       expect(dividers()).toHaveLength(2);
@@ -689,6 +742,37 @@ describe("the collapsed rail at desktop width", () => {
     await expect.poll(() => width(rail())).toBe(EXPANDED);
   });
 
+  it("fades nothing when the window opens or collapses it, even after a press", async () => {
+    await page.viewport(1280, 800);
+    await ready(renderPage());
+    await slide(COLLAPSED);
+    await slide(EXPANDED);
+    const arriving = () =>
+      [...rail().querySelectorAll("*")].flatMap((el) =>
+        el
+          .getAnimations()
+          .map((animation) => (animation as CSSAnimation).animationName)
+          .filter((name) => name !== undefined && name !== ""),
+      );
+    await expect.poll(arriving).toEqual([]);
+    const seen = new Set<string>();
+    const watch = (event: AnimationEvent) => {
+      if (rail().contains(event.target as Node)) seen.add(event.animationName);
+    };
+    document.addEventListener("animationstart", watch, true);
+    try {
+      await page.viewport(1100, 800);
+      await expect.poll(() => width(rail())).toBe(COLLAPSED);
+      await page.viewport(1300, 800);
+      await expect.poll(() => width(rail())).toBe(EXPANDED);
+      await nextFrame();
+      await nextFrame();
+      expect([...seen]).toEqual([]);
+    } finally {
+      document.removeEventListener("animationstart", watch, true);
+    }
+  });
+
   it("shows labels on a wedding with no locked module", async () => {
     await page.viewport(1280, 800);
     await ready(renderPage(12, "crimson"));
@@ -714,9 +798,10 @@ describe("the collapsed rail at desktop width", () => {
     document.addEventListener("transitionend", land, true);
     try {
       await page.viewport(1000, 800);
-      await expect.poll(() => width(rail())).toBe(208);
-      await slide(COLLAPSED);
+      await expect.poll(() => width(rail())).toBe(COLLAPSED);
+      expect(slides, "the window collapsed it, so nothing slid").toBe(0);
       await slide(208);
+      await slide(COLLAPSED);
       await expect.poll(() => landed).toBe(2);
       await page.viewport(1280, 800);
       await expect.poll(() => width(rail())).toBe(EXPANDED);
@@ -877,14 +962,16 @@ describe("the pill across the groups", () => {
     const [active, setActive] = createSignal<Module>("overview");
     render(() => (
       <div class="@container/shell" style={{ width: "1200px" }}>
-        <ModuleSidebar
-          weddingId="wed_1"
-          weddingSlug="rosa-and-viktor"
-          canManage={false}
-          active={active()}
-          tier="crimson"
-          onSelect={setActive}
-        />
+        <div class={BESIDE_RAIL}>
+          <ModuleSidebar
+            weddingId="wed_1"
+            weddingSlug="rosa-and-viktor"
+            canManage={false}
+            active={active()}
+            tier="crimson"
+            onSelect={setActive}
+          />
+        </div>
       </div>
     ));
     const pill = () =>
