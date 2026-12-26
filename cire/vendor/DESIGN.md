@@ -116,8 +116,8 @@ here is to paste one from the host portal. `sessionStorage` keys take the same
 prefix: `cire.vendor.claim-token` (`lib/claim-token.ts`) and
 `cire.vendor.claimed-listing` across the claim's redirects, and `cire.vendor.billing-trip`, the organisation a tab sent
 to Stripe (`tests/lib/billing-trip.dom.test.ts` pins that one). The claim token
-stays through a sign-in and a refused claim, and goes when a claim works, when
-the API says the link is dead and when the person signs out.
+stays through a sign-in and a claim the page cannot finish, and goes when a
+claim works, when the API says the link is dead and when the person signs out.
 
 ### Navigation: a two-tab strip, no command palette
 
@@ -204,7 +204,7 @@ This portal holds no parts of its own: every part comes from the two packages
 the host portal draws on (host §7).
 
 - Shared with the host portal: `Button`, `buttonClass`, `proseLinkClass` (the
-  link inside the claim page's warning keeps the readable gold, as host §7 says
+  link inside a claim page's warning keeps the readable gold, as host §7 says
   of a link inside a tinted `Notice`), `Card`, `cardClass`,
   `cardBoxClass`, `Eyebrow`, `eyebrowClass`, `Wordmark` and
   `WordmarkPlaceholder` (the top bar's way home, the brand's monogram with its
@@ -276,15 +276,19 @@ enquiry with the longest details in Chromium at 320, 390, 768, 1024 and 1280px,
 light and dark, checks nothing runs off either, and writes each picture to
 `e2e-artifacts/cire-enquiry-details/vendor/`.
 
-**A claim that does not go through** puts one `alert` notice above the
+**A claim the page cannot finish** puts one `alert` notice above the
 organisations to pick from, and the invite stays. `warn` says what to do about
-it: the organisation has a listing already, or an admin has to claim this one.
-`danger` says "Your claim didn't go through. Your invite still works, so pick
-the organisation again.", or that the person has no access to that
-organisation, where picking it again would not help. One refusal shows at a
-time: the next press clears it, and a press does nothing while a claim is out.
-Only the API's own `claim_invalid` puts "This invite link is no longer valid.
-Ask whoever sent it for a new one." in place of the invite, and forgets it.
+it: the organisation has a listing already, an admin has to claim this one, or
+no answer to it could be read. That last one reads "We couldn't tell whether
+your claim went through. Check your listings before you try again.", with "Check
+your listings" a link to Listings: the claim may have been stored, so the page
+does not call it failed. `danger` says "Your claim didn't go through. Your
+invite still works, so pick the organisation again.", or that the person has no
+access to that organisation, where picking it again would not help. One refusal
+shows at a time: the next press clears it, and a press does nothing while a
+claim is out. Only the API's own `claim_invalid` puts "This invite link is no
+longer valid. Ask whoever sent it for a new one." in place of the invite, and
+forgets it.
 
 **An invite the page could not read** has the same `danger` `alert` notice where
 the invite would be: "We couldn't open your invite." and "Try again", which
@@ -307,9 +311,9 @@ there, and none scrolls the page. A name over a run of messages is the
 exception (host §7, An enquiry thread).
 
 `tests/components/vendor-replies.browser.test.tsx` draws the refused, the
-failed, the unread and the retried claim, and a 100-letter name, at 390 and
-1280px, light and dark, in `e2e-artifacts/vendor-replies/`, and measures the
-retry and the names.
+failed, the unanswered, the unread and the retried claim, and a 100-letter name,
+at 390 and 1280px, light and dark, in `e2e-artifacts/vendor-replies/`, and
+measures the retry and the names.
 
 **One failure is said once.** A reply that failed says why under the box, a
 quote on its amount and a save in its form, each an `alert`, with no toast

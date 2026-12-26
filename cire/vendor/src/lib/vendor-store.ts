@@ -147,23 +147,40 @@ export class OrgHasListingError extends Error {
   }
 }
 
+/**
+ * A claim went out and no answer to it could be read: the connection dropped,
+ * or a yes was cut short. The API stores a claim before it answers, so this one
+ * may be waiting for an operator already.
+ */
+export class ClaimAnswerLostError extends Error {
+  constructor() {
+    super("claim_answer_lost");
+    this.name = "ClaimAnswerLostError";
+  }
+}
+
 export async function consumeClaim(
   authFetch: AuthFetch,
   token: string,
   orgId: string,
 ): Promise<Listing> {
-  const res = await authFetch(apiUrl(`/api/vendor/claims/${encodeURIComponent(token)}/consume`), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ orgId }),
-  });
+  let res: Response;
+  try {
+    res = await authFetch(apiUrl(`/api/vendor/claims/${encodeURIComponent(token)}/consume`), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orgId }),
+    });
+  } catch (err) {
+    throw err instanceof TypeError ? new ClaimAnswerLostError() : err;
+  }
   if (res.status === 409) {
     const body = await safeJson<{ error?: string }>(res.clone());
     if (body?.error === "org_has_listing") throw new OrgHasListingError();
   }
   await ensureOk(res);
   const body = await safeJson<{ listing: Listing }>(res);
-  if (!body?.listing) throw new Error("Invalid response consuming claim");
+  if (!body?.listing) throw new ClaimAnswerLostError();
   return body.listing;
 }
 
