@@ -30,7 +30,7 @@ export function PanelShell(props: { width?: Accessor<number>; children: JSX.Elem
   };
   return (
     <div class="@container/shell">
-      <div class={`${BESIDE_RAIL} shell-half`}>
+      <div class={BESIDE_RAIL} style={{ "--rail-w": "0px", "--rail-gap": "0px" }}>
         <div ref={panel} class={SHELL_PANEL} data-testid="panel">
           <ViewBarContext value={bar}>{props.children}</ViewBarContext>
         </div>

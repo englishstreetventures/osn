@@ -6,7 +6,7 @@ import { joinWait } from "../lib/one-wait";
 import { BESIDE_RAIL, RailSample } from "./ModuleSidebar";
 import { OverviewSample } from "./Overview";
 import { PanelBlocks } from "./PanelLoading";
-import { SHELL_PANEL } from "./shell-layout";
+import { SHELL_PANEL, splitsAtFold } from "./shell-layout";
 import WeddingTile, { PlanAffordance } from "./WeddingTile";
 
 const SAMPLE_WEDDING = { displayName: "Amelia & James", slug: "amelia-and-james" } as const;
@@ -37,10 +37,12 @@ export default function PortalOutline(props: { route: DashboardRoute; waited: nu
           <SkeletonOutline>
             <Switch fallback={<ModuleSample module={props.route.module} />}>
               <Match when={drawn === "blocks"}>
-                <PanelBlocks />
+                <div class="page-measure">
+                  <PanelBlocks />
+                </div>
               </Match>
               <Match when={drawn === "list"}>
-                <div class="auto-grid auto-rows-fr [--auto-grid-min:20rem]">
+                <div class="page-measure auto-grid auto-rows-fr [--auto-grid-min:20rem]">
                   <div class="flex">
                     <WeddingTile wedding={SAMPLE_WEDDING} onSelect={() => {}} />
                   </div>
@@ -60,7 +62,7 @@ export default function PortalOutline(props: { route: DashboardRoute; waited: nu
 function ModuleSample(props: { module: DashboardRoute["module"] }) {
   return (
     <div class="@container/shell">
-      <div class={BESIDE_RAIL}>
+      <div class={BESIDE_RAIL} data-splits-at-fold={splitsAtFold(props.module) ? "" : undefined}>
         <RailSample />
         <div class={SHELL_PANEL}>
           <Show when={props.module === "overview"} fallback={<PanelBlocks />}>

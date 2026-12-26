@@ -12,7 +12,7 @@ vi.mock("@shared/toast", () => ({
 }));
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic: () => {} }));
 
-import ModuleSidebar from "../../src/components/ModuleSidebar";
+import ModuleSidebar, { BESIDE_RAIL } from "../../src/components/ModuleSidebar";
 import { __resetModuleRowsStore } from "../../src/lib/module-rows-store";
 import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 import { __resetUpgradeStore } from "../../src/lib/upgrade-store";
@@ -53,14 +53,16 @@ afterEach(() => {
 function mountAt(width: number, opts: { canManage?: boolean } = {}) {
   return render(() => (
     <div class="@container/shell" style={{ width: `${width}px` }}>
-      <ModuleSidebar
-        weddingId="wed_test"
-        weddingSlug="our-day"
-        canManage={opts.canManage ?? true}
-        active="overview"
-        tier="ivory"
-        onSelect={() => {}}
-      />
+      <div class={BESIDE_RAIL}>
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="our-day"
+          canManage={opts.canManage ?? true}
+          active="overview"
+          tier="ivory"
+          onSelect={() => {}}
+        />
+      </div>
     </div>
   ));
 }

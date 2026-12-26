@@ -167,7 +167,7 @@ describe("Overview", () => {
     const count = headline.textContent!.trim();
     expect(count).toBe("30");
     expect(countdown().textContent).toContain("Ceremony");
-    expect(screen.getAllByText(count, { exact: true })).toHaveLength(1);
+    expect(within(countdown()).getAllByText(count, { exact: true })).toHaveLength(1);
     expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
     const guestsCard = screen.getByText("Households").closest("div")!;
     expect(guestsCard.textContent).toContain("2");
@@ -406,8 +406,8 @@ describe("Overview", () => {
       tasks: [],
     });
     render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
-    await waitFor(() => expect(screen.getByText("Checklist")).toBeTruthy());
-    expect(screen.getByText("Budget")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /^Checklist/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Budget/ })).toBeTruthy();
     expect(screen.queryByText(/Coming soon/i)).toBeNull();
     await waitFor(() => expect(screen.getByText(/No tasks yet/i)).toBeTruthy());
   });
@@ -426,7 +426,7 @@ describe("Overview", () => {
       ],
     });
     render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
-    const vendorsCard = (await screen.findByText("Vendors")).closest("button")!;
+    const vendorsCard = await screen.findByRole("button", { name: /^Vendors/ });
     await waitFor(() =>
       expect(vendorsCard.textContent!.replace(/\s+/g, " ").trim()).toMatch(/3 vendors tracked/i),
     );
@@ -530,7 +530,10 @@ describe("Overview", () => {
     async function on(first: Tier) {
       const [tier, setTier] = createSignal<Tier>(first);
       render(() => <Overview weddingId="wed_1" tier={tier()} canManage onNavigate={vi.fn()} />);
-      await screen.findByText(/attending across 2 events/i);
+      await waitFor(() =>
+        expect(document.querySelector("[data-skeleton-outline]"), "loading outline").toBeNull(),
+      );
+      expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
       return (next: Tier) => {
         setTier(next);
         flush();

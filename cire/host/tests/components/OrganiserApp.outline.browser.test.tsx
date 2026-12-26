@@ -11,6 +11,7 @@ vi.mock("../../src/lib/api", async () => ({
 }));
 
 import OrganiserApp from "../../src/components/OrganiserApp";
+import type { WeddingSummary } from "../../src/lib/wedding-summary";
 import { holdOf, opacityAcrossHold, pauseHolds, stopClock } from "../test-support/late-in";
 import { resetViewCaches } from "../test-support/view-caches";
 
@@ -25,6 +26,18 @@ const OVERVIEW = "#/w/wed_1";
 const SIZES = [
   ["desktop", 1280, 900],
   ["phone", 390, 844],
+  ["unfolded phone", 951, 585],
+  ["phone on its side", 594, 368],
+] as const;
+
+const WITH_CHOICES = [
+  ...SIZES.flatMap(([size, width, height]) =>
+    ([null, "collapsed", "expanded"] as const).map(
+      (chosen) => [size, width, height, chosen] as const,
+    ),
+  ),
+  ["a pixel under 72rem of shell", 1207, 900, null],
+  ["72rem of shell", 1208, 900, null],
 ] as const;
 
 const json = (body: unknown) =>
@@ -42,7 +55,7 @@ function deferred() {
 
 let answerSession: () => void;
 let failSession: () => void;
-let answerWeddings: () => void;
+let answerWeddings: (over?: Pick<WeddingSummary, "guestDataBound" | "setup">) => void;
 
 beforeEach(() => {
   const session = deferred();
@@ -52,7 +65,7 @@ beforeEach(() => {
       json({ signedIn: true, osnProfileId: "usr_owner", expiresAt: "2099-01-01T00:00:00Z" }),
     );
   failSession = () => session.reject(new TypeError("Failed to fetch"));
-  answerWeddings = () => weddings.resolve(json({ weddings: [WEDDING] }));
+  answerWeddings = (over) => weddings.resolve(json({ weddings: [{ ...WEDDING, ...over }] }));
   vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
     const { pathname } = new URL(input instanceof Request ? input.url : String(input));
     if (pathname.endsWith("/session")) return session.promise;
@@ -79,7 +92,9 @@ function open(hash: string) {
   frame.className = "@container/frame";
   const boot = document.createElement("header");
   boot.id = "boot-chrome";
-  boot.className = "chrome-scope h-(--chrome-h)";
+  boot.className = "chrome-scope sticky top-0 short:relative";
+  boot.innerHTML = `<div class="h-[calc(var(--top-bar-h)-1px)]"></div>`;
+  boot.style.borderBottom = "1px solid";
   const island = document.createElement("div");
   frame.append(boot, island);
   document.body.append(frame);
@@ -246,48 +261,82 @@ describe("the portal's outline", () => {
     await screen.findAllByText("Amy & Jo");
   });
 
-  for (const [size, width, height] of SIZES) {
-    for (const rail of ["open", "collapsed"] as const) {
-      it(`stands where the Overview lands, ${size}, rail ${rail}`, async () => {
-        await page.viewport(width, height);
-        if (rail === "collapsed") localStorage.setItem("cire.host.rail", "collapsed");
-        open(OVERVIEW);
-        await document.fonts.ready;
-        const sampleRail = () => document.querySelector("[data-rail-sample]");
-        const parts = () => ({
-          panel: panelTop(late()),
-          card: box(late()?.querySelector(".overview-agenda")),
-        });
-        const first = parts();
-        const railBox = box(sampleRail());
-        const rows = [...sampleRail()!.querySelectorAll("svg")].map(box);
-
-        answerSession();
-        await inDashboard();
-        await document.fonts.ready;
-        const second = parts();
-        expectSamePlace("panel, session answered", first.panel, second.panel);
-        expectSamePlace("agenda, session answered", first.card, second.card);
-
-        answerWeddings();
-        const real = await waitFor(() => {
-          const el = document.querySelector("[data-rail]");
-          expect(el).not.toBeNull();
-          return el!;
-        });
-        await document.fonts.ready;
-        expectSamePlace("panel", first.panel, panelTop(document.querySelector("main")));
-        expectSamePlace("agenda", first.card, box(document.querySelector(".overview-agenda")));
-        expectSamePlace("rail", railBox, box(real));
-        const landed = [...real.querySelectorAll("[data-rail-label]")].map((label) =>
-          box(label.parentElement!.querySelector("svg")),
-        );
-        expect(rows.length - 1).toBe(landed.length);
-        landed.forEach((row, i) => expectSamePlace(`rail row ${i}`, rows[i + 1]!, row));
-        expect(late()).toBeNull();
+  for (const [size, width, height, chosen] of WITH_CHOICES) {
+    it(`stands where the Overview lands, ${size}, ${chosen ?? "no choice made"}`, async () => {
+      await page.viewport(width, height);
+      if (chosen) localStorage.setItem("cire.host.rail", chosen);
+      open(OVERVIEW);
+      await document.fonts.ready;
+      const sampleRail = () => document.querySelector("[data-rail-sample]");
+      const parts = () => ({
+        panel: panelTop(late()),
+        card: box(late()?.querySelector(".overview-agenda")),
       });
-    }
+      const first = parts();
+      const railBox = box(sampleRail());
+      const bootBar = box(document.getElementById("boot-chrome"));
+      const rows = [...sampleRail()!.querySelectorAll("svg")].map(box);
 
+      answerSession();
+      await inDashboard();
+      await document.fonts.ready;
+      expect(box(document.querySelector("header"))[3]).toBe(bootBar[3]);
+      const second = parts();
+      expectSamePlace("panel, session answered", first.panel, second.panel);
+      expectSamePlace("agenda, session answered", first.card, second.card);
+
+      answerWeddings();
+      const real = await waitFor(() => {
+        const el = document.querySelector("[data-rail]");
+        expect(el).not.toBeNull();
+        return el!;
+      });
+      await document.fonts.ready;
+      expectSamePlace("panel", first.panel, panelTop(document.querySelector("main")));
+      expectSamePlace("agenda", first.card, box(document.querySelector(".overview-agenda")));
+      expectSamePlace("rail", railBox, box(real));
+      const landed = [...real.querySelectorAll("[data-rail-label]")].map((label) =>
+        box(label.parentElement!.querySelector("svg")),
+      );
+      expect(rows.length - 1).toBe(landed.length);
+      landed.forEach((row, i) => expectSamePlace(`rail row ${i}`, rows[i + 1]!, row));
+      expect(late()).toBeNull();
+    });
+  }
+
+  for (const [name, hash, there] of [
+    ["the wedding list", "#/weddings", () => screen.findByRole("button", { name: /Amy & Jo/ })],
+    ["Security", "#/security", () => screen.findByRole("heading", { name: /passkeys/ })],
+    ["a wedding's notice", "#/w/wed_1/vendors", () => screen.findByTestId("guest-data-bound")],
+    [
+      "the way back into setup",
+      "#/w/wed_1/vendors",
+      () => screen.findByRole("link", { name: "Finish setting up" }),
+    ],
+  ] as const) {
+    it(`gives ${name} the page's column in an ultrawide window`, async () => {
+      await page.viewport(3440, 1440);
+      open(hash);
+      answerSession();
+      answerWeddings({
+        guestDataBound: {
+          state: "near",
+          reason: "no-events",
+          from: "2099-03-01T00:00:00Z",
+          events: [],
+          eventCount: 0,
+        },
+        setup: { step: "size" },
+      });
+      const el = await there();
+      const [left, , width] = box(el.closest("main .page-measure"));
+      const [, , whole] = box(document.documentElement);
+      expect(width).toBe(1856);
+      expect(left).toBeCloseTo((whole - 1856) / 2, 1);
+    });
+  }
+
+  for (const [size, width, height] of SIZES) {
     it(`stands where the list lands, ${size}`, async () => {
       await page.viewport(width, height);
       open("#/weddings");

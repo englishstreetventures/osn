@@ -15,7 +15,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 
 import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { __resetEventsCache } from "../../src/lib/events-store";
-import { writeRailCollapsed } from "../../src/lib/rail-preference";
+import { writeRailChoice } from "../../src/lib/rail-preference";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { taskRow } from "../test-support/checklist-server";
@@ -30,7 +30,7 @@ afterEach(() => {
   root.style.removeProperty("scrollbar-gutter");
   root.style.removeProperty("overflow");
   authFetch.mockReset();
-  writeRailCollapsed(false);
+  writeRailChoice(null);
   resetViewCaches();
   __resetBudgetCache();
   __resetEventsCache();
@@ -46,7 +46,7 @@ describe("a phone unfolded like a book, its rail collapsed", () => {
     await page.viewport(900, 900);
     root.style.scrollbarGutter = "auto";
     root.style.overflow = "hidden";
-    writeRailCollapsed(true);
+    writeRailChoice("collapsed");
     routeFetch(authFetch, { tasks: { tasks: [taskRow()], viewerHostId: null } });
     renderOrganiserPage({ module, sub: "" });
     const side = await screen.findByRole("complementary", { name: label });

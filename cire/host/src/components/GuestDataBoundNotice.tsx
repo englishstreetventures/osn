@@ -103,7 +103,11 @@ export function GuestDataBoundBanner(props: {
       {(_key) => {
         const announce = painted;
         return (
-          <div class="bound-leave -mb-8" hidden={shown()?.leaving} inert={shown()?.leaving}>
+          <div
+            class="page-measure bound-leave -mb-8"
+            hidden={shown()?.leaving}
+            inert={shown()?.leaving}
+          >
             <div class="min-h-0 overflow-hidden">
               <div class="pb-8">
                 <GuestDataBoundNotice

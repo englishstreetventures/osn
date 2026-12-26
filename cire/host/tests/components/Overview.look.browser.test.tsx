@@ -1,7 +1,7 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cleanup, screen, within } from "@tools/solid-testing";
 import { afterEach, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -260,6 +260,9 @@ for (const width of [320, 390, 1280]) {
 
     const overdue = await screen.findByRole("list", { name: "Overdue" });
     const card = cardOf(await screen.findByText("What\u2019s next"));
+    if (width < 480) {
+      await userEvent.click(within(card).getByRole("button", { name: "2 more later" }));
+    }
     await motionSettled();
     card.scrollIntoView({ block: "center" });
     await page.screenshot({ path: `${SHOTS}/whats-next-${width}.png`, element: card });
@@ -287,8 +290,12 @@ for (const width of [320, 390, 1280]) {
     const [long] = names(overdue);
     const lineHeight = Number.parseFloat(getComputedStyle(long!).lineHeight);
     expect(long!.getBoundingClientRect().height).toBeLessThanOrEqual(lineHeight * 2 + 1);
-    const amountTop = within(overdue).getByText("A$125,000").getBoundingClientRect().top;
-    const dateBottom = overdue.querySelector("time")!.getBoundingClientRect().bottom;
+    const longest = within(card).getByText("A$15,000,000,000");
+    const amountTop = longest.getBoundingClientRect().top;
+    const dateBottom = longest
+      .closest("button")!
+      .querySelector("time")!
+      .getBoundingClientRect().bottom;
     expect(amountTop >= dateBottom).toBe(width === 320);
   });
 }

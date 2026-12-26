@@ -116,11 +116,17 @@ function gateFrame(startedAt: number, route: () => DashboardRoute) {
     return (
       <Show
         when={auth.sessionError() === null}
-        fallback={<main class="page-frame py-10">{props.children}</main>}
+        fallback={
+          <main class={PAGE_MAIN}>
+            <div class="page-measure">{props.children}</div>
+          </main>
+        }
       >
-        <main class={PAGE_MAIN} aria-busy="true">
-          <PortalOutline route={route()} waited={performance.now() - startedAt} />
-        </main>
+        <div class="chrome-scope contents">
+          <main class={PAGE_MAIN} aria-busy="true">
+            <PortalOutline route={route()} waited={performance.now() - startedAt} />
+          </main>
+        </div>
       </Show>
     );
   };
@@ -238,7 +244,7 @@ function RunSheetSeat(props: {
               if (props.askedForExport) props.onModule(module);
             }}
           />
-          <div class="relative flex min-w-0 flex-1 flex-col gap-6">
+          <div class="relative col-start-2 flex min-w-0 flex-1 flex-col gap-6">
             <h2 class="sr-only">{moduleDef("run-sheet").label}</h2>
             <Show when={props.askedForExport}>
               <OwnerOnlyNote />
@@ -867,24 +873,30 @@ function Dashboard(props: {
               aria-busy={view() === "weddings" && !loaded() ? "true" : undefined}
             >
               <Show when={view() === "security"}>
-                <SecurityPanel />
+                <div class="page-measure">
+                  <SecurityPanel />
+                </div>
               </Show>
 
               <Show when={view() === "remove-data"}>
-                <LoadingBoundary fallback={<PanelLoading />}>
-                  <RemoveCireData
-                    code={takeArrivedCode()}
-                    canOpen={(weddingId) => weddings()?.some((w) => w.id === weddingId)}
-                    onRetryList={listUnread() ? rereadWeddings : undefined}
-                    canOpenMoney={(weddingId) => {
-                      const wedding = weddings()?.find((w) => w.id === weddingId);
-                      return wedding !== undefined && !isModuleLocked("registry", tierOf(wedding));
-                    }}
-                    onOpen={openWeddingSettings}
-                    onCancel={backToList}
-                    onDone={props.onRemoved}
-                  />
-                </LoadingBoundary>
+                <div class="page-measure">
+                  <LoadingBoundary fallback={<PanelLoading />}>
+                    <RemoveCireData
+                      code={takeArrivedCode()}
+                      canOpen={(weddingId) => weddings()?.some((w) => w.id === weddingId)}
+                      onRetryList={listUnread() ? rereadWeddings : undefined}
+                      canOpenMoney={(weddingId) => {
+                        const wedding = weddings()?.find((w) => w.id === weddingId);
+                        return (
+                          wedding !== undefined && !isModuleLocked("registry", tierOf(wedding))
+                        );
+                      }}
+                      onOpen={openWeddingSettings}
+                      onCancel={backToList}
+                      onDone={props.onRemoved}
+                    />
+                  </LoadingBoundary>
+                </div>
               </Show>
 
               <Show when={view() === "weddings"}>
@@ -898,7 +910,11 @@ function Dashboard(props: {
                   }
                 >
                   <Show when={loadError()}>
-                    {(message) => <Notice tone="danger">{message()}</Notice>}
+                    {(message) => (
+                      <Notice tone="danger" class="page-measure">
+                        {message()}
+                      </Notice>
+                    )}
                   </Show>
 
                   <Show when={!loadError() && !setup.showsBeneath()}>
@@ -910,14 +926,16 @@ function Dashboard(props: {
                       <Show
                         when={selected()}
                         fallback={
-                          <WeddingList
-                            weddings={list()}
-                            deleted={deletedWeddings()}
-                            onSelect={(w) => selectWedding(w)}
-                            onPlan={() => setRoute(NEW_WEDDING_ROUTE, "push")}
-                            onRestored={(id) => void handleWeddingRestored(id)}
-                            onRestoreExpired={handleRestoreExpired}
-                          />
+                          <div class="page-measure">
+                            <WeddingList
+                              weddings={list()}
+                              deleted={deletedWeddings()}
+                              onSelect={(w) => selectWedding(w)}
+                              onPlan={() => setRoute(NEW_WEDDING_ROUTE, "push")}
+                              onRestored={(id) => void handleWeddingRestored(id)}
+                              onRestoreExpired={handleRestoreExpired}
+                            />
+                          </div>
                         }
                       >
                         {(wedding) => (

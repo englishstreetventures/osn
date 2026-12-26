@@ -86,7 +86,7 @@ import PanelLoading from "./PanelLoading";
 import RemintPanel from "./RemintPanel";
 import RsvpView from "./RsvpView";
 import SettingsPanel from "./SettingsPanel";
-import { SHELL_PANEL } from "./shell-layout";
+import { SHELL_PANEL, splitsAtFold } from "./shell-layout";
 import { ViewBarContext, type ViewBarContextValue, type ViewBarSlot } from "./ViewBar";
 import WeddingExport from "./WeddingExport";
 
@@ -124,8 +124,6 @@ type PanelModule = { readonly default: Component<never> };
 interface PanelLoaders {
   readonly [key: `${Module}:${string}`]: (() => Promise<PanelModule>) | undefined;
 }
-
-const SIDE_COLUMN: ReadonlySet<Module> = new Set(["budget", "checklist", "vendors"]);
 
 const NO_ITEMS = { items: [] };
 
@@ -432,6 +430,8 @@ export default function ModuleShell(props: ModuleShellProps) {
     return placeLink({ module: "settings", sub });
   }
 
+  const setMonthLink = () => (props.canManage ? settingsLink("wedding") : undefined);
+
   function placeLink(to: PlaceRoute): InAppLink {
     return {
       href: serializeRoute({ view: "weddings", weddingId: props.weddingId, ...to }),
@@ -590,7 +590,7 @@ export default function ModuleShell(props: ModuleShellProps) {
         ref={bar}
         aria-label={`${moduleDef(module()).label} controls`}
         data-view-bar
-        class="border-border bg-bg sticky top-(--chrome-h) z-20 mb-6 border-b @max-[20rem]/frame:static"
+        class="border-border bg-bg tight:-mt-1 tight:mb-3 sticky top-(--chrome-h) z-20 mb-6 border-b @max-[20rem]/frame:static"
       >
         <div ref={size.frame}>
           <div
@@ -600,7 +600,7 @@ export default function ModuleShell(props: ModuleShellProps) {
             }}
             class="flow-root"
           >
-            <div class="flex items-center gap-2 py-2 @max-[20rem]/frame:flex-wrap">
+            <div class="tight:pt-1 flex items-center gap-2 py-2 @max-[20rem]/frame:flex-wrap">
               <div class={replacements() > 0 ? "hidden" : "contents"}>
                 <SegmentedTabs
                   items={subTabs().map((subTab) => ({
@@ -638,7 +638,11 @@ export default function ModuleShell(props: ModuleShellProps) {
 
   return (
     <div ref={shellEl} class="@container/shell">
-      <div class={[BESIDE_RAIL, { "shell-half": SIDE_COLUMN.has(module()) }]}>
+      <div
+        class={BESIDE_RAIL}
+        data-splits-at-fold={splitsAtFold(module()) ? "" : undefined}
+        style={{ "--shell-measure": module() === "seating" ? "100%" : undefined }}
+      >
         <ModuleSidebar
           active={module()}
           weddingId={props.weddingId}
@@ -648,7 +652,7 @@ export default function ModuleShell(props: ModuleShellProps) {
           counts={counts()}
           card={card()}
           welcome={{ name: props.hostName, now: today() }}
-          setMonthLink={props.canManage ? settingsLink("wedding") : undefined}
+          setMonthLink={setMonthLink()}
           onSelect={props.onModule}
           onSearch={props.onSearch}
         />
@@ -695,6 +699,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                     tier={props.tier}
                     canManage={props.canManage}
                     today={today}
+                    setMonthLink={setMonthLink()}
                     onNavigate={props.onModule}
                   />
                 </Show>
