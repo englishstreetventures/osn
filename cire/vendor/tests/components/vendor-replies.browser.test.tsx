@@ -311,12 +311,14 @@ describe.each(LOOKS)("a vendor's member, $viewport.name $theme", (look) => {
       refusal: () => json({ error: "forbidden" }, 403),
       said: /An admin of Rosewood Barn has to claim/,
       state: "claim-refused",
+      links: [],
     },
     {
       who: "whose claim fails for a reason that can pass is told so, and the invite stays",
       refusal: () => json({ error: "Internal error" }, 500),
       said: /Your claim didn't go through\. Your invite still works, so pick the organisation again\.$/,
       state: "claim-failed",
+      links: [],
     },
     {
       who: "whose claim loses its answer is sent to Listings, and the invite stays",
@@ -325,8 +327,9 @@ describe.each(LOOKS)("a vendor's member, $viewport.name $theme", (look) => {
       },
       said: /We couldn't tell whether your claim went through\. Check your listings before you try again\.$/,
       state: "claim-unsure",
+      links: [["Check your listings", "/"]],
     },
-  ])("$who", async ({ refusal, said, state }) => {
+  ])("$who", async ({ refusal, said, state, links }) => {
     answers({ "/api/vendor/claims/tok/consume": refusal });
     vi.stubGlobal("fetch", async () => invite());
     parkToken();
@@ -334,7 +337,11 @@ describe.each(LOOKS)("a vendor's member, $viewport.name $theme", (look) => {
     fireEvent.click(
       await screen.findByRole("button", { name: /Rosewood Barn/ }, { timeout: 5_000 }),
     );
-    expect((await screen.findByRole("alert")).textContent).toMatch(said);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(said);
+    expect(
+      Array.from(alert.querySelectorAll("a"), (a) => [a.textContent, a.getAttribute("href")]),
+    ).toEqual(links);
     expect(sessionStorage.getItem("cire.vendor.claim-token")).toBe("tok");
     await picture(state, look);
   });

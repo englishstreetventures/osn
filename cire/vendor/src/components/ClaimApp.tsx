@@ -15,6 +15,7 @@ import { CIRE_API_URL } from "../lib/osn";
 import { initTheme } from "../lib/preferences";
 import { haptic } from "../lib/touch-feedback";
 import {
+  ClaimAnswerLostError,
   claimIsDead,
   consumeClaim,
   fetchClaimPreview,
@@ -36,6 +37,7 @@ type Invite =
 
 type Refusal =
   | { why: "has_listing" | "needs_admin"; org: OrgSummary }
+  | { why: "unanswered" }
   | { why: "failed"; words: string };
 
 function Refused(props: { refusal: Refusal }) {
@@ -48,6 +50,17 @@ function Refused(props: { refusal: Refusal }) {
 
 function refusalWords(refusal: Refusal) {
   if (refusal.why === "failed") return refusal.words;
+  if (refusal.why === "unanswered") {
+    return (
+      <>
+        We couldn't tell whether your claim went through.{" "}
+        <a class={proseLinkClass()} href="/">
+          Check your listings
+        </a>{" "}
+        before you try again.
+      </>
+    );
+  }
   const { id, name } = refusal.org;
   if (refusal.why === "needs_admin") {
     return `An admin of ${name} has to claim this listing. This link still works for them.`;
@@ -123,6 +136,7 @@ function ClaimContent() {
   const refusalOf = (err: unknown, org: OrgSummary): Refusal => {
     if (err instanceof OrgHasListingError) return { why: "has_listing", org };
     if (needsAdmin(err)) return { why: "needs_admin", org };
+    if (err instanceof ClaimAnswerLostError) return { why: "unanswered" };
     const notAMember = err instanceof Error && err.message === "not_org_member";
     return { why: "failed", words: notAMember ? friendlyError(err) : CLAIM_FAILED };
   };
