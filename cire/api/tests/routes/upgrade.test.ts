@@ -356,7 +356,7 @@ describe("the catalogue", () => {
           fromTier: "ivory",
           title: "Crimson",
           blurb:
-            "Everything in Gold, plus your vendors and an envelope for your invitation, for up to 1,000 guests.",
+            "Everything in Gold, plus one place to plan with everyone involved and message your vendors, and an envelope for your invitation, for up to 1,000 guests.",
           amountMinor: 14_900,
           currency: "AUD",
         },

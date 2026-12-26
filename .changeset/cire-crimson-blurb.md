@@ -2,4 +2,4 @@
 "@cire/api": patch
 ---
 
-The Crimson upgrade says it adds an envelope for the invitation, which it does, and not premium invite frames, since every frame is free.
+The Crimson upgrade describes one place to plan with everyone involved and message vendors, and the envelope for the invitation. It no longer lists premium invite frames, since every frame is free.
