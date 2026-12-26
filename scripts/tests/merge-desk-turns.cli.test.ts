@@ -1658,6 +1658,35 @@ describe.concurrent("who may speak for an entry", () => {
       expect(await d.status()).toContain(name);
     }
   });
+
+  for (const [name, file, wakes] of [
+    ["osn/one", null, 1],
+    ["osn/deep/one", null, 1],
+    ["osn/one", "osn/CLAUDE.md", 0],
+    ["osn/one", "osn/.claude/settings.json", 0],
+    ["osn/deep/one", "osn/CLAUDE.md", 0],
+    ["osn/one", "osn/.claude/.cc-writes/", 1],
+    ["osn/one", "osn.git/.claude/.cc-writes/", 1],
+    ["osn/one", "osn.git/.claude/.cc-writes/x", 0],
+    ["osn.git/one", "osn.git/.claude/.cc-writes/", 1],
+  ] as const)
+    test(`a session in ${name} is ${wakes ? "woken" : "not woken"} with ${file ?? "nothing"} above it`, async () => {
+      const d = await desk();
+      const root = dirname(d.bare);
+      const tree = join(root, name);
+      git(d.bare, "worktree", "add", "-q", tree, "-b", "feat/p1");
+      if (file?.endsWith("/")) mkdirSync(join(root, file), { recursive: true });
+      else if (file) {
+        mkdirSync(dirname(join(root, file)), { recursive: true });
+        writeFileSync(join(root, file), "{}");
+      }
+      d.pull(1, { "b.txt": "one\n" });
+      d.main({ "b.txt": "main\n" });
+      d.session(1, { cwd: tree });
+      await d.join(1);
+      await d.tick();
+      expect(d.wakes()).toHaveLength(wakes);
+    });
 });
 
 describe.concurrent("wait looks again", () => {

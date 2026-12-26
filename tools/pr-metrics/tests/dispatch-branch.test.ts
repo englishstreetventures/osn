@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,6 +8,7 @@ import {
   branchSlug,
   readRecordsForBranch,
   recordsByBranch,
+  repoProjectPaths,
   resolveDispatchBranch,
   resolveSessionBranch,
   unattributedSubagentFiles,
@@ -449,6 +450,90 @@ test("a marked transcript from another project is not admitted to this repo's ca
     });
 
     expect(scoped.map((r) => r.requestId)).toEqual(["req--Users-ac--work-osn-git-mine"]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+const REPO_PATHS = ["/w/osn.git", "/w/osn/"];
+
+for (const [name, project, gitBranch, first, later, counted] of [
+  ["marked, from a removed worktree", "-w-osn-one", "main", "/w/osn/one", null, true],
+  ["marked, begun in main and moved", "-w-osn-one", "main", "/w/osn.git/main", null, true],
+  [
+    "marked, from a folder whose name encodes alike",
+    "-w-osn-one",
+    "main",
+    "/w/osn-one",
+    null,
+    false,
+  ],
+  ["marked, with no cwd", "-w-osn-one", "main", null, null, false],
+  ["on a branch of the same name elsewhere", "-w-other", "feat/x", "/w/other", null, false],
+  ["begun elsewhere, on the branch here", "-w-other", "feat/x", "/w/other", "/w/osn/one", true],
+] as const)
+  test(`a transcript ${name} is ${counted ? "counted" : "not counted"}`, async () => {
+    const dir = await mkdtemp(join(tmpdir(), "pr-metrics-folder-"));
+    try {
+      const session = join(dir, project, "sess-1");
+      await mkdir(join(session, "subagents"), { recursive: true });
+      await writeFile(`${session}.jsonl`, `${dispatch("toolu_1", "TASK-BRANCH: feat/x\n\nGo.")}\n`);
+      if (gitBranch === "main")
+        await writeFile(
+          join(session, "subagents/agent-a.meta.json"),
+          JSON.stringify({ toolUseId: "toolu_1" }),
+        );
+      const record = (cwd: string | null, requestId: string) =>
+        JSON.stringify({
+          type: "assistant",
+          gitBranch,
+          isSidechain: true,
+          requestId,
+          ...(cwd === null ? {} : { cwd }),
+          message: { model: "claude-opus-5", usage: { output_tokens: 1 } },
+        });
+      const lines = [record(first, "first"), ...(later === null ? [] : [record(later, "later")])];
+      await writeFile(join(session, "subagents/agent-a.jsonl"), `${lines.join("\n")}\n`);
+
+      const expected = counted ? [later === null ? "first" : "later"] : [];
+      const ids = readRecordsForBranch(dir, "feat/x", { repoPaths: REPO_PATHS });
+      expect(ids.map((r) => r.requestId)).toEqual(expected);
+      const all = recordsByBranch(dir, { repoPaths: REPO_PATHS }).get("feat/x") ?? [];
+      expect(all.map((r) => r.requestId)).toEqual(expected);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+test("a bare repository's paths take in the folder of the same name beside it", async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "pr-metrics-paths-")));
+  const git = (...args: string[]) => {
+    const r = Bun.spawnSync(
+      [
+        "git",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ],
+      { cwd: dir, stderr: "pipe" },
+    );
+    if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+  };
+  try {
+    git("init", "-q", "-b", "main", "seed");
+    git("-C", "seed", "commit", "-q", "--allow-empty", "-m", "base");
+    git("clone", "-q", "--bare", "seed", "osn.git");
+    git("-C", "osn.git", "worktree", "add", "-q", join(dir, "osn.git/main"), "main");
+    git("-C", "osn.git", "worktree", "add", "-q", join(dir, "osn/one"), "-b", "feat/one");
+
+    expect(repoProjectPaths(join(dir, "osn/one")).toSorted()).toEqual(
+      [join(dir, "osn.git"), join(dir, "osn.git/main"), `${join(dir, "osn")}/`].toSorted(),
+    );
+    expect(repoProjectPaths(join(dir, "seed"))).toEqual([join(dir, "seed")]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
