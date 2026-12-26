@@ -95,6 +95,7 @@ import { accountErasureService } from "../../src/services/account-erasure";
 import { AccountLinkConflict, accountLinkService } from "../../src/services/account-link";
 import { type AssetsBucket, assetReconcileService } from "../../src/services/asset-reconcile";
 import { createBillingClient, createPurchaseClient } from "../../src/services/billing";
+import { bookingService } from "../../src/services/booking";
 import { budgetService } from "../../src/services/budget";
 import {
   ChangeConflict,
@@ -4793,6 +4794,60 @@ describe("cire/api over real D1 (Miniflare)", () => {
         { vendorId: null, quotedMinor: 480_000 },
       ]);
       expect(held.payments.filter((payment) => payment.budgetItemId === itemId)).toHaveLength(1);
+    });
+
+    it("two bookings of one venue at once make one line and one tick, and one Undo takes both back", async () => {
+      const hall = await run(
+        vendorsService.create({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          name: "Rosewood Hall",
+          category: "venue",
+          status: "quoted",
+          contactName: null,
+          email: null,
+          phone: null,
+          notes: null,
+          quotedMinor: 900_000,
+        }),
+      );
+      await run(
+        taskTemplatesService.apply({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          templateId: "starter",
+          keys: ["book-venues"],
+        }),
+      );
+      const held = async () => ({
+        lines: (await run(budgetService.get(BOOTSTRAP_WEDDING_ID))).items
+          .filter((item) => item.vendorId === hall.id)
+          .map((item) => item.quotedMinor),
+        done: (await run(tasksService.list(BOOTSTRAP_WEDDING_ID)))
+          .filter((task) => task.status === "done")
+          .map((task) => task.templateItem),
+      });
+      const before = await held();
+      const book = () =>
+        run(
+          bookingService.book({
+            weddingId: BOOTSTRAP_WEDDING_ID,
+            vendorId: hall.id,
+            quotedMinor: 900_000,
+          }),
+        );
+
+      const both = await Promise.all([book(), book()]);
+      expect(both.map((answer) => answer.booked).toSorted()).toEqual([false, true]);
+      expect(await held()).toEqual({
+        lines: [900_000],
+        done: [...before.done, "book-venues"],
+      });
+
+      const receipt = both.find((answer) => answer.undo)!.undo!;
+      const undone = await run(
+        bookingService.unbook({ weddingId: BOOTSTRAP_WEDDING_ID, vendorId: hall.id, receipt }),
+      );
+      expect([undone.vendor.status, undone.kept]).toEqual(["quoted", []]);
+      expect(await held()).toEqual(before);
     });
   });
 

@@ -37,6 +37,7 @@ export const CIRE_METRICS = {
   vendorClaimsSwept: "cire.vendor_claims.swept",
   vendorClaimReview: "cire.vendor_claim_review.events",
   vendorAvailabilitySaves: "cire.vendor_availability.saves",
+  vendorBookings: "cire.vendors.bookings",
   stalePreviewsSwept: "cire.imports.previews_swept",
   r2ObjectsSwept: "cire.r2.objects.swept",
   r2ReconcileBatchSize: "cire.r2.reconcile.batch.size",
@@ -456,6 +457,13 @@ type VendorClaimReviewAttrs = { event: VendorClaimReviewEvent };
 
 type VendorAvailabilitySaveOutcome = "ok" | "no_listing" | "awaiting_confirmation" | "error";
 type VendorAvailabilitySaveAttrs = { outcome: VendorAvailabilitySaveOutcome };
+
+/** `already`: they were booked, so nothing was written. `changed`: refused, as what was read had changed. */
+type VendorBookingAttrs = {
+  action: "book" | "unbook";
+  result: "ok" | "already" | "changed" | "not_found" | "error";
+  line: "made" | "linked" | "quoted" | "none";
+};
 
 type StalePreviewsSweptAttrs = { result: "ok" | "error" };
 /** `revoked`: none made, as the profile's sessions were revoked since the sign-in began. */
@@ -1025,6 +1033,13 @@ const vendorAvailabilitySaves = createCounter<VendorAvailabilitySaveAttrs>({
   name: CIRE_METRICS.vendorAvailabilitySaves,
   description: "Saves of a vendor's availability calendar, by outcome",
   unit: "{save}",
+});
+
+const vendorBookings = createCounter<VendorBookingAttrs>({
+  name: CIRE_METRICS.vendorBookings,
+  description:
+    "Vendors booked, or a booking taken back, by outcome and by what the budget line had done to it",
+  unit: "{booking}",
 });
 
 const stalePreviewsSwept = createCounter<StalePreviewsSweptAttrs>({
@@ -1680,6 +1695,8 @@ export const metricVendorClaimReview = (event: VendorClaimReviewEvent, count = 1
 
 export const metricVendorAvailabilitySave = (outcome: VendorAvailabilitySaveOutcome): void =>
   vendorAvailabilitySaves.inc({ outcome });
+
+export const metricVendorBooking = (attrs: VendorBookingAttrs): void => vendorBookings.inc(attrs);
 
 /** Same shape as `metricSessionSwept`, for expired vendor-claim tokens. */
 export const metricVendorClaimsSwept = (result: "ok" | "error", count = 1): void =>
