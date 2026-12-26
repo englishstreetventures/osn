@@ -1,6 +1,7 @@
 import { describe, it, expect } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, imports, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
 
@@ -221,12 +222,32 @@ describe("clearedHalves", () => {
 describe("headRevision and the change claim", () => {
   const W = BOOTSTRAP_WEDDING_ID;
 
+  function changeRow(weddingId = W) {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const change = { id: crypto.randomUUID(), status: "preview" } as const;
+      db.insert(imports)
+        .values({
+          ...change,
+          weddingId,
+          uploadedAt: 1_000,
+          format: "csv",
+          eventsR2Key: "k",
+          guestsR2Key: "k",
+          summary: "{}",
+        })
+        .run();
+      return change;
+    });
+  }
+
   function commitOne() {
     return Effect.gen(function* () {
       const claim = yield* claimChanges(W, yield* headRevision(W));
       const db = yield* DbService;
+      const change = yield* changeRow();
       yield* Effect.promise(async () => {
-        await commitClaimStatement(db, claim);
+        await commitClaimStatement(db, claim, change);
       });
       return claim;
     });
@@ -372,7 +393,7 @@ describe("headRevision and the change claim", () => {
         yield* claimChanges(W, "0");
         const db = yield* DbService;
         db.update(weddings)
-          .set({ changeClaimedAt: Date.now() - CLAIM_TTL_MS - 1 })
+          .set({ changeClaimedAt: Temporal.Now.instant().epochMilliseconds - CLAIM_TTL_MS - 1 })
           .where(eq(weddings.id, W))
           .run();
 
@@ -391,10 +412,11 @@ describe("headRevision and the change claim", () => {
       Effect.gen(function* () {
         const claim = yield* claimChanges(W, "0");
         const db = yield* DbService;
+        const change = yield* changeRow();
         db.update(weddings).set({ changeClaim: "someone-else" }).where(eq(weddings.id, W)).run();
         const failed = yield* Effect.exit(
           Effect.tryPromise(async () => {
-            await commitClaimStatement(db, claim);
+            await commitClaimStatement(db, claim, change);
           }),
         );
         expect(failed._tag).toBe("Failure");
@@ -413,13 +435,14 @@ describe("headRevision and the change claim", () => {
           id: "wed_elsewhere",
           slug: "elsewhere",
           displayName: "Elsewhere",
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          createdAt: Temporal.Now.instant(),
+          updatedAt: Temporal.Now.instant(),
           owners: ["usr_elsewhere"],
         });
         const claim = yield* claimChanges("wed_elsewhere", "0");
+        const change = yield* changeRow("wed_elsewhere");
         yield* Effect.promise(async () => {
-          await commitClaimStatement(db, claim);
+          await commitClaimStatement(db, claim, change);
         });
         expect(yield* headRevision("wed_elsewhere")).toBe("1");
         expect(yield* headRevision(W)).toBe("0");

@@ -12,14 +12,19 @@ interface EventStripProps {
 }
 
 /**
- * The events of a page that shows one at a time, as the RSVPs and the Questions
- * pages lend them to the module's view bar: a divider after the module's own
- * tabs, then a tab for each event in a strip that scrolls sideways.
+ * The events of a page that shows one at a time, as the RSVPs, Questions and
+ * Answers pages lend them to the module's view bar: a divider after the
+ * module's own tabs, then a tab for each event in a strip that scrolls
+ * sideways.
  */
 export default function EventStrip(props: EventStripProps) {
   return (
     <>
-      <span data-bar-divider aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
+      <span
+        data-bar-divider
+        aria-hidden="true"
+        class="bg-border h-5 w-px shrink-0 @max-[20rem]/frame:hidden"
+      />
       <SegmentedTabs
         items={props.items}
         value={props.value}

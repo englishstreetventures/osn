@@ -232,7 +232,7 @@ describe("Button — round", () => {
         "base:border-transparent",
         "base:bg-ui-surface",
         "base:text-ui-ink-secondary",
-        "base:hover:text-ui-ink",
+        "not-aria-disabled:base:hover:text-ui-ink",
       ]),
     );
     expect(cls.filter((c) => c.includes("hover:bg-"))).toEqual([]);
@@ -321,7 +321,7 @@ describe("Button — outline", () => {
       expect.arrayContaining([
         "base:border-ui-accent/40",
         "base:text-ui-accent-ink",
-        "base:hover:border-ui-accent",
+        "not-aria-disabled:base:hover:border-ui-accent",
       ]),
     );
     expect(cls.filter((c) => /hover:bg-/.test(c))).toEqual([]);
@@ -330,7 +330,7 @@ describe("Button — outline", () => {
 
 describe("Button — bar", () => {
   const cls = () => buttonClass({ variant: "bar", size: "icon" }).split(/\s+/);
-  const GATE = "not-aria-expanded:hover:base:";
+  const GATE = "not-aria-expanded:not-aria-disabled:hover:base:";
 
   it("rests as `quiet` does: a hairline on the portals' ground, the secondary ink", () => {
     expect(cls()).toEqual(
@@ -540,8 +540,8 @@ describe("Card", () => {
 
   it("a card with no options is the card every existing call site draws", () => {
     expect(cardClass()).toBe(
-      "base:flex base:flex-col base:gap-3 base:rounded-ui-lg base:border base:p-5 " +
-        "base:border-ui-hairline base:bg-ui-surface/30",
+      "base:flex base:flex-col base:gap-3 base:rounded-ui-lg base:border " +
+        "base:p-5 base:max-[20rem]:p-4 base:border-ui-hairline base:bg-ui-surface/30",
     );
     expect(cardClass({ padding: "md", fill: "wash", tone: "default" })).toBe(cardClass());
   });

@@ -22,16 +22,18 @@ import { _resetServiceKeyCacheForTests } from "../../src/lib/arc-middleware";
 import { MAX_CHAT_MEMBERS } from "../../src/lib/limits";
 import { DELETED_SENDER, purgeAccount } from "../../src/services/accountErasure";
 import {
+  addC2bMember,
   addMember,
   createChat,
   getChatMembers,
   listChats,
+  provisionC2bChat,
   removeMember,
   updateChat,
 } from "../../src/services/chats";
 import type { ConsentDenied } from "../../src/services/consent";
 import { resetConsentGate, setConsentGate } from "../../src/services/consent";
-import { listMessages, sendMessage } from "../../src/services/messages";
+import { listMessages, sendC2bMessage, sendMessage } from "../../src/services/messages";
 import { holdQueries } from "../helpers/held-query";
 import { OSN_ISSUER, osnArc } from "../helpers/osn-arc";
 
@@ -180,6 +182,57 @@ describe("zap/api over real D1 (Miniflare)", () => {
       .where(eq(chatMembers.chatId, chat.id));
     expect(members).toHaveLength(MAX_CHAT_MEMBERS);
     expect(members.map((m) => m.profileId)).not.toContain("usr_dave");
+  });
+
+  it("addC2bMember tells a new member, a repeat and a c2c chat apart over async D1", async () => {
+    const opened = await run(
+      provisionC2bChat({ memberProfileIds: [ALICE], createdByProfileId: ALICE }),
+    );
+    const openedAt = new Date(opened.createdAt.getTime() + 60_000);
+    await rawDb.update(chats).set({ createdAt: openedAt }).where(eq(chats.id, opened.id));
+    const membersOf = (chatId: string) =>
+      rawDb
+        .select({
+          profileId: chatMembers.profileId,
+          role: chatMembers.role,
+          joinedAt: chatMembers.joinedAt,
+        })
+        .from(chatMembers)
+        .where(eq(chatMembers.chatId, chatId));
+
+    await run(addC2bMember(opened.id, BOB));
+    const joined = await membersOf(opened.id);
+    expect(joined.find((m) => m.profileId === BOB)).toEqual({
+      profileId: BOB,
+      role: "member",
+      joinedAt: new Date(openedAt.getTime() + 1000),
+    });
+
+    await run(addC2bMember(opened.id, BOB));
+    expect(await membersOf(opened.id)).toEqual(joined);
+    expect(joined).toHaveLength(2);
+
+    const c2c = await run(createChat({ type: "group", title: "Private" }, ALICE));
+    const refused = await run(Effect.flip(addC2bMember(c2c.id, BOB)));
+    expect(refused._tag).toBe("NotC2bChat");
+    expect((await membersOf(c2c.id)).map((m) => m.profileId)).toEqual([ALICE]);
+
+    const missing = await run(Effect.flip(addC2bMember("chat_nonexistent", BOB)));
+    expect(missing._tag).toBe("ChatNotFound");
+  });
+
+  it("sendC2bMessage stores a key once, and answers a repeat with the stored message, over async D1", async () => {
+    const { id: chatId } = await run(
+      provisionC2bChat({ memberProfileIds: [ALICE], createdByProfileId: ALICE }),
+    );
+    const message = { body: "Hello", side: "consumer", key: "draft_1" };
+    const first = await run(sendC2bMessage(chatId, ALICE, message));
+    const updatedAt = new Date("2026-01-01T00:00:00Z");
+    await rawDb.update(chats).set({ updatedAt }).where(eq(chats.id, chatId));
+
+    expect(await run(sendC2bMessage(chatId, ALICE, message))).toEqual(first);
+    expect((await rawDb.select().from(messages)).map((m) => m.id)).toEqual([first.id]);
+    expect((await rawDb.select().from(chats)).map((chat) => chat.updatedAt)).toEqual([updatedAt]);
   });
 
   it("createChat writes a chat of exactly MAX_CHAT_MEMBERS over async D1", async () => {

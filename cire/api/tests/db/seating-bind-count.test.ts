@@ -10,6 +10,7 @@ import {
   seatingPlans,
   seatingTables,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Exit } from "effect";
 
@@ -19,7 +20,6 @@ import type { TestDb } from "../../src/db/setup";
 import { seatingService } from "../../src/services/seating";
 import { seatingSeatsService } from "../../src/services/seating-seats";
 import { recordStatements } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 
 const W = BOOTSTRAP_WEDDING_ID;
 const EVENT = "evt_binds";
@@ -30,7 +30,7 @@ const ids = Array.from({ length: FULL }, (_, i) => `g_${String(i).padStart(3, "0
 function fullWedding(): TestDb {
   const db = createDb(":memory:");
   seedBootstrapWedding(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(events)
     .values({
       id: EVENT,
@@ -74,8 +74,8 @@ function fullWedding(): TestDb {
       eventId: EVENT,
       name: "Plan 1",
       selected: true,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   db.insert(seatingTables)
@@ -88,8 +88,8 @@ function fullWedding(): TestDb {
         name: id,
         capacity: FULL,
         sortOrder: i,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })),
     )
     .run();

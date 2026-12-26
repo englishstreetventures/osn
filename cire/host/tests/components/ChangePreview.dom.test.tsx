@@ -72,8 +72,8 @@ describe("ChangePreview", () => {
         onCancel={vi.fn()}
       />
     ));
-    expect(screen.getByText(/removes every household \(12\)/i)).toBeTruthy();
-    expect(screen.getByText(/removes every event \(3\)/i)).toBeTruthy();
+    expect(screen.getByText(/deletes every household \(12\)/i)).toBeTruthy();
+    expect(screen.getByText(/deletes every event \(3\)/i)).toBeTruthy();
   });
 
   it("describes the confirm button with the loss, so it is read where focus lands", () => {
@@ -90,7 +90,7 @@ describe("ChangePreview", () => {
     const describedBy = confirm.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
     expect(document.getElementById(describedBy!)?.textContent).toMatch(
-      /removes every household \(12\)/i,
+      /deletes every household \(12\)/i,
     );
   });
 
@@ -104,8 +104,8 @@ describe("ChangePreview", () => {
         onCancel={vi.fn()}
       />
     ));
-    expect(screen.getByText(/removes every household \(2\)/i)).toBeTruthy();
-    expect(screen.queryByText(/removes every event/i)).toBeNull();
+    expect(screen.getByText(/deletes every household \(2\)/i)).toBeTruthy();
+    expect(screen.queryByText(/deletes every event/i)).toBeNull();
   });
 
   it("names only the schedule when only the schedule is emptied", () => {
@@ -118,8 +118,8 @@ describe("ChangePreview", () => {
         onCancel={vi.fn()}
       />
     ));
-    expect(screen.getByText(/removes every event \(3\)/i)).toBeTruthy();
-    expect(screen.queryByText(/removes every household/i)).toBeNull();
+    expect(screen.getByText(/deletes every event \(3\)/i)).toBeTruthy();
+    expect(screen.queryByText(/deletes every household/i)).toBeNull();
   });
 
   it("says nothing extra when no list is emptied", () => {
@@ -132,7 +132,7 @@ describe("ChangePreview", () => {
         onCancel={vi.fn()}
       />
     ));
-    expect(screen.queryByText(/removes every/i)).toBeNull();
+    expect(screen.queryByText(/deletes every/i)).toBeNull();
     expect(
       screen.getByRole("button", { name: /Apply changes/i }).getAttribute("aria-describedby"),
     ).toBeNull();
@@ -178,7 +178,7 @@ describe("ChangePreview — checklist tasks linked to a removed event", () => {
     expect(screen.getByText("Cue the toast")).toBeTruthy();
     expect(screen.getAllByText(/Reception/).length).toBeGreaterThan(0);
     expect(
-      screen.getByText("These 2 checklist tasks are linked to an event this change removes:"),
+      screen.getByText("These 2 checklist tasks are linked to an event this change deletes:"),
     ).toBeTruthy();
     const box = screen.getByRole("checkbox", {
       name: "Also remove these 2 tasks from the checklist",
@@ -230,7 +230,7 @@ describe("ChangePreview — checklist tasks linked to a removed event", () => {
       />
     ));
     expect(
-      screen.getByText("This checklist task is linked to an event this change removes:"),
+      screen.getByText("This checklist task is linked to an event this change deletes:"),
     ).toBeTruthy();
     expect(screen.getByText("Pack the hamper").parentElement?.textContent).toBe(
       "Pack the hamper · Brunch",
@@ -262,7 +262,7 @@ describe("ChangePreview — checklist tasks linked to a removed event", () => {
       />
     ));
     expect(screen.getByText("Pack the hamper").parentElement?.textContent).toBe(
-      "Pack the hamper · a removed event",
+      "Pack the hamper · a deleted event",
     );
   });
 

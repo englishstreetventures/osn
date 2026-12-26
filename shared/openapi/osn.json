@@ -3199,11 +3199,11 @@
                       ],
                       "type": "object"
                     },
-                    "linkedProfileId": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                    "linkedProfileIds": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     },
                     "pendingDeletion": {
                       "type": "boolean"
@@ -3260,7 +3260,7 @@
                     "signedIn",
                     "pendingDeletion",
                     "profiles",
-                    "linkedProfileId"
+                    "linkedProfileIds"
                   ],
                   "type": "object"
                 }
@@ -8482,6 +8482,17 @@
             "required": true,
             "schema": {
               "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "profileId",
+            "required": true,
+            "schema": {
+              "description": "The profile to turn the app off for: `profileId` of the listed connection",
+              "maxLength": 64,
               "minLength": 1,
               "type": "string"
             }

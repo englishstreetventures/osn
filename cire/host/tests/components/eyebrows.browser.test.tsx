@@ -42,6 +42,16 @@ function useFallbackFonts() {
   root.style.setProperty("--font-flair", '"Iowan Old Style", Palatino, Georgia, serif');
 }
 
+function expectMutedEyebrow(label: Element) {
+  const { container } = render(() => <Eyebrow tone="muted">Probe</Eyebrow>);
+  const look = (el: Element) => {
+    const style = getComputedStyle(el);
+    return [style.fontSize, style.letterSpacing, style.textTransform, style.color];
+  };
+  expect(look(label)).toEqual(look(container.firstElementChild!));
+  container.remove();
+}
+
 const urls: string[] = [];
 
 async function picture(): Promise<string> {
@@ -137,8 +147,9 @@ describe("a view's heading stands without an eyebrow", () => {
         onClose={() => {}}
       />
     ));
-    const heading = await screen.findByRole("heading", { name: "Choose what guests see" });
+    const heading = await screen.findByRole("heading", { name: "Frame the image" });
     expect(eyebrowOver(heading)).toBe("");
+    expectMutedEyebrow(screen.getByText("Shape"));
     await pictureEach("crop-dialog");
   });
 
@@ -184,15 +195,7 @@ describe("a view's heading stands without an eyebrow", () => {
       ["", "amara-sam"],
       ["", "amara-sam-2"],
     ]);
-    const { container } = render(() => <Eyebrow tone="muted">Probe</Eyebrow>);
-    const look = (el: Element) => {
-      const style = getComputedStyle(el);
-      return [style.fontSize, style.letterSpacing, style.textTransform, style.color];
-    };
-    expect(look(screen.getByRole("heading", { name: "Recently deleted" }))).toEqual(
-      look(container.firstElementChild!),
-    );
-    container.remove();
+    expectMutedEyebrow(screen.getByRole("heading", { name: "Recently deleted" }));
     await pictureEach("wedding-list");
   });
 });

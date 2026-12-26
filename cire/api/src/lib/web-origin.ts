@@ -43,6 +43,9 @@ export function webOriginProblem(raw: string, isDeployed: () => boolean): string
   return null;
 }
 
+/** The vendor portal's production origin: what a vendor link falls back to when `WEB_ORIGIN` names none. */
+export const DEFAULT_VENDOR_PORTAL_ORIGIN = "https://vendor.cireweddings.com";
+
 /** The `createApp` options that `WEB_ORIGIN`'s three entries set. */
 interface SiteOriginOptions {
   /** Entry 1: the guest invite site. */

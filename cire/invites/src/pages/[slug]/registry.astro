@@ -12,8 +12,8 @@
 // as theirs immediately. The LIST is not public — it is gated on the same
 // `cire_session` the rest of the invitation uses — and that cookie is
 // host-scoped to the API origin, so the browser never sends it to this Worker.
-// There is no household for the server to be. The island makes that read, and
-// what it gets back decides what the page says: the list, "enter your code on
+// There is no household for the server to be. The browser makes that read, from
+// the document head, and its answer decides what the page says: the list, "enter your code on
 // the invitation", or "the couple have closed their gift list".
 //
 // SO THE ONLY 404 THIS ROUTE ANSWERS IS AN UNKNOWN WEDDING. It cannot tell a

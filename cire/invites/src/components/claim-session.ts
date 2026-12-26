@@ -4,15 +4,16 @@ import { isPlusOne } from "./plus-one";
 import type { ClaimResult, EventSummary, FamilyMember, RsvpSummary, StoredReplies } from "./types";
 import { isValidClaimResponse } from "./utils";
 
-const CLAIMED_HINT = "cire_claimed";
+/** The cookie that marks a browser that has claimed. A hint, never a credential. */
+export const CLAIMED_HINT = "cire_claimed";
 const CLAIMED_HINT_MAX_AGE = 30 * 24 * 60 * 60;
 const REREAD_LIMIT_MS = 8_000;
 
 /**
  * Whether this browser has ever claimed. Exported because the gift list's two
  * surfaces need the same gate for the same reason the restore does. The band on
- * the invite skips its list read (`GET …/registry`) without it, and the gift
- * page skips its household read (`GET …/registry/mine`). Both reads are
+ * the invite skips its summary read (`GET …/registry/summary`) without it, and
+ * the gift page skips its household read (`GET …/registry/mine`). Both reads are
  * credentialed, so on a first-time visitor each is a guaranteed 401, and both
  * surfaces are pages anyone can open (the public invite, and a gift-list link
  * people share), so an ungated read would fire once per page view.
@@ -265,11 +266,12 @@ interface InviteSyncOptions {
 }
 
 /** How a page's forms keep its copy of the household's replies in step with
- *  what is stored. The same three functions `RsvpPanel` takes. */
+ *  what is stored. The same four functions `RsvpPanel` takes. */
 export interface InviteSync {
   reread: (behind?: readonly string[]) => Promise<StoredReplies | null>;
   takeSaved: (rsvps: RsvpSummary[], answers: unknown, members: readonly FamilyMember[]) => void;
   takeTurn: <T>(work: () => Promise<T>) => Promise<T>;
+  isShowing: (members: readonly FamilyMember[]) => boolean;
 }
 
 /**
@@ -298,6 +300,9 @@ export interface InviteSync {
  * the invite is read again.
  *
  * `takeTurn` runs saves one at a time, in the order they were pressed.
+ *
+ * `isShowing` says whether the page still shows the household `members` are of,
+ * by any one of them: false once it has signed out or changed household.
  */
 export function createInviteSync(options: InviteSyncOptions): InviteSync {
   let reading: AbortController | null = null;
@@ -323,14 +328,18 @@ export function createInviteSync(options: InviteSyncOptions): InviteSync {
     return replies;
   }
 
+  function isShowing(members: readonly FamilyMember[]): boolean {
+    const current = options.result();
+    return members.some((m) => current?.members.some((c) => c.guestId === m.guestId));
+  }
+
   function takeSaved(
     rsvps: RsvpSummary[],
     answers: unknown,
     members: readonly FamilyMember[],
   ): void {
     const current = options.result();
-    if (!current) return;
-    if (!members.some((m) => current.members.some((c) => c.guestId === m.guestId))) return;
+    if (!current || !isShowing(members)) return;
     options.onRead({ ...current, ...repliesFor(current, { members, rsvps, answers }) });
     if (current.members !== members) void reread();
   }
@@ -347,5 +356,5 @@ export function createInviteSync(options: InviteSyncOptions): InviteSync {
     }
   }
 
-  return { reread, takeSaved, takeTurn };
+  return { reread, takeSaved, takeTurn, isShowing };
 }

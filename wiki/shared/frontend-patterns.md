@@ -27,7 +27,7 @@ packages:
   - "@shared/ui"
   - "@musubi/social"
   - "@osn/auth-ui"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Frontend Patterns
@@ -351,8 +351,8 @@ stalled or throwing step can never leave them invisible.
 
 One frame is invisible to jsdom **and** to the browser tier's assertions-after-the-
 fact — catch it by sampling `getComputedStyle` per `requestAnimationFrame` in a
-real browser, as `cire/invites` `tests/designs/UnlockReveal.browser.test.ts`
-does for both packs' reveal.
+real browser, as `cire/invites` `tests/frames/UnlockReveal.browser.test.ts`
+does for every pack's reveal.
 
 ### Anything a choreography animates must be in the DOM before it runs
 
@@ -646,7 +646,7 @@ active reads that option as chosen. Where nothing should look picked on
 opening, focus the panel itself: `DialogContent` takes `initialFocus="content"`
 (`musubi/social`'s `AuthDialogs`). UI SDK's popover, and
 `@shared/ui`'s `Popover` over it, focuses the panel with
-`initialFocus="content"` on `PopoverContent` (`cire/host`'s droplet popovers,
+`initialFocus="content"` on `PopoverContent` (`cire/host`'s task time popover,
 `GuestsEditor`'s cut-short heads). Then
 route Tab and the list's keys from the panel into the list, or a non-modal
 panel that closes on Tab has no way in. The unit tier parses no stylesheet,
@@ -1231,8 +1231,8 @@ still, pass data the page's route already fetched down as props and fetch
 nothing. `cire/invites/src/components/invite-retry.ts` is the worked example
 ([[cire-invite-builder#Guest rendering (SSR)]]).
 
-The unit tier cannot see any of this: its happy-dom projects compile Solid for
-the browser. `@cire/invites` has an `ssr` Vitest project for it
+The unit tier cannot see any of this: its happy-dom and jsdom projects compile
+Solid for the browser. `@cire/invites` has an `ssr` Vitest project for it
 (`*.ssr.test.tsx`, see [[testing-patterns]] and [[cire-development#Tests]]),
 which renders an island through Astro's own Solid renderer and can assert that
 no fetch ran.
@@ -1262,8 +1262,9 @@ when the listener needs fresh server data anyway; use a shared signal when the
 writer already has the answer and a re-read would only cost a request.
 `cire/invites/src/components/returning-household.ts` is the worked example
 ([[cire-invite-designs#Returning households]]). Its `.ssr` test proves the first
-rule; `tests/designs/InviteHeader.ssr.test.tsx` and the unit test's
-`createRoot` case prove the second, since no tier here hydrates.
+rule. `tests/frames/InviteHeader.hydrate.test.tsx` proves the second: it
+starts each pack's hero on the server's own HTML with the household already
+known, in the `unit-hydrate` project ([[testing-patterns#Test environments]]).
 
 ## Client caches of server rows
 

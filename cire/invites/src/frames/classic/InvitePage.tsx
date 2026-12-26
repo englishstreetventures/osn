@@ -19,6 +19,7 @@ import {
   questionsOf,
 } from "../../components/claim-session";
 import { createRsvpDeadlineState } from "../../components/createRsvpDeadlineState";
+import { createRsvpSavedStatus } from "../../components/createRsvpSavedStatus";
 import type { EventPanel } from "../../components/EventSheet";
 import { faqEntries } from "../../components/faq-entries";
 import { chosenMember, memberRequired } from "../../components/household-member";
@@ -41,6 +42,7 @@ import { prefetchOnIdle } from "../../components/prefetch-idle";
 import { formatDeadlineDay, RSVP_NOTICE_ID } from "../../components/rsvp-deadline";
 import { hasAnyHouseholdReply, hasHouseholdResponded } from "../../components/rsvp-responded";
 import { RsvpDeadlineNotice } from "../../components/RsvpDeadlineNotice";
+import { RsvpSavedStatus } from "../../components/RsvpSavedStatus";
 import type { ClaimResult, EventSummary } from "../../components/types";
 import { Z_CLASS } from "../../lib/z-index";
 import { LOGIN_PANEL } from "./login-panel";
@@ -128,6 +130,8 @@ export default function InvitePage(props: InvitePageProps) {
     result: claimResult,
     onRead: setClaimResult,
   });
+
+  const savedStatus = createRsvpSavedStatus({ sheet, household: claimResult });
 
   const siteUrl = () =>
     props.siteUrl ?? (typeof window !== "undefined" ? window.location.origin : "");
@@ -252,7 +256,7 @@ export default function InvitePage(props: InvitePageProps) {
           <section
             ref={eventsSectionRef}
             class={[
-              "border-border border-y px-6 py-16 md:px-8 md:py-20",
+              "border-border border-y px-6 py-16 max-[20rem]:px-4 md:px-8 md:py-20",
               { "opacity-0": !restoredSession() },
             ]}
             style={{
@@ -262,7 +266,7 @@ export default function InvitePage(props: InvitePageProps) {
           >
             <div class="max-w-column-lg md:max-w-column-xl mx-auto text-center">
               <Eyebrow class="mb-3">{detailsEyebrow()}</Eyebrow>
-              <h2 class="font-display text-text leading-ui-none mb-5 text-[calc(clamp(2rem,5vw,3rem)*var(--invite-heading-scale,1))] [font-weight:var(--invite-heading-weight,300)] [font-style:var(--invite-heading-style,normal)]">
+              <h2 class="font-display text-text leading-ui-none invite-heading-[clamp(2rem,5vw,3rem)] mb-5">
                 {detailsHeading()}
               </h2>
               <RsvpDeadlineNotice
@@ -348,6 +352,8 @@ export default function InvitePage(props: InvitePageProps) {
               closedOn={rsvpDeadline() ? formatDeadlineDay(rsvpDeadline()!) : undefined}
               themeVars={detailsVars()}
               onClose={() => setSheet(null)}
+              onSaved={savedStatus.announce}
+              isShowing={invite.isShowing}
               onSubmitted={invite.takeSaved}
               onReread={invite.reread}
               takeTurn={invite.takeTurn}
@@ -362,6 +368,7 @@ export default function InvitePage(props: InvitePageProps) {
           </Loading>
         )}
       </Show>
+      <RsvpSavedStatus words={savedStatus.words()} />
       <Toaster
         position="top-center"
         topLayer

@@ -196,6 +196,13 @@ function terms(query: string): string[] {
   return query.toLowerCase().split(/\s+/).filter(Boolean);
 }
 
+/** A test of whether lower-case text holds every word of a search, in any
+ *  order. Made once per search, so the words are split once. */
+export const termsMatcher = (query: string): ((text: string) => boolean) => {
+  const words = terms(query);
+  return (text) => words.every((word) => text.includes(word));
+};
+
 /** Rows matching both the typed words and the chosen status. */
 export function filterRows(rows: RsvpRow[], query: string, filter: RsvpFilterKey): RsvpRow[] {
   const words = terms(query);

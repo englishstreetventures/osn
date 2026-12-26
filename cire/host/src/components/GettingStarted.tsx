@@ -177,7 +177,7 @@ export default function GettingStarted(props: {
       </Show>
       <Show when={snapshot()}>
         <Show when={dismissed()}>
-          <div class="flex justify-end">
+          <div class="flex justify-end max-[20rem]:flex-wrap">
             <Button variant="subtle" size="sm" type="button" onClick={restore}>
               Show getting started
             </Button>
@@ -231,7 +231,7 @@ export default function GettingStarted(props: {
                       class="group flex w-full items-start justify-start text-left whitespace-normal"
                     >
                       <StepMarker n={i() + 1} complete={step.complete} />
-                      <span class="flex flex-col gap-0.5">
+                      <span class="flex min-w-0 flex-col gap-0.5 wrap-break-word">
                         <span
                           class={[
                             "font-body text-ui-base",

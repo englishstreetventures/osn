@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, vendors, type VendorStatus } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Option } from "effect";
 
@@ -8,7 +9,6 @@ import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { vendorsService, VendorNotInWedding } from "../../src/services/vendors";
 import { recordStatements } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
@@ -19,8 +19,8 @@ function db0() {
     id: OTHER,
     slug: "other",
     displayName: "Other",
-    createdAt: new Date(),
-    updatedAt: new Date(),
+    createdAt: Temporal.Now.instant(),
+    updatedAt: Temporal.Now.instant(),
     owners: ["usr_bob"],
   });
   return db;
@@ -162,7 +162,7 @@ describe("vendorsService.create sort order", () => {
     status: VendorStatus,
     sortOrder: number,
   ) {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(vendors)
       .values({
         id: `ven_${crypto.randomUUID()}`,
@@ -171,8 +171,8 @@ describe("vendorsService.create sort order", () => {
         category: "venue",
         status,
         sortOrder,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }

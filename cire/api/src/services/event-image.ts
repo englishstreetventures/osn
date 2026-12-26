@@ -1,4 +1,5 @@
 import { events, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
@@ -88,13 +89,22 @@ export const eventImageService = {
 
       const newKey = yield* storeAsset(weddingId, "event", bytes, contentType);
 
-      yield* dbQuery(() =>
+      const [written] = yield* dbQuery(() =>
         db
           .update(events)
-          .set({ eventImageKey: newKey, eventImageCrop: null, updatedAt: new Date() })
+          .set({ eventImageKey: newKey, eventImageCrop: null, updatedAt: Temporal.Now.instant() })
           .where(and(eq(events.id, eventId), eq(events.weddingId, weddingId)))
-          .run(),
+          .returning({ id: events.id })
+          .all(),
       );
+      if (!written) {
+        yield* deleteAsset(newKey).pipe(
+          Effect.catch((e) =>
+            Effect.logWarning("event image cleanup failed", { weddingId, reason: e.reason }),
+          ),
+        );
+        return yield* Effect.fail(new EventNotFound({ eventId }));
+      }
 
       if (existing.key) {
         yield* deleteAsset(existing.key).pipe(
@@ -133,13 +143,15 @@ export const eventImageService = {
       );
       if (!existing) return yield* Effect.fail(new EventNotFound({ eventId }));
 
-      yield* dbQuery(() =>
+      const [written] = yield* dbQuery(() =>
         db
           .update(events)
-          .set({ eventImageKey: null, updatedAt: new Date() })
+          .set({ eventImageKey: null, eventImageCrop: null, updatedAt: Temporal.Now.instant() })
           .where(and(eq(events.id, eventId), eq(events.weddingId, weddingId)))
-          .run(),
+          .returning({ id: events.id })
+          .all(),
       );
+      if (!written) return yield* Effect.fail(new EventNotFound({ eventId }));
 
       if (existing.key) {
         yield* deleteAsset(existing.key).pipe(
@@ -156,10 +168,10 @@ export const eventImageService = {
    * Save (or clear, with `crop: null`) the crop rectangle for an event's image.
    * Authorises the event belongs to `weddingId` — an event from another wedding
    * is rejected (`EventNotFound`) and never written. The rectangle has already
-   * passed the bounds validation at the route boundary (`ImageCropBody`). Events
-   * have no `updated_at`; the served bytes are unchanged under the CSS-render
-   * path and the crop rides in the no-store claim/list JSON, so no cache bump is
-   * needed here.
+   * passed the bounds validation at the route boundary (`ImageCropBody`). The
+   * write stamps the event's `updated_at`; the served bytes are unchanged under
+   * the CSS-render path and the crop rides in the no-store claim/list JSON, so
+   * no image cache has to be bumped.
    */
   setCrop(
     weddingId: string,
@@ -168,23 +180,16 @@ export const eventImageService = {
   ): Effect.Effect<void, EventNotFound, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const [existing] = yield* dbQuery(() =>
-        db
-          .select({ id: events.id })
-          .from(events)
-          .where(and(eq(events.id, eventId), eq(events.weddingId, weddingId)))
-          .all(),
-      );
-      if (!existing) return yield* Effect.fail(new EventNotFound({ eventId }));
-
       const encoded = crop ? JSON.stringify(crop) : null;
-      yield* dbQuery(() =>
+      const [written] = yield* dbQuery(() =>
         db
           .update(events)
-          .set({ eventImageCrop: encoded, updatedAt: new Date() })
+          .set({ eventImageCrop: encoded, updatedAt: Temporal.Now.instant() })
           .where(and(eq(events.id, eventId), eq(events.weddingId, weddingId)))
-          .run(),
+          .returning({ id: events.id })
+          .all(),
       );
+      if (!written) return yield* Effect.fail(new EventNotFound({ eventId }));
       yield* Effect.logInfo("event image crop saved", { weddingId });
     }).pipe(Effect.withSpan("cire.event_image.setCrop"));
   },

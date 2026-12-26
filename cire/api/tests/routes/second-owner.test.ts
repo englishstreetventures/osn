@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { BOOTSTRAP_WEDDING_ID, families, unlockCodes, weddingHosts } from "@cire/db";
 import { hashRecoveryCode } from "@shared/crypto/recovery";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -13,7 +14,6 @@ import { createDb, DEV_OWNER_PROFILE_ID, seedDb } from "../../src/db/setup";
 import type { StripeClient } from "../../src/services/stripe";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
 import { fakeBillingBinding } from "../test-helpers/billing-binding";
-import { instantOf } from "../test-helpers/instant";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 
@@ -51,7 +51,7 @@ const stripe = {
 function buildApp() {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   for (const [osnProfileId, role] of [
     [SECOND, "owner"],
     [EDITOR, "editor"],
@@ -75,7 +75,7 @@ function buildApp() {
       tier: "crimson",
       maxRedemptions: 1,
       createdBy: "script:ops",
-      createdAt: instantOf(now),
+      createdAt: now,
     })
     .run();
   const limiter = () => createRateLimiter({ maxRequests: 1000, windowMs: 60_000 });
@@ -346,7 +346,7 @@ describe("marking a household's code shared", () => {
         osnProfileId: caller,
         addedByOsnProfileId: CREATOR,
         role,
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     db.update(families).set({ codeSharedAt: null }).where(eq(families.id, familyId)).run();

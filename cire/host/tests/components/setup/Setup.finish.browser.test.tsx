@@ -860,7 +860,7 @@ describe("Back around the wave", () => {
   });
 
   const setupGoes = () => waitFor(() => expect(setup()).toBeNull());
-  const byKeyboard = async (menu: string, item: RegExp) => {
+  const byKeyboard = async (menu: string | RegExp, item: RegExp) => {
     within(chrome()).getByRole("button", { name: menu }).focus();
     await userEvent.keyboard("{Enter}");
     const way = await screen.findByRole("menuitem", { name: item });
@@ -869,11 +869,11 @@ describe("Back around the wave", () => {
   };
 
   it.each([
-    ["All weddings", "Switch wedding", /All weddings/, "#/weddings", {}, setupGoes],
-    ["another wedding", "Switch wedding", /Ana & Bo/, "#/w/wed_b", {}, setupGoes],
+    ["All weddings", /switch wedding$/, /All weddings/, "#/weddings", {}, setupGoes],
+    ["another wedding", /switch wedding$/, /Ana & Bo/, "#/w/wed_b", {}, setupGoes],
     [
       "another wedding that is being set up",
-      "Switch wedding",
+      /switch wedding$/,
       /Ana & Bo/,
       "#/w/wed_b/setup/country",
       { setup: { step: "country" } },

@@ -24,7 +24,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Cire development guide
@@ -325,6 +325,10 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
   the browser and cannot see one. It
   runs in `bun run --cwd cire/invites test` beside `unit`. Why it matters:
   [[frontend-patterns#Server-rendered islands]].
+- **`*.hydrate.test.tsx` starts an island on the HTML the server compile
+  rendered** (`@cire/invites` only, its `unit-hydrate` project, jsdom). Use it
+  for a value the browser knows and the server does not. It runs in the same
+  command. How it is built: [[testing-patterns#Test environments]].
 - **`*.browser.test.tsx` runs in real Chromium**, not jsdom, for anything needing
   computed CSS, layout, paint or stacking order, sticky behaviour, or media
   emulation. Opt-in, with its own CI step. `@cire/host` has a browser tier too
@@ -504,7 +508,8 @@ worktree's own portless host), and the client id and secret from
 path when `OSN_JWKS_URL` is unset. Either way the local OSN database needs an
 `oauth_clients` row for that client whose redirect URI is exactly
 `<CIRE_API_ORIGIN>/api/auth/oidc/callback` and whose `client_secret_hash` is the
-secret's SHA-256; only the E2E suite seeds one (`tools/e2e/src/seed.ts`), and
+secret's SHA-256, with `app` set to `cire` by the statement that inserts it
+([[oidc-provider#Data]]); only the E2E suite seeds one (`tools/e2e/src/seed.ts`), and
 its stack sets every value, against its own osn-api
 ([[testing-patterns#The end-to-end suite]]). With any of it missing,
 `/api/auth/oidc/*` sends the browser back to `/login` with

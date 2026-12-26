@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import touchIcon from "../../public/apple-touch-icon.png?inline";
 import ico from "../../public/favicon.ico?inline";
 import drawing from "../../public/favicon.svg?raw";
 
@@ -58,5 +59,22 @@ describe("public/favicon.ico", () => {
       const off = want.reduce((sum, value, i) => sum + Math.abs(value - got[i]!), 0) / want.length;
       expect(off, `${size}px: mean difference per channel, of 255`).toBeLessThan(1);
     }
+  });
+});
+
+describe("public/apple-touch-icon.png", () => {
+  it("holds favicon.svg drawn at 180px on a square ground", async () => {
+    const sized = drawing
+      .trim()
+      .replace("<svg", '<svg width="180" height="180"')
+      .replace(' rx="7"', "");
+    expect(sized).not.toContain("rx=");
+    const want = await pixels(
+      URL.createObjectURL(new Blob([sized], { type: "image/svg+xml" })),
+      180,
+    );
+    const got = await pixels(touchIcon, 180);
+    const off = want.reduce((sum, value, i) => sum + Math.abs(value - got[i]!), 0) / want.length;
+    expect(off, "mean difference per channel, of 255").toBeLessThan(1);
   });
 });

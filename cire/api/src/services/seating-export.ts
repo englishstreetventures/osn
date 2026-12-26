@@ -107,11 +107,11 @@ interface PlanSeatRow {
   lastName: string | null;
   familyName: string | null;
   status: keyof typeof RSVP_LABEL | null;
-  deactivatedAt: Date | null;
+  deactivatedAt: Temporal.Instant | null;
 }
 
 const replyLabel = (row: {
-  deactivatedAt: Date | null;
+  deactivatedAt: Temporal.Instant | null;
   status: keyof typeof RSVP_LABEL | null;
 }): string =>
   row.deactivatedAt !== null
@@ -129,7 +129,7 @@ interface SeatRow {
   lastName: string;
   familyName: string;
   status: keyof typeof RSVP_LABEL | null;
-  deactivatedAt: Date | null;
+  deactivatedAt: Temporal.Instant | null;
   mealQuestionId: string | null;
   mealLabel: string | null;
   mealRetiredAt: Temporal.Instant | null;

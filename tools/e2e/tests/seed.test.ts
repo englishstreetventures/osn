@@ -17,7 +17,7 @@ describe("seedOsn", () => {
     const db = new Database(path, { readonly: true });
     const row = db
       .query(
-        "SELECT client_id, redirect_uris, client_secret_hash, is_first_party, sector_identifier FROM oauth_clients WHERE client_id = ?",
+        "SELECT client_id, redirect_uris, client_secret_hash, is_first_party, sector_identifier, app FROM oauth_clients WHERE client_id = ?",
       )
       .get(clientId) as Record<string, unknown>;
     db.close();
@@ -31,6 +31,7 @@ describe("seedOsn", () => {
       client_secret_hash: createHash("sha256").update(PULSE_OIDC.secret).digest("hex"),
       is_first_party: 1,
       sector_identifier: "localhost:3001",
+      app: "pulse",
     });
   });
 
@@ -41,6 +42,7 @@ describe("seedOsn", () => {
       client_secret_hash: createHash("sha256").update(CIRE_OIDC.secret).digest("hex"),
       is_first_party: 1,
       sector_identifier: "localhost:8787",
+      app: "cire",
     });
   });
 

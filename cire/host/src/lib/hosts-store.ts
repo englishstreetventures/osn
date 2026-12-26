@@ -32,6 +32,34 @@ export function seatName(seat: SeatFace): string {
   return seat.osnProfileId ?? "";
 }
 
+const UNSEEN = /[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+const asRead = (name: string) =>
+  name.replaceAll(UNSEEN, "").normalize("NFKC").replaceAll(UNSEEN, "").toLowerCase();
+
+/** The seats, by id, whose name reads the same as another seat's on the
+ *  wedding. Case, spacing and characters nobody sees are left out of it; a
+ *  letter of another alphabet that looks the same is not caught. */
+export function sharedNames(seats: readonly HostSeat[]): ReadonlySet<string> {
+  const first = new Map<string, string>();
+  const shared = new Set<string>();
+  for (const seat of seats) {
+    const name = asRead(seatName(seat));
+    const other = first.get(name);
+    if (other === undefined) first.set(name, seat.hostId);
+    else shared.add(other).add(seat.hostId);
+  }
+  return shared;
+}
+
+/** The handle to show after a seat's name where a person is chosen, or `null`
+ *  when the name does alone. A person picks their own name and no two share a
+ *  handle, so one is shown for a shared name, and always for a helper, who
+ *  reads what is put on them. */
+export function tellingHandle(seat: HostSeat, shared: ReadonlySet<string>): string | null {
+  const tells = seat.role === "helper" || shared.has(seat.hostId);
+  return tells && seat.displayName && seat.handle ? `@${seat.handle}` : null;
+}
+
 interface CacheEntry {
   hosts: Accessor<HostSeat[] | null>;
   setHosts: Setter<HostSeat[] | null>;

@@ -82,7 +82,7 @@ import { ORGANISER_URL } from '../../lib/site'
     text-wrap: balance;
     margin: 0;
     color: var(--color-text);
-    font-size: clamp(1.9rem, 4.5vw, 3rem);
+    font-size: min(clamp(1.9rem, 4.5vw, 3rem), 15vw);
     line-height: var(--ui-leading-tight);
   }
 
@@ -100,7 +100,7 @@ import { ORGANISER_URL } from '../../lib/site'
     gap: 1.25rem;
   }
 
-  @media (min-width: 768px) {
+  @media (min-width: 48rem) {
     .plans {
       grid-template-columns: repeat(3, minmax(0, 1fr));
       align-items: start;
@@ -219,5 +219,15 @@ import { ORGANISER_URL } from '../../lib/site'
     font-size: var(--ui-text-sm);
     line-height: var(--ui-leading-relaxed);
     text-align: center;
+  }
+
+  @media (max-width: 15rem) {
+    .pricing {
+      padding-inline: 0.75rem;
+    }
+
+    .plan {
+      padding-inline: 1rem;
+    }
   }
 </style>

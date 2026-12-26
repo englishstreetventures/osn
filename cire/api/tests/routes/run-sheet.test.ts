@@ -2,6 +2,8 @@ import { beforeAll, describe, expect, it, setSystemTime } from "bun:test";
 
 import { events, runOfShowItems, taskAssignees, tasks, weddingHosts, weddings } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -11,7 +13,6 @@ import { CIRE_METRICS } from "../../src/metrics";
 import type { OsnProfileDisplay } from "../../src/services/osn-bridge";
 import { appRequest, failStatements, jsonBody, recordStatements, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -47,7 +48,7 @@ beforeAll(async () => {
 
 function build(tier: "ivory" | "gold" = "gold") {
   const db = createDb(":memory:");
-  const now = new Date();
+  const now = Temporal.Now.instant();
   insertWedding(db, { id: WED, slug: "rs", displayName: "RS", tier });
   insertWedding(db, {
     id: "wed_rs_other",
@@ -134,7 +135,7 @@ function build(tier: "ivory" | "gold" = "gold") {
     notes: `Notes ${id}`,
     timeframeBucket: bucket,
     sortOrder,
-    createdAt: instantOf(now),
+    createdAt: now,
     ...run,
   });
   db.insert(tasks)
@@ -150,7 +151,7 @@ function build(tier: "ivory" | "gold" = "gold") {
       task("cake", "6m", {
         runAt: "2099-06-20T17:00:00+10:00",
         runTimezone: "Australia/Sydney",
-        eventRemovedAt: instantOf(now),
+        eventRemovedAt: now,
       }),
       task("thanks", "1m"),
     ])
@@ -159,10 +160,7 @@ function build(tier: "ivory" | "gold" = "gold") {
     `INSERT INTO tasks (id, wedding_id, title, timeframe_bucket, created_at, event_id, run_offset_minutes) VALUES ('stray', '${WED}', 'Title stray', 'day_of', 1, 'evt_theirs', 5)`,
   );
   const hold = (taskId: string, hostId: string) =>
-    db
-      .insert(taskAssignees)
-      .values({ taskId, hostId, weddingId: WED, assignedAt: instantOf(now) })
-      .run();
+    db.insert(taskAssignees).values({ taskId, hostId, weddingId: WED, assignedAt: now }).run();
   hold("programmes", SEAT.helper);
   hold("rings", SEAT.helper);
   hold("rings", SEAT.gus);
@@ -383,32 +381,38 @@ describe("GET /run-sheet: what each reader is given", () => {
   });
 
   it("says when it was read, by the server's clock, before the read", async () => {
-    const before = Date.now();
+    const before = Temporal.Now.instant().epochMilliseconds;
     const { readAt } = await sheetFor(OWNER);
-    expect(new Date(readAt).toISOString()).toBe(readAt);
-    expect(Date.parse(readAt)).toBeGreaterThanOrEqual(before);
-    expect(Date.parse(readAt)).toBeLessThanOrEqual(Date.now());
+    expect(epochMillisecondsToIso(Temporal.Instant.from(readAt).epochMilliseconds)).toBe(readAt);
+    expect(Temporal.Instant.from(readAt).epochMilliseconds).toBeGreaterThanOrEqual(before);
+    expect(Temporal.Instant.from(readAt).epochMilliseconds).toBeLessThanOrEqual(
+      Temporal.Now.instant().epochMilliseconds,
+    );
   });
 
   it("does not claim a change made while it was being read", async () => {
     const db = build();
     const app = buildApp(db);
-    const began = new Date();
-    const later = new Date(began.getTime() + 3_600_000);
+    const began = Temporal.Now.instant();
+    const later = Temporal.Instant.fromEpochMilliseconds(began.epochMilliseconds + 3_600_000);
     let reads = 0;
     const watch = failStatements(db, (sql) => {
       if (sql.startsWith('select "id", "wedding_id", "title"')) {
         reads += 1;
-        setSystemTime(later);
+        setSystemTime(later.epochMilliseconds);
       }
       return false;
     });
     try {
-      setSystemTime(began);
+      setSystemTime(began.epochMilliseconds);
       const { readAt } = (await (await get(app, OWNER)).json()) as Sheet;
       expect(reads).toBe(1);
-      expect(Date.now()).toBeGreaterThanOrEqual(later.getTime());
-      expect(Date.parse(readAt)).toBeLessThan(began.getTime() + 60_000);
+      expect(Temporal.Now.instant().epochMilliseconds).toBeGreaterThanOrEqual(
+        later.epochMilliseconds,
+      );
+      expect(Temporal.Instant.from(readAt).epochMilliseconds).toBeLessThan(
+        began.epochMilliseconds + 60_000,
+      );
     } finally {
       setSystemTime();
       watch.restore();
@@ -538,7 +542,10 @@ describe("GET /run-sheet: gates", () => {
 
   it("refuses a deleted wedding as one that does not exist", async () => {
     const db = build();
-    db.update(weddings).set({ deletedAt: new Date() }).where(eq(weddings.id, WED)).run();
+    db.update(weddings)
+      .set({ deletedAt: Temporal.Now.instant() })
+      .where(eq(weddings.id, WED))
+      .run();
     expect((await get(buildApp(db), OWNER)).status).toBe(404);
   });
 

@@ -2,8 +2,8 @@ import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { createSignal, flush, Loading } from "solid-js";
 import "@testing-library/jest-dom/vitest";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { commands, page, userEvent } from "vitest/browser";
 
 import { cardClass } from "../src/card";
 import { clockTime } from "../src/lib/message-time";
@@ -14,7 +14,15 @@ import { inkRatio, painted } from "./test-support/paint";
 
 import "./test-support/tailwind.css";
 
-afterEach(() => {
+const contrastTheme = (forcedColors: "active" | "none") =>
+  (
+    commands as unknown as {
+      emulateMedia: (o: { forcedColors: "active" | "none" }) => Promise<void>;
+    }
+  ).emulateMedia({ forcedColors });
+
+afterEach(async () => {
+  await contrastTheme("none");
   cleanup();
   window.getSelection()?.removeAllRanges();
   vi.restoreAllMocks();
@@ -121,6 +129,30 @@ describe("MessageThread under a pointer and a finger", () => {
     );
     await userEvent.click(item, { button: "right" });
     expect((await menuOpens()).textContent).toContain("You wrote, not delivered yet");
+  });
+
+  it("names the person who sent a message in its info, and the words that stand for one with no name", async () => {
+    render(() => (
+      <MessageThread
+        messages={[
+          { id: "a", from: "me", sender: "Priya Raman", body: "It is free.", sentAt: now },
+          {
+            id: "b",
+            from: "me",
+            byAnother: "A colleague",
+            body: "We hold it a week.",
+            sentAt: now + 1,
+          },
+        ]}
+        emptyHint="Hint"
+      />
+    ));
+    await userEvent.click(row("It is free."), { button: "right" });
+    expect((await menuOpens()).textContent).toContain("Priya Raman sent");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(menu()).toBeNull());
+    await userEvent.click(row("We hold it a week."), { button: "right" });
+    await waitFor(() => expect(menu()?.textContent).toContain("A colleague sent"));
   });
 
   it("shows nothing for a mouse click", async () => {
@@ -562,6 +594,8 @@ describe("MessageThread under a pointer and a finger", () => {
   });
 
   it("opens the info 2px right of the point and 2px below it", async () => {
+    onTestFinished(() => page.viewport(414, 896));
+    await page.viewport(1280, 896);
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const first = row("Is the barn free on 14 March?");
     first.dispatchEvent(
@@ -660,6 +694,41 @@ describe("MessageThread's info, as painted", () => {
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(menu()).toBeNull());
   });
+});
+
+describe("MessageThread's info for a person with a long name", () => {
+  afterEach(() => page.viewport(414, 896));
+
+  for (const width of [320, 390, 1280]) {
+    for (const from of ["them", "me"] as const) {
+      it(`keeps the whole name inside the panel, and the panel on the screen, at ${width}px, ${from}`, async () => {
+        await page.viewport(width, 844);
+        const long = "W".repeat(100);
+        render(() => (
+          <div class="p-4">
+            <MessageThread
+              messages={[{ id: "a", from, sender: long, body: "It is free.", sentAt: now }]}
+              emptyHint="Hint"
+            />
+          </div>
+        ));
+        await userEvent.click(row("It is free."), { button: "right" });
+        const panel = await menuOpens();
+        const words = document.createRange();
+        words.selectNodeContents(screen.getByText(new RegExp(`^${long} sent`)));
+        await waitFor(() => {
+          const box = panel.getBoundingClientRect();
+          const name = words.getBoundingClientRect();
+          expect(box.left).toBeGreaterThanOrEqual(0);
+          expect(box.right).toBeLessThanOrEqual(width);
+          expect(name.left).toBeGreaterThan(box.left);
+          expect(name.right).toBeLessThan(box.right);
+          expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+          expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+        });
+      });
+    }
+  }
 });
 
 describe("MessageThread to a screen reader", () => {
@@ -883,6 +952,72 @@ describe("MessageThread as painted", () => {
     }
   }
 
+  for (const ramp of RAMPS) {
+    for (const ground of GROUNDS) {
+      it(`sets a name over its run, on the run's side, at 4.5:1 on ${ground.name}, ${ramp}`, () => {
+        const long = "Wolfeschlegelsteinhausenbergerdorff ".repeat(4).trim();
+        render(() => (
+          <OnGround ramp={ramp} class={ground.class}>
+            <MessageThread
+              messages={[
+                { id: "a", from: "them", sender: "Priya Raman", body: "It is free.", sentAt: now },
+                { id: "b", from: "me", sender: long, body: "Good.", sentAt: now + 1 },
+              ]}
+              emptyHint="Hint"
+            />
+          </OnGround>
+        ));
+        const box = (el: Element) => el.getBoundingClientRect();
+        for (const words of ["It is free.", "Good."]) {
+          const item = row(words);
+          const name = item.querySelector("[data-sender]")!;
+          const fill = item.querySelector("[data-message-fill]")!;
+          expect(inkRatio(name)).toBeGreaterThanOrEqual(4.5);
+          expect(box(name).height).toBe(20);
+          expect(box(fill).top).toBe(box(name).bottom);
+          expect(box(name).left).toBeGreaterThanOrEqual(box(item).left);
+          expect(box(name).right).toBeLessThanOrEqual(box(item).right);
+        }
+        const edges = (words: string) => {
+          const item = row(words);
+          return [box(item.querySelector("[data-sender]")!), box(item)] as const;
+        };
+        const [theirName, theirRow] = edges("It is free.");
+        expect(theirName.left).toBeCloseTo(theirRow.left, 0);
+        const [myName, myRow] = edges("Good.");
+        expect(myName.right).toBeCloseTo(myRow.right, 0);
+        const column = row("Good.").parentElement!;
+        expect(myRow.width).toBeLessThanOrEqual(box(column).width * 0.75 + 0.5);
+      });
+    }
+  }
+
+  it("holds one person's run at 4px, and parts one person from another by 12px", () => {
+    const people: Omit<MessageThreadItem, "id" | "sentAt">[] = [
+      { from: "them", sender: "Priya Raman", body: "opens" },
+      { from: "them", sender: "Priya Raman", body: "goes on" },
+      { from: "them", sender: "Sam Lee", body: "a second person" },
+      { from: "me", byAnother: "A colleague", body: "the other side" },
+      { from: "me", byAnother: "A colleague", body: "no name still" },
+      { from: "me", byAnother: "A colleague", sender: "You", body: "a colleague called You" },
+      { from: "me", body: "the reader" },
+      { from: "me", body: "the reader still" },
+    ];
+    render(() => (
+      <MessageThread
+        messages={people.map((m, i) => Object.assign({}, m, { id: String(i), sentAt: now + i }))}
+        emptyHint="Hint"
+      />
+    ));
+    const lineOverIt = document.querySelector("time")!.closest("p")!;
+    const rows = people.map((m) => row(m.body));
+    const gaps = rows.map(
+      (el, i) =>
+        el.getBoundingClientRect().top - (rows[i - 1] ?? lineOverIt).getBoundingClientRect().bottom,
+    );
+    expect(gaps).toEqual([8, 4, 12, 12, 4, 12, 12, 4]);
+  });
+
   it("draws their side inside a hairline and yours the same height", () => {
     render(() => (
       <OnGround ramp="dark" class="">
@@ -957,6 +1092,40 @@ describe("MessageThread as painted", () => {
     setShown({ messages: [] });
     flush();
     expect(getComputedStyle(screen.getByText("No messages yet")).textAlign).toBe("center");
+  });
+
+  it("moves focus from the reply box to the line saying the conversation has ended, ringed in a contrast theme too", async () => {
+    const [ended, setEnded] = createSignal<{ words: string; justNow: boolean } | null>(null);
+    render(() => (
+      <OnGround ramp="dark" class="">
+        <MessageThread
+          messages={ended() ? [] : THREAD}
+          emptyHint="Hint"
+          reply={{ onSend: vi.fn() }}
+          ended={ended()}
+        />
+      </OnGround>
+    ));
+    const box = screen.getByRole("textbox", { name: "Reply" });
+    box.focus();
+    await userEvent.keyboard("Lovely");
+    expect(document.activeElement).toBe(box);
+    setEnded({ words: "This conversation has ended.", justNow: true });
+    flush();
+    const notice = await screen.findByRole("alert");
+    const line = notice.parentElement!;
+    await waitFor(() => expect(document.activeElement).toBe(line));
+    expect(line.hasAttribute("data-thread-line")).toBe(true);
+    const ring = () => {
+      const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(line);
+      return [outlineStyle, outlineWidth, outlineOffset];
+    };
+    expect(ring()).toEqual(["solid", "2px", "2px"]);
+    await contrastTheme("active");
+    expect(ring()).toEqual(["solid", "2px", "2px"]);
+    expect(getComputedStyle(line).outlineColor).not.toMatch(/, 0\)$|transparent/);
+    expect(getComputedStyle(notice).borderTopWidth).toBe("1px");
+    expect(getComputedStyle(notice).borderTopStyle).toBe("solid");
   });
 
   it("puts the reply box one gap under the line saying a thread has no messages", () => {

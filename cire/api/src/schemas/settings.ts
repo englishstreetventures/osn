@@ -3,9 +3,7 @@ import { Schema, SchemaIssue, SchemaTransformation } from "effect";
 
 import { isCalendarDay } from "../lib/calendar-day";
 import { canonicalTimeZone } from "../lib/rsvp-deadline";
-import { MAX_DISPLAY_NAME } from "../lib/slug";
-
-const trimmed = (max: number) => Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(max));
+import { WeddingNameInSettings } from "./wedding-name";
 
 /** A real calendar day, `YYYY-MM-DD`. */
 export const CalendarDate = Schema.String.check(
@@ -78,7 +76,7 @@ const BudgetTotalMinor = Schema.Number.check(
  * clearing the date clears the zone — so a zone can never outlive its date.
  */
 export const UpdateSettingsBody = Schema.Struct({
-  displayName: Schema.optional(trimmed(MAX_DISPLAY_NAME)),
+  displayName: Schema.optional(WeddingNameInSettings),
   country: Schema.optional(Schema.NullOr(Country)),
   weddingMonth: Schema.optional(Schema.NullOr(CalendarMonth)),
   // DEFER: weddingDate is accepted beside weddingMonth until englishstreetventures/osn#2979 lands.

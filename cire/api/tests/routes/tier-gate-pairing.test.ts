@@ -251,7 +251,7 @@ describe("weddingTier mounts in cire/api/src", () => {
       "routes/seating.ts": 4,
       "routes/tasks.ts": 2,
       "routes/vendor-directory.ts": 2,
-      "routes/vendors.ts": 2,
+      "routes/vendors.ts": 3,
     });
   });
 });

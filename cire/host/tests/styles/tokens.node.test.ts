@@ -125,6 +125,16 @@ describe.each([
   );
 });
 
+describe.each([
+  ["dark", DARK],
+  ["light", LIGHT],
+] as const)("%s ramp — a menu's lit row", (_name, tokens) => {
+  it("--text-muted on 10% --gold over --surface-raised clears 4.5:1", () => {
+    const lit = over(tokens.get("gold")!, 0.1, tokens.get("surface-raised")!);
+    expect(contrastOklch(tokens.get("text-muted")!, lit)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe("ramp shape", () => {
   it("declares the same tokens in both ramps", () => {
     expect(new Set(LIGHT.keys())).toEqual(new Set(DARK.keys()));

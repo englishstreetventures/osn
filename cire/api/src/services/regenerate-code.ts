@@ -70,7 +70,7 @@ export const regenerateCodeService = {
       }
       const newCode = generateFamilyCode(row.familyName, row.codeStyle);
       const now = codeChangeTime([row]);
-      const changedAt = now.getTime();
+      const changedAt = now.epochMilliseconds;
 
       const statements: BatchItem<"sqlite">[] = [
         db

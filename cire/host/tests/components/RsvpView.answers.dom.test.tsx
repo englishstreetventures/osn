@@ -432,6 +432,13 @@ describe("recording a reply with its answers", () => {
     expect(screen.getByRole("button", { name: "Save reply" })).not.toHaveAttribute("aria-disabled");
   });
 
+  it("takes the replies off the screen when a reply and the check after it are both refused", async () => {
+    serve({ reads: [refuse(403, { error: "forbidden" })] });
+    await open();
+    expect(await screen.findByText(/^You can no longer see these replies/)).toBeVisible();
+    expect(screen.queryByText(/Sharma/)).toBeNull();
+  });
+
   it("reads again when the reply moved, names what did, and saves over it next time", async () => {
     serve({
       reads: [ok(read({ answers: [BEEF] })), ok(read({ answers: [], basis: "basis-2" }))],

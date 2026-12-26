@@ -18,7 +18,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 # Plan tiers — what a wedding has paid for
 
@@ -164,7 +164,7 @@ already validated it) degrades to the 402 rather than throwing.
 | Gold | `routes/seating.ts` | 4 | The seating chart's four groups: the read; making and deleting plans; choosing and renaming a plan; and every seat and table write with the room's layout ([[cire-seating]]) |
 | Gold | `routes/rsvp-questions.ts` | 1 | Every write to an RSVP question or option; the reads are open at any tier ([[cire-rsvp-questions]]) |
 | Crimson | `routes/budget.ts` | 1 | Linking a budget line to a vendor ([[cire-budget#A line's vendor]]) |
-| Crimson | `routes/vendors.ts` | 2 | The vendor CRM ([[cire-vendors]]), and putting a vendor in the budget |
+| Crimson | `routes/vendors.ts` | 3 | The vendor CRM ([[cire-vendors]]), putting a vendor in the budget, and listing a vendor in the directory or sending its invite again |
 | Crimson | `routes/vendor-directory.ts` | 2 | Directory browse and add |
 | Crimson | `routes/organiser-enquiries.ts` | 3 | The couple's side of enquiries |
 
@@ -408,6 +408,9 @@ predicate every surface uses: each `MODULE_NAV` entry with a `lock` names its
 - **Guests → Questions** is not a locked module: below Gold it opens, shows the
   questions read only and offers an owner the upgrade
   ([[cire-rsvp-questions#The page that writes them]]).
+- **The Guests Answers page** is not a locked module either: below Gold it still shows
+  and downloads what guests answered, with the same offer to an owner, and
+  offers no "Edit reply" ([[cire-rsvp-questions#The page that shows them]]).
 - **Overview** shows no card for a locked module and makes no read for it:
   `/tasks`, `/budget` and `/vendors` answer 402 below their tier, and a refused
   tasks read would reject the whole snapshot and blank the guest and event
@@ -552,9 +555,8 @@ Of two weddings racing for a code's last use, the second batch runs after the
 first, finds no use left, and writes nothing. The CHECK
 `redeemed_count <= max_redemptions` would fail any batch that overspent, and
 the whole batch with it. With the owner gate's own read, a redemption costs two
-D1 round trips. On bun:sqlite (tests and `local.ts`) the four statements run one
-at a time outside a transaction, so the atomicity holds on D1 only;
-`d1-integration.test.ts` stages the race.
+D1 round trips. On bun:sqlite (tests and `local.ts`) the four statements run in
+one transaction too ([[d1-limits]]); `d1-integration.test.ts` stages the race.
 
 **An open checkout holds a code back.** A checkout opened before a code was
 redeemed and paid after it would take money for a tier the wedding already

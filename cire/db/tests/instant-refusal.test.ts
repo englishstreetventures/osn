@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
+import { statSync } from "node:fs";
 
 import { lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
@@ -10,7 +11,7 @@ import { instant, toEpochSeconds } from "../src/instant";
 const codes = sqliteTable("codes", { id: integer("id"), expiresAt: instant("expires_at") });
 
 const notInstants: [string, unknown][] = [
-  ["a Date", new Date(1_700_000_000_000)],
+  ["a Date", statSync(import.meta.path).mtime],
   ["seconds", 1_700_000_000],
   ["text", "2026-12-23T04:05:06Z"],
   ["an empty object", {}],

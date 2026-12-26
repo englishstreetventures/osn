@@ -1,5 +1,5 @@
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -20,6 +20,7 @@ import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetRunSheetCache } from "../../src/lib/run-sheet-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
+import { opacityAcrossHold, pauseHolds, stopClock } from "../test-support/late-in";
 import { resetViewCaches } from "../test-support/view-caches";
 import { visibleWaitingWords } from "../test-support/waiting-words";
 
@@ -31,7 +32,13 @@ const WEDDING = {
   tier: "crimson",
   guestCap: 1000,
 };
-const EVENT = { id: "e_rec", slug: "reception", name: "Reception", sortOrder: 0, startAt: null };
+const EVENT = {
+  id: "e_rec",
+  slug: "reception",
+  name: "Reception",
+  sortOrder: 0,
+  startAt: "2098-06-20T17:00:00+10:00",
+};
 const at = (path: string) => `#/w/wed_1${path}`;
 const SIZES = [
   ["desktop", 1280, 900],
@@ -122,15 +129,6 @@ const blocks = (el: Element) =>
   );
 const holdLeft = (el: Element) => Number.parseFloat(getComputedStyle(el).animationDelay);
 
-function lateClock() {
-  const now = performance.now.bind(performance);
-  let later = 0;
-  vi.spyOn(performance, "now").mockImplementation(() => now() + later);
-  return (ms: number) => {
-    later += ms;
-  };
-}
-
 const FIRST_READS = [
   ["seating", at("/seating"), "Loading…"],
   ["invite", at("/invite"), "Loading invite…"],
@@ -141,11 +139,11 @@ const FIRST_READS = [
 
 describe("a panel on its way", () => {
   it("counts one wait from the chunk to the first read", async () => {
-    const pass = lateClock();
+    const pass = stopClock();
     await openBudgetAtRest();
     go(at("/run-sheet"));
     const chunk = await waiting();
-    expect(holdLeft(chunk)).toBeGreaterThan(0);
+    expect(holdLeft(chunk)).toBe(0.3);
     pass(5_000);
     runSheetChunk.land();
     await waitFor(() => expect(chunk.isConnected).toBe(false), { timeout: 10_000 });
@@ -174,22 +172,24 @@ describe("a panel on its way", () => {
   for (const reducedMotion of ["no-preference", "reduce"] as const) {
     it(`stays unseen for 300ms on a module change, then shows, motion ${reducedMotion}`, async () => {
       await commands.emulateMedia({ reducedMotion });
+      stopClock();
+      onTestFinished(pauseHolds());
       await openBudgetAtRest();
       go(at("/seating"));
-      const skeleton = await waiting();
-      const hold = skeleton
-        .getAnimations()
-        .find((a) => a instanceof CSSAnimation && a.animationName === "late-in");
-      if (!hold) throw new Error("the panel's skeleton is not held");
-      hold.currentTime = 250;
-      expect(getComputedStyle(skeleton).opacity).toBe("0");
-      hold.currentTime = 310;
-      await expect.poll(() => getComputedStyle(skeleton).opacity).toBe("1");
+      const seen = await waitFor(
+        () => {
+          const skeleton = busyPanel()?.querySelector(".late-in");
+          if (!skeleton) throw new Error("the panel shows no skeleton");
+          return skeleton.getAnimations().length > 0 ? opacityAcrossHold(skeleton) : "not held";
+        },
+        { timeout: 10_000 },
+      );
+      expect(seen).toEqual(["0", "1"]);
     });
   }
 
   it("is there at once when the portal's outline already was", async () => {
-    const pass = lateClock();
+    const pass = stopClock();
     let answer!: (response: Response) => void;
     const weddings = new Promise<Response>((resolve) => (answer = resolve));
     answers["/api/organiser/weddings"] = () => weddings;
@@ -202,7 +202,7 @@ describe("a panel on its way", () => {
 
   it("waits afresh for the next panel once one has landed", async () => {
     runSheetChunk.land();
-    const pass = lateClock();
+    const pass = stopClock();
     let answer!: (response: Response) => void;
     const sheet = new Promise<Response>((resolve) => (answer = resolve));
     answers["/run-sheet"] = () => sheet;
@@ -213,7 +213,7 @@ describe("a panel on its way", () => {
     await screen.findByText("Nothing is timed for the day yet.");
     await frame();
     go(at("/seating"));
-    expect(holdLeft(await waiting())).toBeGreaterThan(0.2);
+    expect(holdLeft(await waiting())).toBe(0.3);
   });
 
   it("draws the seating chart's own columns while the chart is read", async () => {

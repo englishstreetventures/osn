@@ -242,6 +242,15 @@ describe("public/_headers", () => {
     }
   });
 
+  it.each(["/favicon.ico", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"])(
+    "caches %s for one day, since a redrawn icon keeps its name",
+    (path) => {
+      expect(rules.filter((rule) => rule.path === path)).toEqual([
+        { path, name: "Cache-Control", value: "public, max-age=86400" },
+      ]);
+    },
+  );
+
   it("never sends X-Robots-Tag, so the legal pages stay indexable", () => {
     expect(rules.filter((rule) => rule.name.toLowerCase() === "x-robots-tag")).toEqual([]);
   });

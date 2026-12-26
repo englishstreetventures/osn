@@ -120,9 +120,7 @@ describe("apiUrl", () => {
 describe("weddingPath", () => {
   it("builds the wedding's path and appends the rest as written", () => {
     expect(weddingPath("wed_1")).toBe("/api/organiser/weddings/wed_1");
-    expect(weddingPath("wed_1", "/tasks/reorder")).toBe(
-      "/api/organiser/weddings/wed_1/tasks/reorder",
-    );
+    expect(weddingPath("wed_1", "/tasks/t1")).toBe("/api/organiser/weddings/wed_1/tasks/t1");
   });
 
   it("keeps a slash, query or fragment in the id inside its segment", () => {

@@ -233,7 +233,7 @@ export default function HandleSearch(props: HandleSearchProps) {
     <Field label={props.label} errors={props.errors}>
       {(field) => (
         <div class="flex flex-wrap items-center gap-3">
-          <div class="relative min-w-48 flex-1">
+          <div class="relative min-w-48 flex-1 max-[20rem]:min-w-[min(100%,12rem)]">
             <ProfileHandleInput
               {...field}
               ref={input}

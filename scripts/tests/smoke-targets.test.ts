@@ -94,6 +94,16 @@ describe("the guest site", () => {
   });
 
   test.each([
+    ["production", productionTarget("cire_invites")],
+    ["dev", devTarget("cire_invites")],
+  ] as const)("%s probes /robots.txt and /favicon.ico", (_, target) => {
+    const origin = productionOrigin("cire_invites");
+    const probes = target?.probes({ origin, marketing: productionOrigin("cire_landing") });
+    expect(probes).toContainEqual({ url: `${origin}/robots.txt`, expects: { kind: "robots" } });
+    expect(probes).toContainEqual({ url: `${origin}/favicon.ico`, expects: { kind: "image" } });
+  });
+
+  test.each([
     ["production", WORKFLOW_FILE.production, "sites"],
     ["dev", WORKFLOW_FILE.dev, "stack-cire-dev"],
   ] as const)(

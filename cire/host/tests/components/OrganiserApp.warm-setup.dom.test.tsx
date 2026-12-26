@@ -76,7 +76,7 @@ describe("setup's code, from what lists the weddings", () => {
     [
       "the switcher",
       () =>
-        fireEvent.pointerDown(screen.getByRole("button", { name: "Switch wedding" }), {
+        fireEvent.pointerDown(screen.getByRole("button", { name: /switch wedding$/ }), {
           button: 0,
         }),
       "menuitem",

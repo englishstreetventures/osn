@@ -10,6 +10,7 @@ import type {
   VisibilitySection,
 } from "@cire/theme";
 import { VISIBILITY_SECTIONS } from "@cire/theme";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
@@ -133,7 +134,6 @@ export interface InviteCustomisation {
   registry: {
     eyebrow: string | null;
     heading: string | null;
-    body: string | null;
   };
   footer: {
     message: string | null;
@@ -171,7 +171,7 @@ const EMPTY: InviteCustomisation = {
   story: { eyebrow: null, heading: null, body: null, imageUrl: null, imageCrop: null },
   details: { eyebrow: null, heading: null },
   welcome: { message: null },
-  registry: { eyebrow: null, heading: null, body: null },
+  registry: { eyebrow: null, heading: null },
   footer: { message: null, imageUrl: null, imageCrop: null },
   heroDisplay: DEFAULT_HERO_DISPLAY,
   theme: EMPTY_THEME,
@@ -348,7 +348,6 @@ function toCustomisation(
     welcomeMessage: string | null;
     registryEyebrow: string | null;
     registryHeading: string | null;
-    registryBody: string | null;
     footerMessage: string | null;
     heroImageKey: string | null;
     storyImageKey: string | null;
@@ -385,8 +384,8 @@ function toCustomisation(
     inviteMessage: string | null;
     frameId: string | null;
     envelopeId: string | null;
-    updatedAt: Date | null;
-    imagesUpdatedAt: Date | null;
+    updatedAt: Temporal.Instant | null;
+    imagesUpdatedAt: Temporal.Instant | null;
   },
 ): InviteCustomisation {
   return {
@@ -410,11 +409,7 @@ function toCustomisation(
     },
     details: { eyebrow: c.detailsEyebrow, heading: c.detailsHeading },
     welcome: { message: c.welcomeMessage },
-    registry: {
-      eyebrow: c.registryEyebrow,
-      heading: c.registryHeading,
-      body: c.registryBody,
-    },
+    registry: { eyebrow: c.registryEyebrow, heading: c.registryHeading },
     footer: {
       message: c.footerMessage,
       imageUrl: c.footerImageKey
@@ -500,7 +495,6 @@ const customisationColumns = {
   welcomeMessage: weddingInviteCustomisations.welcomeMessage,
   registryEyebrow: weddingInviteCustomisations.registryEyebrow,
   registryHeading: weddingInviteCustomisations.registryHeading,
-  registryBody: weddingInviteCustomisations.registryBody,
   footerMessage: weddingInviteCustomisations.footerMessage,
   heroImageKey: weddingInviteCustomisations.heroImageKey,
   storyImageKey: weddingInviteCustomisations.storyImageKey,
@@ -723,10 +717,10 @@ export const inviteService = {
       const rows = yield* dbQuery(() =>
         db
           .insert(weddingInviteCustomisations)
-          .values({ weddingId, ...values, updatedAt: new Date() })
+          .values({ weddingId, ...values, updatedAt: Temporal.Now.instant() })
           .onConflictDoUpdate({
             target: weddingInviteCustomisations.weddingId,
-            set: { ...values, updatedAt: new Date() },
+            set: { ...values, updatedAt: Temporal.Now.instant() },
           })
           .returning()
           .all(),
@@ -784,15 +778,15 @@ export const inviteService = {
         heroTitleBackdropOpacity: fields.titleBackdropOpacity,
         heroTitleBackdropBlur: fields.titleBackdropBlur,
       };
-      const values: typeof themeValues & { imagesUpdatedAt?: Date } = themeValues;
-      if (heroBlurChanged) values.imagesUpdatedAt = new Date();
+      const values: typeof themeValues & { imagesUpdatedAt?: Temporal.Instant } = themeValues;
+      if (heroBlurChanged) values.imagesUpdatedAt = Temporal.Now.instant();
       const rows = yield* dbQuery(() =>
         db
           .insert(weddingInviteCustomisations)
-          .values({ weddingId, ...values, updatedAt: new Date() })
+          .values({ weddingId, ...values, updatedAt: Temporal.Now.instant() })
           .onConflictDoUpdate({
             target: weddingInviteCustomisations.weddingId,
-            set: { ...values, updatedAt: new Date() },
+            set: { ...values, updatedAt: Temporal.Now.instant() },
           })
           .returning()
           .all(),
@@ -805,9 +799,8 @@ export const inviteService = {
 
   /**
    * Set which frame pack the wedding's invite renders as. The id has already
-   * passed catalog + entitlement checks at the route boundary. Bumps
-   * `updatedAt` only — NEVER `imagesUpdatedAt` — a frame switch changes no
-   * stored image bytes, so the guest image transform caches stay warm.
+   * passed catalog + entitlement checks at the route boundary. Writes this
+   * column and `updatedAt` only: a frame switch changes no stored image bytes.
    * Answers with the customisation as written.
    */
   setFrame(
@@ -817,7 +810,7 @@ export const inviteService = {
   ): Effect.Effect<InviteCustomisation, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const rows = yield* dbQuery(() =>
         db
           .insert(weddingInviteCustomisations)
@@ -838,9 +831,8 @@ export const inviteService = {
   /**
    * Set which envelope the wedding's guests open first, or none (`null`). The
    * id has already passed the catalog and entitlement checks at the route
-   * boundary. Writes this column and `updatedAt` only — NEVER
-   * `imagesUpdatedAt`: an envelope changes no stored image bytes. Answers with
-   * the customisation as written.
+   * boundary. Writes this column and `updatedAt` only: an envelope changes no
+   * stored image bytes. Answers with the customisation as written.
    */
   setEnvelope(
     weddingId: string,
@@ -849,7 +841,7 @@ export const inviteService = {
   ): Effect.Effect<InviteCustomisation, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const rows = yield* dbQuery(() =>
         db
           .insert(weddingInviteCustomisations)
@@ -871,10 +863,8 @@ export const inviteService = {
    * Set the visibility switches the body names; a section the body leaves out
    * keeps its stored switch (a first write gives it the column default, on).
    * The content of a switched-off section is never touched, so switching it
-   * back on restores it as it was. Bumps `updatedAt` only — NEVER
-   * `imagesUpdatedAt`: a switch changes no stored image bytes, and bumping the
-   * image version would make every guest re-fetch images that have not changed.
-   * Answers with the customisation as written.
+   * back on restores it as it was. Bumps `updatedAt` only: a switch changes no
+   * stored image bytes. Answers with the customisation as written.
    */
   setVisibility(
     weddingId: string,
@@ -890,7 +880,7 @@ export const inviteService = {
         const value = body[section];
         if (value !== undefined) switches[SECTION_VISIBILITY_COLUMNS[section]] = value;
       }
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const rows = yield* dbQuery(() =>
         db
           .insert(weddingInviteCustomisations)
@@ -910,8 +900,7 @@ export const inviteService = {
 
   /**
    * Store an uploaded image for a slot and point the row at it, deleting the
-   * superseded object best-effort. Returns the slot's new link for the organiser
-   * portal (`organiserImagePath`).
+   * superseded object best-effort. Answers with the customisation as written.
    */
   setImage(
     weddingId: string,
@@ -919,7 +908,7 @@ export const inviteService = {
     slot: InviteImageSlot,
     bytes: ArrayBuffer,
     contentType: string,
-  ): Effect.Effect<string, AssetR2Error, DbService | AssetsR2Service> {
+  ): Effect.Effect<InviteCustomisation, AssetR2Error, DbService | AssetsR2Service> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const keyColumn = SLOT_COLUMNS[slot].key;
@@ -934,11 +923,11 @@ export const inviteService = {
       );
 
       const newKey = yield* storeAsset(weddingId, slot, bytes, contentType);
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const write = cropResetsFor(slot);
       write[keyColumn] = newKey;
 
-      yield* dbQuery(() =>
+      const rows = yield* dbQuery(() =>
         db
           .insert(weddingInviteCustomisations)
           .values({ weddingId, ...write, updatedAt: now, imagesUpdatedAt: now })
@@ -946,7 +935,8 @@ export const inviteService = {
             target: weddingInviteCustomisations.weddingId,
             set: { ...write, updatedAt: now, imagesUpdatedAt: now },
           })
-          .run(),
+          .returning()
+          .all(),
       );
 
       if (existing?.key) {
@@ -959,7 +949,7 @@ export const inviteService = {
 
       yield* Effect.logInfo("invite image uploaded", { weddingId });
       yield* Effect.sync(() => metricInviteAssetUploaded("ok", bytes.byteLength));
-      return organiserImagePath({ id: weddingId, slug }, slot, now.getTime().toString());
+      return fromWritten(slug, rows);
     }).pipe(
       Effect.tapError(() => Effect.sync(() => metricInviteAssetUploaded("error"))),
       Effect.withSpan("cire.invite.setImage"),
@@ -993,7 +983,11 @@ export const inviteService = {
       const rows = yield* dbQuery(() =>
         db
           .update(weddingInviteCustomisations)
-          .set({ ...write, updatedAt: new Date(), imagesUpdatedAt: new Date() })
+          .set({
+            ...write,
+            updatedAt: Temporal.Now.instant(),
+            imagesUpdatedAt: Temporal.Now.instant(),
+          })
           .where(eq(weddingInviteCustomisations.weddingId, weddingId))
           .returning()
           .all(),
@@ -1015,9 +1009,9 @@ export const inviteService = {
    * Save (or clear, with `crop: null`) the crop rectangle for a wedding-level
    * image slot. The rectangle has already passed the bounds validation at the
    * route boundary (`ImageCropBody`), so by the time it reaches here it is safe
-   * to JSON-encode and persist. Bumping `updatedAt` is what makes the new crop
-   * surface on the guest invite's next no-store read (and freshens the image
-   * URL's `?v=` cache-buster, harmless under the CSS-render path).
+   * to JSON-encode and persist. Writes the crop column and `updatedAt` only. A
+   * crop is applied in CSS and changes no stored image bytes, so the image's
+   * `?v=` and transform cache key stay the same.
    *
    * `screen` picks which rectangle a hero save targets (migration 0046):
    * `desktop` (the default — every pre-0046 caller) writes `heroImageCrop`,
@@ -1039,14 +1033,14 @@ export const inviteService = {
       const cropColumn = screen === "mobile" ? (cols.cropMobile ?? cols.crop) : cols.crop;
       const write: SlotWrite = {};
       write[cropColumn] = crop ? JSON.stringify(crop) : null;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const rows = yield* dbQuery(() =>
         db
           .insert(weddingInviteCustomisations)
-          .values({ weddingId, ...write, updatedAt: now, imagesUpdatedAt: now })
+          .values({ weddingId, ...write, updatedAt: now })
           .onConflictDoUpdate({
             target: weddingInviteCustomisations.weddingId,
-            set: { ...write, updatedAt: now, imagesUpdatedAt: now },
+            set: { ...write, updatedAt: now },
           })
           .returning()
           .all(),

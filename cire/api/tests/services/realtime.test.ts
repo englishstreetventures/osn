@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { realtimeSubscribeBudget } from "@cire/db";
 import type { CloseTargets, HubNamespace } from "@shared/realtime/server";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -77,10 +78,10 @@ describe("wedding signals", () => {
     const req = request();
     setExecutionCtx(req, { waitUntil: (promise) => scheduled.push(promise) });
 
-    const started = Date.now();
+    const started = Temporal.Now.instant().epochMilliseconds;
     await Effect.runPromise(createWeddingSignals(hub).membersChanged("wed_1", req));
 
-    expect(Date.now() - started).toBeLessThan(500);
+    expect(Temporal.Now.instant().epochMilliseconds - started).toBeLessThan(500);
     expect(scheduled).toHaveLength(1);
     await reachedHub;
     expect(calls).toHaveLength(1);
@@ -88,12 +89,12 @@ describe("wedding signals", () => {
 });
 
 describe("spendRealtimeSubscribe — the daily ceiling", () => {
-  const spend = (db: Db, profile: string, perDay: number, now: Date) =>
+  const spend = (db: Db, profile: string, perDay: number, now: Temporal.Instant) =>
     Effect.runPromise(
       spendRealtimeSubscribe(profile, perDay, now).pipe(Effect.provideService(DbService, db)),
     );
   const rows = (db: Db) => db.select().from(realtimeSubscribeBudget).all();
-  const MORNING = new Date("2026-10-20T01:00:00Z");
+  const MORNING = Temporal.Instant.from("2026-10-20T01:00:00Z");
 
   it("admits up to the ceiling, then refuses without writing", async () => {
     const db = createDb(":memory:");
@@ -115,8 +116,8 @@ describe("spendRealtimeSubscribe — the daily ceiling", () => {
     const db = createDb(":memory:");
     expect(await spend(db, "usr_a", 1, MORNING)).toBe(true);
     expect(await spend(db, "usr_b", 1, MORNING)).toBe(true);
-    expect(await spend(db, "usr_a", 1, new Date("2026-10-20T23:59:59Z"))).toBe(false);
-    expect(await spend(db, "usr_a", 1, new Date("2026-10-21T00:00:00Z"))).toBe(true);
+    expect(await spend(db, "usr_a", 1, Temporal.Instant.from("2026-10-20T23:59:59Z"))).toBe(false);
+    expect(await spend(db, "usr_a", 1, Temporal.Instant.from("2026-10-21T00:00:00Z"))).toBe(true);
     expect(rows(db)).toStrictEqual([{ osnProfileId: "usr_a", day: "2026-10-21", subscribes: 1 }]);
   });
 
@@ -138,7 +139,7 @@ describe("sweepRealtimeSubscribeBudget — the daily cron's cleanup", () => {
       ])
       .run();
     const deleted = await Effect.runPromise(
-      sweepRealtimeSubscribeBudget(new Date("2026-10-20T04:00:00Z")).pipe(
+      sweepRealtimeSubscribeBudget(Temporal.Instant.from("2026-10-20T04:00:00Z")).pipe(
         Effect.provideService(DbService, db),
       ),
     );

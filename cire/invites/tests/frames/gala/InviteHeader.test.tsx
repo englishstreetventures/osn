@@ -41,9 +41,7 @@ describe("gala InviteHeader render", () => {
         (el) => el.textContent === "A & B",
       );
       expect(title).toBeDefined();
-      expect(title!.className).toContain("[font-weight:var(--invite-heading-weight,300)]");
-      expect(title!.className).toContain("[font-style:var(--invite-heading-style,normal)]");
-      expect(title!.className).toContain("*var(--invite-heading-scale,1))]");
+      expect(title!.className).toContain("invite-heading-[clamp(");
     });
   });
 

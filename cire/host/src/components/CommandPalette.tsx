@@ -250,7 +250,9 @@ export default function CommandPalette(props: {
                         class="font-body transition-ui-colors text-text-muted data-highlighted:bg-gold/10 data-highlighted:text-gold-ink flex cursor-pointer items-center gap-3 rounded-sm px-3 py-2 duration-(--dur-fast) ease-(--ease-out)"
                       >
                         <ModuleIcon icon={command.icon} />
-                        <span class="text-ui-sm min-w-0 flex-1 truncate">{command.label}</span>
+                        <span class="text-ui-sm min-w-0 flex-1 truncate max-[20rem]:whitespace-normal">
+                          {command.label}
+                        </span>
                         <Show when={command.hint}>
                           {(hint) => (
                             <span class="text-text-muted text-ui-xs hidden max-w-9/20 shrink-0 truncate sm:block">

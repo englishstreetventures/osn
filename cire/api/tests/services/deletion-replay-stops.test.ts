@@ -50,7 +50,6 @@ import {
   unsubscribed,
   wedding,
 } from "../test-helpers/deletion-replay";
-import { instantOf } from "../test-helpers/instant";
 
 const DIGEST = "rsvp_digest_stopped";
 const UNLINK = "guest_unlinked";
@@ -177,7 +176,8 @@ describe("an RSVP digest stop, replayed on the restored rows", () => {
     const db = makeDb();
     wedding(db, W);
     seat(db, W, Q, "owner");
-    if (seatedAtMs !== null) seat(db, W, P, "editor", new Date(seatedAtMs));
+    if (seatedAtMs !== null)
+      seat(db, W, P, "editor", Temporal.Instant.fromEpochMilliseconds(seatedAtMs));
     const before = rowsOf(db);
     const bucket = await bucketWith([digestStopped(W, P, stoppedAt)]);
     const counted = { [DIGEST]: stops ? APPLIED : UNCHANGED };
@@ -308,7 +308,7 @@ describe("a guest's unlink, replayed on the restored rows", () => {
     await run(
       theirs,
       guestCommsService.unsubscribe(
-        { ...target, sentAt: instantOf(SEEDED) },
+        { ...target, sentAt: SEEDED },
         Temporal.Instant.fromEpochMilliseconds(at(20)),
       ),
     );

@@ -85,8 +85,14 @@ an already-loaded face or a system stack, so no choice adds a font download.
   once.
 - **Weights.** Cormorant loads 300, 400, 600 and 700; Lato 300, 400 and 700. A
   boxed label's medium weight draws Lato's 400.
-- **The root is 16px, and 17px from 1024px.** The type is in rem, so the one
-  step lifts it all at a desk.
+- **The root is the browser's text size, and 106.25% of it from 1024px**: 16px,
+  then 17px, unless the guest has chosen another size. The type is in rem, so
+  the one step lifts it all at a desk, and a guest's own size lifts it
+  everywhere.
+- **A heading never outgrows the screen.** Each heading's curve is capped at 15%
+  of the screen's width before the couple's own scale
+  (`min(clamp(…), 15vw)`), which no phone reaches at the default size, so a
+  word stays on its line when the text is enlarged.
 - **Shared components take the contract steps**, `--ui-text-xs` (0.72rem) to
   `--ui-text-2xl` (2.5rem), the same seven as the portals.
 - **The couple's typography options** — heading size, weight and style, body
@@ -117,14 +123,16 @@ card because a thumb reads them as the place to drag.
 differs from the host's. What each corner paints here, and the fields, boxes
 and checkboxes: `wiki/cire/cire-invite-designs.md` §Corners, labels and motion.
 
-**A frame holds a picture or nothing.** An event image or a closing image that
-fails to load draws as no image: the event card falls back to its one text
-column, and the closing section drops its band and keeps the couple's note, or
-renders nothing when there is no note. The frame goes at once, with no motion:
+**A frame holds a picture or nothing.** An event image, a closing image or a
+picture in the gift band that fails to load draws as no image: the event card
+falls back to its one text column, the closing section drops its band and keeps
+the couple's note, or renders nothing when there is no note, and the gift band
+closes the gap in its row, or drops the row with its last picture. The frame
+goes at once, with no motion:
 the failure usually lands before the guest scrolls to it, and moving it would
 point at a fault. A cropped image is a CSS background, which reports no
 failure, so a hidden lazy copy of its request does (`BackgroundProbe`).
-`tests/components/failed-image.browser.test.tsx` holds both at 390px and
+`tests/components/failed-image.browser.test.tsx` holds all three at 390px and
 1280px.
 
 **The RSVP form says why it refused a save in its action bar, above Cancel and
@@ -133,6 +141,22 @@ when they pressed. A long one scrolls inside a box of at most 6rem, or 12% of
 the screen, and never pushes Save out of reach. What the bar covers, it must
 not hide from the keyboard: a control that takes focus stops clear of it
 (`wiki/cire/cire-invite-designs.md` §The event sheet).
+
+**A window narrower than 20rem is a phone with its text enlarged** (390px from
+20px text, 320px from anything above 16px; no phone at the default size). There:
+
+- the event sheet's two bars scroll with their content, because stuck they would
+  leave no room for the form. In the top one "See details" takes a line of its
+  own, so the event's name has the row beside the close button. Cancel, Save and a
+  refusal above them end the form;
+- a bar that does not stick writes `0px` for its height, so focus leaves no gap
+  for it (`src/components/track-height.ts`);
+- section gutters close from 1.5rem to 1rem, a card's to 1rem, and a box inside a
+  card's or the money panel's to 0.75rem or less, so words break between
+  words.
+
+`AnimatedModal.browser.test.tsx` and
+`gift-registry/GiftRegistryPage.browser.test.tsx` hold these in Chromium.
 
 ---
 
@@ -218,18 +242,21 @@ The portals' ladder, value for value, in `global.css`:
 | The tick drawing in behind it (`--animate-tick-draw`; the hold that ends its draw, `TOTAL_DURATION_MS`, scales with it) | 340ms, after 180ms                  | `--ease-out`                                | yes    |
 | The hero scroll cue: a fade, then a 6px drift down and back twice (`--animate-scroll-cue`) | 600ms fade after 1s, then two 2s drifts: 4.6s of motion | `--ease-out`, then `--ease-in-out`           | yes    |
 | The scroll cue leaving on the first scroll                                           | 500ms                                                      | `--ease-out`, the default curve             | yes    |
-| The hero photo fading in once it loads, from 1% opacity to full, which waits for no script file; a photo already in the browser's cache may appear at once, with no fade | 700ms                                                      | `--ease-out`, the default curve             | yes    |
+| The hero photo fading in once it loads, from opacity 0 to 1, which waits for no script file; a photo already in the browser's cache may appear at once, with no fade | 700ms                                                      | `--ease-out`, the default curve             | yes    |
 | The closing band settling into or out of its cap, on a live resize across 1536px     | 500ms                                                      | `--ease-out`                                | yes    |
 | The unlock reveal after a claim (`unlock-rise` and `unlock-shimmer` in `src/styles/page.css`, each frame's times in its `src/frames/<id>/page.css`, ordered by `src/components/unlock-reveal.ts`) | classic: rises of 450–500ms and a 1.2s shimmer, a 200ms beat, cards 120ms apart after 150ms; gala: 350–400ms and 1s, a 150ms beat, cards 80ms apart after 100ms; atelier: 400–460ms and 1.1s, a 180ms beat, cards 100ms apart after 120ms | the rises `--ease-out`; the shimmer one CSS `ease-in-out`, cut at its keyframes | yes    |
 | A swipe between the sheet's panels settling (`settleCurve`, `[data-settling]`)       | a critically damped spring with a 0.3s response, started at the finger's speed: a full panel from rest settles in about 0.4s | the spring sampled into a `linear()` at release; a `cubic-bezier()` with the same first slope where the engine has none | yes    |
 | The envelope opening (`@cire/envelope`)                                              | its own timeline: `wiki/cire/cire-envelope.md` §Taps, timeline and breaks | —                    | —      |
 
-The hero photo starts at 1% (the owner's choice, 2026-12-24), too faint to see:
-a photo half downloaded, or the thin outline a browser draws round a failed one,
-moves no colour by more than 3 in 255. Its `alt` is empty, so a failed photo has
-no words, and the island takes it out. The start value does not
-move Largest Contentful Paint: Chromium leaves out a picture that fills the
-window, as the hero photo does, so the title is the element it counts.
+The invitation's hero photo starts at opacity 0 (the owner's choice,
+2026-12-24), so nothing of it shows before it has loaded. Its `alt` is empty,
+so a failed photo has no words, and the island takes it out. Chromium leaves a
+picture that fills the window, as the hero photo does, out of Largest
+Contentful Paint, so the title is the element it counts.
+
+*Measured 2026-12-24 — `wrangler dev -c dist/server/wrangler.json --local` on an
+`astro build`, all three designs at 390x844 and 1280x800; method in
+`wiki/cire/cire-invite-designs.md` §First paint*
 
 The swipe's settle is the one easing written at run time: its curve starts at
 the finger's speed, which differs with every release, so the sheet samples the

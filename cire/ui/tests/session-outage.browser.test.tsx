@@ -1,7 +1,7 @@
 import type { SessionFailureReason } from "@shared/rp-auth";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { commands, userEvent } from "vitest/browser";
 
 import SessionOutage from "../src/session-outage";
 
@@ -12,7 +12,17 @@ const RAMPS = ["dark", "light"] as const;
 const REASONS = ["network", "server", "rate_limited"] as const;
 const WIDTHS = Array.from({ length: 41 }, (_, i) => 220 + i * 5).concat(640, 1200);
 
-afterEach(cleanup);
+const contrastTheme = (forcedColors: "active" | "none") =>
+  (
+    commands as unknown as {
+      emulateMedia: (o: { forcedColors: "active" | "none" }) => Promise<void>;
+    }
+  ).emulateMedia({ forcedColors });
+
+afterEach(async () => {
+  await contrastTheme("none");
+  cleanup();
+});
 
 const button = () => screen.getByRole("button");
 const named = (name: string) => screen.queryByRole("button", { name });
@@ -106,4 +116,21 @@ describe("SessionOutage in Chromium", () => {
       expect(document.activeElement).toBe(button());
     });
   }
+
+  it("rings and underlines the button in a contrast theme, at rest and while it checks", async () => {
+    await contrastTheme("active");
+    page("dark", "network", new Promise(() => {}));
+    expect(getComputedStyle(button()).textDecorationLine).toBe("underline");
+    expect(getComputedStyle(button()).outlineStyle).toBe("none");
+    await userEvent.keyboard("{Tab}");
+    const ring = () => {
+      const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(button());
+      return [outlineStyle, outlineWidth, outlineOffset];
+    };
+    expect(ring()).toEqual(["solid", "2px", "2px"]);
+    expect(getComputedStyle(button()).outlineColor).not.toMatch(/, 0\)$|transparent/);
+    await userEvent.keyboard("{Enter}");
+    expect(named("Checking…")).not.toBeNull();
+    expect(ring()).toEqual(["solid", "2px", "2px"]);
+  });
 });

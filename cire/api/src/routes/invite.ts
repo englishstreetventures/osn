@@ -661,14 +661,13 @@ export const createInviteOrganiserRoutes = (
 
             return runCire(
               Effect.gen(function* () {
-                const imageUrl = yield* inviteService.setImage(
+                return yield* inviteService.setImage(
                   weddingId,
                   weddingSlug,
                   slot,
                   bytes,
                   contentType,
                 );
-                return { slot, imageUrl };
               }).pipe(
                 Effect.provideService(DbService, db),
                 Effect.provideService(AssetsR2Service, assets as AssetsBucket),

@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import { taskAssignees, tasks, weddingHosts } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -9,7 +10,6 @@ import { createDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
 import type { OsnProfileDisplay } from "../../src/services/osn-bridge";
 import { appRequest, failStatements, setTier } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -38,7 +38,7 @@ beforeAll(async () => {
 
 function build() {
   const db = createDb(":memory:");
-  const now = new Date();
+  const now = Temporal.Now.instant();
   insertWedding(db, { id: WED, slug: "rsm", displayName: "RSM", tier: "gold" });
   insertWedding(db, { id: OTHER, slug: "rsm-other", displayName: "Other" });
   const seat = (person: Person, role: "owner" | "editor" | "helper", weddingId = WED) =>
@@ -70,13 +70,13 @@ function build() {
         notes,
         timeframeBucket: bucket,
         sortOrder: 0,
-        createdAt: instantOf(now),
+        createdAt: now,
       })
       .run();
   const hold = (taskId: string, person: Person) =>
     db
       .insert(taskAssignees)
-      .values({ taskId, hostId: seatOf(person), weddingId: WED, assignedAt: instantOf(now) })
+      .values({ taskId, hostId: seatOf(person), weddingId: WED, assignedAt: now })
       .run();
   return { db, task, hold };
 }

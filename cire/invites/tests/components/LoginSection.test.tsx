@@ -891,9 +891,7 @@ describe("LoginSection layout", () => {
       const headings = [...container.querySelectorAll("h2")];
       expect(headings.length).toBeGreaterThanOrEqual(2);
       for (const h of headings) {
-        expect(h.className).toContain("*var(--invite-heading-scale,1))]");
-        expect(h.className).toContain("[font-weight:var(--invite-heading-weight,300)]");
-        expect(h.className).toContain("[font-style:var(--invite-heading-style,normal)]");
+        expect(h.className).toContain("invite-heading-[clamp(");
         expect(h.className).not.toContain("font-light");
       }
     },

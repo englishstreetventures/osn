@@ -23,14 +23,16 @@ import type { Db } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { ENQUIRY_PAGE_MAX } from "../../src/lib/enquiry-page";
 import { CIRE_METRICS } from "../../src/metrics";
+import { DELETED_PROFILE } from "../../src/services/account-erasure";
 import type { BillingBinding } from "../../src/services/billing";
 import type { OsnOrganiserEmailLookup } from "../../src/services/osn-bridge";
 import type { Tier } from "../../src/services/tiers";
 import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { appRequest, beforeStatement, jsonBody, setTier } from "../test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
+import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
-import { instantOf } from "../test-helpers/instant";
+import { BAD_KEYS, fakeZapChats } from "../test-helpers/fake-zap";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -52,41 +54,8 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 
-function makeFakeZap() {
-  let chatSeq = 0;
-  let msgSeq = 0;
-  const messagesByChat = new Map<
-    string,
-    Array<{ id: string; senderProfileId: string; body: string; createdAt: number }>
-  >();
-  const client: ZapChatClient = {
-    async provisionC2bChat() {
-      const chatId = `chat_${++chatSeq}`;
-      messagesByChat.set(chatId, []);
-      return { chatId };
-    },
-    async sendC2bMessage(chatId, input) {
-      const messageId = `msg_${++msgSeq}`;
-      const createdAt = Date.now();
-      const arr = messagesByChat.get(chatId) ?? [];
-      arr.push({
-        id: messageId,
-        senderProfileId: input.senderProfileId,
-        body: input.body,
-        createdAt,
-      });
-      messagesByChat.set(chatId, arr);
-      return { messageId, createdAt };
-    },
-    async listC2bMessages(chatId) {
-      return { messages: messagesByChat.get(chatId) ?? [] };
-    },
-  };
-  return { client, messagesByChat };
-}
-
 function seedOtherWedding(db: Db) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   insertWedding(db, {
     id: OTHER_WEDDING_ID,
     slug: "other-wedding",
@@ -132,7 +101,7 @@ function seedOtherWedding(db: Db) {
 }
 
 function seedListings(db: Db) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(directoryVendors)
     .values([
       {
@@ -151,8 +120,8 @@ function seedListings(db: Db) {
         listed: "live",
         leadForwardEmail: "leads@vendor.test",
         claimedByProfileId: VENDOR_PROFILE,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       },
       {
         id: DV_UNCLAIMED,
@@ -170,8 +139,8 @@ function seedListings(db: Db) {
         listed: "live",
         leadForwardEmail: null,
         claimedByProfileId: null,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       },
       {
         id: DV_OTHER,
@@ -189,8 +158,8 @@ function seedListings(db: Db) {
         listed: "live",
         leadForwardEmail: null,
         claimedByProfileId: VENDOR_PROFILE,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       },
     ])
     .run();
@@ -211,7 +180,7 @@ function buildApp(opts: BuildOpts = {}) {
   seedListings(db);
   setTier(db, BOOTSTRAP_WEDDING_ID, opts.tier ?? "crimson");
   const email = makeLogEmailLive();
-  const fake = makeFakeZap();
+  const fake = fakeZapChats();
   const zap = opts.zap === undefined ? fake.client : opts.zap;
   const app = createApp(db, {
     osnTestKey: auth.key,
@@ -265,20 +234,20 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries", () => {
     const opened = await openClaimed(app);
     expect(opened.status).toBe(201);
 
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(directoryVendors)
       .values({
         id: "dv_foreign",
         ownerOrgId: null,
         name: "Foreign Vendor",
         listed: "live",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.run(
       `INSERT INTO vendors (id, wedding_id, directory_vendor_id, name, category, status, sort_order, created_at, updated_at)
-       VALUES ('ven_foreign', '${OTHER_WEDDING_ID}', 'dv_foreign', 'Foreign', 'florals', 'researching', 0, ${now.getTime()}, ${now.getTime()})`,
+       VALUES ('ven_foreign', '${OTHER_WEDDING_ID}', 'dv_foreign', 'Foreign', 'florals', 'researching', 0, ${now.epochMilliseconds}, ${now.epochMilliseconds})`,
     );
     db.insert(vendorEnquiries)
       .values({
@@ -291,9 +260,9 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries", () => {
         status: "open",
         createdBy: OTHER_OWNER,
         quotedMinor: null,
-        lastMessageAt: instantOf(now),
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
 
@@ -366,7 +335,7 @@ function seedInboxRows(db: Db, count: number): string[] {
   const ids: string[] = [];
   for (let n = 0; n < count; n++) {
     const id = `enq_page_${String(n).padStart(3, "0")}`;
-    const at = new Date((1_784_000_000 + n) * 1000);
+    const at = Temporal.Instant.fromEpochMilliseconds((1_784_000_000 + n) * 1000);
     db.insert(vendors)
       .values({
         id: `ven_page_${n}`,
@@ -374,8 +343,8 @@ function seedInboxRows(db: Db, count: number): string[] {
         directoryVendorId: `dv_page_${n}`,
         name: `Vendor ${n}`,
         category: "florals",
-        createdAt: instantOf(at),
-        updatedAt: instantOf(at),
+        createdAt: at,
+        updatedAt: at,
       })
       .run();
     db.insert(vendorEnquiries)
@@ -386,9 +355,9 @@ function seedInboxRows(db: Db, count: number): string[] {
         vendorId: `ven_page_${n}`,
         status: "open",
         createdBy: BOOTSTRAP_OWNER,
-        lastMessageAt: instantOf(at),
-        createdAt: instantOf(at),
-        updatedAt: instantOf(at),
+        lastMessageAt: at,
+        createdAt: at,
+        updatedAt: at,
       })
       .run();
     ids.push(id);
@@ -406,7 +375,7 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries", () => {
         osnProfileId: "usr_viewer_enq",
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "viewer",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const res = await req(app, enquiriesPath, {
@@ -442,23 +411,81 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries", () => {
     expect(res.status).toBe(400);
   });
 
-  it("returns 503 when the zap client is disabled and the listing is claimed", async () => {
-    const { app } = buildApp({ zap: null });
-    const res = await req(app, enquiriesPath, {
-      method: "POST",
-      profileId: BOOTSTRAP_OWNER,
-      body: JSON.stringify({
-        directoryVendorId: DV_CLAIMED,
-        category: "photography",
-        message: "hi",
-      }),
+  it.each([DV_CLAIMED, DV_UNCLAIMED])(
+    "returns 400 for a message past 8,000 characters to %s, writing and sending nothing, and takes one at the limit",
+    async (directoryVendorId) => {
+      const { app, db, email, fakeZap } = buildApp();
+      const open = (length: number) =>
+        req(app, enquiriesPath, {
+          method: "POST",
+          profileId: BOOTSTRAP_OWNER,
+          body: JSON.stringify({
+            directoryVendorId,
+            category: "photography",
+            message: "a".repeat(length),
+          }),
+        });
+      const crm = db.select().from(vendors).all();
+      const refused = await open(8_001);
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toEqual({ error: "Missing or invalid fields" });
+      expect(db.select().from(vendorEnquiries).all()).toEqual([]);
+      expect(db.select().from(vendors).all()).toEqual(crm);
+      expect(db.select().from(vendorClaims).all()).toEqual([]);
+      expect(fakeZap.calls).toEqual([]);
+      expect(email.recorded()).toEqual([]);
+
+      expect((await open(8_000)).status).toBe(201);
+    },
+  );
+
+  it.each([
+    ["takes", () => Effect.void, true],
+    ["refuses", () => Effect.fail(new EmailError({ reason: "api_unreachable" })), false],
+  ] as const)(
+    "says in its answer and in the inbox whether a listing nobody owns was emailed, when the mail service %s it",
+    async (_, send, emailedUnclaimed) => {
+      const { app } = buildApp({
+        app: { enquiryEmailLayer: Layer.succeed(EmailService, { send }) },
+      });
+      let res: Response | undefined;
+      await captureLogs(async () => {
+        res = await req(app, enquiriesPath, {
+          method: "POST",
+          profileId: BOOTSTRAP_OWNER,
+          body: JSON.stringify({
+            directoryVendorId: DV_UNCLAIMED,
+            category: "florist",
+            message: "Are you free on our date?",
+          }),
+        });
+      });
+      expect(res!.status).toBe(201);
+      expect((await res!.json()) as unknown).toMatchObject({ enquiry: { emailedUnclaimed } });
+      const inbox = await req(app, enquiriesPath, { profileId: BOOTSTRAP_OWNER });
+      expect((await inbox.json()) as unknown).toMatchObject({ enquiries: [{ emailedUnclaimed }] });
+    },
+  );
+
+  it("keeps the enquiry and answers 201 with no vendor chat wired, emailing nobody yet", async () => {
+    const { app, db, email } = buildApp({ zap: null });
+    let opened: Awaited<ReturnType<typeof openClaimed>> | undefined;
+    await captureLogs(async () => {
+      opened = await openClaimed(app);
     });
-    expect(res.status).toBe(503);
+    expect(opened!.status).toBe(201);
+    expect(
+      db
+        .select()
+        .from(vendorEnquiries)
+        .all()
+        .map((row) => [row.id, row.zapChatId, row.pendingBody]),
+    ).toEqual([[opened!.id, null, "Are you free on our date?"]]);
+    expect(email.recorded()).toEqual([]);
   });
 });
 
 describe("enquiry-new email links (host/path correctness)", () => {
-  const ORGANISER_ORIGIN = "https://host.cireweddings.com";
   const VENDOR_PORTAL_ORIGIN = "https://vendor.cireweddings.com";
 
   it("unclaimed listing: claim CTA is a consumable vendor-portal /claim/?token= link", async () => {
@@ -521,7 +548,7 @@ describe("enquiry-new email links (host/path correctness)", () => {
     expect(enq!.pendingBody).toBe("hello pending vendor");
   });
 
-  it("claimed listing: Reply link is a thread URL on the organiser origin", async () => {
+  it("owned listing: Reply link is the vendor portal's enquiries", async () => {
     const { app, email } = buildApp();
     const opened = await openClaimed(app);
     expect(opened.status).toBe(201);
@@ -529,14 +556,8 @@ describe("enquiry-new email links (host/path correctness)", () => {
     const sent = email.recorded().find((e) => e.to === "claimed@vendor.test");
     expect(sent).toBeDefined();
     expect(sent!.template).toBe("enquiry-new");
-
-    const threadRe = new RegExp(
-      `${ORGANISER_ORIGIN.replace(/[.]/g, "\\.")}/vendors/enquiries/${opened.id}`,
-    );
-    expect(sent!.text).toMatch(threadRe);
-    expect(sent!.html).toMatch(threadRe);
-    expect(sent!.text).not.toContain("localhost:4321");
-    expect(sent!.text).not.toContain("invite.cireweddings.com");
+    expect(sent!.text.split("\n")).toContain(`${VENDOR_PORTAL_ORIGIN}/#/enquiries`);
+    expect(sent!.html).toContain(`href="${VENDOR_PORTAL_ORIGIN}/#/enquiries"`);
   });
 });
 
@@ -779,6 +800,157 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/messages (reply)
     expect(body.message.body).toBe("Following up!");
   });
 
+  it("is 400 for a message past 8,000 characters, sending and storing nothing, and takes one at the limit", async () => {
+    const { app, db, fakeZap } = buildApp();
+    const { id } = await openClaimed(app);
+    const reply = (length: number) =>
+      req(app, `${enquiriesPath}/${id}/messages`, {
+        method: "POST",
+        profileId: BOOTSTRAP_OWNER,
+        body: JSON.stringify({ message: "a".repeat(length) }),
+      });
+    const before = db.select().from(vendorEnquiries).all();
+    const sent = fakeZap.calls.length;
+    expect((await reply(8_001)).status).toBe(400);
+    expect(fakeZap.calls).toHaveLength(sent);
+    expect(db.select().from(vendorEnquiries).all()).toEqual(before);
+    expect((await reply(8_000)).status).toBe(201);
+  });
+
+  it("is 413 for a body past 64 KB, as opening an enquiry is, sending and storing nothing", async () => {
+    const { app, db, fakeZap } = buildApp();
+    const { id } = await openClaimed(app);
+    const before = db.select().from(vendorEnquiries).all();
+    const sent = fakeZap.calls.length;
+    const padding = "a".repeat(65_536);
+    for (const [path, body] of [
+      [`${enquiriesPath}/${id}/messages`, { message: "Hello" }],
+      [enquiriesPath, { directoryVendorId: DV_OTHER, category: "photography", message: "Hello" }],
+    ] as const) {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await req(app, path, {
+        method: "POST",
+        profileId: BOOTSTRAP_OWNER,
+        body: JSON.stringify({ ...body, padding }),
+      });
+      expect(res.status).toBe(413);
+      // eslint-disable-next-line no-await-in-loop
+      expect(await jsonBody(res)).toEqual({ error: "Payload too large" });
+    }
+    expect(fakeZap.calls).toHaveLength(sent);
+    expect(db.select().from(vendorEnquiries).all()).toEqual(before);
+  });
+
+  const VIEWER = "usr_viewer_reply";
+  it.each<{ caller: string; as: RequestInit & { profileId?: string }; answer: unknown }>([
+    {
+      caller: "a viewer of the wedding",
+      as: { profileId: VIEWER },
+      answer: [403, { error: "read_only_role" }],
+    },
+    {
+      caller: "the owner of another wedding",
+      as: { profileId: OTHER_OWNER },
+      answer: [403, { error: "forbidden" }],
+    },
+    { caller: "someone signed out", as: {}, answer: [401, { error: "unauthorised" }] },
+    {
+      caller: "a session that is not live",
+      as: { headers: { cookie: `cire_org_session=${"0".repeat(64)}` } },
+      answer: [401, { error: "unauthorised" }],
+    },
+  ])("refuses $caller, asking Zap nothing and changing no row", async ({ as, answer }) => {
+    const { app, db, fakeZap } = buildApp();
+    const { id } = await openClaimed(app);
+    db.insert(weddingHosts)
+      .values({
+        id: "whost_reply_viewer",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        osnProfileId: VIEWER,
+        addedByOsnProfileId: BOOTSTRAP_OWNER,
+        role: "viewer",
+        createdAt: Temporal.Now.instant(),
+      })
+      .run();
+    const before = db.select().from(vendorEnquiries).all();
+    const asked = fakeZap.calls.length;
+    const reply = (caller: RequestInit & { profileId?: string }) =>
+      req(app, `${enquiriesPath}/${id}/messages`, {
+        ...caller,
+        method: "POST",
+        body: JSON.stringify({ message: "Not from the couple" }),
+      });
+    const refused = await reply(as);
+    expect([refused.status, await refused.json()]).toEqual(answer as [number, unknown]);
+    expect(fakeZap.calls).toHaveLength(asked);
+    expect(db.select().from(vendorEnquiries).all()).toEqual(before);
+
+    const token = await seedOrganiserSession(db, BOOTSTRAP_OWNER);
+    const live = { headers: { cookie: `cire_org_session=${token}` } };
+    expect((await reply(live)).status).toBe(201);
+  });
+
+  it("is 404 for an enquiry of another wedding, asking Zap nothing and changing no row", async () => {
+    const { app, db, fakeZap } = buildApp();
+    const { id } = await openClaimed(app);
+    setTier(db, OTHER_WEDDING_ID, "crimson");
+    const before = db.select().from(vendorEnquiries).all();
+    const asked = fakeZap.calls.length;
+    const res = await req(
+      app,
+      `/api/organiser/weddings/${OTHER_WEDDING_ID}/enquiries/${id}/messages`,
+      {
+        method: "POST",
+        profileId: OTHER_OWNER,
+        body: JSON.stringify({ message: "Not from the couple" }),
+      },
+    );
+    expect(res.status).toBe(404);
+    expect(await jsonBody(res)).toEqual({ error: "enquiry_not_found" });
+    expect(fakeZap.calls).toHaveLength(asked);
+    expect(db.select().from(vendorEnquiries).all()).toEqual(before);
+  });
+
+  it("under one key twice is one message, and is 400 for a key that is no key", async () => {
+    const { app, fakeZap } = buildApp({
+      enquiryLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
+    });
+    const { id } = await openClaimed(app);
+    const reply = async (key: unknown) => {
+      const res = await req(app, `${enquiriesPath}/${id}/messages`, {
+        method: "POST",
+        profileId: BOOTSTRAP_OWNER,
+        body: JSON.stringify({ message: "Following up!", key }),
+      });
+      return [res.status, await res.json()];
+    };
+    const first = await reply("draft_1");
+    expect(first[0]).toBe(201);
+    expect(await reply("draft_1")).toEqual(first);
+    expect(fakeZap.posted.map((m) => m.body)).toEqual([expect.any(String), "Following up!"]);
+
+    for (const key of BAD_KEYS) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await reply(key)).toEqual([400, { error: "Missing or invalid fields" }]);
+    }
+    expect(fakeZap.posted).toHaveLength(2);
+  });
+
+  it("is sent from the couple's side whatever side its body names", async () => {
+    const { app, fakeZap } = buildApp();
+    const { id } = await openClaimed(app);
+    for (const side of ["vendor", "business"]) {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await req(app, `${enquiriesPath}/${id}/messages`, {
+        method: "POST",
+        profileId: BOOTSTRAP_OWNER,
+        body: JSON.stringify({ message: "Following up!", side }),
+      });
+      expect(res.status).toBe(201);
+    }
+    expect(fakeZap.posted.map((m) => m.side)).toEqual(["consumer", "consumer", "consumer"]);
+  });
+
   it("returns 409 awaiting_vendor on an unprovisioned (unclaimed) enquiry", async () => {
     const { app } = buildApp();
     const opened = await req(app, enquiriesPath, {
@@ -805,7 +977,7 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/messages (reply)
 
 describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => {
   it("returns the buffered pending message for an unprovisioned enquiry", async () => {
-    const began = Math.floor(Date.now() / 1000) * 1000;
+    const began = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) * 1000;
     const { app } = buildApp();
     const opened = await req(app, enquiriesPath, {
       method: "POST",
@@ -823,12 +995,14 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => 
     expect(body.messages).toHaveLength(1);
     expect(body.messages[0]!.body).toBe("the buffered body");
     expect(body.messages[0]!.createdAt).toBeGreaterThanOrEqual(began);
-    expect(body.messages[0]!.createdAt).toBeLessThanOrEqual(Date.now());
+    expect(body.messages[0]!.createdAt).toBeLessThanOrEqual(
+      Temporal.Now.instant().epochMilliseconds,
+    );
   });
 
   it("answers 503 vendor_chat_unavailable for a thread with a chat while no vendor chat is wired", async () => {
     const { app, db } = buildApp({ zap: null });
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(vendors)
       .values({
         id: "ven_chat",
@@ -837,8 +1011,8 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => 
         name: "Claimed Photography",
         category: "photography",
         status: "researching",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(vendorEnquiries)
@@ -850,9 +1024,9 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => 
         zapChatId: "chat_provisioned",
         status: "open",
         createdBy: BOOTSTRAP_OWNER,
-        lastMessageAt: instantOf(now),
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     const res = await req(app, `${enquiriesPath}/enq_chat/messages`, {
@@ -862,12 +1036,29 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => 
     expect(await res.json()).toEqual({ error: "vendor_chat_unavailable" });
   });
 
+  it("answers 503 vendor_chat_unavailable when Zap cannot read the thread", async () => {
+    const fake = fakeZapChats();
+    const { app } = buildApp({
+      zap: {
+        ...fake.client,
+        listC2bMessages: () => Promise.reject(new Error("zap-api GET returned 503")),
+      },
+    });
+    const { id } = await openClaimed(app);
+    let res: Response | undefined;
+    await captureLogs(async () => {
+      res = await req(app, `${enquiriesPath}/${id}/messages`, { profileId: BOOTSTRAP_OWNER });
+    });
+    expect(res!.status).toBe(503);
+    expect(await res!.json()).toEqual({ error: "vendor_chat_unavailable" });
+  });
+
   it("returns 404 for another wedding's enquiry (cross-tenant)", async () => {
     const { app, db } = buildApp();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.run(
       `INSERT INTO vendors (id, wedding_id, directory_vendor_id, name, category, status, sort_order, created_at, updated_at)
-       VALUES ('ven_x', '${OTHER_WEDDING_ID}', '${DV_OTHER}', 'Other', 'photography', 'researching', 0, ${now.getTime()}, ${now.getTime()})`,
+       VALUES ('ven_x', '${OTHER_WEDDING_ID}', '${DV_OTHER}', 'Other', 'photography', 'researching', 0, ${now.epochMilliseconds}, ${now.epochMilliseconds})`,
     );
     db.insert(vendorEnquiries)
       .values({
@@ -880,14 +1071,143 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => 
         status: "open",
         createdBy: OTHER_OWNER,
         quotedMinor: null,
-        lastMessageAt: instantOf(now),
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
 
     const res = await req(app, `${enquiriesPath}/enq_x/messages`, { profileId: BOOTSTRAP_OWNER });
     expect(res.status).toBe(404);
+  });
+});
+
+describe("one thread, both portals", () => {
+  const VENDOR_ORG = "org_photos";
+  const COHOST = "usr_cohost";
+  const roomy = () => createRateLimiter({ maxRequests: 100, windowMs: 60_000 });
+
+  async function openThread(app: Partial<AppOptions> = {}) {
+    const built = buildApp({
+      enquiryLimiter: roomy(),
+      app: {
+        orgMembership: async (orgId, profileId) =>
+          orgId === VENDOR_ORG && [VENDOR_PROFILE, BOOTSTRAP_OWNER].includes(profileId)
+            ? "member"
+            : null,
+        resolveOsnProfileDisplays: async (profileIds) =>
+          new Map(
+            profileIds.map((id) => [
+              id,
+              { handle: id, displayName: `Name of ${id}`, avatarUrl: null },
+            ]),
+          ),
+        ...app,
+      },
+    });
+    built.db
+      .insert(weddingHosts)
+      .values({
+        id: "whost_cohost",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        osnProfileId: COHOST,
+        addedByOsnProfileId: BOOTSTRAP_OWNER,
+        role: "editor",
+        createdAt: Temporal.Now.instant(),
+      })
+      .run();
+    const { id } = await openClaimed(built.app);
+    const couplePath = `${enquiriesPath}/${id}/messages`;
+    const vendorPath = `/api/vendor/enquiries/${id}/messages`;
+    const say = async (path: string, profileId: string, message: string) => {
+      const res = await req(built.app, path, {
+        method: "POST",
+        profileId,
+        body: JSON.stringify({ message }),
+      });
+      return { status: res.status, body: (await res.json()) as unknown };
+    };
+    const read = async (path: string, profileId: string) => {
+      const res = await req(built.app, path, { profileId });
+      expect(res.status).toBe(200);
+      const page = (await res.json()) as {
+        ended: boolean;
+        messages: { body: string; side: string; mine: boolean; senderName: string | null }[];
+      };
+      expect(page.ended).toBe(false);
+      return page.messages.toReversed().map((m) => [m.body, m.side, m.mine, m.senderName]);
+    };
+    return { ...built, id, couplePath, vendorPath, say, read };
+  }
+
+  it("shows a co-host's reply on the couple's side, a vendor's by name, and one person's messages on the side each came from", async () => {
+    const { couplePath, vendorPath, say, read, fakeZap } = await openThread();
+    expect((await say(couplePath, COHOST, "from the co-host")).body).toEqual({
+      message: {
+        id: "msg_2",
+        side: "couple",
+        mine: true,
+        senderName: null,
+        body: "from the co-host",
+        createdAt: expect.any(Number),
+      },
+    });
+    expect((await say(vendorPath, VENDOR_PROFILE, "from the vendor")).status).toBe(201);
+    expect((await say(vendorPath, BOOTSTRAP_OWNER, "owner at the vendor")).status).toBe(201);
+    expect([...[...fakeZap.membersByChat.values()][0]!]).toEqual([
+      BOOTSTRAP_OWNER,
+      COHOST,
+      VENDOR_PROFILE,
+    ]);
+
+    const asSeenBy = (reader: string) => [
+      ["Are you free on our date?", "couple", reader === BOOTSTRAP_OWNER, null],
+      ["from the co-host", "couple", reader === COHOST, null],
+      [
+        "from the vendor",
+        "vendor",
+        reader === VENDOR_PROFILE,
+        reader === VENDOR_PROFILE ? null : `Name of ${VENDOR_PROFILE}`,
+      ],
+      ["owner at the vendor", "vendor", reader === BOOTSTRAP_OWNER, `Name of ${BOOTSTRAP_OWNER}`],
+    ];
+    expect(await read(couplePath, BOOTSTRAP_OWNER)).toEqual(asSeenBy(BOOTSTRAP_OWNER));
+    expect(await read(couplePath, COHOST)).toEqual(asSeenBy(COHOST));
+    expect(await read(vendorPath, VENDOR_PROFILE)).toEqual(asSeenBy(VENDOR_PROFILE));
+  });
+
+  it("keeps the sender's messages on the couple's side, in both portals, after they removed their Cire data", async () => {
+    const { db, couplePath, vendorPath, read } = await openThread();
+    db.update(vendorEnquiries).set({ createdBy: DELETED_PROFILE }).run();
+    const kept = [["Are you free on our date?", "couple", false, null]];
+    expect(await read(couplePath, COHOST)).toEqual(kept);
+    expect(await read(vendorPath, VENDOR_PROFILE)).toEqual(kept);
+  });
+
+  it("answers the thread with no names when the name lookup fails", async () => {
+    const { couplePath, vendorPath, say, read } = await openThread({
+      resolveOsnProfileDisplays: () => Promise.reject(new Error("osn down")),
+    });
+    await say(vendorPath, VENDOR_PROFILE, "from the vendor");
+    expect(await read(couplePath, COHOST)).toEqual([
+      ["Are you free on our date?", "couple", false, null],
+      ["from the vendor", "vendor", false, null],
+    ]);
+  });
+
+  it("reads as ended once Zap has no chat, and refuses a reply 409 conversation_ended, storing nothing", async () => {
+    const { app, db, id, couplePath, say, fakeZap } = await openThread();
+    const stored = () => db.select().from(vendorEnquiries).where(eq(vendorEnquiries.id, id)).all();
+    fakeZap.forget(stored()[0]!.zapChatId!);
+    const before = stored();
+    expect(await say(couplePath, BOOTSTRAP_OWNER, "Still there?")).toEqual({
+      status: 409,
+      body: { error: "conversation_ended" },
+    });
+    expect(stored()).toEqual(before);
+    const res = await req(app, couplePath, { profileId: BOOTSTRAP_OWNER });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ messages: [], ended: true });
   });
 });
 
@@ -939,10 +1259,10 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/add-to-budget", 
 
   it("returns 404 for another wedding's enquiry (cross-tenant)", async () => {
     const { app, db } = buildApp();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.run(
       `INSERT INTO vendors (id, wedding_id, directory_vendor_id, name, category, status, sort_order, created_at, updated_at)
-       VALUES ('ven_y', '${OTHER_WEDDING_ID}', '${DV_OTHER}', 'Other', 'photography', 'researching', 0, ${now.getTime()}, ${now.getTime()})`,
+       VALUES ('ven_y', '${OTHER_WEDDING_ID}', '${DV_OTHER}', 'Other', 'photography', 'researching', 0, ${now.epochMilliseconds}, ${now.epochMilliseconds})`,
     );
     db.insert(vendorEnquiries)
       .values({
@@ -955,9 +1275,9 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/add-to-budget", 
         status: "quoted",
         createdBy: OTHER_OWNER,
         quotedMinor: 100_000,
-        lastMessageAt: instantOf(now),
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     const res = await req(app, `${enquiriesPath}/enq_y/add-to-budget`, {
@@ -1169,7 +1489,7 @@ describe("POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/r
         osnProfileId: "usr_detail_viewer",
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "viewer",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const viewer = await reach(roles.app, DV_CLAIMED, { profileId: "usr_detail_viewer" });
@@ -1253,6 +1573,27 @@ describe("POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/r
     expect(await send(writesSpent.app)).toBe(201);
     expect(await send(writesSpent.app)).toBe(429);
     expect((await detail(writesSpent.app, DV_CLAIMED)).status).toBe(200);
+  });
+});
+
+describe("the couple's read budget", () => {
+  it("is one budget for the inbox and its threads, per user, apart from the writes'", async () => {
+    const { app } = buildApp({
+      app: { enquiryReadLimiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }) },
+    });
+    const { id } = await openClaimed(app);
+    const thread = `${enquiriesPath}/${id}/messages`;
+    const read = async (path: string) =>
+      (await req(app, path, { profileId: BOOTSTRAP_OWNER })).status;
+    expect(await read(enquiriesPath)).toBe(200);
+    expect(await read(enquiriesPath)).toBe(429);
+    expect(await read(thread)).toBe(429);
+    const reply = await req(app, thread, {
+      method: "POST",
+      profileId: BOOTSTRAP_OWNER,
+      body: JSON.stringify({ message: "Following up!" }),
+    });
+    expect(reply.status).toBe(201);
   });
 });
 
@@ -1349,7 +1690,7 @@ describe("Crimson tier gate", () => {
         osnProfileId: "usr_viewer_unentitled",
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "viewer",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const res = await req(app, enquiriesPath, {

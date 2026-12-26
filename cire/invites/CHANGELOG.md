@@ -1,5 +1,109 @@
 # @cire/invites
 
+## 0.45.9
+
+### Patch Changes
+
+- Updated dependencies [5adb35c]
+  - @cire/ui@0.14.4
+
+## 0.45.8
+
+### Patch Changes
+
+- Updated dependencies [17bd64c]
+  - @cire/ui@0.14.3
+
+## 0.45.7
+
+### Patch Changes
+
+- Updated dependencies [5735858]
+  - @cire/ui@0.14.2
+
+## 0.45.6
+
+### Patch Changes
+
+- a50f0f8: The event sheet's browser tests hold the slide or the released swipe still while
+  the next tap, drag or key press goes in, so each one lands while the panels are
+  moving, however slow the machine. The sheet itself is unchanged.
+- a50f0f8: Add the `unit-hydrate` test project: it renders an island with the server
+  compile, starts it on that HTML with the client compile and Astro's own Solid
+  client, and checks that a returning household's title turns to the welcome in
+  every frame. It runs in the package's `test` script.
+- a50f0f8: Move jsdom from 30.0.1 to 31.0.1. The crop tests in `@cire/invites` now compare
+  the parsed ratio and percentages instead of the engine's spelling of them, so
+  they read the same in jsdom and in Chrome.
+- a50f0f8: The invite header's browser tests wait for two frames at the top of the page
+  after each test. Chromium sends no `scroll` event when a page that emptied
+  returns to the offset it was last drawn at before two frames have passed, so
+  a scroll test could fail the next one. The scroll cue itself is unchanged.
+
+## 0.45.5
+
+### Patch Changes
+
+- 9a59724: Every cire page takes its text size from the browser's own setting, and its layouts follow: at up to twice the default size, on a screen 320 px wide or more, buttons and fields stay on the screen and names stay readable. On a phone with enlarged text the host portal's top bar keeps the wedding's name, Preview and the account menu, and Search is in the More menu. The invite editor's save bar stands on the phone's tab bar, so its explanation is in view. The marketing page's journey tabs wrap onto a new row.
+- Updated dependencies [9a59724]
+  - @cire/theme@0.3.20
+  - @cire/ui@0.14.1
+
+## 0.45.4
+
+### Patch Changes
+
+- 4e8dda3: The invite says "Your RSVP for … has been saved." from a live region at the root of the page, once no RSVP sheet is open, in all three frames. It says it for every save, one of the same reply included, and for a guest who closes the sheet before the save lands. A save that ends after its sheet has closed shows a toast: that it was saved, or why it was not. A household that has signed out meanwhile is shown and told nothing. The toast for a landed save is silent to a screen reader, so the save is said once, and it uses the same words. The "Saved" label holds for at least 300ms. `politeness` on a toast takes `"off"`, for a message the page says aloud somewhere else; an error toast keeps its alert role.
+- Updated dependencies [4e8dda3]
+  - @shared/toast@0.4.4
+
+## 0.45.3
+
+### Patch Changes
+
+- Updated dependencies [5d624f4]
+  - @cire/ui@0.14.0
+
+## 0.45.2
+
+### Patch Changes
+
+- Updated dependencies [8bdc74e]
+- Updated dependencies [8bdc74e]
+  - @cire/theme@0.3.19
+  - @shared/design-tokens@0.14.1
+  - @cire/ui@0.13.4
+  - @shared/ui@0.31.4
+
+## 0.45.1
+
+### Patch Changes
+
+- 898bfd8: The guest site serves `/apple-touch-icon.png` and
+  `/apple-touch-icon-precomposed.png` as static files cached for a day, and answers
+  a slug holding a `.` with its not-found page without calling cire-api.
+
+## 0.45.0
+
+### Minor Changes
+
+- 9f482fa: What the invitation's gift band and the gift page read, and when.
+
+  - `GET /api/invite/:slug/registry/summary` gives a signed-in household the gift list's headline, message, intro and at most four picture names, with no item rows. The invitation's gift band reads it in place of the whole list.
+  - The gift page sends its list request, and the household's in a browser that has claimed, from the document head, beside the page's script download. The page takes each answer once; every later read goes to the network.
+  - The gift page paints the list together with the household's reservations, address and Reserve controls. When that second read fails, it says so in its own words.
+  - One live region tells a screen reader that the list is opening, locked, closed or out of reach.
+  - A read that is still out when a guest signs out is dropped, on the invitation and on the gift page.
+  - A gift picture that fails to load leaves no frame in the invitation's gift band, and a long headline wraps inside a phone screen.
+  - The household's own reservations are read through the index on the household.
+  - The gift section's intro text (`registry_body`) reaches only guests who have entered their code: it travels as `intro` in the two signed-in gift reads. The public invite payload carries the section's eyebrow and heading.
+
+## 0.44.4
+
+### Patch Changes
+
+- 890fe67: Start the invitation's hero photo at opacity 0, so nothing of it shows before it has loaded.
+
 ## 0.44.3
 
 ### Patch Changes

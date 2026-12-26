@@ -31,13 +31,14 @@ import type { InAppLink } from "../lib/link-click";
 import { isModuleLocked, moduleDef } from "../lib/module-nav";
 import { railCard } from "../lib/rail-card";
 import { railCounts } from "../lib/rail-counts";
+import { rootFontPx } from "../lib/root-font";
 import {
   ensureReplies,
   rsvpsAccessor,
   rsvpsFailedAccessor,
   watchReplies,
 } from "../lib/rsvps-store";
-import { scrollDelta } from "../lib/scroll-to-results";
+import { scrollDelta, sticks } from "../lib/scroll-to-results";
 import {
   ensureSettings,
   refreshSettings,
@@ -68,6 +69,7 @@ import {
   List,
   MailCheck,
   MessageCircleQuestionMark,
+  MessageSquareText,
   PackageCheck,
   Palette,
   PencilLine,
@@ -87,6 +89,7 @@ import { SHELL_PANEL } from "./shell-layout";
 import { ViewBarContext, type ViewBarContextValue, type ViewBarSlot } from "./ViewBar";
 import WeddingExport from "./WeddingExport";
 
+const loadAnswers = () => import("./AnswersView");
 const loadEventsEditor = () => import("./EventsEditor");
 const loadGuestsEditor = () => import("./GuestsEditor");
 const loadInviteBuilder = () => import("./InviteBuilder");
@@ -102,6 +105,7 @@ const loadSeatingFloor = () =>
   Promise.all([loadSeating(), import("./seating/FloorView")]).then(([seating]) => seating);
 const loadRunSheet = () => import("./RunSheetView");
 
+const AnswersView = lazy(loadAnswers);
 const EventsEditor = lazy(loadEventsEditor);
 const GuestsEditor = lazy(loadGuestsEditor);
 const InviteBuilder = lazy(loadInviteBuilder);
@@ -120,10 +124,13 @@ interface PanelLoaders {
   readonly [key: `${Module}:${string}`]: (() => Promise<PanelModule>) | undefined;
 }
 
+const SIDE_COLUMN: ReadonlySet<Module> = new Set(["budget", "checklist"]);
+
 const PANEL_LOADERS: PanelLoaders = {
   "events:edit": loadEventsEditor,
   "guests:edit": loadGuestsEditor,
   "guests:questions": loadQuestions,
+  "guests:answers": loadAnswers,
   "invite:template": loadInviteBuilder,
   "invite:style": loadInviteBuilder,
   "invite:content": loadInviteBuilder,
@@ -171,6 +178,8 @@ interface ModuleShellProps {
    *  when given and the module has it, else the module's default sub. One
    *  call, one route write. */
   onModule: (module: Module, sub?: string) => void;
+  /** Opens the search palette, for the phone's More menu. */
+  onSearch?: () => void;
   /** Report a sub-view switch up so the parent updates the hash. */
   onSub: (sub: string) => void;
   /** The event the RSVPs or Questions page shows, from the hash. Absent: the
@@ -230,6 +239,7 @@ const MODULE_SUB_TABS: ModuleSubTabs = {
     { id: "edit", label: "Edit", icon: PencilLine, edit: true },
     { id: "rsvps", label: "RSVPs", icon: MailCheck },
     { id: "questions", label: "Questions", icon: MessageCircleQuestionMark },
+    { id: "answers", label: "Answers", icon: MessageSquareText },
   ],
   invite: [
     { id: "template", label: "Template", icon: Palette, edit: true },
@@ -248,7 +258,8 @@ const MODULE_SUB_TABS: ModuleSubTabs = {
   ],
 };
 
-const ICON_TABS_BELOW_PX = 36 * 16;
+const ICON_TABS_BELOW_REM = 36;
+const GUESTS_ICON_TABS_BELOW_REM = 50;
 
 const EVENTS_EDITORS: ReadonlySet<string> = new Set(["events:edit", "guests:edit"]);
 
@@ -382,7 +393,7 @@ export default function ModuleShell(props: ModuleShellProps) {
 
   function stackFoot(): number {
     const chrome = sentinel?.offsetHeight ?? 0;
-    return barContent?.isConnected
+    return barContent?.isConnected && sticks(barContent.closest("[data-view-bar]"))
       ? chrome + barContent.getBoundingClientRect().height + 1
       : chrome;
   }
@@ -456,10 +467,11 @@ export default function ModuleShell(props: ModuleShellProps) {
     observer.observe(panelEl);
     return () => observer.disconnect();
   });
-  const iconTabs = () => {
+  const iconTabs = createMemo(() => {
     const width = panelWidth();
-    return width !== null && width < ICON_TABS_BELOW_PX;
-  };
+    const below = module() === "guests" ? GUESTS_ICON_TABS_BELOW_REM : ICON_TABS_BELOW_REM;
+    return width !== null && width < below * rootFontPx();
+  });
 
   const [endMount, setEndMount] = createSignal<HTMLElement | undefined>(undefined, {
     ownedWrite: true,
@@ -541,7 +553,9 @@ export default function ModuleShell(props: ModuleShellProps) {
       const hairline = parseFloat(getComputedStyle(bar).borderBottomWidth) || 0;
       let written: string | undefined;
       const write = () => {
-        const value = `${content.getBoundingClientRect().height + hairline}px`;
+        const value = sticks(bar)
+          ? `${content.getBoundingClientRect().height + hairline}px`
+          : "0px";
         if (value === written) return;
         written = value;
         shellEl?.style.setProperty("--bar-h", value);
@@ -566,7 +580,7 @@ export default function ModuleShell(props: ModuleShellProps) {
         ref={bar}
         aria-label={`${moduleDef(module()).label} controls`}
         data-view-bar
-        class="border-border bg-bg sticky top-(--chrome-h) z-20 mb-6 border-b"
+        class="border-border bg-bg sticky top-(--chrome-h) z-20 mb-6 border-b @max-[20rem]/frame:static"
       >
         <div ref={size.frame}>
           <div
@@ -576,7 +590,7 @@ export default function ModuleShell(props: ModuleShellProps) {
             }}
             class="flow-root"
           >
-            <div class="flex items-center gap-2 py-2">
+            <div class="flex items-center gap-2 py-2 @max-[20rem]/frame:flex-wrap">
               <div class={replacements() > 0 ? "hidden" : "contents"}>
                 <SegmentedTabs
                   items={subTabs().map((subTab) => ({
@@ -589,6 +603,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                   label="Views"
                   semantics="tabs"
                   iconOnly={iconTabs()}
+                  dense={iconTabs() && module() === "guests"}
                   tipAttribute="data-tip"
                   tabId={(sub) => tabId(module(), sub)}
                   panelId={() => panelId(module())}
@@ -598,7 +613,7 @@ export default function ModuleShell(props: ModuleShellProps) {
               </div>
               <div
                 ref={setEndMount}
-                class="flex min-w-0 flex-1 items-center justify-end gap-2 [&>div]:contents"
+                class="flex min-w-0 flex-1 items-center justify-end gap-2 @max-[20rem]/frame:basis-40 @max-[20rem]/frame:flex-wrap @max-[20rem]/frame:justify-start [&>div]:contents"
               />
             </div>
             <div
@@ -613,7 +628,7 @@ export default function ModuleShell(props: ModuleShellProps) {
 
   return (
     <div ref={shellEl} class="@container/shell">
-      <div class={[BESIDE_RAIL, { "shell-half": module() === "budget" }]}>
+      <div class={[BESIDE_RAIL, { "shell-half": SIDE_COLUMN.has(module()) }]}>
         <ModuleSidebar
           active={module()}
           weddingId={props.weddingId}
@@ -625,6 +640,7 @@ export default function ModuleShell(props: ModuleShellProps) {
           welcome={{ name: props.hostName, now: today() }}
           setMonthLink={props.canManage ? settingsLink("wedding") : undefined}
           onSelect={props.onModule}
+          onSearch={props.onSearch}
         />
 
         <div
@@ -830,6 +846,20 @@ export default function ModuleShell(props: ModuleShellProps) {
                         canManage={props.canManage}
                         event={props.pageEvent}
                         onEvent={props.onPageEvent}
+                      />
+                    </Loading>
+                  </Show>
+                  <Show when={active() === "answers"}>
+                    <Loading fallback={<PanelLoading />}>
+                      <AnswersView
+                        weddingId={props.weddingId}
+                        weddingSlug={props.weddingSlug}
+                        tier={props.tier}
+                        canEdit={props.canEdit}
+                        canManage={props.canManage}
+                        event={props.pageEvent}
+                        onEvent={props.onPageEvent}
+                        onQuestions={() => props.onSub("questions")}
                       />
                     </Loading>
                   </Show>

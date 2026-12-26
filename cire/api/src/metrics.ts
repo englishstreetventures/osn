@@ -11,6 +11,7 @@ import {
   createHistogram,
   LATENCY_BUCKETS_SECONDS,
 } from "@shared/observability/metrics";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import type { ChecklistTemplateId } from "./lib/checklist-templates";
@@ -444,7 +445,7 @@ type SessionSweptAttrs = { result: "ok" | "error" };
 
 type VendorClaimsSweptAttrs = { result: "ok" | "error" };
 
-/** What happened to a vendor claim held for operator review. */
+/** What happened to a vendor claim held for operator review, or to an enquiry the daily run delivers. */
 type VendorClaimReviewEvent =
   | "requested"
   | "handed_off"
@@ -1016,7 +1017,7 @@ const vendorClaimsSwept = createCounter<VendorClaimsSweptAttrs>({
 const vendorClaimReview = createCounter<VendorClaimReviewAttrs>({
   name: CIRE_METRICS.vendorClaimReview,
   description:
-    "Vendor claims held for operator review — redeemed (requested), confirmed and handed to the vendor (handed_off), a hand-off that failed, or the daily operator reminder sent (operator_alerted) or failed",
+    "Vendor claims held for operator review: redeemed (requested), the daily operator reminder sent (operator_alerted) or failed. And waiting enquiries: delivered to the vendor by the daily run (handed_off), or not (handoff_error)",
   unit: "{claim}",
 });
 
@@ -1976,7 +1977,7 @@ export const metricFamilyDeactivated = (
 ): void => familyDeactivated.inc({ action, result });
 
 /** Record a FIRST guest open of an invite (the best-effort claim-path write).
- *  `ok` = the timestamp was recorded; `error` = the best-effort write failed
+ *  `ok` = this claim's write recorded the timestamp; `error` = the best-effort write failed
  *  (the claim itself still succeeded). Host-preview opens are never recorded. */
 export const metricInviteOpened = (result: InviteOpenedResult): void =>
   inviteOpened.inc({ result });
@@ -2138,10 +2139,18 @@ const measureSecondsHelper =
   (onDuration: (seconds: number, outcome: "ok" | "error") => void) =>
   <A, E, Ctx>(effect: Effect.Effect<A, E, Ctx>): Effect.Effect<A, E, Ctx> =>
     Effect.suspend(() => {
-      const start = Date.now();
+      const start = Temporal.Now.instant().epochMilliseconds;
       return effect.pipe(
-        Effect.tap(() => Effect.sync(() => onDuration((Date.now() - start) / 1_000, "ok"))),
-        Effect.tapError(() => Effect.sync(() => onDuration((Date.now() - start) / 1_000, "error"))),
+        Effect.tap(() =>
+          Effect.sync(() =>
+            onDuration((Temporal.Now.instant().epochMilliseconds - start) / 1_000, "ok"),
+          ),
+        ),
+        Effect.tapError(() =>
+          Effect.sync(() =>
+            onDuration((Temporal.Now.instant().epochMilliseconds - start) / 1_000, "error"),
+          ),
+        ),
       );
     });
 

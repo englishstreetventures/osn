@@ -27,6 +27,7 @@ const item = (over: Partial<EnquiryListItem> = {}): EnquiryListItem => ({
   emailCarriesAddress: false,
   emailed: false,
   emailFailed: false,
+  emailedUnclaimed: false,
   status: "open",
   createdBy: "p_1",
   quotedMinor: null,

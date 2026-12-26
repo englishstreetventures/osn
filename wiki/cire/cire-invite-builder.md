@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 # Cire invite builder
 
@@ -61,7 +61,7 @@ than the invite's closing image.
 | Cap | at 1536px and above, the pack's events-column token — `classic` `column-xl` (640px), `gala` `column-2xl` (960px) — centred in both, with a `max-width` transition across the boundary |
 | Height | the crop's pixel aspect (**16∶9** fallback), or the source's natural ratio when uncropped; bounded at `85dvh` |
 | Crop | exact region (`cropBackgroundStyle`) |
-| Variants | `card` 800w / `hero` 1600w, `sizes="(min-width: 1536px) <cap>, 100vw"` |
+| Variants | `card` 800w / `hero` 1600w, `sizes="(min-width: 96rem) <cap>, 100vw"` |
 
 **The crop decides the shape, and that is the point.** The band takes the crop's
 own aspect, so a 3∶1 panorama publishes as a 3∶1 panorama and a 4∶3 scene as a
@@ -100,7 +100,7 @@ the guest scrolls in. The property is the same one the band's own box reads as
 its `max-width`, which is what keeps the reserve right on both sides of the
 1536px cap. See [[closing-band-width-bound-over-height-clip]].
 
-The `sizes` attribute writes the cap as `1536px`, not in rem: a media query's `rem` ignores the page's 17px root and counts 16px, so `1536px` matches Tailwind's `2xl` (96rem). A failed image load is handled in `InviteClosing.tsx`, not in `footerState`: the organiser builder mirrors `footerState` for its badge and cannot see a load fail.
+The `sizes` attribute writes the cap in rem, as every `sizes` on the guest site does: a media query's `rem` ignores the page's own root size and counts the browser's text size, so `96rem` always switches where Tailwind's `2xl` does. A failed image load is handled in `InviteClosing.tsx`, not in `footerState`: the organiser builder mirrors `footerState` for its badge and cannot see a load fail.
 
 That contract is only honest if the builder shows it, so `SectionSample` — the
 markup behind BOTH the inline per-section preview and the composed `PreviewPane`
@@ -150,7 +150,7 @@ away. The gate is now real:
   `slotRequiresSession` in `cire/api/src/schemas/invite.ts`.
 - The **organiser portal** cannot use that route: it holds a `cire_org_session`,
   not a household session. So every organiser-facing customisation (the
-  `GET /invite` read, the write answers, the upload answer) links the closing
+  `GET /invite` read and the write answers) links the closing
   image at `GET /api/organiser/weddings/:weddingId/invite/image/footer` instead
   (`organiserImagePath` in `cire/api/src/services/invite.ts`). That route sits
   behind `osnAuth()` and `weddingMember()`, the gate of the organiser read that
@@ -785,11 +785,10 @@ organiser preview — resolves each key to a fixed CSS value and emits
 `--invite-heading-scale/-weight/-style` + `--invite-body-weight/-style` only
 when set, so nothing new crosses the CSS-injection gate (the payload never
 reaches a style; only the closed map's values do). Consumption: the packs'
-hero-title + section-heading elements carry
-`[font-weight:var(--invite-heading-weight,300)]`
-`[font-style:var(--invite-heading-style,normal)]` and wrap their size clamps in
-`calc(clamp(…)*var(--invite-heading-scale,1))` (fallbacks = the former literals,
-so an unset option renders pixel-identical); the body pair is applied by
+hero-title + section-heading elements take their size, weight and slant from one
+class, `invite-heading-[clamp(…)]` (`global.css`): the clamp, or 15% of the
+screen's width where that is less, times `var(--invite-heading-scale,1)`, with
+the packs' own weight and style as the fallbacks; the body pair is applied by
 `global.css`'s `body` rule and cascades by inheritance, with headings pinning
 their own weight/style so an italic body never drags the headings along. Modal
 titles and event-card names deliberately keep the pack look. The weight
@@ -900,7 +899,8 @@ CSV-import `R2Bucket` is text-only and is **not** widened in place). Routes:
     `null` when there is none, when the id is not in the `@cire/envelope`
     catalog, or when the wedding may not use premium templates (every envelope
     is premium; [[cire-entitlements]]). That check is inside the read's one
-    statement.
+    statement. Of the gift section's copy it holds the eyebrow and heading; the
+    intro travels only in the signed-in gift reads ([[cire-registry#Guest surface (`@cire/invites`)]]).
   - `POST /api/invite/resolve` with `{ "slug": "…" }` → the same payload, for the
     guest site's fixed-path pages, so the outbound URL names no wedding. Its own
     instance (`createInviteResolveRoutes`), mounted before the CSRF origin guard
@@ -933,8 +933,8 @@ CSV-import `R2Bucket` is text-only and is **not** widened in place). Routes:
   - `PUT /invite/visibility` → set the section switches the body names
     (`{ hero?, story?, faq?, footer? }`, booleans). **Partial**, unlike `/text` and
     `/theme`: a key left out keeps its stored switch, and a body naming no known
-    section is a 400. Bumps `updatedAt` only, never the image version. Switching
-    off never touches the section's content.
+    section is a 400. Bumps `updatedAt` only, never `images_updated_at`.
+    Switching off never touches the section's content.
   - `PUT /invite/theme` → upsert the theme (fonts + the five-seed colour scheme
     + a per-section `tone`) **plus the
     two hero display options** (`heroImageStyle ∈ {blurred,regular}`,
@@ -946,7 +946,7 @@ CSV-import `R2Bucket` is text-only and is **not** widened in place). Routes:
     always saves and reads no entitlement. An id outside `@cire/envelope` is a
     422 `Unknown envelope`; an envelope on a wedding without Crimson or the
     `premium_templates` row is a 403 `premium_envelope`. Writes `envelope_id`
-    and `updatedAt` only, never the image version.
+    and `updatedAt` only, never `images_updated_at`.
   - `POST /invite/faqs` → add an entry at the end (`{ question, answer }`,
     both required). The 31st is a 409 `faq_limit_reached`, decided inside the
     INSERT. Returns `{ faq }`.
@@ -965,13 +965,22 @@ CSV-import `R2Bucket` is text-only and is **not** widened in place). Routes:
     browser refuses a PATCH preflight.
   - `POST /invite/image/:slot` → upload an image.
   - `DELETE /invite/image/:slot` → reset slot to default.
-  - The text, theme, design, envelope, visibility, crop and image-delete writes
-    answer with the whole customisation, built from the row the write's
-    `RETURNING` clause hands back — they never read the row again. They leave
-    out `envelopeEntitled`, which no invite write changes; it rides the
-    `GET /invite` alone. The image URLs in it
-    and in the upload answers take the wedding id and slug from
-    `weddingEditor()`, which read them with the caller's role.
+  - The text, theme, design, envelope, visibility, crop, image-upload and
+    image-delete writes answer with the whole customisation, built from the row
+    the write's `RETURNING` clause hands back — they never read the row again.
+    They leave out `envelopeEntitled`, which no invite write changes; it rides
+    the `GET /invite` alone. The image URLs in it take the wedding id and slug
+    from `weddingEditor()`, which read them with the caller's role.
+  - The builder commits an upload's answer, and reloads the invite when the
+    answer is not a customisation: the API and the portal deploy in no set
+    order, and the API can be rolled back alone. When two writes that answer
+    the whole customisation are out at once (the FAQ writes do not count), it
+    reads the invite again after the last one answers, and shows the row that
+    read brings unless a newer write has started. Until such a read lands,
+    the next write to finish reads again too. The page stays usable while a
+    read is out: it is a plain request, not a refresh of the builder's async
+    signal, because Solid holds every write that renders beside a pending
+    signal.
   - Ownership mismatch returns **403, never 401** (a 401 makes `@osn/client`
     `authFetch` discard a valid session). See `[[cire-auth]]`.
 - **Organiser image read** — `GET /api/organiser/weddings/:weddingId/invite/image/:slot`
@@ -1046,7 +1055,7 @@ there is no build-time `PUBLIC_WEDDING_SLUG`:
 - **`/cire/invite?slug=<slug>`** (`cire/invites/src/pages/cire/invite.astro`) —
   the invitation route for newly generated links. It resolves the invite through
   `POST /api/invite/resolve`, keeping the slug in the request body. The query
-  string is redacted from production native traces. The `code` and `design`
+  string is redacted from production native traces. The `code` and `frame`
   query parameters work as on `/<slug>`, and it answers as `/<slug>` does: no
   slug or an unknown one is a 404, and an API error still renders the shell.
 - **`/cire/registry?slug=<slug>`** (`cire/invites/src/pages/cire/registry.astro`)
@@ -1056,13 +1065,17 @@ there is no build-time `PUBLIC_WEDDING_SLUG`:
 - **`/<slug>`** (`cire/invites/src/pages/[slug].astro`) — an existing per-wedding invite link. The
   route reads `slug` from the path, fetches `GET ${PUBLIC_API_URL}/api/invite/<slug>`
   **server-side per request** (`cache: "no-store"`), and renders the resolved
-  design pack's `src/frames/<pack>/Document.astro`, which mounts that pack's own
-  `InviteHeader` + `InvitePage` islands (`resolveDesignId` picks the pack; unknown
+  frame pack's `src/frames/<pack>/Document.astro`, which mounts that pack's own
+  `InviteHeader` + `InvitePage` islands (`resolveFrameId` picks the pack; unknown
   or missing ⇒ classic). An
   unknown slug (API 404) returns a real **404** with a tasteful `NotFoundDocument`;
   a transient API error renders the invite shell with built-in defaults (no false
-  404). The `?code=<host code>` auto-claim deep-link rides on either route
-  (LoginSection reads it client-side, unchanged).
+  404). A slug holding a `.` is the same 404 with no call to cire-api, on this
+  route and the query routes: no wedding slug holds one, and the file paths that
+  browsers and bots probe for (`/sitemap.xml`, `/wp-login.php`) do. Every other
+  slug is asked. The check stops at `.` because `weddings.slug` has no constraint
+  on its characters. The `?code=<host code>` auto-claim deep-link rides on either
+  route (LoginSection reads it client-side, unchanged).
 - **`/`** (`cire/invites/src/pages/index.astro`) — the bare domain. **302-redirects
   off-origin to the marketing site** (`PUBLIC_MARKETING_URL`, defaulting to the
   apex `https://cireweddings.com`), through `marketingRedirect` in
@@ -1113,19 +1126,25 @@ and without a hero photo, the gala pack and the gift page as four crawlers, and
 writes what each saw to `e2e-artifacts/cire-invite-edges/link-preview.json`.
 
 `public/robots.txt` lets every crawler fetch every path, so crawlers reach the
-header. It and `public/favicon.ico` are static files, so the asset layer answers
-`/robots.txt` and `/favicon.ico` and neither path reaches the `[slug]` route.
+header. It, `public/favicon.ico`, `public/apple-touch-icon.png` and
+`public/apple-touch-icon-precomposed.png` are static files, so the asset layer
+answers their paths and none reaches the `[slug]` route. Safari asks for the two
+touch icons on its own, as when a guest adds the page to the home screen.
+`public/_headers` caches the three icon files for one day, since a redrawn icon
+keeps its name, and `tests/lib/security-headers.test.ts` fails if a rule goes.
 `tests/public/static-assets.node.test.ts` fails if `robots.txt` gains a rule, if
-either of those two files goes, if `link-preview.png` stops being a PNG of the
+one of those files goes, if the two touch icons differ or are not an opaque,
+square-cornered 180px PNG, if `link-preview.png` stops being a PNG of the
 size its tags state or grows past 300 KB, or if `wrangler.jsonc` makes the Worker run ahead of static
 assets. `bun run --cwd cire/invites favicon` draws `@cire/ui`'s
 `brand/monogram.svg` in gold on the page's ground and writes it to
 `public/favicon.svg` here and in `cire/landing`, `cire/host` and `cire/vendor`,
-then to `public/favicon.ico` here at 16, 32 and 48px. Run it after any change to
-that drawing and commit all five files; the build does not run it.
+then to `public/favicon.ico` here at 16, 32 and 48px, and to both touch icons at
+180px with square corners, since iOS rounds them itself. Run it after any change
+to that drawing and commit all seven files; the build does not run it.
 `static-assets.node.test.ts` fails when the SVG here is stale, a
 `favicon.node.test.ts` in each of the other three when theirs is, and
-`tests/public/favicon.browser.test.ts` when the `.ico` is.
+`tests/public/favicon.browser.test.ts` when the `.ico` or the touch icon is.
 
 **History (changed 2026-08-02).** `/` used to resolve a "primary wedding" via a
 public `GET /api/primary-wedding` and redirect to `/<slug>` — returning the sole
@@ -1206,7 +1225,7 @@ design pack's islands call:
     contrast-check the title colour vs the image and auto-enable the panel — see
     [[decisions/deferred-decisions]].)
   - **Visible-or-gone load lifecycle (the "invisible hero" SSR fix)**: the backdrop
-    fades in on `load`. The hero section's `--hero-photo` is the one switch: 0.01 in
+    fades in on `load`. The hero section's `--hero-photo` is the one switch: 0 in
     the served HTML, 1 once the photo has loaded, and the opacity of the `<img>`
     (`heroImgFadeClass`) and of the crop layers. On a failed load (`onError` — e.g. a 404'd image) it
     **unmounts** so the base gradient shows through (replacing an `onLoad`-only gate
@@ -1224,7 +1243,7 @@ design pack's islands call:
        → marks it `loaded` immediately. `onLoad`/`onError` still cover the
        not-yet-loaded path.
     2. **Re-arm only on a real URL change.** The re-arm effect resets to
-       `pending` (opacity 0.01) **only when the resolved backdrop `src` actually
+       `pending` (opacity 0) **only when the resolved backdrop `src` actually
        changes** (a re-upload, or a new `heroDisplay.blur` — the served version is
        derived from the key *and* the blur, so changing either moves the url). New
        invite data can carry the **same** url (props Astro reconciles, a
@@ -1390,7 +1409,8 @@ endpoints; `@shared/toast` for feedback, `isAuthExpired` / `redirectToLogin` for
 | `invite/DesignPicker.tsx` | Design radiogroup, roving tabindex, `aria-disabled` locked cards, thumbnails |
 | `invite/EnvelopePicker.tsx` | Envelope radiogroup ("None", then the `@cire/envelope` catalog) under the design cards: the same card layout and roving tabindex, the premium lock, a stored choice shown switched off, and the notes on why guests would not see it |
 | `invite/frame-layout.ts` | Per-pack structural signature the previews render (hero anchoring, copy alignment, code-entry panel, events rule) — drift-guarded against the catalog |
-| `invite/ImageField.tsx` | Upload/crop/remove per slot, inline per-slot errors, remove confirm lives in the builder |
+| `invite/ImageField.tsx` | Upload/crop/remove per slot, inline per-slot errors, the wait while a slot's upload runs (picker, crop and remove disabled, focus returned to the picker), remove confirm lives in the builder |
+| `invite/write-tracker.ts` | Counts the writes in flight that answer the whole customisation (not the FAQ's), and reads the invite again after any that overlapped or whose answer was not a customisation |
 | `invite/FaqEditor.tsx` | The FAQ list: add/edit/delete (each an immediate API call), drag and keyboard reorder through `@shared/sortable`, the coalesced order save, the pending flag for the unsaved guard |
 | `invite/InviteMessageCopy.tsx` | The invite message's copy action, in Codes: its own `GET /households` read, the household picker, the composed-message preview, the copy and the mark-sent |
 | `lib/mark-shared.ts` | `markHouseholdShared` — the mark-sent POST both copy actions share, with the code that was copied, and the patch to the cached guest rows |
@@ -1578,7 +1598,7 @@ legitimate reason is a guard that gets deleted), and
 catalog doesn't carry — via `Object.hasOwn`, because a bare lookup resolves
 PROTOTYPE keys, so `constructor`/`__proto__`/`toString` each returned something
 truthy, the `??` never fired, and every field read `undefined`: a fourth,
-unintended shape — the same fallback the guest registry's `resolveDesignId`
+unintended shape — the same fallback the guest registry's `resolveFrameId`
 makes, so the two can't disagree about what an unknown id renders as. The pane
 names the pack it is showing ("Gala design"), because the packs differ in
 layout rather than colour: unlabelled, a re-shaped preview reads as a rendering
@@ -1673,15 +1693,10 @@ samples use inline style, because they resolve their values from `@cire/theme`
 
 ### The fallbacks are single-sourced too
 
-`typographyVars` has always been the one place a **set** option resolves to a
-value. The **un-set** state — the pack's own base look, written as each `var()`
-fallback — used to be a literal retyped at every call site, ~30 references
-across the two packs, the guest `global.css` and the previews, with nothing
-checking they agreed. A pack changing its base heading weight would have left
-every organiser preview misrepresenting "Default": the bug above, one level
-down.
-
-`@cire/theme` now names them once — `TYPOGRAPHY_FALLBACKS`, with
+`typographyVars` is the one place a **set** option resolves to a value. The
+**un-set** state is the pack's own base look, written as each `var()` fallback,
+and a consumer whose fallback differs shows "Default" wrongly. `@cire/theme`
+names the fallbacks once, as `TYPOGRAPHY_FALLBACKS`, with
 `typographyVar("headingWeight")` → `var(--invite-heading-weight, 300)` and
 `headingSizeCss(base)` → `calc(<base> * var(--invite-heading-scale, 1))`, so a
 pack keeps its own responsive curve and only the multiplier is shared.
@@ -1690,14 +1705,18 @@ pack keeps its own responsive curve and only the multiplier is shared.
 
 **Who can consume them, and who cannot.** The organiser's preview samples build
 their declarations at runtime, so they call the helpers and hold no literal.
-The guest packs CANNOT: their declarations are Tailwind arbitrary-property
-classes, and Tailwind generates CSS by scanning source **text** — an
-interpolated class name produces no rule at all. The same applies to the
-previews' class-based body pair. Those references stay literal by necessity and
-are held to the canonical values by `cire/theme/tests/typography-fallbacks.test.ts`,
-which scans both packages and fails on a fallback that disagrees, a reference
-that omits its fallback (a bare `var()` renders at the CSS initial weight, not
-the pack's 300), or a variable no consumer references any more.
+The guest site CANNOT: Tailwind generates CSS by scanning source **text**, so an
+interpolated name produces no rule at all. Its stylesheet,
+[global.css](../../cire/invites/src/styles/global.css), holds the literals: the
+heading size, weight and slant once each, in the `invite-heading-*` utility, and
+the body pair in the page's own rule. A frame gives a heading its size as
+`invite-heading-[clamp(2rem,5vw,3rem)]`, which also caps it at 15% of the
+screen's width. The organiser's class-based body previews hold their literals in
+the class. `cire/theme/tests/typography-fallbacks.test.ts` holds every literal to
+the canonical value. It fails on a fallback that disagrees, a reference that
+omits its fallback (a bare `var()` renders at the CSS initial weight, not the
+pack's 300), a variable no consumer references, or a frame whose headings do not
+use the utility.
 
 > **Testing note.** Resolving a value through a helper makes Solid treat that
 > style object as computed, and it then applies those declarations via
@@ -1719,17 +1738,16 @@ close/reload, and `lib/unsaved-guard` lets `OrganiserApp.setRoute`
 Back/Forward deliberately bypasses it). Each dirty half is **skipped when
 unchanged**: a copy-only edit PUTs only `/invite/text`, a colour-only edit
 only `/invite/theme`, and a no-op save is unreachable from the UI.
-This keeps writes proportional to actual changes and pairs with the
-server-side split below: since migration `0029` the guest image-cache
-version is a dedicated `images_updated_at` column — bumped only by image
-upload/remove/crop and a `heroBlur` change (the one theme field that alters
-the served bytes), backfilled from `updated_at`, coalesced to it when NULL —
-so copy/colour saves never bust the per-variant transform cache or force
-guests to re-download the hero (transforms are the metered resource,
-see the root `[[free-tier-limits]]`). Dirty parts run sequentially (text,
-then theme, then the section switches), mutating the loaded data after each
-success — the API's three-endpoint split is an implementation detail the
-organiser never sees.
+This keeps writes proportional to actual changes. On the server, a guest image
+URL's `?v=` and its transform cache key carry a digest of the slot's R2 key,
+and the hero's also folds in `heroBlur` (the one theme field that alters the
+served bytes), so a copy, colour or crop save changes neither and guests
+download no image again (transforms are the metered resource, see the root
+`[[free-tier-limits]]`). Image upload, image removal and a `heroBlur` change
+also write the `images_updated_at` column, whose value no read uses. Dirty
+parts run sequentially (text, then theme, then the section switches), mutating
+the loaded data after each success — the API's three-endpoint split is an
+implementation detail the organiser never sees.
 (Before the restructure the builder had separate "Save copy" / "Save theme"
 buttons with the hero sliders saved by the distant theme button — the source
 of a "saved but didn't stick" class of confusion.) A text-half failure stops
@@ -1867,20 +1885,83 @@ displayed image itself (`fitAspectBox` in `lib/image-crop.ts`, honouring the
 active aspect preset), vetoes out-of-image drags/resizes through the
 selection's cancellable `change` event, refits within the image on preset
 switches, and re-seeds a saved crop to its exact stored rectangle (NaN
-per-change ratio, so the preset lock never "cover"-adjusts it). Save converts
-the selection-over-image bounding boxes into resolution-independent 0..1
-source fractions plus the image's natural dimensions.
+per-change ratio, so the preset lock never "cover"-adjusts it). Save stores the
+box as resolution-independent 0..1 fractions of the image, plus the image's
+natural dimensions. The selection is `precise`: a box rounded to whole pixels
+would drift from the saved rectangle on a small stage.
+
+**The modal places the image itself** (`fitImage`): whole and centred in the
+stage, worked out from the stage's laid-out size. cropperjs centres it too, by a
+distance it measures on screen, which comes up short while the dialog is still
+scaling open. The stage is never shorter than `min-h-25`, 100px at the default
+text size, because cropperjs's canvas is at least 100px tall; in a shorter window
+the dialog scrolls. When the stage changes size, as when a phone turns, a
+`ResizeObserver` fits the image again and puts the box back over the same part of
+it, so what Save stores does not change. That fit drops any zoom. A change during
+a drag waits until the drag ends.
+
+**Save stores only the part of the box that is on the image** (`boxOnImage`). A
+zoom moves the image under a box that stays put, so the box can end up past an
+edge, or off the image. Save then stores the overlap, and with no overlap it
+stores nothing and asks the host to move the box onto the image. A box wholly off
+the image gets a fresh one in the chosen shape when the stage changes width; a
+change of height alone, which the notice itself causes, leaves it where it is.
+
+**The crop box takes the focus** and answers the keyboard itself (`answerKeys`,
+with the sums in `lib/image-crop.ts`):
+
+| Key | What it does |
+|---|---|
+| Arrow | moves the box 5px |
+| Shift and an arrow | moves the box's right side (left and right) or bottom side (up and down) 5px, keeping a chosen shape |
+| `+` or `=`, `-` or `_` | zooms the image a tenth in or out under the box, from the whole image to five times that |
+
+A key stops the box exactly on the image's edge, shrinks no side under 24px
+(`MIN_BOX_SIDE`), and pans a zoomed image so the box stays on the stage. A resize
+also stops at the stage's width and height. With Control, Alt or Command held the
+key is the browser's. cropperjs's own `keyboard` mode stays off: it listens on the
+whole document wherever the focus is, has no key to resize, and Delete clears the
+box.
+
+A left click, a tap or a drag anywhere on the stage gives the box the focus too,
+so the arrows work next. cropperjs cancels the `pointerdown` that would do it,
+so the modal calls `focus()`. The ring and, on a touch screen, the line that
+names the keys wait for a key: the ring hangs on the box's `data-keys`
+attribute, since after a scripted focus `:focus-visible` matches at once
+whenever the element focused before it was ringed.
+
+The box is a `role="application"` named "Crop box", so a screen reader passes
+the arrows through, and it is described by the line that names the keys. A
+status line says where the box stands, in whole percents of the image, 400ms
+after the keys come up or the box takes focus, unless a left click, a tap or a
+drag gave it, and nothing while a key is held. It empties, and says nothing,
+when a pointer, the wheel or a new stage size changes the crop, or the focus
+leaves. The line that names the keys shows wherever the device has a fine
+pointer (`any-pointer: fine`), and on a touch screen from the moment a keyboard
+reaches the box, where it takes its room from the stage and leaves a zoomed
+image zoomed. The key that brings the line acts on the stage as the line leaves
+it. The box's focus ring is in `cire/host/DESIGN.md` §4, Focus.
+
+**A crop changes no stored image.** The guest page applies it in CSS, and the
+image routes resize a picture (`IMAGE_VARIANTS`) and never crop it. The editor's
+text says so, and says per slot what the invite does with the frame:
+
+| Slot | What the invite does |
+|---|---|
+| `hero`, `hero-mobile` | covers the screen and keeps the frame's middle in view (`heroCropBackgroundStyle`), so more can show around the frame, or less of it. A shared link's preview image is the whole photo (`linkPreviewTags`) |
+| `story`, `event` | shows the frame at its own shape. The event card (`max-h-80`) and the classic story (`max-h-105`) cap the height, which trims the frame's top or bottom |
+| `footer`, the closing image | shows the frame, all of it |
 
 The veto runs on every pointer move of a drag, so it checks the box against
-image bounds the modal already holds and never measures the layout. They are
-worked out from the picture's natural size and the `<cropper-image>` transform
-matrix (cropperjs lays the image out at the canvas origin and moves it only by
-that matrix), and recomputed on each `transform` event — every pan and zoom —
-and on window `resize`. The selection opens, or a saved crop reopens, from a
-`load` listener that runs after cropperjs's own, once the image is sized and
-centred: `$ready` resolves before that for a picture the page has already
-loaded. The image is not `rotatable` — a saved crop carries no rotation — so a
-pinch zooms without tilting.
+image bounds the modal already holds and never measures the layout. It refuses a
+move that takes the box past an edge, or further past one it is already over, so a
+box that a zoom left outside can be dragged back. The bounds are worked out from
+the picture's natural size and the `<cropper-image>` transform matrix (cropperjs
+lays the image out at the canvas origin and moves it only by that matrix), and
+recomputed on each `transform` event: every pan, zoom and fit.
+The selection opens, or a saved crop reopens, from a `load` listener that runs
+after cropperjs's own and fits the image first. The image is not `rotatable` — a
+saved crop carries no rotation — so a pinch zooms without tilting.
 [`ImageCropModal.browser.test.tsx`](../../cire/host/tests/components/ImageCropModal.browser.test.tsx)
 drives all of it with real input ([[browser-tests#Current coverage]]).
 

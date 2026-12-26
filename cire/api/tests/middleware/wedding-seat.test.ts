@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { weddingHosts } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { Elysia } from "elysia";
 
 import type { Db } from "../../src/db";
@@ -14,7 +15,7 @@ const OWNER = "usr_alice";
 
 function buildDb(): Db {
   const db = createDb(":memory:");
-  const now = new Date();
+  const now = Temporal.Now.instant();
   insertWedding(db, {
     id: WEDDING_ID,
     slug: "alice-wedding",

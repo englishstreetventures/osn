@@ -1,9 +1,12 @@
 import { weddingHosts, weddings } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
+import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { commitBatch, DbService, dbQuery } from "../db";
-import { epochSeconds, RESTORE_WINDOW_S, restoreUntil } from "../db/live-wedding";
+import { RESTORE_WINDOW_S, restoreUntil } from "../db/live-wedding";
 import { slugifyDisplayName } from "../lib/slug";
 import { metricWeddingCreated } from "../metrics";
 import { policyFor } from "../middleware/wedding-role";
@@ -47,8 +50,8 @@ type DeletedWeddingSummary = {
   id: string;
   slug: string;
   displayName: string;
-  deletedAt: Date;
-  restoreUntil: Date;
+  deletedAt: Temporal.Instant;
+  restoreUntil: Temporal.Instant;
 };
 
 /** The organiser's weddings: live ones to open, deleted ones to restore. */
@@ -88,11 +91,11 @@ export const weddingsService = {
    */
   listForMember(
     osnProfileId: string,
-    now: Date = new Date(),
+    now: Temporal.Instant = Temporal.Now.instant(),
   ): Effect.Effect<MemberWeddings, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const windowStartS = epochSeconds(now) - RESTORE_WINDOW_S;
+      const windowStartS = toEpochSeconds(now) - RESTORE_WINDOW_S;
       const bound = creationBoundColumns(now);
       const rows = yield* dbQuery(() =>
         db
@@ -143,7 +146,7 @@ export const weddingsService = {
             summary.guestDataBound = {
               state: w.boundState,
               reason: w.boundNoEvents ? "no-events" : "unreadable-date",
-              from: creationBoundAt(w.boundCreatedAt).toISOString(),
+              from: epochMillisecondsToIso(creationBoundAt(w.boundCreatedAt).epochMilliseconds),
               events: [],
               eventCount: 0,
             };
@@ -184,6 +187,10 @@ export const weddingsService = {
    * one who added it.
    *
    * It starts in setup at the partner page, as its names are what created it.
+   *
+   * Every attempt writes the same wedding id under a new slug, so an attempt
+   * that landed though its answer was lost is found by that id and answered,
+   * and never made twice.
    */
   createForOwner(
     osnProfileId: string,
@@ -194,11 +201,21 @@ export const weddingsService = {
       const db = yield* DbService;
       const trimmed = displayName.trim();
       const base = slugifyDisplayName(trimmed);
-      const now = new Date();
+      const now = Temporal.Now.instant();
+      const id = mintWeddingId();
+      const summaryAt = (slug: string): WeddingSummary => ({
+        id,
+        slug,
+        displayName: trimmed,
+        role: "owner",
+        tier: "ivory",
+        entitlements: [],
+        guestCap: capForTier("ivory"),
+        setup: { step: FIRST_SETUP_STEP },
+      });
 
       const MAX_ATTEMPTS = 5;
       for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-        const id = mintWeddingId();
         const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 6);
         const slug = `${base}-${suffix}`;
 
@@ -223,23 +240,16 @@ export const weddingsService = {
             }),
           ]),
         ).pipe(
-          Effect.map(() => ({
-            ok: true as const,
-            summary: {
-              id,
-              slug,
-              displayName: trimmed,
-              role: "owner" as const,
-              tier: "ivory" as const,
-              entitlements: [] as string[],
-              guestCap: capForTier("ivory"),
-              setup: { step: FIRST_SETUP_STEP },
-            },
-          })),
+          Effect.map(() => ({ ok: true as const })),
           Effect.catch((cause) => Effect.succeed({ ok: false as const, cause })),
         );
 
-        if (result.ok) return result.summary;
+        if (result.ok) return summaryAt(slug);
+
+        const landed = yield* Effect.tryPromise(async () =>
+          db.select({ slug: weddings.slug }).from(weddings).where(eq(weddings.id, id)).all(),
+        ).pipe(Effect.orElseSucceed(() => []));
+        if (landed[0]) return summaryAt(landed[0].slug);
         if (attempt === MAX_ATTEMPTS - 1) {
           yield* Effect.logError("wedding create failed", { reason: "insert" });
           return yield* new WeddingCreateError({ reason: "insert", cause: result.cause });

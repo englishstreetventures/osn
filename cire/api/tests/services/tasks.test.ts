@@ -8,7 +8,6 @@ import { Cause, Effect, Exit, Option } from "effect";
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { tasksService, TaskNotInWedding } from "../../src/services/tasks";
-import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
@@ -20,8 +19,8 @@ function db0() {
     id: OTHER,
     slug: "other",
     displayName: "Other",
-    createdAt: new Date(),
-    updatedAt: new Date(),
+    createdAt: Temporal.Now.instant(),
+    updatedAt: Temporal.Now.instant(),
     owners: ["usr_bob"],
   });
   return db;
@@ -76,11 +75,8 @@ describe("tasksService", () => {
     );
     if (!Exit.isSuccess(created)) throw new Error("create failed");
     const id = created.value.id;
-    const FIRST_DONE = new Date(1_000_000);
-    db.update(tasks)
-      .set({ status: "done", completedAt: instantOf(FIRST_DONE) })
-      .where(eq(tasks.id, id))
-      .run();
+    const FIRST_DONE = Temporal.Instant.fromEpochMilliseconds(1_000_000);
+    db.update(tasks).set({ status: "done", completedAt: FIRST_DONE }).where(eq(tasks.id, id)).run();
 
     const again = await run(
       db,
@@ -91,7 +87,7 @@ describe("tasksService", () => {
       }),
     );
     if (!Exit.isSuccess(again)) throw new Error("done again failed");
-    expect(again.value.completedAt).toBe(FIRST_DONE.getTime());
+    expect(again.value.completedAt).toBe(FIRST_DONE.epochMilliseconds);
   });
 
   it("stamps now when a task is marked done from a state with no completion time to keep", async () => {
@@ -123,7 +119,9 @@ describe("tasksService", () => {
         }),
       );
       if (!Exit.isSuccess(done)) throw new Error("done failed");
-      expect(Math.abs(done.value.completedAt! - Date.now())).toBeLessThan(5_000);
+      expect(
+        Math.abs(done.value.completedAt! - Temporal.Now.instant().epochMilliseconds),
+      ).toBeLessThan(5_000);
     }
   });
 
@@ -153,7 +151,9 @@ describe("tasksService", () => {
     if (!Exit.isSuccess(done)) throw new Error("done failed");
     expect(done.value.status).toBe("done");
     expect(typeof done.value.completedAt).toBe("number");
-    expect(Math.abs(done.value.completedAt! - Date.now())).toBeLessThan(5_000);
+    expect(
+      Math.abs(done.value.completedAt! - Temporal.Now.instant().epochMilliseconds),
+    ).toBeLessThan(5_000);
 
     const reopened = await run(
       db,
@@ -220,53 +220,6 @@ describe("tasksService", () => {
     const own = await run(db, tasksService.remove(BOOTSTRAP_WEDDING_ID, created.value.id));
     expect(Exit.isSuccess(own)).toBe(true);
     expect(db.select().from(tasks).where(eq(tasks.id, created.value.id)).all().length).toBe(0);
-  });
-
-  it("reorders ids within a bucket by array index", async () => {
-    const db = db0();
-    const ids: string[] = [];
-    for (const title of ["A", "B", "C"]) {
-      const r = await run(
-        db,
-        tasksService.create({
-          weddingId: BOOTSTRAP_WEDDING_ID,
-          title,
-          timeframeBucket: "3m",
-          notes: null,
-          dueAt: null,
-        }),
-      );
-      if (!Exit.isSuccess(r)) throw new Error("create failed");
-      ids.push(r.value.id);
-    }
-    await run(db, tasksService.reorder(BOOTSTRAP_WEDDING_ID, "3m", [ids[2]!, ids[0]!, ids[1]!]));
-    const list = await run(db, tasksService.list(BOOTSTRAP_WEDDING_ID));
-    if (!Exit.isSuccess(list)) throw new Error("list failed");
-    expect(list.value.map((t) => t.title)).toEqual(["C", "A", "B"]);
-  });
-
-  it("reorder is wedding-scoped: foreign ids under another wedding are a no-op (tenancy)", async () => {
-    const db = db0();
-    const ids: string[] = [];
-    for (const title of ["A", "B"]) {
-      const r = await run(
-        db,
-        tasksService.create({
-          weddingId: BOOTSTRAP_WEDDING_ID,
-          title,
-          timeframeBucket: "6m",
-          notes: null,
-          dueAt: null,
-        }),
-      );
-      if (!Exit.isSuccess(r)) throw new Error("create failed");
-      ids.push(r.value.id);
-    }
-    await run(db, tasksService.reorder(OTHER, "6m", [ids[1]!, ids[0]!]));
-    const list = await run(db, tasksService.list(BOOTSTRAP_WEDDING_ID));
-    if (!Exit.isSuccess(list)) throw new Error("list failed");
-    expect(list.value.map((t) => t.title)).toEqual(["A", "B"]);
-    expect(list.value.map((t) => t.sortOrder)).toEqual([0, 1]);
   });
 });
 

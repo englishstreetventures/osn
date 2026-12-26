@@ -4,6 +4,7 @@ import { Effect } from "effect";
 
 import { metricD1SessionMissing, type D1SessionEntry } from "../metrics";
 import { runCireSync } from "../observability";
+import { plainBatch, withPlainErrors } from "./plain-errors";
 
 /**
  * The half of `D1Database` that Drizzle's D1 driver actually calls.
@@ -36,6 +37,10 @@ const currentSession = new AsyncLocalStorage<D1QueryClient>();
  * Only `prepare` is counted. Drizzle's D1 driver prepares every statement of a
  * batch through this client before calling `batch`, so the statements are
  * already counted and counting the batch too would count N as N+1.
+ *
+ * Every D1 handle cire-api builds goes through here, so its statements also
+ * carry the errors of {@link withPlainErrors}, and its batches those of
+ * {@link plainBatch}.
  */
 export function createSessionRoutedClient(
   fallback: D1QueryClient,
@@ -55,14 +60,14 @@ export function createSessionRoutedClient(
   return {
     prepare: (query) => {
       const session = currentSession.getStore();
-      if (session) return session.prepare(query);
+      if (session) return withPlainErrors(session.prepare(query));
       try {
         onMissingSession();
       } catch {}
-      return fallback.prepare(query);
+      return withPlainErrors(fallback.prepare(query));
     },
     batch: <T>(statements: D1PreparedStatement[]) =>
-      (currentSession.getStore() ?? fallback).batch<T>(statements),
+      plainBatch<T>(currentSession.getStore() ?? fallback, statements),
   };
 }
 

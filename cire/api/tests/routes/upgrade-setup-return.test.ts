@@ -2,6 +2,7 @@ import { expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, weddingUpgradePurchases } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
@@ -35,7 +36,7 @@ async function shop() {
       sessionId: "cs_1",
       url: "https://checkout.stripe.com/c/pay/cs_1",
       reused: false,
-      expiresAt: Date.now() + 60_000,
+      expiresAt: Temporal.Now.instant().epochMilliseconds + 60_000,
     }),
   });
   const app = createApp(db, {

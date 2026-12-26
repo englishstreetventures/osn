@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Component Library (Zaidan)
@@ -170,6 +170,7 @@ cire/ui/src/
 ├── enquiry-details.tsx     ← EnquiryDetails, EnquiryDetailsBox: what a couple sent with an enquiry, as labelled rows
 ├── message-thread.tsx      ← MessageThread: an enquiry's messages in timed segments, and the reply box
 ├── message-bubble.tsx      message-composer.tsx  message-info-menu.tsx  ← its parts, not exported
+├── lib/draft-key.ts        ← createDraftKey: the key a message is sent under, kept while its words are
 ├── lib/message-time.ts     ← the thread's order, segments and time words
 ├── person-avatar.tsx       ← PersonAvatar: a photo, the empty avatar or an initial
 ├── avatar-trigger-class.ts ← avatarTriggerClass: the round button an account menu opens from
@@ -297,7 +298,7 @@ passed through `render` (`cire/host`'s `KeyButton`, `TimeTrigger`, `LockTitle`).
   (`menu-classes.ts`): the same raised panel on the app's own `--elev-2`
   shadow, else the contract's `--ui-elev-2`, with no text size or wrapping of
   its own, so it keeps the text of where it is written (`cire/host`'s pickers,
-  module card, reply key, checklist popovers, the guest editor's cut-short event
+  module card, reply key, a task's time and `@` list, the guest editor's cut-short event
   name and an RSVP's dietary picker, the last two setting `text-ui-sm
   wrap-break-word` themselves). The default look sets the small text step,
   wrapping and `shadow-md`.
@@ -1282,7 +1283,7 @@ exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-three
 components — `availability-calendar`, `availability-mark`, `button`, `card`, `combobox`, `dietary-presets`, `dietary-presets-popover`,
 `disclosure`, `enquiry-details`, `eyebrow`, `file-input`, `loading`, `message-thread`, `note`, `person-avatar`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
 `card` carries named `cardClass` / `cardBoxClass` / `CardCta` / `CardCtaButton` beside its
-default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
+default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
 `sign-in-panel` the `SignInAuth` type, `skeleton` the `SkeletonStandIn` type, `skeleton-outline` the `SkeletonOutlineProps` type, `sign-in-press` `createSignInPress` and `SIGN_IN_PENDING_RESET_MS`, and
 `wordmark` a named `WordmarkPlaceholder`. `sign-in-card.astro`, `site-footer.astro` and `legal-layout.astro` are Astro components, imported by default. So a named `Button` import from `@cire/ui/button` resolves to nothing:
 
@@ -2486,7 +2487,8 @@ tooltip layer reads (`data-tip` in the host portal); on an item it does the same
 for that item alone, so some choices can show as their marks beside a word that
 stays. `scroll` keeps the strip
 on one row and scrolls it sideways inside its box, the chosen choice and one
-the arrows reach kept in view without moving the page. `class` sets the
+the arrows reach kept in view without moving the page; a choice wider than the
+strip shows its start. `class` sets the
 strip's place in its row only.
 
 `GLASS_FILL` (`@cire/ui/lib/glass`) is the glass's look without its place, for
@@ -2854,7 +2856,7 @@ by the look:
 | Glyph          | `bare`                                | An arrow, a cross, a disclosure caret. No underline, because there is no word to underline                                                                                                                                                    |
 | Field          | `field`                               | A control shaped like the field it stands in for — the dietary picker's collapsed trigger, in a column of text inputs: an input's padding and weight, the text field's corner, transparent like the inputs around it |
 | Chrome         | `chip`, `round`                       | A control in a sheet's own chrome rather than its content. `chip`: the guest event sheet's badge, "Give RSVP →" and "← See details", in its bar beside the round close button — a pill on the surface fill, opaque because content scrolls under it, in accent ink because it leads somewhere. `round`: a glyph on that same opaque disc with no edge — the sheet's close × — muted ink that brightens on hover while the fill stays |
-| State and fill | `choice`, `toggle`, `glass`, `tile`   | `toggle`: one pill that is on or off by itself, `aria-pressed` — `quiet`'s rest and hover; pressed, a `--brand-wash` ground (an inset shadow, so it moves on `--dur-fast` with the edge and ink), a `--brand-ink` edge and the body ink, and no hover change (the portals' "Seat 2 together"). One option among several, marked through `aria-pressed` **or** `aria-checked` so a toggle group and a radio group look the same — an accent edge, accent ink and a 2px 60% ring, the edge and ring, chosen and under the pointer, in `--ui-accent-mark` ([[design-tokens]]); and the control that _is_ a block — a card, a row — where a hairline stops describing the target. Under the pointer an unchosen `choice` goes halfway to chosen (edge and ink a `color-mix` of rest and chosen, a 1px 30% ring, so chosen and hovered differ by the ring's width and not by gold alone), its hover on `--dur-fast` with the arriving curve and its choosing on `--dur-base` with `ease-in-out`. Locked with `aria-disabled` while its answer saves, a `choice` keeps its look and only stops answering the pointer; every other variant fades to 40%, and `disabled` fades a `choice` too. `glass` is the portals' one of several (a scheme preset, the preview's Desktop and Phone, a crop's shape): the glass track's look at rest, a strip choice's halfway hover, and chosen the strip's glass in readable gold at medium weight, the rest at normal — the cue that is not colour, as a strip's, with each word's width held by an unseen medium copy drawn as generated content (`GLASS_WORD`, the strip's own) and the pill named by its word — on the same two clocks; its classes are `GLASS_CHOICE` in `lib/glass.ts`, held to the strip's by `cire/ui/tests/glass.test.ts`, and the guest site keeps `choice`, as does a swatch whose own fill is what is chosen |
+| State and fill | `choice`, `toggle`, `glass`, `tile`   | `toggle`: one pill that is on or off by itself, `aria-pressed` — `quiet`'s rest and hover; pressed, a `--brand-wash` ground (an inset shadow, so it moves on `--dur-fast` with the edge and ink), a `--brand-ink` edge and the body ink, and no hover change (the portals' "Seat 2 together"). One option among several, marked through `aria-pressed` **or** `aria-checked` so a toggle group and a radio group look the same — an accent edge, accent ink and a 2px 60% ring, the edge and ring, chosen and under the pointer, in `--ui-accent-mark` ([[design-tokens]]); and the control that _is_ a block — a card, a row — where a hairline stops describing the target. Under the pointer an unchosen `choice` goes halfway to chosen (edge and ink a `color-mix` of rest and chosen, a 1px 30% ring, so chosen and hovered differ by the ring's width and not by gold alone), its hover on `--dur-fast` with the arriving curve and its choosing on `--dur-base` with `ease-in-out`. Locked with `aria-disabled`, no variant answers the pointer, and they differ in look alone: a `choice` keeps its look, so the answer just given stays legible while it saves, and every other variant fades to 40%. `disabled` fades a `choice` too. `glass` is the portals' one of several (a scheme preset, the preview's Desktop and Phone, a crop's shape): the glass track's look at rest, a strip choice's halfway hover, and chosen the strip's glass in readable gold at medium weight, the rest at normal — the cue that is not colour, as a strip's, with each word's width held by an unseen medium copy drawn as generated content (`GLASS_WORD`, the strip's own) and the pill named by its word — on the same two clocks; its classes are `GLASS_CHOICE` in `lib/glass.ts`, held to the strip's by `cire/ui/tests/glass.test.ts`, and the guest site keeps `choice`, as does a swatch whose own fill is what is chosen |
 
 Six sizes, and they are not one scale:
 
@@ -2886,7 +2888,14 @@ when the variant or size is written as a literal. Everything else takes
 the ordinary one, whose side padding is a step wider than a rectangle's because
 a pill's round ends eat into the room beside the label.
 
-Three more `Button` rules (`cire/ui/src/button.tsx`). `bare` keeps `min-h-6 min-w-6`, the 24px target floor of WCAG 2.2 SC 2.5.8; without it the glyph's box measures 22.3 × 18.8px. The transition names its properties rather than using `transition-colors`, which also fades `outline-color` and would ease the focus ring in over the hover's duration. And `aria-disabled` holds: the browser still fires a click on an `aria-disabled` button, so `Button` swallows it.
+**In a window narrower than 20rem**, which on cire's sites is a phone with the
+browser's text enlarged, a `Button` is never wider than its box, its label
+wraps, and the fixed heights (`sm` in the portals, `form`) become least heights,
+so it grows with its words. `Card`'s `md`, `lg` and `xl` paddings are 1rem
+there, `FileInput` never runs past its column, and a `SegmentedTabs` choice has
+0.5rem of padding at each side. No phone meets the step at 16px text.
+
+Three more `Button` rules (`cire/ui/src/button.tsx`). `bare` keeps `min-h-6 min-w-6`, the 24px target floor of WCAG 2.2 SC 2.5.8; without it the glyph's box measures 22.3 × 18.8px. The transition names its properties rather than using `transition-colors`, which also fades `outline-color` and would ease the focus ring in over the hover's duration. And `aria-disabled` holds: the browser still fires a click on an `aria-disabled` button, so `Button` swallows it. Nor does a locked button answer the pointer: every variant's hover is gated on `not-aria-disabled`, so under it the button looks as it does at rest (`cire/ui/tests/locked.browser.test.tsx`).
 
 *Unverified — no command or date recorded for the 22.3 × 18.8px glyph box.*
 
@@ -2926,7 +2935,7 @@ because Tailwind applies stacked variants left to right: `base:hover:x` compiles
 `:where(.x):hover`, which keeps the hover's own pseudo-class weight, and a gate
 of three `:not()` before `base:` would outrank a caller's plain `hover:` class.
 Written the other way the whole selector sits in `:where()` and a caller still
-wins (`cire/ui/tests/choice.browser.test.tsx`).
+wins (`cire/ui/tests/choice.browser.test.tsx`). A hover gated on nothing but the lock is written `not-aria-disabled:base:hover:…`, which compiles to `:where(…):hover`, the weight `base:hover:` has.
 
 **The press.** While a pointer or a held Space presses a cire `Button`
 (`:active`), or a held Enter does, it scales to 0.97 on `--dur-fast` and

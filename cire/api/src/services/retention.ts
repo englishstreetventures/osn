@@ -17,14 +17,17 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
+import { epochSecondsToInstant, toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import { Temporal } from "@shared/temporal";
-import { and, asc, count, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { and, asc, count, eq, inArray, lt, ne, not, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Cause, Data, Effect } from "effect";
 
 import { commitBatchResults, type Db, DbService, dbQuery, outerColumn } from "../db";
 import { weddingIsLive } from "../db/live-wedding";
+import { utcDay } from "../lib/calendar-day";
 import {
   metricGiftSummaryUnmailed,
   metricGiftSummaryWritten,
@@ -33,6 +36,7 @@ import {
 import type { DeletableBucket } from "./r2-cleanup";
 import { reapR2Objects } from "./r2-cleanup";
 import { decodeGiftSummary } from "./registry";
+import { changeClaimLive } from "./wedding-lifecycle";
 
 /**
  * R2 bindings the retention sweep reaps into. Optional — a deployment missing
@@ -160,16 +164,21 @@ export const GIFT_SUMMARY_STORE_CHUNK_CHARS = 60_000;
 
 const DATE_FIRST = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*";
 
-function cutoffDateString(now: Date): string {
-  const cutoff = new Date(now.getTime() - RETENTION_AFTER_FINAL_EVENT_MS);
-  return cutoff.toISOString().slice(0, 10);
+function cutoffDateString(now: Temporal.Instant): string {
+  return utcDay(now.subtract({ milliseconds: RETENTION_AFTER_FINAL_EVENT_MS }));
+}
+
+function yearsFrom(at: Temporal.Instant, years: number): Temporal.Instant {
+  const from = at.toZonedDateTimeISO("UTC");
+  const to = from.add({ years });
+  return (to.day === from.day ? to : to.add({ days: 1 }).startOfDay()).toInstant();
 }
 
 /**
  * The latest `weddings.created_at` that is more than
  * {@link UNDATED_RETENTION_AFTER_CREATION_YEARS} calendar years before `at` (ms):
- * the column stores epoch SECONDS (`integer({ mode: "timestamp" })`), and a raw
- * expression over it bypasses drizzle's Date mapping, so the sweep compares it
+ * the column stores epoch SECONDS (an `instant` column), and a raw
+ * expression over it bypasses the column's mapping, so the sweep compares it
  * against a bound number in that unit. A run on 29 February has no match that
  * many years back and lands on 1 March at the run's time of day; a wedding
  * created on that 1 March has its anniversary on the next one, so the cutoff
@@ -177,11 +186,9 @@ function cutoffDateString(now: Date): string {
  * {@link creationBoundAt}, and takes it at every run after.
  */
 export function creationCutoffSeconds(at: number): number {
-  const run = new Date(at);
-  const cutoff = new Date(at);
-  cutoff.setUTCFullYear(run.getUTCFullYear() - UNDATED_RETENTION_AFTER_CREATION_YEARS);
-  if (cutoff.getUTCMonth() !== run.getUTCMonth()) cutoff.setUTCHours(0, 0, 0, 0);
-  return Math.floor(cutoff.getTime() / 1000);
+  return toEpochSeconds(
+    yearsFrom(Temporal.Instant.fromEpochMilliseconds(at), -UNDATED_RETENTION_AFTER_CREATION_YEARS),
+  );
 }
 
 /**
@@ -192,12 +199,8 @@ export function creationCutoffSeconds(at: number): number {
  * start of 1 March, so that is its bound. The organiser portal shows this
  * instant's date in the reader's own zone; the sweep never runs before it.
  */
-export function creationBoundAt(createdAtSeconds: number): Date {
-  const created = new Date(createdAtSeconds * 1000);
-  const bound = new Date(created.getTime());
-  bound.setUTCFullYear(created.getUTCFullYear() + UNDATED_RETENTION_AFTER_CREATION_YEARS);
-  if (bound.getUTCMonth() !== created.getUTCMonth()) bound.setUTCHours(0, 0, 0, 0);
-  return bound;
+export function creationBoundAt(createdAtSeconds: number): Temporal.Instant {
+  return yearsFrom(epochSecondsToInstant(createdAtSeconds), UNDATED_RETENTION_AFTER_CREATION_YEARS);
 }
 
 /**
@@ -253,15 +256,15 @@ export interface GuestDataBound {
  * or soft-deleted and restorable — costs no `events` row. Inside it, at most
  * two probes of `events_wedding_id_sort_idx`.
  */
-export function creationBoundColumns(now: Date) {
+export function creationBoundColumns(now: Temporal.Instant) {
   const ofWedding = sql`${outerColumn(events.weddingId)} = ${outerColumn(weddings.id)}`;
   const hasEvent = sql`exists (select 1 from ${events} where ${ofWedding})`;
   const hasUndatedEvent = sql`exists (select 1 from ${events} where ${ofWedding} and ${eventUndated})`;
   const createdBefore = (at: number) =>
     sql`coalesce(${outerColumn(weddings.createdAt)} < ${creationCutoffSeconds(at)}, 0)`;
-  const inWindow = sql`(${outerColumn(weddings.deletedAt)} is null and ${creationReadable} and ${createdBefore(now.getTime() + CREATION_BOUND_WARNING_MS)})`;
+  const inWindow = sql`(${outerColumn(weddings.deletedAt)} is null and ${creationReadable} and ${createdBefore(now.epochMilliseconds + CREATION_BOUND_WARNING_MS)})`;
   return {
-    state: sql<CreationBoundState | null>`(case when ${inWindow} then (case when ${hasUndatedEvent} or not ${hasEvent} then (case when ${createdBefore(now.getTime())} then 'passed' else 'near' end) end) end)`,
+    state: sql<CreationBoundState | null>`(case when ${inWindow} then (case when ${hasUndatedEvent} or not ${hasEvent} then (case when ${createdBefore(now.epochMilliseconds)} then 'passed' else 'near' end) end) end)`,
     noEvents: sql<number>`(case when ${inWindow} then not ${hasEvent} else 0 end)`.mapWith(Number),
     createdAt: sql<number>`${outerColumn(weddings.createdAt)}`.mapWith(Number),
   };
@@ -275,6 +278,18 @@ type DueWedding =
       readonly createdAt: number;
       readonly noEvents: boolean;
     };
+
+function stillDue(ids: readonly string[], now: Temporal.Instant) {
+  const ofWedding = sql`${outerColumn(events.weddingId)} = ${outerColumn(weddings.id)}`;
+  const inside = sql`exists (select 1 from ${events} where ${ofWedding} and max(${events.endAt}, ${events.startAt}) >= ${cutoffDateString(now)})`;
+  const hasEvent = sql`exists (select 1 from ${events} where ${ofWedding})`;
+  const hasUndatedEvent = sql`exists (select 1 from ${events} where ${ofWedding} and ${eventUndated})`;
+  return and(
+    inArray(weddings.id, jsonEachIn(ids)),
+    not(changeClaimLive(now.epochMilliseconds)),
+    sql`(case when ${hasUndatedEvent} or not ${hasEvent} then coalesce(${outerColumn(weddings.createdAt)} < ${creationCutoffSeconds(now.epochMilliseconds)}, 0) else not ${inside} end)`,
+  );
+}
 
 export const retentionService = {
   /**
@@ -362,6 +377,12 @@ export const retentionService = {
    * exception: it is deleted without its summary, and the loss is logged.
    * See {@link countGiftSummaries}.
    *
+   * Every statement of the delete's batch asks again whether the wedding is
+   * due, and whether a change is being applied to it. One an upload has dated
+   * since the cohort was read, or whose change claim is live, keeps every row
+   * and object, stores no summary, and counts as held back; the next run looks
+   * at it afresh. The batch ends with a read of the weddings it took.
+   *
    * R2 reaping: the deleted `imports` rows reference personal-data R2 objects
    * that D1's `ON DELETE cascade` can NEVER reach — the uploaded guest/event
    * sheets and each applied change's before-image (the four key columns of
@@ -383,7 +404,7 @@ export const retentionService = {
    * metric/log subject).
    */
   sweepExpiredGuestData(
-    now: Date = new Date(),
+    now: Temporal.Instant = Temporal.Now.instant(),
     buckets: RetentionBuckets = {},
     notify?: GiftSummaryNotifier,
   ): Effect.Effect<number, RetentionWriteError, DbService> {
@@ -401,7 +422,7 @@ export const retentionService = {
         number | null
       >`(case when ${undated} then ${outerColumn(weddings.createdAt)} end)`.mapWith(Number);
       const dueByCreation =
-        sql<number>`coalesce(${createdAt} < ${creationCutoffSeconds(now.getTime())}, 0)`.mapWith(
+        sql<number>`coalesce(${createdAt} < ${creationCutoffSeconds(now.epochMilliseconds)}, 0)`.mapWith(
           Number,
         );
       const kept = sql<number>`(${undated} and not ${dueByCreation})`.mapWith(Number);
@@ -479,8 +500,8 @@ export const retentionService = {
         return 0;
       }
 
-      const ceilingAt = now.getTime() - GIFT_SUMMARY_HOLD_BACK_MS;
-      const ceiling = cutoffDateString(new Date(ceilingAt));
+      const ceilingAt = now.epochMilliseconds - GIFT_SUMMARY_HOLD_BACK_MS;
+      const ceiling = cutoffDateString(Temporal.Instant.fromEpochMilliseconds(ceilingAt));
       const creationCeiling = creationCutoffSeconds(ceilingAt);
       const pastCeiling = expired.flatMap((r) =>
         (r.rule === "created" ? r.createdAt < creationCeiling : r.finalEventAt < ceiling)
@@ -522,116 +543,54 @@ export const retentionService = {
 
       const purge = (ids: readonly string[], toStore: ReadonlyMap<string, GiftSummary>) =>
         Effect.gen(function* () {
-          const [importRows, familyRows] = yield* Effect.all(
-            [
-              dbQuery(() =>
-                db
-                  .select({
-                    eventsKey: imports.eventsR2Key,
-                    guestsKey: imports.guestsR2Key,
-                    beforeEventsKey: imports.beforeEventsR2Key,
-                    beforeGuestsKey: imports.beforeGuestsR2Key,
-                  })
-                  .from(imports)
-                  .where(inArray(imports.weddingId, jsonEachIn(ids)))
-                  .all(),
-              ),
-              dbQuery(() =>
-                db
-                  .select({ id: families.id })
-                  .from(families)
-                  .where(inArray(families.weddingId, jsonEachIn(ids)))
-                  .all(),
-              ),
-            ],
-            { concurrency: "unbounded" },
+          const importRows = yield* dbQuery(() =>
+            db
+              .select({
+                weddingId: imports.weddingId,
+                eventsKey: imports.eventsR2Key,
+                guestsKey: imports.guestsR2Key,
+                beforeEventsKey: imports.beforeEventsR2Key,
+                beforeGuestsKey: imports.beforeGuestsR2Key,
+              })
+              .from(imports)
+              .where(inArray(imports.weddingId, jsonEachIn(ids)))
+              .all(),
           );
-          const sheetKeys = importRows.flatMap((r) => [
-            r.eventsKey,
-            r.guestsKey,
-            r.beforeEventsKey,
-            r.beforeGuestsKey,
-          ]);
-          const familyIds = familyRows.map((r) => r.id);
 
-          let guestsDeleteAt: number | null = null;
+          const GUESTS_DELETE_AT = 8;
           const result = yield* Effect.tryPromise({
             try: () => {
-              const stmts: BatchItem<"sqlite">[] = [
-                db
-                  .delete(emailSuppressions)
-                  .where(inArray(emailSuppressions.weddingId, jsonEachIn(ids))),
+              const due = db.select({ id: weddings.id }).from(weddings).where(stillDue(ids, now));
+              const households = db
+                .select({ id: families.id })
+                .from(families)
+                .where(inArray(families.weddingId, due));
+              const members = db
+                .select({ id: guests.id })
+                .from(guests)
+                .where(inArray(guests.familyId, households));
+              const itsEvents = db
+                .select({ id: events.id })
+                .from(events)
+                .where(inArray(events.weddingId, due));
+              return commitBatchResults(db, [
+                db.delete(emailSuppressions).where(inArray(emailSuppressions.weddingId, due)),
                 db
                   .delete(emailConfirmationAsks)
-                  .where(inArray(emailConfirmationAsks.weddingId, jsonEachIn(ids))),
-                db.delete(guestCommsLog).where(inArray(guestCommsLog.weddingId, jsonEachIn(ids))),
-              ];
-              if (familyIds.length > 0) {
-                stmts.push(
-                  db.delete(seatingAssignments).where(
-                    inArray(
-                      seatingAssignments.eventId,
-                      db
-                        .select({ id: events.id })
-                        .from(events)
-                        .where(inArray(events.weddingId, jsonEachIn(ids))),
-                    ),
-                  ),
-                );
-                stmts.push(
-                  db.delete(rsvpAnswers).where(
-                    inArray(
-                      rsvpAnswers.guestId,
-                      db
-                        .select({ id: guests.id })
-                        .from(guests)
-                        .where(inArray(guests.familyId, jsonEachIn(familyIds))),
-                    ),
-                  ),
-                );
-                stmts.push(
-                  db
-                    .delete(rsvpHouseholdAnswers)
-                    .where(inArray(rsvpHouseholdAnswers.familyId, jsonEachIn(familyIds))),
-                );
-                stmts.push(
-                  db.delete(rsvps).where(
-                    inArray(
-                      rsvps.guestId,
-                      db
-                        .select({ id: guests.id })
-                        .from(guests)
-                        .where(inArray(guests.familyId, jsonEachIn(familyIds))),
-                    ),
-                  ),
-                );
-                stmts.push(
-                  db.delete(guestEvents).where(
-                    inArray(
-                      guestEvents.guestId,
-                      db
-                        .select({ id: guests.id })
-                        .from(guests)
-                        .where(inArray(guests.familyId, jsonEachIn(familyIds))),
-                    ),
-                  ),
-                );
-                guestsDeleteAt = stmts.length;
-                stmts.push(
-                  db.delete(guests).where(inArray(guests.familyId, jsonEachIn(familyIds))),
-                );
-                stmts.push(db.delete(families).where(inArray(families.id, jsonEachIn(familyIds))));
-              }
-              return commitBatchResults(db, [
-                ...stmts,
-                db.delete(imports).where(inArray(imports.weddingId, jsonEachIn(ids))),
-                ...(toStore.size > 0
-                  ? storeGiftSummaries(
-                      db,
-                      toStore,
-                      Temporal.Instant.fromEpochMilliseconds(now.getTime()),
-                    )
-                  : []),
+                  .where(inArray(emailConfirmationAsks.weddingId, due)),
+                db.delete(guestCommsLog).where(inArray(guestCommsLog.weddingId, due)),
+                db.delete(seatingAssignments).where(inArray(seatingAssignments.eventId, itsEvents)),
+                db.delete(rsvpAnswers).where(inArray(rsvpAnswers.guestId, members)),
+                db
+                  .delete(rsvpHouseholdAnswers)
+                  .where(inArray(rsvpHouseholdAnswers.familyId, households)),
+                db.delete(rsvps).where(inArray(rsvps.guestId, members)),
+                db.delete(guestEvents).where(inArray(guestEvents.guestId, members)),
+                db.delete(guests).where(inArray(guests.familyId, households)),
+                db.delete(families).where(inArray(families.weddingId, due)),
+                db.delete(imports).where(inArray(imports.weddingId, due)),
+                ...(toStore.size > 0 ? storeGiftSummaries(db, toStore, now) : []),
+                due,
               ]);
             },
             catch: (e) => new RetentionWriteError({ op: "sweep", reason: String(e) }),
@@ -654,11 +613,18 @@ export const retentionService = {
             ),
           );
 
-          const guestsDeleted =
-            guestsDeleteAt !== null && Array.isArray(result)
-              ? rowsChanged(result[guestsDeleteAt])
-              : 0;
-          return { guestsDeleted, sheetKeys, ids, stored: toStore, lost: 0 };
+          const taken = new Set((result.at(-1) as readonly { id: string }[]).map((r) => r.id));
+          return {
+            guestsDeleted: rowsChanged(result[GUESTS_DELETE_AT]),
+            sheetKeys: importRows.flatMap((r) =>
+              taken.has(r.weddingId)
+                ? [r.eventsKey, r.guestsKey, r.beforeEventsKey, r.beforeGuestsKey]
+                : [],
+            ),
+            ids: ids.filter((id) => taken.has(id)),
+            stored: new Map([...toStore].filter(([id]) => taken.has(id))),
+            lost: 0,
+          };
         });
 
       const none = new Map<string, GiftSummary>();
@@ -670,14 +636,17 @@ export const retentionService = {
           : yield* purge(firstIds, summaries).pipe(
               Effect.map((done) => ({
                 ...done,
-                lost: counted === null ? firstIds.length : 0,
+                lost: counted === null ? done.ids.length : 0,
               })),
               Effect.catch((err) => {
                 const pending = pastCeiling.filter((id) => summaries.has(id));
                 return pending.length === 0
                   ? Effect.fail(err)
                   : purge(pastCeiling, none).pipe(
-                      Effect.map((done) => ({ ...done, lost: pending.length })),
+                      Effect.map((done) => ({
+                        ...done,
+                        lost: done.ids.filter((id) => summaries.has(id)).length,
+                      })),
                     );
               }),
             );
@@ -822,7 +791,7 @@ interface SummaryDraft {
   lastAt: number | null;
 }
 
-const isoDay = (seconds: number): string => new Date(seconds * 1000).toISOString().slice(0, 10);
+const isoDay = (seconds: number): string => epochMillisecondsToIso(seconds * 1000).slice(0, 10);
 
 /**
  * The date a swept wedding's retention counted from, and which rule set it:
@@ -910,7 +879,7 @@ function mergeGiftSummaries(stored: GiftSummary, fresh: GiftSummary): GiftSummar
 
 function countGiftSummaries(
   weddingIds: readonly string[],
-  now: Date,
+  now: Temporal.Instant,
   forced: ReadonlySet<string>,
 ): Effect.Effect<
   {
@@ -1065,7 +1034,7 @@ function countGiftSummaries(
           );
 
     const summaries = new Map<string, SummaryDraft>();
-    const sweptOn = now.toISOString().slice(0, 10);
+    const sweptOn = utcDay(now);
     const blank = (): SummaryDraft => ({
       claims: { reserved: 0, purchased: 0 },
       contributions: { count: 0, totals: [], gifts: [] },
@@ -1193,7 +1162,12 @@ function storeGiftSummaries(
         giftSummaryAt: now,
         updatedAt: now,
       })
-      .where(inArray(registrySettings.weddingId, jsonEachIn(weddingIds))),
+      .where(
+        inArray(
+          registrySettings.weddingId,
+          db.select({ id: weddings.id }).from(weddings).where(stillDue(weddingIds, now)),
+        ),
+      ),
   );
 }
 

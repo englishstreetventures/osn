@@ -1,10 +1,12 @@
 import { AuthProvider } from "@shared/rp-auth/solid";
+import { toast } from "@shared/toast";
 import type { JSX } from "@solidjs/web";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ListingEditor from "../../src/components/ListingEditor";
+import { OSN_ACCOUNT_URL } from "../../src/lib/osn";
 import * as store from "../../src/lib/vendor-store";
 
 vi.mock("@shared/rp-auth/solid", () => ({
@@ -38,6 +40,8 @@ const listing = (over = {}) => ({
   ...over,
 });
 
+const editable = (over = {}) => ({ listing: listing(over), canEdit: true });
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -46,14 +50,14 @@ afterEach(() => {
 const renderEditor = () =>
   render(() => (
     <AuthProvider config={{ apiBase: "http://localhost:8787" }}>
-      <ListingEditor orgId="o1" orgName="Acme" />
+      <ListingEditor orgId="o1" orgName="Acme" orgHandle="acme" />
     </AuthProvider>
   ));
 
 describe("ListingEditor", () => {
   it("shows a held claim as awaiting confirmation, with no form", async () => {
     vi.spyOn(store, "fetchListing").mockResolvedValue(
-      listing({ ownerOrgId: null, listed: "draft", awaitingConfirmation: true }),
+      editable({ ownerOrgId: null, listed: "draft", awaitingConfirmation: true }),
     );
     renderEditor();
     await waitFor(() => expect(screen.getByText("awaiting confirmation")).toBeInTheDocument());
@@ -74,7 +78,7 @@ describe("ListingEditor", () => {
   });
 
   it("shows only that it is loading until the listing comes, then fills the form from it", async () => {
-    let answer: (value: ReturnType<typeof listing>) => void = () => {};
+    let answer: (value: ReturnType<typeof editable>) => void = () => {};
     vi.spyOn(store, "fetchListing").mockReturnValue(
       new Promise((resolve) => (answer = resolve)) as ReturnType<typeof store.fetchListing>,
     );
@@ -84,20 +88,20 @@ describe("ListingEditor", () => {
     expect(screen.queryByLabelText(/^name/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /save listing/i })).not.toBeInTheDocument();
 
-    answer(listing());
+    answer(editable());
     await waitFor(() => expect(screen.getByLabelText(/^name/i)).toHaveValue("Acme Venues"));
     expect(screen.queryByText("Loading listing…")).not.toBeInTheDocument();
   });
 
   it("loads the existing listing into the form", async () => {
-    vi.spyOn(store, "fetchListing").mockResolvedValue(listing());
+    vi.spyOn(store, "fetchListing").mockResolvedValue(editable());
     renderEditor();
     await waitFor(() => expect(screen.getByDisplayValue("Acme Venues")).toBeInTheDocument());
     expect((screen.getByLabelText("Venue") as HTMLInputElement).checked).toBe(true);
   });
 
   it("saves edits via putListing", async () => {
-    vi.spyOn(store, "fetchListing").mockResolvedValue(listing());
+    vi.spyOn(store, "fetchListing").mockResolvedValue(editable());
     const put = vi.spyOn(store, "putListing").mockResolvedValue(listing({ name: "Acme Weddings" }));
     renderEditor();
     await waitFor(() => expect(screen.getByDisplayValue("Acme Venues")).toBeInTheDocument());
@@ -113,14 +117,14 @@ describe("ListingEditor", () => {
   });
 
   it("renders an empty form when the org has no listing yet", async () => {
-    vi.spyOn(store, "fetchListing").mockResolvedValue(null);
+    vi.spyOn(store, "fetchListing").mockResolvedValue({ listing: null, canEdit: true });
     renderEditor();
     await waitFor(() => expect(screen.getByLabelText(/^name/i)).toHaveValue(""));
   });
 
   it("money round-trip: loads major units from minor, saves back to minor, blank → null", async () => {
     vi.spyOn(store, "fetchListing").mockResolvedValue(
-      listing({ priceMinMinor: 125000, priceMaxMinor: 500000 }),
+      editable({ priceMinMinor: 125000, priceMaxMinor: 500000 }),
     );
     const put = vi
       .spyOn(store, "putListing")
@@ -155,8 +159,8 @@ describe("ListingEditor", () => {
     );
   });
 
-  it("keeps a rejected save on the surface, not only in a toast", async () => {
-    vi.spyOn(store, "fetchListing").mockResolvedValue(listing());
+  it("says why a save was refused once, on the form", async () => {
+    vi.spyOn(store, "fetchListing").mockResolvedValue(editable());
     vi.spyOn(store, "putListing").mockRejectedValue(new Error("not_org_member"));
     renderEditor();
 
@@ -165,10 +169,11 @@ describe("ListingEditor", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/don't have access to that organisation/i);
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("clears the previous rejection when the next save succeeds", async () => {
-    vi.spyOn(store, "fetchListing").mockResolvedValue(listing());
+    vi.spyOn(store, "fetchListing").mockResolvedValue(editable());
     const put = vi.spyOn(store, "putListing").mockRejectedValue(new Error("not_org_member"));
     renderEditor();
 
@@ -180,5 +185,78 @@ describe("ListingEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: /save listing/i }));
 
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  describe("for a member who is not an admin", () => {
+    const readBy = (over = {}) =>
+      vi.spyOn(store, "fetchListing").mockResolvedValue({ listing: listing(over), canEdit: false });
+    const rows = () =>
+      Object.fromEntries(
+        screen
+          .getAllByRole("term")
+          .map((term) => [term.textContent, term.nextElementSibling?.textContent]),
+      );
+
+    it("shows the listing's details without the form, and nothing for the ones left out", async () => {
+      readBy({
+        email: "hello@acme.test",
+        categories: ["venue", "catering"],
+        priceMinMinor: 125_050,
+        priceMaxMinor: 500_000,
+      });
+      renderEditor();
+      expect(await screen.findByText("Acme Venues")).toBeInTheDocument();
+      expect(rows()).toEqual({
+        Name: "Acme Venues",
+        Categories: "Venue, Catering",
+        Description: "Nice",
+        Email: "hello@acme.test",
+        Location: "Sydney",
+        "Price band": "$$",
+        "Price min ($)": "1250.50",
+        "Price max ($)": "5000.00",
+      });
+      expect(screen.getByText("live")).toBeInTheDocument();
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /save/i })).not.toBeInTheDocument();
+    });
+
+    it("says who edits it, with a link to the organisation in musubi", async () => {
+      readBy();
+      renderEditor();
+      const link = await screen.findByRole("link", { name: /^An admin of this organisation/ });
+      expect(link).toHaveAttribute("href", `${OSN_ACCOUNT_URL}/organisations/acme`);
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      expect(link).toHaveAccessibleName(/opens in a new tab/);
+      expect(link.closest("div")).toHaveTextContent(
+        /edits the listing\. You can still answer enquiries\.$/,
+      );
+    });
+
+    it("offers no form to make a first listing", async () => {
+      vi.spyOn(store, "fetchListing").mockResolvedValue({ listing: null, canEdit: false });
+      renderEditor();
+      expect(await screen.findByText("There is no listing yet")).toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: /^An admin of this organisation/ }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /save/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("term")).not.toBeInTheDocument();
+    });
+
+    it("keeps what was typed when the save is refused because they are no longer an admin", async () => {
+      vi.spyOn(store, "fetchListing").mockResolvedValue(editable());
+      vi.spyOn(store, "putListing").mockRejectedValue(new Error("forbidden"));
+      renderEditor();
+      const name = await screen.findByLabelText(/^name/i);
+      fireEvent.input(name, { target: { value: "Acme Weddings" } });
+      fireEvent.click(screen.getByRole("button", { name: /save listing/i }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Your changes weren't saved. Only an admin of this organisation can edit the listing.",
+      );
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(name).toHaveValue("Acme Weddings");
+    });
   });
 });

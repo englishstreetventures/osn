@@ -12,6 +12,7 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
+import { epochSecondsToInstant } from "@cire/db/instant";
 import { formatDietaryCell, parsePresets } from "@cire/dietary";
 import { isValidGuestEmail, normaliseGuestEmail } from "@cire/guest-email";
 import { jsonEachIn } from "@shared/db-utils";
@@ -35,7 +36,7 @@ import { Effect, Data, type Types } from "effect";
 
 import {
   bound,
-  commitGroupedBatches,
+  commitGroupedBatchResults,
   DbService,
   dbQuery,
   driverErrorText,
@@ -78,12 +79,12 @@ import {
 import { generateFamilyCode } from "./family-code";
 import type { CodeStyle } from "./family-code";
 import {
-  HELD_EVENT_FIELDS,
   HELD_EVENT_RULES,
+  REFUSED_EVENT_FIELDS,
   refusedEventFields,
   sameRunOfShow,
 } from "./guest-event-validation";
-import type { HeldEventField } from "./guest-event-validation";
+import type { RefusedEventField } from "./guest-event-validation";
 import { resolvePinUrl } from "./pinterest-resolve";
 import { answersLoss, answersLossWarning, settleUninvited } from "./rsvp-answers";
 import { runOfShowColumn, runOfShowFrom, runOfShowStatements } from "./run-of-show";
@@ -136,12 +137,12 @@ export class StaleDesiredState extends Data.TaggedError("StaleDesiredState")<{
 }> {}
 
 /**
- * An editor save sets an event field to a value its rule refuses, or adds an
+ * An editor save sets an event field to a value its rule refuses, or sends an
  * event that holds one (see {@link DiffOptions.holdChangedEventFields}).
  */
 export class InvalidEventFields extends Data.TaggedError("InvalidEventFields")<{
   /** Which fields, never their values. */
-  readonly fields: readonly HeldEventField[];
+  readonly fields: readonly RefusedEventField[];
 }> {}
 
 function normaliseName(s: string): string {
@@ -294,7 +295,8 @@ export interface DiffOptions {
    * (`refusedEventFields`) where the event is new or the field differs from the
    * value stored on the event it updates, and refuse the plan with
    * {@link InvalidEventFields} otherwise. A field left as stored passes, so a row
-   * saved before the rules never keeps its wedding from saving. The editor front
+   * saved before the rules never keeps its wedding from saving. Both links are
+   * held whether or not they changed: null, or an http(s) URL. The editor front
    * door passes `true`; a sheet's parser holds every row to the rules itself, and
    * a revert restores what was stored. A guests-scoped change writes no event,
    * so it holds only the name of an event it adds: attendance is linked by name.
@@ -603,6 +605,22 @@ function guestsLeftWithNoEvent(
   });
 }
 
+function invitationsTo(eventIds: readonly string[]): Effect.Effect<number, never, DbService> {
+  return Effect.gen(function* () {
+    const db = yield* DbService;
+    const [row] = yield* dbQuery(() =>
+      db
+        .select({ n: sql<number>`count(*)`.mapWith(Number) })
+        .from(guestEvents)
+        .innerJoin(guests, eq(guests.id, guestEvents.guestId))
+        .innerJoin(families, eq(families.id, guests.familyId))
+        .where(and(ne(families.kind, "host"), inArray(guestEvents.eventId, jsonEachIn(eventIds))))
+        .all(),
+    );
+    return row?.n ?? 0;
+  });
+}
+
 const NO_EVENT_NAMES_SHOWN = 5;
 
 function noEventWarning(uninvited: readonly GuestName[]): string | null {
@@ -677,7 +695,7 @@ export function diffAgainstDb(
     const eventIdByNorm = new Map<string, string>();
     const matchedEventIds = new Set<string>();
     const clearWarnings: string[] = [];
-    const refusedFields = new Set<HeldEventField>();
+    const refusedFields = new Set<RefusedEventField>();
     const holdFields = options.holdChangedEventFields === true;
 
     if (manageEvents) {
@@ -1019,7 +1037,9 @@ export function diffAgainstDb(
     }
     if (refusedFields.size > 0) {
       return yield* Effect.fail(
-        new InvalidEventFields({ fields: HELD_EVENT_FIELDS.filter((f) => refusedFields.has(f)) }),
+        new InvalidEventFields({
+          fields: REFUSED_EVENT_FIELDS.filter((f) => refusedFields.has(f)),
+        }),
       );
     }
 
@@ -1084,9 +1104,12 @@ export function diffAgainstDb(
     }
 
     const removedGuestIds = new Set(guestRemoves.map((g) => g.id));
+    let invitationRemoves = 0;
     for (const link of existingLinks) {
-      if (removedGuestIds.has(link.guestId)) continue;
-      if (removedEventIds.has(link.eventId)) continue;
+      if (removedGuestIds.has(link.guestId) || removedEventIds.has(link.eventId)) {
+        invitationRemoves += 1;
+        continue;
+      }
       const key = `${link.guestId}::${link.eventId}`;
       if (!desiredLinks.has(key)) {
         eventLinkRemoves.push({ guestId: link.guestId, eventId: link.eventId });
@@ -1140,7 +1163,7 @@ export function diffAgainstDb(
             return familyId === undefined ? [] : [{ guestId, familyId, eventId }];
           })
         : null;
-      const [rsvpRows, loss, lostAnswers] = yield* Effect.all(
+      const [rsvpRows, loss, lostAnswers, eventLinks] = yield* Effect.all(
         [
           guestsBeingLost.length > 0
             ? dbQuery(() =>
@@ -1162,9 +1185,13 @@ export function diffAgainstDb(
             links: eventLinkRemoves,
             stillInvited,
           }),
+          !manageGuests && eventRemoves.length > 0
+            ? invitationsTo(eventRemoves.map((e) => e.id))
+            : Effect.succeed(0),
         ],
         { concurrency: "unbounded" },
       );
+      invitationRemoves += eventLinks;
       const lostFirst = new Map(guestsBeingLost.map((g) => [g.id, g.firstName]));
       for (const r of rsvpRows) {
         const firstName = lostFirst.get(r.guestId) ?? "(unknown)";
@@ -1231,13 +1258,14 @@ export function diffAgainstDb(
       emailAttestationDigest,
       warnings,
       linkedTasks: linkedTasks.length > 0 ? linkedTasks : undefined,
+      invitationRemoves: (options.warnings ?? true) ? invitationRemoves : undefined,
       derivedCap,
     };
   }).pipe(Effect.withSpan("cire.import.diff"));
 }
 
-function commitWriteSet(db: Db, groups: BatchItem<"sqlite">[][]): Promise<void> {
-  return commitGroupedBatches(db, groups);
+function commitWriteSet(db: Db, groups: BatchItem<"sqlite">[][]): Promise<unknown[]> {
+  return commitGroupedBatchResults(db, groups);
 }
 
 /** What the apply does with the tasks linked to the events it removes. */
@@ -1291,10 +1319,9 @@ function removedEventsGroup(
   eventIds: readonly string[],
   linked: readonly LinkedTask[],
   removing: ReadonlySet<string>,
-  now: Date,
+  now: Temporal.Instant,
 ): BatchItem<"sqlite">[] {
   const group: BatchItem<"sqlite">[] = [];
-  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const removed = jsonEachIn(eventIds);
   const removedHere = db
     .select({ id: events.id })
@@ -1316,7 +1343,7 @@ function removedEventsGroup(
               weddingId: tasks.weddingId,
               templateId: sql<string>`${tasks.templateId}`.as("template_id"),
               templateItem: sql<string>`${tasks.templateItem}`.as("template_item"),
-              dismissedAt: bound(at, taskTemplateDismissals.dismissedAt),
+              dismissedAt: bound(now, taskTemplateDismissals.dismissedAt),
             })
             .from(tasks)
             .where(and(doomed, isNotNull(tasks.templateId), isNotNull(tasks.templateItem))),
@@ -1340,7 +1367,7 @@ function removedEventsGroup(
         runTimezone: frozen("z"),
         eventId: null,
         runOffsetMinutes: null,
-        eventRemovedAt: at,
+        eventRemovedAt: now,
       })
       .where(and(eq(tasks.weddingId, weddingId), inArray(tasks.eventId, removed))),
     db.delete(rsvps).where(inArray(rsvps.eventId, removedHere)),
@@ -1384,7 +1411,7 @@ function insertGuest(
   db: Db,
   gc: GuestCreate,
   weddingId: string,
-  now: Date,
+  now: Temporal.Instant,
   checkCap: boolean,
   email?: GuestEmailColumns,
 ): BatchItem<"sqlite"> {
@@ -1430,7 +1457,7 @@ export function applyImport(
         }),
       { concurrency: 4 },
     );
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const pinFor = (eventId: string, fallback: string | null): string | null =>
       resolvedPinByEventId.has(eventId) ? (resolvedPinByEventId.get(eventId) ?? null) : fallback;
 
@@ -1593,13 +1620,7 @@ export function applyImport(
     const removals: BatchItem<"sqlite">[] = [];
     if (plan.guestRemoves.length > 0) {
       const guestIds = plan.guestRemoves.map((gr) => gr.id);
-      removals.push(
-        leaveSeatsStatement(
-          db,
-          { weddingId, guestIds },
-          Temporal.Instant.fromEpochMilliseconds(now.getTime()),
-        ),
-      );
+      removals.push(leaveSeatsStatement(db, { weddingId, guestIds }, now));
     }
     const removedFamilies = plan.familyRemoves.map((fr) => fr.id);
     if (removedFamilies.length > 0) {
@@ -1661,7 +1682,7 @@ export function applyImport(
               email: w.email,
               emailHash: w.emailHash,
               emailSource: w.record.source,
-              emailConsentAt: new Date(w.record.consentAt),
+              emailConsentAt: epochSecondsToInstant(Math.floor(w.record.consentAt / 1000)),
               emailConsentVersion: w.record.version,
               emailAttestedByOsnProfileId: w.record.attestedBy,
             }
@@ -1708,23 +1729,25 @@ export function applyImport(
       );
     }
 
+    const emailUpdates = new Map<BatchItem<"sqlite">, GuestEmailWrite>();
     for (const w of emailWrites) {
       if (createdIds.has(w.guestId)) continue;
-      statements.push(
-        db
-          .update(guests)
-          .set({ ...emailColumns(w), updatedAt: now })
-          .where(
-            and(
-              eq(guests.id, w.guestId),
-              w.emailWas === null ? isNull(guests.email) : eq(guests.email, w.emailWas),
-              w.emailSourceWas === null
-                ? isNull(guests.emailSource)
-                : eq(guests.emailSource, w.emailSourceWas),
-              guestsHousehold,
-            ),
+      const emailUpdate = db
+        .update(guests)
+        .set({ ...emailColumns(w), updatedAt: now })
+        .where(
+          and(
+            eq(guests.id, w.guestId),
+            w.emailWas === null ? isNull(guests.email) : eq(guests.email, w.emailWas),
+            w.emailSourceWas === null
+              ? isNull(guests.emailSource)
+              : eq(guests.emailSource, w.emailSourceWas),
+            guestsHousehold,
           ),
-      );
+        )
+        .returning({ id: guests.id });
+      emailUpdates.set(emailUpdate, w);
+      statements.push(emailUpdate);
     }
 
     for (const link of plan.eventLinkRemoves) {
@@ -1756,7 +1779,7 @@ export function applyImport(
 
     if (finalize.length > 0) addGroup(finalize);
 
-    yield* Effect.tryPromise({
+    const results = yield* Effect.tryPromise({
       try: () => commitWriteSet(db, groups),
       catch: (cause) => new ImportError({ reason: "apply failed", cause }),
     }).pipe(
@@ -1781,8 +1804,15 @@ export function applyImport(
       `import applied: families=${plan.familyCreates.length} guests=${plan.guestCreates.length} events=${plan.eventCreates.length} linkedTasksKept=${linkedTasks.length - linkedRemoved} linkedTasksRemoved=${linkedRemoved}`,
       { importId },
     );
-    const emailsSet = emailWrites.filter((w) => w.email !== null).length;
-    const emailsCleared = emailWrites.length - emailsSet;
+    const emailsStored = [
+      ...emailOfCreate.values(),
+      ...groups.flat().flatMap((statement, i) => {
+        const w = emailUpdates.get(statement);
+        return w !== undefined && (results[i] as readonly unknown[]).length > 0 ? [w] : [];
+      }),
+    ];
+    const emailsSet = emailsStored.filter((w) => w.email !== null).length;
+    const emailsCleared = emailsStored.length - emailsSet;
     if (emailsSet > 0) metricGuestEmailChanged("organiser", "set", emailsSet);
     if (emailsCleared > 0) metricGuestEmailChanged("organiser", "cleared", emailsCleared);
 

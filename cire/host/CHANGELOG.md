@@ -1,5 +1,149 @@
 # @cire/host
 
+## 0.93.3
+
+### Patch Changes
+
+- 1387ec8: In the crop editor, the crop box takes the keyboard focus, by Tab or by a click on it: arrow keys move it, Shift with an arrow resizes it in the chosen shape, and plus and minus zoom the image under it. It stops on the image's edges and stays in sight over a zoomed image. Its focus ring shows over any photo, a line above the image names the keys, and a screen reader hears where the box stands after each move. In a contrast theme the photo around the box stays in sight.
+
+## 0.93.2
+
+### Patch Changes
+
+- Updated dependencies [5adb35c]
+  - @cire/ui@0.14.4
+
+## 0.93.1
+
+### Patch Changes
+
+- Updated dependencies [17bd64c]
+  - @cire/ui@0.14.3
+
+## 0.93.0
+
+### Minor Changes
+
+- 5735858: Guests gets an Answers page: how many guests chose each dish, who must choose again and who has not chosen, then every other question's answers, one event at a time. An editor opens a waiting guest's reply in place, and an owner downloads the answers, the catering list and the meal totals from one menu.
+
+### Patch Changes
+
+- Updated dependencies [5735858]
+  - @cire/ui@0.14.2
+
+## 0.92.5
+
+### Patch Changes
+
+- 8809077: A starter task no longer gets a due date that has already passed when the couple choose their wedding month, add a first event or move the wedding. It is left with no date, and gets one if the wedding later moves far enough away. A task that was already overdue keeps its date until the wedding moves. Adding tasks from the starter checklist first checks that the wedding has not moved since the dialog opened, and shows the new dates to check when it has. A task somebody else removed in the meantime is not added back, and the keyboard stays on Add throughout.
+
+## 0.92.4
+
+### Patch Changes
+
+- 8c0e817: An image upload in the invite builder updates the page from the upload's answer, and reloads the invite when that answer is not a customisation.
+
+  While a picture uploads, its picker, crop and remove buttons wait, and a line says it is saving. When changes are saved at the same time, the builder reads the invite again after they have all answered, and the page can be edited and saved while it reads. If that read fails, the next change reads the invite again.
+
+  The lines that say a picture is being saved or looked for, in the invite builder and on the gift list, are status regions that stay in place while they are silent.
+
+## 0.92.3
+
+### Patch Changes
+
+- 326933b: The closing section's preview holds its box while the image loads. The crop editor's heading reads "Frame the image" and names the dialog. Its text says how to move, resize and zoom, and what the invite does with the frame: the hero keeps its middle in view, with more around it or its edges trimmed on other screens, and a shared link's preview can show the whole photo; the story and event images show the frame and may trim its top or bottom; the closing image shows all of it. It also says that anyone who opens the image itself still sees all of it. The editor shows the image whole and centred when it opens, in a short window too, and again when a phone turns or a window changes size, with the box over the same part of the image. Save stores only the part of the box that is on the image, and asks the host to move the box when none of it is.
+
+## 0.92.2
+
+### Patch Changes
+
+- 9a59724: Every cire page takes its text size from the browser's own setting, and its layouts follow: at up to twice the default size, on a screen 320 px wide or more, buttons and fields stay on the screen and names stay readable. On a phone with enlarged text the host portal's top bar keeps the wedding's name, Preview and the account menu, and Search is in the More menu. The invite editor's save bar stands on the phone's tab bar, so its explanation is in view. The marketing page's journey tabs wrap onto a new row.
+- Updated dependencies [9a59724]
+  - @cire/theme@0.3.20
+  - @cire/ui@0.14.1
+
+## 0.92.1
+
+### Patch Changes
+
+- Updated dependencies [4e8dda3]
+  - @shared/toast@0.4.4
+
+## 0.92.0
+
+### Minor Changes
+
+- 5d624f4: Anyone in a vendor's organisation can read a couple's enquiry, answer it and send a quote under their own name; only its admins can claim a listing or change it. An enquiry to a listing an organisation owns opens a conversation as it is sent, unless the organisation's plan sends enquiries by email. One the messaging service does not take is kept for a daily run to deliver.
+
+  While a couple's first message waits, a line stands in place of the reply box: it says that we have emailed the message and they can write again once the vendor joins, when an email to an unclaimed listing went, and otherwise that the message has not reached the vendor yet. A vendor reads when an enquiry is still opening or goes out by email. The couple see the name of whoever writes for the vendor, and colleagues see each other's names; someone on the reader's own side with no name shows as "Your co-host" or "A colleague".
+
+  A message sent again after a failure is kept once, and a quote replaces only the price its sender had seen. A message holds up to 8,000 characters. When the person who started a conversation deletes their account before anyone else has written in it, both sides see that it has ended.
+
+  The claim page says what failed when a claim does not go through or the invite cannot be opened, and keeps the invite so it can be tried again. The email about a new enquiry to a listing an organisation owns links to the vendor's Enquiries page. The hosts' and vendors' privacy notices say who at a vendor sees and answers an enquiry.
+
+### Patch Changes
+
+- Updated dependencies [5d624f4]
+  - @cire/ui@0.14.0
+
+## 0.91.2
+
+### Patch Changes
+
+- a8ad9e8: An app is on for one profile, not for a whole account. osn-api keeps one record for each profile and app, `profile_apps`, and a migration fills it from the consents and app enrolments people already have. `GET /authorize` signs a person in as the one profile that has the app on. It shows the profile picker when several have it on, and for one of our own apps when none does and the account has more than one profile; `prompt=none` then answers `account_selection_required`. `GET /authorize/context` answers `linkedProfileIds`, every profile the app is on for, and the sign-in page says what the app will know for none, one, and two or more. Connected apps in Musubi lists each profile's apps, shows the profile's handle, whole and on a line of its own, on an app two profiles have on, names each Revoke by its app and profile, and revokes an app for that profile alone: `DELETE /oidc/connections/:clientId` now needs `profileId`. The data export gains `profile_apps`, and its `oidc_consents` keeps only the consents no profile has an app record for.
+
+  A person signs in to Cire as their account's main profile, with no picker. Cire's co-host search suggests main profiles, and adding a co-host by the handle of another profile answers that no such handle exists. Where a page sent a person to another of their profiles for a seat, it now asks them to write to us, says what for, and that it comes before they remove their data. When the list of weddings a host can open fails to load, Remove my Cire data says so and offers it again. The vendor portal sends a person with no organisation to Musubi's Organisations page and says to create one as their main profile. When an operator's replay after a database restore deletes a profile again, Cire hears of that profile and no other.
+
+- @shared/realtime@0.3.14
+
+## 0.91.1
+
+### Patch Changes
+
+- Updated dependencies [8bdc74e]
+- Updated dependencies [8bdc74e]
+  - @cire/theme@0.3.19
+  - @cire/waves@0.2.3
+  - @shared/design-tokens@0.14.1
+  - @cire/ui@0.13.4
+  - @shared/ui@0.31.4
+
+## 0.91.0
+
+### Minor Changes
+
+- 05708b2: The checklist sorts tasks by when they are due: overdue, the next 30 days, no date yet, then a closed line for each later month. A strip of names narrows it to one person's tasks, and two people of one name show their handles. On a wide screen the tasks per month up to the wedding stand beside the list, and a task's details open there. Ticking a task keeps the keyboard focus on it. The drag handles are gone, and so is `PATCH /tasks/reorder` in cire-api.
+
+## 0.90.4
+
+### Patch Changes
+
+- 3a936ac: The spreadsheet import names the number of events and households a sheet deletes, announces it, and waits for a tick before it applies; a line beside "Apply import" says which tick it waits for. On a narrow screen the preview's counts are lines rather than a table, so every one is in view, and the invitations row counts those that go with what is deleted. Preview and "Apply import" keep the keyboard's focus while they work. A file with a header and no rows gets its own message.
+
+## 0.90.3
+
+### Patch Changes
+
+- 15a6fb5: The type check reads jest-dom's matcher types before any test file, so a browser test may sort anywhere without a reference line of its own.
+
+## 0.90.2
+
+### Patch Changes
+
+- eb8817e: An organiser can make 120 My vendors changes a minute, 10 of them listing a vendor or sending its invite again; past either, the answer is 429. A vendor is listed in the directory once: a second `list-in-directory` for it answers 409 `vendor_has_listing`, with nothing written or sent.
+
+  An organiser can send a vendor's invite again from My vendors, to the same address or another, for as long as nobody has claimed the listing. The new link lasts 7 days and carries the vendor's current name. A link sent to a different address stops working. While a listing holds 5 links made in the last 24 hours, `POST …/vendors/:vendorId/invite` answers 429 `invite_limit`, and My vendors says so; a link whose email did not send counts. A different address is saved all the same and stops the links sent to the old one: the answer adds `addressChanged: true`, and My vendors says the old link has stopped working. `GET …/vendors` names the address an invite can go to again as `inviteEmail`. A vendor that is already listed does not offer "List in directory", and the form asks for an address before it lists one. When an invite fails after its form has closed, a toast names the vendor and says why. When no answer comes within 30 seconds, My vendors says the invite may have gone and reads the list again.
+
+  The claim email links the vendors' privacy notice and gives the address for questions. The notice says that a claim link stops sooner when the couple changes the address the invite goes to, and that the couple see the address the invite goes to until the listing is claimed.
+
+  An organisation keeps one directory listing when two people save its first one at the same moment, or when a save and a claim for it land together: the later save updates the listing, or answers 409 while a claim waits, and a claim for an organisation that has just gained a listing answers 409 `org_has_listing`. A listing's details and its categories are saved together or not at all, and a category named twice in one save is stored once.
+
+## 0.90.1
+
+### Patch Changes
+
+- 75c5a55: Tests: the checks that a skeleton stays unseen for its first 300ms run on a stopped clock, so a slow machine cannot use up part of the hold.
+
 ## 0.90.0
 
 ### Minor Changes

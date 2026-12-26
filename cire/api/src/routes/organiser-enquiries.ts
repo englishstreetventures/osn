@@ -6,6 +6,7 @@ import { Elysia } from "elysia";
 
 import { DbService, dbQuery } from "../db";
 import type { Db } from "../db";
+import { PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
 import { parseEnquiryPage } from "../lib/enquiry-page";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
@@ -15,6 +16,7 @@ import { weddingMember } from "../middleware/wedding-member";
 import { weddingTier } from "../middleware/wedding-tier";
 import { runCire } from "../observability";
 import { EnquiryDetailsBody } from "../schemas/enquiry-details";
+import { MAX_ENQUIRY_BODY_BYTES, MessageText, ReplyBody } from "../schemas/enquiry-message";
 import type { createDirectoryService, DirectoryVendorRow } from "../services/directory";
 import { type createEnquiryService, type EnquiryRow, routesByEmail } from "../services/enquiries";
 import { offerDetails } from "../services/enquiry-details";
@@ -24,20 +26,18 @@ const manualParse = { parse: () => ({}) };
 const OpenBody = Schema.Struct({
   directoryVendorId: Schema.String.check(Schema.isMinLength(1)),
   category: Schema.String.check(Schema.isMinLength(1)),
-  message: Schema.String.check(Schema.isMinLength(1)),
+  message: MessageText,
   repliesByEmailShown: Schema.optional(Schema.Boolean),
   details: Schema.optionalKey(EnquiryDetailsBody),
   nameConsentVersion: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
-});
-
-const ReplyBody = Schema.Struct({
-  message: Schema.String.check(Schema.isMinLength(1)),
 });
 
 export interface EnquiryRoutesDeps {
   enquiryService: ReturnType<typeof createEnquiryService>;
   /** Per-user budget of the enquiry writes: open, reply, add-to-budget. */
   limiter: RateLimiterBackend;
+  /** Per-user budget of the inbox and the threads, apart from the writes'. */
+  readLimiter: RateLimiterBackend;
   /** Per-user budget of the composer's read of a listing, apart from the writes'. */
   reachLimiter: RateLimiterBackend;
   /**
@@ -87,7 +87,8 @@ const loadEnquiryInWedding = (
  * Couple-side vendor-enquiry routes (Vendors S4), mounted under /api/organiser.
  * osnAuth() gates every route. The per-wedding subtree splits by authorisation:
  *  - READS (`GET /enquiries`, one page at a time; `GET /enquiries/:id/messages`) use
- *    `weddingMember()` — owner OR any co-host (editor AND viewer).
+ *    `weddingMember()` — owner OR any co-host (editor AND viewer) — behind a
+ *    per-user limiter of their own.
  *  - WRITES (`POST /enquiries`, reply, add-to-budget) use `weddingEditor()`
  *    (owner or editor; a viewer co-host gets 403 `read_only_role`) behind a
  *    per-user limiter (spam control §96).
@@ -105,20 +106,28 @@ const loadEnquiryInWedding = (
  * Every handler that takes an `:id` re-loads the enquiry scoped to the gated
  * `weddingId` and answers 404 on a mismatch (cross-tenant hidden). Service
  * tagged errors map: EnquiryNotFound→404, EnquiryAwaitingVendor→409
- * `awaiting_vendor`, ZapUnavailable→503, EmailNotDisclosed→409
+ * `awaiting_vendor`, ConversationEnded→409 `conversation_ended`,
+ * ZapUnavailable→503 `vendor_chat_unavailable`, EmailNotDisclosed→409
  * `replies_by_email`, AlreadyEnquired→409 `already_enquired`,
  * EventDetailsChanged→409 `event_details_changed`, AreaNamesPlace→400
  * `area_names_place`, NamesConsentOutdated→422 `event_names_consent_outdated`.
  *
+ * A message is at most `MAX_MESSAGE_LENGTH` characters, which is all Zap takes;
+ * a longer one is a 400, and a body past `MAX_ENQUIRY_BODY_BYTES` a 413:
+ * nothing is written or sent.
+ *
  * A send answers 201 with `created`: false when the wedding had already
- * written to this vendor, so the message in the request went nowhere.
+ * written to this vendor, so the message in the request went nowhere. An
+ * enquiry Zap does not take is kept, and answers 201 like any other. A thread
+ * answers `{ messages, ended }`; a co-host new to the chat joins it with their
+ * first reply.
  */
 export const createOrganiserEnquiriesRoutes = (
   db: Db,
   osnAuthOptions: OsnAuthOptions,
   deps: EnquiryRoutesDeps,
 ) => {
-  const { enquiryService, limiter, reachLimiter, directoryService } = deps;
+  const { enquiryService, limiter, readLimiter, reachLimiter, directoryService } = deps;
 
   return new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
@@ -126,6 +135,7 @@ export const createOrganiserEnquiriesRoutes = (
       group
         .use(weddingMember(db))
         .use(weddingTier(db, "crimson"))
+        .use(rateLimitMiddlewareByUser(readLimiter))
         .get("/enquiries", ({ weddingId, query, set }) => {
           if (!weddingId) return internalSync(set);
           const page = parseEnquiryPage(query);
@@ -137,25 +147,21 @@ export const createOrganiserEnquiriesRoutes = (
             ),
           );
         })
-        .get("/enquiries/:id/messages", ({ weddingId, params, set }) => {
-          if (!weddingId) return internalSync(set);
+        .get("/enquiries/:id/messages", ({ weddingId, osnProfileId, params, set }) => {
+          if (!weddingId || !osnProfileId) return internalSync(set);
           return runCire(
             Effect.gen(function* () {
               const enquiry = yield* loadEnquiryInWedding(weddingId, params.id);
               if (!enquiry) return yield* notFound(set);
-              const messages = yield* enquiryService.getMessages(enquiry);
-              return { messages };
+              return yield* enquiryService.getMessages(enquiry, osnProfileId);
             }).pipe(
               Effect.provideService(DbService, db),
-              Effect.catchTags({
-                ZapUnavailable: () =>
-                  Effect.sync(() => {
-                    set.status = 503;
-                    return { error: "vendor_chat_unavailable" };
-                  }),
-                EnquiryNotFound: () => notFound(set),
-                EnquiryAwaitingVendor: () => notFound(set),
-              }),
+              Effect.catchTag("ZapUnavailable", () =>
+                Effect.sync(() => {
+                  set.status = 503;
+                  return { error: "vendor_chat_unavailable" };
+                }),
+              ),
               Effect.catchDefect(() => internal(set)),
             ),
           );
@@ -218,10 +224,11 @@ export const createOrganiserEnquiriesRoutes = (
         .use(rateLimitMiddlewareByUser(limiter))
         .post("/enquiries", manualParse, async ({ weddingId, osnProfileId, request, set }) => {
           if (!weddingId || !osnProfileId) return internalSync(set);
-          const raw: unknown = await request.json().catch(() => null);
+          const raw = await readBoundedJson(request, MAX_ENQUIRY_BODY_BYTES);
+          if (raw === null) return tooLarge(set);
           return runCire(
             Effect.gen(function* () {
-              const body = yield* Schema.decodeUnknownEffect(OpenBody)(raw);
+              const body = yield* Schema.decodeUnknownEffect(OpenBody)(raw.value);
               const db_ = yield* DbService;
               const [[dv], [wedding], stored] = yield* Effect.all(
                 [
@@ -249,9 +256,7 @@ export const createOrganiserEnquiriesRoutes = (
                       .where(eq(weddings.id, weddingId))
                       .all(),
                   ),
-                  body.details
-                    ? enquiryService.storedEnquiry(weddingId, body.directoryVendorId)
-                    : Effect.succeed(undefined),
+                  enquiryService.storedEnquiry(weddingId, body.directoryVendorId),
                 ],
                 { concurrency: 3 },
               );
@@ -278,6 +283,7 @@ export const createOrganiserEnquiriesRoutes = (
                 nameConsentVersion: body.nameConsentVersion,
                 createdBy: osnProfileId,
                 listing: dvRow,
+                stored: stored ?? null,
                 claimUrl: claim?.claimUrl ?? "",
                 repliesByEmailShown: body.repliesByEmailShown === true,
               });
@@ -313,16 +319,6 @@ export const createOrganiserEnquiriesRoutes = (
                     set.status = 422;
                     return { error: "event_names_consent_outdated" };
                   }),
-                EnquiryAwaitingVendor: () =>
-                  Effect.sync(() => {
-                    set.status = 409;
-                    return { error: "awaiting_vendor" };
-                  }),
-                ZapUnavailable: () =>
-                  Effect.sync(() => {
-                    set.status = 503;
-                    return { error: "vendor_chat_unavailable" };
-                  }),
                 EnquiryNoReplyAddress: () =>
                   Effect.sync(() => {
                     set.status = 409;
@@ -353,19 +349,22 @@ export const createOrganiserEnquiriesRoutes = (
           manualParse,
           async ({ weddingId, osnProfileId, params, request, set }) => {
             if (!weddingId || !osnProfileId) return internalSync(set);
-            const raw: unknown = await request.json().catch(() => null);
+            const raw = await readBoundedJson(request, MAX_ENQUIRY_BODY_BYTES);
+            if (raw === null) return tooLarge(set);
             return runCire(
               Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(ReplyBody)(raw);
+                const body = yield* Schema.decodeUnknownEffect(ReplyBody)(raw.value);
                 const enquiry = yield* loadEnquiryInWedding(weddingId, params.id);
                 if (!enquiry) return yield* notFound(set);
                 const message = yield* enquiryService.reply({
                   enquiry,
+                  side: "couple",
                   senderProfileId: osnProfileId,
                   senderName: "The couple",
                   recipientEmail: null,
                   recipientName: "there",
                   message: body.message,
+                  key: body.key,
                 });
                 set.status = 201;
                 return { message };
@@ -383,6 +382,11 @@ export const createOrganiserEnquiriesRoutes = (
                     Effect.sync(() => {
                       set.status = 409;
                       return { error: "awaiting_vendor" };
+                    }),
+                  ConversationEnded: () =>
+                    Effect.sync(() => {
+                      set.status = 409;
+                      return { error: "conversation_ended" };
                     }),
                   ZapUnavailable: () =>
                     Effect.sync(() => {
@@ -417,6 +421,11 @@ export const createOrganiserEnquiriesRoutes = (
 function internalSync(set: { status?: number | string }) {
   set.status = 500;
   return { error: "Internal error" };
+}
+
+function tooLarge(set: { status?: number | string }) {
+  set.status = 413;
+  return PAYLOAD_TOO_LARGE;
 }
 
 function invalidCursorSync(set: { status?: number | string }) {

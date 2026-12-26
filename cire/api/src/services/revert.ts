@@ -1,4 +1,5 @@
 import { events, families, guests, imports, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, asc, desc, eq, lt, ne } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Effect, Data, Option, Schema } from "effect";
@@ -99,10 +100,14 @@ function reconcileToSnapshot(
     const scope: ChangeScope = !hasEvents ? "guests" : !hasGuests ? "events" : "both";
 
     const desiredEvents = hasEvents
-      ? yield* parseEventsCsv(eventsCsv).pipe(Effect.mapError(parseFailed("events")))
+      ? yield* parseEventsCsv(eventsCsv, { allowNoRows: true }).pipe(
+          Effect.mapError(parseFailed("events")),
+        )
       : yield* currentEventsAsParsed(weddingId);
     const desiredFamilies = hasGuests
-      ? yield* parseGuestsCsv(guestsCsv, desiredEvents).pipe(Effect.mapError(parseFailed("guests")))
+      ? yield* parseGuestsCsv(guestsCsv, desiredEvents, { allowNoRows: true }).pipe(
+          Effect.mapError(parseFailed("guests")),
+        )
       : [];
 
     const plan = yield* diffAgainstDb(desiredEvents, desiredFamilies, weddingId, {
@@ -410,10 +415,10 @@ export function revertImport(
 
     const claim = yield* claimChanges(weddingId, String(found.head));
     const markReverted = [
-      commitClaimStatement(db, claim),
+      commitClaimStatement(db, claim, { id: current.id, status: "applied" }),
       db
         .update(imports)
-        .set({ status: "reverted", revertedAt: Date.now() })
+        .set({ status: "reverted", revertedAt: Temporal.Now.instant().epochMilliseconds })
         .where(and(eq(imports.id, current.id), eq(imports.status, "applied"))),
     ];
 

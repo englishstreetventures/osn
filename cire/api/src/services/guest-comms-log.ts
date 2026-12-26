@@ -347,11 +347,12 @@ export function settleStatements(db: Db, rows: readonly LogRow[]): BatchItem<"sq
  * Start the count of asks over for the mailbox of an address a guest has just
  * asked for, by saving it or by linking the account it belongs to. The last
  * ask's time stays, so the next one still waits out the 7 days. For the batch
- * that stores either.
+ * that stores either; `when` limits it to a row that batch wrote.
  */
 export function resetAsksStatement(
   db: Db,
   row: { weddingId: string; emailHash: string },
+  when?: SQL,
 ): BatchItem<"sqlite"> {
   return db
     .update(emailConfirmationAsks)
@@ -360,6 +361,7 @@ export function resetAsksStatement(
       and(
         eq(emailConfirmationAsks.weddingId, row.weddingId),
         eq(emailConfirmationAsks.mailboxHash, mailboxKey(row.emailHash)),
+        when,
       ),
     );
 }

@@ -12,14 +12,15 @@ related:
   - "[[d1-limits]]"
   - "[[toast]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 # Checklist / Tasks
 
-Phase 1 planning module ([[cire-platform-plan]] §4.1). Organisers maintain a
-freeform per-wedding task list, file each task under a lead-time **bucket**
-(12 months out → day-of), optionally set a due date, change the title or the
-date later, check tasks off, and reorder tasks within a bucket. A couple can also seed the list from the
+Phase 1 planning module ([[cire-platform-plan]] §4.1). Organisers keep a
+freeform list of tasks per wedding, which the portal sorts by due date: what is
+overdue, the next 30 days, what has no date, then a closed line per later month
+([[#The page]]). A task has a due date, or a lead-time **bucket** (12 months
+out to day-of) that says roughly when. A couple can also seed the list from the
 **starter checklist**, whose due dates follow the wedding's month and events
 ([[#Starter checklist]]), and hand any task to as many people seated on the
 wedding as they like ([[#Assignees]]).
@@ -43,7 +44,7 @@ run-time columns and `tasks_event_idx`, again in place ([[cire-run-sheet]]).
 | `timeframe_bucket` | `text` NOT NULL | one of the eight bucket keys (see below) |
 | `due_at` | `text` | nullable ISO-date string; optional, independent of the bucket |
 | `status` | `text` NOT NULL | `'open'` (default) or `'done'` |
-| `sort_order` | `integer` NOT NULL | default 0; controls display order within a bucket |
+| `sort_order` | `integer` NOT NULL | default 0; a new task takes the next number in its bucket and nothing changes it after. It orders the list read and the CSV within a bucket; the page sorts by date |
 | `created_at` | `integer` NOT NULL | unix seconds; the API answers ms-epoch |
 | `completed_at` | `integer` | nullable unix seconds; set when `status` flips to `'done'` and kept when a done task is marked done again, cleared on reopen |
 | `template_id` | `text` | the template that seeded the task (`'starter'`); NULL on a task the couple typed |
@@ -130,7 +131,6 @@ read/write split pattern used by the hosts routes in `app.ts`):
 |---|---|---|---|
 | `GET` | `/tasks` | `weddingMember` (any role incl. viewer) | `createTaskReadRoutes` |
 | `POST` | `/tasks` | `weddingEditor` (owner or editor co-host) | `createTaskWriteRoutes` |
-| `PATCH` | `/tasks/reorder` | `weddingEditor` | `createTaskWriteRoutes` |
 | `PATCH` | `/tasks/:taskId` | `weddingEditor` | `createTaskWriteRoutes` |
 | `PUT` | `/tasks/:taskId/assignees/:hostId` | `weddingEditor` | `createTaskWriteRoutes` |
 | `DELETE` | `/tasks/:taskId/assignees/:hostId` | `weddingEditor` | `createTaskWriteRoutes` |
@@ -147,7 +147,13 @@ organiser (`defaultTaskWriteLimiter` in `cire/api/src/app.ts`), the preview
 included; past it, 429 with `retry-after: 60`. Every accepted write has each
 open tab that shows the tasks read them again ([Live refresh](#live-refresh)),
 so one seat's write rate is multiplied by the tabs listening. Someone ticking,
-dragging and assigning by hand sends a few at a time, far below it.
+dating and assigning by hand sends a few at a time, far below it.
+
+**What a body may hold.** `POST /tasks`, `PATCH /tasks/:taskId` and the template
+apply read at most 32 KB (`readBoundedJson`): past it, 413 `Payload too large`,
+and nothing is written. A `dueAt` is `null` or a day the calendar has, written
+`YYYY-MM-DD` (`CalendarDate`, as the settings' dates are); anything else is 400
+`Missing or invalid fields`.
 
 **Gold only, reads included.** Both factories mount `weddingTier(db, "gold")`
 directly behind their role gate, so a wedding below Gold gets
@@ -163,7 +169,7 @@ owner-only, per-user-limited export group, with no tier gate, like `gifts.csv`
 (see [[cire-entitlements]]). `planningExportService.tasksCsv`
 (`cire/api/src/services/planning-export.ts`) prints Timeframe (the bucket's
 label), Task, Status (`Open` or `Done`), Due, Completed At and Notes, in the
-checklist's order: bucket furthest out first, then `sortOrder`. A mention in the
+list read's order: bucket furthest out first, then `sortOrder`. A mention in the
 notes prints as the person's name, else their `@handle`, else "a co-host": only
 when some note holds one does the file read the wedding's seats and ask OSN for
 names, and a failed lookup never fails the file. The whole-wedding archive prints
@@ -175,17 +181,6 @@ at `MAX_PLANNING_EXPORT_ROWS` (1,000) rows with a logged warning. The locked
 Checklist card offers it when `GET …/module-rows` counts any tasks. The day's own
 order, with events, times and who has what, is another file:
 [[cire-run-sheet#`GET /run-sheet.csv`]].
-
-`/tasks/reorder` is registered **before** `/tasks/:taskId` in the factory so the
-literal path wins over the param route — the ordering invariant Elysia
-requires.
-
-The `reorder` endpoint accepts `{ timeframeBucket, orderedIds: string[] }` and
-writes `sort_order = array-index` for each id in the supplied order whose
-stored `sort_order` differs, and `tasksService.reorder` answers how many tasks
-moved. The service re-scopes every write by `wedding_id`, so a cross-tenant `taskId`
-produces a `TaskNotInWedding` tagged error → 404 `task_not_found` at the route
-layer.
 
 Viewers (403 `read_only_role`) can read tasks but cannot create, update, or
 delete them.
@@ -205,12 +200,86 @@ none); the PATCH answer, an `UPDATE … RETURNING` row, reads its event in one
 more statement of its batch. See
 [[cire-run-sheet]]; counted by `cire.tasks.run_time.changed`.
 
-In the portal each bucket is its own sortable list (`ChecklistView.tsx`): a
-grip to drag or to move with the arrow keys, plus move-up and move-down buttons
-for screen readers, from `@shared/sortable` through `ReorderControls.tsx`. The
-move is announced in that bucket's live region and focus stays on the moved
-task. A task never moves between buckets by dragging — that would change when
-it is due, not its order. See [[drag-and-drop]].
+## The page
+
+`ChecklistView.tsx`, over the grouping in
+[`checklist-groups.ts`](../../cire/host/src/lib/checklist-groups.ts). The look is
+[`DESIGN.md`](../../cire/host/DESIGN.md) §7, The Checklist; the side column is
+[[cire-host-portal-layout#A list with a side column]].
+
+**Where a task goes.** `checklistGroups` puts every task in one place, by the
+reader's own local day:
+
+| The task | Its place |
+|---|---|
+| due before today, open | Overdue, the longest overdue first |
+| due today or in the next 30 days (`SOON_DAYS`) | Next 30 days |
+| due later | the closed line of its month |
+| no date, a bucket and a wedding day | as if due on the bucket's first day, counted back from the wedding as cire-api dates a starter task (`bandStart`); No date yet when that day has passed |
+| no date, and no wedding day or an unknown bucket | No date yet |
+| done | Done, a closed line under the months |
+
+The wedding day is cire-api's anchor worked out again in the browser from the
+settings and the events (`weddingAnchorDay`,
+[`wedding-month.ts`](../../cire/host/src/lib/wedding-month.ts)). A read that
+fails leaves it unknown, and undated tasks stay under No date yet. The page
+waits for both reads only while an open task needs them to be placed. A co-host
+who moves the wedding moves the undated tasks at this page's next load.
+
+**A row does not move from under a hand.** A ticked task keeps its place, struck
+through, until the page is next opened or the filter changes. A task open under
+its row keeps the place it had until it is closed; one open in the side column
+moves at once, and a closed month opens to show it. A co-host's change moves a
+row at once, and the focus follows a row or a checkbox that held it. A tick's
+`PATCH` sends `status` alone, and its answer folds in only what it sent, so a
+save out beside it is not undone.
+
+**Whose tasks.** Once somebody holds a task a strip of names narrows the page to
+one person's: Everyone, Mine, each person who holds one, and Nobody yet, each
+with its count of open tasks. The month list counts what the filter leaves. The
+choice lasts for the visit. A task added while one person is chosen is put on
+that person, with a second request, and the add form says who it goes to.
+
+**A person's name.** A person picks their own display name, and two on one
+wedding can read the same. Where a person is chosen (the strip, a task's Who, the
+add form's "Goes to") such a pair show their handles too (`sharedNames` in
+[`hosts-store.ts`](../../cire/host/src/lib/hosts-store.ts), which ignores case,
+spacing and characters nobody sees). Who and "Goes to" give a helper's handle
+whatever their name, and mark them "(helper)", since a task put on one is theirs
+to read on the run sheet ([[cire-run-sheet]]).
+
+**The months ahead.** While nothing is open the side column lists this month, the
+wedding's, and each month that holds a task or an event (`ChecklistRun.tsx`,
+`monthsAhead`). A month leads to its tasks in the list. Below 48rem of panel it
+is not drawn.
+
+**A task's details** (`ChecklistTask.tsx`) open in the side column, or under the
+row where there is none: title, who, due, run sheet, notes, Delete task. Each
+field is one `PATCH` of its own, sent as the field is left, so a new title never
+sends the date: a date sent with it would stop a seeded task following the
+wedding's month and events. A field shows what is stored until someone types in
+it. A date typed with the keys goes as the field is left or on Enter, one picked
+from the calendar at once; clearing it sends `dueAt: null`. An empty title, one
+past 200 characters, and a date half typed, which the browser reads as empty, are
+refused before anything is sent. A task's title, date, notes and tick are sent
+one write at a time
+([`write-queue.ts`](../../cire/host/src/lib/write-queue.ts)), so no late answer
+puts an old value back. A viewer gets the same details as words.
+
+**Adding a task** (`AddTask`) takes a title and a date, or a rough time. With a
+date, the task's bucket is the one the date falls in, counted from the wedding
+day (`bandOf`), and never `day_of`, which would list it on the run sheet
+([[cire-run-sheet]]). With none it is the bucket chosen. The new task opens
+where it lands.
+
+`tools/e2e/tests/flows/cire-checklist-by-date.flow.ts` writes a task due
+yesterday, one next week and one months out, then reads the groups, narrows them
+to one person, ticks with the Space key and checks the focus and the row, moves
+the overdue task's date, and adds a dated task and finds it open in its month
+with the bucket of its date in D1. It pictures the page at 1280 and 390px.
+`ChecklistView.dates.browser.test.tsx` holds the focus in every frame of a tick
+and the date field's keys; `ChecklistView.side.dom.test.tsx` and
+`checklist-groups.test.ts` the places a task goes.
 
 ## Notes and mentions
 
@@ -237,23 +306,24 @@ save wins when two people edit at once. Editing the same notes together, live, i
 englishstreetventures/osn#2971. Each write that names `notes` counts one
 `cire.tasks.notes.changed`, by whether they mention anyone and how it ended.
 
-**In the portal** each row shows its notes under the title, for every role
-(`MentionText.tsx`). An owner or editor opens them from a button on the row
-(`NotesEditor.tsx`): one field, where typing `@` lists the wedding's people and
-a pick puts in `@handle`. The draft is the field's text and, beside it, which
-runs of that text are mentions (`Draft` in `lib/mentions.ts`), and it knows
-nothing of the field. A line under the field names everyone mentioned, since a
-handle that was typed and not picked looks the same. The draft waits for the seats; if they cannot be read, nobody new
-can be mentioned and every mention already there is saved as it was. Unsaved
-words outlive the popover, and a list that went blank under it, until Cancel or
-a save. Notes that are too long as stored, where a mention counts as its seat
-id, are refused before anything is sent. `lib/task-patch.ts` saves them as one
-of the portal's own task writes.
+**In the portal** a task's notes are on its row's second line, cut at two lines,
+and whole in its details, for every role (`MentionText.tsx`). An owner or editor
+writes them in the details (`NotesField.tsx`), where typing `@` lists the
+wedding's people and a pick puts in `@handle`. The draft is the field's text and,
+beside it, which runs of that text are mentions (`Draft` in `lib/mentions.ts`),
+and it knows nothing of the field. A line under the field names everyone
+mentioned, since a handle that was typed and not picked looks the same. Notes
+that mention someone wait for the seats; if they cannot be read, nobody new can
+be mentioned and every mention already there is saved as it was. The notes save
+as the field is left. Notes that are too long as stored, where a mention counts
+as its seat id, are refused before anything is sent, and a refused draft stays
+for the visit. `lib/task-patch.ts` saves them as one of the portal's own task
+writes.
 
 Tests: `cire/api/tests/lib/mentions.test.ts`,
 `tests/services/tasks-csv-mentions.test.ts`,
 `cire/host/tests/lib/mentions.test.ts`,
-`tests/components/NotesEditor.dom.test.tsx` and `MentionText.*.test.tsx`. The
+`tests/components/NotesField.dom.test.tsx` and `MentionText.*.test.tsx`. The
 E2E flow `cire-helper-scope.flow.ts` writes a note naming two people, reads the
 stored row, the checklist and the run sheet, and checks what a helper is given.
 
@@ -396,10 +466,8 @@ avatar host until englishstreetventures/osn#1207, so today every photo fails and
 falls back). The faces are pictures only: the row says "Held by Sam Lee and @jo"
 in screen-reader text for every role, and each face shows its name on hover.
 
-| Who | Task held | Open, nobody | Done, nobody |
-|---|---|---|---|
-| Owner, editor | the stack, with a dotted circle holding a + as its top-right layer; the whole stack is one button, "Assign people to *title*" | the + alone | the + alone |
-| Viewer | the stack | an empty dotted circle, "Nobody assigned yet" (`role="img"`) | nothing |
+An open task nobody holds shows an empty dotted circle, "Nobody assigned yet"
+(`role="img"`), and a done one nothing. The stack is not a control.
 
 The reader's seat is `viewerHostId` from `GET /tasks`; `readTaskList` in
 `tasks-store.ts` keeps it beside the rows, and both readers of the list — the
@@ -411,36 +479,20 @@ API before holders: that API sends one `assignedHostId` and no
 so the portal shows that one seat as the task's holder, or nobody. The seats come from `lib/hosts-store.ts`,
 a cache with the contract in [[cire-host-portal-layout#Organiser client caches: stale-while-revalidate]];
 the checklist reads it only once some task is held or some note mentions
-someone, or when an owner or editor opens a popover that offers people. Until the seats answer, the stack shows an empty avatar per
+someone, or when an owner or editor opens a task. Until the seats answer, the stack shows an empty avatar per
 holder and says "Held by 2 people". A seat the loaded list no longer has has
 gone — the server took it off its tasks — and is left off the stack.
 
-The button opens a popover (UI SDK's `popover`): a listbox of everyone on the wedding,
-`aria-multiselectable`, the reader first ("You · Owner"), then the order
-`GET /hosts` lists them. Each row is a toggle circle — an outline when the person
-does not hold the task, filled with a tick when they do — their face, their
-name and their role. Clicking a row puts them on the task or takes them off at
-once, and the popover stays open until a click outside it, Escape, Shift+Tab
-on its panel, or Tab from inside it, each of the last three giving the focus
-back to the button. Above five people a search over
-names and handles heads the list, which shows about four rows and scrolls; five
-or fewer show whole with no search. The popover opens with the focus on its
-panel and nobody highlighted, so no stray Enter puts the reader, listed first,
-on the task. The highlight follows the pointer; from the panel, Tab moves into
-the search or the list, an arrow, Home or End moves in and onto a person, and
-a key that types goes into the search. The arrows, Home and End move the
-highlight, and Enter toggles it — Space too on the list, but not in the search,
-where it types the space a name has; typing aims the highlight at the first
-match. The highlighted person is marked by a bar in the focus ring's colour and
-gold ink on their name, since the ring itself stays on the search or the list
-(`cire/host/DESIGN.md` §7, Who holds a task). The rows stay usable while writes are out; the list says
-`aria-busy` instead. One polite status line (`<output>`) under the list, outside
-it, says the popover is finding the people, how many a search matches, or
-that it matches nobody.
+An owner or editor changes who holds a task in its details: one toggle button per
+person on the wedding (`aria-pressed`), the reader first and marked "(you)",
+then the order `GET /hosts` lists them. A press puts them on the task or takes
+them off at once. The buttons stay usable while writes are out; their row says
+`aria-busy` instead.
 
 The rows are keyed by task id, and everything on one reads the live task by id.
 A change to a task, by anyone, therefore keeps its row, its buttons and an open
-popover; only a task that goes takes its row with it.
+field; only a task that goes takes its row with it, and the focus it held goes
+to the list's heading.
 
 The writes (`lib/holder-writes.ts`) go one at a time **per task and seat**, so
 two people's toggles go at once and cannot undo each other. A pick shows at
@@ -456,11 +508,11 @@ wants says so in a toast and reads the tasks again; a 422 also reads the seats
 again, whether or not the pick still stands. A 401 or an expired session sends
 the organiser to sign in, and nothing more is sent.
 
-The first opening of a popover on a visit to the checklist reads the seats from
-the server unless the visit has read them already; later openings use that read.
-While they load the popover draws two people hollow, unseen for the first
-300ms, and a hidden status says it is finding them; a read that fails
-says so inside it, until seats arrive or the next read starts.
+The first task opened on a visit to the checklist reads the seats from the
+server unless the visit has read them already; later ones use that read. While
+they load the details draw two names hollow, unseen for the first 300ms, and a
+hidden status says it is finding them; a read that fails says so in their place,
+until seats arrive or the next read starts.
 The co-host panel hands the checklist the seats it reads on opening, photos
 included, and marks them stale after each add, role change and removal. A
 removal marks the tasks stale too when a cached task names the removed seat
@@ -469,7 +521,7 @@ saw its id.
 
 The E2E flow `tools/e2e/tests/flows/cire-checklist-holders.flow.ts` drives
 this in the portal against the real cire-api: it puts two people on a task
-from the popover and takes one off, checks the stack of faces against the
+from its details and takes one off, checks the stack of faces against the
 `task_assignees` rows, then removes the remaining holder on the co-host panel
 and checks their row went with the seat while the task stayed
 ([[testing-patterns#The end-to-end suite]]). On the same sign-in it then
@@ -482,7 +534,7 @@ A short, neutral list of planning tasks a couple can seed their checklist from,
 each due a fixed number of days before the wedding's **anchor**: its first event
 in or after the month the couple chose, or that month's 1st
 ([[#Due dates that follow the wedding]]). Seeded tasks are ordinary tasks: the
-couple can tick, reorder, edit or delete any of them.
+couple can tick, edit or delete any of them.
 
 ### Content: one file
 
@@ -589,18 +641,18 @@ of its `start_at`, the day the couple typed. An event whose `start_at` does not
 begin with a real date is passed over; the test is `date(day) = day`, since
 SQLite reads `2027-02-30` as 2 March rather than refusing it.
 
-`anchoredDueAt` is the one expression for a due date:
+`anchoredDueAt` is the one expression for the date an anchor gives:
 `date(<anchor>, <offset> || ' days')`. The preview reads the same anchor and
 moves it in JS (`addDays`), and `tests/routes/task-templates.test.ts` holds the
 two equal across a leap day.
 
 | Event | What happens to `due_at` |
 |---|---|
-| Apply | The anchor moved by the item's offset; NULL without an anchor. An item in `undated` gets NULL and `due_source = 'manual'`, so neither a new anchor nor a reopen ever dates it |
-| A settings save that carries `weddingMonth`, or a `weddingDate` alone | `reanchorTemplateDueDates` re-dates every open task with `due_source = 'template'` whose date is not the one its anchor gives, in the same batch as the month's write; one already right is not written, so a save that does not move the anchor writes no task row. A done task keeps its date, a date the couple set is never touched, and a refused save stores no month, so the anchor stays where it was. Clearing the month leaves the first event of any kind as the anchor, and with no event clears these due dates |
+| Apply | The anchor moved by the item's offset, passed or not; NULL without an anchor. An item in `undated` gets NULL and `due_source = 'manual'`, so neither a new anchor nor a reopen ever dates it |
+| A settings save that carries `weddingMonth`, or a `weddingDate` alone | `reanchorTemplateDueDates` re-dates every open task with `due_source = 'template'` whose date is not the one its anchor gives, in the same batch as the month's write; a new date that has already passed is stored as NULL ([[#A new date that has already passed]]). A save that does not move the anchor writes no task row. A done task keeps its date, a date the couple set is never touched, and a refused save stores no month, so the anchor stays where it was. Clearing the month leaves the first event of any kind as the anchor, and with no event clears these due dates |
 | An event is added, changed or removed | The same statement, once, in one group with the last statement that writes `events` in `applyImport` (`cire/api/src/services/import.ts`), so the two commit in one batch and a change too long for one batch cannot store its last event without the new dates. The events editor, the spreadsheet import and a revert all write through it, and nothing else writes an event's day. A change to the guests alone writes no task |
 | The couple sends a `dueAt` | The task's `due_source` becomes `'manual'`, unless the date sent is the one already there. The portal sends a date only when the couple changed it |
-| Reopening (`status: "open"` with no `dueAt`) | A seeded task done before the anchor moved catches up with it |
+| Reopening (`status: "open"` with no `dueAt`) | A seeded task done before the anchor moved catches up with it, by the same rule: NULL where the new date has passed, and the date it had where the anchor has not moved |
 
 Neither Settings nor a schedule change has a tier gate, so both re-date the
 tasks of a wedding below Gold too; they are correct when it comes back to Gold.
@@ -615,6 +667,44 @@ carries a date in another month into `wedding_month`, and
 `GET …/settings` answers `weddingDate` as the month's 1st beside `weddingMonth`,
 and `PUT …/settings` takes a `weddingDate` alone as its month; with both keys,
 `weddingMonth` wins. The portal sends both.
+
+#### A new date that has already passed
+
+A couple who choose a month five months away are not late for what is usually
+done a year before. So the re-date and the reopen share one expression,
+`followingDueAt` in `cire/api/src/services/tasks.ts`:
+
+| The task's stored date | The date its anchor gives | `due_at` becomes |
+|---|---|---|
+| that same date | passed or not | unchanged. Passed, the task is overdue: the couple left it undone |
+| another date, or none | today or later | the anchor's date |
+| another date, or none | before today | NULL |
+
+`due_source` stays `'template'` throughout, so a task left with no date gets one
+when the wedding moves far enough away. The comparison with the stored date
+comes first: without it, any settings save would clear every overdue task. A
+task that was overdue loses its date when the wedding moves and the new date has
+passed as well, since the day it was late for no longer stands. It stays on the
+list, under No date yet ([[#The page]]).
+
+**Any change of the day the tasks count from is a move, even by one day**: the
+first event they count from put back a day, or an event added the day before it.
+Moving the wedding back does not bring the date back. Nothing stores the old
+one, and the date the anchor gives has still passed, so a task that was overdue
+stays with no date until the couple set one by hand or the wedding moves far
+enough away.
+
+**Today is the day at UTC+14** (`furthestDay`, [[dates-and-times#In Cire's API]]),
+bound from the Worker's clock. The API does not know the couple's zone, and
+their own day is that one or an earlier one, so a date it writes is never
+overdue on their screen as it lands. The other side has a cost: a date that
+falls on the couple's own today can be left empty. The checklist still lists that
+task by its bucket's first day, the same day.
+
+A stored date that the anchor still gives is kept however it came to be there, so
+a task that got a date already passed from the starter keeps it until the anchor
+moves. `cire/api/tests/routes/task-due-dates-past.test.ts` checks these rules
+through the settings, schedule and task routes.
 
 ### In the portal
 
@@ -635,21 +725,51 @@ they tick is sent in `undated`, so it lands with no due date and never shows as
 overdue on the Overview; it stays undated if the wedding moves, further away
 too. The dialog decides which dates have passed, by the viewer's own local day,
 once, when the preview is drawn: the ticks, the groups and the request agree
-even when midnight passes with the dialog open, and the API, whose clock is UTC,
-never judges it. An item the couple removed whose date has passed is in this
+even when midnight passes with the dialog open, and the API's apply never judges
+it. An item the couple removed whose date has passed is in this
 group too, last, with "you removed this earlier" on its row; the removed items
 whose date is ahead start unticked under "You removed these earlier". With no
 date passed there is no such group.
 
 With nothing to count from (`countsFrom` null) an owner is asked to
 set the wedding month in Settings, or add a first event, and an editor is told the
-tasks get due dates when either is added.
+tasks still ahead get due dates when either is added.
+
+**Add reads the preview again before it sends anything**, past the cache, since
+another person or tab may have moved the wedding while the dialog was open. The
+apply writes the date it is asked for, so what it is asked for must rest on the
+day the reader saw.
+
+| The read says | The dialog |
+|---|---|
+| the same `countsFrom` | posts what was ticked at the press, less any task somebody removed since the dialog was drawn. If that leaves none, it posts nothing, draws the list again and says "Those tasks were removed while this was open, so nothing was added." |
+| another `countsFrom` | posts nothing and draws the new dates. A tick changed by hand stays as it was where the item is still offered; every other item, and one somebody removed since, is ticked or not as on opening. A `warn` alert above the buttons says "The wedding date has changed, so these dates are new. Check them, then add.", until the next press or opening. With `countsFrom` now null it says "The wedding date has been removed, so these tasks have no due dates. Check them, then add." |
+| nothing: it failed | posts nothing and says "Couldn't add those tasks. Try again in a moment." |
+| nothing: a 401 | goes to sign in, with no error |
+
+The button reads "Adding…" and a second press does nothing until the answer is
+in. It is `aria-disabled` meanwhile, never `disabled`, so keyboard focus stays on
+it through the read, a redraw and a failure. After an add the browser puts focus
+back on the button that opened the dialog, if the page still shows it.
+
+After a redraw the line at the top says only that due dates count back from the
+wedding, in that opening and later ones, until the settings are read again: the
+ones held may be older than the move, so the move marks them stale.
+
+A dialog closed before the read answers still posts when nothing moved. When the
+day did move it posts nothing, and a toast says "The wedding date changed, so
+nothing was added. Open the starter checklist to see the new dates." What is
+posted is always the ticks and dates of the drawing Add was pressed on, even if
+the dialog was closed and opened again before the answer. A move that lands
+between the read and the post is not caught.
+
 Each opening starts from the preview's own ticks, never from an earlier
 opening's picks, and with nothing ticked while a preview is still being read.
 The preview is cached per wedding (`starter-store.ts`,
 [[cire-host-portal-layout#View caches: one factory, one minute]]), so a dialog
-opened again draws at once with no request; every change to the tasks the tasks
-cache learns of, and a minute's age, make it read again. After an apply the
+opened again draws at once with no request, unless the last one had to draw its
+list again; every change to the tasks the tasks cache learns of, and a minute's
+age, make it read again. After an apply the
 answer's list goes into the cache through `setFreshTasks`, so a list read
 already in flight is discarded. Every close — Escape and the backdrop included,
 even mid-apply — clears the dialog's open state; an apply that fails after the
@@ -657,17 +777,6 @@ dialog closed says so in a toast. `SettingsPanel` marks the tasks cache stale
 after a save that sent the wedding month, whether or not it moved, and `scheduleChanged`
 (`schedule-changed.ts`) does after a schedule change; either makes the preview
 read again too.
-
-A task's title is a button for an owner or editor, and opens a form under the
-row for the title and the due date (`TaskEditor.tsx`; the look is
-[`DESIGN.md`](../../cire/host/DESIGN.md) §7, Changing a row in place). It sends
-only what changed: a date sent with a new title would stop a seeded task
-following the wedding's month and events. Clearing the date sends `dueAt: null`. An empty
-title, or one past 200 characters, is refused before anything is sent, and so is
-a date half typed, which the browser reads as empty. The form does not move a
-task to another bucket. A task's title, date, notes and tick are sent one write
-at a time ([`write-queue.ts`](../../cire/host/src/lib/write-queue.ts)), so no
-late answer puts an old value back.
 
 `tools/e2e/tests/flows/cire-checklist-starter.flow.ts` previews and applies the
 starter on a Gold wedding in June 2099 with no events, in the portal against the
@@ -683,7 +792,13 @@ the task back on the month's 1st.
 Last, it opens the starter for a wedding five months out: the first group holds
 the nine tasks whose date has passed, none ticked; one is added and its `due_at`
 is NULL, What's next on the Overview leaves it out, and it stays undated when
-Settings moves the wedding three months later.
+Settings moves the wedding three months later. Then it opens the starter for a
+wedding with no month and no event, and writes a month to the database under the
+open dialog: Add draws the new dates and adds nothing. With the month removed
+again Add says so and adds nothing, and the next press adds the whole starter,
+every task with no date. It chooses a month five months away in Settings, and
+finds no task due before today, those nine with no date, a task still ahead on
+its new date, and nothing overdue on the Overview.
 
 ## Booking a vendor
 
@@ -710,7 +825,6 @@ through the gated API, which filters as it always does.
 | `POST /tasks` | the task is created |
 | `PATCH /tasks/:taskId` (edit, tick, untick) | the patch names a field and the task is the wedding's |
 | `DELETE /tasks/:taskId` | the task is deleted |
-| `PATCH /tasks/reorder` | at least one task moved: a task already at its place, another wedding's, or one named under a bucket it is not in moves none |
 | `POST /tasks/templates/:templateId` | the apply added at least one task (`added > 0`) |
 | `PUT` / `DELETE /tasks/:taskId/assignees/:hostId` | a seat was put on or taken off; one already so publishes nothing |
 | `PUT /settings` | the save re-dated at least one seeded task (`weddingSettingsService.save` answers `tasksRedated`, from the re-dating's `RETURNING`) |
@@ -733,7 +847,7 @@ function it returns, so a read that lands while one is out, or was sent before
 one ended, is dropped, and is sent again once the last write ends. The read
 that sees the write therefore always goes, whichever reaches the tab first,
 the write's answer or its signal, and no re-read undoes what the organiser did
-on screen. See [[cire-host-portal-layout]]. A delete's write is out from its ✕
+on screen. See [[cire-host-portal-layout]]. A delete's write is out from its press
 until the delete is final: the task leaves the list at once, and the `DELETE`
 goes only once its undo toast has gone without Undo ([[toast]]), so no re-read
 in that window brings the task back. Undo puts the task back as the list held
@@ -747,7 +861,7 @@ tasks-changed"), `organiser-settings.test.ts` ("a month move tells open
 checklists"), `organiser-changes.test.ts` ("a schedule change and the checklist
 tasks linked to its events"), `cire/host/tests/lib/tasks-store.test.ts` ("the portal's own
 writes", "a signal's re-read"), `cire/host/tests/components/ChecklistView.dom.test.tsx`,
-`ChecklistView.edit.dom.test.tsx` and `ChecklistView.writes.dom.test.tsx` for the edit form, and, for the undo window, `ChecklistView.undo.browser.test.tsx` beside it. No E2E flow
+`ChecklistView.writes.dom.test.tsx` for the writes from a task's details, and, for the undo window, `ChecklistView.undo.browser.test.tsx` beside it. No E2E flow
 reaches the hub ([[realtime#Tests]]).
 
 ## Tasks store (organiser client)
@@ -801,19 +915,12 @@ additively:
 
 | Item | Notes |
 |---|---|
-| Category taxonomy | Closed enum (e.g. venue / catering / flowers / admin); filter UI |
+| Category taxonomy | Closed enum (e.g. venue / catering / flowers / admin), and a filter by it |
 | Vendor linkage | `tasks.vendor_id`, a key to `vendors`: which vendor a task is about. Booking a vendor offers matching tasks without it ([[#Booking a vendor]]) |
 | `skipped` status | Third status alongside `open`/`done` for tasks that don't apply |
-| Cross-bucket drag | Moving a task between buckets (currently reorder is within-bucket only) |
 
 ## Hardening
 
-- **Tenancy (reorder)** — `tasksService.reorder` scopes every `UPDATE` by
-  `(wedding_id, bucket)`, so foreign or wrong-bucket ids are a no-op write that
-  publishes nothing. A
-  regression test (`tasks.test.ts` — "reorder is wedding-scoped") proves an
-  owner of wedding B cannot shuffle wedding A's checklist. Complements the
-  existing update/delete tenancy tests.
 - **Tenancy (assignees)** — the holder INSERT reads the task by `(id,
   wedding_id)` and admits only a seat of that same wedding, the DELETE is
   scoped by the wedding, and the composite foreign keys refuse any row that

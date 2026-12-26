@@ -64,17 +64,19 @@ export default function TopBar(props: {
 
   return (
     <header class="border-border bg-bg/95 sticky top-0 z-30 border-b backdrop-blur-md">
-      <div class="page-frame flex h-[calc(var(--chrome-h)-1px)] items-center gap-2">
-        <Wordmark label="Cire — all weddings" onClick={() => props.onAll()} />
+      <div class="page-frame flex h-[calc(var(--chrome-h)-1px)] items-center gap-2 @max-[20rem]/frame:gap-1">
+        <div class={`contents ${props.wedding ? "@max-[12rem]/frame:hidden" : ""}`}>
+          <Wordmark label="Cire — all weddings" onClick={() => props.onAll()} />
+        </div>
 
         <Show when={props.wedding || props.sectionLabel}>
-          <span aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
+          <span aria-hidden="true" class="bg-border h-5 w-px shrink-0 @max-[20rem]/frame:hidden" />
         </Show>
 
         <Show
           when={props.wedding}
           fallback={
-            <span class="font-body text-text-muted text-ui-xs tracking-ui-widest min-w-0 truncate px-2 uppercase">
+            <span class="font-body text-text-muted text-ui-xs tracking-ui-widest min-w-0 truncate px-2 uppercase @max-[20rem]/frame:px-1 @max-[20rem]/frame:tracking-normal @max-[20rem]/frame:whitespace-normal @max-[20rem]/frame:normal-case @max-[12rem]/frame:hidden">
               {props.sectionLabel}
             </span>
           }
@@ -102,13 +104,13 @@ export default function TopBar(props: {
           )}
         </Show>
 
-        <div class="ml-auto flex shrink-0 items-center gap-2">
+        <div class="ml-auto flex shrink-0 items-center gap-2 @max-[20rem]/frame:gap-1">
           <button
             type="button"
             aria-label="Search and jump to"
             aria-keyshortcuts="Meta+K Control+K"
             onClick={() => props.onOpenPalette()}
-            class={`${buttonClass({ variant: "bar", size: "sm" })} h-9 w-9 px-0 @2xl/frame:w-auto @2xl/frame:px-3`}
+            class={`${buttonClass({ variant: "bar", size: "sm" })} h-9 w-9 px-0 @2xl/frame:w-auto @2xl/frame:px-3 ${previewable() ? "@max-[20rem]/frame:hidden" : ""}`}
           >
             <Search aria-hidden="true" strokeWidth={1.75} class="size-4 shrink-0" />
             <span

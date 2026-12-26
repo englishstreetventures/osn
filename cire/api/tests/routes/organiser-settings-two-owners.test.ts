@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, registrySettings, weddings } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -11,7 +12,6 @@ import { createDb, DEV_OWNER_PROFILE_ID, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { weddingSettingsService } from "../../src/services/wedding-settings";
 import { appRequest, beforeStatement, jsonBody } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 
@@ -30,7 +30,7 @@ const store = (db: TestDb, saved: Saved) =>
   db.update(weddings).set(saved).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID)).run();
 
 function turnGiftsOn(db: TestDb, settles: string) {
-  const now = instantOf(new Date());
+  const now = Temporal.Now.instant();
   db.insert(registrySettings)
     .values({
       weddingId: BOOTSTRAP_WEDDING_ID,

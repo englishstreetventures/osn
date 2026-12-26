@@ -81,7 +81,7 @@ const TitleString = Schema.String.check(Schema.isMaxLength(MAX_CHAT_TITLE_LENGTH
 
 const ProvisionC2bChatSchema = Schema.Struct({
   memberProfileIds: Schema.Array(Schema.String).check(
-    Schema.isMinLength(2),
+    Schema.isMinLength(1),
     Schema.isMaxLength(MAX_CHAT_MEMBERS),
   ),
   createdByProfileId: Schema.String,
@@ -643,11 +643,6 @@ export const provisionC2bChat = (input: {
     );
 
     const memberSet = Array.from(new Set(validated.memberProfileIds));
-    if (memberSet.length < 2 || memberSet.length > MAX_CHAT_MEMBERS) {
-      return yield* Effect.fail(
-        new ValidationError({ cause: `member count must be 2..${MAX_CHAT_MEMBERS}` }),
-      );
-    }
 
     const id = "chat_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
     const now = storedNow();
@@ -684,6 +679,68 @@ export const provisionC2bChat = (input: {
 
     return row;
   }).pipe(Effect.withSpan("zap.chats.provision_c2b"));
+
+/**
+ * Adds `profileId` to a c2b chat, for a service that has already decided they
+ * may write in it. Someone already in the chat is left as they are, and the
+ * call succeeds, even when the chat is full.
+ *
+ * `joinedAt` is never earlier than one second after the chat opened, so a
+ * member added here can be told from one the chat opened with.
+ */
+export const addC2bMember = (
+  chatId: string,
+  profileId: string,
+): Effect.Effect<void, ChatNotFound | NotC2bChat | MemberLimitReached | DatabaseError, Db> =>
+  Effect.gen(function* () {
+    const { db } = yield* Db;
+    const id = "cmem_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+
+    const inserted = yield* Effect.tryPromise({
+      try: () =>
+        db
+          .insert(chatMembers)
+          .select(
+            db
+              .select({
+                id: bound(id, chatMembers.id),
+                chatId: sql<string>`${chats.id}`.as(chatMembers.chatId.name),
+                profileId: bound(profileId, chatMembers.profileId),
+                role: bound<ChatMember["role"]>("member", chatMembers.role),
+                joinedAt:
+                  sql<Date>`max(${sql.param(storedNow(), chatMembers.joinedAt)}, ${chats.createdAt} + 1)`.as(
+                    chatMembers.joinedAt.name,
+                  ),
+              })
+              .from(chats)
+              .where(and(eq(chats.id, chatId), eq(chats.class, "c2b"), chatHasRoom(db, chatId))),
+          )
+          .onConflictDoNothing({ target: [chatMembers.chatId, chatMembers.profileId] }),
+      catch: (cause) => new DatabaseError({ cause }),
+    });
+    if (rowsChanged(inserted) > 0) {
+      metricMemberAdded("ok");
+      return;
+    }
+
+    const rows = yield* Effect.tryPromise({
+      try: (): Promise<{ class: Chat["class"]; memberId: string | null }[]> =>
+        db
+          .select({ class: chats.class, memberId: chatMembers.id })
+          .from(chats)
+          .leftJoin(
+            chatMembers,
+            and(eq(chatMembers.chatId, chats.id), eq(chatMembers.profileId, profileId)),
+          )
+          .where(eq(chats.id, chatId))
+          .limit(1) as Promise<{ class: Chat["class"]; memberId: string | null }[]>,
+      catch: (cause) => new DatabaseError({ cause }),
+    });
+    const row = rows[0];
+    if (!row) return yield* Effect.fail(new ChatNotFound({ id: chatId }));
+    if (row.class !== "c2b") return yield* Effect.fail(new NotC2bChat({ chatId }));
+    if (row.memberId === null) return yield* Effect.fail(new MemberLimitReached({ chatId }));
+  }).pipe(Effect.withSpan("zap.chats.add_c2b_member"));
 
 /**
  * The public API's gate on a chat: the caller is a member of it, and it is a

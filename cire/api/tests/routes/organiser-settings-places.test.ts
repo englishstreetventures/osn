@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, setSystemTime } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, weddingHosts, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -34,11 +35,11 @@ function build(saved: Saved = {}) {
       osnProfileId: EDITOR,
       addedByOsnProfileId: OWNER,
       role: "editor",
-      createdAt: new Date(),
+      createdAt: Temporal.Now.instant(),
     })
     .run();
   db.update(weddings)
-    .set({ updatedAt: new Date("2026-01-02T03:04:05Z"), ...saved })
+    .set({ updatedAt: Temporal.Instant.from("2026-01-02T03:04:05Z"), ...saved })
     .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
     .run();
   const app = createApp(db, { osnTestKey: auth.key });
@@ -127,7 +128,7 @@ describe("the country in the wedding's settings", () => {
   });
 
   it.each([
-    ["before it", { displayName: "   " }],
+    ["before it", { displayName: "x".repeat(500) }],
     ["after it", { rsvpDeadlineTimezone: "Mars/Olympus_Mons" }],
   ])("is not named when a field %s is malformed too", async (_where, other) => {
     await expectRefused({}, { country: "ZZ", ...other }, MALFORMED);
@@ -185,9 +186,9 @@ describe("a month that has passed", () => {
   });
 
   it("is still this month until the last place on earth has left it", async () => {
-    setSystemTime(new Date("2031-03-01T11:59:59.999Z"));
+    setSystemTime(Temporal.Instant.from("2031-03-01T11:59:59.999Z").epochMilliseconds);
     await expectSaved({}, { weddingMonth: "2031-02" }, { weddingMonth: "2031-02" });
-    setSystemTime(new Date("2031-03-01T12:00:00.000Z"));
+    setSystemTime(Temporal.Instant.from("2031-03-01T12:00:00.000Z").epochMilliseconds);
     await expectRefused({}, { weddingMonth: "2031-02" }, { error: "wedding_month_in_past" });
     await expectSaved({}, { weddingMonth: "2031-03" }, { weddingMonth: "2031-03" });
   });

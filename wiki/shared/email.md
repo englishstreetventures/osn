@@ -25,7 +25,7 @@ packages:
   - "@shared/email"
   - "@osn/api"
   - "@cire/api"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-24
 ---
 
 # Email Transport
@@ -120,8 +120,8 @@ cire-api sends from the same catalogue:
 
 | Template | Data shape | Call site |
 |---|---|---|
-| `enquiry-new`, `enquiry-reply`, `enquiry-quote` | `EnquiryNewData` / `EnquiryReplyData` / `EnquiryQuoteData` | the vendor-enquiry service; `enquiry-new`'s email-only form also the claim-review sweep |
-| `vendor-claim-invite` | `{ claimUrl, vendorName }` | the vendor directory's claim invite |
+| `enquiry-new`, `enquiry-reply`, `enquiry-quote` | `EnquiryNewData` / `EnquiryReplyData` / `EnquiryQuoteData` | the vendor-enquiry service, and for `enquiry-new` also the claim-review sweep. No route gives `enquiry-reply` or `enquiry-quote` an address, so neither is sent. When each goes and where it links: [[cire-vendors#The emails]] |
+| `vendor-claim-invite` | `{ claimUrl, vendorName, noticeUrl, contactEmail }` | the vendor directory's claim invite |
 | `registry-gift-summary` | `RegistryGiftSummaryData` — counts, a total per currency and each money gift's amount and day, already formatted by cire; no names | the retention sweep, as it deletes a wedding's guest data |
 | `rsvp-change-digest` | `{ weddingName, households, counts, rsvpUrl }` — counts per kind of change, no guest name | the daily RSVP digest cron — see [[cire-rsvp-changes]] |
 | `wedding-owner-change` | `WeddingOwnerChangeData` — wedding name, who acted, whose seat changed, the change (`added`, `promoted`, `removed`, `demoted`), the new role, which copy this is (`subject`, `actor`, `owner`) | a change of owner, to the actor and every other owner, and for a removal or demotion to the person affected — see [[cire-auth]] |
@@ -271,7 +271,16 @@ sends one test message first.
   the Resend transport sends them on `send` and `sendBatch`, and the
   Cloudflare and log transports drop them. The RSVP digest uses this for
   `List-Unsubscribe` / `List-Unsubscribe-Post`. A renderer strips line breaks
-  from any value it puts there, as it does from the subject.
+  from any value it puts there.
+- **Subject.** `renderTemplate` passes every subject through `singleLine`
+  (`shared/email/src/templates/single-line.ts`). It deletes the characters that change
+  the order text is drawn in or take up no room (direction marks, zero-width
+  spaces, soft hyphens), turns a run of line breaks and control characters into
+  one space, and trims the ends. The zero-width joiner and non-joiner stay. So
+  a renderer puts a wedding's, vendor's or person's name in its subject as it
+  comes, and cleans no subject itself. cire-api stores a wedding's name cleaned
+  by the same function (`cire/api/src/schemas/wedding-name.ts`), when a wedding
+  is made and in its settings.
 - **Reply-to.** `SendEmailInput.replyTo` names the address a recipient's
   Reply goes to. Resend and Cloudflare send it as `reply_to`, and the log
   transport records it. It must be one bare address: a value with no `@`, a

@@ -1,8 +1,9 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it, setSystemTime } from "bun:test";
 
 import { events, weddingHosts, weddings } from "@cire/db";
 import { GUEST_RSVP_CONSENT } from "@cire/dietary";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -69,14 +70,14 @@ function seat(db: TestDb, osnProfileId: string, role: "editor" | "viewer" | "hel
       osnProfileId,
       addedByOsnProfileId: OWNER,
       role,
-      createdAt: new Date(),
+      createdAt: Temporal.Now.instant(),
     })
     .run();
 }
 
-function seedWedding(opts: { deletedAt?: Date } = {}) {
+function seedWedding(opts: { deletedAt?: Temporal.Instant } = {}) {
   const db = createDb(":memory:");
-  const now = new Date("2026-10-01T00:00:00Z");
+  const now = Temporal.Instant.from("2026-10-01T00:00:00Z");
   for (const statement of fullWeddingStatements(W, {
     owner: OWNER,
     deletedAt: opts.deletedAt,
@@ -99,7 +100,7 @@ function seedWedding(opts: { deletedAt?: Date } = {}) {
 
 function buildApp(
   opts: {
-    deletedAt?: Date;
+    deletedAt?: Temporal.Instant;
     archiveLimiter?: ReturnType<typeof createRateLimiter>;
     exportLimiter?: ReturnType<typeof createRateLimiter>;
   } = {},
@@ -125,7 +126,7 @@ async function post(app: ReturnType<typeof createApp>, profileId?: string, path 
 function readPlan(db: TestDb) {
   return Effect.runPromise(
     weddingArchiveService
-      .read(W, new Date("2026-11-16T00:00:00Z"))
+      .read(W, Temporal.Instant.from("2026-11-16T00:00:00Z"))
       .pipe(
         Effect.provideService(DbService, db),
         Effect.provideService(EffectDbService, effectDbFor(localD1Binding(db.$client), "fetch")),
@@ -188,7 +189,7 @@ describe("who may download a wedding (refusals)", () => {
   });
 
   it("a deleted wedding answers as an unknown one, to its owner too", async () => {
-    const { app } = buildApp({ deletedAt: new Date() });
+    const { app } = buildApp({ deletedAt: Temporal.Now.instant() });
     expect((await post(app, OWNER)).status).toBe(404);
   });
 
@@ -325,6 +326,23 @@ describe("who may download a wedding (refusals)", () => {
     );
     expect(readZip(new Uint8Array(await res.arrayBuffer())).every((e) => e.crcMatches)).toBe(true);
     expect(await counterValue(CIRE_METRICS.weddingArchiveDownloads, { result: "ok" })).toBe(ok + 1);
+  });
+
+  it("every file carries the time the archive was asked for", async () => {
+    const at = Temporal.Instant.from("2027-03-04T10:20:30Z");
+    const { app } = buildApp();
+    setSystemTime(at.epochMilliseconds);
+    try {
+      const res = await post(app, OWNER);
+      const entries = readZip(new Uint8Array(await res.arrayBuffer()));
+      const local = at.toZonedDateTimeISO(Temporal.Now.timeZoneId());
+      const date = ((local.year - 1980) << 9) | (local.month << 5) | local.day;
+      const time = (local.hour << 11) | (local.minute << 5) | (local.second / 2);
+      expect(entries.length).toBeGreaterThan(1);
+      expect(new Set(entries.map(({ stamp }) => stamp))).toEqual(new Set([date * 65_536 + time]));
+    } finally {
+      setSystemTime();
+    }
   });
 
   it("the sheets for setting the wedding up again carry no ids and no live household code", async () => {
@@ -750,7 +768,7 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
 
   it("the couple's applied and reverted uploads go in, newest first; a preview and cire's own snapshots do not", async () => {
     const { db, assets, sheets } = seedWedding();
-    const at = Date.parse("2026-10-02T00:00:00Z");
+    const at = Temporal.Instant.from("2026-10-02T00:00:00Z").epochMilliseconds;
     for (const [id, status, kind] of [
       ["imp_reverted", "reverted", "import"],
       ["imp_preview", "preview", "import"],
@@ -788,7 +806,7 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
   it("another wedding's rows never reach an archive", async () => {
     const { db, assets, sheets } = seedWedding();
     const before = await archiveOf(db, { assets, sheets });
-    const now = new Date("2026-10-01T00:00:00Z");
+    const now = Temporal.Instant.from("2026-10-01T00:00:00Z");
     db.delete(weddings).where(eq(weddings.id, "w2")).run();
     for (const statement of fullWeddingStatements("w2", { owner: OTHER_OWNER, now })) {
       db.run(statement);

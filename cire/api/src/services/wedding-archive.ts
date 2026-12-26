@@ -14,6 +14,8 @@ import {
   weddingInviteCustomisations,
   weddings,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -123,7 +125,7 @@ export interface ArchivePlan {
   /** The archive's one top folder, `cire-wedding-<slug>/`. */
   readonly folder: string;
   readonly wedding: { readonly id: string; readonly name: string; readonly slug: string };
-  readonly createdAt: Date;
+  readonly createdAt: Temporal.Instant;
   readonly data: readonly DataFile[];
   readonly files: readonly PlannedFile[];
 }
@@ -153,7 +155,7 @@ export function pathSegment(name: string, fallback: string): string {
 
 const position = (index: number): string => String(index + 1).padStart(3, "0");
 
-const day = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+const day = (ms: number): string => epochMillisecondsToIso(ms).slice(0, 10);
 
 function dataFile(path: string, text: string, rows?: { count: number; ceiling: number }): DataFile {
   if (!rows || rows.count <= rows.ceiling) return { path, text, complete: true };
@@ -356,10 +358,10 @@ function planFiles(
   return files;
 }
 
-const README = (name: string, createdAt: Date): string =>
+const README = (name: string, createdAt: Temporal.Instant): string =>
   [
     `${name}: everything Cire holds for this wedding`,
-    `Downloaded ${createdAt.toISOString()}`,
+    `Downloaded ${epochMillisecondsToIso(createdAt.epochMilliseconds)}`,
     "",
     "The .csv files open in Excel, Numbers or Google Sheets.",
     "",
@@ -400,7 +402,7 @@ export const weddingArchiveService = {
    */
   read(
     weddingId: string,
-    now: Date = new Date(),
+    now: Temporal.Instant = Temporal.Now.instant(),
     resolveDisplays?: OsnProfileDisplayResolver,
   ): Effect.Effect<ArchivePlan, never, DbService | EffectDbService> {
     return Effect.gen(function* () {
@@ -537,7 +539,7 @@ export const weddingArchiveService = {
     const listed: { what: string; path: string | null; status: WeddingArchiveFileStatus }[] = [];
     const encoder = new TextEncoder();
     const entry = (path: string, bytes: Uint8Array) =>
-      zip.add(`${plan.folder}${path}`, bytes, plan.createdAt);
+      zip.add(`${plan.folder}${path}`, bytes, plan.createdAt.epochMilliseconds);
     const record = (file: PlannedFile, status: WeddingArchiveFileStatus, path: string | null) => {
       listed.push({ what: file.what, path, status });
       metricWeddingArchiveFile(status);
@@ -600,7 +602,7 @@ export const weddingArchiveService = {
         format: "cire-wedding-archive",
         version: 1,
         wedding: plan.wedding,
-        createdAt: plan.createdAt.toISOString(),
+        createdAt: epochMillisecondsToIso(plan.createdAt.epochMilliseconds),
         data: plan.data.map(({ text: _text, ...file }) => file),
         files: listed,
         limits,

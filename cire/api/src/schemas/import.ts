@@ -180,11 +180,12 @@ type ParsedGuest = Schema.Schema.Type<typeof ParsedGuest>;
 /**
  * The consent record behind a stored address, as a before-image carries it:
  * who supplied it, when (epoch ms), under which wording, and the attesting
- * organiser, if any.
+ * organiser, if any. A time that is no moment, or is 1970 itself, is refused:
+ * nobody consented then.
  */
 export const EmailRecord = Schema.Struct({
   source: Schema.Literals(["guest", "organiser_attested"]),
-  consentAt: Schema.Number,
+  consentAt: Schema.Number.check(Schema.isBetween({ minimum: 1, maximum: 8.64e15 })),
   version: Schema.String,
   attestedBy: Schema.NullOr(Schema.String),
 });
@@ -439,6 +440,12 @@ export const ImportPlan = Schema.Struct({
    *  none, or none has a task linked to it. */
   linkedTasks: Schema.optional(Schema.Array(LinkedTask)),
   /**
+   * How many invitations the preview's removed events, households and guests
+   * take with them. `eventLinkRemoves` lists none of these: it holds only the
+   * invitations a kept guest loses to a kept event. Absent on apply.
+   */
+  invitationRemoves: Schema.optional(Schema.Number),
+  /**
    * The wedding's guest-capacity ceiling, when `diffAgainstDb`'s preview
    * warning already read it from the wedding's tier — lets `applyImport`'s
    * check before the write skip reading the same row again in the SAME
@@ -474,9 +481,10 @@ type PreviewBody = Schema.Schema.Type<typeof PreviewBody>;
 
 /**
  * `confirmClears` echoes the preview's `clears` for an editor save that empties
- * a half of the wedding (see `clearedHalves` in `services/changes.ts`). Apply
- * refuses such a save without it, so a whole-list removal only happens from a
- * client that showed the organiser the count.
+ * a half of the wedding, or an upload that deletes an event or a household (see
+ * `removalsToConfirm` in `services/changes.ts`). Apply refuses such a change
+ * without it, so the removal only happens from a client that showed the
+ * organiser the count.
  */
 export const ApplyBody = Schema.Struct({
   changeId: Schema.String,

@@ -1,5 +1,6 @@
 import { imports } from "@cire/db";
 import { jsonEachIn } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
@@ -41,7 +42,7 @@ export function captureBeforeImage(
   return Effect.gen(function* () {
     const eventsCsv = yield* stateExportService.eventsCsv(weddingId, "snapshot");
     const guestsCsv = yield* stateExportService.guestsCsv(weddingId, "snapshot");
-    if (Date.now() - previewedAt >= PREVIEW_EXPIRES_AFTER_MS) {
+    if (Temporal.Now.instant().epochMilliseconds - previewedAt >= PREVIEW_EXPIRES_AFTER_MS) {
       return yield* Effect.fail(new PreviewExpired());
     }
     return yield* storeBeforeImage(eventsCsv, guestsCsv, importId);

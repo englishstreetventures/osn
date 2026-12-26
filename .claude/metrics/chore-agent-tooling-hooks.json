@@ -1,0 +1,207 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "chore/agent-tooling-hooks",
+    "base_sha": "7e67f0c82db37be231a8f62da674dd42574a7c07",
+    "head_sha": "3a18a694e7f878af69c0cefe0b52496c7972d37b",
+    "generated_at": "2026-12-24T18:02:05.680Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": null,
+    "type": null,
+    "labels": []
+  },
+  "complexity": {
+    "declared": null,
+    "method": "none",
+    "issues": 0
+  },
+  "window": {
+    "sessions": 2,
+    "first_ts": "2026-12-24T04:50:52.357Z",
+    "last_ts": "2026-12-24T18:00:15.656Z",
+    "span_seconds": 47363,
+    "active_seconds": 8711,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 30.895487775000007,
+    "tokens": {
+      "input": 355,
+      "output": 346133,
+      "thinking": 127583,
+      "cache_write_5m": 1905112,
+      "cache_write_1h": 1351617,
+      "cache_read": 28356230
+    },
+    "by_model": {
+      "claude-opus-5-6": {
+        "tokens": {
+          "input": 327,
+          "output": 320189,
+          "thinking": 112164,
+          "cache_write_5m": 1621303,
+          "cache_write_1h": 1351617,
+          "cache_read": 27573345
+        },
+        "usd_equivalent": 30.839208000000006,
+        "messages": 166
+      },
+      "<synthetic>": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 1
+      },
+      "claude-haiku-5-5": {
+        "tokens": {
+          "input": 28,
+          "output": 25944,
+          "thinking": 15419,
+          "cache_write_5m": 283809,
+          "cache_write_1h": 0,
+          "cache_read": 782885
+        },
+        "usd_equivalent": 0.056279775,
+        "messages": 13
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 161,
+          "output": 124918,
+          "thinking": 32225,
+          "cache_write_5m": 0,
+          "cache_write_1h": 1351617,
+          "cache_read": 18921567
+        },
+        "usd_equivalent": 17.096253400000005,
+        "messages": 85
+      },
+      "subagent": {
+        "tokens": {
+          "input": 194,
+          "output": 221215,
+          "thinking": 95358,
+          "cache_write_5m": 1905112,
+          "cache_write_1h": 0,
+          "cache_read": 9434663
+        },
+        "usd_equivalent": 13.799234375000001,
+        "messages": 95
+      }
+    },
+    "effort": {
+      "medium": 97,
+      "high": 65,
+      "xhigh": 17
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 1,
+      "test": 6,
+      "docs": 5,
+      "config": 1,
+      "source": 5
+    },
+    "loc": {
+      "generated": {
+        "added": 5,
+        "deleted": 0
+      },
+      "test": {
+        "added": 1121,
+        "deleted": 3
+      },
+      "docs": {
+        "added": 38,
+        "deleted": 11
+      },
+      "config": {
+        "added": 14,
+        "deleted": 9
+      },
+      "source": {
+        "added": 348,
+        "deleted": 22
+      }
+    },
+    "packages": [
+      "tools/pr-metrics"
+    ],
+    "touches_migration": false,
+    "commits": 5
+  },
+  "interaction": {
+    "user_turns": 1,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": 1015570,
+    "sessions_with_observed_edit": 2,
+    "tool_calls": {
+      "Bash": 233,
+      "WebFetch": 17,
+      "Read": 11,
+      "Edit": 11,
+      "Skill": 8,
+      "SubagentHandback": 8,
+      "Agent": 6,
+      "SendMessage": 4,
+      "ToolSearch": 4,
+      "ListAgents": 2,
+      "EnterWorktree": 2,
+      "AskUserQuestion": 2,
+      "TaskStop": 2
+    },
+    "edit_churn": {
+      "files_edited_3plus": 1,
+      "max_edits_one_file": 10
+    },
+    "skills": {
+      "new-feat": 1,
+      "write-wiki": 1,
+      "prep-pr": 1,
+      "review-security": 1,
+      "review-performance": 1,
+      "review-tests": 1,
+      "afk": 1,
+      "write-pr": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "web-fetch": 2,
+      "attacker": 1,
+      "reviewer": 3
+    },
+    "requests": {
+      "main": 84,
+      "subagent": 95,
+      "with_tools": 169,
+      "with_one_tool": 87,
+      "context_median": 170525,
+      "context_p90": 320631
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 17,
+    "located": 15,
+    "acted_on": 3,
+    "paired": 13,
+    "acted_on_paired": 3,
+    "control_changed": 0,
+    "acted_on_by_test": 0,
+    "acted_on_paired_by_test": 0
+  }
+}

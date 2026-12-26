@@ -1,5 +1,142 @@
 # @cire/api
 
+## 0.94.6
+
+### Patch Changes
+
+- e6fa56d: The daily sweeps of guest sessions, organiser sessions, vendor claims, stale import previews, RSVP changes and the realtime subscribe budget delete 500 rows a statement, with a cap a night for each tier and a warning when a sweep reaches it. The error line of a scheduled job that fails names the job. A D1 bind error names the types bound and no value, and an answer from D1 that is not JSON is left out of its error.
+
+## 0.94.5
+
+### Patch Changes
+
+- 8809077: A starter task no longer gets a due date that has already passed when the couple choose their wedding month, add a first event or move the wedding. It is left with no date, and gets one if the wedding later moves far enough away. A task that was already overdue keeps its date until the wedding moves. Adding tasks from the starter checklist first checks that the wedding has not moved since the dialog opened, and shows the new dates to check when it has. A task somebody else removed in the meantime is not added back, and the keyboard stays on Add throughout.
+
+## 0.94.4
+
+### Patch Changes
+
+- 8c0e817: A crop save writes the crop and `updatedAt` only. An invite image upload answers the whole customisation, as the other invite writes do.
+
+## 0.94.3
+
+### Patch Changes
+
+- 2bcbc84: On bun:sqlite (the local server and the fast tests) a batch now runs as one transaction, as it does on D1: no other request's write lands between its statements, and a statement that fails undoes the ones before it. D1 batches are unchanged.
+
+## 0.94.2
+
+### Patch Changes
+
+- 0bb1d1e: Hold every wedding, host, household, guest, event and invite time as an exact moment (`Temporal.Instant`), and move the last `Date` calls in `cire/api` and `cire/db` to Temporal. What a row stores does not change.
+- 0bb1d1e: Writes that decide from an earlier read now check again as they write: withdrawing an invite, an event's picture, a guest's address, wedding settings, creating a wedding, and the daily guest-data sweep.
+- Updated dependencies [0bb1d1e]
+  - @cire/db@0.58.1
+
+## 0.94.1
+
+### Patch Changes
+
+- Updated dependencies [9a59724]
+  - @cire/theme@0.3.20
+
+## 0.94.0
+
+### Minor Changes
+
+- 5d624f4: Anyone in a vendor's organisation can read a couple's enquiry, answer it and send a quote under their own name; only its admins can claim a listing or change it. An enquiry to a listing an organisation owns opens a conversation as it is sent, unless the organisation's plan sends enquiries by email. One the messaging service does not take is kept for a daily run to deliver.
+
+  While a couple's first message waits, a line stands in place of the reply box: it says that we have emailed the message and they can write again once the vendor joins, when an email to an unclaimed listing went, and otherwise that the message has not reached the vendor yet. A vendor reads when an enquiry is still opening or goes out by email. The couple see the name of whoever writes for the vendor, and colleagues see each other's names; someone on the reader's own side with no name shows as "Your co-host" or "A colleague".
+
+  A message sent again after a failure is kept once, and a quote replaces only the price its sender had seen. A message holds up to 8,000 characters. When the person who started a conversation deletes their account before anyone else has written in it, both sides see that it has ended.
+
+  The claim page says what failed when a claim does not go through or the invite cannot be opened, and keeps the invite so it can be tried again. The email about a new enquiry to a listing an organisation owns links to the vendor's Enquiries page. The hosts' and vendors' privacy notices say who at a vendor sees and answers an enquiry.
+
+### Patch Changes
+
+- Updated dependencies [5d624f4]
+  - @cire/db@0.58.0
+
+## 0.93.0
+
+### Minor Changes
+
+- a8ad9e8: An app is on for one profile, not for a whole account. osn-api keeps one record for each profile and app, `profile_apps`, and a migration fills it from the consents and app enrolments people already have. `GET /authorize` signs a person in as the one profile that has the app on. It shows the profile picker when several have it on, and for one of our own apps when none does and the account has more than one profile; `prompt=none` then answers `account_selection_required`. `GET /authorize/context` answers `linkedProfileIds`, every profile the app is on for, and the sign-in page says what the app will know for none, one, and two or more. Connected apps in Musubi lists each profile's apps, shows the profile's handle, whole and on a line of its own, on an app two profiles have on, names each Revoke by its app and profile, and revokes an app for that profile alone: `DELETE /oidc/connections/:clientId` now needs `profileId`. The data export gains `profile_apps`, and its `oidc_consents` keeps only the consents no profile has an app record for.
+
+  A person signs in to Cire as their account's main profile, with no picker. Cire's co-host search suggests main profiles, and adding a co-host by the handle of another profile answers that no such handle exists. Where a page sent a person to another of their profiles for a seat, it now asks them to write to us, says what for, and that it comes before they remove their data. When the list of weddings a host can open fails to load, Remove my Cire data says so and offers it again. The vendor portal sends a person with no organisation to Musubi's Organisations page and says to create one as their main profile. When an operator's replay after a database restore deletes a profile again, Cire hears of that profile and no other.
+
+### Patch Changes
+
+- Updated dependencies [a8ad9e8]
+  - @shared/observability@0.30.9
+  - @shared/crypto@0.20.7
+  - @shared/email@0.28.4
+  - @shared/realtime@0.3.14
+  - @shared/osn-auth-client@0.10.7
+
+## 0.92.4
+
+### Patch Changes
+
+- Updated dependencies [8bdc74e]
+- Updated dependencies [8bdc74e]
+- Updated dependencies [8bdc74e]
+  - @cire/db@0.57.4
+  - @cire/theme@0.3.19
+
+## 0.92.3
+
+### Patch Changes
+
+- 05708b2: The checklist sorts tasks by when they are due: overdue, the next 30 days, no date yet, then a closed line for each later month. A strip of names narrows it to one person's tasks, and two people of one name show their handles. On a wide screen the tasks per month up to the wedding stand beside the list, and a task's details open there. Ticking a task keeps the keyboard focus on it. The drag handles are gone, and so is `PATCH /tasks/reorder` in cire-api.
+
+## 0.92.2
+
+### Patch Changes
+
+- 3a936ac: An event's Pinterest and map links are checked when the events editor saves: each is blank or an http(s) link, trimmed, and a save with any other is refused and says which link to mend.
+- 3a936ac: Amounts, quantities and exchange rates in the CSV downloads print as numbers when they are below zero, so a spreadsheet can add them up.
+- 3a936ac: A spreadsheet upload with a header and no rows is refused, and an upload that deletes an event or a household applies only when the request sends back the counts its preview showed. The preview says how many invitations go with what a change deletes. An apply or a revert commits only while its own change is still there and in the state it was read in.
+- 3a936ac: A wedding's name is stored on one line, and every email's subject is one line: line breaks and control characters become a space, and the characters that reorder text or take up no room are removed. The joiners that emoji and some scripts need stay. A new name must show at least one character; a name already stored never stops another setting from saving.
+- Updated dependencies [3a936ac]
+  - @shared/email@0.28.3
+
+## 0.92.1
+
+### Patch Changes
+
+- eb8817e: An organiser can make 120 My vendors changes a minute, 10 of them listing a vendor or sending its invite again; past either, the answer is 429. A vendor is listed in the directory once: a second `list-in-directory` for it answers 409 `vendor_has_listing`, with nothing written or sent.
+
+  An organiser can send a vendor's invite again from My vendors, to the same address or another, for as long as nobody has claimed the listing. The new link lasts 7 days and carries the vendor's current name. A link sent to a different address stops working. While a listing holds 5 links made in the last 24 hours, `POST …/vendors/:vendorId/invite` answers 429 `invite_limit`, and My vendors says so; a link whose email did not send counts. A different address is saved all the same and stops the links sent to the old one: the answer adds `addressChanged: true`, and My vendors says the old link has stopped working. `GET …/vendors` names the address an invite can go to again as `inviteEmail`. A vendor that is already listed does not offer "List in directory", and the form asks for an address before it lists one. When an invite fails after its form has closed, a toast names the vendor and says why. When no answer comes within 30 seconds, My vendors says the invite may have gone and reads the list again.
+
+  The claim email links the vendors' privacy notice and gives the address for questions. The notice says that a claim link stops sooner when the couple changes the address the invite goes to, and that the couple see the address the invite goes to until the listing is claimed.
+
+  An organisation keeps one directory listing when two people save its first one at the same moment, or when a save and a claim for it land together: the later save updates the listing, or answers 409 while a claim waits, and a claim for an organisation that has just gained a listing answers 409 `org_has_listing`. A listing's details and its categories are saved together or not at all, and a category named twice in one save is stored once.
+
+- Updated dependencies [eb8817e]
+  - @shared/email@0.28.2
+
+## 0.92.0
+
+### Minor Changes
+
+- 9f482fa: What the invitation's gift band and the gift page read, and when.
+
+  - `GET /api/invite/:slug/registry/summary` gives a signed-in household the gift list's headline, message, intro and at most four picture names, with no item rows. The invitation's gift band reads it in place of the whole list.
+  - The gift page sends its list request, and the household's in a browser that has claimed, from the document head, beside the page's script download. The page takes each answer once; every later read goes to the network.
+  - The gift page paints the list together with the household's reservations, address and Reserve controls. When that second read fails, it says so in its own words.
+  - One live region tells a screen reader that the list is opening, locked, closed or out of reach.
+  - A read that is still out when a guest signs out is dropped, on the invitation and on the gift page.
+  - A gift picture that fails to load leaves no frame in the invitation's gift band, and a long headline wraps inside a phone screen.
+  - The household's own reservations are read through the index on the household.
+  - The gift section's intro text (`registry_body`) reaches only guests who have entered their code: it travels as `intro` in the two signed-in gift reads. The public invite payload carries the section's eyebrow and heading.
+
+## 0.91.2
+
+### Patch Changes
+
+- e5dd910: A cron trigger this version does not know now runs nothing and logs an error, instead of running the daily job. The retired-account hand-back also runs at 04:30 UTC on an hourly trigger, ready for a later release to declare one.
+
 ## 0.91.1
 
 ### Patch Changes

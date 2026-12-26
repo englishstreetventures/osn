@@ -10,6 +10,7 @@ import {
   weddings,
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -25,7 +26,6 @@ import type {
 } from "../../src/services/registry";
 import { StripeError, type StripeClient } from "../../src/services/stripe";
 import { appRequest, jsonBody, recordStatements, setTier, TEST_ORIGIN } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
@@ -70,7 +70,7 @@ function stripeStub() {
 function buildApp() {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   insertWedding(db, {
     id: "wed_other",
     slug: "other-wedding",
@@ -100,8 +100,8 @@ function buildApp() {
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   const stripe = stripeStub();
@@ -188,7 +188,7 @@ async function hmacHex(payload: string): Promise<string> {
 }
 
 async function deliver(app: App, type: string, object: Record<string, unknown>) {
-  const at = Math.floor(Date.now() / 1000);
+  const at = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
   const payload = JSON.stringify({
     id: `evt_${type}_${String(object.id)}`,
     type,
@@ -259,7 +259,7 @@ function insertGift(
     .from(families)
     .where(eq(families.publicId, HOUSEHOLDS[0]!))
     .get()!.id;
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(registryContributions)
     .values({
       weddingId: BOOTSTRAP_WEDDING_ID,
@@ -267,8 +267,8 @@ function insertGift(
       status: "succeeded",
       amountMinor: 1_000,
       currency: "AUD",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
       ...over,
     })
     .run();

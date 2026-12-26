@@ -13,7 +13,8 @@ export type FileInputProps = Omit<SafeProps<"input">, "type">;
  * A literal, not `buttonClass` with `file:` added at run time: Tailwind writes
  * CSS only for the classes it finds in the source, so a computed class emits
  * nothing. `tests/file-input.dom.test.tsx` derives it from `button.tsx`'s
- * `buttonLook` and fails on any drift. It lives here, not beside `Button`, so a
+ * `buttonLook`, leaving out `quiet`'s open look and its lock gate (a picker
+ * locks by `disabled`), and fails on any other drift. It lives here, not beside `Button`, so a
  * site with no picker can leave this file out of its Tailwind sources and ship
  * none of its rules. `file:` goes straight before each utility, after any
  * state on the input (`enabled:hover:`), so the pseudo-element comes last and
@@ -31,7 +32,7 @@ export const FILE_BUTTON =
   "base:file:duration-(--dur-fast,100ms) base:file:ease-out base:motion-reduce:file:transition-none";
 
 const FILE_INPUT =
-  "base:font-ui-body base:text-ui-sm base:text-ui-ink " +
+  "base:max-w-full base:font-ui-body base:text-ui-sm base:text-ui-ink " +
   "base:focus-visible:outline-2 base:focus-visible:outline-offset-2 base:focus-visible:outline-ui-focus " +
   "base:disabled:opacity-40 base:disabled:cursor-not-allowed";
 

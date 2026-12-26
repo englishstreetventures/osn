@@ -1,5 +1,17 @@
 # @tools/stryker
 
+## 0.0.12
+
+### Patch Changes
+
+- 0157797: The mutation runner listens for a stop signal before it starts its child, so a signal sent at once still reaches the child.
+
+## 0.0.11
+
+### Patch Changes
+
+- 17bd64c: A scrolling `SegmentedTabs` shows the start of a choice wider than its strip. `test:mutation` says how to mutate around a component's markup when a run on one fails.
+
 ## 0.0.10
 
 ### Patch Changes

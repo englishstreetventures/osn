@@ -26,7 +26,7 @@ function build(notes: string | null) {
         osnProfileId: `usr_${name}`,
         addedByOsnProfileId: "usr_x",
         role: "editor",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
   seat("ann");

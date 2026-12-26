@@ -30,7 +30,7 @@ interface VendorFieldsProps {
 export default function VendorFields(props: VendorFieldsProps) {
   return (
     <>
-      <Field label="Vendor name" class="min-w-48 flex-1">
+      <Field label="Vendor name" class="min-w-48 flex-1 max-[20rem]:min-w-[min(100%,12rem)]">
         {(field) => (
           <Input
             size={props.compact ? "form-compact" : "form"}
@@ -57,7 +57,10 @@ export default function VendorFields(props: VendorFieldsProps) {
         )}
       </Field>
       {props.afterCategory}
-      <Field label={optionalLabel("Contact")} class="min-w-36 flex-1">
+      <Field
+        label={optionalLabel("Contact")}
+        class="min-w-36 flex-1 max-[20rem]:min-w-[min(100%,9rem)]"
+      >
         {(field) => (
           <Input
             size={props.compact ? "form-compact" : "form"}
@@ -70,7 +73,10 @@ export default function VendorFields(props: VendorFieldsProps) {
           />
         )}
       </Field>
-      <Field label={optionalLabel("Email")} class="min-w-48 flex-1">
+      <Field
+        label={optionalLabel("Email")}
+        class="min-w-48 flex-1 max-[20rem]:min-w-[min(100%,12rem)]"
+      >
         {(field) => (
           <Input
             size={props.compact ? "form-compact" : "form"}
@@ -85,7 +91,10 @@ export default function VendorFields(props: VendorFieldsProps) {
           />
         )}
       </Field>
-      <Field label={optionalLabel("Phone")} class="min-w-36 flex-1">
+      <Field
+        label={optionalLabel("Phone")}
+        class="min-w-36 flex-1 max-[20rem]:min-w-[min(100%,9rem)]"
+      >
         {(field) => (
           <Input
             size={props.compact ? "form-compact" : "form"}
@@ -100,7 +109,7 @@ export default function VendorFields(props: VendorFieldsProps) {
       </Field>
       <Field
         label={optionalLabel(props.currency ? `Quote (${props.currency})` : "Quote")}
-        class="min-w-38 flex-1"
+        class="min-w-38 flex-1 max-[20rem]:min-w-[min(100%,9.5rem)]"
       >
         {(field) => (
           <Input
@@ -116,7 +125,10 @@ export default function VendorFields(props: VendorFieldsProps) {
           />
         )}
       </Field>
-      <Field label={optionalLabel("Notes")} class="min-w-56 grow basis-96">
+      <Field
+        label={optionalLabel("Notes")}
+        class="min-w-56 grow basis-96 max-[20rem]:min-w-[min(100%,14rem)]"
+      >
         {(field) => (
           <Textarea
             size={props.compact ? "form-compact" : "form"}

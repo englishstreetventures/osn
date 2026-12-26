@@ -1,10 +1,12 @@
 import { registryContributions, weddingHosts, weddings, weddingUpgradePurchases } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
+import { Temporal } from "@shared/temporal";
 import { and, eq, isNotNull, isNull, not, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { commitBatchResults, DbService } from "../db";
-import { epochSeconds, RESTORE_WINDOW_S, restoreUntil } from "../db/live-wedding";
+import { RESTORE_WINDOW_S, restoreUntil } from "../db/live-wedding";
 import { metricWeddingDeleted, metricWeddingRestored } from "../metrics";
 import type { WeddingDeletedResult, WeddingRestoredResult } from "../metrics";
 import { CLAIM_TTL_MS } from "./changes";
@@ -61,13 +63,13 @@ class WeddingLifecycleWriteError extends Data.TaggedError("WeddingLifecycleWrite
 
 interface SoftDeleted {
   weddingId: string;
-  deletedAt: Date;
-  restoreUntil: Date;
+  deletedAt: Temporal.Instant;
+  restoreUntil: Temporal.Instant;
 }
 
 type DeleteRefusalRow = {
   slug: string;
-  deletedAt: Date | null;
+  deletedAt: Temporal.Instant | null;
   owner: number;
   purchase: number;
   gift: number;
@@ -91,7 +93,7 @@ function deleteRefusal(row: DeleteRefusalRow | undefined, confirmSlug: string): 
   return deleteBlock(row, confirmSlug) ?? "change_in_progress";
 }
 
-type RestoreRefusalRow = { deletedAt: Date | null; owner: number };
+type RestoreRefusalRow = { deletedAt: Temporal.Instant | null; owner: number };
 
 function restoreBlock(
   row: RestoreRefusalRow | undefined,
@@ -100,7 +102,7 @@ function restoreBlock(
   if (!row) return "not_found";
   if (!row.owner) return "forbidden";
   if (row.deletedAt === null) return "not_deleted";
-  if (epochSeconds(row.deletedAt) <= windowStartS) return "restore_window_passed";
+  if (toEpochSeconds(row.deletedAt) <= windowStartS) return "restore_window_passed";
   return null;
 }
 
@@ -127,7 +129,7 @@ export const weddingLifecycleService = {
     weddingId: string;
     osnProfileId: string;
     confirmSlug: string;
-    now?: Date;
+    now?: Temporal.Instant;
     /**
      * Runs once the delete is accepted — every guard holds on a read just
      * before the write — and before anything is written; its failure fails
@@ -143,9 +145,9 @@ export const weddingLifecycleService = {
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const now = input.now ?? new Date();
-      const nowS = epochSeconds(now);
-      const nowMs = now.getTime();
+      const now = input.now ?? Temporal.Now.instant();
+      const nowS = toEpochSeconds(now);
+      const nowMs = now.epochMilliseconds;
       const { weddingId, osnProfileId, confirmSlug, beforeWrite } = input;
       const guards = () =>
         db
@@ -201,7 +203,7 @@ export const weddingLifecycleService = {
         ),
       );
 
-      const [written] = results[0] as readonly { id: string; deletedAt: Date | null }[];
+      const [written] = results[0] as readonly { id: string; deletedAt: Temporal.Instant | null }[];
       if (!written?.deletedAt) {
         const [row] = beforeWrite
           ? yield* Effect.tryPromise({ try: () => guards(), catch: writeFailed })
@@ -239,7 +241,7 @@ export const weddingLifecycleService = {
   restore<E = never>(input: {
     weddingId: string;
     osnProfileId: string;
-    now?: Date;
+    now?: Temporal.Instant;
     /**
      * Runs once the restore is accepted — every guard holds on a read just
      * before the write — and before anything is written. The route records
@@ -253,8 +255,8 @@ export const weddingLifecycleService = {
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const now = input.now ?? new Date();
-      const windowStartS = epochSeconds(now) - RESTORE_WINDOW_S;
+      const now = input.now ?? Temporal.Now.instant();
+      const windowStartS = toEpochSeconds(now) - RESTORE_WINDOW_S;
       const { weddingId, osnProfileId, beforeWrite } = input;
       const guards = () =>
         db
@@ -272,13 +274,13 @@ export const weddingLifecycleService = {
 
       const writeFailed = (e: unknown) =>
         new WeddingLifecycleWriteError({ op: "restore", reason: String(e) });
-      let seen: Date | null = null;
+      let seen: Temporal.Instant | null = null;
       if (beforeWrite) {
         const [ahead] = yield* Effect.tryPromise({ try: () => guards(), catch: writeFailed });
         const blocked = restoreBlock(ahead, windowStartS);
         if (blocked !== null) return yield* refuse(blocked);
         seen = ahead?.deletedAt ?? null;
-        yield* beforeWrite({ at: now.getTime() });
+        yield* beforeWrite({ at: now.epochMilliseconds });
       }
 
       const update = db

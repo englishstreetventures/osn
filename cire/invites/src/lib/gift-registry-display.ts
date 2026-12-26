@@ -46,7 +46,7 @@ export function giftRegistryBody(
  * Re-sorted client-side rather than trusted, so a merged/refetched list is
  * stable no matter what order the rows arrived in. Copies — never sorts the
  * caller's array in place. Gifts and cash funds share one order on the list,
- * so it sorts either, or both together.
+ * so it sorts either.
  */
 export function sortGiftRegistryItems<T extends Pick<GiftRegistryItem, "id" | "sortOrder">>(
   items: readonly T[],

@@ -10,6 +10,7 @@ import { isRsvpClosed } from "../lib/rsvp-deadline";
 import { hasMonthPassed } from "../lib/wedding-month";
 import { metricWeddingSettingsSaved } from "../metrics";
 import type { UpdateSettingsBody } from "../schemas/settings";
+import { showsNothing } from "../schemas/wedding-name";
 import { reanchorTemplateDueDates } from "./tasks";
 
 /** The wedding profile as the Settings surface reads/writes it. Superset of
@@ -47,6 +48,8 @@ class SettingsWriteError extends Data.TaggedError("SettingsWriteError")<{
   readonly cause?: unknown;
 }> {}
 
+class WeddingNameShowsNothing extends Data.TaggedError("WeddingNameShowsNothing") {}
+
 class RsvpDeadlineInPast extends Data.TaggedError("RsvpDeadlineInPast")<{
   readonly date: string;
   readonly timezone: string | null;
@@ -57,6 +60,7 @@ class UnknownCountry extends Data.TaggedError("UnknownCountry") {}
 class UnknownCurrency extends Data.TaggedError("UnknownCurrency") {}
 
 class WeddingMonthInPast extends Data.TaggedError("WeddingMonthInPast") {}
+class RsvpDeadlineMoved extends Data.TaggedError("RsvpDeadlineMoved") {}
 
 /**
  * The patch would change the wedding's currency while money gifts are on and
@@ -85,10 +89,12 @@ const PROFILE_COLUMNS = {
   rsvpDeadlineTimezone: weddings.rsvpDeadlineTimezone,
 };
 
-type SaveError =
+type SettingsSaveError =
   | WeddingNotFound
   | SettingsWriteError
+  | WeddingNameShowsNothing
   | RsvpDeadlineInPast
+  | RsvpDeadlineMoved
   | UnknownCountry
   | UnknownCurrency
   | WeddingMonthInPast
@@ -135,7 +141,14 @@ const passedMonthIn = (patch: UpdateSettingsBody): string | null => {
 
 const refuseNewValues = (patch: UpdateSettingsBody, current: WeddingProfile) =>
   Effect.gen(function* () {
-    const { country, currency } = patch;
+    const { displayName, country, currency } = patch;
+    if (
+      displayName !== undefined &&
+      showsNothing(displayName) &&
+      displayName.trim() !== current.displayName.trim()
+    ) {
+      return yield* new WeddingNameShowsNothing();
+    }
     if (country && country !== current.country && !isCountryCode(country)) {
       return yield* new UnknownCountry();
     }
@@ -200,7 +213,9 @@ export const weddingSettingsService = {
   /**
    * Apply a validated settings patch (PATCH semantics: only provided fields
    * change; explicit `null` clears a nullable column). The patch has already
-   * passed the schema boundary, so every value is shape-valid. The SLUG is
+   * passed the schema boundary, so every value is shape-valid. A `displayName`
+   * that shows nothing is the exception: sent back as it is stored it changes
+   * nothing, and any other is refused. The SLUG is
    * never written here — renaming would free the old slug for another
    * organiser to claim while printed invite links still point at it;
    * a rename feature needs slug tombstoning first. Answers the profile as
@@ -211,7 +226,7 @@ export const weddingSettingsService = {
     weddingId: string,
     patch: UpdateSettingsBody,
     updatedByOsnProfileId: string,
-  ): Effect.Effect<WeddingProfile, SaveError, DbService> {
+  ): Effect.Effect<WeddingProfile, SettingsSaveError, DbService> {
     return weddingSettingsService
       .save(weddingId, patch, updatedByOsnProfileId)
       .pipe(Effect.map(({ wedding }) => wedding));
@@ -232,69 +247,100 @@ export const weddingSettingsService = {
    * money-gifts lock to the row as it is written, so a save that another owner's
    * lands inside is refused as if it had come after; `startingCurrency` moves the
    * currency there too, or leaves it.
+   *
+   * A patch naming one half of the deadline takes the other from the wedding, and
+   * writes only while the wedding still holds the pair it read; when another
+   * save moves it, the patch is decided once more on what that save stored.
    */
   save(
     weddingId: string,
     patch: UpdateSettingsBody,
     updatedByOsnProfileId: string,
-  ): Effect.Effect<{ wedding: WeddingProfile; tasksRedated: number }, SaveError, DbService> {
+  ): Effect.Effect<
+    { wedding: WeddingProfile; tasksRedated: number },
+    SettingsSaveError,
+    DbService
+  > {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const current = yield* weddingSettingsService.get(weddingId);
-
-      yield* refuseNewValues(patch, current);
-
       const weddingMonth = monthIn(patch);
       const starting = startingCurrencyIn(patch);
-      const changes: Partial<typeof weddings.$inferInsert> = {
-        ...(patch.displayName !== undefined && { displayName: patch.displayName }),
-        ...(patch.country !== undefined && { country: patch.country }),
-        ...(weddingMonth !== undefined && { weddingMonth }),
-        ...(patch.guestCountEstimate !== undefined && {
-          guestCountEstimate: patch.guestCountEstimate,
-        }),
-        ...(patch.currency !== undefined && { currency: patch.currency }),
-        ...(patch.budgetTotalMinor !== undefined && { budgetTotalMinor: patch.budgetTotalMinor }),
-        ...(patch.rsvpDeadline !== undefined && { rsvpDeadline: patch.rsvpDeadline }),
-        ...(patch.rsvpDeadlineTimezone !== undefined && {
-          rsvpDeadlineTimezone: patch.rsvpDeadlineTimezone,
-        }),
-      };
+      const namesOneHalf =
+        (patch.rsvpDeadline === undefined) !== (patch.rsvpDeadlineTimezone === undefined);
 
-      const deadline = deadlineAfter(patch, current);
-      if (deadline.isSent && deadline.date === null) changes.rsvpDeadlineTimezone = null;
+      const writeAgainst = (current: WeddingProfile) =>
+        Effect.gen(function* () {
+          yield* refuseNewValues(patch, current);
 
-      const write = db
-        .update(weddings)
-        .set({
-          ...changes,
-          ...(starting && { currency: movedFrom(starting) }),
-          updatedByOsnProfileId,
-          updatedAt: new Date(),
-        })
-        .where(and(eq(weddings.id, weddingId), ...stillHolds(patch, current)))
-        .returning(PROFILE_COLUMNS);
+          const changes: Partial<typeof weddings.$inferInsert> = {
+            ...(patch.displayName !== undefined &&
+              !showsNothing(patch.displayName) && { displayName: patch.displayName }),
+            ...(patch.country !== undefined && { country: patch.country }),
+            ...(weddingMonth !== undefined && { weddingMonth }),
+            ...(patch.guestCountEstimate !== undefined && {
+              guestCountEstimate: patch.guestCountEstimate,
+            }),
+            ...(patch.currency !== undefined && { currency: patch.currency }),
+            ...(patch.budgetTotalMinor !== undefined && {
+              budgetTotalMinor: patch.budgetTotalMinor,
+            }),
+            ...(patch.rsvpDeadline !== undefined && { rsvpDeadline: patch.rsvpDeadline }),
+            ...(patch.rsvpDeadlineTimezone !== undefined && {
+              rsvpDeadlineTimezone: patch.rsvpDeadlineTimezone,
+            }),
+          };
 
-      const [written, redated] = yield* Effect.tryPromise({
-        try: async (): Promise<[SavedProfile[], { id: string }[]]> => {
-          if (weddingMonth === undefined) return [await Promise.resolve(write.all()), []];
-          const results = await commitBatchResults(db, [
-            write,
-            reanchorTemplateDueDates(db, weddingId),
-          ]);
-          return [results[0] as SavedProfile[], results[1] as { id: string }[]];
-        },
-        catch: (cause) => new SettingsWriteError({ reason: "update", cause }),
-      });
-      const [saved] = written;
-      if (!saved) {
-        yield* refuseNewValues(patch, yield* weddingSettingsService.get(weddingId));
-        return yield* patch.currency !== undefined || starting
-          ? new CurrencyLockedByCashGifts()
-          : new SettingsWriteError({ reason: "changed meanwhile" });
+          const deadline = deadlineAfter(patch, current);
+          if (deadline.isSent && deadline.date === null) changes.rsvpDeadlineTimezone = null;
+
+          const pairAsRead = namesOneHalf
+            ? and(
+                sql`${weddings.rsvpDeadline} is ${current.rsvpDeadline}`,
+                sql`${weddings.rsvpDeadlineTimezone} is ${current.rsvpDeadlineTimezone}`,
+              )
+            : undefined;
+          const write = db
+            .update(weddings)
+            .set({
+              ...changes,
+              ...(starting && { currency: movedFrom(starting) }),
+              updatedByOsnProfileId,
+              updatedAt: Temporal.Now.instant(),
+            })
+            .where(and(eq(weddings.id, weddingId), ...stillHolds(patch, current), pairAsRead))
+            .returning(PROFILE_COLUMNS);
+
+          return yield* Effect.tryPromise({
+            try: async (): Promise<[SavedProfile[], { id: string }[]]> => {
+              if (weddingMonth === undefined) return [await Promise.resolve(write.all()), []];
+              const results = await commitBatchResults(db, [
+                write,
+                reanchorTemplateDueDates(db, weddingId),
+              ]);
+              return [results[0] as SavedProfile[], results[1] as { id: string }[]];
+            },
+            catch: (cause) => new SettingsWriteError({ reason: "update", cause }),
+          });
+        });
+
+      let current = yield* weddingSettingsService.get(weddingId);
+      for (let tries = 0; tries < 2; tries++) {
+        const [[saved], redated] = yield* writeAgainst(current);
+        if (saved) return { wedding: withLegacyDate(saved), tasksRedated: redated.length };
+        const now = yield* weddingSettingsService.get(weddingId);
+        const deadlineMoved =
+          now.rsvpDeadline !== current.rsvpDeadline ||
+          now.rsvpDeadlineTimezone !== current.rsvpDeadlineTimezone;
+        const movesCurrency = patch.currency !== undefined || starting !== undefined;
+        if (!namesOneHalf || (movesCurrency && !deadlineMoved)) {
+          yield* refuseNewValues(patch, now);
+          return yield* movesCurrency
+            ? new CurrencyLockedByCashGifts()
+            : new SettingsWriteError({ reason: "changed meanwhile" });
+        }
+        current = now;
       }
-
-      return { wedding: withLegacyDate(saved), tasksRedated: redated.length };
+      return yield* new RsvpDeadlineMoved();
     }).pipe(
       Effect.tap(() => Effect.sync(() => metricWeddingSettingsSaved("ok"))),
       Effect.tapErrorTag("SettingsWriteError", () =>

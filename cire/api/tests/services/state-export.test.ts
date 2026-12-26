@@ -8,6 +8,7 @@ import {
   guests,
   runOfShowItems,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -134,7 +135,7 @@ describe("stateExportService.guestsCsv", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(families)
           .values({
             id: "fam_host",
@@ -168,7 +169,7 @@ describe("stateExportService.guestsCsv", () => {
 describe("stateExportService.guestsCsv — snapshot fidelity", () => {
   const seedGuestless = Effect.gen(function* () {
     const db = yield* DbService;
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values({
         id: "fam_guestless",
@@ -539,7 +540,7 @@ describe("empty wedding", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         insertWedding(db, {
           id: "wed_empty",
           slug: "empty-wedding",
@@ -556,9 +557,11 @@ describe("empty wedding", () => {
         expect(lines(guestsCsv)[0]).toBe(
           "Family ID,Family Name,Guest First Name,Guest Last Name,Guest Nickname,Guest Email",
         );
-        const parsedEvents = yield* parseEventsCsv(eventsCsv);
+        const parsedEvents = yield* parseEventsCsv(eventsCsv, { allowNoRows: true });
         expect(parsedEvents).toHaveLength(0);
-        const parsedFamilies = yield* parseGuestsCsv(guestsCsv, parsedEvents);
+        const parsedFamilies = yield* parseGuestsCsv(guestsCsv, parsedEvents, {
+          allowNoRows: true,
+        });
         expect(parsedFamilies).toHaveLength(0);
       }),
     ),

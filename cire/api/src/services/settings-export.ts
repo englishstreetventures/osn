@@ -1,9 +1,11 @@
 import { weddingFaqs, weddingInviteCustomisations, weddings } from "@cire/db";
+import type { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService, dbQuery } from "../db";
-import { serialiseCsv } from "../lib/csv";
+import { numberCell, serialiseCsv } from "../lib/csv";
 import { minorToDecimal } from "../lib/money";
 import { normaliseTier } from "./tiers";
 
@@ -57,7 +59,7 @@ export interface WeddingSettingsRow {
   readonly rsvpDeadlineTimezone: string | null;
   readonly codeStyle: string;
   readonly tier: string;
-  readonly createdAt: Date;
+  readonly createdAt: Temporal.Instant;
 }
 
 /** `wedding.csv` from the wedding's row; the header alone when there is none. */
@@ -71,17 +73,22 @@ export function weddingCsvOf(row: WeddingSettingsRow | undefined): string {
       row.country === null ? "" : (countryNames.of(row.country) ?? row.country),
     ],
     ["Wedding month", row.weddingMonth ?? ""],
-    ["Guests expected", row.guestCountEstimate === null ? "" : String(row.guestCountEstimate)],
+    [
+      "Guests expected",
+      row.guestCountEstimate === null ? "" : numberCell(String(row.guestCountEstimate)),
+    ],
     ["Currency", row.currency],
     [
       "Budget total",
-      row.budgetTotalMinor === null ? "" : minorToDecimal(row.budgetTotalMinor, row.currency),
+      row.budgetTotalMinor === null
+        ? ""
+        : numberCell(minorToDecimal(row.budgetTotalMinor, row.currency)),
     ],
     ["RSVP by", row.rsvpDeadline ?? ""],
     ["RSVP time zone", row.rsvpDeadlineTimezone ?? ""],
     ["Household codes", row.codeStyle === "simple" ? "Simple" : "Secure"],
     ["Plan", tierName(row.tier)],
-    ["Created", row.createdAt.toISOString()],
+    ["Created", epochMillisecondsToIso(row.createdAt.epochMilliseconds)],
   ]);
 }
 
@@ -135,7 +142,7 @@ export function inviteCsvOf(
  * The wedding's own settings and the invite's words, for the whole-wedding
  * archive (`services/wedding-archive.ts`). Two files are one row each, so they
  * print as `Field,Value` pairs a person can read down; the questions print one
- * row each. Every cell goes through `serialiseCsv`'s formula guard.
+ * row each. Every text cell goes through `serialiseCsv`'s formula guard.
  */
 export const settingsExportService = {
   /** The wedding's settings: what the Settings page shows, and when it began. */

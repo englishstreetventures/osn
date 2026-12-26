@@ -16,8 +16,10 @@ vi.mock("../../src/lib/api", async () => {
   };
 });
 
+import { DeletionCheck, PlanCounts } from "../../src/components/ChangePreview";
 import ImportPanel from "../../src/components/ImportPanel";
 import { resetImportHelpSeen } from "../../src/lib/import-help";
+import { setBrowserText } from "../test-support/browser-text";
 
 function paintedBackdrop(element: Element): string {
   const layers: string[] = [];
@@ -81,6 +83,7 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   await commands.emulateMedia({ colorScheme: "no-preference", reducedMotion: "no-preference" });
+  await setBrowserText(16);
 });
 
 describe("ImportPanel — mandatory column chips, as painted", () => {
@@ -174,5 +177,100 @@ describe("ImportPanel — the first-run glow, as animated", () => {
     const ring = getComputedStyle(helpGlow(), "::after");
     expect(ring.animationName).toBe("none");
     expect(ring.content).toBe("none");
+  });
+});
+
+describe("the diff counts, as laid out", () => {
+  const rows = (n: number) => Array.from({ length: n }, () => ({}));
+  const plan = {
+    eventCreates: [],
+    eventUpdates: [],
+    eventRemoves: rows(200),
+    familyCreates: [],
+    familyRemoves: rows(5000),
+    guestCreates: [],
+    guestUpdates: rows(12),
+    guestRemoves: rows(5000),
+    eventLinkCreates: rows(9000),
+    eventLinkRemoves: [],
+    warnings: [],
+  };
+  const shown = (width: number) => {
+    const { container } = render(() => (
+      <div style={{ width: `${width}px` }}>
+        <PlanCounts plan={plan} invitationRemoves={9000} />
+      </div>
+    ));
+    return container.firstElementChild as HTMLElement;
+  };
+
+  it.each([280, 326, 415])(
+    "shows every deleted count inside a %dpx box, as lines",
+    async (width) => {
+      const box = shown(width);
+      await expect.poll(() => box.querySelectorAll("li").length).toBe(4);
+      expect(box.querySelector("table")).toBeNull();
+      const lines = [...box.querySelectorAll("li")].map((li) => li.textContent);
+      expect(lines).toEqual([
+        "events: 0 added, 0 changed, 200 deleted",
+        "households: 0 added, 0 changed, 5000 deleted",
+        "guests: 0 added, 12 changed, 5000 deleted",
+        "invitations: 9000 added, 0 changed, 9000 deleted",
+      ]);
+      expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
+    },
+  );
+
+  it("shows them as lines in a 500px box at 24px text, where the table needs 624px", async () => {
+    await setBrowserText(24);
+    const box = shown(500);
+    await expect.poll(() => box.querySelectorAll("li").length).toBe(4);
+    expect(box.querySelector("table")).toBeNull();
+  });
+
+  it("changes between the two as the box is resized", async () => {
+    const box = shown(900);
+    await expect.poll(() => box.querySelector("table")).not.toBeNull();
+    box.style.width = "326px";
+    await expect.poll(() => box.querySelectorAll("li").length).toBe(4);
+    expect(box.querySelector("table")).toBeNull();
+    box.style.width = "900px";
+    await expect.poll(() => box.querySelector("table")).not.toBeNull();
+    expect(box.querySelector("li")).toBeNull();
+  });
+
+  it.each([416, 900])("shows them in a table that does not scroll in a %dpx box", async (width) => {
+    const box = shown(width);
+    await expect.poll(() => box.querySelector("table")).not.toBeNull();
+    expect(box.querySelector("li")).toBeNull();
+    const scroller = box.querySelector("table")!.parentElement!;
+    expect(scroller.scrollWidth).toBeLessThanOrEqual(scroller.clientWidth);
+    const edge = box.getBoundingClientRect().right;
+    for (const row of box.querySelectorAll("tr")) {
+      expect(row.lastElementChild!.getBoundingClientRect().right).toBeLessThanOrEqual(edge + 0.5);
+    }
+  });
+});
+
+describe("the sentences of a deletion, as laid out", () => {
+  const sentences = (events: number, households: number) => {
+    render(() => (
+      <DeletionCheck clears={{ events, households }} checked={false} onChange={() => {}} />
+    ));
+    return [...document.querySelectorAll("span")]
+      .filter((span) => span.textContent?.startsWith("This deletes "))
+      .map((span) => {
+        const { top, bottom } = span.getBoundingClientRect();
+        return { top, bottom, above: Number.parseFloat(getComputedStyle(span).marginTop) };
+      });
+  };
+
+  it("stand on lines of their own, a gap apart", () => {
+    const [events, households] = sentences(1, 3);
+    expect(households!.top - events!.bottom).toBeCloseTo(8, 0);
+  });
+
+  it("leave no gap above one that stands alone", () => {
+    expect(sentences(0, 3).map((s) => s.above)).toEqual([0]);
   });
 });

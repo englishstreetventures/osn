@@ -18,12 +18,11 @@ import { CIRE_METRICS } from "../../src/metrics";
 import { WEBHOOK_TOLERANCE_SECONDS } from "../../src/services/stripe";
 import { appRequest, beforeStatement, jsonBody, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 
 const SECRET = "whsec_test";
 const ACCOUNT = "acct_connected";
-const nowSeconds = () => Math.floor(Date.now() / 1000);
+const nowSeconds = () => Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
 
 async function hmacHex(secret: string, payload: string): Promise<string> {
   const key = await crypto.subtle.importKey(
@@ -42,7 +41,7 @@ const ITEM_ID = "reg_pan";
 function buildApp({ secret = SECRET as string | null } = {}) {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(registryItems)
     .values({
       id: ITEM_ID,
@@ -51,8 +50,8 @@ function buildApp({ secret = SECRET as string | null } = {}) {
       title: "Copper pan",
       quantityWanted: 1,
       sortOrder: 0,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   db.insert(registrySettings)
@@ -64,8 +63,8 @@ function buildApp({ secret = SECRET as string | null } = {}) {
       stripeConnectedByOsnProfileId: DEV_OWNER_PROFILE_ID,
       stripeChargesEnabled: false,
       stripePayoutsEnabled: false,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   const familyId = db.select({ id: families.id }).from(families).get()?.id as string;
@@ -257,8 +256,8 @@ describe("account.updated", () => {
     const { app, db } = buildApp();
     const other = "wed_other";
     const otherAccount = "acct_other";
-    const stamp = new Date(1_700_000_000_000);
-    const now = new Date();
+    const stamp = Temporal.Instant.fromEpochMilliseconds(1_700_000_000_000);
+    const now = Temporal.Now.instant();
     db.insert(weddings)
       .values({ id: other, slug: "other", displayName: "Other", createdAt: now, updatedAt: now })
       .run();
@@ -268,9 +267,9 @@ describe("account.updated", () => {
         stripeAccountId: otherAccount,
         stripeChargesEnabled: false,
         stripePayoutsEnabled: false,
-        stripeAccountUpdatedAt: instantOf(stamp),
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        stripeAccountUpdatedAt: stamp,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     const otherRow = () =>
@@ -290,7 +289,7 @@ describe("account.updated", () => {
     const row = otherRow();
     expect(row?.stripeChargesEnabled).toBe(false);
     expect(row?.stripePayoutsEnabled).toBe(false);
-    expect(row?.stripeAccountUpdatedAt?.epochMilliseconds).toBe(stamp.getTime());
+    expect(row?.stripeAccountUpdatedAt?.epochMilliseconds).toBe(stamp.epochMilliseconds);
   });
 
   it("acknowledges a signed event whose object is not an account", async () => {
@@ -308,7 +307,7 @@ function seedPending(
   familyId: string,
   over: { id?: string; sessionId?: string | null; weddingId?: string; status?: string } = {},
 ) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(registryContributions)
     .values({
       id: over.id ?? CONTRIBUTION_ID,
@@ -322,8 +321,8 @@ function seedPending(
       stripePaymentIntentId: null,
       message: "Enjoy Japan",
       displayName: "The Ashworths",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
 }
@@ -803,8 +802,8 @@ describe("account.application.deauthorized — the couple revoked our access", (
   it("clears only the wedding that owns the account", async () => {
     const { app, db } = buildApp();
     const other = "wed_other";
-    const stamp = new Date(1_700_000_000_000);
-    const now = new Date();
+    const stamp = Temporal.Instant.fromEpochMilliseconds(1_700_000_000_000);
+    const now = Temporal.Now.instant();
     db.insert(weddings)
       .values({ id: other, slug: "other", displayName: "Other", createdAt: now, updatedAt: now })
       .run();
@@ -814,9 +813,9 @@ describe("account.application.deauthorized — the couple revoked our access", (
         stripeAccountId: "acct_other",
         stripeChargesEnabled: true,
         stripePayoutsEnabled: true,
-        stripeAccountUpdatedAt: instantOf(stamp),
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        stripeAccountUpdatedAt: stamp,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
 
@@ -834,7 +833,7 @@ describe("account.application.deauthorized — the couple revoked our access", (
     expect(row?.stripePayoutsEnabled).toBe(true);
     expect(row?.stripeDeauthorizedAccountId).toBeNull();
     expect(row?.stripeDeauthorizedAt).toBeNull();
-    expect(row?.stripeAccountUpdatedAt?.epochMilliseconds).toBe(stamp.getTime());
+    expect(row?.stripeAccountUpdatedAt?.epochMilliseconds).toBe(stamp.epochMilliseconds);
   });
 
   it("acknowledges a revocation for an account it does not know", async () => {
@@ -1045,7 +1044,7 @@ describe("a soft-deleted wedding's gifts", () => {
     const { app, db, familyId } = buildApp();
     seedPending(db, familyId);
     db.update(weddings)
-      .set({ deletedAt: new Date(), deletedByOsnProfileId: "usr_owner" })
+      .set({ deletedAt: Temporal.Now.instant(), deletedByOsnProfileId: "usr_owner" })
       .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
       .run();
 
@@ -1180,7 +1179,7 @@ describe("one account taking gifts for two weddings", () => {
   const PARTY_FAMILY = "fam_party";
 
   function shareAccount(db: ReturnType<typeof buildApp>["db"]) {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(weddings)
       .values({ id: PARTY, slug: "party", displayName: "Party", createdAt: now, updatedAt: now })
       .run();
@@ -1192,8 +1191,8 @@ describe("one account taking gifts for two weddings", () => {
         stripeAccountId: ACCOUNT,
         stripeChargesEnabled: false,
         stripePayoutsEnabled: false,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(families)
@@ -1641,7 +1640,7 @@ describe("an account a wedding retired", () => {
   function retiredRow(
     db: ReturnType<typeof buildApp>["db"],
     id: string,
-    over: { type?: "express" | "standard" | null; connectedAt?: Date | null } = {},
+    over: { type?: "express" | "standard" | null; connectedAt?: Temporal.Instant | null } = {},
   ) {
     db.insert(registryRetiredAccounts)
       .values({
@@ -1649,7 +1648,7 @@ describe("an account a wedding retired", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         stripeAccountId: RETIRED,
         stripeAccountType: over.type === undefined ? "standard" : over.type,
-        stripeConnectedAt: over.connectedAt ? instantOf(over.connectedAt) : null,
+        stripeConnectedAt: over.connectedAt ? over.connectedAt : null,
         retiredAt: Temporal.Now.instant(),
         reason: "replaced",
       })
@@ -1712,9 +1711,13 @@ describe("an account a wedding retired", () => {
   it("releases the rows connected before Stripe's deauthorization, and not one connected after", async () => {
     const { app, db } = buildApp();
     const created = nowSeconds();
-    retiredRow(db, "rra_before", { connectedAt: new Date((created - 86_400) * 1000) });
+    retiredRow(db, "rra_before", {
+      connectedAt: Temporal.Instant.fromEpochMilliseconds((created - 86_400) * 1000),
+    });
     retiredRow(db, "rra_unknown", { connectedAt: null });
-    retiredRow(db, "rra_after", { connectedAt: new Date((created + 3_600) * 1000) });
+    retiredRow(db, "rra_after", {
+      connectedAt: Temporal.Instant.fromEpochMilliseconds((created + 3_600) * 1000),
+    });
 
     const res = await deliver(app, deauthorizedAt(created));
     expect(await jsonBody(res)).toEqual({ received: true, matched: false });
@@ -1736,7 +1739,9 @@ describe("an account a wedding retired", () => {
   it("releases a row with no connect time as of 1970 when created is no moment", async () => {
     const { app, db } = buildApp();
     retiredRow(db, "rra_unknown", { connectedAt: null });
-    retiredRow(db, "rra_known", { connectedAt: new Date(1_700_000_000_000) });
+    retiredRow(db, "rra_known", {
+      connectedAt: Temporal.Instant.fromEpochMilliseconds(1_700_000_000_000),
+    });
 
     await deliver(app, deauthorizedAt(1e300));
 

@@ -292,12 +292,14 @@ describe("EnquiryThread details", () => {
     emailCarriesAddress: false,
     emailed: false,
     emailFailed: false,
+    emailedUnclaimed: false,
   };
   const thread = (over: Partial<EnquiryListItem>) =>
     render(() => (
       <EnquiryThread
         enquiry={{ ...enquiry, ...over }}
         messages={[]}
+        ended={null}
         loading={false}
         error={null}
         ownProfileId="p_1"
