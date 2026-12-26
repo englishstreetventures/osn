@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, budgetItems, payments, tasks, vendors } from "@cire/db";
+import { BOOTSTRAP_WEDDING_ID, budgetItems, events, payments, tasks, vendors } from "@cire/db";
 import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Cause, Effect, Exit, Option } from "effect";
@@ -186,6 +186,24 @@ describe("booking: the budget", () => {
     expect(lines()).toHaveLength(3);
   });
 
+  it("puts an item it makes after the others of its service", async () => {
+    item("bit_a", { name: "Bouquets", sortOrder: 0 });
+    item("bit_b", { name: "Arch", sortOrder: 1 });
+    const { line } = await run(book());
+    expect(lineOf(line!.item.id)?.sortOrder).toBe(2);
+  });
+
+  it.each([
+    ["linked", {}],
+    ["quoted", { vendorId: FLORIST, quotedMinor: 100 }],
+  ])("stamps an item it %s, and gives that stamp in the receipt", async (change, over) => {
+    item("bit_f", over);
+    const { undo } = await run(book());
+    const stamp = lineOf("bit_f")!.updatedAt.epochMilliseconds;
+    expect(undo?.line).toMatchObject({ change, at: stamp });
+    expect(stamp).toBeGreaterThan(PAST.epochMilliseconds);
+  });
+
   it("gives their own item their quote, and says nothing changed when it has it", async () => {
     item("bit_f", { vendorId: FLORIST, quotedMinor: 410_000 });
     item("bit_free", { name: "Arch" });
@@ -338,6 +356,12 @@ describe("booking: a write between its read and its own", () => {
     expect(lineOf("bit_f")?.vendorId).toBeNull();
   });
 
+  it("makes the item in the service the vendor has just moved to", async () => {
+    beforeStatement(db, LINE_WRITE, () => setVendor({ category: "cake" }));
+    expect((await run(book())).line).toMatchObject({ change: "made", item: { category: "cake" } });
+    expect(lineOf("bit_f")).toMatchObject({ vendorId: null, quotedMinor: null });
+  });
+
   it.each([
     ["was given to somebody", { vendorId: RIVAL }],
     ["was given a final price", { actualMinor: 1 }],
@@ -348,6 +372,20 @@ describe("booking: a write between its read and its own", () => {
     expect((await run(book())).line?.change).toBe("made");
     expect(lineOf("bit_f")).toMatchObject(set);
     expect(lineOf("bit_f")?.quotedMinor).toBeNull();
+  });
+
+  it.each([
+    ["was given to somebody", { vendorId: RIVAL }],
+    ["was given a final price", { actualMinor: 1 }],
+    ["was moved to another service", { category: "cake" }],
+  ])("takes the free item added as the other %s", async (_what, set) => {
+    vendor(RIVAL, { name: "Petal" });
+    beforeStatement(db, LINE_WRITE, () => {
+      setItem("bit_f", set);
+      item("bit_g", { name: "Arch" });
+    });
+    expect((await run(book())).line).toMatchObject({ change: "linked", item: { id: "bit_g" } });
+    expect(lineOf("bit_f")).toMatchObject({ ...set, quotedMinor: null });
   });
 
   it("does not choose once a second free item has appeared", async () => {
@@ -431,6 +469,14 @@ describe("booking: a write between, with no free item to take", () => {
     expect([statusOf(HALL), ticked(), lineOf("bit_v")?.quotedMinor]).toEqual(["quoted", [], 1]);
   });
 
+  it("finishes no task for a venue whose item is at its quote when that quote moves", async () => {
+    vendor(HALL, { name: "Rosewood Hall", category: "venue" });
+    item("bit_v", { category: "venue", vendorId: HALL, quotedMinor: QUOTE });
+    beforeStatement(db, /^update "tasks"/i, () => setVendor({ quotedMinor: 650_000 }, HALL));
+    expect(await refusal(book(HALL))).toBeInstanceOf(BookingChanged);
+    expect([statusOf(HALL), ticked()]).toEqual(["quoted", []]);
+  });
+
   it("adds no item at a quote that moved", async () => {
     beforeStatement(db, LINE_WRITE, () => setVendor({ quotedMinor: 650_000 }));
     expect(await refusal(book())).toBeInstanceOf(BookingChanged);
@@ -489,6 +535,31 @@ describe("booking: a write between, for a vendor with an item", () => {
     beforeStatement(db, LINE_WRITE, () => item("bit_w", { vendorId: FLORIST, quotedMinor: 7 }));
     expect(await run(book())).toMatchObject({ booked: true, line: null });
     expect([lineOf("bit_v")?.quotedMinor, lineOf("bit_w")?.quotedMinor]).toEqual([100, 7]);
+  });
+
+  describe("whose item a co-host has just swapped with a rival's", () => {
+    const swap = () => {
+      setItem("bit_v", { vendorId: RIVAL });
+      setItem("bit_w", { vendorId: FLORIST });
+    };
+
+    it("leaves the rival's item its own quote", async () => {
+      vendor(RIVAL, { name: "Petal" });
+      item("bit_v", { vendorId: FLORIST, quotedMinor: 100 });
+      item("bit_w", { vendorId: RIVAL, quotedMinor: 100 });
+      beforeStatement(db, LINE_WRITE, swap);
+      expect((await run(book())).line).toMatchObject({ change: "quoted", item: { id: "bit_w" } });
+      expect([lineOf("bit_v")?.quotedMinor, lineOf("bit_w")?.quotedMinor]).toEqual([100, QUOTE]);
+    });
+
+    it("puts their quote on the item they now have", async () => {
+      vendor(RIVAL, { name: "Petal" });
+      item("bit_v", { vendorId: FLORIST, quotedMinor: QUOTE });
+      item("bit_w", { vendorId: RIVAL, quotedMinor: 100 });
+      beforeStatement(db, /^update "vendors"/i, swap);
+      expect((await run(book())).line).toMatchObject({ change: "quoted", item: { id: "bit_w" } });
+      expect(lineOf("bit_w")).toMatchObject({ vendorId: FLORIST, quotedMinor: QUOTE });
+    });
   });
 
   it("takes no free item once a co-host has given them another", async () => {
@@ -609,6 +680,30 @@ describe("taking a booking back", () => {
       kept: ["budget"],
     });
     expect(lineOf(id)).toMatchObject({ vendorId: FLORIST, quotedMinor: QUOTE, notes: "Peonies" });
+  });
+
+  it("keeps an item whose quote has changed within the second it was booked in", async () => {
+    const answer = await run(book());
+    const { id } = answer.line!.item;
+    setItem(id, { quotedMinor: 123 });
+    expect((await run(unbook(undoOf(answer)))).kept).toEqual(["budget"]);
+    expect(lineOf(id)?.quotedMinor).toBe(123);
+  });
+
+  it("dates the venue task by the wedding again, which has moved since", async () => {
+    vendor(HALL, { name: "Rosewood Hall", category: "venue" });
+    db.update(tasks)
+      .set({ dueOffsetDays: -30, dueSource: "template", dueAt: "2089-01-01" })
+      .where(eq(tasks.templateItem, "book-venues"))
+      .run();
+    const receipt = undoOf(await run(book(HALL)));
+    db.update(events)
+      .set({ startAt: "2090-05-31T16:00:00+10:00" })
+      .where(eq(events.weddingId, BOOTSTRAP_WEDDING_ID))
+      .run();
+    const { task: opened } = await run(unbook(receipt, HALL));
+    expect(opened).toMatchObject({ status: "open", dueAt: "2090-05-01" });
+    expect(task("book-venues").dueAt).toBe("2090-05-01");
   });
 
   it("keeps an item it made once a payment stands on it", async () => {
@@ -754,6 +849,41 @@ describe("taking a booking back", () => {
       );
       expect(lineOf(id)).toEqual(before);
       expect(task("agree-budget").status).toBe("done");
+      setVendor({
+        status: "booked",
+        updatedAt: Temporal.Instant.fromEpochMilliseconds(receipt.bookedAt),
+      });
+    }
+  });
+
+  it("answers for another wedding's item or task as for one that does not exist", async () => {
+    vendor("ven_theirs", { weddingId: OTHER });
+    item("bit_theirs", { weddingId: OTHER, vendorId: "ven_theirs", quotedMinor: QUOTE });
+    db.insert(tasks)
+      .values({
+        id: "tsk_theirs",
+        weddingId: OTHER,
+        title: "Theirs",
+        timeframeBucket: "6m",
+        status: "done",
+        completedAt: PAST,
+        createdAt: PAST,
+      })
+      .run();
+    const receipt = undoOf(await run(book()));
+    const at = PAST.epochMilliseconds;
+    for (const [line, taskId] of [
+      ["bit_theirs", "tsk_theirs"],
+      ["bit_nobody", "tsk_nobody"],
+    ] as const) {
+      const answer = await run(
+        unbook({
+          ...receipt,
+          line: { id: line, change: "made", quotedMinor: QUOTE, was: null, at },
+          task: { id: taskId, completedAt: at },
+        }),
+      );
+      expect(answer).toMatchObject({ line: null, task: null, kept: [], heldBy: null });
       setVendor({
         status: "booked",
         updatedAt: Temporal.Instant.fromEpochMilliseconds(receipt.bookedAt),

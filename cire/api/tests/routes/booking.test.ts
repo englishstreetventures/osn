@@ -14,6 +14,7 @@ import type { BookingReceipt } from "../../src/services/booking";
 import { taskTemplatesService } from "../../src/services/task-templates";
 import type { Tier } from "../../src/services/tiers";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
+import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -25,6 +26,7 @@ const BASE = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/vendors`;
 const QUOTE = 900_000;
 const SEEN = { quotedMinor: QUOTE };
 const RECEIPT: BookingReceipt = { status: "quoted", bookedAt: 0, line: null, task: null };
+const PAST_ANY_DATE = 8_640_000_000_000_001;
 
 let auth: OsnTestAuth;
 beforeAll(async () => {
@@ -101,15 +103,18 @@ async function setup(options: { tier?: Tier; limit?: number } = {}) {
     }),
     realtimeHub,
   });
-  const post = async (path: string, body: unknown, profile?: string) =>
+  const send = (path: string, body: string, headers: Record<string, string>) =>
     appRequest(app, `${BASE}/${path}`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(profile && { Authorization: `Bearer ${await auth.sign(profile)}` }),
-      },
-      body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json", ...headers },
+      body,
     });
+  const post = async (path: string, body: unknown, profile?: string) =>
+    send(
+      path,
+      JSON.stringify(body),
+      profile ? { Authorization: `Bearer ${await auth.sign(profile)}` } : {},
+    );
   const held = () => ({
     statuses: db
       .select({ status: vendors.status })
@@ -120,7 +125,7 @@ async function setup(options: { tier?: Tier; limit?: number } = {}) {
     task: db.select().from(tasks).where(eq(tasks.templateItem, "book-venues")).get()!
       .status as string,
   });
-  return { db, post, held, published };
+  return { db, send, post, held, published };
 }
 
 const UNTOUCHED = { statuses: ["quoted", "quoted", "quoted"], items: 0, task: "open" };
@@ -177,6 +182,53 @@ describe("booking a vendor over HTTP", () => {
     expect(held()).toEqual(UNTOUCHED);
   });
 
+  it.each([
+    ["an editor's live cookie", "live", [200, 409]],
+    ["a cookie that names no session", "dead", [401, 401]],
+    ["a token that does not verify", "forged", [401, 401]],
+  ] as const)("answers %s, on both routes", async (_what, credential, statuses) => {
+    const { db, send, held } = await setup();
+    const headers: Record<string, string> =
+      credential === "forged"
+        ? { Authorization: "Bearer not.a.token" }
+        : {
+            cookie: `cire_org_session=${credential === "live" ? await seedOrganiserSession(db, EDITOR) : "not-a-live-session-token"}`,
+          };
+    const answers = [
+      await send("ven_hall/book", JSON.stringify(SEEN), headers),
+      await send("ven_hall/unbook", JSON.stringify(RECEIPT), headers),
+    ];
+    expect(answers.map((answer) => answer.status)).toEqual([...statuses]);
+    if (credential !== "live") expect(held()).toEqual(UNTOUCHED);
+  });
+
+  it("answers a write that fails with a plain 500, and changes nothing, on both routes", async () => {
+    const { db, post, held } = await setup();
+    const { undo } = (await (await post("ven_hall/book", SEEN, EDITOR)).json()) as {
+      undo: BookingReceipt;
+    };
+    const before = held();
+    db.$client.run(
+      `CREATE TRIGGER refuse_booking BEFORE UPDATE ON vendors BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+    );
+    for (const answer of [
+      await post("ven_band/book", SEEN, EDITOR),
+      await post("ven_hall/unbook", undo, EDITOR),
+    ]) {
+      expect(answer.status).toBe(500);
+      expect(await jsonBody(answer)).toEqual({ error: "Internal error" });
+    }
+    expect(held()).toEqual(before);
+  });
+
+  it("answers 400 to a body that is not JSON, on both routes", async () => {
+    const { send, held } = await setup();
+    const headers = { Authorization: `Bearer ${await auth.sign(EDITOR)}` };
+    expect((await send("ven_hall/book", "{", headers)).status).toBe(400);
+    expect((await send("ven_hall/unbook", "{", headers)).status).toBe(400);
+    expect(held()).toEqual(UNTOUCHED);
+  });
+
   it("refuses a wedding whose plan has no Vendors, on both routes", async () => {
     const { post, held } = await setup({ tier: "gold" });
     expect((await post("ven_hall/book", SEEN, OWNER)).status).toBe(402);
@@ -227,6 +279,16 @@ describe("booking a vendor over HTTP", () => {
     ["unbook", { ...RECEIPT, status: "sold" }],
     ["unbook", { ...RECEIPT, bookedAt: 1.5 }],
     ["unbook", { ...RECEIPT, bookedAt: 9e18 }],
+    ["unbook", { ...RECEIPT, bookedAt: PAST_ANY_DATE }],
+    ["unbook", { ...RECEIPT, task: { id: "tsk_1", completedAt: PAST_ANY_DATE } }],
+    ["unbook", { ...RECEIPT, task: { id: "", completedAt: 0 } }],
+    [
+      "unbook",
+      {
+        ...RECEIPT,
+        line: { id: "bit_1", change: "made", quotedMinor: 1, was: null, at: PAST_ANY_DATE },
+      },
+    ],
     ["unbook", { ...RECEIPT, task: { id: "x".repeat(65), completedAt: 0 } }],
     [
       "unbook",

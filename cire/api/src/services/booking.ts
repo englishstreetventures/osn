@@ -199,7 +199,7 @@ function lineStep(
       stands: heldAt(item.id, quotedMinor),
     };
   }
-  if (quotedMinor === null) return { stands: notExists(theirs) };
+  if (quotedMinor === null) return { stands: undefined };
   const id = `bit_${crypto.randomUUID()}`;
   return {
     change: "made",
