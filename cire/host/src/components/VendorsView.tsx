@@ -24,7 +24,7 @@ import { createQuoteEntry, type QuoteEntry } from "../lib/quote-entry";
 import { createRowEdit, createRowEdits, editRefusal, type SaveResult } from "../lib/row-edits";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
-import { deleteWithUndo } from "../lib/undo-delete";
+import { arrive, deleteWithUndo } from "../lib/undo-delete";
 import { linesByVendor, linkableLines, saidOfAdd } from "../lib/vendor-budget";
 import {
   bookedServices,
@@ -344,6 +344,7 @@ export default function VendorsView(props: VendorsViewProps) {
       }
       if (!res.ok) throw new Error(`create ${res.status}`);
       const { vendor } = (await res.json()) as { vendor: VendorRow };
+      arrive(vendorKey(vendor.id));
       landVendors((vs) => [...vs.filter((v) => v.id !== vendor.id), vendor]);
       haptic("commit");
       return { id: vendor.id };

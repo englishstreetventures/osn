@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { CIRE_ORGANISER, DB_FILES, ORIGINS } from "../../src/config";
 import { shoot } from "./cire-fund-gift";
@@ -10,7 +10,7 @@ const WEDDING_API = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}`;
 const ADD_URL = `${WEDDING_API}/enquiries/${quoted.enquiryId}/add-to-budget`;
 const UNDO_WINDOW_MS = 5_000;
 const FURTHER_LINE = "Arch hire";
-const SUPPLIERS_TASK = "Book the suppliers you most want";
+const HALL = "Rosewood Hall";
 
 const linked = (): string =>
   queryOne<{ lines: string | null }>(
@@ -31,11 +31,20 @@ const payments = (): string =>
     weddingId,
   )?.held ?? "";
 
-const suppliersTask = (): string =>
+const task = (item: "book-key-suppliers" | "book-venues"): string =>
   queryOne<{ status: string }>(
     DB_FILES.cire,
-    "SELECT status FROM tasks WHERE wedding_id = ? AND template_item = 'book-key-suppliers'",
+    "SELECT status FROM tasks WHERE wedding_id = ? AND template_item = ?",
     weddingId,
+    item,
+  )?.status ?? "none";
+
+const standing = (name: string): string =>
+  queryOne<{ status: string }>(
+    DB_FILES.cire,
+    "SELECT status FROM vendors WHERE wedding_id = ? AND name = ?",
+    weddingId,
+    name,
   )?.status ?? "none";
 
 const vendorId = (): string =>
@@ -48,6 +57,18 @@ const vendorId = (): string =>
 /** The Budget's side column: payments due, or the details of the open item. */
 export const budgetSide = (page: Page) =>
   page.getByRole("complementary", { name: "Payments and details" });
+
+/** Opens a vendor's details on My vendors, and answers them. */
+export async function openVendor(page: Page, name: string): Promise<Locator> {
+  const row = page.getByRole("button", { name, exact: true });
+  await expect(row).toBeVisible({ timeout: 60_000 });
+  if ((await row.getAttribute("aria-expanded")) === "false") await row.click();
+  const details = page.getByTestId("vendor-details");
+  await expect(
+    details.getByRole("combobox", { name: `Status for ${name}`, exact: true }),
+  ).toBeVisible();
+  return details;
+}
 
 /** The Budget's three figures, as they are read out. */
 export async function budgetFigures(page: Page): Promise<string> {
@@ -62,10 +83,12 @@ export async function budgetFigures(page: Page): Promise<string> {
 
 /**
  * The quoted vendor's budget line, made from their enquiry in the step before,
- * followed from both views: asked for again, their quote changed and taken, a
- * payment made, booked with a checklist task finished, a further line named,
- * unlinked and linked again, and the vendor deleted with both lines and the
- * payment left. `page` is signed in as the owner.
+ * followed from both views: asked for again, a payment made, their quote
+ * changed, then booked and taken back, their new quote taken by hand, and booked
+ * again. A venue is added and booked, which makes a line and ticks a task, and
+ * taken back too. Then a further line is named, unlinked and linked again, and
+ * the vendor deleted with both lines and the payment left. `page` is signed in
+ * as the owner.
  */
 export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
   const again = await flow.step("cire-api: add the same quote to the budget again", async () => {
@@ -91,7 +114,7 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
     await dialog.getByRole("button", { name: /^Add \d+ tasks$/ }).click();
     await expect(dialog).toBeHidden();
   });
-  flow.check("booking the suppliers is still to do", "open", suppliersTask());
+  flow.check("booking the venue is still to do", "open", task("book-venues"));
 
   const lineOf = (name: string) =>
     page
@@ -106,9 +129,7 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
     if ((await row.getAttribute("aria-expanded")) === "false") await row.click();
     await expect(side.getByRole("heading", { name, exact: true })).toBeVisible();
   };
-  const vendor = page.getByRole("listitem").filter({
-    has: page.getByRole("button", { name: `Delete ${quoted.name}`, exact: true }),
-  });
+  const vendor = page.getByTestId("vendor-details");
   const figures = vendor.getByTestId("vendor-budget-line");
   const difference = vendor.getByTestId("quote-difference");
 
@@ -130,6 +151,7 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
 
   const raised = await flow.step("My vendors: the same figures, then a new quote", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/vendors`);
+    await openVendor(page, quoted.name);
     await expect(figures).toBeVisible();
     const before = (await figures.textContent()) ?? "";
     await vendor.getByRole("button", { name: `Edit ${quoted.name}`, exact: true }).click();
@@ -156,29 +178,112 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
     raised.stored,
   );
 
-  await flow.step("My vendors: take the new quote", async () => {
+  const heading = page.getByRole("heading", { name: /services booked$/ });
+  const railRow = page.getByRole("navigation").getByRole("button", { name: /^Vendors, / });
+  const toBook = async () =>
+    `${await heading.textContent()}; ${await railRow.getAttribute("aria-label")}`;
+  flow.check(
+    "the page and the menu count the services still to book",
+    "0 of 3 services booked; Vendors, 3 services to book",
+    await toBook(),
+  );
+
+  const booking = (name: string) => page.getByText(new RegExp(`^Booked ${name}\\.`));
+  const bookingSaid = async (name: string) => {
+    await expect(booking(name)).toBeVisible();
+    return (await booking(name).textContent()) ?? "";
+  };
+  const pressBook = async (name: string) => {
+    await page.getByRole("button", { name: `Book ${name}`, exact: true }).click();
+    return bookingSaid(name);
+  };
+  const pressUndo = async (name: string) => {
+    await page.getByRole("button", { name: `Undo booking ${name}`, exact: true }).click();
+    await expect(page.getByText(`${name} is no longer booked.`)).toBeVisible();
+    await expect(booking(name)).toHaveCount(0);
+  };
+
+  const first = await flow.step("My vendors: book them at the new quote", async () => {
     await shoot(page, FLOW, "host-vendor-budget.png");
+    const said = await pressBook(quoted.name);
+    await expect(difference).toHaveCount(0);
+    await shoot(page, FLOW, "host-vendor-booked.png");
+    return { said, counts: await toBook() };
+  });
+  flow.check(
+    "the message says what changed in the budget",
+    `Booked ${quoted.name}. “${quoted.name}” in your budget is now $5,000.`,
+    first.said,
+  );
+  flow.check(
+    "booking takes the line to the new quote, and makes no other",
+    `${quoted.name} 500000 with ${quoted.name}`,
+    linked(),
+  );
+  flow.check("they are booked", "booked", standing(quoted.name));
+  flow.check("no task about other suppliers is ticked", "open", task("book-key-suppliers"));
+  flow.check(
+    "one service fewer is still to book",
+    "1 of 3 services booked; Vendors, 2 services to book",
+    first.counts,
+  );
+
+  await flow.step("My vendors: undo the booking", async () => {
+    await pressUndo(quoted.name);
+    await expect(difference).toBeVisible();
+  });
+  flow.check(
+    "undo puts the line and the vendor back",
+    `${quoted.name} 480000 with ${quoted.name}, quoted`,
+    `${linked()}, ${standing(quoted.name)}`,
+  );
+
+  await flow.step("My vendors: take the new quote", async () => {
     await difference.getByRole("button", { name: /^Use / }).click();
     await expect(difference).toHaveCount(0);
     await expect(figures).toContainText("quote $5,000.00");
   });
   flow.check("the line holds the new quote", `${quoted.name} 500000 with ${quoted.name}`, linked());
 
-  const booked = await flow.step("My vendors: book them, and finish a task", async () => {
+  await flow.step("My vendors: book them from their status", async () => {
     await vendor.getByLabel(`Status for ${quoted.name}`).selectOption({ label: "Booked" });
-    const task = vendor.getByRole("checkbox", { name: SUPPLIERS_TASK });
-    await expect(task).toBeVisible();
-    const offered = `${(await task.isChecked()) ? "ticked" : "unticked"} ${suppliersTask()}`;
-    const saved = page.waitForResponse(
-      (r) => r.request().method() === "PATCH" && r.url().startsWith(`${WEDDING_API}/tasks/`),
-    );
-    await task.check();
-    await saved;
-    await expect(vendor.getByRole("button", { name: "Done", exact: true })).toBeVisible();
-    return offered;
+    await bookingSaid(quoted.name);
   });
-  flow.check("booking alone finishes no task", "unticked open", booked);
-  flow.check("the ticked task is done", "done", suppliersTask());
+  flow.check(
+    "a booking with nothing to change leaves the line as it was",
+    `${quoted.name} 500000 with ${quoted.name}, booked`,
+    `${linked()}, ${standing(quoted.name)}`,
+  );
+
+  const hall = await flow.step("My vendors: add a venue, and book it", async () => {
+    await page.getByRole("button", { name: "Add vendor", exact: true }).click();
+    await page.getByLabel("Vendor name", { exact: true }).fill(HALL);
+    await page.getByLabel("Service", { exact: true }).selectOption({ label: "Venue" });
+    await page.getByLabel(/^Quote/).fill("9000");
+    await shoot(page, FLOW, "host-vendor-add.png");
+    await page.getByRole("button", { name: "Add to your vendors", exact: true }).click();
+    await expect(vendor.getByLabel(`Status for ${HALL}`)).toHaveValue("quoted");
+    const said = await pressBook(HALL);
+    await shoot(page, FLOW, "host-vendor-booked-venue.png");
+    return said;
+  });
+  flow.check(
+    "one message names the budget and the checklist",
+    `Booked ${HALL}. Added to your budget at $9,000, and ticked “Visit and book your venues”.`,
+    hall,
+  );
+  flow.check(
+    "the venue has a line of its own, and its task is done",
+    `${quoted.name} 500000 with ${quoted.name}; ${HALL} 900000 with ${HALL}, done`,
+    `${linked()}, ${task("book-venues")}`,
+  );
+
+  await flow.step("My vendors: undo the venue's booking", () => pressUndo(HALL));
+  flow.check(
+    "one undo takes back the booking, the line and the tick",
+    `${quoted.name} 500000 with ${quoted.name}, quoted, open`,
+    `${linked()}, ${standing(HALL)}, ${task("book-venues")}`,
+  );
 
   const agreed = await flow.step("the Budget: the same line, now agreed", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/budget`);
@@ -197,6 +302,7 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
 
   await flow.step("My vendors: name a further line", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/vendors`);
+    await openVendor(page, quoted.name);
     await vendor.getByRole("button", { name: `Budget for ${quoted.name}`, exact: true }).click();
     const panel = vendor.getByRole("group", { name: `${quoted.name} in the budget`, exact: true });
     await panel.getByLabel("Budget line", { exact: true }).selectOption({ label: "A new line" });
@@ -244,6 +350,7 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
   const removed = await flow.step("My vendors: delete them, toast run out", async () => {
     const id = vendorId();
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/vendors`);
+    await openVendor(page, quoted.name);
     await page.getByRole("button", { name: `Delete ${quoted.name}`, exact: true }).click();
     const answered = page.waitForResponse(
       (r) => r.request().method() === "DELETE" && r.url() === `${WEDDING_API}/vendors/${id}`,
@@ -262,7 +369,7 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
   flow.check("cire-api deletes the vendor", 200, removed.status);
   flow.check(
     "the line names nobody, and offers only the vendors who are left",
-    `No vendor, ${CIRE_ORGANISER.enquiries.open.name}, ${CIRE_ORGANISER.enquiries.waiting.name}`,
+    `No vendor, ${CIRE_ORGANISER.enquiries.open.name}, ${CIRE_ORGANISER.enquiries.waiting.name}, ${HALL}`,
     removed.offered,
   );
   flow.check(

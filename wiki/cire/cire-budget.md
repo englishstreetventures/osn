@@ -11,7 +11,7 @@ related:
   - "[[cire-registry]]"
   - "[[cire-entitlements]]"
   - "[[toast]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-26
 ---
 # Budget
 
@@ -138,7 +138,7 @@ Both sides rank the three amounts the same way. The portal then counts a line at
 | Agreed | What is still to pay on lines whose price is agreed |
 | Estimated | What is still to pay on every other line |
 
-A price is **agreed** when the line has a final price, or has a quote and its vendor is booked. A quote alone is an estimate until then, and so is the couple's own figure, whoever the line is with. So booking a vendor in My vendors moves their quote from estimated to agreed with no write to the budget. Marking a payment paid moves its amount to paid and changes neither the sum nor what is left.
+A price is **agreed** when the line has a final price, or has a quote and its vendor is booked. A quote alone is an estimate until then, and so is the couple's own figure, whoever the line is with. So booking a vendor in My vendors moves their quote from estimated to agreed; what the booking writes to the line is in [[cire-vendors#Booking a vendor]]. Marking a payment paid moves its amount to paid and changes neither the sum nor what is left.
 
 Whether a vendor is booked comes from the vendor list, so the figures wait for that list where a quoted line has a vendor. If it cannot be read, every quote counts as estimated and the card says so. Below Crimson the list is never read, and a quote stays an estimate until the line has a final price.
 
@@ -177,7 +177,7 @@ A line with a `unit_price_minor` is priced per guest. The couple enters the pric
 
 ## A line's vendor
 
-A line can be with one of the wedding's vendors, and a vendor can have several lines: a deposit now and an extra later are two lines. `budget_items.vendor_id` holds the link, and nothing else does. The vendor's quote stays in `vendors.quoted_minor`; the line's quote, actual and payments stay on the line. Neither write copies into the other after the line is made.
+A line can be with one of the wedding's vendors, and a vendor can have several lines: a deposit now and an extra later are two lines. `budget_items.vendor_id` holds the link, and nothing else does. The vendor's quote stays in `vendors.quoted_minor`; the line's quote, actual and payments stay on the line. After the line is made, only a booking copies the vendor's quote on to it.
 
 **Only a vendor of the same wedding.** Each write checks it inside the statement that writes. Another wedding's vendor gets the same 404 `vendor_not_found` as one that does not exist, and another wedding's line the same 404 `budget_item_not_found`.
 
@@ -189,9 +189,9 @@ A line can be with one of the wedding's vendors, and a vendor can have several l
 
 **Linking an existing line** (`budgetService.linkVendor`). The body names the vendor to link (`vendorId`, `null` to unlink) and the one the page showed (`from`). A line that somebody has linked to a third vendor meanwhile is left alone: 409 `line_has_another_vendor`. A line linked to nobody, or already to the vendor asked for, takes the link, so a repeat succeeds.
 
-**Nothing is linked by a match.** The migration links no line, and the portal picks no line and no vendor by name or category: it lists those of the same category first and waits for a choice. When the wedding has an unlinked line in the vendor's category, Add to budget asks whether that line is theirs before it makes another.
+**Only a booking links by a match.** It takes the one free line in the vendor's service, except in Other ([[cire-vendors#Booking a vendor]]). The migration links no line, and in the Budget panel and an enquiry the portal picks no line and no vendor by name or category: it lists those of the same category first and waits for a choice. When the wedding has an unlinked line in the vendor's category, Add to budget asks whether that line is theirs before it makes another.
 
-**When the two quotes differ**, both views say both figures. With one line, an owner or editor also gets a button that writes the vendor's quote on to the line. With several, the vendor's quote stands against the lines' total, said once, and there is no button. No quote changes without a press.
+**When the two quotes differ**, both views say both figures. With one line, an owner or editor also gets a button that writes the vendor's quote on to the line. With several, the vendor's quote stands against the lines' total, said once, and there is no button. No quote changes without a press, on that button or on Book.
 
 **Deleting the vendor** sets `vendor_id` to NULL. The line, its figures and its payments stay.
 
@@ -253,10 +253,11 @@ On a Crimson wedding it adds a vendor's quote from an enquiry with Add to
 budget, and finds the line in the module at the quoted figure. There
 [`cire-vendor-budget.ts`](../../tools/e2e/tests/support/cire-vendor-budget.ts)
 sends the same add again and counts one line, reads the line's payment in My
-vendors, changes the vendor's quote and takes it, books the vendor and ticks a
-checklist task, and finds the quote moved from estimated to agreed. Then it
-deletes the vendor and finds the line and its payment still there with no
-vendor. On a wedding in yen the
+vendors, changes the vendor's quote, books the vendor at it and takes the
+booking back, takes the new quote by hand, books them again, and finds the quote
+moved from estimated to agreed. It adds a venue and books it, which makes a line
+and ticks a checklist task, and one Undo takes back both. Then it deletes the
+first vendor and finds the line and its payment still there with no vendor. On a wedding in yen the
 vendor portal sends a quote of 50,000, the host portal prints it, and a vendor
 added by hand takes one of 30,000 with the Budget never opened; the flow reads
 `vendor_enquiries` and `vendors` for both.

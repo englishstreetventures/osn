@@ -1425,8 +1425,9 @@ rather than a ✕; a question comes back to its own place even when the others
 were put in another order meanwhile. The row Undo puts back fades in where it stood (`row-return`: opacity
 alone, so the box a drag measures does not move, on `--dur-slow` and
 `--ease-out`). A task the organiser adds on the checklist fades in the same
-way where it lands, the owner's choice of 2026-11-17 (#2373); a row read from the server,
-another session's included, and one whose new date moves it to another group
+way where it lands, the owner's choice of 2026-11-17 (#2373), and so does a
+vendor added in My vendors; a row read from the server, another session's
+included, and one that moves to another group, by a new date or a booking,
 arrive at once. Under reduced motion the global switch
 makes all of it immediate. `tests/lib/undo-delete.browser.test.tsx` and the
 three `*.undo.browser.test.tsx` files hold it, with
@@ -1919,12 +1920,12 @@ against:
   Overview's RSVP meter), once anyone is invited, "0/120" included (the
   owner's choice, englishstreetventures/osn#2941);
   Checklist the open tasks due within 14 days, overdue ones included
-  ("6 due"); Vendors the ones not booked or declined ("3 to book"). Checklist
+  ("6 due"); Vendors the services still to book ("3 to book"). Checklist
   and Vendors show nothing at zero; a locked row never shows a count. The
   count stays muted on the open row: the gold-ink name is the mark, the count
   a fact. The name truncates before the count does.
 - **The count is in the row's name**: "Guests, 84 of 120 replied",
-  "Checklist, 6 tasks due within 14 days", "Vendors, 3 vendors to book", an
+  "Checklist, 6 tasks due within 14 days", "Vendors, 3 services to book", an
   `aria-label` that starts with the word on screen (WCAG 2.5.3), in both rail
   states. The drawn count is `aria-hidden`.
 - **Collapsed, a dot.** A counted row shows a 6px `--text` dot on its icon's
@@ -2798,15 +2799,15 @@ the run sheet. The decisions they settle:
 ### Changing a row in place
 
 `RowEditor.tsx` is the form that changes a vendor's details, for an owner or
-editor. It opens under the row, inside the row's own box:
+editor. It opens inside the vendor's open details, under their buttons:
 
-- **What opens it.** The row's "Edit" link, before its others. Pressing it again
-  closes the form without saving.
+- **What opens it.** "Edit", the first of those buttons. Pressing it again closes
+  the form without saving.
 - **The form is set in by a hairline** (`ROW_FORM_CLASS`, the gift editor's too)
-  and takes `form-compact` fields, wrapping as the add bar's do. On a phone each
+  and takes `form-compact` fields, wrapping as they need. On a phone each
   field fills the row, or shares it with one other. Category fills its row in a
   narrow pane (`@lg/panel`), whatever the window's width. Fields line up on their
-  labels, here and in the add bar, since Notes grows with its text.
+  labels, since Notes grows with its text.
 - **It grows open through `Reveal`**, on `--dur-base`, and closes at once (§4).
   Opening leaves the focus on the control that opened it, so no phone keyboard
   jumps up. Save and Cancel hand the focus back to that control.
@@ -2824,10 +2825,10 @@ editor. It opens under the row, inside the row's own box:
   (`lib/row-edits.ts`).
 - **Nothing is filled in.** An empty field opens empty, with no example in it: a
   grey "Jane Smith" would read as the vendor's own contact. The add form keeps
-  its examples. A quote waits, disabled, until
+  one, on its name. A quote waits, disabled, until
   the wedding's currency is known; the other fields do not.
-- **A vendor's notes sit under the row**, `text-ui-sm` in `--text-muted`, whole
-  and with their line breaks.
+- **A vendor's notes stand in their details**, `text-ui-base` in `--text-muted`,
+  whole and with their line breaks. A tile shows their first three lines.
 - **Deleting a vendor says what goes with it.** With an enquiry in the inbox
   already read: "Deleted “Bower & Bloom” and its enquiry". Otherwise the portal
   cannot tell, and says so: "Deleted “Bower & Bloom”. Any enquiry with them goes
@@ -2897,15 +2898,73 @@ what is due next, and where it goes
 
 `BudgetView.bench.browser.test.tsx` holds the widths, the move and the bar.
 
+### The Vendors page
+
+My vendors answers what is still to book, and who with
+([cire-vendors](../../wiki/cire/cire-vendors.md) §In the portal). It copies the
+Budget: a list, a side column, and one vendor open at a time.
+
+- **It is headed by the count**, "2 of 7 services booked", with Find vendors and
+  Add vendor (the page's one gold button) beside it. A viewer gets neither.
+- **Still to book stands above Booked**, and beside it from 92rem of panel, each a
+  card of services. A service names
+  itself beside its vendors where the list is 32rem or wider and above them where
+  it is not, with what it holds under the name: "3 quotes, A$3,000 to A$4,800", "No
+  quotes yet" or "Nobody yet". Services with a quote come first, then those with a
+  candidate, then those with nobody.
+- **A candidate is a tile**: name, quote in the middle type step, how far that is
+  from the couple's estimate, three lines of notes, and Book. Tiles stand side by
+  side, cheapest first, and share the row's width; under 11rem each they wrap.
+  Hairlines part them. A vendor with no quote has "Add quote" in Book's place and
+  no figure, never a dash or a zero.
+- **Book is `outline` and Add quote `quiet`**, so the page keeps one gold button
+  however many vendors are on it. The tile is one press, through its name's
+  button, and Book stands above that press.
+- **A service with nobody** says what the budget sets aside for it, with Find one
+  and Add your own.
+- **Nobody is left out.** Declined vendors, and the others of a booked service,
+  fold behind "Declined" or "Others" with their names in one line and a count
+  (`Fold.tsx`). A shut fold turns its chevron to the side and opens through
+  `Reveal`.
+- **A booked vendor is a row**: "A$1,000 of A$4,800 paid" under the name, or "Not
+  in your budget yet", and the next payment at the end, its date in `--error` once
+  it is late.
+- **Details** run quote and status, contact, notes, budget items, then the
+  buttons, 34px and `quiet`: Edit, Budget, the invite, Enquire, Delete. Each form
+  opens under the buttons. Under a tile, the details repeat the vendor's name in
+  Cormorant when the service has more than one candidate, since the row above
+  holds several.
+- **An open tile is marked by the tint alone**, as the Budget's open row is.
+- **Coming up** is what the column rests on: the next four payments to vendors,
+  then those asked for a quote who have not sent one. It is not drawn where there
+  is no column, since each row there says the same.
+- **An open vendor stays put** where there is no column. One booked or declined
+  while open keeps their place until they are closed, so nothing typed is lost;
+  the words and counts change at once. Closing opens the fold they now belong in
+  and hands focus to their name.
+- **Add vendor opens in the details' place** and asks for a name, a service and a
+  quote. The rest is asked in the details, which open on the new vendor.
+- **Booking says what it did, once.** "Booked Rosewood Hall. Added to your budget
+  at A$9,000, and ticked “Visit and book your venues”." with Undo, in the undo
+  toast a delete raises (§4). While it is out the button says "Booking…" and a second press does
+  nothing. Pressed from the keyboard, focus goes to Undo; with a pointer, to the
+  vendor's name. A refusal says which lists did not change: "Couldn't book Luna
+  Photo. Nothing changed in your vendors, budget or checklist."
+
+`VendorsView.bench.browser.test.tsx` holds the page at 320, 390, 768, 1024, 1280
+and 1800px in both ramps with the longest names and amounts, the move between
+lists, right to left and forced colours; its pictures go to
+`e2e-artifacts/cire-host/vendors/`.
+
 ### A vendor's invite
 
-A vendor's row has one `link` button for the directory, in one place between
+A vendor's details have one button for the directory, in one place between
 Budget and Enquire, and what it says follows the listing:
 
 - **No listing:** "List in directory", with the vendor's name after it for a
   screen reader ("List in directory: Bower & Bloom").
 - **Listed, and nobody has claimed it:** "Send invite again".
-- **Any other listing:** no button. The row does not say why.
+- **Any other listing:** no button. The details do not say why.
 
 Both open the same panel through `Reveal`, set in by the row form's hairline: the
 address, which is required, then the gold button and Cancel beside it, 34px. To
@@ -2920,7 +2979,7 @@ you change the address, the link sent to the old one stops working."
   is `warn`. When the day's invites are used up and the address was changed, the
   notice adds "The link sent to the old address has stopped working.", and the
   panel opens on the new address from then on. When no answer came, it says the
-  invite may have gone. The button follows the row: once the vendor is listed,
+  invite may have gone. The button follows the listing: once the vendor is listed,
   by this send, a co-host or another view, it turns to "Send invite", so one
   press sends the invite alone.
 - **What went right** takes the form's place: one line that names the address,
@@ -2933,10 +2992,10 @@ you change the address, the link sent to the old one stops working."
 - **While a send is out** the button says "Sending…" (or "Listing…") and a second
   press does nothing, in a panel closed and opened again too, or after leaving My
   vendors and coming back.
-- **Closing hands the focus back** to the button that opened it, or to the row's
-  Edit when that button has gone.
+- **Closing hands the focus back** to the button that opened it, or to Edit when
+  that button has gone.
 
-`vendor-invite.browser.test.tsx` holds every state inside its row at 320, 390 and
+`vendor-invite.browser.test.tsx` holds every state inside its service at 320, 390 and
 1280px in both ramps; its pictures go to `e2e-artifacts/cire-host/vendor-invite/`.
 
 ### A vendor's budget
@@ -2945,7 +3004,7 @@ A budget line and a vendor can be linked from either side
 ([cire-budget](../../wiki/cire/cire-budget.md) §A line's vendor). Each side says
 what the other holds, in the same figures:
 
-- **On the vendor's row**, one line of `text-ui-sm` in `--text-muted` for each
+- **In the vendor's details**, one line of `text-ui-sm` in `--text-muted` for each
   budget line: "In the budget: Flowers · quote $4,800.00 · $1,000.00 paid of
   $3,000.00". A vendor with none says nothing.
 - **On the budget item**, the vendor's name leads the line under the item's own,
@@ -2956,14 +3015,14 @@ what the other holds, in the same figures:
   the button, because the press overwrites the line's own. Several lines are
   compared by their total, once, with no button: on the Budget, in the details of
   the first of them. It is a fact and not a fault, so it takes no colour and no `Notice`.
-- **The row's Budget button** opens a panel set in by a hairline
+- **The details' Budget button** opens a panel set in by a hairline
   (`ROW_FORM_CLASS`), through `Reveal`.
 - **The panel offers the shortest honest thing.** With no line this vendor could
   have, "Add to budget" is there at once. With an unlinked line in their
   category, a `Select` asks which line is theirs and starts on "Choose…"; "A new
   line" is one of its answers. A further line needs a name, and its hint says "It
   starts with no quote." Lines and vendors of the same category come first,
-  under the category's name, and none is ever chosen for the couple. Save with
+  under the category's name, and this panel never chooses one for the couple. Save with
   nothing changed sends nothing. Its Save is `outline` where "Add to budget"
   stands above it, since a panel has one primary button, and `primary`
   otherwise.
@@ -2971,18 +3030,13 @@ what the other holds, in the same figures:
   describes the `Select` for a screen reader. A refusal is a `danger` `Notice`
   above Save while that panel is open, and a toast once it is not.
 - **An add or a link closes the panel** and hands focus to the button that opened
-  it; an add also says "Added to budget at $4,800.00" in a toast. On the vendor's
-  row, Unlink keeps the panel open, with focus on the "Budget line" select, since
+  it; an add also says "Added to budget at $4,800.00" in a toast. On the
+  vendor, Unlink keeps the panel open, with focus on the "Budget line" select, since
   linking another is the likely next press. On the budget item, a saved choice
   stays in the field, its Save goes, and focus moves to the field.
 - **In an enquiry**, Add to budget gives way to "In your budget at $4,800.00",
   which takes the focus. When it has to ask about an older line the question
   stands in the button's place, with focus on its select.
-- **Booking a vendor asks about the checklist.** Under the row, "Booked. Tick a
-  task on your checklist if this finishes it." and a native checkbox for each
-  open task, none ticked. A ticked task stays in the list, so it can be unticked,
-  and "Not now" becomes "Done". An `sr-only` status line says the offer is there,
-  since focus stays on the status select.
 - **A budget that cannot be read** is a `warn` `Notice` above the vendors, and no
   row claims to have no line.
 

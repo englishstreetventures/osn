@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { CIRE_ORGANISER, DB_FILES, ORIGINS } from "../../src/config";
 import { shoot } from "./cire-fund-gift";
+import { openVendor } from "./cire-vendor-budget";
 import { expect, mailFor, queryOne, type Flow } from "./fixtures";
 
 const { dated, ceremony, lunch, listing } = CIRE_ORGANISER.availability;
@@ -146,11 +147,10 @@ export async function enquiryDetailsSteps(flow: Flow, page: Page): Promise<void>
 
   const again = await flow.step("My vendors: enquire with the same vendor again", async () => {
     await couple.goto(`${ORIGINS.cireHost}/#/w/${dated.weddingId}/vendors`);
-    await couple
-      .getByRole("listitem")
-      .filter({ hasText: listing.name })
-      .getByRole("button", { name: /^Enquire/ })
-      .click({ timeout: 60_000 });
+    const details = await openVendor(couple, listing.name);
+    await details
+      .getByRole("button", { name: `Enquire with ${listing.name}`, exact: true })
+      .click();
     await expect(dialog.getByText(/already enquired with this vendor/)).toBeVisible();
     return dialog.getByRole("button", { name: "Send", exact: true }).isDisabled();
   });

@@ -12,7 +12,7 @@ related:
   - "[[d1-limits]]"
   - "[[toast]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-26
 ---
 # Checklist / Tasks
 
@@ -802,14 +802,17 @@ its new date, and nothing overdue on the Overview.
 
 ## Booking a vendor
 
-When a vendor becomes Booked in My vendors, their row lists the open tasks the
-booking may finish ([`booking-tasks.ts`](../../cire/host/src/lib/booking-tasks.ts)).
-A task is matched by its starter key, never by its words: a vendor in Venue
-offers `book-venues`, and one in any other category offers `book-key-suppliers`
-and `book-other-suppliers`. Each has an unticked checkbox, and only a tick sends
-the task's `PATCH`; a second press unticks it. A typed task, a done task or a
-checklist with no match offers nothing. Renaming one of those three keys breaks
-the match as well as the starter's own memory of the item.
+Booking a venue in My vendors ticks the starter's `book-venues` task, if it is
+open, in the same batch as the vendor and the budget
+([[cire-vendors#Booking a vendor]]). The task is matched by its starter key,
+never by its words, so a task the couple typed is never ticked, and renaming the
+key breaks the match as well as the starter's own memory of the item. Undo on the
+booking opens the task again, unless somebody has changed it since, and dates it
+as any reopened task is.
+
+A vendor in any other service ticks nothing. `book-key-suppliers` and
+`book-other-suppliers` are about several suppliers at once, and the portal cannot
+tell when the couple has booked all they want, so both are theirs to tick.
 
 ## Live refresh
 
@@ -916,7 +919,7 @@ additively:
 | Item | Notes |
 |---|---|
 | Category taxonomy | Closed enum (e.g. venue / catering / flowers / admin), and a filter by it |
-| Vendor linkage | `tasks.vendor_id`, a key to `vendors`: which vendor a task is about. Booking a vendor offers matching tasks without it ([[#Booking a vendor]]) |
+| Vendor linkage | `tasks.vendor_id`, a key to `vendors`: which vendor a task is about. A booked venue ticks its task without it ([[#Booking a vendor]]); a task for any other service needs it, or a starter task of its own |
 | `skipped` status | Third status alongside `open`/`done` for tasks that don't apply |
 
 ## Hardening
