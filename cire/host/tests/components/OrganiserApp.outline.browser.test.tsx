@@ -315,7 +315,9 @@ describe("the portal's outline", () => {
       });
       const el = await there();
       const [left, , width] = box(el.closest("main .page-measure"));
-      expect([Math.round(left), Math.round(width)]).toEqual([792, 1856]);
+      const [, , whole] = box(document.documentElement);
+      expect(width).toBe(1856);
+      expect(left).toBeCloseTo((whole - 1856) / 2, 1);
     });
   }
 

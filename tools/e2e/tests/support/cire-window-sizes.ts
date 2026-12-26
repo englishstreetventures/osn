@@ -99,6 +99,9 @@ function landed(page: Page, path: string) {
 
 async function open(page: Page, path: string): Promise<void> {
   await page.goto(`${PORTAL}${path}`);
+  await page.evaluate(() => {
+    document.documentElement.style.scrollbarGutter = "auto";
+  });
   await expect(landed(page, path)).toBeVisible();
   await expect(
     page.locator('main[aria-busy="true"], main [aria-busy="true"], main [data-skeleton-outline]'),
@@ -198,7 +201,9 @@ const past = (page: Page): Promise<number> =>
 /**
  * The host portal at the sizes it is laid out for: where the sidebar and the
  * page stand, what the fold of an unfolded phone runs through, that a resize
- * keeps what is being typed, and that no page is wider than its window.
+ * keeps what is being typed, and that no page is wider than its window. Every
+ * page is laid out with a scrollbar drawn over it, so a size here is the same
+ * on Linux, whose scrollbar takes 15px, as on a phone or a Mac.
  */
 export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
   mkdirSync(SHOTS, { recursive: true });

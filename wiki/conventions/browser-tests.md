@@ -13,7 +13,7 @@ packages:
   - "@musubi/social"
   - "@pulse/web"
   - "@shared/ui"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-26
 ---
 
 # Browser Tests
@@ -608,6 +608,14 @@ holds on a Mac can fail there:
   `SecurityStepUp.browser.test.tsx`'s `settle` do. `sampleOpening` and `opened` in
   [`BudgetView.reveal.browser.test.tsx`](../../cire/host/tests/components/BudgetView.reveal.browser.test.tsx)
   are the worked example.
+- **A failing test can fail its neighbours.** Vitest takes a picture of the
+  whole page when a test fails. On a long page in a wide window that picture
+  takes seconds, and the pages open beside it draw no frame meanwhile: their
+  animations never end and a hover waits for an element to hold still. So when
+  a run has one steady failure and a few others that change from run to run,
+  mend the steady one first and run again before reading the rest.
+
+*Measured 2026-12-26 — CI run 51914035068, `Browser tests (cire-host)`: eight tests in `ModuleSidebar.card` and `ModuleSidebar.keyboard` ran 1.2 to 5.2 s longer than on `main`, each beside a failing save-bar case of `GuestsStack.cards` (200 households, 1280 to 3440px wide); at 3440px the picture hit its 4,979 ms limit. The same cases took 3.7 s failing and 0.15 s passing on a Mac. In 15 runs of `main` no test in those two files ran long*
 
 To slow a Mac's Chromium to the runner's pace, a throwaway browser command can
 send `Emulation.setCPUThrottlingRate` through

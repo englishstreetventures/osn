@@ -409,7 +409,7 @@ describe("the editor's cards draw near the screen", () => {
       );
       expectPass(
         `save bar ${width}: its ground still runs the window's width`,
-        rect(bar).left === 0 && rect(bar).width === document.documentElement.clientWidth,
+        rect(bar).left === 0 && rect(bar).width === rect(document.documentElement).width,
       );
     });
   }

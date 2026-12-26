@@ -28,6 +28,7 @@ import { __resetTasksCache } from "../../src/lib/tasks-store";
 import type { Tier } from "../../src/lib/tiers";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { renderOrganiserPage } from "../test-support/organiser-page";
+import { usePhoneScrollbar } from "../test-support/phone-scrollbar";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const SHOTS = "../../../../e2e-artifacts/cire-host/window-shell";
@@ -172,6 +173,7 @@ const footOfPage = () =>
 
 async function open(width: number, height: number, wedding?: Wedding) {
   await page.viewport(width, height);
+  if (width < 1000) usePhoneScrollbar();
   route(wedding);
   renderOrganiserPage({
     module: "overview",
@@ -189,6 +191,7 @@ async function open(width: number, height: number, wedding?: Wedding) {
 
 afterEach(() => {
   cleanup();
+  document.documentElement.removeAttribute("style");
   authFetch.mockReset();
   __resetBudgetCache();
   __resetEventsCache();
