@@ -583,8 +583,9 @@ sits on a descendant.
   - The bar's second row holds the search, the reply filter and the key from
     45rem of panel (37rem for a viewer), with the sort select after the search
     while the guests are rows. Narrower, the filter takes a row of its own.
-    Each reply in the filter has its word from 60rem and is a mark and a count
-    below that, so the four words never push the row onto a second line.
+    Each reply in the filter has its word from 58.5rem and is a mark and a count
+    below that, so the four words never push the row onto a second line, and a
+    1280px window has them with or without a scrollbar's gutter.
   - The list takes the reader's place and the focus with it when it goes from
     table to rows or back (`list.where()`, and `start` for the list that
     follows).

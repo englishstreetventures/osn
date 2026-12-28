@@ -550,6 +550,28 @@ describe("the Answers page", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Dinner?" })).toHaveFocus());
   });
 
+  it("does not call a save already out lost when the host may no longer edit", async () => {
+    const landing = deferred<Response>();
+    serve({ view: () => viewOf(NOBODY), put: () => landing.promise });
+    const [canEdit, setCanEdit] = createSignal(true);
+    show({
+      get canEdit() {
+        return canEdit();
+      },
+    });
+    const group = await openOn("Bo Hale");
+    fireEvent.click(await within(group).findByRole("radio", { name: "Lamb" }));
+    fireEvent.click(within(group).getByRole("checkbox"));
+    fireEvent.click(within(group).getByRole("button", { name: "Save reply" }));
+    await waitFor(() => expect(sent.filter((one) => one.startsWith("PUT"))).toHaveLength(1));
+    setCanEdit(false);
+    flush();
+    expect(screen.queryByRole("group", { name: "Reply for Bo Hale" })).toBeNull();
+    landing.resolve(landedReply(BO));
+    await tick();
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
   it("gives no search result for an event it has not read, or could not", async () => {
     const slow = deferred<Response>();
     serve({ view: (event) => (event === "evt_1" ? slow.promise : viewOf(NOBODY)) });

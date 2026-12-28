@@ -136,7 +136,7 @@ interface RsvpViewProps {
 const TABLE_MIN_REM = { editor: 42, viewer: 35.5 } as const;
 const ONE_LINE_BAR_REM = { editor: 45, viewer: 37 } as const;
 
-const REPLY_WORDS_REM = 60;
+const REPLY_WORDS_REM = 58.5;
 
 type RsvpViewEvent = RsvpEvent;
 
@@ -861,7 +861,8 @@ export default function RsvpView(props: RsvpViewProps) {
     (may) => {
       const editor = untrack(edit);
       if (may || !editor) return;
-      toast.error(lostWords(untrack(editor.view).form, NOT_ALLOWED));
+      const { form, saving } = untrack(editor.view);
+      if (!saving) toast.error(lostWords(form, NOT_ALLOWED));
       closeEditor();
       requestAnimationFrame(() => {
         if (document.activeElement === document.body) searchField?.focus({ preventScroll: true });

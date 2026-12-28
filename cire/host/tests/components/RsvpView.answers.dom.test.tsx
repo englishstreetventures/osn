@@ -726,6 +726,31 @@ describe("a reply form whose ground has gone", () => {
     expect(screen.queryByRole("button", { name: "Save reply" })).toBeNull();
     expect(puts).toEqual([]);
   });
+
+  it.each([
+    ["nothing when it lands", 200, []],
+    [
+      "why, once, when it is refused",
+      403,
+      ["Ada Sharma's reply was not saved. You don't have permission to record RSVPs."],
+    ],
+  ])("says of a save already out %s", async (_what, status, said) => {
+    const slow = deferred<Response>();
+    serve({ saves: [() => slow.promise] });
+    const [canEdit, setCanEdit] = createSignal(true);
+    render(() => <RsvpView weddingId="wed_a" canEdit={canEdit()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit reply for Ada Sharma" }));
+    await meal();
+    choose("maybe");
+    save();
+    await waitFor(() => expect(puts).toHaveLength(1));
+    setCanEdit(false);
+    flush();
+    expect(screen.queryByRole("button", { name: "Save reply" })).toBeNull();
+    slow.resolve(json({ rsvp: { guestId: "g1", ...reply("maybe") } }, status));
+    await new Promise((done) => setTimeout(done, 50));
+    expect(toastError.mock.calls.map(([words]) => words)).toEqual(said);
+  });
 });
 
 describe("a declined guest's dietary requirements", () => {
