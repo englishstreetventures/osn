@@ -872,7 +872,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     answered: responseTo("POST", "rsvp-changes/seen"),
   });
   const adaRow = page
-    .getByRole("row")
+    .locator("[data-row-key]")
     .filter({ has: page.getByRole("button", { name: `Edit reply for ${cached.ada} Alpha` }) });
   flow.check("RSVPs: Ada's reply is marked New", true, await adaRow.getByText("New").isVisible());
   await logged("guest editor, second visit", "", GUEST_EDITOR, toTab("Edit"), {
