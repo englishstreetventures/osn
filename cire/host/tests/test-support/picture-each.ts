@@ -28,7 +28,7 @@ export async function settle(): Promise<void> {
 export async function pictureViewport(path: string): Promise<void> {
   const screenful = document.createElement("div");
   screenful.style.cssText = "position:fixed;inset:0;pointer-events:none";
-  document.body.append(screenful);
+  document.body.prepend(screenful);
   try {
     await page.screenshot({ path, element: screenful });
   } finally {
