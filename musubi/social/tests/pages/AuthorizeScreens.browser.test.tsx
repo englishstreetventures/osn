@@ -67,7 +67,7 @@ function context(
   const listed = overrides.profiles ?? [ada];
   const on = overrides.linkedProfileIds ?? [];
   return {
-    client: { clientId: "cli_abc", name: "Cire", logoUrl: null, firstParty: false },
+    client: { clientId: "cli_abc", name: "Kite", logoUrl: null, firstParty: false },
     scopes: ["openid", "profile", "email"],
     signedIn: true,
     pendingDeletion: false,
@@ -258,7 +258,7 @@ describe.each(SCREENS)("/authorize's $name screen", (where) => {
     expect(screen.queryAllByRole("button", { name: "Cancel" })).toHaveLength(where.cancels);
 
     const h1 = screen.getByRole("heading", { level: 1 });
-    expect(h1.textContent).toBe("Cire");
+    expect(h1.textContent).toBe("Kite");
     const others = screen.getAllByRole("heading").filter((heading) => heading !== h1);
     for (const heading of others) expect(px(h1)).toBeGreaterThan(px(heading));
 

@@ -94,12 +94,12 @@ const LONGEST =
 
 const LOGO = new URL(appLogo, location.origin).href;
 
-const CIRE: AuthorizeClientInfo = {
-  clientId: "cli_cire",
-  name: "Cire",
+const KITE: AuthorizeClientInfo = {
+  clientId: "cli_kite",
+  name: "Kite",
   logoUrl: LOGO,
   firstParty: false,
-  redirectDomain: "host.cireweddings.com",
+  redirectDomain: "kite.example",
 };
 const PULSE: AuthorizeClientInfo = {
   clientId: "cli_pulse",
@@ -109,7 +109,7 @@ const PULSE: AuthorizeClientInfo = {
   redirectDomain: "pulse.musubi.social",
 };
 const LONG: AuthorizeClientInfo = {
-  ...CIRE,
+  ...KITE,
   name: "Weddingplanningstudioforeveryorganiserandeveryguesttheyinvite",
 };
 
@@ -144,7 +144,7 @@ const DESKTOP = { width: 1280, height: 800 };
 type Viewport = typeof PHONE;
 type Theme = "light" | "dark";
 
-const BUTTONS = ["Keep my account", "Download my data", "Back to Cire", "Sign out"];
+const BUTTONS = ["Keep my account", "Download my data", "Back to Kite", "Sign out"];
 
 async function atViewport({ width, height }: Viewport) {
   const resized =
@@ -239,7 +239,7 @@ function scheduled(at = SCHEDULED_FOR) {
 }
 
 beforeEach(() => {
-  mocks.getContext.mockReset().mockResolvedValue(context(CIRE));
+  mocks.getContext.mockReset().mockResolvedValue(context(KITE));
   mocks.decline.mockReset().mockReturnValue(new Promise(() => {}));
   mocks.submitDecision.mockReset().mockReturnValue(new Promise(() => {}));
   mocks.status.mockReset().mockResolvedValue(scheduled());
@@ -260,9 +260,9 @@ describe("while the screen's code loads", () => {
     await openScreen(PHONE, () => document.querySelector("[aria-busy='true']"));
 
     expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual([
-      "Cire",
+      "Kite",
     ]);
-    expect(appLine(region()).textContent).toMatch(/^You're not signed in to Cire\./);
+    expect(appLine(region()).textContent).toMatch(/^You're not signed in to Kite\./);
     expect(within(region()).queryAllByRole("button")).toHaveLength(0);
 
     const held = new Map<number, ReturnType<typeof measure>>();
@@ -310,7 +310,7 @@ describe("the deletion screen on /authorize", () => {
       expect(document.documentElement.scrollWidth).toBe(viewport.width);
       expect(document.querySelector<HTMLImageElement>("main img")?.naturalWidth).toBeGreaterThan(0);
       expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual([
-        "Cire",
+        "Kite",
       ]);
       expect(screen.getByRole("heading", { level: 2, name: WINDOW_HEADING })).toBeTruthy();
 
@@ -328,7 +328,7 @@ describe("the deletion screen on /authorize", () => {
       const offer = within(box).getByText(/^Before that day, you can keep it\./);
       const line = appLine(box);
       expect(line.textContent).toBe(
-        "You're not signed in to Cire. Keep your account to carry on signing in.",
+        "You're not signed in to Kite. Keep your account to carry on signing in.",
       );
       expect(line.getBoundingClientRect().top).toBeGreaterThanOrEqual(
         offer.getBoundingClientRect().bottom,
@@ -378,7 +378,7 @@ describe("the deletion screen on /authorize", () => {
         setTheme(theme);
 
         await openScreen(viewport);
-        expect(screen.getByRole("button", { name: "Back to Cire" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Back to Kite" })).toBeTruthy();
         await shot("arrived", viewport, theme);
         cleanup();
 
@@ -388,7 +388,7 @@ describe("the deletion screen on /authorize", () => {
         expect(screen.getByRole("button", { name: "Back to Pulse" })).toBeTruthy();
         await shot("arrived-first-party", viewport, theme);
         cleanup();
-        mocks.getContext.mockResolvedValue(context(CIRE));
+        mocks.getContext.mockResolvedValue(context(KITE));
 
         mocks.status.mockReset().mockRejectedValue(new Error("offline"));
         await openScreen(viewport, () => screen.queryByText(/didn't load/));
@@ -398,7 +398,7 @@ describe("the deletion screen on /authorize", () => {
         mocks.status.mockReset().mockResolvedValue(scheduled());
 
         await openScreen(viewport);
-        screen.getByRole("button", { name: "Back to Cire" }).click();
+        screen.getByRole("button", { name: "Back to Kite" }).click();
         const leaving = await screen.findByRole("button", { name: "Taking you back…" });
         expect(leaving.getAttribute("aria-busy")).toBe("true");
         await waitFor(() => expect(leaving.querySelector("canvas")).not.toBeNull());
@@ -411,13 +411,13 @@ describe("the deletion screen on /authorize", () => {
             new AuthorizeError("unknown", 0, "Could not reach the server. Check your connection."),
           );
         await openScreen(viewport);
-        screen.getByRole("button", { name: "Back to Cire" }).click();
+        screen.getByRole("button", { name: "Back to Kite" }).click();
         await screen.findByText(
           (_, element) =>
             element?.getAttribute("role") === "alert" &&
-            (element.textContent ?? "").includes("Couldn't go back to Cire. "),
+            (element.textContent ?? "").includes("Couldn't go back to Kite. "),
         );
-        expect(screen.getByRole("button", { name: "Back to Cire" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Back to Kite" })).toBeTruthy();
         await shot("back-failed", viewport, theme);
         cleanup();
         mocks.decline.mockReset().mockReturnValue(new Promise(() => {}));
@@ -433,7 +433,7 @@ describe("the deletion screen on /authorize", () => {
           within(card().box)
             .getAllByRole("button")
             .map((button) => button.textContent),
-        ).toEqual(["Back to Cire", "Sign out"]);
+        ).toEqual(["Back to Kite", "Sign out"]);
         await shot("too-late", viewport, theme);
         cleanup();
         resetToasts();
@@ -441,8 +441,8 @@ describe("the deletion screen on /authorize", () => {
         mocks.cancel.mockResolvedValue({ cancelled: true });
         mocks.getContext
           .mockReset()
-          .mockResolvedValueOnce(context(CIRE))
-          .mockResolvedValueOnce(context(CIRE, false));
+          .mockResolvedValueOnce(context(KITE))
+          .mockResolvedValueOnce(context(KITE, false));
         await openScreen(viewport);
         screen.getByRole("button", { name: "Keep my account" }).click();
         await screen.findByRole("button", { name: "Allow" });
@@ -453,7 +453,7 @@ describe("the deletion screen on /authorize", () => {
 
         mocks.getContext
           .mockReset()
-          .mockResolvedValueOnce(context(CIRE))
+          .mockResolvedValueOnce(context(KITE))
           .mockRejectedValueOnce(
             new AuthorizeError("invalid_request", 404, "Unknown or expired request"),
           );
@@ -464,7 +464,7 @@ describe("the deletion screen on /authorize", () => {
           screen.getByText(
             (_: string, element: Element | null) =>
               element?.tagName === "P" &&
-              element.textContent === "Your account is back. Go back to Cire and start again.",
+              element.textContent === "Your account is back. Go back to Kite and start again.",
           ),
         ).toBeTruthy();
         await shot("kept-expired", viewport, theme);

@@ -35,7 +35,7 @@ export function PrivacyPage(): JSX.Element {
   return (
     <LegalDocument
       title="Privacy Notice"
-      updated="2026-11-27"
+      updated="2026-12-29"
       draft={draftPending(LEGAL_ENTITY.regulator)}
     >
       <p>
@@ -95,13 +95,15 @@ export function PrivacyPage(): JSX.Element {
       </p>
       <h3>Apps you have connected</h3>
       <p>
-        When you use your Musubi account to sign in to another app, we record that you granted it —
-        which app, which profile, what it may see, and when. That record <em>is</em> your consent,
-        and withdrawing it in Settings under Connected apps stops the app receiving anything more
-        and kills any authorisation still in flight. The row itself stays, marked withdrawn, as the
-        record that you withdrew — and goes when your account does. The identifier each app receives
-        for you is derived per-app, so two apps that compare notes cannot tell they are looking at
-        the same person.
+        When you use your Musubi account to sign in to an app, we record which app, which profile,
+        what it may see, and when. For another company&rsquo;s app, we show you what it will receive
+        before you agree, and that record <em>is</em> your consent. For our own apps, such as Pulse
+        and Cire, signing in is part of the service you asked for, so they can open without showing
+        you that first. Turning an app off in Settings under Connected apps stops it receiving
+        anything more and kills any authorisation still in flight. The row itself stays, marked
+        withdrawn, as the record that you turned it off — and goes when your account does. The
+        identifier each app receives for you is derived per-app, so two apps that compare notes
+        cannot tell they are looking at the same person.
       </p>
 
       <h2>The legal bases</h2>
@@ -110,8 +112,9 @@ export function PrivacyPage(): JSX.Element {
         it — contract, in GDPR terms (Art. 6(1)(b)). The IP hash and device label on each security
         record, the passkey metadata and the session timestamps rest on our legitimate interest in
         detecting abuse and showing you which passkeys you hold (Art. 6(1)(f)). The security audit
-        trail is partly a legal obligation (Art. 6(1)(c), read with Art. 32). Connecting another app
-        to your account is consent (Art. 6(1)(a)), and consent you can withdraw.
+        trail is partly a legal obligation (Art. 6(1)(c), read with Art. 32). Connecting another
+        company&rsquo;s app to your account is consent (Art. 6(1)(a)), and consent you can withdraw.
+        Signing in to our own apps is contract.
       </p>
 
       <h2>What we do not do</h2>

@@ -129,8 +129,6 @@ const isSameAccount = (before: AuthorizeContext, after: AuthorizeContext) =>
 
 const CONSENT_READ_MS = 500;
 
-const SETTLE_MS = 2_000;
-
 export function AuthorizePage() {
   const [params] = useSearchParams();
   const requestId = createMemo(() => {
@@ -173,9 +171,7 @@ export function AuthorizePage() {
   });
   const [holdingRecovery, setHoldingRecovery] = createSignal(false, { ownedWrite: true });
   const [keptHere, setKeptHere] = createSignal(false);
-  const [answering, setAnswering] = createSignal<"unseen" | "seen" | null>(null);
-  let settleTimer: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(settleTimer));
+  const [answering, setAnswering] = createSignal(false);
   let declinePressed = false;
   const [fatal, setFatal] = createSignal<Ending | null>(null);
   const [notice, setNotice] = createSignal<PageNotice | null>(null);
@@ -257,7 +253,7 @@ export function AuthorizePage() {
     if (redirecting()) return "redirecting";
     if (ending()) return "dead";
     if (loadError()) return "error";
-    if (context.loading() || answering() === "unseen" || !ctx()) return "loading";
+    if (context.loading() || answering() || !ctx()) return "loading";
     const fresh = reason() === "login" || reason() === "create";
     if (!ctx()!.signedIn || reauth() || switching() || (fresh && !signedInHere())) {
       return "signedOut";
@@ -269,11 +265,14 @@ export function AuthorizePage() {
     return "consent";
   });
 
-  const named = () => (answering() === "seen" ? "loading" : screen());
+  const ownApp = createMemo(() => {
+    const client = ctx()?.client;
+    return client?.firstParty ? client : null;
+  });
 
   const shownHalf = () => panelShown() ?? panelMode();
   usePageTitle(() =>
-    named() === "signedOut" && shownHalf() === "register" ? SIGN_UP_TITLE : SCREEN_TITLE[named()],
+    screen() === "signedOut" && shownHalf() === "register" ? SIGN_UP_TITLE : SCREEN_TITLE[screen()],
   );
 
   createEffect(
@@ -286,7 +285,7 @@ export function AuthorizePage() {
   const [retried, setRetried] = createSignal(false);
 
   const announcement = () => {
-    const now = named();
+    const now = screen();
     if (now !== "error") return SCREEN_ANNOUNCEMENT[now];
     if (context.loading()) return SCREEN_ANNOUNCEMENT.loading;
     return retried() ? loadError() : null;
@@ -412,11 +411,8 @@ export function AuthorizePage() {
     const profileId = ownAppProfileId();
     const asks = mustChoose() || asksAccount() || (tickedId() ?? profileId) !== profileId;
     if (profileId !== null && !asks && !declinePressed) {
-      settleTimer = setTimeout(() => setAnswering("seen"), SETTLE_MS);
       await approve({ profileId, from: profiles().length === 1 ? "account" : "chooser" });
-      clearTimeout(settleTimer);
     }
-    setAnswering(null);
   }
 
   function allow() {
@@ -467,21 +463,22 @@ export function AuthorizePage() {
     setHeld(null);
     if (answer?.from === "consent") setChosenId(answer.profileId);
     else if (answer) setResumed(answer.from);
-    else setAnswering("unseen");
+    if (!answer || ownApp()) setAnswering(true);
     const isSame = await reread(answer === null);
     if (!isSame || (answer && !listed(answer.profileId))) startAfresh();
     else if (answer && !declinePressed) await approve(answer);
     if (!answer) await answerOwnApp();
+    setAnswering(false);
   }
 
   async function afterKeep(pressed: boolean) {
     setKeptHere(true);
     setNotice(null);
-    if (pressed) setAnswering("unseen");
+    if (pressed) setAnswering(true);
     const isSame = await reread();
     if (ctx()?.pendingDeletion) setFatal(ENDINGS.stillPending);
     if (pressed && isSame) await answerOwnApp();
-    setAnswering(null);
+    setAnswering(false);
   }
 
   function afterDeletionSignOut() {
@@ -518,8 +515,10 @@ export function AuthorizePage() {
         {announcement()}
       </output>
       <Switch>
-        <Match when={screen() === "loading"}>
-          <p class="text-muted-foreground text-body text-center">Checking this request…</p>
+        <Match when={screen() === "loading" || screen() === "redirecting"}>
+          <Splash app={ownApp()}>
+            {screen() === "loading" ? "Checking this request…" : "Taking you back…"}
+          </Splash>
         </Match>
 
         <Match when={screen() === "dead"}>
@@ -573,10 +572,6 @@ export function AuthorizePage() {
               {context.loading() ? "Checking…" : "Try again"}
             </Button>
           </Card>
-        </Match>
-
-        <Match when={screen() === "redirecting"}>
-          <p class="text-muted-foreground text-body text-center">Taking you back…</p>
         </Match>
 
         <Match when={screen() === "signedOut"}>
@@ -927,11 +922,10 @@ function PickSays(props: { known: number }) {
   );
 }
 
-function ClientCard(props: { context: AuthorizeContext | undefined }) {
-  const client = () => props.context?.client;
+function ClientName(props: { name: string | undefined; logoUrl: string | null | undefined }) {
   return (
-    <div class="flex flex-col items-center text-center">
-      <Show when={safeAvatarUrl(client()?.logoUrl)}>
+    <>
+      <Show when={safeAvatarUrl(props.logoUrl)}>
         {(url) => (
           <img
             src={url()}
@@ -942,8 +936,31 @@ function ClientCard(props: { context: AuthorizeContext | undefined }) {
         )}
       </Show>
       <h1 class="text-foreground text-display font-medium wrap-anywhere" translate="no">
-        {client()?.name}
+        {props.name}
       </h1>
+    </>
+  );
+}
+
+function Splash(props: {
+  app: { name: string; logoUrl: string | null } | null;
+  children: JSX.Element;
+}) {
+  return (
+    <div class="flex flex-col items-center text-center">
+      <Show when={props.app}>
+        {(app) => <ClientName name={app().name} logoUrl={app().logoUrl} />}
+      </Show>
+      <p class={clsx("text-muted-foreground text-body", props.app && "mt-1")}>{props.children}</p>
+    </div>
+  );
+}
+
+function ClientCard(props: { context: AuthorizeContext | undefined }) {
+  const client = () => props.context?.client;
+  return (
+    <div class="flex flex-col items-center text-center">
+      <ClientName name={client()?.name} logoUrl={client()?.logoUrl} />
       <p class="text-muted-foreground text-body mt-1">wants to use your {PRODUCT_NAME} account</p>
       <Show
         when={client()?.firstParty}

@@ -22,7 +22,7 @@ export function TermsPage(): JSX.Element {
   return (
     <LegalDocument
       title="Terms of Service"
-      updated="2026-11-27"
+      updated="2026-12-29"
       draft={draftPending(LEGAL_ENTITY.governingLaw)}
     >
       <p>
@@ -62,10 +62,11 @@ export function TermsPage(): JSX.Element {
 
       <h2>Connecting other apps</h2>
       <p>
-        You can let another app recognise you through your Musubi account. What it receives is shown
-        to you before you agree, and you can withdraw it at any time in Settings under Connected
-        apps. Once an app holds information about you, its own privacy notice governs what it does
-        with it — we can stop it receiving more, not make it forget.
+        You can use your Musubi account to sign in to other apps. For another company&rsquo;s app,
+        what it receives is shown to you before you agree. Our own apps, such as Pulse and Cire, can
+        open as soon as you sign in. You can turn any app off at any time in Settings under
+        Connected apps. Once an app holds information about you, its own privacy notice governs what
+        it does with it — we can stop it receiving more, not make it forget.
       </p>
 
       <h2>Your content</h2>

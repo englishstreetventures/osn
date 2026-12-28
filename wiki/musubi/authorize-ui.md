@@ -122,9 +122,10 @@ carries them.
 pages, each opening a tab of its own (`noopener noreferrer`), so the request
 keeps its place and its address stays off the request for the page.
 
-1. **Loading** — "Checking this request…" while the context loads, and while
-   the page answers by itself
-   ([[#One of our own apps with nothing to choose]]). 404 ⇒ *Ended* state.
+1. **Loading** — "Checking this request…" while the context loads. Once the
+   page knows the request is one of our own apps', the app's logo and name stand
+   above the words, here and on Redirecting: a splash the page holds while it
+   answers by itself ([[#One of our own apps with nothing to choose]]). 404 ⇒ *Ended* state.
 2. **Load error** — a context read that fails without ending the request (a
    429, a dropped connection): "Could not load this request", the copy map's
    sentence for the failure (`describeAuthError` — never the error's own
@@ -297,9 +298,9 @@ chooser shows to a signed-in person even when consent is on record (pinned in
 osn-api signs a signed-in person in to a first-party app with no screen when the
 account has one profile or the app is on for exactly one. The page does the same
 for a person who signs in, signs up or presses Keep my account on it: it reads
-the context again and answers at once (`consentShown: false`), with "Checking
-this request…" on screen from the sign-in to "Taking you back…"
-(`answerOwnApp`, `AuthorizePage.tsx`). The profile is the one the app is on for,
+the context again and answers at once (`consentShown: false`), with the app's
+name over "Checking this request…", then "Taking you back…", on screen from the
+sign-in until the tab leaves (`answerOwnApp` and `Splash`, `AuthorizePage.tsx`). The profile is the one the app is on for,
 else the only one listed, and only when the context lists it in
 `readyProfileIds` with `chooseProfile` false (`ownAppProfileId`). For Cire,
 whose context lists the main profile alone, that is every sign-in but one with
@@ -325,11 +326,10 @@ between its two reads). The page does not answer by itself when:
   (`onKept(false)`).
 - **the read after the sign-in failed**, and Try again got it.
 
-An answer still out after `SETTLE_MS` (2 s) moves the page to the account screen
-or the chooser, busy on "Continuing…", so a slow answer says which app and which
-account it is for. The tab's title and the live region go on saying "Checking
-this request" until it fails, since nothing is asked of the person before that.
-The answer has no deadline of its own (below).
+The splash has no button: nobody pressed one, and no choice can be made while an
+answer is out. It holds for a slow answer too, which has no deadline of its own
+(below), and for one repeated after a fresh sign-in. An answer that fails takes it
+away, and the account screen or the chooser says why, with Continue.
 
 ## When osn-api cannot hand the request over
 

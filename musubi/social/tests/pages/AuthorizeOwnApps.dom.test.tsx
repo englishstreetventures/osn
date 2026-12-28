@@ -598,6 +598,19 @@ describe("an answer sent by itself that does not get through", () => {
     expect(sent()).toEqual([answer(bob)]);
   });
 
+  it("the account changed since the page read it: read again, and nothing answered for the other", async () => {
+    mocks.submitDecision.mockRejectedValueOnce(new AuthorizeError("access_denied", 403, "PLANTED"));
+    reads(signedOut(), context({ profiles: [alice] }), context({ profiles: [dave] }));
+    open();
+    await finishSignIn();
+
+    await account();
+    await quiet();
+    expect(await alertText()).toContain(DIFFERENT_ACCOUNT);
+    expect(screen.getByText("@dave")).toBeDefined();
+    expect(sent()).toEqual([answer(alice)]);
+  });
+
   it("osn-api wants a fresh sign-in: repeated once the same account makes it", async () => {
     mocks.submitDecision.mockRejectedValueOnce(refused("login_required"));
     reads(signedOut(), context({ profiles: [alice] }));
@@ -626,7 +639,7 @@ describe("an answer sent by itself that does not get through", () => {
 });
 
 describe("an answer that is slow", () => {
-  it("shows the request being checked, then who it is for", async () => {
+  it("shows the app and the request being checked for as long as it takes, and no button", async () => {
     mocks.submitDecision.mockReturnValue(new Promise(() => {}));
     reads(signedOut(), context({ profiles: [alice] }));
     open();
@@ -640,9 +653,37 @@ describe("an answer that is slow", () => {
     expect(screen.getByText(CHECKING)).toBeDefined();
     expect(buttons()).toEqual([]);
 
-    await vi.advanceTimersByTimeAsync(200);
-    expect(screen.getByRole("heading", { name: "Signed in as" })).toBeDefined();
-    expect(buttons()).toEqual(["Continuing…", "Use another account", "Cancel"]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(screen.getByRole("heading", { level: 1, name: "Kite" })).toBeDefined();
+    expect(screen.getByText(CHECKING)).toBeDefined();
+    expect(buttons()).toEqual([]);
+  });
+
+  it.each([
+    ["finish sign-in", signedOut()],
+    ["keep", pending({ profiles: [alice] })],
+  ])("after %s, keeps the app's name on screen while the tab leaves", async (button, first) => {
+    reads(first, context({ profiles: [alice] }));
+    open("consent");
+    await pressed(button);
+
+    expect(await screen.findByText("Taking you back…")).toBeDefined();
+    await quiet();
+    expect(screen.getByRole("heading", { level: 1, name: "Kite" })).toBeDefined();
+    expect(buttons()).toEqual([]);
+  });
+
+  it.each([
+    ["our own app's name", true, ["Kite"]],
+    ["no third-party app's name", false, []],
+  ])("shows %s while the account is read after a sign-in", async (_, firstParty, names) => {
+    reads(signedOut(firstParty), new Promise(() => {}));
+    open();
+    await finishSignIn();
+
+    expect(await screen.findByText(CHECKING)).toBeDefined();
+    const headings = screen.queryAllByRole("heading", { level: 1 });
+    expect(headings.map((heading) => heading.textContent)).toEqual(names);
   });
 
   it("asks for nothing in the tab's title or out loud until it fails", async () => {
@@ -654,7 +695,6 @@ describe("an answer that is slow", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     press("finish sign-in");
     await vi.advanceTimersByTimeAsync(2_100);
-    expect(buttons()).toContain("Continuing…");
     expect(document.title).toBe("Checking this request · Musubi");
     expect(screen.getByRole("status").textContent).toBe("Checking this request.");
 
@@ -685,7 +725,7 @@ describe("an answer that is slow", () => {
     expect(buttons()).toEqual([]);
   });
 
-  it("says Continuing… at once when it repeats one after a fresh sign-in", async () => {
+  it("shows the same when it repeats one after a fresh sign-in", async () => {
     mocks.submitDecision.mockRejectedValueOnce(refused("login_required"));
     mocks.submitDecision.mockReturnValue(new Promise(() => {}));
     reads(signedOut(), context({ profiles: [alice] }));
@@ -694,7 +734,9 @@ describe("an answer that is slow", () => {
     await screen.findByText("Please sign in again to continue.");
     await finishSignIn();
 
-    expect(await screen.findByRole("button", { name: "Continuing…" })).toBeDefined();
-    expect(screen.queryByText(CHECKING)).toBeNull();
+    await waitFor(() => expect(sent()).toEqual([answer(alice), answer(alice)]));
+    expect(screen.getByRole("heading", { level: 1, name: "Kite" })).toBeDefined();
+    expect(screen.getByText(CHECKING)).toBeDefined();
+    expect(buttons()).toEqual([]);
   });
 });
