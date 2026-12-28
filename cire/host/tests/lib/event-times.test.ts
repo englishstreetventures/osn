@@ -138,6 +138,13 @@ describe("endAtTime", () => {
     expect(endAtTime(longDay, "19:00")).toBe("2026-11-15T19:00:00+11:00");
   });
 
+  it("keeps an end put on the very next day while its clock is typed again", () => {
+    const longDay = times("2026-11-14T15:00:00+11:00", "2026-11-15T18:00:00+11:00");
+    const halfTyped = endAtTime(longDay, "");
+    expect(halfTyped).toBe("2026-11-15");
+    expect(endAtTime({ ...longDay, endAt: halfTyped }, "19:00")).toBe("2026-11-15T19:00:00+11:00");
+  });
+
   it("mends an end before its start, and one it cannot read, once a time is typed", () => {
     for (const endAt of ["2026-11-12T22:00:00+11:00", "whenever"]) {
       expect(endAtTime({ ...AFTERNOON, endAt }, "23:00")).toBe("2026-11-14T23:00:00+11:00");
@@ -184,6 +191,12 @@ describe("startAtTime", () => {
       startAt: "2026-11-14T18:00:00+11:00",
       endAt: "2026-11-15T01:00:00+11:00",
     });
+  });
+
+  it("leaves an end with a day and no time on its day", () => {
+    for (const endAt of ["2026-11-14", "2026-11-15"]) {
+      expect(startAtTime({ ...AFTERNOON, endAt }, "18:00").endAt).toBe(endAt);
+    }
   });
 
   it("leaves an end it cannot read, one that is empty, and a start with no day", () => {
