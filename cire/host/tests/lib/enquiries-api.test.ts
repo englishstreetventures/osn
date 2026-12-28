@@ -270,6 +270,41 @@ describe("a send refused until later", () => {
     ],
     [{ error: "enquired_recently" }, 409, "It's too soon to write to this vendor again."],
     [
+      { error: "enquiry_limit", limit: 20, scope: "wedding", nextAt: at(25, 16, 20) },
+      429,
+      "This wedding has sent 20 enquiries in the last 24 hours. You can send the next one today at 4:20 pm.",
+    ],
+    [
+      { error: "enquired_recently", scope: "wedding", nextAt: at(26, 9, 5) },
+      409,
+      "It's too soon to write to this vendor again. You can send your enquiry tomorrow at 9:05 am.",
+    ],
+    [
+      { error: "enquiry_limit", limit: 40, scope: "sender", nextAt: at(25, 16, 20) },
+      429,
+      "Your weddings have sent 40 enquiries in the last 24 hours. You can send the next one today at 4:20 pm.",
+    ],
+    [
+      { error: "enquiry_limit", scope: "sender" },
+      429,
+      "Your weddings have sent 40 enquiries in the last 24 hours.",
+    ],
+    [
+      { error: "enquired_recently", scope: "sender", nextAt: at(25, 16, 20) },
+      409,
+      "Another of your weddings wrote to this vendor in the last 24 hours. You can send this enquiry today at 4:20 pm.",
+    ],
+    [
+      { error: "enquired_recently", scope: "sender" },
+      409,
+      "Another of your weddings wrote to this vendor in the last 24 hours.",
+    ],
+    [
+      { error: "enquired_recently", scope: "planet" },
+      409,
+      "It's too soon to write to this vendor again.",
+    ],
+    [
       { error: "enquired_recently", nextAt: 1_798_000_000 },
       409,
       "It's too soon to write to this vendor again.",

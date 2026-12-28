@@ -91,4 +91,21 @@ describe("the limit on new enquiries", () => {
       throw new Error("enquiry-limit.ts no longer declares the limit as read here");
     expect(page.replace(/\s+/g, " ")).toContain(`up to ${limit} new enquiries in ${hours} hours`);
   });
+
+  it.each([
+    ["the terms", terms],
+    ["the hosts' notice", hosts],
+  ])("is the one cire-api holds a person's own weddings to, in %s", (_name, page) => {
+    const source = readFileSync(
+      join(import.meta.dirname, "../../../api/src/services/enquiry-limit.ts"),
+      "utf8",
+    );
+    const limit = source.match(/export const SENDER_ENQUIRIES_PER_DAY = (\d+);/)?.[1];
+    const hours = source.match(/const WINDOW = \{ hours: (\d+) \}/)?.[1];
+    if (!limit || !hours)
+      throw new Error("enquiry-limit.ts no longer declares the sender's limit as read here");
+    expect(page.replace(/\s+/g, " ")).toContain(
+      `up to ${limit} new enquiries in ${hours} hours across`,
+    );
+  });
 });

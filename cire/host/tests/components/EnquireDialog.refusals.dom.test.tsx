@@ -19,9 +19,16 @@ const LIMIT =
   "This wedding has sent 20 enquiries in the last 24 hours. You can send the next one today at 1:00 pm.";
 const RECENT =
   "It's too soon to write to this vendor again. You can send your enquiry today at 1:00 pm.";
+const SENDER_LIMIT =
+  "Your weddings have sent 40 enquiries in the last 24 hours. You can send the next one today at 1:00 pm.";
+const SENDER_RECENT =
+  "Another of your weddings wrote to this vendor in the last 24 hours. You can send this enquiry today at 1:00 pm.";
 const BY_EMAIL = "This vendor replies by email and will receive your email address.";
 const limited = () => json({ error: "enquiry_limit", limit: 20, nextAt }, 429);
 const recent = () => json({ error: "enquired_recently", nextAt }, 409);
+const senderLimited = () =>
+  json({ error: "enquiry_limit", limit: 40, scope: "sender", nextAt }, 429);
+const senderRecent = () => json({ error: "enquired_recently", scope: "sender", nextAt }, 409);
 const accepted = () => json({ enquiry: enquiryRow(), created: true }, 201);
 
 let sends: (() => Response | Promise<Response>)[];
@@ -78,6 +85,8 @@ describe("an enquiry refused until later", () => {
   it.each([
     ["the wedding has sent its 20 for the day", limited, LIMIT],
     ["the wedding wrote to this vendor within the day", recent, RECENT],
+    ["the sender's weddings have sent their 40", senderLimited, SENDER_LIMIT],
+    ["another of the sender's weddings wrote to this vendor", senderRecent, SENDER_RECENT],
   ])("says why in the dialog and keeps the message, when %s", async (_label, answer, words) => {
     sends = [answer];
     open();
@@ -178,6 +187,16 @@ describe("a wait the API tells of before anything is sent", () => {
   it.each([
     ["the wedding has sent all it may", { error: "enquiry_limit", limit: 5, nextAt }, FIVE],
     ["the vendor was written to within the day", { error: "enquired_recently", nextAt }, RECENT],
+    [
+      "the sender's weddings have sent all they may",
+      { error: "enquiry_limit", limit: 40, scope: "sender", nextAt },
+      SENDER_LIMIT,
+    ],
+    [
+      "another of the sender's weddings wrote to the vendor",
+      { error: "enquired_recently", scope: "sender", nextAt },
+      SENDER_RECENT,
+    ],
   ])("is said as the dialog opens, when %s", async (_label, wait, words) => {
     mustWait = wait;
     open();

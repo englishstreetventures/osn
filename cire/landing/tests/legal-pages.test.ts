@@ -368,7 +368,7 @@ describe("legal pages", () => {
 
   it("the terms give every plan the vendor directory and enquiries", () => {
     expect(section(terms, "Plans")).toContain(
-      "guest import, for up to 100 guests. Every plan can browse the vendor directory and write to vendors, up to 20 new enquiries in 24 hours for each wedding.</li>",
+      "guest import, for up to 100 guests. Every plan can browse the vendor directory and write to vendors, up to 20 new enquiries in 24 hours for each wedding, and up to 40 new enquiries in 24 hours across the weddings you created.</li>",
     );
   });
 
@@ -402,7 +402,7 @@ describe("legal pages", () => {
 
   it("the hosts' notice says what is kept to hold the limit on enquiries, and until when", () => {
     expect(section(hosts, "What we collect")).toContain(
-      "A wedding can send up to 20 new enquiries in 24 hours, no more than one of them to the same listing. We keep which listings your wedding wrote to, and when each was last sent an enquiry or an email about one, to hold that limit, even if you remove the vendor. We delete it when your wedding next sends an enquiry a day or more later, or with the wedding.",
+      "A wedding can send up to 20 new enquiries in 24 hours, no more than one of them to the same listing. If you created more than one wedding, what you send from them has a second limit: up to 40 new enquiries in 24 hours across all of them, counting those a co-host sent, and no more than one to the same listing. We keep which listings your wedding wrote to, and when each was last sent an enquiry or an email about one, to hold these limits, even if you remove the vendor. We delete it when your wedding next sends an enquiry a day or more later, or with the wedding.",
     );
   });
 

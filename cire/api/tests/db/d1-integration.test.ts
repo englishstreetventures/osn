@@ -7681,7 +7681,16 @@ describe("cire/api over real D1 (Miniflare)", () => {
           organiserOrigin: "https://host.test",
         });
         for (const id of listings) {
-          await run(checkEnquiryLimit(BOOTSTRAP_WEDDING_ID, id, Temporal.Now.instant()));
+          await run(
+            checkEnquiryLimit(
+              {
+                weddingId: BOOTSTRAP_WEDDING_ID,
+                directoryVendorId: id,
+                createdBy: "usr_test",
+              },
+              Temporal.Now.instant(),
+            ),
+          );
         }
         const answers = await Promise.all(
           listings.map((id) =>
@@ -7703,6 +7712,84 @@ describe("cire/api over real D1 (Miniflare)", () => {
         expect(mailed).toEqual([`${stored[0]!.directoryVendorId}@vendor.test`]);
       },
     );
+
+    describe("two enquiries at once from two weddings one person made", () => {
+      const SENDER = "usr_two_weddings";
+      const [SENDS_A, SENDS_B, THIRD] = ["wed_made_a", "wed_made_b", "wed_made_c"] as const;
+
+      const madeWeddings = async () => {
+        await db.delete(vendorEnquirySends);
+        const now = Temporal.Now.instant();
+        for (const id of [SENDS_A, SENDS_B, THIRD]) {
+          await db
+            .insert(weddings)
+            .values({ id, slug: id, displayName: id, createdAt: now, updatedAt: now })
+            .onConflictDoNothing();
+          await db.insert(weddingHosts).values(ownerSeat(id, SENDER)).onConflictDoNothing();
+        }
+      };
+
+      const race = async (toA: string, toB: string) => {
+        const mailed: string[] = [];
+        const svc = createEnquiryService({
+          zap: null,
+          sendEmail: (msg) => Effect.sync(() => (mailed.push(msg.to), "taken")),
+          vendorPortalOrigin: "https://vendor.test",
+          organiserOrigin: "https://host.test",
+        });
+        const sends = [
+          { ...opening(toA), weddingId: SENDS_A, createdBy: SENDER },
+          { ...opening(toB), weddingId: SENDS_B, createdBy: SENDER },
+        ];
+        for (const send of sends) await run(checkEnquiryLimit(send, Temporal.Now.instant()));
+        const answers = await Promise.all(
+          sends.map((send) =>
+            run(
+              svc.open(send).pipe(
+                Effect.map(({ created }) => (created ? "opened" : "stood")),
+                Effect.catchTag("EnquiryRefused", ({ reason }) => Effect.succeed(reason)),
+              ),
+            ),
+          ),
+        );
+        const stored = await db
+          .select({ weddingId: vendorEnquiries.weddingId })
+          .from(vendorEnquiries)
+          .where(inArray(vendorEnquiries.directoryVendorId, jsonEachIn([toA, toB])));
+        expect(stored).toEqual([{ weddingId: sends[answers.indexOf("opened")]!.weddingId }]);
+        expect(mailed).toHaveLength(1);
+        return answers.toSorted();
+      };
+
+      it("opens one when 39 were opened across them in the last 24 hours", async () => {
+        await madeWeddings();
+        const openedAt = Temporal.Now.instant().subtract({ hours: 1 });
+        for (const [weddingId, sent] of [
+          [SENDS_A, 19],
+          [SENDS_B, 19],
+          [THIRD, 1],
+        ] as const) {
+          await db.insert(vendorEnquirySends).values(
+            Array.from({ length: sent }, (_, n) => ({
+              weddingId,
+              directoryVendorId: `dv_sent_${n}`,
+              openedAt,
+            })),
+          );
+        }
+        await listed("dv_made_a", null);
+        await listed("dv_made_b", null);
+        expect(await race("dv_made_a", "dv_made_b")).toEqual(["opened", "sender_limit"]);
+        expect(await db.select().from(vendorEnquirySends)).toHaveLength(40);
+      });
+
+      it("opens one when both go to one listing", async () => {
+        await madeWeddings();
+        await listed("dv_made_same", null);
+        expect(await race("dv_made_same", "dv_made_same")).toEqual(["opened", "sender_recent"]);
+        expect(await db.select().from(vendorEnquirySends)).toHaveLength(1);
+      });
+    });
 
     it("stores no enquiry whose record cannot be written, and opens it when the couple tries again", async () => {
       await db.delete(vendorEnquirySends);

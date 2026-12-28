@@ -6,9 +6,11 @@ import {
   vendorEnquiries,
   vendorEnquirySends,
   vendors,
+  weddingHosts,
+  weddings,
 } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -18,6 +20,8 @@ import {
   ENQUIRIES_PER_DAY,
   EnquiryRefused,
   lateEmailRecord,
+  openingStatements,
+  SENDER_ENQUIRIES_PER_DAY,
 } from "../../src/services/enquiry-limit";
 import { recordStatements } from "../test-helpers";
 import { insertWedding } from "../test-helpers/wedding";
@@ -60,9 +64,16 @@ const openingsAMinuteApart = (count: number, weddingId = BOOTSTRAP_WEDDING_ID): 
     weddingId,
   }));
 
-const check = (db: TestDb, now = NOW, listing = LISTING) =>
+const EDITOR = "usr_editor_elsewhere";
+
+const checkFor = (
+  db: TestDb,
+  weddingId: string,
+  createdBy: string,
+  { now = NOW, listing = LISTING }: { now?: Temporal.Instant; listing?: string } = {},
+) =>
   Effect.runPromise(
-    checkEnquiryLimit(BOOTSTRAP_WEDDING_ID, listing, now).pipe(
+    checkEnquiryLimit({ weddingId, directoryVendorId: listing, createdBy }, now).pipe(
       Effect.match({
         onSuccess: () => "may open" as const,
         onFailure: (refused) => {
@@ -73,6 +84,9 @@ const check = (db: TestDb, now = NOW, listing = LISTING) =>
       Effect.provideService(DbService, db),
     ),
   );
+
+const check = (db: TestDb, now = NOW, listing = LISTING) =>
+  checkFor(db, BOOTSTRAP_WEDDING_ID, EDITOR, { now, listing });
 
 const hence = (duration: Ago, from = NOW) => from.add(duration).toString();
 
@@ -178,6 +192,231 @@ describe("whether an enquiry may open", () => {
     const statements = recordStatements(db);
     await check(db);
     expect(statements).toHaveLength(1);
+  });
+});
+
+describe("whether an enquiry may open across the weddings its sender made", () => {
+  const SENDER = "usr_sender";
+  const PARTNER = "usr_partner";
+  const [W1, W2, W3, GIVEN] = ["wed_one", "wed_two", "wed_three", "wed_given"] as const;
+
+  const seat = (
+    db: TestDb,
+    weddingId: string,
+    osnProfileId: string,
+    addedByOsnProfileId: string,
+    role: typeof weddingHosts.$inferInsert.role = "owner",
+  ) =>
+    db
+      .insert(weddingHosts)
+      .values({
+        id: `whost_${weddingId}_${osnProfileId}`,
+        weddingId,
+        osnProfileId,
+        addedByOsnProfileId,
+        role,
+        createdAt: NOW,
+      })
+      .run();
+
+  function weddingsWith(rows: readonly Sent[]): TestDb {
+    const db = dbWith([]);
+    for (const id of [W1, W2, W3]) {
+      insertWedding(db, { id, slug: id, displayName: id, owners: [SENDER] });
+    }
+    insertWedding(db, { id: GIVEN, slug: GIVEN, displayName: GIVEN, owners: [PARTNER] });
+    seat(db, W3, PARTNER, SENDER);
+    seat(db, GIVEN, SENDER, PARTNER);
+    for (const { listing, opened, emailed, weddingId = W1 } of rows) {
+      db.insert(vendorEnquirySends)
+        .values({
+          weddingId,
+          directoryVendorId: listing,
+          openedAt: ago(opened),
+          emailAt: emailed ? ago(emailed) : null,
+        })
+        .run();
+    }
+    return db;
+  }
+
+  const across = (count: number, weddingIds: readonly string[] = [W1, W2]): Sent[] =>
+    Array.from({ length: count }, (_, n) => ({
+      listing: `dv_${n}`,
+      opened: { hours: 1, minutes: n },
+      weddingId: weddingIds[n % weddingIds.length]!,
+    }));
+  const from = (db: TestDb, weddingId: string, createdBy = SENDER, now = NOW) =>
+    checkFor(db, weddingId, createdBy, { now });
+
+  it("allows 40 in 24 hours across them, and names the moment the 40th newest is 24 hours old", async () => {
+    expect(SENDER_ENQUIRIES_PER_DAY).toBe(40);
+    expect(await from(weddingsWith(across(39)), W3)).toBe("may open");
+    const db = weddingsWith(across(40));
+    const nextAt = ago({ hours: 1, minutes: 39 }).add({ hours: 24 });
+    expect(await from(db, W3)).toEqual(["sender_limit", nextAt.toString()]);
+    expect(await from(db, W3, SENDER, nextAt.subtract({ milliseconds: 1 }))).toEqual([
+      "sender_limit",
+      nextAt.toString(),
+    ]);
+    expect(await from(db, W3, SENDER, nextAt)).toBe("may open");
+  });
+
+  it("holds nobody else who sends from one of them", async () => {
+    const db = weddingsWith([
+      ...across(40),
+      { listing: LISTING, opened: { hours: 1 }, weddingId: W1 },
+    ]);
+    seat(db, W3, EDITOR, SENDER, "editor");
+    expect(await from(db, W3, PARTNER)).toBe("may open");
+    expect(await from(db, W3, EDITOR)).toBe("may open");
+  });
+
+  it("neither holds nor counts a wedding whose seat somebody else gave", async () => {
+    const db = weddingsWith([
+      ...across(39),
+      ...across(20, [GIVEN]),
+      { listing: LISTING, opened: { hours: 2 }, weddingId: GIVEN },
+    ]);
+    expect(await from(db, W3)).toBe("may open");
+    const full = weddingsWith([
+      ...across(40),
+      { listing: LISTING, opened: { hours: 1 }, weddingId: W1 },
+    ]);
+    expect(await from(full, GIVEN)).toBe("may open");
+  });
+
+  it.each(["editor", "viewer", "helper"] as const)(
+    "leaves out a wedding whose maker is now its %s, sent from or counted",
+    async (role) => {
+      const demotedOn = (weddingId: string) => {
+        const db = weddingsWith(across(40));
+        db.update(weddingHosts)
+          .set({ role })
+          .where(and(eq(weddingHosts.weddingId, weddingId), eq(weddingHosts.osnProfileId, SENDER)))
+          .run();
+        return db;
+      };
+      expect(await from(demotedOn(W3), W3)).toBe("may open");
+      expect(await from(demotedOn(W1), W3)).toBe("may open");
+    },
+  );
+
+  it.each<[string, number, Ago, "sender_limit" | "limit", Ago]>([
+    ["the 40 across them, whose 40th is newer", 40, { hours: 1 }, "sender_limit", { hours: 23 }],
+    ["the wedding's 20, whose 20th is newer", 20, { hours: 3 }, "limit", { hours: 22 }],
+    ["the wedding's 20, when both free up in one second", 20, { hours: 2 }, "limit", { hours: 22 }],
+  ])("names %s", async (_, elsewhere, opened, reason, wait) => {
+    const db = weddingsWith([
+      ...Array.from({ length: 20 }, (_row, n) => ({
+        listing: `dv_here_${n}`,
+        opened: { hours: 2 },
+        weddingId: W3,
+      })),
+      ...Array.from({ length: elsewhere }, (_row, n) => ({
+        listing: `dv_there_${n}`,
+        opened,
+        weddingId: [W1, W2][n % 2]!,
+      })),
+    ]);
+    expect(await from(db, W3)).toEqual([reason, hence(wait)]);
+  });
+
+  it("counts one sent for a wedding deleted since", async () => {
+    const db = weddingsWith(across(40));
+    db.update(weddings)
+      .set({ deletedAt: ago({ minutes: 5 }) })
+      .where(eq(weddings.id, W1))
+      .run();
+    expect((await from(db, W3))[0]).toBe("sender_limit");
+  });
+
+  it.each<[string, Sent, Ago]>([
+    ["opened", { listing: LISTING, opened: { hours: 1 } }, { hours: 23 }],
+    [
+      "emailed, though its enquiry is older",
+      { listing: LISTING, opened: { hours: 72 }, emailed: { hours: 2 } },
+      { hours: 22 },
+    ],
+  ])("refuses a listing another of them wrote to: %s", async (_, row, wait) => {
+    const db = weddingsWith([row]);
+    expect(await from(db, W2)).toEqual(["sender_recent", hence(wait)]);
+    expect(await from(db, W2, SENDER, NOW.add(wait))).toBe("may open");
+  });
+
+  it("names the wedding's own write to the listing, unless another wrote to it later", async () => {
+    const own = { listing: LISTING, opened: { hours: 5 }, weddingId: W2 };
+    expect(await from(weddingsWith([own]), W2)).toEqual(["recent", hence({ hours: 19 })]);
+    expect(await from(weddingsWith([own, { ...own, weddingId: W1 }]), W2)).toEqual([
+      "recent",
+      hence({ hours: 19 }),
+    ]);
+    const later = { ...own, opened: { hours: 2 }, weddingId: W1 };
+    expect(await from(weddingsWith([own, later]), W2)).toEqual([
+      "sender_recent",
+      hence({ hours: 22 }),
+    ]);
+  });
+
+  it("lets an editor, or an owner somebody else seated, write to a listing another of their weddings wrote to", async () => {
+    const db = weddingsWith([{ listing: LISTING, opened: { hours: 1 } }]);
+    expect(await from(db, GIVEN)).toBe("may open");
+    const elsewhere = weddingsWith([{ listing: LISTING, opened: { hours: 1 }, weddingId: GIVEN }]);
+    expect(await from(elsewhere, W2)).toBe("may open");
+    elsewhere
+      .update(weddingHosts)
+      .set({ role: "editor" })
+      .where(and(eq(weddingHosts.weddingId, GIVEN), eq(weddingHosts.osnProfileId, SENDER)))
+      .run();
+    expect(await from(elsewhere, W2)).toBe("may open");
+    expect(await from(elsewhere, GIVEN, SENDER)).toEqual(["recent", hence({ hours: 23 })]);
+  });
+
+  it.each<[string, Ago, "sender_limit" | "sender_recent", Ago]>([
+    ["the listing", { minutes: 5 }, "sender_recent", { hours: 23, minutes: 55 }],
+    ["the 40", { hours: 20 }, "sender_limit", { hours: 22, minutes: 21 }],
+    [
+      "the 40, when both do at once",
+      { hours: 1, minutes: 39 },
+      "sender_limit",
+      { hours: 22, minutes: 21 },
+    ],
+  ])("names %s, when it frees up last", async (_, emailed, reason, wait) => {
+    const db = weddingsWith([
+      ...across(40),
+      { listing: LISTING, opened: { hours: 72 }, emailed, weddingId: W1 },
+    ]);
+    expect(await from(db, W3)).toEqual([reason, hence(wait)]);
+  });
+
+  it("finds each record and each seat by an index, in the check and in the write", async () => {
+    const db = weddingsWith(across(40));
+    const plans = (text: string, params: readonly unknown[]) =>
+      (
+        db.$client.query(`EXPLAIN QUERY PLAN ${text}`).all(...(params as never[])) as Array<{
+          detail: string;
+        }>
+      ).map((row) => row.detail);
+    const recorded = recordStatements(db);
+    await from(db, W3);
+    const at = { createdAt: NOW, updatedAt: NOW, lastMessageAt: NOW };
+    const row = {
+      id: "enq_new",
+      weddingId: W3,
+      directoryVendorId: LISTING,
+      vendorId: "ven_new",
+      createdBy: SENDER,
+      ...at,
+    } as typeof vendorEnquiries.$inferSelect;
+    const [, insert] = openingStatements(db, row, true);
+    const written = insert.toSQL();
+    for (const { sql: text, params } of [recorded[0]!, written]) {
+      const plan = plans(text, params);
+      const reads = plan.filter((line) => /vendor_enquiry_sends|wedding_hosts/.test(line));
+      expect(reads.some((line) => line.includes("vendor_enquiry_sends"))).toBe(true);
+      expect(reads.some((line) => line.includes("wedding_hosts"))).toBe(true);
+      expect(reads.filter((line) => !line.startsWith("SEARCH"))).toEqual([]);
+    }
   });
 });
 

@@ -81,7 +81,9 @@ function listing(db: TestDb, id: string, claimedBy: string | null, reviewOrgId: 
     .run();
 }
 
-function buffer(db: TestDb, dvId: string, n: number) {
+const MAKER = "usr_maker";
+
+function buffer(db: TestDb, dvId: string, n: number, madeBy = MAKER) {
   const ids: string[] = [];
   for (let i = 0; i < n; i++) {
     const now = Temporal.Instant.fromEpochMilliseconds(
@@ -89,6 +91,10 @@ function buffer(db: TestDb, dvId: string, n: number) {
     );
     const wid = `wed_${dvId}_${i}`;
     insertWedding(db, { id: wid, slug: wid, displayName: wid, owners: [COUPLE], createdAt: now });
+    db.update(weddingHosts)
+      .set({ addedByOsnProfileId: madeBy })
+      .where(eq(weddingHosts.weddingId, wid))
+      .run();
     db.insert(vendors)
       .values({
         id: `ven_${wid}`,
@@ -2209,6 +2215,245 @@ describe("claimReviewService.sweep: one email to a listing in 24 hours", () => {
       expect(records(db)).toEqual([]);
     },
   );
+
+  describe("across the weddings one person made", () => {
+    function waitingFrom(count: number, madeBy = COUPLE) {
+      atHour(-60);
+      const db = db0();
+      listing(db, LISTING, VENDOR, null);
+      const ids = buffer(db, LISTING, count, madeBy);
+      return { db, ids };
+    }
+    const oweOne = (db: TestDb, id: string) =>
+      db
+        .update(vendorEnquiries)
+        .set({ routing: "email", emailDueAt: instantAt(-59), emailAttempts: 1 })
+        .where(eq(vendorEnquiries.id, id))
+        .run();
+    const emailedAbout = (db: TestDb, id: string, at: number) =>
+      db
+        .insert(vendorEnquirySends)
+        .values({
+          weddingId: enquiry(db, id).weddingId,
+          directoryVendorId: LISTING,
+          openedAt: instantAt(-60),
+          emailAt: instantAt(at),
+        })
+        .run();
+    const NEW_WEDDING = "wed_new";
+    const opensOnAnother = (db: TestDb, at: number, madeBy = COUPLE) => {
+      insertWedding(db, {
+        id: NEW_WEDDING,
+        slug: NEW_WEDDING,
+        displayName: NEW_WEDDING,
+        owners: [madeBy],
+      });
+      db.insert(vendorEnquirySends)
+        .values({
+          weddingId: NEW_WEDDING,
+          directoryVendorId: LISTING,
+          openedAt: instantAt(at),
+          emailAt: instantAt(at),
+        })
+        .run();
+    };
+    const body = (n: number) => `body ${LISTING} ${n}`;
+
+    it.each(PATHS)(
+      "sends one email about $path when two wait, leaves the other untouched, and takes it a full 24 hours later",
+      async ({ subscribed, owed }) => {
+        const { db, ids } = waitingFrom(2);
+        if (owed) for (const id of ids) oweOne(db, id);
+        const left = enquiry(db, ids[1]!);
+        atHour(0);
+        const mail = mailbox();
+        const { daily, zap } = runs(subscribed, mail);
+        const logs = await captureLogs(() => daily(db));
+        expect(mail.sent).toEqual([body(0)]);
+        expect(zap.provisions).toHaveLength(subscribed ? 1 : 0);
+        expect(enquiry(db, ids[1]!)).toEqual(left);
+        expect(lines(logs)).toEqual([]);
+
+        atHour(23);
+        await daily(db);
+        expect(mail.sent).toEqual([body(0)]);
+        expect(enquiry(db, ids[1]!)).toEqual(left);
+
+        atHour(24);
+        await daily(db);
+        expect(mail.sent).toEqual([body(0), body(1)]);
+        expect(zap.provisions).toHaveLength(subscribed ? 2 : 0);
+      },
+    );
+
+    it.each([true, false])(
+      "takes a waiting enquiry before an owed email, which spends no attempt, with the vendor subscribing: %s",
+      async (subscribed) => {
+        const { db, ids } = waitingFrom(2);
+        oweOne(db, ids[0]!);
+        const owedRow = enquiry(db, ids[0]!);
+        atHour(0);
+        const mail = mailbox();
+        const { daily } = runs(subscribed, mail);
+        await daily(db);
+        expect(mail.sent).toEqual([body(1)]);
+        expect(enquiry(db, ids[0]!)).toEqual(owedRow);
+      },
+    );
+
+    it.each(PATHS)(
+      "sends both emails about $path when two people made the weddings, or neither is their sender",
+      async ({ subscribed, owed }) => {
+        const makers = waitingFrom(2);
+        const second = enquiry(makers.db, makers.ids[1]!);
+        makers.db
+          .update(weddingHosts)
+          .set({ osnProfileId: "usr_second", addedByOsnProfileId: "usr_second" })
+          .where(eq(weddingHosts.weddingId, second.weddingId))
+          .run();
+        makers.db
+          .update(vendorEnquiries)
+          .set({ createdBy: "usr_second" })
+          .where(eq(vendorEnquiries.id, second.id))
+          .run();
+        for (const { db, ids } of [makers, waitingFrom(2, MAKER)]) {
+          if (owed) for (const id of ids) oweOne(db, id);
+          atHour(0);
+          const mail = mailbox();
+          // eslint-disable-next-line no-await-in-loop
+          await runs(subscribed, mail).daily(db);
+          expect(mail.sent.toSorted()).toEqual([body(0), body(1)]);
+        }
+      },
+    );
+
+    it("opens the chat of an enquiry whose own email has gone, beside another's email", async () => {
+      const { db, ids } = waitingFrom(2);
+      db.update(vendorEnquiries)
+        .set({ emailedAt: instantAt(-50) })
+        .where(eq(vendorEnquiries.id, ids[1]!))
+        .run();
+      atHour(0);
+      const mail = mailbox();
+      const { daily, zap } = runs(true, mail);
+      await daily(db);
+      expect(zap.posted.map((m) => m.body).toSorted()).toEqual([body(0), body(1)]);
+      expect(mail.sent).toEqual([body(0)]);
+    });
+
+    it("opens the chat of an enquiry whose own email has gone an hour after an email about another wedding", async () => {
+      const { db, ids } = waitingFrom(2);
+      db.update(vendorEnquiries)
+        .set({ emailedAt: instantAt(-50) })
+        .where(eq(vendorEnquiries.id, ids[1]!))
+        .run();
+      emailedAbout(db, ids[0]!, -1);
+      atHour(0);
+      const mail = mailbox();
+      const { daily, zap } = runs(true, mail);
+      await daily(db);
+      expect(zap.posted.map((m) => m.body)).toEqual([body(1)]);
+      expect(mail.sent).toEqual([]);
+    });
+
+    it.each(PATHS)(
+      "claims nothing for $path once an enquiry from another of them lands after the run's read",
+      async ({ subscribed, owed }) => {
+        const { db, ids } = waitingFrom(1);
+        if (owed) oweOne(db, ids[0]!);
+        const before = enquiry(db, ids[0]!);
+        atHour(0);
+        beforeStatement(db, /^update "vendor_enquiries"/, () => opensOnAnother(db, 0));
+        const mail = mailbox();
+        const { daily, zap } = runs(subscribed, mail);
+        await daily(db);
+        expect(mail.sent).toEqual([]);
+        expect(zap.calls).toEqual([]);
+        expect(enquiry(db, ids[0]!)).toEqual(before);
+      },
+    );
+
+    it("claims one whose own email has gone, though another of them writes after the run's read", async () => {
+      for (const { subscribed } of PATHS.filter(({ owed }) => !owed)) {
+        const { db, ids } = waitingFrom(1);
+        db.update(vendorEnquiries)
+          .set({ emailedAt: instantAt(-50) })
+          .run();
+        atHour(0);
+        beforeStatement(db, /^update "vendor_enquiries"/, () => opensOnAnother(db, 0));
+        const mail = mailbox();
+        // eslint-disable-next-line no-await-in-loop
+        await runs(subscribed, mail).daily(db);
+        expect(mail.sent).toEqual([]);
+        expect(enquiry(db, ids[0]!)).toMatchObject(
+          subscribed ? { zapChatId: expect.any(String) } : { routing: "email", emailDueAt: null },
+        );
+      }
+    });
+
+    it("claims one while the other wedding is somebody else's", async () => {
+      const { db } = waitingFrom(1);
+      atHour(0);
+      opensOnAnother(db, 0, MAKER);
+      const mail = mailbox();
+      await runs(true, mail).daily(db);
+      expect(mail.sent).toEqual([body(0)]);
+    });
+
+    it("sends an owed email though an enquiry beside it waits for a sender with no profile", async () => {
+      const { db, ids } = waitingFrom(2);
+      oweOne(db, ids[1]!);
+      atHour(0);
+      const mail = mailbox();
+      await captureLogs(() =>
+        sweepWith(db, fakeZapChats().client, {
+          resolveDisplays: async () => new Map(),
+          emailOnly: {
+            lookup: async () => ({ answered: true, emails: new Map() }),
+            sendEmail: mail.sendEmail,
+          },
+        }),
+      );
+      expect(mail.sent).toEqual([body(1)]);
+    });
+
+    it("opens both chats, and sends no email, for a listing with no address", async () => {
+      const { db } = waitingFrom(2);
+      db.update(directoryVendors).set({ email: null }).run();
+      atHour(0);
+      const mail = mailbox();
+      const { daily, zap } = runs(true, mail);
+      await daily(db);
+      expect(zap.posted.map((m) => m.body).toSorted()).toEqual([body(0), body(1)]);
+      expect(mail.sent).toEqual([]);
+    });
+
+    it("does not count the one it leaves as cut off by the run's cap", async () => {
+      const { db } = waitingFrom(2);
+      atHour(0);
+      const logs = await captureLogs(() => sweep(db, fakeZapChats().client, 2));
+      expect(logs).not.toContain("hit a per-run cap");
+    });
+
+    it("finds each record and each seat by an index, in both reads", () => {
+      const { db, ids } = waitingFrom(2);
+      emailedAbout(db, ids[0]!, -1);
+      for (const query of [
+        waitingEnquiriesQuery(db, instantAt(0), 10),
+        owedEmailsQuery(db, instantAt(0), 10),
+      ]) {
+        const { sql: text, params } = query.toSQL();
+        const plan = (
+          db.$client.query(`EXPLAIN QUERY PLAN ${text}`).all(...(params as never[])) as Array<{
+            detail: string;
+          }>
+        ).map((row) => row.detail);
+        const reads = plan.filter((line) => /vendor_enquiry_sends|wedding_hosts/.test(line));
+        expect(reads.some((line) => line.includes("wedding_hosts"))).toBe(true);
+        expect(reads.filter((line) => !line.startsWith("SEARCH"))).toEqual([]);
+      }
+    });
+  });
 
   describe("an enquiry deleted once the run has claimed it", () => {
     const EMAILS = PATHS.filter((path) => !path.subscribed);

@@ -302,7 +302,7 @@ test("cire-privacy-pages", async ({ page, browser, flow }) => {
       "the hosts' notice names the limit on enquiries and what is kept to hold it",
       true,
       hosts.includes(
-        "A wedding can send up to 20 new enquiries in 24 hours, no more than one of them to the same listing. We keep which listings your wedding wrote to, and when each was last sent an enquiry or an email about one, to hold that limit, even if you remove the vendor. We delete it when your wedding next sends an enquiry a day or more later, or with the wedding.",
+        "A wedding can send up to 20 new enquiries in 24 hours, no more than one of them to the same listing. If you created more than one wedding, what you send from them has a second limit: up to 40 new enquiries in 24 hours across all of them, counting those a co-host sent, and no more than one to the same listing. We keep which listings your wedding wrote to, and when each was last sent an enquiry or an email about one, to hold these limits, even if you remove the vendor. We delete it when your wedding next sends an enquiry a day or more later, or with the wedding.",
       ),
     );
     await page.goto(`${PRIVACY}/vendors`);
