@@ -50,6 +50,7 @@ import { ensureTasks, tasksAccessor } from "../lib/tasks-store";
 import type { PaidTier, Tier } from "../lib/tiers";
 import { ensureVendors, vendorsAccessor } from "../lib/vendors-store";
 import type { WeddingRole } from "../lib/wedding-roles";
+import { whenIdle } from "../lib/when-idle";
 import { TipLayer } from "./ActionTip";
 import BudgetView from "./BudgetView";
 import ChecklistView from "./ChecklistView";
@@ -319,6 +320,7 @@ export default function ModuleShell(props: ModuleShellProps) {
   const settingsFailed = settingsFailedAccessor(props.weddingId);
   const repliesFailed = rsvpsFailedAccessor(props.weddingId);
   const eventsFailed = eventsFailedAccessor(props.weddingId);
+  onSettled(() => whenIdle(() => warmPanel("events", "index")));
   let eventsJustRead = false;
   createEffect(
     () => `${module()}:${active()}`,
