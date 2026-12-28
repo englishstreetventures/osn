@@ -2,7 +2,11 @@ import { createRoot, flush } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { EventRow } from "../../src/lib/events-store";
-import { createGuestEventDraft, type FieldError } from "../../src/lib/guest-event-draft";
+import {
+  createGuestEventDraft,
+  type EventField,
+  type FieldError,
+} from "../../src/lib/guest-event-draft";
 import type { OrganiserGuestRow } from "../../src/lib/guests-store";
 
 const event = (id: string, name: string, sortOrder: number, over: Partial<EventRow> = {}) =>
@@ -71,6 +75,7 @@ function loaded(events: EventRow[] = BY_DATE, guests: OrganiserGuestRow[] = GUES
 }
 
 type Store = ReturnType<typeof loaded>;
+type Patch = Parameters<Store["updateEvent"]>[1];
 
 const keyOf = (store: Store, id: string) => store.draft.events.find((e) => e.id === id)!.key;
 const names = (store: Store) => store.draft.events.map((e) => e.name);
@@ -272,7 +277,7 @@ describe("the field an event error is about", () => {
     ],
     ["gettingThere", "one too long", { gettingThere: LONG }],
     ["guestPolicyNote", "one too long", { guestPolicyNote: LONG }],
-  ] as const)("is %s for %s", (field, _what, patch) => {
+  ] satisfies [EventField, string, Patch][])("is %s for %s", (field, _what, patch) => {
     const store = loaded();
     store.updateEvent(keyOf(store, "evt_c"), patch);
     expect(store.errors().map((e) => [e.key, e.field, e.item])).toEqual([
