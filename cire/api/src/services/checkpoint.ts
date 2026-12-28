@@ -10,11 +10,15 @@ import type { DeletableBucket } from "./r2-cleanup";
 import { reapR2Objects } from "./r2-cleanup";
 import { R2Service, storeBeforeImage } from "./r2-imports";
 import type { R2Error } from "./r2-imports";
+import { storedRevertScope } from "./revert";
 import { stateExportService } from "./state-export";
 
-/** Retained before-images per wedding. Decided in [[guest-event-editor]] §4/§11:
- *  snapshots are small text objects, but unbounded per-save growth needs a Free-
- *  tier cap. The history rows all survive; only stale R2 before-images age out. */
+/** Retained before-images per wedding, for the changes to its schedule alone and
+ *  again for all its others: an event is saved on its own, so a run of those must
+ *  not push out the guest list's restore points. Decided in
+ *  [[guest-event-editor]] §4/§11: snapshots are small text objects, but unbounded
+ *  per-save growth needs a Free-tier cap. The history rows all survive; only
+ *  stale R2 before-images age out. */
 export const BEFORE_IMAGE_RETENTION = 10;
 
 class PreviewExpired extends Data.TaggedError("PreviewExpired") {}
@@ -51,10 +55,11 @@ export function captureBeforeImage(
 
 /**
  * Prune before-images beyond the {@link BEFORE_IMAGE_RETENTION} most-recent
- * changes for `weddingId`. For every stale change that still HAS a before-image:
- * best-effort delete its two R2 objects, then NULL its before-keys so the row
- * (which stays in the history) is correctly marked non-revertable-via-before-
- * image. Never throws — a reap failure is logged + counted (see
+ * changes of scope `events` for `weddingId`, and beyond as many of its other
+ * changes; a change with no readable scope is one of the others. For every stale
+ * change that still HAS a before-image: best-effort delete its two R2 objects,
+ * then NULL its before-keys so the row (which stays in the history) is correctly
+ * marked non-revertable-via-before-image. Never throws — a reap failure is logged + counted (see
  * {@link reapR2Objects}); the D1 NULL-out still happens so the row's state is
  * honest even if the objects orphan.
  *
@@ -72,6 +77,7 @@ export function pruneBeforeImages(
       db
         .select({
           id: imports.id,
+          summary: imports.summary,
           beforeEventsR2Key: imports.beforeEventsR2Key,
           beforeGuestsR2Key: imports.beforeGuestsR2Key,
         })
@@ -81,7 +87,12 @@ export function pruneBeforeImages(
         .all(),
     );
 
-    const stale = withImage.slice(BEFORE_IMAGE_RETENTION);
+    const seen = { schedule: 0, others: 0 };
+    const stale = withImage.filter(({ summary }) => {
+      const group = storedRevertScope(summary) === "events" ? "schedule" : "others";
+      seen[group] += 1;
+      return seen[group] > BEFORE_IMAGE_RETENTION;
+    });
     if (stale.length === 0) return;
 
     const keys = stale.flatMap((r) => [r.beforeEventsR2Key, r.beforeGuestsR2Key]);
