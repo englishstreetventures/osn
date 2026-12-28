@@ -87,7 +87,7 @@ export type MalformedSpreadsheetReason =
   | "Run of Show labels must be at most 200 characters"
   | "Run of Show holds at most 40 items"
   | "City needs a Country beside it"
-  | "City must be one line of at most 120 characters"
+  | "City must be one line of at most 120 characters, none of them hidden"
   | "Country needs a City beside it"
   | "Country must be a country's name or two-letter code"
   | "Children must be Adults only, Children welcome or blank"
@@ -438,7 +438,10 @@ function sheetPlace(
   if (country === null) return { reason: "City needs a Country beside it", column: cols.city };
   if (city === null) return { reason: "Country needs a City beside it", column: cols.country };
   if (!isCityName(city)) {
-    return { reason: "City must be one line of at most 120 characters", column: cols.city };
+    return {
+      reason: "City must be one line of at most 120 characters, none of them hidden",
+      column: cols.city,
+    };
   }
   const code = countryCalled(country);
   return code === null

@@ -162,6 +162,12 @@ function malformedDetail(body: ImportErrorBody): string {
     case "Country needs a City beside it":
       return at(body, `${body.reason}. Fill in both, or leave both blank.`);
 
+    case "City must be one line of at most 120 characters, none of them hidden":
+      return at(
+        body,
+        "City must be one line of at most 120 characters. If yours is, it holds a character you can't see: type the name again instead of pasting it.",
+      );
+
     case "Country must be a country's name or two-letter code":
       return at(
         body,

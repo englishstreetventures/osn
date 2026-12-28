@@ -1,3 +1,4 @@
+import { hasHiddenCharacter, hasVisibleText } from "@cire/dietary";
 import { isValidGuestEmail, normaliseGuestEmail } from "@cire/guest-email";
 import { isCountryCode } from "@cire/places";
 import { isSafeCssColor } from "@cire/theme";
@@ -89,10 +90,11 @@ export const RunOfShowItem = Schema.Struct({
 });
 export type RunOfShowItem = Schema.Schema.Type<typeof RunOfShowItem>;
 
-/** Whether a text can be an event's city: one line, not blank, of at most
- *  {@link MAX_CITY_LENGTH} characters. The API does not hold the list of towns. */
+/** Whether a text can be an event's city: text someone can see, all on one line,
+ *  with no hidden character, of at most {@link MAX_CITY_LENGTH} characters. The
+ *  API does not hold the list of towns. */
 export const isCityName = (s: string): boolean =>
-  s.trim().length > 0 && s.length <= MAX_CITY_LENGTH && !/[\r\n]/.test(s);
+  s.length <= MAX_CITY_LENGTH && hasVisibleText(s) && !hasHiddenCharacter(s);
 
 /**
  * Where an event is: its city and that city's country, an ISO 3166 code on
@@ -103,7 +105,7 @@ export const EventPlace = Schema.Struct({
     Schema.makeFilter((s: string) =>
       isCityName(s)
         ? undefined
-        : `city must be one non-blank line of at most ${MAX_CITY_LENGTH} characters`,
+        : `city must be one non-blank line of at most ${MAX_CITY_LENGTH} characters, none of them hidden`,
     ),
   ),
   country: Schema.String.check(
