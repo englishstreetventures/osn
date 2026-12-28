@@ -1,6 +1,6 @@
 import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { commands, page, userEvent } from "vitest/browser";
+import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -178,6 +178,17 @@ function holdPuts() {
 
 const settle = () => frames(20);
 
+const wheel = (deltaY: number) => {
+  const frame = window.frameElement!.getBoundingClientRect();
+  return cdp().send("Input.dispatchMouseEvent", {
+    type: "mouseWheel",
+    x: frame.left + frame.width / 2,
+    y: frame.top + frame.height / 2,
+    deltaX: 0,
+    deltaY,
+  });
+};
+
 async function resize(width: number, height: number) {
   await page.viewport(width, height);
   await frames(4);
@@ -282,6 +293,22 @@ describe("the table, where the guests have room for it", () => {
     ];
     const below = others.filter((el) => rect(el).top >= line.bottom);
     expect(below).toEqual([]);
+  });
+
+  it("shows each reply's word, on one line, in a 1280px window with room for a scrollbar", async () => {
+    await open(1500, 900, { rsvps: RSVPS_300 });
+    const replies = () => within(viewBar()).getByRole("radiogroup");
+    const words = () =>
+      within(replies())
+        .getAllByRole("radio")
+        .map((reply) => rect(reply.querySelector("[data-label]")!).width > 1);
+    const oneLine = () =>
+      rect(replies()).top < rect(within(viewBar()).getByRole("searchbox")).bottom;
+    for (const rem of [58.5, 52, 59.5]) {
+      await panelTo(rem * REM);
+      const wide = rem > 58;
+      expect([rem, oneLine(), words()]).toEqual([rem, true, [true, wide, wide, wide, wide]]);
+    }
   });
 });
 
@@ -509,12 +536,13 @@ describe("a fold the host does not wait for", () => {
     words().focus({ preventScroll: true });
     await page.viewport(700, 700);
     await waitFor(() => expect(list().contains(words())).toBe(true));
-    window.dispatchEvent(new WheelEvent("wheel", { deltaY: 2000, bubbles: true }));
-    window.scrollBy(0, 2000);
-    const took = scrollY;
-    const seen = everyFrame(() => scrollY - took);
+    const from = scrollY;
+    const seen = everyFrame(() => scrollY - from);
+    await wheel(2000);
     await settle();
-    expect(Math.min(...seen())).toBeGreaterThanOrEqual(-1);
+    const furthest = Math.max(...seen());
+    expect(furthest).toBeGreaterThan(1900);
+    expect(scrollY - from).toBeGreaterThanOrEqual(furthest - 1);
     expect(inView(words())).toBe(false);
   });
 

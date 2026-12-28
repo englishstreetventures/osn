@@ -1708,7 +1708,7 @@ under a hairline every note in the guest's own words. No need and no note is lef
 out for room.
 
 - **The bar** is the Budget's kind: a 12px track with a `--border-strong` edge, a
-  line after each part and a part never under 6px. Yes is solid (`split-yes`), no
+  line after each part and a coloured part never under 6px. Yes is solid (`split-yes`), no
   is solid (`split-no`), maybe is hatched (`split-maybe`), and a guest with no reply
   is the track left empty. The golds of yes and maybe, and the no and the maybe in
   the dark theme, are too close to tell apart by fill alone. In a contrast theme
@@ -4811,10 +4811,11 @@ counter at once (Partiful). A reply stays chosen until All or another reply is:
 a second press changes nothing, and All is what clears. One tab stop, the
 checked radio; the arrows move and choose, as in any radio group. The strip
 never wraps; it scrolls sideways (Wise), inside 4px of room for the ring. Below a
-60rem panel each reply shows as its dot and count, its word hidden text, its name
+58.5rem panel each reply shows as its dot and count, its word hidden text, its name
 and its `data-tip`, and All keeps its word: with their words the search, the sort,
-the strip and the key fill the bar's second row at 58rem. Below 45rem (37rem for a
-viewer) it takes a row of its own under the search and the sort.
+the strip and the key fill the bar's second row at 58rem. So a 1280px window has the
+words, also where the browser keeps 15px for a scrollbar (a 59.56rem panel). Below
+45rem (37rem for a viewer) it takes a row of its own under the search and the sort.
 
 **Grouping.** The RSVP list is not grouped under status headings (Apple
 Invites). The host sorts it by reply, guest or household and searches it; a heading
