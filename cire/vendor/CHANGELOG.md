@@ -1,5 +1,11 @@
 # @cire/vendor
 
+## 0.11.8
+
+### Patch Changes
+
+- 1b76240: When the connection drops while a vendor claims a listing, the claim page says it couldn't tell whether the claim went through and links to their listings.
+
 ## 0.11.7
 
 ### Patch Changes
