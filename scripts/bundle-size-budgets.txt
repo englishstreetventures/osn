@@ -372,7 +372,12 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # field tell a town that is not listed from a file that did not load. The towns themselves are outside dist/_astro. It
 # adds no dependency. The increase is against main, built beside it at the threshold above. The threshold is the
 # measured total.
-cire/host      static  804572   # measured 804572
+# cire/host is then raised by 12597 B for the one Events page (englishstreetventures/osn#3121, 2026-12-29): the list in
+# date order and an event's form beside it or under its card, what a save or a delete would lose, a refusal kept in view,
+# and the history's names, less the old list, editor and drawer. The page is a file of its own, so what every signed-in
+# page loads falls by 5221 B. It adds no dependency. Its base, main at 62597419c, measured the line above on this
+# machine. The threshold is the measured total.
+cire/host      static  817169   # measured 817169
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

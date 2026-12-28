@@ -949,9 +949,10 @@ drops the rows. The re-read runs on:
   module to module and never be refused. A 401 on the re-read signs the tab
   out, and that full page load discards the heap.
 - **a change of the events' times this tab commits** — a save or a delete on the
-  Events page that adds or removes an event, or moves a start, an end or a zone
+  Events page that adds or removes an event, moves a start, an end or a zone, or
+  renames an event whose times cannot be read
   (`eventTimesChanged`, `lib/event-times-changed.ts`) — at once, outside the
-  once-a-minute limit. A save of words alone reads nothing, and an import or a
+  once-a-minute limit. Any other save of words reads nothing, and an import or a
   revert reloads the page. The list carries
   each wedding's guest-data warning for its owners and editors (`guestDataBound`,
   drawn by `GuestDataBoundNotice`), which turns on whether every event can be
