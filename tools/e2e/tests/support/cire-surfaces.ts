@@ -167,11 +167,10 @@ export async function loginSurfaces(flow: Flow, page: Page): Promise<void> {
     "surfaces: press the sign-in button at 390px with the start leg held",
     async () => {
       await page.setViewportSize(PHONE);
-      let arrive: () => void = () => {};
-      const held = new Promise<void>((done) => {
-        arrive = done;
+      let held = false;
+      await page.route("**/api/auth/oidc/start**", () => {
+        held = true;
       });
-      await page.route("**/api/auth/oidc/start**", () => arrive());
       const before = await proceed.boundingBox();
       const after = await proceed.evaluate((button) => {
         (button as HTMLButtonElement).click();
@@ -184,7 +183,9 @@ export async function loginSurfaces(flow: Flow, page: Page): Promise<void> {
         `${before?.width}×${before?.height}`,
         `${after.width}×${after.height}`,
       );
-      await held;
+      await expect
+        .poll(() => held, { message: "sign-in: the press asks for the start leg" })
+        .toBe(true);
       await page.goto(`${ORIGINS.cireHost}/login`);
       await page.unroute("**/api/auth/oidc/start**");
       await expect(proceed).toBeVisible();
