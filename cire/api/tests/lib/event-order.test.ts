@@ -12,10 +12,10 @@ const ev = (id: string, startAt: string, sortOrder = 0): EventOrderKey => ({
 const idsOf = (events: EventOrderKey[]) => eventsByStart(events).map((e) => e.id);
 
 describe("eventsByStart", () => {
-  it("orders by the moment, not the text (offsets diverge)", () => {
-    const early = ev("b", "2026-11-25T21:00:00+11:00");
-    const late = ev("a", "2026-11-25T09:00:00-13:00");
-    expect(idsOf([late, early])).toEqual(["b", "a"]);
+  it("orders by the day and clock time as written, whatever offset follows", () => {
+    const morning = ev("b", "2026-11-25T09:00:00-13:00");
+    const evening = ev("a", "2026-11-25T21:00:00+11:00");
+    expect(idsOf([evening, morning])).toEqual(["b", "a"]);
   });
 
   it("sorts a start that names no time after every one that does", () => {
@@ -25,20 +25,20 @@ describe("eventsByStart", () => {
     expect(idsOf([valid, broken])).toEqual(["valid", "broken"]);
   });
 
-  it("places a date alone and a time with no offset by their UTC reading", () => {
+  it("places a date alone first in its day, and a time with no offset by its clock", () => {
     const dateAlone = ev("date", "2026-11-14");
-    const noOffset = ev("bare", "2026-11-14T02:00");
-    const between = ev("between", "2026-11-14T12:00:00+11:00");
-    expect(idsOf([noOffset, between, dateAlone])).toEqual(["date", "between", "bare"]);
+    const noOffset = ev("bare", "2026-11-14T15:00");
+    const later = ev("later", "2026-11-14T18:00:00+11:00");
+    expect(idsOf([noOffset, later, dateAlone])).toEqual(["date", "bare", "later"]);
   });
 
-  it("falls back to sortOrder on equal instants", () => {
+  it("falls back to sortOrder on equal clock times", () => {
     const a = ev("a", "2026-10-31T10:00:00+11:00", 2);
-    const b = ev("b", "2026-10-30T23:00:00Z", 1);
+    const b = ev("b", "2026-10-31T10:00:00Z", 1);
     expect(idsOf([a, b])).toEqual(["b", "a"]);
   });
 
-  it("falls back to id on equal instant + sortOrder (deterministic)", () => {
+  it("falls back to id on equal clock time + sortOrder (deterministic)", () => {
     const a = ev("evt_a", "2026-10-31T10:00:00+11:00", 1);
     const b = ev("evt_b", "2026-10-31T10:00:00+11:00", 1);
     expect(idsOf([b, a])).toEqual(["evt_a", "evt_b"]);
