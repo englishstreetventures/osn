@@ -120,7 +120,7 @@ An event's **description**, **venue name** (`events.venue_name`, migration 0090)
 | Sheet `Children`, `Plus-Ones` columns | the preset whose words the cell holds (`Adults only` / `Children welcome`, `By invitation` / `Welcome`, case and spacing aside); blank or `Not stated` is `null` and clears | no column, no field |
 | Editor `DesiredState` | the value sent | key missing — a host older than the fields |
 | Before-image reader (`parseEventsCsv(…, { snapshot: true })`) | as the sheet, but a line that is not an item is dropped and an unknown preset reads as `null`, so a hand-edited before-image never makes a change unrevertable; a city and country that are not a good pair read as `null` | as the sheet |
-| Stored upload (`parseEventsCsv(…, { stored: true })`), read again by an apply or a legacy revert | as the sheet, but a city and country that are not a good pair say nothing instead of refusing a file the host can no longer mend | as the sheet |
+| Stored upload (`parseEventsCsv(…, { stored: true })`), read again by an apply or a legacy revert | as the sheet, but a city and country that are not a good pair say nothing instead of refusing a file the host cannot mend | as the sheet |
 
 An update writes a field only when it is present (`applyImport`, `services/import.ts`); a create writes `description ?? ""` and the rest `?? null` (or no items). So an organiser's own sheet that never had one of these columns, and a save from an older host, never wipe a value set elsewhere, while a column that is there but blank clears on purpose. Every other optional events column keeps the older rule (absent is NULL).
 
