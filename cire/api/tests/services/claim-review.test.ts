@@ -2151,8 +2151,13 @@ describe("claimReviewService.sweep: one email to a listing in 24 hours", () => {
           ? { ok: true, allowed: true, reason: "subscription", status: "active", until: null }
           : { ok: true, allowed: false, reason: "none", status: null, until: null },
     });
-    const daily = (db: TestDb, client: ZapChatClient = zap.client) =>
+    const daily = (
+      db: TestDb,
+      client: ZapChatClient = zap.client,
+      caps: Pick<ClaimReviewSweepOptions, "limit" | "owedEmailLimit"> = {},
+    ) =>
       sweepWith(db, client, {
+        ...caps,
         gate: {
           billing: createBillingClient(billing.binding, "https://id.musubi.test"),
           enforced: true,
@@ -2464,6 +2469,121 @@ describe("claimReviewService.sweep: one email to a listing in 24 hours", () => {
       const logs = await captureLogs(() => sweep(db, fakeZapChats().client, 2));
       expect(logs).not.toContain("hit a per-run cap");
     });
+
+    it.each([true, false])(
+      "sends an owed email on the run whose hand-off to the same listing Zap refuses, whichever is older: %s",
+      async (owedFirst) => {
+        const { db, ids } = waitingFrom(2);
+        const [owedId, handOffId] = owedFirst ? ids : ids.toReversed();
+        oweOne(db, owedId!);
+        atHour(0);
+        const mail = mailbox();
+        const { daily, zap } = runs(true, mail);
+        await captureLogs(() =>
+          daily(db, {
+            ...zap.client,
+            sendC2bMessage: () => Promise.reject(new Error("the fake zap-api is down")),
+          }),
+        );
+        expect(mail.sent).toEqual([owedFirst ? body(0) : body(1)]);
+        expect(enquiry(db, owedId!)).toMatchObject({ emailDueAt: null, emailAttempts: 2 });
+        expect(enquiry(db, handOffId!)).toMatchObject({ routing: "thread", zapChatId: null });
+      },
+    );
+
+    const fromSomebodyElse = (db: TestDb, id: string) => {
+      const { weddingId } = enquiry(db, id);
+      db.update(weddingHosts)
+        .set({ osnProfileId: "usr_second", addedByOsnProfileId: "usr_second" })
+        .where(eq(weddingHosts.weddingId, weddingId))
+        .run();
+      db.update(vendorEnquiries)
+        .set({ createdBy: "usr_second" })
+        .where(eq(vendorEnquiries.id, id))
+        .run();
+    };
+    const capLine = (logs: string) =>
+      logs.split("\n").find((line) => line.includes("hit a per-run cap"));
+
+    it.each(PATHS)(
+      "gives the place of one it leaves to another sender's, and counts it apart, for $path",
+      async ({ subscribed, owed }) => {
+        const { db, ids } = waitingFrom(3);
+        fromSomebodyElse(db, ids[2]!);
+        if (owed) for (const id of ids) oweOne(db, id);
+        const left = enquiry(db, ids[1]!);
+        atHour(0);
+        const mail = mailbox();
+        const { daily, zap } = runs(subscribed, mail);
+        const logs = await captureLogs(() =>
+          daily(db, zap.client, { limit: 2, owedEmailLimit: 2 }),
+        );
+        expect(mail.sent.toSorted()).toEqual([body(0), body(2)]);
+        expect(enquiry(db, ids[1]!)).toEqual(left);
+        const [hers, theirs] = owed ? ["emails", "handOffs"] : ["handOffs", "emails"];
+        expect(capLine(logs)).toMatch(new RegExp(`${hers}Left\\D+1\\b`));
+        expect(capLine(logs)).toMatch(new RegExp(`${hers}Held\\D+1\\b`));
+        expect(capLine(logs)).toMatch(new RegExp(`${theirs}Left\\D+0\\b`));
+        expect(capLine(logs)).toMatch(new RegExp(`${theirs}Held\\D+0\\b`));
+      },
+    );
+
+    it.each([true, false])(
+      "gives an owed email's place to another sender's once a hand-off has written to its listing, with the vendor subscribing: %s",
+      async (subscribed) => {
+        const { db, ids } = waitingFrom(3);
+        fromSomebodyElse(db, ids[2]!);
+        for (const id of [ids[0]!, ids[2]!]) oweOne(db, id);
+        const left = enquiry(db, ids[0]!);
+        atHour(0);
+        const mail = mailbox();
+        const { daily, zap } = runs(subscribed, mail);
+        await daily(db, zap.client, { owedEmailLimit: 1 });
+        expect(mail.sent.toSorted()).toEqual([body(1), body(2)]);
+        expect(enquiry(db, ids[0]!)).toEqual(left);
+      },
+    );
+
+    it("keeps an owed email's place when the hand-off beside it is about a wedding somebody else made", async () => {
+      const { db, ids } = waitingFrom(3, MAKER);
+      fromSomebodyElse(db, ids[2]!);
+      for (const id of [ids[0]!, ids[2]!]) oweOne(db, id);
+      atHour(0);
+      const mail = mailbox();
+      const { daily, zap } = runs(true, mail);
+      await daily(db, zap.client, { owedEmailLimit: 1 });
+      expect(mail.sent.toSorted()).toEqual([body(0), body(1)]);
+    });
+
+    it("opens the chat of the one whose sender may read enquiries there, though an older one of theirs is where they may not", async () => {
+      const { db, ids } = waitingFrom(2);
+      giveRole(db, ids[0]!, "helper");
+      const left = enquiry(db, ids[0]!);
+      atHour(0);
+      const mail = mailbox();
+      const { daily } = runs(true, mail);
+      expect((await daily(db)).handedOff).toBe(1);
+      expect(mail.sent).toEqual([body(1)]);
+      expect(enquiry(db, ids[0]!)).toEqual(left);
+    });
+
+    it.each(PATHS)(
+      "says what it left when more wait than it reads, for $path",
+      async ({ subscribed, owed }) => {
+        const { db, ids } = waitingFrom(24);
+        if (owed) for (const id of ids) oweOne(db, id);
+        atHour(0);
+        const mail = mailbox();
+        const { daily, zap } = runs(subscribed, mail);
+        const logs = await captureLogs(() =>
+          daily(db, zap.client, { limit: 2, owedEmailLimit: 2 }),
+        );
+        expect(mail.sent).toEqual([body(0)]);
+        const lane = owed ? "emails" : "handOffs";
+        expect(capLine(logs)).toMatch(new RegExp(`${lane}Left\\D+23\\b`));
+        expect(capLine(logs)).toMatch(new RegExp(`${lane}Held\\D+21\\b`));
+      },
+    );
 
     it("finds each record and each seat by an index, in both reads", () => {
       const { db, ids } = waitingFrom(2);
