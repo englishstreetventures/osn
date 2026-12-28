@@ -22,6 +22,7 @@
     "test:run": "bun test"
   },
   "devDependencies": {
+    "@cire/dietary": "workspace:*",
     "@shared/typescript-config": "workspace:*"
   }
 }

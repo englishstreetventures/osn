@@ -65,6 +65,8 @@ describe("the city an event is in", () => {
     for (const [city, country, constraint] of [
       ["Jaipur", null, "events_city_country_ck"],
       [null, "IN", "events_city_country_ck"],
+      ["", "AU", "events_city_country_ck"],
+      [" ", "AU", "events_city_country_ck"],
       ["Sydney", "au", "events_country_ck"],
       ["Sydney", "AUS", "events_country_ck"],
     ] as const) {

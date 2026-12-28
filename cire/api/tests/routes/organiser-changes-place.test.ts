@@ -19,6 +19,7 @@ const UDAIPUR = { city: "Udaipur", country: "IN" };
 const NO_PLACE = { city: null, country: null };
 const PLAIN_HEADER = "Event Name,Start,Timezone";
 const PLACE_HEADER = `${PLAIN_HEADER},City,Country`;
+const CITY_REFUSED = "City must be one line of at most 120 characters, none of them hidden";
 const TEA = "Kitchen Tea,2026-11-20T16:00,Australia/Sydney";
 
 let auth: OsnTestAuth;
@@ -122,6 +123,8 @@ describe("an event's place, saved in the editor", () => {
     ["a blank city", { city: "  ", country: "IN" }],
     ["a city on two lines", { city: "Jaipur\nRajasthan", country: "IN" }],
     ["a city of 121 characters", { city: "x".repeat(121), country: "IN" }],
+    ["a city nobody can see", { city: "\u200D", country: "IN" }],
+    ["a city with a hidden character", { city: "Jaipur\u202EaidnI", country: "IN" }],
     ["a city alone", { city: "Jaipur" }],
     ["a country alone", { country: "IN" }],
     ["a city with no country", { city: "Jaipur", country: null }],
@@ -165,18 +168,10 @@ describe("an event's place in an uploaded sheet", () => {
       "Country must be a country's name or two-letter code",
       5,
     ],
-    [
-      "a city of 121 characters",
-      `${"x".repeat(121)},India`,
-      "City must be one line of at most 120 characters",
-      4,
-    ],
-    [
-      "a city on two lines",
-      '"Jaipur\nRajasthan",India',
-      "City must be one line of at most 120 characters",
-      4,
-    ],
+    ["a city of 121 characters", `${"x".repeat(121)},India`, CITY_REFUSED, 4],
+    ["a city on two lines", '"Jaipur\nRajasthan",India', CITY_REFUSED, 4],
+    ["a city nobody can see", "\u200D,India", CITY_REFUSED, 4],
+    ["a city with a hidden character", "Jaipur\u202EaidnI,India", CITY_REFUSED, 4],
   ])("is refused as %s, by row and column", async (_, cells, reason, column) => {
     const { db, post } = build();
     const res = await post("preview", { eventsCsv: `${PLACE_HEADER}\n${TEA},${cells}` });

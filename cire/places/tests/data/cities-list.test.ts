@@ -1,6 +1,8 @@
 import { describe, expect, it, setDefaultTimeout } from "bun:test";
 import { join } from "node:path";
 
+import { hasHiddenCharacter, hasVisibleText } from "@cire/dietary";
+
 import {
   type City,
   cityFiles,
@@ -58,12 +60,17 @@ describe("the list of towns", () => {
         !isCountryCode(row.country) ||
         !zones.has(row.zone) ||
         row.name.trim() !== row.name ||
-        row.name.length < 1 ||
+        !hasVisibleText(row.name) ||
         row.name.length > MAX_NAME_LENGTH ||
-        /\p{Cc}/u.test(row.name) ||
+        hasHiddenCharacter(row.name) ||
         cityKey(foldCity(row.name)) === null,
     );
     expect(wrong).toEqual([]);
+  });
+
+  it("holds no name that is a note of GeoNames' own, or damaged", () => {
+    const marks = /[[\]?]|https?:|duplicate|ninguno|\(historical\)|\([^)]*$/i;
+    expect(ROWS.filter((row) => marks.test(row.name)).map((row) => row.name)).toEqual([]);
   });
 
   it("comes back whole from its files, which are the ones the portal names, each under 40 KB", () => {
