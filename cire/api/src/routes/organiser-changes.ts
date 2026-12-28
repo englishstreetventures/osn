@@ -7,6 +7,7 @@ import { Elysia } from "elysia";
 
 import { DbService, dbQuery } from "../db";
 import type { Db } from "../db";
+import { afterWrite } from "../lib/deletion-records";
 import { metricGuestEmailBlocked } from "../metrics";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
@@ -285,11 +286,12 @@ function desiredStateFromRow(
  *    between), then 409s `preview_expired` for a preview at least
  *    `PREVIEW_EXPIRES_AFTER_MS` old. Re-diffs against live state (TOCTOU); an
  *    editor save that empties a half of the wedding, or an upload that deletes
- *    an event or a household, needs `confirmClears` to match the preview's `clears`. Takes
- *    the wedding's change claim at the preview's head (409 when another change
- *    holds it or the head moved), checkpoints the before-image (E3; 409
- *    `preview_expired` again if the preview reached that age meanwhile),
- *    applies, prunes. Returns `{summary, revision, createdEventIds}`,
+ *    an event or a household, needs `confirmClears` to match the preview's
+ *    `clears`. Takes the wedding's change claim at the preview's head (409 when
+ *    another change holds it or the head moved), checkpoints the before-image
+ *    (E3; 409 `preview_expired` again if the preview reached that age
+ *    meanwhile), applies, and once it has answered drops old before-images.
+ *    Returns `{summary, revision, createdEventIds}`,
  *    `revision` being the head after this change. `createdEventIds` are the
  *    stored ids of the events it made, in the order they were sent; the ids in
  *    a preview's plan are never stored.
@@ -717,7 +719,10 @@ export const createOrganiserChangeRoutes = (
               );
               if (touchesSchedule) yield* signals.tasksChanged(weddingId, request);
 
-              yield* pruneBeforeImages(weddingId, r2 as DeletableBucket | undefined);
+              const prune = pruneBeforeImages(weddingId, r2 as DeletableBucket | undefined).pipe(
+                Effect.provideService(DbService, db),
+              );
+              yield* Effect.promise(() => afterWrite(request, prune));
 
               return {
                 summary,

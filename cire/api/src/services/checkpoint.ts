@@ -61,12 +61,15 @@ export function captureBeforeImage(
 /**
  * Prune before-images beyond the {@link BEFORE_IMAGE_RETENTION} most-recent
  * changes of scope `events` for `weddingId`, and beyond as many of its other
- * changes; a change with no readable scope is one of the others. For every stale
- * change that still HAS a before-image: best-effort delete its two R2 objects,
- * then NULL its before-keys so the row (which stays in the history) is correctly
- * marked non-revertable-via-before-image. Never throws — a reap failure is
- * logged + counted (see {@link reapR2Objects}); the D1 NULL-out still happens
- * so the row's state is honest even if the objects orphan.
+ * changes; a change with no readable scope is one of the others. A reverted
+ * change cannot be reverted again, so its before-image is stale at any age and
+ * takes none of the places. For every stale change that still HAS a
+ * before-image: best-effort delete its two R2 objects, then NULL its
+ * before-keys so the row (which stays in the history) is correctly marked as
+ * one that cannot be reverted. Never fails: a reap failure is logged + counted
+ * (see {@link reapR2Objects}) and the D1 NULL-out still happens so the row's
+ * state is honest even if the objects orphan; any other failure is logged, and
+ * the next prune finds the same rows.
  *
  * `bucket` is the `cire-sheets` binding (`SHEETS`). When absent (local/dev) the
  * reaper logs + counts as orphaned and we still NULL the keys.
@@ -82,6 +85,7 @@ export function pruneBeforeImages(
       db
         .select({
           id: imports.id,
+          status: imports.status,
           summary: imports.summary,
           beforeEventsR2Key: imports.beforeEventsR2Key,
           beforeGuestsR2Key: imports.beforeGuestsR2Key,
@@ -93,7 +97,8 @@ export function pruneBeforeImages(
     );
 
     const seen = { schedule: 0, others: 0 };
-    const stale = withImage.filter(({ summary }) => {
+    const stale = withImage.filter(({ status, summary }) => {
+      if (status === "reverted") return true;
       const group = storedRevertScope(summary) === "events" ? "schedule" : "others";
       seen[group] += 1;
       return seen[group] > BEFORE_IMAGE_RETENTION;
@@ -115,5 +120,8 @@ export function pruneBeforeImages(
       wedding: weddingId,
       pruned: stale.length,
     });
-  }).pipe(Effect.withSpan("cire.checkpoint.pruneBeforeImages"));
+  }).pipe(
+    Effect.withSpan("cire.checkpoint.pruneBeforeImages"),
+    Effect.catchCause(() => Effect.logError("before-image prune failed", { wedding: weddingId })),
+  );
 }
