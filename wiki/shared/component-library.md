@@ -2795,6 +2795,11 @@ field (`cire/host/src/components/CityField.tsx`) is it with `chosenOnly`.
 - **Clearing the text clears the choice**, and `onChange` answers null. With
   nothing typed no row is highlighted but the chosen one, so Enter chooses
   nothing until an arrow or the pointer moves to a row.
+- **`onChange` says how the value changed**, as its second argument: `chosen`,
+  `settled` for text left in the field, which with late rows can be long after it was
+  typed, and `put-back` when Escape brings back a choice that clearing the text took
+  away. A caller that changes something beside the value reads it, as the event form
+  does with an event's zone.
 - **Text left in the field is taken when it means one value.** When focus
   leaves, a press lands outside or the form is sent, the component takes the
   value `meantBy` answers, or the one row left.
@@ -2817,7 +2822,9 @@ field (`cire/host/src/components/CityField.tsx`) is it with `chosenOnly`.
   pointer, and in a contrast theme the lit row has an outline.
 - **It takes listed values only.** `search` answers at once with the rows it has. A
   `search` that reads a signal is asked again when that changes, so a caller may
-  fetch the rows and say in `empty` why there are none, as `CityField` does. A
+  fetch the rows and say in `empty` why there are none, as `CityField` does. With
+  `empty` blank and no row, no panel is drawn, for a caller that says why beside the
+  field. A
   field that also takes what no row holds is not it: the host portal's
   handle search (`cire/host/src/components/HandleSearch.tsx`) draws its own list.
 - **Import it from a lazy chunk** where the page's first load is watched. The
