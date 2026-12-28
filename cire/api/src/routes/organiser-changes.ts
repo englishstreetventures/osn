@@ -196,18 +196,28 @@ export function claimRefused(set: { status?: number | string }, e: ChangeConflic
 }
 
 const MAX_NAMED_EVENTS = 3;
+const MAX_HISTORY_NAME = 120;
+
+function historyName(name: string): string {
+  const characters = [...name];
+  return characters.length > MAX_HISTORY_NAME
+    ? `${characters.slice(0, MAX_HISTORY_NAME).join("")}…`
+    : name;
+}
 
 interface EventChange {
   name: string;
   change: "added" | "changed" | "removed";
 }
 
-function eventsTouched(plan: DiffedPlan): EventChange[] {
-  return [
+function namedEvents(plan: DiffedPlan): EventChange[] | undefined {
+  const touched = [
     ...plan.eventCreates.map(({ event }) => ({ name: event.name, change: "added" as const })),
     ...plan.eventsChanged.map(({ name }) => ({ name, change: "changed" as const })),
     ...plan.eventRemoves.map(({ name }) => ({ name, change: "removed" as const })),
   ];
+  if (touched.length > MAX_NAMED_EVENTS) return undefined;
+  return touched.map(({ name, change }) => ({ name: historyName(name), change }));
 }
 
 interface ChangeSummary {
@@ -293,17 +303,18 @@ function desiredStateFromRow(
  *    another change holds it or the head moved), checkpoints the before-image
  *    (E3; 409 `preview_expired` again if the preview reached that age
  *    meanwhile), applies, and once it has answered drops old before-images.
- *    Returns `{summary, revision, createdEventIds}`,
- *    `revision` being the head after this change. `createdEventIds` are the
- *    stored ids of the events it made, in the order they were sent; the ids in
- *    a preview's plan are never stored.
+ *    Returns `{summary, revision, createdEventIds}`, `revision` being the head
+ *    after this change. `createdEventIds` are the stored ids of the events it
+ *    made, in the order they were sent; the ids in a preview's plan are never
+ *    stored.
  *  - `revert` — `{changeId}`. Before-image restore (E3). 409
  *    `restore_point_gone`, with nothing written, once the change's before-image
  *    has been pruned: no later press can succeed.
  *  - `list` — paginated change history (imports + editor saves). A row's
  *    `summary` counts in `eventUpdates` the events the change altered, and
- *    names the events it touched in `events` when there are at most three. A row
- *    stored before `events` existed counted every event it matched.
+ *    names the events it touched in `events` when there are at most three, each
+ *    name cut at 120 characters. A row stored before `events` existed counted
+ *    every event it matched.
  *
  * A change that removes an event a checklist task is linked to: the preview's
  * plan lists those tasks (`linkedTasks`), apply removes the ones named in
@@ -408,7 +419,6 @@ export const createOrganiserChangeRoutes = (
                 changeId,
               );
 
-              const touched = eventsTouched(plan);
               const summary: ChangeSummary = {
                 baseRevision,
                 removeManual: decoded.removeManual,
@@ -418,7 +428,7 @@ export const createOrganiserChangeRoutes = (
                 eventCreates: plan.eventCreates.length,
                 eventUpdates: plan.eventsChanged.length,
                 eventRemoves: plan.eventRemoves.length,
-                events: touched.length > MAX_NAMED_EVENTS ? undefined : touched,
+                events: namedEvents(plan),
                 familyCreates: plan.familyCreates.length,
                 familyUpdates: plan.familyUpdates.length,
                 familyRemoves: plan.familyRemoves.length,
