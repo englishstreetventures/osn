@@ -1551,13 +1551,19 @@ export function applyE2eGiftList(
   if (env.CIRE_E2E_REGISTRY === "1") seedE2eGiftList(db);
 }
 
-function seatDevOwner(db: TestDb, weddingId: string, seatId: string, now: Temporal.Instant): void {
+function seatDevOwner(
+  db: TestDb,
+  weddingId: string,
+  seatId: string,
+  now: Temporal.Instant,
+  seatedBy: string = DEV_OWNER_PROFILE_ID,
+): void {
   db.insert(schema.weddingHosts)
     .values({
       id: seatId,
       weddingId,
       osnProfileId: DEV_OWNER_PROFILE_ID,
-      addedByOsnProfileId: DEV_OWNER_PROFILE_ID,
+      addedByOsnProfileId: seatedBy,
       role: "owner",
       createdAt: now,
     })
@@ -2478,7 +2484,7 @@ function seedE2eVendorBilling(db: TestDb, now: Temporal.Instant): void {
         updatedAt: now,
       })
       .run();
-    seatDevOwner(db, wedding.id, `whost_${wedding.id}_owner`, now);
+    seatDevOwner(db, wedding.id, `whost_${wedding.id}_owner`, now, "usr_e2e_couple");
   }
   db.insert(schema.directoryVendors)
     .values({

@@ -23,7 +23,6 @@ import { type createDirectoryService, directoryVendorColumns } from "../services
 import { type createEnquiryService, type EnquiryRow, routesByEmail } from "../services/enquiries";
 import { offerDetails } from "../services/enquiry-details";
 import {
-  ENQUIRIES_PER_DAY,
   enquiryRefusal,
   type EnquiryRefused,
   REFUSED_AS,
@@ -80,23 +79,23 @@ const badBody = (set: { status?: number | string }) =>
     return { error: "Missing or invalid fields" };
   });
 
-const refusalBody = ({ reason, nextAt }: EnquiryRefused) =>
-  reason === "recent"
-    ? { error: REFUSED_AS[reason], nextAt: nextAt.toString() }
-    : { error: REFUSED_AS[reason], limit: ENQUIRIES_PER_DAY, nextAt: nextAt.toString() };
+const refusalBody = ({ reason, nextAt }: EnquiryRefused) => {
+  const { error, scope, limit } = REFUSED_AS[reason];
+  const until = nextAt.toString();
+  return limit === null ? { error, scope, nextAt: until } : { error, limit, scope, nextAt: until };
+};
 
 const mayNotOpenYet = (
   set: { status?: number | string; headers: HTTPHeaders },
   refused: EnquiryRefused,
 ) =>
   Effect.sync(() => {
-    const { reason, nextAt } = refused;
-    if (reason === "recent") {
+    if (REFUSED_AS[refused.reason].limit === null) {
       set.status = 409;
       return refusalBody(refused);
     }
     const seconds = Math.ceil(
-      (nextAt.epochMilliseconds - Temporal.Now.instant().epochMilliseconds) / 1000,
+      (refused.nextAt.epochMilliseconds - Temporal.Now.instant().epochMilliseconds) / 1000,
     );
     set.status = 429;
     set.headers["retry-after"] = String(Math.max(1, seconds));
@@ -241,8 +240,8 @@ export const createOrganiserEnquiriesRoutes = (
         .post(
           "/directory/:directoryVendorId/reach",
           manualParse,
-          async ({ weddingId, params, request, set }) => {
-            if (!weddingId) return internalSync(set);
+          async ({ weddingId, osnProfileId, params, request, set }) => {
+            if (!weddingId || !osnProfileId) return internalSync(set);
             const raw = await readBoundedJson(request, MAX_ENQUIRY_BODY_BYTES);
             if (raw === null) return tooLarge(set);
             return runCire(
@@ -252,7 +251,14 @@ export const createOrganiserEnquiriesRoutes = (
                   [
                     directoryService.getListingReach(params.directoryVendorId),
                     enquiryService.storedEnquiry(weddingId, params.directoryVendorId),
-                    enquiryRefusal(weddingId, params.directoryVendorId, Temporal.Now.instant()),
+                    enquiryRefusal(
+                      {
+                        weddingId,
+                        directoryVendorId: params.directoryVendorId,
+                        createdBy: osnProfileId,
+                      },
+                      Temporal.Now.instant(),
+                    ),
                   ],
                   { concurrency: 3 },
                 );
@@ -326,7 +332,14 @@ export const createOrganiserEnquiriesRoutes = (
                       .all(),
                   ),
                   enquiryService.storedEnquiry(weddingId, body.directoryVendorId),
-                  enquiryRefusal(weddingId, body.directoryVendorId, Temporal.Now.instant()),
+                  enquiryRefusal(
+                    {
+                      weddingId,
+                      directoryVendorId: body.directoryVendorId,
+                      createdBy: osnProfileId,
+                    },
+                    Temporal.Now.instant(),
+                  ),
                 ],
                 { concurrency: 4 },
               );

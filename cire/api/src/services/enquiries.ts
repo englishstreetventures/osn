@@ -55,7 +55,7 @@ import {
   type EnquiryRefused,
   lastEmailAt,
   lateEmailRecord,
-  mayEmail,
+  mayDeliver,
   mayEmailAfter,
   openingStatements,
   type RecordedEmail,
@@ -1392,7 +1392,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
               eq(vendorEnquiries.status, "open"),
               isNull(vendorEnquiries.zapChatId),
               isNotNull(vendorEnquiries.pendingBody),
-              or(isNotNull(vendorEnquiries.emailedAt), mayEmail(now)),
+              mayDeliver(now),
               or(isNull(vendorEnquiries.emailDueAt), lte(vendorEnquiries.emailDueAt, now)),
               senderSeated,
             ),
@@ -1469,7 +1469,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         commitBatchResults(db, [...openingStatements(db, row, emails)]),
       );
       if ((written as readonly { id: string }[]).length > 0) return null;
-      const refused = yield* enquiryRefusal(row.weddingId, row.directoryVendorId, row.createdAt);
+      const refused = yield* enquiryRefusal(row, row.createdAt);
       return yield* unlessStored(
         listing,
         input,

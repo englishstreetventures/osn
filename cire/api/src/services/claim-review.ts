@@ -47,7 +47,14 @@ import {
   withinEmailTime,
 } from "./enquiries";
 import { type DetailColumns, storedDetails } from "./enquiry-details";
-import { lateEmailRecord, mayEmail, type RecordedEmail, releaseRefused } from "./enquiry-limit";
+import {
+  lateEmailRecord,
+  mayDeliver,
+  mayEmail,
+  type RecordedEmail,
+  releaseRefused,
+  senderMade,
+} from "./enquiry-limit";
 import type { OsnProfileDisplayResolver } from "./osn-bridge";
 import type { ZapChatClient } from "./zap-bridge";
 
@@ -124,6 +131,9 @@ interface DueEnquiry extends DetailColumns {
   vendorEmail: string | null;
   weddingName: string;
   senderSeated: boolean;
+  senderMade: boolean;
+  directoryVendorId: string;
+  emailedAt: Temporal.Instant | null;
 }
 
 interface WaitingEnquiry extends DueEnquiry {
@@ -143,6 +153,9 @@ const dueColumns = {
   vendorEmail: directoryVendors.email,
   weddingName: weddings.displayName,
   senderSeated,
+  senderMade: senderMade.as("sender_made"),
+  directoryVendorId: vendorEnquiries.directoryVendorId,
+  emailedAt: vendorEnquiries.emailedAt,
   sharedEvents: vendorEnquiries.sharedEvents,
   sharedArea: vendorEnquiries.sharedArea,
   sharedGuestCount: vendorEnquiries.sharedGuestCount,
@@ -158,7 +171,7 @@ const waitingForThread = (now: Temporal.Instant) =>
     isNull(vendorEnquiries.zapChatId),
     isNotNull(vendorEnquiries.pendingBody),
     isNotNull(directoryVendors.ownerOrgId),
-    or(isNotNull(vendorEnquiries.emailedAt), mayEmail(now, directoryVendors.id)),
+    mayDeliver(now, directoryVendors.id),
   );
 
 const owedAnEmail = (now: Temporal.Instant) =>
@@ -168,8 +181,7 @@ const itsListing = eq(directoryVendors.id, vendorEnquiries.directoryVendorId);
 
 /**
  * The open enquiries that wait for a chat with the owner of their listing, on
- * live weddings, to listings not emailed for that wedding in the last 24 hours
- * unless about this enquiry. Up to `limit` whose sender has a seat that reads
+ * live weddings, to listings that {@link mayDeliver} lets be written to. Up to `limit` whose sender has a seat that reads
  * enquiries, and up to {@link UNSEATED_READ} whose sender has none, which only
  * an email may deliver, so that these take no place from the others. Each arm
  * reads `vendor_enquiries_buffered_idx` in order, least recently tried first,
@@ -203,9 +215,8 @@ const leastRecentlyTried = (a: WaitingEnquiry, b: WaitingEnquiry): number =>
 
 /**
  * The open email enquiries whose email is still owed and due by `now`, least
- * recently tried first, on live weddings, to listings not emailed for that
- * wedding in the last 24 hours. Reads `vendor_enquiries_email_due_idx`
- * in order.
+ * recently tried first, on live weddings, to listings that {@link mayEmail}
+ * lets be emailed. Reads `vendor_enquiries_email_due_idx` in order.
  */
 export const owedEmailsQuery = (db: Db, now: Temporal.Instant, limit: number) =>
   db
@@ -219,6 +230,24 @@ export const owedEmailsQuery = (db: Db, now: Temporal.Instant, limit: number) =>
     .where(owedAnEmail(now))
     .orderBy(asc(vendorEnquiries.updatedAt), asc(vendorEnquiries.id))
     .limit(limit);
+
+const senderAndListing = (row: DueEnquiry): string | null =>
+  row.senderMade && row.emailedAt === null && row.vendorEmail && row.pendingBody !== null
+    ? JSON.stringify([row.createdBy, row.directoryVendorId])
+    : null;
+
+const heldForAnother = (inOrder: readonly DueEnquiry[]): Set<DueEnquiry> => {
+  const taken = new Set<string>();
+  return new Set(
+    inOrder.filter((row) => {
+      const pair = senderAndListing(row);
+      if (pair === null) return false;
+      if (taken.has(pair)) return true;
+      taken.add(pair);
+      return false;
+    }),
+  );
+};
 
 const logWhatIsLeft = (
   now: Temporal.Instant,
@@ -384,6 +413,7 @@ const sendAsEmail = (
             eq(vendorEnquiries.routing, "thread"),
             isNull(vendorEnquiries.zapChatId),
             or(isNull(vendorEnquiries.handoffUntil), lte(vendorEnquiries.handoffUntil, now)),
+            mayDeliver(now),
           ),
         )
         .returning({ id: vendorEnquiries.id, emailedAt: vendorEnquiries.emailedAt }),
@@ -403,6 +433,7 @@ const sendAsEmail = (
             eq(vendorEnquiries.status, "open"),
             eq(vendorEnquiries.routing, "email"),
             lte(vendorEnquiries.emailDueAt, now),
+            mayEmail(now),
           ),
         )
         .returning({ id: vendorEnquiries.id, emailAttempts: vendorEnquiries.emailAttempts }),
@@ -673,6 +704,7 @@ const claimHandoffs = (
             isNull(vendorEnquiries.zapChatId),
             or(isNull(vendorEnquiries.handoffUntil), lte(vendorEnquiries.handoffUntil, now)),
             senderSeated,
+            mayDeliver(now),
           ),
         )
         .returning({
@@ -784,8 +816,18 @@ export const claimReviewService = {
         { cap: limit, taken: due.length },
         { cap: owedEmailLimit, taken: owed.length },
       );
-      const free = due.filter((row) => routesByEmail(gateOf(row)));
-      const threads = due.filter((row) => !routesByEmail(gateOf(row)));
+      const toThreads = due.filter((row) => !routesByEmail(gateOf(row)));
+      const deliverable = zap
+        ? yield* withASenderHere(options.resolveDisplays, toThreads, unseated)
+        : [];
+      const later = heldForAnother([
+        ...due.filter((row) => routesByEmail(gateOf(row)) || deliverable.includes(row)),
+        ...owed,
+      ]);
+      const goes = (row: DueEnquiry) => !later.has(row);
+      const free = due.filter((row) => routesByEmail(gateOf(row)) && goes(row));
+      const emails = owed.filter(goes);
+      const threads = zap ? deliverable.filter(goes) : toThreads;
       const fallback = threads.filter((row) => gateOf(row) === "unavailable").length;
       if (fallback > 0) {
         yield* Effect.logError(
@@ -795,8 +837,8 @@ export const claimReviewService = {
       }
 
       const { accepted: emailed, refused } =
-        free.length + owed.length > 0
-          ? yield* sendAsEmail(free, owed, emailOnly, itsTurn)
+        free.length + emails.length > 0
+          ? yield* sendAsEmail(free, emails, emailOnly, itsTurn)
           : { accepted: 0, refused: [] };
 
       if (!zap) {
@@ -812,10 +854,9 @@ export const claimReviewService = {
         return { handedOff: 0, pending };
       }
 
-      const deliverable = yield* withASenderHere(options.resolveDisplays, threads, unseated);
       const claimed =
-        deliverable.length > 0 ? yield* claimHandoffs(deliverable.map((row) => row.id)) : null;
-      const mine = deliverable.flatMap((row) => {
+        threads.length > 0 ? yield* claimHandoffs(threads.map((row) => row.id)) : null;
+      const mine = threads.flatMap((row) => {
         const held = claimed?.held.get(row.id);
         return claimed && held
           ? [{ row, claim: { held, handoffUntil: claimed.handoffUntil } }]

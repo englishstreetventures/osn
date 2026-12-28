@@ -15,25 +15,29 @@ const base = (weddingId: string) => weddingPath(weddingId, "/enquiries");
 
 /**
  * Why a send must wait: the API's code, `nextAt`, the ISO instant the next one
- * can go, and `limit`, how many the wedding may send in 24 hours. Each is
- * `null` where the API did not say.
+ * can go, `limit`, how many may go in 24 hours, and `scope`, what the limit is
+ * on: the `wedding`, or every wedding the `sender` made. Each is `null` where
+ * the API did not say.
  */
 export interface SendWait {
   code: string;
   nextAt: string | null;
   limit: number | null;
+  scope: "wedding" | "sender" | null;
 }
 
 interface WaitBody {
   error?: unknown;
   nextAt?: unknown;
   limit?: unknown;
+  scope?: unknown;
 }
 
 const waitOf = (code: string, body: WaitBody | null): SendWait => ({
   code,
   nextAt: typeof body?.nextAt === "string" ? body.nextAt : null,
   limit: typeof body?.limit === "number" ? body.limit : null,
+  scope: body?.scope === "wedding" || body?.scope === "sender" ? body.scope : null,
 });
 
 /** The API refused. A send that must wait carries the rest of a {@link SendWait}. */
@@ -43,6 +47,7 @@ export class EnquiryApiError extends Error implements SendWait {
     public status: number,
     public nextAt: string | null = null,
     public limit: number | null = null,
+    public scope: SendWait["scope"] = null,
   ) {
     super(code);
     this.name = "EnquiryApiError";
@@ -53,8 +58,8 @@ async function ensureOk(res: Response): Promise<void> {
   if (res.ok) return;
   const body = (await res.json().catch(() => null)) as WaitBody | null;
   const code = typeof body?.error === "string" ? body.error : `http_${res.status}`;
-  const { nextAt, limit } = waitOf(code, body);
-  throw new EnquiryApiError(code, res.status, nextAt, limit);
+  const { nextAt, limit, scope } = waitOf(code, body);
+  throw new EnquiryApiError(code, res.status, nextAt, limit, scope);
 }
 
 /**
@@ -315,11 +320,18 @@ export const stillWaits = (wait: SendWait): boolean =>
   !(Date.parse(wait.nextAt ?? "") < Date.now());
 
 /** {@link SendWait} in words, the time in the reader's own zone. `null` for a refusal that is no wait. */
-export function waitWords({ code, nextAt, limit }: SendWait): string | null {
+export function waitWords({ code, nextAt, limit, scope }: SendWait): string | null {
   const when = nextAt === null ? null : nextSendWords(nextAt, Date.now());
   if (code === "enquiry_limit") {
-    const why = `This wedding has sent ${limit ?? 20} enquiries in the last 24 hours.`;
+    const why =
+      scope === "sender"
+        ? `Your weddings have sent ${limit ?? 40} enquiries in the last 24 hours.`
+        : `This wedding has sent ${limit ?? 20} enquiries in the last 24 hours.`;
     return when ? `${why} You can send the next one ${when}.` : why;
+  }
+  if (code === "enquired_recently" && scope === "sender") {
+    const why = "Another of your weddings wrote to this vendor in the last 24 hours.";
+    return when ? `${why} You can send this enquiry ${when}.` : why;
   }
   if (code === "enquired_recently") {
     const why = "It's too soon to write to this vendor again.";

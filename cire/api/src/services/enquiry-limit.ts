@@ -1,8 +1,19 @@
-import { vendorEnquiries, vendorEnquirySends } from "@cire/db";
+import { vendorEnquiries, vendorEnquirySends, weddingHosts } from "@cire/db";
 import { toEpochSeconds } from "@cire/db/instant";
 import type { Temporal } from "@shared/temporal";
-import { and, eq, getTableColumns, gt, isNull, lte, or, type SQL, sql } from "drizzle-orm";
-import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
+import {
+  and,
+  eq,
+  getTableColumns,
+  gt,
+  isNotNull,
+  isNull,
+  lte,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { alias, type SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
 import { bound, type Db, DbService, dbQuery, outerColumn } from "../db";
@@ -11,94 +22,141 @@ import { type EnquiryRefusedReason, metricEnquiryRefused } from "../metrics";
 /** New enquiries a wedding may open in any 24 hours. */
 export const ENQUIRIES_PER_DAY = 20;
 
+/** New enquiries that the weddings one person made may open between them in any 24 hours. */
+export const SENDER_ENQUIRIES_PER_DAY = 40;
+
 const WINDOW = { hours: 24 } as const;
 
 const windowStart = (now: Temporal.Instant): Temporal.Instant => now.subtract(WINDOW);
 
 /**
- * A new enquiry that may not open yet. `limit`: the wedding opened
- * {@link ENQUIRIES_PER_DAY} in the last 24 hours, 429 `enquiry_limit`.
- * `recent`: it wrote to this listing in the last 24 hours, or the listing was
- * emailed for it, 409 `enquired_recently`. The same enquiry may open at
- * `nextAt`.
+ * A new enquiry that may not open yet; the same one may open at `nextAt`.
+ *
+ * - `limit`: the wedding opened {@link ENQUIRIES_PER_DAY} in the last 24 hours.
+ * - `sender_limit`: the weddings its sender made opened
+ *   {@link SENDER_ENQUIRIES_PER_DAY} between them in that time.
+ * - `recent`: the wedding wrote to this listing in the last 24 hours, or the
+ *   listing was emailed for it.
+ * - `sender_recent`: the same of any wedding its sender made.
+ *
+ * The two of the sender hold only an enquiry sent from a wedding its sender
+ * made and still owns.
  */
 export class EnquiryRefused extends Data.TaggedError("EnquiryRefused")<{
   readonly reason: EnquiryRefusedReason;
   readonly nextAt: Temporal.Instant;
 }> {}
 
-/** What each refusal is called in the route's answer and on the span. */
+/** Each refusal as the route's answer and the span give it. One that carries a `limit` is a 429, any other a 409. */
 export const REFUSED_AS = {
-  limit: "enquiry_limit",
-  recent: "enquired_recently",
-} as const satisfies Record<EnquiryRefusedReason, string>;
+  limit: { error: "enquiry_limit", scope: "wedding", limit: ENQUIRIES_PER_DAY },
+  sender_limit: { error: "enquiry_limit", scope: "sender", limit: SENDER_ENQUIRIES_PER_DAY },
+  recent: { error: "enquired_recently", scope: "wedding", limit: null },
+  sender_recent: { error: "enquired_recently", scope: "sender", limit: null },
+} as const satisfies Record<
+  EnquiryRefusedReason,
+  { error: string; scope: "wedding" | "sender"; limit: number | null }
+>;
 
-const twentiethNewest = (
-  weddingId: string,
-  since: Temporal.Instant,
-): SQL<Temporal.Instant | null> =>
-  sql`(SELECT ${vendorEnquirySends.openedAt} FROM ${vendorEnquirySends} WHERE ${vendorEnquirySends.weddingId} = ${weddingId} AND ${gt(vendorEnquirySends.openedAt, since)} ORDER BY ${vendorEnquirySends.openedAt} DESC LIMIT 1 OFFSET ${ENQUIRIES_PER_DAY - 1})`.mapWith(
-    vendorEnquirySends.openedAt,
-  );
+/** What a limit asks of a new enquiry: who sends it, from which wedding, to which listing. */
+export type NewEnquiry = Pick<
+  typeof vendorEnquiries.$inferSelect,
+  "weddingId" | "directoryVendorId" | "createdBy"
+>;
 
-const lastToListing = (
-  weddingId: string,
-  directoryVendorId: string,
-  since: Temporal.Instant,
-): SQL<Temporal.Instant | null> =>
-  sql`(SELECT max(${vendorEnquirySends.openedAt}, coalesce(${vendorEnquirySends.emailAt}, ${vendorEnquirySends.openedAt})) FROM ${vendorEnquirySends} WHERE ${vendorEnquirySends.weddingId} = ${weddingId} AND ${vendorEnquirySends.directoryVendorId} = ${directoryVendorId} AND (${gt(vendorEnquirySends.openedAt, since)} OR ${gt(vendorEnquirySends.emailAt, since)}))`.mapWith(
+const made = alias(weddingHosts, "made");
+const makerSeat = alias(weddingHosts, "maker_seat");
+
+const madeBy = (
+  seat: Record<"osnProfileId" | "addedByOsnProfileId" | "role", SQLiteColumn>,
+  sender: SQL,
+): SQL =>
+  sql`${seat.osnProfileId} = ${sender} AND ${seat.addedByOsnProfileId} = ${sender} AND ${seat.role} = 'owner'`;
+
+const senderMadeWedding = (weddingId: SQL, sender: SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${weddingHosts} AS ${sql.identifier("maker_seat")} WHERE ${makerSeat.weddingId} = ${weddingId} AND ${madeBy(makerSeat, sender)})`;
+
+const madeWeddings = (weddingId: SQL, sender: SQL): SQL =>
+  sql`SELECT ${made.weddingId} FROM ${weddingHosts} AS ${sql.identifier("made")} WHERE ${madeBy(made, sender)} AND ${senderMadeWedding(weddingId, sender)}`;
+
+const nthNewest = (weddingIds: SQL, nth: number, since: Temporal.Instant) =>
+  sql`(SELECT ${vendorEnquirySends.openedAt} FROM ${vendorEnquirySends} WHERE ${vendorEnquirySends.weddingId} IN (${weddingIds}) AND ${gt(vendorEnquirySends.openedAt, since)} ORDER BY ${vendorEnquirySends.openedAt} DESC LIMIT 1 OFFSET ${nth - 1})`.mapWith(
     vendorEnquirySends.openedAt,
-  );
+  ) as SQL<Temporal.Instant | null>;
+
+const lastToListing = (weddingIds: SQL, directoryVendorId: string, since: Temporal.Instant) =>
+  sql`(SELECT max(max(${vendorEnquirySends.openedAt}, coalesce(${vendorEnquirySends.emailAt}, ${vendorEnquirySends.openedAt}))) FROM ${vendorEnquirySends} WHERE ${vendorEnquirySends.weddingId} IN (${weddingIds}) AND ${vendorEnquirySends.directoryVendorId} = ${directoryVendorId} AND (${gt(vendorEnquirySends.openedAt, since)} OR ${gt(vendorEnquirySends.emailAt, since)}))`.mapWith(
+    vendorEnquirySends.openedAt,
+  ) as SQL<Temporal.Instant | null>;
+
+const holdsBack = (
+  { weddingId, directoryVendorId, createdBy }: NewEnquiry,
+  since: Temporal.Instant,
+) => {
+  const itself = sql`${weddingId}`;
+  const reach = madeWeddings(itself, sql`${createdBy}`);
+  return {
+    limit: nthNewest(itself, ENQUIRIES_PER_DAY, since),
+    sender_limit: nthNewest(reach, SENDER_ENQUIRIES_PER_DAY, since),
+    recent: lastToListing(itself, directoryVendorId, since),
+    sender_recent: lastToListing(reach, directoryVendorId, since),
+  } satisfies Record<EnquiryRefusedReason, SQL<Temporal.Instant | null>>;
+};
+
+const REASONS = ["limit", "sender_limit", "recent", "sender_recent"] as const;
 
 /**
  * {@link checkEnquiryLimit} as a value: the refusal a new enquiry would get at
  * `now`, or null when it may open.
  */
 export const enquiryRefusal = (
-  weddingId: string,
-  directoryVendorId: string,
+  enquiry: NewEnquiry,
   now: Temporal.Instant,
 ): Effect.Effect<EnquiryRefused | null, never, DbService> =>
-  checkEnquiryLimit(weddingId, directoryVendorId, now).pipe(
+  checkEnquiryLimit(enquiry, now).pipe(
     Effect.as(null),
     Effect.catchTag("EnquiryRefused", (refused) => Effect.succeed(refused)),
   );
 
 /**
- * Whether the wedding may open an enquiry to the listing at `now`. Writes
- * nothing: {@link openingStatements} holds the same two facts, for an opening
- * that lands between this read and its write.
+ * Whether `enquiry` may open at `now`. The fact that frees up last names the
+ * refusal and its `nextAt`; of two in the same second, the first in the order
+ * {@link EnquiryRefused} lists them. Writes nothing: {@link openingStatements}
+ * holds the same facts, for an opening that lands between this read and its
+ * write.
  */
 export const checkEnquiryLimit = (
-  weddingId: string,
-  directoryVendorId: string,
+  enquiry: NewEnquiry,
   now: Temporal.Instant,
 ): Effect.Effect<void, EnquiryRefused, DbService> =>
   Effect.gen(function* () {
     const db = yield* DbService;
-    const since = windowStart(now);
     const [facts] = yield* dbQuery(() =>
       db
-        .select({
-          twentieth: twentiethNewest(weddingId, since),
-          last: lastToListing(weddingId, directoryVendorId, since),
-        })
+        .select(holdsBack(enquiry, windowStart(now)))
         .from(sql`(select 1)`)
         .all(),
     );
-    const limit = facts?.twentieth ?? null;
-    const recent = facts?.last ?? null;
-    const [reason, held] =
-      recent && (!limit || recent.epochMilliseconds > limit.epochMilliseconds)
-        ? (["recent", recent] as const)
-        : (["limit", limit] as const);
-    if (held) yield* Effect.fail(new EnquiryRefused({ reason, nextAt: held.add(WINDOW) }));
+    let last: { reason: EnquiryRefusedReason; held: Temporal.Instant } | null = null;
+    for (const reason of REASONS) {
+      const held = facts?.[reason] ?? null;
+      if (held && (!last || held.epochMilliseconds > last.held.epochMilliseconds)) {
+        last = { reason, held };
+      }
+    }
+    if (last) {
+      yield* Effect.fail(
+        new EnquiryRefused({ reason: last.reason, nextAt: last.held.add(WINDOW) }),
+      );
+    }
   });
 
 /** Counts a refusal and names it on the current span, then fails with it. */
 export const refuseEnquiry = (refused: EnquiryRefused): Effect.Effect<never, EnquiryRefused> =>
   Effect.gen(function* () {
-    yield* Effect.annotateCurrentSpan("refused", REFUSED_AS[refused.reason]);
+    const { error, scope } = REFUSED_AS[refused.reason];
+    yield* Effect.annotateCurrentSpan("refused", error);
+    yield* Effect.annotateCurrentSpan("refused_scope", scope);
     yield* Effect.sync(() => metricEnquiryRefused(refused.reason));
     return yield* Effect.fail(refused);
   });
@@ -107,8 +165,8 @@ const sendKey = [vendorEnquirySends.weddingId, vendorEnquirySends.directoryVendo
 
 /**
  * The batch that opens an enquiry, in order: the wedding's records that limit
- * nothing any more go; `row` is stored if the wedding may open it at its
- * `createdAt` and has no enquiry to the listing, answering its id; and an
+ * nothing any more go; `row` is stored if {@link checkEnquiryLimit} lets it
+ * open at its `createdAt` and the wedding has no enquiry to the listing, answering its id; and an
  * enquiry stored is recorded. `emails` says that the open emails the listing
  * whatever Zap does, so the record holds the next email back too.
  */
@@ -121,10 +179,7 @@ export const openingStatements = (
   const values = Object.entries(getTableColumns(vendorEnquiries)).map(
     ([key, column]) => sql`${sql.param(row[key as keyof typeof row], column)}`,
   );
-  const mayOpen = and(
-    isNull(twentiethNewest(row.weddingId, since)),
-    isNull(lastToListing(row.weddingId, row.directoryVendorId, since)),
-  );
+  const mayOpen = and(...Object.values(holdsBack(row, since)).map((fact) => isNull(fact)));
   return [
     db
       .delete(vendorEnquirySends)
@@ -184,26 +239,39 @@ export const lateEmailRecord = (db: Db, enquiries: SQL, now: Temporal.Instant) =
     )
     .onConflictDoUpdate({ target: sendKey, set: { emailAt: sql`excluded.email_at` } });
 
-const recordOfEnquiry = (listingId: SQLiteColumn): SQL =>
-  sql`${vendorEnquirySends.weddingId} = ${outerColumn(vendorEnquiries.weddingId)} AND ${vendorEnquirySends.directoryVendorId} = ${outerColumn(listingId)}`;
+const itsWedding = outerColumn(vendorEnquiries.weddingId);
+const itsSender = outerColumn(vendorEnquiries.createdBy);
 
-/** When the listing of the `vendor_enquiries` row around it was last emailed for that wedding. */
-export const lastEmailAt: SQL<Temporal.Instant | null> =
-  sql`(SELECT ${vendorEnquirySends.emailAt} FROM ${vendorEnquirySends} WHERE ${recordOfEnquiry(vendorEnquiries.directoryVendorId)})`.mapWith(
+/** Whether the sender of the `vendor_enquiries` row around it made its wedding and still owns it. */
+export const senderMade: SQL<boolean> = senderMadeWedding(itsWedding, itsSender).mapWith(Boolean);
+
+const recordsForSender = (listingId: SQLiteColumn): SQL =>
+  sql`${vendorEnquirySends.weddingId} IN (SELECT ${itsWedding} UNION ALL ${madeWeddings(itsWedding, itsSender)}) AND ${vendorEnquirySends.directoryVendorId} = ${outerColumn(listingId)}`;
+
+/**
+ * When the listing of the `vendor_enquiries` row around it was last emailed
+ * for that wedding, or, where its sender made the wedding, for any they made.
+ */
+export const lastEmailAt =
+  sql`(SELECT max(${vendorEnquirySends.emailAt}) FROM ${vendorEnquirySends} WHERE ${recordsForSender(vendorEnquiries.directoryVendorId)})`.mapWith(
     vendorEnquirySends.emailAt,
-  );
+  ) as SQL<Temporal.Instant | null>;
 
 /**
  * That the listing of the `vendor_enquiries` row around it may be emailed at
- * `now`: it was not emailed for that wedding in the 24 hours before. A read
- * that joins the listing and drops some passes that table's own `id`, so that
- * SQLite looks up the record only for a listing it keeps.
+ * `now`: {@link lastEmailAt} is not in the 24 hours before. A read that joins
+ * the listing and drops some passes that table's own `id`, so that SQLite looks
+ * up the records only for a listing it keeps.
  */
 export const mayEmail = (
   now: Temporal.Instant,
   listingId: SQLiteColumn = vendorEnquiries.directoryVendorId,
 ): SQL =>
-  sql`NOT EXISTS (SELECT 1 FROM ${vendorEnquirySends} WHERE ${recordOfEnquiry(listingId)} AND ${gt(vendorEnquirySends.emailAt, windowStart(now))})`;
+  sql`NOT EXISTS (SELECT 1 FROM ${vendorEnquirySends} WHERE ${recordsForSender(listingId)} AND ${gt(vendorEnquirySends.emailAt, windowStart(now))})`;
+
+/** That a chat may open for the `vendor_enquiries` row around it: its vendor has its email already, or {@link mayEmail}. */
+export const mayDeliver = (now: Temporal.Instant, listingId?: SQLiteColumn): SQL =>
+  sql`(${isNotNull(vendorEnquiries.emailedAt)} OR ${mayEmail(now, listingId)})`;
 
 /** {@link mayEmail} for an enquiry already read, whose listing was last emailed at `emailAt`. */
 export const mayEmailAfter = (emailAt: Temporal.Instant | null, now: Temporal.Instant): boolean =>
