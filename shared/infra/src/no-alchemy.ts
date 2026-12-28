@@ -1,8 +1,8 @@
 /**
  * What a stack's declaration, its tests and its plan-guard and read-live
- * scripts use: everything in this package that loads without Alchemy. Import
- * the root entry only to build the stack itself, since that loads Alchemy's
- * whole Cloudflare provider.
+ * scripts use, none of which loads Alchemy or Elysia. Import the root entry
+ * only to build the stack itself, since that loads Alchemy's whole Cloudflare
+ * provider.
  */
 export * from "./accounts";
 export * from "./hosts";

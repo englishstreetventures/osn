@@ -59,7 +59,7 @@ A token can reach more than one account: one created with "All accounts" by a me
 
 ## The building blocks
 
-`@shared/infra` has two entries that matter to a stack. The root (`@shared/infra`) loads Alchemy's whole Cloudflare provider, so only `alchemy.run.ts` and the tests that load it, evaluate a stack or bundle a Worker import it. `@shared/infra/no-alchemy` ([`no-alchemy.ts`](../../shared/infra/src/no-alchemy.ts)) holds every export that loads without Alchemy; a stack's `src/`, its `plan-guard` and `read-live` scripts and the tests of those import from it. Everything it exports is in the root too.
+`@shared/infra` has two entries that matter to a stack. The root (`@shared/infra`) loads Alchemy's whole Cloudflare provider, so only `alchemy.run.ts` and the tests that load it, evaluate a stack or bundle a Worker import it. `@shared/infra/no-alchemy` ([`no-alchemy.ts`](../../shared/infra/src/no-alchemy.ts)) holds what a stack's declaration needs and loads neither Alchemy nor Elysia, which `tests/no-alchemy.test.ts` checks; a stack's `src/`, its `plan-guard` and `read-live` scripts and the tests of those import from it. Everything it exports is in the root too.
 
 Every builder takes each setting where Alchemy's default differs from today's Wrangler config as a required input, so a stack cannot inherit a default by leaving a field out. Each `*Props()` function is pure and tested; the wrapper of the same name without `Props` declares the Alchemy resource with its removal policy.
 
