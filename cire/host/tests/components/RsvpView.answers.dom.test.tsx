@@ -511,7 +511,8 @@ describe("recording a reply with its answers", () => {
     );
     expect(screen.queryByRole("button", { name: "Save reply" })).toBeNull();
     expect(await screen.findByRole("button", { name: "Edit reply for Kim Lee" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    const form = screen.getByRole("alert").closest("form")!;
+    fireEvent.click(within(form).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
@@ -525,13 +526,13 @@ describe("recording a reply with its answers", () => {
   describe("a reply that lands once another guest's form is open", () => {
     const openPat = async () => {
       fireEvent.click(screen.getByRole("button", { name: "Edit reply for Pat Lee" }));
-      expect(await screen.findByText("Pat Lee", { selector: "form span" })).toBeVisible();
+      expect(await screen.findByRole("heading", { name: "Pat Lee" })).toBeVisible();
       await screen.findByLabelText("A song?");
       fireEvent.input(other(), { target: { value: "No nuts" } });
       other().focus();
     };
     const patKept = () => {
-      expect(screen.getByText("Pat Lee", { selector: "form span" })).toBeVisible();
+      expect(screen.getByRole("heading", { name: "Pat Lee" })).toBeVisible();
       expect(other().value).toBe("No nuts");
       expect(other()).toHaveFocus();
     };
@@ -684,7 +685,10 @@ describe("a declined guest's dietary requirements", () => {
         }),
     });
     render(() => <RsvpView weddingId="wed_a" compact={compact} />);
-    expect(await screen.findByText("Vegan")).toBeVisible();
+    const list = await screen.findByRole(compact ? "list" : "table", {
+      name: compact ? /^Replies/ : undefined,
+    });
+    expect(within(list).getByText("Vegan")).toBeVisible();
     expect(screen.queryByText(/Coeliac|[Nn]ut/)).toBeNull();
   });
 });

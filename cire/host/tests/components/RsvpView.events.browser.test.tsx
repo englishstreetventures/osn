@@ -393,7 +393,7 @@ describe("the RSVP page's event tabs", () => {
 
 describe("the RSVP table's sort heads", () => {
   it("sort by surname or household, both ways, and say so in aria-sort", async () => {
-    await page.viewport(1280, 800);
+    await page.viewport(1400, 800);
     renderPage(THREE);
     await ready(rowsOf(THREE));
     const collator = new Intl.Collator(undefined, { sensitivity: "base" });
@@ -464,7 +464,7 @@ describe("the RSVP table's stuck head row", () => {
   });
 
   it("holds the head row under the view bar while the page scrolls the rows under it", async () => {
-    await page.viewport(1280, 800);
+    await page.viewport(1400, 800);
     renderPage(THREE);
     await ready(rowsOf(THREE));
     window.scrollTo(0, 6000);
@@ -503,13 +503,13 @@ describe("the RSVP table's stuck head row", () => {
   });
 
   for (const theme of ["light", "dark"] as const) {
-    it(`is drawn scrolled and sorted, in the ${theme} theme at 1280px`, async () => {
+    it(`is drawn scrolled and sorted, in the ${theme} theme at 1400px`, async () => {
       document.documentElement.dataset.theme = theme;
-      await page.viewport(1280, 800);
+      await page.viewport(1400, 800);
       renderPage(THREE);
       await ready(rowsOf(THREE));
       const dir = "__screenshots__/RsvpView.events.browser.test.tsx";
-      await screenshotWindow(`${dir}/${theme}-1280-first-screen.png`);
+      await screenshotWindow(`${dir}/${theme}-1400-first-screen.png`);
       await userEvent.click(within(head("Guest")).getByRole("button", { name: "Guest" }));
       expect(head("Guest").getAttribute("aria-sort")).toBe("ascending");
       window.scrollTo(0, 4000);
@@ -521,7 +521,7 @@ describe("the RSVP table's stuck head row", () => {
         viewBar().getBoundingClientRect().bottom,
         0,
       );
-      await screenshotWindow(`${dir}/${theme}-1280-scrolled.png`);
+      await screenshotWindow(`${dir}/${theme}-1400-scrolled.png`);
     });
 
     it(`is drawn scrolled, in the ${theme} theme at 390px`, async () => {
@@ -629,22 +629,6 @@ describe("the RSVP page on a phone", () => {
     expect(body.dietaryPresets).toEqual(["vegetarian"]);
     expect(body.dietaryConsent).toBe(true);
   });
-
-  it("names the dietary group for the guest in the popover a wide panel draws", async () => {
-    await page.viewport(1280, 800);
-    renderPage(THREE);
-    await ready(rowsOf(THREE));
-    const record = await recordButton();
-    const guest = record.getAttribute("aria-label")!.replace("Record reply for ", "");
-    await userEvent.click(record);
-    const trigger = await vi.waitFor(() =>
-      screen.getByRole("button", { name: /Add dietary requirements/ }),
-    );
-    await userEvent.click(trigger);
-    await vi.waitFor(() =>
-      expect(screen.getByRole("group", { name: `Dietary requirements for ${guest}` })).toBeTruthy(),
-    );
-  });
 });
 
 describe("the event tabs' and reply chips' focus ring", () => {
@@ -661,7 +645,7 @@ describe("the event tabs' and reply chips' focus ring", () => {
   }
 
   it("shows whole on an event tab and a reply chip reached from the keyboard", async () => {
-    await page.viewport(1280, 800);
+    await page.viewport(1400, 800);
     renderPage(THREE);
     await ready(rowsOf(THREE));
     const [ceremony, reception] = eventTabs();

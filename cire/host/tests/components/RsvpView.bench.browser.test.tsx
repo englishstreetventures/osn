@@ -526,11 +526,11 @@ describe("the list drawn another way", () => {
 describe("a guest renamed while their reply is being typed, on a phone", () => {
   it("keeps the words and the keyboard as their row is drawn again", async () => {
     changeRows.value = { markSeq: 1, rows: [] };
-    let list: unknown = few();
+    let answer: unknown = few();
     let read = () => {};
-    const shown = await open(390, 844, { rsvps: () => list });
+    const shown = await open(390, 844, { rsvps: () => answer });
     const mayRead = new Promise<void>((done) => (read = done));
-    list = mayRead.then(() => few([{ ...PEOPLE[0]!, lastName: "Quill" }, ...PEOPLE.slice(1)]));
+    answer = mayRead.then(() => few([{ ...PEOPLE[0]!, lastName: "Quill" }, ...PEOPLE.slice(1)]));
     const routed = authFetch.getMockImplementation()!;
     authFetch.mockImplementation(async (input: unknown, init?: RequestInit) =>
       String(input).endsWith("/rsvp-changes/rows")

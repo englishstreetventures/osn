@@ -1228,6 +1228,10 @@
     @container panel (min-width: 92rem) {
       grid-template-columns: minmax(0, 104rem) minmax(clamp(20rem, 30cqi, 32rem), 1fr);
     }
+    /* A page of paper has the width of one column. */
+    @media print {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 }
 
@@ -1241,6 +1245,13 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  /* Paper does not scroll: the column stands over the list, all of it. */
+  @media print {
+    position: static;
+    order: -1;
+    max-height: none;
+    overflow: visible;
+  }
 }
 
 /* A list in two halves side by side, once each is wide enough for its rows. */
@@ -2267,6 +2278,10 @@ body > [data-print-sheet] {
 @media print {
   :root[data-print-sheet] body > :not([data-print-sheet]) {
     display: none !important;
+  }
+
+  [data-rail] {
+    display: none;
   }
 
   /* The page's margins are painted in the scheme's own ground, not the root's. */

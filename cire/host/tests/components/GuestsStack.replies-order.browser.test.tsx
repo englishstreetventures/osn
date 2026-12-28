@@ -58,7 +58,7 @@ import {
   bringReply,
   BY_GUEST,
   chooseStatus,
-  compactNow,
+  placeIn,
   EVENT,
   firstReplyReadAgain,
   flowEdges,
@@ -155,9 +155,7 @@ describe("the replies draw near the screen", () => {
           (r) => r.guestId === guest.guestId,
         );
         const placed = await revealWhere((r) => r.getAttribute("data-row-key") === key, ROW);
-        const position = compactNow()
-          ? Number(placed.getAttribute("aria-posinset")) - 1
-          : Number(placed.getAttribute("aria-rowindex")) - 2;
+        const position = placeIn(placed);
         expectPass(
           `${label}: a sort made after the save files the guest by their reply`,
           position === want,
@@ -212,7 +210,7 @@ describe("the replies draw near the screen", () => {
     ] as const) {
       const key = `${EVENT.id}/${id}`;
       const placed = await revealWhere((r) => r.getAttribute("data-row-key") === key, ROW);
-      const position = Number(placed.getAttribute("aria-rowindex")) - 2;
+      const position = placeIn(placed);
       const want = fresh.findIndex((r) => r.guestId === id);
       expectPass(
         `rsvps save read, new guest: ${what} is where a fresh order puts them`,
@@ -241,7 +239,7 @@ describe("the replies draw near the screen", () => {
     const placed = await revealWhere((r) => r.getAttribute("data-row-key") === key, ROW);
     expect(placed.textContent).toContain("Declined");
     const want = mergeRows(after).findIndex((r) => r.guestId === guest.guestId);
-    const position = Number(placed.getAttribute("aria-rowindex")) - 2;
+    const position = placeIn(placed);
     expectPass(
       "rsvps fresh read: the guest files with the replies",
       position === want,
@@ -286,18 +284,21 @@ describe("the replies draw near the screen", () => {
     });
   }
 
-  for (const [what, act, expected] of [
+  for (const [width, what, act, expected] of [
     [
+      1280,
       "a search",
       async () => userEvent.fill(searchbox(), "Haddad"),
       filterRows(ORDER, "Haddad", "all"),
     ],
     [
+      1280,
       "a reply filter",
       async () => userEvent.click(within(viewBar()).getByRole("radio", { name: /^Declined/ })),
       filterRows(ORDER, "", "declined"),
     ],
     [
+      1400,
       "a sort",
       async () =>
         userEvent.click(
@@ -306,8 +307,8 @@ describe("the replies draw near the screen", () => {
       sortRows(ORDER, { key: "guest", direction: "ascending" }),
     ],
   ] as const) {
-    it(`at 1280: lands ${what} made deep at the stack's foot, first match first`, async () => {
-      await openRsvps(1280, 800);
+    it(`at ${width}: lands ${what} made deep at the stack's foot, first match first`, async () => {
+      await openRsvps(width, 800);
       await bringReply(300, 40);
       await act();
       await repliesStill();
