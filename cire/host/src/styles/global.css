@@ -360,9 +360,10 @@
   --foot-h: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
 }
 
-/* The toasts stand on the bottom bar rather than under it. */
+/* The toasts stand on the bottom bar rather than under it, and on a save bar
+   while one shows (`--toast-lift`, from `saveBarHeight`). */
 :root .ui-toaster--bottom-right {
-  bottom: var(--foot-h);
+  bottom: calc(var(--foot-h) + var(--toast-lift, 0px));
 }
 
 .chrome-scope {
