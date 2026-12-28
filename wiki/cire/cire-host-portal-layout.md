@@ -231,7 +231,7 @@ That guard is the one CSS-layer risk here that _is_ mechanically checkable.
 
 ## A list with a side column
 
-`Bench.tsx` lays out a page as a list with one column beside it. The Budget, the Checklist, My vendors and Guests → RSVPs use it. The column holds what is open, and what the page rests on while nothing is: Payments due on the Budget, the months to the wedding on the Checklist, Coming up on My vendors, the replies in figures and "For the caterer" on RSVPs.
+`Bench.tsx` lays out a page as a list with one column beside it. The Budget, the Checklist, My vendors and the RSVPs tab of Guests use it. The column holds what is open, and what the page rests on while nothing is: Payments due on the Budget, the months to the wedding on the Checklist, Coming up on My vendors, the replies in figures and "For the caterer" on RSVPs.
 
 | Panel width | Layout |
 |---|---|
