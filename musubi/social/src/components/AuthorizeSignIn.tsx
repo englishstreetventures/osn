@@ -14,12 +14,11 @@ import { SignUp } from "./SignUp";
  * The sign-in half of the consent screen, kept behind a `lazy()` boundary.
  *
  * `SignIn` needs `AuthProvider`, and `AuthProvider` bootstraps a session on
- * mount — `POST /token`, which rotates the refresh session — plus a profile
- * list the consent screen never reads (`GET /authorize/context` already
- * carries both). Neither belongs on the signed-in path, which is the common
- * one, so the provider is mounted here rather than around the route: the
- * session load and the WebAuthn code run only when a ceremony is actually
- * required. It takes the page's one auth runtime, as the shell's provider does,
+ * mount: `POST /token`, which rotates the refresh session. That does not
+ * belong on the signed-in path, so the provider is mounted here rather than
+ * around the route: the session load and the WebAuthn code run only when a
+ * ceremony is actually required. It lists no profiles, since
+ * `GET /authorize/context` lists them for the page. It takes the page's one auth runtime, as the shell's provider does,
  * so the two share one session cache and one `/token` grant.
  *
  * Both halves of "who are you" live here. A visitor sent by an app they have
@@ -56,7 +55,7 @@ export function AuthorizeSignIn(props: {
   });
 
   return (
-    <AuthProvider auth={osnAuth}>
+    <AuthProvider auth={osnAuth} listProfiles={false}>
       <Show
         when={mode() === "register"}
         fallback={

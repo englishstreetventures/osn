@@ -14,12 +14,12 @@ import DeletionWindow, { type DeletionWindowApp } from "./DeletionWindow";
  * cache and one `/token` grant. Its first load trades the session cookie for a
  * token (`POST /token`), which renews the cookie the consent calls read; a
  * keep then renews it onto the ordinary audience once before the page moves
- * on to consent. It lists no profiles: the screen shows none, and the
+ * on. It lists no profiles: the screen shows none, and the
  * consent context lists them for the page.
  */
 export function AuthorizeDeletionWindow(props: {
   app: DeletionWindowApp;
-  onKept: () => void;
+  onKept: (pressed: boolean) => void;
   onSignedOut: () => void;
 }) {
   return (

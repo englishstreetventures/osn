@@ -508,6 +508,20 @@ describe("an answer sent by itself that does not get through", () => {
     expect(sent()).toEqual([answer(alice)]);
   });
 
+  it("a Cancel that failed is taken back by Keep my account", async () => {
+    mocks.decline.mockRejectedValue(offline());
+    reads(signedOut(), pending({ profiles: [alice] }), context({ profiles: [alice] }));
+    open();
+    await screen.findByText("finish sign-in");
+    press("Cancel");
+    expect(await alertText()).toContain(OFFLINE);
+    await finishSignIn();
+    await pressed("keep");
+
+    await landed();
+    expect(sent()).toEqual([answer(alice)]);
+  });
+
   it("a Cancel that failed is taken back by Use another account", async () => {
     mocks.decline.mockRejectedValue(offline());
     await offlineOnce(context({ profiles: [alice] }));
@@ -519,6 +533,21 @@ describe("an answer sent by itself that does not get through", () => {
 
     await landed();
     expect(sent()).toEqual([answer(alice), answer(alice)]);
+  });
+
+  it("a Cancel that failed is taken back by Continue, whose answer is then repeated", async () => {
+    mocks.decline.mockRejectedValue(offline());
+    await offlineOnce(context({ profiles: [alice] }));
+    press("Cancel");
+    await waitFor(() => expect(mocks.decline).toHaveBeenCalledOnce());
+    await screen.findByRole("button", { name: "Cancel" });
+    mocks.submitDecision.mockRejectedValueOnce(refused("login_required"));
+    press("Continue");
+    await screen.findByText("Please sign in again to continue.");
+    await finishSignIn();
+
+    await landed();
+    expect(sent()).toEqual([answer(alice), answer(alice), answer(alice)]);
   });
 
   it("osn-api wants a consent: Allow, for that profile", async () => {
