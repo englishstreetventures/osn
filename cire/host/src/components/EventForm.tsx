@@ -151,10 +151,6 @@ function TimeInput(props: {
  *
  * What is wrong is said once Save is pressed, under each field, and Save takes
  * focus to the first of them. A run-of-show item says its own as it is left.
- *
- * A field reached with Tab is brought clear of the bars by hand: Chromium does
- * so for a button or a menu, but counts a text field under a bar as in view and
- * leaves its `scroll-margin` alone.
  */
 export default function EventForm(props: {
   event: DraftEvent;
@@ -309,9 +305,6 @@ export default function EventForm(props: {
       <div
         ref={(el) => (fields = el)}
         data-event-fields
-        onKeyUp={({ key, target }) => {
-          if (key === "Tab") (target as HTMLElement).scrollIntoView?.({ block: "nearest" });
-        }}
         inert={props.busy !== null}
         class={[
           "flex min-w-0 flex-col gap-4",

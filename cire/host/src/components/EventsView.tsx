@@ -55,6 +55,8 @@ const TWO_ACROSS_REM = 92;
 const CLEAR_OF_BARS =
   "[&_:is(button,a)]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)] [&_:is(button,a)]:scroll-mb-[calc(var(--foot-h,0px)+0.5rem)]";
 
+const inView = (el: Element | null | undefined) => el?.scrollIntoView?.({ block: "nearest" });
+
 const UNREAD = "Couldn't load your events. Refresh to try again.";
 
 interface EventsViewProps extends EventPlaces {
@@ -75,6 +77,10 @@ interface EventsViewProps extends EventPlaces {
  * form for owners and editors, to its details for everyone else, beside the
  * list or under its own card. The spreadsheet takes the list's place while it
  * is open.
+ *
+ * What focus reaches is scrolled clear of the bars here, on Tab and after a
+ * save or a delete: Chromium counts a text field under a bar as in view, and
+ * WebKit does so for everything, whatever its `scroll-margin`.
  */
 export default function EventsView(props: EventsViewProps) {
   const [sheet, setSheet] = createSignal(false);
@@ -299,7 +305,10 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
     return () => window.removeEventListener("beforeunload", stay);
   });
 
-  const showNotice = () => noticeBox?.scrollIntoView?.({ block: "nearest" });
+  const focusHeading = () => {
+    heading?.focus({ preventScroll: true });
+    inView(heading);
+  };
   const focusCard = (id: string | null) => {
     flush();
     const name =
@@ -307,11 +316,11 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
         ? list.querySelector<HTMLElement>(`[data-pick="${CSS.escape(id)}"]`)
         : null;
     if (!name) {
-      heading?.focus();
+      focusHeading();
       return;
     }
     name.focus({ preventScroll: true });
-    name.closest("[data-event]")?.scrollIntoView?.({ block: "nearest" });
+    inView(name.closest("[data-event]"));
   };
 
   const twoAcross = createAtLeast(TWO_ACROSS_REM);
@@ -359,8 +368,8 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
     if (inside || document.activeElement === document.body) {
       flush();
       whenNoModalOpen(() => {
-        heading?.focus();
-        showNotice();
+        focusHeading();
+        inView(noticeBox);
       });
     }
   };
@@ -429,7 +438,7 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
     }
     whenNoModalOpen(() => {
       focusCard(saved.id);
-      if (saved.photo === "unsent") showNotice();
+      if (saved.photo === "unsent") inView(noticeBox);
     });
     return true;
   };
@@ -561,7 +570,12 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
   );
 
   return (
-    <div class={`flex flex-col gap-6 @3xl/panel:gap-8 ${CLEAR_OF_BARS}`}>
+    <div
+      class={`flex flex-col gap-6 @3xl/panel:gap-8 ${CLEAR_OF_BARS}`}
+      onKeyUp={({ key, target }) => {
+        if (key === "Tab") inView(target as HTMLElement);
+      }}
+    >
       <Show when={loadError()}>
         {(words) => (
           <Notice tone="danger" alert>

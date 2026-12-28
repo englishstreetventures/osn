@@ -39,6 +39,8 @@ const five = () => [
   at("evt_5", "Farewell brunch", "2026-11-16"),
 ];
 
+const TWICE = "Unbrokeneventnamethatrunsonandonwithoutasinglebreakinituntilitreachestheeightieth";
+
 const PHONE = [390, 844] as const;
 const LAPTOP = [1280, 800] as const;
 const STALE = () => json({ error: "State changed", reason: "stale_draft" }, 409);
@@ -80,17 +82,24 @@ afterEach(async () => {
 });
 
 describe.each([PHONE, LAPTOP])("what the page says is in view, at %i by %i", (...size) => {
-  it("when a reload could not keep everything typed", async () => {
+  it("when a reload finds the new event added elsewhere too", async () => {
     const server = await openInPortal(authFetch, five(), size);
-    const form = await openCard("Farewell brunch");
-    await userEvent.fill(within(form).getByLabelText("Address"), "9 Harbour Street");
+    await userEvent.click(screen.getByRole("button", { name: "Add event" }));
+    const form = await eventForm();
+    await userEvent.fill(within(form).getByLabelText("Name"), TWICE);
+    await userEvent.click(within(form).getByLabelText(/^Date/));
+    await userEvent.click(await screen.findByRole("gridcell", { name: /14 November 2026/ }));
+    await userEvent.fill(within(form).getByLabelText(/^Starts/), "12:00");
     server.on.preview = STALE;
     await press(form, "Save");
-    server.coHost((events) => events.map((event) => ({ ...event, venueName: "Elsewhere" })));
+    server.coHost((events) => [...events, at("evt_9", TWICE, "2026-11-14")]);
     await press(form, "Reload and keep my edits");
+    const note = await screen.findByText(/was also added elsewhere/);
     const save = await within(form).findByRole("button", { name: "Save" });
     await waitFor(() => expect(document.activeElement).toBe(save));
-    expectInView(document.activeElement!, "Save");
+    await settle();
+    expectInView(note, "the note");
+    expectInView(save, "Save");
   });
 
   it("when someone else deleted the open event", async () => {
