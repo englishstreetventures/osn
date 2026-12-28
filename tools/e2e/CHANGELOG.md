@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.3.64
+
+### Patch Changes
+
+- 2a31fc5: The `cire-soft-shapes` flow opens the host portal's sign-in page again while the sign-in request is still held, rather than aborting that request first, so Chromium's own error page can never cut the load off.
+
 ## 0.3.63
 
 ### Patch Changes
