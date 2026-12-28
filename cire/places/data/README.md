@@ -13,7 +13,9 @@ What the event form's city search reads. The host portal's build cuts `cities.ts
 
 ## What was changed
 
-- Left out: towns that are gone (feature codes `PPLW`, `PPLQ`, `PPLH`, `PPLCH`); towns in a country `COUNTRY_CODES` does not hold; names with no letter from `a` to `z` once accents are gone. Parts of a town (`PPLX`) stay: Australia's suburbs are listed that way.
+- Left out: towns that are gone (feature codes `PPLW`, `PPLQ`, `PPLH`, `PPLCH`); towns in a country `COUNTRY_CODES` does not hold; names with no letter from `a` to `z` and no digit once accents are gone. Parts of a town (`PPLX`) stay: Australia's suburbs are listed that way.
+- Left out: a row whose name is a note of GeoNames' own or damaged text: one that holds `?`, a web address, `DUPLICATE` or `(historical)`, that is only `Ninguno` ("none") beside a note, or whose bracket never closes. Other names in round brackets stay, since those tell towns apart (`Frankfurt (Oder)`).
+- Cut: a note in square brackets at the end of a name, as in `Cartagena [Fraccionamiento]`.
 - Left out: every column but the name, the country, the region's name and the time zone. A second town with the same four is dropped.
 - Added: the rows of `more-cities.tsv`.
 

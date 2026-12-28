@@ -4,6 +4,8 @@ import { cityFiles, foldCity, keyOfLength } from "../src/cities";
 import { isCountryCode } from "../src/codes";
 
 const LOST_TOWNS = new Set(["PPLW", "PPLQ", "PPLH", "PPLCH"]);
+const TRAILING_NOTE = /\s*\[[^[\]]*\]$/;
+const NOTE_OR_DAMAGED = /\?|https?:|DUPLICATE|^Ninguno$|\(historical\)|\([^)]*$/;
 const SHORTEST_KEY = 2;
 const MAX_FILE_BYTES = 40_000;
 const GZIP_OS_BYTE = 9;
@@ -22,12 +24,18 @@ const linesOf = async (path: string): Promise<string[]> =>
 
 function townOf(line: string, regions: ReadonlyMap<string, string>): Town | null {
   const cells = line.split("\t");
-  const [, name = "", , , , , , feature = "", country = "", , admin = ""] = cells;
-  if (LOST_TOWNS.has(feature) || !isCountryCode(country) || foldCity(name) === "") {
+  const [, given = "", , , , , , feature = "", country = "", , admin = ""] = cells;
+  const name = given.replace(TRAILING_NOTE, "").trim();
+  if (
+    LOST_TOWNS.has(feature) ||
+    !isCountryCode(country) ||
+    foldCity(name) === "" ||
+    NOTE_OR_DAMAGED.test(name)
+  ) {
     return null;
   }
   const region = regions.get(`${country}.${admin}`) ?? "";
-  const row = [name.trim(), country, region, cells[17] ?? ""].join("\t");
+  const row = [name, country, region, cells[17] ?? ""].join("\t");
   return { row, name, population: Number(cells[14]) };
 }
 
