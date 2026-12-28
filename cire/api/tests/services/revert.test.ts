@@ -74,6 +74,7 @@ async function applyWithBeforeImage(
       const before = yield* captureBeforeImage(
         importId,
         BOOTSTRAP_WEDDING_ID,
+        "both",
         Temporal.Now.instant().epochMilliseconds,
       );
       const summary = yield* applyImport(importId, plan, BOOTSTRAP_WEDDING_ID);
@@ -182,6 +183,7 @@ describe("revertImport — before-image path", () => {
         const before = yield* captureBeforeImage(
           "chg-2",
           BOOTSTRAP_WEDDING_ID,
+          "both",
           Temporal.Now.instant().epochMilliseconds,
         );
         const plan = yield* diffAgainstDb(ev, renamed, BOOTSTRAP_WEDDING_ID, {
@@ -332,6 +334,7 @@ async function applyChange(
       const before = yield* captureBeforeImage(
         changeId,
         BOOTSTRAP_WEDDING_ID,
+        decoded.scope,
         Temporal.Now.instant().epochMilliseconds,
       );
       yield* applyImport(changeId, plan, BOOTSTRAP_WEDDING_ID);

@@ -675,7 +675,12 @@ export const createOrganiserChangeRoutes = (
               const summary = yield* underClaim(
                 claim,
                 Effect.gen(function* () {
-                  const before = yield* captureBeforeImage(changeId, weddingId, row.uploadedAt);
+                  const before = yield* captureBeforeImage(
+                    changeId,
+                    weddingId,
+                    scope,
+                    row.uploadedAt,
+                  );
                   return yield* applyImport(
                     changeId,
                     plan,

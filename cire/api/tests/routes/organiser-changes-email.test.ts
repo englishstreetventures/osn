@@ -29,6 +29,7 @@ import { addressKey, hashGuestEmail, mailboxKey } from "../../src/services/email
 import { guestCommsService } from "../../src/services/guest-comms";
 import { applyImport, diffAgainstDb } from "../../src/services/import";
 import { createR2Stub } from "../../src/services/r2-imports";
+import { stateExportService } from "../../src/services/state-export";
 import { appRequest, jsonBody } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
@@ -514,7 +515,7 @@ describe("revert", () => {
     expect(record(db, "Bo")?.email).toBe("bo@example.test");
   });
 
-  it("restores a deleted event even when the before-image's consent record is unreadable", async () => {
+  it("restores a deleted event from a sheet stored with consent records, even an unreadable one", async () => {
     const { db, r2, app } = buildApp();
     await seeded(app, "ada@example.test");
     const reception = db.select().from(events).where(eq(events.name, "Reception")).all()[0]!;
@@ -544,12 +545,16 @@ describe("revert", () => {
         ],
       },
     });
+    const csv = await Effect.runPromise(
+      stateExportService
+        .guestsCsv(BOOTSTRAP_WEDDING_ID, "snapshot")
+        .pipe(Effect.provideService(DbService, db)),
+    );
     expect((await apply(app, p.changeId)).status).toBe(200);
     expect(db.select().from(events).where(eq(events.name, "Mehndi")).all()).toHaveLength(0);
 
     const [row] = db.select().from(imports).where(eq(imports.id, p.changeId)).all();
     const key = row!.beforeGuestsR2Key!;
-    const csv = await (await r2.get(key))!.text();
     expect(csv).toContain("organiser_attested");
     const tampered = csv.replace(/"\{[^\n]*\}"/, '"{not json"');
     expect(tampered).not.toBe(csv);

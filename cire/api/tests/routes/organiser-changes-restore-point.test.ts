@@ -1,10 +1,22 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import { events, guestEvents, guests, imports, rsvps } from "@cire/db";
+import {
+  BOOTSTRAP_WEDDING_ID,
+  events,
+  families,
+  guestEvents,
+  guests,
+  imports,
+  rsvps,
+} from "@cire/db";
 import { GUEST_RSVP_CONSENT } from "@cire/dietary";
+import { ORGANISER_EMAIL_ATTESTATION } from "@cire/guest-email";
 import { Temporal } from "@shared/temporal";
 import { asc, eq } from "drizzle-orm";
+import { Effect } from "effect";
 
+import { DbService } from "../../src/db";
+import { stateExportService } from "../../src/services/state-export";
 import { jsonBody } from "../test-helpers";
 import { changeRoutes } from "../test-helpers/change-routes";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -183,4 +195,53 @@ describe("a revert refused for another reason", () => {
     }
     expect(stored(wedding.db)).toEqual(before);
   });
+});
+
+describe("a revert of an events save that deleted an event", () => {
+  const attest = (db: Wedding["db"], email: string) =>
+    db
+      .update(guests)
+      .set({
+        email,
+        emailSource: "organiser_attested",
+        emailConsentAt: Temporal.Instant.from("2026-08-01T00:00:00Z"),
+        emailConsentVersion: ORGANISER_EMAIL_ATTESTATION.version,
+        emailAttestedByOsnProfileId: "usr_dev_bootstrap_owner",
+      })
+      .run();
+  const roster = (db: Wedding["db"]) => ({
+    households: db.select().from(families).orderBy(asc(families.id)).all(),
+    guests: db.select().from(guests).orderBy(asc(guests.id)).all(),
+  });
+
+  it.each([
+    ["its own guests sheet", false],
+    ["a guests sheet stored with every column", true],
+  ] as const)(
+    "re-invites from %s and leaves each address, record and code as it is",
+    async (_, everyColumn) => {
+      const { db, r2, post, saveEvents } = await uploadedThenEdited();
+      attest(db, "first@example.com");
+      const whole = await Effect.runPromise(
+        stateExportService
+          .guestsCsv(BOOTSTRAP_WEDDING_ID, "snapshot")
+          .pipe(Effect.provideService(DbService, db)),
+      );
+      const deleted = await saveEvents((wire) => wire.filter(({ name }) => name !== "Mehndi"));
+      const key = `imports/${deleted}/before/guests.csv`;
+      expect(r2._store.get(key)).not.toContain("first@example.com");
+      if (everyColumn) r2._store.set(key, whole);
+
+      attest(db, "second@example.com");
+      db.update(families).set({ publicId: "NEWCODE-2345" }).run();
+      const before = roster(db);
+      expect((await post("revert", { changeId: deleted })).status).toBe(200);
+      expect(roster(db)).toEqual(before);
+
+      const mehndi = db.select().from(events).where(eq(events.name, "Mehndi")).get()!;
+      expect(db.select().from(guestEvents).where(eq(guestEvents.eventId, mehndi.id)).all()).toEqual(
+        [expect.objectContaining({ guestId: before.guests[0]!.id })],
+      );
+    },
+  );
 });

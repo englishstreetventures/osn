@@ -797,6 +797,8 @@ interface ParseGuestsOptions {
    *    value such as `-12 Smith Street` comes back as stored;
    *  - the `Family Source` / `Guest Source` columns are read, so a row the
    *    revert re-creates keeps its provenance;
+   *  - a lone `Guest Email` column beside an event of that name is the event's
+   *    attendance: the sheet of a change to the events alone has no addresses;
    *  - a sheet that names nobody is an empty guest list, which is what an empty
    *    wedding saves. An upload holding one is refused, since applying it would
    *    delete every household.
@@ -853,7 +855,13 @@ export function parseGuestsCsv(
     }
 
     const idxNickname = indexOf(GUEST_NICKNAME_HEADER);
-    const idxEmail = indexOf(GUEST_EMAIL_HEADER);
+    const eventByNorm = new Map(events.map((e) => [normaliseName(e.name), e.name]));
+    const emailNorm = normaliseName(GUEST_EMAIL_HEADER);
+    const emailIsAttendance =
+      snapshot &&
+      eventByNorm.has(emailNorm) &&
+      headerNorm.indexOf(emailNorm) === headerNorm.lastIndexOf(emailNorm);
+    const idxEmail = emailIsAttendance ? -1 : headerNorm.indexOf(emailNorm);
     const fixedCols = new Set([
       idxFamilyId,
       idxFamilyName,
@@ -862,8 +870,6 @@ export function parseGuestsCsv(
       idxNickname,
       idxEmail,
     ]);
-
-    const eventByNorm = new Map(events.map((e) => [normaliseName(e.name), e.name]));
 
     const fidelityCols = new Set<number>();
     const chosenFidelityIndex = (label: string): number => {

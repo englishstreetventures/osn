@@ -5,6 +5,7 @@ import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { DbService, dbQuery } from "../db";
+import type { ChangeScope } from "../schemas/import";
 import { PREVIEW_EXPIRES_AFTER_MS } from "./changes";
 import type { DeletableBucket } from "./r2-cleanup";
 import { reapR2Objects } from "./r2-cleanup";
@@ -29,6 +30,10 @@ class PreviewExpired extends Data.TaggedError("PreviewExpired") {}
  * change row. Runs at apply time BEFORE the write set commits — the snapshot
  * must capture the pre-change state.
  *
+ * `scope` is the half the change saves: the before-image of a change to the
+ * events alone holds no address, consent record or household code
+ * ({@link stateExportService.snapshot}).
+ *
  * `previewedAt` is the change's `uploadedAt`. A preview at least
  * {@link PREVIEW_EXPIRES_AFTER_MS} old when the snapshot is ready fails with
  * {@link PreviewExpired} and stores nothing: this is the last check before the
@@ -37,6 +42,7 @@ class PreviewExpired extends Data.TaggedError("PreviewExpired") {}
 export function captureBeforeImage(
   importId: string,
   weddingId: string,
+  scope: ChangeScope,
   previewedAt: number,
 ): Effect.Effect<
   { eventsKey: string; guestsKey: string },
@@ -44,8 +50,7 @@ export function captureBeforeImage(
   DbService | R2Service
 > {
   return Effect.gen(function* () {
-    const eventsCsv = yield* stateExportService.eventsCsv(weddingId, "snapshot");
-    const guestsCsv = yield* stateExportService.guestsCsv(weddingId, "snapshot");
+    const { eventsCsv, guestsCsv } = yield* stateExportService.snapshot(weddingId, scope);
     if (Temporal.Now.instant().epochMilliseconds - previewedAt >= PREVIEW_EXPIRES_AFTER_MS) {
       return yield* Effect.fail(new PreviewExpired());
     }
@@ -59,9 +64,9 @@ export function captureBeforeImage(
  * changes; a change with no readable scope is one of the others. For every stale
  * change that still HAS a before-image: best-effort delete its two R2 objects,
  * then NULL its before-keys so the row (which stays in the history) is correctly
- * marked non-revertable-via-before-image. Never throws — a reap failure is logged + counted (see
- * {@link reapR2Objects}); the D1 NULL-out still happens so the row's state is
- * honest even if the objects orphan.
+ * marked non-revertable-via-before-image. Never throws — a reap failure is
+ * logged + counted (see {@link reapR2Objects}); the D1 NULL-out still happens
+ * so the row's state is honest even if the objects orphan.
  *
  * `bucket` is the `cire-sheets` binding (`SHEETS`). When absent (local/dev) the
  * reaper logs + counts as orphaned and we still NULL the keys.

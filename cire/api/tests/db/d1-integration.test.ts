@@ -2154,6 +2154,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       captureBeforeImage(
         "imp_due_revert",
         BOOTSTRAP_WEDDING_ID,
+        "events",
         Temporal.Now.instant().epochMilliseconds,
       ),
     );
