@@ -1048,8 +1048,10 @@ What the configs depend on, and what breaks without it:
   and under a UTC runner a `browserTimeZone` rewritten to return `"UTC"` passed
   them all. `TZ` does not reach the browser project; a browser test that needs
   a zone sets `contextOptions.timezoneId`.
-- **`@cire/api` needs `STRYKER_TESTS`.** The full suite takes over a minute and
-  boots workerd; the command runner would run it once per mutant, several at a
+- **`@cire/api` needs `STRYKER_TESTS`**, its files with a space between them. With
+  commas the list is read as one file name, no test runs, and Stryker stops at
+  "There were failed tests in the initial test run". The full suite takes over a
+  minute and boots workerd; the command runner would run it once per mutant, several at a
   time. Keep `tests/db/` out of it: a Miniflare test that times out is counted as
   a kill.
 - **A Solid component's `ref` is a named function or a variable, never an

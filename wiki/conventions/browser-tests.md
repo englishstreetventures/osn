@@ -390,6 +390,32 @@ while held). Let go of both in an `afterEach`, since a button or key left down
 carries into the next test. `tests/button-press.browser.test.tsx` reads a
 pressed `Button` this way.
 
+### A wheel over a windowed list
+
+Scroll a page that holds a windowed list (`cire/host/src/lib/window-list.ts`)
+with a real wheel, never with `window.scrollBy`. The list learns where the page
+is from the `scroll` event, which a scripted scroll sends a frame late. A row
+measured in between is corrected from the old place, and the page jumps back, so
+the test fails now and then on a fault no host can meet: a real wheel moves the
+page and sends the event in one frame. Send it through the browser's input, wait
+for the page to come to rest, since a wheel glides, and compare with how far it
+got rather than with the distance asked for:
+
+```ts
+const frame = window.frameElement!.getBoundingClientRect();
+await cdp().send("Input.dispatchMouseEvent", {
+  type: "mouseWheel",
+  x: frame.left + frame.width / 2,
+  y: frame.top + frame.height / 2,
+  deltaX: 0,
+  deltaY: 2000,
+});
+await whenStill();
+```
+
+`RsvpView.bench.browser.test.tsx` ("leaves the page where a wheel took it") does
+this; `whenStill` is in `cire/host/tests/test-support/guests-stack.ts`.
+
 ### A key on a `<select>`
 
 Do not press an arrow key or `Home` to change a closed native `<select>`. In
