@@ -788,7 +788,10 @@ function cleanUpSteps(db: Db, input: CleanUpInput, bounds: CleanUpBounds | null)
       ),
       step(
         weddingHosts,
-        inProfiles(weddingHosts.addedByOsnProfileId, p),
+        allOf(
+          inProfiles(weddingHosts.addedByOsnProfileId, p),
+          sql`NOT ${inProfiles(weddingHosts.osnProfileId, p)}`,
+        ),
         before(weddingHosts.createdAt),
         (where) =>
           db.update(weddingHosts).set({ addedByOsnProfileId: DELETED_PROFILE }).where(where),

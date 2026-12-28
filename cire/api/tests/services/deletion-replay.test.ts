@@ -2016,6 +2016,10 @@ describe("the records of one account", () => {
       wedding(db, "w_x");
       seat(db, "w_x", Q, "owner");
       seat(db, "w_x", P2, "editor");
+      db.update(weddingHosts)
+        .set({ addedByOsnProfileId: P2 })
+        .where(eq(weddingHosts.osnProfileId, Q))
+        .run();
       signedIn(db, P);
       seedBystander(db);
       return db;
