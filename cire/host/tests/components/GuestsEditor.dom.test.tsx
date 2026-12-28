@@ -672,6 +672,9 @@ describe("GuestsEditor", () => {
     const confirmSpy = vi.fn().mockReturnValue(false);
     vi.stubGlobal("confirm", confirmSpy);
     expect(confirmNavigation()).toBe(false);
+    expect(confirmSpy).toHaveBeenCalledWith(
+      "You have unsaved changes to your guest list. Leave without saving?",
+    );
     expect(confirmSpy).toHaveBeenCalled();
     vi.unstubAllGlobals();
   });

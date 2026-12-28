@@ -467,7 +467,11 @@ export default function GuestsEditor(props: {
   }
 
   onSettled(() => {
-    const unregister = registerUnsavedGuard(() => store.dirty());
+    const unregister = registerUnsavedGuard(
+      () => store.dirty(),
+      undefined,
+      () => "You have unsaved changes to your guest list. Leave without saving?",
+    );
     void (async () => {
       if (cached) {
         afterPaint(() => void checkHead());
