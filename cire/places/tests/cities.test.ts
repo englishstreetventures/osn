@@ -39,6 +39,15 @@ describe("searchCities", () => {
     ["İzmir", "izmir"],
     ["'s-Hertogenbosch", "s-hertogenbosch"],
     ["‘Alīābād", "aliabad"],
+    ["Kadıköy", "kadikoy"],
+    ["Ærøskøbing", "aeroskobing"],
+    ["Œuilly", "oeuilly"],
+    ["Großenhain", "grossenhain"],
+    ["Þorlákshöfn", "thorlakshofn"],
+    ["Garðabær", "gardabaer"],
+    ["Şəki", "seki"],
+    ["Ħamrun", "hamrun"],
+    ["Frankfurt (Oder)", "frankfurt oder"],
   ])("finds %s, typed as %s", (name, typed) => {
     const others = [city("Lodi"), city("Trompsburg"), city("Danang Hills"), city("Izmail")];
     expect(searchCities([...others, city(name)], typed).map((one) => one.name)).toEqual([name]);
@@ -51,6 +60,7 @@ describe("searchCities", () => {
     expect(searchCities(PARISES, "paris, fr,")).toEqual([PARISES[1]!]);
     expect(searchCities(LONDONS, "london, uk")).toEqual([LONDONS[1]!]);
     expect(searchCities(BOSTONS, "boston, usa")).toEqual([BOSTONS[1]!]);
+    expect(searchCities(BOSTONS, "boston, us")).toEqual([BOSTONS[1]!]);
     expect(searchCities(BOSTONS, "boston, vic")).toEqual([]);
   });
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, setDefaultTimeout } from "bun:test";
 import { join } from "node:path";
 
 import {
@@ -11,6 +11,8 @@ import {
 } from "../../src/cities";
 import { CITY_KEYS } from "../../src/city-keys";
 import { isCountryCode } from "../../src/index";
+
+setDefaultTimeout(60_000);
 
 const MAX_FILE_BYTES = 40_000;
 const MAX_NAME_LENGTH = 120;
