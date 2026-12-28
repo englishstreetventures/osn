@@ -27,7 +27,7 @@ const rowsOf = (tsv: string): City[] =>
     .filter((line) => line !== "")
     .map((line) => {
       const [name = "", country = "", region = "", zone = "", ...rest] = line.split("\t");
-      expect(rest).toEqual([]);
+      if (rest.length > 0) throw new Error(`More than four cells: ${line}`);
       return { name, country, region, zone };
     });
 
@@ -50,7 +50,7 @@ const resolves = (zone: string): boolean => {
 describe("the list of towns", () => {
   it("gives each a country on the list, a zone, a name on one line, and a file", () => {
     expect(ROWS.length).toBeGreaterThan(150_000);
-    const zones = new Set(ROWS.map((row) => row.zone).filter(resolves));
+    const zones = new Set([...new Set(ROWS.map((row) => row.zone))].filter(resolves));
     const wrong = ROWS.filter(
       (row) =>
         !isCountryCode(row.country) ||
@@ -68,7 +68,13 @@ describe("the list of towns", () => {
     expect([...FILES.keys()].toSorted()).toEqual([...CITY_KEYS].toSorted());
     const large = [...FILES].filter(([, json]) => Bun.gzipSync(json).length > MAX_FILE_BYTES);
     expect(large.map(([key]) => key)).toEqual([]);
-    const byKey = Map.groupBy(ROWS, (row) => cityKey(foldCity(row.name)));
+    const byKey = new Map<string | null, City[]>();
+    for (const row of ROWS) {
+      const key = cityKey(foldCity(row.name));
+      const rows = byKey.get(key);
+      if (rows === undefined) byKey.set(key, [row]);
+      else rows.push(row);
+    }
     const lost = [...byKey].filter(
       ([key, rows]) => JSON.stringify(CITIES.get(key!)) !== JSON.stringify(rows),
     );

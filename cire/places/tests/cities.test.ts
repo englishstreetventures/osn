@@ -71,7 +71,9 @@ describe("searchCities", () => {
 describe("cityKey", () => {
   it("is the file a name starts, or null where no town does", () => {
     expect(cityKey(foldCity("Jaipur"))).toBe("ja");
-    expect(cityKey(foldCity("San Francisco"))).toBe("san");
+    expect(cityKey(foldCity("San Francisco"))).toBe("san_");
+    expect(cityKey(foldCity("Santorini"))).toBe("sant");
+    expect(cityKey(foldCity("Sa"))).toBe("sa_");
     expect(cityKey(foldCity("'s-Hertogenbosch"))).toBe("s_");
     expect(cityKey(foldCity("zx"))).toBeNull();
     expect(cityKey("")).toBeNull();
