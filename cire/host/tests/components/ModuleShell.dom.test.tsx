@@ -172,18 +172,27 @@ vi.mock("../../src/components/EventsView", () => ({
     replies?: (eventId: string) => InAppLink;
     runSheet?: InAppLink;
     seating?: InAppLink;
-  }) => (
-    <div data-testid="events" data-can-edit={String(p.canEdit)}>
-      {p.weddingId}
-      <PageRead weddingId={p.weddingId} />
-      <button type="button" onClick={() => p.replies?.("evt_1").onOpen()}>
-        events-to-replies
-      </button>
-      <span data-testid="event-links">
-        {[p.replies?.("evt_1"), p.runSheet, p.seating].flatMap((to) => to?.href ?? []).join(" ")}
-      </span>
-    </div>
-  ),
+    justRead?: () => boolean;
+  }) => {
+    const [justRead, setJustRead] = createSignal<boolean | undefined>(undefined);
+    onSettled(() => void setJustRead(p.justRead?.()));
+    return (
+      <div
+        data-testid="events"
+        data-can-edit={String(p.canEdit)}
+        data-just-read={String(justRead())}
+      >
+        {p.weddingId}
+        <PageRead weddingId={p.weddingId} />
+        <button type="button" onClick={() => p.replies?.("evt_1").onOpen()}>
+          events-to-replies
+        </button>
+        <span data-testid="event-links">
+          {[p.replies?.("evt_1"), p.runSheet, p.seating].flatMap((to) => to?.href ?? []).join(" ")}
+        </span>
+      </div>
+    );
+  },
 }));
 vi.mock("../../src/components/GuestsEditor", () => ({
   default: (p: { weddingId: string }) => (
@@ -771,16 +780,13 @@ describe("ModuleShell", () => {
       expect(auth.redirect).not.toHaveBeenCalled();
     });
 
-    it.each(["events", "guests"] as const)(
-      "shows the month and the replies when the %s editor's own events read fails",
-      async (module) => {
-        pageRead = (id) => ensureEventsLoaded(id, readFails);
-        renderShell({ module, sub: "edit" });
-        await waitFor(() => expect(card()).toBe("June 20991 of 4 replied"));
-        expect(readsOf("/events")).toBe(0);
-        expect(auth.redirect).not.toHaveBeenCalled();
-      },
-    );
+    it("shows the month and the replies when the guests editor's own events read fails", async () => {
+      pageRead = (id) => ensureEventsLoaded(id, readFails);
+      renderShell({ module: "guests", sub: "edit" });
+      await waitFor(() => expect(card()).toBe("June 20991 of 4 replied"));
+      expect(readsOf("/events")).toBe(0);
+      expect(auth.redirect).not.toHaveBeenCalled();
+    });
 
     it("leaves the settings to the Profile page when the wedding opens there", async () => {
       const { setSub } = renderShell({ module: "settings", sub: "wedding" });
@@ -881,22 +887,28 @@ describe("ModuleShell", () => {
       expect(readsOf("/events")).toBe(1);
     });
 
-    it.each([
-      ["events", "index"],
-      ["guests", "edit"],
-    ] as const)(
-      "asks for no events on the %s editor, and reads them on a move off it",
-      async (module, sub) => {
-        const { setModule } = renderShell({ module, sub });
-        await waitFor(() => expect(readsOf("/settings")).toBe(1));
-        await settle();
-        expect(readsOf("/events")).toBe(0);
-        expect(card()).toBeUndefined();
-        setModule("invite");
-        await waitFor(() => expect(card()).toContain("12 days to go"));
-        expect(readsOf("/events")).toBe(1);
-      },
-    );
+    it("asks for no events on the guests editor, and reads them on a move off it", async () => {
+      const { setModule } = renderShell({ module: "guests", sub: "edit" });
+      await waitFor(() => expect(readsOf("/settings")).toBe(1));
+      await settle();
+      expect(readsOf("/events")).toBe(0);
+      expect(card()).toBeUndefined();
+      setModule("invite");
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      expect(readsOf("/events")).toBe(1);
+    });
+
+    it("reads the events for the Events page's editor, and tells the page of that visit alone", async () => {
+      const { setModule } = renderShell({ module: "events", sub: "index" });
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      expect(readsOf("/events")).toBe(1);
+      setModule("overview");
+      flush();
+      setModule("events");
+      const page = await screen.findByTestId("events");
+      await waitFor(() => expect(page.dataset.justRead).toBe("false"));
+      expect(readsOf("/events")).toBe(1);
+    });
 
     it("reads the events for a viewer on the Events page, whose page asks for nothing else", async () => {
       renderShell({ module: "events", sub: "index", canManage: false, canEdit: false });

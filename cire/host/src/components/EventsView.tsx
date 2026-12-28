@@ -61,6 +61,9 @@ interface EventsViewProps extends EventPlaces {
   canEdit?: boolean;
   /** An owner may download the events. */
   canManage?: boolean;
+  /** Whether the shell read the events for this visit, so that nothing checks
+   *  them again as the page opens. Asked once the page is drawn. */
+  justRead?: () => boolean;
 }
 
 /**
@@ -171,6 +174,7 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
         weddingId,
         authFetch,
         edited: () => untrack(unsaved),
+        justRead: untrack(() => props.justRead),
         ask: (asked) =>
           new Promise((resolve) => {
             settle = resolve;

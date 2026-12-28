@@ -273,7 +273,7 @@ export default function ChangeHistory(props: { weddingId: string }) {
         throw new Error(body.error ?? `Revert failed (${res.status})`);
       }
       invalidateEvents(props.weddingId);
-      scheduleChanged(props.weddingId, { reloading: true });
+      scheduleChanged(props.weddingId);
       invalidateGuests(props.weddingId);
       invalidateHouseholds(props.weddingId);
       guestListChanged(props.weddingId);

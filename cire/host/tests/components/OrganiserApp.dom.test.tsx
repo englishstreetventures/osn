@@ -189,6 +189,7 @@ vi.mock("../../src/components/RunSheetView", () => ({
 }));
 
 import OrganiserApp from "../../src/components/OrganiserApp";
+import { eventTimesChanged } from "../../src/lib/event-times-changed";
 import { __resetHostsCache, hasCachedHosts, setFreshHosts } from "../../src/lib/hosts-store";
 import { ensureInviteLoaded } from "../../src/lib/invite-store";
 import {
@@ -197,7 +198,6 @@ import {
   type RunSheet,
   runSheetAccessor,
 } from "../../src/lib/run-sheet-store";
-import { scheduleChanged } from "../../src/lib/schedule-changed";
 import { __resetTasksCache, hasCachedTasks, setCachedTasks } from "../../src/lib/tasks-store";
 import { registerUnsavedGuard } from "../../src/lib/unsaved-guard";
 import { pollDelayMs } from "../../src/lib/upgrade-return";
@@ -1896,13 +1896,13 @@ describe("OrganiserApp Dashboard", () => {
     expect(announced()).toBeNull();
 
     bound = undefined;
-    scheduleChanged("wed_a");
+    eventTimesChanged("wed_a");
     await waitFor(() => expect(banner()?.closest("[hidden]")).not.toBeNull());
     expect(banner()!.closest("[inert]")).not.toBeNull();
     expect(listCalls()).toBe(2);
 
     bound = { ...BOUND, state: "passed", reason: "no-events", events: [], eventCount: 0 };
-    scheduleChanged("wed_a");
+    eventTimesChanged("wed_a");
     await waitFor(() => expect(announced()).not.toBeNull());
     expect(banner()!.closest("[hidden]")).toBeNull();
     expect(announced()!.textContent).toContain("Cire is deleting this wedding's guest list.");
@@ -1928,7 +1928,7 @@ describe("OrganiserApp Dashboard", () => {
 
     fireEvent.click(screen.getByText("redeem-code"));
     await waitFor(() => expect(listReads).toBe(2));
-    scheduleChanged("wed_a");
+    eventTimesChanged("wed_a");
     await waitFor(() => expect(banner()).not.toBeNull());
 
     releaseCodeRead(listResponse([wedding]));

@@ -1,12 +1,13 @@
 import { type Accessor, type Setter } from "solid-js";
 
 import type { AuthFetch } from "./api";
+import { recordBasis } from "./change-basis";
 import { invalidateDirectoryPage } from "./directory-store";
 import type { ChildrenPolicy, PlusOnePolicy } from "./event-guest-details";
 import type { ImageCrop } from "./image-crop";
 import type { EventPlace } from "./place-names";
 import { createSharedSignal } from "./shared-signal";
-import { readWeddingJson } from "./wedding-read";
+import { readWedding } from "./wedding-read";
 import { isWeddingClosed } from "./wedding-scope";
 
 export interface DressSwatch {
@@ -151,11 +152,12 @@ const inflight = new Map<string, Promise<boolean>>();
  * immediately; concurrent callers await the same in-flight fetch. `fetcher`
  * is caller-supplied so each panel keeps its own auth/redirect handling — a
  * fetcher that throws rejects every waiter and caches nothing (the next mount
- * retries).
+ * retries). `cached` is given the rows of this call's own fetch as they go in.
  */
 export function ensureEventsLoaded(
   weddingId: string,
   fetcher: () => Promise<EventRow[]>,
+  cached?: (rows: EventRow[]) => void,
 ): Promise<boolean> {
   if (isWeddingClosed(weddingId)) return Promise.resolve(false);
   if (hasCachedEvents(weddingId)) return Promise.resolve(true);
@@ -166,6 +168,7 @@ export function ensureEventsLoaded(
       .then(
         (rows) => {
           if (generationOf(weddingId) !== startedAt) return false;
+          cached?.(rows);
           setCachedEvents(weddingId, rows);
           stale.delete(weddingId);
           return true;
@@ -189,10 +192,27 @@ export function ensureEventsLoaded(
   return pending;
 }
 
-/** {@link ensureEventsLoaded} with the fetcher the rail and the Overview
- *  share. Other callers of that function still pass their own. */
-export const ensureEvents = (weddingId: string, authFetch: AuthFetch) =>
-  ensureEventsLoaded(weddingId, () => readWeddingJson<EventRow[]>(authFetch, weddingId, "/events"));
+/** The read of a wedding's events that is out now, if one is. */
+export const eventsRead = (weddingId: string): Promise<boolean> | undefined =>
+  inflight.get(weddingId);
+
+/** {@link ensureEventsLoaded} with the fetcher the pages share. The answer names
+ *  the change head its rows were read at (`Change-Revision`), which is recorded
+ *  as their basis; an API older than that header names none. */
+export function ensureEvents(weddingId: string, authFetch: AuthFetch): Promise<boolean> {
+  let head: string | null = null;
+  return ensureEventsLoaded(
+    weddingId,
+    async () => {
+      const res = await readWedding(authFetch, weddingId, "/events");
+      head = res.headers.get("Change-Revision");
+      return (await res.json()) as EventRow[];
+    },
+    (rows) => {
+      if (head) recordBasis(weddingId, head, { events: rows });
+    },
+  );
+}
 
 /**
  * Forget a wedding: release its rows, drop its in-flight slot, and bump its

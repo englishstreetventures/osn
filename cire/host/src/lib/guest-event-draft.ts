@@ -962,8 +962,14 @@ const fingerprint = (d: DraftState) => JSON.stringify(toDesiredState(d));
  * caller feeds it server rows via {@link GuestEventDraft.load}, or as it makes
  * it: a draft seeded from rows already held starts loaded, with nothing
  * written while its editor is set up. All state is local — no fetches here.
+ * With `undo: false` it keeps no copy of itself before each edit, for an editor
+ * that offers no undo.
  */
-export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft {
+export function createGuestEventDraft(
+  seed?: DraftSeed | null,
+  options: { undo?: boolean } = {},
+): GuestEventDraft {
+  const keepsUndo = options.undo ?? true;
   const first: DraftState = seed
     ? buildDraft(seed.events, seed.guests, seed.households)
     : { events: [], families: [] };
@@ -987,6 +993,7 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
   const canUndo = () => undoStack().length > 0;
 
   function checkpoint() {
+    if (!keepsUndo) return;
     setUndoStack((prev) => {
       const next = [...prev, snapshot(draft)];
       return next.length > UNDO_LIMIT ? next.slice(next.length - UNDO_LIMIT) : next;
@@ -1204,7 +1211,7 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
   }
 
   function discard() {
-    if (undoStack().length === 0 && !dirty()) return;
+    if (keepsUndo && undoStack().length === 0 && !dirty()) return;
     setDraft(reconcile(structuredClone(baselineDraft()), "key"));
     setUndoStack([]);
   }

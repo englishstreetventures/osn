@@ -84,13 +84,16 @@ type Answer = Response | Promise<Response> | undefined;
  * rows, a preview, an apply and an event's photo. A test overrides one answer
  * with `on.<call>`; one that answers nothing leaves the call to the server.
  * `state.preview` puts fields over what the server works out for a preview, and
- * `coHost` lands another person's change, which moves the head.
+ * `coHost` lands another person's change, which moves the head. The rows come
+ * with no head of their own, as an older API sends them, until
+ * `state.namesHead`.
  */
 export function createEventServer(rows: EventRow[] = [CEREMONY, RECEPTION]) {
   const state = {
     events: rows.map((row) => ({ ...row })),
     revision: 1,
     preview: {} as Record<string, unknown>,
+    namesHead: false,
   };
   const calls: Call[] = [];
   const on: {
@@ -105,6 +108,12 @@ export function createEventServer(rows: EventRow[] = [CEREMONY, RECEPTION]) {
   let made = 0;
 
   const head = () => `rev_${state.revision}`;
+
+  function listing(): Response {
+    const answer = json(state.events);
+    if (state.namesHead) answer.headers.set("Change-Revision", head());
+    return answer;
+  }
 
   function preview(body: PreviewBody): Response {
     if (body.baseRevision !== head()) {
@@ -166,7 +175,7 @@ export function createEventServer(rows: EventRow[] = [CEREMONY, RECEPTION]) {
     const body: unknown = typeof init.body === "string" ? JSON.parse(init.body) : init.body;
     calls.push({ method: init.method ?? "GET", path, body });
     if (path === "/changes/head") return (await on.head?.()) ?? json({ revision: head() });
-    if (path === "/events") return (await on.events?.()) ?? json(state.events);
+    if (path === "/events") return (await on.events?.()) ?? listing();
     if (path === "/changes/preview") {
       return (await on.preview?.(body as PreviewBody)) ?? preview(body as PreviewBody);
     }

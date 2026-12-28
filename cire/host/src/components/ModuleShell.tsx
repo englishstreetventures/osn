@@ -257,8 +257,6 @@ const MODULE_SUB_TABS: ModuleSubTabs = {
 const ICON_TABS_BELOW_REM = 36;
 const GUESTS_ICON_TABS_BELOW_REM = 50;
 
-const EVENTS_EDITORS: ReadonlySet<string> = new Set(["events:index", "guests:edit"]);
-
 interface PlaceRoute {
   module: Module;
   sub: string;
@@ -321,13 +319,17 @@ export default function ModuleShell(props: ModuleShellProps) {
   const settingsFailed = settingsFailedAccessor(props.weddingId);
   const repliesFailed = rsvpsFailedAccessor(props.weddingId);
   const eventsFailed = eventsFailedAccessor(props.weddingId);
+  let eventsJustRead = false;
   createEffect(
     () => `${module()}:${active()}`,
     (view) => {
       if (view !== "guests:rsvps" && untrack(replies) === null) {
         untrack(() => ensureReplies(props.weddingId, authFetch)).catch(onReadError);
       }
-      if (!(EVENTS_EDITORS.has(view) && untrack(() => props.canEdit)) && untrack(events) === null) {
+      const reads =
+        untrack(events) === null && !(view === "guests:edit" && untrack(() => props.canEdit));
+      eventsJustRead = reads && view === "events:index";
+      if (reads) {
         untrack(() => ensureEvents(props.weddingId, authFetch)).catch(onReadError);
       }
       if (view === "settings:wedding") return;
@@ -725,6 +727,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                       weddingSlug={props.weddingSlug}
                       canEdit={props.canEdit}
                       canManage={props.canManage}
+                      justRead={() => eventsJustRead}
                       replies={eventReplies}
                       runSheet={openModuleLink("run-sheet")}
                       seating={openModuleLink("seating")}

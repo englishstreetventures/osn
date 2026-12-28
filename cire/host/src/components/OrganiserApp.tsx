@@ -41,6 +41,7 @@ import {
   serializeRoute,
 } from "../lib/dashboard-route";
 import { stateFor } from "../lib/entry-state";
+import { onEventTimesChanged } from "../lib/event-times-changed";
 import { watchForbidden } from "../lib/forbidden-watch";
 import { invalidateHosts } from "../lib/hosts-store";
 import { invalidateInvite } from "../lib/invite-store";
@@ -52,7 +53,6 @@ import { watchPurchase } from "../lib/purchase-outcome";
 import { reportRealtimeFallback, weddingTopicUrl } from "../lib/realtime";
 import { takeRemovalCode } from "../lib/removal-code";
 import { markRunSheetStale } from "../lib/run-sheet-store";
-import { onScheduleChanged } from "../lib/schedule-changed";
 import { seatingOpensOnFloor } from "../lib/seating-device";
 import {
   clearStripeConnectParam,
@@ -394,7 +394,7 @@ function Dashboard(props: {
   });
 
   onSettled(() => {
-    return onScheduleChanged(() => void recheckWeddings(Date.now()));
+    return onEventTimesChanged(() => void recheckWeddings(Date.now()));
   });
 
   const watchedAuth = {

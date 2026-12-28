@@ -8,7 +8,7 @@ import type {
   RemovalCounts,
 } from "../components/ChangePreview";
 import { afterPaint } from "./after-paint";
-import { apiUrl, type AuthFetch, isAuthExpired, redirectToLogin, weddingPath } from "./api";
+import { apiUrl, type AuthFetch, redirectToLogin, weddingPath } from "./api";
 import { basisFor, recordBasis } from "./change-basis";
 import {
   HeadRefusedError,
@@ -18,10 +18,12 @@ import {
   loadHeadRevision,
   revisionOf,
 } from "./change-revision";
+import { eventTimesChanged } from "./event-times-changed";
 import {
-  ensureEventsLoaded,
+  ensureEvents,
   type EventRow,
   eventsAccessor,
+  eventsRead,
   hasCachedEvents,
   invalidateEvents,
   markEventsStale,
@@ -35,6 +37,7 @@ import type { ImageCrop } from "./image-crop";
 import { scheduleChanged } from "./schedule-changed";
 import { shortName } from "./short-name";
 import { haptic } from "./touch-feedback";
+import { needsSignIn } from "./wedding-read";
 
 /** What a save of events would change, as `changes/preview` answers it. */
 export interface SchedulePreview {
@@ -86,7 +89,21 @@ class Refused extends Error {
 
 class SignedOut extends Error {}
 
-const signedOut = (err: unknown): boolean => err instanceof SignedOut || isAuthExpired(err);
+const signedOut = (err: unknown): boolean => err instanceof SignedOut || needsSignIn(err);
+
+function movesTimes(stored: readonly EventRow[] | null, sent: DesiredStateWire["events"]) {
+  if (stored === null || stored.length !== sent.length) return true;
+  const rows = new Map(stored.map((row) => [row.id, row]));
+  return sent.some((event) => {
+    const row = event.id === undefined ? undefined : rows.get(event.id);
+    return (
+      row === undefined ||
+      row.startAt !== event.startAt ||
+      row.endAt !== event.endAt ||
+      row.timezone !== event.timezone
+    );
+  });
+}
 
 type Asked = Pick<ScheduleQuestion, "kind" | "name">;
 
@@ -117,6 +134,12 @@ const DONE = { save: "saved", delete: "deleted" } as const satisfies Record<Aske
  * `ask` puts a question to the host and answers with their choice, or `null`
  * for no. `edited` says whether the page holds anything unsaved: the draft
  * alone cannot, since a new event nobody has typed in counts as a change there.
+ * `justRead` says the rows it opens on were read for this visit, so nothing
+ * checks them against the head again.
+ *
+ * An answer that names the head its rows were read at needs no read of the head
+ * before it, so a page opening beside the portal shell's own read of the events
+ * waits for that one and asks nothing itself.
  *
  * `letGo` drops a form's draft and what was said about it, and reads the events
  * again where a refusal said they had changed: a save made before they are in
@@ -133,6 +156,7 @@ export function createScheduleEditor(options: {
   authFetch: AuthFetch;
   ask: (question: ScheduleQuestion) => Promise<ChangeChoice | null>;
   edited: () => boolean;
+  justRead?: () => boolean;
 }) {
   const { weddingId, authFetch } = options;
   const store = createGuestEventDraft(
@@ -140,6 +164,7 @@ export function createScheduleEditor(options: {
       const rows = cachedRows();
       return rows && { ...rows, guests: [], households: [] };
     }),
+    { undo: false },
   );
   const [loadError, setLoadError] = createSignal<string | null>(null);
   const [problem, setProblem] = createSignal<ScheduleProblem | null>(null);
@@ -178,14 +203,11 @@ export function createScheduleEditor(options: {
         throw err;
       }));
     markEventsStale(weddingId);
-    const fresh = await ensureEventsLoaded(weddingId, async () => {
-      const res = await authFetch(apiUrl(weddingPath(weddingId, "/events")));
-      if (res.status === 401) throw new SignedOut();
-      if (!res.ok) throw new Error(`events ${res.status}`);
-      return (await res.json()) as EventRow[];
-    });
+    const fresh = await ensureEvents(weddingId, authFetch);
     const events = eventsAccessor(weddingId)();
     if (!fresh || events === null) throw new Error("events changed while they were read");
+    const atItsHead = cachedRows();
+    if (atItsHead) return atItsHead;
     recordBasis(weddingId, revision, { events });
     return { revision, events };
   }
@@ -195,9 +217,18 @@ export function createScheduleEditor(options: {
     store.load(events, [], [], revision);
   }
 
+  async function sharedRows() {
+    await Promise.resolve();
+    await eventsRead(weddingId);
+    return cachedRows();
+  }
+
   async function read() {
     try {
-      await loadInto();
+      const shared = await sharedRows();
+      if (gone) return;
+      if (shared) store.load(shared.events, [], [], shared.revision);
+      else await loadInto();
     } catch (err) {
       if (signedOut(err)) return redirectToLogin();
       setLoadError("Couldn't load your events. Refresh to try again.");
@@ -253,8 +284,8 @@ export function createScheduleEditor(options: {
 
   const seeded = untrack(store.loaded);
   onSettled(() => {
-    if (seeded) afterPaint(() => void checkHead());
-    else void read();
+    if (!seeded) void read();
+    else if (!options.justRead?.()) afterPaint(() => void checkHead());
   });
 
   async function exclusively<T>(work: () => Promise<T | null>): Promise<T | null> {
@@ -361,8 +392,10 @@ export function createScheduleEditor(options: {
     if (!res.ok) throw await refusalOf(res, question);
     const applied = (await res.json().catch(() => null)) as { createdEventIds?: string[] } | null;
     haptic("commit");
+    const moved = movesTimes(eventsAccessor(weddingId)(), desiredState.events);
     invalidateEvents(weddingId);
     scheduleChanged(weddingId);
+    if (moved) eventTimesChanged(weddingId);
     invalidateGuests(weddingId);
     guestListChanged(weddingId);
     const createdId = applied?.createdEventIds?.[0] ?? null;
@@ -375,6 +408,13 @@ export function createScheduleEditor(options: {
       if (signedOut(err)) redirectToLogin();
       return { createdId, unread: true };
     }
+  }
+
+  function patchRow(eventId: string, patch: Pick<EventRow, "imageCrop"> & Partial<EventRow>) {
+    const was = cachedRows();
+    patchCachedEvent(weddingId, eventId, patch);
+    const events = eventsAccessor(weddingId)();
+    if (was && events) recordBasis(weddingId, was.revision, { events });
   }
 
   const photoUrl = (eventId: string, op = "") =>
@@ -392,7 +432,7 @@ export function createScheduleEditor(options: {
       throw new Refused("", error ? ` (${error.replace(/\.$/, "")})` : "");
     }
     const { imageUrl } = (await res.json()) as { imageUrl: string | null };
-    patchCachedEvent(weddingId, eventId, { imageUrl, imageCrop: null });
+    patchRow(eventId, { imageUrl, imageCrop: null });
   }
 
   const draftOf = (id: string | null) => store.draft.events.find((event) => event.id === id);
@@ -528,7 +568,7 @@ export function createScheduleEditor(options: {
       const { error } = (await res.json().catch(() => ({}))) as { error?: string };
       throw new Error(error ?? "Couldn't save the crop. Try again.");
     }
-    patchCachedEvent(weddingId, eventId, { imageCrop: crop });
+    patchRow(eventId, { imageCrop: crop });
   }
 
   return {

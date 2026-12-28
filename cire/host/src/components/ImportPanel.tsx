@@ -282,7 +282,7 @@ export default function ImportPanel(props: {
       setFile(null);
       if (fileInput) fileInput.value = "";
       invalidateEvents(props.weddingId);
-      scheduleChanged(props.weddingId, { reloading: true });
+      scheduleChanged(props.weddingId);
       invalidateGuests(props.weddingId);
       invalidateHouseholds(props.weddingId);
       guestListChanged(props.weddingId);
