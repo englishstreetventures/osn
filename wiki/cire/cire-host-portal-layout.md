@@ -119,7 +119,7 @@ The browser tier pins both rules: `cire/host/tests/styles/scroll-gutter.browser.
   to half of its own panel, since up to 56rem of panel the page ends where the
   shell does. It has to inherit, so it is set only on the pages that read it:
   `splitsAtFold` in `shell-layout.tsx` names them (the Overview, Events, the
-  Checklist, the Budget and Vendors), and `ModuleShell` and `PortalOutline` put `data-splits-at-fold` on the row. **A page
+  Checklist, the Budget, Vendors and the RSVPs tab of Guests), and `ModuleShell` and `PortalOutline` put `data-splits-at-fold` on the row. **A page
   that takes `bench` or finds the middle of the window goes on that list**; off
   it the value is 0px, and its columns part to the right of the fold, so the left
   one crosses it. On a
@@ -231,19 +231,20 @@ That guard is the one CSS-layer risk here that _is_ mechanically checkable.
 
 ## A list with a side column
 
-`Bench.tsx` lays out a planning page as a list with one column beside it. The Budget, the Checklist, My vendors and the Events page use it. The column holds what is open, and what the page rests on while nothing is: Payments due on the Budget, the months to the wedding on the Checklist, Coming up on My vendors, Still to fill in on the Events page.
+`Bench.tsx` lays out a page as a list with one column beside it. The Budget, the Checklist, My vendors, the Events page and the RSVPs tab of Guests use it. The column holds what is open, and what the page rests on while nothing is: Payments due on the Budget, the months to the wedding on the Checklist, Coming up on My vendors, Still to fill in on the Events page, the replies in figures and "For the caterer" on RSVPs.
 
 | Panel width | Layout |
 |---|---|
 | Under 48rem | One column. What is open stands under its row; what rests stands above the list, but for Coming up, which is not drawn |
 | 48rem to 56rem | Two. The side column starts just past the middle of the window, so on a phone unfolded like a book the fold falls in the gap |
 | 56rem and up | The list takes up to 52rem and the column the rest, at least 20rem |
+| 58rem and up | A viewer's guests on RSVPs stand in a table beside the column; an editor's do from 64.5rem. Narrower they are stacked rows |
 | 80rem and up | The Checklist's later months and done tasks stand in a second column of the list |
 | 92rem and up | The Budget's list splits into two halves inside one box; on My vendors the booked services stand beside those still to book; the Events page puts its cards two across and drops the day headings |
 
 - **The script decides, not the stylesheet.** `createPane` in `ViewBar.tsx` reads the panel's width in the reader's own rem and sets `data-pane`; the `bench` utility follows the attribute. A container query beside it would be a second reader of the same line, and the two part company for a reader with larger text.
 - **The middle of the window** is half the panel and half of `--rail-beside` ([[#The page beside the sidebar: `beside-rail`]]). The Overview finds it the same way.
-- **What is open is drawn once, and moves.** Details render through a `Portal` into an element that `Bench` puts under the row or in the column. Unfolding a phone or turning a tablet with a form half filled therefore loses nothing typed, ticked or chosen, and there is no second copy to keep in step. Moving an element blurs the field in hand, so `createPick` holds its `change` back, puts focus and the cursor back after, and sends the `change` when the field is really left.
+- **What is open is drawn once, and moves.** Details render through a `Portal` into an element that `Bench` puts under the row or in the column. Unfolding a phone or turning a tablet with a form half filled therefore loses nothing typed, ticked or chosen, and there is no second copy to keep in step. Moving an element blurs the field in hand, so `createSplit` holds its `change` back, puts focus and the cursor back after, and sends the `change` when the field is really left. `createPick` adds the open row to it; RSVPs, whose open row is its reply editor's, calls `createSplit` alone and says in `landed` where the page goes once the form has crossed.
 - **A bar at a form's foot sticks only where there is room.** An event form's foot is back in the page's flow in a frame under 20rem, and on any window under 448px high through the `shallow:` variant (`global.css`), which has no bounds on width or orientation as `short:` has.
 - **The column sticks** under the bars and scrolls inside the screen (`bench-pane`). It clips at its edge, so it holds a card (`SidePanel`): a bare control there would lose part of its focus ring. Safari leaves a scroll box with no control in it out of the Tab order, so the column is a tab stop itself while it scrolls and holds none.
 
@@ -569,11 +570,21 @@ sits on a descendant.
   - The table scrolls **with the page** (`Table scroll="page"`) and its head row
     sticks under the view bar; the rule underneath is in [[frontend-patterns]]
     §`position: sticky` resolves its offsets against the scrollport.
-  - Below a 45rem panel (37rem for a viewer, whose table is narrower) each row
-    becomes three columns — the reply's mark over its word, the name and its
-    lines, the button — the sort a select and the reply filter a row of its
-    own: a page-scrolling table is clipped, never scrolled, so it is never drawn
-    narrower than its columns.
+  - From 48rem of panel the page has the side column
+    ([[#A list with a side column]]), and the guests take what is left: a table
+    where that is 42rem or more (35.5rem for a viewer, whose table has no
+    button), and otherwise rows of three columns, the reply's mark over its word,
+    the name and its lines, the button. A page-scrolling table is clipped, never
+    scrolled, so it is never drawn narrower than its columns. With no column a
+    viewer has the table from 35.5rem and an editor always has the rows, since a
+    form opens in the list there. So as a window widens a viewer goes from the
+    table to rows at 48rem and back at 58rem.
+  - The bar's second row holds the search, the reply filter and the key from
+    45rem of panel (37rem for a viewer), with the sort select after the search
+    while the guests are rows. Narrower, the filter takes a row of its own.
+  - The list takes the reader's place and the focus with it when it goes from
+    table to rows or back (`list.where()`, and `start` for the list that
+    follows).
   - Only the replies near the screen are drawn (`WindowedReplies` on
     `lib/window-list.ts`), in flow between two spacer rows in the table and two
     spacer items in the stacked list. The head row is a fixed
@@ -583,7 +594,11 @@ sits on a descendant.
 
 - **Households** (`GuestTable`) — one group and one table per household under
   one head strip, each household's bar held while it is on screen; below a
-  47rem panel the rows stack and the household's actions go behind a "⋯". One
+  47rem panel the rows stack and the household's actions go behind a "⋯", and
+  from 94rem (82rem while no guest may bring a plus-one) the list stands two
+  across, in the order across and then down. A row of the list then holds two
+  households (`pairs`), and `bench-halves` lays out both the row and the head
+  strips over it. One
   menu serves the list, opened from whichever "⋯" was pressed, and the bar's
   icons and state marks share the shell's one tooltip panel (`TipLayer` in
   `ActionTip.tsx`), so 300 households mount no popup of their own. Only the
@@ -1068,6 +1083,9 @@ What that leaves testable, and where it lives:
 | The same in a real browser: a ticked box keeping the focus in every frame, a date typed part by part, and no sideways scroll from 288 to 1600px of panel | `ChecklistView.dates.browser.test.tsx` |
 | The Budget's side column: what is open in either place, focus and unsaved fields kept across the change of layout, and what a refused write leaves | `BudgetView.side.dom.test.tsx` |
 | The same in a real browser: the tracks at each width with no sideways scroll, a field's text, cursor and focus kept as it moves, no half-typed amount sent, and the bar's parts at their share | `BudgetView.bench.browser.test.tsx` |
+| RSVPs beside its column in a real browser: which layout each width draws, no head, badge or button cut, a reply opening beside a list that holds still, what is typed kept across the change of layout with the page on the same guest, the keyboard's way in and back, print in one column, and text at 200% | `RsvpView.bench.browser.test.tsx` |
+| What the caterer is told: only those attending counted, each need once a guest, every note shown | `RsvpGlance.dom.test.tsx` |
+| Households two across: the order on screen and in the document, rows of unlike height, the range line, the head strips over their columns, and the reader's place across the change of width | `GuestTable.halves.browser.test.tsx` |
 | Master-detail behaviour: draft-per-enquiry, no cross-thread messages, placeholder, `aria-current` cardinality, post-reply refresh | `EnquiriesView.dom.test.tsx`, `EnquiryInbox.dom.test.tsx` |
 | Which preview layer mounts, and that its crossover matches `@4xl/builder` | `InviteBuilder.dom.test.tsx` — a stub `ResizeObserver` reporting a fixed content-box width; a reasonable cheap choice in the unit tier, since happy-dom runs no layout, not a workaround for a missing harness |
 | The RSVP view's event tabs (in the view bar beside the shell's sub-tabs, ids apart, keys, a strip of twelve), sort heads, the head row stuck under the bar, and the stacked rows on a phone | `RsvpView.events.browser.test.tsx`, real Chromium, with the real `ModuleShell` around it; screenshots in light and dark land in its gitignored `__screenshots__/` |

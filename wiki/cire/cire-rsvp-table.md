@@ -8,7 +8,7 @@ related:
   - "[[cire-plus-ones]]"
   - "[[component-library]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-28
 ---
 # The RSVP table
 
@@ -20,8 +20,8 @@ page covers what the host sees and what each control does; how the page sizes
 and scrolls is in [[cire-host-portal-layout]], and the "New" badges and the
 change log behind them in [[cire-rsvp-changes]].
 
-The table shows no meal and no answer to the couple's own questions yet; the
-API serves both. The form under a row shows the one guest's, and records them
+The list shows no meal and no answer to the couple's own questions; the
+API serves both. The form a reply opens in shows the one guest's, and records them
 ([[cire-rsvp-questions#The form a host records in]]).
 
 An owner downloads the RSVP sheet here, and only here: the Households tab
@@ -78,8 +78,9 @@ the strip is filter, legend and counter at once; each choice's name says its
 count ("No reply, 4 guests"). The chosen one wears the glass; a reply stays
 chosen until All or another reply is, so a second press changes nothing. One
 tab stop, the arrows moving and choosing. The strip never wraps; it scrolls
-sideways. On a panel too narrow for the table the sort is a select beside the
-search, and the filter takes a row of its own, each reply shown as its mark
+sideways. Where the guests are stacked rows the sort is a select beside the
+search, since there is no column head to press. Below a 45rem panel (37rem for a
+viewer) the filter takes a row of its own, each reply shown as its mark
 and count, its word its name and tip, and All keeping its word.
 
 A search, a reply, a sort or another event made deep in the list brings the
@@ -93,20 +94,22 @@ move made through the list's `reveal`).
 near the screen), in the table and in the stacked replies alike: the rows sit in
 flow between a spacer as tall as the rows above not drawn and one as tall as
 those below, since a table row cannot be placed out of its columns. Rows are
-keyed by event and guest, so one event's sizes are never another's. The table's
-editor is a row of its own under its guest; the stacked editor opens inside its
-guest's block. An open editor and its guest stay drawn wherever the page goes,
-with what was typed; the guest holding focus and one either side stay drawn too.
-A hidden line before the list names the guests drawn and the total, the editor
-not counted ("Showing guests 31–55 of 600; scroll or Tab for more"); the table
-carries `aria-rowcount` and each row `aria-rowindex` (the head row and an open
-editor's row counted), and each stacked reply `aria-posinset` and
+keyed by event and guest, so one event's sizes are never another's. The guest
+whose reply is open stays drawn wherever the page goes, with what was typed; the
+guest holding focus and one either side stay drawn too.
+A hidden line before the list names the guests drawn and the total
+("Showing guests 31–55 of 600; scroll or Tab for more"); the table
+carries `aria-rowcount` and each row `aria-rowindex` (the head row counted), and
+each stacked reply `aria-posinset` and
 `aria-setsize`. Print draws every reply. The browser's find in page finds only
 the replies drawn; the search finds the rest (the owner's choice on
 englishstreetventures/osn#2602).
 
 Opening, moving or closing an editor, a save, and a read of the replies that
-adds or drops a guest each leave the guest at the stack's foot where it was; only the
+adds or drops a guest each leave the guest at the stack's foot where it was. A save
+can change the height of a row above the reader; the list measures its rows again
+(`remeasure`) before the page is held, so the two never correct for the same
+change. Only the
 search, the filter, the sort and the event strip move the page. A read that
 hands back the same reply keeps its row, the same element: the view draws its
 own copy of each row, and redraws only those whose fields changed. Cancel and
@@ -116,32 +119,49 @@ guest the reply filter hides once saved hands it to the guest now in its place,
 or to the search box when none is left. Scrolling, touching or typing before
 then cancels it.
 
-The panel, top to bottom:
+The panel is the list with a column beside it from 48rem of panel, and the list
+alone below that ([[cire-host-portal-layout#A list with a side column]]). The
+column holds, while no reply is open (`RsvpGlance.tsx`):
 
-1. **The tally** — Attending, Declined, Maybe, No reply, Invited — the API's
-   own numbers for the event. They are not the filter's counts: `invited` comes
-   from the event's guest list, and a guest taken off the event after replying
-   keeps a reply row.
-2. **The status line** ("Showing 3 of 120 guests for Reception.") while a
+- **Replies**: Attending, Maybe, Declined, No reply and how many are invited, the
+  API's own numbers for the event. They are not the filter's counts: `invited`
+  comes from the event's guest list, and a guest taken off the event after
+  replying keeps a reply row.
+- **For the caterer**: how many of those attending have each dietary need, most
+  first, and every note in the guest's own words under their name. A guest who
+  declined or may come is not counted. A need no longer offered is left out, as it
+  is from the list's Dietary column.
+
+With no column the numbers are one line above the list, left out on a phone, and
+the caterer's part is folded to its name under them.
+
+**A reply opens in the column**, headed by the guest's name and the event, and
+the list does not move. With no column it opens inside its guest's block. The form
+is drawn once and moves between the two, so a phone unfolded or a window resized
+half way through a reply keeps what is typed, the cursor and the focus, and the
+page comes to rest on the same guest with the field on screen.
+
+The list, top to bottom:
+
+1. **The status line** ("Showing 3 of 120 guests for Reception.") while a
    search or chip is on; kept out of the stuck bar so the bar is one height
    whatever is typed.
-3. **The table**, with a row per guest invited and a form under a row while a
-   reply is recorded. It scrolls with the page, its head row stuck under the
-   view bar. A guest's name holds one line and ends in an ellipsis; a muted
-   meta line under it says whose plus-one they are ("+1 · Kai"), what changed
-   ("New"), who answered, and how the reply was given, each provenance an icon
-   with its name and explanation in a tooltip, and each a tab stop that shows
-   its tooltip on keyboard focus ([[component-library]] §`Tooltip`). One button
-   at the end of the view bar's controls, "What the reply icons mean", opens a
-   key naming every mark with what it says — the path a host on a phone has to
-   the same words, and a keyboard user's one stop for all of them. The Status column is a status
+2. **The guests**, one row each. In the table the page scrolls, and the head
+   row is stuck under the view bar. A guest's name holds one line and ends in
+   an ellipsis; a muted meta line under it says whose plus-one they are ("+1 ·
+   Kai"), what changed ("New"), who answered, and how the reply was given,
+   each provenance an icon with its name and explanation in a tooltip, and
+   each a tab stop that shows its tooltip on keyboard focus
+   ([[component-library]] §`Tooltip`). One button at the end of the view bar's
+   controls, "What the reply icons mean", opens a key naming every mark with
+   what it says — the path a host on a phone has to the same words, and a
+   keyboard user's one stop for all of them. The Status column is a status
    mark: a filled circle with a glyph and the reply in tiny caps
-   (`cire/host/DESIGN.md` §Status marks). On a narrow panel each guest is a
-   row of three instead — the mark over its word in a fixed column, the name,
-   household, meta line and dietary answer, the button — with the form as a
-   block under it. An open form stays with its own event across a switch,
-   typed text and all, and shows again on return; a filter that hides its row
-   still closes it.
+   (`cire/host/DESIGN.md` §Status marks). Where the table does not fit, each
+   guest is a row of three instead: the mark over its word in a fixed column,
+   the name, household, meta line and dietary answer, the button. An open form
+   stays with its own event across a switch, typed text and all, and shows
+   again on return; a filter that hides its row still closes it.
 
 A declined guest's Dietary cell is empty, and the search does not match their
 dietary needs (`rsvp-filter.ts`). The API sends none for a no, whatever is
@@ -166,7 +186,7 @@ not sorted sorts ascending, a click on the sorted head reverses it, and the
 Status, replies first (`DEFAULT_RSVP_SORT`), so the Status head shows its
 arrow from the start and its first click puts the guests still to answer
 first.
-On a phone the sort select offers the same six orders: Replied first, Not
+Where the guests are stacked rows the sort select offers the same six orders: Replied first, Not
 replied first, Guest A–Z and Z–A, Household A–Z and Z–A. The sort is the
 view's, not the address's.
 
@@ -198,7 +218,9 @@ again, and that read keeps the rows where they were too.
 rules; `RsvpView.dom.test.tsx` and `RsvpView.changes.dom.test.tsx` the panel, the
 counts and the New marks in happy-dom; `RsvpView.events.browser.test.tsx` the
 tab list, keys, sorting and stuck head row in real Chromium inside the real
-`ModuleShell` ([[browser-tests]]); `GuestsStack.browser.test.tsx` the stuck
+`ModuleShell` ([[browser-tests]]); `RsvpView.bench.browser.test.tsx` the column
+beside the guests at each width and what crosses with a resize, and
+`RsvpGlance.dom.test.tsx` what the caterer is told; `GuestsStack.browser.test.tsx` the stuck
 stack, the search moves and the narrow line, and
 `GuestsStack.replies-order.browser.test.tsx` a first reply recorded deep in
 the list under each reply order and Household, at 1280 and 390, with the page

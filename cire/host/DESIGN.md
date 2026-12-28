@@ -442,8 +442,8 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   and empty states (`EmptyState` and a hand-written empty panel);
 - a badge with text that is not a pill — a dress code, a key hint (`kbd`);
 - a bordered box nested in a card, a modal or a frame — the change preview
-  inside the centred `Modal`, the RSVP reply editor in its table cell or phone
-  row, the colour area in its popover, a step card inside the import guide, a
+  inside the centred `Modal`, the reply form in its guest's block on RSVPs or
+  under their line on Answers, the colour area in its popover, a step card inside the import guide, a
   `Disclosure` set inside another box (`nested`);
 - a compact row (`px-3 py-2`) of text and glyphs — a registry item, a seat, an FAQ entry, a couple's question
   (`py-3`, §The couple's questions) — and the run sheet's
@@ -1714,8 +1714,9 @@ whether it is narrower than 20rem (The narrow frame, below).
   fixed length**.
 
 **A list with a side column** (`Bench.tsx`, the `bench` utilities). Where the
-panel is 48rem or wider, a planning page puts one column beside its list, for
-what is open and, while nothing is, for what the page rests on. Narrower, what
+panel is 48rem or wider, a planning page and Guests → RSVPs put one column
+beside their list, for what is open and, while nothing is, for what the page
+rests on. Narrower, what
 is open stands under its row and what rests stands above the list. Two rules:
 
 - **One place at a time.** An item is never open in the list and in the column,
@@ -1724,6 +1725,15 @@ is open stands under its row and what rests stands above the list. Two rules:
   open item's name in Cormorant, with Close at its right, and a key press that
   opens an item takes focus there. A pointer's press leaves focus on the row,
   which wears the `bg-brand-wash` of a chosen thing.
+
+**RSVPs rests on the replies in figures and "For the caterer"**
+(`RsvpGlance.tsx`): a bar of the four replies at their share with a line for
+each, then how many of those coming have each dietary need, and under a hairline
+every note in the guest's own words. No need and no note is left out for room, and
+only those attending are counted. Without the column the figures are a line of
+counts above the guests, left out on a phone, where the reply filter shows the same
+counts. The caterer's part is folded to its name in a `Disclosure`, one line until
+it is opened (the owner's choice, englishstreetventures/osn#3125).
 
 The widths, and how a half-filled form crosses from one place to the other, are
 in [cire-host-portal-layout](../../wiki/cire/cire-host-portal-layout.md) §A list
@@ -4272,12 +4282,15 @@ questions in the order guests are asked them.
   to Gold", as on Questions.
 
 Nothing new moves here: a `Disclosure` opens as it does elsewhere (§4), and the
-form opens at once in its place, as the reply form does in the table.
+form opens at once in its place, as the reply form does on RSVPs.
 
 ### The form a reply is recorded in
 
-`RecordReplyForm.tsx`, under the guest's row in the RSVP table, inside their
-block on a phone, or under their line on the Answers page. Its parts come in the order a host asks them on the phone:
+`RecordReplyForm.tsx`, in the side column on RSVPs, inside the guest's block
+where there is no column, or under their line on the Answers page. In the column
+the card is its frame and the heading says whose reply it is, so it draws neither
+of its own. On RSVPs its dietary needs are pills in both places; on Answers, from a
+wide panel, a popover. Its parts come in the order a host asks them on the phone:
 status, dietary requirements, the guest's questions, the household's under a
 muted eyebrow, and then the one box for consent beside the button that saves.
 
@@ -5151,8 +5164,10 @@ with one view has no bar.
 
 **What each Guests tab lends it.** RSVPs: a divider, the event strip and an
 owner's download in the first row; the slim search, the reply filter and the
-reply key in the second; on a phone the search, the sort select, the key and
-the download in the second and the reply filter in a third.
+reply key in the second, the sort select after the search where the guests are
+stacked, since no column head is there to press; below a 45rem panel (37rem for a
+viewer) the search, the sort, the key and the download in the second and the reply
+filter in a third.
 Households: the count and the search in the first row; below a 61rem panel the
 count stands over the list, whole, and the search has the bar to itself. Edit:
 the count of guests with no event, when there are any and the panel is at least
@@ -5179,11 +5194,22 @@ at 320px, and it scrolls. `AnswersView.browser.test.tsx` checks each width.
 Measured with the third phone row, the phone RSVP stack is 185px of its 200.
 
 **One variant, chosen by the panel.** A view names the narrowest panel its wide
-layout fits — the RSVP table's columns and 7rem of Dietary, 45rem for an editor
-and 37rem for a viewer; the households' tables, 47rem (41rem without the
-Plus-one column) — and draws its narrow layout below it, coming back only a rem
-above it (`createCompact` in `ViewBar.tsx`). One variant is drawn, never both
-hidden by CSS. Narrow, guest rows stack as blocks and nothing scrolls sideways.
+layout fits and draws its narrow layout below it, coming back only a rem above it
+(`createCompact` in `ViewBar.tsx`). The households' tables need 47rem (41rem
+without the Plus-one column). The RSVP table needs 42rem beside the column for an
+editor and 35.5rem for a viewer, its columns and 7rem of Dietary, so a panel of
+64.5rem and of 58rem. An editor's guests are never a table without the column, since
+a form cannot open inside one; a viewer's are, from 35.5rem of panel. One variant is
+drawn, never both hidden by CSS. Narrow, guest rows stack as blocks and nothing
+scrolls sideways.
+
+**Households two across.** From twice a household table's narrowest, 94rem of
+panel (82rem without the Plus-one column), the list stands two across under two
+head strips, a hairline between them. It reads across and then down (the owner's
+choice, englishstreetventures/osn#3125): the first household left, the second
+right, the third under the first, so one pass down the page reads it all and Tab
+follows. The shorter of a pair leaves its room empty. A search, an open menu, the
+focus and the reader's place carry across the line.
 
 **Households.** Each household is a `group` named by its household, with a
 table of its own under one head strip that sticks at layer 2. The strip is a
@@ -5255,8 +5281,8 @@ wedding with no events shows none of this. Nothing here moves: ticking is too
 frequent, and a focus jump is never animated.
 
 **Moving within the stack.** A search, a reply filter, a sort or an event change
-made deep in a list brings the list's top back to the stack's foot (on RSVPs,
-its first row to the foot of the head row), focus left in the field; made with the list already in view, it moves nothing
+made deep in a list brings the list's top back to the stack's foot (in the RSVP
+table, its first row to the foot of the head row), focus left in the field; made with the list already in view, it moves nothing
 (`lib/scroll-to-results.ts`). A sub-tab or module change made with the bar
 stuck puts the new panel's top at the foot, once, and holds the panel at least
 a screen tall until its view's data lands, so the page cannot clamp meanwhile.
@@ -5391,10 +5417,11 @@ stack while its row is on screen. What it keeps:
   "Reload and keep my edits" putting a household back far above leaves the card
   at the stack's foot where it was; a card deleted from under the stack is
   closed over by the next. A card drawn again keeps where its table was
-  scrolled sideways. On RSVPs, a reply editor opens under its guest and grows
-  at its foot, the page still; one closing, or moving to another guest, or a
-  read that drops a guest above the reader, leaves the guest at the stack's
-  foot where it was.
+  scrolled sideways. On RSVPs, a reply opens beside the list, which does not
+  move; with no column it opens in its guest's block and grows at its foot, the
+  page still. One closing, or moving to another guest, or a save or a read that
+  changes the rows above the reader, leaves the guest at the stack's foot where it
+  was.
 - **Focus goes back where it came from.** Cancel and Save give focus back to
   the guest's reply button: at once when the guest is on screen, otherwise in
   one move of the page that puts the guest at the stack's foot. A guest the
@@ -5404,14 +5431,15 @@ stack while its row is on screen. What it keeps:
   with `top` or in flow between spacers, never a transform: Tab follows the
   screen, and a row is never a stacking context for the bar that sticks inside
   it.
-- **Print draws every row**, in the page's flow.
+- **Print draws every row**, in the page's flow. A side column prints above the
+  list, whole and not scrolled, since paper has the width of one column.
 - **A screen reader is told there is more.** A line before the list, read in
   place and not announced as the page scrolls, names the rows drawn and the
   total: "Showing households 1–12 of 300; scroll or Tab for more", the same
-  words on Edit and RSVPs ("Showing guests …", an open editor not counted). A
-  search says how many match, once. The RSVP table also numbers its rows
-  (`aria-rowcount` on the table, `aria-rowindex` on each row, the head row and
-  an open editor's row counted), and each stacked reply says where it is in the
+  words on Edit and RSVPs ("Showing guests …"). A list two across counts what it
+  holds, not its rows of two. A search says how many match, once. The RSVP table
+  also numbers its rows (`aria-rowcount` on the table, `aria-rowindex` on each
+  row, the head row counted), and each stacked reply says where it is in the
   set (`aria-posinset`, `aria-setsize`).
 
 The cost, the owner's choice on englishstreetventures/osn#2602 ("Virtualise the
