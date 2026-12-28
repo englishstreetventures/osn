@@ -22,6 +22,7 @@ import {
   NOW,
   redHolder,
   removeTemplate,
+  roots,
   REPO,
   standIns,
   turnOf,
@@ -1305,7 +1306,7 @@ describe.concurrent("who may speak for an entry", () => {
       }
       d.pull(1, { "b.txt": "one\n" });
       d.main({ "b.txt": "main\n" });
-      d.session(1, { cwd: tree });
+      d.session(1, { cwd: tree, live: false });
       await d.join(1);
       await d.tick();
       expect(d.wakes()).toHaveLength(wakes);
@@ -1333,7 +1334,7 @@ describe.concurrent("where a session may not be woken", () => {
       }
       d.pull(1, { "b.txt": "one\n" });
       d.main({ "b.txt": "main\n" });
-      d.session(1, { cwd: tree });
+      d.session(1, { cwd: tree, live: false });
       await d.join(1);
       await d.tick();
       expect(d.calls()).toEqual([]);

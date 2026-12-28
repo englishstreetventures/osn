@@ -701,6 +701,7 @@ describe.concurrent("the board", () => {
     await d.tick();
     expect(d.board().needs).toEqual(["look at this"]);
     expect(d.board().bare).toBe(d.bare);
+    expect(d.board().places).toEqual([d.bare, join(d.bare, "../osn")]);
   });
 });
 
@@ -791,20 +792,25 @@ describe.concurrent("handoff files that are finished", () => {
     expect(needs(d)).toContain("HANDOFF-done.md");
   });
 
-  test("D13 one a session used this week is not, also when that session has ended", async () => {
-    const d = await files({ "HANDOFF-used.md": "#1", "HANDOFF-listed.md": "#1" });
-    const folder = join(d.home, ".claude/projects", `${d.bare.replaceAll(/[^A-Za-z0-9]/g, "-")}-x`);
-    mkdirSync(folder, { recursive: true });
-    const path = join(folder, "gone.jsonl");
-    writeFileSync(
-      path,
-      `{"type":"assistant","message":{"content":[{"type":"tool_use","input":{"file_path":"/x/HANDOFF-used.md"}}]}}\n{"type":"user","message":{"content":"?? HANDOFF-listed.md"}}\n`,
-    );
-    utimesSync(path, new Date(NOW), new Date(NOW));
-    await scan(d);
-    expect(needs(d)).toContain("HANDOFF-listed.md");
-    expect(needs(d)).not.toContain("HANDOFF-used.md");
-  });
+  for (const place of ["osn.git", "osn"])
+    test(`D13 one a session under ${place} used this week is not, also when that session has ended`, async () => {
+      const d = await files({ "HANDOFF-used.md": "#1", "HANDOFF-listed.md": "#1" });
+      const folder = join(
+        d.home,
+        ".claude/projects",
+        `${join(d.bare, "..", place).replaceAll(/[^A-Za-z0-9]/g, "-")}-x`,
+      );
+      mkdirSync(folder, { recursive: true });
+      const path = join(folder, "gone.jsonl");
+      writeFileSync(
+        path,
+        `{"type":"assistant","message":{"content":[{"type":"tool_use","input":{"file_path":"/x/HANDOFF-used.md"}}]}}\n{"type":"user","message":{"content":"?? HANDOFF-listed.md"}}\n`,
+      );
+      utimesSync(path, new Date(NOW), new Date(NOW));
+      await scan(d);
+      expect(needs(d)).toContain("HANDOFF-listed.md");
+      expect(needs(d)).not.toContain("HANDOFF-used.md");
+    });
 });
 
 describe.concurrent("the test queue beside the line", () => {

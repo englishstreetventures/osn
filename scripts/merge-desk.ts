@@ -496,6 +496,7 @@ const installed = join(desk, "merge-desk.ts");
 const statePath = join(desk, "state.json");
 const lockPath = join(desk, "lock");
 const boardPath = join(desk, "board.json");
+const treeFolders = [bare, bare.replace(/\.git$/, "")];
 const plistPath = join(home, "Library/LaunchAgents", `${LABEL}.plist`);
 const SAFE = [
   "--no-optional-locks",
@@ -560,7 +561,15 @@ const folderName = (path: string) =>
 
 function writeBoard(pass: Pass): void {
   const { lastOk, items, shown } = pass.state;
-  const board = { at: now, lastOk, bare, needs: Object.values(items), mail: pass.mail, ...shown };
+  const board = {
+    at: now,
+    lastOk,
+    bare,
+    places: treeFolders,
+    needs: Object.values(items),
+    mail: pass.mail,
+    ...shown,
+  };
   const next = `${boardPath}.next`;
   writeFileSync(next, `${JSON.stringify(board)}\n`);
   renameSync(next, boardPath);
@@ -2042,8 +2051,7 @@ function mainIsClean(p: RedPass, about: string): boolean {
 
 function changedInWorktree(folder: string, head: string): string | null {
   const tree = listWorktrees().find((one) => folder === one.path);
-  const places = [bare, bare.replace(/\.git$/, "")];
-  if (!tree || !places.some((place) => folder.startsWith(`${place}/`))) return folder;
+  if (!tree || !treeFolders.some((place) => folder.startsWith(`${place}/`))) return folder;
   if (!/^[0-9a-f]{40}$/.test(head)) return folder;
   if (!lstatSync(join(folder, ".git")).isFile()) return ".git";
   gitIn(tree, "rev-parse", "HEAD");
@@ -4106,7 +4114,7 @@ function lookUp(names: readonly string[]): Map<string, string | null> {
 
 function usedThisWeek(names: readonly string[]): Set<string> {
   const used = new Set<string>();
-  const prefix = bare.replaceAll(/[^A-Za-z0-9]/g, "-");
+  const prefix = (treeFolders.at(-1) ?? bare).replaceAll(/[^A-Za-z0-9]/g, "-");
   const projects = accountFolders().map((name) => join(home, name, "projects"));
   for (const project of projects.filter((path) => existsSync(path)))
     for (const folder of readdirSync(project).filter((name) => name.startsWith(prefix)))

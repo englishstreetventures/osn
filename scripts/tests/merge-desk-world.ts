@@ -125,7 +125,7 @@ export function git(cwd: string, ...args: readonly string[]): string {
   return r.stdout.toString().trim();
 }
 
-const roots: string[] = [];
+export const roots: string[] = [];
 let template = "";
 export const standIns = () => join(template, "bin");
 const FILES = ["a.txt", "b.txt", "c.txt"];

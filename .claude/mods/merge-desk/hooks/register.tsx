@@ -108,7 +108,9 @@ export const register: Register = (on) => {
     const look = async () => {
       held = await readBoard($, held);
       const { board } = held;
-      if (board === null || !isInside(await $.session.cwd(), board.bare)) return show($, null);
+      if (board === null) return show($, null);
+      const cwd = await $.session.cwd();
+      if (!board.places.some((place) => isInside(cwd, place))) return show($, null);
       const session = await $.session.id();
       const now = await $.clock.now();
       const isFresh = now - board.at <= OLD_MS;

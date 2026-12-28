@@ -6,6 +6,7 @@ export type Board = {
   at: number;
   lastOk: number | null;
   bare: string;
+  places: readonly string[];
   needs: readonly string[];
   mail: readonly Mail[];
   question: Question | null;
@@ -15,6 +16,7 @@ type Stored = {
   readonly at?: unknown;
   readonly lastOk?: unknown;
   readonly bare?: unknown;
+  readonly places?: unknown;
   readonly needs?: unknown;
   readonly mail?: unknown;
   readonly question?: unknown;
@@ -61,6 +63,7 @@ export const boardOf = (text: string): Board | null => {
     at: value.at,
     lastOk: isNumber(value.lastOk) ? value.lastOk : null,
     bare: value.bare,
+    places: [value.bare, ...listOf(value.places).filter(isText)],
     needs: listOf(value.needs).filter(isText).map(printable),
     mail: listOf(value.mail).flatMap(mailOf),
     question: questionOf(value.question),

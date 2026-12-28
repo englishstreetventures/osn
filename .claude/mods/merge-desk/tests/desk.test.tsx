@@ -196,12 +196,24 @@ const UNSENT: readonly (readonly [string, Partial<World>])[] = [
   ["another session's mail", { board: boardWith({ mail: [{ ...MAIL, session: OTHER }] }) }],
   ["an old board", { board: boardWith({ mail: [MAIL], at: T0 - 16 * MINUTE }) }],
   ["a session elsewhere", { board: boardWith({ mail: [MAIL] }), cwd: "/work/osn.gitlab" }],
+  [
+    "a session in a repository of a like name",
+    { board: boardWith({ mail: [MAIL], places: [BARE, "/work/osn"] }), cwd: "/work/osn2/one" },
+  ],
   ["a board that is a link", { board: boardWith({ mail: [MAIL] }), isLink: true }],
   ["a board over 1 MiB", { board: boardWith({ mail: [MAIL], needs: ["x".repeat(1024 * 1024)] }) }],
   ["no board", { board: null }],
   ["a damaged board", { board: "{ half" }],
   ["a board of another shape", { board: JSON.stringify({ at: T0, bare: BARE, mail: 3 }) }],
 ];
+
+test("a session in a worktree beside the bare folder gets its mail", async ($, on) => {
+  const board = boardWith({ mail: [MAIL], places: [BARE, "/work/osn"] });
+  const { state, tick } = world(on, { board, cwd: "/work/osn/one" });
+  await $.session.start(START);
+  await tick();
+  expect(state.submitted).toEqual([MAIL.text]);
+});
 
 for (const [name, more] of UNSENT) {
   test(`${name}: nothing is sent`, async ($, on) => {
