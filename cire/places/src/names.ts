@@ -24,6 +24,7 @@ const OTHER_NAMES: ReadonlyMap<string, readonly string[]> = new Map([
 ]);
 
 let namesByCode: ReadonlyMap<string, readonly string[]> | undefined;
+let codeByName: ReadonlyMap<string, string | null> | undefined;
 
 /**
  * A country's name with nothing left in it that people type differently: no
@@ -60,12 +61,22 @@ export function plainCountryNames(): ReadonlyMap<string, readonly string[]> {
   return namesByCode;
 }
 
+function codesByPlainName(): ReadonlyMap<string, string | null> {
+  const codes = new Map<string, string | null>();
+  for (const [code, names] of plainCountryNames()) {
+    for (const name of names) {
+      const other = codes.get(name);
+      codes.set(name, other === undefined || other === code ? code : null);
+    }
+  }
+  return codes;
+}
+
 /** The country a text is a whole name of ("UK", "the Netherlands"), or null
  *  when it is part of one, or of none, or could be two. */
 export function countryNamed(text: string): string | null {
-  const query = plainPlace(text);
-  const [first, ...others] = [...plainCountryNames()].filter(([, names]) => names.includes(query));
-  return first !== undefined && others.length === 0 ? first[0] : null;
+  codeByName ??= codesByPlainName();
+  return codeByName.get(plainPlace(text)) ?? null;
 }
 
 /** The country a text is the code of, in any case, or a whole name of, as
