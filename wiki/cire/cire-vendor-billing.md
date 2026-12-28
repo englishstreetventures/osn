@@ -116,7 +116,7 @@ The button calls `POST /api/organiser/weddings/:weddingId/enquiries/:id/move`, w
 | `by_email` | "Nothing changed: this enquiry is still an email." in place of the offer |
 | `sender_left` | "Nothing changed: the person who wrote this enquiry can't read this wedding's enquiries any more. To talk to this vendor in Cire, delete it and send a new one." in place of the offer |
 | 503 `move_undecided`, or any other failure | the offer and its button stay; a toast says why, and to try again |
-| 404 | the thread closes, a toast says the enquiry is no longer in this wedding, and the lists are read again |
+| 404 | the thread closes, a toast says the enquiry is not in this wedding any more, and the lists are read again |
 
 The daily run opens the chat in the second case, and a reply sent before then answers 409 `awaiting_vendor`.
 

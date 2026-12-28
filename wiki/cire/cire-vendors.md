@@ -348,18 +348,18 @@ While an enquiry waits, the couple can read its message, and so can the organisa
 
 ### How many enquiries a wedding may send
 
-Three limits hold every wedding, whatever its plan and whoever sends. Three more hold what a person sends from a wedding they made. All count in the database ([`enquiry-limit.ts`](../../cire/api/src/services/enquiry-limit.ts), on [[#`vendor_enquiry_sends`]]):
+Three limits hold every wedding, whatever its plan and whoever sends. Three more hold what a person sends from a wedding they made and still have a seat on. All count in the database ([`enquiry-limit.ts`](../../cire/api/src/services/enquiry-limit.ts), on [[#`vendor_enquiry_sends`]]):
 
 | Limit | Past it |
 |---|---|
 | 20 new enquiries from the wedding in any 24 hours (`ENQUIRIES_PER_DAY`) | 429 `{ error: "enquiry_limit", limit: 20, scope: "wedding", nextAt }`, with `retry-after` in seconds |
 | One new enquiry to a listing in any 24 hours, and none within 24 hours of an email to it about this wedding | 409 `{ error: "enquired_recently", scope: "wedding", nextAt }` |
 | One email to a listing about this wedding in any 24 hours | The email waits for a later daily run |
-| 40 new enquiries in any 24 hours across the weddings the sender made (`SENDER_ENQUIRIES_PER_DAY`) | 429 `{ error: "enquiry_limit", limit: 40, scope: "sender", nextAt }`, with `retry-after` in seconds |
+| 40 new enquiries in any 24 hours across the weddings the sender made and still has a seat on (`SENDER_ENQUIRIES_PER_DAY`) | 429 `{ error: "enquiry_limit", limit: 40, scope: "sender", nextAt }`, with `retry-after` in seconds |
 | One new enquiry to a listing in any 24 hours across those weddings, and none within 24 hours of an email to it about any of them | 409 `{ error: "enquired_recently", scope: "sender", nextAt }` |
 | One email to a listing in any 24 hours about all of those weddings | The email waits for a later daily run |
 
-- **The weddings a person made** are those where their seat is an owner's and they gave it to themselves (`added_by_osn_profile_id` is their own id), as creating a wedding writes it. A deleted wedding still counts until it is purged. The three limits on them hold only an enquiry sent from one of them by the person who made it. An editor, a planner, or an owner somebody else seated writes to the same vendors for different couples, so the wedding's own limits are the only ones they meet. Every new enquiry a wedding opened counts towards its maker's 40, whoever sent it.
+- **The weddings a person made** are those they made and still have a seat on: their own seat, at any role, is the one they gave themselves (`added_by_osn_profile_id` is their own id), which only creating a wedding writes. A wedding they have left does not count, and neither does one where somebody else gave them their seat. A deleted wedding still counts until it is purged. The three limits on them hold only an enquiry sent from one of them by the person who made it. A planner, a helper or an owner whom somebody else seated writes to the same vendors for different couples, so the wedding's own limits are the only ones they meet. Every new enquiry a wedding opened counts towards its maker's 40, whoever sent it.
 - **`nextAt`** is the ISO instant from which the same send opens. When more than one refusal holds, the answer is the one that ends last, and of two that end in the same second, the first in this order: the wedding's 20, the sender's 40, the wedding's listing, the sender's listing.
 - **The limits never refuse a stored enquiry, and never count it again.** A second send to a vendor the wedding already wrote to finds the enquiry there, and a send that is about to be refused looks for it once more, so one that another send overtook answers with the enquiry that one stored.
 - **Deleting an enquiry does not lift a limit.** Neither does removing the vendor from the couple's list. Each deletes the enquiry but not its record, so a new one to that listing is a new enquiry and waits its 24 hours.

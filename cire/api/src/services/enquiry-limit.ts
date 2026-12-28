@@ -40,7 +40,7 @@ const windowStart = (now: Temporal.Instant): Temporal.Instant => now.subtract(WI
  * - `sender_recent`: the same of any wedding its sender made.
  *
  * The two of the sender hold only an enquiry sent from a wedding its sender
- * made and still owns.
+ * made and still has a seat on, at any role.
  */
 export class EnquiryRefused extends Data.TaggedError("EnquiryRefused")<{
   readonly reason: EnquiryRefusedReason;
@@ -68,10 +68,9 @@ const made = alias(weddingHosts, "made");
 const makerSeat = alias(weddingHosts, "maker_seat");
 
 const madeBy = (
-  seat: Record<"osnProfileId" | "addedByOsnProfileId" | "role", SQLiteColumn>,
+  seat: Record<"osnProfileId" | "addedByOsnProfileId", SQLiteColumn>,
   sender: SQL,
-): SQL =>
-  sql`${seat.osnProfileId} = ${sender} AND ${seat.addedByOsnProfileId} = ${sender} AND ${seat.role} = 'owner'`;
+): SQL => sql`${seat.osnProfileId} = ${sender} AND ${seat.addedByOsnProfileId} = ${sender}`;
 
 const senderMadeWedding = (weddingId: SQL, sender: SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM ${weddingHosts} AS ${sql.identifier("maker_seat")} WHERE ${makerSeat.weddingId} = ${weddingId} AND ${madeBy(makerSeat, sender)})`;
@@ -242,7 +241,7 @@ export const lateEmailRecord = (db: Db, enquiries: SQL, now: Temporal.Instant) =
 const itsWedding = outerColumn(vendorEnquiries.weddingId);
 const itsSender = outerColumn(vendorEnquiries.createdBy);
 
-/** Whether the sender of the `vendor_enquiries` row around it made its wedding and still owns it. */
+/** Whether the sender of the `vendor_enquiries` row around it made its wedding and still has a seat on it. */
 export const senderMade: SQL<boolean> = senderMadeWedding(itsWedding, itsSender).mapWith(Boolean);
 
 const recordsForSender = (listingId: SQLiteColumn): SQL =>

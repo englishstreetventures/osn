@@ -9,7 +9,7 @@
 - Role checks and rate limits stay as they are.
 - The 20 are counted in the database, over a rolling 24 hours, and two requests at once cannot pass the limit. The refusal says when the next can be sent. The count has a record of its own, which outlives the vendor row and the enquiry, and it holds on every tier.
 - One wedding causes at most one email to one listing about a new enquiry in those 24 hours.
-- An enquiry sent from a wedding its sender made is also held across all the weddings they made: 40 new enquiries in 24 hours, and one enquiry and one email to one listing in that time. Any other seat meets the wedding's own limits alone.
+- An enquiry sent from a wedding its sender made and still has a seat on is also held across all such weddings: 40 new enquiries in 24 hours, and one enquiry and one email to one listing in that time. Any other seat meets the wedding's own limits alone.
 - An enquiry still writes the couple's vendor row, which a couple sees after they upgrade.
 - What each plan says it includes changes in the same pull request as the gates.
 - No price changes here. The owner is settling prices elsewhere: ask them before this merges whether the new plan wording fits. The pull request stays a draft until they say so.
@@ -22,14 +22,14 @@
 - Plan: `POST /directory/:id/add` keeps its Crimson gate. It writes the couple's vendor list, which the spec keeps on Crimson.
 - Plan: a new enquiry to a listing the wedding already wrote to inside 24 hours is refused, whatever became of the first one. Taking it and sending no email would leave the couple waiting for a vendor nobody told.
 - Plan: an enquiry already stored is never refused and never counted. A second send to it stands or moves to a thread, as today.
-- Plan: the record is one row for each wedding and listing, with no person in it, so erasing an account has nothing to do there. Opening an enquiry also deletes that wedding's rows that no longer limit anything, so a row lives until the wedding's first new enquiry 24 hours later, or as long as the wedding.
+- Plan: the record is one row for each wedding and listing, with no person in it, so erasing an account has nothing to do there. Opening an enquiry also deletes that wedding's rows that limit nothing any more, so a row lives until the wedding's first new enquiry 24 hours later, or as long as the wedding.
 - Plan: a listing nobody owns gets one email, not one to each of two addresses: to `email`, or to `lead_forward_email` when the listing has no `email`. No code writes `lead_forward_email`.
 - Plan: a chat and the email about it go together. When a listing is claimed inside 24 hours of an email about the enquiry, the hand-off waits for a later daily run, and the vendor then gets both. Opening the chat and sending no email would leave a new owner with nothing that says an enquiry is there.
 - Plan: an email the mail service refused did not arrive, so it holds nothing back. The next daily run tries it again, as today. One to a listing nobody owns is not tried again until the listing is claimed, as today.
 - Plan: an email the mail service did not answer for may have arrived, so nothing more is sent to that listing for 24 hours. The daily run starts at 04:00 UTC, so the next try is the first run a full 24 hours later: up to two days after the first.
 - Plan, accepted: a request that loses the race for the last place may leave a vendor row with no enquiry. The directory then still offers Enquire (T4). The next enquiry to that listing uses the row.
 - Plan, accepted: the record starts with this release. The migration copies what the stored enquiries say, and nothing older is known.
-- Owner, 2026-12-28 and 2026-12-29: 40 new enquiries in 24 hours, and one email a day to one listing, across the weddings the sender made and still owns. A wedding somebody else seated them on never counts, since helpers and planners write to the same vendors for different weddings.
+- Owner, 2026-12-28 and 2026-12-29: 40 new enquiries in 24 hours, and one email a day to one listing, across the weddings the sender made and still has a seat on, at any role. A wedding somebody else seated them on never counts, since helpers and planners write to the same vendors for different weddings.
 - Plan: that limit adds two facts to §The rule, the 40th newest and the last write to the listing, each over the weddings the sender made, and the reasons `sender_limit` and `sender_recent`. The latest of the four names the refusal, and the answer gives its `scope`. A late email keeps to the same reach, and a daily run takes one enquiry for each pair of sender and listing.
 - Plan: the plan wording in T5 is a proposal. The owner approves or changes it before this merges.
 

@@ -2691,7 +2691,7 @@ choice):
   has sent 20 enquiries in the last 24 hours. You can send the next one today at
   4:20 pm.", "It's too soon to write to this vendor again. You can send your
   enquiry tomorrow at 9:05 am." A limit that holds across the weddings the
-  sender made says so: "Your weddings have sent 40 enquiries in the last 24
+  sender made and still has a seat on says so: "Your weddings have sent 40 enquiries in the last 24
   hours. You can send the next one today at 4:20 pm.", "Another of your weddings
   wrote to this vendor in the last 24 hours. You can send this enquiry today at
   4:20 pm." It is `info`: nothing broke. Under all three, the words stay in the box, Send stays on and holds the focus, and the dialog

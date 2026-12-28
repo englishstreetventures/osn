@@ -154,9 +154,9 @@ const loadEnquiryInWedding = (
  *
  * On every plan a wedding opens at most `ENQUIRIES_PER_DAY` new enquiries in any
  * 24 hours, and at most one new enquiry to a listing in that time. What a
- * person sends from a wedding they made is also held to
- * `SENDER_ENQUIRIES_PER_DAY`, and to one to a listing, across the weddings they
- * made. Past any of these, `POST /enquiries` answers as `EnquiryRefused` below,
+ * person sends from a wedding they made and still have a seat on is also held to
+ * `SENDER_ENQUIRIES_PER_DAY`, and to one to a listing, across all such weddings.
+ * Past any of these, `POST /enquiries` answers as `EnquiryRefused` below,
  * with nothing written or sent.
  *
  * Every handler that takes an `:id` re-loads the enquiry scoped to the gated
