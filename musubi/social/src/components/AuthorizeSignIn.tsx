@@ -18,8 +18,9 @@ import { SignUp } from "./SignUp";
  * belong on the signed-in path, so the provider is mounted here rather than
  * around the route: the session load and the WebAuthn code run only when a
  * ceremony is actually required. It lists no profiles, since
- * `GET /authorize/context` lists them for the page. It takes the page's one auth runtime, as the shell's provider does,
- * so the two share one session cache and one `/token` grant.
+ * `GET /authorize/context` lists them for the page. It takes the page's one
+ * auth runtime, as the shell's provider does, so the two share one session
+ * cache and one `/token` grant.
  *
  * Both halves of "who are you" live here. A visitor sent by an app they have
  * never used may not have a Musubi account at all, and until this screen offered

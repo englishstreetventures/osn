@@ -23,8 +23,18 @@ vi.mock("../../src/components/AuthorizeSignIn", () => ({
   },
 }));
 vi.mock("../../src/components/AuthorizeDeletionWindow", () => ({
-  AuthorizeDeletionWindow: (props: { onKept: (pressed: boolean) => void }) => (
+  AuthorizeDeletionWindow: (props: {
+    app: { back: () => Promise<void> };
+    onKept: (pressed: boolean) => void;
+    onSignedOut: () => void;
+  }) => (
     <>
+      <button type="button" onClick={() => void props.app.back().catch(() => undefined)}>
+        back to the app
+      </button>
+      <button type="button" onClick={() => props.onSignedOut()}>
+        sign out
+      </button>
       <button type="button" onClick={() => props.onKept(true)}>
         keep
       </button>
@@ -431,6 +441,46 @@ describe("nothing is sent by itself", () => {
     expect(sent()).toEqual([]);
   });
 
+  it.each(["Keep my account", "Sign out and a new sign-in"])(
+    "Back to the app failed on the deletion screen, then %s: the account",
+    async (then) => {
+      mocks.decline.mockRejectedValue(offline());
+      const live = context({ profiles: [alice] });
+      reads(
+        pending({ profiles: [alice] }),
+        ...(then === "Keep my account" ? [live] : [signedOut(), live]),
+      );
+      open("consent");
+      await pressed("back to the app");
+      await quiet();
+      if (then === "Keep my account") press("keep");
+      else {
+        press("sign out");
+        await finishSignIn();
+      }
+
+      await account();
+      await quiet();
+      expect(mocks.decline).toHaveBeenCalledOnce();
+      expect(sent()).toEqual([]);
+    },
+  );
+
+  it("a Cancel failed before a sign-in to an account being deleted, then Keep: the account", async () => {
+    mocks.decline.mockRejectedValue(offline());
+    reads(signedOut(), pending({ profiles: [alice] }), context({ profiles: [alice] }));
+    open();
+    await screen.findByText("finish sign-in");
+    press("Cancel");
+    expect(await alertText()).toContain(OFFLINE);
+    await finishSignIn();
+    await pressed("keep");
+
+    await account();
+    await quiet();
+    expect(sent()).toEqual([]);
+  });
+
   it("a Cancel failed on Please sign in again: our own app's answer is not repeated", async () => {
     mocks.submitDecision.mockRejectedValueOnce(refused("login_required"));
     mocks.decline.mockRejectedValue(offline());
@@ -505,20 +555,6 @@ describe("an answer sent by itself that does not get through", () => {
 
     await account();
     expect(drawn()).not.toContain("Allow");
-    expect(sent()).toEqual([answer(alice)]);
-  });
-
-  it("a Cancel that failed is taken back by Keep my account", async () => {
-    mocks.decline.mockRejectedValue(offline());
-    reads(signedOut(), pending({ profiles: [alice] }), context({ profiles: [alice] }));
-    open();
-    await screen.findByText("finish sign-in");
-    press("Cancel");
-    expect(await alertText()).toContain(OFFLINE);
-    await finishSignIn();
-    await pressed("keep");
-
-    await landed();
     expect(sent()).toEqual([answer(alice)]);
   });
 
@@ -607,6 +643,26 @@ describe("an answer that is slow", () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(screen.getByRole("heading", { name: "Signed in as" })).toBeDefined();
     expect(buttons()).toEqual(["Continuing…", "Use another account", "Cancel"]);
+  });
+
+  it("asks for nothing in the tab's title or out loud until it fails", async () => {
+    const out = deferred<never>();
+    mocks.submitDecision.mockReturnValue(out.promise);
+    reads(signedOut(), context({ profiles: [alice] }));
+    open();
+    await screen.findByText("finish sign-in");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    press("finish sign-in");
+    await vi.advanceTimersByTimeAsync(2_100);
+    expect(buttons()).toContain("Continuing…");
+    expect(document.title).toBe("Checking this request · Musubi");
+    expect(screen.getByRole("status").textContent).toBe("Checking this request.");
+
+    out.reject(offline());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(buttons()).toContain("Continue");
+    expect(document.title).toBe("Choose an account · Musubi");
+    expect(screen.getByRole("status").textContent).toBe("Check the account to use.");
   });
 
   it("is not cut short by the wait of one that failed", async () => {

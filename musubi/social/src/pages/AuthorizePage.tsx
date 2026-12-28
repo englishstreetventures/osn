@@ -173,10 +173,10 @@ export function AuthorizePage() {
   });
   const [holdingRecovery, setHoldingRecovery] = createSignal(false, { ownedWrite: true });
   const [keptHere, setKeptHere] = createSignal(false);
-  const [settling, setSettling] = createSignal(false);
+  const [answering, setAnswering] = createSignal<"unseen" | "seen" | null>(null);
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(settleTimer));
-  let cancelled = false;
+  let declinePressed = false;
   const [fatal, setFatal] = createSignal<Ending | null>(null);
   const [notice, setNotice] = createSignal<PageNotice | null>(null);
   const [consentIsNew, setConsentIsNew] = createSignal(false);
@@ -257,7 +257,7 @@ export function AuthorizePage() {
     if (redirecting()) return "redirecting";
     if (ending()) return "dead";
     if (loadError()) return "error";
-    if (context.loading() || settling() || !ctx()) return "loading";
+    if (context.loading() || answering() === "unseen" || !ctx()) return "loading";
     const fresh = reason() === "login" || reason() === "create";
     if (!ctx()!.signedIn || reauth() || switching() || (fresh && !signedInHere())) {
       return "signedOut";
@@ -269,9 +269,11 @@ export function AuthorizePage() {
     return "consent";
   });
 
+  const named = () => (answering() === "seen" ? "loading" : screen());
+
   const shownHalf = () => panelShown() ?? panelMode();
   usePageTitle(() =>
-    screen() === "signedOut" && shownHalf() === "register" ? SIGN_UP_TITLE : SCREEN_TITLE[screen()],
+    named() === "signedOut" && shownHalf() === "register" ? SIGN_UP_TITLE : SCREEN_TITLE[named()],
   );
 
   createEffect(
@@ -284,7 +286,7 @@ export function AuthorizePage() {
   const [retried, setRetried] = createSignal(false);
 
   const announcement = () => {
-    const now = screen();
+    const now = named();
     if (now !== "error") return SCREEN_ANNOUNCEMENT[now];
     if (context.loading()) return SCREEN_ANNOUNCEMENT.loading;
     return retried() ? loadError() : null;
@@ -357,7 +359,7 @@ export function AuthorizePage() {
   async function approve(answer: Answer) {
     const id = requestId();
     if (!id || submitting()) return;
-    cancelled = false;
+    declinePressed = false;
     const consentShown = answer.from === "consent";
     setDeciding(consentShown ? "allow" : "continue");
     setNotice(null);
@@ -409,12 +411,12 @@ export function AuthorizePage() {
   async function answerOwnApp() {
     const profileId = ownAppProfileId();
     const asks = mustChoose() || asksAccount() || (tickedId() ?? profileId) !== profileId;
-    if (profileId !== null && !asks && !cancelled) {
-      settleTimer = setTimeout(() => setSettling(false), SETTLE_MS);
+    if (profileId !== null && !asks && !declinePressed) {
+      settleTimer = setTimeout(() => setAnswering("seen"), SETTLE_MS);
       await approve({ profileId, from: profiles().length === 1 ? "account" : "chooser" });
       clearTimeout(settleTimer);
     }
-    setSettling(false);
+    setAnswering(null);
   }
 
   function allow() {
@@ -425,6 +427,7 @@ export function AuthorizePage() {
   async function decline(): Promise<void> {
     const id = requestId();
     if (!id) return;
+    declinePressed = true;
     try {
       const { redirectTo } = await authorizeClient.decline(id);
       writeStoredWait(null);
@@ -442,7 +445,6 @@ export function AuthorizePage() {
 
   async function cancel() {
     if (submitting()) return;
-    cancelled = true;
     setDeciding("cancel");
     setNotice(null);
     try {
@@ -465,24 +467,21 @@ export function AuthorizePage() {
     setHeld(null);
     if (answer?.from === "consent") setChosenId(answer.profileId);
     else if (answer) setResumed(answer.from);
-    else setSettling(true);
+    else setAnswering("unseen");
     const isSame = await reread(answer === null);
     if (!isSame || (answer && !listed(answer.profileId))) startAfresh();
-    else if (answer && !cancelled) await approve(answer);
+    else if (answer && !declinePressed) await approve(answer);
     if (!answer) await answerOwnApp();
   }
 
   async function afterKeep(pressed: boolean) {
     setKeptHere(true);
     setNotice(null);
-    if (pressed) {
-      cancelled = false;
-      setSettling(true);
-    }
+    if (pressed) setAnswering("unseen");
     const isSame = await reread();
     if (ctx()?.pendingDeletion) setFatal(ENDINGS.stillPending);
     if (pressed && isSame) await answerOwnApp();
-    setSettling(false);
+    setAnswering(null);
   }
 
   function afterDeletionSignOut() {
@@ -503,7 +502,7 @@ export function AuthorizePage() {
   }
 
   function switchAccount() {
-    cancelled = false;
+    declinePressed = false;
     setNotice(null);
     setSwitching(true);
   }

@@ -7,4 +7,4 @@
 "@cire/invites": patch
 ---
 
-Signing in to one of our own apps through Musubi goes straight to the app when there is no profile to choose. The "Allow" screen no longer follows the passkey, the sign-up or "Keep my account". Other companies' apps still show it. After a Cancel that could not be sent, nothing is approved without a new press.
+Signing in to one of our own apps through Musubi goes straight to the app when there is no profile to choose. The "Allow" screen no longer follows the passkey, the sign-up or "Keep my account". Other companies' apps still show it. Once a person refuses an app, nothing is approved without a new press.

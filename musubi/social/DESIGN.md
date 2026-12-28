@@ -823,11 +823,17 @@ its three motions that are not a colour or opacity change.
   same bordered row with no radio, since one is not a choice. Continue on
   either answers the app at once where nothing needs saying first, busy as
   "Continuing…" with the radios and the other actions disabled, and leads to
-  consent where something does, and always after Change. A sign-in or a kept
-  account needs no press after it for one of our own apps with no profile to
-  choose: "Checking this request…" holds until "Taking you back…", and an
-  answer that is slow (2 s) or fails shows the account screen or the chooser,
-  never consent. On consent, the
+  consent where something does, and always after Change. A sign-in
+  here, or a press of Keep my account, needs no press after it for one of our
+  own apps with no profile to choose: "Checking this request…" holds until
+  "Taking you back…". An answer still out after 2 s shows the account screen or
+  the chooser, busy on Continue, and the tab's title and the live region go on
+  saying "Checking this request" until it fails. One that could not be sent
+  shows the same screen with its failure. One osn-api refuses shows what the
+  refusal asks for: consent, a fresh sign-in or the ended card. An account
+  found kept elsewhere, or kept for an app that asked which account, shows the
+  account screen or the chooser first
+  (`tests/pages/AuthorizeOwnApps.dom.test.tsx`). On consent, the
   chosen profile's row carries Change (`secondary`, `sm`, `max-md:h-10`) when
   there are several, and Allow is offered only while that row is on screen.
   Where Continue led to consent, its actions take a mouse or a finger once

@@ -2131,6 +2131,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   const intoCire = await flow.step("cire asks which account, and another is wanted", async () => {
     const withPasskey = await ownApp(CIRE_OIDC, "select_account");
     await expect(page.getByRole("heading", { name: "Signed in as", exact: true })).toBeVisible();
+    await expect(page).toHaveTitle(AUTHORIZE_TITLES.account);
     await page.getByRole("button", { name: "Use another account", exact: true }).click();
     await expect(page.getByLabel("Email or @handle")).toBeVisible();
     return withPasskey;

@@ -61,7 +61,7 @@ export interface SignInOptions {
    * `select_account` asks it to show a signed-in person which account that is,
    * with a way to use another, even when consent is on file — so a sign-in on a
    * shared browser never comes back silently as the last person to use it.
-   * Someone signed out picks the account by signing in, and sees no more.
+   * Someone signed out picks the account by signing in.
    * Only these two are passed through; the API drops anything else, so an
    * app cannot smuggle `none` (silent authentication) through this seam.
    */

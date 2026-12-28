@@ -157,20 +157,20 @@ keeps its place and its address stays off the request for the page.
    without waiting for that call, and the tab keeps no recovery wait.
 4. **Account** (one listed profile, signed in, and either
    `reason=select_account` with no sign-in made on this page yet, or one of our
-   own apps whose answer the page did not get through by itself) — the client card, then "Signed in as"
-   with the profile (avatar, display name, handle) in a bordered row. Buttons:
+   own apps whose answer the page did not get through by itself) — the client
+   card, then "Signed in as" with the profile (avatar, display name, handle) in a bordered row. Buttons:
    **Continue**, **Use another account**, **Cancel** (a decline). Shown for
    first-party clients too, Cire among them. Continue answers the app when the
    profile is in `readyProfileIds`, and leads to consent (state 6) when it is
    not. Use another account opens the sign-in panel with a **Back** button,
    and the notice slot above the panel says "Sign in with the account you want
    to use."; a sign-in there is itself the choice of account, so
-   `select_account` does not bring the account screen back after it. Back reads the context again and starts
-   afresh.
+   `select_account` does not bring the account screen back after it. Back reads
+   the context again and starts afresh.
 5. **Chooser** (two or more profiles, and `chooseProfile` with nothing chosen
    yet; or Change on consent; or, as in state 4, an answer the page did not get
-   through by itself, the app's one profile ticked) — the client card, "Choose a profile", and a
-   radio per profile (`ProfileChoice`: avatar, display name, handle, and "Main
+   through by itself, the app's one profile ticked) — the client card, "Choose a
+   profile", and a radio per profile (`ProfileChoice`: avatar, display name, handle, and "Main
    profile" on the main one), with state 4's three buttons. It comes before
    states 4 and 6.
    - **Listed:** every profile, when the app is on for none or one. With two or
@@ -311,9 +311,11 @@ app's one profile ticked, both with Continue. It shows consent only when
 osn-api asks for one, or when the context contradicts itself (a profile added
 between its two reads). The page does not answer by itself when:
 
-- **Cancel was the last thing pressed**, whether its decline is still out or
-  failed. No held answer is replayed then either, for any app. Continue, Allow,
-  Use another account and Keep my account take the Cancel back.
+- **the person refused the app**, by Cancel or by Back to <app> on the deletion
+  screen, whether that decline is still out or failed. No held answer is
+  replayed then either, for any app. Only Continue, Allow or Use another account
+  takes the refusal back (`declinePressed`); a sign-in or Keep my account does
+  not.
 - **another profile is ticked** on the chooser a failed answer led to, or Change
   had opened the chooser.
 - **`select_account` came with a session, and the person pressed Keep**: nobody
@@ -325,7 +327,9 @@ between its two reads). The page does not answer by itself when:
 
 An answer still out after `SETTLE_MS` (2 s) moves the page to the account screen
 or the chooser, busy on "Continuing…", so a slow answer says which app and which
-account it is for. The answer has no deadline of its own (below).
+account it is for. The tab's title and the live region go on saying "Checking
+this request" until it fails, since nothing is asked of the person before that.
+The answer has no deadline of its own (below).
 
 ## When osn-api cannot hand the request over
 
@@ -460,7 +464,8 @@ link: no "Go to Musubi" and no Terms and Privacy foot.
   reads: `GET /authorize/context` already carries the session state and the
   profiles. `<SignIn>` needs the provider, so the provider moved into
   `AuthorizeSignIn`, a `lazy()` island that loads only when a ceremony is
-  actually required, and mounts it with `listProfiles={false}`. The signed-in path — the common one — touches neither.
+  actually required, and mounts it with `listProfiles={false}`. The signed-in
+  path — the common one — touches neither.
   Its registration half is a further chunk (`SignUp.tsx`), which the page
   fetches at once when it opens on registration.
 - A logo URL from the client record is untrusted input: it is rendered as
