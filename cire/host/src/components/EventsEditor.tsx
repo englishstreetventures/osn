@@ -100,6 +100,7 @@ interface PreviewResponse {
   baseRevision: string;
   clears: RemovalCounts | null;
   invitationRemoves?: number;
+  eventsChanged?: number;
 }
 
 const UNNAMED_EVENT = "Untitled event";
@@ -551,6 +552,7 @@ export default function EventsEditor(props: { weddingId: string }) {
               warnings={p().warnings}
               clears={p().clears}
               invitationRemoves={p().invitationRemoves}
+              eventsChanged={p().eventsChanged}
               busy={busy()}
               confirmLabel="Confirm & save"
               onConfirm={(choice) => void handleApply(choice)}

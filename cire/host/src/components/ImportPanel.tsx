@@ -77,6 +77,7 @@ interface PreviewResponse {
   emailAttestations?: number;
   clears?: RemovalCounts | null;
   invitationRemoves?: number;
+  eventsChanged?: number;
 }
 
 interface ApplyResponse {
@@ -273,7 +274,10 @@ export default function ImportPanel(props: {
       }
       const data = (await res.json()) as ApplyResponse;
       haptic("commit");
-      setApplied(data.summary);
+      setApplied({
+        ...data.summary,
+        eventsUpdated: p.eventsChanged ?? data.summary.eventsUpdated,
+      });
       setPreview(null);
       setFile(null);
       if (fileInput) fileInput.value = "";
@@ -418,7 +422,11 @@ export default function ImportPanel(props: {
                 {p().scope}”. Check the counts below before applying; nothing is saved until you do.
               </Notice>
             </Show>
-            <PlanCounts plan={p().plan} invitationRemoves={p().invitationRemoves} />
+            <PlanCounts
+              plan={p().plan}
+              invitationRemoves={p().invitationRemoves}
+              eventsChanged={p().eventsChanged}
+            />
             <Show when={p().plan.linkedTasks?.length}>
               <LinkedTasksChoice
                 plan={p().plan}

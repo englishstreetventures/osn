@@ -78,6 +78,10 @@ interface ChangePreviewProps {
    *  deletes (`invitationRemoves` on the `changes/preview` response). Absent
    *  from an older API, and read as 0. */
   invitationRemoves?: number;
+  /** The events the change alters (`eventsChanged` on the `changes/preview`
+   *  response). Absent from an older API, and then every event the change
+   *  matched counts as updated. */
+  eventsChanged?: number;
   /** Set when the change removes every event or every household. Rendered as
    *  its own warning, above the counts, because a whole list going is not the
    *  kind of thing a diff table row says loudly enough. */
@@ -106,11 +110,16 @@ const COUNTS_TABLE_MIN_REM = 26;
 /**
  * The diff counts. Each record type shows its create / update / delete counts;
  * a household "update" is an id-matched rename, and invitations have no update
- * concept so that count reads 0. `invitationRemoves` joins the invitations the
- * plan itself deletes. A table, or one line for each record type where the box
+ * concept so that count reads 0. The plan lists every event a change matched,
+ * so its updated events come from `eventsChanged`, where the API gives it.
+ * `invitationRemoves` joins the invitations the plan itself deletes. A table, or one line for each record type where the box
  * it is drawn in is narrower than the table's four columns.
  */
-export function PlanCounts(props: { plan: ChangePlan; invitationRemoves?: number }) {
+export function PlanCounts(props: {
+  plan: ChangePlan;
+  invitationRemoves?: number;
+  eventsChanged?: number;
+}) {
   let box: HTMLDivElement | undefined;
   const [narrow, setNarrow] = createSignal(false);
   onSettled(() => {
@@ -129,7 +138,7 @@ export function PlanCounts(props: { plan: ChangePlan; invitationRemoves?: number
     {
       label: "events",
       create: props.plan.eventCreates.length,
-      update: props.plan.eventUpdates.length,
+      update: props.eventsChanged ?? props.plan.eventUpdates.length,
       remove: props.plan.eventRemoves.length,
     },
     {
@@ -370,7 +379,11 @@ export default function ChangePreview(props: ChangePreviewProps) {
           </Notice>
         )}
       </Show>
-      <PlanCounts plan={props.plan} invitationRemoves={props.invitationRemoves} />
+      <PlanCounts
+        plan={props.plan}
+        invitationRemoves={props.invitationRemoves}
+        eventsChanged={props.eventsChanged}
+      />
 
       <Show when={linked().length > 0}>
         <LinkedTasksChoice
