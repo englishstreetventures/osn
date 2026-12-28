@@ -147,7 +147,8 @@ describe("the city in the event form", () => {
   it("offers its towns over the form, in both themes", async () => {
     await openTea();
     await userEvent.fill(city(), "jai");
-    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+    const list = await screen.findByRole("listbox");
+    await waitFor(() => expect(within(list).getAllByRole("option")).toHaveLength(2));
     await pictures("event-form-list-open");
   });
 

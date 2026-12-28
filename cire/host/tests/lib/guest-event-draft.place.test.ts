@@ -72,6 +72,7 @@ describe("an event's city in the draft", () => {
   it("never sends the zone a city gave a new event under its own name", () => {
     const store = draftOf();
     const key = store.addEvent();
+    flush();
     store.updateEvent(key, { place: JAIPUR, cityZone: "Asia/Kolkata", timezone: "Asia/Kolkata" });
     flush();
     expect(sent(store)[0]).toMatchObject({ place: JAIPUR, timezone: "Asia/Kolkata" });
