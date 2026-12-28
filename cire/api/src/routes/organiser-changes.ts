@@ -13,7 +13,7 @@ import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { weddingEditor } from "../middleware/wedding-editor";
 import { runCire } from "../observability";
 import { ApplyBody, ChangeScope, DesiredState, RevertBody } from "../schemas/import";
-import type { ImportPlan, ParsedFamily } from "../schemas/import";
+import type { ParsedFamily } from "../schemas/import";
 import {
   claimChanges,
   commitClaimStatement,
@@ -34,6 +34,7 @@ import { eventFieldsRefusal } from "../services/guest-event-validation";
 import {
   applyImport,
   diffAgainstDb,
+  type DiffedPlan,
   type EmailMode,
   emailsNeedingAttestation,
 } from "../services/import";
@@ -112,12 +113,25 @@ function catchParseErrors(set: { status?: number | string }) {
 }
 
 function planToShow(
-  plan: ImportPlan,
-): Omit<ImportPlan, "emailWrites" | "emailAttestationDigest" | "invitationRemoves"> {
+  plan: DiffedPlan,
+): Omit<
+  DiffedPlan,
+  | "emailWrites"
+  | "emailAttestationDigest"
+  | "invitationRemoves"
+  | "eventsChanged"
+  | "loses"
+  | "replyRemoves"
+  | "budgetLinesLost"
+> {
   const {
     emailWrites: _emailWrites,
     emailAttestationDigest: _digest,
     invitationRemoves: _invitationRemoves,
+    eventsChanged: _eventsChanged,
+    loses: _loses,
+    replyRemoves: _replyRemoves,
+    budgetLinesLost: _budgetLinesLost,
     ...rest
   } = plan;
   return rest;
@@ -242,8 +256,14 @@ function desiredStateFromRow(
  *    (409 `stale_draft`) before anything is stored. Persists a `preview` change
  *    row (input in R2, `baseRevision` + `removeManual` + `scope` in the
  *    summary). Returns `{changeId, plan, warnings, baseRevision, scope, clears,
- *    invitationRemoves}`, the last being the invitations that go with a deleted
- *    event, household or guest, which the plan does not list.
+ *    loses, eventsChanged, invitationRemoves, replyRemoves, budgetLinesLost,
+ *    emailAttestations}`. `loses` says whether the change takes anything away,
+ *    which `warnings` cannot, since one of its lines reports no loss;
+ *    `eventsChanged` counts the events whose details differ, where the plan's
+ *    `eventUpdates` lists every one it matched. The three counts after it are
+ *    what goes with a deleted event, household or guest and the plan does not
+ *    list: invitations, and with an event its replies and the per-head budget
+ *    lines that name it.
  *  - `apply` — `{changeId, confirmClears?}`. Re-reads the head revision and 409s
  *    if it moved since preview (optimistic concurrency — a co-host applied in
  *    between), then 409s `preview_expired` for a preview at least
@@ -337,7 +357,7 @@ export const createOrganiserChangeRoutes = (
                 return { error: "Upload too large (max 1MB total)" };
               }
 
-              const plan: ImportPlan = yield* diffAgainstDb(
+              const plan = yield* diffAgainstDb(
                 decoded.desiredState.events,
                 decoded.desiredState.families as ParsedFamily[],
                 weddingId,
@@ -406,7 +426,11 @@ export const createOrganiserChangeRoutes = (
                 baseRevision,
                 scope: decoded.scope,
                 clears: removalsToConfirm(decoded.kind, decoded.desiredState, plan, decoded.scope),
+                loses: plan.loses,
+                eventsChanged: plan.eventsChanged.length,
                 invitationRemoves: plan.invitationRemoves ?? 0,
+                replyRemoves: plan.replyRemoves ?? 0,
+                budgetLinesLost: plan.budgetLinesLost ?? 0,
                 plan: {
                   ...planToShow(plan),
                   eventCreates: [...plan.eventCreates],

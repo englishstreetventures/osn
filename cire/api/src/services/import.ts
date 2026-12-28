@@ -69,6 +69,7 @@ import type {
   Provenance,
   RunOfShowItem,
 } from "../schemas/import";
+import { perHeadLinesNaming } from "./budget";
 import {
   hashGuestEmail,
   leaveSeatsStatement,
@@ -76,6 +77,7 @@ import {
   sha256Hex,
   suppressedAmong,
 } from "./email-suppression";
+import { compareEvent, type StoredEvent } from "./event-details";
 import { generateFamilyCode } from "./family-code";
 import type { CodeStyle } from "./family-code";
 import {
@@ -265,9 +267,9 @@ export interface DiffOptions {
    * The wedding's events as `{id, name}`, when the caller has already read
    * them for this change. The diff then skips its own read of `events`. It
    * must be the complete, current list for `weddingId`: every match and every
-   * event removal is decided against it. It carries no {@link ExistingEvent}
-   * flags, so a diff given it never warns that an update clears a venue name
-   * or a description; its one caller, a guests revert, updates no event.
+   * event removal is decided against it. It carries no details, so a
+   * diff given it reports none changed or cleared; its one caller, a guests
+   * revert, updates no event.
    */
   readonly existingEvents?: readonly { readonly id: string; readonly name: string }[];
   /**
@@ -279,8 +281,8 @@ export interface DiffOptions {
   readonly createSource?: Provenance;
   /**
    * Whether to work out what only the preview shows: the RSVPs a removed guest
-   * would lose, the seats and tables the change clears, and the guests it
-   * leaves invited to no event. `true` (default) for the preview. The apply
+   * would lose, the seats and tables the change clears, the guests it leaves
+   * invited to no event, and the replies and budget lines a removed event takes. `true` (default) for the preview. The apply
    * and every revert pass `false`: they never read `plan.warnings`, so those
    * reads would be thrown away.
    */
@@ -515,48 +517,42 @@ export interface EmailStamp {
   readonly version: string;
 }
 
-interface ExistingEvent {
+interface ExistingEvent extends StoredEvent {
   readonly id: string;
   readonly name: string;
-  readonly hasVenueName?: boolean;
-  readonly hasDescription?: boolean;
-  readonly hasGettingThere?: boolean;
-  readonly hasChildrenPolicy?: boolean;
-  readonly hasPlusOnePolicy?: boolean;
-  readonly hasGuestPolicyNote?: boolean;
-  readonly runOfShow?: string | null;
-  readonly startAt?: string;
-  readonly endAt?: string;
-  readonly timezone?: string;
+}
+
+/** What {@link diffAgainstDb} finds: the plan an apply writes, and what a preview says of it. */
+export interface DiffedPlan extends ImportPlan {
+  /**
+   * The events of `eventUpdates` whose details differ from what is stored,
+   * under the names the change gives them. `eventUpdates` holds every event the
+   * change matched, and an apply writes them all.
+   */
+  readonly eventsChanged: readonly { readonly id: string; readonly name: string }[];
+  /**
+   * Whether the change takes something away: an event, a household, a guest or
+   * an invitation it removes, or a detail of an event it clears. `warnings`
+   * cannot say, since a line there may report no loss.
+   */
+  readonly loses: boolean;
+  /**
+   * How many guests' replies go with the removed events, the hosts' own preview
+   * household left out. Absent on apply.
+   */
+  readonly replyRemoves?: number;
+  /**
+   * How many per-head budget lines name a removed event. A revert makes the
+   * event again under a new id, so it does not give them the event back. Absent
+   * on apply.
+   */
+  readonly budgetLinesLost?: number;
 }
 
 function listed(words: readonly string[]): string {
   return words.length <= 1
     ? (words[0] ?? "")
     : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
-}
-
-function clearWarning(
-  existing: ExistingEvent,
-  parsed: ParsedEvent,
-  storedRunOfShow: readonly RunOfShowItem[],
-): string | null {
-  const lost = [
-    existing.hasVenueName === true && parsed.venueName === null ? "venue name" : null,
-    existing.hasDescription === true && parsed.description === "" ? "description" : null,
-    storedRunOfShow.length > 0 && parsed.runOfShow?.length === 0 ? "run of show" : null,
-    existing.hasGettingThere === true && parsed.gettingThere === null
-      ? "getting-there notes"
-      : null,
-    existing.hasChildrenPolicy === true && parsed.childrenPolicy === null
-      ? "children policy"
-      : null,
-    existing.hasPlusOnePolicy === true && parsed.plusOnePolicy === null ? "plus-one policy" : null,
-    existing.hasGuestPolicyNote === true && parsed.guestPolicyNote === null
-      ? "guest policy note"
-      : null,
-  ].filter((field) => field !== null);
-  return lost.length === 0 ? null : `Event "${parsed.name}" would lose its ${listed(lost)}.`;
 }
 
 function withoutUnchangedRunOfShow(
@@ -621,6 +617,22 @@ function invitationsTo(eventIds: readonly string[]): Effect.Effect<number, never
   });
 }
 
+function repliesTo(eventIds: readonly string[]): Effect.Effect<number, never, DbService> {
+  return Effect.gen(function* () {
+    const db = yield* DbService;
+    const [row] = yield* dbQuery(() =>
+      db
+        .select({ n: sql<number>`count(*)`.mapWith(Number) })
+        .from(rsvps)
+        .innerJoin(guests, eq(guests.id, rsvps.guestId))
+        .innerJoin(families, eq(families.id, guests.familyId))
+        .where(and(ne(families.kind, "host"), inArray(rsvps.eventId, jsonEachIn(eventIds))))
+        .all(),
+    );
+    return row?.n ?? 0;
+  });
+}
+
 const NO_EVENT_NAMES_SHOWN = 5;
 
 function noEventWarning(uninvited: readonly GuestName[]): string | null {
@@ -638,7 +650,7 @@ export function diffAgainstDb(
   parsedFamilies: readonly DesiredFamily[],
   weddingId: string,
   options: DiffOptions = {},
-): Effect.Effect<ImportPlan, StaleDesiredState | InvalidEventFields, DbService> {
+): Effect.Effect<DiffedPlan, StaleDesiredState | InvalidEventFields, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
     const removeManual = options.removeManual ?? false;
@@ -660,32 +672,38 @@ export function diffAgainstDb(
     const codeStyle: CodeStyle = weddingRow?.codeStyle ?? "secure";
 
     const statesRunOfShow = manageEvents && parsedEvents.some((e) => e.runOfShow !== undefined);
+    const ofWedding = eq(events.weddingId, weddingId);
     const existingEvents: readonly ExistingEvent[] = options.existingEvents
       ? options.existingEvents
-      : yield* dbQuery(() =>
-          db
-            .select({
-              id: events.id,
-              name: events.name,
-              hasVenueName: sql<boolean>`${events.venueName} IS NOT NULL`.mapWith(Boolean),
-              hasDescription: sql<boolean>`${events.description} <> ''`.mapWith(Boolean),
-              hasGettingThere: sql<boolean>`${events.gettingThere} IS NOT NULL`.mapWith(Boolean),
-              hasChildrenPolicy: sql<boolean>`${events.childrenPolicy} IS NOT NULL`.mapWith(
-                Boolean,
-              ),
-              hasPlusOnePolicy: sql<boolean>`${events.plusOnePolicy} IS NOT NULL`.mapWith(Boolean),
-              hasGuestPolicyNote: sql<boolean>`${events.guestPolicyNote} IS NOT NULL`.mapWith(
-                Boolean,
-              ),
-              runOfShow: statesRunOfShow ? runOfShowColumn : sql<string | null>`NULL`,
-              startAt: events.startAt,
-              endAt: events.endAt,
-              timezone: events.timezone,
-            })
-            .from(events)
-            .where(eq(events.weddingId, weddingId))
-            .all(),
-        );
+      : manageEvents
+        ? yield* dbQuery(() =>
+            db
+              .select({
+                id: events.id,
+                name: events.name,
+                startAt: events.startAt,
+                endAt: events.endAt,
+                timezone: events.timezone,
+                venueName: events.venueName,
+                address: events.address,
+                description: events.description,
+                dressCodeDescription: events.dressCodeDescription,
+                dressCodePalette: events.dressCodePalette,
+                mapsUrl: events.mapsUrl,
+                pinterestUrl: events.pinterestUrl,
+                runOfShow: statesRunOfShow ? runOfShowColumn : sql<string | null>`NULL`,
+                gettingThere: events.gettingThere,
+                childrenPolicy: events.childrenPolicy,
+                plusOnePolicy: events.plusOnePolicy,
+                guestPolicyNote: events.guestPolicyNote,
+              })
+              .from(events)
+              .where(ofWedding)
+              .all(),
+          )
+        : yield* dbQuery(() =>
+            db.select({ id: events.id, name: events.name }).from(events).where(ofWedding).all(),
+          );
     const existingEventByNorm = new Map(existingEvents.map((e) => [normaliseName(e.name), e]));
     const existingEventById = new Map(existingEvents.map((e) => [e.id, e]));
 
@@ -695,6 +713,7 @@ export function diffAgainstDb(
     const eventIdByNorm = new Map<string, string>();
     const matchedEventIds = new Set<string>();
     const clearWarnings: string[] = [];
+    const eventsChanged: { id: string; name: string }[] = [];
     const refusedFields = new Set<RefusedEventField>();
     const holdFields = options.holdChangedEventFields === true;
 
@@ -713,8 +732,11 @@ export function diffAgainstDb(
           eventUpdates.push({ id: existing.id, event: withoutUnchangedRunOfShow(parsed, stored) });
           eventIdByNorm.set(norm, existing.id);
           matchedEventIds.add(existing.id);
-          const cleared = clearWarning(existing, parsed, stored);
-          if (cleared) clearWarnings.push(cleared);
+          const { changed, cleared } = compareEvent(existing, parsed);
+          if (changed) eventsChanged.push({ id: existing.id, name: parsed.name });
+          if (cleared.length > 0) {
+            clearWarnings.push(`Event "${parsed.name}" would lose its ${listed(cleared)}.`);
+          }
         } else {
           const id = crypto.randomUUID();
           eventCreates.push({ id, event: parsed });
@@ -1150,7 +1172,10 @@ export function diffAgainstDb(
       }
     }
 
+    let replyRemoves: number | undefined;
+    let budgetLinesLost: number | undefined;
     if (options.warnings ?? true) {
+      const removedIds = eventRemoves.map((e) => e.id);
       const guestsBeingLost = guestRemoves.map((g) => ({ id: g.id, firstName: g.firstName }));
       const familyOfGuest = new Map([
         ...existingGuestRows.map((g) => [g.id, g.familyId] as const),
@@ -1163,7 +1188,7 @@ export function diffAgainstDb(
             return familyId === undefined ? [] : [{ guestId, familyId, eventId }];
           })
         : null;
-      const [rsvpRows, loss, lostAnswers, eventLinks] = yield* Effect.all(
+      const [rsvpRows, loss, lostAnswers, eventLinks, replies, lines] = yield* Effect.all(
         [
           guestsBeingLost.length > 0
             ? dbQuery(() =>
@@ -1176,22 +1201,24 @@ export function diffAgainstDb(
             : Effect.succeed([]),
           seatingLoss(weddingId, {
             guestIds: guestRemoves.map((g) => g.id),
-            eventIds: eventRemoves.map((e) => e.id),
+            eventIds: removedIds,
             links: eventLinkRemoves,
           }),
           answersLoss(weddingId, {
             guestIds: guestRemoves.map((g) => g.id),
-            eventIds: eventRemoves.map((e) => e.id),
+            eventIds: removedIds,
             links: eventLinkRemoves,
             stillInvited,
           }),
-          !manageGuests && eventRemoves.length > 0
-            ? invitationsTo(eventRemoves.map((e) => e.id))
-            : Effect.succeed(0),
+          !manageGuests && removedIds.length > 0 ? invitationsTo(removedIds) : Effect.succeed(0),
+          removedIds.length > 0 ? repliesTo(removedIds) : Effect.succeed(0),
+          removedIds.length > 0 ? perHeadLinesNaming(weddingId, removedIds) : Effect.succeed(0),
         ],
         { concurrency: "unbounded" },
       );
       invitationRemoves += eventLinks;
+      replyRemoves = replies;
+      budgetLinesLost = lines;
       const lostFirst = new Map(guestsBeingLost.map((g) => [g.id, g.firstName]));
       for (const r of rsvpRows) {
         const firstName = lostFirst.get(r.guestId) ?? "(unknown)";
@@ -1219,10 +1246,7 @@ export function diffAgainstDb(
         eventIdByNorm.size > 0 &&
         (eventRemoves.length > 0 || existingEvents.length === 0)
       ) {
-        uninvited = yield* guestsLeftWithNoEvent(
-          weddingId,
-          eventRemoves.map((e) => e.id),
-        );
+        uninvited = yield* guestsLeftWithNoEvent(weddingId, removedIds);
       }
       const uninvitedWarning = noEventWarning(uninvited);
       if (uninvitedWarning) warnings.push(uninvitedWarning);
@@ -1246,6 +1270,14 @@ export function diffAgainstDb(
       eventCreates,
       eventUpdates,
       eventRemoves,
+      eventsChanged,
+      loses:
+        clearWarnings.length > 0 ||
+        [eventRemoves, familyRemoves, guestRemoves, eventLinkRemoves].some(
+          (removed) => removed.length > 0,
+        ),
+      replyRemoves,
+      budgetLinesLost,
       familyCreates,
       familyUpdates,
       familyRemoves,
