@@ -2417,6 +2417,21 @@ describe("claimReviewService.sweep: one email to a listing in 24 hours", () => {
       expect(mail.sent).toEqual([body(1)]);
     });
 
+    it("sends an owed email though one beside it has no message left to send", async () => {
+      const { db, ids } = waitingFrom(2);
+      for (const id of ids) oweOne(db, id);
+      db.update(vendorEnquiries)
+        .set({ pendingBody: null })
+        .where(eq(vendorEnquiries.id, ids[0]!))
+        .run();
+      atHour(0);
+      const mail = mailbox();
+      await captureLogs(() => runs(false, mail).daily(db));
+      expect(mail.sent).toEqual([body(1)]);
+      expect(enquiry(db, ids[0]!)).toMatchObject({ emailDueAt: null, emailedAt: null });
+      expect(enquiry(db, ids[0]!).emailFailedAt?.toString()).toBe(instantAt(0).toString());
+    });
+
     it("opens both chats, and sends no email, for a listing with no address", async () => {
       const { db } = waitingFrom(2);
       db.update(directoryVendors).set({ email: null }).run();
