@@ -456,6 +456,18 @@ describe("eventsChanged counts the events a change alters, not the ones it match
     });
   }
 
+  it("one when only a time or a label in its run of show was edited", async () => {
+    const api = wedding([FULL]);
+    const wire = await api.draft();
+    const changedBy = async (runOfShow: object[]) =>
+      (await api.save(edited(wire, "Tea", { runOfShow }))).eventsChanged;
+    const speeches = { time: "17:15", label: "Speeches" };
+    const poured = { time: "16:00", label: "Tea is poured" };
+    expect(await changedBy([speeches, poured])).toBe(0);
+    expect(await changedBy([{ ...speeches, time: "17:30" }, poured])).toBe(1);
+    expect(await changedBy([{ ...speeches, label: "Toasts" }, poured])).toBe(1);
+  });
+
   it("none for an old row with spaces at the ends of its text", async () => {
     const api = wedding([
       eventRow("Legacy", {
@@ -540,6 +552,16 @@ describe("what a deleted event takes, counted for the host", () => {
     line(api, "no longer per head", JSON.stringify(["evt_Dinner"]), null);
     const change = await api.save(without(await api.draft(), "Dinner"));
     expect(change.budgetLinesLost).toBe(2);
+  });
+
+  it("counts a line on the deleted event and another, and no line whose list cannot be read", async () => {
+    const linesLost = async (eventIds: string) => {
+      const api = wedding(PLAIN);
+      line(api, "canapes", eventIds);
+      return (await api.save(without(await api.draft(), "Dinner"))).budgetLinesLost;
+    };
+    expect(await linesLost(JSON.stringify(["evt_Ceremony", "evt_Dinner"]))).toBe(1);
+    expect(await linesLost("not json")).toBe(0);
   });
 
   it("keeps each count beside the plan, never inside it", async () => {
