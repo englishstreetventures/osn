@@ -129,8 +129,8 @@ column holds, while no reply is open (`RsvpGlance.tsx`):
   replying keeps a reply row.
 - **For the caterer**: how many of those attending have each dietary need, most
   first, and every note in the guest's own words under their name. A guest who
-  declined or may come is not counted. A need no longer offered is left out, as it
-  is from the list's Dietary column.
+  declined or may come is not counted. A need this build has no name for is
+  counted too, in the words of its key.
 
 With no column the numbers are one line above the list, left out on a phone, and
 the caterer's part is folded to its name under them.
