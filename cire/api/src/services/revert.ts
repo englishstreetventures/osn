@@ -317,6 +317,7 @@ function restoreBeforeImage(
         removeManual: RESTORE_MANAGES_MANUAL,
         warnings: false,
         emails: "restore",
+        restore: true,
       }).pipe(Effect.orDie);
       plan = {
         ...diffed,
@@ -354,9 +355,10 @@ function restoreBeforeImage(
         removeManual: RESTORE_MANAGES_MANUAL,
         warnings: false,
         emails: "restore",
+        restore: true,
       }).pipe(Effect.orDie);
     }
-    return yield* applyImport(changeId, plan, weddingId, finalize);
+    return yield* applyImport(changeId, plan, weddingId, finalize, { via: "revert" });
   });
 }
 
@@ -371,7 +373,11 @@ function restoreBeforeImage(
  * ({@link restoreBeforeImage}). This restores the pre-change state of those
  * halves REGARDLESS of what interleaved between changes (other imports, editor
  * saves) — it is not the "re-apply the previous import's sheets" heuristic.
- * Rows that still exist match by id, so a rename since is undone in place.
+ * Rows that still exist match by id, so a rename since is undone in place, and a
+ * guest who has gone to another household since goes back with their reply. A
+ * household whose row is gone is found by its invite code, never by its name,
+ * which another household may share; one found by neither is made again with that
+ * code.
  *
  * LEGACY FALLBACK: a row with NO before-image (NULL keys — an import applied
  * before E3, or one whose before-image was pruned) keeps the old behaviour:

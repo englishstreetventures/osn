@@ -17,6 +17,7 @@ import {
   GUEST_ID_HEADER,
   GUEST_EMAIL_HEADER,
   GUEST_EMAIL_RECORD_HEADER,
+  GUEST_EXTERNAL_ID_HEADER,
   GUEST_NICKNAME_HEADER,
   GUEST_SHEET_FIXED_HEADERS,
   GUEST_SOURCE_HEADER,
@@ -930,6 +931,7 @@ export function parseGuestsCsv(
     const idxFamilySource = snapshot ? chosenFidelityIndex(FAMILY_SOURCE_HEADER) : -1;
     const idxGuestSource = snapshot ? chosenFidelityIndex(GUEST_SOURCE_HEADER) : -1;
     const idxEmailRecord = snapshot ? chosenFidelityIndex(GUEST_EMAIL_RECORD_HEADER) : -1;
+    const idxExternalId = snapshot ? chosenFidelityIndex(GUEST_EXTERNAL_ID_HEADER) : -1;
     const fidelityLabels = snapshot
       ? [
           GUEST_ID_HEADER,
@@ -937,6 +939,7 @@ export function parseGuestsCsv(
           FAMILY_SOURCE_HEADER,
           GUEST_SOURCE_HEADER,
           GUEST_EMAIL_RECORD_HEADER,
+          GUEST_EXTERNAL_ID_HEADER,
         ]
       : withJoy
         ? []
@@ -1079,10 +1082,10 @@ export function parseGuestsCsv(
       if (email !== undefined) guest.email = email;
       const emailRecord = recordAt(idxEmailRecord, row);
       if (emailRecord !== undefined) guest.emailRecord = emailRecord;
+      const externalId = nullableString(row[withJoy ? idxWithJoy : idxExternalId] ?? "");
+      if (externalId !== null) guest.externalId = externalId;
       if (withJoy) {
         guest.sheetRow = r + 1;
-        const externalId = nullableString(row[idxWithJoy] ?? "");
-        if (externalId !== null) guest.externalId = externalId;
         const answer = readAnswer(row[idxWithJoy + 1] ?? "", row[idxWithJoy + 2] ?? "");
         if (answer !== undefined) guest.answer = answer;
       } else if (!snapshot && sheetHousehold !== undefined) {

@@ -367,7 +367,13 @@ function buildInvite(family: FamilyRow): Effect.Effect<
             })
             .from(rsvps)
             .innerJoin(guests, eq(rsvps.guestId, guests.id))
-            .leftJoin(submitter, eq(submitter.id, rsvps.submittedByGuestId))
+            .leftJoin(
+              submitter,
+              and(
+                eq(submitter.id, rsvps.submittedByGuestId),
+                eq(submitter.familyId, guests.familyId),
+              ),
+            )
             .where(eq(guests.familyId, family.id))
             .all(),
         ),

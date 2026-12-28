@@ -67,6 +67,7 @@ export const CIRE_METRICS = {
   importReverted: "cire.import.reverted",
   importParseRejected: "cire.import.parse.rejected",
   importGuestSheetRead: "cire.import.guest_sheet.read",
+  guestMoved: "cire.guest.moved",
   inviteSaved: "cire.invite.saved",
   inviteAssetUploaded: "cire.invite.asset.uploaded",
   inviteAssetSize: "cire.invite.asset.size",
@@ -860,6 +861,9 @@ type ImportParseRejectedAttrs = { reason: ParseRejectReason };
 /** Whose format an uploaded guests sheet is in, told by its headers. */
 export type GuestSheetFormat = "cire" | "withjoy_template" | "withjoy_export";
 type ImportGuestSheetReadAttrs = { format: GuestSheetFormat };
+/** What a change that writes the wedding's guests is: an upload or a save, or a revert. */
+export type GuestMoveVia = "upload" | "revert";
+type GuestMovedAttrs = { via: GuestMoveVia };
 type InviteSimpleAttrs = { result: "ok" | "error" };
 /** Which organiser write touched the invite's FAQ list. Bounded, one per route. */
 type InviteFaqAction = "create" | "update" | "remove" | "reorder";
@@ -1348,6 +1352,12 @@ const importGuestSheetRead = createCounter<ImportGuestSheetReadAttrs>({
   name: CIRE_METRICS.importGuestSheetRead,
   description: "Uploaded guests sheets, by the format their headers are in",
   unit: "{sheet}",
+});
+
+const guestMoved = createCounter<GuestMovedAttrs>({
+  name: CIRE_METRICS.guestMoved,
+  description: "Guests moved to another household of their wedding, by what moved them",
+  unit: "{guest}",
 });
 
 const inviteSaved = createCounter<InviteSimpleAttrs>({
@@ -1938,6 +1948,11 @@ export const metricImportParseRejected = (reason: ParseRejectReason): void =>
 /** Count an uploaded guests sheet, whether or not the parser then refuses it. */
 export const metricGuestSheetRead = (format: GuestSheetFormat): void =>
   importGuestSheetRead.inc({ format });
+
+/** Count the guests a change moved to another household. A plus-one who goes with
+ *  the guest who brings them is not counted. */
+export const metricGuestMoved = (via: GuestMoveVia, guests: number): void =>
+  guestMoved.add(guests, { via });
 
 /** Map a spreadsheet tagged-error `_tag` to the bounded rejection bucket. */
 export const bucketParseReason = (tag: string): ParseRejectReason => {

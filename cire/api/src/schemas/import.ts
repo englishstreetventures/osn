@@ -408,6 +408,8 @@ export const GuestCreate = Schema.Struct({
   sortOrder: Schema.Number,
   /** The `source` the insert writes; absent ⇒ `'import'`, the column default. */
   source: Schema.optional(ProvenanceSchema),
+  /** The guest's ID in the service their file came from; absent ⇒ none. */
+  externalId: Schema.optional(Schema.String),
 });
 export type GuestCreate = Schema.Schema.Type<typeof GuestCreate>;
 
@@ -423,8 +425,24 @@ export const GuestUpdate = Schema.Struct({
   lastName: Schema.String,
   nickname: Schema.NullOr(Schema.String),
   sortOrder: Schema.Number,
+  /** Present only when the stored ID changes; `null` clears it. */
+  externalId: Schema.optional(Schema.NullOr(Schema.String)),
 });
 export type GuestUpdate = Schema.Schema.Type<typeof GuestUpdate>;
+
+/**
+ * A guest who goes to another household of the wedding and keeps their row, with
+ * their plus-one. `fromFamilyId` is the household the diff read them in: the
+ * write moves nobody who has left it since. `familyId` may be a household the
+ * same plan creates.
+ */
+export const GuestMove = Schema.Struct({
+  id: Schema.String,
+  firstName: Schema.String,
+  fromFamilyId: Schema.String,
+  familyId: Schema.String,
+});
+export type GuestMove = Schema.Schema.Type<typeof GuestMove>;
 
 export const GuestRemove = Schema.Struct({
   id: Schema.String,
@@ -489,6 +507,9 @@ export const ImportPlan = Schema.Struct({
   guestCreates: Schema.Array(GuestCreate),
   guestUpdates: Schema.Array(GuestUpdate),
   guestRemoves: Schema.Array(GuestRemove),
+  /** Guests who go to another household; absent when none does. Their
+   *  plus-ones, who go with them, are not listed. */
+  guestMoves: Schema.optional(Schema.Array(GuestMove)),
   eventLinkCreates: Schema.Array(EventLink),
   eventLinkRemoves: Schema.Array(EventLink),
   /** Addresses set or cleared, after the guest creates and updates. Absent

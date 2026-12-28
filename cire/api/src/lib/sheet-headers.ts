@@ -67,6 +67,12 @@ export const GUEST_SOURCE_HEADER = "Guest Source";
  * the guest has no address.
  */
 export const GUEST_EMAIL_RECORD_HEADER = "Guest Email Record";
+/**
+ * The guest's ID in the service their file came from, always the last column of
+ * a before-image and only there when some guest holds one. A before-image
+ * without it was taken when nobody had an ID, so a revert to it leaves none.
+ */
+export const GUEST_EXTERNAL_ID_HEADER = "Guest External ID";
 
 /**
  * The last three columns of a translated WithJoy file, in order: the guest's ID
