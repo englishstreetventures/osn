@@ -196,8 +196,8 @@ function readsEventDetails(events: readonly EventRow[]): boolean {
   return events.every((e) => "runOfShow" in e);
 }
 
-const eventKeysById = (events: readonly DraftEvent[]): Map<string, string> =>
-  new Map(events.filter((e) => e.id !== null).map((e) => [e.id!, e.key]));
+const eventKeysById = (events: readonly DraftEvent[]): Map<string | null, string> =>
+  new Map(events.map((e) => [e.id, e.key]));
 
 const nextSortOrder = (events: readonly DraftEvent[]): number =>
   events.reduce((highest, e) => Math.max(highest, e.sortOrder), -1) + 1;
@@ -206,7 +206,7 @@ function buildDraft(
   events: EventRow[],
   guests: OrganiserGuestRow[],
   households: OrganiserHouseholdRow[] = [],
-  keptKeys: ReadonlyMap<string, string> = new Map(),
+  keptKeys: ReadonlyMap<string | null, string> = new Map(),
 ): DraftState {
   const draftEvents: DraftEvent[] = events.map((e) => ({
     key: keptKeys.get(e.id) ?? nextKey(),

@@ -76,6 +76,8 @@ describe("what a row of the history says", () => {
     ],
     ["Untitled event updated", { eventUpdates: 1, events: [{ name: "  ", change: "changed" }] }],
     ["+4 guests", { guestCreates: 4, events: [] }],
+    ["3 events updated", { eventUpdates: 3 }],
+    ["+2 events", { eventCreates: 2 }],
     ["No changes", { events: [] }],
     [
       "+1 events, 8 events updated, −2 events",

@@ -119,6 +119,17 @@ describe("the events' order in the draft", () => {
   });
 });
 
+it("sends back the colours an event was loaded with, on a rebase too", () => {
+  const dressCodePalette = [
+    { name: "Sage", color: "#9caf88" },
+    { name: "Gold", color: "#d4af37" },
+  ];
+  const store = loaded([{ ...CEREMONY, dressCodePalette }], []);
+  expect(store.toWire("events").events[0]!.dressCodePalette).toEqual(dressCodePalette);
+  store.rebase([{ ...CEREMONY, dressCodePalette }], [], [], "rev_2");
+  expect(store.toWire("events").events[0]!.dressCodePalette).toEqual(dressCodePalette);
+});
+
 describe("a rebase onto events in date order", () => {
   it("is not dirty with nothing edited, whatever numbers are stored", () => {
     for (const guests of [GUESTS, []]) {
@@ -283,6 +294,7 @@ describe("the field an event error is about", () => {
     expect(store.errors().map((e) => [e.key, e.field, e.item])).toEqual([
       [keyOf(store, "evt_c"), field, undefined],
     ]);
+    expect(store.errors()[0]!.message).toMatch(/^\w.+\w\.$/);
   });
 
   it("is the run of show for too many items, and the item's own part for one of them", () => {
