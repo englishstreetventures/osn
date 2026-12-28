@@ -27,6 +27,7 @@ import {
   type FieldError,
   runOfShowItem,
 } from "../lib/guest-event-draft";
+import { optionalLabel } from "../lib/optional-label";
 import { describeTimeZone } from "../lib/timezones";
 import { haptic } from "../lib/touch-feedback";
 
@@ -106,7 +107,7 @@ export default function RunOfShowField(props: {
       : props.errors.filter((e) => e.item === key && e.field === field).map((e) => e.message);
 
   return (
-    <Fieldset legend="Run of show (optional)">
+    <Fieldset legend={optionalLabel("Run of show")}>
       <div ref={root} class="contents">
         <p class="font-body text-text-muted text-ui-xs leading-ui-snug">
           {zone() ? `Times are local to ${zone()}.` : "Times are the event's own."} Guests see them

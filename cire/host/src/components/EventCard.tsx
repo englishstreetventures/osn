@@ -120,7 +120,13 @@ export default function EventCard(props: {
         open() ? "bg-brand-wash" : "bg-surface/30 has-[[data-event-face]:hover]:bg-surface/60",
       ]}
     >
-      <div data-event-face class={["relative flex flex-col", { "@xl/list:flex-row": !props.tall }]}>
+      <div
+        data-event-face
+        class={[
+          "relative flex flex-col",
+          { "h-full": props.tall, "@xl/list:flex-row": !props.tall },
+        ]}
+      >
         <Show
           when={props.event.imageUrl}
           fallback={
@@ -171,7 +177,7 @@ export default function EventCard(props: {
               {name()}
             </button>
             <p class="text-text text-ui-base leading-ui-snug wrap-anywhere">
-              <Show when={day()}>{(on) => `${dayInFull(on())}, `}</Show>
+              {day() === null ? "" : `${dayInFull(day()!)}, `}
               {eventHours(props.event)}
               <Show when={props.event.venueName}>
                 {(venue) => (
@@ -201,7 +207,7 @@ export default function EventCard(props: {
           </Show>
           <Show when={!uninvited() && counted()}>{(of) => <ReplyBar of={of()} />}</Show>
           <Show when={props.places.replies ?? props.places.runSheet ?? props.places.seating}>
-            <div class="relative z-1 flex flex-wrap gap-x-4 gap-y-1 self-start">
+            <div class="relative z-1 mt-auto -ml-px flex flex-wrap gap-x-4 gap-y-1 self-start">
               <Show when={props.places.replies}>
                 {(to) => <PlaceLink to={to()(props.event.id)} word="Replies" event={name()} />}
               </Show>
@@ -216,7 +222,7 @@ export default function EventCard(props: {
         </div>
       </div>
       <Reveal when={!props.pick.pane() && open()}>
-        <div class="border-border/60 border-t p-5 max-[20rem]:p-4">
+        <div class="border-border/60 border-t p-4">
           <PickedHere pick={props.pick} />
         </div>
       </Reveal>

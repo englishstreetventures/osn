@@ -404,6 +404,7 @@ export default function EventForm(props: {
           {(field) => (
             <Select
               size="form"
+              class="min-w-0"
               {...field}
               value={props.event.timezone}
               onChange={(e) => setZone(e.currentTarget.value)}
@@ -441,12 +442,8 @@ export default function EventForm(props: {
           <Fieldset legend="Dress code colours">
             <For each={swatches()} keyed={false}>
               {(swatch, i) => (
-                <div class="flex flex-wrap items-end gap-2">
-                  <Field
-                    labelHidden
-                    label={`Swatch ${i + 1} name`}
-                    class="min-w-32 flex-1 max-[20rem]:min-w-[min(100%,8rem)]"
-                  >
+                <div class="flex flex-wrap items-center gap-2">
+                  <Field labelHidden label={`Swatch ${i + 1} name`} class="min-w-20 flex-1">
                     {(field) => (
                       <Input
                         size="form"
@@ -462,18 +459,20 @@ export default function EventForm(props: {
                     )}
                   </Field>
                   <ColorPicker
-                    label={`Swatch ${i + 1} colour`}
+                    label={`Swatch ${i + 1}`}
+                    labelHidden
+                    required
                     value={swatch().color}
                     onChange={(color) => color && setSwatch(i, { color })}
                   />
                   <Button
                     variant="bareDanger"
-                    size="sm"
+                    size="icon"
                     type="button"
                     onClick={() => removeSwatch(i)}
                     aria-label={`Remove swatch ${i + 1}`}
                   >
-                    Remove
+                    ✕
                   </Button>
                 </div>
               )}
@@ -531,47 +530,51 @@ export default function EventForm(props: {
             <Wrong words={errorsOf("runOfShow")} />
           </div>
           <Fieldset legend={optionalLabel("Guest policy")}>
-            <div class="flex flex-wrap gap-3">
-              <Field label="Children" class={POLICY}>
-                {(field) => (
-                  <Select
-                    size="form"
-                    {...field}
-                    value={props.event.childrenPolicy ?? ""}
-                    onChange={(e) =>
-                      props.onPatch({ childrenPolicy: childrenPolicyOf(e.currentTarget.value) })
-                    }
-                  >
-                    <For each={CHILDREN_POLICY_OPTIONS}>
-                      {(option) => <option value={option.value}>{option.label}</option>}
-                    </For>
-                  </Select>
-                )}
-              </Field>
-              <Field label="Plus-ones" class={POLICY}>
-                {(field) => (
-                  <Select
-                    size="form"
-                    {...field}
-                    value={props.event.plusOnePolicy ?? ""}
-                    onChange={(e) =>
-                      props.onPatch({ plusOnePolicy: plusOnePolicyOf(e.currentTarget.value) })
-                    }
-                  >
-                    <For each={PLUS_ONE_POLICY_OPTIONS}>
-                      {(option) => <option value={option.value}>{option.label}</option>}
-                    </For>
-                  </Select>
-                )}
-              </Field>
+            <div class="flex flex-col gap-3">
+              <div class="flex flex-wrap gap-3">
+                <Field label="Children" class={POLICY}>
+                  {(field) => (
+                    <Select
+                      size="form"
+                      class="min-w-0"
+                      {...field}
+                      value={props.event.childrenPolicy ?? ""}
+                      onChange={(e) =>
+                        props.onPatch({ childrenPolicy: childrenPolicyOf(e.currentTarget.value) })
+                      }
+                    >
+                      <For each={CHILDREN_POLICY_OPTIONS}>
+                        {(option) => <option value={option.value}>{option.label}</option>}
+                      </For>
+                    </Select>
+                  )}
+                </Field>
+                <Field label="Plus-ones" class={POLICY}>
+                  {(field) => (
+                    <Select
+                      size="form"
+                      class="min-w-0"
+                      {...field}
+                      value={props.event.plusOnePolicy ?? ""}
+                      onChange={(e) =>
+                        props.onPatch({ plusOnePolicy: plusOnePolicyOf(e.currentTarget.value) })
+                      }
+                    >
+                      <For each={PLUS_ONE_POLICY_OPTIONS}>
+                        {(option) => <option value={option.value}>{option.label}</option>}
+                      </For>
+                    </Select>
+                  )}
+                </Field>
+              </div>
+              <TextField
+                label="Note"
+                hint="Who may bring a plus-one is set per guest, on the Households tab."
+                placeholder="Babes in arms are welcome."
+                rows={2}
+                {...bind("guestPolicyNote")}
+              />
             </div>
-            <TextField
-              label="Note"
-              hint="Who may bring a plus-one is set per guest, on the Households tab."
-              placeholder="Babes in arms are welcome."
-              rows={2}
-              {...bind("guestPolicyNote")}
-            />
           </Fieldset>
         </Show>
       </div>
@@ -581,8 +584,10 @@ export default function EventForm(props: {
         data-event-foot
         style={{ "background-color": "color-mix(in oklab, var(--surface) 30%, var(--bg))" }}
         class={[
-          "border-border/60 sticky z-10 -mx-5 -mb-5 flex flex-col gap-3 border-t px-5 py-3 max-[20rem]:static max-[20rem]:-mx-4 max-[20rem]:-mb-4 max-[20rem]:px-4",
-          props.pane ? "bottom-0" : "bottom-(--foot-h)",
+          "border-border/60 sticky z-10 flex flex-col gap-3 border-t py-3 max-[20rem]:static",
+          props.pane
+            ? "bottom-0 -mx-5 -mb-5 px-5"
+            : "bottom-(--foot-h) -mx-4 -mb-4 px-4 max-[22rem]:px-3",
         ]}
       >
         <Show when={props.problem}>
@@ -610,7 +615,7 @@ export default function EventForm(props: {
             </Notice>
           )}
         </Show>
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2 max-[22rem]:gap-1.5">
           <Button
             ref={(el) => (save = el)}
             variant="primary"

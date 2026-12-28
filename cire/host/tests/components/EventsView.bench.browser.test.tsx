@@ -175,6 +175,40 @@ describe("the page at every width", () => {
     });
   });
 
+  it.each([320, 390, 800, 1280])("keeps every control inside the form, at %ipx", async (width) => {
+    server.state.events = [
+      eventRow({
+        id: "evt_1",
+        name: "Ceremony",
+        dressCodePalette: [
+          { name: "Sage", color: "#9caf88" },
+          { name: "Blush", color: "#e8b4b8" },
+        ],
+        childrenPolicy: "adults_only",
+        runOfShow: [{ time: "16:00", label: "Vows" }],
+      }),
+    ];
+    await openEventsAt(server, width, 900);
+    await userEvent.click(cardButton("Ceremony"));
+    const form = await eventForm();
+    await settle();
+    const fields = form.querySelector("[data-event-fields]")!;
+    const edge = box(fields);
+    const past = [...fields.querySelectorAll<HTMLElement>("input, select, textarea, button")]
+      .filter((el) => el.checkVisibility() && !el.closest(".sr-only"))
+      .filter((el) => box(el).right > edge.right + 1 || box(el).left < edge.left - 1)
+      .map((el) => el.getAttribute("aria-label") ?? el.outerHTML.slice(0, 90));
+    expect(past).toEqual([]);
+    const children = box(within(form).getByLabelText("Children"));
+    const plusOnes = box(within(form).getByLabelText("Plus-ones"));
+    expect(children.right < plusOnes.left || children.bottom < plusOnes.top).toBe(true);
+    expect(within(form).queryByText("Use default")).toBeNull();
+    const [save, remove] = ["Save", "Delete"].map((name) =>
+      box(within(form).getByRole("button", { name })),
+    );
+    expect(remove!.top).toBe(save!.top);
+  });
+
   it("puts the cards two across, in order, where there is room", async () => {
     await openEventsAt(server, 1800, 900);
     const [first, second, third] = ["Welcome dinner", "Haldi", "Baraat"].map((n) => box(cardOf(n)));

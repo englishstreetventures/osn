@@ -106,7 +106,7 @@ function EventsSheet(props: {
           tabindex="-1"
           class="text-text text-ui-md rounded-ui-sm font-medium"
         >
-          Events from a spreadsheet
+          Spreadsheet
         </h3>
         <div class="flex flex-wrap items-center gap-2">
           <Show when={props.canManage && (events()?.length ?? 0) > 0}>
@@ -562,7 +562,7 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
                 <div>
                   {" "}
                   <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-                    <div class="min-w-0">
+                    <div class="flex min-h-8.5 min-w-0 flex-col justify-center">
                       <h3
                         ref={(el) => (heading = el)}
                         tabindex="-1"
@@ -605,7 +605,7 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
                   </div>
                   <div class="overflow-x-clip">
                     <Reveal when={!pick.pane() && pick.id() === NEW_EVENT}>
-                      <div class={`${cardClass({ padding: "md" })} mt-6`}>
+                      <div class={`${cardClass({ padding: "sm" })} mt-6`}>
                         <PickedHere pick={pick} />
                       </div>
                     </Reveal>
@@ -655,7 +655,7 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
                       </ol>
                     }
                   >
-                    <ul class="grid grid-cols-2 items-start gap-6">
+                    <ul class="grid grid-cols-2 gap-6">
                       <For each={days().flatMap((day) => day.events)} keyed={(event) => event.id}>
                         {(event) => card(event, true)}
                       </For>

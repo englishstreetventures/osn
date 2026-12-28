@@ -3189,7 +3189,8 @@ time (`EventsView.tsx`).
 - **The whole card is one press**, through its name's button. Add photo and the
   links stand above that press.
 - **Two across from 92rem of panel.** The day headings go, and each card says its
-  own day, since a day of one event would leave half a row empty.
+  own day, since a day of one event would leave half a row empty. The two of a row
+  are one height, their links along the foot.
 - **Replies are a bar and its words**: coming, maybe, can't come, no reply. The
   bar is `aria-hidden`, since the words hold all it shows, and each part keeps
   its colour in forced colours. Replies still on their way leave a hollow bar;
@@ -3210,8 +3211,8 @@ time (`EventsView.tsx`).
   host might take for required says "(optional)".
 - **Save stays in reach.** The form's foot sticks to the foot of the column, or
   of the window under a card, and holds Save (gold), Cancel (`quiet`) and Delete
-  (`quietDanger`, at the far end). What went wrong is said there, above Save. In
-  the narrow frame it does not stick.
+  (`quietDanger`, at the far end), on one line down to a 320px screen. What went
+  wrong is said there, above Save. In the narrow frame it does not stick.
 - **Errors wait for Save**, then stand under each field, and focus goes to the
   first. From then on each clears as its field is put right. A run-of-show item
   says its own as it is left.
@@ -3230,10 +3231,14 @@ time (`EventsView.tsx`).
   to its heading, and to Spreadsheet on the way back.
 - **The first load is `PanelLoading`**, as on Vendors, with no outline of cards.
 
-`DatePicker` takes three props for it: `errors`, said under the button as
-`Field` says them; `opensOn`, the day the calendar opens on while no date is set,
-which for a new event is the first event's; and `required`, which leaves out
-Clear.
+- **A dress code colour is one line**: its name, its picker and ✕, as an item of
+  the run of show ends. The picker offers no default, since a swatch has none.
+
+Two house fields take props for it. `DatePicker`: `errors`, said under the button
+as `Field` says them; `opensOn`, the day the calendar opens on while no date is
+set, which for a new event is the first event's; and `required`, which leaves out
+Clear. `ColorPicker`: `required`, which leaves out "Use default", and
+`labelHidden`.
 
 `EventsView.bench.browser.test.tsx` holds the page at 320, 390, 768, 1024, 1280
 and 1800px with the longest names and links, the move of a half-filled form

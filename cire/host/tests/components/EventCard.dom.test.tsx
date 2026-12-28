@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, screen } from "@tools/solid-testing";
+import { cleanup, render, screen } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
@@ -15,6 +16,8 @@ vi.mock("../../src/lib/api", async () => {
   return organiserApiMock();
 });
 
+import type { PickState } from "../../src/components/Bench";
+import EventCard from "../../src/components/EventCard";
 import { cardOf, openEvents, resetEventPage } from "../test-support/event-page";
 import { createEventServer, eventRow } from "../test-support/event-server";
 
@@ -74,5 +77,19 @@ describe("an event's time on its card", () => {
     await words({ venueName: "The Glasshouse", address: "124 Sample Avenue" });
     expect(screen.getByText(/6 pm to 11 pm/)).toHaveTextContent("6 pm to 11 pm · The Glasshouse");
     expect(screen.getByText("124 Sample Avenue")).toBeVisible();
+  });
+
+  it("says its own day where the list has no day headings, and the new one once it moves", () => {
+    const [event, setEvent] = createSignal(RECEPTION);
+    const pick = { id: () => null, pane: () => true } as unknown as PickState;
+    render(() => <EventCard event={event()} pick={pick} tall replies="unread" places={{}} />);
+    expect(screen.getByText(/6 pm to 11 pm/)).toHaveTextContent(/^Saturday 19 September, 6 pm/);
+    setEvent({
+      ...RECEPTION,
+      startAt: "2026-09-20T18:00:00+10:00",
+      endAt: "2026-09-20T23:00:00+10:00",
+    });
+    flush();
+    expect(screen.getByText(/6 pm to 11 pm/)).toHaveTextContent(/^Sunday 20 September, 6 pm/);
   });
 });
