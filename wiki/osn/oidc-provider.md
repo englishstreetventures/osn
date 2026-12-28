@@ -9,7 +9,7 @@ related:
   - "[[rate-limiting]]"
   - "[[cire-auth]]"
   - "[[musubi-identity-migration]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-29
 ---
 
 # OIDC provider
@@ -70,7 +70,7 @@ sequenceDiagram
 |---|---|---|
 | `GET /authorize` | The browser, top-level | Authorization code flow. No TypeBox query schema — a 422 would break the RFC error contract |
 | `GET /authorize/context` | The consent screen | Describes the parked request: client, scopes, the signed-in account's profiles, `linkedProfileIds` (every profile the app is on for, the main one first; empty when signed out or while a deletion is pending), `mainProfileId` (null when signed out), `chooseProfile` and `readyProfileIds` ([[#Answering without a consent screen]]), and `pendingDeletion`, true while that account's deletion is pending ([[#An account whose deletion is pending]]). Requires the binding cookie — without it the id reads as unknown (404) |
-| `POST /authorize/decision` | The consent screen's Allow; Continue on its chooser and account screen | Approve or refuse (`approved`), and say whether a consent screen was shown (`consentShown`; left out, it reads as shown). Returns `{redirectTo}` as JSON, not a 302, so `fetch` does not follow it. Requires the binding cookie; `400 login_required` means "re-authenticate, then retry the same request id"; `400 consent_required` refuses an answer sent with `consentShown: false` for a profile that needs a consent screen, and leaves the request alive; `400 access_denied` refuses an approval from an account whose deletion is pending and leaves the request alive |
+| `POST /authorize/decision` | The consent screen's Allow; Continue on its chooser and account screen; the page itself, after a sign-in there for a first-party client with nothing to choose ([[authorize-ui#One of our own apps with nothing to choose]]) | Approve or refuse (`approved`), and say whether a consent screen was shown (`consentShown`; left out, it reads as shown). Returns `{redirectTo}` as JSON, not a 302, so `fetch` does not follow it. Requires the binding cookie; `400 login_required` means "re-authenticate, then retry the same request id"; `400 consent_required` refuses an answer sent with `consentShown: false` for a profile that needs a consent screen, and leaves the request alive; `400 access_denied` refuses an approval from an account whose deletion is pending and leaves the request alive |
 | `POST /authorize/decline` | The consent screen's every Cancel, signed in or out; the deletion screen's Back | Refuse only. Body `{requestId}`; returns `{redirectTo}` carrying `error=access_denied` to the registered redirect URI. Requires the binding cookie and never reads the session cookie. Unknown, expired, answered and wrong-browser ids all get `400 invalid_request` |
 | `POST /oidc/token` | The client's server | Code for tokens. Exempt from the origin guard — there is no browser here |
 | `GET /oidc/connections` | The account owner (Bearer access token) | The apps that are on, one entry for each profile and app: client id/name/logo, the profile, scope (`""` when no `/authorize` turned the app on), granted-at, and the app's own remove-my-data screen (`manageDataUrl`) when it passes [[#Manage-your-data link]], null otherwise. An app that is off is not listed, so Revoke takes the link away with the row. A first-party app with no registered client (an enrolment in Zap or Pulse) is not listed either |
@@ -180,9 +180,9 @@ decision does not trust them: sent `consentShown: false`, it reads the account
 again and refuses with `consent_required` unless the profile is ready then. So
 a third-party app turned off after the page loaded is not turned back on with
 no consent shown, and on that path its row is left as it is. A first-party
-app that asked for no consent needs none: Continue turns it on for the
-profile chosen, also when it was turned off meanwhile, as a sign-in with no
-screen does. Tests:
+app that asked for no consent needs none: Continue, or the page itself after a
+sign-in there with nothing to choose, turns it on for the profile, also when it
+was turned off meanwhile, as a sign-in with no screen does. Tests:
 `osn/api/tests/routes/oidc-authorize-needs.test.ts` and, for a refusal, a
 disabled client and the consent count, `oidc.test.ts` beside it.
 

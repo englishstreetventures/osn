@@ -64,9 +64,9 @@ type Question =
  * buttons go away (linked, unlinked, sign-in expired), where one status region,
  * mounted for the box's whole life, says what happened.
  *
- * Every sign-in sends `prompt=select_account`, so musubi always shows which
- * account is signed in, with "Use another account", and never re-grants
- * silently as whoever last used this browser. "Not you?" is the household
+ * Every sign-in sends `prompt=select_account`, so musubi shows which account is
+ * signed in, with "Use another account", or asks for a sign-in when none is,
+ * and never re-grants silently as whoever last used this browser. "Not you?" is the household
  * panel's one control (`onNotYou`): it clears the member and ends this
  * browser's cire musubi sign-in.
  *

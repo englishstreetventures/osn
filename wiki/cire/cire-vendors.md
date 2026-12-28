@@ -9,7 +9,7 @@ related:
   - "[[cire-billing]]"
   - "[[cire-vendor-billing]]"
   - "[[toast]]"
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-29
 ---
 # Vendors — directory, CRM, and email-verification claim
 
@@ -444,7 +444,7 @@ The `/claim/?token=<raw>` URL carries a 256-bit claim secret. Two defences preve
 **Rewritten 2026-07-27.** The portal no longer runs a passkey ceremony of its own — it cannot, the RP ID is `musubi.social` and `vendor.cireweddings.com` is a different registrable domain. Sign-in is now a redirect:
 
 1. `startSignIn` (`@shared/rp-auth`) navigates the tab to cire-api `/api/auth/oidc/start`, carrying where to come back to. A vendor with no musubi account takes the same navigation and creates one on the issuer's screen. (`startCreateAccount` — the same navigation with `prompt=create` attached — still exists and cire-api still allowlists that parameter to `create`, dropping anything else so a crafted link cannot ask for a silent grant; nothing in the portal calls it since 2026-08-06.)
-2. cire-api redirects to `id.musubi.social/authorize` with PKCE S256; the ceremony and consent run on musubi's own origin.
+2. cire-api redirects to `id.musubi.social/authorize` with PKCE S256; the ceremony runs on musubi's own origin, with no consent screen.
 3. The issuer redirects back to cire-api's `/api/auth/oidc/callback`. cire-api exchanges the code **server-side**, reads `osn_profile_id` off the ID token, and sets its own opaque session cookie before bouncing the browser back to the portal.
 
 The browser never holds an OSN token. `useAuth` from `@shared/rp-auth/solid` reads the session with `GET /api/auth/session` and gives islands an `authFetch` that sends the cookie; a 401 means the session is gone and the panel offers sign-in again. Account management — passkeys, recovery codes, connected apps — links out to `PUBLIC_OSN_ACCOUNT_URL` (`cire/vendor/src/lib/osn.ts`), because those are bound to the `musubi.social` RP ID.

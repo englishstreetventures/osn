@@ -823,7 +823,11 @@ its three motions that are not a colour or opacity change.
   same bordered row with no radio, since one is not a choice. Continue on
   either answers the app at once where nothing needs saying first, busy as
   "Continuing…" with the radios and the other actions disabled, and leads to
-  consent where something does, and always after Change. On consent, the
+  consent where something does, and always after Change. A sign-in or a kept
+  account needs no press after it for one of our own apps with no profile to
+  choose: "Checking this request…" holds until "Taking you back…", and an
+  answer that is slow (2 s) or fails shows the account screen or the chooser,
+  never consent. On consent, the
   chosen profile's row carries Change (`secondary`, `sm`, `max-md:h-10`) when
   there are several, and Allow is offered only while that row is on screen.
   Where Continue led to consent, its actions take a mouse or a finger once

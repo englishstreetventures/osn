@@ -12,7 +12,7 @@ related:
   - "[[passkey-primary]]"
   - "[[sessions]]"
   - "[[musubi-identity-migration]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-29
 ---
 
 # Authorize UI — the OIDC consent screen
@@ -76,7 +76,7 @@ along. If the user opens the link in a *different* browser, every call
 | Call | When | Notes |
 |---|---|---|
 | `GET /authorize/context?request=<id>` | On load, and again after any sign-in, keep or sign-out | Returns `{ client: { clientId, name, logoUrl, firstParty, redirectDomain }, scopes: string[], signedIn: boolean, pendingDeletion: boolean, profiles: PublicProfile[], linkedProfileIds: string[], mainProfileId: string \| null, chooseProfile: boolean, readyProfileIds: string[] }`. `pendingDeletion` is true while the signed-in account's deletion is pending: show the deletion screen (state 9) and ignore `profiles`. `linkedProfileIds` is every profile that has the app on, the main one first, and empty while none does or the account's deletion is pending. `mainProfileId` is the account's main profile. `chooseProfile` says the person must choose one: true for an account of several profiles when the app is on for none or for two or more, or when the app sent `select_account` or `consent`. `readyProfileIds` is the profiles osn-api will answer for with no consent screen ([[oidc-provider#Answering without a consent screen]]). The page follows both and works neither out: a server that sends neither reads as "choose" and "none ready", which is one screen more and never one fewer. For Cire, which a person signs in to as their main profile, `profiles` holds the main one alone, so there is nothing to choose. 404 ⇒ expired (10 min TTL), consumed, or wrong browser. |
-| `POST /authorize/decision` `{ requestId, profileId, approved, consentShown }` | On Allow (`consentShown: true`), and on Continue from the chooser or the account screen for a ready profile (`consentShown: false`), both with `approved: true` | Success ⇒ `{ redirectTo }` — assign `window.location`. The request id is single-use on success. The route also takes `approved: false`, which the page does not send: a refusal there must first pass the request's freshness demand. |
+| `POST /authorize/decision` `{ requestId, profileId, approved, consentShown }` | On Allow (`consentShown: true`), on Continue from the chooser or the account screen for a ready profile (`consentShown: false`), and by the page itself after a sign-in or a keep for one of our own apps with nothing to choose (`consentShown: false`, [[#One of our own apps with nothing to choose]]), always with `approved: true` | Success ⇒ `{ redirectTo }` — assign `window.location`. The request id is single-use on success. The route also takes `approved: false`, which the page does not send: a refusal there must first pass the request's freshness demand. |
 | `POST /authorize/decline` `{ requestId }` | On every Cancel, signed in or out, and the deletion screen's Back to <app> | A refusal with no profile, no session read and no freshness demand: success ⇒ `{ redirectTo }` carrying `access_denied`. `400 invalid_request` ⇒ terminal, as for the decision. |
 | Existing sign-in surface (`/passkey/login/*`, registration, recovery) | When `signedIn` is false or a fresh login is demanded | Reuse the `@osn/auth-ui` `<SignIn>`/`<Register>` components; no new auth UI. `AuthorizeSignIn` holds both and swaps between them — a "No account yet? Create one" link under sign-in, and Cancel back from registration. Without that second half, a relying party's "Create account" button would land on a screen demanding a passkey the visitor has not got. |
 
@@ -122,8 +122,9 @@ carries them.
 pages, each opening a tab of its own (`noopener noreferrer`), so the request
 keeps its place and its address stays off the request for the page.
 
-1. **Loading** — "Checking this request…" while the context loads. 404 ⇒
-   *Ended* state.
+1. **Loading** — "Checking this request…" while the context loads, and while
+   the page answers by itself
+   ([[#One of our own apps with nothing to choose]]). 404 ⇒ *Ended* state.
 2. **Load error** — a context read that fails without ending the request (a
    429, a dropped connection): "Could not load this request", the copy map's
    sentence for the failure (`describeAuthError` — never the error's own
@@ -136,7 +137,9 @@ keeps its place and its address stays off the request for the page.
    register link. With `reason=create` the panel opens on `<Register>`
    instead, until a sign-in or registration has happened on this page
    (see below). `<Register>`'s Cancel reads "Sign in instead" here. On
-   success, re-fetch context and continue. A sign-in performed
+   success, re-fetch context and continue; one of our own apps with nothing
+   to choose is answered then
+   ([[#One of our own apps with nothing to choose]]). A sign-in performed
    here creates a fresh session, which by construction satisfies
    `requireAuthAfter` — the retry loop needs no special casing.
    **Cancel**, 24px under the panel, declines and returns the person to the
@@ -152,19 +155,21 @@ keeps its place and its address stays off the request for the page.
    `<SignIn>` reports no busy state, so Cancel stays live while sign-in's own
    calls run (a passkey begin, a recovery send); pressed then, it leaves
    without waiting for that call, and the tab keeps no recovery wait.
-4. **Account** (one listed profile, `reason=select_account`, signed in, and
-   no sign-in made on this page yet) — the client card, then "Signed in as"
+4. **Account** (one listed profile, signed in, and either
+   `reason=select_account` with no sign-in made on this page yet, or one of our
+   own apps whose answer the page did not get through by itself) — the client card, then "Signed in as"
    with the profile (avatar, display name, handle) in a bordered row. Buttons:
    **Continue**, **Use another account**, **Cancel** (a decline). Shown for
    first-party clients too, Cire among them. Continue answers the app when the
    profile is in `readyProfileIds`, and leads to consent (state 6) when it is
    not. Use another account opens the sign-in panel with a **Back** button,
    and the notice slot above the panel says "Sign in with the account you want
-   to use."; a sign-in there is itself the choice of account, so the account
-   screen does not return after it. Back reads the context again and starts
+   to use."; a sign-in there is itself the choice of account, so
+   `select_account` does not bring the account screen back after it. Back reads the context again and starts
    afresh.
 5. **Chooser** (two or more profiles, and `chooseProfile` with nothing chosen
-   yet; or Change on consent) — the client card, "Choose a profile", and a
+   yet; or Change on consent; or, as in state 4, an answer the page did not get
+   through by itself, the app's one profile ticked) — the client card, "Choose a profile", and a
    radio per profile (`ProfileChoice`: avatar, display name, handle, and "Main
    profile" on the main one), with state 4's three buttons. It comes before
    states 4 and 6.
@@ -200,7 +205,9 @@ keeps its place and its address stays off the request for the page.
    ([[oidc-provider#`prompt` handling]]). A choice made for one account never
    stands for another: a sign-in that lands as a different account starts the
    chooser afresh on that account's own profiles.
-6. **Consent** — the heart of the page:
+6. **Consent** — for a third-party app, and for one of our own that sent
+   `prompt=consent`, that osn-api wants a consent for (`consent_required`), or
+   that a session already there brings here with nothing to choose:
    - Client identity: `name`, `logoUrl` (render as `<img src>` ONLY —
      never interpolate into markup; treat the URL as untrusted even
      though registration now pins it to https).
@@ -262,10 +269,12 @@ keeps its place and its address stays off the request for the page.
    **Keep my account**, **Download my data**, **Back to <app>** ("Taking you
    back…" while it leaves) and **Sign out**. Back declines; too late to
    keep, it offers Back and Sign out. A keep (or a status read that finds
-   nothing pending) renews the session and reads the context again, which
-   leads to the chooser (state 5) where the context says to choose and to
-   consent (state 6) otherwise, for the same request; expired by then, state 8
-   says the account is back. Sign out, or the session ending, reads the
+   nothing pending) renews the session and reads the context again, for the
+   same request. That leads to the chooser (state 5) where the context says to
+   choose; to the app itself where it is one of our own with nothing to choose
+   and the person pressed Keep, or to state 4 or 5 where the status read found
+   it kept elsewhere; and to consent (state 6) otherwise. Expired by then,
+   state 8 says the account is back. Sign out, or the session ending, reads the
    context again, which offers sign-in (state 3). If the island's code fails
    to load, the card shows its heading, the failed-load line and Back to
    <app>. Nothing of consent shows,
@@ -276,13 +285,47 @@ First-party clients reach this page on `prompt=select_account`,
 `prompt=login`, `prompt=create` or `prompt=consent`, when the account has
 several profiles and the app is on for none or for two or more of them, or
 when the account's deletion is pending; otherwise the provider answers them
-without a screen. Continue on the chooser or the account screen then answers a
-first-party client at once, unless it sent `prompt=consent`. The consent screen
-still follows a sign-in made on this page when there is nothing to choose: the
-account has one profile, or the app is on for exactly one. The provider parks `select_account` before both the
+without a screen. A browser with no session reaches it on any request. Continue
+on the chooser or the account screen then answers a first-party client at once,
+unless it sent `prompt=consent`. The provider parks `select_account` before both the
 stored-consent and the first-party short-cuts, so the account screen or the
-chooser shows even when consent is on record (pinned in
+chooser shows to a signed-in person even when consent is on record (pinned in
 `osn/api/tests/routes/oidc.test.ts`).
+
+### One of our own apps with nothing to choose
+
+osn-api signs a signed-in person in to a first-party app with no screen when the
+account has one profile or the app is on for exactly one. The page does the same
+for a person who signs in, signs up or presses Keep my account on it: it reads
+the context again and answers at once (`consentShown: false`), with "Checking
+this request…" on screen from the sign-in to "Taking you back…"
+(`answerOwnApp`, `AuthorizePage.tsx`). The profile is the one the app is on for,
+else the only one listed, and only when the context lists it in
+`readyProfileIds` with `chooseProfile` false (`ownAppProfileId`). For Cire,
+whose context lists the main profile alone, that is every sign-in but one with
+`prompt=consent`.
+
+After such a sign-in or keep, consent never shows for the app: what the page
+does not answer by itself lands on the account screen, or the chooser with the
+app's one profile ticked, both with Continue. It shows consent only when
+osn-api asks for one, or when the context contradicts itself (a profile added
+between its two reads). The page does not answer by itself when:
+
+- **Cancel was the last thing pressed**, whether its decline is still out or
+  failed. No held answer is replayed then either, for any app. Continue, Allow,
+  Use another account and Keep my account take the Cancel back.
+- **another profile is ticked** on the chooser a failed answer led to, or Change
+  had opened the chooser.
+- **`select_account` came with a session, and the person pressed Keep**: nobody
+  has said which account yet. A sign-in on the page says it, so a signed-out
+  person sent with `select_account` goes straight in.
+- **nothing was pressed**: the deletion screen found the account kept elsewhere
+  (`onKept(false)`).
+- **the read after the sign-in failed**, and Try again got it.
+
+An answer still out after `SETTLE_MS` (2 s) moves the page to the account screen
+or the chooser, busy on "Continuing…", so a slow answer says which app and which
+account it is for. The answer has no deadline of its own (below).
 
 ## When osn-api cannot hand the request over
 
@@ -357,7 +400,9 @@ link: no "Go to Musubi" and no Terms and Privacy foot.
 - The held answer is replayed only for the same account, while it still lists
   the answer's profile. Otherwise one person's "Allow" could be spent by
   whoever signed in second. A context read that fails after a sign-in drops
-  the answer too, without a word about accounts, since the page cannot tell.
+  the answer too, without a word about accounts, since the page cannot tell. A
+  Cancel that failed on "Please sign in again" drops it as well: the last thing
+  the person said was no.
 - **A sign-in can land after Back**: `<SignIn>` cannot recall a ceremony that
   is out. The session is the new account's by then, so the page reads the
   context again and reconciles it as above. While an answer is out it leaves
@@ -415,7 +460,7 @@ link: no "Go to Musubi" and no Terms and Privacy foot.
   reads: `GET /authorize/context` already carries the session state and the
   profiles. `<SignIn>` needs the provider, so the provider moved into
   `AuthorizeSignIn`, a `lazy()` island that loads only when a ceremony is
-  actually required. The signed-in path — the common one — touches neither.
+  actually required, and mounts it with `listProfiles={false}`. The signed-in path — the common one — touches neither.
   Its registration half is a further chunk (`SignUp.tsx`), which the page
   fetches at once when it opens on registration.
 - A logo URL from the client record is untrusted input: it is rendered as

@@ -138,7 +138,8 @@ export interface AuthorizeDecisionInput {
   profileId: string;
   approved: boolean;
   /**
-   * False when the person approved with no consent screen in front of them. The
+   * False when no consent screen was in front of the person: they pressed
+   * Continue, or signed in to a first-party app with nothing to choose. The
    * server answers `consent_required`, and keeps the request, unless the
    * profile is one of `readyProfileIds`. Absent means true.
    */
