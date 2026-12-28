@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-28
 ---
 # Cire invite builder
 
@@ -444,8 +444,8 @@ set (`REQUIRED_EVENT_COLUMNS` in `cire/api/src/services/spreadsheet.ts`,
   a real IANA zone** — the two together are the whole of an event's time. Any
   offset left in a Start/End cell is discarded, and the offset the stored
   timestamp carries is derived from the zone for that event's own date
-  (`cire/api/src/lib/event-time.ts`). That is the same thing the events editor's
-  drawer asks for, so a sheet and the editor describe an event identically; see
+  (`cire/api/src/lib/event-time.ts`). That is the same thing an event's form on
+  the Events page asks for, so a sheet and the editor describe an event identically; see
   `[[cire-guest-event-editor]]` E9 for why asking for both was a bug factory.
 
 **End, Location and Description are optional:**
@@ -453,7 +453,7 @@ set (`REQUIRED_EVENT_COLUMNS` in `cire/api/src/services/spreadsheet.ts`,
 - A blank/absent **End** stores the `""` no-stated-end sentinel in
   `events.end_at` (column stays `NOT NULL`, no rebuild). Consumers handle it:
   the invite's time range shows just the start (`formatTimeRange`), the
-  organiser `EventTable` drops the "– end" suffix, calendar links fall back to
+  portal's Events page shows the start alone, calendar links fall back to
   a zero-duration entry (`calendar.ts` `effectiveEnd`), and the **retention
   sweep** compares `max(max(end_at, start_at))` so an all-open-ended wedding
   is aged by its start dates, never by `max("")`.
@@ -468,7 +468,7 @@ set (`REQUIRED_EVENT_COLUMNS` in `cire/api/src/services/spreadsheet.ts`,
   refused with the row named. It fills `run_of_show_items`, a table of its own,
   not a column on `events`.
 - **Getting There** fills `events.getting_there`; **Children** and
-  **Plus-Ones** take the preset words the drawer shows (`Adults only`,
+  **Plus-Ones** take the preset words the event's form shows (`Adults only`,
   `Children welcome`; `By invitation`, `Welcome`; blank or `Not stated` for
   none), and **Guest Policy Note** fills `events.guest_policy_note`.
 - A sheet **without** one of these columns leaves what each event already has;

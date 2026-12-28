@@ -24,7 +24,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-28
 ---
 
 # Cire development guide
@@ -301,13 +301,15 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
   beside their source. `cire/api/src/services/import.ts` pairs with
   `cire/api/tests/services/import.test.ts`, and test-only support code sits
   there too (`cire/api/tests/test-helpers/`, `cire/host/tests/test-support/`).
-  Cire's Miniflare-backed D1 tier is `cire/api/tests/db/d1-integration.test.ts`
-  and `migrate-wrapper.test.ts`, and the Worker entry and guest email send tests
-  under `cire/api/tests/workerd/`, run on their own with
-  `bun run --cwd cire/api test:d1`. The package's ordinary `test` script leaves
-  out the first and the `workerd` folder with `--path-ignore-patterns`, as the
-  other packages leave out theirs, but workerd still boots there for the
-  index, D1 session, query error and R2 reconcile tests.
+  Cire's Miniflare-backed D1 tier is the files `test:d1` names under
+  `cire/api/tests/db/`, among them `d1-integration.test.ts`,
+  `d1-event-order.test.ts` and `migrate-wrapper.test.ts`, and the Worker entry
+  and guest email send tests under `cire/api/tests/workerd/`, run on their own
+  with `bun run --cwd cire/api test:d1`. The package's ordinary `test` script
+  leaves out the slow ones and the `workerd` folder with
+  `--path-ignore-patterns`, as the other packages leave out theirs, but workerd
+  still boots there for the index, D1 session, query error and R2 reconcile
+  tests.
 - **Exercising the upgrade checkout locally** needs no Stripe account: `bun run
   dev` starts the local billing Worker, which sells the upgrades through local
   Stripe and posts each purchase change to cire-api's Bun server
