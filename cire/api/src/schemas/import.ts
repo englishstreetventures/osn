@@ -448,6 +448,12 @@ export type LinkedTask = Schema.Schema.Type<typeof LinkedTask>;
 export const ImportPlan = Schema.Struct({
   eventCreates: Schema.Array(EventCreate),
   eventUpdates: Schema.Array(EventUpdate),
+  /**
+   * The ids in `eventUpdates` whose stored row a write would leave exactly as
+   * it is, `updated_at` aside. An apply writes none of them. Absent, it
+   * writes every event in `eventUpdates`.
+   */
+  eventsLeftAlone: Schema.optional(Schema.Array(Schema.String)),
   eventRemoves: Schema.Array(EventRemove),
   familyCreates: Schema.Array(FamilyCreate),
   familyUpdates: Schema.Array(FamilyUpdate),

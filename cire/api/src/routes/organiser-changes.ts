@@ -121,6 +121,7 @@ function planToShow(
   | "emailAttestationDigest"
   | "invitationRemoves"
   | "eventsChanged"
+  | "eventsLeftAlone"
   | "loses"
   | "replyRemoves"
   | "budgetLinesLost"
@@ -130,6 +131,7 @@ function planToShow(
     emailAttestationDigest: _digest,
     invitationRemoves: _invitationRemoves,
     eventsChanged: _eventsChanged,
+    eventsLeftAlone: _eventsLeftAlone,
     loses: _loses,
     replyRemoves: _replyRemoves,
     budgetLinesLost: _budgetLinesLost,

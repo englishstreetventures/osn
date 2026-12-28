@@ -87,7 +87,7 @@ import {
   sameRunOfShow,
 } from "./guest-event-validation";
 import type { RefusedEventField } from "./guest-event-validation";
-import { resolvePinUrl } from "./pinterest-resolve";
+import { isPinItLink, resolvePinUrl } from "./pinterest-resolve";
 import { answersLoss, answersLossWarning, settleUninvited } from "./rsvp-answers";
 import { runOfShowColumn, runOfShowFrom, runOfShowStatements } from "./run-of-show";
 import { seatingLoss, seatingLossWarning } from "./seating";
@@ -282,9 +282,10 @@ export interface DiffOptions {
   /**
    * Whether to work out what only the preview shows: the RSVPs a removed guest
    * would lose, the seats and tables the change clears, the guests it leaves
-   * invited to no event, and the replies and budget lines a removed event takes. `true` (default) for the preview. The apply
-   * and every revert pass `false`: they never read `plan.warnings`, so those
-   * reads would be thrown away.
+   * invited to no event, and the replies and budget lines a removed event
+   * takes. `true` (default) for the preview. The apply and every revert pass
+   * `false`: they never read `plan.warnings`, so those reads would be thrown
+   * away.
    */
   readonly warnings?: boolean;
   /**
@@ -517,6 +518,39 @@ export interface EmailStamp {
 interface ExistingEvent extends StoredEvent {
   readonly id: string;
   readonly name: string;
+  readonly sortOrder?: number;
+}
+
+function updateColumns(event: ParsedEvent) {
+  return {
+    name: event.name,
+    startAt: event.startAt,
+    endAt: event.endAt,
+    timezone: event.timezone,
+    address: event.address,
+    dressCodeDescription: event.dressCodeDescription,
+    dressCodePalette: JSON.stringify(event.dressCodePalette),
+    pinterestUrl: event.pinterestUrl,
+    mapsUrl: event.mapsUrl,
+    sortOrder: event.sortOrder,
+    description: event.description,
+    venueName: event.venueName,
+    city: event.place === undefined ? undefined : (event.place?.city ?? null),
+    country: event.place === undefined ? undefined : (event.place?.country ?? null),
+    gettingThere: event.gettingThere,
+    childrenPolicy: event.childrenPolicy,
+    plusOnePolicy: event.plusOnePolicy,
+    guestPolicyNote: event.guestPolicyNote,
+  } satisfies Partial<typeof events.$inferInsert>;
+}
+
+function writeChangesNothing(stored: ExistingEvent, { event }: EventUpdate): boolean {
+  if (event.runOfShow !== undefined) return false;
+  if (event.pinterestUrl !== null && isPinItLink(event.pinterestUrl)) return false;
+  const columns = updateColumns(event);
+  return (Object.keys(columns) as (keyof typeof columns)[]).every(
+    (column) => columns[column] === undefined || columns[column] === stored[column],
+  );
 }
 
 /** What {@link diffAgainstDb} finds: the plan an apply writes, and what a preview says of it. */
@@ -524,7 +558,7 @@ export interface DiffedPlan extends ImportPlan {
   /**
    * The events of `eventUpdates` whose details differ from what is stored,
    * under the names the change gives them. `eventUpdates` holds every event the
-   * change matched, and an apply writes them all.
+   * change matched.
    */
   readonly eventsChanged: readonly { readonly id: string; readonly name: string }[];
   /**
@@ -695,6 +729,7 @@ export function diffAgainstDb(
                 childrenPolicy: events.childrenPolicy,
                 plusOnePolicy: events.plusOnePolicy,
                 guestPolicyNote: events.guestPolicyNote,
+                sortOrder: events.sortOrder,
               })
               .from(events)
               .where(ofWedding)
@@ -708,6 +743,7 @@ export function diffAgainstDb(
 
     const eventCreates: EventCreate[] = [];
     const eventUpdates: EventUpdate[] = [];
+    const eventsLeftAlone: string[] = [];
     const eventRemoves: EventRemove[] = [];
     const eventIdByNorm = new Map<string, string>();
     const matchedEventIds = new Set<string>();
@@ -728,7 +764,12 @@ export function diffAgainstDb(
         }
         if (existing) {
           const stored = runOfShowFrom(existing.runOfShow);
-          eventUpdates.push({ id: existing.id, event: withoutUnchangedRunOfShow(parsed, stored) });
+          const update = {
+            id: existing.id,
+            event: withoutUnchangedRunOfShow(parsed, stored),
+          };
+          eventUpdates.push(update);
+          if (writeChangesNothing(existing, update)) eventsLeftAlone.push(existing.id);
           eventIdByNorm.set(norm, existing.id);
           matchedEventIds.add(existing.id);
           const { changed, cleared } = compareEvent(existing, parsed);
@@ -1268,6 +1309,7 @@ export function diffAgainstDb(
     return {
       eventCreates,
       eventUpdates,
+      eventsLeftAlone,
       eventRemoves,
       eventsChanged,
       loses:
@@ -1473,9 +1515,12 @@ export function applyImport(
   return Effect.gen(function* () {
     const db = yield* DbService;
 
+    const leftAlone = new Set(plan.eventsLeftAlone ?? []);
+    const eventUpdates = plan.eventUpdates.filter(({ id }) => !leftAlone.has(id));
+
     const resolvedPinByEventId = new Map<string, string | null>();
     yield* Effect.forEach(
-      [...plan.eventCreates, ...plan.eventUpdates],
+      [...plan.eventCreates, ...eventUpdates],
       (e) =>
         Effect.gen(function* () {
           const original = e.event.pinterestUrl;
@@ -1534,7 +1579,7 @@ export function applyImport(
     }
     const linkedTasks = plan.linkedTasks ?? [];
     const removing = new Set(options.removeLinkedTasks ?? []);
-    const onlyRemoves = plan.eventCreates.length + plan.eventUpdates.length === 0;
+    const onlyRemoves = plan.eventCreates.length + eventUpdates.length === 0;
     if (plan.eventRemoves.length > 0) {
       addGroup([
         ...removedEventsGroup(
@@ -1603,34 +1648,15 @@ export function applyImport(
       );
     }
 
-    for (const eu of plan.eventUpdates) {
-      const set: Partial<typeof events.$inferInsert> = {
-        name: eu.event.name,
-        startAt: eu.event.startAt,
-        endAt: eu.event.endAt,
-        timezone: eu.event.timezone,
-        address: eu.event.address,
-        dressCodeDescription: eu.event.dressCodeDescription,
-        dressCodePalette: JSON.stringify(eu.event.dressCodePalette),
-        pinterestUrl: pinFor(eu.id, eu.event.pinterestUrl),
-        mapsUrl: eu.event.mapsUrl,
-        sortOrder: eu.event.sortOrder,
-        updatedAt: now,
-      };
-      if (eu.event.description !== undefined) set.description = eu.event.description;
-      if (eu.event.venueName !== undefined) set.venueName = eu.event.venueName;
-      if (eu.event.place !== undefined) {
-        set.city = eu.event.place?.city ?? null;
-        set.country = eu.event.place?.country ?? null;
-      }
-      if (eu.event.gettingThere !== undefined) set.gettingThere = eu.event.gettingThere;
-      if (eu.event.childrenPolicy !== undefined) set.childrenPolicy = eu.event.childrenPolicy;
-      if (eu.event.plusOnePolicy !== undefined) set.plusOnePolicy = eu.event.plusOnePolicy;
-      if (eu.event.guestPolicyNote !== undefined) set.guestPolicyNote = eu.event.guestPolicyNote;
+    for (const eu of eventUpdates) {
       eventWrites.push(
         db
           .update(events)
-          .set(set)
+          .set({
+            ...updateColumns(eu.event),
+            pinterestUrl: pinFor(eu.id, eu.event.pinterestUrl),
+            updatedAt: now,
+          })
           .where(and(eq(events.id, eu.id), eq(events.weddingId, weddingId))),
       );
     }
@@ -1639,7 +1665,7 @@ export function applyImport(
     statements.push(...eventWrites);
     if (lastEventWrite) addGroup([lastEventWrite, reanchorTemplateDueDates(db, weddingId)]);
 
-    const restated = plan.eventUpdates.filter((eu) => eu.event.runOfShow !== undefined);
+    const restated = eventUpdates.filter((eu) => eu.event.runOfShow !== undefined);
     statements.push(
       ...runOfShowStatements(
         db,
