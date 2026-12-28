@@ -20,6 +20,10 @@ describe("countryCalled", () => {
     ["Macao", "MO"],
     ["Myanmar", "MM"],
     ["Burma", "MM"],
+    ["Trinidad & Tobago", "TT"],
+    ["Congo-Kinshasa", "CD"],
+    ["Saint Lucia", "LC"],
+    ["St. Lucia", "LC"],
   ])("knows %s by another name", (typed, code) => {
     expect(countryCalled(typed)).toBe(code);
   });
