@@ -25,8 +25,9 @@ export interface ShownPhoto {
 
 /**
  * The photo in the event form. Choosing one or taking it off waits for Save,
- * as every other field does, and a chosen one says so by its name. A crop is stored from its own dialog, at once, and
- * so is offered only for a photo the event has.
+ * as every other field does, and a chosen one says so by its name. A crop is
+ * stored from its own dialog, at once, and so is offered only for a photo the
+ * event has.
  */
 export default function EventPhotoField(props: {
   photo: ShownPhoto | null;

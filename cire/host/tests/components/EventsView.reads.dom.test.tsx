@@ -134,6 +134,32 @@ describe("opened on events already here", () => {
   });
 });
 
+describe("rows read while another read overtook theirs", () => {
+  it("are not taken for the newer head's, so a co-host's change still stops the save", async () => {
+    const server = createEventServer();
+    const first = await openEvents(server);
+    first.unmount();
+    server.coHost((rows) => rows.map((row) => ({ ...row, venueName: "Their venue" })));
+
+    const overtaken = heldBack<Response>();
+    server.on.events = () => overtaken.wait;
+    server.calls.length = 0;
+    drawEvents(server);
+    await waitFor(() => expect(pathsOf(server)).toEqual(["/changes/head", "/events"]));
+    invalidateEvents(WEDDING);
+    server.on.events = undefined;
+    overtaken.release(json([]));
+
+    await openForm("Ceremony");
+    type("Address", "12 Chapel Street");
+    pressSave();
+    await waitFor(() => expect(server.previews()).toHaveLength(1));
+    expect(server.previews()).toMatchObject([{ baseRevision: "rev_1" }]);
+    await screen.findByRole("button", { name: "Reload and keep my edits" });
+    expect(server.applies()).toEqual([]);
+  });
+});
+
 describe("the whole page", () => {
   const openPortal = (server: EventServer, module: "events" | "overview") => {
     authFetchMock.mockImplementation((url: string, init?: RequestInit) =>
@@ -229,6 +255,19 @@ describe("what a stored change tells the portal", () => {
     pressSave();
     await formGone();
     expect(heard.mock.calls).toEqual([[WEDDING]]);
+  });
+
+  it.each([
+    ["whose start cannot be read", { startAt: "2026-11-14 late" }, 1],
+    ["whose end cannot be read", { endAt: "2026-11-14 late" }, 1],
+    ["with a date", {}, 0],
+  ])("a new name for an event %s", async (_which, times, told) => {
+    await openEvents(createEventServer([{ ...CEREMONY, ...times }]));
+    await openForm("Ceremony");
+    type("Name", "Nikah");
+    pressSave();
+    await formGone();
+    expect(heard).toHaveBeenCalledTimes(told);
   });
 
   it("that the times changed, for an event added and one deleted", async () => {

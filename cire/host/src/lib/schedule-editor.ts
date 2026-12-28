@@ -32,6 +32,7 @@ import {
 } from "./events-store";
 import { createGuestEventDraft, type DesiredStateWire, type DraftEvent } from "./guest-event-draft";
 import { guestListChanged } from "./guest-list-changed";
+import { isStoredTimestamp } from "./guest-validation";
 import { invalidateGuests } from "./guests-store";
 import type { ImageCrop } from "./image-crop";
 import { scheduleChanged } from "./schedule-changed";
@@ -91,7 +92,10 @@ class SignedOut extends Error {}
 
 const signedOut = (err: unknown): boolean => err instanceof SignedOut || needsSignIn(err);
 
-function movesTimes(stored: readonly EventRow[] | null, sent: DesiredStateWire["events"]) {
+const undated = ({ startAt, endAt }: EventRow) =>
+  !isStoredTimestamp(startAt) || (endAt !== "" && !isStoredTimestamp(endAt));
+
+function changesDating(stored: readonly EventRow[] | null, sent: DesiredStateWire["events"]) {
   if (stored === null || stored.length !== sent.length) return true;
   const rows = new Map(stored.map((row) => [row.id, row]));
   return sent.some((event) => {
@@ -100,7 +104,8 @@ function movesTimes(stored: readonly EventRow[] | null, sent: DesiredStateWire["
       row === undefined ||
       row.startAt !== event.startAt ||
       row.endAt !== event.endAt ||
-      row.timezone !== event.timezone
+      row.timezone !== event.timezone ||
+      (row.name !== event.name && undated(row))
     );
   });
 }
@@ -392,10 +397,10 @@ export function createScheduleEditor(options: {
     if (!res.ok) throw await refusalOf(res, question);
     const applied = (await res.json().catch(() => null)) as { createdEventIds?: string[] } | null;
     haptic("commit");
-    const moved = movesTimes(eventsAccessor(weddingId)(), desiredState.events);
+    const redated = changesDating(eventsAccessor(weddingId)(), desiredState.events);
     invalidateEvents(weddingId);
     scheduleChanged(weddingId);
-    if (moved) eventTimesChanged(weddingId);
+    if (redated) eventTimesChanged(weddingId);
     invalidateGuests(weddingId);
     guestListChanged(weddingId);
     const createdId = applied?.createdEventIds?.[0] ?? null;
