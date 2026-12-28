@@ -18,7 +18,7 @@ import { Effect, Data, type Types } from "effect";
 
 import { DbService, dbQuery, outerColumn } from "../db";
 import { memberStepOn } from "../lib/account-linking";
-import { eventsByStart } from "../lib/event-order";
+import { eventsByStart, startOrder } from "../lib/event-order";
 import { resolveRsvpDeadline } from "../lib/rsvp-deadline";
 import {
   measureClaimLookup,
@@ -719,42 +719,60 @@ export const claimService = {
     }).pipe(Effect.withSpan("cire.claim.listEvents"));
   },
 
-  /** All guests for one wedding (organiser view). weddingId is required —
-   * an unscoped variant would be a cross-tenant leak waiting to happen. */
+  /** All guests for one wedding (organiser view), each with the ids of their
+   * events in date order. weddingId is required — an unscoped variant would be
+   * a cross-tenant leak waiting to happen. */
   getAllGuests(weddingId: string): Effect.Effect<OrganiserGuestRow[], never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
 
-      const rows = yield* dbQuery(() =>
-        db
-          .select({
-            guestId: guests.id,
-            familyId: families.id,
-            firstName: guests.firstName,
-            lastName: guests.lastName,
-            nickname: guests.nickname,
-            plusOneAllowed: guests.plusOneAllowed,
-            plusOneOf: guests.plusOneOfGuestId,
-            publicId: families.publicId,
-            familyName: families.familyName,
-            codeSharedAt: families.codeSharedAt,
-            firstOpenedAt: families.firstOpenedAt,
-            deactivatedAt: families.deactivatedAt,
-            email: guests.email,
-            emailSource: guests.emailSource,
-            mailStops: sql<number>`${storedAddressStops}`.mapWith(Number),
-            unsubscribedAway:
-              sql<number>`(${unsubscribedSeat(sql`0`)} or (${guests.emailHash} is null and ${accountStoppedSeat}))`.mapWith(
-                Number,
-              ),
-            events: sql<string>`(select json_group_array(${guestEvents.eventId}) from ${guestEvents} where ${guestEvents.guestId} = ${guests.id})`,
-          })
-          .from(guests)
-          .innerJoin(families, eq(guests.familyId, families.id))
-          .where(and(eq(families.weddingId, weddingId), ne(families.kind, "host")))
-          .orderBy(asc(guests.sortOrder))
-          .all(),
+      const [schedule, rows] = yield* Effect.all(
+        [
+          dbQuery(() =>
+            db
+              .select({ id: events.id })
+              .from(events)
+              .where(eq(events.weddingId, weddingId))
+              .orderBy(...startOrder)
+              .all(),
+          ),
+          dbQuery(() =>
+            db
+              .select({
+                guestId: guests.id,
+                familyId: families.id,
+                firstName: guests.firstName,
+                lastName: guests.lastName,
+                nickname: guests.nickname,
+                plusOneAllowed: guests.plusOneAllowed,
+                plusOneOf: guests.plusOneOfGuestId,
+                publicId: families.publicId,
+                familyName: families.familyName,
+                codeSharedAt: families.codeSharedAt,
+                firstOpenedAt: families.firstOpenedAt,
+                deactivatedAt: families.deactivatedAt,
+                email: guests.email,
+                emailSource: guests.emailSource,
+                mailStops: sql<number>`${storedAddressStops}`.mapWith(Number),
+                unsubscribedAway:
+                  sql<number>`(${unsubscribedSeat(sql`0`)} or (${guests.emailHash} is null and ${accountStoppedSeat}))`.mapWith(
+                    Number,
+                  ),
+                events: sql<string>`(select json_group_array(${guestEvents.eventId}) from ${guestEvents} where ${guestEvents.guestId} = ${guests.id})`,
+              })
+              .from(guests)
+              .innerJoin(families, eq(guests.familyId, families.id))
+              .where(and(eq(families.weddingId, weddingId), ne(families.kind, "host")))
+              .orderBy(asc(guests.sortOrder))
+              .all(),
+          ),
+        ],
+        { concurrency: 2 },
       );
+      const places = new Map(schedule.map(({ id }, place) => [id, place]));
+      const placeOf = (eventId: string) => places.get(eventId) ?? places.size;
+      const inDateOrder = (eventIds: string[]) =>
+        eventIds.toSorted((a, b) => placeOf(a) - placeOf(b));
 
       return rows.map((row) => ({
         guestId: row.guestId,
@@ -764,7 +782,7 @@ export const claimService = {
         firstName: row.firstName,
         lastName: row.lastName,
         nickname: row.nickname,
-        events: (JSON.parse(row.events) as string[]).toSorted(),
+        events: inDateOrder(JSON.parse(row.events) as string[]),
         plusOneAllowed: row.plusOneAllowed,
         plusOneOf: row.plusOneOf,
         codeSharedAt: row.codeSharedAt === null ? null : row.codeSharedAt.epochMilliseconds,
