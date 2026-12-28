@@ -7,7 +7,7 @@
 ## Global Constraints
 
 - One choice gives both values. An event has a city and a country, or neither. No path stores one alone.
-- The city comes from a list Cire hosts. No outside service is called, and what a host types never leaves the page: the browser asks its own origin for a file named by the first two or three letters.
+- The city comes from a list Cire hosts. No outside service is called, and what a host types never leaves the page: the browser asks its own origin for a file named by its first letters, two in most cases.
 - The city is optional everywhere. No save, preview or import is refused because an event has none.
 - Absent is not empty, as for every optional event field: a body or a sheet that does not mention the place leaves the stored one alone.
 - Picking a city sets the time zone of an event that is not saved yet, and keeps the clock time: 4 pm stays 4 pm. Clearing it puts the browser's zone back. It never changes the zone of a saved event.
@@ -24,12 +24,13 @@ By the owner:
 - 2026-12-26: "Maybe city instead of country?", then "City picked from a search": one field that gives both.
 - 2026-12-28: "The city's zone (Recommended)". A new event takes the picked city's zone; with no city, the browser's.
 - 2026-12-28: "City first, then setup (Recommended)". This is its own pull request.
+- 2026-12-28: "Inside the city pull request (Recommended)". Task 3's setting on the shared `Combobox` ships here, an exception for this change only to the rule that gives a changed shared component its own pull request (#2473, issuecomment-8141992860).
 
 By this plan; each can be undone:
 
-1. **The list is GeoNames `cities1000`**, places of 1,000 people or more, under CC BY 4.0. Measured on 2026-12-28: 160,439 places in the countries `@cire/places` knows. `cities5000` is a third of the size and leaves out Daylesford, Positano, Ravello and Berry, where people marry.
+1. **The list is GeoNames `cities1000`**, places of 1,000 people or more, under CC BY 4.0. Parts of a town are kept: GeoNames marks Australian suburbs that way, 2,817 of them, and Manly, Mosman, Toorak and Richmond, Victoria are where people marry. `cities5000` is a third of the size and leaves out Daylesford, Positano, Ravello and Berry, where people marry.
 2. **A short list of our own goes in front of it**, `cire/places/data/more-cities.tsv`. GeoNames has one name for each town and no islands or regions, so on its own "Bali" finds Cameroon and China, "Goa" finds the Philippines, and "Bombay", "Bangalore" and "Santorini" find nothing (checked on 2026-12-28). Its first rows are in Task 1. Adding a place later is adding a line.
-3. **The list is a committed file, gzipped, and the portal's build cuts it into small ones.** A build that downloads it would fail when GeoNames is down and could change under us. It is 7.3 MB as text and about 1.5 MB gzipped. No file served is over 40 KB gzip: a two-letter file above that ("sa", "ma", "ba", "ca") is cut again by the third letter.
+3. **The list is a committed file, gzipped, and the portal's build cuts it into small ones.** A build that downloads it would fail when GeoNames is down and could change under us. It is 7.3 MB as text and about 1.5 MB gzipped. No file served is over 40 KB gzip: a two-letter file above that ("sa", "ma", "ba", "ca") is cut again by its next letter.
 4. **The portal's code holds the list of file names** (about 2 KB). So a name no town starts with needs no request, and any answer that is not a good file is a failure, never "no such town". The host's server answers an unknown path with the dashboard page and a 200, so the answer alone cannot tell the two apart.
 5. **The files get no cache rule.** They are `no-store` like every other path, and the page keeps what it has fetched. A rule would let a browser hold a wrong answer for a day.
 6. **On the wire the pair is one value**, `place: { city, country } | null`, so half a pair cannot be sent. In the table it is two columns, with a CHECK that both are set or neither is.
@@ -42,8 +43,6 @@ By this plan; each can be undone:
 13. **Text left in the field that means no town stops the form's Done button** and says "Choose the town from the list, or clear this." Closing the form another way drops the text.
 14. **The credit is in the field's hint**: "The nearest town will do. City names from GeoNames." The licence asks for one where the names are used.
 15. **The field stands beside Address**, where #3121's form expects it, and a line under it says what changed: "Start and end are now in India time (GMT+5:30)."
-
-Waiting on the owner: whether Task 3's change to the shared `Combobox` ships inside this pull request or as one below it. Tasks 1 and 2 do not depend on the answer.
 
 ## What the code says today
 
@@ -130,9 +129,9 @@ and from a second entry, `@cire/places/cities`, so the API and the portal's firs
 
 ```ts
 interface City { name: string; country: string; region: string; zone: string }
-foldCity(text: string): string                    // lower case, ASCII only: ł→l ø→o đ→d ı→i æ→ae œ→oe ß→ss þ→th ð→d ə→e ħ→h; quotes and full stops dropped
+foldCity(text: string): string                    // lower case, ASCII only; the word "saint" → "st" and "sainte" → "ste"; ł→l ø→o đ→d ı→i æ→ae œ→oe ß→ss þ→th ð→d ə→e ħ→h; quotes and full stops dropped
 cityKey(folded: string): string | null            // the longest name in CITY_KEYS it starts with; a space or a missing letter counts as "_"; null when there is none
-cityFiles(tsv: string): Map<string, string>       // key → JSON { z: zones, r: regions, c: [name, country, r index, z index][] }, order kept; two letters, or three where two would be over 40 KB gzip
+cityFiles(tsv: string): Map<string, string>       // key → JSON { z: zones, r: regions, c: [name, country, r index, z index][] }, order kept; two letters, or more where two would be over 40 KB gzip
 readCityFile(json: unknown): City[] | null        // null for anything that is not that shape
 searchCities(cities: readonly City[], typed: string, limit?: number): City[]   // default 50
 ```
@@ -143,11 +142,11 @@ searchCities(cities: readonly City[], typed: string, limit?: number): City[]   /
 
 `cire/host/src/lib/place-names.ts` and `place-words.ts` import the moved functions and keep their exports; `cire/api/src/services/settings-export.ts:21` drops its own `Intl.DisplayNames` for `countryName`.
 
-`make-cities.ts` keeps feature classes other than `PPLX`, `PPLW`, `PPLQ`, `PPLH` and `PPLCH`, keeps countries in `COUNTRY_CODES`, drops names that fold to nothing, puts `more-cities.tsv` first, removes rows equal in all four fields, sorts the rest by population then name, and writes no population. It writes the gzip with no time in it, so the same input gives the same bytes. `cire/places/package.json` exports `./cities` and `./data/cities.tsv.gz`; `tsconfig.json` checks `scripts/` through a config of its own, as `tests/` has. The source files are at `https://download.geonames.org/export/dump/`.
+`make-cities.ts` keeps feature classes other than `PPLW`, `PPLQ`, `PPLH` and `PPLCH`, keeps countries in `COUNTRY_CODES`, drops names that fold to nothing, puts `more-cities.tsv` first, removes rows equal in all four fields, sorts the rest by population then name, and writes no population. It writes the gzip with no time in it, so the same input gives the same bytes. `cire/places/package.json` exports `./cities` and `./data/cities.tsv.gz`; `tsconfig.json` checks `scripts/` through a config of its own, as `tests/` has. The source files are at `https://download.geonames.org/export/dump/`.
 
 `more-cities.tsv` starts with these, each with its country, region and zone:
 
-- Other names: Bangalore, Bombay, Calcutta, Madras, Mysore, Pondicherry, Cochin, Trivandrum, Benares, Gurgaon; Firenze, Venezia, Roma, Napoli, Milano, Torino; München, Cologne (DE), Wien, Praha, Lisboa, Seville (ES), Genève, Lucerne (CH), Saigon, Kiev, St Petersburg (RU).
+- Other names: Bangalore, Bombay, Calcutta, Madras, Mysore, Pondicherry, Cochin, Trivandrum, Benares, Gurgaon; Firenze, Venezia, Roma, Napoli, Milano, Torino; München, Cologne (DE), Wien, Praha, Lisboa, Seville (ES), Genève, Lucerne (CH), Saigon, Kiev.
 - Places GeoNames does not list: Goa (IN); Bali, Seminyak, Canggu and Uluwatu (ID, `Asia/Makassar`); Santorini (GR); Pokolbin and Kangaroo Valley (AU, New South Wales); Yarra Glen (AU, Victoria); Denarau Island (FJ).
 
 A row whose region is its own name shows it once: "Bali, Indonesia".
@@ -162,6 +161,7 @@ A row whose region is its own name shows it once: "Bali, Indonesia".
 - `readCityFile` is null for HTML text, `null`, and a row whose index is out of range.
 - "richmond, vic" gives Victoria's first; "richmond" gives more than one; "paris, france" gives France's; "london, uk" gives England's and "boston, usa" gives Massachusetts's.
 - "bali", "goa", "bombay" and "santorini" each give our own row first; no row of `more-cities.tsv` has the name and country of a GeoNames row.
+- Suburbs are there: "manly", "bondi beach", "toorak", "richmond, vic". "st kilda", "saint kilda" and "st. kilda" find the same one, and "st petersburg" finds Russia's first.
 - Byron Bay, Daylesford, Positano, Ubud, Udaipur and Queenstown are on the list.
 
 The tests that read the whole list go in `cire/places/tests/data/`, and `stryker/config.mjs` runs only the others for each mutant.
@@ -199,7 +199,7 @@ place: Schema.optional(Schema.NullOr(EventPlace)),                   // absent k
 - The guest's claim answer for an event with a city holds neither `place`, `city` nor `country`.
 - These exact-header tests change with the headers: `state-export.test.ts:38`, `table-export.test.ts:256` and `:464`, `organiser-weddings.test.ts:2340`, `spreadsheet.test.ts:341`, and in the portal `import-templates.test.ts:17` and `:22-29` (both sample rows) and `ImportPanel.dom.test.tsx:815`.
 
-**Check:** `bun run --cwd cire/api test`, `bun run --cwd cire/db test`, `bun run --cwd cire/api test:mutation --changed`. Report here: the orchestrator says how Task 3's first part ships.
+**Check:** `bun run --cwd cire/api test`, `bun run --cwd cire/db test`, `bun run --cwd cire/api test:mutation --changed`.
 
 ### Task 3: the search box and the field
 
@@ -277,4 +277,5 @@ An attacker read this plan on 2026-12-28 against ca065292e and returned 13 numbe
 
 - **Fixed above:** the box taking a town nobody chose, and refusing one whose rows came late (Task 3); failures read as "no such town" and kept for a day (Decided 4 and 5); "London, UK" and "Hong Kong" (Task 1); sheets and reverts that work today and would have failed (Decided 10 and 11); the size of the overlap with #3121 (§Files, Task 4); an unknown zone; a field shown to an API that cannot store it; clearing a wrong pick; tests, wiki pages and checks that were not listed; how the build finds its data; files no test read; the country names on the production runtime; the size of the list in the repository and of its largest file.
 - **Found while closing them:** "Bali", "Goa" and "Bombay" (Decided 2).
-- **With the owner:** where the `Combobox` change ships.
+- **Found while building Task 1:** leaving out parts of a town had dropped every Australian suburb (Decided 1).
+- **The owner's answer:** the `Combobox` change ships here.
