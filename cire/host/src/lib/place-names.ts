@@ -1,22 +1,32 @@
+import { countryName } from "@cire/places/country-name";
+
+/** Where an event is: a town, and its country's ISO 3166 code. One is never
+ *  stored without the other. */
+export interface EventPlace {
+  city: string;
+  country: string;
+}
+
 const LOCALE = "en-AU";
 
-const countryNames = new Intl.DisplayNames([LOCALE], { type: "region" });
 const currencyNames = new Intl.DisplayNames([LOCALE], { type: "currency" });
 
-function nameIn(names: Intl.DisplayNames, code: string): string {
+/** "United Kingdom": the country's name on its own, as a list shows it, or the
+ *  code for one this browser cannot name. */
+export const placeName = countryName;
+
+/** "Jaipur, India": where an event is, as an event's card and the field say it. */
+export const cityWords = (place: EventPlace): string =>
+  `${place.city}, ${placeName(place.country)}`;
+
+/** "Australian Dollar", or the code for money this browser cannot name. */
+export function currencyName(code: string): string {
   try {
-    return names.of(code) ?? code;
+    return currencyNames.of(code) ?? code;
   } catch {
     return code;
   }
 }
-
-/** "United Kingdom": the country's name on its own, as a list shows it, or the
- *  code for one this browser cannot name. */
-export const placeName = (code: string): string => nameIn(countryNames, code);
-
-/** "Australian Dollar", or the code for money this browser cannot name. */
-export const currencyName = (code: string): string => nameIn(currencyNames, code);
 
 /** "AUD Australian Dollar", as a list of currencies shows one: typing the code finds it. */
 export function currencyLabel(code: string): string {

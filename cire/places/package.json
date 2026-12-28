@@ -1,6 +1,6 @@
 {
   "name": "@cire/places",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "license": "UNLICENSED",
   "author": "English Street Ventures Pty Ltd",
@@ -10,15 +10,20 @@
   },
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./cities": "./src/cities.ts",
+    "./country-name": "./src/country-name.ts",
+    "./data/cities.tsv.gz": "./data/cities.tsv.gz"
   },
   "scripts": {
-    "typecheck": "bun check --no-script && bun check --no-script -p tests/tsconfig.json",
+    "typecheck": "bun check --no-script && bun check --no-script -p tests/tsconfig.json && bun check --no-script -p scripts/tsconfig.json",
+    "make:cities": "bun scripts/make-cities.ts",
     "test": "bun test",
     "test:mutation": "bun ../../tools/stryker/src/cli.ts",
     "test:run": "bun test"
   },
   "devDependencies": {
+    "@cire/dietary": "workspace:*",
     "@shared/typescript-config": "workspace:*"
   }
 }

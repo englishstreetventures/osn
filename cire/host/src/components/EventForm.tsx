@@ -15,6 +15,7 @@ import {
   PLUS_ONE_POLICY_OPTIONS,
   plusOnePolicyOf,
 } from "../lib/event-guest-details";
+import { inZone } from "../lib/event-place";
 import {
   dayOn,
   endAtTime,
@@ -24,7 +25,6 @@ import {
   endsOnOwnDay,
   moveDate,
   startAtTime,
-  stampIn,
 } from "../lib/event-times";
 import type { DraftEvent, EventField, EventPatch, FieldError } from "../lib/guest-event-draft";
 import type { ImageCrop } from "../lib/image-crop";
@@ -35,6 +35,7 @@ import { describeTimeZone, timeZoneGroups } from "../lib/timezones";
 import { haptic } from "../lib/touch-feedback";
 import ColorPicker from "./ColorPicker";
 import DatePicker from "./DatePicker";
+import EventCityField, { createCityCheck } from "./EventCityField";
 import EventPhotoField, { type ShownPhoto } from "./EventPhotoField";
 import RunOfShowField from "./RunOfShowField";
 
@@ -163,6 +164,8 @@ export default function EventForm(props: {
   stored: readonly FieldError[];
   /** The API keeps an event's run of show, notes and guest policy. */
   eventDetails: boolean;
+  /** The API keeps an event's city. */
+  eventPlaces: boolean;
   /** The day the calendar opens on for an event with none. */
   opensOn: string | null;
   photo: ShownPhoto | null;
@@ -187,6 +190,7 @@ export default function EventForm(props: {
   let fields!: HTMLDivElement;
   let save!: HTMLButtonElement;
   const foot = saveBarHeight(() => fields);
+  const cityCheck = createCityCheck();
 
   const errorsOf = (field: EventField): string[] =>
     pressed()
@@ -208,18 +212,6 @@ export default function EventForm(props: {
   const endId = createUniqueId();
 
   const dateMissing = () => props.event.startAt.trim() === "" || dated() === null;
-
-  const setZone = (timezone: string) => {
-    const restamp = (value: string) => {
-      const parts = splitIso(value);
-      return parts.date === "" ? value : stampIn(timezone, parts);
-    };
-    props.onPatch({
-      timezone,
-      startAt: restamp(props.event.startAt),
-      endAt: restamp(props.event.endAt),
-    });
-  };
 
   const openEndDay = () => {
     setAsksEndDay(true);
@@ -264,12 +256,14 @@ export default function EventForm(props: {
   const submit = () => {
     if (props.busy) return;
     setPressed(true);
+    const cityStands = cityCheck.passes();
     flush();
     if (props.errors.length > 0) {
-      haptic("reject");
+      if (cityStands) haptic("reject");
       focusFirstError();
       return;
     }
+    if (!cityStands) return;
     void sendFrom(() => props.onSave());
   };
 
@@ -407,7 +401,7 @@ export default function EventForm(props: {
               class="min-w-0"
               {...field}
               value={props.event.timezone}
-              onChange={(e) => setZone(e.currentTarget.value)}
+              onChange={(e) => props.onPatch(inZone(props.event, e.currentTarget.value))}
             >
               <Show when={props.event.timezone.trim() === ""}>
                 <option value="">Select a time zone…</option>
@@ -430,6 +424,9 @@ export default function EventForm(props: {
           {...bind("venueName")}
         />
         <TextField label="Address" {...bind("address")} />
+        <Show when={props.eventPlaces}>
+          <EventCityField event={props.event} onPatch={props.onPatch} check={cityCheck} />
+        </Show>
         <TextField
           label="Maps link"
           url

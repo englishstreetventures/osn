@@ -9,16 +9,25 @@ import {
   ComboboxList,
   createComboboxController,
 } from "@ui-sdk/solid/combobox";
-import { createEffect, createSignal, flush, For, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, flush, For, onSettled, Show } from "solid-js";
 
 /** One row of a {@link Combobox}. */
 export interface ComboboxOption {
   value: string;
-  /** What the row says, and the field once it is chosen. */
+  /** What the row says. The field says `labelOf` once it is chosen. */
   label: string;
   /** A short note at the row's end. It is seen and not read out. */
   detail?: string;
 }
+
+/**
+ * How a {@link Combobox}'s value changed: a row was pressed or entered, or the
+ * text was cleared (`chosen`); text left in the field meant one value
+ * (`settled`), which can be long after it was typed when the rows come late; or
+ * Escape brought back the choice that clearing the text had taken away
+ * (`put-back`).
+ */
+export type ComboboxChange = "chosen" | "settled" | "put-back";
 
 interface ComboboxProps {
   /** With the two below, what `Field` gives its control. */
@@ -30,7 +39,7 @@ interface ComboboxProps {
   placeholder?: string;
   /** The chosen value, or null for none. */
   value: string | null;
-  onChange: (value: string | null) => void;
+  onChange: (value: string | null, how: ComboboxChange) => void;
   /**
    * Told of text in the field that no choice has been made for, as it is typed,
    * and null once there is a choice, the text is cleared or the old choice is
@@ -44,10 +53,19 @@ interface ComboboxProps {
   labelOf: (value: string) => string;
   /**
    * The value a text means on its own, or null. Asked when the field is left
-   * with text in it and no row chosen. A single row left is taken without it.
+   * with text in it and no row chosen. A single row left is taken without it,
+   * unless `chosenOnly`.
    */
   meantBy?: (typed: string) => string | null;
-  /** What the list says when no row matches. */
+  /**
+   * For a list that arrives while someone types, and a choice nobody may make
+   * for them. A single row left is not taken when the field is left: only what
+   * `meantBy` returns is. When `search` gives new rows while the list is closed
+   * over text left behind, that text is settled again.
+   */
+  chosenOnly?: boolean;
+  /** What the list says when no row matches. Blank draws no list then, for a
+   *  caller that says why beside the field. */
   empty: string;
   disabled?: boolean;
 }
@@ -63,7 +81,8 @@ const LEFT: ReadonlySet<string> = new Set(["focus-out", "outside-press"]);
  * portals' menu. Clearing the text clears the choice, and Escape closes the list
  * and puts the choice back, also when the list is closed over text left behind.
  * Text left in the field, or sent from it, is taken when it means one value.
- * Otherwise it stays, and `onUnmatched` has been told. A row is 44px tall for a
+ * Otherwise it stays, and `onUnmatched` has been told. `search` may read a
+ * signal, and is asked again when that changes. A row is 44px tall for a
  * thumb: in a window 40rem wide or less, or with a coarse pointer.
  */
 export default function Combobox(props: ComboboxProps) {
@@ -80,15 +99,20 @@ export default function Combobox(props: ComboboxProps) {
     props.onUnmatched?.(text);
   };
 
-  const choose = (value: string | null) => {
+  const choose = (value: string | null, how: ComboboxChange) => {
     tell(null);
     setSaid(value === null ? "" : `${props.labelOf(value)} chosen`);
-    props.onChange(value);
+    props.onChange(value, how);
   };
 
+  const rows = createMemo(() => [...props.search(typed())]);
+  const undrawn = () => rows().length === 0 && props.empty === "";
+
   const meant = (text: string) => {
-    const rows = props.search(text);
-    return props.meantBy?.(text) ?? (rows.length === 1 ? rows[0]!.value : null);
+    const value = props.meantBy?.(text) ?? null;
+    if (value !== null || props.chosenOnly) return value;
+    const found = props.search(text);
+    return found.length === 1 ? found[0]!.value : null;
   };
 
   const settle = () => {
@@ -96,7 +120,7 @@ export default function Combobox(props: ComboboxProps) {
     const value = meant(unmatched);
     if (value === null) return;
     if (value === props.value) tell(null);
-    else choose(value);
+    else choose(value, "settled");
   };
 
   const type = (text: string) => {
@@ -105,8 +129,15 @@ export default function Combobox(props: ComboboxProps) {
     setSaid("");
     const spaces = text !== "" && text.trim() === "";
     tell(text.trim() === "" ? null : text);
-    if (spaces && props.value !== null) choose(null);
+    if (spaces && props.value !== null) choose(null, "chosen");
   };
+
+  createEffect(
+    () => (props.chosenOnly ? rows() : null),
+    (found) => {
+      if (found !== null && !list.isOpen()) settle();
+    },
+  );
 
   const blank = () => typed().trim() === "";
 
@@ -141,9 +172,11 @@ export default function Combobox(props: ComboboxProps) {
     <>
       <Root
         controller={list}
-        items={[...props.search(typed())]}
+        items={rows()}
         value={props.value}
-        onValueChange={choose}
+        onValueChange={(value, { reason }) =>
+          choose(value, reason === "escape-key" ? "put-back" : "chosen")
+        }
         onQueryChange={(text, details) => {
           if (details.reason === "input-change") return type(text);
           const left = LEFT.has(details.reason) && unmatched !== null && meant(unmatched) === null;
@@ -184,7 +217,7 @@ export default function Combobox(props: ComboboxProps) {
         <ComboboxContent
           sideOffset={4}
           collisionPadding={8}
-          class={`${menuPanelClass("accent")} w-(--anchor-width)`}
+          class={["w-(--anchor-width)", undrawn() ? "hidden" : menuPanelClass("accent")]}
         >
           <ComboboxList class="max-h-[min(16rem,calc(var(--available-height,16rem)-1rem))] overflow-y-auto overscroll-contain">
             {(state) => (

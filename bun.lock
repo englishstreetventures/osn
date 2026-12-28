@@ -281,6 +281,7 @@
       "name": "@cire/places",
       "version": "0.0.0",
       "devDependencies": {
+        "@cire/dietary": "workspace:*",
         "@shared/typescript-config": "workspace:*",
       },
     },

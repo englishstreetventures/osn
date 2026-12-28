@@ -1,4 +1,11 @@
-import { COUNTRY_CODES, currencyOf, isCountryCode } from "@cire/places";
+import {
+  COUNTRY_CODES,
+  countryNamed,
+  currencyOf,
+  isCountryCode,
+  plainCountryNames,
+  plainPlace,
+} from "@cire/places";
 
 import { placeName } from "./place-names";
 import { browserTimeZone } from "./timezones";
@@ -23,41 +30,6 @@ const IN_A_SENTENCE: ReadonlyMap<string, string> = new Map([
 export const placeInSentence = (code: string): string =>
   IN_A_SENTENCE.get(code) ?? `${TAKES_THE.has(code) ? "the " : ""}${placeName(code)}`;
 
-const OTHER_NAMES: ReadonlyMap<string, readonly string[]> = new Map([
-  ["AE", ["UAE", "Dubai"]],
-  ["CD", ["DRC", "Democratic Republic of the Congo"]],
-  ["CG", ["Republic of the Congo"]],
-  ["CI", ["Ivory Coast"]],
-  ["CV", ["Cabo Verde"]],
-  ["CZ", ["Czech Republic"]],
-  ["GB", ["UK", "Great Britain", "Britain", "England", "Scotland", "Wales", "Northern Ireland"]],
-  ["KR", ["Korea"]],
-  ["MO", ["Macau"]],
-  ["NL", ["Holland"]],
-  ["NZ", ["Aotearoa"]],
-  ["PS", ["Palestine"]],
-  ["SZ", ["Swaziland"]],
-  ["TL", ["East Timor"]],
-  ["TR", ["Turkey"]],
-  ["US", ["USA", "America"]],
-  ["VC", ["St Vincent and the Grenadines"]],
-]);
-
-const plain = (words: string): string =>
-  words
-    .normalize("NFD")
-    .replace(/[\p{M}’'.]/gu, "")
-    .replace(/[\p{Pd}\s]+/gu, " ")
-    .replaceAll("&", "and")
-    .toLowerCase()
-    .trim()
-    .replace(/^the /, "");
-
-const bothSaints = (name: string): string[] => [
-  name.replace(/^saint /, "st "),
-  name.replace(/^st /, "saint "),
-];
-
 /** A country as a list offers it. */
 export interface Place {
   code: string;
@@ -66,8 +38,8 @@ export interface Place {
 
 const PLACES = COUNTRY_CODES.map((code) => {
   const name = placeName(code);
-  const others = [name, ...(OTHER_NAMES.get(code) ?? [])].map(plain).flatMap(bothSaints);
-  return { place: { code, name }, own: plain(name), others };
+  const others = plainCountryNames().get(code) ?? [];
+  return { place: { code, name }, own: plainPlace(name), others };
 }).toSorted((a, b) => a.place.name.localeCompare(b.place.name, "en"));
 
 function rank({ own, others }: { own: string; others: readonly string[] }, typed: string): number {
@@ -87,7 +59,7 @@ function rank({ own, others }: { own: string; others: readonly string[] }, typed
  * each time.
  */
 export function searchPlaces(typed: string): readonly Place[] {
-  const query = plain(typed);
+  const query = plainPlace(typed);
   return PLACES.map((one) => ({ place: one.place, score: rank(one, query) }))
     .filter(({ score }) => score > 0)
     .toSorted((a, b) => b.score - a.score)
@@ -96,11 +68,7 @@ export function searchPlaces(typed: string): readonly Place[] {
 
 /** The country a typed text is a whole name of ("UK", "the Netherlands"), or
  *  null when it is part of one, or of none, or could be two. */
-export function placeCalled(typed: string): string | null {
-  const query = plain(typed);
-  const called = PLACES.filter(({ others }) => others.includes(query));
-  return called.length === 1 ? called[0]!.place.code : null;
-}
+export const placeCalled = countryNamed;
 
 /** "Australian dollars (AUD)", or the code alone for money this browser cannot name. */
 export function currencyWords(code: string): string {

@@ -1,4 +1,5 @@
 import { weddingFaqs, weddingInviteCustomisations, weddings } from "@cire/db";
+import { countryName } from "@cire/places";
 import type { Temporal } from "@shared/temporal";
 import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { asc, eq } from "drizzle-orm";
@@ -17,8 +18,6 @@ import { normaliseTier } from "./tiers";
 export const MAX_QUESTION_EXPORT_ROWS = 100;
 
 const FIELD_HEADER = ["Field", "Value"];
-
-const countryNames = new Intl.DisplayNames(["en-AU"], { type: "region" });
 
 const yesNo = (value: boolean): string => (value ? "Yes" : "No");
 const tierName = (tier: string): string => {
@@ -68,10 +67,7 @@ export function weddingCsvOf(row: WeddingSettingsRow | undefined): string {
   return serialiseCsv(FIELD_HEADER, [
     ["Name", row.displayName],
     ["Invite address", row.slug],
-    [
-      "Where you are based",
-      row.country === null ? "" : (countryNames.of(row.country) ?? row.country),
-    ],
+    ["Where you are based", row.country === null ? "" : countryName(row.country)],
     ["Wedding month", row.weddingMonth ?? ""],
     [
       "Guests expected",

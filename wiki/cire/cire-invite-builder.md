@@ -460,6 +460,10 @@ set (`REQUIRED_EVENT_COLUMNS` in `cire/api/src/services/spreadsheet.ts`,
 - **Location** is the venue's name and fills `events.venue_name`, which the
   invite shows above the address and calendar entries put before it. A blank
   **Address** stays blank: Location never stands in for it.
+- **City** and **Country** fill `events.city` and `events.country`, which guests
+  are not shown. They are read only when the sheet has both columns, and a row
+  fills both or neither. The country is its name or its two-letter code; the
+  event's Timezone stays the sheet's own.
 - **Description** fills `events.description`, the event's About text.
 - **Run of Show** holds the event's timed list, one item per line in the cell,
   each a 24-hour time and a name (`16:00 Tea is poured`); the lines' order is

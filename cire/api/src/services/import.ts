@@ -686,6 +686,8 @@ export function diffAgainstDb(
                 timezone: events.timezone,
                 venueName: events.venueName,
                 address: events.address,
+                city: events.city,
+                country: events.country,
                 description: events.description,
                 dressCodeDescription: events.dressCodeDescription,
                 dressCodePalette: events.dressCodePalette,
@@ -1586,6 +1588,8 @@ export function applyImport(
           endAt: ec.event.endAt,
           timezone: ec.event.timezone,
           venueName: ec.event.venueName ?? null,
+          city: ec.event.place?.city ?? null,
+          country: ec.event.place?.country ?? null,
           address: ec.event.address,
           gettingThere: ec.event.gettingThere ?? null,
           childrenPolicy: ec.event.childrenPolicy ?? null,
@@ -1618,6 +1622,10 @@ export function applyImport(
       };
       if (eu.event.description !== undefined) set.description = eu.event.description;
       if (eu.event.venueName !== undefined) set.venueName = eu.event.venueName;
+      if (eu.event.place !== undefined) {
+        set.city = eu.event.place?.city ?? null;
+        set.country = eu.event.place?.country ?? null;
+      }
       if (eu.event.gettingThere !== undefined) set.gettingThere = eu.event.gettingThere;
       if (eu.event.childrenPolicy !== undefined) set.childrenPolicy = eu.event.childrenPolicy;
       if (eu.event.plusOnePolicy !== undefined) set.plusOnePolicy = eu.event.plusOnePolicy;

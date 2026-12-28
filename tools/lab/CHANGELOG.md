@@ -1,5 +1,13 @@
 # @tools/lab
 
+## 0.4.55
+
+### Patch Changes
+
+- 951d5ec: A story for `Combobox` with `chosenOnly`.
+- Updated dependencies [951d5ec]
+  - @cire/ui@0.16.0
+
 ## 0.4.54
 
 ### Patch Changes

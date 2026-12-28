@@ -9,6 +9,7 @@ import { dayInFull, eventHours } from "../lib/event-days";
 import { dayOn } from "../lib/event-times";
 import type { EventRow } from "../lib/events-store";
 import { followInApp, type InAppLink } from "../lib/link-click";
+import { cityWords } from "../lib/place-names";
 import type { RsvpEvent } from "../lib/rsvps-store";
 import { type PickState, PickedHere } from "./Bench";
 
@@ -188,12 +189,20 @@ export default function EventCard(props: {
                 )}
               </Show>
             </p>
-            <Show when={props.event.address}>
+            <Show when={props.event.address || props.event.place}>
               <p
                 dir="auto"
                 class="text-text-muted text-ui-sm leading-ui-snug text-left wrap-anywhere"
               >
                 {props.event.address}
+                <Show when={props.event.place}>
+                  {(place) => (
+                    <>
+                      {props.event.address ? " · " : ""}
+                      <bdi>{cityWords(place())}</bdi>
+                    </>
+                  )}
+                </Show>
               </p>
             </Show>
           </div>

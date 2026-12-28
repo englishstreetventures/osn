@@ -26,7 +26,7 @@ type LinkField = "mapsUrl" | "pinterestUrl";
  * `runOfShowColumn` value.
  */
 export type StoredEvent = Partial<
-  Pick<typeof events.$inferSelect, TextField | LinkField | "dressCodePalette">
+  Pick<typeof events.$inferSelect, TextField | LinkField | "dressCodePalette" | "city" | "country">
 > & { readonly runOfShow?: string | null };
 
 type Detail = string | null | undefined;
@@ -39,6 +39,9 @@ const palette = (swatches: readonly PaletteSwatch[] | null): Detail =>
   swatches === null || swatches.length === 0
     ? null
     : JSON.stringify(swatches.map(({ name, color }) => [name.trim(), color.trim()]));
+
+const place = (city: Detail, country: Detail): Detail =>
+  city == null || country == null ? null : JSON.stringify([text(city), country]);
 
 const runOfShow = (items: readonly RunOfShowItem[]): Detail =>
   items.length === 0 ? null : JSON.stringify(items.map(({ time, label }) => [time, label.trim()]));
@@ -67,6 +70,11 @@ const DETAILS: readonly ComparedDetail[] = [
   textDetail(null, "timezone"),
   textDetail("venue name", "venueName"),
   textDetail("address", "address"),
+  {
+    warnedAs: "city",
+    stored: (event) => (event.city === undefined ? undefined : place(event.city, event.country)),
+    sent: (event) => event.place && place(event.place.city, event.place.country),
+  },
   textDetail("description", "description"),
   textDetail("dress code", "dressCodeDescription"),
   {
@@ -100,11 +108,11 @@ interface EventComparison {
 /**
  * Compares a stored event with the one a change sends in its place. Each
  * detail counts as the portal is sent it: text trimmed, blank the same as
- * null, a link that is not http(s) and a palette that does not parse the same
- * as none. So a value the portal never saw is not reported lost by a save that
- * could not send it back. A field the change leaves out is unchanged, and
- * `sortOrder` is not a detail. `cleared` names the details it clears, in the
- * words a warning uses.
+ * null, a city and its country as one, a link that is not http(s) and a palette
+ * that does not parse the same as none. So a value the portal never saw is not
+ * reported lost by a save that could not send it back. A field the change
+ * leaves out is unchanged, and `sortOrder` is not a detail. `cleared` names the
+ * details it clears, in the words a warning uses.
  */
 export function compareEvent(stored: StoredEvent, sent: ParsedEvent): EventComparison {
   const cleared: string[] = [];

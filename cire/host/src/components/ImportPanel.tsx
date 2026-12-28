@@ -635,6 +635,15 @@ function EventsGuidance() {
             </dd>
           </div>
           <div class="flex flex-col gap-0.5">
+            <dt class="text-text">City and country</dt>
+            <dd class="text-text-muted">
+              <Col>City</Col> is the nearest town and <Col>Country</Col> its country, by name or
+              two-letter code: <span class="text-text">India</span> or{" "}
+              <span class="text-text">IN</span>. Fill in both, or leave both blank. They don't
+              change the <Col required>Timezone</Col>, and guests don't see them.
+            </dd>
+          </div>
+          <div class="flex flex-col gap-0.5">
             <dt class="text-text">Description</dt>
             <dd class="text-text-muted">
               Shown under About in the event's details. Line breaks are kept. A cell can't begin
@@ -672,7 +681,8 @@ function EventsGuidance() {
               A sheet without a <Col>Location</Col>, <Col>Description</Col>, <Col>Run of Show</Col>,{" "}
               <Col>Getting There</Col>, <Col>Children</Col>, <Col>Plus-Ones</Col> or{" "}
               <Col>Guest Policy Note</Col> column leaves what each event already has. A blank cell
-              in one clears it.
+              in one clears it. <Col>City</Col> and <Col>Country</Col> are read together: a sheet
+              needs both columns, or each event keeps the city it has.
             </dd>
           </div>
           <div class="flex flex-col gap-0.5">

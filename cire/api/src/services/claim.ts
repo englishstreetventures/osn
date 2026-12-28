@@ -35,7 +35,7 @@ import type {
   DressSwatch,
   EventQuestion,
 } from "../schemas/claim";
-import type { ChildrenPolicy, PlusOnePolicy, RunOfShowItem } from "../schemas/import";
+import type { ChildrenPolicy, EventPlace, PlusOnePolicy, RunOfShowItem } from "../schemas/import";
 import { decodeCrop, type ImageCrop } from "../schemas/invite";
 import { type LinkFacts, linkStateFor, readLinkFacts } from "./account-link";
 import {
@@ -660,6 +660,7 @@ export const claimService = {
       timezone: string;
       venueName: string | null;
       address: string | null;
+      place: EventPlace | null;
       description: string;
       runOfShow: readonly RunOfShowItem[];
       gettingThere: string | null;
@@ -697,6 +698,10 @@ export const claimService = {
           timezone: row.timezone,
           venueName: row.venueName,
           address: row.address,
+          place:
+            row.city !== null && row.country !== null
+              ? { city: row.city, country: row.country }
+              : null,
           description: row.description,
           runOfShow: runOfShowFrom(row.runOfShow),
           gettingThere: row.gettingThere,

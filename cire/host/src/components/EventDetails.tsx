@@ -10,6 +10,7 @@ import {
 import { dayOn } from "../lib/event-times";
 import type { EventRow } from "../lib/events-store";
 import { hasGuestPolicy, hasRunOfShow, hasText } from "../lib/invite-emptiness";
+import { cityWords } from "../lib/place-names";
 import { describeTimeZone } from "../lib/timezones";
 import { MapPin, Pin } from "./icons";
 import { LINK_PILL_ROW, LinkPill } from "./LinkPill";
@@ -50,11 +51,13 @@ export default function EventDetails(props: { event: EventRow }) {
       .filter((line) => line !== null)
       .join("\n");
   const palette = () => props.event.dressCodePalette ?? [];
+  const city = () => (props.event.place ? cityWords(props.event.place) : null);
   const linked = () => props.event.mapsUrl !== null || props.event.pinterestUrl !== null;
   const bare = () =>
     ![
       props.event.venueName,
       props.event.address,
+      city(),
       props.event.description,
       props.event.dressCodeDescription,
       props.event.gettingThere,
@@ -77,6 +80,7 @@ export default function EventDetails(props: { event: EventRow }) {
         />
         <Detail label="Venue" value={props.event.venueName} />
         <Detail label="Address" value={props.event.address} />
+        <Detail label="City" value={city()} />
         <Detail label="Dress code" value={props.event.dressCodeDescription} />
         <Show when={palette().length > 0}>
           <div>

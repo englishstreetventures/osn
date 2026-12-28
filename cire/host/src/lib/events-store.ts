@@ -4,6 +4,7 @@ import type { AuthFetch } from "./api";
 import { invalidateDirectoryPage } from "./directory-store";
 import type { ChildrenPolicy, PlusOnePolicy } from "./event-guest-details";
 import type { ImageCrop } from "./image-crop";
+import type { EventPlace } from "./place-names";
 import { createSharedSignal } from "./shared-signal";
 import { readWeddingJson } from "./wedding-read";
 import { isWeddingClosed } from "./wedding-scope";
@@ -24,6 +25,9 @@ export interface EventRow {
   /** The venue's name. Optional: an API older than the column sends none. */
   venueName?: string | null;
   address: string | null;
+  /** The town and country chosen for it. Optional: an API older than them
+   *  sends none. */
+  place?: EventPlace | null;
   description: string;
   /**
    * The run of show in the organiser's order, each time a 24-hour `HH:MM` in

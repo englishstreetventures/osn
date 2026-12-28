@@ -840,6 +840,25 @@ export const CIRE_EVENT_EDIT = {
   event: "Kitchen Tea",
   address: "124 Sample Avenue, Exampleville NSW 2001",
   venueName: "The Glasshouse",
+  /** Its city, in no address, venue or zone the flow uses, so the guest's page
+   *  can be read for its name. */
+  city: {
+    typed: "broome",
+    option: "Broome, Western Australia, Australia",
+    shown: "Broome, Australia",
+    name: "Broome",
+    country: "AU",
+  },
+  /** The city of an event the flow adds and discards, the zone it brings, and a
+   *  month that zone keeps summer time in, away from the suite's own day. */
+  newEventCity: {
+    typed: "london",
+    option: "London, England, United Kingdom",
+    shown: "London, United Kingdom",
+    zone: "Europe/London",
+    month: "July",
+    clock: "United Kingdom time (GMT+1)",
+  },
   description: "High tea on the lawn, then games; bring a hat.\nCars can park on Sample Lane.",
   /** The address the flow moves it to, on its own save. */
   movedAddress: "18 Glasshouse Walk, Exampleville NSW 2001",

@@ -14,6 +14,10 @@ import { sticks } from "./scroll-to-results";
 export const CLEAR_OF_SAVE_BAR =
   "[&_:is(button,input,select,textarea,a,[tabindex])]:scroll-mb-[calc(var(--foot-h,0px)+var(--save-bar-h,0px)+0.5rem)]";
 
+/** {@link CLEAR_OF_SAVE_BAR} for one element that is scrolled to and takes no focus. */
+export const STOPS_CLEAR_OF_SAVE_BAR =
+  "scroll-mb-[calc(var(--foot-h,0px)+var(--save-bar-h,0px)+0.5rem)]";
+
 /**
  * A ref for the save bar that writes its height as `--save-bar-h` on the box
  * `target` names, and again whenever it changes (an error row joins the bar,

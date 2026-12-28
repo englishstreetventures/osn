@@ -27,6 +27,7 @@ import {
 } from "./guest-validation";
 import type { OrganiserGuestRow } from "./guests-store";
 import type { OrganiserHouseholdRow } from "./households-store";
+import type { EventPlace } from "./place-names";
 import { browserTimeZone, isKnownTimeZone } from "./timezones";
 
 let keySeq = 0;
@@ -55,6 +56,11 @@ export interface DraftEvent {
   /** The venue's name, shown above the address; null when it has none. */
   venueName: string | null;
   address: string | null;
+  /** The town and country chosen for it; null when there is none. */
+  place: EventPlace | null;
+  /** The zone a city gave an event not saved yet (`placePatch`), so clearing
+   *  the city can take it back. Client-only; never sent. */
+  cityZone: string | null;
   /** The run of show in the organiser's order; the guest reads it in time order. */
   runOfShow: DraftRunOfShowItem[];
   /** Parking, transport and accessibility notes; null when there are none. */
@@ -83,6 +89,8 @@ export type EventPatch = Partial<
     | "description"
     | "venueName"
     | "address"
+    | "place"
+    | "cityZone"
     | "runOfShow"
     | "gettingThere"
     | "childrenPolicy"
@@ -175,6 +183,7 @@ interface WireEvent {
    *  stored value. */
   description?: string;
   venueName?: string | null;
+  place?: EventPlace | null;
   runOfShow?: { time: string; label: string }[];
   gettingThere?: string | null;
   childrenPolicy?: ChildrenPolicy | null;
@@ -194,6 +203,10 @@ export interface DesiredStateWire {
 
 function readsEventDetails(events: readonly EventRow[]): boolean {
   return events.every((e) => "runOfShow" in e);
+}
+
+function readsEventPlaces(events: readonly EventRow[]): boolean {
+  return events.every((e) => "place" in e);
 }
 
 const eventKeysById = (events: readonly DraftEvent[]): Map<string | null, string> =>
@@ -218,6 +231,8 @@ function buildDraft(
     description: e.description,
     venueName: e.venueName ?? null,
     address: e.address,
+    place: e.place ? { city: e.place.city, country: e.place.country } : null,
+    cityZone: null,
     runOfShow: (e.runOfShow ?? []).map((item) => runOfShowItem(item.time, item.label)),
     gettingThere: e.gettingThere ?? null,
     childrenPolicy: e.childrenPolicy ?? null,
@@ -294,12 +309,15 @@ function trimmedOrNull(value: string | null): string | null {
  *
  * `eventDetails` says whether the API reads an event's run of show, notes and
  * guest policy ({@link readsEventDetails}). When it does not, they are left out
- * too, so nothing is sent that would be dropped unstored.
+ * too, so nothing is sent that would be dropped unstored. `eventPlaces` says
+ * the same of an event's city ({@link readsEventPlaces}). A wedding with no
+ * events yet has nothing to tell by, and sends them all.
  */
 export function toDesiredState(
   draft: DraftState,
   scope: "events" | "guests" | "both" = "both",
   eventDetails = true,
+  eventPlaces = true,
 ): DesiredStateWire {
   const eventNameByKey = new Map(draft.events.map((e) => [e.key, e.name]));
 
@@ -321,6 +339,7 @@ export function toDesiredState(
       wire.description = e.description;
       wire.venueName = e.venueName;
     }
+    if (scope !== "guests" && eventPlaces) wire.place = e.place;
     if (scope !== "guests" && eventDetails) {
       wire.runOfShow = e.runOfShow.map((item) => ({ time: item.time, label: item.label.trim() }));
       wire.gettingThere = trimmedOrNull(e.gettingThere);
@@ -384,6 +403,7 @@ const EVENT_FIELDS = [
   "description",
   "venueName",
   "address",
+  "place",
   "runOfShow",
   "gettingThere",
   "childrenPolicy",
@@ -890,6 +910,8 @@ interface GuestEventDraft {
   /** Whether the API the draft was loaded from reads an event's run of show,
    *  notes and guest policy ({@link readsEventDetails}). */
   readonly eventDetails: () => boolean;
+  /** Whether that API reads an event's city ({@link readsEventPlaces}). */
+  readonly eventPlaces: () => boolean;
 
   addEvent: () => string;
   updateEvent: (key: string, patch: EventPatch) => void;
@@ -951,6 +973,7 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
   const [eventDetails, setEventDetails] = createSignal(
     seed ? readsEventDetails(seed.events) : true,
   );
+  const [eventPlaces, setEventPlaces] = createSignal(seed ? readsEventPlaces(seed.events) : true);
   const [baseline, setBaseline] = createSignal<string>(seed ? fingerprint(first) : "");
   const [baselineDraft, setBaselineDraft] = createSignal<DraftState>(first);
   const [undoStack, setUndoStack] = createSignal<DraftState[]>([]);
@@ -978,6 +1001,7 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
   ) {
     const built = buildDraft(events, guests, households);
     setEventDetails(readsEventDetails(events));
+    setEventPlaces(readsEventPlaces(events));
     setDraft(reconcile(built, "key"));
     setBaseline(fingerprint(built));
     setBaselineDraft(structuredClone(built));
@@ -994,6 +1018,7 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
   ): string[] {
     const fresh = buildDraft(events, guests, households, eventKeysById(baselineDraft().events));
     setEventDetails(readsEventDetails(events));
+    setEventPlaces(readsEventPlaces(events));
     const { draft: replayed, notes } = replayDraft(baselineDraft(), storeSnapshot(draft), fresh);
     setDraft(reconcile(replayed, "key"));
     setBaseline(fingerprint(fresh));
@@ -1013,6 +1038,7 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
     setUndoStack([]);
     setBaseRevision(null);
     setEventDetails(true);
+    setEventPlaces(true);
   }
 
   function eventIndex(key: string) {
@@ -1033,6 +1059,8 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
         description: "",
         venueName: null,
         address: null,
+        place: null,
+        cityZone: null,
         runOfShow: [],
         gettingThere: null,
         childrenPolicy: null,
@@ -1213,12 +1241,14 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
     discard,
     commit,
     eventDetails,
-    toWire: (scope) => toDesiredState(draft, scope, eventDetails()),
+    eventPlaces,
+    toWire: (scope) => toDesiredState(draft, scope, eventDetails(), eventPlaces()),
     wireWithout: (key) =>
       toDesiredState(
         { events: draft.events.filter((e) => e.key !== key), families: draft.families },
         "events",
         eventDetails(),
+        eventPlaces(),
       ),
   };
 }

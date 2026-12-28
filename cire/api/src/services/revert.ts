@@ -100,7 +100,7 @@ function reconcileToSnapshot(
     const scope: ChangeScope = !hasEvents ? "guests" : !hasGuests ? "events" : "both";
 
     const desiredEvents = hasEvents
-      ? yield* parseEventsCsv(eventsCsv, { allowNoRows: true }).pipe(
+      ? yield* parseEventsCsv(eventsCsv, { allowNoRows: true, stored: true }).pipe(
           Effect.mapError(parseFailed("events")),
         )
       : yield* currentEventsAsParsed(weddingId);

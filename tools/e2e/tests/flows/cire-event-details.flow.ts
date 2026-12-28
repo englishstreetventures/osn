@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import type { Page } from "@playwright/test";
+import { unzipSync } from "fflate";
 
 import {
   CIRE_BOUND,
@@ -75,6 +76,8 @@ const joined = (items: readonly { time: string; label: string }[]) =>
 const [SPEECHES, TEA, GAMES] = CIRE_EVENT_EDIT.runOfShow;
 const ORGANISER_ORDER = joined([TEA, SPEECHES, GAMES]);
 const STORED_POLICY = `adults_only / welcome / ${CIRE_EVENT_EDIT.policyNote}`;
+const STORED_CITY = `${CIRE_EVENT_EDIT.city.name} / ${CIRE_EVENT_EDIT.city.country}`;
+const CITY_CELLS = `,${CIRE_EVENT_EDIT.city.name},Australia,`;
 const SWATCH_HEX = "#C9A54B";
 const SWATCH_NAME = "Gilt";
 
@@ -159,6 +162,23 @@ test("cire-event-details", async ({ page, context, flow }) => {
     const description = form.getByLabel("Description", { exact: true });
     await description.fill(CIRE_EVENT_EDIT.description);
   });
+
+  const cityField = form.getByRole("combobox", { name: "City (optional)" });
+  const zoneField = form.getByLabel("Time zone");
+  const pickCity = async ({ typed, option }: { typed: string; option: string }, name: string) => {
+    await cityField.fill(typed);
+    await expect(page.getByRole("option", { name: option, exact: true })).toBeVisible();
+    await shot(page, name);
+    await cityField.press("Enter");
+    return { shown: await cityField.inputValue(), zone: await zoneField.inputValue() };
+  };
+
+  const cityPicked = await flow.step("pick a city for it from the list", async () => {
+    const zoneBefore = await zoneField.inputValue();
+    return { ...(await pickCity(CIRE_EVENT_EDIT.city, "form-city-list")), zoneBefore };
+  });
+  flow.check("the field shows the picked city", CIRE_EVENT_EDIT.city.shown, cityPicked.shown);
+  flow.check("a saved event keeps its zone", cityPicked.zoneBefore, cityPicked.zone);
 
   const formOrder = await flow.step(
     "give it a run of show, moving one item up with the keyboard",
@@ -340,15 +360,18 @@ test("cire-event-details", async ({ page, context, flow }) => {
       children_policy: string | null;
       plus_one_policy: string | null;
       guest_policy_note: string | null;
+      city: string | null;
+      country: string | null;
       updated_at: number;
     }>(
       DB_FILES.cire,
-      "SELECT description, venue_name, address, dress_code_description, dress_code_palette, getting_there, children_policy, plus_one_policy, guest_policy_note, updated_at FROM events WHERE wedding_id = ? AND name = ?",
+      "SELECT description, venue_name, address, dress_code_description, dress_code_palette, getting_there, children_policy, plus_one_policy, guest_policy_note, city, country, updated_at FROM events WHERE wedding_id = ? AND name = ?",
       CIRE_EVENT_EDIT.weddingId,
       CIRE_EVENT_EDIT.event,
     );
   const policyOf = (r: ReturnType<typeof kitchenTeaRow>) =>
     `${r?.children_policy} / ${r?.plus_one_policy} / ${r?.guest_policy_note}`;
+  const cityOf = (r: ReturnType<typeof kitchenTeaRow>) => `${r?.city} / ${r?.country}`;
   const storedRunOfShow = () =>
     queryOne<{ items: string | null }>(
       DB_FILES.cire,
@@ -365,6 +388,14 @@ test("cire-event-details", async ({ page, context, flow }) => {
   flow.check("change applied", 200, applied.status);
   flow.check("the preview says nothing is lost", false, applied.loses);
   flow.check("the preview warned of nothing", 0, applied.warnings.length);
+  flow.check(
+    "the event's card shows the city after the address",
+    `${CIRE_EVENT_EDIT.address} · ${CIRE_EVENT_EDIT.city.shown}`,
+    (await kitchenTea
+      .locator("xpath=ancestor::*[@data-event][1]")
+      .getByText(CIRE_EVENT_EDIT.address)
+      .textContent()) ?? "",
+  );
 
   const row = kitchenTeaRow();
   flow.check(
@@ -382,6 +413,17 @@ test("cire-event-details", async ({ page, context, flow }) => {
     row?.getting_there ?? "missing",
   );
   flow.check("events row guest policy", STORED_POLICY, policyOf(row));
+  flow.check("events row city and country", STORED_CITY, cityOf(row));
+  flow.check(
+    "the wedding's other events have no city",
+    0,
+    queryOne<{ n: number }>(
+      DB_FILES.cire,
+      "SELECT count(*) AS n FROM events WHERE wedding_id = ? AND name <> ? AND (city IS NOT NULL OR country IS NOT NULL)",
+      CIRE_EVENT_EDIT.weddingId,
+      CIRE_EVENT_EDIT.event,
+    )?.n ?? -1,
+  );
   flow.check(
     "run_of_show_items rows, in the organiser's order",
     ORGANISER_ORDER,
@@ -440,6 +482,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
         .evaluate((el: HTMLSelectElement) => el.selectedOptions[0]?.label ?? "");
     const values = {
       venueName: await form.getByLabel("Venue", { exact: true }).inputValue(),
+      city: await cityField.inputValue(),
       description: await form.getByLabel("Description", { exact: true }).inputValue(),
       runOfShow: await formRunOfShow(),
       gettingThere: await form.getByLabel("Getting there (optional)").inputValue(),
@@ -456,6 +499,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
     return values;
   });
   flow.check("the form reads the venue name back", CIRE_EVENT_EDIT.venueName, readBack.venueName);
+  flow.check("the form reads the city back", CIRE_EVENT_EDIT.city.shown, readBack.city);
   flow.check(
     "the form reads the description back",
     CIRE_EVENT_EDIT.description,
@@ -505,6 +549,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
     CIRE_EVENT_EDIT.description,
     kept?.description ?? "missing",
   );
+  flow.check("events row keeps the city", STORED_CITY, cityOf(kept));
   flow.check(
     "the second save's getting-there notes",
     CIRE_EVENT_EDIT.gettingThereChanged,
@@ -521,12 +566,74 @@ test("cire-event-details", async ({ page, context, flow }) => {
     policyOf(kept),
   );
 
+  const discarded = await flow.step("add an event, give it a city, and discard it", async () => {
+    await page.getByRole("button", { name: "Add event" }).click();
+    await form.getByRole("button", { name: "Date, no date set" }).click();
+    const { month } = CIRE_EVENT_EDIT.newEventCity;
+    const grid = page.getByRole("grid", { name: new RegExp(`^${month}`) });
+    for (let pressed = 0; pressed < 12 && !(await grid.isVisible()); pressed += 1) {
+      await page.getByRole("button", { name: "Next month" }).click();
+    }
+    await grid.getByRole("gridcell", { name: `15 ${month}` }).click();
+    const picked = await pickCity(CIRE_EVENT_EDIT.newEventCity, "form-new-event-city");
+    const moved = form.getByText("This event is now in");
+    const line = (await moved.textContent()) ?? "";
+    await moved.scrollIntoViewIfNeeded();
+    await shot(page, "form-new-event-zone");
+    page.once("dialog", (dialog) => void dialog.accept());
+    await form.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(form).toHaveCount(0);
+    return { ...picked, line };
+  });
+  flow.check("the new event shows its city", CIRE_EVENT_EDIT.newEventCity.shown, discarded.shown);
+  flow.check(
+    "a new event takes its city's zone",
+    CIRE_EVENT_EDIT.newEventCity.zone,
+    discarded.zone,
+  );
+  flow.check(
+    "the form says the clock moved",
+    `This event is now in ${CIRE_EVENT_EDIT.newEventCity.clock}, set under Time zone.`,
+    discarded.line,
+  );
+
+  const unknownCountry = await flow.step(
+    "preview a sheet with a country nobody knows, behind Spreadsheet",
+    async () => {
+      await page.getByRole("button", { name: "Spreadsheet", exact: true }).click();
+      await page.getByLabel("events.csv").setInputFiles({
+        name: "events.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from(
+          [
+            "Event Name,Start,Timezone,City,Country",
+            `${CIRE_EVENT_EDIT.event},2026-11-20T16:00,Australia/Sydney,${CIRE_EVENT_EDIT.city.name},Atlantis`,
+          ].join("\n"),
+        ),
+      });
+      const preview = responseTo(page, "POST", `${WEDDING_API}/changes/preview`);
+      await page.getByRole("button", { name: "Preview", exact: true }).click();
+      const alert = page.getByRole("alert").filter({ hasText: "row 2" });
+      const status = (await preview).status();
+      await alert.scrollIntoViewIfNeeded();
+      await shot(page, "import-unknown-country");
+      return { status, says: (await alert.innerText()).replace(/\s+/g, " ").trim() };
+    },
+  );
+  flow.check("a sheet with an unknown country is refused", 422, unknownCountry.status);
+  flow.check(
+    "the refusal says where the country is, and how to write one",
+    true,
+    unknownCountry.says.endsWith(
+      "In your events sheet, row 2, column 5 — Country must be a country's name, like India or United Kingdom, or its two-letter code, like IN. Leave City and Country both blank for an event with no city.",
+    ),
+  );
+
   const historyRows = page
     .getByRole("group")
     .filter({ has: page.getByText("Change history", { exact: true }) })
     .getByRole("listitem");
-  const history = await flow.step("open the change history behind Spreadsheet", async () => {
-    await page.getByRole("button", { name: "Spreadsheet", exact: true }).click();
+  const history = await flow.step("open the change history under it", async () => {
     const listed = responseTo(page, "GET", `${WEDDING_API}/changes/list`);
     await page.getByText("Change history", { exact: true }).click();
     expect((await listed).status(), "history read").toBe(200);
@@ -632,6 +739,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
       `,${CIRE_EVENT_EDIT.children},${CIRE_EVENT_EDIT.plusOnes},${CIRE_EVENT_EDIT.policyNote}`,
     ),
   );
+  flow.check("the sheet's city and country cells", true, roundTrip.eventsCsv.includes(CITY_CELLS));
   flow.check("the re-upload previews", 200, roundTrip.preview);
   flow.check("the re-upload warns of nothing", 0, roundTrip.warnings);
   flow.check("the re-upload changes one event, the one the co-host edited", 1, roundTrip.changed);
@@ -644,6 +752,24 @@ test("cire-event-details", async ({ page, context, flow }) => {
     afterRoundTrip?.getting_there ?? "missing",
   );
   flow.check("the round trip keeps the guest policy", STORED_POLICY, policyOf(afterRoundTrip));
+  flow.check("the round trip keeps the city", STORED_CITY, cityOf(afterRoundTrip));
+
+  const wedding = await flow.step("download the wedding, as Settings, Export does", async () => {
+    const { status, zip } = await page.evaluate(async (api) => {
+      const response = await fetch(`${api}/archive`, { method: "POST", credentials: "include" });
+      return { status: response.status, zip: [...new Uint8Array(await response.arrayBuffer())] };
+    }, WEDDING_API);
+    const events = Object.entries(unzipSync(Uint8Array.from(zip))).find(([name]) =>
+      name.endsWith("/events.csv"),
+    );
+    return { status, events: new TextDecoder().decode(events?.[1]) };
+  });
+  flow.check("the wedding's download answers", 200, wedding.status);
+  flow.check(
+    "its events.csv carries the city and country",
+    true,
+    wedding.events.includes(CITY_CELLS),
+  );
 
   const refused = await flow.step("save the open form after the co-host's change", async () => {
     const preview = responseTo(page, "POST", `${WEDDING_API}/changes/preview`);
@@ -1034,16 +1160,19 @@ test("cire-event-details", async ({ page, context, flow }) => {
       `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_EVENT_EDIT.slug}&code=${encodeURIComponent(minted.publicId)}&envelope=1`,
     );
     const response = await claim;
-    const body = (await response.json()) as { events: ClaimedEvent[] };
+    const text = await response.text();
+    const body = JSON.parse(text) as { events: ClaimedEvent[] };
     await expect(page.getByText("Preview mode. Every event is shown")).toBeVisible();
     return {
       status: response.status(),
       order: body.events.map((e) => e.name).join(" | "),
+      namesCity: text.includes(CIRE_EVENT_EDIT.city.name),
       event: body.events.find((e) => e.name === CIRE_EVENT_EDIT.event),
     };
   });
   flow.check("claim with the preview code", 200, claimed.status);
   flow.check("the preview's claim returns the events in date order", addedFirst, claimed.order);
+  flow.check("the claim does not send the city", false, claimed.namesCity);
   flow.check(
     "claim response carries the venue name",
     CIRE_EVENT_EDIT.venueName,
@@ -1101,8 +1230,12 @@ test("cire-event-details", async ({ page, context, flow }) => {
     await shot(page, "sheet");
     const nameBox = (await name.boundingBox())!;
     const addressBox = (await address.boundingBox())!;
-    return { nameAbove: nameBox.y + nameBox.height <= addressBox.y };
+    return {
+      nameAbove: nameBox.y + nameBox.height <= addressBox.y,
+      namesCity: (await page.content()).includes(CIRE_EVENT_EDIT.city.name),
+    };
   });
+  flow.check("the guest's page does not hold the city", false, where.namesCity);
   flow.check("the venue name sits above the address", true, where.nameAbove);
 
   const layout = await flow.step("read the sheet's blocks, in order", async () => {

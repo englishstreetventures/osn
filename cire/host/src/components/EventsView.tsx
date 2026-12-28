@@ -491,6 +491,7 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
             errors={faultsOf(store!.errors())}
             stored={faultsOf(store!.storedErrors())}
             eventDetails={store!.eventDetails()}
+            eventPlaces={store!.eventPlaces()}
             opensOn={dayOn(rows()?.[0]?.startAt ?? "")}
             photo={photo()}
             onPhoto={choosePhoto}
