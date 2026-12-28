@@ -104,6 +104,7 @@ afterEach(async () => {
   changeRows.value = null;
   writeRailChoice(null);
   root.style.removeProperty("font-size");
+  root.style.removeProperty("scrollbar-gutter");
   window.scrollTo(0, 0);
   await commands.emulateMedia({ media: null });
 });
@@ -255,6 +256,7 @@ describe("the table, where the guests have room for it", () => {
   });
 
   it.each([1366, 1351])("is what an editor has on a laptop %ipx wide", async (width) => {
+    root.style.scrollbarGutter = "auto";
     await open(width, 768);
     expect(table()).not.toBeNull();
     expect(column()).not.toBeNull();

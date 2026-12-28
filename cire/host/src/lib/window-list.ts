@@ -735,8 +735,8 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     const el = boxEl;
     if (!el) return;
     const reread = () => {
-      footPx = stackFoot();
       readMargin();
+      footPx = stackFoot();
     };
     reread();
     setBoxSeen(true);

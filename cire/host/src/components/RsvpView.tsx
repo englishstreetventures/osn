@@ -309,17 +309,34 @@ const TABLE_STACK = "calc(var(--chrome-h) + var(--bar-h, 0px) + var(--rsvp-head-
 const BLOCK_STACK = "calc(var(--chrome-h) + var(--bar-h, 0px))";
 
 const REPLY_GUESS = {
-  table: { fixed: 39, perPart: 14 },
+  table: { fixed: 31, perPart: 21.6 },
   blocks: { fixed: 18, perPart: 24 },
   narrowBlocks: { fixed: 67, perPart: 24 },
 } as const;
 const besideColumn = (panel: number, scale: number) =>
   panel < 56 * 16 * scale ? panel * 0.44 : panel - BENCH_SIDE_REM * 16 * scale;
+const TABLE_BUTTON_PARTS = 1;
+const TABLE_MARKS_PARTS = 1.6;
+const TABLE_LINE_PARTS = 0.7;
+const TABLE_CHAR_PX = 7.4;
 const DIETARY_CHAR_PX = 6.5;
 const blockDietaryChars = (width: number, scale: number) =>
   Math.max(20, (width / scale - 150) / DIETARY_CHAR_PX);
 const tableDietaryChars = (width: number, scale: number, canEdit: boolean) =>
-  (width / scale - 16 * (canEdit ? 35.5 : 29) - 34) / DIETARY_CHAR_PX;
+  Math.max(1, (width / scale - 16 * (canEdit ? 35.5 : 29) - 34) / TABLE_CHAR_PX);
+
+function wrappedLines(text: string, chars: number): number {
+  let lines = 0;
+  let used = Infinity;
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    if (used + 1 + word.length <= chars) used += 1 + word.length;
+    else {
+      lines += Math.max(1, Math.ceil(word.length / chars));
+      used = word.length % chars || chars;
+    }
+  }
+  return lines;
+}
 
 interface ReplyItem {
   key: string;
@@ -1321,12 +1338,9 @@ export default function RsvpView(props: RsvpViewProps) {
     const panel = untrack(() => viewBar?.panelWidth()) ?? window.innerWidth;
     const width = untrack(pane) ? besideColumn(panel, scale) : panel;
     const blocks = isNarrowFrame() ? REPLY_GUESS.narrowBlocks : REPLY_GUESS.blocks;
+    const canEdit = untrack(() => props.canEdit ?? false);
     const dietaryChars = table
-      ? tableDietaryChars(
-          width,
-          scale,
-          untrack(() => props.canEdit ?? false),
-        )
+      ? tableDietaryChars(width, scale, canEdit)
       : blockDietaryChars(width, scale);
     let inHand: (() => void) | null = null;
     let kept = new Map<string, ReplyItem>();
@@ -1365,14 +1379,14 @@ export default function RsvpView(props: RsvpViewProps) {
       start: arrival?.place,
       items,
       key: (item) => item.key,
-      parts: (item) => replyParts(item.row, table, dietaryChars),
+      parts: (item) => replyParts(item.row, { table, canEdit, dietaryChars }),
       layout: () => p.layout,
       guess: (name) => scaledGuess(name === "blocks" ? blocks : REPLY_GUESS.table, scale),
       pins: () => {
         return [openHere(), returnTo(), refocus()].filter((key) => key !== null);
       },
       stack: table ? TABLE_STACK : BLOCK_STACK,
-      fitFrom: 12,
+      fitFrom: table ? Infinity : 12,
     });
     const spacing = flowSpacing(list, (item) => item.key);
 
@@ -1517,18 +1531,23 @@ export default function RsvpView(props: RsvpViewProps) {
     );
   }
 
-  function replyParts(row: RsvpRow, table: boolean, dietaryChars: number): number {
+  function replyParts(
+    row: RsvpRow,
+    { table, canEdit, dietaryChars }: { table: boolean; canEdit: boolean; dietaryChars: number },
+  ): number {
     const meta =
       row.plusOneOf !== null ||
       row.consentSource === "organiser_attested" ||
       row.consentSource === "inviter_attested" ||
       row.statusRecordedByHost ||
       row.submittedBy !== null;
-    const dietary = Math.ceil(
-      formatDietaryCell(row.dietaryPresets, row.dietary).length / dietaryChars,
+    const text = formatDietaryCell(row.dietaryPresets, row.dietary);
+    if (!table) return 2 + (meta ? 1 : 0) + Math.ceil(text.length / dietaryChars);
+    return Math.max(
+      canEdit ? TABLE_BUTTON_PARTS : 0,
+      meta ? TABLE_MARKS_PARTS : 0,
+      Math.max(1, wrappedLines(text, dietaryChars)) - 1 + TABLE_LINE_PARTS,
     );
-    if (table) return Math.max(1 + (meta ? 1 : 0), dietary);
-    return 2 + (meta ? 1 : 0) + dietary;
   }
 
   interface RowAt {
