@@ -39,7 +39,8 @@ const KEY_LENGTHS = [...new Set(CITY_KEYS.map((key) => key.length))];
 /**
  * A town's name as someone without its keyboard types it: lower case, `a` to
  * `z` and digits, with no accents, quotes or full stops, and one space where
- * anything else stood, a hyphen among them.
+ * anything else stood, a hyphen among them. The words "saint" and "sainte" are
+ * "st" and "ste", since GeoNames writes some towns one way and some the other.
  */
 export const foldCity = (text: string): string =>
   text
@@ -48,6 +49,8 @@ export const foldCity = (text: string): string =>
     .replace(/[\p{M}'"`´‘’“”ʻʼ.]/gu, "")
     .replace(/[^a-z0-9]/g, (letter) => PLAIN_LETTERS.get(letter) ?? letter)
     .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\bsaint\b/g, "st")
+    .replace(/\bsainte\b/g, "ste")
     .trim();
 
 /** The first `letters` of a folded name, as a file is named: a space, or a

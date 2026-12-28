@@ -2,10 +2,10 @@
 
 What the event form's city search reads. The host portal's build cuts `cities.tsv.gz` into small files with `cityFiles` (`../src/cities.ts`).
 
-| File | What it holds |
-|---|---|
-| `cities.tsv.gz` | One town a line: name, country (ISO 3166 code), region, IANA time zone. The rows of `more-cities.tsv` first, then GeoNames' towns, most people first. `scripts/make-cities.ts` writes it |
-| `more-cities.tsv` | Our own rows, in the same four columns: names GeoNames does not use (Bombay, Firenze) and places it does not list (Bali, Santorini). Written by hand |
+| File              | What it holds                                                                                                                                                                            |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cities.tsv.gz`   | One town a line: name, country (ISO 3166 code), region, IANA time zone. The rows of `more-cities.tsv` first, then GeoNames' towns, most people first. `scripts/make-cities.ts` writes it |
+| `more-cities.tsv` | Our own rows, in the same four columns: names GeoNames does not use (Bombay, Firenze) and places it does not list (Bali, Santorini). Written by hand                                     |
 
 ## Source and licence
 
@@ -13,7 +13,7 @@ What the event form's city search reads. The host portal's build cuts `cities.ts
 
 ## What was changed
 
-- Left out: parts of a town and towns that are gone (feature codes `PPLX`, `PPLW`, `PPLQ`, `PPLH`, `PPLCH`); towns in a country `COUNTRY_CODES` does not hold; names with no letter from `a` to `z` once accents are gone.
+- Left out: towns that are gone (feature codes `PPLW`, `PPLQ`, `PPLH`, `PPLCH`); towns in a country `COUNTRY_CODES` does not hold; names with no letter from `a` to `z` once accents are gone. Parts of a town (`PPLX`) stay: Australia's suburbs are listed that way.
 - Left out: every column but the name, the country, the region's name and the time zone. A second town with the same four is dropped.
 - Added: the rows of `more-cities.tsv`.
 
@@ -27,4 +27,4 @@ bun run fmt
 bun run --cwd cire/places test:run
 ```
 
-It writes `cities.tsv.gz` and `src/city-keys.ts`. The same input gives the same bytes. To add a place, add a line to `more-cities.tsv` and run it again. A town of ours must not have the name and country of one GeoNames lists; a test checks that.
+It writes `cities.tsv.gz` and `src/city-keys.ts`. The same input gives the same bytes. To add a place, add a line to `more-cities.tsv` and run it again. A town of ours must not have the name and country of one GeoNames lists, as `foldCity` writes the name; a test checks that.

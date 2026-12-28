@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { cityFiles, foldCity, keyOfLength } from "../src/cities";
 import { isCountryCode } from "../src/codes";
 
-const PARTS_AND_LOST_TOWNS = new Set(["PPLX", "PPLW", "PPLQ", "PPLH", "PPLCH"]);
+const LOST_TOWNS = new Set(["PPLW", "PPLQ", "PPLH", "PPLCH"]);
 const SHORTEST_KEY = 2;
 const MAX_FILE_BYTES = 40_000;
 const GZIP_OS_BYTE = 9;
@@ -23,7 +23,7 @@ const linesOf = async (path: string): Promise<string[]> =>
 function townOf(line: string, regions: ReadonlyMap<string, string>): Town | null {
   const cells = line.split("\t");
   const [, name = "", , , , , , feature = "", country = "", , admin = ""] = cells;
-  if (PARTS_AND_LOST_TOWNS.has(feature) || !isCountryCode(country) || foldCity(name) === "") {
+  if (LOST_TOWNS.has(feature) || !isCountryCode(country) || foldCity(name) === "") {
     return null;
   }
   const region = regions.get(`${country}.${admin}`) ?? "";
