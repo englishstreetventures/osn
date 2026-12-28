@@ -161,7 +161,7 @@ describe("ChangeHistory", () => {
     render(() => <ChangeHistory weddingId="wed_a" />);
     openHistory();
 
-    await waitFor(() => expect(document.body.textContent).toContain("1 families renamed"));
+    await waitFor(() => expect(document.body.textContent).toContain("1 household renamed"));
     const body = document.body.textContent ?? "";
     expect(body).not.toContain("No changes");
     expect(body).toContain("+12 guests");

@@ -1,16 +1,18 @@
 import Button from "@cire/ui/button";
+import { cardBoxClass } from "@cire/ui/card";
 import Disclosure from "@cire/ui/disclosure";
 import { eyebrowClass } from "@cire/ui/eyebrow";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { counted } from "../lib/counted";
 import { invalidateEvents } from "../lib/events-store";
 import { guestListChanged } from "../lib/guest-list-changed";
 import { invalidateGuests } from "../lib/guests-store";
 import { invalidateHouseholds } from "../lib/households-store";
-import { type ChangeScope, revertReach } from "../lib/revert-reach";
+import { type ChangeScope, revertReach, undoneByAnother } from "../lib/revert-reach";
 import { scheduleChanged } from "../lib/schedule-changed";
 import HollowWait from "./HollowWait";
 
@@ -58,6 +60,14 @@ const STATUS_LABEL = {
   applied: "Applied",
   reverted: "Reverted",
 } satisfies Record<ChangeStatus, string>;
+
+const UNDONE_LABEL = {
+  all: "Undone by a later revert",
+  part: "Partly undone by a later revert",
+} as const;
+
+const RESTORE_POINTS =
+  "Restore points are kept for the last ten changes to your events, and the last ten of everything else.";
 
 const KIND_LABEL = {
   import: "Spreadsheet import",
@@ -110,8 +120,11 @@ const scopeOf = (entry: ChangeEntry): ChangeScope => {
   return scope === "events" || scope === "guests" ? scope : "both";
 };
 
+const scoped = (newestFirst: readonly ChangeEntry[]) =>
+  newestFirst.map((entry) => ({ ...entry, scope: scopeOf(entry) }));
+
 function reachWords(id: string, newestFirst: readonly ChangeEntry[]): string {
-  const past = newestFirst.map((entry) => ({ ...entry, scope: scopeOf(entry) }));
+  const past = scoped(newestFirst);
   const entry = past.find((change) => change.id === id);
   if (!entry) return "";
   const { undoes, allLater, bringsBack } = revertReach(entry, past);
@@ -156,7 +169,7 @@ function formatDate(ms: number): string {
   }
 }
 
-function counted(s: ChangeSummaryCounts): string[] {
+function countsOf(s: ChangeSummaryCounts): string[] {
   const parts: string[] = [];
   const guestAdds = s.guestCreates ?? 0;
   const guestRemoves = s.guestRemoves ?? 0;
@@ -165,12 +178,12 @@ function counted(s: ChangeSummaryCounts): string[] {
   const familyUpdates = s.familyUpdates ?? 0;
   const familyRemoves = s.familyRemoves ?? 0;
 
-  if (guestAdds) parts.push(`+${guestAdds} guests`);
-  if (guestRemoves) parts.push(`−${guestRemoves} guests`);
-  if (guestUpdates) parts.push(`${guestUpdates} guests updated`);
-  if (familyAdds) parts.push(`+${familyAdds} families`);
-  if (familyUpdates) parts.push(`${familyUpdates} families renamed`);
-  if (familyRemoves) parts.push(`−${familyRemoves} families`);
+  if (guestAdds) parts.push(`+${counted(guestAdds, "guest")}`);
+  if (guestRemoves) parts.push(`−${counted(guestRemoves, "guest")}`);
+  if (guestUpdates) parts.push(`${counted(guestUpdates, "guest")} updated`);
+  if (familyAdds) parts.push(`+${counted(familyAdds, "household")}`);
+  if (familyUpdates) parts.push(`${counted(familyUpdates, "household")} renamed`);
+  if (familyRemoves) parts.push(`−${counted(familyRemoves, "household")}`);
   if (s.events) return parts;
   if (s.eventCreates) parts.push(`+${s.eventCreates} events`);
   if (s.eventUpdates) parts.push(`${s.eventUpdates} events updated`);
@@ -179,7 +192,7 @@ function counted(s: ChangeSummaryCounts): string[] {
 }
 
 function ChangeWords(props: { summary: ChangeSummaryCounts }) {
-  const counts = () => counted(props.summary);
+  const counts = () => countsOf(props.summary);
   const events = () => props.summary.events ?? [];
   return (
     <span class="text-text-muted text-ui-sm">
@@ -210,7 +223,9 @@ function ChangeWords(props: { summary: ChangeSummaryCounts }) {
  * Revert is offered only for `applied` entries that still have a usable
  * before-image (`revertable`); an applied entry whose before-image aged out is
  * shown non-revertable with a note. The API keeps those of the last ten changes
- * to events, and of the last ten of all others. A revert puts a whole half of
+ * to events, and of the last ten of all others, which the list says once at its
+ * head. An applied entry that a revert of another one took with it says so where
+ * "Applied" would stand ({@link undoneByAnother}). A revert puts a whole half of
  * the wedding back, so it undoes every later change to that half too, and
  * brings back those an earlier revert had undone since; its question counts both
  * ({@link revertReach}). A refused revert reads the list again, and a row whose
@@ -235,6 +250,11 @@ export default function ChangeHistory(props: { weddingId: string }) {
   const [spent, setSpent] = createSignal<ReadonlySet<string>>(new Set());
   const canRevert = (entry: ChangeEntry) =>
     entry.status === "applied" && entry.revertable === true && !spent().has(entry.id);
+
+  const undone = createMemo(
+    () =>
+      new Map([...undoneByAnother(scoped(entries() ?? []))].map(([{ id }, much]) => [id, much])),
+  );
 
   let reading = false;
 
@@ -310,8 +330,12 @@ export default function ChangeHistory(props: { weddingId: string }) {
   const row = (entry: ChangeEntry) => {
     const reverting = () => revertingId() === entry.id;
     const agedOut = () => entry.status === "applied" && !canRevert(entry);
+    const gone = () => undone().get(entry.id);
+    const stands = () => entry.status === "applied" && gone() === undefined;
     return (
-      <li class="border-border bg-surface/30 flex flex-col gap-2 rounded-sm border p-4 @lg/panel:flex-row @lg/panel:items-center @lg/panel:justify-between">
+      <li
+        class={`${cardBoxClass({ nested: true })} flex flex-col gap-2 p-4 @lg/panel:flex-row @lg/panel:items-center @lg/panel:justify-between`}
+      >
         <div class="flex min-w-0 flex-col gap-1">
           <span class={ROW_LABEL_CLASS}>{KIND_LABEL[entry.kind] ?? "Change"}</span>
           <span class="font-body text-text text-ui-base">{formatDate(entry.uploadedAt)}</span>
@@ -320,12 +344,12 @@ export default function ChangeHistory(props: { weddingId: string }) {
             class={[
               "font-body text-ui-xs tracking-ui-widest uppercase",
               {
-                "text-gold-ink": entry.status === "applied",
-                "text-text-muted": entry.status !== "applied",
+                "text-gold-ink": stands(),
+                "text-text-muted": !stands(),
               },
             ]}
           >
-            {STATUS_LABEL[entry.status]}
+            {gone() ? UNDONE_LABEL[gone()!] : STATUS_LABEL[entry.status]}
           </span>
         </div>
 
@@ -345,7 +369,7 @@ export default function ChangeHistory(props: { weddingId: string }) {
         <Show when={agedOut()}>
           <span
             class="font-body text-text-muted text-ui-xs shrink-0 self-start italic @lg/panel:max-w-48 @lg/panel:self-auto @lg/panel:text-right"
-            title="Restore points are kept for the last ten changes to your events, and the last ten of everything else."
+            title={RESTORE_POINTS}
           >
             Restore point no longer available
           </span>
@@ -358,7 +382,9 @@ export default function ChangeHistory(props: { weddingId: string }) {
     <Disclosure summary="Change history" onToggle={onToggle}>
       <div class="flex flex-col gap-4">
         <Show when={error()}>
-          <Notice tone="danger">{error()}</Notice>
+          <Notice tone="danger" alert>
+            {error()}
+          </Notice>
         </Show>
 
         <Show when={loading() && entries() === null}>
@@ -374,6 +400,9 @@ export default function ChangeHistory(props: { weddingId: string }) {
         </Show>
 
         <Show when={(entries()?.length ?? 0) > 0}>
+          <p class="text-text-muted text-ui-sm max-w-prose">
+            You can revert the last ten changes to your events, and the last ten of everything else.
+          </p>
           <ul class="flex flex-col gap-3">
             <For each={entries() ?? []}>{row}</For>
           </ul>

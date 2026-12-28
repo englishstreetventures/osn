@@ -19,9 +19,11 @@ export interface RevertReach {
 
 const touch = (a: ChangeScope, b: ChangeScope) => a === "both" || b === "both" || a === b;
 
-function reachIn<Change extends PastChange>(
+const halvesOf = (scope: ChangeScope) =>
+  (["events", "guests"] as const).filter((half) => touch(half, scope));
+
+function play<Change extends PastChange>(
   half: "events" | "guests",
-  target: Change,
   newestFirst: readonly Change[],
 ) {
   const steps = newestFirst.toReversed().flatMap((change) => {
@@ -40,6 +42,15 @@ function reachIn<Change extends PastChange>(
       inForce = [...inForce, change];
     }
   }
+  return { before, inForce };
+}
+
+function reachIn<Change extends PastChange>(
+  half: "events" | "guests",
+  target: Change,
+  newestFirst: readonly Change[],
+) {
+  const { before, inForce } = play(half, newestFirst);
   const then = before.get(target) ?? [];
   return {
     undoes: inForce.filter((change) => change !== target && !then.includes(change)),
@@ -60,9 +71,7 @@ export function revertReach<Change extends PastChange>(
   target: Change,
   newestFirst: readonly Change[],
 ): RevertReach {
-  const halves = (["events", "guests"] as const)
-    .filter((half) => touch(half, target.scope))
-    .map((half) => reachIn(half, target, newestFirst));
+  const halves = halvesOf(target.scope).map((half) => reachIn(half, target, newestFirst));
   const undoes = new Set(halves.flatMap((half) => half.undoes));
   const at = newestFirst.indexOf(target);
   return {
@@ -70,4 +79,27 @@ export function revertReach<Change extends PastChange>(
     allLater: [...undoes].every((change) => newestFirst.indexOf(change) < at),
     bringsBack: new Set(halves.flatMap((half) => half.bringsBack)).size,
   };
+}
+
+/**
+ * The applied changes a revert of another one has undone, given the history
+ * newest first: `"all"` of what the change wrote, or `"part"` of it, where it
+ * wrote both halves of the wedding and one still stands. A change still in force
+ * is not in the answer.
+ */
+export function undoneByAnother<Change extends PastChange>(
+  newestFirst: readonly Change[],
+): ReadonlyMap<Change, "all" | "part"> {
+  const standing = {
+    events: new Set(play("events", newestFirst).inForce),
+    guests: new Set(play("guests", newestFirst).inForce),
+  };
+  const undone = new Map<Change, "all" | "part">();
+  for (const change of newestFirst) {
+    if (change.status !== "applied") continue;
+    const halves = halvesOf(change.scope);
+    const left = halves.filter((half) => standing[half].has(change)).length;
+    if (left < halves.length) undone.set(change, left === 0 ? "all" : "part");
+  }
+  return undone;
 }
