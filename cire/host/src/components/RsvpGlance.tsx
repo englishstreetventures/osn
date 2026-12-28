@@ -66,7 +66,7 @@ export function ReplyCounts(props: { event: RsvpEvent }) {
 
 const OTHER = "other";
 const ORDER = new Map<string, number>(DIETARY_PRESETS.map((key, i) => [key, i]));
-const orderOf = (key: string) => (key === OTHER ? Infinity : (ORDER.get(key) ?? ORDER.size));
+const orderOf = (key: string) => ORDER.get(key) ?? ORDER.size;
 
 const hasNeeds = (guest: RsvpFilterGuest) =>
   guest.dietary.trim() !== "" || guest.dietaryPresets.some((key) => presetLabel(key) !== "");
