@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@tools/solid-testing";
 import { describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -51,6 +51,14 @@ async function open(width = 1920, height = 900) {
   render({ module: "guests", sub: "list" });
   await loaded("list");
 }
+
+const offeredNone = (guest: (typeof GUESTS_300)[number]) => ({
+  ...guest,
+  plusOneAllowed: undefined,
+  plusOneOf: null,
+});
+const plain = (guests: typeof GUESTS_300) =>
+  guests.filter((guest) => !guest.plusOneOf).map(offeredNone);
 
 const bar = (group: Element) => group.querySelector("[data-household-bar]")!;
 const leftOf = (n: number) => rect(household(n)!).left;
@@ -132,7 +140,53 @@ describe("two households across", () => {
   });
 });
 
+describe("two households across with no plus-ones to show", () => {
+  it("need less room, for a table of one column fewer", async () => {
+    await page.viewport(1920, 900);
+    render({ module: "guests", sub: "list" }, { guests: plain(GUESTS_300) });
+    await loaded("list");
+    await panelTo(83.5 * REM);
+    expect(leftOf(1)).not.toBe(leftOf(0));
+    expect(document.querySelectorAll("[data-head-strip] th")).toHaveLength(6);
+    await panelTo(82 * REM - 1);
+    expect(leftOf(1)).toBe(leftOf(0));
+  });
+});
+
+describe("two households across on paper", () => {
+  it("are one under another, whole, under one row of heads", async () => {
+    await open();
+    await commands.emulateMedia({ media: "print" });
+    window.dispatchEvent(new Event("beforeprint"));
+    await frames(3);
+    try {
+      const rows = drawn();
+      expect(rows).toHaveLength(300);
+      expect(new Set(rows.map((group) => rect(group).left)).size).toBe(1);
+      const over = rows.slice(1).filter((g, i) => rect(g).top < rect(rows[i]!).bottom - 1);
+      expect(over).toEqual([]);
+      const heads = [...document.querySelectorAll("[data-head-strip] table")];
+      expect(heads.filter((head) => head.getClientRects().length > 0)).toHaveLength(1);
+    } finally {
+      window.dispatchEvent(new Event("afterprint"));
+      await commands.emulateMedia({ media: null });
+    }
+  });
+});
+
 describe("a window changing between one and two across", () => {
+  it("keeps how far into the household the reader was", async () => {
+    await open();
+    await panelTo(ONE_ACROSS);
+    const share = (group: HTMLElement) => (rowLine(group) - rect(group).top) / rect(group).height;
+    const before = share(await bringHousehold(100, 90));
+    expect(before).toBeGreaterThan(0.2);
+    await panelTo(TWO_ACROSS);
+    await whenStill();
+    const row = household(100)!.parentElement!;
+    expect(Math.abs(share(row) - before)).toBeLessThan(0.15);
+  });
+
   it("keeps the household the reader was on", async () => {
     await open();
     await panelTo(ONE_ACROSS);
@@ -176,6 +230,15 @@ describe("a household taken off the list above the reader", () => {
 });
 
 describe("Households on a phone", () => {
+  it("puts the download under the count where a line would leave the count no room", async () => {
+    await open(320, 844);
+    const shown = (els: HTMLElement[]) => els.find((el) => el.getClientRects().length > 0)!;
+    const count = shown(screen.getAllByText(/^\d+ guests across 300 households$/));
+    const download = shown(screen.getAllByRole("button", { name: "Download guests CSV" }));
+    expect(rect(download).top).toBeGreaterThanOrEqual(rect(count).bottom);
+    expect(rect(download).right).toBeLessThanOrEqual(320);
+  });
+
   it("opens on the count and the download, on one line, and keeps the links", async () => {
     await open(390, 844);
     const shown = (els: HTMLElement[]) => els.filter((el) => el.getClientRects().length > 0);

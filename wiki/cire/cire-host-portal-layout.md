@@ -10,7 +10,7 @@ related:
   - "[[cire-rsvp-table]]"
   - "[[cire-rsvp-questions]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-28
+last-reviewed: 2026-12-29
 ---
 
 # Host Portal Layout System
@@ -255,6 +255,7 @@ That guard is the one CSS-layer risk here that _is_ mechanically checkable.
 | `page` | `OrganiserApp`'s root | views outside the module shell |
 | `shell` | `ModuleShell`'s root, and a helper's `RunSheetSeat` | rail vs bottom bar, shell gap, rail width, whether an unset rail is open, the shell's foot padding |
 | `panel` | the module panel | per-module layout switches |
+| `side` | what RSVPs rests on (`RsvpGlance`), in its column or over the guests | the figures and the needs one or two across |
 | `builder` | the invite-builder card | form-only vs form + preview pane |
 | `card` | an event card | the card's own details grid |
 | `enquiries` | the enquiries view | inbox-or-thread vs inbox-and-thread |
@@ -580,6 +581,8 @@ sits on a descendant.
   - The bar's second row holds the search, the reply filter and the key from
     45rem of panel (37rem for a viewer), with the sort select after the search
     while the guests are rows. Narrower, the filter takes a row of its own.
+    Each reply in the filter has its word from 60rem and is a mark and a count
+    below that, so the four words never push the row onto a second line.
   - The list takes the reader's place and the focus with it when it goes from
     table to rows or back (`list.where()`, and `start` for the list that
     follows).
@@ -1067,8 +1070,8 @@ What that leaves testable, and where it lives:
 | The Budget's side column: what is open in either place, focus and unsaved fields kept across the change of layout, and what a refused write leaves | `BudgetView.side.dom.test.tsx` |
 | The same in a real browser: the tracks at each width with no sideways scroll, a field's text, cursor and focus kept as it moves, no half-typed amount sent, and the bar's parts at their share | `BudgetView.bench.browser.test.tsx` |
 | RSVPs beside its column in a real browser: which layout each width draws, no head, badge or button cut, a reply opening beside a list that holds still, what is typed kept across the change of layout with the page on the same guest, the keyboard's way in and back, print in one column, and text at 200% | `RsvpView.bench.browser.test.tsx` |
-| What the caterer is told: only those attending counted, each need once a guest, every note shown | `RsvpGlance.dom.test.tsx` |
-| Households two across: the order on screen and in the document, rows of unlike height, the range line, the head strips over their columns, and the reader's place across the change of width | `GuestTable.halves.browser.test.tsx` |
+| What the caterer is told: only those attending counted, each need once a guest, every note shown, and a need the API says may not be passed on left out and counted | `RsvpGlance.dom.test.tsx` |
+| Households two across: the order on screen and in the document, rows of unlike height, the range line, the head strips over their columns, the reader's place across the change of width, and one across on paper | `GuestTable.halves.browser.test.tsx` |
 | Master-detail behaviour: draft-per-enquiry, no cross-thread messages, placeholder, `aria-current` cardinality, post-reply refresh | `EnquiriesView.dom.test.tsx`, `EnquiryInbox.dom.test.tsx` |
 | Which preview layer mounts, and that its crossover matches `@4xl/builder` | `InviteBuilder.dom.test.tsx` — a stub `ResizeObserver` reporting a fixed content-box width; a reasonable cheap choice in the unit tier, since happy-dom runs no layout, not a workaround for a missing harness |
 | The RSVP view's event tabs (in the view bar beside the shell's sub-tabs, ids apart, keys, a strip of twelve), sort heads, the head row stuck under the bar, and the stacked rows on a phone | `RsvpView.events.browser.test.tsx`, real Chromium, with the real `ModuleShell` around it; screenshots in light and dark land in its gitignored `__screenshots__/` |

@@ -79,8 +79,7 @@ function renderPage(
   });
 }
 
-const ROWS =
-  'tbody > tr[data-row-key]:not([data-row-key$="/editor"]), ul[aria-label^="Replies"] > li[data-row-key]';
+const ROWS = 'tbody > tr[data-row-key], ul[aria-label^="Replies"] > li[data-row-key]';
 
 async function ready(rows: number) {
   await vi.waitFor(

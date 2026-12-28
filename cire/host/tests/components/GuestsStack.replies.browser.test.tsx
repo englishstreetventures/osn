@@ -268,7 +268,13 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  for (const [width, height] of [...SIZES, [1280, 744], [1280, 856], [1280, 912]] as const) {
+  for (const [width, height] of [
+    ...SIZES,
+    [1400, 800],
+    [1280, 744],
+    [1280, 856],
+    [1280, 912],
+  ] as const) {
     it(`at ${width} by ${height}: Tab and Shift+Tab walk on past the guests drawn`, async () => {
       await openRsvps(width, height);
       await bringReply(150);

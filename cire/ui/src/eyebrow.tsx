@@ -24,7 +24,7 @@ import { dynamic, type JSX } from "@solidjs/web";
 
 export type EyebrowTone = "accent" | "muted";
 
-const EYEBROW_ELEMENTS = ["p", "span", "h2", "h3", "legend", "dt"] as const;
+const EYEBROW_ELEMENTS = ["p", "span", "h2", "h3", "h4", "legend", "dt"] as const;
 
 export type EyebrowElement = (typeof EYEBROW_ELEMENTS)[number];
 

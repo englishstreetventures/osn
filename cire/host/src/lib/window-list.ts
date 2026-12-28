@@ -174,12 +174,11 @@ export interface WindowList<T> {
    */
   scrollBy: (delta: number) => void;
   /**
-   * Take `key`'s row at the size it now has, or with no key every drawn row,
-   * moving the page as any change of size does. For a caller about to place the
-   * page by what is drawn: a row measured after it would move the page a second
-   * time.
+   * Take every drawn row at the size it now has, moving the page as any change
+   * of size does. For a caller about to place the page by what is drawn: a row
+   * measured after it would move the page a second time.
    */
-  remeasure: (key?: string) => void;
+  remeasure: () => void;
   /**
    * The row across the foot of the stuck stack, as the list last laid it out,
    * or null while the list's top is on screen. Read as a list is about to be
@@ -681,8 +680,8 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     return { key, gone: Math.min(1, Math.max(0, (line - at.start) / at.size)) };
   }
 
-  function remeasure(key?: string) {
-    for (const [at, el] of elements) if (key === undefined || at === key) pending.add(el);
+  function remeasure() {
+    for (const el of elements.values()) pending.add(el);
     measurePending();
   }
 

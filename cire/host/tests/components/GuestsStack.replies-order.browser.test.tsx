@@ -85,6 +85,8 @@ import { revealWhere } from "../test-support/reveal";
 
 useGuestsStack("replies-order", authFetch);
 
+const WITH_TABLE = [...SIZES, [1400, 800]] as const;
+
 describe("the replies draw near the screen", () => {
   beforeEach(() => {
     __resetRsvpsCache();
@@ -94,7 +96,7 @@ describe("the replies draw near the screen", () => {
     __resetRsvpsCache();
   });
 
-  for (const [width, height] of SIZES) {
+  for (const [width, height] of WITH_TABLE) {
     for (const order of ORDERS) {
       it(`at ${width}: records a first reply ${order.name}, the page still and focus on the guest`, async () => {
         await openRsvps(width, height);
@@ -247,7 +249,7 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  for (const [width, height] of SIZES) {
+  for (const [width, height] of WITH_TABLE) {
     it(`at ${width}: brings a guest scrolled away back to the stack's foot in one move when its editor closes`, async () => {
       await openRsvps(width, height);
       const net = answerPuts();

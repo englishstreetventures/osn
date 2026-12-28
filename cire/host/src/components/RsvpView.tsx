@@ -38,6 +38,7 @@ import {
   goneWords,
   guestName,
   lostWords,
+  NOT_ALLOWED,
   type RemovalKind,
   unheardWords,
 } from "../lib/record-reply";
@@ -81,7 +82,7 @@ import {
 } from "../lib/rsvps-store";
 import { chromeFoot, scrollDelta, scrollToResults } from "../lib/scroll-to-results";
 import { haptic } from "../lib/touch-feedback";
-import { createWindowList, cssPx, type ListPlace, type WindowList } from "../lib/window-list";
+import { createWindowList, type ListPlace, type WindowList } from "../lib/window-list";
 import { flowSpacing, RangeLine } from "../lib/windowed-rows";
 import {
   Bench,
@@ -134,6 +135,8 @@ interface RsvpViewProps {
 
 const TABLE_MIN_REM = { editor: 42, viewer: 35.5 } as const;
 const ONE_LINE_BAR_REM = { editor: 45, viewer: 37 } as const;
+
+const REPLY_WORDS_REM = 60;
 
 type RsvpViewEvent = RsvpEvent;
 
@@ -541,6 +544,10 @@ export default function RsvpView(props: RsvpViewProps) {
     () => ONE_LINE_BAR_REM[seat()],
     () => props.compact ?? false,
   );
+  const { compact: marksAlone } = createCompact(
+    () => REPLY_WORDS_REM,
+    () => props.compact ?? false,
+  );
 
   let carried: { place: ListPlace | null; focus: string | null } | null = null;
   const drawnAs = createMemo<"table" | "blocks">((was) => {
@@ -777,12 +784,15 @@ export default function RsvpView(props: RsvpViewProps) {
   const editButton = (key: string) =>
     replies?.box()?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(key)}"] [data-reply]`);
 
+  const footOfPage = () =>
+    document.querySelector("nav[data-tab-bar]")?.getBoundingClientRect().height ?? 0;
+
   function showInList(el: Element) {
     const list = replies;
     if (!list) return;
     const { top, bottom } = el.getBoundingClientRect();
     const from = list.foot() + FIELD_AIR_PX;
-    const to = window.innerHeight - cssPx("var(--foot-h, 0px)", document.body) - FIELD_AIR_PX;
+    const to = window.innerHeight - footOfPage() - FIELD_AIR_PX;
     const move = top < from ? top - from : Math.max(0, Math.min(bottom - to, top - from));
     if (move !== 0) list.list.scrollBy(move);
   }
@@ -802,7 +812,6 @@ export default function RsvpView(props: RsvpViewProps) {
     const step = (left: number) => {
       if (claim.signal.aborted || edit() !== editor || left === 0) return claim.end();
       if (!split.details.isConnected) return void requestAnimationFrame(() => step(left - 1));
-      if (!pane()) replies?.list.remeasure(key);
       if (restore) restore();
       else editButton(key)?.focus({ preventScroll: true });
       settle(SETTLING_FRAMES);
@@ -845,6 +854,20 @@ export default function RsvpView(props: RsvpViewProps) {
     (hidden) => {
       if (hidden) closeEditor();
     },
+  );
+
+  createEffect(
+    () => props.canEdit,
+    (may) => {
+      const editor = untrack(edit);
+      if (may || !editor) return;
+      toast.error(lostWords(untrack(editor.view).form, NOT_ALLOWED));
+      closeEditor();
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) searchField?.focus({ preventScroll: true });
+      });
+    },
+    { defer: true },
   );
 
   const [announcement, setAnnouncement] = createSignal("");
@@ -982,7 +1005,7 @@ export default function RsvpView(props: RsvpViewProps) {
         return `${reply.label}, ${n} ${n === 1 ? "guest" : "guests"}`;
       },
       get iconOnly() {
-        return compact() && reply.key !== "all";
+        return marksAlone() && reply.key !== "all";
       },
       after: (isChosen: boolean) => (
         <span data-count class={countClass(isChosen)}>
@@ -1145,9 +1168,6 @@ export default function RsvpView(props: RsvpViewProps) {
     />
   );
 
-  const dietaryCell = (row: RsvpRow) =>
-    formatDietaryCell(row.dietaryPresets, row.dietary) ?? <span class="text-text-muted">--</span>;
-
   const replyButton = (event: RsvpViewEvent, row: RsvpRow) => (
     <Button
       variant="quiet"
@@ -1281,8 +1301,11 @@ export default function RsvpView(props: RsvpViewProps) {
                   </div>
                 </Bench>
                 <Portal mount={split.resting}>
-                  <Show when={pane()} fallback={<RsvpGlanceLine event={section().event} />}>
-                    <RsvpGlance event={section().event} />
+                  <Show
+                    when={pane()}
+                    fallback={<RsvpGlanceLine event={section().event} filtered={filtering()} />}
+                  >
+                    <RsvpGlance event={section().event} filtered={filtering()} />
                   </Show>
                 </Portal>
               </div>
@@ -1624,7 +1647,7 @@ export default function RsvpView(props: RsvpViewProps) {
         </Td>
         <Td valign="middle">{statusMark(row)}</Td>
         <Td tone="muted" valign="middle" class="wrap-break-word">
-          {dietaryCell(row)}
+          {formatDietaryCell(row.dietaryPresets, row.dietary)}
         </Td>
         <Show when={props.canEdit}>
           <Td align="end" valign="middle">

@@ -82,6 +82,8 @@ import { everyDrawn, rangeTotal, revealWhere } from "../test-support/reveal";
 
 useGuestsStack("replies-scroll", authFetch);
 
+const WITH_TABLE = [...SIZES, [1400, 800]] as const;
+
 describe("the replies draw near the screen", () => {
   beforeEach(() => {
     __resetRsvpsCache();
@@ -108,7 +110,7 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  for (const [width, height] of SIZES) {
+  for (const [width, height] of WITH_TABLE) {
     it(`at ${width}: does not jump as the page scrolls up three windows from the end, focus held, searched too`, async () => {
       await openRsvps(width, height);
       await everyDrawn(() => {}, ROW);
@@ -185,6 +187,10 @@ describe("the replies draw near the screen", () => {
       expectPass(
         "rsvps print: each guest starts where the one before ends",
         rows.slice(1).every((r, i) => Math.abs(rect(r).top - rect(rows[i]!).bottom) <= 1),
+      );
+      expectPass(
+        "rsvps print: the sidebar is not on the paper",
+        document.querySelector("[data-rail]")?.getClientRects().length === 0,
       );
     } finally {
       window.dispatchEvent(new Event("afterprint"));
@@ -613,7 +619,7 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  for (const [width, height] of SIZES) {
+  for (const [width, height] of WITH_TABLE) {
     it(`at ${width}: holds the reader's guest when a read puts in a guest far above`, async () => {
       const read = await viaHeldRead(width, height);
       const reader = await bringReply(100);

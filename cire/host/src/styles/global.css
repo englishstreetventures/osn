@@ -1179,8 +1179,8 @@
 }
 
 /* ── A list with a side column ──────────────────────────────────────────────
- * `bench` holds a planning page's list and, beside it, one column for what is
- * open (`components/Bench.tsx`). The script draws the column and says so with
+ * `bench` holds a page's list and, beside it, one column for what is open
+ * (`components/Bench.tsx`). The script draws the column and says so with
  * `data-pane`, and the tracks follow that attribute: a container query here
  * would be a second reader of the same line, and the two part company for a
  * reader with larger text.
@@ -1239,6 +1239,10 @@
   display: grid;
   &[data-halves] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    /* A page of paper has room for one, so the second goes under the first. */
+    @media print {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 }
 
@@ -1284,6 +1288,42 @@
   background-color: var(--split-ground);
   background-image: radial-gradient(var(--split-ink) 1px, transparent 1.2px);
   background-size: 5px 5px;
+  @media (forced-colors: active) {
+    --split-ink: CanvasText;
+    --split-ground: Canvas;
+    forced-color-adjust: none;
+  }
+}
+
+/* ── How an event's guests replied ──────────────────────────────────────────
+ * The parts of the Replies bar, in the colours of their marks. Yes and maybe
+ * are both golds and a no is as dark as a maybe in the dark theme, so a maybe is
+ * hatched, and the bar draws an edge after each part. Forced colours leave a yes
+ * solid, a no dotted and a maybe hatched.
+ */
+@utility split-yes {
+  background-color: var(--status-yes);
+  @media (forced-colors: active) {
+    background-color: CanvasText;
+    forced-color-adjust: none;
+  }
+}
+
+@utility split-no {
+  background-color: var(--status-no);
+  @media (forced-colors: active) {
+    background-color: Canvas;
+    background-image: radial-gradient(CanvasText 1px, transparent 1.2px);
+    background-size: 5px 5px;
+    forced-color-adjust: none;
+  }
+}
+
+@utility split-maybe {
+  --split-ink: var(--status-maybe-ink);
+  --split-ground: var(--status-maybe);
+  background-color: var(--split-ground);
+  background-image: repeating-linear-gradient(135deg, var(--split-ink) 0 2px, transparent 2px 6px);
   @media (forced-colors: active) {
     --split-ink: CanvasText;
     --split-ground: Canvas;
