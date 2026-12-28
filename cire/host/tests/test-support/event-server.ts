@@ -151,7 +151,7 @@ export function createEventServer(rows: EventRow[] = [CEREMONY, RECEPTION]) {
       .map((event) => {
         const { location: _location, id, ...sent } = event;
         const stored = state.events.find((row) => row.id === id);
-        if (stored) return { ...stored, ...sent, id: stored.id };
+        if (stored) return Object.assign({}, stored, sent, { id: stored.id });
         made += 1;
         createdEventIds.push(`evt_made_${made}`);
         return eventRow({ ...sent, id: `evt_made_${made}` });
