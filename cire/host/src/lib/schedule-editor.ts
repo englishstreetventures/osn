@@ -109,6 +109,10 @@ const named = (name: string) => name.trim() || "this event";
  * `ask` puts a question to the host and answers with their choice, or `null`
  * for no. `edited` says whether the page holds anything unsaved: the draft
  * alone cannot, since a new event nobody has typed in counts as a change there.
+ *
+ * `letGo` drops a form's draft and what was said about it, and reads the events
+ * again where a refusal said they had changed: a save made before they are in
+ * waits for them. `clear` drops the same and reads nothing.
  */
 export function createScheduleEditor(options: {
   weddingId: string;
@@ -183,6 +187,36 @@ export function createScheduleEditor(options: {
     }
   }
 
+  let catchingUp: Promise<void> | null = null;
+
+  function catchUp(knownRevision?: string) {
+    const reading = (async () => {
+      const { events, revision } = await fetchRows(knownRevision);
+      if (gone) return;
+      if (store.dirty()) replay(events, revision);
+      else store.load(events, [], [], revision);
+    })().finally(() => {
+      if (catchingUp === reading) catchingUp = null;
+    });
+    catchingUp = reading;
+    return reading;
+  }
+
+  function replay(events: EventRow[], revision: string) {
+    const left = store.rebase(events, [], [], revision);
+    setNotes(options.edited() ? left : []);
+  }
+
+  function notCaughtUp(err: unknown) {
+    if (signedOut(err)) return redirectToLogin();
+    if (err instanceof HeadRefusedError && !gone) {
+      store.reset();
+      setLoadError(
+        "You can no longer edit the events. Reload the page to see your current access.",
+      );
+    }
+  }
+
   async function checkHead() {
     const from = store.baseRevision();
     try {
@@ -194,18 +228,9 @@ export function createScheduleEditor(options: {
         setProblem({ message: SOMEONE_ELSE, stale: true });
         return;
       }
-      const { events, revision } = await fetchRows(head);
-      if (gone || working) return;
-      if (store.dirty()) setNotes(store.rebase(events, [], [], revision));
-      else store.load(events, [], [], revision);
+      await catchUp(head);
     } catch (err) {
-      if (signedOut(err)) return redirectToLogin();
-      if (err instanceof HeadRefusedError && !gone) {
-        store.reset();
-        setLoadError(
-          "You can no longer edit the events. Reload the page to see your current access.",
-        );
-      }
+      notCaughtUp(err);
     }
   }
 
@@ -220,6 +245,7 @@ export function createScheduleEditor(options: {
     working = true;
     setBusy(true);
     try {
+      if (catchingUp) await catchingUp.catch(() => {});
       return await work();
     } finally {
       working = false;
@@ -317,12 +343,14 @@ export function createScheduleEditor(options: {
     patchCachedEvent(weddingId, eventId, { imageUrl, imageCrop: null });
   }
 
+  const draftOf = (id: string | null) => store.draft.events.find((event) => event.id === id);
+
   const save = (event: Pick<DraftEvent, "id" | "name">, photo: HeldPhoto | null) => {
     const question: Asked = { kind: "save", name: event.name };
-    const held = event.id;
     return exclusively<SavedEvent>(async () => {
       setProblem(null);
-      let id = held;
+      let { id } = event;
+      if (id !== null && draftOf(id) === undefined) return null;
       const details = store.dirty();
       let unread = false;
       if (details) {
@@ -362,14 +390,15 @@ export function createScheduleEditor(options: {
     }
   }
 
-  const remove = (event: Pick<DraftEvent, "id" | "key" | "name">) => {
+  const remove = (event: Pick<DraftEvent, "id" | "name">) => {
     const question: Asked = { kind: "delete", name: event.name };
-    const wire = store.wireWithout(event.key);
     return exclusively(async () => {
       setProblem(null);
+      const drafted = draftOf(event.id);
+      if (drafted === undefined) return null;
       setDeleting(event.id);
       try {
-        const stored = await change(wire, question);
+        const stored = await change(store.wireWithout(drafted.key), question);
         if (stored?.unread) setLoadError(`Deleted, but ${UNREAD}`);
         return stored !== null;
       } catch (err) {
@@ -384,7 +413,7 @@ export function createScheduleEditor(options: {
     exclusively(async () => {
       try {
         const { events, revision } = await fetchRows();
-        setNotes(store.rebase(events, [], [], revision));
+        replay(events, revision);
         setProblem(null);
         haptic("commit");
         return true;
@@ -396,10 +425,16 @@ export function createScheduleEditor(options: {
       }
     });
 
-  const discard = () => {
+  const clear = () => {
     store.discard();
     setProblem(null);
     setNotes([]);
+  };
+
+  const letGo = () => {
+    const behind = untrack(problem)?.stale === true;
+    clear();
+    if (behind) catchUp().catch(notCaughtUp);
   };
 
   async function saveCrop(eventId: string, crop: ImageCrop | null): Promise<void> {
@@ -429,7 +464,8 @@ export function createScheduleEditor(options: {
     save,
     remove,
     keepEdits,
-    discard,
+    clear,
+    letGo,
     saveCrop,
   };
 }

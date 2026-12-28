@@ -203,17 +203,18 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
     store?.draft.events.find((event) =>
       id === NEW_EVENT ? event.key === newKey() : id !== null && event.id === id,
     );
-  const newWords = () => {
+  const newWords = createMemo(() => {
     const event = draftOf(NEW_EVENT);
-    return event ? JSON.stringify(event) : null;
-  };
+    return event ? JSON.stringify({ ...event, key: undefined, sortOrder: undefined }) : null;
+  });
 
   function unsaved(): boolean {
     const id = pick.id();
     if (!store || id === null) return false;
     if (held() !== null) return true;
     if (id !== NEW_EVENT) return store.dirty();
-    return blank() !== null && newWords() !== null && newWords() !== blank();
+    const words = newWords();
+    return blank() !== null && words !== null && words !== blank();
   }
   const dropNew = () => {
     setNewKey(null);
@@ -222,7 +223,7 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
   const letGo = () => {
     hold(null);
     dropNew();
-    if (untrack(() => store?.dirty())) editor?.discard();
+    editor?.letGo();
   };
   const leavingWords = () => {
     const id = untrack(pick.id);
@@ -318,19 +319,20 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
     const id = pick.id();
     return id === null || id === NEW_EVENT ? undefined : (rowOf(id) ?? was);
   });
+  const closeGone = () => {
+    if (!untrack(openGone) || untrack(pick.id) === mine) return;
+    const lost = untrack(unsaved);
+    const name = nameOf(untrack(openRow)?.name);
+    const inside = pick.drop();
+    hold(null);
+    editor?.clear();
+    setNotice(`Someone else deleted ${name}.${lost ? " Your changes to it were not kept." : ""}`);
+    if (inside || document.activeElement === document.body) {
+      heading?.focus({ preventScroll: true });
+    }
+  };
   createEffect(openGone, (gone) => {
-    if (!gone) return;
-    queueMicrotask(() => {
-      if (!untrack(openGone) || untrack(pick.id) === mine) return;
-      const lost = untrack(unsaved);
-      const name = nameOf(untrack(openRow)?.name);
-      const inside = pick.drop();
-      hold(null);
-      setNotice(`Someone else deleted ${name}.${lost ? " Your changes to it were not kept." : ""}`);
-      if (inside || document.activeElement === document.body) {
-        heading?.focus({ preventScroll: true });
-      }
-    });
+    if (gone) queueMicrotask(closeGone);
   });
 
   const openDraft = createMemo<DraftEvent | undefined>(
@@ -391,15 +393,17 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
 
   const remove = async (): Promise<boolean> => {
     const event = untrack(openDraft);
-    if (!editor || !event) return false;
+    if (!editor || !event || untrack(editor.busy)) return false;
     mine = event.id;
-    const removed = await editor.remove({ id: event.id, key: event.key, name: event.name });
-    mine = null;
+    const removed = await editor.remove({ id: event.id, name: event.name });
     if (!removed) {
+      mine = null;
       setQuestion(null);
+      closeGone();
       return false;
     }
     pick.drop();
+    mine = null;
     letGo();
     setSaid(`${nameOf(event.name)} deleted`);
     focusCard(null);
