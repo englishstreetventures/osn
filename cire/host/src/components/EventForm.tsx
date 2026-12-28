@@ -223,9 +223,7 @@ export default function EventForm(props: {
   const swatches = () => props.event.dressCodePalette;
   const setSwatch = (at: number, patch: { name?: string; color?: string }) =>
     props.onPatch({
-      dressCodePalette: swatches().map((swatch, i) =>
-        i === at ? { ...swatch, ...patch } : swatch,
-      ),
+      dressCodePalette: swatches().with(at, { ...swatches()[at]!, ...patch }),
     });
   const removeSwatch = (at: number) => {
     props.onPatch({ dressCodePalette: swatches().filter((_, i) => i !== at) });

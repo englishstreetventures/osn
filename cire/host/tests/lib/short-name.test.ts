@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { shortName } from "../../src/lib/short-name";
+import { isolated, shortName } from "../../src/lib/short-name";
 
 const graphemes = (text: string) => [...new Intl.Segmenter().segment(text)].length;
 
@@ -49,5 +49,13 @@ describe("shortName", () => {
     const cut = shortName("Leave?\n".repeat(1_500));
     expect(graphemes(cut)).toBeLessThanOrEqual(80);
     expect(cut).not.toContain("\n");
+  });
+});
+
+describe("isolated", () => {
+  it("sets a right-to-left name apart, and leaves every other as it is", () => {
+    expect(isolated("ערב חינה")).toBe("\u2068ערב חינה\u2069");
+    expect(isolated("ليلة 2")).toBe("\u2068ليلة 2\u2069");
+    for (const name of ["Ceremony", "மெஹந்தி விழா", "晚宴", ""]) expect(isolated(name)).toBe(name);
   });
 });

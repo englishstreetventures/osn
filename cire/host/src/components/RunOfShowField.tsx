@@ -12,7 +12,7 @@ import {
 } from "@shared/sortable";
 import { Field, Fieldset } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
-import { createMemo, createSignal, createUniqueId, flush, For, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, flush, For, Show, untrack } from "solid-js";
 
 import { splitIso } from "../lib/event-datetime";
 import {
@@ -160,7 +160,7 @@ function RunOfShowRow(props: {
   onLeave: () => void;
   onRemove: () => void;
 }) {
-  const sortable = createSortable(props.item.key);
+  const sortable = createSortable(untrack(() => props.item.key));
   const [dndState] = useDragDropContext()!;
   const name = () => props.item.label.trim() || `item ${props.number}`;
   const hintId = createUniqueId();

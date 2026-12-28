@@ -24,3 +24,13 @@ export function shortName(name: string): string {
   const kept = all.slice(0, heavy === -1 ? MOST - 1 : Math.min(heavy, MOST - 1));
   return `${kept.join("").trimEnd()}…`;
 }
+
+const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]|\p{Bidi_Control}/u;
+
+/**
+ * A name for a sentence of ours that is drawn as one run of text. One that holds
+ * right-to-left letters is set apart, so that it does not move the words and
+ * the full stop round it.
+ */
+export const isolated = (name: string): string =>
+  RIGHT_TO_LEFT.test(name) ? `\u2068${name}\u2069` : name;

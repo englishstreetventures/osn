@@ -1163,8 +1163,8 @@
  *   one cell must be wider than the others, use an explicit container-query grid.
  * - **The track minimum must stay a fixed length.** `minmax(min(100%, <length>),
  *   1fr)` never asks a child for its intrinsic contribution — which is exactly
- *   what makes it safe to put `container-type: inline-size` (e.g. an event
- *   card's `@container/card`) on an `auto-grid` child. Swapping the minimum for
+ *   what makes it safe to put `container-type: inline-size` on an `auto-grid`
+ *   child. Swapping the minimum for
  *   `min-content` / `max-content` / `auto` would ask an inline-size container
  *   for a contribution it cannot give, collapsing the track to zero width.
  *
@@ -1415,10 +1415,7 @@
   grid-template-columns: minmax(0, 1fr);
   @variant snug {
     gap: 0.5rem;
-    grid-template-columns: repeat(
-      auto-fit,
-      minmax(min(100%, max(9rem, 50% - 0.25rem - 1px)), 1fr)
-    );
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(9rem, 50% - 0.25rem - 1px)), 1fr));
     > :last-child:nth-child(odd) {
       grid-column: 1 / -1;
     }

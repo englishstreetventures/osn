@@ -30,7 +30,7 @@ import {
   type HeldPhoto,
   type ScheduleQuestion,
 } from "../lib/schedule-editor";
-import { shortName } from "../lib/short-name";
+import { isolated, shortName } from "../lib/short-name";
 import { registerUnsavedGuard } from "../lib/unsaved-guard";
 import { needsSignIn } from "../lib/wedding-read";
 import { Bench, createPick, PickedHere, SidePanel } from "./Bench";
@@ -343,7 +343,9 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
     const inside = pick.drop();
     hold(null);
     editor?.clear();
-    setNotice(`Someone else deleted ${name}.${lost ? " Your changes to it were not kept." : ""}`);
+    setNotice(
+      `Someone else deleted ${isolated(name)}.${lost ? " Your changes to it were not kept." : ""}`,
+    );
     if (inside || document.activeElement === document.body) {
       heading?.focus({ preventScroll: true });
     }
@@ -407,7 +409,9 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
     if (untrack(editor.loadError) !== null) return true;
     setSaid(`${name} saved`);
     if (saved.photo === "unsent") {
-      setNotice(`${name} is saved, but its photo is not. Open it to add the photo again.`);
+      setNotice(
+        `${isolated(name)} is saved, but its photo is not. Open it to add the photo again.`,
+      );
     }
     focusCard(saved.id);
     return true;
@@ -589,7 +593,6 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
                 class="@container/list flex flex-col gap-6 @3xl/panel:gap-8"
               >
                 <div>
-                  {" "}
                   <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
                     <div class="flex min-h-8.5 min-w-0 flex-col justify-center">
                       <h3

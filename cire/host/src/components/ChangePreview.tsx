@@ -112,8 +112,9 @@ const COUNTS_TABLE_MIN_REM = 26;
  * a household "update" is an id-matched rename, and invitations have no update
  * concept so that count reads 0. The plan lists every event a change matched,
  * so its updated events come from `eventsChanged`, where the API gives it.
- * `invitationRemoves` joins the invitations the plan itself deletes. A table, or one line for each record type where the box
- * it is drawn in is narrower than the table's four columns.
+ * `invitationRemoves` joins the invitations the plan itself deletes. A table,
+ * or one line for each record type where the box it is drawn in is narrower
+ * than the table's four columns.
  */
 export function PlanCounts(props: {
   plan: ChangePlan;
@@ -337,9 +338,9 @@ export function DeletionCheck(props: {
 
 /**
  * The shared preview block: the diff-counts table, the confirm-gated impact
- * warnings, and Confirm / Cancel actions. The events editor and the guests
- * editor render it. ImportPanel draws its own block from the same parts, with
- * the tick a spreadsheet's deletions need.
+ * warnings, and Confirm / Cancel actions. The guests editor renders
+ * it. ImportPanel draws its own block from the same parts, with the tick a
+ * spreadsheet's deletions need.
  */
 export default function ChangePreview(props: ChangePreviewProps) {
   const clearsId = createUniqueId();

@@ -3,6 +3,7 @@ import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { createEffect, createSignal, createUniqueId, For, Show } from "solid-js";
 
 import type { ScheduleQuestion } from "../lib/schedule-editor";
+import { isolated } from "../lib/short-name";
 import { type ChangeChoice, LinkedTasksChoice } from "./ChangePreview";
 
 const counted = (n: number | undefined, one: string, many = `${one}s`): string | null =>
@@ -63,12 +64,12 @@ export default function EventLoss(props: {
           id={heading}
           class="font-display text-text text-ui-md leading-ui-tight font-light wrap-anywhere"
         >
-          {deletes() ? "Delete" : "Save"} {shown()?.name.trim() || "this event"}?
+          {deletes() ? "Delete" : "Save"} {isolated(shown()?.name.trim() || "this event")}?
         </h2>
         <p class="text-text-muted text-ui-sm leading-ui-normal">
           {deletes()
             ? `This takes ${shown()?.only ? "your only event" : "the event"} off your invite, with its details and any questions you ask its guests.`
-            : "Saving takes away something you had:"}
+            : `Saving ${shown()?.preview.loses === undefined ? "may take" : "takes"} away something you had${goes().length > 0 ? ":" : "."}`}
         </p>
         <Show when={goes().length > 0}>
           <Show when={deletes()}>
