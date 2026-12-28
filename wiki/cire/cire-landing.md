@@ -17,7 +17,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-upgrades]]"
   - "[[cire-organiser]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-29
 ---
 
 # Cire Landing
@@ -298,7 +298,7 @@ so the page cannot quote two prices for one plan.
 - **Guest caps and the tier list are tested.** `tests/lib/plans.test.ts` reads
   `TIERS` and `TIER_GUEST_CAP` out of `cire/api/src/services/tiers.ts` and fails
   when a cap, a tier or their order differs, or when it cannot find them. It
-  reads `ENQUIRIES_PER_DAY` and its window out of
+  reads `ENQUIRIES_PER_DAY`, `SENDER_ENQUIRIES_PER_DAY` and their window out of
   `cire/api/src/services/enquiry-limit.ts` too, and holds the terms and the
   hosts' notice to them, and it pins which plan lists the vendor directory.
 - **Prices are not.** What a host is charged is the billing Worker's product

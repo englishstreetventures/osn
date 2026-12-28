@@ -14,7 +14,7 @@ related:
   - "[[dev-environment]]"
   - "[[realtime]]"
   - "[[ai-worker]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-29
 ---
 
 # Free-Tier Limits & Unavailability Runbook
@@ -414,7 +414,7 @@ A quiet run costs 10 calls, 11 in an isolate whose key is new or due for replace
 
 **The daily run spends at most 30 of the mail service's day on enquiries.** Resend's Free plan, on which every email of ours shares one account, allows 100 emails a day ([[cire-guest-comms]]) and 3,000 a month, and a team 10 requests a second ([[change-notices]]); a paid plan has no daily limit (the provider's account quotas page, `resend.com/docs/knowledge-base/account-quotas-and-limits`). Production's caps are 20 hand-offs and 10 owed emails, each at most one email: 20 + 10 = 30, which is 30% of a day and, over 31 days, 930 of the month's 3,000. The other 70 a day are for sign-in codes, security notices, RSVP digests, owner notices, guest emails, enquiry emails sent as a couple writes, and the operator's reminder. Emails to vendors start at least 200 ms apart (`ENQUIRY_EMAIL_PAUSE_MS` in `cire/api/src/index.ts`), so the run starts at most 5 a second, half of the team's 10. Raise the caps when the plan changes: `perRunCap` takes a whole number from 1 to 100, in digits, and logs a warning and keeps the default for anything else.
 
-**A new vendor enquiry adds one D1 call for its limit.** `POST …/enquiries` (`cire/api/src/routes/organiser-enquiries.ts`) reads the limit in one statement beside the listing, the wedding and any enquiry already stored, all four at once. The batch that stores the enquiry holds two more statements, one that deletes the wedding's records that limit nothing any more and one that writes the new record, and the batch that stores its chat holds one more, so those add no call. An email the mail service refuses adds one write (`cire/api/src/services/enquiry-limit.ts`).
+**A new vendor enquiry adds one D1 call for its limit.** `POST …/enquiries` (`cire/api/src/routes/organiser-enquiries.ts`) reads the limits, the wedding's and those across the weddings its sender made, in one statement beside the listing, the wedding and any enquiry already stored, all four at once. The batch that stores the enquiry holds two more statements, one that deletes the wedding's records that limit nothing any more and one that writes the new record, and the batch that stores its chat holds one more, so those add no call. An email the mail service refuses adds one write (`cire/api/src/services/enquiry-limit.ts`).
 
 **One purge writes about 2,100 rows.** Hard-deleting dev's sample wedding — 200 households, 495 guests, 1,136 guest-event rows and 168 replies among 2,096 rows in 22 tables — wrote **2,096 rows**, one for each row the cascade deleted, and read 9,346, in 19 ms of SQL time. The six reads in the same batch (four of R2 keys, two of Stripe account ids) write nothing. That is about 4 rows written per guest. A whole daily run over the same data made **10 queries**, and 11 with the wedding to purge, with no Stripe key, mail or R2 bucket bound; in that run the purge is one query for its candidate reads and one per wedding for its batch. The counts of upgrade refunds waiting for a person and of refunded upgrades that still hold their tier, which that run did not make, add one each, as does the clearing of declined replies' dietary needs (one batch of 3 writes, which scan the replies and write only the rows still to clear). A wedding with a Standard Stripe account to hand back adds one read.
 

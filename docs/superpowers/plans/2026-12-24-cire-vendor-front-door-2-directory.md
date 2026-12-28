@@ -9,6 +9,7 @@
 - Role checks and rate limits stay as they are.
 - The 20 are counted in the database, over a rolling 24 hours, and two requests at once cannot pass the limit. The refusal says when the next can be sent. The count has a record of its own, which outlives the vendor row and the enquiry, and it holds on every tier.
 - One wedding causes at most one email to one listing about a new enquiry in those 24 hours.
+- An enquiry sent from a wedding its sender made is also held across all the weddings they made: 40 new enquiries in 24 hours, and one enquiry and one email to one listing in that time. Any other seat meets the wedding's own limits alone.
 - An enquiry still writes the couple's vendor row, which a couple sees after they upgrade.
 - What each plan says it includes changes in the same pull request as the gates.
 - No price changes here. The owner is settling prices elsewhere: ask them before this merges whether the new plan wording fits. The pull request stays a draft until they say so.
@@ -28,6 +29,8 @@
 - Plan: an email the mail service did not answer for may have arrived, so nothing more is sent to that listing for 24 hours. The daily run starts at 04:00 UTC, so the next try is the first run a full 24 hours later: up to two days after the first.
 - Plan, accepted: a request that loses the race for the last place may leave a vendor row with no enquiry. The directory then still offers Enquire (T4). The next enquiry to that listing uses the row.
 - Plan, accepted: the record starts with this release. The migration copies what the stored enquiries say, and nothing older is known.
+- Owner, 2026-12-28 and 2026-12-29: 40 new enquiries in 24 hours, and one email a day to one listing, across the weddings the sender made and still owns. A wedding somebody else seated them on never counts, since helpers and planners write to the same vendors for different weddings.
+- Plan: that limit adds two facts to §The rule, the 40th newest and the last write to the listing, each over the weddings the sender made, and the reasons `sender_limit` and `sender_recent`. The latest of the four names the refusal, and the answer gives its `scope`. A late email keeps to the same reach, and a daily run takes one enquiry for each pair of sender and listing.
 - Plan: the plan wording in T5 is a proposal. The owner approves or changes it before this merges.
 
 ## Files

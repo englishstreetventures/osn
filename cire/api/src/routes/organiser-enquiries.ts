@@ -153,9 +153,11 @@ const loadEnquiryInWedding = (
  * costs none of its own.
  *
  * On every plan a wedding opens at most `ENQUIRIES_PER_DAY` new enquiries in any
- * 24 hours, and at most one new enquiry to a listing in that time. Past either,
- * `POST /enquiries` answers as `EnquiryRefused` below, with nothing written or
- * sent.
+ * 24 hours, and at most one new enquiry to a listing in that time. What a
+ * person sends from a wedding they made is also held to
+ * `SENDER_ENQUIRIES_PER_DAY`, and to one to a listing, across the weddings they
+ * made. Past any of these, `POST /enquiries` answers as `EnquiryRefused` below,
+ * with nothing written or sent.
  *
  * Every handler that takes an `:id` re-loads the enquiry scoped to the gated
  * `weddingId` and answers 404 on a mismatch (cross-tenant hidden). Service
@@ -167,7 +169,8 @@ const loadEnquiryInWedding = (
  * EventDetailsChanged→409 `event_details_changed`, AreaNamesPlace→400
  * `area_names_place`, NamesConsentOutdated→422 `event_names_consent_outdated`,
  * EnquiryRefused→429 `enquiry_limit` with `limit`, or 409 `enquired_recently`,
- * each with the ISO instant `nextAt` from which the same send opens.
+ * each with its `scope`, `wedding` or `sender`, and the ISO instant `nextAt`
+ * from which the same send opens.
  *
  * A message is at most `MAX_MESSAGE_LENGTH` characters, which is all Zap takes;
  * a longer one is a 400, and a body past `MAX_ENQUIRY_BODY_BYTES` a 413:
