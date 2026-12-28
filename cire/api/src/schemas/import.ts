@@ -307,7 +307,7 @@ export type DesiredState = Schema.Schema.Type<typeof DesiredState>;
  *
  *  - `"both"` — events + guests reconcile (a two-sheet import).
  *  - `"events"` — only the schedule reconciles; households, guests and their
- *    attendance links are left exactly as they are. The events editor's save.
+ *    attendance links are left exactly as they are. A save on the Events page.
  *  - `"guests"` — only households/guests/attendance reconcile; the schedule is
  *    left as it is, and attendance is matched against the events that already
  *    exist. The guests editor's save.

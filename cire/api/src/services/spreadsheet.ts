@@ -519,7 +519,7 @@ interface ParseEventsOptions {
    * "snapshot")`) that a revert is reading back — never an upload. Only
    * `services/revert.ts` passes it.
    *
-   * A snapshot is the app's own output, and the events editor stores values an
+   * A snapshot is the app's own output, and the Events page stores values an
    * upload may not carry, so the reader restores what was stored:
    *  - no row or cell cap and no formula scan (the snapshot is written without
    *    the `'` guard);
@@ -530,7 +530,10 @@ interface ParseEventsOptions {
    *    snapshots kept offsets) it is refused, since there is no instant to
    *    restore;
    *  - a URL that is not http(s) reads as blank, and so do a City and Country
-   *    that are not a good pair.
+   *    that are not a good pair;
+   *  - a header with no rows is an empty schedule, which is what an empty
+   *    wedding saves. An upload holding one is refused, since applying it would
+   *    delete every event.
    *
    * Event Name stays required, and `MAX_EVENTS` still applies.
    */
@@ -538,17 +541,10 @@ interface ParseEventsOptions {
   /**
    * The sheet is an upload stored earlier, which its host can no longer mend.
    * A City and Country that are not a good pair, and not two blanks, say
-   * nothing about the event's place instead of refusing the sheet. An apply and
-   * a revert that replays an earlier upload pass it.
+   * nothing about the event's place instead of refusing the sheet. An apply
+   * passes it.
    */
   readonly stored?: boolean;
-  /**
-   * Read a sheet that holds a header and no rows as an empty schedule. An
-   * upload holding one is refused, since applying it would delete every event.
-   * A snapshot always reads one: it is what an empty wedding saves. A revert
-   * passes this for an earlier upload it replays.
-   */
-  readonly allowNoRows?: boolean;
 }
 
 export function parseEventsCsv(
@@ -588,7 +584,7 @@ export function parseEventsCsv(
     }
 
     const isBlankRow = (row: string[]) => row.every((cell) => cell.trim().length === 0);
-    if (!snapshot && !options.allowNoRows && rows.slice(1).every(isBlankRow)) {
+    if (!snapshot && rows.slice(1).every(isBlankRow)) {
       return yield* Effect.fail(new MalformedSpreadsheet({ reason: "no rows in events sheet" }));
     }
 
@@ -800,16 +796,12 @@ interface ParseGuestsOptions {
    *  - no formula scan: the snapshot is written without the `'` guard, so a
    *    value such as `-12 Smith Street` comes back as stored;
    *  - the `Family Source` / `Guest Source` columns are read, so a row the
-   *    revert re-creates keeps its provenance.
+   *    revert re-creates keeps its provenance;
+   *  - a sheet that names nobody is an empty guest list, which is what an empty
+   *    wedding saves. An upload holding one is refused, since applying it would
+   *    delete every household.
    */
   readonly snapshot?: boolean;
-  /**
-   * Read a sheet that names nobody as an empty guest list. An upload holding
-   * one is refused, since applying it would delete every household. A snapshot
-   * always reads one: it is what an empty wedding saves. A revert passes this
-   * for an earlier upload it replays.
-   */
-  readonly allowNoRows?: boolean;
 }
 
 const decodeEmailRecord = Schema.decodeUnknownOption(Schema.fromJsonString(EmailRecord));
@@ -856,7 +848,7 @@ export function parseGuestsCsv(
     const idxLast = indexOf("Guest Last Name");
     const namesNobody = (row: string[]) =>
       [idxFamilyName, idxFirst, idxLast].every((idx) => (row[idx] ?? "").trim().length === 0);
-    if (!snapshot && !options.allowNoRows && rows.slice(1).every(namesNobody)) {
+    if (!snapshot && rows.slice(1).every(namesNobody)) {
       return yield* Effect.fail(new MalformedSpreadsheet({ reason: "no rows in guests sheet" }));
     }
 

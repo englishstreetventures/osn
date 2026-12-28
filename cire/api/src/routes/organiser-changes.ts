@@ -293,7 +293,9 @@ function desiredStateFromRow(
  *    `revision` being the head after this change. `createdEventIds` are the
  *    stored ids of the events it made, in the order they were sent; the ids in
  *    a preview's plan are never stored.
- *  - `revert` — `{changeId}`. Before-image restore (E3).
+ *  - `revert` — `{changeId}`. Before-image restore (E3). 409
+ *    `restore_point_gone`, with nothing written, once the change's before-image
+ *    has been pruned: no later press can succeed.
  *  - `list` — paginated change history (imports + editor saves). A row's
  *    `summary` counts in `eventUpdates` the events the change altered, and
  *    names the events it touched in `events` when there are at most three. A row
@@ -845,10 +847,20 @@ export const createOrganiserChangeRoutes = (
                   return { error: "Missing or invalid fields" };
                 }),
               ),
-              Effect.catchTag("NoPriorImport", () =>
+              Effect.catchTag("ChangeNotFound", () =>
                 Effect.sync(() => {
+                  set.status = 404;
+                  return { error: "Change not found" };
+                }),
+              ),
+              Effect.catchTag("RestorePointGone", () =>
+                Effect.gen(function* () {
+                  yield* Effect.logWarning("revert refused: the restore point is gone");
                   set.status = 409;
-                  return { error: "No prior applied change to revert to" };
+                  return {
+                    error: "This change can no longer be reverted: its restore point is gone",
+                    reason: "restore_point_gone" as const,
+                  };
                 }),
               ),
               Effect.catchTag("ChangeNotApplied", () =>

@@ -558,18 +558,6 @@ describe("revert", () => {
     expect(db.select().from(events).where(eq(events.name, "Mehndi")).all()).toHaveLength(1);
     expect(record(db, "Ada")?.email).toBe("ada@example.test");
   });
-
-  it("touches no address when it replays an earlier upload", async () => {
-    const { db, app } = buildApp();
-    await seeded(app, "first@example.test");
-    const later = await change(app, { guestsCsv: guestsCsv("second@example.test", "") });
-    db.update(imports)
-      .set({ beforeEventsR2Key: null, beforeGuestsR2Key: null })
-      .where(eq(imports.id, later))
-      .run();
-    await revert(app, later);
-    expect(record(db, "Ada")?.email).toBe("second@example.test");
-  });
 });
 
 describe("GET /guests", () => {

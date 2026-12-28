@@ -557,10 +557,10 @@ describe("empty wedding", () => {
         expect(lines(guestsCsv)[0]).toBe(
           "Family ID,Family Name,Guest First Name,Guest Last Name,Guest Nickname,Guest Email",
         );
-        const parsedEvents = yield* parseEventsCsv(eventsCsv, { allowNoRows: true });
+        const parsedEvents = yield* parseEventsCsv(eventsCsv, { snapshot: true });
         expect(parsedEvents).toHaveLength(0);
         const parsedFamilies = yield* parseGuestsCsv(guestsCsv, parsedEvents, {
-          allowNoRows: true,
+          snapshot: true,
         });
         expect(parsedFamilies).toHaveLength(0);
       }),

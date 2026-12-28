@@ -319,10 +319,8 @@ export interface DiffOptions {
  *    record the before-image holds, never one without a record, never one the
  *    guest has withdrawn (on the suppression list for the wedding, or for that
  *    seat), and never changes an address a guest gave themselves.
- *  - `"ignore"` — the legacy replay of an earlier upload, which carries no
- *    attestation: addresses are left as they are.
  */
-export type EmailMode = "editor" | "upload" | "restore" | "ignore";
+export type EmailMode = "editor" | "upload" | "restore";
 
 interface EmailCandidate {
   readonly guestId: string;
@@ -358,7 +356,6 @@ function planEmailWrites(
 ): Effect.Effect<EmailPlan, never, DbService> {
   return Effect.gen(function* () {
     const warnings: string[] = [];
-    if (mode === "ignore") return { writes: [], warnings, attestationDigest: undefined };
     let keptForGuests = 0;
     let stale = 0;
     let unrecorded = 0;
