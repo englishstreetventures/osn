@@ -106,6 +106,7 @@ be used as a class somewhere too, which means the invite preview works by luck;
 | `--floor-flag`                                  | the seating floor's spacing outlines in Arrange room: `--warn-mark` in dark, `--warn` in light (10.87:1 and 5.28:1 on `--surface-sunk`; the owner's choice, 2026-12-20)                                                                                                                                                                               |
 | `--glass-edge`, `--glass-ring`                  | the chosen glass's lit inner edge and its outer ring: the ring is the hairline at 0.5px in dark and `--gold-ink` at 80% and 1px in light (the owner's choice on #2371), **≥ 3:1** on the track there (§7, `SegmentedTabs`)                                                                                                                            |
 | `--pill-ground`                                 | the ground a non-primary pill sits on: the surface at 30%, the glass track's own (§4, One pill language)                                                                                                                                                                                                                                              |
+| `--card-ground`                                 | the same surface at 30% with the page under it, opaque: a bar stuck to the foot of a card, which the card's rows pass behind (§The Events page)                                                                                                                                                                                                       |
 | `--pill-sm-height`                              | a small pill's height, 28px (§4, One form-field height)                                                                                                                                                                                                                                                                                               |
 
 Four of these are worth stating outright, because they are the ones that get
@@ -158,6 +159,19 @@ the 2026-11-04 consistency audit found at 2.4:1 and under — the RSVP tally's
 "Attending", a design card's "Current", the overview's figures, the guide's
 count and step numbers, the palette's group label and Esc, a locked module's
 name — at 4.5:1 on what they sit on, in both themes.
+
+**What an open row or card holds is read on `--brand-wash`**, so each ink that
+stands there has a contract with it. `tokens.node.test.ts` holds the words, and
+`tests/styles/notice-contrast.browser.test.tsx` every `Notice` on it. As painted
+on an open event:
+
+| On the tint                                 | Dark | Light |
+| ------------------------------------------- | ---- | ----- |
+| A link, `--gold-ink`                        | 7.32 | 4.93  |
+| The focus ring, `--focus`                   | 5.69 | 4.93  |
+| `--text-muted`                              | 5.91 | 5.70  |
+| An outlined pill's words, on its own ground | 8.21 | 5.33  |
+| ✕ under the pointer, the narrowest pair     | 4.87 | 5.07  |
 
 ### Why these colours
 
@@ -1456,7 +1470,7 @@ once there too. `GuestDataBoundNotice.browser.test.tsx` holds the shrink, the
 closed space and the reduced-motion path.
 
 **The unsaved-changes bar rises from the window's foot and goes at once.** The
-events and guests editors' bar, fixed to the foot of the window, mounts with
+guests editor's bar, fixed to the foot of the window, mounts with
 whichever edit first makes the draft differ from the saved one — a keystroke
 in a field as often as a press — and rises from that edge by its own height
 (`bar-rise`: `translate: 0 100%` in `@starting-style`, with `translate`
@@ -1854,7 +1868,7 @@ screen, be cut to a letter or two, or lie under something else. The rules:
   screen. A layer that does not stick covers nothing, so it writes `0px` for
   its height (`--bar-h`, `--save-bar-h`; `sticks()` in
   `src/lib/scroll-to-results.ts`), and an event form's foot is in the page's
-  flow too. The guests editor's save bar stays fixed, takes
+  flow too, as it is on any window under 448px high (`shallow:`). The guests editor's save bar stays fixed, takes
   40% of the screen at most and scrolls inside itself, Save first.
 - **A reply's guest has the row's first line alone**, on a phone: the status
   and Edit stand under the name.
@@ -3099,7 +3113,11 @@ what is due next, and where it goes
   where there are some, the digits would not line up by place anyway.
 - **An open row is marked by the tint alone** (the owner's choice, 2026-12-24,
   over the tint and edge of Seating's picked guest). The column beside it is
-  headed with the item's name.
+  headed with the item's name. A contrast theme paints the tint over, so there
+  `open-mark` (`global.css`) draws a 2px edge in the theme's highlight, inside
+  the row and clear of its focus ring. The Budget, the Checklist, My vendors and
+  Events share it; `--open-mark-offset` moves it, as on an event's card, whose
+  photo would cover it.
 - **A figure waits rather than being wrong.** Whether a quote is agreed hangs on
   its vendor, so the three amounts are bars until the vendors are read. The bars
   are held for 300ms and said once out of sight, as every wait is (§4, Skeletons).
@@ -3198,54 +3216,83 @@ time (`EventsView.tsx`).
   are one height, their links along the foot.
 - **Replies are a bar and its words**: coming, maybe, can't come, no reply. The
   bar is `aria-hidden`, since the words hold all it shows, and each part keeps
-  its colour in forced colours. Replies still on their way leave a hollow bar;
-  replies that could not be read leave nothing. "Nobody invited yet" shows only
+  its colour in forced colours. The parts stand 1px apart on the card's own
+  ground, so two of like lightness still read as two; a part with nobody in it is
+  left out, and one with somebody is 2px at least. Replies still on their way
+  leave the bar and its words hollow (`SkeletonOutline`), so a card with guests
+  keeps its height as they arrive; one with nobody invited gives some back.
+  Replies that could not be read leave nothing. "Nobody invited yet" shows only
   once that is known.
 - **Links go to pages the plan includes**: Replies, Run sheet, Seating.
-- **An open card is marked by the tint alone**, as the Budget's open row is.
+- **An open card is marked by the tint alone**, as the Budget's open row is, the
+  form under it included. The form's foot keeps the ground of a shut card.
 - **The column rests on "Still to fill in"**: each event short of an address, a
   dress code, a photo or an end time, with a `dashed` button for each that opens
   the form at that field. With nothing missing it says "Every detail is in".
   Where there is no column it stands above the list and folds after three
-  events, behind "Show 2 more". A viewer's column rests on one line saying to
+  events, behind "Show 2 more"; with nothing missing it is not drawn there. A viewer's column rests on one line saying to
   pick an event.
 - **The form asks in the order a host knows the answers**: name, when, where, what
   to wear, what guests read, photo, run of show, guest policy. Each link follows
   the words it belongs to, so Maps comes after Address and City, and Pinterest
   under the dress code. A time waits for its date and says "Pick the date first."
   Only a field a host might take for required says "(optional)".
+- **Examples stand in a new event alone.** In a stored one an example in an empty
+  field reads as something saved. They name invented places.
 - **Save stays in reach.** The form's foot sticks to the foot of the column, or
   of the window under a card, and holds Save (gold), Cancel (`quiet`) and Delete
   (`quietDanger`, at the far end), on one line down to a 320px screen. What went
-  wrong is said there, above Save. In the narrow frame it does not stick.
+  wrong is said there, above Save, and so is what a reload could not keep. In the
+  narrow frame, and on a window under 448px high, it does not stick: with a
+  refusal on it, it is up to 188px tall.
+- **What the page says is on the screen.** A message that outlives its form, as
+  when someone else deletes the open event, stands above the list and is scrolled
+  to, with focus on the count. A control that takes focus stops clear of the top
+  bar and the tab bar, and a form's field leaves room for its label (`inView` in
+  `EventsView.tsx`).
 - **Errors wait for Save**, then stand under each field, and focus goes to the
   first. From then on each clears as its field is put right. A run-of-show item
-  says its own as it is left.
+  says its own as it is left. Where one line speaks for a group, as for the dress
+  code's colours, each wrong control in it names the line as its description.
 - **Save stores at once unless something would be lost.** Then a dialog names the
   event and lists what goes, as invitations and replies do with a delete. Delete
-  always asks, and has no Undo. No toast follows either; a line out of sight says
+  always asks, has no Undo, and says where the event can be brought back from:
+  Change history, under Spreadsheet. No toast follows either; a line out of sight says
   "Ceremony saved", the card shows the change, and focus goes back to it.
-- **A photo is held until Save** like every other field. A crop is stored as its
+- **A photo is held until Save** like every other field, and a line under the
+  picker says so with the file's name. A crop is stored as its
   own dialog is saved, since that dialog has its own Save.
 - **A form under its card opens through `Reveal`** (§4) and closes at once. A
   press that asks for one field scrolls to it once the card has grown. Nothing
   else on the page moves but the colours of a card and its buttons: the replies'
   bar and the counts are read, so they stand still.
 - **Spreadsheet takes the page's place** (`EventsSheet`): the import, Change
-  history under it, and the owner's download, with "Back to events". Focus goes
-  to its heading, and to Spreadsheet on the way back.
+  history under it, and the owner's download, with "Back to events". Its one title
+  is "Events from a spreadsheet". Focus goes there, and to Spreadsheet on the way
+  back. Two buttons there download events: "Download events CSV" is a list to
+  read, with guest counts, and "Download events to edit", beside the template, is
+  the sheet that goes back in. The line under them says which is which.
+- **Change history** says at its head which changes can be reverted. A row's word
+  is Applied, Reverted or, where a revert of another change took it too, "Undone
+  by a later revert"; "Partly undone by a later revert" where it wrote events and
+  guests and one half stands.
 - **The first load is `PanelLoading`**, as on Vendors, with no outline of cards.
-
 - **A dress code colour is one line**: its name, its picker and ✕, as an item of
-  the run of show ends. The picker offers no default, since a swatch has none.
+  the run of show ends. The picker has no "Use default", since a swatch has no
+  default to go back to.
 
-Two house fields take props for it. `DatePicker`: `errors`, said under the button
+`FieldErrors` (`src/components/FieldErrors.tsx`) draws what is wrong with a
+control `Field` cannot wrap, as `Field` draws its own. Two house fields take props
+for this page. `DatePicker`: `errors`, said under the button
 as `Field` says them; `opensOn`, the day the calendar opens on while no date is
 set, which for a new event is the first event's; and `required`, which leaves out
 Clear. `ColorPicker`: `required`, which leaves out "Use default", and
 `labelHidden`.
 
-`EventsView.bench.browser.test.tsx` holds the page at 320, 390, 768, 1024, 1280
+`EventsView.in-view.browser.test.tsx` holds what is on the screen after a
+reload, a delete, a save and a Tab, the foot on a short window, a card's height as
+its replies arrive, and the open card in forced colours; `open-mark.browser.test.tsx`
+holds the other lists'. `EventsView.bench.browser.test.tsx` holds the page at 320, 390, 768, 1024, 1280
 and 1800px with the longest names and links, the move of a half-filled form
 between the column and the card, right to left, forced colours and enlarged text.
 `EventsView.pictures.browser.test.tsx` draws it in both ramps; its pictures go to

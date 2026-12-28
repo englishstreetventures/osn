@@ -130,8 +130,10 @@ The browser tier pins both rules: `cire/host/tests/styles/scroll-gutter.browser.
   measurement.** It is `position: fixed` in a `<Portal>`, outside every
   container, so no container unit can place its contents. `saveBarHeight`
   (`src/lib/save-bar.ts`) writes how far in the rows it saves start and end, and
-  `save-bar-column` pads by that. Only the events and guests editors ask for it
-  (`{ column: true }`); the invite builder's bar stands in its own form.
+  `save-bar-column` pads by that. Only the guests editor asks for it
+  (`{ column: true }`); the invite builder's bar and an event form's foot stand in
+  their own forms. The height is measured again as the bar or the window changes
+  size, and is `0px` while the bar is in the page's flow.
 
 ## The bars, a size up on a wide window
 
@@ -242,6 +244,7 @@ That guard is the one CSS-layer risk here that _is_ mechanically checkable.
 - **The script decides, not the stylesheet.** `createPane` in `ViewBar.tsx` reads the panel's width in the reader's own rem and sets `data-pane`; the `bench` utility follows the attribute. A container query beside it would be a second reader of the same line, and the two part company for a reader with larger text.
 - **The middle of the window** is half the panel and half of `--rail-beside` ([[#The page beside the sidebar: `beside-rail`]]). The Overview finds it the same way.
 - **What is open is drawn once, and moves.** Details render through a `Portal` into an element that `Bench` puts under the row or in the column. Unfolding a phone or turning a tablet with a form half filled therefore loses nothing typed, ticked or chosen, and there is no second copy to keep in step. Moving an element blurs the field in hand, so `createPick` holds its `change` back, puts focus and the cursor back after, and sends the `change` when the field is really left.
+- **A bar at a form's foot sticks only where there is room.** An event form's foot is back in the page's flow in a frame under 20rem, and on any window under 448px high through the `shallow:` variant (`global.css`), which has no bounds on width or orientation as `short:` has.
 - **The column sticks** under the bars and scrolls inside the screen (`bench-pane`). It clips at its edge, so it holds a card (`SidePanel`): a bare control there would lose part of its focus ring. Safari leaves a scroll box with no control in it out of the Tab order, so the column is a tab stop itself while it scrolls and holds none.
 
 ## Named containers
