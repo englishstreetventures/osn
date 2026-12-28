@@ -54,7 +54,6 @@ const SWEPT = [
 const PAGES = [
   `${WEDDING}`,
   `${WEDDING}/events`,
-  `${WEDDING}/events/edit`,
   `${WEDDING}/checklist`,
   `${WEDDING}/run-sheet`,
   `${WEDDING}/budget`,
@@ -269,7 +268,7 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
     await expect(page.getByRole("banner")).toContainText(CIRE_WINDOW_SIZES.weddingName);
     const overview = await acrossTheFold(page);
     await shoot("fold-overview-951x585");
-    const split = async (module: "checklist" | "budget") => {
+    const split = async (module: "events" | "checklist" | "budget") => {
       await open(page, `${WEDDING}/${module}`);
       await expect(page.locator(".bench")).toBeVisible();
       await expect(page.getByRole("banner")).toContainText(CIRE_WINDOW_SIZES.weddingName);
@@ -277,12 +276,14 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
       await shoot(`fold-${module}-951x585`);
       return crossing;
     };
+    const events = await split("events");
     const checklist = await split("checklist");
     const budget = await split("budget");
-    return { overview, checklist, budget };
+    return { overview, events, checklist, budget };
   });
   const CLEAR = "nothing; cards on the left and right";
   flow.check("951x585: what crosses the fold on the Overview", CLEAR, folds.overview);
+  flow.check("951x585: what crosses the fold on Events", CLEAR, folds.events);
   flow.check("951x585: what crosses the fold on the Checklist", CLEAR, folds.checklist);
   flow.check("951x585: what crosses the fold on Budget", CLEAR, folds.budget);
 

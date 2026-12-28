@@ -495,7 +495,7 @@ export const CIRE_ORGANISER = {
     bo: "Bo",
     ceremony: "Ceremony",
     reception: "Reception",
-    /** What the flow renames the Reception to in the events editor. */
+    /** What the flow renames the Reception to on the Events page. */
     renamed: "Evening reception",
   },
   seating: {
@@ -829,9 +829,10 @@ export const CIRE_BOUND = {
 } as const;
 
 /**
- * The organiser's edit in `cire-event-details`: the sample wedding's Kitchen
- * Tea (`cire/db/seed/data/events.ts`) gains a venue name and a description.
- * No other flow reads Kitchen Tea, so the edit reaches none of them.
+ * The organiser's edits in `cire-event-details`: the sample wedding's Kitchen
+ * Tea (`cire/db/seed/data/events.ts`) gains a venue name and a description, and
+ * an event is added and deleted again. No other flow reads Kitchen Tea, and the
+ * added event is gone before the flow ends, so the edits reach none of them.
  */
 export const CIRE_EVENT_EDIT = {
   weddingId: "wed_bootstrap",
@@ -840,10 +841,12 @@ export const CIRE_EVENT_EDIT = {
   address: "124 Sample Avenue, Exampleville NSW 2001",
   venueName: "The Glasshouse",
   description: "High tea on the lawn, then games; bring a hat.\nCars can park on Sample Lane.",
+  /** The address the flow moves it to, on its own save. */
+  movedAddress: "18 Glasshouse Walk, Exampleville NSW 2001",
   /** What the second save changes, so the venue name and description it
    *  carries are the ones the editor read back. */
   dressCode: "Garden party. Flat shoes for the lawn.",
-  /** The run of show as typed into the drawer, out of time order. The flow
+  /** The run of show as typed into the form, out of time order. The flow
    *  then moves the second item up with the keyboard, so the organiser's
    *  order is Tea, Speeches, Games and the guest's time order Tea, Games,
    *  Speeches. */
@@ -856,10 +859,25 @@ export const CIRE_EVENT_EDIT = {
     "Park on Sample Lane; the gate is on the left.\nThe lawn is step-free from the car park.",
   /** What the second save puts in its place, before the flow reverts it. */
   gettingThereChanged: "Park on Sample Lane.",
-  /** The guest policy, as the drawer's selects name the presets. */
+  /** The guest policy, as the form's selects name the presets. */
   children: "Adults only",
   plusOnes: "Welcome",
   policyNote: "Babes in arms are welcome.",
+  /** The wedding's seeded events, in date order. */
+  seeded: ["Catholic Ceremony", "Kitchen Tea", "Mehendi", "Hindu Ceremony", "Reception"],
+  /** An event the flow adds, the day before every seeded one, and deletes at the end. */
+  added: {
+    name: "Welcome Drinks",
+    day: "Friday 29 October 2027",
+    time: "18:00",
+    zone: "Australia/Sydney",
+    startAt: "2027-10-29T18:00:00+11:00",
+    dressCode: "Cocktail",
+    /** What a co-host's sheet makes the dress code while its form is open. */
+    dressCodeElsewhere: "Black tie",
+    /** What that form holds meanwhile. */
+    address: "The Rooftop, 9 Sample Lane, Sampletown NSW 2000",
+  },
   /**
    * A seeded household invited to the Kitchen Tea that no other flow claims:
    * Eli, of TESTFOR. The flow allows Eli a plus-one and opens the invitation
