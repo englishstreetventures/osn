@@ -10,6 +10,7 @@ import { invalidateEvents } from "../lib/events-store";
 import { guestListChanged } from "../lib/guest-list-changed";
 import { invalidateGuests } from "../lib/guests-store";
 import { invalidateHouseholds } from "../lib/households-store";
+import { type ChangeScope, revertReach } from "../lib/revert-reach";
 import { scheduleChanged } from "../lib/schedule-changed";
 import HollowWait from "./HollowWait";
 
@@ -33,7 +34,6 @@ interface ChangeSummaryCounts {
 type EventChange = "added" | "changed" | "removed";
 type ChangeStatus = "preview" | "applied" | "reverted";
 type ChangeKind = "import" | "editor";
-type ChangeScope = "both" | "events" | "guests";
 
 interface ChangeEntry {
   id: string;
@@ -96,26 +96,35 @@ const REVERT_CONFIRM = {
     "Households, guests and their invitations are restored to exactly the state before it was applied. Events are not changed: invitations to an event deleted since are not restored, and invitations to an event added since are kept. RSVPs and seating-chart seats discarded by the change are not restored.",
 } satisfies Record<ChangeScope, string>;
 
-const LATER_IN = {
+const PART_OF = {
   both: "",
   events: " to your events",
   guests: " to your guest list",
 } satisfies Record<ChangeScope, string>;
+
+const NO_RESTORE_POINT =
+  "This change can no longer be reverted, because its restore point is gone. Nothing was changed.";
 
 const scopeOf = (entry: ChangeEntry): ChangeScope => {
   const { scope } = entry;
   return scope === "events" || scope === "guests" ? scope : "both";
 };
 
-function undoneWith(entry: ChangeEntry, newestFirst: readonly ChangeEntry[]): string {
-  const scope = scopeOf(entry);
-  const sharesHalf = (other: ChangeEntry) =>
-    scope === "both" || scopeOf(other) === "both" || scopeOf(other) === scope;
-  const later = newestFirst
-    .slice(0, newestFirst.indexOf(entry))
-    .filter((other) => other.status === "applied" && sharesHalf(other)).length;
-  if (later === 0) return "";
-  return ` This also undoes ${later} later ${later === 1 ? "change" : "changes"}${LATER_IN[scope]}.`;
+function reachWords(id: string, newestFirst: readonly ChangeEntry[]): string {
+  const past = newestFirst.map((entry) => ({ ...entry, scope: scopeOf(entry) }));
+  const entry = past.find((change) => change.id === id);
+  if (!entry) return "";
+  const { undoes, allLater, bringsBack } = revertReach(entry, past);
+  const changes = (n: number) => `${n === 1 ? "change" : "changes"}${PART_OF[entry.scope]}`;
+  const out =
+    undoes > 0
+      ? ` This also undoes ${undoes} ${allLater ? "later" : "other"} ${changes(undoes)}.`
+      : "";
+  const back =
+    bringsBack > 0
+      ? ` This also brings back ${bringsBack} ${changes(bringsBack)} that ${bringsBack === 1 ? "was" : "were"} undone.`
+      : "";
+  return out + back;
 }
 
 function linkedTasksRevertNote(summary: ChangeSummaryCounts): string {
@@ -202,8 +211,11 @@ function ChangeWords(props: { summary: ChangeSummaryCounts }) {
  * before-image (`revertable`); an applied entry whose before-image aged out is
  * shown non-revertable with a note. The API keeps those of the last ten changes
  * to events, and of the last ten of all others. A revert puts a whole half of
- * the wedding back, so it undoes every later change to that half too, and its
- * question says how many. A successful revert restores the before-image
+ * the wedding back, so it undoes every later change to that half too, and
+ * brings back those an earlier revert had undone since; its question counts both
+ * ({@link revertReach}). A refused revert reads the list again, and a row whose
+ * restore point the API says is gone stays so here, since a list read straight
+ * after a save can still offer it. A successful revert restores the before-image
  * server-side, so we drop the events + guests caches, reload, and re-fetch the
  * list so the row flips to "Reverted".
  *
@@ -220,6 +232,9 @@ export default function ChangeHistory(props: { weddingId: string }) {
   const [error, setError] = createSignal<string | null>(null);
   const [revertingId, setRevertingId] = createSignal<string | null>(null);
   const [loaded, setLoaded] = createSignal(false);
+  const [spent, setSpent] = createSignal<ReadonlySet<string>>(new Set());
+  const canRevert = (entry: ChangeEntry) =>
+    entry.status === "applied" && entry.revertable === true && !spent().has(entry.id);
 
   let reading = false;
 
@@ -252,9 +267,9 @@ export default function ChangeHistory(props: { weddingId: string }) {
   }
 
   async function handleRevert(entry: ChangeEntry) {
-    if (entry.status !== "applied" || !entry.revertable) return;
+    if (!canRevert(entry)) return;
     const ok = window.confirm(
-      `Revert this change?${undoneWith(entry, entries() ?? [])} ` +
+      `Revert this change?${reachWords(entry.id, entries() ?? [])} ` +
         REVERT_CONFIRM[scopeOf(entry)] +
         linkedTasksRevertNote(entry.summary),
     );
@@ -269,7 +284,11 @@ export default function ChangeHistory(props: { weddingId: string }) {
         body: JSON.stringify({ changeId: entry.id }),
       });
       if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        const body = (await res.json().catch(() => ({}))) as { error?: string; reason?: string };
+        if (body.reason === "restore_point_gone") {
+          setSpent((ids) => new Set([...ids, entry.id]));
+          throw new Error(NO_RESTORE_POINT);
+        }
         throw new Error(body.error ?? `Revert failed (${res.status})`);
       }
       invalidateEvents(props.weddingId);
@@ -281,6 +300,7 @@ export default function ChangeHistory(props: { weddingId: string }) {
       window.location.reload();
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
+      await loadList();
       setError(err instanceof Error ? err.message : "Revert failed.");
     } finally {
       setRevertingId(null);
@@ -289,7 +309,7 @@ export default function ChangeHistory(props: { weddingId: string }) {
 
   const row = (entry: ChangeEntry) => {
     const reverting = () => revertingId() === entry.id;
-    const agedOut = () => entry.status === "applied" && !entry.revertable;
+    const agedOut = () => entry.status === "applied" && !canRevert(entry);
     return (
       <li class="border-border bg-surface/30 flex flex-col gap-2 rounded-sm border p-4 @lg/panel:flex-row @lg/panel:items-center @lg/panel:justify-between">
         <div class="flex min-w-0 flex-col gap-1">
@@ -309,7 +329,7 @@ export default function ChangeHistory(props: { weddingId: string }) {
           </span>
         </div>
 
-        <Show when={entry.status === "applied" && entry.revertable}>
+        <Show when={canRevert(entry)}>
           <Button
             variant="outline"
             type="button"
