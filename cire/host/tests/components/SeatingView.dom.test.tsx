@@ -1347,11 +1347,11 @@ describe("SeatingView — the event list", () => {
   const renderBare = () =>
     render(() => <SeatingView weddingId={W} weddingSlug="ada-and-bo" canEdit canManage={false} />);
 
-  it("loads the events when none are cached, and opens the first in their order", async () => {
+  it("loads the events when none are cached, and opens the first the API gives", async () => {
     __resetEventsCache();
     let release!: () => void;
     const api = fakeApi({
-      events: [event("e_cer", "Ceremony", 1), event("e_rec", "Reception", 0)],
+      events: [event("e_rec", "Reception", 1), event("e_cer", "Ceremony", 0)],
       hold: { url: /\/events$/, until: new Promise<void>((resolve) => (release = resolve)) },
     });
     renderBare();

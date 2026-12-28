@@ -342,16 +342,19 @@ describe("createGuestEventDraft — event editing (E6)", () => {
     expect(stillInvited).toBe(false);
   });
 
-  it("removing an event keeps every other attendance and closes the gap in the order", () => {
+  it("removing an event keeps every other attendance and the other events' numbers", () => {
     const store = loaded();
     const attendance = () =>
       store.toWire().families.flatMap((f) => f.guests.map((g) => g.eventNames));
     const first = store.draft.events[0]!;
+    const numbers = store
+      .toWire()
+      .events.slice(1)
+      .map((e) => e.sortOrder);
     const kept = attendance().map((names) => names.filter((n) => n !== first.name));
     expect(kept.flat().length).toBeGreaterThan(0);
     store.removeEvent(first.key);
-    const wire = store.toWire();
-    expect(wire.events.map((e) => e.sortOrder)).toEqual(wire.events.map((_, i) => i));
+    expect(store.toWire().events.map((e) => e.sortOrder)).toEqual(numbers);
     expect(attendance()).toEqual(kept);
   });
 
@@ -1350,7 +1353,7 @@ describe("replayDraft — keeping unsaved edits across a reload", () => {
     expect(notes[0]).toMatch(/“Sharma” gained guests elsewhere/);
   });
 
-  it("replays a reorder as the order of shared events, with events added elsewhere last", () => {
+  it("keeps the fresh order and numbers, whatever order the draft held", () => {
     const base = baseline();
     const current = structuredClone(base);
     current.events.reverse();
@@ -1360,8 +1363,8 @@ describe("replayDraft — keeping unsaved edits across a reload", () => {
 
     const { draft } = replayDraft(base, current, fresh);
     expect(draft.events.map((e) => [e.name, e.sortOrder])).toEqual([
-      ["B", 0],
-      ["A", 1],
+      ["A", 0],
+      ["B", 1],
       ["C", 2],
     ]);
   });
@@ -1379,7 +1382,7 @@ describe("replayDraft — keeping unsaved edits across a reload", () => {
 
     const { draft } = replayDraft(base, current, fresh);
     expect(draft.events.map((e) => [e.name, e.sortOrder])).toEqual([
-      ["C", 0],
+      ["C", 2],
       ["B", 1],
     ]);
   });
@@ -1495,17 +1498,17 @@ describe("replayDraft — edge branches", () => {
     expect(notes).toEqual(["“Ben” was removed elsewhere, so your changes to them were not kept."]);
   });
 
-  it("places an added event where the organiser put it when they also reordered", () => {
+  it("puts an added event last, numbered one past the highest", () => {
     const b = base();
     const cur = structuredClone(b);
     cur.events = [evt("n1", null, "New", 0), cur.events[1]!, cur.events[0]!];
     const f = fresh(b);
     f.events.push(evt("xe9", "evt_c", "Theirs", 2));
     expect(replayDraft(b, cur, f).draft.events.map((e) => [e.name, e.sortOrder])).toEqual([
-      ["New", 0],
+      ["A", 0],
       ["B", 1],
-      ["A", 2],
-      ["Theirs", 3],
+      ["Theirs", 2],
+      ["New", 3],
     ]);
   });
 });
