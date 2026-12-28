@@ -16,8 +16,6 @@ describe("countryCalled", () => {
     ["UK", "GB"],
     ["Holland", "NL"],
     ["Ivory Coast", "CI"],
-    ["Hong Kong", "HK"],
-    ["Macao", "MO"],
     ["Myanmar", "MM"],
     ["Burma", "MM"],
     ["Trinidad & Tobago", "TT"],

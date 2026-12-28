@@ -4,7 +4,11 @@ import { COUNTRY_CODES, countryCalled, countryName } from "@cire/places";
 export interface CountryNamesAnswer {
   readonly countries: number;
   readonly lost: readonly string[];
+  /** The country each short name is read as, where this runtime's own is longer. */
+  readonly called: readonly (string | null)[];
 }
+
+const SHORT_NAMES = ["Hong Kong", "Macao", "Myanmar", "Burma"];
 
 export default {
   fetch: (): Response =>
@@ -13,5 +17,6 @@ export default {
       lost: COUNTRY_CODES.filter(
         (code) => countryName(code) === code || countryCalled(countryName(code)) !== code,
       ),
+      called: SHORT_NAMES.map(countryCalled),
     } satisfies CountryNamesAnswer),
 };

@@ -56,6 +56,8 @@ const OLDER: EventRow = {
   imageCrop: null,
 };
 
+const TEA: EventRow = { ...OLDER, place: null };
+
 const REFUSED = "Choose the town from the list, or clear the field.";
 
 const json = (body: unknown) =>
@@ -76,14 +78,14 @@ async function openEditor(event: EventRow) {
   await screen.findByRole("button", { name: "Edit" });
 }
 
-async function openTea(event: EventRow = { ...OLDER, place: null }) {
+async function openTea(event: EventRow = TEA) {
   await openEditor(event);
   await userEvent.click(screen.getByRole("button", { name: "Edit" }));
   return drawer();
 }
 
 async function addEvent() {
-  await openEditor({ ...OLDER, place: null });
+  await openEditor(TEA);
   await userEvent.click(screen.getByRole("button", { name: "Add event" }));
   return drawer();
 }
@@ -210,7 +212,7 @@ describe("the city in the event form", () => {
   });
 
   it("says when a town moved a new event's clock, in both themes", async () => {
-    await openEditor({ ...OLDER, place: null });
+    await openEditor(TEA);
     await userEvent.click(screen.getByRole("button", { name: "Add event" }));
     const dialog = await drawer();
     await userEvent.fill(city(), "jaipur");
@@ -264,6 +266,22 @@ describe("the city in the event form", () => {
     await land();
     await waitFor(() => expect(city().value).toBe("Jaipur, India"));
     expect(zone().value).toBe("Asia/Dubai");
+  });
+
+  it("says no more of a town's clock once another zone is picked by hand", async () => {
+    const dialog = await addEvent();
+    await pickJaipur();
+    await within(dialog).findByText(/^This event is now in India time/);
+    await userEvent.selectOptions(zone(), "Asia/Tokyo");
+    await waitFor(() => expect(within(dialog).queryByText(/^This event is now in/)).toBeNull());
+  });
+
+  it("says nothing when the event was on the town's clock under its other name", async () => {
+    const dialog = await addEvent();
+    await userEvent.selectOptions(zone(), "Asia/Calcutta");
+    await pickJaipur();
+    expect(city().value).toBe("Jaipur, India");
+    expect(within(dialog).queryByText(/^This event/)).toBeNull();
   });
 
   it("takes no town that lands while the form is closing", async () => {

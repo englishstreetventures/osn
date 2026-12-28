@@ -60,7 +60,7 @@ const answer = vi.fn<(key: string, init?: RequestInit) => Response | Promise<Res
 const picked = vi.fn<(city: PickedCity | null) => void>();
 const unmatched = vi.fn<(text: string | null) => void>();
 
-function Form(props: { start?: EventPlace; refused?: boolean }) {
+function Form(props: { start?: EventPlace }) {
   const [place, setPlace] = createSignal<EventPlace | null>(props.start ?? null);
   return (
     <div class="mx-auto flex max-w-md flex-col gap-5 p-6">
@@ -73,7 +73,6 @@ function Form(props: { start?: EventPlace; refused?: boolean }) {
         }}
         onPutBack={() => setPlace(props.start ?? null)}
         onUnmatched={unmatched}
-        refused={props.refused}
       />
       <button type="button" class="mt-96">
         Elsewhere
@@ -221,6 +220,10 @@ describe("the city of an event", () => {
     await userEvent.fill(input(), "ja");
     await alertWith(FAILED);
     expect(screen.queryByText(NONE)).toBeNull();
+    const described = input().getAttribute("aria-describedby")!.split(" ");
+    expect(described.map((id) => document.getElementById(id)?.textContent)).toContainEqual(
+      expect.stringContaining(FAILED),
+    );
     await leave();
     answer.mockReset();
     answer.mockImplementation(fileOf);
@@ -255,6 +258,40 @@ describe("the city of an event", () => {
     await userEvent.click(again);
     await waitFor(() => expect(rows()).toHaveLength(2));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("asks again for a file that failed at the next letter, and once for each text", async () => {
+    answer.mockImplementation(dashboard);
+    render(() => <Form />);
+    await userEvent.fill(input(), "ja");
+    await alertWith(FAILED);
+    await leave();
+    expect(asked()).toEqual(["ja"]);
+    answer.mockImplementation(fileOf);
+    await userEvent.fill(input(), "jai");
+    await waitFor(() =>
+      expect(rows()).toEqual(["Jaipur, Rajasthan, India", "Jaisalmer, Rajasthan, India"]),
+    );
+    expect(answer.mock.calls).toEqual([
+      ["ja", undefined],
+      ["ja", { cache: "reload" }],
+    ]);
+  });
+
+  it("takes no town once the field has gone", async () => {
+    const land = holdFiles();
+    const { unmount } = render(() => <Form />);
+    await userEvent.type(input(), "jaipur");
+    await leave();
+    const files = asked().length;
+    expect(files).toBeGreaterThan(0);
+    const read = vi.spyOn(Response.prototype, "json");
+    unmount();
+    land();
+    await waitFor(() => expect(read).toHaveResolvedTimes(files));
+    read.mockRestore();
+    await new Promise(requestAnimationFrame);
+    expect(picked).not.toHaveBeenCalled();
   });
 
   it("asks for no file for letters no town starts with", async () => {

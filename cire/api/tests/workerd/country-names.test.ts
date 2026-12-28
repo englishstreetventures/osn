@@ -39,4 +39,10 @@ describe("the country names a download writes, on workerd", () => {
     expect(countries).toBeGreaterThan(200);
     expect(lost).toEqual([]);
   });
+
+  it("are read by their short names too", async () => {
+    const res = await mf.dispatchFetch("https://names.example.test/");
+    const { called } = (await res.json()) as CountryNamesAnswer;
+    expect(called).toEqual(["HK", "MO", "MM", "MM"]);
+  });
 });
