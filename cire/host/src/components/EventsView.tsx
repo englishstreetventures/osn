@@ -1,5 +1,6 @@
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
+import Reveal from "@cire/ui/reveal";
 import { useAuth } from "@shared/rp-auth/solid";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
@@ -406,8 +407,19 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
   };
 
   let wanted: string | null = null;
+  const showOnceGrown = async () => {
+    const at = document.activeElement;
+    const card = at?.closest("[data-event]");
+    const growing = (card?.getAnimations?.({ subtree: true }) ?? []).filter(
+      (animation) => animation instanceof CSSTransition,
+    );
+    if (growing.length === 0) return;
+    await Promise.allSettled(growing.map((animation) => animation.finished));
+    if (document.activeElement === at) at?.scrollIntoView({ block: "nearest" });
+  };
   const openAt = (id: string, field: string) => {
     pick.show(id, field);
+    void showOnceGrown();
     wanted = untrack(() => draftOf(id)) ? null : field;
   };
   createEffect(
@@ -417,7 +429,9 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
       wanted = null;
       if (!id || field === null) return;
       queueMicrotask(() => {
-        if (untrack(pick.id) === id) pick.show(id, field);
+        if (untrack(pick.id) !== id) return;
+        pick.show(id, field);
+        void showOnceGrown();
       });
     },
   );
@@ -545,53 +559,58 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
                 ref={(el) => (list = el)}
                 class="@container/list flex flex-col gap-6 @3xl/panel:gap-8"
               >
-                <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-                  <div class="min-w-0">
-                    <h3
-                      ref={(el) => (heading = el)}
-                      tabindex="-1"
-                      class="text-text text-ui-md leading-ui-snug rounded-ui-sm font-medium"
-                    >
-                      {eventCount(days())}
-                    </h3>
-                    {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is for the result of a form's own fields */}
-                    <p role="status" class="text-text-muted text-ui-sm wrap-anywhere">
-                      {said()}
-                    </p>
-                  </div>
-                  <Show when={mayEdit}>
-                    <div class="flex flex-wrap items-center gap-2">
-                      <Button
-                        ref={(el) => {
-                          if (untrack(() => props.fromSheet)) {
-                            queueMicrotask(() => el.focus({ preventScroll: true }));
-                          }
-                        }}
-                        variant="quiet"
-                        size="form"
-                        type="button"
-                        onClick={openSheet}
+                <div>
+                  {" "}
+                  <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+                    <div class="min-w-0">
+                      <h3
+                        ref={(el) => (heading = el)}
+                        tabindex="-1"
+                        class="text-text text-ui-md leading-ui-snug rounded-ui-sm font-medium"
                       >
-                        Spreadsheet
-                      </Button>
-                      <Button
-                        variant="primary"
-                        size="form"
-                        type="button"
-                        data-pick={NEW_EVENT}
-                        aria-expanded={pick.id() === NEW_EVENT ? "true" : "false"}
-                        onClick={openNew}
-                      >
-                        Add event
-                      </Button>
+                        {eventCount(days())}
+                      </h3>
+                      {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is for the result of a form's own fields */}
+                      <p role="status" class="text-text-muted text-ui-sm wrap-anywhere">
+                        {said()}
+                      </p>
                     </div>
-                  </Show>
-                </div>
-                <Show when={!pick.pane() && pick.id() === NEW_EVENT}>
-                  <div class={cardClass({ padding: "md" })}>
-                    <PickedHere pick={pick} />
+                    <Show when={mayEdit}>
+                      <div class="flex flex-wrap items-center gap-2">
+                        <Button
+                          ref={(el) => {
+                            if (untrack(() => props.fromSheet)) {
+                              queueMicrotask(() => el.focus({ preventScroll: true }));
+                            }
+                          }}
+                          variant="quiet"
+                          size="form"
+                          type="button"
+                          onClick={openSheet}
+                        >
+                          Spreadsheet
+                        </Button>
+                        <Button
+                          variant="primary"
+                          size="form"
+                          type="button"
+                          data-pick={NEW_EVENT}
+                          aria-expanded={pick.id() === NEW_EVENT ? "true" : "false"}
+                          onClick={openNew}
+                        >
+                          Add event
+                        </Button>
+                      </div>
+                    </Show>
                   </div>
-                </Show>
+                  <div class="overflow-x-clip">
+                    <Reveal when={!pick.pane() && pick.id() === NEW_EVENT}>
+                      <div class={`${cardClass({ padding: "md" })} mt-6`}>
+                        <PickedHere pick={pick} />
+                      </div>
+                    </Reveal>
+                  </div>
+                </div>
                 <Show
                   when={events().length > 0}
                   fallback={

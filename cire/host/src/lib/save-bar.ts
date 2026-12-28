@@ -41,7 +41,6 @@ export function saveBarHeight(
   return (bar) => {
     const box = target(bar);
     const root = document.documentElement;
-    const side = bar.closest("[data-bench-side]");
     const last = new Map<string, string>();
     const set = (el: HTMLElement, property: string, px: number) => {
       const value = `${px}px`;
@@ -53,6 +52,7 @@ export function saveBarHeight(
       const at = bar.getBoundingClientRect();
       const rows = options.column ? box.getBoundingClientRect() : undefined;
       const height = sticks(bar) ? at.height : 0;
+      const side = bar.closest("[data-bench-side]");
       const under = side ? Math.max(0, root.clientHeight - side.getBoundingClientRect().bottom) : 0;
       set(box, "--save-bar-h", height);
       set(root, "--toast-lift", height > 0 ? height + under : 0);

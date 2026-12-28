@@ -8,10 +8,6 @@ vi.mock("@shared/rp-auth/solid", async () => {
   const { rpAuthSolidMock } = await import("../test-support/mocks");
   return rpAuthSolidMock();
 });
-vi.mock("../../src/lib/api", async () => {
-  const { organiserApiMock } = await import("../test-support/mocks");
-  return organiserApiMock();
-});
 
 import {
   cardButton,
@@ -74,6 +70,11 @@ async function openRunOfShow(width: number, height: number) {
   return { form, list };
 }
 
+const spill = (form: HTMLElement) => {
+  const fields = form.querySelector("[data-event-fields]")!;
+  return fields.scrollWidth - fields.clientWidth;
+};
+
 const box = (el: Element) => el.getBoundingClientRect();
 
 function overlaps(a: DOMRect, b: DOMRect): boolean {
@@ -88,7 +89,7 @@ function overlaps(a: DOMRect, b: DOMRect): boolean {
 describe.each(PLACES)("the run of show in the event form, %s", (_name, width, height) => {
   it("fits every item's controls inside the form, each at least 24px", async () => {
     const { form, list } = await openRunOfShow(width, height);
-    expect(form.scrollWidth).toBeLessThanOrEqual(form.clientWidth);
+    expect(spill(form)).toBeLessThanOrEqual(0);
     const rows = [...list.querySelectorAll<HTMLElement>(":scope > li")];
     expect(rows).toHaveLength(3);
     const edge = box(list).right;
@@ -144,7 +145,7 @@ describe.each(PLACES)("the run of show in the event form, %s", (_name, width, he
         focused: move.textContent,
         clashes: [],
       });
-      expect(form.scrollWidth).toBeLessThanOrEqual(form.clientWidth);
+      expect(spill(form)).toBeLessThanOrEqual(0);
     }
   });
 

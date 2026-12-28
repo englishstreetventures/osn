@@ -1,5 +1,6 @@
 import Button, { buttonClass } from "@cire/ui/button";
 import { cardBoxClass } from "@cire/ui/card";
+import Reveal from "@cire/ui/reveal";
 import Skeleton from "@cire/ui/skeleton";
 import { For, Show } from "solid-js";
 
@@ -75,7 +76,7 @@ function PlaceLink(props: { to: InAppLink; word: string; event: string }) {
     <a
       href={props.to.href}
       aria-label={`${props.word} for ${props.event}`}
-      class={buttonClass({ variant: "link" })}
+      class={`${buttonClass({ variant: "link" })} min-h-6`}
       onClick={(e) => followInApp(props.to)(e)}
     >
       {props.word}
@@ -214,11 +215,11 @@ export default function EventCard(props: {
           </Show>
         </div>
       </div>
-      <Show when={!props.pick.pane() && open()}>
+      <Reveal when={!props.pick.pane() && open()}>
         <div class="border-border/60 border-t p-5 max-[20rem]:p-4">
           <PickedHere pick={props.pick} />
         </div>
-      </Show>
+      </Reveal>
     </li>
   );
 }

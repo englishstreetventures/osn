@@ -8,10 +8,6 @@ vi.mock("@shared/rp-auth/solid", async () => {
   const { rpAuthSolidMock } = await import("../test-support/mocks");
   return rpAuthSolidMock();
 });
-vi.mock("../../src/lib/api", async () => {
-  const { organiserApiMock } = await import("../test-support/mocks");
-  return organiserApiMock();
-});
 
 import { ensureRsvpsLoaded, type RsvpEvent } from "../../src/lib/rsvps-store";
 import { setBrowserText } from "../test-support/browser-text";
@@ -165,6 +161,20 @@ describe("the page at every width", () => {
     }
   });
 
+  it("opens the form under its card at the field asked for, in view once it has grown", async () => {
+    await openEventsAt(server, 390, 700);
+    await userEvent.click(screen.getByRole("button", { name: "Add a photo for Farewell brunch" }));
+    const form = await eventForm();
+    await vi.waitFor(() => {
+      const input = within(form).getByLabelText("Event photo");
+      const foot = box(form.querySelector("[data-event-foot]")!);
+      expect(document.activeElement).toBe(input);
+      expect(box(input).bottom).toBeLessThanOrEqual(foot.top);
+      expect(box(input).top).toBeGreaterThanOrEqual(0);
+      expect(box(form.closest("[data-event]")!).height).toBeGreaterThan(box(form).height);
+    });
+  });
+
   it("puts the cards two across, in order, where there is room", async () => {
     await openEventsAt(server, 1800, 900);
     const [first, second, third] = ["Welcome dinner", "Haldi", "Baraat"].map((n) => box(cardOf(n)));
@@ -189,7 +199,7 @@ describe("the page at every width", () => {
         const grown = reach.position === "absolute" ? parseFloat(reach.height) || 0 : 0;
         return box(el).width < 24 || Math.max(box(el).height, grown) < 24;
       })
-      .map((el) => el.outerHTML.slice(0, 120));
+      .map((el) => el.getAttribute("aria-label") ?? el.textContent);
     expect(small).toEqual([]);
   });
 
@@ -289,7 +299,8 @@ describe("text the reader has enlarged", () => {
     const form = await eventForm();
     await settle();
     expect(spilling()).toEqual([]);
-    expect(form.scrollWidth).toBeLessThanOrEqual(form.clientWidth);
+    const fields = form.querySelector("[data-event-fields]")!;
+    expect(fields.scrollWidth).toBeLessThanOrEqual(fields.clientWidth);
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
   });
 });

@@ -9,10 +9,6 @@ vi.mock("@shared/rp-auth/solid", async () => {
   const { rpAuthSolidMock } = await import("../test-support/mocks");
   return rpAuthSolidMock();
 });
-vi.mock("../../src/lib/api", async () => {
-  const { organiserApiMock } = await import("../test-support/mocks");
-  return organiserApiMock();
-});
 
 import GuestsEditor from "../../src/components/GuestsEditor";
 import { CEREMONY, json } from "../test-support/event-server";
@@ -48,6 +44,7 @@ describe("a toast over an editor's save bar", () => {
       ));
       const [add] = await screen.findAllByRole("button", { name: "Add household" });
       await userEvent.click(add!);
+      await userEvent.fill(await screen.findByPlaceholderText("Household name"), "Okafor");
       const save = await screen.findByRole("button", { name: "Save changes" });
       toast.success("Copied");
       await screen.findByText("Copied");

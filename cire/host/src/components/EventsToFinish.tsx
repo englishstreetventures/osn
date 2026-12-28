@@ -93,7 +93,7 @@ export default function EventsToFinish(props: {
           </For>
         </ul>
         <Show when={held() > 0}>
-          <Button variant="link" type="button" class="self-start" onClick={showAll}>
+          <Button variant="link" type="button" class="min-h-6 self-start" onClick={showAll}>
             Show {held()} more
           </Button>
         </Show>

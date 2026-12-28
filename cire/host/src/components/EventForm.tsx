@@ -91,6 +91,7 @@ function TextField(props: {
               size="form"
               class="w-full"
               dir={props.url ? "ltr" : "auto"}
+              autocomplete="off"
               {...control}
               type={props.url ? "url" : undefined}
               value={props.value ?? ""}
@@ -367,7 +368,13 @@ export default function EventForm(props: {
             )}
           </Show>
           <Show when={dated() !== null && !picksEndDay()}>
-            <Button variant="link" size="sm" type="button" class="self-start" onClick={openEndDay}>
+            <Button
+              variant="link"
+              size="sm"
+              type="button"
+              class="min-h-6 self-start"
+              onClick={openEndDay}
+            >
               Ends on another day
             </Button>
           </Show>

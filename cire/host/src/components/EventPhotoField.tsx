@@ -72,12 +72,12 @@ export default function EventPhotoField(props: {
           }}
         />
         <Show when={props.photo?.stored}>
-          <Button variant="link" type="button" onClick={() => setCropping(true)}>
+          <Button variant="link" type="button" class="min-h-6" onClick={() => setCropping(true)}>
             Crop photo
           </Button>
         </Show>
         <Show when={props.photo}>
-          <Button variant="subtle" type="button" onClick={() => props.onRemove()}>
+          <Button variant="subtle" type="button" class="min-h-6" onClick={() => props.onRemove()}>
             Remove photo
           </Button>
         </Show>
