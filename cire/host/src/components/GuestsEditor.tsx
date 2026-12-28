@@ -54,6 +54,7 @@ import {
   EMAIL_ERROR,
 } from "../lib/guest-event-draft";
 import { guestListChanged } from "../lib/guest-list-changed";
+import { normaliseName } from "../lib/guest-validation";
 import {
   ensureGuestsLoaded,
   guestsAccessor,
@@ -505,6 +506,15 @@ export default function GuestsEditor(props: {
 
   const eventKeys = createMemo(() => new Set(store.draft.events.map((e) => e.key)));
   const errorsOnCards = () => store.errors().some((e) => !eventKeys().has(e.key));
+  const sharedEventName = () => {
+    const seen = new Set<string>();
+    for (const { name } of store.draft.events) {
+      const plain = normaliseName(name);
+      if (plain !== "" && seen.has(plain)) return name.trim();
+      seen.add(plain);
+    }
+    return null;
+  };
 
   function fixFirstError() {
     const errors = errorsByKey();
@@ -963,10 +973,9 @@ export default function GuestsEditor(props: {
                         <Show
                           when={errorsOnCards()}
                           fallback={
-                            <>
-                              Fix {store.errors().length}{" "}
-                              {store.errors().length === 1 ? "error" : "errors"} before saving.
-                            </>
+                            sharedEventName() === null
+                              ? "An event has details to fix first. Open it on the Events page."
+                              : `Two events are called ${sharedEventName()}. Rename one on the Events page.`
                           }
                         >
                           <button
