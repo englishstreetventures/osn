@@ -213,6 +213,9 @@ describe("an event's place in an uploaded sheet", () => {
       'Event "Kitchen Tea" would lose its city.',
     ]);
     expect(place()).toEqual(NO_PLACE);
+    await upload(`${PLACE_HEADER}\n${TEA},Jaipur,IN`);
+    await upload(`${PLACE_HEADER}\n${TEA}`);
+    expect(place()).toEqual(NO_PLACE);
   });
 
   it("stores nothing from a Country column of the host's own notes", async () => {
@@ -254,6 +257,9 @@ describe("an event's place in an uploaded sheet", () => {
 
     const report = await (await get(`${WEDDING}/events.csv`)).text();
     expect(report).toContain(",'s-Hertogenbosch,Netherlands,");
+    const cells = report.split("\r\n").map((line) => line.split(",").slice(0, 9));
+    expect(cells[0]!.slice(7)).toEqual(["City", "Country"]);
+    expect(cells.find(([name]) => name === "Brunch")!.slice(7)).toEqual(["", ""]);
   });
 });
 
