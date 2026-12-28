@@ -91,6 +91,19 @@ describe("a combobox that takes only what is chosen", () => {
     expect(unmatched).toHaveBeenLastCalledWith(null);
   });
 
+  it("takes no whole name while the list is open, only once the field is left", async () => {
+    const [rows, setRows] = createSignal<readonly ComboboxOption[]>([]);
+    render(() => <Form rows={rows()} />);
+    await userEvent.type(input(), "cherry");
+    setRows(FRUIT);
+    expect(await screen.findAllByRole("option")).toHaveLength(1);
+    expect(picked).not.toHaveBeenCalled();
+    expect(unmatched).toHaveBeenLastCalledWith("cherry");
+    await leave();
+    expect(picked.mock.calls).toEqual([["cherry"]]);
+    expect(unmatched).toHaveBeenLastCalledWith(null);
+  });
+
   it("leaves text that means none of the rows that arrive", async () => {
     const [rows, setRows] = createSignal<readonly ComboboxOption[]>([]);
     render(() => <Form rows={rows()} />);

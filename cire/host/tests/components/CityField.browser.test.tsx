@@ -231,6 +231,28 @@ describe("the city of an event", () => {
     expect(input().value).toBe("Jaipur, India");
   });
 
+  it("keeps Try again in view and says once that the list did not load, each time", async () => {
+    answer.mockImplementation(() => new Response("Busy", { status: 503 }));
+    render(() => <Form />);
+    await userEvent.fill(input(), "ja");
+    const asksAgain = async () => {
+      await alertWith(FAILED);
+      expect(document.activeElement).toBe(input());
+      expect(screen.getAllByText(FAILED)).toHaveLength(1);
+      const button = screen.getByRole("button", { name: "Try again" });
+      const { left, top, width, height } = button.getBoundingClientRect();
+      expect(document.elementFromPoint(left + width / 2, top + height / 2)).toBe(button);
+      return button;
+    };
+    await userEvent.click(await asksAgain());
+    await waitFor(() => expect(asked()).toEqual(["ja", "ja"]));
+    const again = await asksAgain();
+    answer.mockImplementation(fileOf);
+    await userEvent.click(again);
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("asks for no file for letters no town starts with", async () => {
     render(() => <Form />);
     await userEvent.fill(input(), "zx");

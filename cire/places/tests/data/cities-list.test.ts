@@ -96,6 +96,8 @@ describe("the list of towns", () => {
     ["goa", "IN"],
     ["bombay", "IN"],
     ["santorini", "GR"],
+    ["san sebastian", "ES"],
+    ["vitoria", "ES"],
   ])("gives our own row first for %s", (typed, country) => {
     expect(find(typed)[0]?.country).toBe(country);
     expect(OWN_ROWS).toContainEqual(find(typed)[0]!);

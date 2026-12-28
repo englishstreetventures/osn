@@ -72,4 +72,13 @@ describe("picking a city for an event", () => {
     const patch = placePatch(NEW, { ...JAIPUR, zone: "Asia/Nowhere" });
     expect(patch).toEqual({ place: { city: "Jaipur", country: "IN" } });
   });
+
+  it("gives up the first town's zone for a second one the browser does not know", () => {
+    const LVIV: PickedCity = { city: "Lviv", country: "UA", zone: "Asia/Nowhere" };
+    const place = { city: "Lviv", country: "UA" };
+    const inJaipur = after(NEW, JAIPUR);
+    expect(after(inJaipur, LVIV)).toEqual({ ...NEW, place });
+    const byHand = { ...inJaipur, timezone: "Asia/Dubai" };
+    expect(placePatch(byHand, LVIV)).toEqual({ place });
+  });
 });
