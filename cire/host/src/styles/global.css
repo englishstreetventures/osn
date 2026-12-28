@@ -564,6 +564,15 @@
   }
 }
 
+/* `shallow` is a window as low as `short`'s at any width and any way up: a
+ * desktop window pulled down, or a page zoomed to 400%. A bar stuck to the foot
+ * of a form goes back into the page's flow there. */
+@custom-variant shallow {
+  @media (height < 448px) {
+    @slot;
+  }
+}
+
 @media (orientation: landscape) and (height < 448px) {
   @container frame (30rem <= width < 64rem) {
     .chrome-scope {
@@ -827,6 +836,9 @@
    * 28px. The guest site and the marketing site set neither, so their pills
    * stay clear and their small buttons keep their padding's height. */
   --pill-ground: color-mix(in oklab, var(--surface) 30%, transparent);
+  /* A card's wash with the page under it, opaque: for a bar stuck to a card's
+   * foot, which the card's own rows pass behind (DESIGN.md §The Events page). */
+  --card-ground: color-mix(in oklab, var(--surface) 30%, var(--bg));
   --pill-sm-height: 1.75rem;
 
   /* The corner each role paints, the same in every cire app: buttons are
@@ -1237,6 +1249,20 @@
   display: grid;
   @container list (min-width: 32rem) {
     grid-template-columns: 10rem minmax(0, 1fr);
+  }
+}
+
+/* ── What is open in a list: open-mark ──────────────────────────────────────
+ * An open row or card is marked by its tint alone (the owner's choice), and a
+ * contrast theme paints every ground its own. There, and there alone, it takes
+ * an edge in the theme's highlight. The edge stands inside the row, clear of
+ * the focus ring at the row's own edge; `--open-mark-offset` moves it for a
+ * part whose inside a picture covers.
+ */
+@utility open-mark {
+  @media (forced-colors: active) {
+    outline: 2px solid Highlight;
+    outline-offset: var(--open-mark-offset, -5px);
   }
 }
 
@@ -2107,7 +2133,7 @@
 }
 
 /* ── The unsaved-changes bar rising: bar-rise ───────────────────────────────
- * The events and guests editors' bar, fixed to the window's foot, rises from
+ * The guests editor's bar, fixed to the window's foot, rises from
  * that edge by its own height when the first edit of a run mounts it, on
  * `--dur-slow` (the owner's rung, DESIGN.md §4). `@starting-style` gives the
  * arrival its from-state; an engine older than Chrome 117, Safari 17.5 or

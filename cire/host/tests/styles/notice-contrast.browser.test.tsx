@@ -25,6 +25,7 @@ const GROUNDS = {
   "card well": (n: JSX.Element) => <div class={cardClass({ fill: "well" })}>{n}</div>,
   "raised surface": (n: JSX.Element) => <div class="bg-surface-raised">{n}</div>,
   "coming-up row": (n: JSX.Element) => <div class="bg-gold/8">{n}</div>,
+  "open card": (n: JSX.Element) => <div class="bg-brand-wash">{n}</div>,
 } as const satisfies Record<string, (n: JSX.Element) => JSX.Element>;
 
 afterEach(() => {

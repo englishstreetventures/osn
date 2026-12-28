@@ -357,7 +357,7 @@ export function PickRow(props: {
       <div
         class={[
           "transition-ui-colors relative flex min-h-13 items-center gap-3 px-4 py-2.5 duration-(--dur-fast) max-[20rem]:flex-wrap max-[20rem]:[&>:last-child]:ml-auto",
-          open() ? "bg-brand-wash" : "hover:bg-surface/60",
+          open() ? "bg-brand-wash open-mark" : "hover:bg-surface/60",
         ]}
       >
         <Show when={lead()}>
