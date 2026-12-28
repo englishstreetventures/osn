@@ -495,16 +495,15 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
   );
 
   const listsBeforeKeep = flow.count("GET osn-api /profiles/list");
-  await flow.step("keep the account on /authorize, then allow cire", async () => {
+  await flow.step("keep the account on /authorize, and land in cire", async () => {
     await page.getByRole("button", { name: "Keep my account" }).click();
-    await page.getByRole("button", { name: "Use passkey" }).click();
     const listRead = page.waitForResponse(
       (r) =>
         r.request().method() === "GET" &&
         r.url().startsWith(ORIGINS.cireApi) &&
         new URL(r.url()).pathname === "/api/organiser/weddings",
     );
-    await page.getByRole("button", { name: "Allow" }).click();
+    await page.getByRole("button", { name: "Use passkey" }).click();
     await expect(page).toHaveURL(`${ORIGINS.cireHost}/#/weddings`);
     await listRead;
   });

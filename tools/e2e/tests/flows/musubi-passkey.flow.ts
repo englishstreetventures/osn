@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { devices, type Locator, type Request, type Response, type Route } from "@playwright/test";
 
 import {
+  CIRE_OIDC,
   DB_FILES,
   MUSUBI_SECOND_PROFILE,
   ORIGINS,
@@ -2081,6 +2082,68 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     turnstileAfter.script > turnstileBefore.script && turnstileAfter.frame > turnstileBefore.frame,
   );
 
+  const ownApp = async (client: typeof PULSE_OIDC | typeof CIRE_OIDC, prompt?: string) => {
+    const landing = `${client.redirectUri}?*`;
+    await page.route(landing, (route) => route.fulfill({ contentType: "text/html", body: "" }));
+    const request = new URLSearchParams({
+      client_id: client.clientId,
+      redirect_uri: client.redirectUri,
+      response_type: "code",
+      scope: "openid profile",
+      state: "e2e-own-app",
+      code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+      code_challenge_method: "S256",
+    });
+    if (prompt) request.set("prompt", prompt);
+    await page.goto(`${ORIGINS.osnApi}/authorize?${request}`);
+    return async () => {
+      const decision = nextDecision();
+      await page.getByLabel("Email or @handle").fill(`@${ada.handle}`);
+      await page.getByRole("button", { name: "Continue", exact: true }).click();
+      await page.waitForURL(landing);
+      await page.unroute(landing);
+      return {
+        coded: new URL(page.url()).searchParams.has("code"),
+        answer: answerOf(await decision),
+      };
+    };
+  };
+  const intoPulse = await flow.step(
+    "signed out, an app of ours sends the person over",
+    async () => {
+      await context.clearCookies();
+      const withPasskey = await ownApp(PULSE_OIDC);
+      await expect(page.getByLabel("Email or @handle")).toBeVisible();
+      return withPasskey;
+    },
+  );
+  const pulseLanding = await flow.step(
+    "the passkey alone signs in to Pulse, on for one of two profiles",
+    intoPulse,
+  );
+  flow.check("Pulse is sent a code with nothing more pressed", true, pulseLanding.coded);
+  flow.check(
+    "Pulse: the decision names the profile it is on for",
+    `${second.handle}, consent shown: false`,
+    pulseLanding.answer,
+  );
+  flow.check("Pulse is still on for that profile alone", second.handle, onFor("pulse"));
+  const intoCire = await flow.step("cire asks which account, and another is wanted", async () => {
+    const withPasskey = await ownApp(CIRE_OIDC, "select_account");
+    await expect(page.getByRole("heading", { name: "Signed in as", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Use another account", exact: true }).click();
+    await expect(page.getByLabel("Email or @handle")).toBeVisible();
+    return withPasskey;
+  });
+  const cireLanding = await flow.step("the passkey alone signs in to cire", intoCire);
+  flow.check("cire is sent a code with nothing more pressed", true, cireLanding.coded);
+  flow.check(
+    "cire: the decision names the main profile",
+    `${ada.handle}, consent shown: false`,
+    cireLanding.answer,
+  );
+  flow.check("cire is on for the main profile alone", ada.handle, onFor("cire"));
+
   const elsewhere = `${THIRD_PARTY_OIDC.redirectUri}?*`;
   await page.route(elsewhere, (route) => route.fulfill({ contentType: "text/html", body: "" }));
   await flow.step("open a third-party client's chooser", async () => {
@@ -2194,8 +2257,8 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     flow.cspMessages(ORIGINS.musubi).join("\n"),
   );
   flow.check(
-    "the flow lists profiles no more than eight times",
+    "the flow lists profiles no more than seven times",
     true,
-    flow.count("GET osn-api /profiles/list 200") <= 8,
+    flow.count("GET osn-api /profiles/list 200") <= 7,
   );
 });
