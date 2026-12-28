@@ -201,11 +201,11 @@ export default function EventTable(props: EventTableProps) {
                     <Show when={event.venueName}>
                       {(venue) => <Detail label="Venue" value={venue()} />}
                     </Show>
-                    <Show when={event.place}>
-                      {(place) => <Detail label="City" value={cityWords(place())} />}
-                    </Show>
                     <Show when={event.address}>
                       <Detail label="Address" value={event.address!} />
+                    </Show>
+                    <Show when={event.place}>
+                      {(place) => <Detail label="City" value={cityWords(place())} />}
                     </Show>
                     <Show when={event.description}>
                       <Detail label="Description" value={event.description} span multiline />

@@ -627,7 +627,7 @@ function EventsGuidance() {
             </dd>
           </div>
           <div class="flex flex-col gap-0.5">
-            <dt class="text-text">City</dt>
+            <dt class="text-text">City and country</dt>
             <dd class="text-text-muted">
               <Col>City</Col> is the nearest town and <Col>Country</Col> its country, by name or
               two-letter code: <span class="text-text">India</span> or{" "}

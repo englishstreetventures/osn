@@ -305,7 +305,8 @@ function trimmedOrNull(value: string | null): string | null {
  * `eventDetails` says whether the API reads an event's run of show, notes and
  * guest policy ({@link readsEventDetails}). When it does not, they are left out
  * too, so nothing is sent that would be dropped unstored. `eventPlaces` says
- * the same of an event's city ({@link readsEventPlaces}).
+ * the same of an event's city ({@link readsEventPlaces}). A wedding with no
+ * events yet has nothing to tell by, and sends them all.
  */
 export function toDesiredState(
   draft: DraftState,
