@@ -8,6 +8,7 @@ import {
   guests,
   imports,
   rsvps,
+  weddingHosts,
 } from "@cire/db";
 import { GUEST_RSVP_CONSENT } from "@cire/dietary";
 import { ORGANISER_EMAIL_ATTESTATION } from "@cire/guest-email";
@@ -244,4 +245,36 @@ describe("a revert of an events save that deleted an event", () => {
       );
     },
   );
+});
+
+describe("who may revert", () => {
+  it.each([
+    ["a viewer", "usr_revert_viewer", "read_only_role"],
+    ["a stranger", "usr_revert_stranger", "forbidden"],
+  ])("refuses %s, and writes nothing", async (_who, profile, error) => {
+    const { db, send, head, first } = await uploadedThenEdited();
+    db.insert(weddingHosts)
+      .values({
+        id: "whost_revert_viewer",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        osnProfileId: "usr_revert_viewer",
+        addedByOsnProfileId: "usr_dev_bootstrap_owner",
+        role: "viewer",
+        createdAt: Temporal.Now.instant(),
+      })
+      .run();
+    const rowsNow = () => ({
+      events: db.select().from(events).all(),
+      guests: db.select().from(guests).all(),
+      invited: db.select().from(guestEvents).all(),
+      changes: db.select().from(imports).all(),
+    });
+    const before = { rows: rowsNow(), head: await head() };
+    const revert = { method: "POST", body: JSON.stringify({ changeId: first }) };
+    const res = await send("/changes/revert", revert, profile);
+    expect(res.status).toBe(403);
+    expect(await jsonBody(res)).toEqual({ error });
+    expect({ rows: rowsNow(), head: await head() }).toEqual(before);
+    expect((await send("/changes/revert", revert)).status).toBe(200);
+  });
 });

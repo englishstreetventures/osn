@@ -11,13 +11,14 @@ function ask(
   preview: Partial<ScheduleQuestion["preview"]>,
   name = "Ceremony",
   kind: ScheduleQuestion["kind"] = "save",
+  photo = false,
 ) {
   const question = {
     kind,
     name,
     preview: { changeId: "chg", plan: EMPTY_PLAN, warnings: [], clears: null, ...preview },
   } as ScheduleQuestion;
-  render(() => <EventLoss question={question} photo={false} only={false} onAnswer={() => {}} />);
+  render(() => <EventLoss question={question} photo={photo} only={false} onAnswer={() => {}} />);
   return screen.getByRole("dialog");
 }
 
@@ -53,6 +54,14 @@ describe("the question before a delete", () => {
     expect([...document.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
       "Its guest count on 1 budget item priced per guest, which does not come back",
     ]);
+  });
+
+  it.each([
+    [true, ["Its photo"]],
+    [false, []],
+  ])("lists the photo only where there is one: %s", (photo, lines) => {
+    ask({}, "Ceremony", "delete", photo);
+    expect([...document.querySelectorAll("li")].map((li) => li.textContent)).toEqual(lines);
   });
 
   it("says nothing of it before a save", () => {

@@ -219,6 +219,8 @@ describe("Cancel after someone else's change was refused over", () => {
     await waitFor(() => expect(server.sentTo("/events")).toHaveLength(1));
     release();
     await said("Someone else deleted Reception. Your changes to it were not kept.");
+    await openForm("Ceremony");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
     expect(server.previews()).toEqual([]);
     expect(screen.queryByText("Reception saved")).toBeNull();
   });
