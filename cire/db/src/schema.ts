@@ -347,11 +347,15 @@ export const events = sqliteTable(
     eventImageCrop: text("event_image_crop"),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
+    city: text("city"),
+    country: text("country"),
   },
   (t) => [
     index("events_wedding_id_sort_idx").on(t.weddingId, t.sortOrder),
     uniqueIndex("events_wedding_slug_unique").on(t.weddingId, t.slug),
     uniqueIndex("events_id_wedding_uniq").on(t.id, t.weddingId),
+    check("events_country_ck", sql`country IS NULL OR country GLOB '[A-Z][A-Z]'`),
+    check("events_city_country_ck", sql`(city IS NULL) = (country IS NULL)`),
   ],
 );
 

@@ -1,4 +1,5 @@
 import { families, guests, events, guestEvents } from "@cire/db";
+import { countryName } from "@cire/places";
 import type { Temporal } from "@shared/temporal";
 import { and, asc, count, eq, ne } from "drizzle-orm";
 import { Effect } from "effect";
@@ -204,6 +205,8 @@ export const tableExportService = {
               timezone: events.timezone,
               venueName: events.venueName,
               address: events.address,
+              city: events.city,
+              country: events.country,
               gettingThere: events.gettingThere,
               childrenPolicy: events.childrenPolicy,
               plusOnePolicy: events.plusOnePolicy,
@@ -234,6 +237,8 @@ export const tableExportService = {
         "Timezone",
         "Venue",
         "Address",
+        "City",
+        "Country",
         "Description",
         "Dress Code",
         "Dress Code Palette",
@@ -256,6 +261,8 @@ export const tableExportService = {
           e.timezone,
           e.venueName ?? "",
           e.address ?? "",
+          e.city ?? "",
+          e.country === null ? "" : countryName(e.country),
           e.description,
           e.dressCodeDescription ?? "",
           (palette ?? []).map((s) => `${s.name} (${s.color})`).join("; "),

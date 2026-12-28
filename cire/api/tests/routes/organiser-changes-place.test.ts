@@ -4,6 +4,8 @@ import { BOOTSTRAP_WEDDING_ID, events, families, imports } from "@cire/db";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
+import { effectDbFor } from "../../src/db/effect-handle";
+import { localD1Binding } from "../../src/db/local-d1";
 import { createDb, seedBootstrapWedding } from "../../src/db/setup";
 import { createR2Stub } from "../../src/services/r2-imports";
 import { appRequest } from "../test-helpers";
@@ -46,7 +48,11 @@ function build() {
   const db = createDb(":memory:");
   seedBootstrapWedding(db);
   const r2 = createR2Stub();
-  const app = createApp(db, { r2, osnTestKey: auth.key });
+  const app = createApp(db, {
+    r2,
+    osnTestKey: auth.key,
+    effectDb: effectDbFor(localD1Binding(db.$client), "fetch"),
+  });
   const get = (path: string) =>
     appRequest(app, path, { method: "GET", headers: { Authorization: `Bearer ${bearer}` } });
   const post = (op: string, body: object) =>
@@ -233,7 +239,7 @@ describe("an event's place in an uploaded sheet", () => {
         .from(events)
         .orderBy(events.sortOrder)
         .all()
-        .map((row) => ({ ...row, updatedAt: null }));
+        .map((row) => Object.assign(row, { updatedAt: null }));
     const before = rows();
     expect(before.map((row) => row.country)).toEqual(["TR", "CI", "NL", null]);
 
