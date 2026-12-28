@@ -99,6 +99,7 @@ import { type AssetsBucket, assetReconcileService } from "../../src/services/ass
 import { createBillingClient, createPurchaseClient } from "../../src/services/billing";
 import { bookingService } from "../../src/services/booking";
 import { budgetService } from "../../src/services/budget";
+import { cateringExportService } from "../../src/services/catering-export";
 import {
   ChangeConflict,
   claimChanges,
@@ -770,6 +771,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       const before = Temporal.Now.instant().epochMilliseconds - 1000;
       expect(await run(rsvpService.recordReply(reply))).toEqual({
         consentSource: "organiser_attested",
+        toldToCaterer: true,
       });
       let rows = await stored();
       expect(rows).toHaveLength(1);
@@ -8774,6 +8776,71 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
     },
     MF_TIMEOUT_MS,
   );
+  it("buildView marks the replies the caterer may be told of, and catering.csv prints those needs alone", async () => {
+    const now = Temporal.Now.instant();
+    const reply = {
+      eventId: EVENT_B,
+      status: "attending",
+      dietaryPresets: "vegan",
+      createdAt: now,
+    } as const;
+    const consented = {
+      dietaryConsentAt: now,
+      dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+    };
+    await db.insert(families).values({
+      id: "fam_withdrawn",
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      publicId: "WITHDRAWN-FERN-AB3K9",
+      familyName: "Withdrawn",
+      deactivatedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const more = [
+      ["g_withdrawn", "fam_withdrawn", "Wes"],
+      ["g_silent", FAMILY_ID, "Sil"],
+      ["g_off", FAMILY_ID, "Off"],
+      ["g_maybe", FAMILY_ID, "May"],
+    ] as const;
+    for (const [id, familyId, firstName] of more) {
+      await db.insert(guests).values({
+        id,
+        familyId,
+        firstName,
+        lastName: "Test",
+        sortOrder: 9,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    await db
+      .insert(guestEvents)
+      .values(
+        ["g_withdrawn", "g_silent", "g_maybe"].map((guestId) => ({ guestId, eventId: EVENT_B })),
+      );
+    await db.insert(rsvps).values([
+      { ...reply, ...consented, id: "r_told", guestId: GUEST_1 },
+      { ...reply, ...consented, id: "r_withdrawn", guestId: "g_withdrawn" },
+      { ...reply, id: "r_silent", guestId: "g_silent" },
+      { ...reply, ...consented, id: "r_off", guestId: "g_off" },
+      { ...reply, ...consented, id: "r_maybe", guestId: "g_maybe", status: "maybe" },
+    ]);
+
+    const view = await runEffect(rsvpExportService.buildView(BOOTSTRAP_WEDDING_ID));
+    const told = Object.fromEntries(
+      view.events.find((e) => e.id === EVENT_B)!.guests.map((g) => [g.firstName, g.toldToCaterer]),
+    );
+    expect(told).toEqual({ Alice: true, Wes: false, Sil: false, Off: false, May: false });
+
+    const { csv } = await runEffect(cateringExportService.cateringCsv(BOOTSTRAP_WEDDING_ID));
+    const fed = csv
+      .split("\r\n")
+      .slice(1)
+      .filter((row) => row.includes("Vegan"));
+    expect(fed).toHaveLength(1);
+    expect(fed[0]).toContain("Alice Test");
+  });
   it(
     "erases a payout account's holder on D1: the seat delete's RETURNING reads the holder, the preview lists the wedding",
     async () => {

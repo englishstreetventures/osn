@@ -353,6 +353,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
       dietary: "No sesame",
       dietaryPresets: ["halal", "other"],
       consentSource: "inviter_attested",
+      toldToCaterer: false,
     });
 
     const famId = db
