@@ -2305,10 +2305,11 @@ Each choice, and what it was weighed against:
   expanding would push the held content under the frame's edge and then snap,
   which §1 forbids.
 
-  Over a 300-guest RSVP table, the slide each way takes 24–25 frames, the
-  longest 9.4–21.9ms and the median 8.3ms.
+  Over 300 guests on RSVPs, stacked beside the open rail and a table beside the
+  closed one, the slide takes 10–11 frames each way, the longest 20.0–22.5ms and
+  the median 16.5–17.9ms.
 
-  _Measured 2026-10-28 — `VITE_RAIL_SLIDE_BENCH=1 bunx --bun vitest run --project browser tests/components/ModuleSidebar.collapse.browser.test.tsx -t "frame by frame" --reporter=verbose` in `cire/host`, headless Chromium on a 120Hz Mac, two runs_
+  _Measured 2026-12-29 — `VITE_RAIL_SLIDE_BENCH=1 bunx --bun vitest run --project browser tests/components/ModuleSidebar.collapse.browser.test.tsx -t "frame by frame" --reporter=verbose` in `cire/host`, headless Chromium drawing 60 frames a second on a busy Mac (load 20–26), two runs_
 
 - **Remembered per browser.** `localStorage` key `cire.host.rail`, value
   `collapsed` or `expanded` (`src/lib/rail-preference.ts`). A press that gives
