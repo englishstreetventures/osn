@@ -255,10 +255,9 @@ const HOUSEHOLD_GUESS = {
   narrow: { fixed: 98, perPart: 120 },
 } as const;
 
-const HOUSEHOLD_EDGE = {
-  alone: "border-b last:border-b-0",
-  half: "min-w-0 not-first:border-l",
-} as const;
+const HALF_EDGE = "min-w-0 not-first:border-l print:not-first:border-t print:not-first:border-l-0";
+
+const HOUSEHOLD_EDGE = { alone: "border-b last:border-b-0", half: HALF_EDGE } as const;
 
 interface HouseholdRow {
   key: string;
@@ -343,7 +342,6 @@ const SAMPLE_HOUSEHOLDS: FamilyGroup[] = [
   ]),
 ];
 
-const TITLE = "Households, invites & RSVPs";
 const SAMPLE_COUNT = { guests: 120, households: 48 } as const;
 
 export default function GuestTable(props: GuestTableProps) {
@@ -1085,12 +1083,7 @@ export default function GuestTable(props: GuestTableProps) {
 
   const download = () => (
     <Show when={props.canManage && !error() && (loading() || hasGuests())}>
-      <CsvExportButton
-        weddingId={props.weddingId}
-        weddingSlug={props.weddingSlug}
-        kind="guests"
-        compact={compact()}
-      />
+      <CsvExportButton weddingId={props.weddingId} weddingSlug={props.weddingSlug} kind="guests" />
     </Show>
   );
 
@@ -1113,9 +1106,10 @@ export default function GuestTable(props: GuestTableProps) {
     >
       <div class="flex flex-col gap-3">
         <SectionIntro
-          title={TITLE}
+          title="Households, invites & RSVPs"
           hideTitle={compact()}
           description={countInIntro()}
+          actionsBeside={compact()}
           holdActions={loading()}
           actions={download()}
         />
@@ -1372,14 +1366,11 @@ export default function GuestTable(props: GuestTableProps) {
             aria-hidden="true"
             data-head-strip
             data-halves={halves() ? "" : undefined}
-            class={[
-              "border-border bg-bg sticky top-[calc(var(--chrome-h)+var(--bar-h,0px))] z-10 border-b",
-              { "bench-halves": halves() },
-            ]}
+            class="bench-halves border-border bg-bg sticky top-[calc(var(--chrome-h)+var(--bar-h,0px))] z-10 border-b"
           >
             <For each={halves() ? [0, 1] : [0]}>
               {() => (
-                <div class="border-border min-w-0 not-first:border-l">
+                <div class="border-border min-w-0 not-first:border-l print:not-first:hidden">
                   <table class="w-full table-fixed border-separate border-spacing-0 text-left">
                     {colgroup()}
                     <thead>
@@ -1414,7 +1405,14 @@ export default function GuestTable(props: GuestTableProps) {
   }
 
   function halvesOf(row: HouseholdRow) {
-    return <For each={row.families}>{(family) => householdRow(family, "half")}</For>;
+    return (
+      <>
+        <For each={row.families}>{(family) => householdRow(family, "half")}</For>
+        <Show when={row.families.length === 1}>
+          <div aria-hidden="true" class={`border-border print:hidden ${HALF_EDGE}`} />
+        </Show>
+      </>
+    );
   }
 
   function staticHouseholds(list: readonly FamilyGroup[]) {
@@ -1627,7 +1625,9 @@ export default function GuestTable(props: GuestTableProps) {
         data-index={at?.index()}
         class={[
           "border-border",
-          at ? [WINDOW_ROW, { "border-b": !at.last() }] : HOUSEHOLD_EDGE[place as "alone" | "half"],
+          typeof place === "string"
+            ? HOUSEHOLD_EDGE[place]
+            : [WINDOW_ROW, { "border-b": !place.last() }],
         ]}
         style={at ? { top: `${at.top()}px` } : undefined}
       >
@@ -1723,7 +1723,7 @@ export default function GuestTable(props: GuestTableProps) {
     );
   }
 
-  function hollowHouseholds(drawnAs: string) {
+  function hollowHouseholds(drawnAs: ReturnType<typeof listLayout>) {
     return (
       <div class="flex flex-col gap-8">
         <Show when={drawnAs === "counted"}>

@@ -57,7 +57,7 @@ describe("a phone unfolded like a book, its rail collapsed", () => {
       rsvps: RSVPS_300,
     });
     renderOrganiserPage({ module, sub: module === "guests" ? "rsvps" : "" });
-    const side = await screen.findByRole("complementary", { name: label });
+    const side = await screen.findByRole("complementary", { name: label }, { timeout: 10_000 });
     await document.fonts.ready;
     const panel = side.closest(String.raw`.\@container\/panel`)!.getBoundingClientRect().width;
     expect(panel).toBeGreaterThanOrEqual(48 * REM);

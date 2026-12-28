@@ -3,8 +3,8 @@ import { resolve } from "node:path";
 
 import type { JSHandle, Page } from "@playwright/test";
 
-import { CIRE_WINDOW_SIZES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
-import { expect, type Flow } from "./fixtures";
+import { CIRE_WINDOW_SIZES, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { expect, type Flow, queryOne } from "./fixtures";
 
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-window-sizes");
 const PORTAL = `${ORIGINS.cireHost}/#`;
@@ -277,11 +277,12 @@ const COLUMN = "Reply counts and details";
 
 const glance = (page: Page): Promise<string> =>
   page.getByRole("complementary", { name: COLUMN }).evaluate((column) => {
-    const words = (el: Element) => el.textContent!.replaceAll(/\s+/g, " ").trim();
+    const words = (el: Element) => (el as HTMLElement).innerText.replaceAll(/\s+/g, " ").trim();
     const figures = [...column.querySelectorAll("dl > div")].map(
       (row) => `${words(row.querySelector("dt")!)} ${words(row.querySelector("dd")!)}`,
     );
-    return [...figures, ...[...column.querySelectorAll("li")].map(words)].join("; ");
+    const leftOut = /\S+ guests?'s? needs are not listed/.exec(words(column));
+    return [...figures, ...[...column.querySelectorAll("li")].map(words), leftOut?.[0]].join("; ");
   });
 
 const replyField = (page: Page): Promise<string> =>
@@ -555,20 +556,26 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
     await save.click();
     await expect(save).toBeHidden();
     const after = await glance(page);
-    return { tables, before, after };
+    const row = queryOne<{ status: string }>(
+      DB_FILES.cire,
+      "SELECT status FROM rsvps WHERE guest_id = 'gst_e2e_sizes_cy' AND event_id = 'evt_e2e_sizes_ceremony'",
+    );
+    return { tables, before, after, onFile: row?.status ?? "none" };
   });
   const DOT = `Dot Casement ${CIRE_WINDOW_SIZES.note}`;
+  const LEFT_OUT = "One guest's needs are not listed";
   flow.check("1440x900: the guests stand in a table", 1, counted.tables);
   flow.check(
-    "1440x900: the counts, what the caterer needs and the note",
-    `Attending 3; Maybe 0; Declined 1; No reply 2; Vegetarian 2; No alcohol 1; Nuts 1; ${DOT}`,
+    "1440x900: the counts, what the caterer needs, the note, and the need no consent covers",
+    `Attending 3; Declined 1; Maybe 0; No reply 2; Vegetarian 1; No alcohol 1; Nuts 1; ${DOT}; ${LEFT_OUT}`,
     counted.before,
   );
   flow.check(
     "1440x900: they count a reply as it is saved",
-    `Attending 2; Maybe 1; Declined 1; No reply 2; Vegetarian 1; Nuts 1; ${DOT}`,
+    `Attending 2; Declined 1; Maybe 1; No reply 2; Nuts 1; ${DOT}; ${LEFT_OUT}`,
     counted.after,
   );
+  flow.check("1440x900: the reply on file once it is saved", "maybe", counted.onFile);
 
   const households = await flow.step("window sizes: Households two across", async () => {
     await resize(page, { width: 1920, height: 1080 });

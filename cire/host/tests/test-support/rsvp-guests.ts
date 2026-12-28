@@ -144,6 +144,7 @@ export function eventPayload(
       status: STATUSES[k % STATUSES.length]!,
       dietary: presets.includes("other") || k % 5 === 0 ? NOTES[k % NOTES.length]! : "",
       dietaryPresets: presets,
+      toldToCaterer: STATUSES[k % STATUSES.length] === "attending",
       consentSource:
         k % 10 === 0 ? "organiser_attested" : guest.plusOneOf ? "inviter_attested" : "guest",
     });

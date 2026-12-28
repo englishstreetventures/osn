@@ -371,7 +371,7 @@ export default function RecordReplyForm(props: RecordReplyFormProps) {
       <Show when={rows().length > 0}>
         <div class="flex flex-col gap-5 pt-2 max-md:gap-8 max-md:pb-3">
           <Show when={scope === "household"}>
-            <Eyebrow as="h3" tone="muted">
+            <Eyebrow as={props.framed === false ? "h4" : "h3"} tone="muted">
               For the household
             </Eyebrow>
           </Show>

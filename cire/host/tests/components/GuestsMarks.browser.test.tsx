@@ -55,8 +55,7 @@ const ROUTES = {
   events: EVENTS_300,
   households: HOUSEHOLDS_300,
 };
-const ROWS =
-  'tbody > tr[data-row-key]:not([data-row-key$="/editor"]), ul[aria-label^="Replies"] > li[data-row-key]';
+const ROWS = 'tbody > tr[data-row-key], ul[aria-label^="Replies"] > li[data-row-key]';
 const FIRST_EVENT = RSVPS_300.events[0]!.guests.length + RSVPS_300.events[0]!.unresponded.length;
 const THEMES = ["light", "dark"] as const;
 
@@ -440,8 +439,8 @@ describe("the RSVP page's bar", () => {
     });
   }
 
-  it("shows every reply's word beside its mark at 1400", async () => {
-    await page.viewport(1400, 800);
+  it.each([1280, 1400])("shows every reply's word beside its mark at %i", async (width) => {
+    await page.viewport(width, 800);
     routeFetch(authFetch, ROUTES);
     renderOrganiserPage({ module: "guests", sub: "rsvps" });
     await repliesIn();

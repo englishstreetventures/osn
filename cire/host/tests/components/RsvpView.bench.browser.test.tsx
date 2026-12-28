@@ -57,6 +57,7 @@ interface Guest {
 const person = (g: Guest) => ({
   dietary: "",
   dietaryPresets: [],
+  toldToCaterer: g.status === "attending",
   consentSource: "guest",
   familyName: g.lastName,
   familyCode: `${g.lastName.toUpperCase()}-KITE-AB3K9`,
@@ -499,6 +500,117 @@ describe("a no that takes away what the guest gave", () => {
   });
 });
 
+describe("a fold the host does not wait for", () => {
+  it("leaves the page where a wheel took it", async () => {
+    await open(1280, 700, { rsvps: RSVPS_300 });
+    await userEvent.click(document.querySelector<HTMLElement>("[data-reply]")!);
+    window.scrollTo(0, 5000);
+    await settle();
+    words().focus({ preventScroll: true });
+    await page.viewport(700, 700);
+    await waitFor(() => expect(list().contains(words())).toBe(true));
+    window.dispatchEvent(new WheelEvent("wheel", { deltaY: 2000, bubbles: true }));
+    window.scrollBy(0, 2000);
+    const took = scrollY;
+    const seen = everyFrame(() => scrollY - took);
+    await settle();
+    expect(Math.min(...seen())).toBeGreaterThanOrEqual(-1);
+    expect(inView(words())).toBe(false);
+  });
+
+  it("leaves focus, and the page, where the host took them", async () => {
+    await open(1400, 700, { rsvps: RSVPS_300 });
+    await userEvent.click(document.querySelector<HTMLElement>("[data-reply]")!);
+    window.scrollTo(0, 5000);
+    await settle();
+    words().focus({ preventScroll: true });
+    await page.viewport(700, 700);
+    await waitFor(() => expect(list().contains(words())).toBe(true));
+    const search = within(viewBar()).getByRole("searchbox");
+    search.focus({ preventScroll: true });
+    search.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+    const took = scrollY;
+    const seen = everyFrame(() => Math.abs(scrollY - took));
+    await settle();
+    expect(document.activeElement).toBe(search);
+    expect(Math.max(...seen())).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("the field in hand", () => {
+  it("stays on screen on every frame of a fold into its guest's row", async () => {
+    await open(700, 900, { rsvps: RSVPS_300 });
+    window.scrollTo(0, 4000);
+    await settle();
+    const row = [...document.querySelectorAll<HTMLElement>("[data-row-key]")].find(
+      (r) => rect(r).top > 350,
+    )!;
+    await userEvent.click(row.querySelector<HTMLElement>("[data-reply]")!);
+    words().focus({ preventScroll: true });
+    await settle();
+    await resize(1280, 900);
+    await settle();
+    const field = words();
+    const tops = everyFrame(() => rect(field).top);
+    await page.viewport(700, 900);
+    await waitFor(() => expect(list().contains(field)).toBe(true));
+    await settle();
+    const seen = tops();
+    expect(Math.min(...seen)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...seen)).toBeLessThanOrEqual(900);
+  });
+
+  it("is brought into a column too short for the form", async () => {
+    await open(700, 700);
+    await userEvent.click(editButton("Ada Rao"));
+    saveButton()!.focus();
+    await resize(1280, 420);
+    await settle();
+    expect(document.activeElement).toBe(saveButton());
+    const side = rect(column()!);
+    expect(side.height).toBeLessThan(column()!.scrollHeight);
+    expect(rect(saveButton()!).top).toBeGreaterThanOrEqual(side.top - 1);
+    expect(rect(saveButton()!).bottom).toBeLessThanOrEqual(side.bottom + 1);
+  });
+});
+
+describe("a window changing width behind the question before a deletion", () => {
+  it.each([
+    ["a row far up the page", 1280, 700, 700],
+    ["a column shorter than the form", 700, 1280, 420],
+  ])("shows Save again once it is kept, in %s", async (_, from, to, height) => {
+    await open(from, 700, {
+      rsvps: RSVPS_300,
+      reply: () => ({
+        name: "Ada Rao",
+        plusOne: false,
+        reply: person(PEOPLE[0]!),
+        canAsk: true,
+        questions: [],
+        answers: [],
+        hidden: [],
+        removedBy: { declined: ["dietary"], maybe: ["dietary"] },
+        basis: BASIS,
+      }),
+    });
+    await userEvent.click(document.querySelector<HTMLElement>("[data-reply]")!);
+    if (from === 1280) window.scrollTo(0, 5000);
+    await settle();
+    await userEvent.selectOptions(status(), "declined");
+    saveButton()!.focus({ preventScroll: true });
+    await userEvent.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog", { name: /^Record a no/ });
+    await resize(to, height);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(document.activeElement).toBe(saveButton()));
+    await settle();
+    const save = rect(saveButton()!);
+    const side = column() && rect(column()!);
+    const shown = side ? save.top >= side.top && save.bottom <= side.bottom : inView(saveButton()!);
+    expect(shown).toBe(true);
+  });
+});
+
 describe("the list drawn another way", () => {
   it("keeps its place when the sidebar is closed and opened at 1280", async () => {
     await open(1280, 800, { rsvps: RSVPS_300 });
@@ -591,6 +703,92 @@ describe("the caterer's list", () => {
     expect(getComputedStyle(side.parentElement!).gridTemplateColumns.split(" ")).toHaveLength(1);
     expect(side.scrollHeight).toBeLessThanOrEqual(side.clientHeight);
     expect(rect(side).bottom).toBeLessThanOrEqual(rect(list()).top);
+  });
+
+  it.each([
+    ["the column", 1280, 800],
+    ["the fold", 700, 800],
+  ])("is left off the paper by %s while the guests are filtered", async (_, width, height) => {
+    await open(width, height);
+    const heading = () => screen.getByText("For the caterer");
+    await commands.emulateMedia({ media: "print" });
+    await frames(3);
+    expect(heading()).toBeVisible();
+    await userEvent.fill(within(viewBar()).getByRole("searchbox"), "Shaw");
+    await waitFor(() => expect(heading()).not.toBeVisible());
+    expect(screen.getAllByText("Attending", { selector: "dt" })[0]).toBeVisible();
+    await commands.emulateMedia({ media: null });
+    await frames(3);
+    expect(heading()).toBeVisible();
+  });
+
+  it("gives its line of counts up on a phone held sideways, and keeps the fold", async () => {
+    await open(700, 390);
+    expect(screen.getByText("Attending", { selector: "dt" })).not.toBeVisible();
+    expect(screen.getByText("For the caterer")).toBeVisible();
+    await resize(700, 800);
+    expect(screen.getByText("Attending", { selector: "dt" })).toBeVisible();
+  });
+});
+
+describe("the bar of replies", () => {
+  const bar = () => document.querySelector<HTMLElement>("[data-reply-bar]")!;
+  const parts = () => [...bar().querySelectorAll<HTMLElement>("[data-part]")];
+  const counts = (over: object) => ({ events: [{ ...eventOf(PEOPLE), ...over }] });
+
+  it("runs from yes to no reply, each part at its share", async () => {
+    await open(1280, 800, {
+      rsvps: counts({ invited: 600, attending: 300, declined: 150, maybe: 60, noResponse: 90 }),
+    });
+    expect(parts().map((part) => part.dataset.part)).toEqual([
+      "attending",
+      "declined",
+      "maybe",
+      "noResponse",
+    ]);
+    const shares = parts().map((part) => rect(part).width / bar().clientWidth);
+    for (const [i, share] of [0.5, 0.25, 0.1, 0.15].entries()) {
+      expect(shares[i]).toBeCloseTo(share, 2);
+    }
+    expect(rect(parts()[0]!).height).toBeGreaterThanOrEqual(10);
+  });
+
+  it("still shows one guest among 600, and stands empty with nobody invited", async () => {
+    await open(1280, 800, {
+      rsvps: counts({ invited: 600, attending: 0, declined: 0, maybe: 1, noResponse: 599 }),
+    });
+    expect(rect(parts()[0]!).width).toBeGreaterThanOrEqual(6);
+    cleanup();
+    resetViewCaches();
+    await open(1280, 800, {
+      rsvps: counts({ invited: 0, attending: 0, declined: 0, maybe: 0, noResponse: 0 }),
+    });
+    expect(parts()).toEqual([]);
+    expect(rect(bar()).height).toBeGreaterThanOrEqual(10);
+    expect(getComputedStyle(bar()).borderTopWidth).toBe("1px");
+  });
+
+  it("tells its parts apart when the system picks the colours", async () => {
+    await commands.emulateMedia({ forcedColors: "active" });
+    await open(1280, 800, {
+      rsvps: counts({ invited: 600, attending: 300, declined: 150, maybe: 60, noResponse: 90 }),
+    });
+    const looks = parts().map((part) => {
+      const s = getComputedStyle(part);
+      return `${s.backgroundColor} ${s.backgroundImage}`;
+    });
+    expect(new Set(looks).size).toBe(4);
+  });
+});
+
+describe("an event with a long name and no space in it", () => {
+  it.each([48, 62])("leaves the column nothing to scroll sideways at %irem", async (rem) => {
+    const name = "Mehendi".repeat(9);
+    await open(1500, 800, { rsvps: { events: [eventOf(PEOPLE, "evt_1", name)] } });
+    await panelTo(rem * REM);
+    await userEvent.click(editButton("Ada Rao"));
+    expect(inColumn().getByText(name)).toBeVisible();
+    expect(column()!.scrollWidth).toBeLessThanOrEqual(column()!.clientWidth);
   });
 });
 

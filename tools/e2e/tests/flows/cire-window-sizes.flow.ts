@@ -87,19 +87,21 @@ function writeWedding() {
       );
     }
   }
-  for (const [first, status, presets, dietary] of [
-    ["ada", "attending", "vegetarian", ""],
-    ["cy", "attending", "vegetarian,no_alcohol", ""],
-    ["dot", "attending", "nuts", W.note],
-    ["flo", "declined", "", ""],
+  for (const [first, status, presets, dietary, consent] of [
+    ["ada", "attending", "vegetarian", "", ""],
+    ["cy", "attending", "vegetarian,no_alcohol", "", W.consent],
+    ["dot", "attending", "nuts", W.note, W.consent],
+    ["flo", "declined", "", "", ""],
   ] as const) {
     write(
-      "INSERT INTO rsvps (id, guest_id, event_id, status, dietary, dietary_presets, created_at) VALUES (?, ?, 'evt_e2e_sizes_ceremony', ?, ?, ?, ?)",
+      "INSERT INTO rsvps (id, guest_id, event_id, status, dietary, dietary_presets, dietary_consent_at, dietary_consent_version, created_at) VALUES (?, ?, 'evt_e2e_sizes_ceremony', ?, ?, ?, nullif(?, 0), nullif(?, ''), ?)",
       `rsvp_e2e_sizes_${first}`,
       `gst_e2e_sizes_${first}`,
       status,
       dietary,
       presets,
+      consent === "" ? 0 : now,
+      consent,
       now,
     );
   }

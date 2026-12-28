@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { ORGANISER_RSVP_ATTESTATION } from "@cire/dietary";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
-import { flush } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
@@ -664,6 +664,67 @@ describe("recording a reply with its answers", () => {
     save();
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0]?.body.answers).toEqual([{ questionId: MEAL.id, clear: true }]);
+  });
+});
+
+describe("a reply form whose ground has gone", () => {
+  beforeEach(() => {
+    restoreViewport = mockViewport(false);
+  });
+  afterEach(() => {
+    cleanup();
+    resetOrganiserMocks();
+    restoreViewport();
+    puts.length = 0;
+    lists = 0;
+  });
+
+  const twoEvents = () => {
+    const [reception] = view().events;
+    return { events: [reception!, { ...reception!, id: "evt_2", name: "Brunch" }] };
+  };
+
+  it("asks about a deletion only while its event is on screen", async () => {
+    const slow = deferred<Response>();
+    serve({ list: twoEvents, reads: [() => slow.promise] });
+    await open();
+    choose("declined");
+    save();
+    fireEvent.click(screen.getByRole("tab", { name: /^Brunch/ }));
+    slow.resolve(
+      json(read({ answers: [BEEF], removedBy: { declined: ["meal"], maybe: ["meal"] } })),
+    );
+    await new Promise((done) => setTimeout(done, 50));
+    flush();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: /^Reception/ }));
+    expect(await screen.findByRole("dialog", { name: "Record a no for Ada?" })).toBeVisible();
+    expect(puts).toEqual([]);
+  });
+
+  it.each([
+    ["in the column", false],
+    ["in the guest's row", true],
+  ])("closes for good, %s, once the host may no longer edit", async (_where, compact) => {
+    serve({});
+    const [canEdit, setCanEdit] = createSignal(true);
+    render(() => <RsvpView weddingId="wed_a" canEdit={canEdit()} compact={compact} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit reply for Ada Sharma" }));
+    await meal();
+    other().focus();
+    fireEvent.input(other(), { target: { value: "No nuts" } });
+    setCanEdit(false);
+    flush();
+    expect(toastError).toHaveBeenCalledWith(
+      "Ada Sharma's reply was not saved. You don't have permission to record RSVPs.",
+    );
+    expect(screen.queryByRole("button", { name: "Save reply" })).toBeNull();
+    expect(screen.queryByText("Dinner?")).toBeNull();
+    await waitFor(() => expect(screen.getByRole("searchbox")).toHaveFocus());
+    setCanEdit(true);
+    flush();
+    expect(screen.queryByRole("button", { name: "Save reply" })).toBeNull();
+    expect(puts).toEqual([]);
   });
 });
 

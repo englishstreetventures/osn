@@ -8,7 +8,7 @@ related:
   - "[[cire-plus-ones]]"
   - "[[component-library]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-28
+last-reviewed: 2026-12-29
 ---
 # The RSVP table
 
@@ -123,17 +123,24 @@ The panel is the list with a column beside it from 48rem of panel, and the list
 alone below that ([[cire-host-portal-layout#A list with a side column]]). The
 column holds, while no reply is open (`RsvpGlance.tsx`):
 
-- **Replies**: Attending, Maybe, Declined, No reply and how many are invited, the
+- **Replies**: Attending, Declined, Maybe, No reply and how many are invited, the
   API's own numbers for the event. They are not the filter's counts: `invited`
   comes from the event's guest list, and a guest taken off the event after
   replying keeps a reply row.
 - **For the caterer**: how many of those attending have each dietary need, most
-  first, and every note in the guest's own words under their name. A guest who
-  declined or may come is not counted. A need this build has no name for is
-  counted too, in the words of its key.
+  first, and every note in the guest's own words under their name. A need this
+  build has no name for is counted too, in the words of its key. It holds the
+  needs `catering.csv` prints and no others: each reply carries `toldToCaterer`,
+  which the API reads with the same SQL (`meal-choices.ts`), true for a guest who
+  is attending, still on the event, with a consent record, in a household whose
+  invitation stands. Where a guest who is coming has a need the caterer may not be
+  told, a line says how many are left out and to ask them first. A save returns
+  the flag too, so the list is right before the next read.
 
-With no column the numbers are one line above the list, left out on a phone, and
-the caterer's part is folded to its name under them.
+With no column the numbers are one line above the list, left out on a phone held
+sideways, and the caterer's part is folded to its name under them. Printed, the
+column stands over the list; the caterer's part is left off the paper while a
+search or a reply filter is on.
 
 **A reply opens in the column**, headed by the guest's name and the event, and
 the list does not move. With no column it opens inside its guest's block. The form

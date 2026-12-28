@@ -93,7 +93,7 @@ function renderPage(guests = 12, tier: Tier = "gold") {
 async function ready(rows: number) {
   const drawn = () =>
     document.querySelectorAll(
-      'tbody > tr[data-row-key]:not([data-row-key$="/editor"]), ul[aria-label^="Replies"] > li[data-row-key]',
+      'tbody > tr[data-row-key], ul[aria-label^="Replies"] > li[data-row-key]',
     );
   await vi.waitFor(
     () => {

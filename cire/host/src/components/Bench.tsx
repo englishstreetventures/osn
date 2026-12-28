@@ -270,7 +270,12 @@ export function SidePanel(props: {
             {props.title}
           </h3>
           <Show when={props.sub}>
-            <p class="text-text-muted text-ui-sm leading-ui-snug">{props.sub}</p>
+            <p
+              dir="auto"
+              class="text-text-muted text-ui-sm leading-ui-snug text-left wrap-anywhere"
+            >
+              {props.sub}
+            </p>
           </Show>
         </div>
         <Show when={props.onClose}>
