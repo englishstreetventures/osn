@@ -115,6 +115,7 @@ describe("a city file", () => {
     ["no zones", { r: [""], c: [] }],
     ["no regions", { z: ["Asia/Kolkata"], c: [] }],
     ["a zone that is not text", { z: [1], r: [""], c: [] }],
+    ["zones not all text", { z: ["Asia/Kolkata", 1], r: [""], c: [] }],
     ["a region that is not text", { z: ["Asia/Kolkata"], r: [1], c: [] }],
     ["a row that is not a list", { z: ["Asia/Kolkata"], r: [""], c: [null] }],
     ["a zone out of range", { z: ["Asia/Kolkata"], r: [""], c: [["Jaipur", "IN", 0, 1]] }],

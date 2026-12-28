@@ -95,7 +95,7 @@ describe("the list of towns", () => {
 
   it("holds no town of our own that GeoNames names in that country", () => {
     expect(OWN_ROWS.length).toBeGreaterThan(30);
-    const place = (row: City) => `${row.name}\t${row.country}`;
+    const place = (row: City) => `${foldCity(row.name)}\t${row.country}`;
     const own = new Set(OWN_ROWS.map(place));
     expect(ROWS.slice(0, OWN_ROWS.length)).toEqual(OWN_ROWS);
     expect(ROWS.slice(OWN_ROWS.length).filter((row) => own.has(place(row)))).toEqual([]);
@@ -110,6 +110,25 @@ describe("the list of towns", () => {
     ["Queenstown", "NZ"],
   ])("has %s", (name, country) => {
     expect(ROWS.some((row) => row.name === name && row.country === country)).toBe(true);
+  });
+
+  it.each([
+    ["manly", "Manly", "New South Wales"],
+    ["bondi beach", "Bondi Beach", "New South Wales"],
+    ["toorak", "Toorak", "Victoria"],
+    ["richmond, vic", "Richmond", "Victoria"],
+  ])("finds the suburb typed as %s", (typed, name, region) => {
+    expect(find(typed)).toContainEqual(expect.objectContaining({ name, country: "AU", region }));
+  });
+
+  it("finds a saint's town however the word is typed, Russia's St Petersburg first", () => {
+    const [kilda] = find("st kilda, vic");
+    expect(kilda).toMatchObject({ country: "AU", region: "Victoria" });
+    expect(find("saint kilda, vic")[0]).toEqual(kilda!);
+    expect(find("st. kilda, vic")[0]).toEqual(kilda!);
+    expect(find("saint kilda")).toEqual(find("st kilda"));
+    expect(find("st. kilda")).toEqual(find("st kilda"));
+    expect(find("st petersburg")[0]).toMatchObject({ name: "Saint Petersburg", country: "RU" });
   });
 
   it("finds a town typed with its country, and more than one Richmond", () => {
