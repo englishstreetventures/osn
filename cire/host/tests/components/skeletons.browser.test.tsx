@@ -218,7 +218,8 @@ function firstLine(root: Element): DOMRect | null {
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const parent = node.parentElement;
     if (!/[\p{L}\p{N}]/u.test(node.textContent ?? "") || !parent) continue;
-    if (!parent.checkVisibility({ visibilityProperty: true })) continue;
+    if (!parent.checkVisibility({ visibilityProperty: true }) || parent.closest(".sr-only"))
+      continue;
     const box = rect(parent);
     if (box.width <= 1 || box.height <= 1) continue;
     range.selectNodeContents(node);
@@ -320,7 +321,7 @@ function checkLanded(name: string, scope: Element, actions: number) {
 }
 
 interface Hollow {
-  width: 1440 | 1280 | 390;
+  width: 1440 | 1400 | 1280 | 390;
   module: Module;
   sub: string;
   held: Read;
@@ -375,7 +376,7 @@ const HOLLOW: Record<string, Hollow> = {
     ],
   },
   "rsvp table": {
-    width: 1280,
+    width: 1400,
     module: "guests",
     sub: "rsvps",
     held: "rsvps",
@@ -420,6 +421,7 @@ HOLLOW["rsvp list, phone"] = {
   arrived: (scope) => scope.querySelector('ul[aria-label^="Replies"] > li') !== null,
   grounds: ['ul[aria-label^="Replies"]', 'ul[aria-label^="Replies"] > li'],
 };
+HOLLOW["rsvp list beside the column"] = { ...HOLLOW["rsvp list, phone"]!, width: 1280 };
 
 interface View {
   width?: 390;

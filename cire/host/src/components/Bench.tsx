@@ -40,8 +40,24 @@ function commitOnLeaving(field: HTMLElement) {
   );
 }
 
-function lift(holder: HTMLElement, field: HTMLElement): () => void {
+/**
+ * What puts focus and the cursor back in the field now in hand in `holder`, for
+ * a caller about to take the holder off the page. Null while focus is elsewhere.
+ */
+export function fieldInHand(holder: HTMLElement): (() => void) | null {
+  const field = document.activeElement;
+  if (!(field instanceof HTMLElement) || !holder.contains(field)) return null;
   const range = typedRange(field);
+  return () => {
+    field.focus({ preventScroll: true });
+    if (range) (field as HTMLInputElement).setSelectionRange(...range);
+  };
+}
+
+function lift(holder: HTMLElement): (() => void) | null {
+  const field = document.activeElement;
+  const restore = fieldInHand(holder);
+  if (!restore || !(field instanceof HTMLElement)) return null;
   let unsaved = false;
   const keepBack = (event: Event) => {
     unsaved = true;
@@ -51,35 +67,85 @@ function lift(holder: HTMLElement, field: HTMLElement): () => void {
   field.blur();
   holder.removeEventListener("change", keepBack, { capture: true });
   return () => {
-    field.focus({ preventScroll: true });
-    if (range) (field as HTMLInputElement).setSelectionRange(...range);
+    restore();
     if (unsaved) commitOnLeaving(field);
   };
 }
 
+/** Panel a side column takes from its list at the least, its gap included, in
+ *  rem. True from 56rem of panel until the column grows past its narrowest. */
+export const BENCH_SIDE_REM = 22.5;
+
+/** What a page may do once what is open has crossed between its two places. */
+export interface Crossing {
+  /** Puts focus and the cursor back in what crossed; null where they were not in it. */
+  restore: (() => void) | null;
+  /** Focus was in the side column, but on neither thing that crossed. */
+  beside: boolean;
+}
+
 /**
- * What is open in a planning page's list, and where it is shown: in a side
- * column with room beside the list, under its row with none. A phone unfolded
- * or a tablet turned over crosses from one to the other with a form half
- * filled, so what is open is drawn once, through a `Portal` into an element of
- * its own, and that element moves. Nothing typed, ticked or chosen is copied,
- * and so none of it can be lost.
+ * What stands beside a list with room for it, and in the list with none. A
+ * phone unfolded or a tablet turned over crosses from one to the other with a
+ * form half filled, so what is open is drawn once, through a `Portal` into an
+ * element of its own, and that element moves. Nothing typed, ticked or chosen
+ * is copied, and so none of it can be lost.
  */
-export interface PickState {
-  /** The open row's id. */
-  id: Accessor<string | null>;
+export interface SplitState {
   /** What is open stands beside the list. */
   pane: Accessor<boolean>;
   /** Draw what is open into this. */
   details: HTMLElement;
   /** Draw what the side column holds while nothing is open into this. */
   resting: HTMLElement;
+}
+
+/**
+ * The two places behind a {@link Bench}, without its open row, for a page that
+ * keeps that itself. Call it as the page is set up. `roomy` says whether there
+ * is room for the side column.
+ *
+ * Crossing from one layout to the other blurs the field in hand first, with its
+ * `change` held back, so half an amount is never sent. `landed` is called once
+ * both elements stand in their new places, and says when focus goes back.
+ */
+export function createSplit(options: {
+  roomy: Accessor<boolean>;
+  landed: (crossing: Crossing) => void;
+}): SplitState {
+  const details = createHolder();
+  const resting = createHolder();
+  const [pane, setPane] = createSignal(untrack(options.roomy));
+
+  const turn = (next: boolean) => {
+    if (next === untrack(pane)) return;
+    const at = document.activeElement;
+    const holder = [details, resting].find((held) => held.contains(at));
+    const beside = !holder && at?.closest("[data-bench-side]") != null;
+    const restore = holder ? lift(holder) : null;
+    setPane(next);
+    flush();
+    options.landed({ restore, beside });
+  };
+  createEffect(options.roomy, (next) => queueMicrotask(() => turn(next)));
+
+  return { pane, details, resting };
+}
+
+/** What a {@link Bench} draws from: where things stand, and what is open. */
+export interface BenchState extends SplitState {
+  /** The open row's id. */
+  id: Accessor<string | null>;
+  /** Close what is open, and hand focus to its row. */
+  close: () => void;
+}
+
+/** What is open in a planning page's list, and where it is shown. */
+export interface PickState extends BenchState {
   /** Open a row, or close it if it is the open one. */
   toggle: (id: string, click: MouseEvent) => void;
   /** Open a row that a write has just made, and take focus to it. */
   show: (id: string) => void;
-  /** Close what is open, and hand focus to its row. */
-  close: () => void;
   /** Close what is open because its row has gone. Answers whether focus was in it. */
   drop: () => boolean;
 }
@@ -89,37 +155,26 @@ const rowButton = (id: string) =>
 
 const pickHeading = () => document.querySelector<HTMLElement>("[data-pick-heading]");
 
+/** Takes focus to the heading over what is open in the side column, if there is one. */
+export const focusPickHeading = () => pickHeading()?.focus();
+
 /**
  * The state behind a {@link Bench}: one open row, and the two elements that move
- * between its places. Call it as the page is set up.
+ * between its places ({@link createSplit}). Call it as the page is set up.
  *
  * `leaving` is told which row is about to close, before it does, where the row
  * has to be in the list afterwards: focus goes back to it, or its details stood
  * under it. A page that keeps rows folded away opens the fold it is in.
- *
- * Crossing from one layout to the other blurs the field in hand first, with its
- * `change` held back, so half an amount is never sent. Focus and the cursor are
- * put back after, and the `change` is sent when the field is really left.
  */
 export function createPick(options: { leaving?: (id: string) => void } = {}): PickState {
-  const roomy = createPane();
-  const details = createHolder();
-  const resting = createHolder();
   const [id, setId] = createSignal<string | null>(null);
-  const [pane, setPane] = createSignal(untrack(roomy));
-
-  const turn = (next: boolean) => {
-    if (next === untrack(pane)) return;
-    const at = document.activeElement;
-    const holder = [details, resting].find((held) => held.contains(at));
-    const beside = at?.closest("[data-bench-side]") != null;
-    const settle = holder && at instanceof HTMLElement ? lift(holder, at) : null;
-    setPane(next);
-    flush();
-    if (settle) settle();
-    else if (beside) rowButton(untrack(id) ?? "")?.focus({ preventScroll: true });
-  };
-  createEffect(roomy, (next) => queueMicrotask(() => turn(next)));
+  const { pane, details, resting } = createSplit({
+    roomy: createPane(),
+    landed: ({ restore, beside }) => {
+      if (restore) restore();
+      else if (beside) rowButton(untrack(id) ?? "")?.focus({ preventScroll: true });
+    },
+  });
 
   const open = (next: string | null) => {
     setId(next);
@@ -143,7 +198,7 @@ export function createPick(options: { leaving?: (id: string) => void } = {}): Pi
       if (from === next) return close();
       if (from !== null && !untrack(pane)) options.leaving?.(from);
       open(next);
-      if (click.detail === 0) pickHeading()?.focus();
+      if (click.detail === 0) focusPickHeading();
     },
     show: (next) => {
       open(next);
@@ -160,7 +215,7 @@ export function createPick(options: { leaving?: (id: string) => void } = {}): Pi
 }
 
 /** What is open, drawn here: for a form with no row of its own to open under. */
-export function PickedHere(props: { pick: PickState }) {
+export function PickedHere(props: { pick: Pick<SplitState, "details"> }) {
   return <Held holder={props.pick.details} />;
 }
 
@@ -238,7 +293,7 @@ function SideColumn(props: { label: string; children: JSX.Element }) {
  * the column while nothing is open stands above the list where there is none.
  */
 export function Bench(props: {
-  pick: PickState;
+  pick: BenchState;
   /** The side column's name for a screen reader. */
   label: string;
   /** The open row's name, as the side column's heading. */

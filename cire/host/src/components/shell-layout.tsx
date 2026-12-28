@@ -10,10 +10,14 @@ export const SHELL_PANEL = "@container/panel relative col-start-2 min-w-0 flex-1
 
 const SPLIT_AT_FOLD: ReadonlySet<Module> = new Set(["overview", "checklist", "budget", "vendors"]);
 
+const SUB_SPLIT_AT_FOLD: ReadonlySet<string> = new Set(["guests/rsvps"]);
+
 /**
- * Does this module's page put its columns either side of the window's middle?
+ * Does this page put its columns either side of the window's middle?
  * Its `beside-rail` then carries `data-splits-at-fold`, which hands the page
- * `--rail-beside`. A page that takes `bench` joins the list; every other page
- * leaves it out, so a press of the sidebar's toggle does not restyle it.
+ * `--rail-beside`. A page that takes `bench` joins one of the two lists, by
+ * module or by tab; every other page leaves it out, so a press of the sidebar's
+ * toggle does not restyle it.
  */
-export const splitsAtFold = (module: Module): boolean => SPLIT_AT_FOLD.has(module);
+export const splitsAtFold = (module: Module, sub: string): boolean =>
+  SPLIT_AT_FOLD.has(module) || SUB_SPLIT_AT_FOLD.has(`${module}/${sub}`);

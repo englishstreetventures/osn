@@ -751,6 +751,31 @@ describe("the Answers page", () => {
       await waitFor(() => expect(edit("Cy Okoro")).toHaveFocus());
     });
 
+    it("takes a need ticked in the popover to the attestation and the body", async () => {
+      serve({ view: () => viewOf(NOBODY), put: () => landedReply(BO) });
+      show();
+      const group = await openOn("Bo Hale");
+      await dietary();
+      expect(screen.queryByRole("checkbox", { name: "Halal" })).toBeNull();
+      expect(within(group).queryByLabelText(/I confirm the guest consented/i)).toBeNull();
+
+      fireEvent.click(within(group).getByRole("button", { name: /Add dietary requirements/i }));
+      const needs = await screen.findByRole("group", {
+        name: "Dietary requirements for Bo Hale",
+      });
+      fireEvent.click(within(needs).getByRole("checkbox", { name: "Halal" }));
+      fireEvent.click(await within(group).findByLabelText(/I confirm the guest consented/i));
+      fireEvent.click(within(group).getByRole("button", { name: "Save reply" }));
+
+      await waitFor(() => expect(count("PUT")).toBe(1));
+      const put = authFetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
+      expect(put?.[0]).toContain("/api/organiser/weddings/wed_a/guests/g_bo/rsvps/evt_2");
+      expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({
+        dietaryPresets: ["halal"],
+        dietaryConsent: true,
+      });
+    });
+
     it("leaves the open form and the focus alone when an earlier save lands", async () => {
       const landing = deferred<Response>();
       let done = false;

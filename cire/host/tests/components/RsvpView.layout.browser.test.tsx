@@ -20,6 +20,7 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 }));
 
 import RsvpView from "../../src/components/RsvpView";
+import { PanelShell } from "../test-support/panel-shell";
 import { everyDrawn, rangeTotal } from "../test-support/reveal";
 import { eventPayload, guestList } from "../test-support/rsvp-guests";
 
@@ -32,17 +33,20 @@ const PAYLOAD = {
 };
 const FIRST_EVENT = PAYLOAD.events[0]!;
 const ROWS = FIRST_EVENT.guests.length + FIRST_EVENT.unresponded.length;
-const ROW =
-  'tbody > tr[data-row-key]:not([data-row-key$="/editor"]), ul[aria-label^="Replies"] > li[data-row-key]';
+const ROW = 'tbody > tr[data-row-key], ul[aria-label^="Replies"] > li[data-row-key]';
 
-async function renderList(canEdit = true, compact = false) {
+async function renderList(canEdit = true) {
   authFetch.mockResolvedValue(
     new Response(JSON.stringify(PAYLOAD), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     }),
   );
-  const view = render(() => <RsvpView weddingId="wed_1" canEdit={canEdit} compact={compact} />);
+  const view = render(() => (
+    <PanelShell>
+      <RsvpView weddingId="wed_1" canEdit={canEdit} />
+    </PanelShell>
+  ));
   await vi.waitFor(
     () => {
       expect(rangeTotal()).toBe(ROWS);
@@ -144,20 +148,18 @@ describe("the replies table's layout", () => {
 
   for (const canEdit of [true, false]) {
     const who = canEdit ? "an editor" : "a viewer";
-    for (const [width, height] of [
-      [1280, 900],
-      [768, 1024],
-    ] as const) {
+    for (const [width, height] of [[1280, 900], canEdit ? [1040, 900] : [740, 1024]] as const) {
       it(`fits every head, badge, button and word inside its column for ${who} at ${width}px`, async () => {
         await page.viewport(width, height);
         await renderList(canEdit);
+        expect(tables()).toHaveLength(1);
         for (const table of tables()) expect(await spills(table)).toEqual([]);
       });
     }
 
     it(`fits every word, badge and button inside its block on a phone for ${who}`, async () => {
       await page.viewport(414, 896);
-      await renderList(canEdit, true);
+      await renderList(canEdit);
       expect(tables()).toHaveLength(0);
       const out: string[] = [];
       const blocks = await everyDrawn((block) => {
@@ -172,7 +174,7 @@ describe("the replies table's layout", () => {
 
     it(`does not scroll sideways on a phone for ${who}`, async () => {
       await page.viewport(414, 896);
-      await renderList(canEdit, true);
+      await renderList(canEdit);
       const list = document.querySelector<HTMLElement>('ul[aria-label^="Replies"]')!;
       expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(innerWidth);

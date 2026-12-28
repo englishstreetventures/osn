@@ -475,8 +475,6 @@ export default function ModuleShell(props: ModuleShellProps) {
     });
   }
 
-  const panelSize = createAutoSize();
-
   const [panelWidth, setPanelWidth] = createSignal<number | null>(null);
   onSettled(() => {
     if (!panelEl) return;
@@ -487,6 +485,18 @@ export default function ModuleShell(props: ModuleShellProps) {
     observer.observe(panelEl);
     return () => observer.disconnect();
   });
+  const panelSize = createAutoSize();
+  let panelContent: HTMLDivElement | undefined;
+  createEffect(
+    () => panelWidth() !== null,
+    (known) => {
+      if (!known) return;
+      const frame = requestAnimationFrame(() => {
+        if (panelContent) panelSize.content(panelContent);
+      });
+      return () => cancelAnimationFrame(frame);
+    },
+  );
   const iconTabs = createMemo(() => {
     const width = panelWidth();
     const below = module() === "guests" ? GUESTS_ICON_TABS_BELOW_REM : ICON_TABS_BELOW_REM;
@@ -652,7 +662,7 @@ export default function ModuleShell(props: ModuleShellProps) {
     <div ref={shellEl} class="@container/shell">
       <div
         class={BESIDE_RAIL}
-        data-splits-at-fold={splitsAtFold(module()) ? "" : undefined}
+        data-splits-at-fold={splitsAtFold(module(), active()) ? "" : undefined}
         style={{ "--shell-measure": module() === "seating" ? "100%" : undefined }}
       >
         <ModuleSidebar
@@ -700,7 +710,7 @@ export default function ModuleShell(props: ModuleShellProps) {
               style={{ "min-height": holding() ? "100svh" : undefined }}
             >
               <div
-                ref={panelSize.content}
+                ref={(el) => (panelContent = el)}
                 class="view-arrive flow-root"
                 data-swapped={swapped() ? "" : undefined}
               >

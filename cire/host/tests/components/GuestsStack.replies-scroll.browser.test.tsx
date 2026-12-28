@@ -60,7 +60,6 @@ import {
   bringReply,
   chooseStatus,
   editorAway,
-  editorRow,
   EVENT,
   indexOf,
   nameIn,
@@ -199,8 +198,8 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  it("at 1280: names the guests drawn and how many there are, the editor not counted", async () => {
-    await openRsvps(1280, 800);
+  it("at 700: names the guests drawn and how many there are, the editor not counted", async () => {
+    await openRsvps(700, 800);
     const line = () => screen.getByText(/^Showing guests /);
     const read = () => {
       const m = /^Showing guests (\d+)–(\d+) of (\d+); scroll or Tab for more$/.exec(
@@ -236,7 +235,7 @@ describe("the replies draw near the screen", () => {
     const row = await bringReply(10, 60);
     replyButton(row).click();
     await vi.waitFor(() =>
-      expect(editorRow() ?? screen.queryByRole("button", { name: "Save reply" })).toBeTruthy(),
+      expect(row.contains(screen.getByRole("button", { name: "Save reply" }))).toBe(true),
     );
     check("with the editor open");
     await bringReply(40, 0);
@@ -271,8 +270,8 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  it("at 1280: holds the page as a reply editor opens just after a wheel up", async () => {
-    await openRsvps(1280, 800);
+  it("at 700: holds the page as a reply editor opens just after a wheel up", async () => {
+    await openRsvps(700, 800);
     const row = await bringReply(200, 300);
     window.scrollBy(0, -innerHeight / 2);
     await frames(2);
@@ -290,7 +289,10 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  for (const [width, height] of SIZES) {
+  for (const [width, height] of [
+    [700, 800],
+    [390, 844],
+  ] as const) {
     it(`at ${width}: holds the reader's guest when an editor far above moves or a read closes it`, async () => {
       const read = await viaHeldRead(width, height);
       const above = await bringReply(20, 100);
@@ -333,8 +335,8 @@ describe("the replies draw near the screen", () => {
     });
   }
 
-  it("at 1280: numbers each guest's row for a screen reader, the editor's row counted", async () => {
-    await openRsvps(1280, 800);
+  it("at 1400: numbers each guest's row for a screen reader, the same with a form open", async () => {
+    await openRsvps(1400, 800);
     const table = document.querySelector("table")!;
     const count = () => Number(table.getAttribute("aria-rowcount"));
     const indexAttr = (row: Element) => Number(row.getAttribute("aria-rowindex"));
@@ -350,22 +352,18 @@ describe("the replies draw near the screen", () => {
       `${indexAttr(mid)}`,
     );
     replyButton(reply(100) ?? (await bringReply(100, 100))).click();
-    await vi.waitFor(() => expect(editorRow()).not.toBeNull());
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Save reply" })).toBeTruthy());
+    expectPass("rsvps rows: an open form adds no row", count() === ORDER.length + 1, `${count()}`);
     expectPass(
-      "rsvps rows: an open editor's row is counted",
-      count() === ORDER.length + 2,
-      `${count()}`,
-    );
-    expectPass(
-      "rsvps rows: the editor's row follows its guest's",
-      indexAttr(editorRow()!) === 103,
-      `${indexAttr(editorRow()!)}`,
+      "rsvps rows: the guest after the open one keeps their number",
+      indexAttr(reply(101)!) === 103,
+      `${indexAttr(reply(101)!)}`,
     );
     window.scrollTo(0, document.documentElement.scrollHeight);
     await repliesStill();
     const last = reply(ORDER.length - 1)!;
     expectPass(
-      "rsvps rows: the last guest's row is the last row, the editor above it counted",
+      "rsvps rows: the last guest's row is the last row",
       indexAttr(last) === count(),
       `${indexAttr(last)} of ${count()}`,
     );
@@ -474,37 +472,48 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  it("at 1280: leaves focus in the search box, and the page still, when the host types there before a save made away lands", async () => {
-    // DEFER: bounded until englishstreetventures/osn#3077 lands.
-    await openRsvps(1280, 744);
-    const net = answerPuts();
-    await editorAway(90, "Save reply");
-    const release = net.holdNext();
-    const sentPut = net.nextPut();
-    await userEvent.keyboard("{Enter}");
-    await sentPut;
-    searchbox().focus({ preventScroll: true });
-    await userEvent.keyboard("{ArrowRight}");
-    await frames(1);
-    const line = replyLine();
-    const reader = replies().find((r) => rect(r).bottom > line + 1)!;
-    const top = rect(reader).top;
-    const held = everyFrame(() => rect(reader).top - top);
-    release();
-    await vi.waitFor(() => expect(editorRow()).toBeNull());
-    await repliesStill();
-    const trail = held();
-    expectPass(
-      "rsvps typed before the save landed: focus stays in the search box",
-      document.activeElement === searchbox(),
-      `${document.activeElement?.tagName} ${document.activeElement?.getAttribute("aria-label")}`,
-    );
-    expectPass(
-      "rsvps typed before the save landed: the guest the host reads holds on every frame",
-      trail.length >= 12 && trail.every((m) => Math.abs(m) <= 1),
-      trail.join(", "),
-    );
-  });
+  it.each([
+    [1280, 744],
+    [1280, 800],
+    [1280, 856],
+    [1280, 912],
+    [1400, 800],
+    [390, 844],
+  ])(
+    "at %i by %i: leaves focus in the search box, and the page still, when the host types there before a save made away lands",
+    async (width, height) => {
+      await openRsvps(width, height);
+      const net = answerPuts();
+      await editorAway(90, "Save reply");
+      const release = net.holdNext();
+      const sentPut = net.nextPut();
+      await userEvent.keyboard("{Enter}");
+      await sentPut;
+      searchbox().focus({ preventScroll: true });
+      await userEvent.keyboard("{ArrowRight}");
+      await frames(1);
+      const line = replyLine();
+      const reader = replies().find((r) => rect(r).bottom > line + 1)!;
+      const top = rect(reader).top;
+      const held = everyFrame(() => rect(reader).top - top);
+      release();
+      await vi.waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Save reply" })).toBeNull(),
+      );
+      await repliesStill();
+      const trail = held();
+      expectPass(
+        "rsvps typed before the save landed: focus stays in the search box",
+        document.activeElement === searchbox(),
+        `${document.activeElement?.tagName} ${document.activeElement?.getAttribute("aria-label")}`,
+      );
+      expectPass(
+        "rsvps typed before the save landed: the guest the host reads holds on every frame",
+        trail.length >= 12 && trail.every((m) => Math.abs(m) <= 1),
+        trail.join(", "),
+      );
+    },
+  );
 
   it("at 1280: leaves focus and the page where the host took them when they wheel as a save brings its guest back", async () => {
     await openRsvps(1280, 800);
@@ -630,8 +639,8 @@ describe("the replies draw near the screen", () => {
     });
   }
 
-  it("at 1280: shows a screen reader the head row and each guest drawn, and no spacer", async () => {
-    await openRsvps(1280, 800);
+  it("at 1400: shows a screen reader the head row and each guest drawn, and no spacer", async () => {
+    await openRsvps(1400, 800);
     await bringReply(150, 200);
     expectPass("rsvps ax: both spacers are drawn mid-list", spacers().length === 2);
     const nodes = await accessibilityTree();

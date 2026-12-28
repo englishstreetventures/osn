@@ -6,12 +6,11 @@ import Eyebrow from "@cire/ui/eyebrow";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Field, Fieldset } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
-import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
 import { Select } from "@shared/ui/ui/select";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { createMemo, createUniqueId, flush, For, onSettled, Show, untrack } from "solid-js";
+import { createMemo, createUniqueId, flush, For, Show, untrack } from "solid-js";
 
 import { optionalLabel } from "../lib/optional-label";
 import { CIRE_MARKETING_URL } from "../lib/osn";
@@ -34,11 +33,9 @@ import {
   type QuestionScope,
   quoted,
   type RemovalKind,
-  removalWords,
   renamedTo,
   type ReplyRead,
   savable,
-  shortName,
   statusOf,
   unreadWords,
 } from "../lib/record-reply";
@@ -48,8 +45,10 @@ import HollowWait from "./HollowWait";
 
 interface RecordReplyFormProps {
   editor: ReplyEditor;
-  /** Drawn in the phone list: the dietary picker opens in place. */
+  /** The dietary picker opens in place, not in a popover. */
   compact: boolean;
+  /** Drawn in a box that says whose reply it is; false where what is round it does. */
+  framed?: boolean;
   /** Whether anyone else of the household is coming to the event. */
   othersComing: boolean;
   /** Save; with the list the host was shown, once they confirmed it. */
@@ -176,8 +175,6 @@ export default function RecordReplyForm(props: RecordReplyFormProps) {
     label: `Dietary requirements for ${`${row.firstName} ${row.lastName}`.trim()}`,
   };
 
-  const confirming = heldWhileClosing(() => view().confirming);
-
   const holdStatus = (el: HTMLSelectElement) => {
     statusField = el;
   };
@@ -189,79 +186,38 @@ export default function RecordReplyForm(props: RecordReplyFormProps) {
   };
 
   return (
-    <>
-      <form
-        class="border-gold/30 bg-surface/60 flex flex-col gap-3 rounded-sm border p-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          props.onSave();
-        }}
-      >
+    <form
+      class={[
+        "flex flex-col gap-3",
+        props.framed === false ? "-m-1 p-1" : "border-gold/30 bg-surface/60 rounded-sm border p-4",
+      ]}
+      onSubmit={(e) => {
+        e.preventDefault();
+        props.onSave();
+      }}
+    >
+      <Show when={props.framed !== false}>
         <p class="font-body text-text text-ui-sm wrap-anywhere">
           Recording for <span class="text-gold-ink">{guestName(form())}</span>
         </p>
+      </Show>
 
-        <Show when={renamedTo(form())} fallback={fields()}>
-          {(name) => (
-            <>
-              <Notice tone="warn" size="inline" alert>
-                This plus-one is now {name()}. Close this and open their reply again.
-              </Notice>
-              <div>
-                <Button variant="quiet" type="button" onClick={() => props.onCancel()}>
-                  Close
-                </Button>
-              </div>
-            </>
-          )}
-        </Show>
-      </form>
-
-      <Modal
-        open={view().confirming !== null}
-        onClose={() => props.editor.keepForm()}
-        label={confirmTitle()}
-        class="w-full max-w-md"
-      >
-        <Show when={confirming()}>
-          {(kinds) => {
-            let cancel: HTMLButtonElement | undefined;
-            onSettled(() => {
-              cancel?.focus();
-            });
-            return (
-              <div class="flex flex-col gap-4">
-                <p class="font-display text-text text-ui-md leading-ui-tight font-light wrap-anywhere">
-                  {confirmTitle()}
-                </p>
-                <p class="font-body text-text-muted text-ui-sm leading-ui-normal wrap-anywhere">
-                  {removalWords(form(), kinds())}
-                </p>
-                <div class="flex flex-wrap justify-end gap-2">
-                  <Button
-                    ref={(el) => (cancel = el)}
-                    variant="quiet"
-                    type="button"
-                    autofocus
-                    onClick={() => props.editor.keepForm()}
-                  >
-                    Cancel
-                  </Button>
-                  <Button variant="danger" type="button" onClick={() => props.onSave(kinds())}>
-                    Record the {status() === "declined" ? "no" : "maybe"}
-                  </Button>
-                </div>
-              </div>
-            );
-          }}
-        </Show>
-      </Modal>
-    </>
+      <Show when={renamedTo(form())} fallback={fields()}>
+        {(name) => (
+          <>
+            <Notice tone="warn" size="inline" alert>
+              This plus-one is now {name()}. Close this and open their reply again.
+            </Notice>
+            <div>
+              <Button variant="quiet" type="button" onClick={() => props.onCancel()}>
+                Close
+              </Button>
+            </div>
+          </>
+        )}
+      </Show>
+    </form>
   );
-
-  function confirmTitle() {
-    return `Record a ${status() === "declined" ? "no" : "maybe"} for ${shortName(form())}?`;
-  }
 
   function fields() {
     return (

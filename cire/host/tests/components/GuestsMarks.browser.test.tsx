@@ -406,8 +406,8 @@ describe("the RSVP page's bar", () => {
     });
   }
 
-  it("shows every reply's word beside its mark at 1280", async () => {
-    await page.viewport(1280, 800);
+  it("shows every reply's word beside its mark at 1400", async () => {
+    await page.viewport(1400, 800);
     routeFetch(authFetch, ROUTES);
     renderOrganiserPage({ module: "guests", sub: "rsvps" });
     await repliesIn();

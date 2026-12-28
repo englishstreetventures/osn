@@ -3,6 +3,7 @@ import { createEffect, createMemo, createSignal, onSettled, Show, untrack } from
 
 import type { RemovalKind } from "../lib/record-reply";
 import type { ReadFailure, ReplyEditor } from "../lib/reply-editor";
+import ConfirmRemoval from "./ConfirmRemoval";
 import HollowWait from "./HollowWait";
 import RecordReplyForm, { ReplyFormSample } from "./RecordReplyForm";
 
@@ -105,6 +106,7 @@ export default function AnswerReply(props: AnswerReplyProps) {
           onSave={props.onSave}
           onCancel={props.onCancel}
         />
+        <ConfirmRemoval editor={props.editor} onSave={props.onSave} />
       </Show>
     </div>
   );
