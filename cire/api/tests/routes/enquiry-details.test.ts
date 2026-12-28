@@ -695,7 +695,7 @@ function cohostWritesFirst(s: ReturnType<typeof setup>, listing: string, before:
 describe("a co-host's send that lands after the details were checked", () => {
   it("refuses the details rather than dropping them", async () => {
     const s = setup();
-    cohostWritesFirst(s, UNCLAIMED, /^insert into "vendor_claims"/i);
+    cohostWritesFirst(s, UNCLAIMED, /^insert into "vendors"/i);
     const res = await s.send({ area: "Bowral" }, UNCLAIMED);
     expect([res.status, res.body]).toEqual([409, { error: "already_enquired" }]);
     expect(s.db.select().from(vendorEnquiries).all()).toHaveLength(1);
@@ -704,7 +704,7 @@ describe("a co-host's send that lands after the details were checked", () => {
   });
 
   it.each([
-    ["before the enquiry is looked for", /^insert into "vendor_claims"/i],
+    ["before the vendor's row is written", /^insert into "vendors"/i],
     ["before the enquiry is written", /^insert into "vendor_enquiries"/i],
   ])("says that a send without details wrote nothing, when it lands %s", async (_l, before) => {
     const s = setup();
