@@ -2,6 +2,7 @@ import Button, { buttonClass } from "@cire/ui/button";
 import { cardBoxClass } from "@cire/ui/card";
 import Reveal from "@cire/ui/reveal";
 import Skeleton from "@cire/ui/skeleton";
+import { Notice } from "@shared/ui/ui/notice";
 import { For, Show } from "solid-js";
 
 import { apiUrl } from "../lib/api";
@@ -103,6 +104,8 @@ export default function EventCard(props: {
   tall?: boolean;
   replies: CardReplies;
   places: EventPlaces;
+  /** Some of it, as stored, needs fixing: its form says what. */
+  toFix?: boolean;
   /** Opens the form at the photo. Absent for someone who may not add one. */
   onAddPhoto?: () => void;
 }) {
@@ -153,16 +156,20 @@ export default function EventCard(props: {
           }
         >
           {(url) => (
-            <img
-              src={apiUrl(url())}
-              alt=""
-              loading="lazy"
-              style={{ "object-position": focusOf(props.event) }}
+            <div
               class={[
-                "w-full shrink-0 object-cover",
-                props.tall ? "h-40" : "h-32 @xl/list:h-auto @xl/list:max-h-52 @xl/list:w-44",
+                "relative w-full shrink-0",
+                props.tall ? "h-40" : "h-32 @xl/list:h-auto @xl/list:w-44",
               ]}
-            />
+            >
+              <img
+                src={apiUrl(url())}
+                alt=""
+                loading="lazy"
+                style={{ "object-position": focusOf(props.event) }}
+                class="absolute inset-0 size-full object-cover"
+              />
+            </div>
           )}
         </Show>
         <div class="flex min-w-0 flex-1 flex-col gap-3 p-4">
@@ -206,6 +213,11 @@ export default function EventCard(props: {
               </p>
             </Show>
           </div>
+          <Show when={props.toFix}>
+            <Notice size="inline" tone="warn">
+              Saved details need fixing — open it to see them.
+            </Notice>
+          </Show>
           <Show when={props.replies === "waiting"}>
             <div data-replies="waiting">
               <Skeleton standsFor="pill" class="h-2" />

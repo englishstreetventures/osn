@@ -355,6 +355,10 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
   const openDraft = createMemo<DraftEvent | undefined>(
     (was) => draftOf(pick.id()) ?? (editor?.busy() ? was : undefined),
   );
+  const toFix = createMemo(() => {
+    const keys = new Set(store?.storedErrors().map((error) => error.key));
+    return new Set(store?.draft.events.filter(({ key }) => keys.has(key)).map(({ id }) => id));
+  });
   const faultsOf = (all: readonly FieldError[]) => {
     const key = openDraft()?.key;
     return all.filter((error) => error.key === key);
@@ -493,6 +497,7 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
       tall={tall}
       replies={repliesOf(event().id)}
       places={props}
+      toFix={toFix().has(event().id)}
       onAddPhoto={mayEdit ? () => openAt(event().id, "photo") : undefined}
     />
   );
