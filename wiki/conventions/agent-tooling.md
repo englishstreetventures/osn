@@ -8,7 +8,7 @@ related:
   - "[[contributing]]"
   - "[[wiki-search]]"
   - "[[review-findings]]"
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-28
 ---
 
 # Agent tooling
@@ -67,10 +67,10 @@ On the owner's Mac the hooks run a copy of main's scripts from `~/Library/Applic
 - **Installing.** The owner runs this in their own terminal, from any folder, once per Mac and again after a merge changes one of those files. An agent never runs it; one whose pull request changes a listed file says so to the owner after the merge.
 
   ```bash
-  gh api -H 'Accept: application/vnd.github.raw' 'repos/englishstreetventures/osn/contents/scripts/agent-hooks.ts?ref=refs/heads/main' | bun --no-env-file --no-install --config=/dev/null run - install
+  command gh api -H 'Accept: application/vnd.github.raw' 'repos/englishstreetventures/osn/contents/scripts/agent-hooks.ts?ref=refs/heads/main' | bun --no-env-file --no-install --config=/dev/null run - install
   ```
 
-  The installer and every file come from GitHub's `main`, at one commit, not from a worktree. It writes a new version folder and then points the `current` link at it, so a hook sees the old copy or the new one, never a mix, and a failed download changes nothing. Version folders over a day old are removed.
+  `command` skips a shell alias for `gh`, such as the one 1Password's shell plugin sets, which would fail here and leave Bun an empty script. The installer and every file come from GitHub's `main`, at one commit, not from a worktree. It writes a new version folder and then points the `current` link at it, so a hook sees the old copy or the new one, never a mix, and a failed download changes nothing. Version folders over a day old are removed.
 - **At session start** a hook names any missing file, says when `refs/remotes/origin/main` has moved past the copy, and says when a Mac has no copy. A copy newer than the last fetch is silent.
 - **A broken copy lets calls through.** With the folder there, a missing script or a failing Bun ends the hook quietly, and it does not go back to the ref.
 - **Without the folder**, as in a cloud session, the guard and the Stop check read the ref, and the session hooks run the checkout's scripts.
