@@ -67,3 +67,11 @@ export const GUEST_SOURCE_HEADER = "Guest Source";
  * the guest has no address.
  */
 export const GUEST_EMAIL_RECORD_HEADER = "Guest Email Record";
+
+/**
+ * The last three columns of a translated WithJoy file, in order: the guest's ID
+ * in WithJoy, then the couple's answers to who the guest is and where they go.
+ * Read by position, and only from a sheet the server wrote: an uploaded column
+ * of one of these names is an event column like any other.
+ */
+export const WITHJOY_SHEET_HEADERS = ["WithJoy ID", "Person", "Place"] as const;

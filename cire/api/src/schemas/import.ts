@@ -257,6 +257,18 @@ export type ParsedFamily = Schema.Schema.Type<typeof ParsedFamily>;
 export type Provenance = "import" | "manual";
 
 /**
+ * What the couple answered about one guest of a WithJoy file: whether they are
+ * the guest Cire found, and whether they go to their household in the file.
+ * `about` says which question it answers, so an answer to an older question is
+ * not taken for this one.
+ */
+export interface RowAnswer {
+  readonly person?: "same" | "new";
+  readonly place?: "keep" | "move";
+  readonly about: string;
+}
+
+/**
  * A desired guest as the diff reads it: the wire shape plus the provenance a
  * row it creates takes. `source` is deliberately not on {@link ParsedGuest}:
  * the editor door decodes that schema, which drops the key, so a client cannot
@@ -271,12 +283,34 @@ export interface DesiredGuest extends ParsedGuest {
    * own, or skip the organiser's attestation.
    */
   readonly emailRecord?: EmailRecord;
+  /**
+   * The guest's ID in the service their file came from. Absent leaves a stored
+   * one as it is; `null` clears it. Like every field below, only the server
+   * sets it.
+   */
+  readonly externalId?: string | null;
+  /** The guest's row in the translated WithJoy sheet, counting its header as 1. */
+  readonly sheetRow?: number;
+  /** The couple's answer about this row of a WithJoy file. */
+  readonly answer?: RowAnswer;
+  /** The `Family ID` cell of an uploaded Cire sheet, as written. */
+  readonly sheetHousehold?: string;
+  /** The guest's place in their household, in place of their index in the sheet. */
+  readonly sortOrder?: number;
+  /** The events the guest is invited to, in place of `eventNames`: two events
+   *  can share a name. */
+  readonly eventIds?: readonly string[];
+  /** The couple moves this guest here from another household. */
+  readonly moved?: boolean;
 }
 
 /** A desired household as the diff reads it — see {@link DesiredGuest}. */
 export interface DesiredFamily extends Omit<ParsedFamily, "guests"> {
   readonly guests: readonly DesiredGuest[];
   readonly source?: Provenance;
+  /** The server has worked out which rows this household and its guests are, so
+   *  the diff matches them by id or creates them, and never by name. */
+  readonly settled?: boolean;
 }
 
 /**

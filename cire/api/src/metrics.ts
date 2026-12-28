@@ -66,6 +66,7 @@ export const CIRE_METRICS = {
   importRows: "cire.import.rows",
   importReverted: "cire.import.reverted",
   importParseRejected: "cire.import.parse.rejected",
+  importGuestSheetRead: "cire.import.guest_sheet.read",
   inviteSaved: "cire.invite.saved",
   inviteAssetUploaded: "cire.invite.asset.uploaded",
   inviteAssetSize: "cire.invite.asset.size",
@@ -856,6 +857,9 @@ type D1SessionMissingAttrs = { entry: D1SessionEntry };
 type ImportSimpleAttrs = { result: "ok" | "error" };
 type ImportRowsAttrs = { entity: ImportEntity };
 type ImportParseRejectedAttrs = { reason: ParseRejectReason };
+/** Whose format an uploaded guests sheet is in, told by its headers. */
+export type GuestSheetFormat = "cire" | "withjoy_template" | "withjoy_export";
+type ImportGuestSheetReadAttrs = { format: GuestSheetFormat };
 type InviteSimpleAttrs = { result: "ok" | "error" };
 /** Which organiser write touched the invite's FAQ list. Bounded, one per route. */
 type InviteFaqAction = "create" | "update" | "remove" | "reorder";
@@ -1338,6 +1342,12 @@ const importParseRejected = createCounter<ImportParseRejectedAttrs>({
   name: CIRE_METRICS.importParseRejected,
   description: "Uploaded CSVs rejected by the parser, by bucketed reason",
   unit: "{rejection}",
+});
+
+const importGuestSheetRead = createCounter<ImportGuestSheetReadAttrs>({
+  name: CIRE_METRICS.importGuestSheetRead,
+  description: "Uploaded guests sheets, by the format their headers are in",
+  unit: "{sheet}",
 });
 
 const inviteSaved = createCounter<InviteSimpleAttrs>({
@@ -1924,6 +1934,10 @@ export const metricImportReverted = (result: "ok" | "error"): void =>
 
 export const metricImportParseRejected = (reason: ParseRejectReason): void =>
   importParseRejected.inc({ reason });
+
+/** Count an uploaded guests sheet, whether or not the parser then refuses it. */
+export const metricGuestSheetRead = (format: GuestSheetFormat): void =>
+  importGuestSheetRead.inc({ format });
 
 /** Map a spreadsheet tagged-error `_tag` to the bounded rejection bucket. */
 export const bucketParseReason = (tag: string): ParseRejectReason => {

@@ -9,7 +9,7 @@ import {
   MalformedSpreadsheet,
   parseGuestsCsv,
 } from "../../src/services/spreadsheet";
-import { translateWithJoy, type WithJoyFileReport } from "../../src/services/withjoy";
+import { translateWithJoy } from "../../src/services/withjoy";
 import { counterValue } from "../test-helpers/metrics-harness";
 
 const TEMPLATE_HEADERS = [
@@ -81,9 +81,6 @@ const invited = async (content: string, mainEvent: string | null) => {
   );
   return { eventsOf, report };
 };
-
-const ignoredFor = (report: WithJoyFileReport, why: string) =>
-  report.ignored.find((entry) => entry.why === why);
 
 describe("translateWithJoy", () => {
   it("W1 recognises the template and the export in any case, with and without (Optional), and no other file", async () => {
