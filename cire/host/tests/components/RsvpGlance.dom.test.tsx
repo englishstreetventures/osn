@@ -3,7 +3,7 @@ import { DIETARY_PRESETS, presetLabel } from "@cire/dietary";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { ForTheCaterer } from "../../src/components/RsvpGlance";
+import { ForTheCaterer, RsvpGlance } from "../../src/components/RsvpGlance";
 import type { RsvpFilterGuest } from "../../src/lib/rsvp-filter";
 import type { RsvpEvent } from "../../src/lib/rsvps-store";
 
@@ -27,9 +27,9 @@ const guest = (given: Partial<RsvpFilterGuest> & { firstName: string }): RsvpFil
   ...given,
 });
 
-function draw(guests: RsvpFilterGuest[]) {
+function eventOf(guests: RsvpFilterGuest[]): RsvpEvent {
   const attending = guests.filter((g) => g.status === "attending").length;
-  const event: RsvpEvent = {
+  return {
     id: "evt_1",
     name: "Reception",
     invited: guests.length,
@@ -41,8 +41,9 @@ function draw(guests: RsvpFilterGuest[]) {
     guests,
     unresponded: [],
   };
-  render(() => <ForTheCaterer event={event} />);
 }
+
+const draw = (guests: RsvpFilterGuest[]) => render(() => <ForTheCaterer event={eventOf(guests)} />);
 
 const needs = () =>
   screen
@@ -70,6 +71,41 @@ describe("what the caterer is told", () => {
       guest({ firstName: "Cy", dietaryPresets: ["vegan"] }),
     ]);
     expect(needs()).toEqual(["Vegan: 2", "Nuts: 1", "Other: 2"]);
+  });
+
+  it.each([
+    ["first", ["other", "nuts", "vegan"]],
+    ["last", ["vegan", "nuts", "other"]],
+  ])("puts the commonest first whatever the form's order, and Other last, sent %s", (_at, keys) => {
+    const count: Record<string, number> = { vegan: 1, nuts: 2, other: 3 };
+    draw(
+      [0, 1, 2].map((n) =>
+        guest({ firstName: `Guest${n}`, dietaryPresets: keys.filter((key) => count[key]! > n) }),
+      ),
+    );
+    expect(needs()).toEqual(["Nuts: 2", "Vegan: 1", "Other: 3"]);
+  });
+
+  it("reads a blank need and a blank note as nothing told", () => {
+    draw([
+      guest({ firstName: "Ada", dietaryPresets: [" ", "vegan"] }),
+      guest({ firstName: "Bo", dietaryPresets: [" "], toldToCaterer: false }),
+      guest({ firstName: "Cy", dietary: "  ", toldToCaterer: false }),
+      guest({ firstName: "Di", toldToCaterer: false }),
+      guest({ firstName: "Ed", dietary: "No egg", toldToCaterer: false }),
+    ]);
+    expect(needs()).toEqual(["Vegan: 1"]);
+    expect(screen.getByText(/^One guest's needs are not listed/)).toBeInTheDocument();
+  });
+
+  it("keeps its heading line for a note alone, and never says no needs were given beside one", () => {
+    draw([guest({ firstName: "Ada", dietary: "No egg" })]);
+    expect(needs()).toEqual([]);
+    expect(screen.getByText("Dietary needs of the one guest attending")).toBeInTheDocument();
+    cleanup();
+    render(() => <RsvpGlance event={eventOf([guest({ firstName: "Ada", dietary: "No egg" })])} />);
+    expect(screen.getByText("Dietary needs of the one guest attending")).toBeInTheDocument();
+    expect(screen.queryByText(/No needs given/)).toBeNull();
   });
 
   it("keeps an Other that came with no words", () => {
