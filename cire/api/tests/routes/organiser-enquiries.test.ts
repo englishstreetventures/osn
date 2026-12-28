@@ -17,7 +17,7 @@ import {
 import { EmailError, EmailService, makeLogEmailLive } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import { type AppOptions, createApp } from "../../src/app";
@@ -2332,6 +2332,27 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
         .where(eq(directoryVendors.id, DV_UNCLAIMED))
         .run();
 
+    it("is not made for one that the batch refuses", async () => {
+      const built = build();
+      beforeStatement(built.db, /^insert into "vendor_enquiries"/, () => recordTwenty(built, 0));
+      expect((await send(built)).status).toBe(429);
+      expect(claims(built)).toEqual([]);
+      expect(built.email.recorded()).toEqual([]);
+    });
+
+    it("leaves the enquiry stored, with one error line and no email, when it cannot be made", async () => {
+      const built = build();
+      built.db.run(sql`DROP TABLE vendor_claims`);
+      let status = 0;
+      const logs = await captureLogs(async () => {
+        ({ status } = await send(built));
+      });
+      expect(status).toBe(201);
+      expect(built.db.select().from(vendorEnquiries).all()).toHaveLength(1);
+      expect(built.email.recorded()).toEqual([]);
+      expect(logs.match(/an enquiry to a listing nobody owns could not be sent/g)).toHaveLength(1);
+    });
+
     it.each([
       ["its own address", "unclaimed@vendor.test", null],
       ["an address that its enquiries go to", null, "leads@vendor.test"],
@@ -2775,6 +2796,35 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
           expect((await reach(asked, DV_CLAIMED, THREAD)).body.sharing.enquired).toBe("stands");
         },
       );
+
+      it("says whether an enquiry can move from this wedding's own emails", async () => {
+        const built = await sentByEmail();
+        insertWedding(built.db, {
+          id: "wed_second",
+          slug: "wed_second",
+          displayName: "wed_second",
+          owners: [BOOTSTRAP_OWNER],
+        });
+        built.db.update(vendorEnquiries).set({ emailedAt: null }).run();
+        built.db.update(vendorEnquirySends).set({ emailAt: null }).run();
+        const app = askedOver(built, fakeBillingBinding(vendorProAnswer(true)).binding);
+        const answers = async () => [
+          await reach({ ...built, app }, DV_CLAIMED, THREAD, CO_HOST),
+          await reach({ ...built, app }, DV_CLAIMED, undefined, CO_HOST),
+        ];
+        const before = await answers();
+        for (const { body } of before) expect(body.sharing.enquired).toBe("can_move");
+
+        record(built, DV_CLAIMED, instantAt(-3 * DAY), instantAt(-60), "wed_second");
+        expect(await answers()).toEqual(before);
+
+        built.db
+          .update(vendorEnquirySends)
+          .set({ emailAt: instantAt(-60) })
+          .where(eq(vendorEnquirySends.weddingId, BOOTSTRAP_WEDDING_ID))
+          .run();
+        for (const { body } of await answers()) expect(body.sharing.enquired).toBe("stands");
+      });
 
       it("answers as the composer's when no enquiry is stored", async () => {
         const built = build(false);

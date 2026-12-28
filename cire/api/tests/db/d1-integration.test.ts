@@ -7591,7 +7591,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         listed: "live" as const,
       },
       stored: null,
-      claimUrl: "https://claim.test/abc",
+      claimLink: Effect.succeed("https://claim.test/abc"),
       repliesByEmailShown: true,
     });
 

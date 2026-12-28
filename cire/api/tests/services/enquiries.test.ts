@@ -167,7 +167,7 @@ const openInput = (
     message: "Are you free on our date?",
     createdBy: ORGANISER_PROFILE_ID,
     listing: LISTING_BY_VENDOR_ID[directoryVendorId] ?? null,
-    claimUrl: "https://claim.test/abc",
+    claimLink: Effect.succeed("https://claim.test/abc"),
     repliesByEmailShown: true,
     ...over,
   };
@@ -2213,7 +2213,11 @@ describe("enquiryService.open: an email enquiry opened again", () => {
       expect(enquiryRows(db)).toEqual(before);
       expect(billing.calls).toEqual([]);
       expect(
-        svc.secondSend({ ...before[0]!, emailAt: null, senderSeated: true }, listing, "subscribed"),
+        svc.secondSend(
+          { ...before[0]!, weddingEmailAt: null, emailAt: null, senderSeated: true },
+          listing,
+          "subscribed",
+        ),
       ).toBe("stands");
     },
   );

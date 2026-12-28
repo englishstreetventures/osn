@@ -361,10 +361,6 @@ export const createOrganiserEnquiriesRoutes = (
                 chosen: body.details,
                 nameConsentVersion: body.nameConsentVersion,
               });
-              const claim =
-                dvRow && live && !stored && (dvRow.email || dvRow.leadForwardEmail)
-                  ? yield* directoryService.issueClaimForListing(dvRow)
-                  : null;
               const { created, ...enquiry } = yield* enquiryService.open({
                 weddingId,
                 weddingName:
@@ -377,7 +373,9 @@ export const createOrganiserEnquiriesRoutes = (
                 createdBy: osnProfileId,
                 listing: dvRow,
                 stored: stored ?? null,
-                claimUrl: claim?.claimUrl ?? "",
+                claimLink: directoryService
+                  .issueClaimForListing(dvRow)
+                  .pipe(Effect.map((claim) => claim?.claimUrl ?? "")),
                 repliesByEmailShown: body.repliesByEmailShown === true,
               });
               set.status = 201;

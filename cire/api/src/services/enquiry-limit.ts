@@ -247,14 +247,21 @@ export const senderMade: SQL<boolean> = senderMadeWedding(itsWedding, itsSender)
 const recordsForSender = (listingId: SQLiteColumn): SQL =>
   sql`${vendorEnquirySends.weddingId} IN (SELECT ${itsWedding} UNION ALL ${madeWeddings(itsWedding, itsSender)}) AND ${vendorEnquirySends.directoryVendorId} = ${outerColumn(listingId)}`;
 
+const lastEmailIn = (records: SQL): SQL<Temporal.Instant | null> =>
+  sql`(SELECT max(${vendorEnquirySends.emailAt}) FROM ${vendorEnquirySends} WHERE ${records})`.mapWith(
+    vendorEnquirySends.emailAt,
+  ) as SQL<Temporal.Instant | null>;
+
 /**
  * When the listing of the `vendor_enquiries` row around it was last emailed
  * for that wedding, or, where its sender made the wedding, for any they made.
  */
-export const lastEmailAt =
-  sql`(SELECT max(${vendorEnquirySends.emailAt}) FROM ${vendorEnquirySends} WHERE ${recordsForSender(vendorEnquiries.directoryVendorId)})`.mapWith(
-    vendorEnquirySends.emailAt,
-  ) as SQL<Temporal.Instant | null>;
+export const lastEmailAt = lastEmailIn(recordsForSender(vendorEnquiries.directoryVendorId));
+
+/** When the listing of the `vendor_enquiries` row around it was last emailed for that wedding alone. */
+export const weddingEmailAt = lastEmailIn(
+  sql`${vendorEnquirySends.weddingId} = ${itsWedding} AND ${vendorEnquirySends.directoryVendorId} = ${outerColumn(vendorEnquiries.directoryVendorId)}`,
+);
 
 /**
  * That the listing of the `vendor_enquiries` row around it may be emailed at

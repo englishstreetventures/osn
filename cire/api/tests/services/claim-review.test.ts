@@ -2544,7 +2544,7 @@ describe("claimReviewService.sweep: one email to a listing in 24 hours", () => {
       },
     );
 
-    it("keeps an owed email's place when the hand-off beside it is about a wedding somebody else made", async () => {
+    it("keeps an owed email's place beside a hand-off of another pair", async () => {
       const { db, ids } = waitingFrom(3, MAKER);
       fromSomebodyElse(db, ids[2]!);
       for (const id of [ids[0]!, ids[2]!]) oweOne(db, id);

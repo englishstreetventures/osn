@@ -61,6 +61,7 @@ import {
   type RecordedEmail,
   refuseEnquiry,
   releaseRefused,
+  weddingEmailAt,
 } from "./enquiry-limit";
 import { normaliseHostRole } from "./hosts";
 import {
@@ -171,9 +172,11 @@ export interface EnquiryRow extends WrittenDetailColumns {
   updatedAt: Temporal.Instant;
 }
 
-/** A stored enquiry, when its listing was last emailed about one from this wedding, and whether its sender may still read it. */
+/** A stored enquiry, when its listing was last emailed, and whether its sender may still read it. */
 export interface StoredEnquiry extends EnquiryRow {
-  /** Null when no email is recorded, or the mail service refused the last. */
+  /** The last email about this wedding: all that an answer to somebody else on it may go by. Null when none is recorded, or the mail service refused the last. */
+  weddingEmailAt: Temporal.Instant | null;
+  /** The last email that holds the next one back, as `lastEmailAt` in `enquiry-limit.ts` reads it. Null as above. */
   emailAt: Temporal.Instant | null;
   /** Whether `createdBy` has a seat on the wedding that may read enquiries, which a helper's may not. No chat opens in the name of someone who has none. */
   senderSeated: boolean;
@@ -624,9 +627,10 @@ const emailUnownedListing = (
   sendEmail: VendorMail["sendEmail"],
   enquiryId: string,
   enquiry: ThreadEnquiry,
-  claimUrl: string,
-): Effect.Effect<EmailOutcome> =>
-  sendEmail(threadEnquiry(enquiry, claimUrl)).pipe(
+  claimLink: OpenEnquiryInput["claimLink"],
+): Effect.Effect<EmailOutcome, never, DbService> =>
+  claimLink.pipe(
+    Effect.flatMap((claimUrl) => sendEmail(threadEnquiry(enquiry, claimUrl))),
     Effect.tap(logUntakenEmail("the email about an enquiry to a listing nobody owns", enquiryId)),
     Effect.catchDefect((cause) =>
       Effect.logError(
@@ -746,7 +750,7 @@ interface OpenEnquiryInput {
   createdBy: string;
   listing: DirectoryVendorRow | null;
   stored?: StoredEnquiry | null;
-  claimUrl: string;
+  claimLink: Effect.Effect<string, never, DbService>;
   repliesByEmailShown: boolean;
 }
 
@@ -813,6 +817,7 @@ export const senderSeated = senderSeatedOn(vendorEnquiries.weddingId);
 
 const storedColumns = {
   ...getTableColumns(vendorEnquiries),
+  weddingEmailAt,
   emailAt: lastEmailAt,
   senderSeated,
 };
@@ -1331,13 +1336,19 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
     return row.senderSeated ? null : "sender_left";
   };
 
-  const isHeld = (row: StoredEnquiry, ownerOrgId: string | null, now: Temporal.Instant): boolean =>
-    (row.emailedAt === null && !mayEmailAfter(row.emailAt, now)) ||
+  const isHeld = (
+    row: EnquiryRow,
+    lastEmail: Temporal.Instant | null,
+    ownerOrgId: string | null,
+    now: Temporal.Instant,
+  ): boolean =>
+    (row.emailedAt === null && !mayEmailAfter(lastEmail, now)) ||
     (row.emailDueAt !== null && row.emailDueAt.epochMilliseconds > now.epochMilliseconds) ||
     (ownerOrgId !== null && !deps.zap);
 
   const couldMove = (row: StoredEnquiry, listing: Pick<ListingReach, "ownerOrgId">): boolean =>
-    settled(row) === null && !isHeld(row, listing.ownerOrgId, Temporal.Now.instant());
+    settled(row) === null &&
+    !isHeld(row, row.weddingEmailAt, listing.ownerOrgId, Temporal.Now.instant());
 
   const takesThreads = (gate: VendorGateAnswer): boolean =>
     !routesByEmail(gate) && gate !== "unavailable";
@@ -1365,7 +1376,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       const already = settled(row);
       if (already !== null) return { row, outcome: already };
       const now = Temporal.Now.instant();
-      if (isHeld(row, listing.ownerOrgId, now)) return { row, outcome: "undecided" };
+      if (isHeld(row, row.emailAt, listing.ownerOrgId, now)) return { row, outcome: "undecided" };
       const gate = yield* gateFor(listing);
       if (!takesThreads(gate)) {
         return { row, outcome: routesByEmail(gate) ? "by_email" : "undecided" };
@@ -1783,7 +1794,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           sendEmail,
           row.id,
           { ...notice, to: unownedTo },
-          input.claimUrl,
+          input.claimLink,
         );
         yield* settleEmail(outcome, { enquiryId: row.id, emailAt: now });
         if (outcome !== "taken") return newEnquiry(row, listing);
