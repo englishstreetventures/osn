@@ -73,6 +73,15 @@ describe("an event's time on its card", () => {
     );
   });
 
+  it.each([
+    ["2026-09-19T12:05:00+10:00", "12:05 pm"],
+    ["2026-09-19T00:30:00+10:00", "12:30 am"],
+    ["2026-09-19", "No start time"],
+  ])("reads a start of %s as %s", async (startAt, clock) => {
+    await words({ startAt, endAt: "" });
+    expect(cardOf("Reception").querySelector("p")).toHaveTextContent(clock);
+  });
+
   it("puts the venue beside the time, and the address under them", async () => {
     await words({ venueName: "The Glasshouse", address: "124 Sample Avenue" });
     expect(screen.getByText(/6 pm to 11 pm/)).toHaveTextContent("6 pm to 11 pm · The Glasshouse");

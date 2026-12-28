@@ -99,6 +99,7 @@ export function createEventServer(rows: EventRow[] = [CEREMONY, RECEPTION]) {
     preview?: (body: PreviewBody) => Answer;
     apply?: (body: Record<string, unknown>) => Answer;
     photo?: (eventId: string, init: RequestInit) => Answer;
+    crop?: () => Answer;
   } = {};
   let pending: DesiredStateWire | null = null;
   let made = 0;
@@ -174,6 +175,7 @@ export function createEventServer(rows: EventRow[] = [CEREMONY, RECEPTION]) {
     }
     const image = /^\/events\/([^/]+)\/image$/.exec(path);
     if (image) return (await on.photo?.(image[1]!, init)) ?? photo(image[1]!, init);
+    if (path.endsWith("/image/crop")) return (await on.crop?.()) ?? json({});
     return json({});
   }
 

@@ -85,6 +85,27 @@ describe("EventDetails", () => {
     expect(under("Time zone")).toHaveTextContent("Australia/Sydney (AEST)");
   });
 
+  it("says No date yet for a start with no real day", () => {
+    draw({ startAt: "soon", endAt: "" });
+    expect(under("When")).toHaveTextContent(/^No date yet$/);
+  });
+
+  it.each([
+    { venueName: "The Terrace" },
+    { address: "9 Harbour Street" },
+    { description: "Doors at six." },
+    { dressCodeDescription: "Garden party" },
+    { dressCodePalette: [{ name: "Sage", color: "#9caf88" }] },
+    { gettingThere: "Park on Chapel Street." },
+    { runOfShow: [{ time: "18:30", label: "Speeches" }] },
+    { childrenPolicy: "adults_only" as const },
+    { mapsUrl: "https://maps.example/x" },
+    { pinterestUrl: "https://pinterest.example/y" },
+  ])("does not say there are no other details beside %o", (over) => {
+    draw(over);
+    expect(screen.queryByText(/No other details yet/)).toBeNull();
+  });
+
   it("says so where nothing but the time is filled in", () => {
     draw({});
     expect(under("When")).toHaveTextContent("Saturday 19 September, 6 pm to 11 pm");
