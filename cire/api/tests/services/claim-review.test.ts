@@ -2470,27 +2470,6 @@ describe("claimReviewService.sweep: one email to a listing in 24 hours", () => {
       expect(logs).not.toContain("hit a per-run cap");
     });
 
-    it.each([true, false])(
-      "sends an owed email on the run whose hand-off to the same listing Zap refuses, whichever is older: %s",
-      async (owedFirst) => {
-        const { db, ids } = waitingFrom(2);
-        const [owedId, handOffId] = owedFirst ? ids : ids.toReversed();
-        oweOne(db, owedId!);
-        atHour(0);
-        const mail = mailbox();
-        const { daily, zap } = runs(true, mail);
-        await captureLogs(() =>
-          daily(db, {
-            ...zap.client,
-            sendC2bMessage: () => Promise.reject(new Error("the fake zap-api is down")),
-          }),
-        );
-        expect(mail.sent).toEqual([owedFirst ? body(0) : body(1)]);
-        expect(enquiry(db, owedId!)).toMatchObject({ emailDueAt: null, emailAttempts: 2 });
-        expect(enquiry(db, handOffId!)).toMatchObject({ routing: "thread", zapChatId: null });
-      },
-    );
-
     const fromSomebodyElse = (db: TestDb, id: string) => {
       const { weddingId } = enquiry(db, id);
       db.update(weddingHosts)
@@ -2502,6 +2481,33 @@ describe("claimReviewService.sweep: one email to a listing in 24 hours", () => {
         .where(eq(vendorEnquiries.id, id))
         .run();
     };
+
+    it.each([true, false])(
+      "sends an owed email on the run whose hand-off to the same listing Zap refuses, whichever is older: %s",
+      async (owedFirst) => {
+        const { db, ids } = waitingFrom(3);
+        const [owedId, handOffId] = owedFirst ? ids : [ids[1], ids[0]];
+        fromSomebodyElse(db, ids[2]!);
+        for (const id of [owedId!, ids[2]!]) oweOne(db, id);
+        atHour(0);
+        const mail = mailbox();
+        const { daily, zap } = runs(true, mail);
+        await captureLogs(() =>
+          daily(
+            db,
+            {
+              ...zap.client,
+              sendC2bMessage: () => Promise.reject(new Error("the fake zap-api is down")),
+            },
+            { owedEmailLimit: 1 },
+          ),
+        );
+        expect(mail.sent).toEqual([owedFirst ? body(0) : body(1)]);
+        expect(enquiry(db, owedId!)).toMatchObject({ emailDueAt: null, emailAttempts: 2 });
+        expect(enquiry(db, handOffId!)).toMatchObject({ routing: "thread", zapChatId: null });
+      },
+    );
+
     const capLine = (logs: string) =>
       logs.split("\n").find((line) => line.includes("hit a per-run cap"));
 
