@@ -35,6 +35,7 @@ import {
 import {
   AUTHORIZE_TITLES,
   authorizeShots,
+  authorizeSplashSurfaces,
   authorizeThirdPartySurfaces,
   authorizeVerifiedSurfaces,
   busyButtonHeld,
@@ -2096,11 +2097,20 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     });
     if (prompt) request.set("prompt", prompt);
     await page.goto(`${ORIGINS.osnApi}/authorize?${request}`);
-    return async () => {
+    return async (whileOut = () => Promise.resolve()) => {
       const decision = nextDecision();
-      await page.getByLabel("Email or @handle").fill(`@${ada.handle}`);
-      await page.getByRole("button", { name: "Continue", exact: true }).click();
+      const held = holdMethod("POST");
+      await page.route(decisionUrl, held.handler);
+      try {
+        await page.getByLabel("Email or @handle").fill(`@${ada.handle}`);
+        await page.getByRole("button", { name: "Continue", exact: true }).click();
+        await decision;
+        await whileOut();
+      } finally {
+        held.release();
+      }
       await page.waitForURL(landing);
+      await page.unroute(decisionUrl, held.handler);
       await page.unroute(landing);
       return {
         coded: new URL(page.url()).searchParams.has("code"),
@@ -2119,7 +2129,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   );
   const pulseLanding = await flow.step(
     "the passkey alone signs in to Pulse, on for one of two profiles",
-    intoPulse,
+    () => intoPulse(() => authorizeSplashSurfaces(flow, page, "Pulse")),
   );
   flow.check("Pulse is sent a code with nothing more pressed", true, pulseLanding.coded);
   flow.check(

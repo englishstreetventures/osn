@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   submitDecision: vi.fn(),
   decline: vi.fn(),
 }));
-const panel = vi.hoisted(() => ({ finish: () => {} }));
+const panel = vi.hoisted(() => ({ finish: () => {}, keep: () => {} }));
 
 vi.mock("../../src/lib/authorize", () => ({ authorizeClient: mocks }));
 vi.mock("../../src/components/AuthorizeSignIn", () => ({
@@ -27,22 +27,25 @@ vi.mock("../../src/components/AuthorizeDeletionWindow", () => ({
     app: { back: () => Promise<void> };
     onKept: (pressed: boolean) => void;
     onSignedOut: () => void;
-  }) => (
-    <>
-      <button type="button" onClick={() => void props.app.back().catch(() => undefined)}>
-        back to the app
-      </button>
-      <button type="button" onClick={() => props.onSignedOut()}>
-        sign out
-      </button>
-      <button type="button" onClick={() => props.onKept(true)}>
-        keep
-      </button>
-      <button type="button" onClick={() => props.onKept(false)}>
-        kept elsewhere
-      </button>
-    </>
-  ),
+  }) => {
+    panel.keep = () => props.onKept(true);
+    return (
+      <>
+        <button type="button" onClick={() => void props.app.back().catch(() => undefined)}>
+          back to the app
+        </button>
+        <button type="button" onClick={() => props.onSignedOut()}>
+          sign out
+        </button>
+        <button type="button" onClick={() => props.onKept(true)}>
+          keep
+        </button>
+        <button type="button" onClick={() => props.onKept(false)}>
+          kept elsewhere
+        </button>
+      </>
+    );
+  },
 }));
 
 import { AuthorizePage } from "../../src/pages/AuthorizePage";
@@ -439,6 +442,21 @@ describe("nothing is sent by itself", () => {
     await account();
     await quiet();
     expect(sent()).toEqual([]);
+  });
+
+  it("a slow Keep lands once another account is wanted: the sign-in, left as it is", async () => {
+    reads(pending({ profiles: [alice] }), context({ profiles: [alice] }));
+    open("consent");
+    await pressed("kept elsewhere");
+    await account();
+    press("Use another account");
+    const form = await screen.findByRole("button", { name: "finish sign-in" });
+    panel.keep();
+
+    await quiet();
+    expect(sent()).toEqual([]);
+    expect(form.isConnected).toBe(true);
+    expect(screen.getByText("Sign in with the account you want to use.")).toBeTruthy();
   });
 
   it.each(["Keep my account", "Sign out and a new sign-in"])(

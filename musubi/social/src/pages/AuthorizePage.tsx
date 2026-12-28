@@ -472,6 +472,7 @@ export function AuthorizePage() {
   }
 
   async function afterKeep(pressed: boolean) {
+    if (switching() || reauth()) return;
     setKeptHere(true);
     setNotice(null);
     if (pressed) setAnswering(true);

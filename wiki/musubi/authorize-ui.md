@@ -125,7 +125,8 @@ keeps its place and its address stays off the request for the page.
 1. **Loading** — "Checking this request…" while the context loads. Once the
    page knows the request is one of our own apps', the app's logo and name stand
    above the words, here and on Redirecting: a splash the page holds while it
-   answers by itself ([[#One of our own apps with nothing to choose]]). 404 ⇒ *Ended* state.
+   answers by itself ([[#One of our own apps with nothing to choose]]).
+   404 ⇒ *Ended* state.
 2. **Load error** — a context read that fails without ending the request (a
    429, a dropped connection): "Could not load this request", the copy map's
    sentence for the failure (`describeAuthError` — never the error's own
@@ -237,7 +238,7 @@ keeps its place and its address stays off the request for the page.
      "Allowing…" while its decision is out. Cancel declines — the relying
      party gets `access_denied`; it must NOT just close the tab, or the
      request lingers for its TTL.
-7. **Redirecting** — "Taking you back…" after an Allow or a Cancel, while the
+7. **Redirecting** — "Taking you back…" after an approval or a Cancel, while the
    page assigns `redirectTo`. Show nothing clickable; the request cannot
    be answered again (single-use).
 8. **Ended** — terminal: a card with one heading, then "Go back to <app> and
@@ -300,11 +301,11 @@ account has one profile or the app is on for exactly one. The page does the same
 for a person who signs in, signs up or presses Keep my account on it: it reads
 the context again and answers at once (`consentShown: false`), with the app's
 name over "Checking this request…", then "Taking you back…", on screen from the
-sign-in until the tab leaves (`answerOwnApp` and `Splash`, `AuthorizePage.tsx`). The profile is the one the app is on for,
-else the only one listed, and only when the context lists it in
-`readyProfileIds` with `chooseProfile` false (`ownAppProfileId`). For Cire,
-whose context lists the main profile alone, that is every sign-in but one with
-`prompt=consent`.
+sign-in until the tab leaves (`answerOwnApp` and `Splash`, `AuthorizePage.tsx`).
+The profile is the one the app is on for, else the only one listed, and only when
+the context lists it in `readyProfileIds` with `chooseProfile` false
+(`ownAppProfileId`). For Cire, whose context lists the main profile alone, that is
+every sign-in but one with `prompt=consent`.
 
 After such a sign-in or keep, consent never shows for the app: what the page
 does not answer by itself lands on the account screen, or the chooser with the
@@ -324,12 +325,19 @@ between its two reads). The page does not answer by itself when:
   person sent with `select_account` goes straight in.
 - **nothing was pressed**: the deletion screen found the account kept elsewhere
   (`onKept(false)`).
+- **another account is wanted**: a Keep that lands once Use another account, or
+  "Please sign in again", has opened the sign-in panel leaves the panel as it is.
 - **the read after the sign-in failed**, and Try again got it.
 
-The splash has no button: nobody pressed one, and no choice can be made while an
-answer is out. It holds for a slow answer too, which has no deadline of its own
-(below), and for one repeated after a fresh sign-in. An answer that fails takes it
-away, and the account screen or the chooser says why, with Continue.
+The splash has no button, since no choice can be made while an answer is out. It
+holds for a slow answer too, which has no deadline of its own (below), and for one
+repeated after a fresh sign-in, an Allow included. What follows an answer that
+fails depends on why. One that could not be sent takes the splash away for the
+screen it was given on, which says why: the account screen or the chooser with
+Continue, or consent for a repeated Allow. One osn-api refuses leads to what the
+refusal asks for: consent (`consent_required`), the sign-in panel
+(`login_required`), the deletion screen (`access_denied`, a deletion pending) or
+the ended card.
 
 ## When osn-api cannot hand the request over
 

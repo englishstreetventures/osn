@@ -121,7 +121,7 @@ Two things about that check are worth keeping straight:
   └─▶ GET /api/auth/oidc/start?return_to=…[&prompt=…]   cire-api (cire/api/src/routes/auth-oidc.ts)
         │  mints state + nonce + PKCE verifier (S256), stashes them with return_to
         │  in a 10-min HttpOnly tx cookie; return_to checked against the CORS allowlist
-        └─▶ 302 → {OSN_ISSUER_URL}/authorize      passkey ceremony on musubi.social, no consent screen
+        └─▶ 302 to {OSN_ISSUER_URL}/authorize     passkey ceremony on musubi.social, no consent screen
               └─▶ 302 → /api/auth/oidc/callback   the ONE registered redirect URI
                     ├─▶ state match               constant-time, against the tx cookie
                     ├─▶ POST /oidc/token          client_secret_post + code_verifier

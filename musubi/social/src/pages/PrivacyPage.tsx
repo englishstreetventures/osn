@@ -40,8 +40,8 @@ export function PrivacyPage(): JSX.Element {
     >
       <p>
         This notice covers your Musubi account — the identity you sign in with, the profiles you
-        create under it, your connections, and the apps you have allowed to recognise you. It is
-        published by {entity()}, who operates the service.
+        create under it, your connections, and the apps you use it with. It is published by{" "}
+        {entity()}, who operates the service.
       </p>
 
       <h2>What we hold, and why</h2>
@@ -99,11 +99,21 @@ export function PrivacyPage(): JSX.Element {
         what it may see, and when. For another company&rsquo;s app, we show you what it will receive
         before you agree, and that record <em>is</em> your consent. For our own apps, such as Pulse
         and Cire, signing in is part of the service you asked for, so they can open without showing
-        you that first. Turning an app off in Settings under Connected apps stops it receiving
-        anything more and kills any authorisation still in flight. The row itself stays, marked
-        withdrawn, as the record that you turned it off — and goes when your account does. The
-        identifier each app receives for you is derived per-app, so two apps that compare notes
-        cannot tell they are looking at the same person.
+        you that first. They receive the handle, name and picture of the profile you use, and your
+        account&rsquo;s email address.
+      </p>
+      <p>
+        Turning an app off in Settings under Connected apps kills any authorisation still in flight.
+        Another company&rsquo;s app then receives nothing more from us. Of our own apps, Cire is
+        told to sign you out, and a sign-in you already have in Pulse lasts until it runs out,
+        within 7 days. What you made in either stays there, and the app can still show your profile
+        with it, until you delete it. Signing in to one of them again turns it back on. The row
+        itself stays as the record that you turned the app off, and goes when your account does.
+      </p>
+      <p>
+        The identifier another company&rsquo;s app receives for you is derived per-app, so two of
+        them that compare notes cannot tell they are looking at the same person. Our own apps all
+        receive the same identifier for a profile.
       </p>
 
       <h2>The legal bases</h2>

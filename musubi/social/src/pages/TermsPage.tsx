@@ -66,7 +66,8 @@ export function TermsPage(): JSX.Element {
         what it receives is shown to you before you agree. Our own apps, such as Pulse and Cire, can
         open as soon as you sign in. You can turn any app off at any time in Settings under
         Connected apps. Once an app holds information about you, its own privacy notice governs what
-        it does with it — we can stop it receiving more, not make it forget.
+        it does with it. Turning off another company&rsquo;s app stops it receiving more; it does
+        not make it forget. The Privacy Notice says what turning off one of our own does.
       </p>
 
       <h2>Your content</h2>

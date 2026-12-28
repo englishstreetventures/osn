@@ -831,8 +831,8 @@ its three motions that are not a colour or opacity change.
   back…" (the owner's choice, 2026-12-29: "it doesn't need to be a button right,
   it can simply be some variance of a splash screen"). An answer that could not
   be sent shows the account screen or the chooser with its failure. One osn-api
-  refuses shows what the refusal asks for: consent, a fresh sign-in or the ended
-  card. An account found kept elsewhere, or kept for an app that asked which
+  refuses shows what the refusal asks for: consent, a fresh sign-in, the deletion
+  screen or the ended card. An account found kept elsewhere, or kept for an app that asked which
   account, shows the account screen or the chooser first
   (`tests/pages/AuthorizeOwnApps.dom.test.tsx`). On consent, the
   chosen profile's row carries Change (`secondary`, `sm`, `max-md:h-10`) when
