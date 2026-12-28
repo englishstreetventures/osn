@@ -192,6 +192,21 @@ export function claimRefused(set: { status?: number | string }, e: ChangeConflic
     : { error: retry, reason: "head_moved" as const };
 }
 
+const MAX_NAMED_EVENTS = 3;
+
+interface EventChange {
+  name: string;
+  change: "added" | "changed" | "removed";
+}
+
+function eventsTouched(plan: DiffedPlan): EventChange[] {
+  return [
+    ...plan.eventCreates.map(({ event }) => ({ name: event.name, change: "added" as const })),
+    ...plan.eventsChanged.map(({ name }) => ({ name, change: "changed" as const })),
+    ...plan.eventRemoves.map(({ name }) => ({ name, change: "removed" as const })),
+  ];
+}
+
 interface ChangeSummary {
   baseRevision: string;
   removeManual: boolean;
@@ -201,6 +216,7 @@ interface ChangeSummary {
   eventCreates: number;
   eventUpdates: number;
   eventRemoves: number;
+  events?: EventChange[];
   familyCreates: number;
   familyUpdates: number;
   familyRemoves: number;
@@ -273,10 +289,15 @@ function desiredStateFromRow(
  *    the wedding's change claim at the preview's head (409 when another change
  *    holds it or the head moved), checkpoints the before-image (E3; 409
  *    `preview_expired` again if the preview reached that age meanwhile),
- *    applies, prunes. Returns `{summary, revision}`, `revision` being the head
- *    after this change.
+ *    applies, prunes. Returns `{summary, revision, createdEventIds}`,
+ *    `revision` being the head after this change. `createdEventIds` are the
+ *    stored ids of the events it made, in the order they were sent; the ids in
+ *    a preview's plan are never stored.
  *  - `revert` — `{changeId}`. Before-image restore (E3).
- *  - `list` — paginated change history (imports + editor saves).
+ *  - `list` — paginated change history (imports + editor saves). A row's
+ *    `summary` counts in `eventUpdates` the events the change altered, and
+ *    names the events it touched in `events` when there are at most three. A row
+ *    stored before `events` existed counted every event it matched.
  *
  * A change that removes an event a checklist task is linked to: the preview's
  * plan lists those tasks (`linkedTasks`), apply removes the ones named in
@@ -381,6 +402,7 @@ export const createOrganiserChangeRoutes = (
                 changeId,
               );
 
+              const touched = eventsTouched(plan);
               const summary: ChangeSummary = {
                 baseRevision,
                 removeManual: decoded.removeManual,
@@ -388,8 +410,9 @@ export const createOrganiserChangeRoutes = (
                 scope: decoded.scope,
                 emailAttestationDigest: plan.emailAttestationDigest,
                 eventCreates: plan.eventCreates.length,
-                eventUpdates: plan.eventUpdates.length,
+                eventUpdates: plan.eventsChanged.length,
                 eventRemoves: plan.eventRemoves.length,
+                events: touched.length > MAX_NAMED_EVENTS ? undefined : touched,
                 familyCreates: plan.familyCreates.length,
                 familyUpdates: plan.familyUpdates.length,
                 familyRemoves: plan.familyRemoves.length,
@@ -689,7 +712,11 @@ export const createOrganiserChangeRoutes = (
 
               yield* pruneBeforeImages(weddingId, r2 as DeletableBucket | undefined);
 
-              return { summary, revision: committedRevision(claim) };
+              return {
+                summary,
+                revision: committedRevision(claim),
+                createdEventIds: plan.eventCreates.map((event) => event.id),
+              };
             }).pipe(
               Effect.provideService(DbService, db),
               Effect.provideService(R2Service, r2 as R2Bucket),
