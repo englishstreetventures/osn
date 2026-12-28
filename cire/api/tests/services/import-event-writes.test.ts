@@ -183,6 +183,18 @@ describe("the event rows an apply writes", () => {
   }
 
   it.each([
+    [[{ time: "19:00", label: "Dinner" }], [{ time: "19:00", label: "Dinner" }]],
+    [[], []],
+    [undefined, [{ time: "18:00", label: "Doors" }]],
+  ])("a run of show sent as %j is stored as %j", async (sent, stored) => {
+    const db = seeded();
+    await run(db, applyImport("chg", await editor(db, patch("Event b", { runOfShow: sent })), W));
+    const kept = rows(db).runOfShow.filter(({ eventId }) => eventId === "b");
+    expect(kept.map(({ time, label }) => ({ time, label }))).toEqual(stored);
+    expect(rows(db).runOfShow.filter(({ eventId }) => eventId !== "b")).toHaveLength(2);
+  });
+
+  it.each([
     ["spaces at its ends", { venueName: " Hall ", address: "1 Sample Street  " }],
     ["no palette", { dressCodePalette: null }],
     ["a palette that does not parse", { dressCodePalette: "{" }],

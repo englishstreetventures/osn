@@ -47,6 +47,27 @@ describe("the organiser's guest list", () => {
         })
         .run();
     }
+    db.insert(families)
+      .values({
+        id: "hosts",
+        weddingId: W,
+        familyName: "Preview",
+        publicId: "TESTTWO-IVY-AA22",
+        kind: "host",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    db.insert(guests)
+      .values({
+        id: "preview",
+        familyId: "hosts",
+        firstName: "Preview",
+        lastName: "Guest",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
     for (const [id, startAt, sortOrder] of EVENTS) {
       db.insert(events)
         .values({

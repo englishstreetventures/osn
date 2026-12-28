@@ -81,6 +81,15 @@ describe("the revision the events are answered at", () => {
     expect(res.headers.has(HEADER)).toBe(false);
   });
 
+  it("is not told of a wedding there is not", async () => {
+    const { app } = build();
+    const res = await appRequest(app, "/api/organiser/weddings/wed_unknown/events", {
+      headers: { Authorization: `Bearer ${await auth.sign(OWNER)}` },
+    });
+    expect(res.status).toBe(404);
+    expect(res.headers.has(HEADER)).toBe(false);
+  });
+
   it("can be read by a script on the portal's origin, and by no other", async () => {
     const { app } = build();
     const exposed = async (Origin: string) => {
