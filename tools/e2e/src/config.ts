@@ -848,12 +848,15 @@ export const CIRE_EVENT_EDIT = {
     name: "Broome",
     country: "AU",
   },
-  /** The city of an event the flow adds and discards, and the zone it brings. */
+  /** The city of an event the flow adds and discards, the zone it brings, and a
+   *  month that zone keeps summer time in, away from the suite's own day. */
   newEventCity: {
-    typed: "jaipur",
-    option: "Jaipur, Rajasthan, India",
-    shown: "Jaipur, India",
-    zone: "Asia/Kolkata",
+    typed: "london",
+    option: "London, England, United Kingdom",
+    shown: "London, United Kingdom",
+    zone: "Europe/London",
+    month: "July",
+    clock: "United Kingdom time (GMT+1)",
   },
   description: "High tea on the lawn, then games; bring a hat.\nCars can park on Sample Lane.",
   /** What the second save changes, so the venue name and description it

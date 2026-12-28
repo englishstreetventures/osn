@@ -517,6 +517,14 @@ test("cire-event-details", async ({ page, context, flow }) => {
   const added = await flow.step("add an event, give it a city, and discard it", async () => {
     await page.getByRole("button", { name: "Add event", exact: true }).click();
     await expect(drawer).toBeVisible();
+    await drawer.getByRole("button", { name: "Start date, no date set" }).click();
+    const month = page.getByRole("grid", {
+      name: new RegExp(`^${CIRE_EVENT_EDIT.newEventCity.month}`),
+    });
+    for (let pressed = 0; pressed < 12 && !(await month.isVisible()); pressed += 1) {
+      await page.getByRole("button", { name: "Next month" }).click();
+    }
+    await month.getByRole("gridcell", { name: `15 ${CIRE_EVENT_EDIT.newEventCity.month}` }).click();
     const picked = await pickCity(CIRE_EVENT_EDIT.newEventCity, "drawer-new-event-city");
     const moved = drawer.getByText("This event is now in");
     const line = (await moved.textContent()) ?? "";
@@ -532,7 +540,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
   flow.check("a new event takes its city's zone", CIRE_EVENT_EDIT.newEventCity.zone, added.zone);
   flow.check(
     "the form says the clock moved",
-    "This event is now in India time (GMT+5:30), set under Timezone.",
+    `This event is now in ${CIRE_EVENT_EDIT.newEventCity.clock}, set under Timezone.`,
     added.line,
   );
 
@@ -563,6 +571,35 @@ test("cire-event-details", async ({ page, context, flow }) => {
     "the revert restores the dress code",
     seededDressCode,
     restored?.dress_code_description ?? "missing",
+  );
+
+  const refused = await flow.step("preview a sheet with a country nobody knows", async () => {
+    await page.getByRole("radio", { name: /Spreadsheet import/ }).click();
+    await page.getByLabel("events.csv").setInputFiles({
+      name: "events.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(
+        [
+          "Event Name,Start,Timezone,City,Country",
+          `${CIRE_EVENT_EDIT.event},2026-11-20T16:00,Australia/Sydney,${CIRE_EVENT_EDIT.city.name},Atlantis`,
+        ].join("\n"),
+      ),
+    });
+    const preview = responseTo(page, "POST", `${WEDDING_API}/changes/preview`);
+    await page.getByRole("button", { name: "Preview", exact: true }).click();
+    const alert = page.getByRole("alert").filter({ hasText: "row 2" });
+    const status = (await preview).status();
+    await alert.scrollIntoViewIfNeeded();
+    await shot(page, "import-unknown-country");
+    return { status, says: (await alert.innerText()).replace(/\s+/g, " ").trim() };
+  });
+  flow.check("a sheet with an unknown country is refused", 422, refused.status);
+  flow.check(
+    "the refusal says where the country is, and how to write one",
+    true,
+    refused.says.endsWith(
+      "In your events sheet, row 2, column 5 — Country must be a country's name, like India or United Kingdom, or its two-letter code, like IN. Leave City and Country both blank for an event with no city.",
+    ),
   );
 
   const roundTrip = await flow.step("download the events sheet and upload it again", () =>
