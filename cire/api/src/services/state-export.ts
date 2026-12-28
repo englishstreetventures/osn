@@ -1,10 +1,11 @@
 import { events, families, guestEvents, guests } from "@cire/db";
 import type { Temporal } from "@shared/temporal";
-import { and, asc, eq, getTableColumns, isNull, ne } from "drizzle-orm";
+import { and, eq, getTableColumns, isNull, ne } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService, dbQuery } from "../db";
 import { serialiseCsv } from "../lib/csv";
+import { startOrder } from "../lib/event-order";
 import { formatWallTime } from "../lib/event-time";
 import {
   EVENT_ID_HEADER,
@@ -127,9 +128,9 @@ export const stateExportService = {
   },
 
   /**
-   * Events sheet: one row per event in `sortOrder` order — the parser assigns
-   * `sortOrder` from row order, so exporting in that order makes the
-   * re-imported ordering a fixpoint. `Location` carries the venue's name,
+   * Events sheet: one row per event in date order. The parser assigns
+   * `sortOrder` from row order, which decides only between events that start
+   * together, and those keep their order. `Location` carries the venue's name,
    * `Description` the event's description, `Run of Show` one `HH:MM label` line
    * per item in the organiser's order, and `Children` and `Plus-Ones` their
    * presets' words, at every fidelity, so a re-import and a before-image both
@@ -147,7 +148,7 @@ export const stateExportService = {
           .select({ ...getTableColumns(events), runOfShow: runOfShowColumn })
           .from(events)
           .where(eq(events.weddingId, weddingId))
-          .orderBy(asc(events.sortOrder), asc(events.name))
+          .orderBy(...startOrder)
           .all(),
       );
 
@@ -230,7 +231,7 @@ export const stateExportService = {
               .select({ id: events.id, name: events.name })
               .from(events)
               .where(eq(events.weddingId, weddingId))
-              .orderBy(asc(events.sortOrder), asc(events.name))
+              .orderBy(...startOrder)
               .all(),
           ),
           snapshot

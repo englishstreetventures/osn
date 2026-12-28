@@ -18,6 +18,7 @@ import { Effect, Data, type Types } from "effect";
 
 import { DbService, dbQuery, outerColumn } from "../db";
 import { memberStepOn } from "../lib/account-linking";
+import { eventsByStart } from "../lib/event-order";
 import { resolveRsvpDeadline } from "../lib/rsvp-deadline";
 import {
   measureClaimLookup,
@@ -473,7 +474,6 @@ function buildInvite(family: FamilyRow): Effect.Effect<
       if (questions !== undefined) summary.questions = questionsByEvent.get(e.id) ?? [];
       eventList.push(summary);
     }
-    eventList.sort((a, b) => a.sortOrder - b.sortOrder);
 
     const closingVisible = closing?.visible ?? true;
     const closingContent = closingVisible ? closing : undefined;
@@ -486,7 +486,7 @@ function buildInvite(family: FamilyRow): Effect.Effect<
       familyName: family.familyName,
       preview: family.kind === "host",
       members: withPlusOnesAfterInviters(Array.from(memberMap.values())),
-      events: eventList,
+      events: eventsByStart(eventList),
       householdReplied: rsvpRows.some((r) => r.consentSource !== "organiser_attested"),
       rsvps: rsvpRows.map(
         ({
@@ -641,7 +641,7 @@ export const claimService = {
     }).pipe(measureClaimLookup, Effect.withSpan("cire.claim.restore"));
   },
 
-  /** All events for one wedding (organiser view). weddingId is required —
+  /** All events for one wedding (organiser view), in date order. weddingId is required —
    * an unscoped variant would be a cross-tenant leak waiting to happen.
    * `weddingSlug` scopes the first-party event-image paths — distinct from
    * `events.slug`, the per-event slug. The route takes it from the member gate,
@@ -683,10 +683,9 @@ export const claimService = {
           .select({ ...getTableColumns(events), runOfShow: runOfShowColumn })
           .from(events)
           .where(eq(events.weddingId, weddingId))
-          .orderBy(asc(events.sortOrder))
           .all(),
       );
-      return rows.map((row) => {
+      return eventsByStart(rows).map((row) => {
         const { palette } = decodePalette(row.dressCodePalette);
         return {
           id: row.id,
