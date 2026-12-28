@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import { Credentials } from "@alchemy.run/cloudflare";
+import { Credentials } from "@alchemy.run/cloudflare/Credentials";
 import * as Effect from "effect/Effect";
 import { FetchHttpClient } from "effect/http";
 import * as Redacted from "effect/Redacted";

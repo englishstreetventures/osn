@@ -18,7 +18,7 @@ import {
   type RetainedBucketInput,
   type RetainedD1Input,
   type StageHosts,
-} from "@shared/infra";
+} from "@shared/infra/no-alchemy";
 
 /** A Worker binding described as data; the stack turns each into an Alchemy value. */
 export type BindingDescription = { readonly kind: "d1" } | { readonly kind: "r2" };

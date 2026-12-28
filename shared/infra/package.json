@@ -11,6 +11,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./no-alchemy": "./src/no-alchemy.ts",
     "./production-sites": "./src/production-sites.ts"
   },
   "scripts": {

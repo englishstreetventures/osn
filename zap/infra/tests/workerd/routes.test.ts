@@ -5,7 +5,7 @@ import { gzipSync } from "node:zlib";
 import { mintArcKid } from "@shared/crypto/arc-kid";
 import { exportKeyToJwk, generateArcKeyPair, signArcToken } from "@shared/crypto/jwk";
 import { makeAccessTokenSigner } from "@shared/crypto/testing";
-import { PRODUCTION_STAGE_HOSTS, stageHosts, type StageHosts } from "@shared/infra";
+import { PRODUCTION_STAGE_HOSTS, stageHosts, type StageHosts } from "@shared/infra/no-alchemy";
 import { createSchemaSql } from "@zap/db/testing";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";

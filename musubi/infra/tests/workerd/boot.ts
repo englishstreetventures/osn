@@ -4,7 +4,7 @@ import type { Readable } from "node:stream";
 
 import { createSchemaSql } from "@osn/db/testing";
 import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
-import { PRODUCTION_STAGE_HOSTS, stageHosts, tierSecrets } from "@shared/infra";
+import { PRODUCTION_STAGE_HOSTS, stageHosts, tierSecrets } from "@shared/infra/no-alchemy";
 import { Miniflare, Response as MiniflareResponse } from "miniflare";
 
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
