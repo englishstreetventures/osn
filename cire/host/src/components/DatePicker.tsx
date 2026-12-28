@@ -3,7 +3,7 @@ import { CONTROL_HEIGHT, controlClass } from "@shared/ui/ui/control";
 import { Input } from "@shared/ui/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
 import type { SafeProps } from "@shared/ui/ui/props";
-import { createSignal, createUniqueId, For, Show } from "solid-js";
+import { createSignal, createUniqueId, For, Show, untrack } from "solid-js";
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] as const;
 
@@ -12,7 +12,7 @@ function DateTrigger(props: SafeProps<"button">) {
     <button
       type="button"
       {...props}
-      class={`${CONTROL_HEIGHT.form} ${controlClass("form", "flex items-center justify-between gap-2 text-left")} max-[20rem]:h-auto max-[20rem]:min-h-8.5 max-[20rem]:py-1`}
+      class={`${CONTROL_HEIGHT.form} ${controlClass("form", "flex items-center justify-between gap-2 text-left")} data-invalid:border-error max-[20rem]:h-auto max-[20rem]:min-h-8.5 max-[20rem]:py-1`}
     />
   );
 }
@@ -73,10 +73,20 @@ export default function DatePicker(props: {
   readOnly?: boolean;
   /** Disable the trigger while a save is in flight (mirrors SettingsPanel). */
   disabled?: boolean;
+  /** What is wrong with the date, drawn under it and read with it. */
+  errors?: readonly string[];
+  /** The day whose month the calendar opens on while no date is set; today without it. */
+  opensOn?: string | null;
+  /** The date can be changed but not taken away. */
+  required?: boolean;
 }) {
+  const errorId = createUniqueId();
+  const hasErrors = () => (props.errors?.length ?? 0) > 0;
   const selected = () => parseIso(props.value);
 
-  const [cursor, setCursor] = createSignal(selected() ?? startOfDay(new Date()));
+  const anchorDay = () => selected() ?? parseIso(props.opensOn ?? null) ?? startOfDay(new Date());
+
+  const [cursor, setCursor] = createSignal(untrack(anchorDay));
   const [open, setOpen] = createSignal(false);
   const [focusedIso, setFocusedIso] = createSignal<string | null>(null);
   let gridRef: HTMLDivElement | undefined;
@@ -84,7 +94,7 @@ export default function DatePicker(props: {
 
   const onOpenChange = (next: boolean) => {
     if (next) {
-      const anchor = selected() ?? startOfDay(new Date());
+      const anchor = anchorDay();
       setCursor(anchor);
       setFocusedIso(toIso(anchor));
       queueMicrotask(() => {
@@ -203,6 +213,8 @@ export default function DatePicker(props: {
       <Popover open={open()} onOpenChange={onOpenChange}>
         <PopoverTrigger
           aria-label={`${props.label}${selected() ? `: ${formatLong(selected()!)}` : ", no date set"}`}
+          aria-describedby={hasErrors() ? errorId : undefined}
+          data-invalid={hasErrors() ? "" : undefined}
           disabled={props.disabled}
           render={(attrs) => <DateTrigger {...attrs} />}
         >
@@ -356,7 +368,7 @@ export default function DatePicker(props: {
             >
               Today
             </Button>
-            <Show when={selected()}>
+            <Show when={selected() && !props.required}>
               <Button
                 variant="subtle"
                 size="sm"
@@ -372,6 +384,11 @@ export default function DatePicker(props: {
           </div>
         </PopoverContent>
       </Popover>
+      <Show when={hasErrors()}>
+        <div id={errorId} role="alert" class="flex flex-col gap-0.5">
+          <For each={props.errors}>{(words) => <p class="text-error text-ui-sm">{words}</p>}</For>
+        </div>
+      </Show>
     </div>
   );
 }

@@ -27,6 +27,11 @@ function read(value: string): Read | null {
   return day === null ? null : { ...parts, day };
 }
 
+/** The day a stored start or end names (`YYYY-MM-DD`), or null where it names no real one. */
+export function dayOn(value: string): string | null {
+  return read(value)?.date ?? null;
+}
+
 const workedOutDay = (start: Read, time: string): number =>
   time !== "" && time < start.time ? start.day + 1 : start.day;
 
@@ -107,4 +112,33 @@ export function endDay(times: EventTimes): { date: string; daysAfter: number } |
   const end = read(times.endAt);
   if (start === null || end === null) return null;
   return { date: end.date, daysAfter: end.day - start.day };
+}
+
+/**
+ * The end of an event the host puts on `date` (`YYYY-MM-DD`), its clock time
+ * kept. With no date, the day is worked out from the clock again.
+ */
+export function endOnDay(times: EventTimes, date: string | null): string {
+  const { time, offset } = splitIso(times.endAt);
+  if (date === null) return endAtTime({ ...times, endAt: "" }, time);
+  return stampIn(times.timezone, { date, time, offset });
+}
+
+/**
+ * Whether the end stands on a day its clock time does not explain: a later one
+ * than the clock gives, which the host chose, or one before the start.
+ */
+export function endsOnOwnDay(times: EventTimes): boolean {
+  const start = read(times.startAt);
+  const end = read(times.endAt);
+  if (start === null || end === null) return false;
+  return end.day < start.day || end.day > workedOutDay(start, end.time);
+}
+
+/** Whether an event's clock runs out before it starts, days counted. */
+export function endsBeforeStart(times: EventTimes): boolean {
+  const start = read(times.startAt);
+  const end = read(times.endAt);
+  if (start === null || end === null || end.time === "") return false;
+  return end.day < start.day || (end.day === start.day && end.time < start.time);
 }

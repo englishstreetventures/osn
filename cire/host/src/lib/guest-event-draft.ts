@@ -73,7 +73,7 @@ export interface DraftEvent {
 /** The event fields the drawer form edits (everything on {@link DraftEvent}
  *  except the client `key`, the server `id`, and `sortOrder` — those are managed
  *  by the store, not typed into the form). */
-type EventPatch = Partial<
+export type EventPatch = Partial<
   Pick<
     DraftEvent,
     | "name"
