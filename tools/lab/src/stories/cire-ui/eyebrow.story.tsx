@@ -129,6 +129,7 @@ export const Elements: Story<ThemeArgs> = {
         </div>
         <CireEyebrow as="h2">as h2</CireEyebrow>
         <CireEyebrow as="h3">as h3</CireEyebrow>
+        <CireEyebrow as="h4">as h4</CireEyebrow>
         <fieldset class="flex flex-col gap-1">
           <CireEyebrow as="legend" tone="muted">
             as legend, muted
