@@ -88,7 +88,7 @@ export function noteEventsUnread(weddingId: string): void {
 }
 
 /** Has this wedding's events already been fetched in this session? When true a
- *  remounting `EventTable` can skip the network round-trip entirely.
+ *  remounting view can skip the network round-trip entirely.
  *  Subscribes only when the entry already exists — a read from a cold cache
  *  registers no dependency. Never use it for a value a view must track; use
  *  the accessor for that. */

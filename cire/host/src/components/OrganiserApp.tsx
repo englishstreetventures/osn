@@ -175,7 +175,7 @@ function WeddingDashboard(props: {
       <GuestDataBoundBanner
         bound={props.wedding.guestDataBound}
         callerRole={props.wedding.role}
-        onFix={() => props.onModule("events", "edit")}
+        onFix={() => props.onModule("events")}
       />
       <FinishSetupLink wedding={props.wedding} onOpen={props.onFinishSetup} />
       <WeddingCacheScope weddingId={props.weddingId} tier={tierOf(props.wedding)}>

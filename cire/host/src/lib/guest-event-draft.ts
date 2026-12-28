@@ -894,8 +894,6 @@ interface GuestEventDraft {
   addEvent: () => string;
   updateEvent: (key: string, patch: EventPatch) => void;
   removeEvent: (key: string) => void;
-  /** Move the event at index `from` to index `to`, rewriting every sortOrder. */
-  reorderEvents: (from: number, to: number) => void;
 
   addFamily: () => string;
   renameFamily: (key: string, name: string) => void;
@@ -1076,19 +1074,6 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
     });
   }
 
-  function reorderEvents(from: number, to: number) {
-    const count = draft.events.length;
-    if (from === to || from < 0 || from >= count || to < 0 || to >= count) return;
-    checkpoint();
-    setDraft((d) => {
-      const [moved] = d.events.splice(from, 1);
-      d.events.splice(to, 0, moved!);
-      d.events.forEach((e, i) => {
-        e.sortOrder = i;
-      });
-    });
-  }
-
   function familyIndex(key: string) {
     return draft.families.findIndex((f) => f.key === key);
   }
@@ -1217,7 +1202,6 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
     addEvent,
     updateEvent,
     removeEvent,
-    reorderEvents,
     addFamily,
     renameFamily,
     removeFamily,

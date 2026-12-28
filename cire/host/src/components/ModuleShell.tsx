@@ -54,7 +54,6 @@ import { TipLayer } from "./ActionTip";
 import BudgetView from "./BudgetView";
 import ChecklistView from "./ChecklistView";
 import EditWorkspace from "./EditWorkspace";
-import EventTable from "./EventTable";
 import GuestTable from "./GuestTable";
 import HostsPanel from "./HostsPanel";
 import {
@@ -91,7 +90,7 @@ import { ViewBarContext, type ViewBarContextValue, type ViewBarSlot } from "./Vi
 import WeddingExport from "./WeddingExport";
 
 const loadAnswers = () => import("./AnswersView");
-const loadEventsEditor = () => import("./EventsEditor");
+const loadEvents = () => import("./EventsView");
 const loadGuestsEditor = () => import("./GuestsEditor");
 const loadInviteBuilder = () => import("./InviteBuilder");
 
@@ -107,7 +106,7 @@ const loadSeatingFloor = () =>
 const loadRunSheet = () => import("./RunSheetView");
 
 const AnswersView = lazy(loadAnswers);
-const EventsEditor = lazy(loadEventsEditor);
+const EventsView = lazy(loadEvents);
 const GuestsEditor = lazy(loadGuestsEditor);
 const InviteBuilder = lazy(loadInviteBuilder);
 const QuestionsView = lazy(loadQuestions);
@@ -128,7 +127,7 @@ interface PanelLoaders {
 const NO_ITEMS = { items: [] };
 
 const PANEL_LOADERS: PanelLoaders = {
-  "events:edit": loadEventsEditor,
+  "events:index": loadEvents,
   "guests:edit": loadGuestsEditor,
   "guests:questions": loadQuestions,
   "guests:answers": loadAnswers,
@@ -221,10 +220,6 @@ interface SubDef {
 interface ModuleSubTabs extends Partial<Record<Module, SubDef[]>> {}
 
 const MODULE_SUB_TABS: ModuleSubTabs = {
-  events: [
-    { id: "list", label: "List", icon: List },
-    { id: "edit", label: "Edit", icon: PencilLine, edit: true },
-  ],
   vendors: [
     { id: "index", label: "My vendors", icon: BriefcaseBusiness },
     { id: "browse", label: "Browse", icon: Compass },
@@ -262,7 +257,7 @@ const MODULE_SUB_TABS: ModuleSubTabs = {
 const ICON_TABS_BELOW_REM = 36;
 const GUESTS_ICON_TABS_BELOW_REM = 50;
 
-const EVENTS_EDITORS: ReadonlySet<string> = new Set(["events:edit", "guests:edit"]);
+const EVENTS_EDITORS: ReadonlySet<string> = new Set(["events:index", "guests:edit"]);
 
 interface PlaceRoute {
   module: Module;
@@ -332,7 +327,7 @@ export default function ModuleShell(props: ModuleShellProps) {
       if (view !== "guests:rsvps" && untrack(replies) === null) {
         untrack(() => ensureReplies(props.weddingId, authFetch)).catch(onReadError);
       }
-      if (!EVENTS_EDITORS.has(view) && untrack(events) === null) {
+      if (!(EVENTS_EDITORS.has(view) && untrack(() => props.canEdit)) && untrack(events) === null) {
         untrack(() => ensureEvents(props.weddingId, authFetch)).catch(onReadError);
       }
       if (view === "settings:wedding") return;
@@ -443,6 +438,25 @@ export default function ModuleShell(props: ModuleShellProps) {
     isModuleLocked("registry", props.tier)
       ? undefined
       : placeLink({ module: "registry", sub: "settings" });
+
+  const eventReplies = (eventId: string): InAppLink => {
+    const to: PlaceRoute = { module: "guests", sub: "rsvps" };
+    return {
+      href: serializeRoute({
+        view: "weddings",
+        weddingId: props.weddingId,
+        ...to,
+        pageEvent: eventId,
+      }),
+      onOpen: () => {
+        openPlace(to);
+        if (module() === to.module && active() === to.sub) props.onPageEvent?.(eventId);
+      },
+    };
+  };
+
+  const openModuleLink = (to: Module): InAppLink | undefined =>
+    isModuleLocked(to, props.tier) ? undefined : placeLink({ module: to, sub: defaultSub(to) });
 
   const inviteMessageLinks = (here: InviteMessagePlace) => (
     <InviteMessageLinks
@@ -705,25 +719,17 @@ export default function ModuleShell(props: ModuleShellProps) {
                 </Show>
 
                 <Show when={module() === "events"}>
-                  <Show when={active() === "list"}>
-                    <EventTable
+                  <Loading fallback={<PanelLoading />}>
+                    <EventsView
                       weddingId={props.weddingId}
                       weddingSlug={props.weddingSlug}
+                      canEdit={props.canEdit}
                       canManage={props.canManage}
+                      replies={eventReplies}
+                      runSheet={openModuleLink("run-sheet")}
+                      seating={openModuleLink("seating")}
                     />
-                  </Show>
-                  <Show when={active() === "edit" && props.canEdit}>
-                    <EditWorkspace
-                      weddingId={props.weddingId}
-                      kind="events"
-                      canManage={props.canManage}
-                      editor={() => (
-                        <Loading fallback={<PanelLoading />}>
-                          <EventsEditor weddingId={props.weddingId} />
-                        </Loading>
-                      )}
-                    />
-                  </Show>
+                  </Loading>
                 </Show>
 
                 <Show when={module() === "checklist"}>
@@ -834,7 +840,6 @@ export default function ModuleShell(props: ModuleShellProps) {
                   <Show when={active() === "edit" && props.canEdit}>
                     <EditWorkspace
                       weddingId={props.weddingId}
-                      kind="guests"
                       canManage={props.canManage}
                       editor={() => (
                         <Loading fallback={<PanelLoading />}>
