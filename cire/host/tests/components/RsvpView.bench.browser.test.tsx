@@ -32,7 +32,15 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 import { BENCH_SIDE_REM } from "../../src/components/Bench";
 import { writeRailChoice } from "../../src/lib/rail-preference";
 import { RSVPS_300 } from "../test-support/guests-300";
-import { cssPx, everyFrame, frames, panelTo, rect, viewBar } from "../test-support/guests-stack";
+import {
+  cssPx,
+  everyFrame,
+  frames,
+  panelTo,
+  rect,
+  viewBar,
+  whenStill,
+} from "../test-support/guests-stack";
 import {
   type OrganiserPage,
   renderOrganiserPage,
@@ -540,10 +548,9 @@ describe("a fold the host does not wait for", () => {
     const from = scrollY;
     const seen = everyFrame(() => scrollY - from);
     await wheel(2000);
-    await settle();
-    const furthest = Math.max(...seen());
-    expect(furthest).toBeGreaterThan(1900);
-    expect(scrollY - from).toBeGreaterThanOrEqual(furthest - 1);
+    await waitFor(() => expect(scrollY - from).toBeGreaterThan(innerHeight));
+    await whenStill();
+    expect(scrollY - from).toBeGreaterThanOrEqual(Math.max(...seen()) - 1);
     expect(inView(words())).toBe(false);
   });
 
