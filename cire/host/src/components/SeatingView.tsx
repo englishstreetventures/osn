@@ -187,12 +187,10 @@ export default function SeatingView(props: SeatingViewProps) {
     });
   });
 
-  const sortedEvents = createMemo(() =>
-    (events() ?? []).toSorted((a, b) => a.sortOrder - b.sortOrder),
-  );
+  const eventList = () => events() ?? [];
 
   createEffect(
-    () => (eventId() === null ? sortedEvents()[0]?.id : undefined),
+    () => (eventId() === null ? eventList()[0]?.id : undefined),
     (first) => {
       if (first) setEventId(first);
     },
@@ -867,7 +865,7 @@ export default function SeatingView(props: SeatingViewProps) {
   return (
     <div class={`flex flex-col gap-6 ${CLEAR_OF_STACK}`}>
       <Show
-        when={sortedEvents().length > 0}
+        when={eventList().length > 0}
         fallback={
           <Show
             when={events() !== null}
@@ -895,7 +893,7 @@ export default function SeatingView(props: SeatingViewProps) {
                   onChange={(e) => setEventId(e.currentTarget.value)}
                   class="min-w-56 max-[20rem]:min-w-[min(100%,14rem)]"
                 >
-                  <For each={sortedEvents()}>
+                  <For each={eventList()}>
                     {(event) => (
                       <option value={event.id} selected={event.id === eventId()}>
                         {event.name}
