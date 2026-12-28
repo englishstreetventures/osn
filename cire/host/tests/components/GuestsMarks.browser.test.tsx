@@ -242,31 +242,32 @@ describe("a guest's name", () => {
 });
 
 describe("a plus-one", () => {
-  it("reads +1 and whose, never Plus-one, on both lists and both layouts", async () => {
-    for (const compact of [false, true]) {
-      await page.viewport(compact ? 390 : 1280, 844);
-      await rsvps(compact);
-      const texts: string[] = [];
-      await everyDrawn((row) => texts.push(visibleText(row)), ROWS);
-      expect([compact, texts.length]).toEqual([compact, FIRST_EVENT]);
-      const rsvpText = texts.join(" ");
-      expect([compact, /plus-one/i.test(rsvpText)]).toEqual([compact, false]);
-      expect([compact, /\+1 · \S+/.test(rsvpText)]).toEqual([compact, true]);
-      cleanup();
-      __resetGuestsCache();
-      __resetEventsCache();
-      await households(compact);
-      await revealWhere(
-        (g) => g.textContent?.includes("Plus-one of") === true,
-        "[role=group][aria-labelledby]",
-      );
-      const listText = visibleText(document.body);
-      expect([compact, /plus-one/i.test(listText)]).toEqual([compact, false]);
-      expect([compact, /\+1 · \S+/.test(listText)]).toEqual([compact, true]);
-      cleanup();
-      __resetGuestsCache();
-      __resetEventsCache();
-    }
+  it.each([
+    ["a desktop", false],
+    ["a phone", true],
+  ] as const)("reads +1 and whose, never Plus-one, on both lists on %s", async (_, compact) => {
+    await page.viewport(compact ? 390 : 1280, 844);
+    await rsvps(compact);
+    const texts: string[] = [];
+    await everyDrawn((row) => texts.push(visibleText(row)), ROWS);
+    expect([compact, texts.length]).toEqual([compact, FIRST_EVENT]);
+    const rsvpText = texts.join(" ");
+    expect([compact, /plus-one/i.test(rsvpText)]).toEqual([compact, false]);
+    expect([compact, /\+1 · \S+/.test(rsvpText)]).toEqual([compact, true]);
+    cleanup();
+    __resetGuestsCache();
+    __resetEventsCache();
+    await households(compact);
+    await revealWhere(
+      (g) => g.textContent?.includes("Plus-one of") === true,
+      "[role=group][aria-labelledby]",
+    );
+    const listText = visibleText(document.body);
+    expect([compact, /plus-one/i.test(listText)]).toEqual([compact, false]);
+    expect([compact, /\+1 · \S+/.test(listText)]).toEqual([compact, true]);
+    cleanup();
+    __resetGuestsCache();
+    __resetEventsCache();
   });
 
   it("is still named in full for a screen reader", async () => {

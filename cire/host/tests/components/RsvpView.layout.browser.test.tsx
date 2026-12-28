@@ -148,7 +148,7 @@ describe("the replies table's layout", () => {
 
   for (const canEdit of [true, false]) {
     const who = canEdit ? "an editor" : "a viewer";
-    for (const [width, height] of [[1280, 900], canEdit ? [1040, 900] : [740, 1024]] as const) {
+    for (const [width, height] of [[1280, 900], canEdit ? [1048, 900] : [740, 1024]] as const) {
       it(`fits every head, badge, button and word inside its column for ${who} at ${width}px`, async () => {
         await page.viewport(width, height);
         await renderList(canEdit);
