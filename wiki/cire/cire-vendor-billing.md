@@ -57,7 +57,7 @@ Each needs an OSN session, spends a per-profile budget of 10 a minute, kept in e
 - It reads the listing on its primary key (`directoryService.getListingReach`), beside the wedding's stored enquiry to it. A missing listing, or one that is not live and holds no enquiry from this wedding, answers 404 `listing_not_found` and asks billing nothing.
 - It asks the gate once, through the same `gateFor` the open path uses, so `repliesByEmail` is true exactly when `routesByEmail` would send the enquiry by email.
 - `mustWait` is the refusal a new enquiry to this listing would get now, whether or not one is stored: `{ error: "enquiry_limit", limit, scope, nextAt }`, `{ error: "enquired_recently", scope, nextAt }`, or null, with `scope` `wedding` or `sender` ([[cire-vendors#How many enquiries a wedding may send]]).
-- `sharing.enquired` is `can_move` only while the host who sent the stored enquiry has a seat on the wedding that may read enquiries: an owner's, an editor's or a viewer's, never a helper's. For an open email enquiry whose sender has none it is `sender_left`, whatever billing says.
+- `sharing.enquired` is `can_move` only while the host who sent the stored enquiry has a seat on the wedding that may read enquiries: an owner's, an editor's or a viewer's, never a helper's. For an open email enquiry whose sender has none it is `sender_left`, whatever billing says. It goes by this wedding's own emails to the listing; the move's own write holds the limits on emails.
 - **A thread's own ask** sends the body `{ "for": "thread" }`, since it uses `sharing.enquired` alone. When no answer from billing could move the stored enquiry (it is a thread, it is closed, its sender has no such seat, or it is held), billing is not asked, `enquired` is `stands`, or `sender_left` for the third, and `listing` answers as while billing cannot say. With no enquiry stored it is answered as the composer is. No body is the composer's ask; any other `for` is a 400.
 - `canReceive` is false only when the gate would route by email and the listing has no address. A thread or a buffer needs none, so a listing an organisation owns with no address stays sendable while that organisation subscribes.
 
@@ -107,7 +107,7 @@ The button calls `POST /api/organiser/weddings/:weddingId/enquiries/:id/move`, w
 | `by_email` | billing says the vendor does not subscribe; or the enquiry is closed or its listing has been deleted, so nothing could make it a conversation |
 | `sender_left` | the host who sent it has no seat on the wedding, or a helper's, which reads no enquiry; or osn-api names no profile for them |
 
-503 `move_undecided` means that nobody can say yet and nothing was written, so the host can try again: billing or osn-api did not answer, the daily run or another send holds the enquiry, its email never went and the listing was emailed about that wedding in the last 24 hours, or vendor chat is not configured. An enquiry the wedding does not have, or one deleted while the move ran, is 404 `enquiry_not_found`.
+503 `move_undecided` means that nobody can say yet and nothing was written, so the host can try again: billing or osn-api did not answer, the daily run or another send holds the enquiry, its email never went and a limit on emails holds the listing's next one back ([[cire-vendors#How many enquiries a wedding may send]]), or vendor chat is not configured. An enquiry the wedding does not have, or one deleted while the move ran, is 404 `enquiry_not_found`.
 
 | The answer | What the thread shows |
 |---|---|
@@ -116,7 +116,7 @@ The button calls `POST /api/organiser/weddings/:weddingId/enquiries/:id/move`, w
 | `by_email` | "Nothing changed: this enquiry is still an email." in place of the offer |
 | `sender_left` | "Nothing changed: the person who wrote this enquiry can't read this wedding's enquiries any more. To talk to this vendor in Cire, delete it and send a new one." in place of the offer |
 | 503 `move_undecided`, or any other failure | the offer and its button stay; a toast says why, and to try again |
-| 404 | the thread closes, a toast says the enquiry is not in this wedding any more, and the lists are read again |
+| 404 | the thread closes, a toast says the enquiry is no longer in this wedding, and the lists are read again |
 
 The daily run opens the chat in the second case, and a reply sent before then answers 409 `awaiting_vendor`.
 

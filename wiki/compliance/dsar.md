@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-29
 ---
 
 # DSAR Runbook
@@ -656,9 +656,10 @@ deletion takes from Cire — every other seat, the notice rows, organiser
 sessions, guest account links, Stripe OAuth states, budget rows, and every
 column that names one of the profiles — but each owner seat whose profile holds
 a live wedding's payout account beside another owner. That seat keeps its RSVP
-notice row and the wedding's record of who holds the account
-(`registry_settings.stripe_connected_by_osn_profile_id`), so money gifts there
-stay open. The person need not sign in. On production the owner runs every step
+notice row, who gave it (`wedding_hosts.added_by_osn_profile_id`, cleared only on
+the seats the person gave others) and the wedding's record of who holds the
+account (`registry_settings.stripe_connected_by_osn_profile_id`), so money gifts
+there stay open. The person need not sign in. On production the owner runs every step
 below under their own Cloudflare login; an agent never does. Run each command
 from the repository root, starting it with a space so fish keeps it out of the
 shell's history: the lookup carries the person's address in hex, and the call
