@@ -2008,9 +2008,9 @@ weighed against:
   read count as none, so the month shows. Settings that could not be read leave
   the countdown to an event, and with no event ahead leave it out, so "Set a
   month" shows only for a wedding known to have no month. That holds whichever
-  view made the read. Four pages read for themselves, and the rail asks for
+  view made the read. Three pages read for themselves, and the rail asks for
   nothing they read: the RSVP table the replies, Settings › Profile the
-  settings, and the Events page and the guests editor the events. The cache each of
+  settings, and the guests editor the events. The cache each of
   them fills also keeps whether its last read failed, and the card draws from
   that. Off the Overview, with no countdown and no
   replies, the room stays blank. With nobody invited the bar and its count are left out and the
@@ -3186,8 +3186,11 @@ time (`EventsView.tsx`).
   Australia", and stands alone where there is none. The name is in
   Cormorant. The photo is 11rem wide beside the words where the list is 36rem or
   wider and 8rem tall above them where it is not, cut around the crop the host
-  saved. An event with no photo has "Add photo" (`dashed`) in the photo's place,
+  saved. Beside the words it is as tall as they are, so it moves nothing as it
+  loads. An event with no photo has "Add photo" (`dashed`) in the photo's place,
   for an editor only.
+- **A card whose stored details need fixing says so** in an inline `warn` Notice,
+  to those who can fix them; its form says which.
 - **The whole card is one press**, through its name's button. Add photo and the
   links stand above that press.
 - **Two across from 92rem of panel.** The day headings go, and each card says its
@@ -3656,15 +3659,15 @@ englishstreetventures/osn#2416). The decisions:
   cannot date, then "and N more"; "Untitled event" for one with no name), and
   what ends it, breaking anywhere (`wrap-anywhere`), since an event's name can
   be one long word; and an `outline` `sm` button, "Edit events" or "Add an event",
-  that opens Events → Edit through the dashboard's own navigation, so the
+  that opens the Events page through the dashboard's own navigation, so the
   unsaved-changes guard still asks. The fix is never worded as a reprieve: once
   every event reads, the guest list is kept until a year after the wedding's
   last event, "which may be sooner".
 - **The day is the reader's.** The API sends the first instant the sweep may
   delete; the notice prints its date in the reader's own zone, `en-AU` long
   form, and does no date sums of its own (`lib/guest-data-bound.ts`).
-- **It goes as the fix lands.** A schedule change the tab commits reads the
-  wedding list again (`onScheduleChanged`), so the banner leaves on the save
+- **It goes as the fix lands.** A save that adds, removes or moves an event reads
+  the wedding list again (`onEventTimesChanged`), so the banner leaves on the save
   that dates the last event, with no reload. Another tab clears at its next
   read of the list.
 - **It arrives at once and shrinks away** (the owner's choice, 2026-11-19,

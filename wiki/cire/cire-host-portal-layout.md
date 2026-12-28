@@ -10,7 +10,7 @@ related:
   - "[[cire-rsvp-table]]"
   - "[[cire-rsvp-questions]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-28
+last-reviewed: 2026-12-29
 ---
 
 # Host Portal Layout System
@@ -387,8 +387,8 @@ sits on a descendant.
   either, so after another owner changes the month the starter dialog can show
   the new due dates over a sentence about the old month, until the page
   reloads or the Overview or Settings › Profile reads the settings again. The
-  card leaves Settings › Profile, the RSVPs tab, the Events page and the guests editor to their own reads,
-  which fill the caches. Each cache also keeps whether its last read failed,
+  card leaves Settings › Profile, the RSVPs tab and the guests editor to their own reads,
+  which fill the caches; the Events page waits for the shell's read and draws from it. Each cache also keeps whether its last read failed,
   whichever view made it (`settingsFailedAccessor`, `rsvpsFailedAccessor`,
   `eventsFailedAccessor`), and the shell reads that to know a read is over. An
   editor whose read of the change head fails asks for no events, so it says so
@@ -822,15 +822,26 @@ changed. The RSVP table (its badge rows) and the change editors (their head)
 still read once drawn, and drop their rows on a refusal; an editor told its head is refused says the seat can no
 longer edit.
 
+**The Events page's chunk is fetched early.** `ModuleShell` warms it once the
+browser is idle (`whenIdle`), so opening Events from another page waits for no
+code. A fetch that fails there says nothing and is asked for again on opening.
+The form is in the same chunk: splitting it would add a load that can fail in
+view.
+
 **`guestListChanged`** (`guest-list-changed.ts`, beside `schedule-changed.ts`)
 drops the RSVP replies after any committed change to what they hold: an editor
 save, a spreadsheet import, a revert, a re-mint (the replies carry each
 household's code) and a plus-one removal.
 
-**The change editors reuse rows under a basis.** An editor reads the change head
-before its rows ([[cire-guest-event-editor]] §3.2). `change-basis.ts` records,
-per slice, the head an editor read and the exact rows array it then loaded. A
-later visit whose slices are still those arrays, fresh, under one head, draws
+**The change editors reuse rows under a basis.** `change-basis.ts` records, per
+slice, the exact rows array and the change head it was read at. For the events
+that head comes with the rows, in `/events`' `Change-Revision` header, and
+`ensureEvents` records it whichever page asked. So the Events page opens cold on
+one request: its editor waits for the read the shell has out, takes those rows,
+and does not check rows the shell read for this visit (`justRead`). The guests
+editor, which needs three slices under one head, reads the head before its rows
+([[cire-guest-event-editor]] §3.2); so does the Events page where an answer
+names no head, as an API older than the header sends it. A later visit whose slices are still those arrays, fresh, under one head, draws
 the draft from them at once and reads `/changes/head` after the frame that drew
 it (`after-paint.ts`). The check acts only on the draft it started from: if a
 save or a keep-edits reload moved the draft's head while the head read was out,
@@ -842,7 +853,8 @@ organiser edited meanwhile, the edits go back on top of the new rows as
 page's open form stays on its event. There a typed-in form counts as edited, and
 its foot carries the notice. A refused head (403 or 404) drops the
 draft. Any reload or patch replaces an array, which ends the basis; so does the
-wedding's drop.
+wedding's drop. A photo or a crop stored on the Events page patches a row and
+records the basis again, since neither moves the head.
 
 **The Overview draws stale values at once, with one exception.** Its events and
 guests decide whether the home is Getting started or the briefing, so when
@@ -933,9 +945,11 @@ drops the rows. The re-read runs on:
   sends no request, so without the move trigger a tab in use could go from
   module to module and never be refused. A 401 on the re-read signs the tab
   out, and that full page load discards the heap.
-- **a schedule change this tab commits** — an events save, an import or a
-  revert, each of which calls `scheduleChanged` (`lib/schedule-changed.ts`)
-  once it commits — at once, outside the once-a-minute limit. The list carries
+- **a change of the events' times this tab commits** — a save or a delete on the
+  Events page that adds or removes an event, or moves a start, an end or a zone
+  (`eventTimesChanged`, `lib/event-times-changed.ts`) — at once, outside the
+  once-a-minute limit. A save of words alone reads nothing, and an import or a
+  revert reloads the page. The list carries
   each wedding's guest-data warning for its owners and editors (`guestDataBound`,
   drawn by `GuestDataBoundNotice`), which turns on whether every event can be
   dated, so the warning leaves on the save that dates the last event and
