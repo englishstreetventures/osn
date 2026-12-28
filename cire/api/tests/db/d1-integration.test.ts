@@ -7338,7 +7338,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
           id: `whost_${weddingId}`,
           weddingId,
           osnProfileId: "usr_test",
-          addedByOsnProfileId: "usr_test",
+          addedByOsnProfileId: "usr_maker",
           role: "owner",
           createdAt: now,
         });
