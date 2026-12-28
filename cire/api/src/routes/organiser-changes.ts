@@ -15,6 +15,7 @@ import { runCire } from "../observability";
 import { ApplyBody, ChangeScope, DesiredState, RevertBody } from "../schemas/import";
 import type { ImportPlan, ParsedFamily } from "../schemas/import";
 import {
+  AnswersMissing,
   claimChanges,
   commitClaimStatement,
   committedRevision,
@@ -22,6 +23,7 @@ import {
   currentEventsAsParsed,
   decodeChangeBody,
   headRevision,
+  holdsWithJoySheet,
   refuseUnlessMoved,
   RemovalsUnconfirmed,
   removalsToConfirm,
@@ -42,13 +44,14 @@ import { R2Service, fetchUpload, storeUpload } from "../services/r2-imports";
 import type { R2Bucket } from "../services/r2-imports";
 import { createWeddingSignals, type WeddingSignals } from "../services/realtime";
 import { revertImport, revertScopeOf } from "../services/revert";
-import { parseEventsCsv, parseGuestsCsv } from "../services/spreadsheet";
+import { parseEventsCsv } from "../services/spreadsheet";
 import type {
   MalformedSpreadsheetReason,
   SheetKind,
   SpreadsheetParseError,
 } from "../services/spreadsheet";
 import { CapacityExceeded } from "../services/tiers";
+import { settleUpload, sheetForLog } from "../services/upload-match";
 
 const ONE_MB = 1 * 1024 * 1024;
 
@@ -123,6 +126,11 @@ function planToShow(
   return rest;
 }
 
+const withoutExternalId = <T extends { readonly externalId?: string | null }>({
+  externalId: _externalId,
+  ...guest
+}: T): Omit<T, "externalId"> => guest;
+
 function emailModeFor(kind: "import" | "editor"): EmailMode {
   return kind === "editor" ? "editor" : "upload";
 }
@@ -183,6 +191,7 @@ interface ChangeSummary {
   removeManual: boolean;
   matchByName?: boolean;
   scope?: ChangeScope;
+  sheet?: "withjoy";
   emailAttestationDigest?: string;
   eventCreates: number;
   eventUpdates: number;
@@ -200,24 +209,29 @@ function desiredStateFromRow(
     kind: "import" | "editor";
     eventsR2Key: string;
     guestsR2Key: string;
+    summary: string;
   },
   scope: ChangeScope,
   weddingId: string,
+  removeManual: boolean,
 ) {
   return Effect.gen(function* () {
     if (row.kind === "editor") {
       const json = yield* fetchUpload(row.eventsR2Key);
-      return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(DesiredState))(json);
+      const draft = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(DesiredState))(json);
+      return { ...draft, unanswered: 0 };
     }
     const events =
       scope === "guests"
         ? yield* currentEventsAsParsed(weddingId)
         : yield* parseEventsCsv(yield* fetchUpload(row.eventsR2Key), { stored: true });
-    const families =
-      scope === "events"
-        ? []
-        : ((yield* parseGuestsCsv(yield* fetchUpload(row.guestsR2Key), events)) as ParsedFamily[]);
-    return { events, families };
+    if (scope === "events") return { events, families: [], unanswered: 0 };
+    const { families, unanswered } = yield* settleUpload(
+      yield* fetchUpload(row.guestsR2Key),
+      weddingId,
+      { withJoy: holdsWithJoySheet(row.summary), removeManual, events },
+    );
+    return { events, families: families as ParsedFamily[], unanswered };
   });
 }
 
@@ -243,13 +257,18 @@ function desiredStateFromRow(
  *    row (input in R2, `baseRevision` + `removeManual` + `scope` in the
  *    summary). Returns `{changeId, plan, warnings, baseRevision, scope, clears,
  *    invitationRemoves}`, the last being the invitations that go with a deleted
- *    event, household or guest, which the plan does not list.
+ *    event, household or guest, which the plan does not list. A guests sheet
+ *    from WithJoy may come with a `mainEvent` and `answers`; its preview adds
+ *    `withJoy`: what the file holds, what is left behind, and who each guest is.
+ *    Only its translation is stored, and the 1 MB cap also holds the file sent.
  *  - `apply` — `{changeId, confirmClears?}`. Re-reads the head revision and 409s
  *    if it moved since preview (optimistic concurrency — a co-host applied in
  *    between), then 409s `preview_expired` for a preview at least
  *    `PREVIEW_EXPIRES_AFTER_MS` old. Re-diffs against live state (TOCTOU); an
  *    editor save that empties a half of the wedding, or an upload that deletes
- *    an event or a household, needs `confirmClears` to match the preview's `clears`. Takes
+ *    an event or a household, needs `confirmClears` to match the preview's `clears`.
+ *    A WithJoy file is settled again from the stored sheet, and refused (422
+ *    `answers_missing`) while a question of who a guest is has no answer. Takes
  *    the wedding's change claim at the preview's head (409 when another change
  *    holds it or the head moved), checkpoints the before-image (E3; 409
  *    `preview_expired` again if the preview reached that age meanwhile),
@@ -332,7 +351,7 @@ export const createOrganiserChangeRoutes = (
               const totalBytes =
                 new TextEncoder().encode(eventsPayload).length +
                 new TextEncoder().encode(guestsPayload).length;
-              if (totalBytes > ONE_MB) {
+              if (Math.max(totalBytes, decoded.sentBytes) > ONE_MB) {
                 set.status = 413;
                 return { error: "Upload too large (max 1MB total)" };
               }
@@ -366,6 +385,7 @@ export const createOrganiserChangeRoutes = (
                 removeManual: decoded.removeManual,
                 matchByName: decoded.matchByName,
                 scope: decoded.scope,
+                sheet: decoded.withJoy ? "withjoy" : undefined,
                 emailAttestationDigest: plan.emailAttestationDigest,
                 eventCreates: plan.eventCreates.length,
                 eventUpdates: plan.eventUpdates.length,
@@ -397,11 +417,11 @@ export const createOrganiserChangeRoutes = (
               );
 
               yield* Effect.logInfo(
-                `change preview accepted: kind=${decoded.kind} scope=${decoded.scope} families=${decoded.desiredState.families.length} events=${decoded.desiredState.events.length} removeManual=${decoded.removeManual}`,
+                `change preview accepted: kind=${decoded.kind} scope=${decoded.scope} families=${decoded.desiredState.families.length} events=${decoded.desiredState.events.length} removeManual=${decoded.removeManual}${decoded.kind === "import" ? ` ${sheetForLog(decoded.withJoy)}` : ""}`,
                 { changeId },
               );
 
-              return {
+              const answer = {
                 changeId,
                 baseRevision,
                 scope: decoded.scope,
@@ -415,8 +435,8 @@ export const createOrganiserChangeRoutes = (
                   familyCreates: [...plan.familyCreates],
                   familyUpdates: [...plan.familyUpdates],
                   familyRemoves: [...plan.familyRemoves],
-                  guestCreates: [...plan.guestCreates],
-                  guestUpdates: [...plan.guestUpdates],
+                  guestCreates: plan.guestCreates.map(withoutExternalId),
+                  guestUpdates: plan.guestUpdates.map(withoutExternalId),
                   guestRemoves: [...plan.guestRemoves],
                   eventLinkCreates: [...plan.eventLinkCreates],
                   eventLinkRemoves: [...plan.eventLinkRemoves],
@@ -425,6 +445,7 @@ export const createOrganiserChangeRoutes = (
                 warnings: [...plan.warnings],
                 emailAttestations: emailsNeedingAttestation(plan),
               };
+              return decoded.withJoy ? { ...answer, withJoy: decoded.withJoy } : answer;
             }).pipe(
               Effect.provideService(DbService, db),
               Effect.provideService(R2Service, r2 as R2Bucket),
@@ -538,16 +559,24 @@ export const createOrganiserChangeRoutes = (
                 return { error: "Change is missing its scope — re-preview" };
               }
               const scope = Option.getOrElse(storedScope, (): ChangeScope => "both");
-              const desired = yield* desiredStateFromRow(row, scope, weddingId);
+              const removeManual = Option.getOrElse(
+                Schema.decodeUnknownOption(Schema.Boolean)(stored.removeManual),
+                () => false,
+              );
+              const desired = yield* desiredStateFromRow(row, scope, weddingId, removeManual);
+              if (desired.unanswered > 0) {
+                yield* refuseUnlessMoved(
+                  weddingId,
+                  baseRevision,
+                  new AnswersMissing({ unanswered: desired.unanswered }),
+                );
+              }
               const plan = yield* diffAgainstDb(
                 desired.events,
                 desired.families as ParsedFamily[],
                 weddingId,
                 {
-                  removeManual: Option.getOrElse(
-                    Schema.decodeUnknownOption(Schema.Boolean)(stored.removeManual),
-                    () => false,
-                  ),
+                  removeManual,
                   scope,
                   matchByName: Option.getOrElse(
                     Schema.decodeUnknownOption(Schema.Boolean)(stored.matchByName),
@@ -676,6 +705,18 @@ export const createOrganiserChangeRoutes = (
                 }),
               ),
               Effect.catchTags(catchParseErrors(set)),
+              Effect.catchTag("AnswersMissing", (e) =>
+                Effect.gen(function* () {
+                  yield* Effect.logWarning("change refused: a guest question is not answered", {
+                    unanswered: e.unanswered,
+                  });
+                  set.status = 422;
+                  return {
+                    error: "Say who each guest is — re-open the preview",
+                    reason: "answers_missing" as const,
+                  };
+                }),
+              ),
               Effect.catchTag("RemovalsUnconfirmed", (e) =>
                 Effect.gen(function* () {
                   const attributes = {

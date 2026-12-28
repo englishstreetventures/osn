@@ -220,9 +220,9 @@ export const sessionService = {
 
   /**
    * Set (or, with `null`, clear) the member the session behind `token` says it
-   * is. The caller has checked the member belongs to the session's household
-   * and is not a plus-one. Scoped to `familyId` as well as the token, so a
-   * session can only ever name a member of its own household.
+   * is. Nothing is written when the guest is not in the session's household, or
+   * is a plus-one: the statement checks it, since a change may have moved the
+   * guest to another household after the caller read it.
    */
   setMember(
     token: string,
@@ -232,13 +232,30 @@ export const sessionService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const tokenHash = yield* hashToken(token);
+      const inHousehold =
+        memberGuestId === null
+          ? undefined
+          : exists(
+              db
+                .select({ id: guests.id })
+                .from(guests)
+                .where(
+                  and(
+                    eq(guests.id, memberGuestId),
+                    eq(guests.familyId, familyId),
+                    isNull(guests.plusOneOfGuestId),
+                  ),
+                ),
+            );
       yield* Effect.tryPromise({
         try: () =>
           Promise.resolve(
             db
               .update(sessions)
               .set({ memberGuestId })
-              .where(and(eq(sessions.token, tokenHash), eq(sessions.familyId, familyId)))
+              .where(
+                and(eq(sessions.token, tokenHash), eq(sessions.familyId, familyId), inHousehold),
+              )
               .run(),
           ),
         catch: (e) => new SessionWriteError({ op: "setMember", reason: String(e) }),

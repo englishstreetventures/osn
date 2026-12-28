@@ -385,31 +385,36 @@ describe("sessionService member", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const [home, elsewhere] = db.select({ id: families.id }).from(families).all();
-        const [stays, leaves] = db
-          .select({ id: guests.id })
-          .from(guests)
-          .where(eq(guests.familyId, home!.id))
-          .all();
+        const people = yield* Effect.promise(() =>
+          Promise.resolve(
+            db.select({ id: guests.id, familyId: guests.familyId }).from(guests).all(),
+          ),
+        );
+        const stays = people.find((g) =>
+          people.some((mate) => mate.id !== g.id && mate.familyId === g.familyId),
+        );
+        const home = stays!.familyId;
+        const leaves = people.find((g) => g.familyId === home && g.id !== stays!.id);
+        const elsewhere = people.find((g) => g.familyId !== home)!.familyId;
         const plusOne = "g_plus_one";
         const at = Temporal.Now.instant();
         db.insert(guests)
           .values({
             id: plusOne,
-            familyId: home!.id,
+            familyId: home,
             firstName: "Sam",
             plusOneOfGuestId: stays!.id,
             createdAt: at,
             updatedAt: at,
           })
           .run();
-        const { token } = yield* mintSession(home!.id, 60, stays!.id);
-        db.update(guests).set({ familyId: elsewhere!.id }).where(eq(guests.id, leaves!.id)).run();
+        const { token } = yield* mintSession(home, 60, stays!.id);
+        db.update(guests).set({ familyId: elsewhere }).where(eq(guests.id, leaves!.id)).run();
         for (const member of [leaves!.id, plusOne, "g_nobody"]) {
-          yield* sessionService.setMember(token, home!.id, member);
+          yield* sessionService.setMember(token, home, member);
           expect((yield* sessionService.validate(token)).memberGuestId).toBe(stays!.id);
         }
-        yield* sessionService.setMember(token, home!.id, null);
+        yield* sessionService.setMember(token, home, null);
         expect((yield* sessionService.validate(token)).memberGuestId).toBeNull();
       }),
     ),

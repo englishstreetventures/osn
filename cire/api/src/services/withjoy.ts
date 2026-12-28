@@ -14,6 +14,20 @@ import {
   type SpreadsheetParseError,
 } from "./spreadsheet";
 
+/** A list that only informs: at most {@link MAX_ITEMS} items, then a count. */
+export interface Listed<T> {
+  readonly items: readonly T[];
+  readonly more: number;
+}
+
+const MAX_ITEMS = 50;
+
+/** The first of `items`, and how many more there are. */
+export const listed = <T>(items: readonly T[]): Listed<T> => ({
+  items: items.slice(0, MAX_ITEMS),
+  more: Math.max(0, items.length - MAX_ITEMS),
+});
+
 /** Why Cire leaves a column of a WithJoy file behind. */
 export type IgnoredReason = "contact" | "replies" | "tags" | "titles" | "answers";
 
@@ -31,14 +45,14 @@ export interface WithJoyFileReport {
   readonly mainEvent: string | null;
   /** The schedule's event names, each once. */
   readonly eventOptions: readonly string[];
-  /** The file's other events. `matched` is the Cire event of that name. Two
-   *  columns of one name are one event. */
-  readonly sideEvents: readonly {
+  /** The file's other events, those the schedule has first. `matched` is the
+   *  Cire event of that name. Two columns of one name are one event. */
+  readonly sideEvents: Listed<{
     readonly name: string;
     readonly matched: string | null;
     readonly replied: number;
     readonly noReply: number;
-  }[];
+  }>;
   /** The columns Cire does not import, by reason: at most 20 each, then a count. */
   readonly ignored: readonly {
     readonly why: IgnoredReason;
@@ -111,7 +125,8 @@ interface FileGuest {
   readonly repliedTo: ReadonlySet<SideEvent>;
 }
 
-const shown = (name: string): string =>
+/** A name as the preview shows it: at most 64 characters. */
+export const shown = (name: string): string =>
   name.length <= MAX_SHOWN_NAME ? name : [...name].slice(0, MAX_SHOWN_NAME).join("");
 
 const headerKey = (header: string): string => normaliseName(header).replace(OPTIONAL_SUFFIX_RE, "");
@@ -268,12 +283,21 @@ function distinctNames(names: readonly string[]): string[] {
   return [...byNorm.values()];
 }
 
-function householdName(guests: readonly FileGuest[]): string {
+/**
+ * The name of a household a WithJoy file makes: its guests' last names, each
+ * once, in file order, or their first names when none has a last name. The
+ * first name alone, cut to 200 characters, when they are longer together.
+ */
+export function householdName(
+  guests: readonly { readonly first: string; readonly last: string }[],
+): string {
   const surnames = distinctNames(guests.map((g) => g.last));
   const names = surnames.length > 0 ? surnames : distinctNames(guests.map((g) => g.first));
   const joined =
     names.length > 1 ? `${names.slice(0, -1).join(", ")} & ${names.at(-1)!}` : names[0]!;
-  return joined.length > MAX_HOUSEHOLD_NAME ? names[0]! : joined;
+  return joined.length <= MAX_HOUSEHOLD_NAME
+    ? joined
+    : names[0]!.slice(0, MAX_HOUSEHOLD_NAME).replace(/[\uD800-\uDBFF]$/, "");
 }
 
 function answerCells(answer: RowAnswer | undefined): readonly [person: string, place: string] {
@@ -332,6 +356,8 @@ export function translateWithJoy(
     const sideEvents = cols.sideEvents
       .filter((event) => mainEvent === null || event.norm !== mainNorm)
       .map((event) => ({ event, matched: optionByNorm.get(event.norm) ?? null }));
+    const schedule = (inIt: boolean) =>
+      sideEvents.filter(({ matched }) => (matched !== null) === inIt);
     const matchedSides = sideEvents.flatMap(({ event, matched }) =>
       matched === null ? [] : [{ event, matched }],
     );
@@ -367,12 +393,14 @@ export function translateWithJoy(
         guests: guests.length,
         mainEvent,
         eventOptions,
-        sideEvents: sideEvents.map(({ event, matched }) => ({
-          name: shown(event.name),
-          matched,
-          replied: event.replied,
-          noReply: guests.length - event.replied,
-        })),
+        sideEvents: listed(
+          [...schedule(true), ...schedule(false)].map(({ event, matched }) => ({
+            name: shown(event.name),
+            matched,
+            replied: event.replied,
+            noReply: guests.length - event.replied,
+          })),
+        ),
         ignored: cols.ignored,
         unnamedRows: {
           rows: unnamedRows.slice(0, MAX_LISTED),

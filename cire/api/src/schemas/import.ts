@@ -256,6 +256,9 @@ export type ParsedFamily = Schema.Schema.Type<typeof ParsedFamily>;
  */
 export type Provenance = "import" | "manual";
 
+/** The longest `about` a {@link RowAnswer} may carry, in characters. */
+export const MAX_ABOUT_LENGTH = 200;
+
 /**
  * What the couple answered about one guest of a WithJoy file: whether they are
  * the guest Cire found, and whether they go to their household in the file.

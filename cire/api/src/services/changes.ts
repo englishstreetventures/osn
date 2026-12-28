@@ -7,20 +7,45 @@ import { Cause, Data, Effect, Option, Schema } from "effect";
 import { DbService, dbQuery } from "../db";
 import type { Db } from "../db";
 import { weddingIsLive } from "../db/live-wedding";
-import { ChangeScope, DesiredState } from "../schemas/import";
+import {
+  ChangeScope,
+  DesiredState,
+  MAX_ABOUT_LENGTH,
+  MAX_CELL_LENGTH,
+  MAX_ROWS,
+} from "../schemas/import";
 import type { ImportPlan, ParsedEvent, ParsedFamily, Provenance } from "../schemas/import";
 import { decodePalette, safeHttpUrl } from "./claim";
 import { tidyEditorEvent } from "./guest-event-validation";
 import { RECONCILE_GRACE_MS } from "./r2-reconcile";
-import { parseEventsCsv, parseGuestsCsv } from "./spreadsheet";
+import { parseEventsCsv } from "./spreadsheet";
 import type { SpreadsheetParseError } from "./spreadsheet";
+import { settleUpload, type WithJoyReport } from "./upload-match";
+import { translateWithJoy } from "./withjoy";
 
 const CSV_SLOTS = ["eventsCsv", "guestsCsv"] as const;
+
+const FileAnswer = Schema.Struct({
+  row: Schema.Number.check(
+    Schema.isInt(),
+    Schema.makeFilter((row) => (row > 1 ? undefined : "row 1 is the header")),
+  ),
+  about: Schema.String.check(Schema.isMaxLength(MAX_ABOUT_LENGTH)),
+  person: Schema.optional(Schema.Literals(["same", "new"])),
+  place: Schema.optional(Schema.Literals(["keep", "move"])),
+});
 
 const CsvChangeBody = Schema.Struct({
   eventsCsv: Schema.optional(Schema.String),
   guestsCsv: Schema.optional(Schema.String),
   removeManual: Schema.optional(Schema.Boolean),
+  mainEvent: Schema.optional(
+    Schema.String.check(
+      Schema.isMaxLength(MAX_CELL_LENGTH),
+      Schema.makeFilter((name) => (name.trim().length > 0 ? undefined : "a blank event name")),
+    ),
+  ),
+  answers: Schema.optional(Schema.Array(FileAnswer).check(Schema.isMaxLength(MAX_ROWS))),
 }).check(
   Schema.makeFilter((body) =>
     CSV_SLOTS.some((slot) => body[slot] !== undefined)
@@ -88,6 +113,15 @@ interface DecodedChange {
     readonly eventsCsv: string | null;
     readonly guestsCsv: string | null;
   } | null;
+  /**
+   * What the preview tells the couple of a WithJoy file; null for any other
+   * change. {@link DecodedChange.uploadedCsv} then holds its translation, never
+   * the file.
+   */
+  readonly withJoy: WithJoyReport | null;
+  /** The size of the sheets as they were sent, in bytes. A WithJoy file's
+   *  translation is smaller than the file. */
+  readonly sentBytes: number;
   /** `'import'` (spreadsheet) or `'editor'` (draft-save) — the change kind (E3). */
   readonly kind: "import" | "editor";
   /**
@@ -194,7 +228,9 @@ export function currentEventsAsParsed(
  * Decode either request shape into a normalised {@link DecodedChange}. The CSV
  * shape runs the same parser the import always has (`parseEventsCsv` /
  * `parseGuestsCsv`), so both front doors produce an identical DesiredState the
- * one pipeline consumes.
+ * one pipeline consumes. A guests sheet from WithJoy is translated first, and
+ * the households of either are settled against the wedding's
+ * ({@link settleUpload}), as apply does again from the stored sheet.
  */
 export function decodeChangeBody(
   raw: unknown,
@@ -215,6 +251,8 @@ export function decodeChangeBody(
         baseRevision: body.baseRevision,
         matchByName: false,
         uploadedCsv: null,
+        withJoy: null,
+        sentBytes: 0,
         kind: "editor",
         scope: body.scope ?? "both",
         createSource: createSourceFor("editor"),
@@ -228,8 +266,23 @@ export function decodeChangeBody(
       body.eventsCsv === undefined
         ? yield* currentEventsAsParsed(weddingId)
         : yield* parseEventsCsv(body.eventsCsv);
-    const families =
-      body.guestsCsv === undefined ? [] : yield* parseGuestsCsv(body.guestsCsv, desiredEvents);
+    const translated =
+      body.guestsCsv === undefined
+        ? null
+        : yield* translateWithJoy(body.guestsCsv, desiredEvents, {
+            mainEvent: body.mainEvent ?? null,
+            answers: new Map(body.answers?.map(({ row, ...answer }) => [row, answer])),
+          });
+    const guestsCsv = translated?.csv ?? body.guestsCsv;
+    const { families, who } =
+      guestsCsv === undefined
+        ? { families: [], who: null }
+        : yield* settleUpload(guestsCsv, weddingId, {
+            withJoy: translated !== null,
+            removeManual: body.removeManual ?? false,
+            events: desiredEvents,
+          });
+    const encoder = new TextEncoder();
 
     return {
       desiredState: {
@@ -239,12 +292,26 @@ export function decodeChangeBody(
       removeManual: body.removeManual ?? false,
       baseRevision: null,
       matchByName: true,
-      uploadedCsv: { eventsCsv: body.eventsCsv ?? null, guestsCsv: body.guestsCsv ?? null },
+      uploadedCsv: { eventsCsv: body.eventsCsv ?? null, guestsCsv: guestsCsv ?? null },
+      withJoy: translated && who ? { ...translated.report, ...who } : null,
+      sentBytes:
+        encoder.encode(body.eventsCsv ?? "").length + encoder.encode(body.guestsCsv ?? "").length,
       kind: "import",
       scope,
       createSource: createSourceFor("import"),
     } satisfies DecodedChange;
   });
+}
+
+const WithJoySummary = Schema.fromJsonString(Schema.Struct({ sheet: Schema.Literal("withjoy") }));
+
+/**
+ * Whether a change's stored guests sheet is the translation of a WithJoy file.
+ * The server writes the mark at preview, from the file's headers; a summary
+ * without it is a Cire sheet's.
+ */
+export function holdsWithJoySheet(summary: string): boolean {
+  return Option.isSome(Schema.decodeUnknownOption(WithJoySummary)(summary));
 }
 
 /**
@@ -319,6 +386,11 @@ export class RemovalsUnconfirmed extends Data.TaggedError("RemovalsUnconfirmed")
   readonly reason: "missing" | "changed";
   readonly kind: "import" | "editor";
   readonly removals: RemovalCounts;
+}> {}
+
+/** An apply of a WithJoy file whose questions of who a guest is are not all answered. */
+export class AnswersMissing extends Data.TaggedError("AnswersMissing")<{
+  readonly unanswered: number;
 }> {}
 
 function counterOf(revision: string): number | null {

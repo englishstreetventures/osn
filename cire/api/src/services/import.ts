@@ -7,6 +7,7 @@ import {
   seatingAssignments,
   seatingPlans,
   seatingTables,
+  sessions,
   taskTemplateDismissals,
   tasks,
   weddingHosts,
@@ -1715,6 +1716,14 @@ export function applyImport(
       const guestIds = plan.guestRemoves.map((gr) => gr.id);
       removals.push(leaveSeatsStatement(db, { weddingId, guestIds }, now));
     }
+    const removedGuests = plan.guestRemoves.filter((gr) => gr.cascaded !== true).map((gr) => gr.id);
+    if (removedGuests.length > 0) {
+      const leaving = db
+        .select({ id: guests.id })
+        .from(guests)
+        .where(and(inArray(guests.id, jsonEachIn(removedGuests)), guestsHousehold));
+      removals.push(db.delete(sessions).where(inArray(sessions.memberGuestId, leaving)));
+    }
     const removedFamilies = plan.familyRemoves.map((fr) => fr.id);
     if (removedFamilies.length > 0) {
       removals.push(
@@ -1728,7 +1737,6 @@ export function applyImport(
           ),
       );
     }
-    const removedGuests = plan.guestRemoves.filter((gr) => gr.cascaded !== true).map((gr) => gr.id);
     if (removedGuests.length > 0) {
       removals.push(
         db

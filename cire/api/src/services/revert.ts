@@ -20,6 +20,7 @@ import {
   claimChanges,
   commitClaimStatement,
   currentEventsAsParsed,
+  holdsWithJoySheet,
   underClaim,
 } from "./changes";
 import { normaliseName, nullableString } from "./guest-event-validation";
@@ -382,7 +383,9 @@ function restoreBeforeImage(
  * LEGACY FALLBACK: a row with NO before-image (NULL keys — an import applied
  * before E3, or one whose before-image was pruned) keeps the old behaviour:
  * re-fetch the most-recent-earlier applied import's uploaded sheets and re-apply
- * them — only the sheet for the change's half when its scope names one.
+ * them — only the sheet for the change's half when its scope names one. A sheet
+ * that came from WithJoy is not re-applied: it says who the file held, not what
+ * the wedding looked like.
  *
  * Non-goals ([[guest-event-editor]] §4), true of BOTH paths and not claimed
  * otherwise: a revert does not restore cascade-deleted RSVPs, nor the
@@ -393,7 +396,8 @@ function restoreBeforeImage(
  * Failure modes:
  *  - `ChangeNotApplied` — the change is a `preview` or already `reverted`.
  *  - `NoPriorImport` — legacy path only: there is no earlier `applied` import,
- *    or it did not carry the sheet for the change's half.
+ *    it did not carry the sheet for the change's half, or that sheet came from
+ *    WithJoy.
  */
 export function revertImport(
   importId: string,
@@ -446,6 +450,7 @@ export function revertImport(
             id: imports.id,
             eventsR2Key: imports.eventsR2Key,
             guestsR2Key: imports.guestsR2Key,
+            summary: imports.summary,
           })
           .from(imports)
           .where(
@@ -461,7 +466,7 @@ export function revertImport(
           .limit(1)
           .all(),
       );
-      if (!prior) {
+      if (!prior || (scope !== "events" && holdsWithJoySheet(prior.summary))) {
         return yield* Effect.fail(new NoPriorImport({ currentImportId: importId }));
       }
 
