@@ -48,6 +48,7 @@ describe("searchCities", () => {
     ["Şəki", "seki"],
     ["Ħamrun", "hamrun"],
     ["Frankfurt (Oder)", "frankfurt oder"],
+    ["Sainte-Maxime", "ste maxime"],
   ])("finds %s, typed as %s", (name, typed) => {
     const others = [city("Lodi"), city("Trompsburg"), city("Danang Hills"), city("Izmail")];
     expect(searchCities([...others, city(name)], typed).map((one) => one.name)).toEqual([name]);
