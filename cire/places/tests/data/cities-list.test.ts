@@ -7,6 +7,7 @@ import {
   type City,
   cityFiles,
   cityKey,
+  foldCities,
   foldCity,
   readCityFile,
   searchCities,
@@ -41,7 +42,7 @@ const FILES = cityFiles(LIST);
 const CITIES = new Map([...FILES].map(([key, json]) => [key, readCityFile(JSON.parse(json))]));
 
 const find = (typed: string): City[] =>
-  searchCities(CITIES.get(cityKey(foldCity(typed.split(",")[0]!)) ?? "") ?? [], typed);
+  searchCities(foldCities(CITIES.get(cityKey(foldCity(typed.split(",")[0]!)) ?? "") ?? []), typed);
 
 const resolves = (zone: string): boolean => {
   try {

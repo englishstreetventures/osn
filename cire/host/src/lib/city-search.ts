@@ -1,9 +1,17 @@
-import { type City, cityKey, foldCity, readCityFile, searchCities } from "@cire/places/cities";
+import {
+  type City,
+  cityKey,
+  foldCities,
+  foldCity,
+  type FoldedCity,
+  readCityFile,
+  searchCities,
+} from "@cire/places/cities";
 import type { Accessor, Setter } from "solid-js";
 
 import { createSharedSignal } from "./shared-signal";
 
-type FileState = "waiting" | "failed" | readonly City[];
+type FileState = "waiting" | "failed" | readonly FoldedCity[];
 
 interface CityFile {
   state: Accessor<FileState>;
@@ -18,16 +26,21 @@ export type CityFind =
   | { status: "short" | "waiting" | "failed" }
   | { status: "ready"; cities: readonly City[] };
 
+type HeldTowns =
+  | { status: "short" | "waiting" | "failed" }
+  | { status: "ready"; towns: readonly FoldedCity[] };
+
 const FEWEST_LETTERS = 2;
 
 const files = new Map<string, CityFile>();
 
 const nameIn = (typed: string) => foldCity(typed.split(",")[0]!);
 
-async function readFile(key: string, cache?: RequestCache): Promise<readonly City[] | null> {
+async function readFile(key: string, cache?: RequestCache): Promise<readonly FoldedCity[] | null> {
   try {
     const res = await fetch(`/cities/${key}.json`, cache && { cache });
-    return readCityFile(await res.json());
+    const cities = readCityFile(await res.json());
+    return cities && foldCities(cities);
   } catch {
     return null;
   }
@@ -56,6 +69,20 @@ function fileFor(key: string, typed: string): CityFile {
   return file;
 }
 
+function townsFor(typed: string): HeldTowns {
+  const name = nameIn(typed);
+  const key = cityKey(name);
+  if (key === null) {
+    return name.length < FEWEST_LETTERS ? { status: "short" } : { status: "ready", towns: [] };
+  }
+  const state = fileFor(key, typed).state();
+  return typeof state === "string" ? { status: state } : { status: "ready", towns: state };
+}
+
+/** What {@link findCities} says of a typed text, without searching for it. It
+ *  asks for the file in the same way. */
+export const cityStatus = (typed: string): CityFind["status"] => townsFor(typed).status;
+
 /**
  * The towns a typed text finds, from the file its first letters name, which is
  * asked for on first need and kept while the page lives. Read it where Solid
@@ -64,14 +91,9 @@ function fileFor(key: string, typed: string): CityFile {
  * host types is sent, only the name of a file.
  */
 export function findCities(typed: string): CityFind {
-  const name = nameIn(typed);
-  const key = cityKey(name);
-  if (key === null) {
-    return name.length < FEWEST_LETTERS ? { status: "short" } : { status: "ready", cities: [] };
-  }
-  const state = fileFor(key, typed).state();
-  if (typeof state === "string") return { status: state };
-  return { status: "ready", cities: searchCities(state, typed) };
+  const held = townsFor(typed);
+  if (held.status !== "ready") return held;
+  return { status: "ready", cities: searchCities(held.towns, typed) };
 }
 
 /** The one town whose whole name was typed, or null for none or several.

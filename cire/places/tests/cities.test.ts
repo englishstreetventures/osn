@@ -1,6 +1,14 @@
 import { describe, expect, it } from "bun:test";
 
-import { type City, cityFiles, cityKey, foldCity, readCityFile, searchCities } from "../src/cities";
+import {
+  type City,
+  cityFiles,
+  cityKey,
+  foldCities,
+  foldCity,
+  readCityFile,
+  searchCities,
+} from "../src/cities";
 
 const city = (name: string, country = "AU", region = "", zone = "Australia/Sydney"): City => ({
   name,
@@ -8,6 +16,9 @@ const city = (name: string, country = "AU", region = "", zone = "Australia/Sydne
   region,
   zone,
 });
+
+const search = (cities: readonly City[], typed: string, limit?: number) =>
+  searchCities(foldCities(cities), typed, limit);
 
 const tsvOf = (cities: readonly City[]) =>
   cities.map((one) => `${one.name}\t${one.country}\t${one.region}\t${one.zone}\n`).join("");
@@ -51,31 +62,31 @@ describe("searchCities", () => {
     ["Sainte-Maxime", "ste maxime"],
   ])("finds %s, typed as %s", (name, typed) => {
     const others = [city("Lodi"), city("Trompsburg"), city("Danang Hills"), city("Izmail")];
-    expect(searchCities([...others, city(name)], typed).map((one) => one.name)).toEqual([name]);
+    expect(search([...others, city(name)], typed).map((one) => one.name)).toEqual([name]);
   });
 
   it("keeps the towns whose region or country each part after a comma starts or names", () => {
-    expect(searchCities(RICHMONDS, "richmond, vic")).toEqual([RICHMONDS[2]!]);
-    expect(searchCities(RICHMONDS, "Richmond, new, austral")).toEqual([RICHMONDS[3]!]);
-    expect(searchCities(PARISES, "paris, france")).toEqual([PARISES[1]!]);
-    expect(searchCities(PARISES, "paris, fr,")).toEqual([PARISES[1]!]);
-    expect(searchCities(LONDONS, "london, uk")).toEqual([LONDONS[1]!]);
-    expect(searchCities(BOSTONS, "boston, usa")).toEqual([BOSTONS[1]!]);
-    expect(searchCities(BOSTONS, "boston, us")).toEqual([BOSTONS[1]!]);
-    expect(searchCities(BOSTONS, "boston, vic")).toEqual([]);
+    expect(search(RICHMONDS, "richmond, vic")).toEqual([RICHMONDS[2]!]);
+    expect(search(RICHMONDS, "Richmond, new, austral")).toEqual([RICHMONDS[3]!]);
+    expect(search(PARISES, "paris, france")).toEqual([PARISES[1]!]);
+    expect(search(PARISES, "paris, fr,")).toEqual([PARISES[1]!]);
+    expect(search(LONDONS, "london, uk")).toEqual([LONDONS[1]!]);
+    expect(search(BOSTONS, "boston, usa")).toEqual([BOSTONS[1]!]);
+    expect(search(BOSTONS, "boston, us")).toEqual([BOSTONS[1]!]);
+    expect(search(BOSTONS, "boston, vic")).toEqual([]);
   });
 
   it("puts whole names first, then keeps the list's order, up to the limit", () => {
-    expect(searchCities(RICHMONDS, "richmond")).toEqual([
+    expect(search(RICHMONDS, "richmond")).toEqual([
       RICHMONDS[1]!,
       RICHMONDS[2]!,
       RICHMONDS[3]!,
       RICHMONDS[0]!,
     ]);
-    expect(searchCities(RICHMONDS, "richmond", 2)).toEqual([RICHMONDS[1]!, RICHMONDS[2]!]);
-    expect(searchCities(RICHMONDS, " , vic")).toEqual([]);
+    expect(search(RICHMONDS, "richmond", 2)).toEqual([RICHMONDS[1]!, RICHMONDS[2]!]);
+    expect(search(RICHMONDS, " , vic")).toEqual([]);
     const many = Array.from({ length: 60 }, (_, at) => city(`Newtown ${at}`));
-    expect(searchCities(many, "newtown")).toEqual(many.slice(0, 50));
+    expect(search(many, "newtown")).toEqual(many.slice(0, 50));
   });
 });
 

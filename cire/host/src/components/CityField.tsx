@@ -5,7 +5,7 @@ import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, createUniqueId, Show } from "solid-js";
 
-import { cityCalled, findCities, retryCities } from "../lib/city-search";
+import { cityCalled, cityStatus, findCities, retryCities } from "../lib/city-search";
 import type { PickedCity } from "../lib/event-place";
 import { cityWords, type EventPlace, placeName } from "../lib/place-names";
 import { zoneWords } from "../lib/timezones";
@@ -91,9 +91,7 @@ export default function CityField(props: CityFieldProps) {
 
   const status = createMemo(() => {
     const text = left();
-    if (text === null) return "short";
-    const found = findCities(text);
-    return found.status;
+    return text === null ? "short" : cityStatus(text);
   });
   const failed = () => status() === "failed";
   const empty = () => {

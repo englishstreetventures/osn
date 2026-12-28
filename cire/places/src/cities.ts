@@ -120,30 +120,59 @@ export function readCityFile(json: unknown): City[] | null {
   return cities;
 }
 
+/** A town beside its name and its region as {@link foldCity} writes them. */
+export interface FoldedCity {
+  readonly city: City;
+  readonly name: string;
+  readonly region: string;
+}
+
+/** The towns of one file, folded for {@link searchCities}. Do it once, when the
+ *  file is read: folding a file costs as much as many searches of it. */
+export function foldCities(cities: readonly City[]): FoldedCity[] {
+  const regions = new Map<string, string>();
+  return cities.map((city) => {
+    const region = regions.get(city.region) ?? foldCity(city.region);
+    regions.set(city.region, region);
+    return { city, name: foldCity(city.name), region };
+  });
+}
+
+const foldedCountries = new Map<string, string>();
+
+function foldedCountry(code: string): string {
+  const name = foldedCountries.get(code) ?? foldCity(countryName(code));
+  foldedCountries.set(code, name);
+  return name;
+}
+
 /**
  * The towns a typed text can mean, whole names first and then the list's order.
  * A town's name starts with what stands before the first comma. Each part after
  * one starts its region's or its country's name, or is the country by
  * `countryCalled`: "richmond, vic", "london, uk".
  */
-export function searchCities(cities: readonly City[], typed: string, limit = MOST_SHOWN): City[] {
+export function searchCities(
+  cities: readonly FoldedCity[],
+  typed: string,
+  limit = MOST_SHOWN,
+): City[] {
   const [name = "", ...places] = typed.split(",");
   const query = foldCity(name);
   if (query === "") return [];
   const wanted = places.map((part) => ({ start: foldCity(part), country: countryCalled(part) }));
-  const isThere = (city: City) =>
+  const isThere = ({ city, region }: FoldedCity) =>
     wanted.every(
       ({ start, country }) =>
         city.country === country ||
-        foldCity(city.region).startsWith(start) ||
-        foldCity(countryName(city.country)).startsWith(start),
+        region.startsWith(start) ||
+        foldedCountry(city.country).startsWith(start),
     );
   const whole: City[] = [];
   const longer: City[] = [];
-  for (const city of cities) {
-    const folded = foldCity(city.name);
-    if (!folded.startsWith(query) || !isThere(city)) continue;
-    (folded === query ? whole : longer).push(city);
+  for (const town of cities) {
+    if (!town.name.startsWith(query) || !isThere(town)) continue;
+    (town.name === query ? whole : longer).push(town.city);
   }
   return [...whole, ...longer].slice(0, limit);
 }
