@@ -1,3 +1,4 @@
+import Eyebrow from "@cire/ui/eyebrow";
 import { For, Show } from "solid-js";
 
 import { eventWhen } from "../lib/event-days";
@@ -15,13 +16,13 @@ import { describeTimeZone } from "../lib/timezones";
 import { MapPin, Pin } from "./icons";
 import { LINK_PILL_ROW, LinkPill } from "./LinkPill";
 
-const LABEL = "font-body text-text-muted text-ui-xs tracking-ui-wider uppercase";
-
 function Detail(props: { label: string; value: string | null | undefined }) {
   return (
     <Show when={hasText(props.value)}>
       <div>
-        <dt class={LABEL}>{props.label}</dt>
+        <Eyebrow as="dt" tone="muted">
+          {props.label}
+        </Eyebrow>
         <dd
           dir="auto"
           class="text-text text-ui-base leading-ui-snug text-left wrap-anywhere whitespace-pre-line"
@@ -84,7 +85,9 @@ export default function EventDetails(props: { event: EventRow }) {
         <Detail label="Dress code" value={props.event.dressCodeDescription} />
         <Show when={palette().length > 0}>
           <div>
-            <dt class={LABEL}>Palette</dt>
+            <Eyebrow as="dt" tone="muted">
+              Dress code colours
+            </Eyebrow>
             <dd>
               <ul class="flex flex-wrap gap-x-4 gap-y-1">
                 <For each={palette()}>
@@ -92,7 +95,7 @@ export default function EventDetails(props: { event: EventRow }) {
                     <li class="text-text text-ui-base leading-ui-snug flex min-w-0 items-center gap-2">
                       <span
                         aria-hidden="true"
-                        class="border-border-strong size-3.5 shrink-0 rounded-full border forced-color-adjust-none"
+                        class="border-border-strong rounded-hair size-3.5 shrink-0 border forced-color-adjust-none"
                         style={{ "background-color": swatch.color }}
                       />
                       <span class="min-w-0 wrap-anywhere">{swatch.name}</span>

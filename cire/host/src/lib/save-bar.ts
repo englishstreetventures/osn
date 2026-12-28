@@ -21,8 +21,9 @@ export const STOPS_CLEAR_OF_SAVE_BAR =
 /**
  * A ref for the save bar that writes its height as `--save-bar-h` on the box
  * `target` names, and again whenever it changes (an error row joins the bar,
- * its line wraps). A bar in the page's flow, as the builder's is in a frame
- * narrower than 20rem, covers nothing and writes `0px`. The offset is measured,
+ * its line wraps) or the window does. A bar in the page's flow, as the
+ * builder's is in a frame narrower than 20rem and an event form's on a short
+ * window, covers nothing and writes `0px`. The offset is measured,
  * never a guess: the bar's content grows. Make it where the bar is made, in the
  * branch that draws it, so the observer and the property end with the bar.
  *
@@ -65,6 +66,7 @@ export function saveBarHeight(
       set(bar, "--save-bar-end", Math.max(0, at.right - rows.right));
     };
     queueMicrotask(write);
+    window.addEventListener("resize", write);
     const observer = new ResizeObserver(write);
     observer.observe(bar, { box: "border-box" });
     if (options.column) {
@@ -74,6 +76,7 @@ export function saveBarHeight(
     }
     stop = () => {
       observer.disconnect();
+      window.removeEventListener("resize", write);
       box.style.removeProperty("--save-bar-h");
       root.style.removeProperty("--toast-lift");
     };

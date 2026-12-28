@@ -5,6 +5,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
 import type { SafeProps } from "@shared/ui/ui/props";
 import { createSignal, createUniqueId, For, Show, untrack } from "solid-js";
 
+import FieldErrors from "./FieldErrors";
+
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] as const;
 
 function DateTrigger(props: SafeProps<"button">) {
@@ -384,11 +386,7 @@ export default function DatePicker(props: {
           </div>
         </PopoverContent>
       </Popover>
-      <Show when={hasErrors()}>
-        <div id={errorId} role="alert" class="flex flex-col gap-0.5">
-          <For each={props.errors}>{(words) => <p class="text-error text-ui-sm">{words}</p>}</For>
-        </div>
-      </Show>
+      <FieldErrors id={errorId} words={props.errors} />
     </div>
   );
 }

@@ -98,14 +98,14 @@ interface ApplyResponse {
 const KIND = {
   events: {
     noun: "events",
-    title: "Import your events from a spreadsheet",
+    title: null,
     fileName: "events.csv",
     templateFile: "cire-events-template.csv",
     buildTemplate: buildEventsTemplateCsv,
     templateLabel: "Download events template",
-    exportLabel: "Download current events",
+    exportLabel: "Download events to edit",
     exportHint:
-      "Already have events? Download them in the same format — edit the file and upload it straight back.",
+      "Already have events? Download them in the same format — edit the file and upload it straight back. “Download events CSV” is a list to read, with each event's guest counts, and can't be uploaded.",
     scopeHint:
       "Events only — your schedule will be updated to match this file. Your guest list won't be touched (though guests are dropped from any event this file deletes).",
     bodyKey: "eventsCsv",
@@ -128,7 +128,7 @@ const KIND = {
   ImportKind,
   {
     noun: string;
-    title: string;
+    title: string | null;
     fileName: string;
     templateFile: string;
     buildTemplate: () => string;
@@ -179,6 +179,7 @@ export default function ImportPanel(props: {
   const importUrl = (op: string) => apiUrl(weddingPath(props.weddingId, `/changes/${op}`));
   const [file, setFile] = createSignal<File | null>(null);
   let fileInput: HTMLInputElement | undefined;
+  const exportHintId = createUniqueId();
   const [busy, setBusy] = createSignal(false);
   const [exporting, setExporting] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
@@ -338,7 +339,7 @@ export default function ImportPanel(props: {
 
   return (
     <div class="flex flex-col gap-6">
-      <SectionIntro title={copy().title} />
+      <Show when={copy().title}>{(title) => <SectionIntro title={title()} />}</Show>
 
       <div class="flex flex-wrap items-center gap-3">
         <Button
@@ -348,13 +349,20 @@ export default function ImportPanel(props: {
           {copy().templateLabel}
         </Button>
         <Show when={props.canManage}>
-          <Button variant="quiet" onClick={() => void downloadCurrent()} disabled={exporting()}>
+          <Button
+            variant="quiet"
+            onClick={() => void downloadCurrent()}
+            disabled={exporting()}
+            aria-describedby={exportHintId}
+          >
             {copy().exportLabel}
           </Button>
         </Show>
       </div>
       <Show when={props.canManage}>
-        <p class="font-body text-text-muted text-ui-sm max-w-prose">{copy().exportHint}</p>
+        <p id={exportHintId} class="font-body text-text-muted text-ui-sm max-w-prose">
+          {copy().exportHint}
+        </p>
       </Show>
 
       <CsvFormatHelp kind={props.kind} />

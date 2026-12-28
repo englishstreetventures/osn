@@ -37,6 +37,7 @@ import ColorPicker from "./ColorPicker";
 import DatePicker from "./DatePicker";
 import EventCityField, { createCityCheck } from "./EventCityField";
 import EventPhotoField, { type ShownPhoto } from "./EventPhotoField";
+import FieldErrors from "./FieldErrors";
 import RunOfShowField from "./RunOfShowField";
 
 const CONTROL = "input, select, textarea, button";
@@ -46,6 +47,11 @@ const NEW_SWATCH = { name: "", color: "#d4af37" };
 const orNull = (typed: string): string | null => (typed === "" ? null : typed);
 
 const HINT = "font-body text-text-muted text-ui-xs leading-ui-snug";
+
+const CLEAR_OF_BARS_LABEL =
+  "[&_:is(button,input,select,textarea,a,[tabindex])]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+2rem)]";
+
+const CLEAR_OF_PANE_TOP = "[&_:is(button,input,select,textarea,a,[tabindex])]:scroll-mt-8";
 
 const POLICY = "min-w-36 flex-1 max-[20rem]:min-w-[min(100%,9rem)]";
 
@@ -61,16 +67,6 @@ type TextFieldName = Extract<
   | "gettingThere"
   | "guestPolicyNote"
 >;
-
-function Wrong(props: { words: readonly string[] }) {
-  return (
-    <Show when={props.words.length > 0}>
-      <div role="alert" class="flex flex-col gap-0.5">
-        <For each={props.words}>{(words) => <p class="text-error text-ui-sm">{words}</p>}</For>
-      </div>
-    </Show>
-  );
-}
 
 function TextField(props: {
   label: JSX.Element;
@@ -155,6 +151,10 @@ function TimeInput(props: {
  *
  * What is wrong is said once Save is pressed, under each field, and Save takes
  * focus to the first of them. A run-of-show item says its own as it is left.
+ *
+ * A field reached with Tab is brought clear of the bars by hand: Chromium does
+ * so for a button or a menu, but counts a text field under a bar as in view and
+ * leaves its `scroll-margin` alone.
  */
 export default function EventForm(props: {
   event: DraftEvent;
@@ -176,6 +176,8 @@ export default function EventForm(props: {
   /** A save or a delete is out. */
   busy: "saving" | "deleting" | "asking" | null;
   problem: ScheduleProblem | null;
+  /** What a reload could not keep of the words typed here. */
+  notes: readonly string[];
   /** Read the events again and keep what is typed. Answers whether it could. */
   onReload: () => Promise<boolean>;
   onPatch: (patch: EventPatch) => void;
@@ -198,6 +200,11 @@ export default function EventForm(props: {
           .filter((error) => error.field === field && error.item === undefined)
           .map((error) => error.message)
       : [];
+  const example = (words: string) => (props.event.id === null ? words : undefined);
+  const paletteErrorId = createUniqueId();
+  const swatchWrong = (at: number) =>
+    pressed() &&
+    props.errors.some((error) => error.field === "dressCodePalette" && error.swatch === at);
   const itemErrors = () => props.errors.filter((error) => error.item !== undefined);
 
   const start = createMemo(() => splitIso(props.event.startAt));
@@ -240,7 +247,9 @@ export default function EventForm(props: {
     if (form.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
     flush();
     const wrong = form.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid]');
-    (wrong?.matches(CONTROL) ? wrong : wrong?.querySelector<HTMLElement>(CONTROL))?.focus();
+    const at = wrong?.matches(CONTROL) ? wrong : wrong?.querySelector<HTMLElement>(CONTROL);
+    at?.focus();
+    at?.scrollIntoView?.({ block: "nearest" });
   };
 
   const sendFrom = async (send: () => Promise<boolean>) => {
@@ -268,7 +277,7 @@ export default function EventForm(props: {
   const reload = async () => {
     if (!(await props.onReload())) return;
     flush();
-    if (save.isConnected) save.focus({ preventScroll: true });
+    if (save.isConnected) save.focus();
   };
 
   const bind = (field: TextFieldName) => ({
@@ -300,8 +309,15 @@ export default function EventForm(props: {
       <div
         ref={(el) => (fields = el)}
         data-event-fields
+        onKeyUp={({ key, target }) => {
+          if (key === "Tab") (target as HTMLElement).scrollIntoView?.({ block: "nearest" });
+        }}
         inert={props.busy !== null}
-        class={`flex min-w-0 flex-col gap-4 ${CLEAR_OF_SAVE_BAR}`}
+        class={[
+          "flex min-w-0 flex-col gap-4",
+          CLEAR_OF_SAVE_BAR,
+          props.pane ? CLEAR_OF_PANE_TOP : CLEAR_OF_BARS_LABEL,
+        ]}
       >
         <TextField label="Name" {...bind("name")} />
 
@@ -418,7 +434,7 @@ export default function EventForm(props: {
         <TextField
           label="Venue"
           hint="Shown above the address on your invite."
-          placeholder="The Grounds of Alexandria"
+          placeholder={example("Orchard Hall")}
           {...bind("venueName")}
         />
         <TextField label="Address" {...bind("address")} />
@@ -428,7 +444,7 @@ export default function EventForm(props: {
         <TextField
           label="Maps link"
           url
-          placeholder="https://maps.google.com/…"
+          placeholder={example("https://maps.google.com/…")}
           {...bind("mapsUrl")}
         />
 
@@ -445,7 +461,8 @@ export default function EventForm(props: {
                         class="w-full"
                         dir="auto"
                         {...field}
-                        aria-invalid={pressed() && swatch().name.trim() === "" ? "true" : undefined}
+                        aria-invalid={swatchWrong(i) ? "true" : undefined}
+                        aria-describedby={swatchWrong(i) ? paletteErrorId : undefined}
                         data-swatch-name
                         value={swatch().name}
                         placeholder="Blush"
@@ -472,7 +489,7 @@ export default function EventForm(props: {
                 </div>
               )}
             </For>
-            <Wrong words={[...new Set(errorsOf("dressCodePalette"))]} />
+            <FieldErrors id={paletteErrorId} words={[...new Set(errorsOf("dressCodePalette"))]} />
             <Button
               variant="outline"
               size="sm"
@@ -488,7 +505,7 @@ export default function EventForm(props: {
         <TextField
           label="Pinterest link"
           url
-          placeholder="https://www.pinterest.com/…"
+          placeholder={example("https://www.pinterest.com/…")}
           {...bind("pinterestUrl")}
         />
 
@@ -502,7 +519,9 @@ export default function EventForm(props: {
           <TextField
             label={optionalLabel("Getting there")}
             hint="Parking, transport and access. Shown last in the event's details."
-            placeholder="Free parking on Sample Lane. The nearest station is a 10-minute walk."
+            placeholder={example(
+              "Free parking on Sample Lane. The nearest station is a 10-minute walk.",
+            )}
             rows={3}
             {...bind("gettingThere")}
           />
@@ -520,10 +539,12 @@ export default function EventForm(props: {
         />
 
         <Show when={props.eventDetails}>
-          <div data-invalid={errorsOf("runOfShow").length > 0 ? "" : undefined}>
-            <RunOfShowField event={props.event} errors={itemErrors()} onPatch={props.onPatch} />
-            <Wrong words={errorsOf("runOfShow")} />
-          </div>
+          <RunOfShowField
+            event={props.event}
+            errors={itemErrors()}
+            listErrors={errorsOf("runOfShow")}
+            onPatch={props.onPatch}
+          />
           <Fieldset legend={optionalLabel("Guest policy")}>
             <div class="flex flex-col gap-3">
               <div class="flex flex-wrap gap-3">
@@ -565,7 +586,7 @@ export default function EventForm(props: {
               <TextField
                 label="Note"
                 hint="Who may bring a plus-one is set per guest, on the Households tab."
-                placeholder="Babes in arms are welcome."
+                placeholder={example("Babes in arms are welcome.")}
                 rows={2}
                 {...bind("guestPolicyNote")}
               />
@@ -577,14 +598,18 @@ export default function EventForm(props: {
       <div
         ref={foot}
         data-event-foot
-        style={{ "background-color": "color-mix(in oklab, var(--surface) 30%, var(--bg))" }}
         class={[
-          "border-border/60 sticky z-10 flex flex-col gap-3 border-t py-3 max-[20rem]:static",
+          "border-border/60 shallow:static sticky z-10 flex flex-col gap-3 border-t bg-(--card-ground) py-3 max-[20rem]:static",
           props.pane
             ? "bottom-0 -mx-5 -mb-5 px-5"
             : "bottom-(--foot-h) -mx-4 -mb-4 px-4 max-[22rem]:px-3",
         ]}
       >
+        <Show when={props.notes.length > 0}>
+          <Notice tone="warn" size="sm" alert>
+            <For each={props.notes}>{(note) => <p class="wrap-anywhere">{note}</p>}</For>
+          </Notice>
+        </Show>
         <Show when={props.problem}>
           {(problem) => (
             <Notice

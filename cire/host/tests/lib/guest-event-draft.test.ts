@@ -375,7 +375,7 @@ describe("an event's description and venue name", () => {
     store.updateEvent(key, { description: "x".repeat(10_001), venueName: "y".repeat(10_001) });
     const messages = validateDraft(store.draft).map((e) => e.message);
     expect(messages).toContain("Description is too long.");
-    expect(messages).toContain("Venue name is too long.");
+    expect(messages).toContain("Venue is too long.");
 
     store.updateEvent(key, { description: "x".repeat(10_000), venueName: "y".repeat(10_000) });
     expect(validateDraft(store.draft)).toEqual([]);
@@ -430,7 +430,7 @@ describe("an event's description and venue name", () => {
     const messages = validateDraft(store.draft).map((e) => e.message);
     expect(messages).toContain("Pinterest link is too long.");
     expect(messages).toContain("Maps link is too long.");
-    expect(messages).toContain("A palette swatch name is too long.");
+    expect(messages).toContain("A dress code colour's name is too long.");
 
     store.updateEvent(key, {
       pinterestUrl: long(10_000),

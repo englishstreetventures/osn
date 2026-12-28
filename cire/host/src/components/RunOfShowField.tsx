@@ -30,6 +30,7 @@ import {
 import { optionalLabel } from "../lib/optional-label";
 import { describeTimeZone } from "../lib/timezones";
 import { haptic } from "../lib/touch-feedback";
+import FieldErrors from "./FieldErrors";
 
 /**
  * An event's run of show in its form: a time and a name a row, dragged or moved
@@ -39,8 +40,12 @@ import { haptic } from "../lib/touch-feedback";
 export default function RunOfShowField(props: {
   event: DraftEvent;
   errors: FieldError[];
+  /** What is wrong with the list as a whole, said by its Add item button. */
+  listErrors?: readonly string[];
   onPatch: (patch: EventPatch) => void;
 }) {
+  const listErrorId = createUniqueId();
+  const wrongList = () => (props.listErrors?.length ?? 0) > 0;
   const items = () => props.event.runOfShow;
   const keys = createMemo(() => items().map((item) => item.key));
   const patch = (next: DraftRunOfShowItem[]) => props.onPatch({ runOfShow: next });
@@ -140,7 +145,16 @@ export default function RunOfShowField(props: {
           <p {...reorder.hintProps()}>{reorder.hintText}</p>
           <p {...reorder.liveRegionProps()}>{reorder.announcement()}</p>
         </Show>
-        <Button variant="outline" size="sm" onClick={add} class="self-start" data-ros-add>
+        <FieldErrors id={listErrorId} words={props.listErrors} />
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={add}
+          class="self-start"
+          data-ros-add
+          data-invalid={wrongList() ? "" : undefined}
+          aria-describedby={wrongList() ? listErrorId : undefined}
+        >
           Add item
         </Button>
       </div>

@@ -2,17 +2,19 @@ import Button from "@cire/ui/button";
 import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { createEffect, createSignal, createUniqueId, For, Show } from "solid-js";
 
+import { counted } from "../lib/counted";
 import type { ScheduleQuestion } from "../lib/schedule-editor";
 import { isolated } from "../lib/short-name";
 import { type ChangeChoice, LinkedTasksChoice } from "./ChangePreview";
 
-const counted = (n: number | undefined, one: string, many = `${one}s`): string | null =>
-  n ? `${n} ${n === 1 ? one : many}` : null;
+const some = (n: number | undefined, one: string, many?: string): string | null =>
+  n ? counted(n, one, many) : null;
 
 /**
  * The one question before a change that loses something is stored: a save that
- * takes away words the event had, or a delete. It names what goes, and asks
- * whether checklist tasks tied to a deleted event go too.
+ * takes away words the event had, or a delete. It names what goes, where a
+ * deleted event can be brought back from, and asks whether checklist tasks tied
+ * to it go too.
  */
 export default function EventLoss(props: {
   question: ScheduleQuestion | null;
@@ -40,13 +42,12 @@ export default function EventLoss(props: {
     if (!asked) return [];
     if (asked.kind === "save") return asked.preview.warnings;
     const { invitationRemoves, replyRemoves, budgetLinesLost, warnings } = asked.preview;
-    const perGuest = counted(budgetLinesLost, "budget item");
+    const perGuest = some(budgetLinesLost, "budget item");
     return [
-      counted(invitationRemoves, "invitation"),
-      counted(replyRemoves, "reply", "replies"),
+      some(invitationRemoves, "invitation"),
+      some(replyRemoves, "reply", "replies"),
       asked.photo ? "Its photo" : null,
-      perGuest &&
-        `Its guest count on ${perGuest} priced per guest, which undoing the delete in Change history does not bring back`,
+      perGuest && `Its guest count on ${perGuest} priced per guest, which does not come back`,
       ...warnings,
     ].filter((line) => line !== null);
   };
@@ -78,6 +79,12 @@ export default function EventLoss(props: {
           <ul class="text-text text-ui-sm leading-ui-snug flex list-disc flex-col gap-1.5 pl-5 wrap-anywhere">
             <For each={goes()}>{(line) => <li>{line}</li>}</For>
           </ul>
+        </Show>
+        <Show when={deletes()}>
+          <p class="text-text-muted text-ui-sm leading-ui-normal">
+            You can bring it back from Change history, under Spreadsheet, but without its photo, its
+            questions, its replies or its seating.
+          </p>
         </Show>
         <Show when={tasks().length > 0 && shown()}>
           {(asked) => (

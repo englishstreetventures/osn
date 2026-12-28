@@ -33,6 +33,7 @@ import {
 import { isolated, shortName } from "../lib/short-name";
 import { registerUnsavedGuard } from "../lib/unsaved-guard";
 import { needsSignIn } from "../lib/wedding-read";
+import { whenNoModalOpen } from "../lib/when-no-modal";
 import { Bench, createPick, PickedHere, SidePanel } from "./Bench";
 import type { ChangeChoice } from "./ChangePreview";
 import { CsvExportButton } from "./CsvExportButton";
@@ -50,6 +51,9 @@ const ImportPanel = lazy(() => import("./ImportPanel"));
 const NEW_EVENT = "new";
 
 const TWO_ACROSS_REM = 92;
+
+const CLEAR_OF_BARS =
+  "[&_:is(button,a)]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)] [&_:is(button,a)]:scroll-mb-[calc(var(--foot-h,0px)+0.5rem)]";
 
 const UNREAD = "Couldn't load your events. Refresh to try again.";
 
@@ -110,7 +114,7 @@ function EventsSheet(props: {
           tabindex="-1"
           class="text-text text-ui-md rounded-ui-sm font-medium"
         >
-          Spreadsheet
+          Events from a spreadsheet
         </h3>
         <div class="flex flex-wrap items-center gap-2">
           <Show when={props.canManage && (events()?.length ?? 0) > 0}>
@@ -140,6 +144,7 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
   const mayEdit = untrack(() => props.canEdit === true);
   let list!: HTMLDivElement;
   let heading: HTMLHeadingElement | undefined;
+  let noticeBox: HTMLDivElement | undefined;
 
   const [question, setQuestion] = createSignal<ScheduleQuestion | null>(null);
   let settle: ((choice: ChangeChoice | null) => void) | null = null;
@@ -294,14 +299,19 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
     return () => window.removeEventListener("beforeunload", stay);
   });
 
+  const showNotice = () => noticeBox?.scrollIntoView?.({ block: "nearest" });
   const focusCard = (id: string | null) => {
     flush();
     const name =
       id && list?.isConnected
         ? list.querySelector<HTMLElement>(`[data-pick="${CSS.escape(id)}"]`)
         : null;
-    (name ?? heading)?.focus({ preventScroll: true });
-    name?.closest("[data-event]")?.scrollIntoView?.({ block: "nearest" });
+    if (!name) {
+      heading?.focus();
+      return;
+    }
+    name.focus({ preventScroll: true });
+    name.closest("[data-event]")?.scrollIntoView?.({ block: "nearest" });
   };
 
   const twoAcross = createAtLeast(TWO_ACROSS_REM);
@@ -347,7 +357,11 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
       `Someone else deleted ${isolated(name)}.${lost ? " Your changes to it were not kept." : ""}`,
     );
     if (inside || document.activeElement === document.body) {
-      heading?.focus({ preventScroll: true });
+      flush();
+      whenNoModalOpen(() => {
+        heading?.focus();
+        showNotice();
+      });
     }
   };
   createEffect(openGone, (isGone) => {
@@ -370,7 +384,7 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
     if (now !== null) {
       return now.photo === "remove" || now.url === null
         ? null
-        : { src: now.url, crop: null, stored: false };
+        : { src: now.url, crop: null, stored: false, waits: now.photo.name };
     }
     const row = openRow();
     return row?.imageUrl ? { src: apiUrl(row.imageUrl), crop: row.imageCrop, stored: true } : null;
@@ -413,7 +427,10 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
         `${isolated(name)} is saved, but its photo is not. Open it to add the photo again.`,
       );
     }
-    focusCard(saved.id);
+    whenNoModalOpen(() => {
+      focusCard(saved.id);
+      if (saved.photo === "unsent") showNotice();
+    });
     return true;
   };
 
@@ -433,7 +450,7 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
     mine = null;
     letGo();
     setSaid(`${nameOf(event.name)} deleted`);
-    focusCard(null);
+    whenNoModalOpen(() => focusCard(null));
     return true;
   };
 
@@ -531,6 +548,7 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
             pane={pick.pane()}
             busy={doing()}
             problem={editor!.problem()}
+            notes={editor!.notes()}
             onReload={async () => (await editor!.keepEdits()) === true}
             onPatch={(patch) => store!.updateEvent(event().key, patch)}
             onSave={save}
@@ -543,7 +561,7 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
   );
 
   return (
-    <div class="flex flex-col gap-6 @3xl/panel:gap-8">
+    <div class={`flex flex-col gap-6 @3xl/panel:gap-8 ${CLEAR_OF_BARS}`}>
       <Show when={loadError()}>
         {(words) => (
           <Notice tone="danger" alert>
@@ -551,11 +569,16 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
           </Notice>
         )}
       </Show>
-      <Show when={notice() ?? (editor?.notes().length ? editor.notes().join(" ") : null)}>
+      <Show when={notice()}>
         {(words) => (
-          <Notice tone="warn" size="sm" alert>
-            {words()}
-          </Notice>
+          <div
+            ref={(el) => (noticeBox = el)}
+            class="scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+1rem)]"
+          >
+            <Notice tone="warn" size="sm" alert>
+              {words()}
+            </Notice>
+          </div>
         )}
       </Show>
 
@@ -594,16 +617,16 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
               >
                 <div>
                   <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-                    <div class="flex min-h-8.5 min-w-0 flex-col justify-center">
+                    <div class="relative flex min-h-8.5 min-w-0 flex-col justify-center">
                       <h3
                         ref={(el) => (heading = el)}
                         tabindex="-1"
-                        class="text-text text-ui-md leading-ui-snug rounded-ui-sm font-medium"
+                        class="text-text text-ui-md leading-ui-snug rounded-ui-sm scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+1rem)] font-medium"
                       >
                         {eventCount(days())}
                       </h3>
                       {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is for the result of a form's own fields */}
-                      <p role="status" class="text-text-muted text-ui-sm wrap-anywhere">
+                      <p role="status" class="sr-only">
                         {said()}
                       </p>
                     </div>

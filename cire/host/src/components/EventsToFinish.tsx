@@ -25,7 +25,8 @@ const SHOWN = 3;
 /**
  * What the invite is still missing, event by event: a press opens the event's
  * form at that field. At rest beside the list, or above it where there is no
- * room, and there only the first three events until the rest are asked for.
+ * room, and there only the first three events until the rest are asked for, and
+ * nothing at all once every detail is in.
  */
 export default function EventsToFinish(props: {
   events: readonly EventRow[];
@@ -51,53 +52,55 @@ export default function EventsToFinish(props: {
     );
   };
   return (
-    <SidePanel
-      title={unfinished().length > 0 ? "Still to fill in" : "Every detail is in"}
-      sub={
-        unfinished().length > 0
-          ? "Guests see these on your invite"
-          : "Nothing left to add to your events"
-      }
-    >
-      <Show when={unfinished().length > 0}>
-        <ul ref={(el) => (list = el)}>
-          <For each={shown()} keyed={(row) => row.id}>
-            {(row) => {
-              const name = () => row().event.name.trim() || UNNAMED_EVENT;
-              return (
-                <li class="border-border/60 flex flex-col gap-2 border-t py-3 first:border-t-0 first:pt-0 last:pb-0">
-                  <span
-                    dir="auto"
-                    class="text-text text-ui-base leading-ui-snug text-left wrap-anywhere"
-                  >
-                    {name()}
-                  </span>
-                  <span class="flex flex-wrap gap-2">
-                    <For each={row().gaps}>
-                      {(gap) => (
-                        <Button
-                          variant="dashed"
-                          size="sm"
-                          type="button"
-                          aria-label={`Add ${gap.word.toLowerCase()} for ${name()}`}
-                          onClick={() => props.onOpen(row().event, gap.at)}
-                        >
-                          {gap.word}
-                        </Button>
-                      )}
-                    </For>
-                  </span>
-                </li>
-              );
-            }}
-          </For>
-        </ul>
-        <Show when={held() > 0}>
-          <Button variant="link" type="button" class="min-h-6 self-start" onClick={showAll}>
-            Show {held()} more
-          </Button>
+    <Show when={props.beside || unfinished().length > 0}>
+      <SidePanel
+        title={unfinished().length > 0 ? "Still to fill in" : "Every detail is in"}
+        sub={
+          unfinished().length > 0
+            ? "Guests see these on your invite"
+            : "Nothing left to add to your events"
+        }
+      >
+        <Show when={unfinished().length > 0}>
+          <ul ref={(el) => (list = el)}>
+            <For each={shown()} keyed={(row) => row.id}>
+              {(row) => {
+                const name = () => row().event.name.trim() || UNNAMED_EVENT;
+                return (
+                  <li class="border-border/60 flex flex-col gap-2 border-t py-3 first:border-t-0 first:pt-0 last:pb-0">
+                    <span
+                      dir="auto"
+                      class="text-text text-ui-base leading-ui-snug text-left wrap-anywhere"
+                    >
+                      {name()}
+                    </span>
+                    <span class="flex flex-wrap gap-2">
+                      <For each={row().gaps}>
+                        {(gap) => (
+                          <Button
+                            variant="dashed"
+                            size="sm"
+                            type="button"
+                            aria-label={`Add ${gap.word.toLowerCase()} for ${name()}`}
+                            onClick={() => props.onOpen(row().event, gap.at)}
+                          >
+                            {gap.word}
+                          </Button>
+                        )}
+                      </For>
+                    </span>
+                  </li>
+                );
+              }}
+            </For>
+          </ul>
+          <Show when={held() > 0}>
+            <Button variant="link" type="button" class="min-h-6 self-start" onClick={showAll}>
+              Show {held()} more
+            </Button>
+          </Show>
         </Show>
-      </Show>
-    </SidePanel>
+      </SidePanel>
+    </Show>
   );
 }

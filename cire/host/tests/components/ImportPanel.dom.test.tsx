@@ -842,7 +842,7 @@ describe("ImportPanel — download current data (round-trip export)", () => {
       new Response(csv, { status: 200, headers: { "Content-Type": "text/csv" } }),
     );
     render(() => <ImportPanel weddingId="wed_a" kind="events" canManage />);
-    fireEvent.click(screen.getByRole("button", { name: /download current events/i }));
+    fireEvent.click(screen.getByRole("button", { name: /download events to edit/i }));
 
     await waitFor(() => expect(createdBlobs.length).toBeGreaterThan(0));
     expect(authFetchMock).toHaveBeenCalledWith(
@@ -866,7 +866,7 @@ describe("ImportPanel — download current data (round-trip export)", () => {
   it("redirects to login on a 401 export instead of surfacing an error", async () => {
     authFetchMock.mockResolvedValueOnce(new Response("unauthorised", { status: 401 }));
     render(() => <ImportPanel weddingId="wed_a" kind="events" canManage />);
-    fireEvent.click(screen.getByRole("button", { name: /download current events/i }));
+    fireEvent.click(screen.getByRole("button", { name: /download events to edit/i }));
 
     await waitFor(() => expect(redirectToLoginMock).toHaveBeenCalled());
     expect(createdBlobs).toHaveLength(0);
@@ -876,7 +876,7 @@ describe("ImportPanel — download current data (round-trip export)", () => {
   it("surfaces a failed export inline instead of downloading", async () => {
     authFetchMock.mockResolvedValueOnce(new Response("nope", { status: 500 }));
     render(() => <ImportPanel weddingId="wed_a" kind="events" canManage />);
-    fireEvent.click(screen.getByRole("button", { name: /download current events/i }));
+    fireEvent.click(screen.getByRole("button", { name: /download events to edit/i }));
 
     await waitFor(() => expect(screen.getByText(/export failed \(500\)/i)).toBeTruthy());
     expect(createdBlobs).toHaveLength(0);

@@ -1,7 +1,7 @@
 import Button, { buttonClass } from "@cire/ui/button";
 import { cardBoxClass } from "@cire/ui/card";
 import Reveal from "@cire/ui/reveal";
-import Skeleton from "@cire/ui/skeleton";
+import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { Notice } from "@shared/ui/ui/notice";
 import { For, Show } from "solid-js";
 
@@ -13,6 +13,7 @@ import { followInApp, type InAppLink } from "../lib/link-click";
 import { cityWords } from "../lib/place-names";
 import type { RsvpEvent } from "../lib/rsvps-store";
 import { type PickState, PickedHere } from "./Bench";
+import LateIn from "./LateIn";
 
 /** What a card calls an event stored with no name. */
 export const UNNAMED_EVENT = "Untitled event";
@@ -35,19 +36,26 @@ const REPLIES = [
   { key: "noResponse", words: "no reply", fill: "bg-surface-sunk" },
 ] as const;
 
-const BAR = "rounded-ui-pill h-2";
+const hollow = (words: string) => words.replace(/\p{L}/gu, "o");
 
-function ReplyBar(props: { of: RsvpEvent }) {
+function ReplyBar(props: { of: RsvpEvent | null }) {
+  const count = (key: (typeof REPLIES)[number]["key"]) => props.of?.[key] ?? 0;
   return (
-    <div data-replies="counted" class="flex flex-col gap-1.5">
-      <div aria-hidden="true" class={`${BAR} border-border-strong flex overflow-clip border`}>
+    <div class="flex flex-col gap-1.5">
+      <div
+        aria-hidden="true"
+        data-skeleton="block"
+        class="border-border-strong rounded-ui-pill flex h-2 gap-px overflow-clip border"
+      >
         <For each={REPLIES}>
           {(part) => (
-            <span
-              data-part
-              class={`${part.fill} forced-color-adjust-none`}
-              style={{ width: `${(props.of[part.key] / props.of.invited) * 100}%` }}
-            />
+            <Show when={props.of !== null && count(part.key) > 0}>
+              <span
+                data-part
+                class={`${part.fill} min-w-0.5 forced-color-adjust-none`}
+                style={{ width: `${(count(part.key) / props.of!.invited) * 100}%` }}
+              />
+            </Show>
           )}
         </For>
       </div>
@@ -57,13 +65,14 @@ function ReplyBar(props: { of: RsvpEvent }) {
             <span class="inline-flex items-center gap-1.5">
               <span
                 aria-hidden="true"
+                data-skeleton="block"
                 class={`${part.fill} border-border-strong size-2 shrink-0 rounded-full border forced-color-adjust-none`}
               />
               <span>
                 <span class={{ "text-text font-medium": part.key === "attending" }}>
-                  {props.of[part.key]}
+                  {props.of === null ? "00" : count(part.key)}
                 </span>{" "}
-                {part.words}
+                {props.of === null ? hollow(part.words) : part.words}
               </span>
             </span>
           )}
@@ -120,8 +129,10 @@ export default function EventCard(props: {
       data-event={props.event.id}
       class={[
         cardBoxClass({ fill: "none" }),
-        "transition-ui-colors min-w-0 scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+1rem)] scroll-mb-[calc(var(--foot-h)+1rem)] overflow-clip duration-(--dur-fast)",
-        open() ? "bg-brand-wash" : "bg-surface/30 has-[[data-event-face]:hover]:bg-surface/60",
+        "transition-ui-colors min-w-0 scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+1rem)] scroll-mb-[calc(var(--foot-h)+1rem)] overflow-clip duration-(--dur-fast) [--open-mark-offset:-1px]",
+        open()
+          ? "bg-brand-wash open-mark"
+          : "bg-surface/30 has-[[data-event-face]:hover]:bg-surface/60",
       ]}
     >
       <div
@@ -220,13 +231,23 @@ export default function EventCard(props: {
           </Show>
           <Show when={props.replies === "waiting"}>
             <div data-replies="waiting">
-              <Skeleton standsFor="pill" class="h-2" />
+              <LateIn>
+                <SkeletonOutline>
+                  <ReplyBar of={null} />
+                </SkeletonOutline>
+              </LateIn>
             </div>
           </Show>
           <Show when={uninvited()}>
             <p class="text-text-muted text-ui-sm">Nobody invited yet</p>
           </Show>
-          <Show when={!uninvited() && counted()}>{(of) => <ReplyBar of={of()} />}</Show>
+          <Show when={!uninvited() && counted()}>
+            {(of) => (
+              <div data-replies="counted">
+                <ReplyBar of={of()} />
+              </div>
+            )}
+          </Show>
           <Show when={props.places.replies ?? props.places.runSheet ?? props.places.seating}>
             <div class="relative z-1 mt-auto -ml-px flex flex-wrap gap-x-4 gap-y-1 self-start">
               <Show when={props.places.replies}>

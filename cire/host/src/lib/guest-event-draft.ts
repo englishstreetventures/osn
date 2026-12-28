@@ -28,6 +28,7 @@ import {
 import type { OrganiserGuestRow } from "./guests-store";
 import type { OrganiserHouseholdRow } from "./households-store";
 import type { EventPlace } from "./place-names";
+import { isolated, shortName } from "./short-name";
 import { browserTimeZone, isKnownTimeZone } from "./timezones";
 
 let keySeq = 0;
@@ -420,7 +421,7 @@ const GUEST_FIELDS = ["firstName", "lastName", "nickname", "email"] as const;
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a, (k, v: unknown) => (k === "key" ? undefined : v)) ===
   JSON.stringify(b, (k, v: unknown) => (k === "key" ? undefined : v));
-const quoted = (name: string) => `“${name.trim() || "Untitled"}”`;
+const quoted = (name: string) => `“${isolated(shortName(name)) || "Untitled"}”`;
 
 /** What {@link replayDraft} made of the organiser's edits. */
 interface ReplayResult {
@@ -645,6 +646,8 @@ export interface FieldError {
   /** The draft key of the run-of-show item an error is about; absent for an
    *  error on the event itself. */
   item?: string;
+  /** Which swatch of the dress code's colours an error is about, from 0. */
+  swatch?: number;
   /** An error on a name, Start, End or timezone the save would send as it is
    *  stored. The API takes such a value as stored, so it is shown and never
    *  keeps Save shut ({@link validateDraft}). */
@@ -749,13 +752,13 @@ export function validateDraft(draft: DraftState, baseline?: DraftState): FieldEr
     if (isBlankName(evt.timezone)) {
       held("timezone", "Timezone is required.");
     } else if (tooLong(evt.timezone)) {
-      wrong("timezone", "Timezone is too long.");
+      wrong("timezone", "Time zone is too long.");
     } else if (!isKnownTimeZone(evt.timezone)) {
       held("timezone", "Choose a timezone from the list.");
     }
 
     if (evt.venueName && tooLong(evt.venueName)) {
-      wrong("venueName", "Venue name is too long.");
+      wrong("venueName", "Venue is too long.");
     }
     if (evt.address && tooLong(evt.address)) {
       wrong("address", "Address is too long.");
@@ -764,7 +767,7 @@ export function validateDraft(draft: DraftState, baseline?: DraftState): FieldEr
       wrong("description", "Description is too long.");
     }
     if (evt.dressCodeDescription && tooLong(evt.dressCodeDescription)) {
-      wrong("dressCodeDescription", "Dress code description is too long.");
+      wrong("dressCodeDescription", "Dress code is too long.");
     }
     if (evt.pinterestUrl && !isHttpUrl(evt.pinterestUrl)) {
       wrong("pinterestUrl", "Pinterest link must be an http(s) URL.");
@@ -776,15 +779,13 @@ export function validateDraft(draft: DraftState, baseline?: DraftState): FieldEr
     } else if (evt.mapsUrl && tooLong(evt.mapsUrl)) {
       wrong("mapsUrl", "Maps link is too long.");
     }
-    for (const swatch of evt.dressCodePalette) {
-      if (isBlankName(swatch.name)) {
-        wrong("dressCodePalette", "A palette swatch needs a name.");
-      } else if (tooLong(swatch.name)) {
-        wrong("dressCodePalette", "A palette swatch name is too long.");
-      }
-      if (!isPaletteColorSafe(swatch.color)) {
-        wrong("dressCodePalette", "A palette colour isn't an allowed colour value.");
-      }
+    for (const [i, swatch] of evt.dressCodePalette.entries()) {
+      const at = (message: string) =>
+        errors.push({ key: evt.key, field: "dressCodePalette", swatch: i, message });
+      if (isBlankName(swatch.name)) at("A dress code colour needs a name.");
+      else if (tooLong(swatch.name)) at("A dress code colour's name is too long.");
+      if (!isPaletteColorSafe(swatch.color))
+        at("A dress code colour isn't an allowed colour value.");
     }
 
     if (evt.runOfShow.length > MAX_RUN_OF_SHOW_ITEMS) {
