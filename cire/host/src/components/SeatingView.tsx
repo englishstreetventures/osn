@@ -80,6 +80,7 @@ import { undoKey } from "../lib/seating-arrange";
 import type { ArrangeController } from "../lib/seating-arrange-controller";
 import { chairsFirst, partyOf } from "../lib/seating-seats";
 import { swapSeatingView } from "../lib/seating-swap";
+import { shortName } from "../lib/short-name";
 import { sameButOrder } from "../lib/sortable-rows";
 import { haptic } from "../lib/touch-feedback";
 import { IconButton } from "./ActionTip";
@@ -633,9 +634,10 @@ export default function SeatingView(props: SeatingViewProps) {
     const plan = shownPlan();
     const before = planInUse();
     if (!id || !plan || plan.selected) return;
+    const called = shortName(plan.name);
     const ok = window.confirm(
-      `Use ${plan.name} for this event? The venue file will print ${plan.name}` +
-        (before ? ` instead of ${before.name}, which stays saved.` : "."),
+      `Use ${called} for this event? The venue file will print ${called}` +
+        (before ? ` instead of ${shortName(before.name)}, which stays saved.` : "."),
     );
     if (!ok) return;
     void planWrite(async () => {
@@ -659,8 +661,9 @@ export default function SeatingView(props: SeatingViewProps) {
     const id = eventId();
     const plan = shownPlan();
     if (!id || !plan || plan.selected) return;
+    const used = planInUse();
     const ok = window.confirm(
-      `Delete ${plan.name}? Its tables and seats go with it. ${planInUse()?.name ?? "The plan in use"} stays in use.`,
+      `Delete ${shortName(plan.name)}? Its tables and seats go with it. ${used ? shortName(used.name) : "The plan in use"} stays in use.`,
     );
     if (!ok) return;
     void planWrite(async () => {

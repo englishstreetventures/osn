@@ -3,6 +3,7 @@ import type { ChipTone } from "@shared/ui/ui/chip";
 import { apiUrl, redirectToLogin, weddingPath } from "./api";
 import type { LayoutChange } from "./seating-arrange";
 import type { GuestChair, SeatMove } from "./seating-seats";
+import { shortName } from "./short-name";
 
 type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -579,8 +580,9 @@ export function seatAnnouncement(
 }
 
 const unseatWords = (guests: readonly SeatingGuest[], asking: boolean): string => {
-  const back = guests.filter((guest) => !guest.withdrawn).map(guestName);
-  const gone = guests.filter((guest) => guest.withdrawn).map(guestName);
+  const called = (guest: SeatingGuest) => (asking ? shortName(guestName(guest)) : guestName(guest));
+  const back = guests.filter((guest) => !guest.withdrawn).map(called);
+  const gone = guests.filter((guest) => guest.withdrawn).map(called);
   const one = (names: readonly string[], single: string, plural: string) =>
     names.length === 1 ? single : plural;
   return [
@@ -614,7 +616,7 @@ export const lowerQuestion = (
   tableName: string,
   capacity: number,
   guests: readonly SeatingGuest[],
-): string => `Lower ${tableName} to ${capacity}? ${unseatWords(guests, true)}`;
+): string => `Lower ${shortName(tableName)} to ${capacity}? ${unseatWords(guests, true)}`;
 
 /** Names as a sentence lists them: "Ada", "Ada and Bo", "Ada, Bo and Cy";
  *  past six, the first five and how many others. */

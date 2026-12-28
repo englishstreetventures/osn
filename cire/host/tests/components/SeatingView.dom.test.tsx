@@ -1823,6 +1823,29 @@ describe("SeatingView — plans", () => {
     expect(api.calls.at(-1)?.url).toBe(`${API}/seating/events/e_rec`);
   });
 
+  it("asks about a plan in one short line, however long its name is", async () => {
+    fakeApi({
+      edit: (state) => {
+        state.e_rec!.plans[0]!.name = `Old\nplan ${"a".repeat(200)}`;
+      },
+    });
+    await renderView();
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
+    await screen.findByText(/made from Old/);
+    const confirm = vi.fn((_question?: string) => false);
+    vi.stubGlobal("confirm", confirm);
+    fireEvent.click(screen.getByRole("button", { name: "Use this plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete plan" }));
+    const asked = confirm.mock.calls.map(([question]) => question);
+    const short = `Old plan ${"a".repeat(70)}…`;
+    expect(asked[0]).toMatch(
+      /^Use .{1,80} for this event\? The venue file will print .{1,80} instead of /,
+    );
+    expect(asked[0]).toContain(`instead of ${short}, which stays saved.`);
+    expect(asked[1]).toMatch(/^Delete .{1,80}\? Its tables and seats go with it\. /);
+    expect(asked[1]).toContain(`with it. ${short} stays in use.`);
+  });
+
   it("says a delete was refused for the plan in use", async () => {
     fakeApi({ refuse: { method: "DELETE", status: 409, error: "plan_selected" } });
     await renderView();
