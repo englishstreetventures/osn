@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { zoneWordsOn } from "../../src/lib/timezones";
+import { zoneWordsOn } from "../../src/lib/zone-words";
 
 describe("a zone in words", () => {
   it.each([

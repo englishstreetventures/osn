@@ -518,7 +518,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
     await page.getByRole("button", { name: "Add event", exact: true }).click();
     await expect(drawer).toBeVisible();
     const picked = await pickCity(CIRE_EVENT_EDIT.newEventCity, "drawer-new-event-city");
-    const moved = drawer.getByText("Start and end are now in");
+    const moved = drawer.getByText("This event is now in");
     const line = (await moved.textContent()) ?? "";
     await moved.scrollIntoViewIfNeeded();
     await shot(page, "drawer-new-event-zone");
@@ -532,7 +532,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
   flow.check("a new event takes its city's zone", CIRE_EVENT_EDIT.newEventCity.zone, added.zone);
   flow.check(
     "the form says the clock moved",
-    "Start and end are now in India time (GMT+5:30).",
+    "This event is now in India time (GMT+5:30), set under Timezone.",
     added.line,
   );
 

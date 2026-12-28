@@ -78,6 +78,7 @@ import {
 } from "../lib/guest-event-draft";
 import { guestListChanged } from "../lib/guest-list-changed";
 import { invalidateGuests } from "../lib/guests-store";
+import { optionalLabel } from "../lib/optional-label";
 import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../lib/save-bar";
 import { scheduleChanged } from "../lib/schedule-changed";
 import { describeTimeZone, timeZoneGroups } from "../lib/timezones";
@@ -763,7 +764,7 @@ function EventDrawer(props: {
   onClose: () => void;
 }) {
   const [open, setOpen] = createSignal(true);
-  const city = createCityCheck();
+  const cityCheck = createCityCheck();
   const dismiss = () => {
     if (!open()) return;
     haptic("dismiss");
@@ -895,7 +896,7 @@ function EventDrawer(props: {
           </div>
         </Fieldset>
 
-        <Fieldset legend="End (optional)">
+        <Fieldset legend={optionalLabel("End")}>
           <DatePicker
             label="End date"
             value={end().date || null}
@@ -953,12 +954,16 @@ function EventDrawer(props: {
         </Field>
 
         <Show when={props.eventPlaces}>
-          <EventCityField event={props.event} onPatch={props.onPatch} check={city} />
+          <EventCityField
+            event={props.event}
+            onPatch={(patch) => open() && props.onPatch(patch)}
+            check={cityCheck}
+          />
         </Show>
 
         <Show when={props.eventDetails}>
           <Field
-            label="Getting there (optional)"
+            label={optionalLabel("Getting there")}
             hint="Parking, transport and access. Shown last in the event's details."
           >
             {(field) => (
@@ -977,7 +982,7 @@ function EventDrawer(props: {
             )}
           </Field>
 
-          <Fieldset legend="Guest policy (optional)">
+          <Fieldset legend={optionalLabel("Guest policy")}>
             <div class="flex flex-wrap gap-3">
               <Field label="Children" class="min-w-44 flex-1 max-[20rem]:min-w-[min(100%,11rem)]">
                 {(field) => (
@@ -1148,7 +1153,7 @@ function EventDrawer(props: {
 
         <Button
           variant="primary"
-          onClick={() => city.passes() && dismiss()}
+          onClick={() => cityCheck.passes() && dismiss()}
           class="mt-2 self-start"
         >
           Done
@@ -1161,7 +1166,7 @@ function EventDrawer(props: {
 function RunOfShowField(props: {
   event: DraftEvent;
   errors: FieldError[];
-  onPatch: (patch: Parameters<ReturnType<typeof createGuestEventDraft>["updateEvent"]>[1]) => void;
+  onPatch: (patch: EventPatch) => void;
 }) {
   const items = () => props.event.runOfShow;
   const keys = createMemo(() => items().map((item) => item.key));
@@ -1229,7 +1234,7 @@ function RunOfShowField(props: {
       : props.errors.filter((e) => e.item === key && e.field === field).map((e) => e.message);
 
   return (
-    <Fieldset legend="Run of show (optional)">
+    <Fieldset legend={optionalLabel("Run of show")}>
       <div ref={root} class="contents">
         <p class="font-body text-text-muted text-ui-xs leading-ui-snug">
           {zone() ? `Times are local to ${zone()}.` : "Times are the event's own."} Guests see them

@@ -56,7 +56,7 @@ const OLDER: EventRow = {
   imageCrop: null,
 };
 
-const REFUSED = "Choose the town from the list, or clear this.";
+const REFUSED = "Choose the town from the list, or clear the field.";
 
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
@@ -134,6 +134,15 @@ const pictures = (name: string) =>
     },
   });
 
+const picturesOfDone = (name: string) =>
+  pictureEach(name, {
+    dir: "../../../../test-artifacts/event-city",
+    setTheme: (theme) => {
+      document.documentElement.dataset.theme = theme;
+    },
+    before: done,
+  });
+
 describe("the city in the event form", () => {
   beforeEach(async () => {
     await page.viewport(1280, 900);
@@ -164,7 +173,7 @@ describe("the city in the event form", () => {
     expect(dialog.hasAttribute("data-closing")).toBe(false);
     expect(document.activeElement).toBe(city());
     expect(city().getAttribute("aria-invalid")).toBe("true");
-    await pictures("event-form-refused");
+    await picturesOfDone("event-form-refused");
 
     await userEvent.clear(city());
     expect(within(dialog).queryByText(REFUSED)).toBeNull();
@@ -207,7 +216,9 @@ describe("the city in the event form", () => {
     await userEvent.fill(city(), "jaipur");
     await screen.findByRole("option", { name: "Jaipur, Rajasthan, India" });
     await userEvent.keyboard("{Enter}");
-    const line = await within(dialog).findByText("Start and end are now in India time (GMT+5:30).");
+    const line = await within(dialog).findByText(
+      "This event is now in India time (GMT+5:30), set under Timezone.",
+    );
     expect(line.closest("[aria-live=polite]")).toBeTruthy();
     expect(city().getAttribute("aria-describedby")!.split(" ")).toContain(line.id);
     expect(within(dialog).getByLabelText<HTMLSelectElement>("Timezone").value).toBe("Asia/Kolkata");
@@ -294,8 +305,26 @@ describe("the city in the event form", () => {
     files.mockImplementation(() => new Response("Busy", { status: 503 }));
     const dialog = await openTea();
     await userEvent.fill(city(), "jaipur");
-    await userEvent.click(within(dialog).getByLabelText("Address"));
     expect(await within(dialog).findByRole("button", { name: "Try again" })).toBeTruthy();
     await pictures("event-form-not-loaded");
+
+    const asks = files.mock.calls.length;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(files.mock.calls.length).toBeGreaterThan(asks));
+    await within(dialog).findByRole("button", { name: "Try again" });
+    await pictures("event-form-not-loaded-again");
+
+    await done();
+    expect(await within(dialog).findByText("Try again, or clear the field.")).toBeTruthy();
+    await picturesOfDone("event-form-refused-not-loaded");
+  });
+
+  it("says Paris time in words for a new event in July, in both themes", async () => {
+    const dialog = await addEvent();
+    await startsIn("July");
+    await pickCity("paris", "Paris, Île-de-France, France");
+    const line = "This event is now in France time (GMT+2), set under Timezone.";
+    expect(await within(dialog).findByText(line)).toBeTruthy();
+    await pictures("event-form-paris-july");
   });
 });

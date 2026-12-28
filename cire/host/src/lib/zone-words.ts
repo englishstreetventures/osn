@@ -1,0 +1,41 @@
+import { canonicalTimeZone } from "./timezones";
+
+function zonePart(
+  locale: string,
+  zone: string,
+  timeZoneName: "shortGeneric" | "shortOffset",
+  at: Date,
+): string | null {
+  const canonical = canonicalTimeZone(zone);
+  if (canonical === null) return null;
+  return (
+    new Intl.DateTimeFormat(locale, { timeZone: canonical, timeZoneName })
+      .formatToParts(at)
+      .find((part) => part.type === "timeZoneName")?.value ?? null
+  );
+}
+
+/**
+ * "India time" for `Asia/Kolkata` and "Chicago time" for `America/Chicago`: a
+ * zone by the country it covers, or its city where the country has several.
+ * British English has only letters for most of Europe ("CET"), and Australian
+ * English for Australia ("AEDT"), so the first of the two that answers in words
+ * is taken. "GMT" is what both call a zone that is always on it, and a zone
+ * this browser cannot resolve is its own name.
+ */
+export function zoneWords(zone: string): string {
+  const now = new Date();
+  const names = ["en-GB", "en-AU"].map((locale) => zonePart(locale, zone, "shortGeneric", now));
+  const name = names.find((one) => one?.endsWith(" Time")) ?? names[0] ?? zone;
+  return name.replace(/ Time$/, " time");
+}
+
+/** {@link zoneWords} with the offset it is on: "India time (GMT+5:30)", or
+ *  "GMT" alone. The offset is the one on the day `on` (`YYYY-MM-DD`), or
+ *  today's for null. */
+export function zoneWordsOn(zone: string, on: string | null): string {
+  const at = on ? new Date(`${on}T12:00:00Z`) : new Date();
+  const offset = zonePart("en-GB", zone, "shortOffset", at);
+  const words = zoneWords(zone);
+  return offset === null || words === "GMT" ? words : `${words} (${offset})`;
+}

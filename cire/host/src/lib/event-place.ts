@@ -30,23 +30,46 @@ export const inZone = (event: Times, zone: string): EventPatch => ({
   endAt: restamp(event.endAt, zone),
 });
 
+type Zoned = Times & Pick<DraftEvent, "id" | "timezone" | "cityZone">;
+
 /**
  * What choosing a city, or clearing it, changes on an event. A new event takes
- * the city's zone, and gets the browser's back when the city is cleared and the
- * zone is still the one the city gave. A saved event keeps its zone, since
- * guests may have been told its hour, and a zone this browser does not know is
- * never taken.
+ * the city's zone. A zone this browser does not know is never taken, so with
+ * one of those, as with no city, a zone an earlier city gave makes way for the
+ * browser's own. A zone picked by hand stays. A saved event keeps its zone,
+ * since guests may have been told its hour.
  */
-export function placePatch(
-  event: Times & Pick<DraftEvent, "id" | "timezone" | "cityZone">,
-  picked: PickedCity | null,
-): EventPatch {
+export function placePatch(event: Zoned, picked: PickedCity | null): EventPatch {
   const place = picked && { city: picked.city, country: picked.country };
   if (event.id !== null) return { place };
-  if (picked !== null) {
-    if (!isKnownTimeZone(picked.zone)) return { place };
+  if (picked !== null && isKnownTimeZone(picked.zone)) {
     return { place, cityZone: picked.zone, ...inZone(event, picked.zone) };
   }
   if (event.cityZone === null || event.timezone !== event.cityZone) return { place };
   return { place, cityZone: null, ...inZone(event, browserTimeZone()) };
+}
+
+/** An event's city, and the clock it was on beside it. */
+export type PlaceAndClock = Pick<DraftEvent, "place" | "timezone" | "cityZone">;
+
+/** What putting back a city that was cleared changes: the city and the clock
+ *  return together, as `before` holds them. */
+export function putBackPatch(
+  event: Zoned,
+  { place, timezone, cityZone }: PlaceAndClock,
+): EventPatch {
+  const clock = timezone === event.timezone ? {} : inZone(event, timezone);
+  return { place, cityZone, ...clock };
+}
+
+/** Whether `zone` shows another hour than the event's own zone when it starts.
+ *  Two zones that cannot be compared then count as different. */
+export function isOnAnotherClock(
+  { startAt, timezone }: Pick<DraftEvent, "startAt" | "timezone">,
+  zone: string,
+): boolean {
+  if (zone === timezone) return false;
+  const { date, time } = splitIso(startAt);
+  const own = zoneOffset(timezone, date, time);
+  return own === null || own !== zoneOffset(zone, date, time);
 }

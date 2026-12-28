@@ -11,7 +11,7 @@ import { __resetCityFiles } from "../../src/lib/city-search";
 import type { PickedCity } from "../../src/lib/event-place";
 import type { EventPlace } from "../../src/lib/place-names";
 import { deferred } from "../test-support/deferred";
-import { pictureEach } from "../test-support/picture-each";
+import { pictureEach, pictureViewport, settle } from "../test-support/picture-each";
 
 const FILES = cityFiles(
   [
@@ -27,6 +27,9 @@ const FILES = cityFiles(
     "Mount Vernon\tUS\tIndiana\tAmerica/Indiana/Indianapolis",
     "Mount Vernon\tUS\tIndiana\tAmerica/Chicago",
     "Bali\tID\tBali\tAsia/Makassar",
+    "United Townships of Dysart, Dudley, Harcourt, Guilford, Harburn, Bruton, Havelock, Eyre and Clyde\tCA\tOntario\tAmerica/Toronto",
+    "Universitäts- und Hansestadt Greifswald\tDE\tMecklenburg-Vorpommern\tEurope/Berlin",
+    "Unión Agropecuarios Lázaro Cárdenas del Norte\tMX\tNuevo León\tAmerica/Monterrey",
   ].join("\n"),
 );
 
@@ -68,6 +71,7 @@ function Form(props: { start?: EventPlace; refused?: boolean }) {
           picked(city);
           setPlace(city && { city: city.city, country: city.country });
         }}
+        onPutBack={() => setPlace(props.start ?? null)}
         onUnmatched={unmatched}
         refused={props.refused}
       />
@@ -269,6 +273,22 @@ describe("the city of an event", () => {
     await waitFor(() => expect(input().value).toBe("Jaipur, India"));
     expect(picked).not.toHaveBeenCalled();
     expect(unmatched).toHaveBeenLastCalledWith(null);
+  });
+
+  it("wraps its longest rows in a narrow phone's window, in both themes", async () => {
+    await page.viewport(320, 640);
+    render(() => <Form />);
+    await userEvent.type(input(), "un");
+    const list = await screen.findByRole("listbox");
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+    for (const theme of ["light", "dark"]) {
+      document.documentElement.dataset.theme = theme;
+      await settle();
+      await pictureViewport(
+        `../../../../test-artifacts/event-city/city-field-longest-rows-320-${theme}.png`,
+      );
+    }
   });
 
   it("is drawn over what follows it, in both themes", async () => {

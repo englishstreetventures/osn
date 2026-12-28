@@ -30,7 +30,7 @@ By this plan; each can be undone:
 
 1. **The list is GeoNames `cities1000`**, places of 1,000 people or more, under CC BY 4.0. Parts of a town are kept: GeoNames marks Australian suburbs that way, 2,817 of them, and Manly, Mosman, Toorak and Richmond, Victoria are where people marry. `cities5000` is a third of the size and leaves out Daylesford, Positano, Ravello and Berry, where people marry.
 2. **A short list of our own goes in front of it**, `cire/places/data/more-cities.tsv`. GeoNames has one name for each town and no islands or regions, so on its own "Bali" finds Cameroon and China, "Goa" finds the Philippines, and "Bombay", "Bangalore" and "Santorini" find nothing (checked on 2026-12-28). Its first rows are in Task 1. Adding a place later is adding a line.
-3. **The list is a committed file, gzipped, and the portal's build cuts it into small ones.** A build that downloads it would fail when GeoNames is down and could change under us. It is 170,154 rows, 6.9 MB as text and 1.9 MB gzipped, in 647 served files. No file served is over 40 KB gzip: a two-letter file above that ("sa", "ma", "ba", "ca") is cut again by its next letter.
+3. **The list is a committed file, gzipped, and the portal's build cuts it into small ones.** A build that downloads it would fail when GeoNames is down and could change under us. It is 170,173 rows, 6.9 MB as text and 1.9 MB gzipped, in 647 served files. No file served is over 40 KB gzip: a two-letter file above that ("sa", "ma", "ba", "ca") is cut again by its next letter.
 4. **The portal's code holds the list of file names** (about 2 KB). So a name no town starts with needs no request, and any answer that is not a good file is a failure, never "no such town". The host's server answers an unknown path with the dashboard page and a 200, so the answer alone cannot tell the two apart.
 5. **The files get no cache rule.** They are `no-store` like every other path, and the page keeps what it has fetched. A rule would let a browser hold a wrong answer for a day.
 6. **On the wire the pair is one value**, `place: { city, country } | null`, so half a pair cannot be sent. In the table it is two columns, with a CHECK that both are set or neither is.
@@ -40,9 +40,9 @@ By this plan; each can be undone:
 10. **The sheet's place is read only when both columns are there.** A sheet with one of them has a notes column of the host's own, which is ignored today and stays ignored. With both, half a pair or an unknown country is refused with its row and column: dropping it in silence would look like a save that worked.
 11. **A sheet already stored is read without refusing.** A revert to an import from before before-images, and an apply of a sheet previewed before the deploy, read a bad or half pair as absent. The host cannot edit those files.
 12. **A saved event's zone stays when its city changes.** Moving it would move the hour guests were told.
-13. **Text left in the field that means no town stops the form's Done button** and says "Choose the town from the list, or clear this." Closing the form another way drops the text.
+13. **Text left in the field that means no town stops the form's Done button** and says "Choose the town from the list, or clear the field.", or "Try again, or clear the field." while the list did not load. Closing the form another way drops the text.
 14. **The credit is in the field's hint**: "The nearest town will do. City names from GeoNames." The licence asks for one where the names are used.
-15. **The field stands beside Address**, where #3121's form expects it, and a line under it says what changed: "Start and end are now in India time (GMT+5:30)."
+15. **The field stands beside Address**, where #3121's form expects it, and a line under it says which clock the event is on: "This event is now in India time (GMT+5:30), set under Timezone." for a new one, and "This event stays in Sydney time (GMT+11). Change it under Timezone." for a saved one whose city keeps another hour.
 
 ## What the code says today
 
@@ -106,7 +106,7 @@ Each has a test in the task that owns the code.
 - The file does not arrive, or something else answers in its place: the field says so and offers to try again; the event still saves without a city.
 - The file arrives after more letters are typed, after the host has moved to the next field, or after the field has gone.
 - A town typed with its country the way people write it: "London, UK", "Boston, USA", "Paris, France".
-- The browser does not know the town's zone: the event keeps its own zone, and no line says it changed.
+- The browser does not know the town's zone: the event keeps its own zone, and no line says it changed. A zone an earlier city gave goes, and the browser's comes back.
 - Letters that do not fold on their own: Łódź, Tromsø, Đà Nẵng, İzmir, 's-Hertogenbosch, ‘Alīābād.
 - An API older than the portal: no `place` key in its rows, so the portal hides the field and sends none.
 - A before-image from before this change has no `City` column: a revert leaves the city that is there.
@@ -219,7 +219,7 @@ cityWords(place: EventPlace): string                    // "Jaipur, India"; in a
 - **`check-cities.ts`** joins the portal's `build` script after `check-astro-fonts.ts`: every key in `CITY_KEYS` has a file in `dist/cities`, there is no other, and `readCityFile` reads each. See it fail once, with a file removed.
 - **`city-search.ts`** asks for a file as soon as `cityKey` names one, once for each key while the page lives. The key is worked out again at every letter, since it can change under a longer name: "sain" reads one file and "saint k" another. A name with no key is "no such town" and asks for nothing. An answer that `readCityFile` cannot read is a failure, whatever its status. A failure is not kept, and "Try again" asks with `cache: "reload"`.
 - **`CityField`** is `CountryField`'s shape over the `Combobox` with `chosenOnly`. A row's value holds the country, the region, the name and the zone, so two Richmonds are two values. In 33 pairs two towns of one name share a region and differ only in zone (Mount Vernon, Indiana): both rows then add the zone's words, "Mount Vernon, Indiana, United States (Chicago time)"; the event's own value has no region, and the field keeps the picked row's value while the event still holds that place, so the row reads as chosen. `labelOf` is always "Richmond, Australia". `meantBy` returns a town only when it is the one town whose whole name was typed, compared as `foldCity` gives both, so "st kilda" is Saint Kilda. The list's words, when it has no rows: "Type the first letters of a town." under two letters and while a file is on its way; "No town of that name. Try the nearest one." when there is none. No file: a line under the field, "Could not load the list of towns.", with a "Try again" button. The hint is Decided 14.
-- **`placePatch`** sets `place`. For an event with no `id`, a picked city whose zone passes the portal's `isKnownTimeZone` also sets `timezone` and restamps `startAt` and `endAt` as the drawer's `setTimezone` does, so that restamping moves here and the drawer calls it. It keeps the zone it set in `cityZone`, a field of the draft that is never sent. Clearing the city of an event whose `timezone` is still `cityZone` puts `browserTimeZone()` back, restamped. A zone the browser does not know changes nothing but the place.
+- **`placePatch`** sets `place`. For an event with no `id`, a picked city whose zone passes the portal's `isKnownTimeZone` also sets `timezone` and restamps `startAt` and `endAt` as the drawer's `setTimezone` does, so that restamping moves here and the drawer calls it. It keeps the zone it set in `cityZone`, a field of the draft that is never sent. Clearing the city of an event whose `timezone` is still `cityZone` puts `browserTimeZone()` back, restamped. A zone the browser does not know changes nothing but the place, unless the zone is still an earlier city's, which goes as it does for a clear.
 
 **Tests:**
 
@@ -235,7 +235,7 @@ cityWords(place: EventPlace): string                    // "Jaipur, India"; in a
 
 First fetch `main` and choose the form, as §Files says.
 
-- **The form** shows the field beside Address, only when the API's rows carry `place`, as `eventDetails` gates its fields (`EventsEditor.tsx:929`). Export `EventPatch`. The line of Decided 15 shows after a pick that changed the zone, in a polite live region. Done, with unmatched text, does not close: it marks the field and puts the focus in it.
+- **The form** shows the field beside Address, only when the API's rows carry `place`, as `eventDetails` gates its fields (`EventsEditor.tsx:929`). Export `EventPatch`. The line of Decided 15 shows after a pick, in a polite live region. Done, with unmatched text, does not close: it marks the field and puts the focus in it.
 - **The draft**: `place` joins `DraftEvent`, `EventPatch`, `buildDraft`, `EVENT_FIELDS` and the new event's defaults, and is optional on `EventRow`. `toDesiredState` sends it outside a guests save, and only when every loaded row had the key. A wedding with no events yet sends it, as for the run of show.
 - **The events list** shows `cityWords` as "City" above the address. **`ImportPanel`**'s help and **`import-templates.ts`** gain the two columns, with Sydney and Australia in both sample rows; the "Leaving a column out" text names them and says both are needed.
 
