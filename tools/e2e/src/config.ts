@@ -839,6 +839,22 @@ export const CIRE_EVENT_EDIT = {
   event: "Kitchen Tea",
   address: "124 Sample Avenue, Exampleville NSW 2001",
   venueName: "The Glasshouse",
+  /** Its city, in no address, venue or zone the flow uses, so the guest's page
+   *  can be read for its name. */
+  city: {
+    typed: "broome",
+    option: "Broome, Western Australia, Australia",
+    shown: "Broome, Australia",
+    name: "Broome",
+    country: "AU",
+  },
+  /** The city of an event the flow adds and discards, and the zone it brings. */
+  newEventCity: {
+    typed: "jaipur",
+    option: "Jaipur, Rajasthan, India",
+    shown: "Jaipur, India",
+    zone: "Asia/Kolkata",
+  },
   description: "High tea on the lawn, then games; bring a hat.\nCars can park on Sample Lane.",
   /** What the second save changes, so the venue name and description it
    *  carries are the ones the editor read back. */
