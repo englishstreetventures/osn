@@ -10,7 +10,7 @@ import {
   weddings,
 } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -401,6 +401,9 @@ describe("whether an enquiry may open across the weddings its sender made", () =
     await from(db, W3);
     const at = { createdAt: NOW, updatedAt: NOW, lastMessageAt: NOW };
     const row = {
+      ...Object.fromEntries(
+        Object.keys(getTableColumns(vendorEnquiries)).map((key) => [key, null]),
+      ),
       id: "enq_new",
       weddingId: W3,
       directoryVendorId: LISTING,

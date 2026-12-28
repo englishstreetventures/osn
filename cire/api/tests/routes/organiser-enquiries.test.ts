@@ -2800,7 +2800,7 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
       const soon = await send(built, { directoryVendorId: DV_CLAIMED });
       expect([soon.status, await jsonBody(soon)]).toEqual([
         409,
-        { error: "enquired_recently", nextAt: "2027-03-02T04:00:00Z" },
+        { error: "enquired_recently", scope: "wedding", nextAt: "2027-03-02T04:00:00Z" },
       ]);
       atMinute(DAY);
       const later = await send(built, { directoryVendorId: DV_CLAIMED });
