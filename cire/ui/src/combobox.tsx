@@ -14,7 +14,7 @@ import { createEffect, createSignal, flush, For, onSettled, Show } from "solid-j
 /** One row of a {@link Combobox}. */
 export interface ComboboxOption {
   value: string;
-  /** What the row says, and the field once it is chosen. */
+  /** What the row says. The field says `labelOf` once it is chosen. */
   label: string;
   /** A short note at the row's end. It is seen and not read out. */
   detail?: string;
@@ -44,9 +44,17 @@ interface ComboboxProps {
   labelOf: (value: string) => string;
   /**
    * The value a text means on its own, or null. Asked when the field is left
-   * with text in it and no row chosen. A single row left is taken without it.
+   * with text in it and no row chosen. A single row left is taken without it,
+   * unless `chosenOnly`.
    */
   meantBy?: (typed: string) => string | null;
+  /**
+   * For a list that arrives while someone types, and a choice nobody may make
+   * for them. A single row left is not taken when the field is left: only what
+   * `meantBy` returns is. When `search` gives new rows while the list is closed
+   * over text left behind, that text is settled again.
+   */
+  chosenOnly?: boolean;
   /** What the list says when no row matches. */
   empty: string;
   disabled?: boolean;
@@ -63,7 +71,8 @@ const LEFT: ReadonlySet<string> = new Set(["focus-out", "outside-press"]);
  * portals' menu. Clearing the text clears the choice, and Escape closes the list
  * and puts the choice back, also when the list is closed over text left behind.
  * Text left in the field, or sent from it, is taken when it means one value.
- * Otherwise it stays, and `onUnmatched` has been told. A row is 44px tall for a
+ * Otherwise it stays, and `onUnmatched` has been told. `search` may read a
+ * signal, and is asked again when that changes. A row is 44px tall for a
  * thumb: in a window 40rem wide or less, or with a coarse pointer.
  */
 export default function Combobox(props: ComboboxProps) {
@@ -87,8 +96,10 @@ export default function Combobox(props: ComboboxProps) {
   };
 
   const meant = (text: string) => {
+    const value = props.meantBy?.(text) ?? null;
+    if (value !== null || props.chosenOnly) return value;
     const rows = props.search(text);
-    return props.meantBy?.(text) ?? (rows.length === 1 ? rows[0]!.value : null);
+    return rows.length === 1 ? rows[0]!.value : null;
   };
 
   const settle = () => {
@@ -107,6 +118,13 @@ export default function Combobox(props: ComboboxProps) {
     tell(text.trim() === "" ? null : text);
     if (spaces && props.value !== null) choose(null);
   };
+
+  createEffect(
+    () => (props.chosenOnly ? props.search(typed()) : null),
+    (rows) => {
+      if (rows !== null && !list.isOpen()) settle();
+    },
+  );
 
   const blank = () => typed().trim() === "";
 
@@ -190,7 +208,7 @@ export default function Combobox(props: ComboboxProps) {
             {(state) => (
               <For each={state.items as readonly ComboboxOption[]}>
                 {(row) => (
-                  <ComboboxItem value={row.value} label={row.label} class={ROW}>
+                  <ComboboxItem value={row.value} label={props.labelOf(row.value)} class={ROW}>
                     <span class="flex-1">{row.label}</span>
                     <Show when={row.detail}>
                       <span aria-hidden="true" class="text-ui-ink-secondary tabular-nums">
