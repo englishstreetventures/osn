@@ -174,9 +174,9 @@ export interface EnquiryRow extends WrittenDetailColumns {
 
 /** A stored enquiry, when its listing was last emailed, and whether its sender may still read it. */
 export interface StoredEnquiry extends EnquiryRow {
-  /** The last email about this wedding: all that an answer to somebody else on it may go by. Null when none is recorded, or the mail service refused the last. */
+  /** The last email about this wedding, which `reach` goes by. Null when none is recorded, or the mail service refused the last. */
   weddingEmailAt: Temporal.Instant | null;
-  /** The last email that holds the next one back, as `lastEmailAt` in `enquiry-limit.ts` reads it. Null as above. */
+  /** The last email that the limits on emails count, which a move goes by. Null as above. */
   emailAt: Temporal.Instant | null;
   /** Whether `createdBy` has a seat on the wedding that may read enquiries, which a helper's may not. No chat opens in the name of someone who has none. */
   senderSeated: boolean;

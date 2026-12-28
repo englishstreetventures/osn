@@ -306,7 +306,7 @@ describe("whether an enquiry may open across the weddings its sender made", () =
     },
   );
 
-  it("leaves out a wedding its maker has left, whoever seats them there again", async () => {
+  it("counts only a wedding whose maker kept the seat they made it with", async () => {
     const wrote = { listing: LISTING, opened: { hours: 1 } };
     const db = weddingsWith([...across(40), { ...wrote, weddingId: W1 }]);
     db.delete(weddingHosts).where(seatOf(W1)).run();

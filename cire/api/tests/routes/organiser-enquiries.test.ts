@@ -2463,7 +2463,7 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
       expect((await send(built, {}, BOOTSTRAP_OWNER, THIRD)).status).toBe(201);
     });
 
-    it("takes one from the wedding's other owner, whom the maker seated", async () => {
+    it("holds the maker alone", async () => {
       const built = several();
       seat(built, THIRD, OTHER_OWNER, BOOTSTRAP_OWNER);
       recordAcross(built, 40, -60);

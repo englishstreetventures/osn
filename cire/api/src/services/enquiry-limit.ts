@@ -165,9 +165,10 @@ const sendKey = [vendorEnquirySends.weddingId, vendorEnquirySends.directoryVendo
 /**
  * The batch that opens an enquiry, in order: the wedding's records that limit
  * nothing any more go; `row` is stored if {@link checkEnquiryLimit} lets it
- * open at its `createdAt` and the wedding has no enquiry to the listing, answering its id; and an
- * enquiry stored is recorded. `emails` says that the open emails the listing
- * whatever Zap does, so the record holds the next email back too.
+ * open at its `createdAt` and the wedding has no enquiry to the listing,
+ * answering its id; and an enquiry stored is recorded. `emails` says that the
+ * open emails the listing whatever Zap does, so the record holds the next email
+ * back too.
  */
 export const openingStatements = (
   db: Db,
