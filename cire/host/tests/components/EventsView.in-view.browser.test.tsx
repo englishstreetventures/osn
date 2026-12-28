@@ -143,6 +143,16 @@ it("draws the saved line out of sight, so no card moves for it", async () => {
   expect(top()).toBe(before);
 });
 
+it("starts the list at the top of the page where nothing rests above it", async () => {
+  const done = {
+    dressCodeDescription: "Black tie",
+    imageUrl: "data:image/gif;base64,R0lGODlhAQABAAAAACw=",
+  };
+  await openInPortal(authFetch, [at("evt_1", "Ceremony", "2026-11-14", done)], PHONE);
+  const bench = document.querySelector(".bench")!;
+  expect(box(bench.querySelector("h3")!).top - box(bench).top).toBeLessThan(12);
+});
+
 describe("a control the keyboard reaches stands clear of the bars", () => {
   it("up the form and into the list, at 390 by 844", async () => {
     await openInPortal(authFetch, five(), PHONE);

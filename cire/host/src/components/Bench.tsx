@@ -272,7 +272,9 @@ export function Bench(props: {
   return (
     <div class="bench" data-pane={props.pick.pane() ? "" : undefined}>
       <Show when={!props.pick.pane()}>
-        <Held holder={props.pick.resting} />
+        <div data-bench-above>
+          <Held holder={props.pick.resting} />
+        </div>
       </Show>
       <div class="min-w-0">{props.children}</div>
       <Show when={props.pick.pane()}>

@@ -1209,6 +1209,10 @@
   gap: 1.5rem;
   align-items: start;
   grid-template-columns: minmax(0, 1fr);
+  /* What rests above the list may be nothing, and then takes no row of its own. */
+  & > [data-bench-above]:not(:has(> * > * > *)) {
+    display: none;
+  }
   &[data-pane] {
     column-gap: 2rem;
     grid-template-columns:
