@@ -379,6 +379,9 @@ type AuthorizeResult = {
   /** The caller's RSVP-change digest setting, from the same query. Set only by
    *  `authorizeWithRsvpDigest()`; every other lookup leaves it out. */
   rsvpDigestEnabled?: boolean;
+  /** The wedding's change revision, from the same query. Set only by
+   *  `authorizeWithChangeRev()`; every other lookup leaves it out. */
+  changeRev?: string;
 };
 
 function resolveSeat(row: {
@@ -996,6 +999,31 @@ export const hostsService = {
     osnProfileId: string,
   ): Effect.Effect<AuthorizeResult | null, never, DbService> {
     return authorizeCaller(weddingId, osnProfileId);
+  },
+
+  /**
+   * `authorize()` plus the wedding's change revision, from the wedding row the
+   * same single query reads: the head `GET /changes/head` answers. Only
+   * `weddingMember(db, { changeRev: true })` calls this, in front of the
+   * dashboard's reads.
+   */
+  authorizeWithChangeRev(
+    weddingId: string,
+    osnProfileId: string,
+  ): Effect.Effect<AuthorizeResult | null, never, DbService> {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const [row] = yield* dbQuery(() =>
+        db
+          .select({ ...seatColumns, changeRev: weddings.changeRev })
+          .from(weddings)
+          .leftJoin(weddingHosts, callerSeat(osnProfileId))
+          .where(and(eq(weddings.id, weddingId), weddingIsLive))
+          .all(),
+      );
+      if (!row) return null;
+      return { ...resolveSeat(row), changeRev: String(row.changeRev) };
+    }).pipe(Effect.withSpan("cire.host.authorizeWithChangeRev"));
   },
 
   /**

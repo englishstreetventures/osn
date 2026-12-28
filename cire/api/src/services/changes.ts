@@ -116,6 +116,13 @@ export function createSourceFor(kind: "import" | "editor"): Provenance {
 }
 
 /**
+ * The header `GET /events` answers the wedding's change revision in, the value
+ * `GET /changes/head` answers as `revision`. The portal is on another origin,
+ * so the app's CORS policy exposes it.
+ */
+export const CHANGE_REVISION_HEADER = "Change-Revision";
+
+/**
  * The wedding's CURRENT events, in the parser's shape.
  *
  * A guests-only upload still needs the event list: the guest sheet's attendance

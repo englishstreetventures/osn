@@ -20,6 +20,7 @@ import { weddingOwner } from "../middleware/wedding-owner";
 import { runCire } from "../observability";
 import { CreateWeddingBody, MarkSharedBody, RemintBody } from "../schemas/wedding";
 import { cateringExportService } from "../services/catering-export";
+import { CHANGE_REVISION_HEADER } from "../services/changes";
 import { claimService } from "../services/claim";
 import type { CodeStyle } from "../services/family-code";
 import { familyDeactivateService } from "../services/family-deactivate";
@@ -132,7 +133,7 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
     })
     .group("/weddings/:weddingId", (group) =>
       group
-        .use(weddingMember(db))
+        .use(weddingMember(db, { changeRev: true }))
         .get("/guests", ({ weddingId, set }) => {
           if (!weddingId) {
             set.status = 500;
@@ -159,12 +160,13 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
             ),
           );
         })
-        .get("/events", ({ weddingId, weddingSlug, set }) => {
-          if (!weddingId || !weddingSlug) {
+        .get("/events", ({ weddingId, weddingSlug, weddingChangeRev, set }) => {
+          if (!weddingId || !weddingSlug || weddingChangeRev === undefined) {
             set.status = 500;
             return { error: "Internal error" };
           }
           noStore(set);
+          set.headers[CHANGE_REVISION_HEADER] = weddingChangeRev;
           return runCire(
             claimService.listEvents(weddingId, weddingSlug).pipe(
               Effect.provideService(DbService, db),
