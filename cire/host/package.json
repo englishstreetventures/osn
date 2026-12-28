@@ -12,7 +12,7 @@
   "scripts": {
     "dev": "portless",
     "dev:app": "dev-env astro dev",
-    "build": "astro build && bun run ../../scripts/check-astro-fonts.ts dist && ../../scripts/guard-bundle-size.sh .",
+    "build": "astro build && bun run ../../scripts/check-astro-fonts.ts dist && bun scripts/check-cities.ts dist && ../../scripts/guard-bundle-size.sh .",
     "preview": "astro preview",
     "test": "bunx --bun vitest --project 'unit*'",
     "test:mutation": "TZ=Australia/Sydney bun ../../tools/stryker/src/cli.ts",

@@ -225,7 +225,7 @@ export function sameRunOfShow(a: readonly RunOfShowItem[], b: readonly RunOfShow
 
 /**
  * An editor-door event with its text held to the sheet door's rules: the
- * description, both links and each run-of-show label trimmed, and a blank link,
+ * description, city, both links and each run-of-show label trimmed, and a blank link,
  * venue name, getting-there note or policy note null. So a download of what an
  * editor save stored re-imports without a change or a warning. Absent fields
  * stay absent.
@@ -238,6 +238,7 @@ export function tidyEditorEvent(event: ParsedEvent): ParsedEvent {
     mapsUrl: nullableString(event.mapsUrl ?? ""),
     ...(event.description !== undefined && { description: event.description.trim() }),
     ...(event.venueName !== undefined && { venueName: note(event.venueName) }),
+    ...(event.place && { place: { ...event.place, city: event.place.city.trim() } }),
     ...(event.gettingThere !== undefined && { gettingThere: note(event.gettingThere) }),
     ...(event.guestPolicyNote !== undefined && { guestPolicyNote: note(event.guestPolicyNote) }),
     ...(event.runOfShow !== undefined && {

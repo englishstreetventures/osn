@@ -212,7 +212,7 @@ function desiredStateFromRow(
     const events =
       scope === "guests"
         ? yield* currentEventsAsParsed(weddingId)
-        : yield* parseEventsCsv(yield* fetchUpload(row.eventsR2Key));
+        : yield* parseEventsCsv(yield* fetchUpload(row.eventsR2Key), { stored: true });
     const families =
       scope === "events"
         ? []

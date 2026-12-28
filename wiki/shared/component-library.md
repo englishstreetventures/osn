@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-28
 ---
 
 # Component Library (Zaidan)
@@ -2785,17 +2785,28 @@ its root's context.
 
 `Combobox` (`cire/ui/src/combobox.tsx`) is UI SDK's combobox as a form-height
 field over the accent menu's panel and rows. The host portal's country field
-(`cire/host/src/components/CountryField.tsx`) is it with the places.
+(`cire/host/src/components/CountryField.tsx`) is it with the places, and its city
+field (`cire/host/src/components/CityField.tsx`) is it with `chosenOnly`.
 
 - **The caller searches.** `search` answers the rows for the text typed, the
   likeliest first, and every row for none; `labelOf` names a value, so the
-  field can show one no row holds. A row's `detail` is seen and not read out.
+  field can show one no row holds, and shows it for a row just chosen, whose own
+  `label` may say more. A row's `detail` is seen and not read out.
 - **Clearing the text clears the choice**, and `onChange` answers null. With
   nothing typed no row is highlighted but the chosen one, so Enter chooses
   nothing until an arrow or the pointer moves to a row.
+- **`onChange` says how the value changed**, as its second argument: `chosen`,
+  `settled` for text left in the field, which with late rows can be long after it was
+  typed, and `put-back` when Escape brings back a choice that clearing the text took
+  away. A caller that changes something beside the value reads it, as the event form
+  does with an event's zone.
 - **Text left in the field is taken when it means one value.** When focus
   leaves, a press lands outside or the form is sent, the component takes the
   value `meantBy` answers, or the one row left.
+- **`chosenOnly` takes only what `meantBy` answers**, never the one row left. Set
+  it when the one row left can be a value nobody meant, as the one town a
+  half-typed name still finds. It also asks `meantBy` again when rows arrive after the
+  field was left, so a slow list settles by itself.
 - **Other text stays in the field, and the caller refuses it.** `onUnmatched`
   is told the text no choice has been made for, and null once there is none or
   the field goes. `value` is still the earlier choice, so a form must send
@@ -2809,8 +2820,12 @@ field over the accent menu's panel and rows. The host portal's country field
   row chosen again included. UI SDK says how many rows are left.
 - **A row is 44px tall** in a window 40rem wide or less or under a coarse
   pointer, and in a contrast theme the lit row has an outline.
-- **It takes listed values only, and searches at once.** A field that also takes
-  what no row holds, or that asks the network, is not it: the host portal's
+- **It takes listed values only.** `search` answers at once with the rows it has. A
+  `search` that reads a signal is asked again when that changes, so a caller may
+  fetch the rows and say in `empty` why there are none, as `CityField` does. With
+  `empty` blank and no row, no panel is drawn, for a caller that says why beside the
+  field. A
+  field that also takes what no row holds is not it: the host portal's
   handle search (`cire/host/src/components/HandleSearch.tsx`) draws its own list.
 - **Import it from a lazy chunk** where the page's first load is watched. The
   portal's Settings does ([[#Adding a new component]]).
