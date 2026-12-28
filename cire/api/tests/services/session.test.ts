@@ -379,4 +379,39 @@ describe("sessionService member", () => {
       }),
     ),
   );
+
+  it(
+    "never names a guest who has left the session's household, and still clears",
+    withDb(
+      Effect.gen(function* () {
+        const db = yield* DbService;
+        const [home, elsewhere] = db.select({ id: families.id }).from(families).all();
+        const [stays, leaves] = db
+          .select({ id: guests.id })
+          .from(guests)
+          .where(eq(guests.familyId, home!.id))
+          .all();
+        const plusOne = "g_plus_one";
+        const at = Temporal.Now.instant();
+        db.insert(guests)
+          .values({
+            id: plusOne,
+            familyId: home!.id,
+            firstName: "Sam",
+            plusOneOfGuestId: stays!.id,
+            createdAt: at,
+            updatedAt: at,
+          })
+          .run();
+        const { token } = yield* mintSession(home!.id, 60, stays!.id);
+        db.update(guests).set({ familyId: elsewhere!.id }).where(eq(guests.id, leaves!.id)).run();
+        for (const member of [leaves!.id, plusOne, "g_nobody"]) {
+          yield* sessionService.setMember(token, home!.id, member);
+          expect((yield* sessionService.validate(token)).memberGuestId).toBe(stays!.id);
+        }
+        yield* sessionService.setMember(token, home!.id, null);
+        expect((yield* sessionService.validate(token)).memberGuestId).toBeNull();
+      }),
+    ),
+  );
 });

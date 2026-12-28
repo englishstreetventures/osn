@@ -170,6 +170,21 @@ describe("translateWithJoy", () => {
     expect(report).toMatchObject({ households: 6, guests: 14 });
   });
 
+  it("W3 cuts a single surname of any length to a household's name, never through a character", async () => {
+    const flower = "\u{1f490}";
+    for (const [surname, name] of [
+      ["a".repeat(200), "a".repeat(200)],
+      ["a".repeat(10_000), "a".repeat(200)],
+      [`${"a".repeat(199)}${flower}${"b".repeat(50)}`, "a".repeat(199)],
+      [`${"a".repeat(198)}${flower}${"b".repeat(50)}`, `${"a".repeat(198)}${flower}`],
+    ] as const) {
+      const rows = [guest("Ana", surname, { Party: "1" }), guest("Ben", "", { Party: "1" })];
+      const { families } = await read(file(EXPORT_HEADERS, rows));
+      expect(families[0]!.familyName).toBe(name);
+      expect(families[0]!.guests[0]!.lastName).toBe(surname);
+    }
+  });
+
   it("W4 reads any reply that ends in Accept or Decline, and refuses one it cannot read where it stands", async () => {
     const headers = [...EXPORT_HEADERS, "RSVP", "RSVP / Rehearsal Dinner"];
     const side = (first: string, reply: string) =>
@@ -183,9 +198,10 @@ describe("translateWithJoy", () => {
         side("Ena", "  "),
       ]),
     );
-    expect(report.sideEvents).toEqual([
-      { name: "Rehearsal Dinner", matched: "Rehearsal Dinner", replied: 3, noReply: 2 },
-    ]);
+    expect(report.sideEvents).toEqual({
+      items: [{ name: "Rehearsal Dinner", matched: "Rehearsal Dinner", replied: 3, noReply: 2 }],
+      more: 0,
+    });
 
     for (const column of ["RSVP", "RSVP / Rehearsal Dinner"]) {
       const error = await refusal(
@@ -234,10 +250,13 @@ describe("translateWithJoy", () => {
       ["Carla", ["Ceremony"]],
     ]);
     const brunch = { name: "Brunch", matched: null, replied: 1, noReply: 2 };
-    expect(report.sideEvents).toEqual([
-      { name: "rehearsal  dinner", matched: "Rehearsal Dinner", replied: 2, noReply: 1 },
-      brunch,
-    ]);
+    expect(report.sideEvents).toEqual({
+      items: [
+        { name: "rehearsal  dinner", matched: "Rehearsal Dinner", replied: 2, noReply: 1 },
+        brunch,
+      ],
+      more: 0,
+    });
 
     const asMain = await invited(content, "Rehearsal Dinner");
     expect([...asMain.eventsOf.values()]).toEqual([
@@ -245,7 +264,22 @@ describe("translateWithJoy", () => {
       ["Rehearsal Dinner"],
       ["Rehearsal Dinner"],
     ]);
-    expect(asMain.report.sideEvents).toEqual([brunch]);
+    expect(asMain.report.sideEvents).toEqual({ items: [brunch], more: 0 });
+  });
+
+  it("W6 lists at most 50 side events, those the schedule has first, and still invites to every one it has", async () => {
+    const names = Array.from({ length: 60 }, (_, i) => `Brunch ${i}`);
+    const columns = [...names, "Rehearsal Dinner"].map((name) => `RSVP / ${name}`);
+    const { families, report } = await read(
+      file(
+        [...EXPORT_HEADERS, ...columns],
+        [guest("Ana", "", Object.fromEntries(columns.map((c) => [c, "Accept"])))],
+      ),
+    );
+    expect(report.sideEvents.items).toHaveLength(50);
+    expect(report.sideEvents.more).toBe(11);
+    expect(report.sideEvents.items[0]).toMatchObject({ matched: "Rehearsal Dinner" });
+    expect(families[0]!.guests[0]!.eventNames).toEqual(["Rehearsal Dinner"]);
   });
 
   it("W7 lists every column it does not read under its reason, cut and counted", async () => {
