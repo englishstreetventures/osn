@@ -1,4 +1,4 @@
-import { countryName } from "@cire/places";
+import { countryName } from "@cire/places/country-name";
 
 /** Where an event is: a town, and its country's ISO 3166 code. One is never
  *  stored without the other. */

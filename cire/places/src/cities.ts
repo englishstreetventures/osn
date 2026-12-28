@@ -1,5 +1,6 @@
 import { CITY_KEYS } from "./city-keys";
-import { countryCalled, countryName } from "./names";
+import { countryName } from "./country-name";
+import { countryCalled } from "./names";
 
 export { CITY_KEYS };
 

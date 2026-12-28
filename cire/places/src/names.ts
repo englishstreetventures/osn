@@ -1,6 +1,5 @@
 import { COUNTRY_CODES, isCountryCode } from "./codes";
-
-const LOCALE = "en-AU";
+import { countryName } from "./country-name";
 
 const OTHER_NAMES: ReadonlyMap<string, readonly string[]> = new Map([
   ["AE", ["UAE", "Dubai"]],
@@ -24,19 +23,7 @@ const OTHER_NAMES: ReadonlyMap<string, readonly string[]> = new Map([
   ["VC", ["St Vincent and the Grenadines"]],
 ]);
 
-let regionNames: Intl.DisplayNames | undefined;
 let namesByCode: ReadonlyMap<string, readonly string[]> | undefined;
-
-/** "United Kingdom": the country's name on its own, as a list shows it, or the
- *  code for one this runtime cannot name. */
-export function countryName(code: string): string {
-  regionNames ??= new Intl.DisplayNames([LOCALE], { type: "region" });
-  try {
-    return regionNames.of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
 
 /**
  * A country's name with nothing left in it that people type differently: no
