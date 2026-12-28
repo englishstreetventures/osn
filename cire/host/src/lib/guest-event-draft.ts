@@ -183,6 +183,7 @@ interface WireEvent {
    *  stored value. */
   description?: string;
   venueName?: string | null;
+  place?: EventPlace | null;
   runOfShow?: { time: string; label: string }[];
   gettingThere?: string | null;
   childrenPolicy?: ChildrenPolicy | null;
@@ -204,6 +205,10 @@ function readsEventDetails(events: readonly EventRow[]): boolean {
   return events.every((e) => "runOfShow" in e);
 }
 
+function readsEventPlaces(events: readonly EventRow[]): boolean {
+  return events.every((e) => "place" in e);
+}
+
 function buildDraft(
   events: EventRow[],
   guests: OrganiserGuestRow[],
@@ -221,7 +226,7 @@ function buildDraft(
       description: e.description,
       venueName: e.venueName ?? null,
       address: e.address,
-      place: null,
+      place: e.place ?? null,
       cityZone: null,
       runOfShow: (e.runOfShow ?? []).map((item) => runOfShowItem(item.time, item.label)),
       gettingThere: e.gettingThere ?? null,
@@ -299,12 +304,14 @@ function trimmedOrNull(value: string | null): string | null {
  *
  * `eventDetails` says whether the API reads an event's run of show, notes and
  * guest policy ({@link readsEventDetails}). When it does not, they are left out
- * too, so nothing is sent that would be dropped unstored.
+ * too, so nothing is sent that would be dropped unstored. `eventPlaces` says
+ * the same of an event's city ({@link readsEventPlaces}).
  */
 export function toDesiredState(
   draft: DraftState,
   scope: "events" | "guests" | "both" = "both",
   eventDetails = true,
+  eventPlaces = true,
 ): DesiredStateWire {
   const eventNameByKey = new Map(draft.events.map((e) => [e.key, e.name]));
 
@@ -326,6 +333,7 @@ export function toDesiredState(
       wire.description = e.description;
       wire.venueName = e.venueName;
     }
+    if (scope !== "guests" && eventPlaces) wire.place = e.place;
     if (scope !== "guests" && eventDetails) {
       wire.runOfShow = e.runOfShow.map((item) => ({ time: item.time, label: item.label.trim() }));
       wire.gettingThere = trimmedOrNull(e.gettingThere);
@@ -389,6 +397,7 @@ const EVENT_FIELDS = [
   "description",
   "venueName",
   "address",
+  "place",
   "runOfShow",
   "gettingThere",
   "childrenPolicy",
@@ -893,6 +902,8 @@ interface GuestEventDraft {
   /** Whether the API the draft was loaded from reads an event's run of show,
    *  notes and guest policy ({@link readsEventDetails}). */
   readonly eventDetails: () => boolean;
+  /** Whether that API reads an event's city ({@link readsEventPlaces}). */
+  readonly eventPlaces: () => boolean;
 
   addEvent: () => string;
   updateEvent: (key: string, patch: EventPatch) => void;
@@ -953,6 +964,7 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
   const [eventDetails, setEventDetails] = createSignal(
     seed ? readsEventDetails(seed.events) : true,
   );
+  const [eventPlaces, setEventPlaces] = createSignal(seed ? readsEventPlaces(seed.events) : true);
   const [baseline, setBaseline] = createSignal<string>(seed ? fingerprint(first) : "");
   const [baselineDraft, setBaselineDraft] = createSignal<DraftState>(first);
   const [undoStack, setUndoStack] = createSignal<DraftState[]>([]);
@@ -980,6 +992,7 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
   ) {
     const built = buildDraft(events, guests, households);
     setEventDetails(readsEventDetails(events));
+    setEventPlaces(readsEventPlaces(events));
     setDraft(reconcile(built, "key"));
     setBaseline(fingerprint(built));
     setBaselineDraft(structuredClone(built));
@@ -996,6 +1009,7 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
   ): string[] {
     const fresh = buildDraft(events, guests, households);
     setEventDetails(readsEventDetails(events));
+    setEventPlaces(readsEventPlaces(events));
     const { draft: replayed, notes } = replayDraft(baselineDraft(), storeSnapshot(draft), fresh);
     setDraft(reconcile(replayed, "key"));
     setBaseline(fingerprint(fresh));
@@ -1015,6 +1029,7 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
     setUndoStack([]);
     setBaseRevision(null);
     setEventDetails(true);
+    setEventPlaces(true);
   }
 
   function eventIndex(key: string) {
@@ -1234,6 +1249,7 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
     discard,
     commit,
     eventDetails,
-    toWire: (scope) => toDesiredState(draft, scope, eventDetails()),
+    eventPlaces,
+    toWire: (scope) => toDesiredState(draft, scope, eventDetails(), eventPlaces()),
   };
 }

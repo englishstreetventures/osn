@@ -47,7 +47,7 @@ import {
   loadHeadRevision,
   revisionOf,
 } from "../lib/change-revision";
-import { type DateTimeParts, joinIso, splitIso } from "../lib/event-datetime";
+import { joinIso, splitIso } from "../lib/event-datetime";
 import { formatEventWhen } from "../lib/event-display";
 import {
   CHILDREN_POLICY_OPTIONS,
@@ -58,6 +58,7 @@ import {
   readsAfterMidnight,
   startMinutes,
 } from "../lib/event-guest-details";
+import { inZone, stamped } from "../lib/event-place";
 import {
   ensureEventsLoaded,
   type EventRow,
@@ -71,6 +72,7 @@ import {
   createGuestEventDraft,
   type DraftEvent,
   type DraftRunOfShowItem,
+  type EventPatch,
   type FieldError,
   runOfShowItem,
 } from "../lib/guest-event-draft";
@@ -78,7 +80,7 @@ import { guestListChanged } from "../lib/guest-list-changed";
 import { invalidateGuests } from "../lib/guests-store";
 import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../lib/save-bar";
 import { scheduleChanged } from "../lib/schedule-changed";
-import { describeTimeZone, timeZoneGroups, zoneOffset } from "../lib/timezones";
+import { describeTimeZone, timeZoneGroups } from "../lib/timezones";
 import { haptic } from "../lib/touch-feedback";
 import { registerUnsavedGuard } from "../lib/unsaved-guard";
 import ChangePreview, {
@@ -89,6 +91,7 @@ import ChangePreview, {
 } from "./ChangePreview";
 import ColorPicker from "./ColorPicker";
 import DatePicker from "./DatePicker";
+import EventCityField, { createCityCheck } from "./EventCityField";
 import SectionIntro from "./SectionIntro";
 
 const EVENT_ROW_CLASS = `${cardClass({ padding: "sm" })} flex-row flex-wrap items-center`;
@@ -532,6 +535,7 @@ export default function EventsEditor(props: { weddingId: string }) {
             itemErrors={(errorsByKey().get(evt().key) ?? []).filter((e) => e.item !== undefined)}
             storedErrors={storedByKey().get(evt().key) ?? []}
             eventDetails={store.eventDetails()}
+            eventPlaces={store.eventPlaces()}
             onPatch={(patch) => store.updateEvent(evt().key, patch)}
             onClose={() => setEditingKey(null)}
           />
@@ -754,10 +758,12 @@ function EventDrawer(props: {
   itemErrors: FieldError[];
   storedErrors: string[];
   eventDetails: boolean;
-  onPatch: (patch: Parameters<ReturnType<typeof createGuestEventDraft>["updateEvent"]>[1]) => void;
+  eventPlaces: boolean;
+  onPatch: (patch: EventPatch) => void;
   onClose: () => void;
 }) {
   const [open, setOpen] = createSignal(true);
+  const city = createCityCheck();
   const dismiss = () => {
     if (!open()) return;
     haptic("dismiss");
@@ -766,11 +772,6 @@ function EventDrawer(props: {
   const start = createMemo(() => splitIso(props.event.startAt));
   const end = createMemo(() => splitIso(props.event.endAt));
 
-  const stamped = (parts: DateTimeParts, zone: string): DateTimeParts => ({
-    ...parts,
-    offset: zoneOffset(zone, parts.date, parts.time) ?? parts.offset,
-  });
-
   const setStart = (part: "date" | "time", value: string | null) => {
     const next = { ...start(), [part]: value ?? "" };
     props.onPatch({ startAt: joinIso(stamped(next, props.event.timezone)) });
@@ -778,16 +779,6 @@ function EventDrawer(props: {
   const setEnd = (part: "date" | "time", value: string | null) => {
     const next = { ...end(), [part]: value ?? "" };
     props.onPatch({ endAt: joinIso(stamped(next, props.event.timezone)) });
-  };
-
-  const restamp = (value: string, parts: DateTimeParts, zone: string) =>
-    parts.date === "" ? value : joinIso(stamped(parts, zone));
-  const setTimezone = (zone: string) => {
-    props.onPatch({
-      timezone: zone,
-      startAt: restamp(props.event.startAt, start(), zone),
-      endAt: restamp(props.event.endAt, end(), zone),
-    });
   };
 
   const zoneHint = createMemo(() => {
@@ -866,7 +857,7 @@ function EventDrawer(props: {
               size="form"
               {...field}
               value={props.event.timezone}
-              onChange={(e) => setTimezone(e.currentTarget.value)}
+              onChange={(e) => props.onPatch(inZone(props.event, e.currentTarget.value))}
             >
               <Show when={zoneUnset()}>
                 <option value="">Select a timezone…</option>
@@ -960,6 +951,10 @@ function EventDrawer(props: {
             />
           )}
         </Field>
+
+        <Show when={props.eventPlaces}>
+          <EventCityField event={props.event} onPatch={props.onPatch} check={city} />
+        </Show>
 
         <Show when={props.eventDetails}>
           <Field
@@ -1151,7 +1146,11 @@ function EventDrawer(props: {
           )}
         </Field>
 
-        <Button variant="primary" onClick={dismiss} class="mt-2 self-start">
+        <Button
+          variant="primary"
+          onClick={() => city.passes() && dismiss()}
+          class="mt-2 self-start"
+        >
           Done
         </Button>
       </div>
