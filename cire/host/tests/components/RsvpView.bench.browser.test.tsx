@@ -298,17 +298,18 @@ describe("the table, where the guests have room for it", () => {
   it("shows each reply's word, on one line, in a 1280px window with room for a scrollbar", async () => {
     await open(1500, 900, { rsvps: RSVPS_300 });
     const replies = () => within(viewBar()).getByRole("radiogroup");
-    const words = () =>
+    const worded = () =>
       within(replies())
         .getAllByRole("radio")
         .map((reply) => rect(reply.querySelector("[data-label]")!).width > 1);
     const oneLine = () =>
       rect(replies()).top < rect(within(viewBar()).getByRole("searchbox")).bottom;
-    for (const rem of [58.5, 52, 59.5]) {
-      await panelTo(rem * REM);
-      const wide = rem > 58;
-      expect([rem, oneLine(), words()]).toEqual([rem, true, [true, wide, wide, wide, wide]]);
-    }
+    await panelTo(58.5 * REM);
+    expect([oneLine(), worded()]).toEqual([true, [true, true, true, true, true]]);
+    await panelTo(52 * REM);
+    expect([oneLine(), worded()]).toEqual([true, [true, false, false, false, false]]);
+    await panelTo(59.5 * REM);
+    expect([oneLine(), worded()]).toEqual([true, [true, true, true, true, true]]);
   });
 });
 
