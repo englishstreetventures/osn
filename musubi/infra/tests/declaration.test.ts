@@ -1,4 +1,4 @@
-import { StageNotDeclaredError, stageHosts } from "@shared/infra";
+import { StageNotDeclaredError, stageHosts } from "@shared/infra/no-alchemy";
 import { describe, expect, test } from "vitest";
 
 import { musubiDeclaration } from "../src/declaration";

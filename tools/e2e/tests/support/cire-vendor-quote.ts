@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { CIRE_ORGANISER, DB_FILES, ORIGINS } from "../../src/config";
 import { YEN_CHAT } from "../../src/zap";
 import { shoot } from "./cire-fund-gift";
+import { openVendor } from "./cire-vendor-budget";
 import { colleagueReplySteps, coupleReadsColleagueSteps, keyOf } from "./cire-vendor-replies";
 import { expect, mailFor, queryOne, type Flow } from "./fixtures";
 
@@ -122,7 +123,8 @@ async function vendorInviteSteps(flow: Flow, couple: Page, id: string): Promise<
 async function vendorEditSteps(flow: Flow, page: Page): Promise<void> {
   const couple = await flow.newPage(page.context());
   await couple.goto(`${ORIGINS.cireHost}/#/w/${yen.weddingId}/vendors`);
-  const row = (name: string) => couple.getByRole("listitem").filter({ hasText: name });
+  const named = (name: string) => couple.getByRole("button", { name, exact: true });
+  const details = couple.getByTestId("vendor-details");
   const form = couple.getByRole("form", { name: `Edit ${BY_HAND}`, exact: true });
   const id =
     queryOne<{ id: string }>(
@@ -144,17 +146,16 @@ async function vendorEditSteps(flow: Flow, page: Page): Promise<void> {
   const changed = await flow.step(
     "My vendors: change a vendor's quote, phone and notes",
     async () => {
-      await couple
-        .getByRole("button", { name: `Edit ${BY_HAND}`, exact: true })
-        .click({ timeout: 60_000 });
+      await openVendor(couple, BY_HAND);
+      await couple.getByRole("button", { name: `Edit ${BY_HAND}`, exact: true }).click();
       await expect(form.getByLabel(/^Quote/)).toHaveValue("30000");
       await form.getByLabel(/^Quote/).fill("42000");
       await form.getByLabel(/^Phone/).fill("075 000 0000");
       await form.getByLabel(/^Notes/).fill("Sixty paper lanterns.");
       await shoot(couple, FLOW, "host-vendor-edit.png");
       const sent = await save();
-      await expect(row(BY_HAND).getByText(/^JPY\s42,000$/)).toBeVisible();
-      await expect(row(BY_HAND).getByText("Sixty paper lanterns.")).toBeVisible();
+      await expect(details.getByText(/^JPY\s42,000/)).toBeVisible();
+      await expect(details.getByText("Sixty paper lanterns.")).toBeVisible();
       return JSON.stringify(sent);
     },
   );
@@ -181,20 +182,22 @@ async function vendorEditSteps(flow: Flow, page: Page): Promise<void> {
 
   const remove = couple.getByRole("button", { name: `Delete ${listing.name}`, exact: true });
   const undone = await flow.step("My vendors: delete a vendor and take it back", async () => {
+    await openVendor(couple, listing.name);
     await remove.click();
-    await expect(row(listing.name)).toHaveCount(0);
+    await expect(named(listing.name)).toHaveCount(0);
     await expect(couple.getByText(new RegExp(`^Deleted “${listing.name}”.*enquiry`))).toBeVisible();
     await shoot(couple, FLOW, "host-vendor-deleted.png");
     await couple.getByRole("button", { name: `Undo deleting “${listing.name}”` }).click();
-    await expect(row(listing.name)).toHaveCount(1);
+    await expect(named(listing.name)).toHaveCount(1);
     await couple.mouse.move(0, 0);
     return storedQuotes();
   });
   flow.check("undo: the vendor and its enquiry never left cire-api", "quoted 50000 50000", undone);
 
   const gone = await flow.step("My vendors: delete it and let the toast run out", async () => {
+    await openVendor(couple, listing.name);
     await remove.click();
-    await expect(row(listing.name)).toHaveCount(0);
+    await expect(named(listing.name)).toHaveCount(0);
     await couple.mouse.move(0, 0);
     const during = storedQuotes();
     const vendorId = queryOne<{ id: string }>(
@@ -263,12 +266,13 @@ export async function vendorQuoteSteps(flow: Flow, page: Page): Promise<void> {
       .filter({ hasText: listing.name })
       .getByText(/^JPY\s50,000$/);
     await expect(quoted).toBeVisible({ timeout: 60_000 });
+    await couple.getByRole("button", { name: "Add vendor", exact: true }).click();
     await couple.getByLabel("Vendor name", { exact: true }).fill(BY_HAND);
     await couple.getByLabel(/^Quote/).fill("30000");
     const answered = couple.waitForResponse(
       (r) => r.request().method() === "POST" && r.url() === VENDORS_URL,
     );
-    await couple.getByRole("button", { name: "Add vendor", exact: true }).click();
+    await couple.getByRole("button", { name: "Add to your vendors", exact: true }).click();
     const status = (await answered).status();
     await expect(
       couple

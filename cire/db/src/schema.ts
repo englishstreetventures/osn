@@ -45,8 +45,11 @@ export const weddings = sqliteTable(
     deletedAt: instant("deleted_at"),
     deletedByOsnProfileId: text("deleted_by_osn_profile_id"),
     weddingMonth: text("wedding_month"),
-    onboardingStep: text("onboarding_step", { enum: ["partner", "month", "size", "plan"] }),
+    onboardingStep: text("onboarding_step", {
+      enum: ["partner", "country", "month", "size", "plan"],
+    }),
     onboardingCompletedAt: instant("onboarding_completed_at"),
+    country: text("country"),
   },
   (t) => [
     index("weddings_created_at_idx").on(t.createdAt),
@@ -61,6 +64,7 @@ export const weddings = sqliteTable(
       "weddings_onboarding_completed_ck",
       sql`onboarding_completed_at IS NULL OR onboarding_step IS NOT NULL`,
     ),
+    check("weddings_country_ck", sql`country IS NULL OR country GLOB '[A-Z][A-Z]'`),
   ],
 );
 
@@ -343,11 +347,15 @@ export const events = sqliteTable(
     eventImageCrop: text("event_image_crop"),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
+    city: text("city"),
+    country: text("country"),
   },
   (t) => [
     index("events_wedding_id_sort_idx").on(t.weddingId, t.sortOrder),
     uniqueIndex("events_wedding_slug_unique").on(t.weddingId, t.slug),
     uniqueIndex("events_id_wedding_uniq").on(t.id, t.weddingId),
+    check("events_country_ck", sql`country IS NULL OR country GLOB '[A-Z][A-Z]'`),
+    check("events_city_country_ck", sql`(city IS NULL) = (country IS NULL) AND trim(city) <> ''`),
   ],
 );
 

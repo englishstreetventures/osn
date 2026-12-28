@@ -16,7 +16,7 @@ const FILES: ReadonlyMap<string, string> = new Map([
 const COMMIT = /^[0-9a-f]{40}$/;
 const DAY = 24 * 60 * 60 * 1000;
 const MAIN = "refs/remotes/origin/main";
-const INSTALL = `gh api -H 'Accept: application/vnd.github.raw' 'repos/${REPO}/contents/scripts/agent-hooks.ts?ref=refs/heads/main' | bun --no-env-file --no-install --config=/dev/null run - install`;
+const INSTALL = `command gh api -H 'Accept: application/vnd.github.raw' 'repos/${REPO}/contents/scripts/agent-hooks.ts?ref=refs/heads/main' | bun --no-env-file --no-install --config=/dev/null run - install`;
 
 const fs = process.getBuiltinModule("node:fs");
 const root = join(homedir(), "Library/Application Support/osn-agent-hooks");

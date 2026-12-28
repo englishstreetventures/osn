@@ -5,10 +5,10 @@ import { commands, page } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-import type { GuestDataBound } from "../../src/components/CreateWeddingForm";
 import GuestDataBoundNotice, {
   GuestDataBoundBanner,
 } from "../../src/components/GuestDataBoundNotice";
+import type { GuestDataBound } from "../../src/lib/wedding-summary";
 
 const LONG_NAME = "A".repeat(200);
 

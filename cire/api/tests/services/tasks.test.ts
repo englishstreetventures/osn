@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, tasks } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Option } from "effect";
 
 import { DbService } from "../../src/db";
@@ -59,6 +59,47 @@ describe("tasksService", () => {
     expect(list.value.map((t) => t.sortOrder)).toEqual([0, 1]);
     expect(list.value[0]!.status).toBe("open");
     expect(list.value[0]!.completedAt).toBeNull();
+  });
+
+  it("the database refuses a status that is neither open nor done", async () => {
+    const db = db0();
+    const created = await run(
+      db,
+      tasksService.create({
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        title: "Book venue",
+        timeframeBucket: "12m",
+        notes: null,
+        dueAt: null,
+      }),
+    );
+    if (!Exit.isSuccess(created)) throw new Error("create failed");
+    const { id } = created.value;
+    const refusal = (write: () => unknown): string => {
+      try {
+        write();
+        return "accepted";
+      } catch (error) {
+        return String((error as { cause?: unknown }).cause ?? error);
+      }
+    };
+    expect(
+      refusal(() => db.run(sql`UPDATE tasks SET status = 'skipped' WHERE id = ${id}`)),
+    ).toContain("task status is not a known value");
+    expect(
+      refusal(() =>
+        db.run(
+          sql`INSERT INTO tasks (id, wedding_id, title, timeframe_bucket, status, sort_order, created_at) VALUES ('tsk_bad', ${BOOTSTRAP_WEDDING_ID}, 'X', '12m', 'Done', 0, 1)`,
+        ),
+      ),
+    ).toContain("task status is not a known value");
+    expect(
+      db
+        .select({ id: tasks.id, status: tasks.status })
+        .from(tasks)
+        .where(eq(tasks.weddingId, BOOTSTRAP_WEDDING_ID))
+        .all(),
+    ).toEqual([{ id, status: "open" }]);
   });
 
   it("keeps completed_at when a done task is marked done again", async () => {

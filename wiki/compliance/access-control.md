@@ -18,7 +18,7 @@ related:
   - "[[account-deletion]]"
   - "[[cire-vendor-billing]]"
   - "[[ai-worker]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-28
 ---
 
 # Production Access Control Matrix (SOC 2 CC6)
@@ -231,7 +231,7 @@ A service binding lets one Worker call another Worker's entrypoint class
 inside the same Cloudflare account. It carries no caller identity: the grant
 is the entrypoint, and every method that class serves is a method the bound
 Worker can call. The targets are named in
-[`service-binding.ts`](../../shared/infra/src/service-binding.ts), and each
+[`service-targets.ts`](../../shared/infra/src/service-targets.ts), and each
 stack's declaration binds them.
 
 | Caller (binding) | Target and entrypoint | Tiers | Methods | What the caller can change |

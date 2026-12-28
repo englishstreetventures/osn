@@ -47,8 +47,11 @@ import ModuleSidebar from "./ModuleSidebar";
 export const meta = { title: "cire/host/ModuleSidebar", layout: "padded" as const };
 
 const RAIL_IN_LAB = `
+  .lab-shell { --rail-text: 0.82rem; --rail-row-py: 0.5rem; --strip-h: 1.75rem; }
+  .lab-shell > div { --rail-w: 14rem; }
+  .lab-shell > div:has([data-collapsed]) { --rail-w: 2.625rem; }
   .lab-shell [data-rail] { display: flex; }
-  .lab-shell [data-rail] + span { display: none; }
+  .lab-shell [data-rail] ~ span { display: none; }
 `;
 
 function Shell(props: { width: string; wide?: boolean; children: JSX.Element }) {
@@ -79,7 +82,7 @@ const controls = { tier: { kind: "select", options: TIERS } } as const;
 const COUNTS: RailCounts = {
   guests: { shown: "84/120", spoken: "84 of 120 replied" },
   checklist: { shown: "6 due", spoken: "6 tasks due within 14 days" },
-  vendors: { shown: "3 to book", spoken: "3 vendors to book" },
+  vendors: { shown: "3 to book", spoken: "3 services to book" },
 };
 
 const countsOn = (tier: Tier): RailCounts =>

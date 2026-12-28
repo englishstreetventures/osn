@@ -216,7 +216,15 @@ type Provenance = (typeof PROVENANCE)[keyof typeof PROVENANCE];
 const sentence = (text: string) => (text.endsWith(".") ? text : `${text}.`);
 
 function KeyButton(props: SafeProps<"button">) {
-  return <Button variant="bar" size="icon" {...props} aria-label={KEY_LABEL} class="ml-auto" />;
+  return (
+    <Button
+      variant="bar"
+      size="icon"
+      {...props}
+      aria-label={KEY_LABEL}
+      class="ml-auto size-(--strip-h)"
+    />
+  );
 }
 
 const NEW_TEXT = "Changed by the guest since you last looked";
@@ -891,7 +899,7 @@ export default function RsvpView(props: RsvpViewProps) {
         weddingSlug={props.weddingSlug}
         kind="rsvps"
         compact={compact()}
-        class="shrink-0"
+        class={compact() ? "size-(--strip-h) shrink-0" : "shrink-0"}
       />
     </Show>
   );
@@ -1027,13 +1035,16 @@ export default function RsvpView(props: RsvpViewProps) {
                 aria-hidden="true"
                 class="bg-border h-5 w-px shrink-0 @max-[20rem]/frame:hidden"
               />
-              <Skeleton standsFor="pill" class="mr-auto h-7 w-56 max-w-full min-w-0" />
+              <Skeleton standsFor="pill" class="mr-auto h-(--strip-h) w-56 max-w-full min-w-0" />
             </ViewBar>
             <ViewBar slot="row2">
-              <Show when={compact()} fallback={<Skeleton standsFor="field" class="h-7 w-full" />}>
+              <Show
+                when={compact()}
+                fallback={<Skeleton standsFor="field" class="h-(--strip-h) w-full" />}
+              >
                 <div class="flex w-full min-w-0 flex-col gap-2">
-                  <Skeleton standsFor="field" class="h-7 w-full" />
-                  <Skeleton standsFor="pill" class="h-7 w-full" />
+                  <Skeleton standsFor="field" class="h-(--strip-h) w-full" />
+                  <Skeleton standsFor="pill" class="h-(--strip-h) w-full" />
                 </div>
               </Show>
             </ViewBar>

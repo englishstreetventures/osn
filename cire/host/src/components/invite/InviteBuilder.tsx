@@ -793,7 +793,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
       <button
         type="button"
         {...buttonProps}
-        class="group mr-auto flex h-7 min-w-0 items-center gap-1.5 rounded-full"
+        class="group mr-auto flex h-(--strip-h) min-w-0 items-center gap-1.5 rounded-full"
       />
     );
   }
@@ -808,7 +808,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
           aria-label={`Invite: ${place().label}${place().note ? ` ${place().note}` : ""}. Choose a view or section`}
         >
           <span
-            class={`${GLASS_FILL} font-body text-gold-ink text-ui-xs flex h-7 min-w-0 items-center gap-1.5 rounded-full px-3 leading-none font-medium forced-colors:border`}
+            class={`${GLASS_FILL} font-body text-gold-ink text-ui-xs flex h-(--strip-h) min-w-0 items-center gap-1.5 rounded-full px-3 leading-none font-medium forced-colors:border`}
           >
             <Show when={place().note}>
               <HiddenSectionIcon />
@@ -816,7 +816,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
             <span class="truncate">{place().label}</span>
           </span>
           <span
-            class={`${GLASS_FILL} text-text-muted group-hover:text-gold-ink transition-ui-colors flex size-7 shrink-0 items-center justify-center rounded-full duration-(--dur-fast) ease-(--ease-out) forced-colors:border`}
+            class={`${GLASS_FILL} text-text-muted group-hover:text-gold-ink transition-ui-colors flex size-(--strip-h) shrink-0 items-center justify-center rounded-full duration-(--dur-fast) ease-(--ease-out) forced-colors:border`}
           >
             <ChevronDown aria-hidden="true" strokeWidth={1.75} class="size-3.5" />
           </span>

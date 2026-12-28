@@ -15,14 +15,18 @@ import { weddingTier } from "../middleware/wedding-tier";
 import { runCire } from "../observability";
 import { AddVendorLineBody } from "../schemas/budget";
 import {
+  BookVendorBody,
   CreateVendorBody,
   InviteAgainBody,
   ReorderVendorsBody,
   SeedListingBody,
+  UnbookVendorBody,
   UpdateVendorBody,
 } from "../schemas/vendors";
+import { bookingService } from "../services/booking";
 import { budgetService } from "../services/budget";
 import { createDirectoryService } from "../services/directory";
+import type { WeddingSignals } from "../services/realtime";
 import { vendorsService } from "../services/vendors";
 
 const manualParse = { parse: () => ({}) };
@@ -57,6 +61,12 @@ const vendorNotInvitable = (set: { status?: number | string }) =>
     return { error: "vendor_not_invitable" };
   });
 
+const bookingChanged = (set: { status?: number | string }) =>
+  Effect.sync(() => {
+    set.status = 409;
+    return { error: "booking_changed" };
+  });
+
 const inviteLimit = (set: { status?: number | string }, addressChanged: boolean) =>
   Effect.sync(() => {
     set.status = 429;
@@ -83,6 +93,8 @@ export interface VendorWriteDeps {
   limiter: RateLimiterBackend;
   /** Spent by the two routes that send email as well as `limiter`, per signed-in profile. */
   inviteLimiter: RateLimiterBackend;
+  /** Told of a checklist task that a booking, or its undo, changed. */
+  signals: WeddingSignals;
 }
 
 /**
@@ -119,6 +131,8 @@ export const createVendorReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
  *   POST   /vendors/reorder                      (weddingEditor) — reorder (BEFORE /:vendorId)
  *   PATCH  /vendors/:vendorId                    (weddingEditor) — update
  *   DELETE /vendors/:vendorId                    (weddingEditor) — remove
+ *   POST   /vendors/:vendorId/book               (weddingEditor) — book, with the budget and checklist
+ *   POST   /vendors/:vendorId/unbook             (weddingEditor) — take that booking back
  *   POST   /vendors/:vendorId/budget-lines       (weddingEditor) — a budget line for the vendor
  *   POST   /vendors/:vendorId/list-in-directory  (weddingEditor) — seed listing + claim invite
  *   POST   /vendors/:vendorId/invite             (weddingEditor) — send that invite again
@@ -133,6 +147,13 @@ export const createVendorReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
  *
  * NOTE `/vendors/reorder` is registered BEFORE `/vendors/:vendorId` so the
  * literal wins over the param.
+ *
+ * book writes the vendor's status, their budget line and the checklist task
+ * about their service together or not at all. The body carries the quote the
+ * page showed. It answers what it changed and a receipt, which unbook takes as
+ * its body. Either refuses with 409 `booking_changed`, and nothing written, when
+ * what the page showed no longer holds. A vendor booked already is answered 200
+ * with `booked: false`. PATCH with `status: "booked"` changes the status alone.
  *
  * A vendor is listed once: for one that has a listing, added from the directory
  * included, list-in-directory answers 409 `vendor_has_listing`, with nothing
@@ -162,7 +183,7 @@ export const createVendorWriteRoutes = (
   osnAuthOptions: OsnAuthOptions,
   deps: VendorWriteDeps,
 ) => {
-  const { directoryService, emailLayer, limiter, inviteLimiter } = deps;
+  const { directoryService, emailLayer, limiter, inviteLimiter, signals } = deps;
 
   return new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
@@ -247,6 +268,58 @@ export const createVendorWriteRoutes = (
             ),
           );
         })
+        .post(
+          "/vendors/:vendorId/book",
+          manualParse,
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) return internalSync(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return runCire(
+              Effect.gen(function* () {
+                const { quotedMinor } = yield* Schema.decodeUnknownEffect(BookVendorBody)(raw);
+                const booking = yield* bookingService.book({
+                  weddingId,
+                  vendorId: params.vendorId,
+                  quotedMinor,
+                });
+                if (booking.task) yield* signals.tasksChanged(weddingId, request);
+                return booking;
+              }).pipe(
+                Effect.provideService(DbService, db),
+                Effect.catchTag("SchemaError", () => badRequest(set)),
+                Effect.catchTag("VendorNotInWedding", () => vendorNotFound(set)),
+                Effect.catchTag("BookingChanged", () => bookingChanged(set)),
+                Effect.catchDefect(() => internal(set)),
+              ),
+            );
+          },
+        )
+        .post(
+          "/vendors/:vendorId/unbook",
+          manualParse,
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) return internalSync(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return runCire(
+              Effect.gen(function* () {
+                const receipt = yield* Schema.decodeUnknownEffect(UnbookVendorBody)(raw);
+                const undone = yield* bookingService.unbook({
+                  weddingId,
+                  vendorId: params.vendorId,
+                  receipt,
+                });
+                if (undone.task) yield* signals.tasksChanged(weddingId, request);
+                return undone;
+              }).pipe(
+                Effect.provideService(DbService, db),
+                Effect.catchTag("SchemaError", () => badRequest(set)),
+                Effect.catchTag("VendorNotInWedding", () => vendorNotFound(set)),
+                Effect.catchTag("BookingChanged", () => bookingChanged(set)),
+                Effect.catchDefect(() => internal(set)),
+              ),
+            );
+          },
+        )
         .post(
           "/vendors/:vendorId/budget-lines",
           manualParse,

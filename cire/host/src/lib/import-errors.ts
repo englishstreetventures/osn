@@ -158,6 +158,22 @@ function malformedDetail(body: ImportErrorBody): string {
         `${body.reason.startsWith("Pinterest") ? "Pinterest URL" : "Maps URL"} must be a full link starting with https:// — paste the whole address out of your browser's address bar. Leave the cell blank if you don't have one.`,
       );
 
+    case "City needs a Country beside it":
+    case "Country needs a City beside it":
+      return at(body, `${body.reason}. Fill in both, or leave both blank.`);
+
+    case "City must be one line of at most 120 characters, none of them hidden":
+      return at(
+        body,
+        "City must be one line of at most 120 characters. If yours is, it holds a character you can't see: type the name again instead of pasting it.",
+      );
+
+    case "Country must be a country's name or two-letter code":
+      return at(
+        body,
+        "Country must be a country's name, like India or United Kingdom, or its two-letter code, like IN. Leave City and Country both blank for an event with no city.",
+      );
+
     default:
       return at(body, body.reason ?? "that sheet couldn't be read.");
   }

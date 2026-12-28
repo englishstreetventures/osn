@@ -839,6 +839,25 @@ export const CIRE_EVENT_EDIT = {
   event: "Kitchen Tea",
   address: "124 Sample Avenue, Exampleville NSW 2001",
   venueName: "The Glasshouse",
+  /** Its city, in no address, venue or zone the flow uses, so the guest's page
+   *  can be read for its name. */
+  city: {
+    typed: "broome",
+    option: "Broome, Western Australia, Australia",
+    shown: "Broome, Australia",
+    name: "Broome",
+    country: "AU",
+  },
+  /** The city of an event the flow adds and discards, the zone it brings, and a
+   *  month that zone keeps summer time in, away from the suite's own day. */
+  newEventCity: {
+    typed: "london",
+    option: "London, England, United Kingdom",
+    shown: "London, United Kingdom",
+    zone: "Europe/London",
+    month: "July",
+    clock: "United Kingdom time (GMT+1)",
+  },
   description: "High tea on the lawn, then games; bring a hat.\nCars can park on Sample Lane.",
   /** What the second save changes, so the venue name and description it
    *  carries are the ones the editor read back. */
@@ -1034,6 +1053,31 @@ export const CIRE_REMOVAL_PERSON = {
     cireSession: "e2e-removal-keeper-cire-session",
     theirs: { id: "wed_e2e_rm_theirs", name: "Keeper Wedding" },
   },
+} as const;
+
+/**
+ * The host whose wedding `cire-window-sizes` opens at every window size, and
+ * that wedding. The flow writes every cire row itself: the session (its token's
+ * SHA-256, as cire's sign-in leaves it), the wedding on Crimson, which locks no
+ * page, two events, a household, three late tasks, a budget line with a late
+ * payment and a vendor. No other flow reads them, and the flow signs nobody in,
+ * so it spends none of the run's sign-in windows. Its name is too long for the
+ * top bar of a small window. A readable token on purpose: a fixture of a local
+ * stack, like `DEV_LOGIN_SECRET`.
+ */
+export const CIRE_WINDOW_SIZES = {
+  profileId: "usr_e2e_sizes",
+  email: "sizes@e2e.test",
+  handle: "e2e_sizes",
+  name: "Sizes E2E",
+  cireSession: "e2e-window-sizes-cire-session",
+  weddingId: "wed_e2e_sizes",
+  weddingName: "Alexandrina Featherstonehaugh & Maximilian Wolfeschlegelstein",
+  lateTasks: [
+    "Look into travel and places to stay for guests coming from afar",
+    "Ask both families for the names and addresses still missing",
+    "Book the string quartet for the ceremony and the drinks after it",
+  ],
 } as const;
 
 /**

@@ -518,7 +518,7 @@ test("the install command reads the same wherever it is written", () => {
   const at = installed();
   writeFileSync(join(current(at), "commit"), "none\n");
   const { stdout } = hook(command("SessionStart", "agent-hooks.ts check"), { at });
-  const [installer] = /^gh api .* run - install$/m.exec(stdout) ?? [""];
+  const [installer] = /^command gh api .* run - install$/m.exec(stdout) ?? [""];
   expect(installer).not.toBe("");
   for (const file of [".claude/settings.json", "wiki/conventions/agent-tooling.md"]) {
     expect(readFileSync(join(REPO_ROOT, file), "utf8")).toContain(installer);

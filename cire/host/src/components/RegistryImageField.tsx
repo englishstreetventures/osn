@@ -353,6 +353,7 @@ export default function RegistryImageField(props: {
 
       <Show when={mode() === "upload"}>
         <FileInput
+          class="max-w-full"
           accept={ACCEPT}
           aria-label="Photo to upload"
           disabled={props.disabled || busy() !== null}

@@ -56,7 +56,7 @@ interface UpdateVendorPatch {
   quotedMinor?: number | null;
 }
 
-interface VendorRow {
+export interface VendorRow {
   id: string;
   weddingId: string;
   directoryVendorId: string | null;
@@ -73,7 +73,7 @@ interface VendorRow {
   updatedAt: Temporal.Instant;
 }
 
-const toDto = (r: VendorRow): VendorDto => ({
+export const toVendorDto = (r: VendorRow): VendorDto => ({
   id: r.id,
   weddingId: r.weddingId,
   directoryVendorId: r.directoryVendorId,
@@ -103,7 +103,9 @@ export const vendorsService = {
           .orderBy(asc(vendors.status), asc(vendors.sortOrder))
           .all(),
       );
-      return rows.map((row) => Object.assign(toDto(row.vendor), { inviteEmail: row.inviteEmail }));
+      return rows.map((row) =>
+        Object.assign(toVendorDto(row.vendor), { inviteEmail: row.inviteEmail }),
+      );
     }).pipe(Effect.withSpan("cire.vendors.list"));
   },
 
@@ -140,7 +142,7 @@ export const vendorsService = {
         updatedAt: now,
       };
       yield* dbQuery(() => db.insert(vendors).values(row).run());
-      return toDto(row);
+      return toVendorDto(row);
     }).pipe(Effect.withSpan("cire.vendors.create"));
   },
 
@@ -171,7 +173,7 @@ export const vendorsService = {
           .all(),
       );
       if (!updated) return yield* Effect.fail(new VendorNotInWedding());
-      return toDto(updated as VendorRow);
+      return toVendorDto(updated as VendorRow);
     }).pipe(Effect.withSpan("cire.vendors.update"));
   },
 

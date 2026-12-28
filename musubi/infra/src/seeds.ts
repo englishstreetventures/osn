@@ -1,4 +1,4 @@
-import { notAHost } from "@shared/infra";
+import { notAHost } from "@shared/infra/no-alchemy";
 import { Data } from "effect";
 
 import { cireManageDataUrl } from "./manage-data-links";

@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, unlink, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, unlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import type { Card } from "../index";
+import { encodeProjectDir, type Card } from "../index";
 
 const SCRIPT = new URL("../index.ts", import.meta.url).pathname;
 const BRANCH = "feat/review-fixture";
@@ -71,7 +71,7 @@ async function fixture(sessions: string[] = []): Promise<Fixture> {
   await git(["add", "."]);
   await git(["commit", "-qm", "work"], REVIEWED);
 
-  const project = join(dir, "sessions", "-fixture");
+  const project = join(dir, "sessions", encodeProjectDir(await realpath(dir)));
   await mkdir(project, { recursive: true });
   await writeFile(join(project, "sess-1.jsonl"), sessions.join("\n"));
 

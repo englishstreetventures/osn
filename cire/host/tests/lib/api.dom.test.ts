@@ -10,6 +10,7 @@ import {
   signOutToLogin,
   weddingPath,
 } from "../../src/lib/api";
+import { holdReturn } from "../../src/lib/entry-state";
 import { keepAnswers, keepCode, keptAnswers, keptCode } from "../../src/lib/removal-storage";
 import { __resetUndoDelete, deleteWithUndo } from "../../src/lib/undo-delete";
 
@@ -63,6 +64,22 @@ describe("redirectToLogin", () => {
     expect(window.location.href).toBe(
       `${ORIGIN}/login/?returnTo=` + encodeURIComponent("/weddings/w1/guests?tab=rsvp#top"),
     );
+  });
+
+  it.each([
+    [
+      { weddingId: "wed_a", module: "setup", purchaseId: "upg_1" },
+      "?w=wed_a&m=setup&upgrade=upg_1",
+    ],
+    [{ weddingId: "wed_a", module: "setup", purchaseId: null }, "?w=wed_a&m=setup"],
+  ] as const)("remembers a return from Stripe still to be said, %j", (found, search) => {
+    window.location.href = `${ORIGIN}/${search}#/w/wed_a/setup/plan`;
+    holdReturn(found);
+    expect(window.location.search).toBe("");
+    redirectToLogin();
+    const returnTo = new URL(window.location.href).searchParams.get("returnTo");
+    expect(returnTo).toBe(`/${search}#/w/wed_a/setup/plan`);
+    history.replaceState(null, "");
   });
 
   it.each(["/login", "/login/", "/login//"])("does not remember %s itself", (path) => {

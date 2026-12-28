@@ -1,5 +1,45 @@
 # @cire/api
 
+## 0.97.0
+
+### Minor Changes
+
+- 951d5ec: A Cire event can hold the city it is in and that city's country (`place` on each event, `City` and `Country` in the events sheet and the event exports), both or neither. The host finds the city by typing in the event's form, from a list the portal serves itself; a new event takes the city's time zone, and a saved one keeps its own. Guests are not sent either.
+
+  `@cire/places` gains the country names both the API and the portal read, and a list of towns with its search. `@cire/ui`'s `Combobox` gains `chosenOnly`, which takes only a value the caller's `meantBy` names. It also tells `onChange` how the value changed, and draws no panel when it has no row and `empty` is blank.
+
+### Patch Changes
+
+- Updated dependencies [951d5ec]
+  - @cire/places@0.2.0
+  - @cire/db@0.60.0
+
+## 0.96.0
+
+### Minor Changes
+
+- 30e5a16: `POST /vendors/:vendorId/book` books a vendor, writes their budget line and ticks the checklist's venue task in one batch, all or none, and answers a receipt. `POST /vendors/:vendorId/unbook` takes that receipt and puts all three back, leaving alone any part changed since, and the task while another vendor of the service is booked. Either answers 409 `booking_changed`, with nothing written, when what the page showed has changed.
+
+### Patch Changes
+
+- Updated dependencies [30e5a16]
+  - @cire/db@0.59.1
+
+## 0.95.0
+
+### Minor Changes
+
+- c9d6fcc: `PUT …/settings` on the Cire API takes `startingCurrency: { from, to }`, which moves a wedding's currency only while it still holds `from` and has no budget. It holds every rule about the country, currency, month and reply-by date to the row as it is written, takes a body of at most 4 KB, and 60 saves a minute from one person.
+- c9d6fcc: An owner who buys a Cire plan in setup comes back from Stripe to setup, whether they paid or cancelled: `POST …/upgrade/session` takes `"setup"` as `module`.
+- c9d6fcc: A Cire wedding can hold the country its couple are based in (`country` on `PUT …/settings`, an ISO 3166 code or null), checked with the currency against the one list in the new `@cire/places`, and `PUT …/settings` refuses a new month that is already over (`wedding_month_in_past`); a new wedding starts in setup at its partner page, with a country page before the month.
+
+### Patch Changes
+
+- c9d6fcc: The cached D1 and Worker tests run again when `@cire/places` changes, and a change to that package alone deploys the Cire API.
+- Updated dependencies [c9d6fcc]
+  - @cire/db@0.59.0
+  - @cire/places@0.1.0
+
 ## 0.94.6
 
 ### Patch Changes

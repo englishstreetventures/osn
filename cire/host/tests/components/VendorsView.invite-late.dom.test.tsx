@@ -7,6 +7,7 @@ import VendorsView from "../../src/components/VendorsView";
 import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
 import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
 import { NO_BUDGET } from "../test-support/vendor-budget-server";
+import { openVendor, vendorDetails } from "../test-support/vendor-page";
 
 const authFetch = vi.fn();
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -87,9 +88,14 @@ const mount = (rows: VendorRow[]) => {
   setCachedVendors("wed_1", rows);
   return show();
 };
-const list = () => screen.getByRole("button", { name: /^List in directory/ });
-const again = (v = LISTED) =>
-  screen.getByRole("button", { name: `Send invite again to ${v.name}` });
+const list = () => {
+  openVendor(UNLISTED.name);
+  return screen.getByRole("button", { name: /^List in directory/ });
+};
+const again = (v = LISTED) => {
+  openVendor(v.name);
+  return screen.getByRole("button", { name: `Send invite again to ${v.name}` });
+};
 const address = () => screen.getByLabelText<HTMLInputElement>(/vendor email/i);
 const type = (value: string) => fireEvent.input(address(), { target: { value } });
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
@@ -102,12 +108,13 @@ const answer = async (index: number, body: unknown, status = 200) => {
 };
 
 describe("a listing that waits behind an edit", () => {
-  it("is made with the name and category the edit saved", async () => {
+  it("is made with the name and service the edit saved", async () => {
     mount([UNLISTED]);
+    openVendor(UNLISTED.name);
     press("Edit Bower & Bloom");
     const form = within(screen.getByRole("form", { name: "Edit Bower & Bloom" }));
     fireEvent.input(form.getByLabelText(/^vendor name/i), { target: { value: "Bower & Co" } });
-    fireEvent.change(form.getByLabelText(/^category/i), { target: { value: "decor_styling" } });
+    fireEvent.change(form.getByLabelText(/^service/i), { target: { value: "decor_styling" } });
     fireEvent.click(form.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(writes).toHaveLength(1));
     fireEvent.click(list());
@@ -153,6 +160,7 @@ describe("a send that outlives the view", () => {
     cleanup();
 
     show();
+    openVendor("Bower & Bloom");
     fireEvent.change(screen.getByLabelText("Status for Bower & Bloom"), {
       target: { value: "contacted" },
     });
@@ -246,6 +254,7 @@ describe("a listing someone else made", () => {
   it("is read from the list when a change to the row brings it", async () => {
     mount([UNLISTED]);
     server = [{ ...LISTED, status: "contacted" }];
+    openVendor("Bower & Bloom");
     fireEvent.change(screen.getByLabelText("Status for Bower & Bloom"), {
       target: { value: "contacted" },
     });
@@ -265,8 +274,7 @@ describe("what the panel says and where focus goes", () => {
   it("puts focus on Done, and the words in a region that was there before them", async () => {
     mount([LISTED]);
     fireEvent.click(again());
-    const row = again().closest("li")!;
-    const region = within(row).getByRole("status");
+    const region = within(vendorDetails()).getByRole("status");
     expect(region).toBeEmptyDOMElement();
     press("Send invite");
     await answer(0, { invited: true });
@@ -280,7 +288,7 @@ describe("what the panel says and where focus goes", () => {
     mount([LISTED]);
     fireEvent.click(again());
     press("Send invite");
-    const elsewhere = screen.getByLabelText("Vendor name");
+    const elsewhere = screen.getByRole("button", { name: "Add vendor" });
     elsewhere.focus();
     await answer(0, { invited: true });
     expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();

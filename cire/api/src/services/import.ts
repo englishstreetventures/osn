@@ -519,6 +519,7 @@ interface ExistingEvent {
   readonly id: string;
   readonly name: string;
   readonly hasVenueName?: boolean;
+  readonly hasPlace?: boolean;
   readonly hasDescription?: boolean;
   readonly hasGettingThere?: boolean;
   readonly hasChildrenPolicy?: boolean;
@@ -543,6 +544,7 @@ function clearWarning(
 ): string | null {
   const lost = [
     existing.hasVenueName === true && parsed.venueName === null ? "venue name" : null,
+    existing.hasPlace === true && parsed.place === null ? "city" : null,
     existing.hasDescription === true && parsed.description === "" ? "description" : null,
     storedRunOfShow.length > 0 && parsed.runOfShow?.length === 0 ? "run of show" : null,
     existing.hasGettingThere === true && parsed.gettingThere === null
@@ -668,6 +670,7 @@ export function diffAgainstDb(
               id: events.id,
               name: events.name,
               hasVenueName: sql<boolean>`${events.venueName} IS NOT NULL`.mapWith(Boolean),
+              hasPlace: sql<boolean>`${events.city} IS NOT NULL`.mapWith(Boolean),
               hasDescription: sql<boolean>`${events.description} <> ''`.mapWith(Boolean),
               hasGettingThere: sql<boolean>`${events.gettingThere} IS NOT NULL`.mapWith(Boolean),
               hasChildrenPolicy: sql<boolean>`${events.childrenPolicy} IS NOT NULL`.mapWith(
@@ -1554,6 +1557,8 @@ export function applyImport(
           endAt: ec.event.endAt,
           timezone: ec.event.timezone,
           venueName: ec.event.venueName ?? null,
+          city: ec.event.place?.city ?? null,
+          country: ec.event.place?.country ?? null,
           address: ec.event.address,
           gettingThere: ec.event.gettingThere ?? null,
           childrenPolicy: ec.event.childrenPolicy ?? null,
@@ -1586,6 +1591,10 @@ export function applyImport(
       };
       if (eu.event.description !== undefined) set.description = eu.event.description;
       if (eu.event.venueName !== undefined) set.venueName = eu.event.venueName;
+      if (eu.event.place !== undefined) {
+        set.city = eu.event.place?.city ?? null;
+        set.country = eu.event.place?.country ?? null;
+      }
       if (eu.event.gettingThere !== undefined) set.gettingThere = eu.event.gettingThere;
       if (eu.event.childrenPolicy !== undefined) set.childrenPolicy = eu.event.childrenPolicy;
       if (eu.event.plusOnePolicy !== undefined) set.plusOnePolicy = eu.event.plusOnePolicy;

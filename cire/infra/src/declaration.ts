@@ -34,7 +34,7 @@ import {
   type SiteWorkerInput,
   type StageHosts,
   type StageNames,
-} from "@shared/infra";
+} from "@shared/infra/no-alchemy";
 
 import { BILLING_WORKER_COMPATIBILITY } from "./billing-worker";
 

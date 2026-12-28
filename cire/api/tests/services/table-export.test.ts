@@ -253,7 +253,7 @@ describe("tableExportService.eventsCsv", () => {
         const rows = lines(csv);
         expect(rows).toHaveLength(6);
         expect(rows[0]).toBe(
-          "Event Name,Slug,Starts At,Ends At,Timezone,Venue,Address,Description,Dress Code,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note,Invited Guests",
+          "Event Name,Slug,Starts At,Ends At,Timezone,Venue,Address,City,Country,Description,Dress Code,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note,Invited Guests",
         );
         const names = rows.slice(1).map((r) => r.split(",")[0]!);
         expect(names).toEqual([
@@ -461,7 +461,7 @@ describe("tableExportService.eventsCsv", () => {
 
         const csv = yield* tableExportService.eventsCsv("wed_empty");
         expect(lines(csv)).toEqual([
-          "Event Name,Slug,Starts At,Ends At,Timezone,Venue,Address,Description,Dress Code,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note,Invited Guests",
+          "Event Name,Slug,Starts At,Ends At,Timezone,Venue,Address,City,Country,Description,Dress Code,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note,Invited Guests",
         ]);
       }),
     ),

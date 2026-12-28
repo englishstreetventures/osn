@@ -1,5 +1,29 @@
 # @tools/lab
 
+## 0.4.55
+
+### Patch Changes
+
+- 951d5ec: A story for `Combobox` with `chosenOnly`.
+- Updated dependencies [951d5ec]
+  - @cire/ui@0.16.0
+
+## 0.4.54
+
+### Patch Changes
+
+- c9d6fcc: `@cire/ui/combobox` is a field that picks one row from a list that narrows as you type, with rows of 44px on a phone, and `@cire/ui/plans` holds each Cire plan's name, guest limit and what it adds, with no price.
+- Updated dependencies [c9d6fcc]
+  - @cire/ui@0.15.0
+
+## 0.4.53
+
+### Patch Changes
+
+- Updated dependencies [a0d8ccf]
+  - @osn/client@5.7.0
+  - @osn/auth-ui@7.8.25
+
 ## 0.4.52
 
 ### Patch Changes

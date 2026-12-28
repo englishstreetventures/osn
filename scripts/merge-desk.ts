@@ -752,9 +752,10 @@ function readSessions(known: readonly string[]): Session[] {
 
 function toolCallNames(transcript: string, worktree: string): boolean {
   if (!existsSync(transcript)) return true;
-  const name = relative(bare, worktree);
+  const root = worktree.startsWith(`${bare}/`) ? bare : dirname(worktree);
+  const name = relative(root, worktree);
   const path = new RegExp(
-    `(?:${RegExp.escape(basename(bare))}|\\.\\.)/${RegExp.escape(name)}(?![\\w.-])`,
+    `(?:${RegExp.escape(basename(root))}|\\.\\.)/${RegExp.escape(name)}(?![\\w.-])`,
   );
   return readFileSync(transcript, "utf8")
     .split("\n")
@@ -1707,18 +1708,35 @@ function isSame(root: string, file: GitFile): boolean {
   return blobSha(content) === file.sha;
 }
 
-function besideWorktrees(): string | null {
-  const above = readdirSync(bare).find(
+function besideWorktrees(folder: string, root: string): string | null {
+  const above = readdirSync(folder).find(
     (name) =>
       LOADED_FILES.test(name) ||
       /^(?:node_modules|package\.json|(?:CLAUDE|AGENTS)\.md)$/i.test(name),
   );
-  if (above) return `../${above}`;
-  const settings = join(bare, ".claude");
+  if (above) return relative(root, join(folder, above));
+  const settings = join(folder, ".claude");
+  const isEmpty = (name: string) => {
+    const path = join(settings, name);
+    return lstatSync(path).isDirectory() && readdirSync(path).length === 0;
+  };
   const beside = existsSync(settings)
-    ? readdirSync(settings).find((name) => name !== "worktrees")
+    ? readdirSync(settings).find(
+        (name) => name !== "worktrees" && !(name === ".cc-writes" && isEmpty(name)),
+      )
     : undefined;
-  return beside ? `../.claude/${beside}` : null;
+  return beside ? relative(root, join(settings, beside)) : null;
+}
+
+function loadedAbove(root: string): string | null {
+  const top = dirname(bare);
+  const folders = new Set([bare]);
+  for (let at = dirname(root); at.startsWith(`${top}/`); at = dirname(at)) folders.add(at);
+  for (const folder of folders) {
+    const found = besideWorktrees(folder, root);
+    if (found) return found;
+  }
+  return null;
 }
 
 function shadowIn(root: string): string | null {
@@ -1748,7 +1766,7 @@ function changedInMain(): string | null {
   const changed = files.find((file) => !isSame(root, file));
   if (changed) return changed.path;
 
-  const beside = besideWorktrees();
+  const beside = besideWorktrees(bare, root);
   if (beside) return beside;
 
   const tracked = new Set(files.map((file) => file.path));
@@ -1799,8 +1817,10 @@ function mainIsClean(p: RedPass, about: string): boolean {
 }
 
 function changedInWorktree(folder: string, head: string): string | null {
-  const tree = listWorktrees().find((one) => folder === realpathSync(one.path));
-  if (!tree || !/^[0-9a-f]{40}$/.test(head)) return folder;
+  const tree = listWorktrees().find((one) => folder === one.path);
+  const places = [bare, bare.replace(/\.git$/, "")];
+  if (!tree || !places.some((place) => folder.startsWith(`${place}/`))) return folder;
+  if (!/^[0-9a-f]{40}$/.test(head)) return folder;
   if (!lstatSync(join(folder, ".git")).isFile()) return ".git";
   gitIn(tree, "rev-parse", "HEAD");
   const compared = gh<{ merge_base_commit?: { sha: string } }>(
@@ -1826,7 +1846,7 @@ function changedInWorktree(folder: string, head: string): string | null {
     ...LOADED_FOLDERS.flatMap((start) => Array.from(filesIn(root, start))),
   ];
   const extra = present.find((path) => !known.has(path) && !isHarmless(path));
-  return extra ?? besideWorktrees() ?? shadowIn(root);
+  return extra ?? loadedAbove(root) ?? shadowIn(root);
 }
 
 const isHarmless = (path: string) =>

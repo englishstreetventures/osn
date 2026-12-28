@@ -116,14 +116,42 @@ function settle(entry: Pending, keepalive: boolean): void {
 const toastElement = (id: string) =>
   document.querySelector<HTMLElement>(`.ui-toast[data-toast-id="${CSS.escape(id)}"]`);
 
+/**
+ * Say what was done, with an Undo that stays for {@link UNDO_MS}. Answers the
+ * toast's id. `takesFocus` is for a press with no pointer behind it: the toast
+ * is past every row, so focus goes to its Undo.
+ */
+export function offerUndo(offer: {
+  message: string;
+  /** The Undo button's name, as {@link UndoableDelete.undoName}. */
+  undoName: string;
+  onUndo: () => void;
+  takesFocus: boolean;
+}): string {
+  const id = toast.success(offer.message, {
+    duration: UNDO_MS,
+    class: UNDO_TOAST_CLASS,
+    action: { label: "Undo", ariaLabel: offer.undoName, onClick: offer.onUndo },
+  });
+  if (offer.takesFocus)
+    queueMicrotask(() =>
+      toastElement(id)?.querySelector<HTMLElement>(".ui-toast__action")?.focus(),
+    );
+  return id;
+}
+
+/** Focus is on nothing, or in this toast, so what the toast's Undo puts back may take it. */
+export function mayTakeFocusFrom(toastId: string): boolean {
+  const active = document.activeElement;
+  return !active || active === document.body || !!toastElement(toastId)?.contains(active);
+}
+
 const crossOf = (key: string) =>
   document.querySelector<HTMLElement>(`[data-undo-key="${CSS.escape(key)}"]`);
 
 function undo(entry: Pending): void {
   if (!take(entry)) return;
-  const active = document.activeElement;
-  const lost = !active || active === document.body;
-  const handBack = lost || !!toastElement(entry.toastId)?.contains(active);
+  const handBack = mayTakeFocusFrom(entry.toastId);
   arrive(entry.row.key);
   entry.row.restore();
   flushWrites();
@@ -200,16 +228,12 @@ export function deleteWithUndo(row: UndoableDelete, click?: MouseEvent): void {
   haptic("commit");
   if (signingOut) return send(row, true);
   const entry: Pending = { row, toastId: "", stop: () => {} };
-  entry.toastId = toast.success(row.message, {
-    duration: UNDO_MS,
-    class: UNDO_TOAST_CLASS,
-    action: { label: "Undo", ariaLabel: row.undoName, onClick: () => undo(entry) },
+  entry.toastId = offerUndo({
+    message: row.message,
+    undoName: row.undoName,
+    onUndo: () => undo(entry),
+    takesFocus: click?.detail === 0,
   });
-  if (click?.detail === 0) {
-    queueMicrotask(() =>
-      toastElement(entry.toastId)?.querySelector<HTMLElement>(".ui-toast__action")?.focus(),
-    );
-  }
   if (pending.size === 0) window.addEventListener("pagehide", flush);
   pending.set(row.key, entry);
   flushWrites();

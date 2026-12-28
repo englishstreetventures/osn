@@ -4,6 +4,7 @@
 "@cire/host": minor
 "@cire/infra": patch
 "@cire/landing": minor
+"@cire/ui": minor
 "@tools/e2e": patch
 ---
 

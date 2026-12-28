@@ -265,6 +265,43 @@ export function Bench(props: {
   );
 }
 
+/** The heading over a card of rows, with a quiet word or a count at its end. */
+export function ListHead(props: { late?: boolean; end?: JSX.Element; children: JSX.Element }) {
+  const end = children(() => props.end);
+  return (
+    <div class="mb-2 flex items-baseline justify-between gap-3 px-1">
+      <h3
+        tabindex="-1"
+        class={["text-ui-md rounded-ui-sm font-medium", props.late ? "text-error" : "text-text"]}
+      >
+        {props.children}
+      </h3>
+      <Show when={end()}>
+        <span class="text-text-muted text-ui-sm">{end()}</span>
+      </Show>
+    </div>
+  );
+}
+
+/**
+ * A service in a card of them: its name, with a quiet line under it, above its
+ * rows on a narrow list and beside them on a wide one.
+ */
+export function ServiceGroup(props: { name: string; note?: JSX.Element; children: JSX.Element }) {
+  const note = children(() => props.note);
+  return (
+    <section class="bench-group border-border/60 border-t first:border-t-0">
+      <div class="px-4 pt-3 pb-1 @lg/list:py-3">
+        <h4 class="text-text text-ui-sm leading-ui-snug font-medium">{props.name}</h4>
+        <Show when={note()}>
+          <p class="text-text-muted text-ui-sm leading-ui-snug">{note()}</p>
+        </Show>
+      </div>
+      <div class="min-w-0">{props.children}</div>
+    </section>
+  );
+}
+
 /**
  * A row that opens. The whole row is the press, through its name's button; what
  * it opens stands under it when there is no side column.
@@ -296,7 +333,7 @@ export function PickRow(props: {
     >
       <div
         class={[
-          "transition-ui-colors relative flex min-h-13 items-center gap-3 px-4 py-2.5 duration-(--dur-fast)",
+          "transition-ui-colors relative flex min-h-13 items-center gap-3 px-4 py-2.5 duration-(--dur-fast) max-[20rem]:flex-wrap max-[20rem]:[&>:last-child]:ml-auto",
           open() ? "bg-brand-wash" : "hover:bg-surface/60",
         ]}
       >
@@ -305,7 +342,7 @@ export function PickRow(props: {
             {lead()}
           </span>
         </Show>
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 flex-1 max-[20rem]:basis-40">
           <button
             type="button"
             data-pick={props.id}

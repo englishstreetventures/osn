@@ -1,4 +1,4 @@
-import { PRODUCTION_STAGE_HOSTS, stageHosts, type StageHosts } from "@shared/infra";
+import { PRODUCTION_STAGE_HOSTS, stageHosts, type StageHosts } from "@shared/infra/no-alchemy";
 import { describe, expect, test } from "vitest";
 
 import { DELETION_APP_HOSTS, musubiDeclaration, musubiProductionApis } from "../src/declaration";

@@ -8,6 +8,7 @@ import VendorsView from "../../src/components/VendorsView";
 import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
 import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
 import { NO_BUDGET } from "../test-support/vendor-budget-server";
+import { openVendor, vendorDetails } from "../test-support/vendor-page";
 
 const authFetch = vi.fn();
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -94,10 +95,14 @@ const mount = (rows: VendorRow[], canEdit = true) => {
   setCachedVendors("wed_1", rows);
   render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={canEdit} />);
 };
-const listButton = (v = UNLISTED) =>
-  screen.queryByRole("button", { name: `List in directory: ${v.name}` });
-const againButton = (v = LISTED) =>
-  screen.queryByRole("button", { name: `Send invite again to ${v.name}` });
+const listButton = (v = UNLISTED) => {
+  openVendor(v.name);
+  return screen.queryByRole("button", { name: `List in directory: ${v.name}` });
+};
+const againButton = (v = LISTED) => {
+  openVendor(v.name);
+  return screen.queryByRole("button", { name: `Send invite again to ${v.name}` });
+};
 const address = () => screen.getByLabelText<HTMLInputElement>(/vendor email/i);
 const type = (value: string) => fireEvent.input(address(), { target: { value } });
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
@@ -116,11 +121,13 @@ describe("what a vendor's row offers", () => {
       { ...LISTED, id: "b", name: "Unclaimed" },
       { ...CLAIMED, id: "c", name: "Claimed" },
     ]);
-    const offered = (name: string) =>
-      screen
+    const offered = (name: string) => {
+      openVendor(name);
+      return screen
         .queryAllByRole("button")
         .map((button) => button.getAttribute("aria-label"))
         .filter((label) => label === `List in directory: ${name}` || label?.endsWith(`to ${name}`));
+    };
     expect(offered("Unlisted")).toEqual(["List in directory: Unlisted"]);
     expect(offered("Unclaimed")).toEqual(["Send invite again to Unclaimed"]);
     expect(offered("Claimed")).toEqual([]);
@@ -211,11 +218,11 @@ describe("sending an invite again", () => {
     expect(reads).toBe(1);
     expect(address()).toHaveValue("listing@bower.test");
     expect(againButton()).toBeNull();
-    expect(againButton(BAND)).toBeInTheDocument();
 
     press("Cancel");
     expect(screen.queryByLabelText(/vendor email/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit Bower & Bloom" })).toHaveFocus();
+    expect(againButton(BAND)).toBeInTheDocument();
   });
 
   it.each([
@@ -343,13 +350,15 @@ describe("after a first listing", () => {
 
   it("still offers the invite once the vendor is edited", async () => {
     mount([LISTED]);
+    openVendor("Bower & Bloom");
     fireEvent.change(screen.getByLabelText("Status for Bower & Bloom"), {
       target: { value: "contacted" },
     });
     const { inviteEmail: _listOnly, ...row } = LISTED;
     await answer(0, { vendor: { ...row, status: "contacted", phone: "0400 999 999" } });
 
-    expect(againButton()!.closest("li")).toHaveTextContent("0400 999 999");
+    expect(againButton()).toBeInTheDocument();
+    expect(vendorDetails()).toHaveTextContent("0400 999 999");
     fireEvent.click(againButton()!);
     expect(address()).toHaveValue("listing@bower.test");
   });
@@ -435,6 +444,7 @@ describe("a send that is out while the page moves on", () => {
 
   it("waits for a change to the row before it lists it, so neither undoes the other", async () => {
     mount([UNLISTED]);
+    openVendor("Bower & Bloom");
     fireEvent.change(screen.getByLabelText("Status for Bower & Bloom"), {
       target: { value: "contacted" },
     });
@@ -459,6 +469,7 @@ describe("a send that is out while the page moves on", () => {
     mount([UNLISTED]);
     fireEvent.click(listButton()!);
     press("List + invite");
+    openVendor("Bower & Bloom");
     fireEvent.change(screen.getByLabelText("Status for Bower & Bloom"), {
       target: { value: "contacted" },
     });

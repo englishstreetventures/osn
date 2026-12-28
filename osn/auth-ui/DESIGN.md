@@ -31,7 +31,7 @@ and `ChangeEmailForm` after it, last on that tab. Musubi's profile
 switcher is its own, the account menu's radio rows; the package draws none.
 Musubi's own dialogs take their header and footer from it (`AuthHeader`,
 `DialogActions`), so every dialog in the product has one shape, and
-`/authorize`'s account and picker screens take their heading from
+`/authorize`'s account and chooser screens take their heading from
 `AuthHeader`'s page host.
 
 **What a host supplies.**

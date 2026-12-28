@@ -1312,42 +1312,57 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
       code_challenge_method: "S256",
     });
     await signIn.goto(`${ORIGINS.osnApi}/authorize?${request}`);
-    await expect(signIn.getByRole("heading", { name: "Signed in as", exact: true })).toBeVisible();
+    await expect(
+      signIn.getByRole("heading", { name: "Choose a profile", exact: true }),
+    ).toBeVisible();
   });
   flow.check(
     "a first-party app two profiles could use asks which",
     "select_account",
     new URL(signIn.url()).searchParams.get("reason") ?? "",
   );
-  const pulseAnswer = await flow.step("sign in to Pulse as the main profile", async () => {
-    await signIn
-      .locator("[data-profile-choice]")
-      .filter({ hasText: `@${ada.handle}` })
-      .click();
-    await signIn.getByRole("button", { name: "Continue", exact: true }).click();
-    const codeRequest = signIn.waitForRequest((request) =>
-      request.url().startsWith(`${PULSE_OIDC.redirectUri}?`),
-    );
-    await signIn.getByRole("button", { name: "Allow" }).click();
-    return new URL((await codeRequest).url()).searchParams;
-  });
+  flow.check(
+    "Pulse's chooser: the main profile is chosen to start",
+    "true false",
+    (
+      await signIn
+        .getByRole("radio")
+        .evaluateAll((all) => all.map((radio) => (radio as HTMLInputElement).checked))
+    ).join(" "),
+  );
+  const pulseAnswer = await flow.step(
+    "sign in to Pulse as the second profile, with no consent screen",
+    async () => {
+      await signIn
+        .locator("[data-profile-choice]")
+        .filter({ hasText: `@${second.handle}` })
+        .click();
+      const codeRequest = signIn.waitForRequest((request) =>
+        request.url().startsWith(`${PULSE_OIDC.redirectUri}?`),
+      );
+      await signIn.getByRole("button", { name: "Continue", exact: true }).click();
+      return new URL((await codeRequest).url()).searchParams;
+    },
+  );
   await signIn.close();
   flow.check("Pulse is sent a code", true, pulseAnswer.has("code"));
   flow.check("Pulse is sent its own state", "e2e-revoke", pulseAnswer.get("state") ?? "");
-  flow.check(
-    "Pulse is on for the main profile alone",
-    ada.handle,
-    queryOne<{ handles: string }>(
+  const onFor = (app: string) =>
+    queryOne<{ handles: string | null }>(
       DB_FILES.osn,
       `SELECT group_concat(u.handle, ' ') AS handles
        FROM profile_apps pa JOIN users u ON u.id = pa.profile_id
-       WHERE pa.app = 'pulse' AND pa.disabled_at IS NULL
+       WHERE pa.app = ? AND pa.disabled_at IS NULL
          AND u.account_id = (SELECT account_id FROM users WHERE handle = ?)`,
+      app,
       ada.handle,
-    )?.handles ?? "",
-  );
+    )?.handles ?? "";
+  flow.check("Pulse is on for the second profile alone", second.handle, onFor("pulse"));
+  const appsRegion = page.getByRole("group", { name: "Connected apps", exact: true });
+  const appsOf = (handle: string) =>
+    appsRegion.getByRole("region", { name: new RegExp(`@${handle}( Main profile)?$`) });
   let pageBearer = "";
-  await flow.step("Connected apps lists Pulse", async () => {
+  await flow.step("Connected apps lists Pulse under the second profile", async () => {
     const listed = page.waitForRequest(
       (request) =>
         request.url() === `${ORIGINS.osnApi}/oidc/connections` && request.method() === "GET",
@@ -1355,8 +1370,23 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     await settingsTab("Profile").click();
     await settingsTab("Connected apps").click();
     pageBearer = (await (await listed).headerValue("authorization")) ?? "";
-    await expect(page.getByText("Pulse", { exact: true })).toBeVisible();
+    await expect(appsOf(second.handle).getByText("Pulse", { exact: true })).toBeVisible();
+    mkdirSync(join(SCREENSHOT_DIR, "musubi-connected-apps"), { recursive: true });
+    await page.screenshot({
+      path: join(SCREENSHOT_DIR, "musubi-connected-apps", "pulse-under-second.png"),
+      animations: "disabled",
+    });
   });
+  flow.check(
+    "Connected apps: Pulse is not under the main profile",
+    0,
+    await appsOf(ada.handle).getByText("Pulse", { exact: true }).count(),
+  );
+  flow.check(
+    "Connected apps: the main profile has no apps",
+    1,
+    await appsOf(ada.handle).getByText("No apps yet.", { exact: true }).count(),
+  );
   const pulseConnection = `${ORIGINS.osnApi}/oidc/connections/${PULSE_OIDC.clientId}`;
   const atPulseConnection = (url: URL) => url.origin + url.pathname === pulseConnection;
   const appsList = `${ORIGINS.osnApi}/oidc/connections`;
@@ -1366,12 +1396,18 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   await page.route(appsList, rereadHeld.handler);
   try {
     await onPhone(page, async () => {
-      await phoneTall(flow, page.getByRole("button", { name: "Revoke Pulse" }), "revoke");
+      await phoneTall(
+        flow,
+        page.getByRole("button", { name: `Revoke Pulse for @${second.handle}` }),
+        "revoke",
+      );
       await flow.step("revoke Pulse: Revoke waits on the DELETE", async () => {
-        await page.getByRole("button", { name: "Revoke Pulse" }).click();
-        await expect(page.getByRole("button", { name: "Revoking Pulse…" })).toBeVisible();
+        await page.getByRole("button", { name: `Revoke Pulse for @${second.handle}` }).click();
+        await expect(
+          page.getByRole("button", { name: `Revoking Pulse for @${second.handle}…` }),
+        ).toBeVisible();
       });
-      const revoking = page.getByRole("button", { name: "Revoking Pulse…" });
+      const revoking = page.getByRole("button", { name: `Revoking Pulse for @${second.handle}…` });
       await busyButtonHeld(flow, revoking, "Revoking…", "revoke busy");
       await phoneTall(flow, revoking, "revoke busy");
       await flow.step("revoke Pulse: the row stays while the list is read again", async () => {
@@ -1383,13 +1419,14 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
         await expect(revoking).toBeVisible();
       });
       flow.check(
+        "revoke Pulse: the list stays while it is read again",
+        1,
+        await appsRegion.locator("[data-app]").count(),
+      );
+      flow.check(
         "revoke Pulse: no placeholder while the list is read again",
         0,
-        await page
-          .getByText(/^Apps you have signed in to/)
-          .locator("..")
-          .locator('div[aria-hidden="true"]')
-          .count(),
+        await appsRegion.locator('div[aria-hidden="true"]').count(),
       );
     });
   } finally {
@@ -1403,6 +1440,16 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
       page.getByText("You haven't connected any apps to your Musubi account yet."),
     ).toBeVisible();
   });
+  flow.check(
+    "revoke Pulse: focus is on the note that took the list's place",
+    "You haven't connected any apps to your Musubi account yet.",
+    await page.evaluate(() =>
+      document.activeElement === document.body
+        ? ""
+        : (document.activeElement?.textContent?.trim() ?? ""),
+    ),
+  );
+  flow.check("revoked, Pulse is on for no profile", "", onFor("pulse"));
   flow.check(
     "one revoke sent for Pulse",
     1,
@@ -1932,16 +1979,17 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     await page.getByRole("button", { name: "Continue with musubi" }).click();
     await expect(page.getByLabel("Email or @handle")).toBeVisible();
   });
-  const picker = page.getByRole("heading", { name: "Choose a profile", exact: true });
+  const chooser = page.getByRole("heading", { name: "Choose a profile", exact: true });
   const radios = page.getByRole("radio");
-  const radioOf = (handle: string) => page.getByRole("radio", { name: new RegExp(`@${handle}$`) });
+  const radioOf = (handle: string) =>
+    page.getByRole("radio", { name: new RegExp(`@${handle}( Main profile)?$`) });
   const radiosChecked = async () =>
     (
       await radios.evaluateAll((all) =>
         all.map((radio) => String((radio as HTMLInputElement).checked)),
       )
     ).join(" ");
-  const pickerContinue = page.getByRole("button", { name: "Continue", exact: true });
+  const chooserContinue = page.getByRole("button", { name: "Continue", exact: true });
   const allow = page.getByRole("button", { name: "Allow" });
   const change = page.getByRole("button", { name: "Change", exact: true });
   const consentHandle = async () =>
@@ -1949,101 +1997,81 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   await flow.step("sign in to Pulse through Musubi's /authorize", async () => {
     await page.getByLabel("Email or @handle").fill(`@${ada.handle}`);
     await page.getByRole("button", { name: "Continue" }).click();
-    await expect(picker).toBeVisible();
+    await expect(chooser).toBeVisible();
     await expect(radios).toHaveCount(2);
   });
-  flow.check("authorize picker: names its tab", AUTHORIZE_TITLES.picker, await page.title());
-  await authorizeShots(flow, page, "picker", picker);
-  flow.check("authorize picker: a radio per profile", 2, await radios.count());
-  flow.check("authorize picker: no profile chosen to start", "false false", await radiosChecked());
+  flow.check("authorize chooser: names its tab", AUTHORIZE_TITLES.chooser, await page.title());
+  await authorizeShots(flow, page, "chooser", chooser);
+  flow.check("authorize chooser: a radio per profile", 2, await radios.count());
   flow.check(
-    "authorize picker: Continue waits for a pick",
-    true,
-    await pickerContinue.isDisabled(),
-  );
-  await flow.step("authorize picker: ArrowDown chooses a profile", async () => {
-    await radioOf(ada.handle).focus();
-    await page.keyboard.press("ArrowDown");
-    await expect(radioOf(second.handle)).toBeChecked();
-    await expect(pickerContinue).toBeEnabled();
-  });
-  flow.check("authorize picker: ArrowDown leaves the picker on screen", 1, await picker.count());
-  flow.check("authorize picker: ArrowDown moved the choice", "false true", await radiosChecked());
-  await flow.step("authorize picker: ArrowUp back, then Continue to consent", async () => {
-    await page.keyboard.press("ArrowUp");
-    await expect(radioOf(ada.handle)).toBeChecked();
-    await pickerContinue.click();
-    await expect(allow).toBeVisible();
-  });
-  flow.check(
-    "authorize consent: the profile Continue kept",
-    `@${ada.handle}`,
-    await consentHandle(),
-  );
-  flow.check("authorize consent: names its tab", AUTHORIZE_TITLES.consent, await page.title());
-  await flow.step("authorize consent: Change opens the picker again", async () => {
-    await change.click();
-    await expect(picker).toBeVisible();
-  });
-  flow.check(
-    "authorize picker from Change: the profile in force is checked",
+    "authorize chooser: the main profile is chosen to start",
     "true false",
     await radiosChecked(),
   );
-  await flow.step("authorize picker from Change: choose the other profile's row", async () => {
+  flow.check(
+    "authorize chooser: Continue needs no other choice",
+    true,
+    await chooserContinue.isEnabled(),
+  );
+  await authorizeVerifiedSurfaces(flow, page, second.name);
+  await flow.step("authorize chooser: ArrowDown chooses a profile", async () => {
+    await radioOf(ada.handle).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(radioOf(second.handle)).toBeChecked();
+  });
+  flow.check("authorize chooser: ArrowDown leaves the chooser on screen", 1, await chooser.count());
+  flow.check("authorize chooser: ArrowDown moved the choice", "false true", await radiosChecked());
+  await flow.step("authorize chooser: ArrowUp back, then the other profile's row", async () => {
+    await page.keyboard.press("ArrowUp");
+    await expect(radioOf(ada.handle)).toBeChecked();
     await page
       .locator("[data-profile-choice]")
       .filter({ hasText: `@${second.handle}` })
       .click();
     await expect(radioOf(second.handle)).toBeChecked();
-    await pickerContinue.click();
-    await expect(allow).toBeVisible();
-    await expect(page.getByText("Verified by Musubi")).toBeVisible();
   });
-  flow.check(
-    "authorize consent: the profile chosen from Change",
-    `@${second.handle}`,
-    await consentHandle(),
-  );
-  await authorizeVerifiedSurfaces(flow, page, second.name);
-  const decision = page.waitForRequest(
-    (request) =>
-      request.method() === "POST" && request.url() === `${ORIGINS.osnApi}/authorize/decision`,
-  );
   const decisionUrl = `${ORIGINS.osnApi}/authorize/decision`;
-  const decisionHeld = holdMethod("POST");
-  const allowing = page.getByRole("button", { name: "Allowing…", exact: true });
-  await page.route(decisionUrl, decisionHeld.handler);
-  try {
-    await flow.step("allow Pulse: Allow waits on the decision", async () => {
-      await allow.click();
-      await expect(allowing).toBeVisible();
-    });
-    await busyButtonHeld(flow, allowing, "Allowing…", "allow busy");
-    flow.check(
-      "allow busy: Cancel is disabled",
-      true,
-      await page.getByRole("button", { name: "Cancel", exact: true }).isDisabled(),
+  const nextDecision = () =>
+    page.waitForRequest((request) => request.method() === "POST" && request.url() === decisionUrl);
+  const answerOf = (request: Request) => {
+    const body = request.postDataJSON() as { profileId?: string; consentShown?: boolean };
+    const profile = queryOne<{ handle: string }>(
+      DB_FILES.osn,
+      "SELECT handle FROM users WHERE id = ?",
+      body.profileId ?? "",
     );
-    await flow.step("allow Pulse as the profile chosen", async () => {
-      decisionHeld.release();
+    return `${profile?.handle ?? ""}, consent shown: ${String(body.consentShown)}`;
+  };
+  const cancel = page.getByRole("button", { name: "Cancel", exact: true });
+  const pulseDecision = nextDecision();
+  const pulseHeld = holdMethod("POST");
+  const continuing = page.getByRole("button", { name: "Continuing…", exact: true });
+  await page.route(decisionUrl, pulseHeld.handler);
+  try {
+    await flow.step("continue to Pulse: Continue waits on the decision", async () => {
+      await chooserContinue.click();
+      await expect(continuing).toBeVisible();
+    });
+    await busyButtonHeld(flow, continuing, "Continuing…", "continue busy");
+    flow.check("continue busy: Cancel is disabled", true, await cancel.isDisabled());
+    await flow.step("land on Pulse as the profile chosen, with no consent screen", async () => {
+      pulseHeld.release();
       await expect(page).toHaveURL(`${ORIGINS.pulseWeb}/welcome`);
     });
   } finally {
-    decisionHeld.release();
-    await page.unroute(decisionUrl, decisionHeld.handler);
+    pulseHeld.release();
+    await page.unroute(decisionUrl, pulseHeld.handler);
   }
-  const decidedId = ((await decision).postDataJSON() as { profileId?: string }).profileId ?? "";
   flow.check(
     "authorize: the decision names the profile chosen",
-    second.handle,
-    queryOne<{ handle: string }>(DB_FILES.osn, "SELECT handle FROM users WHERE id = ?", decidedId)
-      ?.handle ?? "",
+    `${second.handle}, consent shown: false`,
+    answerOf(await pulseDecision),
   );
+  flow.check("Pulse is on for the profile chosen alone", second.handle, onFor("pulse"));
   const turnstileAfter = flow.turnstileServed();
   flow.check("Musubi's /authorize page shown", true, authorizePages.length > 0);
   flow.check(
-    "the consent screen read its context",
+    "the chooser read its context",
     true,
     flow.count("GET osn-api /authorize/context 200") > contextReadsBefore,
   );
@@ -2053,8 +2081,9 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     turnstileAfter.script > turnstileBefore.script && turnstileAfter.frame > turnstileBefore.frame,
   );
 
-  const signedInAs = page.getByRole("heading", { name: "Signed in as", exact: true });
-  await flow.step("open a third-party client's account screen", async () => {
+  const elsewhere = `${THIRD_PARTY_OIDC.redirectUri}?*`;
+  await page.route(elsewhere, (route) => route.fulfill({ contentType: "text/html", body: "" }));
+  await flow.step("open a third-party client's chooser", async () => {
     const request = new URLSearchParams({
       client_id: THIRD_PARTY_OIDC.clientId,
       redirect_uri: THIRD_PARTY_OIDC.redirectUri,
@@ -2067,23 +2096,97 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     });
     await page.goto(`${ORIGINS.osnApi}/authorize?${request}`);
     await expect(page).toHaveURL(new RegExp(`^${ORIGINS.musubi}/authorize\\?`));
-    await expect(signedInAs).toBeVisible();
+    await expect(chooser).toBeVisible();
     await expect(radios).toHaveCount(2);
   });
-  flow.check("authorize account: names its tab", AUTHORIZE_TITLES.account, await page.title());
-  await authorizeShots(flow, page, "account", signedInAs);
-  await flow.step("authorize account: pick a profile, then Continue to consent", async () => {
+  flow.check(
+    "third-party chooser: no profile chosen to start",
+    "false false",
+    await radiosChecked(),
+  );
+  flow.check(
+    "third-party chooser: Continue waits for a pick",
+    true,
+    await chooserContinue.isDisabled(),
+  );
+  await flow.step("third-party chooser: pick the main profile, then Continue", async () => {
     await page
       .locator("[data-profile-choice]")
       .filter({ hasText: `@${ada.handle}` })
       .click();
     await expect(radioOf(ada.handle)).toBeChecked();
-    await pickerContinue.click();
+    await chooserContinue.click();
     await expect(allow).toBeVisible();
     await expect(page.getByText("Third-party app", { exact: true })).toBeVisible();
   });
+  flow.check(
+    "third-party consent: the profile Continue kept",
+    `@${ada.handle}`,
+    await consentHandle(),
+  );
   flow.check("third-party consent: names its tab", AUTHORIZE_TITLES.consent, await page.title());
+  await flow.step("third-party consent: Change opens the chooser again", async () => {
+    await change.click();
+    await expect(chooser).toBeVisible();
+  });
+  flow.check(
+    "third-party chooser from Change: the profile in force is chosen",
+    "true false",
+    await radiosChecked(),
+  );
+  await flow.step("third-party chooser from Change: choose the other profile's row", async () => {
+    await page
+      .locator("[data-profile-choice]")
+      .filter({ hasText: `@${second.handle}` })
+      .click();
+    await expect(radioOf(second.handle)).toBeChecked();
+    await chooserContinue.click();
+    await expect(allow).toBeVisible();
+  });
+  flow.check(
+    "third-party consent: the profile chosen from Change",
+    `@${second.handle}`,
+    await consentHandle(),
+  );
   await authorizeThirdPartySurfaces(flow, page);
+  const elsewhereDecision = nextDecision();
+  const elsewhereHeld = holdMethod("POST");
+  const allowing = page.getByRole("button", { name: "Allowing…", exact: true });
+  await page.route(decisionUrl, elsewhereHeld.handler);
+  try {
+    await flow.step("allow the third party: Allow waits on the decision", async () => {
+      await allow.click();
+      await expect(allowing).toBeVisible();
+    });
+    await busyButtonHeld(flow, allowing, "Allowing…", "allow busy");
+    flow.check("allow busy: Cancel is disabled", true, await cancel.isDisabled());
+    const landed = await flow.step("the third party is sent its code", async () => {
+      const codeRequest = page.waitForRequest((request) =>
+        request.url().startsWith(`${THIRD_PARTY_OIDC.redirectUri}?`),
+      );
+      elsewhereHeld.release();
+      return new URL((await codeRequest).url()).searchParams;
+    });
+    flow.check("the third party is sent a code", true, landed.has("code"));
+    flow.check(
+      "the third party is sent its own state",
+      "e2e-third-party",
+      landed.get("state") ?? "",
+    );
+  } finally {
+    elsewhereHeld.release();
+    await page.unroute(decisionUrl, elsewhereHeld.handler);
+  }
+  flow.check(
+    "the third party is on for the profile chosen alone",
+    second.handle,
+    onFor(THIRD_PARTY_OIDC.clientId),
+  );
+  flow.check(
+    "third party: the decision names the profile chosen",
+    `${second.handle}, consent shown: true`,
+    answerOf(await elsewhereDecision),
+  );
 
   flow.check(
     "no Content-Security-Policy message on a Musubi page",

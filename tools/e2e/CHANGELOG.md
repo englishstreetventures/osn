@@ -1,5 +1,38 @@
 # @tools/e2e
 
+## 0.3.63
+
+### Patch Changes
+
+- 951d5ec: A Cire event can hold the city it is in and that city's country (`place` on each event, `City` and `Country` in the events sheet and the event exports), both or neither. The host finds the city by typing in the event's form, from a list the portal serves itself; a new event takes the city's time zone, and a saved one keeps its own. Guests are not sent either.
+
+  `@cire/places` gains the country names both the API and the portal read, and a list of towns with its search. `@cire/ui`'s `Combobox` gains `chosenOnly`, which takes only a value the caller's `meantBy` names. It also tells `onChange` how the value changed, and draws no panel when it has no row and `empty` is blank.
+
+## 0.3.62
+
+### Patch Changes
+
+- 30e5a16: `cire-registry-money` books a vendor at a new quote and takes it back, then adds and books a venue, which makes a budget line and ticks a task that one Undo puts back.
+
+## 0.3.61
+
+### Patch Changes
+
+- 94067f2: The host portal uses the whole window. The sidebar stands on the window's edge and the page in its middle, up to 116rem wide, and Seating as wide as the window. The tab strips, the buttons beside them, the sidebar and the top bar grow a step at 90, 115 and 155rem. On windows under about 1208px the sidebar starts as icons, and the toggle still opens it. A phone held sideways gets the icon sidebar in place of the bar at the foot, and its top bar scrolls away. On a small screen the Overview opens with a one-line strip, so what is late shows before any scroll, and nothing crosses the fold of a phone unfolded like a book. The invite builder's cards, its picture field and its household picker fit a 320px window.
+
+## 0.3.60
+
+### Patch Changes
+
+- c9d6fcc: The `cire-checklist-starter` flow sets a wedding up from the marketing site's link to the dashboard, through every page of setup.
+- c9d6fcc: The `cire-setup-checkout` flow sets a wedding up with a partner, leaves and comes back, turns back from a payment and then pays; local Stripe says where a session sends its buyer at `GET /__local/stripe/sessions/:id`.
+
+## 0.3.59
+
+### Patch Changes
+
+- a0d8ccf: Signing in to an app with several profiles asks which one to use. `/authorize` lists the profiles, with the main one marked and, when the app is already on for two or more, "Show other profiles" for the rest; Continue goes straight to the app when it needs no consent. `GET /authorize/context` answers with `mainProfileId`, `chooseProfile` and `readyProfileIds`, and `POST /authorize/decision` takes `consentShown` and refuses with `consent_required` when a consent screen is needed after all. Settings' Connected apps lists each profile's apps under that profile.
+
 ## 0.3.58
 
 ### Patch Changes

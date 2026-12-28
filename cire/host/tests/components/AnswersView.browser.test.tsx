@@ -400,7 +400,7 @@ describe("the Answers page, laid out", () => {
   it.each(["rsvps", "questions", "answers"])(
     "leaves the events of %s 8rem of the bar beside five tabs, at each fold",
     async (sub) => {
-      await page.viewport(1280, 800);
+      await page.viewport(1439, 800);
       open(sub);
       await screen.findByRole("tablist", { name: "Events" });
       for (const rem of [61, 56, 50, 48, 47, 41, 37, 36]) {

@@ -28,6 +28,7 @@ import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
 import { __resetWeddingScope, closeWeddingScope } from "../../src/lib/wedding-scope";
 import { NO_BUDGET, vendorRow } from "../test-support/vendor-budget-server";
+import { openVendor } from "../test-support/vendor-page";
 
 const { authFetch, redirect } = vi.hoisted(() => ({ authFetch: vi.fn(), redirect: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -51,7 +52,7 @@ const LISTING: BrowseListing = {
   enquired: false,
 };
 const ROSES = vendorRow({ id: "ven_old", directoryVendorId: "dv_1", name: "Blue Roses" });
-const BAND = vendorRow({ id: "ven_band", name: "The Band", category: "music" });
+const BAND = vendorRow({ id: "ven_band", name: "The Band", category: "music_entertainment" });
 
 interface Stored {
   id: string;
@@ -273,6 +274,7 @@ function deleteOneACohostAddedThenBrowse(enquired = false, listings = [LISTING])
   setCachedVendors("wed_1", server.vendors);
   setFreshDirectoryPage("wed_1", { listings, total: listings.length });
   const mine = render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} />);
+  openVendor("Blue Roses");
   fireEvent.click(screen.getByRole("button", { name: "Delete Blue Roses" }), { detail: 1 });
   mine.unmount();
   browse();
@@ -789,6 +791,7 @@ describe("an enquiry sent from My vendors", () => {
     setCachedVendors("wed_1", server.vendors);
     setFreshDirectoryPage("wed_1", { listings: [{ ...LISTING, inWedding: true }], total: 1 });
     const mine = render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} />);
+    openVendor("Blue Roses");
     fireEvent.click(screen.getByRole("button", { name: /^Enquire/ }));
     await settled();
     pressSend();
@@ -982,7 +985,7 @@ describe("the Enquiries list, read before an enquiry was sent", () => {
   });
 });
 
-describe("the rail's vendors to book", () => {
+describe("the rail's services to book", () => {
   const count = (name: string) =>
     within(screen.getAllByRole("navigation")[0]!).queryByRole("button", { name });
 
@@ -1009,19 +1012,19 @@ describe("the rail's vendors to book", () => {
 
   it("counts a vendor an enquiry added", async () => {
     await openWedding();
-    await waitFor(() => expect(count("Vendors, 1 vendor to book")).toBeTruthy());
+    await waitFor(() => expect(count("Vendors, 1 service to book")).toBeTruthy());
     await openComposer();
     pressSend();
     await waitFor(() => expect(said()).toContain("Enquiry sent"));
-    await waitFor(() => expect(count("Vendors, 2 vendors to book")).toBeTruthy());
+    await waitFor(() => expect(count("Vendors, 2 services to book")).toBeTruthy());
   });
 
   it("counts a vendor added with an answer that carries no row", async () => {
     server.addedWithoutRow = true;
     await openWedding();
-    await waitFor(() => expect(count("Vendors, 1 vendor to book")).toBeTruthy());
+    await waitFor(() => expect(count("Vendors, 1 service to book")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Add to wedding" }));
-    await waitFor(() => expect(count("Vendors, 2 vendors to book")).toBeTruthy());
+    await waitFor(() => expect(count("Vendors, 2 services to book")).toBeTruthy());
   });
 
   it.each([
@@ -1041,14 +1044,14 @@ describe("the rail's vendors to book", () => {
     await waitFor(() => expect(server.vendors).toHaveLength(2));
     await settled();
     release();
-    await waitFor(() => expect(count("Vendors, 2 vendors to book")).toBeTruthy());
+    await waitFor(() => expect(count("Vendors, 2 services to book")).toBeTruthy());
     await settled();
-    expect(count("Vendors, 2 vendors to book")).toBeTruthy();
+    expect(count("Vendors, 2 services to book")).toBeTruthy();
   });
 
   it("asks for sign-in when the session ended before the list was read again", async () => {
     await openWedding();
-    await waitFor(() => expect(count("Vendors, 1 vendor to book")).toBeTruthy());
+    await waitFor(() => expect(count("Vendors, 1 service to book")).toBeTruthy());
     await openComposer();
     server.listStatus = 401;
     pressSend();
@@ -1058,7 +1061,7 @@ describe("the rail's vendors to book", () => {
 
   it("asks for sign-in when the list cannot be sent for because the session ended", async () => {
     await openWedding();
-    await waitFor(() => expect(count("Vendors, 1 vendor to book")).toBeTruthy());
+    await waitFor(() => expect(count("Vendors, 1 service to book")).toBeTruthy());
     await openComposer();
     server.listExpired = true;
     pressSend();
@@ -1067,7 +1070,7 @@ describe("the rail's vendors to book", () => {
 
   it("shows no count, rather than the old one, when the list cannot be read again", async () => {
     await openWedding();
-    await waitFor(() => expect(count("Vendors, 1 vendor to book")).toBeTruthy());
+    await waitFor(() => expect(count("Vendors, 1 service to book")).toBeTruthy());
     await openComposer();
     server.listStatus = 500;
     pressSend();

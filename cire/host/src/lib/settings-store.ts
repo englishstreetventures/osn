@@ -6,6 +6,9 @@ export interface WeddingSettings {
   id: string;
   slug: string;
   displayName: string;
+  /** Where the couple are based, an ISO 3166 code, or null while they have not
+   *  said. An older API sends none, which reads as null. */
+  country?: string | null;
   /** The month the wedding starts in (`YYYY-MM`), or null while not decided.
    *  An older API sends none, so read it with `monthOf`. */
   weddingMonth?: string | null;

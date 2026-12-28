@@ -35,7 +35,7 @@ describe("stateExportService.eventsCsv", () => {
       Effect.gen(function* () {
         const csv = yield* stateExportService.eventsCsv(BOOTSTRAP_WEDDING_ID);
         expect(lines(csv)[0]).toBe(
-          "Event Name,Start,Timezone,End,Location,Address,Description,Dress Code Description,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note",
+          "Event Name,Start,Timezone,End,Location,Address,City,Country,Description,Dress Code Description,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note",
         );
       }),
     ),

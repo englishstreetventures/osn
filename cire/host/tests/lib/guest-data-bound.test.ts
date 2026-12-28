@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { GuestDataBound } from "../../src/components/CreateWeddingForm";
 import { guestDataBoundWords } from "../../src/lib/guest-data-bound";
+import type { GuestDataBound } from "../../src/lib/wedding-summary";
 
 const bound = (patch: Partial<GuestDataBound> = {}): GuestDataBound => ({
   state: "near",

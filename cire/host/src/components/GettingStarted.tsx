@@ -167,6 +167,9 @@ export default function GettingStarted(props: {
 
   return (
     <>
+      <Show when={!settled()}>
+        <div hidden aria-busy="true" />
+      </Show>
       <Show when={failureShown()}>
         <Notice tone="danger" size="sm" alert>
           Couldn't load your getting-started steps. Refresh to try again.

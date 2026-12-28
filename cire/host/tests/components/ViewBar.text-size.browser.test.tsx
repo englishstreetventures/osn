@@ -17,6 +17,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 import { createCompact, ViewBarContext } from "../../src/components/ViewBar";
 import { setBrowserText } from "../test-support/browser-text";
 import { renderOrganiserPage } from "../test-support/organiser-page";
+import { NO_BUDGET } from "../test-support/vendor-budget-server";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const json = (body: unknown) =>
@@ -68,7 +69,9 @@ describe("the module panel's layouts, measured in the reader's text size", () =>
     { text: 16, icons: false },
     { text: 20, icons: true },
   ])("a 700 px page's sub-tabs are icons alone: $icons, at $text px", async ({ text, icons }) => {
-    authFetch.mockImplementation(async () => json({}));
+    authFetch.mockImplementation(async (input: unknown) =>
+      json(String(input).endsWith("/budget") ? NO_BUDGET : {}),
+    );
     await page.viewport(700, 800);
     await setBrowserText(text);
     renderOrganiserPage({ module: "settings", sub: "wedding" });

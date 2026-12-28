@@ -12,6 +12,12 @@ export function formatMonth(month: string): string {
   );
 }
 
+/** The month it is now where the reader is (`YYYY-MM`). */
+export function thisMonth(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
 /** The wedding's month (`YYYY-MM`), or null while it is not decided. An API
  *  from before the month answers a date alone, whose month it is. */
 export function monthOf(

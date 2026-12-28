@@ -32,7 +32,7 @@ const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
 ];
 
 function AvatarButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button type="button" {...props} class={avatarTriggerClass} />;
+  return <button type="button" {...props} class={`${avatarTriggerClass} size-(--bar-button)`} />;
 }
 
 function buildVersion(): string {

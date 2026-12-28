@@ -1,5 +1,61 @@
 # @cire/host
 
+## 0.97.0
+
+### Minor Changes
+
+- 951d5ec: A Cire event can hold the city it is in and that city's country (`place` on each event, `City` and `Country` in the events sheet and the event exports), both or neither. The host finds the city by typing in the event's form, from a list the portal serves itself; a new event takes the city's time zone, and a saved one keeps its own. Guests are not sent either.
+
+  `@cire/places` gains the country names both the API and the portal read, and a list of towns with its search. `@cire/ui`'s `Combobox` gains `chosenOnly`, which takes only a value the caller's `meantBy` names. It also tells `onChange` how the value changed, and draws no panel when it has no row and `empty` is blank.
+
+### Patch Changes
+
+- Updated dependencies [951d5ec]
+  - @cire/places@0.2.0
+  - @cire/ui@0.16.0
+
+## 0.96.0
+
+### Minor Changes
+
+- 30e5a16: My vendors lists the wedding's services, those still to book above the booked ones, with the vendors of each service side by side: quote, status, how far the quote is from the budget's estimate, and notes. A vendor's name opens their details, beside the lists on a wide screen and under them on a phone. Booking a vendor updates the budget, and a booked venue ticks its checklist task; one message names what changed, with one Undo for all of it. The menu counts services still to book. The other checklist tasks are the couple's to tick.
+
+### Patch Changes
+
+- 30e5a16: With enlarged text on a phone, a row on the Budget, the Checklist or My vendors drops its amount or button under the name, so the name is not broken into letters. A vendor's budget lines and an enquiry's quote show cents only where there are some, as the Budget does.
+
+## 0.95.0
+
+### Minor Changes
+
+- 94067f2: The host portal uses the whole window. The sidebar stands on the window's edge and the page in its middle, up to 116rem wide, and Seating as wide as the window. The tab strips, the buttons beside them, the sidebar and the top bar grow a step at 90, 115 and 155rem. On windows under about 1208px the sidebar starts as icons, and the toggle still opens it. A phone held sideways gets the icon sidebar in place of the bar at the foot, and its top bar scrolls away. On a small screen the Overview opens with a one-line strip, so what is late shows before any scroll, and nothing crosses the fold of a phone unfolded like a book. The invite builder's cards, its picture field and its household picker fit a 320px window.
+
+## 0.94.0
+
+### Minor Changes
+
+- c9d6fcc: In the Cire host portal, Settings, Profile shows the country the couple are based in and offers the currency from a list; a month that has passed is no longer on offer, and the co-hosts page speaks of Musubi handles and connections. Its handle search says how many people it found, and its rows are 44px tall on a phone.
+- c9d6fcc: Planning a new Cire wedding now goes through setup, one question to a page, while its invitation is made on a desk beside the questions: the names, the partner, the country, the month, the size and budget, and the plan. Each page saves, "Finish later" keeps the place, a plan paid for comes back to setup, and a wave of gold ends it at the dashboard. When a wedding's plan changes while its Overview is open, the cards it opens read their data then, and no longer say that they couldn't load.
+
+### Patch Changes
+
+- c9d6fcc: The Cire host portal opens with two script files in place of 117, every way into setup starts reading its code early, and the dashboard is drawn beneath setup's last page only once that page has arrived.
+- c9d6fcc: An owner who buys a Cire plan in setup comes back from Stripe to setup, whether they paid or cancelled: `POST …/upgrade/session` takes `"setup"` as `module`.
+- c9d6fcc: Two owners can set up one Cire wedding at once: a budget is saved with the currency it was typed in, saves of the settings go one at a time, a late answer undoes nothing, and a couple whose first press got no answer goes on with the wedding only where they are its one host. Setup and Settings say what a change of country does to the currency, and a refused co-host is explained in plain words.
+- Updated dependencies [c9d6fcc]
+- Updated dependencies [c9d6fcc]
+- Updated dependencies [c9d6fcc]
+- Updated dependencies [c9d6fcc]
+  - @cire/waves@0.3.0
+  - @cire/ui@0.15.0
+  - @cire/places@0.1.0
+
+## 0.93.3
+
+### Patch Changes
+
+- 1387ec8: In the crop editor, the crop box takes the keyboard focus, by Tab or by a click on it: arrow keys move it, Shift with an arrow resizes it in the chosen shape, and plus and minus zoom the image under it. It stops on the image's edges and stays in sight over a zoomed image. Its focus ring shows over any photo, a line above the image names the keys, and a screen reader hears where the box stands after each move. In a contrast theme the photo around the box stays in sight.
+
 ## 0.93.2
 
 ### Patch Changes

@@ -217,6 +217,7 @@ function desk() {
     seed,
     api,
     dir: (name: string) => join(bare, name),
+    outside: (name: string) => join(root, "osn", name),
     setDown: (value: boolean) => void (down = value),
     app,
     onMain,
@@ -227,9 +228,8 @@ function desk() {
       scriptSha = sha;
       writeGh();
     },
-    worktree(name: string): string {
-      const path = join(bare, name);
-      git(bare, "worktree", "add", "-q", path, "-b", `feat/${name}`, "main");
+    worktree(name: string, path = join(bare, name), branch = name): string {
+      git(bare, "worktree", "add", "-q", path, "-b", `feat/${branch}`, "main");
       writeFileSync(join(path, `${name}.txt`), "work\n");
       git(path, "add", "-A");
       git(path, "commit", "-q", "-m", name);
@@ -376,6 +376,35 @@ describe("worktrees", () => {
       readFileSync(join(d.app, "worktree-archive-2026-12-23/one/NEW-FEAT.md"), "utf8"),
     ).toContain("notes for one");
   });
+
+  test("one beside the bare folder goes the same way, and keeps its notes apart from a namesake's", () => {
+    const d = desk();
+    d.pull(1, "one", d.worktree("one"));
+    d.pull(2, "two", d.worktree("one", d.outside("one"), "two"));
+    d.tick();
+
+    expect(existsSync(d.dir("one"))).toBe(false);
+    expect(existsSync(d.outside("one"))).toBe(false);
+    expect(d.branch("two")).toBe(false);
+    for (const folder of ["one", "one-2"])
+      expect(existsSync(join(d.app, "worktree-archive-2026-12-23", folder, "NEW-FEAT.md"))).toBe(
+        true,
+      );
+  });
+
+  for (const [toolCall, stays] of [
+    ["cd ~/.work/osn/one && ls", true],
+    ["cd ../one && ls", true],
+    ["git -C ../../osn/one status", true],
+    ["cd ~/.work/osn/one-two && ls", false],
+  ] as const)
+    test(`"${toolCall}" ${stays ? "holds" : "does not hold"} the worktree beside the bare folder`, () => {
+      const d = desk();
+      d.pull(1, "one", d.worktree("one", d.outside("one")));
+      d.session({ idleFor: HOUR, toolCall });
+      d.tick();
+      expect(existsSync(d.outside("one"))).toBe(stays);
+    });
 
   test("a merge older than the desk's first pass is found by its branch", () => {
     const d = desk();

@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-28
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -629,7 +629,6 @@ quietly accepting tokens from anywhere.
 | `ENQUIRY_HANDOFFS_PER_RUN`, `ENQUIRY_OWED_EMAILS_PER_RUN` | `wrangler.toml` `[env.production.vars]`, and the cire stack's production variables (`cire/infra/src/declaration.ts`) with the same values | **Optional** | How many waiting enquiries the daily run hands to their vendors, and how many owed emails it sends again. Prod = **`20`** and **`10`**; unset or blank ⇒ 10 and 5, which dev keeps. A whole number from 1 to 100, in digits; anything else logs a warning and keeps the default. Each is at most one email, so check the mail plan's daily allowance before raising either ([[free-tier-limits]]). |
 | `RESEND_API_URL` | **Never set** | **Must be absent** | Local emulation only ([[email#Local emulation]]). In a deployed tier cire-api refuses it: no mail is sent, and `email disabled: Resend misconfigured` is logged. The release refuses to deploy cire-api while its Worker holds it as a secret (§5.9). |
 | `TURNSTILE_SECRET_KEY` | `wrangler secret put TURNSTILE_SECRET_KEY` | **Optional (key-optional)** | Cloudflare Turnstile secret. When set, the guest **`/api/claim`** + **`/api/rsvp`** endpoints require a valid Turnstile token and **fail-closed** (403 on missing/invalid/duplicate). Unset ⇒ those gates are skipped (guest flow unchanged). Same widget/secret as osn-api — the widget's domains must cover every gated origin. **Currently unset** on `cire-api-production`: a mismatched secret rejected every guest claim on 2026-07-20 and was deleted, which reverts the gate to a no-op. Create the widget in §3.4. (`src/index.ts` → `createTurnstileVerifier`). |
-| `GOOGLE_GEOCODING_API_KEY` | `wrangler secret put GOOGLE_GEOCODING_API_KEY` | **Optional (key-optional, fail-soft)** | Google Geocoding API key for the organiser per-event venue lookup (`POST /api/organiser/weddings/:id/settings/geocode`, driven from the Events tab's location editor). Unset ⇒ the endpoint answers `unavailable` and the editor falls back to manual lat/lng entry — nothing is ever sent to Google. **Before setting in prod: sign the Google Cloud DPA + confirm the EU→US transfer basis** (see `[[compliance/subprocessors]]`), restrict the key to the Geocoding API, **and set a daily quota cap** in the Google console — the per-IP edge limiter bounds each caller, but only a Google-side cap bounds aggregate spend across many IPs/accounts. (`src/index.ts` → `createGoogleGeocoder`.) |
 
 > ⚠️ **cire `wrangler.toml` env nuance:** pass `--env production` to every
 > `wrangler` command run against production (`secret put`, `secret list`,
@@ -1819,7 +1818,9 @@ A contract change in which every pairing of old and new Worker, portal and datab
 works may ship in one release. The wedding month does
 (`20261222215205_wedding_month_and_setup.sql`): each side reads either shape and sends
 both, and two triggers keep the old and new columns in step for a Worker from before
-the migration.
+the migration. The country does too (`20261226070549_wedding_country.sql`): the column
+is nullable, an older Worker neither reads nor writes it, and setup goes on when an
+older API refuses the country's step.
 
 The order matters because only one pairing breaks. The new portal reads either
 wedding-list shape: `tier` when the API sends it, the legacy entitlement keys
@@ -2665,7 +2666,7 @@ How it decides:
    sign-out clears it. [[cire-auth]]
 7. **Organiser dashboard works for any OSN user.** A freshly signed-in account sees an
    **empty wedding list** (`GET /api/organiser/weddings` → `200 {weddings: []}`, never a
-   404/503), and can **create their first wedding** via the portal's create form
+   404/503), and can **create their first wedding** on the first page of the portal's setup
    (`POST /api/organiser/weddings` → `201`). No bootstrap-owner config is involved.
    Confirm a created wedding then appears in the list and is owner-scoped (another
    account's list stays empty). The owner verifies with:

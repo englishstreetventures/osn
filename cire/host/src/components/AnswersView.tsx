@@ -880,22 +880,26 @@ export default function AnswersView(props: AnswersViewProps) {
   const barWait = () => (
     <>
       <ViewBar slot="end">
-        <span data-bar-divider aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
-        <Skeleton standsFor="pill" class="mr-auto h-7 w-56 max-w-full min-w-0" />
+        <span
+          data-bar-divider
+          aria-hidden="true"
+          class="bg-border h-5 w-px shrink-0 @max-[20rem]/frame:hidden"
+        />
+        <Skeleton standsFor="pill" class="mr-auto h-(--strip-h) w-56 max-w-full min-w-0" />
       </ViewBar>
       <ViewBar slot="row2">
         <Show
           when={compact()}
           fallback={
             <>
-              <Skeleton standsFor="field" class="h-7 w-72 shrink-0" />
-              <Skeleton standsFor="field" class="h-7 w-64 min-w-0" />
+              <Skeleton standsFor="field" class="h-(--strip-h) w-72 shrink-0" />
+              <Skeleton standsFor="field" class="h-(--strip-h) w-64 min-w-0" />
             </>
           }
         >
           <div class="flex w-full min-w-0 flex-col gap-2">
-            <Skeleton standsFor="field" class="h-7 w-full" />
-            <Skeleton standsFor="field" class="h-7 w-full" />
+            <Skeleton standsFor="field" class="h-(--strip-h) w-full" />
+            <Skeleton standsFor="field" class="h-(--strip-h) w-full" />
           </div>
         </Show>
       </ViewBar>

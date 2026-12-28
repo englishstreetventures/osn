@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-28
 ---
 # Cire invite builder
 
@@ -460,6 +460,10 @@ set (`REQUIRED_EVENT_COLUMNS` in `cire/api/src/services/spreadsheet.ts`,
 - **Location** is the venue's name and fills `events.venue_name`, which the
   invite shows above the address and calendar entries put before it. A blank
   **Address** stays blank: Location never stands in for it.
+- **City** and **Country** fill `events.city` and `events.country`, which guests
+  are not shown. They are read only when the sheet has both columns, and a row
+  fills both or neither. The country is its name or its two-letter code; the
+  event's Timezone stays the sheet's own.
 - **Description** fills `events.description`, the event's About text.
 - **Run of Show** holds the event's timed list, one item per line in the cell,
   each a 24-hour time and a name (`16:00 Tea is poured`); the lines' order is
@@ -1405,7 +1409,7 @@ endpoints; `@shared/toast` for feedback, `isAuthExpired` / `redirectToLogin` for
 | `invite/fields.tsx` | `TextField` / `TextAreaField` (live counters) / `ChoiceField` / `SliderField` (`aria-valuetext`) / `SectionCard` (`hidden` prop; `visibility` prop renders the "Show on the invite" switch, the reason line and a visually hidden `<output>` live region, and sets the fieldset's `data-state`) / `Disclosure` / `InstantBadge` |
 | `invite/previews.tsx` | `HeroSample`+`HeroPreview` (crop-aware, desktop/phone toggle), `SectionSample`+`SectionPreview`, `DeviceToggle` |
 | `invite/PreviewPane.tsx` | The composed whole-invite preview markup (exports `PreviewPaneProps`) — sticky side pane at wide widths |
-| `invite/NarrowPreview.tsx` | The SAME composed preview below the wide breakpoint, opened by the "Preview" button in the module's view bar with a wave from `@cire/waves`: the Gilded frame (`PreviewFrame`), or Distortion's second view (`?preview-wave=distortion`); the open and close states, focus, Escape and the wave's dynamic import |
+| `invite/NarrowPreview.tsx` | The SAME composed preview below the wide breakpoint, opened by the "Preview" button in the module's view bar with a wave from `@cire/waves`: the Gilded frame (`PreviewFrame`), or Distortion's second view (`?preview-wave=distortion`); the open and close states, focus and Escape. The Gilded wave loads through `lib/gilded-loader.ts`, one cached import for every screen that runs it; Distortion's import is here |
 | `invite/DesignPicker.tsx` | Design radiogroup, roving tabindex, `aria-disabled` locked cards, thumbnails |
 | `invite/EnvelopePicker.tsx` | Envelope radiogroup ("None", then the `@cire/envelope` catalog) under the design cards: the same card layout and roving tabindex, the premium lock, a stored choice shown switched off, and the notes on why guests would not see it |
 | `invite/frame-layout.ts` | Per-pack structural signature the previews render (hero anchoring, copy alignment, code-entry panel, events rule) — drift-guarded against the catalog |
@@ -1906,6 +1910,41 @@ edge, or off the image. Save then stores the overlap, and with no overlap it
 stores nothing and asks the host to move the box onto the image. A box wholly off
 the image gets a fresh one in the chosen shape when the stage changes width; a
 change of height alone, which the notice itself causes, leaves it where it is.
+
+**The crop box takes the focus** and answers the keyboard itself (`answerKeys`,
+with the sums in `lib/image-crop.ts`):
+
+| Key | What it does |
+|---|---|
+| Arrow | moves the box 5px |
+| Shift and an arrow | moves the box's right side (left and right) or bottom side (up and down) 5px, keeping a chosen shape |
+| `+` or `=`, `-` or `_` | zooms the image a tenth in or out under the box, from the whole image to five times that |
+
+A key stops the box exactly on the image's edge, shrinks no side under 24px
+(`MIN_BOX_SIDE`), and pans a zoomed image so the box stays on the stage. A resize
+also stops at the stage's width and height. With Control, Alt or Command held the
+key is the browser's. cropperjs's own `keyboard` mode stays off: it listens on the
+whole document wherever the focus is, has no key to resize, and Delete clears the
+box.
+
+A left click, a tap or a drag anywhere on the stage gives the box the focus too,
+so the arrows work next. cropperjs cancels the `pointerdown` that would do it,
+so the modal calls `focus()`. The ring and, on a touch screen, the line that
+names the keys wait for a key: the ring hangs on the box's `data-keys`
+attribute, since after a scripted focus `:focus-visible` matches at once
+whenever the element focused before it was ringed.
+
+The box is a `role="application"` named "Crop box", so a screen reader passes
+the arrows through, and it is described by the line that names the keys. A
+status line says where the box stands, in whole percents of the image, 400ms
+after the keys come up or the box takes focus, unless a left click, a tap or a
+drag gave it, and nothing while a key is held. It empties, and says nothing,
+when a pointer, the wheel or a new stage size changes the crop, or the focus
+leaves. The line that names the keys shows wherever the device has a fine
+pointer (`any-pointer: fine`), and on a touch screen from the moment a keyboard
+reaches the box, where it takes its room from the stage and leaves a zoomed
+image zoomed. The key that brings the line acts on the stage as the line leaves
+it. The box's focus ring is in `cire/host/DESIGN.md` §4, Focus.
 
 **A crop changes no stored image.** The guest page applies it in CSS, and the
 image routes resize a picture (`IMAGE_VARIANTS`) and never crop it. The editor's

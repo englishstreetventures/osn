@@ -115,7 +115,7 @@ describe.each([
   ["dark", DARK],
   ["light", LIGHT],
 ] as const)("%s ramp — an open row of a list", (_name, tokens) => {
-  it.each(["text", "text-muted"] as const)(
+  it.each(["text", "text-muted", "error"] as const)(
     "--%s on --brand-wash over a card clears 4.5:1",
     (ink) => {
       const card = over(tokens.get("surface")!, 0.3, tokens.get("bg")!);

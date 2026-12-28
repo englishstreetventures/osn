@@ -3,7 +3,7 @@
 cire's own component layer: the chrome `@shared/ui` should not carry, because it is
 this product's house style rather than anything a second product would want.
 
-Twenty-two components: `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`,
+Twenty-three components: `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Combobox`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`,
 `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover` and `Reveal`. Everything a cire surface needs that is not house style —
 `Field`, `Notice`, `EmptyState`, `Chip`, `Stat`, `Meter`, `Table`, `Modal`,
 `SafeProps` — is in `@shared/ui`, because none of it is cire-specific; it was
@@ -23,6 +23,9 @@ the footer's and the layout's render them with Astro's container API, in the
 `astro` test project (`vitest.astro.config.ts`, `tests/*.astro.test.ts`). Any
 change under `src/` redeploys all four cire frontends.
 
+`src/plans.ts` holds each plan's name, guest limit and what it adds, for the marketing
+site's price list and setup's plan cards in the host portal. It holds no price.
+
 `src/lib/` holds the helpers both portals use and neither renders:
 `createAutoSize` (a box animated between two content heights),
 `createPreferences` and `themeBootScript` (the theme and haptics switch, and
@@ -41,6 +44,10 @@ UI SDK's calendar: import the calendar only from a lazy chunk. The guest and
 marketing sites draw neither and leave both files out of their Tailwind scan.
 `wiki/shared/component-library.md` §cire's `AvailabilityCalendar` has the
 rules.
+
+`Combobox` is one choice from a list that narrows as you type, on UI SDK. It is
+large, so import it from a lazy chunk where the first load is watched.
+`wiki/shared/component-library.md` §cire's `Combobox` has the rules.
 
 Three names here are also `@shared/ui` parts: `Button`, `Card` and `Skeleton`.
 `Button` and `Card` are the house style above.
