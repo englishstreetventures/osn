@@ -1,7 +1,8 @@
 /** Distinct formatter shapes the organiser asks for. */
 interface MoneyFormatOptions {
-  /** Drop the cents (the Overview's payment rows). Default: keep them. */
-  wholeUnits?: boolean;
+  /** Drop the cents (the Overview's payment rows), or with `"exact"` only
+   *  where there are none to lose. Default: keep them. */
+  wholeUnits?: boolean | "exact";
 }
 
 /** The two lines a foreign-currency gift renders as. See {@link formatMinorPair}. */
@@ -54,8 +55,9 @@ export function formatMinor(
   currency: string,
   options: MoneyFormatOptions = {},
 ): string {
-  const wholeUnits = options.wholeUnits === true;
   const exponent = exponentFor(currency);
+  const wholeUnits =
+    options.wholeUnits === "exact" ? minor % 10 ** exponent === 0 : (options.wholeUnits ?? false);
   const units = minor / 10 ** exponent;
   return (
     formatterFor(currency, wholeUnits)?.format(units) ?? units.toFixed(wholeUnits ? 0 : exponent)
@@ -125,6 +127,32 @@ export function belowSmallestUnitError(text: string, currency: string): string |
 export function minorToInput(minor: number, currency: string): string {
   const exponent = exponentFor(currency);
   return (minor / 10 ** exponent).toFixed(exponent);
+}
+
+/** {@link minorToInput} without cents that are all nought: "1200", and "1200.50". */
+export const moneyField = (minor: number, currency: string): string =>
+  minorToInput(minor, currency).replace(/\.0+$/, "");
+
+/** An amount as typed: its minor units, `null` for an empty field, or why it
+ *  cannot be taken. */
+export type TypedMoney = { ok: true; minor: number | null } | { ok: false; refused: string };
+
+/**
+ * Read a number field that may be left empty. It takes the field and not its
+ * text: a number field holding "1e" or "-" gives an empty value, and only its
+ * `validity` tells that from a field nobody typed in.
+ */
+export function readMoney(
+  { value: text, validity }: Pick<HTMLInputElement, "value" | "validity">,
+  currency: string,
+): TypedMoney {
+  if (text.trim() === "" && !validity.badInput) return { ok: true, minor: null };
+  const minor = parseMinor(text, currency);
+  if (minor !== null) return { ok: true, minor };
+  return {
+    ok: false,
+    refused: belowSmallestUnitError(text, currency) ?? "Enter an amount of zero or more.",
+  };
 }
 
 /**

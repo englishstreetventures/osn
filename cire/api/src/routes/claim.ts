@@ -7,7 +7,7 @@ import {
   withDeletionRecord,
 } from "@shared/db-utils/deletion-records";
 import type { RateLimiterBackend } from "@shared/rate-limit";
-import type { Temporal } from "@shared/temporal";
+import { Temporal } from "@shared/temporal";
 import type { TurnstileVerifier } from "@shared/turnstile";
 import { and, eq } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
@@ -662,9 +662,10 @@ export const createClaimMemberRoutes = (
                 guestId: seat.guestId,
               }),
               perform: (write) =>
-                (seat.email === null ? Effect.void : write(Date.now())).pipe(
-                  Effect.andThen(guestEmailService.removeOwn(seat)),
-                ),
+                (seat.email === null
+                  ? Effect.void
+                  : write(Temporal.Now.instant().epochMilliseconds)
+                ).pipe(Effect.andThen(guestEmailService.removeOwn(seat))),
               accepted: () => true,
               refused: () => false,
               later: (work) => Effect.promise(() => afterWrite(request, work)),

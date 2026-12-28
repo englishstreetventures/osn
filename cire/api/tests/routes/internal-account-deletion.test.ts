@@ -92,7 +92,7 @@ function setup(
       osnProfileId: EDITOR,
       addedByOsnProfileId: P,
       role: "editor",
-      createdAt: new Date(),
+      createdAt: Temporal.Now.instant(),
     })
     .run();
   const app = createApp(db, {
@@ -123,7 +123,10 @@ const post = (
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
 
-const previewBody = { profileIds: [P], deletesAt: Math.floor(Date.now() / 1000) };
+const previewBody = {
+  profileIds: [P],
+  deletesAt: Math.floor(Temporal.Now.instant().epochMilliseconds / 1000),
+};
 const eraseBody = {
   accountId: "acc_erased",
   profileIds: [P],
@@ -199,7 +202,7 @@ describe("ARC on the account-deletion calls (refusals)", () => {
   it("an expired token is refused", async () => {
     const { db, app } = setup();
     const token = await arc.token("account:erase", { ttl: 1 });
-    setSystemTime(new Date(Date.now() + 10 * 60 * 1000));
+    setSystemTime(Temporal.Now.instant().epochMilliseconds + 10 * 60 * 1000);
     expect((await post(app, ERASE, token, eraseBody)).status).toBe(401);
     expect(untouched(db)).toBe(true);
   });
@@ -519,7 +522,7 @@ describe("a seat the erased person created", () => {
         osnProfileId: EDITOR,
         addedByOsnProfileId: P,
         role: "editor",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     db.update(weddingHosts)
@@ -925,7 +928,7 @@ describe("the deletion record of an erasure", () => {
             osnProfileId: SECOND,
             addedByOsnProfileId: P,
             role: "editor",
-            createdAt: new Date(),
+            createdAt: Temporal.Now.instant(),
           })
           .run(),
     );
@@ -975,7 +978,7 @@ describe("the deletion record of an erasure", () => {
             osnProfileId: SECOND,
             addedByOsnProfileId: OTHER,
             role: "owner",
-            createdAt: new Date(),
+            createdAt: Temporal.Now.instant(),
           })
           .run();
         db.insert(hostRsvpNotices)
@@ -1034,7 +1037,7 @@ describe("the deletion record of an erasure", () => {
           osnProfileId: P,
           addedByOsnProfileId: OTHER,
           role: "viewer",
-          createdAt: new Date(),
+          createdAt: Temporal.Now.instant(),
         })
         .run();
     }

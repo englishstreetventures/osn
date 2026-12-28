@@ -89,7 +89,7 @@ const deployedApp = createApp(createDb(":memory:"), {
   stripeWebhookSecret: "whsec_test_connect",
 });
 
-const CHECKLIST_REORDER = "/api/organiser/weddings/w1/tasks/reorder";
+const CHECKLIST_TASK = "/api/organiser/weddings/w1/tasks/t1";
 
 function preflight(path: string, origin: string, method = "PATCH"): Promise<Response> {
   return appRequest(deployedApp, path, {
@@ -120,7 +120,7 @@ describe("CORS preflight for the deployed portal origins", () => {
   });
 
   it.each(portalOrigins)("allows a PATCH preflight from %s", async (origin) => {
-    const res = await preflight(CHECKLIST_REORDER, origin);
+    const res = await preflight(CHECKLIST_TASK, origin);
     expect(res.status).toBe(204);
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe(origin);
     expect(allowedMethods(res)).toContain("PATCH");
@@ -135,7 +135,7 @@ describe("CORS preflight for the deployed portal origins", () => {
   });
 
   it("gives an unlisted origin's PATCH preflight no Access-Control-Allow-Origin", async () => {
-    const res = await preflight(CHECKLIST_REORDER, "https://evil.example");
+    const res = await preflight(CHECKLIST_TASK, "https://evil.example");
     expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
   });
 
@@ -148,12 +148,12 @@ describe("CORS preflight for the deployed portal origins", () => {
     `${portalOrigins[0]}/`,
     portalOrigins[0].toUpperCase(),
   ])("gives a near-miss Origin %s no Access-Control-Allow-Origin", async (origin) => {
-    const res = await preflight(CHECKLIST_REORDER, origin);
+    const res = await preflight(CHECKLIST_TASK, origin);
     expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
   });
 
   it("allows exactly the methods mounted routes answer, never a wildcard", async () => {
-    const res = await preflight(CHECKLIST_REORDER, portalOrigins[0]);
+    const res = await preflight(CHECKLIST_TASK, portalOrigins[0]);
     const mounted = new Set(deployedApp.routes.map((route) => route.method));
     expect(allowedMethods(res).toSorted()).toEqual([...mounted].toSorted());
   });

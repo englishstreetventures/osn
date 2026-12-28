@@ -228,8 +228,9 @@ export function failStatements(
 /**
  * From here on, each statement whose SQL `matches` runs and then throws: a
  * write that committed but whose answer was lost, as a D1 batch can commit and
- * the Worker still see an error. `failed()` counts the throws; `restore()` puts
- * the client back.
+ * the Worker still see an error. For a statement inside a batch the throw waits
+ * until the whole batch has committed. `failed()` counts the throws;
+ * `restore()` puts the driver back.
  */
 export function failAfterRunning(
   db: TestDb,
@@ -238,7 +239,21 @@ export function failAfterRunning(
   const client = db.$client;
   const own = Object.getOwnPropertyDescriptor(client, "query");
   const prepare = client.prepare.bind(client);
+  const transaction = db.transaction.bind(db);
   let failed = 0;
+  let answerLost = false;
+  const loseAnswer = () => {
+    failed += 1;
+    throw new Error("injected failure after the write ran");
+  };
+  Object.defineProperty(db, "transaction", {
+    configurable: true,
+    value: (...args: Parameters<typeof transaction>) => {
+      answerLost = false;
+      const results = transaction(...args);
+      return answerLost ? loseAnswer() : results;
+    },
+  });
   Object.defineProperty(client, "query", {
     configurable: true,
     value: (sql: string) => {
@@ -249,9 +264,10 @@ export function failAfterRunning(
         Object.defineProperty(statement, method, {
           configurable: true,
           value: (...params: unknown[]) => {
-            original(...params);
-            failed += 1;
-            throw new Error("injected failure after the write ran");
+            const result = original(...params);
+            if (!client.inTransaction) return loseAnswer();
+            answerLost = true;
+            return result;
           },
         });
       }
@@ -261,6 +277,7 @@ export function failAfterRunning(
   return {
     failed: () => failed,
     restore: () => {
+      Reflect.deleteProperty(db, "transaction");
       if (own) Object.defineProperty(client, "query", own);
       else Reflect.deleteProperty(client, "query");
     },
@@ -277,9 +294,9 @@ export function failAfterRunning(
  * the reason from `String(error)` misses it either way; `driverErrorText`
  * reads it from both.
  *
- * Every statement is reshaped, those the bun:sqlite fallback of `commitBatch`
- * runs one at a time included, whereas a failed D1 `batch()` throws the
- * `D1_ERROR` error bare, with no `DrizzleQueryError` around it.
+ * Every statement is reshaped, those `commitBatch` runs in a bun:sqlite
+ * transaction included, whereas a failed D1 `batch()` throws the `D1_ERROR`
+ * error bare, with no `DrizzleQueryError` around it.
  */
 export function failLikeD1(db: TestDb): void {
   const client = db.$client;
@@ -311,7 +328,10 @@ export function failLikeD1(db: TestDb): void {
  * Runs `write` once, just before `db` next prepares a statement whose SQL
  * matches `pattern`: another request's write landing between this request's
  * read and its own write. Drizzle prepares a query when it runs it, so every
- * statement before the matching one has run by then.
+ * statement before the matching one has run by then, except in a batch: that
+ * prepares all its statements before the first runs, so `write` lands before
+ * the whole batch and outside its transaction, wherever in it the match is. No
+ * write can land between two statements of a batch, here or on D1.
  *
  * `write` may go through `db`, even with a statement `pattern` matches: the
  * hook is spent before `write` runs. Statements go on to whatever `query` the

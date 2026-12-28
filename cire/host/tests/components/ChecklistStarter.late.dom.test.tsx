@@ -47,6 +47,7 @@ const json = (body: unknown) =>
 
 async function open(items: StarterPreviewItem[], applied: unknown = { added: 1, tasks: [] }) {
   authFetchMock.mockResolvedValueOnce(json({ preview: { countsFrom: "2027-03-01", items } }));
+  authFetchMock.mockResolvedValueOnce(json({ preview: { countsFrom: "2027-03-01", items } }));
   authFetchMock.mockResolvedValueOnce(json(applied));
   render(() => <ChecklistStarter weddingId="wed_1" canManage taskCount={0} />);
   fireEvent.click(screen.getByRole("button", { name: "Preview the starter checklist" }));
@@ -72,8 +73,8 @@ const tick = (dialog: Dialog, name: RegExp) =>
 
 async function sent(dialog: Dialog) {
   fireEvent.click(dialog.getByRole("button", { name: /^Add \d+ tasks?$/ }));
-  await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
-  return JSON.parse(String(authFetchMock.mock.calls[1]![1]!.body)) as unknown;
+  await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(3));
+  return JSON.parse(String(authFetchMock.mock.calls[2]![1]!.body)) as unknown;
 }
 
 beforeEach(() => {

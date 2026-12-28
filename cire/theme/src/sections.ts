@@ -2,10 +2,6 @@
 export const VISIBILITY_SECTIONS = ["hero", "story", "faq", "footer"] as const;
 export type VisibilitySection = (typeof VISIBILITY_SECTIONS)[number];
 
-export function isVisibilitySection(value: string): value is VisibilitySection {
-  return (VISIBILITY_SECTIONS as readonly string[]).includes(value);
-}
-
 /**
  * Where a switchable section stands:
  *

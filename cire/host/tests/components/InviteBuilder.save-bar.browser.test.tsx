@@ -33,6 +33,7 @@ vi.mock("@cire/invite-frames", () => ({
 }));
 
 import InviteBuilder from "../../src/components/invite/InviteBuilder";
+import { setBrowserText } from "../test-support/browser-text";
 
 const SHOTS = "../../../../e2e-artifacts/cire-host/invite-builder-save-bar";
 
@@ -162,6 +163,56 @@ describe("InviteBuilder save bar, as laid out", () => {
     save.focus();
     await settle();
     expect(window.scrollY).toBe(before);
+  });
+});
+
+describe("InviteBuilder save bar on a phone, over its tab bar", () => {
+  afterEach(async () => {
+    delete document.documentElement.dataset["tabBar"];
+    await setBrowserText(16);
+  });
+
+  const onAPhone = async (text: number) => {
+    await page.viewport(390, 700);
+    await setBrowserText(text);
+    document.documentElement.dataset["tabBar"] = "";
+    render(() => (
+      <div class="@container/frame">
+        <InviteBuilder
+          weddingId="wed_1"
+          weddingSlug="anita-ben"
+          weddingName="Anita & Ben"
+          view="template"
+          canEdit
+          entitlements={[]}
+        />
+        <div style={{ height: "var(--foot-h)" }} />
+      </div>
+    ));
+    await waitFor(() => screen.getByText("Save invite"));
+    await settle();
+  };
+
+  it("stands on the tab bar at 16 px text, all of it in view, and controls stop above it", async () => {
+    await onAPhone(16);
+    const tabBarTop = window.innerHeight - 64;
+    expect(bar().getBoundingClientRect().bottom).toBeCloseTo(tabBarTop, 0);
+    await page.screenshot({ path: `${SHOTS}/phone-16.png` });
+
+    const control = lastControl();
+    control.focus();
+    await settle();
+    expect(control.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      bar().getBoundingClientRect().top + 0.5,
+    );
+  });
+
+  it("scrolls with the form at 24 px text, and holds no room under a control", async () => {
+    await onAPhone(24);
+    expect(getComputedStyle(bar()).position).toBe("static");
+    expect(bar().closest("form")!.style.getPropertyValue("--save-bar-h")).toBe("0px");
+    const margin = parseFloat(getComputedStyle(lastControl()).scrollMarginBottom);
+    expect(margin).toBeCloseTo(4 * 24 + 12, 1);
   });
 });
 

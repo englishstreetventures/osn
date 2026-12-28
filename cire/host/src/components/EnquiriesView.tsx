@@ -7,6 +7,7 @@ import { isAuthExpired, redirectToLogin } from "../lib/api";
 import { budgetAccessor, type BudgetItemRow, ensureBudget } from "../lib/budget-store";
 import { addLine, budgetWriter, linkLine } from "../lib/budget-writes";
 import {
+  endedConversation,
   enquiryErrorMessage,
   fetchEnquiries,
   fetchMessages,
@@ -82,7 +83,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
   };
 
   type Thread =
-    | { enquiryId: string; items: EnquiryMessage[] }
+    | { enquiryId: string; items: EnquiryMessage[]; ended: { justNow: boolean } | null }
     | { enquiryId: string; error: unknown };
   const [messages, setMessages] = createSignal<Thread | null>(null);
   const [messagesLoading, setMessagesLoading] = createSignal(false);
@@ -92,7 +93,12 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     setMessagesLoading(true);
     let next: Thread;
     try {
-      next = { enquiryId: id, items: await fetchMessages(authFetch, props.weddingId, id) };
+      const thread = await fetchMessages(authFetch, props.weddingId, id);
+      next = {
+        enquiryId: id,
+        items: thread.messages,
+        ended: thread.ended ? { justNow: false } : null,
+      };
     } catch (error) {
       if (isAuthExpired(error)) redirectToLogin();
       next = { enquiryId: id, error };
@@ -110,15 +116,30 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     return loaded && "items" in loaded && loaded.enquiryId === enquiryId ? loaded.items : [];
   };
 
+  const endedFor = (enquiryId: string) => {
+    const loaded = messages();
+    return loaded && "items" in loaded && loaded.enquiryId === enquiryId ? loaded.ended : null;
+  };
+
   const messagesError = () => {
     const loaded = messages();
     return !messagesLoading() && loaded && "error" in loaded ? loaded.error : undefined;
   };
 
-  const handleSend = async (message: string) => {
+  const handleSend = async (message: string, key: string) => {
     const id = selectedId();
     if (!id) return;
-    const sent = await replyEnquiry(authFetch, props.weddingId, id, message);
+    let sent: EnquiryMessage;
+    try {
+      sent = await replyEnquiry(authFetch, props.weddingId, id, message, key);
+    } catch (err) {
+      if (endedConversation(err) && selectedId() === id) {
+        readSeq += 1;
+        setMessages({ enquiryId: id, items: [], ended: { justNow: true } });
+        setMessagesLoading(false);
+      }
+      throw err;
+    }
     const current = selectedEnquiry();
     if (current) {
       const now = Date.now();
@@ -126,7 +147,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     }
     const loaded = messages();
     if (loaded && "items" in loaded && loaded.enquiryId === id && !messagesLoading()) {
-      setMessages({ enquiryId: id, items: [sent, ...loaded.items] });
+      setMessages({ ...loaded, items: [sent, ...loaded.items.filter((m) => m.id !== sent.id)] });
     } else if (selectedId() === id) {
       await readThread(id);
     }
@@ -271,6 +292,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
               canEdit={props.canEdit}
               onBack={() => open(null)}
               onSend={handleSend}
+              ended={endedFor(enquiryId)}
               inBudget={inBudget(selectedEnquiry()!)}
               choice={
                 choice.isOpen(enquiryId) && inBudget(selectedEnquiry()!) === null

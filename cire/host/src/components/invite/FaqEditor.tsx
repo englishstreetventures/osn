@@ -410,7 +410,7 @@ export default function FaqEditor(props: FaqEditorProps) {
                         <Show
                           when={editingId() === entry.id}
                           fallback={
-                            <div class="flex items-start gap-3">
+                            <div class="flex items-start gap-3 max-[20rem]:flex-wrap">
                               <ReorderControls sortable={sortable} item={sortableItem} />
                               <div class="flex min-w-0 flex-1 flex-col gap-1">
                                 <p class="font-body text-text text-ui-base break-words">

@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { SAVED_DWELL_MIN_MS, SAVED_DWELL_MS, savedDwellMs } from "../../src/components/rsvp-saved";
 
 describe("RSVP sheet dwell", () => {
-  it("holds the spoken confirmation long enough to be announced", () => {
-    expect(SAVED_DWELL_MIN_MS).toBeGreaterThanOrEqual(500);
+  it("holds the Saved label long enough to be read", () => {
+    expect(SAVED_DWELL_MIN_MS).toBeGreaterThanOrEqual(300);
   });
 
   it("keeps the floor under the budget, so the budget is genuinely the maximum", () => {

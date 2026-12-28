@@ -7,15 +7,17 @@ import { toast } from "@shared/toast";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
+import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, Show } from "solid-js";
 
-import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { apiUrl, redirectToLogin, weddingPath } from "../lib/api";
 import { TIMEFRAME_BUCKETS } from "../lib/checklist-buckets";
 import { toLocalDateKey } from "../lib/overview-agenda";
-import { settingsAccessor } from "../lib/settings-store";
+import { invalidateSettings, settingsAccessor, type WeddingSettings } from "../lib/settings-store";
 import {
   ensureStarterPreviewLoaded,
   hasStarterPreview,
+  invalidateStarterPreview,
   type StarterPreview as Preview,
   type StarterPreviewItem as PreviewItem,
   starterPreviewAccessor,
@@ -25,9 +27,10 @@ import {
 import { readTaskRow, setFreshTasks, type TaskWire } from "../lib/tasks-store";
 import { haptic } from "../lib/touch-feedback";
 import { monthOf } from "../lib/wedding-month";
+import { needsSignIn, readWeddingJson } from "../lib/wedding-read";
 import LateIn from "./LateIn";
 
-const STARTER_CLASS = `${cardClass({ padding: "sm" })} items-start`;
+const STARTER_CLASS = `${cardClass({ padding: "sm" })} w-full items-start`;
 
 interface ChecklistStarterProps {
   weddingId: string;
@@ -36,9 +39,11 @@ interface ChecklistStarterProps {
   /** Tasks on the checklist, or null before they load. An empty checklist gets
    *  the full offer; a full one a quiet button. */
   taskCount: number | null;
+  /** The page's own action, drawn beside this one. */
+  children?: JSX.Element;
 }
 
-const TEMPLATE = "starter";
+const PREVIEW_PATH = "/tasks/templates/starter";
 const TITLE_ID = "checklist-starter-title";
 
 const SAMPLE_ITEMS: readonly PreviewItem[] = [
@@ -56,6 +61,18 @@ const SAMPLE_ITEMS: readonly PreviewItem[] = [
   state: "new",
 }));
 
+const NEW_DATES = "The wedding date has changed, so these dates are new. Check them, then add.";
+const NO_DATES =
+  "The wedding date has been removed, so these tasks have no due dates. Check them, then add.";
+const MOVED_WHILE_CLOSED =
+  "The wedding date changed, so nothing was added. Open the starter checklist to see the new dates.";
+const ALL_REMOVED = "Those tasks were removed while this was open, so nothing was added.";
+
+function removedSince(before: Preview | null, now: Preview): string[] {
+  const listed = new Set(before?.items.filter((i) => i.state !== "removed").map((i) => i.key));
+  return now.items.filter((i) => i.state === "removed" && listed.has(i.key)).map((i) => i.key);
+}
+
 /**
  * The starter checklist: a preview of suggested tasks, each due a set time
  * before the first event in or after the wedding's month (or the month's 1st
@@ -68,6 +85,12 @@ const SAMPLE_ITEMS: readonly PreviewItem[] = [
  * date has already passed, and an item they deleted earlier — ticking that one
  * is how they ask for it back. Every item whose date has passed leads the
  * dialog in one group, a deleted one among them, and is added with no due date.
+ *
+ * Add reads the preview again before it sends anything. When the day the dates
+ * count from has moved since the dialog was drawn, it draws the new dates, keeps
+ * the ticks changed by hand and adds nothing until the next press. A ticked task
+ * that somebody removed since is left out, and stays off until it is ticked
+ * again. Add keeps keyboard focus through all of it.
  */
 export default function ChecklistStarter(props: ChecklistStarterProps) {
   const { authFetch } = useAuth();
@@ -78,10 +101,22 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
   const [busy, setBusy] = createSignal(false);
   const [picked, setPicked] = createSignal<ReadonlySet<string>>(new Set());
   const [past, setPast] = createSignal<ReadonlySet<string>>(new Set());
+  const [told, setTold] = createSignal<string | null>(null);
+  const [outdated, setOutdated] = createSignal<WeddingSettings | null>(null);
+  const byHand = new Set<string>();
 
-  const path = () => apiUrl(weddingPath(props.weddingId, `/tasks/templates/${TEMPLATE}`));
+  const path = () => apiUrl(weddingPath(props.weddingId, PREVIEW_PATH));
 
   const isPast = (item: PreviewItem) => past().has(item.key);
+
+  async function fetchPreview(): Promise<Preview> {
+    const { preview: wire } = await readWeddingJson<{ preview: StarterPreviewWire }>(
+      authFetch,
+      props.weddingId,
+      PREVIEW_PATH,
+    );
+    return starterPreviewFrom(wire);
+  }
 
   function choose(loaded: Preview) {
     const today = toLocalDateKey(Date.now())!;
@@ -89,11 +124,11 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
       loaded.items.filter((i) => i.dueAt !== null && i.dueAt < today).map((i) => i.key),
     );
     setPast(pastKeys);
-    setPicked(
-      new Set(
-        loaded.items.filter((i) => i.state === "new" && !pastKeys.has(i.key)).map((i) => i.key),
-      ),
-    );
+    for (const key of removedSince(preview(), loaded)) byHand.delete(key);
+    const ticked = ({ key, state }: PreviewItem) =>
+      state !== "added" &&
+      (byHand.has(key) ? picked().has(key) : state === "new" && !pastKeys.has(key));
+    setPicked(new Set(loaded.items.filter(ticked).map((i) => i.key)));
     setPreview(loaded);
   }
 
@@ -104,28 +139,22 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
     setOpen(true);
     setPreview(null);
     setPicked(new Set<string>());
+    byHand.clear();
+    setTold(null);
     setLoadError(null);
     setApplyError(null);
     const cached = starterPreviewAccessor(props.weddingId);
     const fresh = hasStarterPreview(props.weddingId) ? cached() : null;
     if (fresh) return choose(fresh);
     try {
-      const loaded = await ensureStarterPreviewLoaded(props.weddingId, async () => {
-        const res = await authFetch(path());
-        if (res.status === 401) {
-          redirectToLogin();
-          throw new Error("unauthenticated");
-        }
-        if (!res.ok) throw new Error(`preview ${res.status}`);
-        return starterPreviewFrom(((await res.json()) as { preview: StarterPreviewWire }).preview);
-      });
+      const loaded = await ensureStarterPreviewLoaded(props.weddingId, fetchPreview);
       if (mine !== opening || !open()) return;
       const value = cached();
       if (loaded && value) choose(value);
       else if (!loaded && !retried) await show(true);
       else if (!loaded) setLoadError("Couldn't load the starter checklist. Try again in a moment.");
     } catch (err) {
-      if (isAuthExpired(err)) return redirectToLogin();
+      if (needsSignIn(err)) return redirectToLogin();
       if (mine === opening) {
         setLoadError("Couldn't load the starter checklist. Try again in a moment.");
       }
@@ -140,6 +169,7 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
     const next = new Set(picked());
     if (next.has(key)) next.delete(key);
     else next.add(key);
+    byHand.add(key);
     setPicked(next);
   }
 
@@ -149,7 +179,7 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
       return "Due dates count back from the first event in or after your wedding month.";
     }
     const profile = settings();
-    if (!profile) return "Due dates count back from your wedding.";
+    if (!profile || profile === outdated()) return "Due dates count back from your wedding.";
     if (monthOf(profile) !== null) {
       return "Due dates count back from the first event in or after your wedding month. Until you add one, they count from the 1st.";
     }
@@ -178,18 +208,49 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
   const addedCount = createMemo(() => items().filter((i) => i.state === "added").length);
   const count = () => picked().size;
 
+  function redraw(latest: Preview, message: string, whenClosed: string) {
+    invalidateStarterPreview(props.weddingId);
+    haptic("reject");
+    if (!open() || !preview()) {
+      toast.error(whenClosed);
+      return;
+    }
+    choose(latest);
+    setTold(message);
+  }
+
+  let adding = false;
+
   async function apply() {
-    if (busy() || count() === 0) return;
+    const drawn = preview();
+    if (adding || !drawn || count() === 0) return;
+    adding = true;
     setBusy(true);
     setApplyError(null);
+    setTold(null);
     const keys = [...picked()];
-    const undated = keys.filter((key) => past().has(key));
+    const passed = past();
     try {
+      const latest = await fetchPreview();
+      if (latest.countsFrom !== drawn.countsFrom) {
+        const held = settings();
+        setOutdated(held);
+        if (held) invalidateSettings(props.weddingId);
+        return redraw(
+          latest,
+          latest.countsFrom === null ? NO_DATES : NEW_DATES,
+          MOVED_WHILE_CLOSED,
+        );
+      }
+      const gone = new Set(removedSince(drawn, latest));
+      const kept = keys.filter((key) => !gone.has(key));
+      if (kept.length === 0) return redraw(latest, ALL_REMOVED, ALL_REMOVED);
+      const undated = kept.filter((key) => passed.has(key));
       const res = await authFetch(path(), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          items: keys.filter((key) => !past().has(key)),
+          items: kept.filter((key) => !passed.has(key)),
           undated,
         }),
       });
@@ -211,12 +272,13 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
           : `Added ${added} ${added === 1 ? "task" : "tasks"} to your checklist.`,
       );
     } catch (err) {
-      if (isAuthExpired(err)) return redirectToLogin();
+      if (needsSignIn(err)) return redirectToLogin();
       haptic("reject");
       const message = "Couldn't add those tasks. Try again in a moment.";
       if (open()) setApplyError(message);
       else toast.error(message);
     } finally {
+      adding = false;
       setBusy(false);
     }
   }
@@ -245,43 +307,40 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
 
   return (
     <>
-      <Show when={props.taskCount !== null}>
-        <Show
-          when={props.taskCount === 0}
-          fallback={
-            <Button variant="quiet" size="sm" class="self-end" onClick={() => void show()}>
-              Starter checklist
-            </Button>
-          }
-        >
-          <section class={STARTER_CLASS}>
-            <h3 class="font-display text-text text-ui-md font-light">
-              Start from a suggested checklist
-            </h3>
-            <p class="text-text-muted text-ui-sm leading-ui-snug max-w-prose">
-              About twenty common planning tasks, each with its usual time before your wedding. Pick
-              the ones that fit; they become ordinary tasks you can change or delete.
-            </p>
-            <Button variant="primary" onClick={() => void show()}>
-              Preview the starter checklist
-            </Button>
-          </section>
+      <div class="flex shrink-0 items-center gap-2">
+        <Show when={(props.taskCount ?? 0) > 0}>
+          <Button variant="quiet" size="form" onClick={() => void show()}>
+            Starter checklist
+          </Button>
         </Show>
+        {props.children}
+      </div>
+      <Show when={props.taskCount === 0}>
+        <section class={STARTER_CLASS}>
+          <h3 class="font-display text-text text-ui-md font-light">
+            Start from a suggested checklist
+          </h3>
+          <p class="text-text-muted text-ui-sm leading-ui-snug max-w-prose">
+            About twenty common planning tasks, each with its usual time before your wedding. Pick
+            the ones that fit; they become ordinary tasks you can change or delete.
+          </p>
+          <Button variant="primary" onClick={() => void show()}>
+            Preview the starter checklist
+          </Button>
+        </section>
       </Show>
 
       <Modal open={open()} onClose={close} labelledBy={TITLE_ID} frame class="w-full max-w-lg">
-        <div class="flex flex-col gap-1 px-6 pt-6 pb-3">
-          <h2 id={TITLE_ID} class="font-display text-text text-ui-md font-light">
-            Starter checklist
-          </h2>
-          <p class="text-text-muted text-ui-sm leading-ui-snug">
-            {dueRule()} Tick only what fits; you can change or delete any task later.
-          </p>
-        </div>
+        <h2 id={TITLE_ID} class="font-display text-text text-ui-md px-6 pt-6 pb-1 font-light">
+          Starter checklist
+        </h2>
         <div
           class="flex min-h-0 flex-col gap-4 overflow-y-auto px-6 pb-4"
           aria-busy={!preview() && !loadError() ? "true" : "false"}
         >
+          <p class="text-text-muted text-ui-sm leading-ui-snug -mb-1">
+            {dueRule()} Tick only what fits; you can change or delete any task later.
+          </p>
           <Show when={loadError()}>
             <Notice tone="danger" alert>
               {loadError()}
@@ -308,8 +367,8 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
                 <Show when={shown().countsFrom === null}>
                   <Notice tone="info">
                     {props.canManage
-                      ? "Set your wedding month in Settings, or add your first event, and these tasks get due dates. Until then they are added without one."
-                      : "When the wedding month or a first event is added, these tasks get due dates. Until then they are added without one."}
+                      ? "Set your wedding month in Settings, or add your first event, and the tasks still ahead get due dates. Until then they are added without one."
+                      : "When the wedding month or a first event is added, the tasks still ahead get due dates. Until then they are added without one."}
                   </Notice>
                 </Show>
                 <Show when={items().every((i) => i.state === "added")}>
@@ -368,6 +427,11 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
               {applyError()}
             </Notice>
           </Show>
+          <Show when={told()}>
+            <Notice tone="warn" alert>
+              {told()}
+            </Notice>
+          </Show>
           <div class="flex flex-wrap justify-end gap-2">
             <Button variant="quiet" onClick={close} disabled={busy()}>
               Cancel
@@ -375,7 +439,8 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
             <Button
               variant="primary"
               onClick={() => void apply()}
-              disabled={busy() || !preview() || count() === 0}
+              disabled={!preview() || (count() === 0 && !told())}
+              aria-disabled={busy() || count() === 0 ? "true" : undefined}
             >
               {busy() ? "Adding…" : `Add ${count()} ${count() === 1 ? "task" : "tasks"}`}
             </Button>

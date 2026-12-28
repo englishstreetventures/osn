@@ -1,4 +1,6 @@
+import { hasHiddenCharacter, hasVisibleText } from "@cire/dietary";
 import { isValidGuestEmail, normaliseGuestEmail } from "@cire/guest-email";
+import { isCountryCode } from "@cire/places";
 import { isSafeCssColor } from "@cire/theme";
 import { Schema } from "effect";
 
@@ -34,6 +36,9 @@ export const MAX_RUN_OF_SHOW_ITEMS = 40;
 
 /** The longest one run-of-show item's label may be, in characters. */
 export const MAX_RUN_OF_SHOW_LABEL = 200;
+
+/** The longest an event's city may be, in characters, at either front door. */
+export const MAX_CITY_LENGTH = 120;
 
 const CLOCK_TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
@@ -85,6 +90,32 @@ export const RunOfShowItem = Schema.Struct({
 });
 export type RunOfShowItem = Schema.Schema.Type<typeof RunOfShowItem>;
 
+/** Whether a text can be an event's city: text someone can see, all on one line,
+ *  with no hidden character, of at most {@link MAX_CITY_LENGTH} characters. The
+ *  API does not hold the list of towns. */
+export const isCityName = (s: string): boolean =>
+  s.length <= MAX_CITY_LENGTH && hasVisibleText(s) && !hasHiddenCharacter(s);
+
+/**
+ * Where an event is: its city and that city's country, an ISO 3166 code on
+ * `@cire/places`' list. One value, so half a pair cannot be sent.
+ */
+export const EventPlace = Schema.Struct({
+  city: Schema.String.check(
+    Schema.makeFilter((s: string) =>
+      isCityName(s)
+        ? undefined
+        : `city must be one non-blank line of at most ${MAX_CITY_LENGTH} characters, none of them hidden`,
+    ),
+  ),
+  country: Schema.String.check(
+    Schema.makeFilter((s: string) =>
+      isCountryCode(s) ? undefined : "country must be a two-letter code on the list",
+    ),
+  ),
+});
+export type EventPlace = Schema.Schema.Type<typeof EventPlace>;
+
 /** Whether children are welcome at an event. Absent or null ⇒ not stated. */
 export const ChildrenPolicy = Schema.Literals(["adults_only", "children_welcome"]);
 export type ChildrenPolicy = Schema.Schema.Type<typeof ChildrenPolicy>;
@@ -123,6 +154,8 @@ export const ParsedEvent = Schema.Struct({
    * with none stores NULL.
    */
   venueName: Schema.optional(Schema.NullOr(BoundedText("venueName"))),
+  /** The event's city and country, never shown to a guest. Absent keeps; `null` clears. */
+  place: Schema.optional(Schema.NullOr(EventPlace)),
   /**
    * Always null when present, and read by nothing. The host still sends it,
    * and the decoded value is what a preview stores for its apply, so keeping
@@ -180,11 +213,12 @@ type ParsedGuest = Schema.Schema.Type<typeof ParsedGuest>;
 /**
  * The consent record behind a stored address, as a before-image carries it:
  * who supplied it, when (epoch ms), under which wording, and the attesting
- * organiser, if any.
+ * organiser, if any. A time that is no moment, or is 1970 itself, is refused:
+ * nobody consented then.
  */
 export const EmailRecord = Schema.Struct({
   source: Schema.Literals(["guest", "organiser_attested"]),
-  consentAt: Schema.Number,
+  consentAt: Schema.Number.check(Schema.isBetween({ minimum: 1, maximum: 8.64e15 })),
   version: Schema.String,
   attestedBy: Schema.NullOr(Schema.String),
 });
@@ -439,6 +473,12 @@ export const ImportPlan = Schema.Struct({
    *  none, or none has a task linked to it. */
   linkedTasks: Schema.optional(Schema.Array(LinkedTask)),
   /**
+   * How many invitations the preview's removed events, households and guests
+   * take with them. `eventLinkRemoves` lists none of these: it holds only the
+   * invitations a kept guest loses to a kept event. Absent on apply.
+   */
+  invitationRemoves: Schema.optional(Schema.Number),
+  /**
    * The wedding's guest-capacity ceiling, when `diffAgainstDb`'s preview
    * warning already read it from the wedding's tier — lets `applyImport`'s
    * check before the write skip reading the same row again in the SAME
@@ -474,9 +514,10 @@ type PreviewBody = Schema.Schema.Type<typeof PreviewBody>;
 
 /**
  * `confirmClears` echoes the preview's `clears` for an editor save that empties
- * a half of the wedding (see `clearedHalves` in `services/changes.ts`). Apply
- * refuses such a save without it, so a whole-list removal only happens from a
- * client that showed the organiser the count.
+ * a half of the wedding, or an upload that deletes an event or a household (see
+ * `removalsToConfirm` in `services/changes.ts`). Apply refuses such a change
+ * without it, so the removal only happens from a client that showed the
+ * organiser the count.
  */
 export const ApplyBody = Schema.Struct({
   changeId: Schema.String,

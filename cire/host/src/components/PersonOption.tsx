@@ -1,5 +1,4 @@
 import PersonAvatar from "@cire/ui/person-avatar";
-import type { JSX } from "@solidjs/web";
 import { createSignal } from "solid-js";
 
 import { type HostSeat, seatName } from "../lib/hosts-store";
@@ -43,10 +42,9 @@ export function showOption(list: HTMLElement | undefined, optionId: string | und
 }
 
 /**
- * One person in a checklist row's listbox: their face, their name and a line
- * under it, on the assign popover and on the notes editor's `@` list alike.
- * `children` goes before the face. A press keeps the focus where it is, on the
- * field or list that drives the light.
+ * One person in the notes field's `@` list: their face, their name and a line
+ * under it. A press keeps the focus where it is, on the field that drives the
+ * light.
  */
 export default function PersonOption(props: {
   id: string;
@@ -60,7 +58,6 @@ export default function PersonOption(props: {
   fades: boolean;
   onPoint: () => void;
   onPick: () => void;
-  children?: JSX.Element;
 }) {
   return (
     <li
@@ -80,7 +77,6 @@ export default function PersonOption(props: {
         },
       ]}
     >
-      {props.children}
       <span data-skeleton="block" class="flex shrink-0 rounded-full">
         <PersonAvatar fallback="blank" url={props.seat.avatarUrl} class="size-8" />
       </span>

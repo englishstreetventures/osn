@@ -374,7 +374,7 @@ describe("rsvpChangeService.feed", () => {
 
   it("never shows another wedding's changes", async () => {
     const { db, ada } = fixture();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id: "wed_elsewhere",
       slug: "elsewhere",
@@ -774,7 +774,7 @@ describe("the feed's limits", () => {
 
   it("names only the five households with the newest change, and counts them all", async () => {
     const { db } = fixture();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     for (let i = 0; i < FEED_ITEM_LIMIT + 2; i++) {
       db.insert(families)
         .values({

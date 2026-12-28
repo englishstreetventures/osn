@@ -19,7 +19,7 @@ const enquiry = (o: Partial<EnquiryListItem> = {}): EnquiryListItem => ({
   weddingId: "wed_1",
   directoryVendorId: "dv_1",
   vendorId: "v_1",
-  zapChatId: null,
+  zapChatId: "chat_1",
   status: "open",
   createdBy: "p_organiser",
   quotedMinor: 500000,
@@ -32,12 +32,15 @@ const enquiry = (o: Partial<EnquiryListItem> = {}): EnquiryListItem => ({
   emailCarriesAddress: false,
   emailed: false,
   emailFailed: false,
+  emailedUnclaimed: false,
   ...o,
 });
 
 const msg = (over: Partial<EnquiryMessage>): EnquiryMessage => ({
   id: "msg_1",
-  senderProfileId: "p_organiser",
+  side: "couple",
+  mine: true,
+  senderName: null,
   body: "Hello vendor",
   createdAt: Date.now(),
   ...over,
@@ -46,9 +49,10 @@ const msg = (over: Partial<EnquiryMessage>): EnquiryMessage => ({
 const base = {
   enquiry: enquiry(),
   messages: [
-    msg({ id: "msg_mine", senderProfileId: "p_organiser", body: "Hello vendor" }),
-    msg({ id: "msg_theirs", senderProfileId: "p_vendor", body: "Hi there" }),
+    msg({ id: "msg_mine", body: "Hello vendor" }),
+    msg({ id: "msg_theirs", side: "vendor", mine: false, body: "Hi there" }),
   ],
+  ended: null,
   loading: false,
   error: null,
   ownProfileId: "p_organiser",
@@ -85,6 +89,67 @@ describe("EnquiryThread", () => {
     expect(theirsBubble).toHaveAttribute("data-mine", "false");
   });
 
+  it("names each person who wrote for the vendor, the reader too, and says a co-host wrote for the couple", () => {
+    const at = Date.now();
+    render(() => (
+      <EnquiryThread
+        {...base}
+        messages={[
+          msg({
+            id: "a",
+            createdAt: at,
+            side: "vendor",
+            mine: false,
+            senderName: "Priya Raman",
+            body: "Hers",
+          }),
+          msg({
+            id: "b",
+            createdAt: at + 1,
+            side: "vendor",
+            mine: true,
+            senderName: "Ana Silva",
+            body: "Both hats",
+          }),
+          msg({ id: "c", createdAt: at + 2, side: "couple", mine: false, body: "The other host" }),
+          msg({ id: "d", createdAt: at + 3, side: "couple", mine: true, body: "Mine" }),
+        ]}
+      />
+    ));
+    const row = (words: string) => screen.getByText(words).closest("li")!;
+    const nameOver = (words: string) => row(words).querySelector("[data-sender]");
+    expect(nameOver("Hers")).toHaveTextContent("Priya Raman");
+    expect(row("Hers")).toHaveAccessibleName(/^Priya Raman wrote at .*: Hers$/);
+    expect(nameOver("Both hats")).toHaveTextContent("Ana Silva");
+    expect(row("Both hats")).toHaveAttribute("data-mine", "false");
+    expect(row("The other host")).toHaveAttribute("data-mine", "true");
+    expect(nameOver("The other host")).toHaveTextContent(/^Your co-host$/);
+    expect(row("The other host")).toHaveAccessibleName(
+      /^Your co-host wrote at .*: The other host$/,
+    );
+    expect(nameOver("Mine")).toHaveTextContent(/^You$/);
+    expect(row("Mine")).toHaveAccessibleName(/^You wrote at .*: Mine$/);
+  });
+
+  describe("a conversation that has ended", () => {
+    const ENDED =
+      "This conversation has ended because the person who started it deleted their Musubi account. You can still reach the vendor through the contact details on their listing.";
+
+    it("says why and where the vendor is, with no reply box and no empty thread", () => {
+      render(() => <EnquiryThread {...base} messages={[]} ended={{ justNow: false }} />);
+      expect(screen.getByText(ENDED)).toBeInTheDocument();
+      expect(screen.queryByPlaceholderText(/write a reply/i)).not.toBeInTheDocument();
+      expect(screen.queryByText("No messages yet")).not.toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /add to budget/i })).toBeInTheDocument();
+    });
+
+    it("is announced when it ended as the reader was writing", () => {
+      render(() => <EnquiryThread {...base} messages={[]} ended={{ justNow: true }} />);
+      expect(screen.getByRole("alert")).toHaveTextContent(ENDED);
+    });
+  });
+
   it("marks the couple's waiting first message as not delivered, and no other", () => {
     render(() => (
       <EnquiryThread
@@ -99,6 +164,103 @@ describe("EnquiryThread", () => {
     const sent = screen.getByText("Hello vendor").closest("[data-message-id]");
     expect(waiting).toHaveTextContent(/not delivered yet/);
     expect(sent).not.toHaveTextContent(/not delivered yet/);
+  });
+
+  describe("a first message that has not reached the vendor", () => {
+    const REACHES = "Your message hasn't reached Blue Roses yet.";
+    const WRITE_AGAIN = `${REACHES} You can write again once it has.`;
+    const kept = [msg({ id: "pending", body: "Are you free in March?" })];
+    const unopened = enquiry({ zapChatId: null, quotedMinor: null });
+    const line = () => screen.queryByText(/hasn't reached/);
+    const box = () => screen.queryByPlaceholderText(/write a reply/i);
+
+    it("has a line in place of the reply box", () => {
+      render(() => <EnquiryThread {...base} enquiry={unopened} messages={kept} />);
+      expect(line()).toHaveTextContent(new RegExp(`^${WRITE_AGAIN}$`));
+      expect(box()).not.toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("tells a co-host who can only look that it waits, and nothing about writing", () => {
+      render(() => <EnquiryThread {...base} enquiry={unopened} messages={kept} canEdit={false} />);
+      expect(line()).toHaveTextContent(new RegExp(`^${REACHES}$`));
+      expect(box()).not.toBeInTheDocument();
+    });
+
+    it("says so before the messages are read, and when they cannot be", () => {
+      render(() => <EnquiryThread {...base} enquiry={unopened} messages={[]} loading />);
+      expect(line()).toBeInTheDocument();
+      expect(box()).not.toBeInTheDocument();
+      cleanup();
+      render(() => <EnquiryThread {...base} enquiry={unopened} messages={[]} error="No" />);
+      expect(line()).toBeInTheDocument();
+      expect(box()).not.toBeInTheDocument();
+    });
+
+    it("gives way to the reply box once the conversation has opened", () => {
+      render(() => (
+        <EnquiryThread {...base} enquiry={enquiry({ zapChatId: "chat_1" })} messages={[]} loading />
+      ));
+      expect(box()).toBeInTheDocument();
+      expect(line()).not.toBeInTheDocument();
+      cleanup();
+      render(() => (
+        <EnquiryThread {...base} enquiry={unopened} messages={[msg({ id: "msg_1" })]} />
+      ));
+      expect(box()).toBeInTheDocument();
+      expect(line()).not.toBeInTheDocument();
+    });
+
+    it("is not said of a conversation that has ended, nor of an enquiry sent by email", () => {
+      render(() => (
+        <EnquiryThread {...base} enquiry={unopened} messages={[]} ended={{ justNow: false }} />
+      ));
+      expect(line()).not.toBeInTheDocument();
+      cleanup();
+      render(() => (
+        <EnquiryThread
+          {...base}
+          enquiry={enquiry({ zapChatId: null, routing: "email", emailed: true })}
+          messages={kept}
+        />
+      ));
+      expect(line()).not.toBeInTheDocument();
+    });
+  });
+
+  describe("a first message emailed to a vendor who has not joined Cire", () => {
+    const EMAILED = "We've emailed your message to Blue Roses.";
+    const kept = [msg({ id: "pending", body: "Are you free in March?" })];
+    const unclaimed = enquiry({ zapChatId: null, quotedMinor: null, emailedUnclaimed: true });
+    const line = () => screen.queryByText(/We've emailed/);
+    const box = () => screen.queryByPlaceholderText(/write a reply/i);
+
+    it("says it went by email and when the couple can write again, in place of the reply box", () => {
+      render(() => <EnquiryThread {...base} enquiry={unclaimed} messages={kept} />);
+      expect(line()?.textContent).toBe(`${EMAILED} You can write again here once they join Cire.`);
+      expect(screen.queryByText(/hasn't reached/)).not.toBeInTheDocument();
+      expect(box()).not.toBeInTheDocument();
+      expect(
+        screen.getByText("Are you free in March?").closest("[data-message-id]"),
+      ).not.toHaveTextContent(/not delivered yet/);
+    });
+
+    it("tells a co-host who can only look that it was emailed, and nothing about writing", () => {
+      render(() => <EnquiryThread {...base} enquiry={unclaimed} messages={kept} canEdit={false} />);
+      expect(line()?.textContent).toBe(EMAILED);
+    });
+
+    it("gives way to the reply box once the vendor has joined", () => {
+      render(() => (
+        <EnquiryThread
+          {...base}
+          enquiry={{ ...unclaimed, zapChatId: "chat_1" }}
+          messages={[msg({ id: "msg_1" })]}
+        />
+      ));
+      expect(box()).toBeInTheDocument();
+      expect(line()).not.toBeInTheDocument();
+    });
   });
 
   describe("an enquiry sent by email", () => {
@@ -183,7 +345,7 @@ describe("EnquiryThread", () => {
     const box = screen.getByPlaceholderText(/write a reply/i) as HTMLTextAreaElement;
     fireEvent.input(box, { target: { value: "hello there" } });
     fireEvent.click(screen.getByRole("button", { name: /send/i }));
-    await waitFor(() => expect(onSend).toHaveBeenCalledWith("hello there"));
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith("hello there", expect.any(String)));
     await waitFor(() => expect(box.value).toBe(""));
     expect(haptic).toHaveBeenCalledWith("commit");
     expect(haptic).not.toHaveBeenCalledWith("reject");

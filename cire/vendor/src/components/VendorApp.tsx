@@ -95,7 +95,7 @@ function initialView(): VendorView {
 }
 
 function Dashboard() {
-  const { logout, activeProfileId, session, authFetch } = useAuth();
+  const { logout, session, authFetch } = useAuth();
 
   let billingReturn = takeBillingReturn();
 
@@ -308,10 +308,12 @@ function Dashboard() {
                         <LoadingBoundary>
                           <VendorEnquiryThread
                             enquiryId={enquiry().id}
+                            routing={enquiry().routing}
+                            emailed={enquiry().emailed}
                             currency={enquiry().currency}
                             canReply={enquiry().canReply}
+                            willEmail={enquiry().willEmail}
                             details={enquiry().details}
-                            ownProfileId={activeProfileId() ?? ""}
                             onBack={() => setSelectedEnquiry(null)}
                           />
                         </LoadingBoundary>

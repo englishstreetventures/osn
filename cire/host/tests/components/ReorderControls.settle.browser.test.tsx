@@ -23,9 +23,14 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
   redirectToLogin: () => {},
 }));
 
-import BudgetView from "../../src/components/BudgetView";
+import RegistryView from "../../src/components/RegistryView";
 import ReorderControls from "../../src/components/ReorderControls";
-import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
+import {
+  __resetRegistryCache,
+  type RegistryItem,
+  type RegistrySnapshot,
+  setCachedRegistry,
+} from "../../src/lib/registry-store";
 
 const ARTIFACTS = "../../.vitest/attachments/sortable-settle";
 const MOTION_SCALE = "10";
@@ -430,75 +435,104 @@ describe("a page without the app's motion tokens", () => {
   });
 });
 
-describe("the budget, a portal list", () => {
-  const item = (id: string, name: string, sortOrder: number) => ({
+describe("the registry, a portal list", () => {
+  const item = (id: string, title: string, sortOrder: number): RegistryItem => ({
     id,
     weddingId: "wed_1",
-    category: "venue",
-    name,
-    estimateMinor: null,
-    quotedMinor: null,
-    actualMinor: null,
-    notes: null,
+    kind: "product",
+    title,
+    description: null,
+    imageKey: null,
+    imageCrop: null,
+    externalUrl: null,
+    priceMinor: null,
+    quantityWanted: 1,
+    quantityClaimed: 0,
+    allowPartial: false,
+    targetMinor: null,
+    category: null,
     sortOrder,
     createdAt: 1,
     updatedAt: 1,
   });
 
   beforeEach(() => {
-    setCachedBudget("wed_1", {
+    const snapshot = {
+      settings: {
+        weddingId: "wed_1",
+        published: false,
+        headline: null,
+        message: null,
+        cashGiftsEnabled: false,
+        shippingAddress: null,
+        shippingVisibleFrom: null,
+        stripeConnected: false,
+        stripeChargesEnabled: false,
+        stripeConnectedByOsnProfileId: null,
+        moneyGiftsBlockedBy: "stripe_not_ready",
+        stripeAccountGeneration: null,
+        updatedAt: null,
+      },
       items: [
-        item("it_a", "Reception venue", 0),
-        item("it_b", "Ceremony venue", 1),
-        item("it_c", "Marquee", 2),
+        item("it_a", "Copper pan", 0),
+        item("it_b", "Wine fridge", 1),
+        item("it_c", "Kettle", 2),
       ],
-      payments: [],
-      budgetTotalMinor: null,
+      gifts: [],
+      giftsHasMore: false,
+      giftSummary: null,
       currency: "GBP",
-    });
+      contributionsPrimaryMinor: 0,
+      contributionsOtherCurrencyCount: 0,
+      takesPayments: true,
+    } satisfies RegistrySnapshot;
+    setCachedRegistry("wed_1", snapshot);
     authFetch.mockImplementation(() =>
       Promise.resolve(
-        new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } }),
+        new Response(JSON.stringify(snapshot), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
       ),
     );
   });
 
   afterEach(() => {
     authFetch.mockReset();
-    __resetBudgetCache();
+    __resetRegistryCache();
   });
 
   it("puts the dropped row in its new slot before it settles, and keeps it lifted until it lands", async () => {
     await page.viewport(1280, 900);
     render(() => (
       <div class="bg-bg text-text p-6">
-        <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />
+        <RegistryView weddingId="wed_1" weddingSlug="wed-1" view="list" canEdit={true} />
       </div>
     ));
-    const list = await screen.findByTestId("budget-venue");
+    const list = await screen.findByTestId("registry-items");
     const names = () =>
       [...list.querySelectorAll(":scope > li")].map(
         (li) => li.querySelector("span.text-text")?.textContent,
       );
-    const budgetRow = (name: string) =>
+    const giftRow = (name: string) =>
       [...list.querySelectorAll<HTMLElement>(":scope > li")].find((li) =>
         li.textContent?.includes(name),
       )!;
-    expect(names()).toEqual(["Reception venue", "Ceremony venue", "Marquee"]);
+    expect(names()).toEqual(["Copper pan", "Wine fridge", "Kettle"]);
 
-    const { at, box: released } = await dragUp(gripIn(budgetRow("Ceremony venue")));
-    const lifted = look(budgetRow("Ceremony venue"));
+    const { at, box: released } = await dragUp(gripIn(giftRow("Wine fridge")));
+    const lifted = look(giftRow("Wine fridge"));
     await mouse("mouseReleased", at);
 
-    expect(names()).toEqual(["Ceremony venue", "Reception venue", "Marquee"]);
-    const moved = budgetRow("Ceremony venue");
+    expect(names()).toEqual(["Wine fridge", "Copper pan", "Kettle"]);
+    const moved = giftRow("Wine fridge");
     const run = settling(moved);
     expect(run, "the row jumped into its slot").toBeDefined();
     run!.pause();
     run!.currentTime = 0;
     const first = shown(moved);
     expect(look(moved), "the row lost its lifted look before it landed").toEqual(lifted);
-    await page.screenshot({ path: `${ARTIFACTS}/budget-first-frame-desktop-light.png` });
+    await page.screenshot({ path: `${ARTIFACTS}/registry-first-frame-desktop-light.png` });
 
     run!.finish();
     await run!.finished;

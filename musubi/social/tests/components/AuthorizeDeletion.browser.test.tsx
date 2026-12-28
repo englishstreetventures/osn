@@ -128,7 +128,10 @@ function context(client: AuthorizeClientInfo, pendingDeletion = true) {
     signedIn: true,
     pendingDeletion,
     profiles: pendingDeletion ? [] : [alice],
-    linkedProfileId: null,
+    linkedProfileIds: [],
+    mainProfileId: pendingDeletion ? null : alice.id,
+    chooseProfile: false,
+    readyProfileIds: [],
   };
 }
 

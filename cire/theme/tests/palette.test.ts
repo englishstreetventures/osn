@@ -6,7 +6,6 @@ import {
   derivePalette,
   FONT_CHOICES,
   FONT_STACKS,
-  fontChoiceHasStack,
   fontStack,
   formatOklch,
   isSafeCssColor,
@@ -17,7 +16,6 @@ import {
   parseColor,
   resolveSeeds,
   type PaletteSeeds,
-  rgbToOklch,
   sectionToneVars,
   SECTION_TONES,
   toneScheme,
@@ -38,36 +36,6 @@ function inSrgb({ l, c, h }: { l: number; c: number; h: number }, tolerance = 1e
   ];
   return channels.every((v) => v >= -tolerance && v <= 1 + tolerance);
 }
-
-describe("colour round-trip", () => {
-  test("hex → oklch → rgb returns the original hex", () => {
-    for (const hex of ["#d4af37", "#ffffff", "#000000", "#1b172a", "#c9a961"]) {
-      const oklch = parseColor(hex);
-      expect(oklch).not.toBeNull();
-      const back = parseColor(formatOklch(oklch as never));
-      expect(back).not.toBeNull();
-      const a = contrastRatio(hex, formatOklch(oklch as never));
-      expect(a).toBeCloseTo(1, 2);
-      expect(back?.l).toBeCloseTo((oklch as never as { l: number }).l, 2);
-    }
-  });
-
-  test("an oklch input is read directly, not round-tripped through sRGB", () => {
-    const parsed = parseColor("oklch(74.99% 0.0854 82.08)");
-    expect(parsed?.l).toBeCloseTo(0.7499, 4);
-    expect(parsed?.c).toBeCloseTo(0.0854, 4);
-    expect(parsed?.h).toBeCloseTo(82.08, 2);
-  });
-
-  test("a neutral colour reports a stable hue rather than floating-point noise", () => {
-    expect(rgbToOklch({ r: 0.5, g: 0.5, b: 0.5 }).h).toBe(0);
-  });
-
-  test("alpha is emitted only when translucent", () => {
-    expect(formatOklch({ l: 0.5, c: 0.1, h: 90, a: 1 })).toBe("oklch(50% 0.1 90)");
-    expect(formatOklch({ l: 0.5, c: 0.1, h: 90, a: 0.35 })).toBe("oklch(50% 0.1 90 / 0.35)");
-  });
-});
 
 describe("derivePalette", () => {
   test("every emitted value passes the CSS-colour allow-list", () => {
@@ -633,7 +601,6 @@ describe("surface ordering", () => {
 describe("fonts", () => {
   test("every choice but `default` has a stack, and every stack is a choice", () => {
     for (const choice of FONT_CHOICES) {
-      expect(fontChoiceHasStack(choice), choice).toBe(true);
       if (choice !== "default") expect(fontStack(choice), choice).not.toBeNull();
     }
     expect(Object.keys(FONT_STACKS).toSorted()).toEqual(

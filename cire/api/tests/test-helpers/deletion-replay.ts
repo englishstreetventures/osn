@@ -28,12 +28,12 @@ export const MIN = 60 * S;
 export const HOUR = 60 * MIN;
 export const DAY = 24 * HOUR;
 /** The restore point: 2026-12-01T00:00:00Z. */
-export const SINCE_MS = Date.parse("2026-12-01T00:00:00.000Z");
+export const SINCE_MS = Temporal.Instant.from("2026-12-01T00:00:00.000Z").epochMilliseconds;
 /** When the restore finished, six hours later. */
 export const UNTIL_MS = SINCE_MS + 6 * HOUR;
 export const NOW_MS = UNTIL_MS + HOUR;
 /** When a fixture's rows were written: long before the restore point. */
-export const SEEDED = new Date(SINCE_MS - 90 * DAY);
+export const SEEDED = Temporal.Instant.fromEpochMilliseconds(SINCE_MS - 90 * DAY);
 /** A time `minutes` after the restore point, not on a whole second. */
 export const at = (minutes: number): number => SINCE_MS + minutes * MIN + 789;
 /** A time `s` seconds from the restore point: minus for the minute before it. */
@@ -78,7 +78,7 @@ export function linkedWedding(
   db: TestDb,
   w: string,
   account = ACCOUNT,
-  linkedAtMs = SEEDED.getTime(),
+  linkedAtMs = SEEDED.epochMilliseconds,
 ): void {
   for (const statement of fullWeddingStatements(w, { owner: Q, now: SEEDED })) db.run(statement);
   for (const statement of [
@@ -111,7 +111,9 @@ export function notice(
       digestEnabled: row.enabled ?? true,
       seenSeq: row.seenSeq ?? 0,
       digestSeq: row.digestSeq ?? 0,
-      updatedAt: Temporal.Instant.fromEpochMilliseconds(row.updatedAtMs ?? SEEDED.getTime()),
+      updatedAt: Temporal.Instant.fromEpochMilliseconds(
+        row.updatedAtMs ?? SEEDED.epochMilliseconds,
+      ),
     })
     .run();
 }

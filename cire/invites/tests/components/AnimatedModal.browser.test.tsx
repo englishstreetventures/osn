@@ -1,9 +1,10 @@
 import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/page.css";
 import { AnimatedModal } from "../../src/components/AnimatedModal";
+import { setBrowserText } from "../test-support/browser-text";
 
 describe("the guest sheet, in a real engine", () => {
   afterEach(() => {
@@ -241,4 +242,75 @@ describe("the guest sheet, in a real engine", () => {
       window.scrollTo(0, 0);
     }
   });
+});
+
+describe("the guest sheet's bar on a phone, at the reader's text size", () => {
+  afterEach(async () => {
+    cleanup();
+    await setBrowserText(16);
+  });
+
+  async function openAt(width: number, text: number) {
+    await page.viewport(width, 844);
+    await setBrowserText(text);
+    await expect.poll(() => getComputedStyle(document.documentElement).fontSize).toBe(`${text}px`);
+    const { getByRole } = render(() => (
+      <AnimatedModal
+        onClose={() => {}}
+        labelledBy="sheet-title"
+        toolbar
+        title={
+          <h2 id="sheet-title" class="font-display text-ui-md min-[380px]:text-ui-lg wrap-anywhere">
+            Catholic Ceremony
+          </h2>
+        }
+        action={
+          <button type="button" class="px-4 whitespace-nowrap">
+            See details
+          </button>
+        }
+      >
+        <p style={{ height: "200rem" }}>body</p>
+      </AnimatedModal>
+    ));
+    const title = getByRole("heading", { name: "Catholic Ceremony" });
+    const words = document.createRange();
+    words.selectNodeContents(title);
+    const scroller = getByRole("dialog").lastElementChild as HTMLElement;
+    return {
+      bar: scroller.firstElementChild!,
+      scroller,
+      titleLines: new Set([...words.getClientRects()].map((line) => Math.round(line.top))).size,
+      action: getByRole("button", { name: "See details" }).getBoundingClientRect(),
+      close: getByRole("button", { name: "Close" }).getBoundingClientRect(),
+    };
+  }
+
+  it("holds the title, the action and the close button on one row that sticks, at 16 px", async () => {
+    const { bar, scroller, action, close } = await openAt(390, 16);
+    expect(getComputedStyle(bar).position).toBe("sticky");
+    expect(action.right).toBeLessThanOrEqual(close.left);
+    expect(action.top).toBeLessThan(close.bottom);
+    await expect
+      .poll(() => parseFloat(scroller.style.getPropertyValue("--sheet-bar")))
+      .toBeGreaterThanOrEqual(60);
+  });
+
+  it.each([
+    { width: 390, text: 20 },
+    { width: 390, text: 32 },
+    { width: 320, text: 32 },
+  ])(
+    "keeps the title to two lines and scrolls away, at $width px wide and $text px text",
+    async ({ width, text }) => {
+      const { bar, scroller, titleLines, action, close } = await openAt(width, text);
+      expect(titleLines).toBeLessThanOrEqual(2);
+      expect(action.top, "the action is under the title's row").toBeGreaterThanOrEqual(
+        close.bottom - 1,
+      );
+      expect(action.right).toBeLessThanOrEqual(width);
+      expect(getComputedStyle(bar).position).toBe("static");
+      await expect.poll(() => scroller.style.getPropertyValue("--sheet-bar")).toBe("0px");
+    },
+  );
 });

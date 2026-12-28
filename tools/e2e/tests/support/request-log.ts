@@ -47,6 +47,17 @@ export async function logApiCalls(page: Page, apiOrigin: string): Promise<void> 
   }, apiOrigin);
 }
 
+/** Waits until every call the page's document has sent has answered. The page
+ *  must have loaded under {@link logApiCalls}. */
+export const everyCallAnswered = (page: Page): Promise<void> =>
+  expect
+    .poll(() =>
+      page.evaluate(() =>
+        (Reflect.get(globalThis, "__e2eApiCalls") as ApiCall[]).every((call) => call.settled),
+      ),
+    )
+    .toBe(true);
+
 const line = (call: ApiCall) => `${call.method} ${call.path}`;
 
 /**

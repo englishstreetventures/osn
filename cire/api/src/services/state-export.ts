@@ -1,4 +1,6 @@
 import { events, families, guestEvents, guests } from "@cire/db";
+import { countryName } from "@cire/places";
+import type { Temporal } from "@shared/temporal";
 import { and, asc, eq, getTableColumns, isNull, ne } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -20,10 +22,12 @@ import {
 import { MAX_ROWS } from "../schemas/import";
 import type { EmailRecord } from "../schemas/import";
 
+const UNREADABLE_TIME_MS = 0;
+
 function emailRecordCell(row: {
   email: string | null;
   emailSource: "guest" | "organiser_attested" | null;
-  emailConsentAt: Date | null;
+  emailConsentAt: Temporal.Instant | null;
   emailConsentVersion: string | null;
   emailAttestedBy: string | null;
 }): string {
@@ -31,13 +35,14 @@ function emailRecordCell(row: {
     row.email === null ||
     row.emailSource === null ||
     row.emailConsentAt === null ||
+    row.emailConsentAt.epochMilliseconds === UNREADABLE_TIME_MS ||
     row.emailConsentVersion === null
   ) {
     return "";
   }
   const record: EmailRecord = {
     source: row.emailSource,
-    consentAt: row.emailConsentAt.getTime(),
+    consentAt: row.emailConsentAt.epochMilliseconds,
     version: row.emailConsentVersion,
     attestedBy: row.emailAttestedBy,
   };
@@ -69,7 +74,7 @@ import { runOfShowColumn, runOfShowFrom } from "./run-of-show";
  *    internal family id. The parser honours them, so a re-import matches rows by
  *    id. A full download contains live claim codes.
  *  - `"snapshot"` — what the checkpoint writes as a change's before-image, and
- *    never a download. It is `"full"` with four differences, each so a revert
+ *    never a download. It is `"full"` with five differences, each so a revert
  *    puts back exactly what is stored:
  *     - one household-only row (Family ID, Family Name and Family Code set,
  *       every guest cell blank) for each household that has no guests;
@@ -77,6 +82,8 @@ import { runOfShowColumn, runOfShowFrom } from "./run-of-show";
  *       provenance;
  *     - Start and End as stored, offset included, so an event whose zone does
  *       not resolve still restores the instant it had;
+ *     - the event's country as its code, since a runtime may rename a country
+ *       before the image is read back;
  *     - no `'` formula guard, since no spreadsheet tool opens it.
  *    Only the revert's readers (`parseEventsCsv` / `parseGuestsCsv` with
  *    `{ snapshot: true }`) read it; the upload parser refuses its rows.
@@ -126,11 +133,12 @@ export const stateExportService = {
    * Events sheet: one row per event in `sortOrder` order — the parser assigns
    * `sortOrder` from row order, so exporting in that order makes the
    * re-imported ordering a fixpoint. `Location` carries the venue's name,
-   * `Description` the event's description, `Run of Show` one `HH:MM label` line
-   * per item in the organiser's order, and `Children` and `Plus-Ones` their
-   * presets' words, at every fidelity, so a re-import and a before-image both
-   * put them back. URLs pass the http(s) guard so a
-   * legacy non-http value can't make the exported sheet un-importable.
+   * `City` and `Country` its place, `Description` the event's description,
+   * `Run of Show` one `HH:MM label` line per item in the organiser's order, and
+   * `Children` and `Plus-Ones` their presets' words, at every fidelity, so a
+   * re-import and a before-image both put them back. URLs pass the http(s)
+   * guard so a legacy non-http value can't make the exported sheet
+   * un-importable.
    */
   eventsCsv(
     weddingId: string,
@@ -158,6 +166,8 @@ export const stateExportService = {
           snapshot ? e.endAt : formatWallTime(e.endAt),
           e.venueName ?? "",
           e.address ?? "",
+          e.city ?? "",
+          e.country === null ? "" : snapshot ? e.country : countryName(e.country),
           e.description,
           e.dressCodeDescription ?? "",
           paletteCell(e.dressCodePalette),

@@ -1,5 +1,6 @@
 import { weddingInviteCustomisations } from "@cire/db";
 import { GUEST_RSVP_CONSENT } from "@cire/dietary";
+import { Temporal } from "@shared/temporal";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
@@ -116,15 +117,15 @@ function slotCells(id: string): { columns: SQL; values: SQL } {
  */
 export function fullWeddingStatements(
   id: string,
-  opts: { deletedAt?: Date | null; owner?: string; now?: Date } = {},
+  opts: { deletedAt?: Temporal.Instant | null; owner?: string; now?: Temporal.Instant } = {},
 ): SQL[] {
-  const now = opts.now ?? new Date();
-  const s = Math.floor(now.getTime() / 1000);
+  const now = opts.now ?? Temporal.Now.instant();
+  const s = Math.floor(now.epochMilliseconds / 1000);
   const owner = opts.owner ?? `usr_owner_${id}`;
   const deletedAt =
     opts.deletedAt === undefined || opts.deletedAt === null
       ? null
-      : Math.floor(opts.deletedAt.getTime() / 1000);
+      : Math.floor(opts.deletedAt.epochMilliseconds / 1000);
   const deletedBy = deletedAt === null ? null : owner;
   const keys = fullWeddingKeys(id);
   const assets = assetKeys(id);

@@ -1,6 +1,6 @@
 import { type Component, createSignal, lazy, Loading, onSettled, Show } from "solid-js";
 
-import { fetchGiftRegistry, type GiftRegistry } from "../../lib/gift-registry-read";
+import { fetchGiftRegistrySummary, type GiftRegistrySummary } from "../../lib/gift-registry-read";
 import { CLAIM_SESSION_EVENT, hasClaimedHint } from "../claim-session";
 import type { GiftRegistryTeaserProps } from "./GiftRegistryTeaser";
 
@@ -16,22 +16,26 @@ interface GiftRegistryTeaserIslandProps {
   /** Section copy from the invite payload; `null` ⇒ the built-in default. */
   eyebrow?: string | null;
   heading?: string | null;
-  body?: string | null;
   /** Validated CSS-variable map for this section's surface (`sectionVars(theme, "registry")`). */
   themeVars?: Record<string, string>;
 }
 
 export function GiftRegistryTeaserIsland(props: GiftRegistryTeaserIslandProps) {
-  const [registry, setRegistry] = createSignal<GiftRegistry | null>(null);
+  const [summary, setSummary] = createSignal<GiftRegistrySummary | null>(null);
+
+  let newest = 0;
 
   async function load(): Promise<void> {
+    const ask = ++newest;
     if (!hasClaimedHint()) {
-      setRegistry(null);
+      setSummary(null);
       return;
     }
-    const result = await fetchGiftRegistry(props.apiUrl, props.slug);
-    if (result.kind === "ok") setRegistry(result.registry);
-    else if (result.kind === "signed-out" || result.kind === "hidden") setRegistry(null);
+    const result = await fetchGiftRegistrySummary(props.apiUrl, props.slug);
+    if (ask !== newest) return;
+    if (!hasClaimedHint() || result.kind === "signed-out" || result.kind === "hidden") {
+      setSummary(null);
+    } else if (result.kind === "ok") setSummary(result.summary);
   }
 
   onSettled(() => {
@@ -43,16 +47,15 @@ export function GiftRegistryTeaserIsland(props: GiftRegistryTeaserIslandProps) {
 
   return (
     <div data-gift-teaser-island>
-      <Show when={registry()}>
-        {(list) => (
+      <Show when={summary()}>
+        {(found) => (
           <Loading fallback={null}>
             <GiftRegistryTeaser
               apiUrl={props.apiUrl}
               slug={props.slug}
-              registry={list()}
+              summary={found()}
               eyebrow={props.eyebrow}
               heading={props.heading}
-              body={props.body}
               themeVars={props.themeVars}
             />
           </Loading>

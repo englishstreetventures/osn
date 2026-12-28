@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { isVisibilitySection, sectionState, VISIBILITY_SECTIONS } from "../src/index";
+import { sectionState } from "../src/index";
 
 describe("sectionState", () => {
   it("is shown when switched on and the section has content", () => {
@@ -20,14 +20,5 @@ describe("sectionState", () => {
     expect(sectionState(undefined, false)).toBe("shown");
     expect(sectionState(null, false)).toBe("shown");
     expect(sectionState(undefined, true)).toBe("empty");
-  });
-});
-
-describe("VISIBILITY_SECTIONS", () => {
-  it("accepts its own members and nothing else", () => {
-    for (const section of VISIBILITY_SECTIONS) expect(isVisibilitySection(section)).toBe(true);
-    for (const other of ["welcome", "details", "registry", "Hero", "", "closing"]) {
-      expect(isVisibilitySection(other)).toBe(false);
-    }
   });
 });

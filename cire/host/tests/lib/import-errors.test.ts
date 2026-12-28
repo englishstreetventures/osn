@@ -112,6 +112,8 @@ describe("formatImportError — every reason arm resolves", () => {
     ["unterminated quoted cell", /quote/i],
     ["empty events sheet", /empty/i],
     ["empty guests sheet", /empty/i],
+    ["no rows in events sheet", /no rows under its header.*right file/],
+    ["no rows in guests sheet", /no rows under its header.*right file/],
     ["Event Name is required", /Event Name/],
     ["Start is required", /Start/],
     ["Timezone is required", /Timezone/],
@@ -119,6 +121,8 @@ describe("formatImportError — every reason arm resolves", () => {
     ["End must be an ISO-8601 timestamp", /End must look like/],
     ["Pinterest URL must be an http(s) URL", /Pinterest URL/],
     ["Maps URL must be an http(s) URL", /Maps URL/],
+    ["City needs a Country beside it", /City needs a Country.*Fill in both, or leave both blank/],
+    ["Country needs a City beside it", /Country needs a City.*Fill in both, or leave both blank/],
     ["Family Name is required", /Family Name/],
     ["Guest First Name is required", /Guest First Name/],
   ];

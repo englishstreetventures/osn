@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import { events, runOfShowItems, taskAssignees, tasks, weddingHosts, weddings } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -12,7 +13,6 @@ import type { OsnProfileDisplayResolver } from "../../src/services/osn-bridge";
 import { parseCsv } from "../../src/services/spreadsheet";
 import { appRequest, failStatements, jsonBody, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -45,7 +45,7 @@ beforeAll(async () => {
 
 function build(tier: "ivory" | "gold" = "gold") {
   const db = createDb(":memory:");
-  const now = new Date();
+  const now = Temporal.Now.instant();
   insertWedding(db, { id: WED, slug: "sam-and-alex", displayName: "Sam & Alex", tier });
   insertWedding(db, {
     id: "wed_rsx_other",
@@ -103,7 +103,7 @@ function build(tier: "ivory" | "gold" = "gold") {
     title: `Title ${id}`,
     notes: `Notes ${id}`,
     timeframeBucket: bucket,
-    createdAt: instantOf(now),
+    createdAt: now,
     ...run,
   });
   db.insert(tasks)
@@ -122,7 +122,7 @@ function build(tier: "ivory" | "gold" = "gold") {
   const hold = (taskId: string, person: Person) =>
     db
       .insert(taskAssignees)
-      .values({ taskId, hostId: seatOf(person), weddingId: WED, assignedAt: instantOf(now) })
+      .values({ taskId, hostId: seatOf(person), weddingId: WED, assignedAt: now })
       .run();
   hold("programmes", "helper");
   hold("cue", "gus");
@@ -260,7 +260,10 @@ describe("GET /run-sheet.csv: who gets what", () => {
     expect((await get(app, "usr_rsx_stranger")).status).toBe(403);
     const unknown = await get(app, usr("owner"), "/api/organiser/weddings/wed_none/run-sheet.csv");
     expect(unknown.status).toBe(404);
-    db.update(weddings).set({ deletedAt: new Date() }).where(eq(weddings.id, WED)).run();
+    db.update(weddings)
+      .set({ deletedAt: Temporal.Now.instant() })
+      .where(eq(weddings.id, WED))
+      .run();
     expect((await get(app, usr("owner"))).status).toBe(404);
   });
 
@@ -317,13 +320,15 @@ describe("GET /run-sheet.csv: the file", () => {
   });
 
   it("says when it was made", async () => {
-    const before = Date.now();
+    const before = Temporal.Now.instant().epochMilliseconds;
     const { snapshot } = await fileFor("owner");
-    const made = Date.parse(`${snapshot[0]!.replace(" ", "T")}:00+10:00`);
+    const made = Temporal.Instant.from(
+      `${snapshot[0]!.replace(" ", "T")}:00+10:00`,
+    ).epochMilliseconds;
     expect(snapshot[2]).toMatch(/^Australia\/Sydney \(UTC\+1[01]:00\)$/);
     const offset = snapshot[2]!.includes("+11") ? 3_600_000 : 0;
     expect(made - offset).toBeGreaterThan(before - 120_000);
-    expect(made - offset).toBeLessThanOrEqual(Date.now());
+    expect(made - offset).toBeLessThanOrEqual(Temporal.Now.instant().epochMilliseconds);
   });
 
   it("names holders and the people a note mentions, and never prints a token or a photo", async () => {

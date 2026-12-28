@@ -61,7 +61,7 @@ export function createCapturingTestLayer() {
     client: sqlite,
     logger: { logQuery: (sql, params) => captured.push({ sql, params }) },
   });
-  return { layer: Layer.succeed(Db, { db }), captured };
+  return { layer: Layer.succeed(Db, { db }), captured, sqlite };
 }
 
 /**
@@ -102,12 +102,12 @@ export const seedMember = (
   chatId: string,
   profileId: string,
   role: "admin" | "member" = "member",
+  joinedAt: Date = new Date(),
 ): Effect.Effect<ChatMember, never, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
     const id = "cmem_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-    const now = new Date();
-    const row: ChatMember = { id, chatId, profileId, role, joinedAt: now };
+    const row: ChatMember = { id, chatId, profileId, role, joinedAt };
     yield* Effect.promise(() => db.insert(chatMembers).values(row));
     return row;
   });
@@ -131,6 +131,8 @@ export const seedMessage = (
       ciphertext,
       nonce: "test_nonce",
       body: null,
+      senderSide: null,
+      clientKey: null,
       createdAt,
       expiresAt: null,
     };
@@ -161,7 +163,8 @@ export const seedC2bChat = (input: Omit<SeedChatInput, never>): Effect.Effect<Ch
   });
 
 /**
- * Seed a c2b (plaintext body) message directly into the DB.
+ * Seed a c2b (plaintext body) message directly into the DB, with no side
+ * recorded.
  */
 export const seedC2bMessage = (
   chatId: string,
@@ -179,6 +182,8 @@ export const seedC2bMessage = (
       ciphertext: null,
       nonce: null,
       body,
+      senderSide: null,
+      clientKey: null,
       createdAt: createdAt ?? new Date(),
       expiresAt: null,
     };

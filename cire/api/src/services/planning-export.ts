@@ -5,7 +5,7 @@ import { Effect } from "effect";
 
 import { DbService, dbQuery } from "../db";
 import { TIMEFRAME_BUCKETS, TIMEFRAME_BUCKET_KEYS } from "../lib/checklist-buckets";
-import { serialiseCsv } from "../lib/csv";
+import { type CsvCell, numberCell, serialiseCsv } from "../lib/csv";
 import { displayRank } from "../lib/display-rank";
 import { mentionedSeats, renderMentions, UNNAMED_MENTION } from "../lib/mentions";
 import { minorToDecimal } from "../lib/money";
@@ -72,10 +72,10 @@ const iso = (epochMs: number | null): string =>
   epochMs === null ? "" : epochMillisecondsToIso(epochMs);
 
 function capRows(
-  rows: string[][],
+  rows: CsvCell[][],
   weddingId: string,
   name: PlanningExport,
-): Effect.Effect<string[][]> {
+): Effect.Effect<CsvCell[][]> {
   if (rows.length <= MAX_PLANNING_EXPORT_ROWS) return Effect.succeed(rows);
   return Effect.logWarning("[planning-export] export exceeds the export ceiling").pipe(
     Effect.annotateLogs({
@@ -135,11 +135,12 @@ function mentionNames(
  * be able to take back what they entered. The route that serves them is the
  * owner-only export group, with no tier gate.
  *
- * Every cell goes through `serialiseCsv`, which puts a `'` before a `=`, `+`,
- * `-` or `@` that starts the cell or a `;`, tab or line-break segment of it, so
- * a spreadsheet reads it as text whatever separator it splits on. Money
- * prints as a bare decimal in the wedding's currency, which has a column of its
- * own on every row.
+ * Every text cell goes through `serialiseCsv`'s guard, which puts a `'` before
+ * a `=`, `+`, `-` or `@` that starts the cell or a `;`, tab or line-break
+ * segment of it, so a spreadsheet reads it as text whatever separator it splits
+ * on. Money is a `numberCell`: it prints as a bare decimal, a negative one
+ * included, in the wedding's currency, which has a column of its own on every
+ * row.
  */
 export const planningExportService = {
   /**
@@ -153,8 +154,8 @@ export const planningExportService = {
     return Effect.gen(function* () {
       const snapshot = yield* budgetService.exportSnapshot(weddingId, READ_AHEAD);
       const { currency, rsvpsClosed } = snapshot;
-      const money = (minor: number | null): string =>
-        minor === null ? "" : minorToDecimal(minor, currency);
+      const money = (minor: number | null): CsvCell =>
+        minor === null ? "" : numberCell(minorToDecimal(minor, currency));
 
       const paymentsByItem = new Map<string, PaymentDto[]>();
       for (const payment of snapshot.payments) {
@@ -163,7 +164,7 @@ export const planningExportService = {
         paymentsByItem.set(payment.budgetItemId, list);
       }
 
-      const rows: string[][] = [];
+      const rows: CsvCell[][] = [];
       for (const item of snapshot.items) {
         const category = categoryLabel.get(item.category) ?? item.category;
         const vendor = snapshot.vendorNames.get(item.id) ?? "";

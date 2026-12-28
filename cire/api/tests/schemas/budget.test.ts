@@ -6,7 +6,6 @@ import { isServiceCategory } from "../../src/lib/service-categories";
 import {
   CreateBudgetItemBody,
   CreatePaymentBody,
-  ReorderBudgetItemsBody,
   SetBudgetTotalBody,
   UpdateBudgetItemBody,
 } from "../../src/schemas/budget";
@@ -53,14 +52,6 @@ describe("CreateBudgetItemBody", () => {
 describe("UpdateBudgetItemBody", () => {
   it("accepts a partial money patch with an explicit null clear", () => {
     expect(decode(UpdateBudgetItemBody, { actualMinor: null })._tag).toBe("Success");
-  });
-});
-
-describe("ReorderBudgetItemsBody", () => {
-  it("accepts a category + ordered ids", () => {
-    expect(
-      decode(ReorderBudgetItemsBody, { category: "catering", orderedIds: ["a", "b"] })._tag,
-    ).toBe("Success");
   });
 });
 

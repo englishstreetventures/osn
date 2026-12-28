@@ -6,7 +6,7 @@ import {
   missingDeletionRecordStore,
 } from "@shared/db-utils/deletion-records";
 import { createRateLimiter, type RateLimiterBackend } from "@shared/rate-limit";
-import { chatMembers, serviceAccountKeys, serviceAccounts } from "@zap/db/schema";
+import { chatMembers, chats, messages, serviceAccountKeys, serviceAccounts } from "@zap/db/schema";
 import { Db } from "@zap/db/service";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
@@ -18,7 +18,7 @@ import {
   requireArc,
   revokeServiceKey,
 } from "../../src/lib/arc-middleware";
-import { MAX_EXPORT_PROFILE_IDS } from "../../src/lib/limits";
+import { MAX_CHAT_MEMBERS, MAX_EXPORT_PROFILE_IDS } from "../../src/lib/limits";
 import * as zapMetrics from "../../src/metrics";
 import { createDefaultZapRateLimiters } from "../../src/routes/chats";
 import { createInternalRoutes } from "../../src/routes/internal";
@@ -32,6 +32,7 @@ import {
   seedC2bMessage,
   seedMessage,
 } from "../helpers/db";
+import { holdQueries } from "../helpers/held-query";
 import { appHolds, HOLDS, osnArc } from "../helpers/osn-arc";
 
 const SECRET = "test-internal-secret-of-32-chars!";
@@ -994,10 +995,12 @@ describe("zap internal routes — ARC-gated account-export", () => {
       seedC2bChat({ type: "group" }).pipe(Effect.provide(layer)),
     );
     await Effect.runPromise(
-      seedMember(c2bChat.id, "usr_exported", "member").pipe(Effect.provide(layer)),
+      seedMember(c2bChat.id, "usr_exported", "member", c2bChat.createdAt).pipe(
+        Effect.provide(layer),
+      ),
     );
     await Effect.runPromise(
-      seedMember(c2bChat.id, "usr_host", "admin").pipe(Effect.provide(layer)),
+      seedMember(c2bChat.id, "usr_host", "admin", c2bChat.createdAt).pipe(Effect.provide(layer)),
     );
     await Effect.runPromise(
       seedC2bMessage(c2bChat.id, "usr_host", "Hello from host!").pipe(Effect.provide(layer)),
@@ -1193,6 +1196,54 @@ describe("zap internal routes — ARC-gated account-export", () => {
 
     expect(c2bLines).toHaveLength(2);
   });
+
+  it("someone the chat opened with exports all its messages; someone who joined, in the same second or later, only their own", async () => {
+    const layer = createTestLayer();
+    const app = createInternalRoutes(layer, osn.verification);
+    const cire = `ARC ${await registerC2bAndMintToken(app, privateKey, publicKeyJwk)}`;
+    const chatId = await openChat(app, cire, ["usr_couple"]);
+    const joined = await post(
+      app,
+      `/internal/chats/${chatId}/members`,
+      { profileId: "usr_vendor" },
+      cire,
+    );
+    expect(joined.status).toBe(200);
+    const aDayLater = new Date(Date.now() + 86_400_000);
+    await Effect.runPromise(
+      seedMember(chatId, "usr_colleague", "member", aDayLater).pipe(Effect.provide(layer)),
+    );
+    for (const senderProfileId of ["usr_couple", "usr_vendor", "usr_colleague"]) {
+      const sent = await post(
+        app,
+        `/internal/chats/${chatId}/messages`,
+        { senderProfileId, body: `From ${senderProfileId}` },
+        cire,
+      );
+      expect(sent.status).toBe(201);
+    }
+
+    const exportedBy = async (...profileIds: string[]) => {
+      const res = await post(
+        app,
+        "/internal/account-export",
+        { account_id: "acc_x", profile_ids: profileIds },
+        `ARC ${await osnToken("account:export")}`,
+      );
+      return (await res.text())
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as { section: string; record: { body: string } })
+        .filter((line) => line.section === "zap.c2b_messages")
+        .map((line) => line.record.body)
+        .toSorted();
+    };
+    const all = ["From usr_colleague", "From usr_couple", "From usr_vendor"];
+    expect(await exportedBy("usr_couple")).toEqual(all);
+    expect(await exportedBy("usr_vendor")).toEqual(["From usr_vendor"]);
+    expect(await exportedBy("usr_colleague")).toEqual(["From usr_colleague"]);
+    expect(await exportedBy("usr_vendor", "usr_couple")).toEqual(all);
+  });
 });
 
 const C2B_KID = "test-cire-kid";
@@ -1238,7 +1289,308 @@ function get(
   );
 }
 
+async function openChat(
+  app: ReturnType<typeof createInternalRoutes>,
+  auth: string,
+  memberProfileIds: string[],
+): Promise<string> {
+  const res = await post(
+    app,
+    "/internal/chats",
+    { memberProfileIds, createdByProfileId: memberProfileIds[0] },
+    auth,
+  );
+  if (res.status !== 201) throw new Error(`opening the chat failed: ${res.status}`);
+  return ((await res.json()) as { chatId: string }).chatId;
+}
+
+interface ListedMessage {
+  readonly senderProfileId: string;
+  readonly body: string;
+  readonly side: string;
+}
+
+async function listChat(
+  app: ReturnType<typeof createInternalRoutes>,
+  auth: string,
+  chatId: string,
+): Promise<Pick<ListedMessage, "body" | "side">[]> {
+  const res = await get(app, `/internal/chats/${chatId}/messages`, auth);
+  if (res.status !== 200) throw new Error(`listing the chat failed: ${res.status}`);
+  const { messages: listed } = (await res.json()) as { messages: ListedMessage[] };
+  return listed
+    .map((m) => ({ body: m.body, side: m.side }))
+    .toSorted((a, b) => a.body.localeCompare(b.body));
+}
+
 describe("zap internal routes — ARC-gated /internal/chats (chat:c2b)", () => {
+  it("POST /internal/chats opens a chat with one member, and refuses one with none", async () => {
+    const { layer, db } = createTestDb();
+    const app = createInternalRoutes(layer, osn.verification);
+    const arc = `ARC ${await registerC2bAndMintToken(app, privateKey, publicKeyJwk)}`;
+
+    const none = await post(
+      app,
+      "/internal/chats",
+      { memberProfileIds: [], createdByProfileId: "usr_couple" },
+      arc,
+    );
+    expect(none.status).toBe(422);
+    expect(await db.select().from(chats)).toEqual([]);
+
+    const chatId = await openChat(app, arc, ["usr_couple"]);
+    const members = await db.select().from(chatMembers).where(eq(chatMembers.chatId, chatId));
+    expect(members.map((m) => m.profileId)).toEqual(["usr_couple"]);
+  });
+
+  it("takes a profile id of 50 characters and no longer, on each c2b route", async () => {
+    const { layer, db } = createTestDb();
+    const app = createInternalRoutes(layer, osn.verification);
+    const arc = `ARC ${await registerC2bAndMintToken(app, privateKey, publicKeyJwk)}`;
+    const longest = `usr_${"a".repeat(46)}`;
+    const tooLong = `${longest}a`;
+    const chatId = await openChat(app, arc, [longest]);
+    const send = async (path: string, body: Record<string, unknown>) =>
+      (await post(app, path, body, arc)).status;
+    const chat = `/internal/chats/${chatId}`;
+    for (const [path, body] of [
+      ["/internal/chats", { memberProfileIds: [tooLong], createdByProfileId: longest }],
+      ["/internal/chats", { memberProfileIds: [longest], createdByProfileId: tooLong }],
+      [`${chat}/members`, { profileId: tooLong }],
+      [`${chat}/messages`, { senderProfileId: tooLong, body: "Hello" }],
+    ] as const) {
+      expect(await send(path, body)).toBe(422);
+    }
+    expect(await db.select().from(chats)).toHaveLength(1);
+    expect(await send(`${chat}/members`, { profileId: "usr_vendor" })).toBe(200);
+    expect(await send(`${chat}/messages`, { senderProfileId: longest, body: "Hello" })).toBe(201);
+  });
+
+  it("POST /internal/chats/:id/members → 401 without a token or with another scope, adding nobody", async () => {
+    const { layer, db } = createTestDb();
+    const app = createInternalRoutes(layer, osn.verification);
+    const chat = await Effect.runPromise(
+      seedC2bChat({ type: "group" }).pipe(Effect.provide(layer)),
+    );
+    const path = `/internal/chats/${chat.id}/members`;
+
+    expect((await post(app, path, { profileId: "usr_vendor" })).status).toBe(401);
+    const wrongScope = `ARC ${await osnToken("account:export")}`;
+    expect((await post(app, path, { profileId: "usr_vendor" }, wrongScope)).status).toBe(401);
+    expect(await db.select().from(chatMembers)).toEqual([]);
+  });
+
+  it("POST /internal/chats/:id/members adds a sender, and answers the same for one already there", async () => {
+    const { layer, db } = createTestDb();
+    const app = createInternalRoutes(layer, osn.verification);
+    const arc = `ARC ${await registerC2bAndMintToken(app, privateKey, publicKeyJwk)}`;
+    const chatId = await openChat(app, arc, ["usr_couple"]);
+    const send = () =>
+      post(
+        app,
+        `/internal/chats/${chatId}/messages`,
+        { senderProfileId: "usr_vendor", body: "Hello" },
+        arc,
+      );
+    expect((await send()).status).toBe(403);
+
+    for (let i = 0; i < 2; i++) {
+      const res = await post(
+        app,
+        `/internal/chats/${chatId}/members`,
+        { profileId: "usr_vendor" },
+        arc,
+      );
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ member: true });
+    }
+    const members = await db.select().from(chatMembers).where(eq(chatMembers.chatId, chatId));
+    expect(members.map((m) => m.profileId).toSorted()).toEqual(["usr_couple", "usr_vendor"]);
+    expect((await send()).status).toBe(201);
+  });
+
+  it("POST /internal/chats/:id/members → 404 for no such chat, 409 for a c2c chat, 422 for a full one or no profile", async () => {
+    const { layer, db } = createTestDb();
+    const app = createInternalRoutes(layer, osn.verification);
+    const arc = `ARC ${await registerC2bAndMintToken(app, privateKey, publicKeyJwk)}`;
+    const c2c = await Effect.runPromise(seedChat({ type: "group" }).pipe(Effect.provide(layer)));
+    const full = await openChat(
+      app,
+      arc,
+      Array.from({ length: MAX_CHAT_MEMBERS }, (_, i) => `usr_member_${i}`),
+    );
+    const join = async (chatId: string, body: unknown = { profileId: "usr_vendor" }) =>
+      (await post(app, `/internal/chats/${chatId}/members`, body, arc)).status;
+
+    expect(await join("chat_nonexistent")).toBe(404);
+    expect(await join(c2c.id)).toBe(409);
+    expect(await join(full)).toBe(422);
+    expect(await join(full, { profileId: "usr_member_1" })).toBe(200);
+    expect(await join(c2c.id, { profileId: "" })).toBe(422);
+    expect(await join(c2c.id, {})).toBe(422);
+    const added = await db
+      .select()
+      .from(chatMembers)
+      .where(eq(chatMembers.profileId, "usr_vendor"));
+    expect(added).toEqual([]);
+  });
+
+  it("a message keeps the side it was sent from, whoever sent it", async () => {
+    const app = createInternalRoutes(createTestLayer(), osn.verification);
+    const arc = `ARC ${await registerC2bAndMintToken(app, privateKey, publicKeyJwk)}`;
+    const chatId = await openChat(app, arc, ["usr_both"]);
+    for (const [side, body] of [
+      ["consumer", "1 as the couple"],
+      ["business", "2 as the vendor"],
+    ]) {
+      const sent = await post(
+        app,
+        `/internal/chats/${chatId}/messages`,
+        { senderProfileId: "usr_both", body, side },
+        arc,
+      );
+      expect(sent.status).toBe(201);
+    }
+    expect(await listChat(app, arc, chatId)).toEqual([
+      { body: "1 as the couple", side: "consumer" },
+      { body: "2 as the vendor", side: "business" },
+    ]);
+  });
+
+  it("a message with no side is the consumer's from the chat's creator and the business's from anyone else", async () => {
+    const { layer, db } = createTestDb();
+    const app = createInternalRoutes(layer, osn.verification);
+    const arc = `ARC ${await registerC2bAndMintToken(app, privateKey, publicKeyJwk)}`;
+    const chatId = await openChat(app, arc, ["usr_couple", "usr_vendor"]);
+    for (const [senderProfileId, body] of [
+      ["usr_couple", "1 sent by the couple"],
+      ["usr_vendor", "2 sent by the vendor"],
+    ]) {
+      const sent = await post(
+        app,
+        `/internal/chats/${chatId}/messages`,
+        { senderProfileId, body },
+        arc,
+      );
+      expect(sent.status).toBe(201);
+    }
+    const stored = await db.select().from(messages).where(eq(messages.chatId, chatId));
+    expect(stored.map((m) => [m.senderProfileId, m.senderSide]).toSorted()).toEqual([
+      ["usr_couple", "consumer"],
+      ["usr_vendor", "business"],
+    ]);
+
+    await Effect.runPromise(
+      Effect.all([
+        seedC2bMessage(chatId, "usr_couple", "3 stored for the couple"),
+        seedC2bMessage(chatId, "usr_vendor", "4 stored for the vendor"),
+      ]).pipe(Effect.provide(layer)),
+    );
+    expect(await listChat(app, arc, chatId)).toEqual([
+      { body: "1 sent by the couple", side: "consumer" },
+      { body: "2 sent by the vendor", side: "business" },
+      { body: "3 stored for the couple", side: "consumer" },
+      { body: "4 stored for the vendor", side: "business" },
+    ]);
+  });
+
+  it("POST messages → 422 for a side outside the two, storing nothing", async () => {
+    const { layer, db } = createTestDb();
+    const app = createInternalRoutes(layer, osn.verification);
+    const arc = `ARC ${await registerC2bAndMintToken(app, privateKey, publicKeyJwk)}`;
+    const chatId = await openChat(app, arc, ["usr_couple"]);
+    for (const side of ["vendor", "", null]) {
+      const res = await post(
+        app,
+        `/internal/chats/${chatId}/messages`,
+        { senderProfileId: "usr_couple", body: "Hello", side },
+        arc,
+      );
+      expect(res.status).toBe(422);
+    }
+    expect(await db.select().from(messages)).toEqual([]);
+  });
+
+  const keyedChat = async () => {
+    const { db } = createTestDb();
+    const queries = holdQueries(db);
+    const app = createInternalRoutes(Layer.succeed(Db, { db: queries.db }), osn.verification);
+    const arc = `ARC ${await registerC2bAndMintToken(app, privateKey, publicKeyJwk)}`;
+    const chatId = await openChat(app, arc, ["usr_couple", "usr_vendor"]);
+    const send = async (message: Record<string, unknown>, chat = chatId) => {
+      const res = await post(
+        app,
+        `/internal/chats/${chat}/messages`,
+        { senderProfileId: "usr_vendor", ...message },
+        arc,
+      );
+      return { status: res.status, answer: (await res.json()) as Record<string, unknown> };
+    };
+    const bodies = async () =>
+      (await db.select({ body: messages.body }).from(messages)).map((m) => m.body).toSorted();
+    return { db, queries, app, arc, chatId, send, bodies };
+  };
+
+  it("POST messages with a key already used answers the stored message and writes nothing", async () => {
+    const { db, chatId, send, bodies } = await keyedChat();
+    const key = "draft_1-A";
+    const first = await send({ body: "Yes, we are free", key });
+    expect(first).toEqual({
+      status: 201,
+      answer: {
+        messageId: expect.stringMatching(/^msg_/),
+        createdAt: expect.any(String),
+        body: "Yes, we are free",
+      },
+    });
+    const before = new Date("2026-01-01T00:00:00Z");
+    await db.update(chats).set({ updatedAt: before }).where(eq(chats.id, chatId));
+
+    expect(await send({ body: "Yes, we are free", key })).toEqual(first);
+    expect(await send({ body: "Other words", key })).toEqual(first);
+    expect(await bodies()).toEqual(["Yes, we are free"]);
+    const [chat] = await db.select().from(chats).where(eq(chats.id, chatId));
+    expect(chat!.updatedAt).toEqual(before);
+  });
+
+  it("POST messages with one key twice at once stores one message and answers both with it", async () => {
+    const { queries, send, bodies } = await keyedChat();
+    const insert = queries.hold(/^insert into "messages"/);
+    const slow = send({ body: "Yes, we are free", key: "draft_1" });
+    await insert.reached;
+    const fast = await send({ body: "Yes, we are free", key: "draft_1" });
+    insert.release();
+    expect(fast.status).toBe(201);
+    expect(await slow).toEqual(fast);
+    expect(await bodies()).toEqual(["Yes, we are free"]);
+  });
+
+  it("a key names a message of one sender in one chat, and a message with none is always new", async () => {
+    const { app, arc, send, bodies } = await keyedChat();
+    const otherChat = await openChat(app, arc, ["usr_vendor"]);
+    const sent = [
+      await send({ body: "1", key: "k" }),
+      await send({ body: "2", key: "k", senderProfileId: "usr_couple" }),
+      await send({ body: "3", key: "k" }, otherChat),
+      await send({ body: "4", key: "K" }),
+      await send({ body: "5" }),
+      await send({ body: "5" }),
+    ];
+    expect(sent.map((s) => s.status)).toEqual([201, 201, 201, 201, 201, 201]);
+    expect(new Set(sent.map((s) => s.answer["messageId"])).size).toBe(6);
+    expect(await bodies()).toEqual(["1", "2", "3", "4", "5", "5"]);
+  });
+
+  it("POST messages → 422 for a key that is no key, storing nothing", async () => {
+    const { send, bodies } = await keyedChat();
+    const long = "a".repeat(64);
+    for (const key of ["", `${long}a`, "a b", "a.b", "é", "a\n", 7, null]) {
+      expect((await send({ body: "Hello", key })).status).toBe(422);
+    }
+    expect(await bodies()).toEqual([]);
+    expect((await send({ body: "Hello", key: long })).status).toBe(201);
+  });
+
   it("POST /internal/chats → 401 without any token", async () => {
     const res = await post(
       createInternalRoutes(createTestLayer(), osn.verification),
@@ -1624,6 +1976,74 @@ describe("zap internal routes — the account deletion (osn-api only)", () => {
       .map((line) => JSON.parse(line) as { section: string; record: { body: string } })
       .filter((line) => line.section === "zap.c2b_messages");
     expect(c2b.map((line) => line.record.body)).toEqual(["From them"]);
+  });
+
+  it("erasing a chat's only member deletes the chat and its messages, and a read, a send or a join then answers 404", async () => {
+    const { layer, db } = createTestDb();
+    const app = createInternalRoutes(layer, osn.verification, memoryDeletionRecordStore());
+    const cire = `ARC ${await registerC2bAndMintToken(app, privateKey, publicKeyJwk)}`;
+    const chatId = await openChat(app, cire, ["usr_couple"]);
+    const send = () =>
+      post(
+        app,
+        `/internal/chats/${chatId}/messages`,
+        { senderProfileId: "usr_couple", body: "Are you free?", side: "consumer" },
+        cire,
+      );
+    expect((await send()).status).toBe(201);
+
+    const erased = await post(
+      app,
+      "/internal/account-deleted",
+      { accountId: "acc_couple", profileIds: ["usr_couple"] },
+      `ARC ${await osnToken("account:erase")}`,
+    );
+    expect(erased.status).toBe(200);
+
+    expect(await db.select().from(chats)).toEqual([]);
+    expect(await db.select().from(messages)).toEqual([]);
+    expect((await get(app, `/internal/chats/${chatId}/messages`, cire)).status).toBe(404);
+    expect((await send()).status).toBe(404);
+    const joined = await post(
+      app,
+      `/internal/chats/${chatId}/members`,
+      { profileId: "usr_vendor" },
+      cire,
+    );
+    expect(joined.status).toBe(404);
+    expect(await db.select().from(chatMembers)).toEqual([]);
+  });
+
+  it("erasing the chat's creator once someone has joined keeps the chat, with each message on its side", async () => {
+    const layer = createTestLayer();
+    const app = createInternalRoutes(layer, osn.verification, memoryDeletionRecordStore());
+    const cire = `ARC ${await registerC2bAndMintToken(app, privateKey, publicKeyJwk)}`;
+    const chatId = await openChat(app, cire, ["usr_couple"]);
+    const joined = await post(
+      app,
+      `/internal/chats/${chatId}/members`,
+      { profileId: "usr_vendor" },
+      cire,
+    );
+    expect(joined.status).toBe(200);
+    await Effect.runPromise(
+      Effect.all([
+        seedC2bMessage(chatId, "usr_couple", "Are you free?"),
+        seedC2bMessage(chatId, "usr_vendor", "We are"),
+      ]).pipe(Effect.provide(layer)),
+    );
+
+    const erased = await post(
+      app,
+      "/internal/account-deleted",
+      { accountId: "acc_couple", profileIds: ["usr_couple"] },
+      `ARC ${await osnToken("account:erase")}`,
+    );
+    expect(erased.status).toBe(200);
+    expect(await listChat(app, cire, chatId)).toEqual([
+      { body: "", side: "consumer" },
+      { body: "We are", side: "business" },
+    ]);
   });
 
   it("refuses to register a key for osn-api, which publishes its own", async () => {

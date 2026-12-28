@@ -37,7 +37,6 @@ import { MAX_RSVP_ANSWER_ROWS } from "../../src/services/rsvp-answers-view";
 import { appRequest, failStatements, recordStatements, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
-import { instantOf } from "../test-helpers/instant";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
@@ -81,7 +80,7 @@ interface GuestFixture {
 }
 
 function addGuest(db: TestDb, guest: GuestFixture, eventIds: readonly string[]) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(guests)
     .values({
       id: guest.id,
@@ -100,7 +99,7 @@ function addGuest(db: TestDb, guest: GuestFixture, eventIds: readonly string[]) 
 }
 
 function addFamily(db: TestDb, id: string, weddingId: string, familyName: string, extra = {}) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(families)
     .values({
       id,
@@ -190,7 +189,7 @@ function addQuestion(
   prompt: string,
   opts: { weddingId?: string; sortOrder?: number; retired?: boolean } = {},
 ) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(rsvpQuestions)
     .values({
       id,
@@ -200,9 +199,9 @@ function addQuestion(
       scope,
       prompt,
       sortOrder: opts.sortOrder ?? 0,
-      retiredAt: opts.retired ? instantOf(now) : null,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      retiredAt: opts.retired ? now : null,
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
 }
@@ -210,7 +209,7 @@ function addQuestion(
 function buildDb(tier: "ivory" | "gold" | "crimson" = "gold"): TestDb {
   const db = createDb(":memory:");
   seedBootstrapWedding(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   for (const [id, osnProfileId, role] of [
     ["whost_editor", EDITOR, "editor"],
     ["whost_viewer", VIEWER, "viewer"],
@@ -249,23 +248,23 @@ function buildDb(tier: "ivory" | "gold" | "crimson" = "gold"): TestDb {
   addQuestion(db, "rq_other", OTHER_EVENT, "text", "person", "Theirs", { weddingId: "wed_other" });
   db.insert(rsvpQuestionOptions)
     .values([
-      { id: LAMB, questionId: MEAL, label: "Lamb", sortOrder: 0, createdAt: instantOf(now) },
-      { id: VEG, questionId: MEAL, label: "Vegetarian", sortOrder: 1, createdAt: instantOf(now) },
+      { id: LAMB, questionId: MEAL, label: "Lamb", sortOrder: 0, createdAt: now },
+      { id: VEG, questionId: MEAL, label: "Vegetarian", sortOrder: 1, createdAt: now },
       {
         id: FISH,
         questionId: MEAL,
         label: "Fish",
         sortOrder: 2,
-        retiredAt: instantOf(now),
-        createdAt: instantOf(now),
+        retiredAt: now,
+        createdAt: now,
       },
       {
         id: "rqo_unpicked",
         questionId: MEAL,
         label: "Goose",
         sortOrder: 3,
-        retiredAt: instantOf(now),
-        createdAt: instantOf(now),
+        retiredAt: now,
+        createdAt: now,
       },
     ])
     .run();
@@ -307,7 +306,7 @@ function buildDb(tier: "ivory" | "gold" | "crimson" = "gold"): TestDb {
 }
 
 function hideFrom(db: TestDb) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   addFamily(db, "fam_no", W, `${HIDDEN} declined`);
   addGuest(db, { id: "g_no", familyId: "fam_no", firstName: "Nadia" }, [REC]);
   addReply(db, "g_no", REC, "declined", { dietary: `${HIDDEN} note`, presets: "kosher" });
@@ -437,15 +436,15 @@ const TOTALS_CSV = [
 ];
 
 function seatAll(db: TestDb) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   const plan = (id: string, selected: boolean) => ({
     id,
     weddingId: W,
     eventId: REC,
     name: id,
     selected,
-    createdAt: instantOf(now),
-    updatedAt: instantOf(now),
+    createdAt: now,
+    updatedAt: now,
   });
   db.insert(seatingPlans)
     .values([plan("spl_used", true), plan("spl_spare", false)])
@@ -457,8 +456,8 @@ function seatAll(db: TestDb) {
     planId,
     name,
     capacity: 10,
-    createdAt: instantOf(now),
-    updatedAt: instantOf(now),
+    createdAt: now,
+    updatedAt: now,
   });
   db.insert(seatingTables)
     .values([table("stb_1", "spl_used", "Table 1"), table("stb_spare", "spl_spare", "Spare table")])
@@ -468,7 +467,7 @@ function seatAll(db: TestDb) {
     planId,
     eventId: REC,
     guestId,
-    createdAt: instantOf(now),
+    createdAt: now,
   });
   db.insert(seatingAssignments)
     .values([

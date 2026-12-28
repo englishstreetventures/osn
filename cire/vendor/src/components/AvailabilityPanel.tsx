@@ -198,8 +198,10 @@ export default function AvailabilityPanel(props: {
         </Match>
         <Match when={calendar()?.state === "awaiting_confirmation"}>
           <Notice tone="info">
-            Awaiting confirmation. We check every claim by hand before {props.orgName} takes over
-            this listing. You can mark its days once that's done.
+            <span class="wrap-anywhere">
+              Awaiting confirmation. We check every claim by hand before {props.orgName} takes over
+              this listing. You can mark its days once that's done.
+            </span>
           </Notice>
         </Match>
         <Match when={open()}>

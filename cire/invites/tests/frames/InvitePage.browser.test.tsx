@@ -326,7 +326,7 @@ describe.each([
     save();
 
     const { el } = await vi.waitFor(() => {
-      const found = toastFor("Your RSVP for Mehndi has been recorded.");
+      const found = toastFor("Your RSVP for Mehndi has been saved.");
       expect(found, "no toast element in the DOM at all").toBeTruthy();
       expect(found!.el.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
       return found!;
@@ -381,7 +381,7 @@ describe.each([
       expect(submit === null || submit.textContent!.includes("Saved")).toBe(true);
     });
     const { el, container } = await vi.waitFor(() => {
-      const found = toastFor("Your RSVP for Mehndi has been recorded.");
+      const found = toastFor("Your RSVP for Mehndi has been saved.");
       expect(found, "no toast element in the DOM at all").toBeTruthy();
       expect(found!.el.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
       return found!;
@@ -435,7 +435,7 @@ describe.each([
     });
 
     const { el, container } = await vi.waitFor(() => {
-      const found = toastFor("Your RSVP for Mehndi has been recorded.");
+      const found = toastFor("Your RSVP for Mehndi has been saved.");
       expect(found, "no toast element in the DOM at all").toBeTruthy();
       expect(found!.el.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
       return found!;

@@ -4,8 +4,9 @@
   "tasks": {
     // The `package` project reads only this package's files; the `repo`
     // project (vitest.config.ts) also reads cire-api's tiers and slug rule, the
-    // organiser portal's create form, the guest site's stylesheet and the
-    // design-token contract, so only it reruns when one of those changes.
+    // organiser portal's name limit, the guest site's stylesheet, @cire/ui's
+    // plans and the design-token contract, so only it reruns when one of those
+    // changes.
     "test": {
       "dependsOn": ["^build", "test:repo"]
     },
@@ -15,8 +16,9 @@
         "!**/*.md",
         "$TURBO_ROOT$/cire/api/src/services/tiers.ts",
         "$TURBO_ROOT$/cire/api/src/lib/slug.ts",
-        "$TURBO_ROOT$/cire/host/src/components/CreateWeddingForm.tsx",
+        "$TURBO_ROOT$/cire/host/src/lib/wedding-summary.ts",
         "$TURBO_ROOT$/cire/invites/src/styles/global.css",
+        "$TURBO_ROOT$/cire/ui/src/plans.ts",
         "$TURBO_ROOT$/shared/design-tokens/src/**"
       ]
     }

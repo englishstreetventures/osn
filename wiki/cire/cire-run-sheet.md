@@ -8,7 +8,7 @@ related:
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 # Run sheet
 
@@ -18,7 +18,7 @@ who does what. A Gold
 module. Owners, editors and viewers read the whole day; a `helper` — someone
 handed a job on the day — reads only as much as their seat's scope allows
 ([[cire-auth#The run-sheet scope]]). It is read-only for every role: a task's
-time is set on its checklist row. Everyone who reads it can print what they read
+time is set in its details on the checklist. Everyone who reads it can print what they read
 and download it as a CSV file ([[#Print and export]]).
 
 A task is on the run sheet when it has a time — a fixed one, or a link to an
@@ -244,7 +244,7 @@ so the run sheet, which shows the run of show, reads again.
 ## In the portal
 
 `RunSheetView.tsx` is the Run sheet module and the whole of a helper's seat;
-`RunTimeEditor.tsx` sets a task's time from its checklist row. How both look,
+`RunTimeEditor.tsx` sets a task's time from its details on the checklist. How both look,
 and why, is `cire/host/DESIGN.md` §7; where they sit in the layout is
 [[cire-host-portal-layout#Layout switches worth knowing]].
 
@@ -354,11 +354,11 @@ drops the checklist and the run sheet (`scheduleChanged`). See
 
 ### Setting a time on the checklist
 
-Each checklist row shows its task's time, on the task's own clock, with the
-zone when that is not the reader's. For an owner or editor it is the
-`RunTimeEditor` trigger — an empty dotted slot with a clock when the task has
-no time — and opens a popover headed "Set task time", with the focus on the
-panel so no field shows the ring until Tab reaches it:
+Each checklist row says its task's time in words, "runs at 2:30 pm", on the
+task's own clock, with the zone when that is not the reader's. An owner or
+editor sets it in the task's details: a button that shows the time, or "Set a
+time", opens a popover headed "Set task time", with the focus on the panel so no
+field shows the ring until Tab reaches it:
 
 - **Event**: "No event — a fixed time", or one of the wedding's events (read
   the first time a popover opens on the page, through `ensureEventsLoaded`).
@@ -374,12 +374,11 @@ panel so no field shows the ring until Tab reaches it:
 
 It saves through `saveTaskRunTime` (`cire/host/src/lib/run-time-write.ts`)
 inside one of the portal's own task writes, closes, and puts the focus back on
-the trigger; the row is kept (`ChecklistView`'s row memo reads the run-time
-fields live). A 200 whose task carries no time is an API older than run times,
+the trigger, which is one node whatever it shows. A 200 whose task carries no time is an API older than run times,
 and reads "This time wasn't saved — reload and try again."; a 422 reads "That
 event is gone — pick another." or "Pick a time within a day of the event.";
 anything else "Couldn't save the time."; a 401 sends the organiser to sign in.
-Anyone else sees the time as text, and nothing on an untimed task.
+Anyone else reads the time as words, and nothing for an untimed task.
 
 ## Observability
 

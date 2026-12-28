@@ -17,6 +17,7 @@ import {
 import { makeLogEmailLive } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
 import type { CloseTargets, HubNamespace } from "@shared/realtime/server";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -33,7 +34,6 @@ import { CLAIM_TTL_MS } from "../../src/services/changes";
 import { maintenanceSweeps } from "../../src/services/maintenance-sweeps";
 import { weddingLifecycleService } from "../../src/services/wedding-lifecycle";
 import { appRequest, failStatements, jsonBody } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -54,7 +54,7 @@ beforeAll(async () => {
 function buildApp(lifecycleLimit = 1000, overrides: Partial<AppOptions> = {}) {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   for (const [osnProfileId, role] of [
     [SECOND, "owner"],
     ["usr_editor", "editor"],
@@ -126,7 +126,11 @@ const weddingRow = (db: TestDb) =>
 
 function backdateDeletion(db: TestDb, days: number) {
   db.update(weddings)
-    .set({ deletedAt: new Date(Date.now() - days * DAY_MS) })
+    .set({
+      deletedAt: Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds - days * DAY_MS,
+      ),
+    })
     .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
     .run();
 }
@@ -165,7 +169,7 @@ function failWeddingWrites(db: TestDb) {
 }
 
 function purchase(db: TestDb, fields: Partial<typeof weddingUpgradePurchases.$inferInsert>) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(weddingUpgradePurchases)
     .values({
       id: `upg_${crypto.randomUUID()}`,
@@ -173,8 +177,8 @@ function purchase(db: TestDb, fields: Partial<typeof weddingUpgradePurchases.$in
       entitlement: "vendors",
       status: "pending",
       createdByOsnProfileId: CREATOR,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
       ...fields,
     })
     .run();
@@ -182,7 +186,7 @@ function purchase(db: TestDb, fields: Partial<typeof weddingUpgradePurchases.$in
 
 function gift(db: TestDb, fields: Partial<typeof registryContributions.$inferInsert>) {
   const [family] = db.select({ id: families.id }).from(families).limit(1).all();
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(registryContributions)
     .values({
       id: `rcon_${crypto.randomUUID()}`,
@@ -191,8 +195,8 @@ function gift(db: TestDb, fields: Partial<typeof registryContributions.$inferIns
       status: "pending",
       amountMinor: 5_000,
       currency: "AUD",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
       ...fields,
     })
     .run();
@@ -217,7 +221,9 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
     const row = weddingRow(db)!;
     expect(row.deletedBy).toBe(profileId);
     expect(row.deletedAt).not.toBeNull();
-    expect(new Date(body.restoreUntil).getTime()).toBe(row.deletedAt!.getTime() + 7 * DAY_MS);
+    expect(Temporal.Instant.from(body.restoreUntil).epochMilliseconds).toBe(
+      row.deletedAt!.epochMilliseconds + 7 * DAY_MS,
+    );
     expect(await counterValue(CIRE_METRICS.weddingDeleted, { result: "ok" })).toBe(before + 1);
   });
 
@@ -330,7 +336,9 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
       const { app, db } = buildApp();
       purchase(db, {
         checkoutSessionId: "cs_live",
-        createdAt: instantOf(new Date(Date.now() - 3_600_000)),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 3_600_000,
+        ),
       });
       const res = await del(app, CREATOR);
       expect(res.status).toBe(409);
@@ -342,7 +350,9 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
       const { app, db } = buildApp();
       purchase(db, {
         checkoutSessionId: "cs_old",
-        createdAt: instantOf(new Date(Date.now() - 2 * DAY_MS)),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 2 * DAY_MS,
+        ),
       });
       expect((await del(app, CREATOR)).status).toBe(200);
     });
@@ -351,14 +361,18 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
       const fresh = buildApp();
       purchase(fresh.db, {
         checkoutSessionId: null,
-        createdAt: instantOf(new Date(Date.now() - 5_000)),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 5_000,
+        ),
       });
       expect((await del(fresh.app, CREATOR)).status).toBe(409);
 
       const stale = buildApp();
       purchase(stale.db, {
         checkoutSessionId: null,
-        createdAt: instantOf(new Date(Date.now() - 120_000)),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 120_000,
+        ),
       });
       expect((await del(stale.app, CREATOR)).status).toBe(200);
     });
@@ -367,7 +381,9 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
       const open = buildApp();
       gift(open.db, {
         stripeCheckoutSessionId: "cs_gift_open",
-        createdAt: instantOf(new Date(Date.now() - 3_600_000)),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 3_600_000,
+        ),
       });
       const res = await del(open.app, CREATOR);
       expect(res.status).toBe(409);
@@ -377,7 +393,9 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
       const closed = buildApp();
       gift(closed.db, {
         stripeCheckoutSessionId: "cs_gift_closed",
-        createdAt: instantOf(new Date(Date.now() - 2 * DAY_MS)),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 2 * DAY_MS,
+        ),
       });
       expect((await del(closed.app, CREATOR)).status).toBe(200);
     });
@@ -387,7 +405,9 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
       gift(settling.db, {
         stripeCheckoutSessionId: "cs_gift_debit",
         stripePaymentIntentId: "pi_gift_debit",
-        createdAt: instantOf(new Date(Date.now() - 3 * DAY_MS)),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 3 * DAY_MS,
+        ),
       });
       const res = await del(settling.app, CREATOR);
       expect(res.status).toBe(409);
@@ -397,7 +417,9 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
       gift(stale.db, {
         stripeCheckoutSessionId: "cs_gift_stale",
         stripePaymentIntentId: "pi_gift_stale",
-        createdAt: instantOf(new Date(Date.now() - 8 * DAY_MS)),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 8 * DAY_MS,
+        ),
       });
       expect((await del(stale.app, CREATOR)).status).toBe(200);
     });
@@ -406,7 +428,9 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
       const { app, db } = buildApp();
       gift(db, {
         stripeCheckoutSessionId: null,
-        createdAt: instantOf(new Date(Date.now() - 5_000)),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 5_000,
+        ),
       });
       expect((await del(app, CREATOR)).status).toBe(200);
       expect(weddingRow(db)!.deletedAt).not.toBeNull();
@@ -417,7 +441,10 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
     const live = buildApp();
     live.db
       .update(weddings)
-      .set({ changeClaim: "tok", changeClaimedAt: Date.now() - 1_000 })
+      .set({
+        changeClaim: "tok",
+        changeClaimedAt: Temporal.Now.instant().epochMilliseconds - 1_000,
+      })
       .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
       .run();
     const res = await del(live.app, CREATOR);
@@ -427,7 +454,10 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
     const dead = buildApp();
     dead.db
       .update(weddings)
-      .set({ changeClaim: "tok", changeClaimedAt: Date.now() - CLAIM_TTL_MS - 1_000 })
+      .set({
+        changeClaim: "tok",
+        changeClaimedAt: Temporal.Now.instant().epochMilliseconds - CLAIM_TTL_MS - 1_000,
+      })
       .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
       .run();
     expect((await del(dead.app, CREATOR)).status).toBe(200);
@@ -648,12 +678,15 @@ describe("POST /api/organiser/weddings/:weddingId/restore", () => {
 });
 
 describe("the restore window's edge", () => {
-  const nowS = Math.floor(Date.now() / 1000);
-  const now = new Date(nowS * 1000);
+  const nowS = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
+  const now = Temporal.Instant.fromEpochMilliseconds(nowS * 1000);
 
   function deletedAt(db: TestDb, seconds: number) {
     db.update(weddings)
-      .set({ deletedAt: new Date(seconds * 1000), deletedByOsnProfileId: CREATOR })
+      .set({
+        deletedAt: Temporal.Instant.fromEpochMilliseconds(seconds * 1000),
+        deletedByOsnProfileId: CREATOR,
+      })
       .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
       .run();
   }
@@ -728,7 +761,7 @@ describe("the delete notice", () => {
     expect(notice?.template).toBe("wedding-delete-started");
     expect(notice?.text).toContain("Cee Reator (@creator) deleted");
     expect(notice?.text).toContain(
-      `restore it for 7 days: until ${formatRestoreUntil(new Date(restoreUntil))}`,
+      `restore it for 7 days: until ${formatRestoreUntil(Temporal.Instant.from(restoreUntil))}`,
     );
   });
 
@@ -846,7 +879,11 @@ describe("the deletion record of a wedding's delete and restore", () => {
     expect(weddingRow(db)?.deletedAt).toBeNull();
   });
 
-  function racing(db: TestDb, profileId: string) {
+  const seatRemoved = (db: TestDb, profileId: string) => () => {
+    db.delete(weddingHosts).where(eq(weddingHosts.osnProfileId, profileId)).run();
+  };
+
+  function racing(meanwhile: () => void) {
     const memory = memoryDeletionRecordStore();
     let writes = 0;
     const store: DeletionRecordStore = {
@@ -855,7 +892,7 @@ describe("the deletion record of a wedding's delete and restore", () => {
           Effect.tap(() =>
             Effect.sync(() => {
               writes += 1;
-              db.delete(weddingHosts).where(eq(weddingHosts.osnProfileId, profileId)).run();
+              meanwhile();
             }),
           ),
         ),
@@ -867,7 +904,7 @@ describe("the deletion record of a wedding's delete and restore", () => {
 
   it("keeps no record of a delete the guarded write refuses after the record was written", async () => {
     const built = buildApp(1000);
-    const race = racing(built.db, CREATOR);
+    const race = racing(seatRemoved(built.db, CREATOR));
     const { app } = buildAppOn(built.db, race.store);
     const res = await del(app, CREATOR);
     expect(res.status).toBe(403);
@@ -876,10 +913,45 @@ describe("the deletion record of a wedding's delete and restore", () => {
     expect(weddingRow(built.db)?.deletedAt).toBeNull();
   });
 
+  it.each([
+    [
+      "a change starts applying",
+      "change_in_progress",
+      (db: TestDb) => {
+        db.update(weddings)
+          .set({
+            changeClaim: "tok",
+            changeClaimedAt: Temporal.Now.instant().epochMilliseconds,
+          })
+          .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
+          .run();
+      },
+    ],
+    [
+      "an upgrade checkout opens",
+      "purchase_in_flight",
+      (db: TestDb) =>
+        purchase(db, { checkoutSessionId: "cs_race", createdAt: Temporal.Now.instant() }),
+    ],
+  ] as const)(
+    "refuses a delete, and keeps no record of it, when %s after the read",
+    async (_what, error, meanwhile) => {
+      const built = buildApp(1000);
+      const race = racing(() => meanwhile(built.db));
+      const { app } = buildAppOn(built.db, race.store);
+      const res = await del(app, CREATOR);
+      expect(res.status).toBe(409);
+      expect(await jsonBody(res)).toEqual({ error });
+      expect(race.writes()).toBe(1);
+      expect(race.records()).toEqual([]);
+      expect(weddingRow(built.db)?.deletedAt).toBeNull();
+    },
+  );
+
   it("keeps no record of a restore the guarded write refuses after the record was written", async () => {
     const built = buildApp(1000);
     await del(built.app, CREATOR);
-    const race = racing(built.db, SECOND);
+    const race = racing(seatRemoved(built.db, SECOND));
     const { app } = buildAppOn(built.db, race.store);
     const res = await restore(app, SECOND);
     expect(res.status).toBe(403);
@@ -899,7 +971,11 @@ describe("the deletion record of a wedding's delete and restore", () => {
             Effect.sync(() => {
               built.db
                 .update(weddings)
-                .set({ deletedAt: new Date(Date.now() + 60_000) })
+                .set({
+                  deletedAt: Temporal.Instant.fromEpochMilliseconds(
+                    Temporal.Now.instant().epochMilliseconds + 60_000,
+                  ),
+                })
                 .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
                 .run();
             }),
@@ -932,7 +1008,7 @@ describe("the deletion record of a wedding's delete and restore", () => {
 
   it("writes no record at all for a delete its read refuses", async () => {
     const built = buildApp(1000);
-    const race = racing(built.db, "usr_nobody");
+    const race = racing(seatRemoved(built.db, "usr_nobody"));
     const { app } = buildAppOn(built.db, race.store);
     expect((await del(app, CREATOR, { confirmSlug: "not-the-slug" })).status).toBe(400);
     expect(race.writes()).toBe(0);
@@ -942,7 +1018,7 @@ describe("the deletion record of a wedding's delete and restore", () => {
     const built = buildApp(1000);
     await del(built.app, CREATOR);
     backdateDeletion(built.db, RESTORE_WINDOW_S / (24 * 60 * 60) + 1);
-    const race = racing(built.db, "usr_nobody");
+    const race = racing(seatRemoved(built.db, "usr_nobody"));
     const { app } = buildAppOn(built.db, race.store);
     expect((await restore(app, SECOND)).status).toBe(409);
     expect(race.writes()).toBe(0);

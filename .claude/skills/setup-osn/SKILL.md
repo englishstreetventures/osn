@@ -96,6 +96,8 @@ The bootstrap step is the one that changes something outside the checkout. Where
 
 The same script creates the `claude-mods` worktree beside `main/`, detached at `origin/main`, when it is missing; it never moves an existing one. The Claude Code mods load from that folder, and with it gone they stop loading and nothing says so. In any layout the script then prints a `WARNING` for each account whose `settings.json` names a mods folder that does not exist: pass that line to the user, since the script does not edit those files. `mods: refused` inside the Bash sandbox means git could not create a worktree there: run `bun run scripts/bootstrap-bare-root.ts` again outside it. The settings entry is in `wiki/conventions/agent-tooling.md` §Mods.
 
+On the owner's Mac the hooks run from an installed copy of main's scripts. Give the user the install command in `wiki/conventions/agent-tooling.md` §The installed copy to run in their own terminal; never run it for them.
+
 Read `lefthook.yml` for what the hooks do — as of this writing pre-commit runs oxlint and `bun fmt` in write mode with `stage_fixed`, and pre-push runs the type check, `bun audit --audit-level=high`, the audit-ignore expiry check and the release-age check — and tell the user, because a pre-push that refuses on an advisory reads like a broken hook to someone who was not told.
 
 `bunfig.toml` sets a three-day `minimumReleaseAge`, so a package published yesterday will not install; that is the gate working, not a network fault.

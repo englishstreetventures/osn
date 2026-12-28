@@ -117,7 +117,10 @@ function malformedDetail(body: ImportErrorBody): string {
       return `A quoted cell in ${sheet} is never closed — there's an odd number of " marks in the file, so everything after it reads as one giant cell. This normally comes from a stray quote inside an address or a dress-code note. Re-saving the file from your spreadsheet app (rather than editing it as text) will fix the quoting for you.`;
     case "empty events sheet":
     case "empty guests sheet":
-      return "That file is empty. Check you picked the right file — it needs at least the header row.";
+      return "That file is empty. Check you picked the right file — it needs a header row and at least one row under it.";
+    case "no rows in events sheet":
+    case "no rows in guests sheet":
+      return "That file has no rows under its header. Check you picked the right file.";
 
     case "Event Name is required":
     case "Start is required":
@@ -153,6 +156,22 @@ function malformedDetail(body: ImportErrorBody): string {
       return at(
         body,
         `${body.reason.startsWith("Pinterest") ? "Pinterest URL" : "Maps URL"} must be a full link starting with https:// — paste the whole address out of your browser's address bar. Leave the cell blank if you don't have one.`,
+      );
+
+    case "City needs a Country beside it":
+    case "Country needs a City beside it":
+      return at(body, `${body.reason}. Fill in both, or leave both blank.`);
+
+    case "City must be one line of at most 120 characters, none of them hidden":
+      return at(
+        body,
+        "City must be one line of at most 120 characters. If yours is, it holds a character you can't see: type the name again instead of pasting it.",
+      );
+
+    case "Country must be a country's name or two-letter code":
+      return at(
+        body,
+        "Country must be a country's name, like India or United Kingdom, or its two-letter code, like IN. Leave City and Country both blank for an event with no city.",
       );
 
     default:

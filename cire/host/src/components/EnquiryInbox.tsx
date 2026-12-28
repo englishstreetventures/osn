@@ -90,7 +90,7 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
                       },
                     ]}
                   >
-                    <span class="text-text text-ui-base min-w-40 flex-1 font-medium wrap-anywhere">
+                    <span class="text-text text-ui-base min-w-40 flex-1 font-medium wrap-anywhere max-[20rem]:min-w-[min(100%,10rem)]">
                       {item.vendorName}
                     </span>
 
@@ -100,7 +100,7 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
 
                     <Show when={item.quotedMinor != null && props.currency !== null}>
                       <span class="text-text text-ui-sm">
-                        {formatMinor(item.quotedMinor!, props.currency!)}
+                        {formatMinor(item.quotedMinor!, props.currency!, { wholeUnits: "exact" })}
                       </span>
                     </Show>
 

@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { MAX_DISPLAY_NAME } from "../lib/slug";
+import { WeddingName } from "./wedding-name";
 
 const CodeStyle = Schema.Literals(["simple", "secure"]);
 type CodeStyle = Schema.Schema.Type<typeof CodeStyle>;
@@ -8,11 +8,11 @@ type CodeStyle = Schema.Schema.Type<typeof CodeStyle>;
 /**
  * Body for `POST /api/organiser/weddings`. The owner is taken from the verified
  * OSN token upstream — never from the request — so the only inputs are the human
- * display name (trimmed, non-empty, length-capped) and an optional claim-code
+ * display name ({@link WeddingName}) and an optional claim-code
  * `codeStyle` (default `secure` applied in the service when omitted).
  */
 export const CreateWeddingBody = Schema.Struct({
-  displayName: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_DISPLAY_NAME)),
+  displayName: WeddingName,
   codeStyle: Schema.optional(CodeStyle),
 });
 export type CreateWeddingBody = Schema.Schema.Type<typeof CreateWeddingBody>;

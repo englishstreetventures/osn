@@ -175,7 +175,7 @@ describe("a vendor's lines", () => {
   it("say the estimate when there is no quote", () => {
     const line = lineRow({ quotedMinor: null, estimateMinor: 120_000 });
     expect(lineFigures(line, { ...NO_BUDGET, items: [line] }, "AUD")).toMatch(
-      /^estimate \D*1,200\.00$/,
+      /^estimate \D*1,200$/,
     );
   });
 

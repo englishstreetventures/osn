@@ -30,7 +30,7 @@ import {
   type SiteSurface,
   type SiteWorkerInput,
   type StageHosts,
-} from "@shared/infra";
+} from "@shared/infra/no-alchemy";
 
 import { AI_WORKER_COMPATIBILITY } from "./ai-worker";
 

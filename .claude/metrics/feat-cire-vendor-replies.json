@@ -1,0 +1,195 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/cire-vendor-replies",
+    "base_sha": "aac1ece02e4350bb1b94df28d64b8c89c1feec43",
+    "head_sha": "89a8144b41e0782789c5d21c40b469388bbb2dd7",
+    "generated_at": "2026-12-24T15:41:37.439Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 1621,
+    "type": null,
+    "labels": [
+      "product:cire",
+      "complexity:3",
+      "complexity:unconfirmed"
+    ]
+  },
+  "complexity": {
+    "declared": 3,
+    "method": "unconfirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-24T04:32:38.730Z",
+    "last_ts": "2026-12-24T15:33:15.185Z",
+    "span_seconds": 39636,
+    "active_seconds": 17441,
+    "compactions": 16
+  },
+  "spend": {
+    "usd_equivalent": 116.14891700000004,
+    "tokens": {
+      "input": 1688,
+      "output": 1348879,
+      "thinking": 444031,
+      "cache_write_5m": 11920421,
+      "cache_write_1h": 0,
+      "cache_read": 161821879
+    },
+    "by_model": {
+      "claude-opus-5-6": {
+        "tokens": {
+          "input": 1602,
+          "output": 1284865,
+          "thinking": 412311,
+          "cache_write_5m": 11361801,
+          "cache_write_1h": 0,
+          "cache_read": 154171541
+        },
+        "usd_equivalent": 113.34702120000001,
+        "messages": 777
+      },
+      "claude-sonnet-5-6": {
+        "tokens": {
+          "input": 86,
+          "output": 64014,
+          "thinking": 31720,
+          "cache_write_5m": 558620,
+          "cache_write_1h": 0,
+          "cache_read": 7650338
+        },
+        "usd_equivalent": 2.8018957999999996,
+        "messages": 43
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 1688,
+          "output": 1348879,
+          "thinking": 444031,
+          "cache_write_5m": 11920421,
+          "cache_write_1h": 0,
+          "cache_read": 161821879
+        },
+        "usd_equivalent": 116.14891700000004,
+        "messages": 820
+      }
+    },
+    "effort": {
+      "xhigh": 28,
+      "high": 792
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 3,
+      "test": 66,
+      "docs": 25,
+      "config": 4,
+      "source": 52
+    },
+    "loc": {
+      "generated": {
+        "added": 29,
+        "deleted": 0
+      },
+      "test": {
+        "added": 8076,
+        "deleted": 1131
+      },
+      "docs": {
+        "added": 765,
+        "deleted": 173
+      },
+      "config": {
+        "added": 8,
+        "deleted": 2
+      },
+      "source": {
+        "added": 2630,
+        "deleted": 814
+      }
+    },
+    "packages": [
+      "cire/api",
+      "cire/db",
+      "cire/host",
+      "cire/landing",
+      "cire/ui",
+      "cire/vendor",
+      "tools/e2e",
+      "tools/lab",
+      "zap/api",
+      "zap/db"
+    ],
+    "touches_migration": true,
+    "commits": 3
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 1570,
+      "Read": 157,
+      "SubagentHandback": 24,
+      "Skill": 18,
+      "Edit": 13,
+      "ToolSearch": 5,
+      "Agent": 3,
+      "TaskStop": 3,
+      "WebFetch": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 1,
+      "max_edits_one_file": 9
+    },
+    "skills": {
+      "design-system": 3,
+      "emil-design-eng": 1,
+      "apple-design": 1,
+      "write-wiki": 5,
+      "find-animation-opportunities": 1,
+      "web-design-guidelines": 1,
+      "review-tests": 1,
+      "review-security": 1,
+      "review-state": 1,
+      "review-performance": 1,
+      "review-design": 1,
+      "review-docs": 1
+    },
+    "subagents": {
+      "implementer": 2,
+      "reviewer": 1
+    },
+    "requests": {
+      "main": 0,
+      "subagent": 820,
+      "with_tools": 810,
+      "with_one_tool": 375,
+      "context_median": 213130,
+      "context_p90": 323479
+    }
+  },
+  "review": null
+}

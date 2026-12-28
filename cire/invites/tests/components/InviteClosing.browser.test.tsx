@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { commands, page } from "vitest/browser";
 
 import { BAND_WIDTH_TRANSITION_CLASS, InviteClosing } from "../../src/components/InviteClosing";
+import { readAspectRatio, readBackgroundSize } from "../test-support/crop-styles";
 
 import "../../src/styles/page.css";
 
@@ -35,7 +36,9 @@ describe("InviteClosing crop layers (real CSS engine)", () => {
     expect(bg).toContain("image-set(");
     expect(bg).toMatch(/variant=card[^)]*\)\s*(1x|1dppx)/);
 
-    expect(getComputedStyle(narrow).backgroundSize).toMatch(/^200%( auto)?$/);
+    const styles = getComputedStyle(narrow);
+    expect(readBackgroundSize(styles.backgroundSize)).toEqual({ width: 200, height: "auto" });
+    expect(readAspectRatio(styles.aspectRatio)).toEqual({ auto: false, ratio: 2 });
   });
 
   it("leaves the wide layer on a single plain hero url", () => {

@@ -3169,6 +3169,9 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "chooseProfile": {
+                      "type": "boolean"
+                    },
                     "client": {
                       "properties": {
                         "clientId": {
@@ -3199,7 +3202,13 @@
                       ],
                       "type": "object"
                     },
-                    "linkedProfileId": {
+                    "linkedProfileIds": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "mainProfileId": {
                       "type": [
                         "string",
                         "null"
@@ -3244,6 +3253,12 @@
                       },
                       "type": "array"
                     },
+                    "readyProfileIds": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
                     "scopes": {
                       "items": {
                         "type": "string"
@@ -3260,7 +3275,10 @@
                     "signedIn",
                     "pendingDeletion",
                     "profiles",
-                    "linkedProfileId"
+                    "linkedProfileIds",
+                    "mainProfileId",
+                    "chooseProfile",
+                    "readyProfileIds"
                   ],
                   "type": "object"
                 }
@@ -3378,6 +3396,9 @@
                   "approved": {
                     "type": "boolean"
                   },
+                  "consentShown": {
+                    "type": "boolean"
+                  },
                   "profileId": {
                     "type": "string"
                   },
@@ -3400,6 +3421,9 @@
                   "approved": {
                     "type": "boolean"
                   },
+                  "consentShown": {
+                    "type": "boolean"
+                  },
                   "profileId": {
                     "type": "string"
                   },
@@ -3420,6 +3444,9 @@
               "schema": {
                 "properties": {
                   "approved": {
+                    "type": "boolean"
+                  },
+                  "consentShown": {
                     "type": "boolean"
                   },
                   "profileId": {
@@ -8482,6 +8509,17 @@
             "required": true,
             "schema": {
               "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "profileId",
+            "required": true,
+            "schema": {
+              "description": "The profile to turn the app off for: `profileId` of the listed connection",
+              "maxLength": 64,
               "minLength": 1,
               "type": "string"
             }

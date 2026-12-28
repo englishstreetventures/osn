@@ -2,7 +2,7 @@ import type { ChangeSource } from "@ui-sdk/core";
 import { createSignal } from "solid-js";
 
 /**
- * How a checklist row's popover arrives as a droplet (`droplet-popover` in
+ * How a task's time popover arrives as a droplet (`droplet-popover` in
  * `global.css`). Opened with a key on its trigger it is there at once
  * (`data-instant`): a keyboard action is repeated too often to wait on a
  * growth. Opened again while it is still shrinking away, it grows from the

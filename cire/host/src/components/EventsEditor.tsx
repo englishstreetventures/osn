@@ -47,7 +47,7 @@ import {
   loadHeadRevision,
   revisionOf,
 } from "../lib/change-revision";
-import { type DateTimeParts, joinIso, splitIso } from "../lib/event-datetime";
+import { joinIso, splitIso } from "../lib/event-datetime";
 import { formatEventWhen } from "../lib/event-display";
 import {
   CHILDREN_POLICY_OPTIONS,
@@ -58,6 +58,7 @@ import {
   readsAfterMidnight,
   startMinutes,
 } from "../lib/event-guest-details";
+import { inZone, stamped } from "../lib/event-place";
 import {
   ensureEventsLoaded,
   type EventRow,
@@ -71,24 +72,27 @@ import {
   createGuestEventDraft,
   type DraftEvent,
   type DraftRunOfShowItem,
+  type EventPatch,
   type FieldError,
   runOfShowItem,
 } from "../lib/guest-event-draft";
 import { guestListChanged } from "../lib/guest-list-changed";
 import { invalidateGuests } from "../lib/guests-store";
+import { optionalLabel } from "../lib/optional-label";
 import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../lib/save-bar";
 import { scheduleChanged } from "../lib/schedule-changed";
-import { describeTimeZone, timeZoneGroups, zoneOffset } from "../lib/timezones";
+import { describeTimeZone, timeZoneGroups } from "../lib/timezones";
 import { haptic } from "../lib/touch-feedback";
 import { registerUnsavedGuard } from "../lib/unsaved-guard";
 import ChangePreview, {
   type ApplyChangeBody,
   type ChangeChoice,
   type ChangePlan,
-  type ClearedHalves,
+  type RemovalCounts,
 } from "./ChangePreview";
 import ColorPicker from "./ColorPicker";
 import DatePicker from "./DatePicker";
+import EventCityField, { createCityCheck } from "./EventCityField";
 import SectionIntro from "./SectionIntro";
 
 const EVENT_ROW_CLASS = `${cardClass({ padding: "sm" })} flex-row flex-wrap items-center`;
@@ -98,7 +102,8 @@ interface PreviewResponse {
   plan: ChangePlan;
   warnings: string[];
   baseRevision: string;
-  clears: ClearedHalves | null;
+  clears: RemovalCounts | null;
+  invitationRemoves?: number;
 }
 
 const UNNAMED_EVENT = "Untitled event";
@@ -531,6 +536,7 @@ export default function EventsEditor(props: { weddingId: string }) {
             itemErrors={(errorsByKey().get(evt().key) ?? []).filter((e) => e.item !== undefined)}
             storedErrors={storedByKey().get(evt().key) ?? []}
             eventDetails={store.eventDetails()}
+            eventPlaces={store.eventPlaces()}
             onPatch={(patch) => store.updateEvent(evt().key, patch)}
             onClose={() => setEditingKey(null)}
           />
@@ -549,6 +555,7 @@ export default function EventsEditor(props: { weddingId: string }) {
               plan={p().plan}
               warnings={p().warnings}
               clears={p().clears}
+              invitationRemoves={p().invitationRemoves}
               busy={busy()}
               confirmLabel="Confirm & save"
               onConfirm={(choice) => void handleApply(choice)}
@@ -560,14 +567,14 @@ export default function EventsEditor(props: { weddingId: string }) {
 
       <Show when={store.loaded() && store.dirty()}>
         {(_shown) => {
-          const saveBar = saveBarHeight(() => rowsBox);
+          const saveBar = saveBarHeight(() => rowsBox, { column: true });
           return (
             <Portal>
               <div
                 ref={saveBar}
-                class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur"
+                class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur max-[20rem]:max-h-[40svh] max-[20rem]:overflow-y-auto max-[20rem]:overscroll-contain"
               >
-                <div class="page-frame flex flex-wrap items-center justify-between gap-3 py-3">
+                <div class="save-bar-column flex flex-wrap items-center justify-between gap-3 py-3">
                   <span class="font-body text-text-muted text-ui-sm">
                     <Show when={hasErrors()} fallback="You have unsaved changes.">
                       <span class="text-error">
@@ -602,6 +609,7 @@ export default function EventsEditor(props: { weddingId: string }) {
                       Discard changes
                     </Button>
                     <Button
+                      class="max-[20rem]:order-first"
                       variant="primary"
                       size="sm"
                       onClick={() => void handleSave()}
@@ -612,14 +620,14 @@ export default function EventsEditor(props: { weddingId: string }) {
                   </div>
                 </div>
                 <Show when={store.warnings().length > 0 && !hasErrors()}>
-                  <div class="page-frame pb-3">
+                  <div class="save-bar-column pb-3">
                     <Notice tone="warn" size="inline">
                       {store.warnings().join(" ")}
                     </Notice>
                   </div>
                 </Show>
                 <Show when={saveError()}>
-                  <div class="page-frame pb-3">
+                  <div class="save-bar-column pb-3">
                     <Notice
                       tone="danger"
                       alert
@@ -689,7 +697,7 @@ function EventRowCard(props: {
         },
       ]}
     >
-      <div class="flex items-center">
+      <div class="flex items-center max-[20rem]:flex-wrap">
         <Button
           variant="bare"
           size="icon"
@@ -707,10 +715,10 @@ function EventRowCard(props: {
       </div>
 
       <div class="min-w-0 flex-1">
-        <p class="font-display text-text text-ui-md truncate">
+        <p class="font-display text-text text-ui-md truncate @max-[20rem]/frame:wrap-anywhere @max-[20rem]/frame:whitespace-normal">
           {props.event.name || <span class="text-text-muted not-italic">{UNNAMED_EVENT}</span>}
         </p>
-        <p class="font-body text-text-muted text-ui-sm truncate">
+        <p class="font-body text-text-muted text-ui-sm truncate @max-[20rem]/frame:whitespace-normal">
           <Show when={props.event.startAt} fallback="No start time set">
             {formatEventWhen(props.event.startAt, props.event.endAt, props.event.timezone)}
           </Show>
@@ -725,13 +733,13 @@ function EventRowCard(props: {
           </Notice>
         </Show>
         <Show when={props.event.id === null}>
-          <Chip variant="outline" tone="accent" class="mt-1">
+          <Chip variant="outline" tone="accent" class="mt-1 max-[20rem]:whitespace-normal">
             New — saved on apply
           </Chip>
         </Show>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 @max-[20rem]/frame:basis-full @max-[20rem]/frame:flex-wrap">
         <Button variant="outline" size="sm" onClick={props.onEdit}>
           Edit
         </Button>
@@ -751,10 +759,12 @@ function EventDrawer(props: {
   itemErrors: FieldError[];
   storedErrors: string[];
   eventDetails: boolean;
-  onPatch: (patch: Parameters<ReturnType<typeof createGuestEventDraft>["updateEvent"]>[1]) => void;
+  eventPlaces: boolean;
+  onPatch: (patch: EventPatch) => void;
   onClose: () => void;
 }) {
   const [open, setOpen] = createSignal(true);
+  const cityCheck = createCityCheck();
   const dismiss = () => {
     if (!open()) return;
     haptic("dismiss");
@@ -763,11 +773,6 @@ function EventDrawer(props: {
   const start = createMemo(() => splitIso(props.event.startAt));
   const end = createMemo(() => splitIso(props.event.endAt));
 
-  const stamped = (parts: DateTimeParts, zone: string): DateTimeParts => ({
-    ...parts,
-    offset: zoneOffset(zone, parts.date, parts.time) ?? parts.offset,
-  });
-
   const setStart = (part: "date" | "time", value: string | null) => {
     const next = { ...start(), [part]: value ?? "" };
     props.onPatch({ startAt: joinIso(stamped(next, props.event.timezone)) });
@@ -775,16 +780,6 @@ function EventDrawer(props: {
   const setEnd = (part: "date" | "time", value: string | null) => {
     const next = { ...end(), [part]: value ?? "" };
     props.onPatch({ endAt: joinIso(stamped(next, props.event.timezone)) });
-  };
-
-  const restamp = (value: string, parts: DateTimeParts, zone: string) =>
-    parts.date === "" ? value : joinIso(stamped(parts, zone));
-  const setTimezone = (zone: string) => {
-    props.onPatch({
-      timezone: zone,
-      startAt: restamp(props.event.startAt, start(), zone),
-      endAt: restamp(props.event.endAt, end(), zone),
-    });
   };
 
   const zoneHint = createMemo(() => {
@@ -863,7 +858,7 @@ function EventDrawer(props: {
               size="form"
               {...field}
               value={props.event.timezone}
-              onChange={(e) => setTimezone(e.currentTarget.value)}
+              onChange={(e) => props.onPatch(inZone(props.event, e.currentTarget.value))}
             >
               <Show when={zoneUnset()}>
                 <option value="">Select a timezone…</option>
@@ -901,7 +896,7 @@ function EventDrawer(props: {
           </div>
         </Fieldset>
 
-        <Fieldset legend="End (optional)">
+        <Fieldset legend={optionalLabel("End")}>
           <DatePicker
             label="End date"
             value={end().date || null}
@@ -958,9 +953,17 @@ function EventDrawer(props: {
           )}
         </Field>
 
+        <Show when={props.eventPlaces}>
+          <EventCityField
+            event={props.event}
+            onPatch={(patch) => open() && props.onPatch(patch)}
+            check={cityCheck}
+          />
+        </Show>
+
         <Show when={props.eventDetails}>
           <Field
-            label="Getting there (optional)"
+            label={optionalLabel("Getting there")}
             hint="Parking, transport and access. Shown last in the event's details."
           >
             {(field) => (
@@ -979,9 +982,9 @@ function EventDrawer(props: {
             )}
           </Field>
 
-          <Fieldset legend="Guest policy (optional)">
+          <Fieldset legend={optionalLabel("Guest policy")}>
             <div class="flex flex-wrap gap-3">
-              <Field label="Children" class="min-w-44 flex-1">
+              <Field label="Children" class="min-w-44 flex-1 max-[20rem]:min-w-[min(100%,11rem)]">
                 {(field) => (
                   <Select
                     size="form"
@@ -997,7 +1000,7 @@ function EventDrawer(props: {
                   </Select>
                 )}
               </Field>
-              <Field label="Plus-ones" class="min-w-44 flex-1">
+              <Field label="Plus-ones" class="min-w-44 flex-1 max-[20rem]:min-w-[min(100%,11rem)]">
                 {(field) => (
                   <Select
                     size="form"
@@ -1148,7 +1151,11 @@ function EventDrawer(props: {
           )}
         </Field>
 
-        <Button variant="primary" onClick={dismiss} class="mt-2 self-start">
+        <Button
+          variant="primary"
+          onClick={() => cityCheck.passes() && dismiss()}
+          class="mt-2 self-start"
+        >
           Done
         </Button>
       </div>
@@ -1159,7 +1166,7 @@ function EventDrawer(props: {
 function RunOfShowField(props: {
   event: DraftEvent;
   errors: FieldError[];
-  onPatch: (patch: Parameters<ReturnType<typeof createGuestEventDraft>["updateEvent"]>[1]) => void;
+  onPatch: (patch: EventPatch) => void;
 }) {
   const items = () => props.event.runOfShow;
   const keys = createMemo(() => items().map((item) => item.key));
@@ -1227,7 +1234,7 @@ function RunOfShowField(props: {
       : props.errors.filter((e) => e.item === key && e.field === field).map((e) => e.message);
 
   return (
-    <Fieldset legend="Run of show (optional)">
+    <Fieldset legend={optionalLabel("Run of show")}>
       <div ref={root} class="contents">
         <p class="font-body text-text-muted text-ui-xs leading-ui-snug">
           {zone() ? `Times are local to ${zone()}.` : "Times are the event's own."} Guests see them
@@ -1302,7 +1309,7 @@ function RunOfShowRow(props: {
       }}
     >
       <div class="flex flex-wrap items-center gap-2">
-        <div class="flex items-center">
+        <div class="flex items-center max-[20rem]:flex-wrap">
           <Button
             variant="bare"
             size="icon"
@@ -1328,7 +1335,7 @@ function RunOfShowRow(props: {
             </For>
           </span>
         </div>
-        <div class="flex min-w-34 flex-1 flex-wrap items-center gap-2">
+        <div class="flex min-w-34 flex-1 flex-wrap items-center gap-2 max-[20rem]:min-w-[min(100%,8.5rem)]">
           <Field
             labelHidden
             label={`Time of item ${props.number}`}
@@ -1354,7 +1361,7 @@ function RunOfShowRow(props: {
             labelHidden
             label={`Item ${props.number}`}
             errors={props.labelErrors}
-            class="min-w-32 flex-1"
+            class="min-w-32 flex-1 max-[20rem]:min-w-[min(100%,8rem)]"
           >
             {(field) => (
               <Input

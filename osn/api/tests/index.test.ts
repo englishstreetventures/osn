@@ -10,7 +10,8 @@ import { createInMemoryCoordination } from "../src/lib/coordination/memory";
 import { osnLoggerLayer } from "../src/observability";
 import { createAuthService } from "../src/services/auth";
 import { settledHandle } from "./helpers/background";
-import { createTestLayer } from "./helpers/db";
+import { createTestLayer, createTestLayerWithSqlite } from "./helpers/db";
+import { registerThroughRoutes } from "./helpers/registration";
 
 async function buildWorkersApp(): Promise<App> {
   const dbAndEmailLayer = createTestLayer();
@@ -125,5 +126,58 @@ describe("the billing binding, through the app's own wiring", () => {
 
     expect(deleted.status).toBe(200);
     expect(calls).toEqual([`https://id.musubi.social:${organisation!.id}`]);
+  });
+});
+
+describe("cire's client id, through the app's own wiring", () => {
+  it("GET /authorize signs a person of two profiles in to a client that names no app as their main one", async () => {
+    const { layer, sqlite, email } = createTestLayerWithSqlite();
+    const built = await buildAppDeps(
+      { OSN_ENV: "local", TRUSTED_PROXY_COUNT: "1", CIRE_OIDC_CLIENT_ID: " cid_portal " },
+      {
+        coordination: () => createInMemoryCoordination(),
+        dbAndEmailLayer: layer,
+        observabilityLayer: osnLoggerLayer,
+        includeObservabilityPlugin: false,
+      },
+    );
+    const app = createApp(built.deps);
+    const headers = { origin: "http://localhost:1422", "x-forwarded-for": "203.0.113.7" };
+    const { cookie, profileId } = await registerThroughRoutes(
+      app,
+      () => email.recorded(),
+      "ada@example.com",
+      "ada",
+      { headers },
+    );
+    sqlite.run(
+      `INSERT INTO users (id, account_id, handle, is_default, created_at, updated_at)
+       SELECT 'usr_ada_second', account_id, 'ada_second', 0, created_at + 60, updated_at FROM users`,
+    );
+    sqlite.run(
+      `INSERT INTO oauth_clients
+         (id, client_id, name, redirect_uris, sector_identifier, is_first_party, created_at)
+       VALUES ('oc_portal', 'cid_portal', 'Portal', '["https://portal.example/cb"]', 'portal.example', 1, 0)`,
+    );
+
+    const query = new URLSearchParams({
+      client_id: "cid_portal",
+      redirect_uri: "https://portal.example/cb",
+      response_type: "code",
+      scope: "openid",
+      code_challenge: "c".repeat(43),
+      code_challenge_method: "S256",
+    });
+    const res = await app.handle(
+      new Request(`http://localhost/authorize?${query}`, { headers: { ...headers, cookie } }),
+    );
+
+    expect(res.status).toBe(302);
+    const target = new URL(res.headers.get("location")!);
+    expect(target.origin + target.pathname).toBe("https://portal.example/cb");
+    expect(target.searchParams.get("code")).toMatch(/^cod_/);
+    expect(sqlite.query("SELECT profile_id FROM oauth_authorization_codes").all()).toEqual([
+      { profile_id: profileId },
+    ]);
   });
 });

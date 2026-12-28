@@ -17,6 +17,7 @@ import {
 } from "solid-js";
 
 import { isAuthExpired, redirectToLogin } from "../lib/api";
+import { budgetAccessor, ensureBudget } from "../lib/budget-store";
 import {
   DEFAULT_MODULE,
   defaultSub,
@@ -31,13 +32,14 @@ import type { InAppLink } from "../lib/link-click";
 import { isModuleLocked, moduleDef } from "../lib/module-nav";
 import { railCard } from "../lib/rail-card";
 import { railCounts } from "../lib/rail-counts";
+import { rootFontPx } from "../lib/root-font";
 import {
   ensureReplies,
   rsvpsAccessor,
   rsvpsFailedAccessor,
   watchReplies,
 } from "../lib/rsvps-store";
-import { scrollDelta } from "../lib/scroll-to-results";
+import { scrollDelta, sticks } from "../lib/scroll-to-results";
 import {
   ensureSettings,
   refreshSettings,
@@ -68,6 +70,7 @@ import {
   List,
   MailCheck,
   MessageCircleQuestionMark,
+  MessageSquareText,
   PackageCheck,
   Palette,
   PencilLine,
@@ -83,10 +86,11 @@ import PanelLoading from "./PanelLoading";
 import RemintPanel from "./RemintPanel";
 import RsvpView from "./RsvpView";
 import SettingsPanel from "./SettingsPanel";
-import { SHELL_PANEL } from "./shell-layout";
+import { SHELL_PANEL, splitsAtFold } from "./shell-layout";
 import { ViewBarContext, type ViewBarContextValue, type ViewBarSlot } from "./ViewBar";
 import WeddingExport from "./WeddingExport";
 
+const loadAnswers = () => import("./AnswersView");
 const loadEventsEditor = () => import("./EventsEditor");
 const loadGuestsEditor = () => import("./GuestsEditor");
 const loadInviteBuilder = () => import("./InviteBuilder");
@@ -102,6 +106,7 @@ const loadSeatingFloor = () =>
   Promise.all([loadSeating(), import("./seating/FloorView")]).then(([seating]) => seating);
 const loadRunSheet = () => import("./RunSheetView");
 
+const AnswersView = lazy(loadAnswers);
 const EventsEditor = lazy(loadEventsEditor);
 const GuestsEditor = lazy(loadGuestsEditor);
 const InviteBuilder = lazy(loadInviteBuilder);
@@ -120,10 +125,13 @@ interface PanelLoaders {
   readonly [key: `${Module}:${string}`]: (() => Promise<PanelModule>) | undefined;
 }
 
+const NO_ITEMS = { items: [] };
+
 const PANEL_LOADERS: PanelLoaders = {
   "events:edit": loadEventsEditor,
   "guests:edit": loadGuestsEditor,
   "guests:questions": loadQuestions,
+  "guests:answers": loadAnswers,
   "invite:template": loadInviteBuilder,
   "invite:style": loadInviteBuilder,
   "invite:content": loadInviteBuilder,
@@ -150,6 +158,9 @@ interface ModuleShellProps {
   weddingId: string;
   weddingName: string;
   weddingSlug: string;
+  /** What the rail's card calls the signed-in host on the Overview: their
+   *  display name, else their handle. Absent, it greets them by no name. */
+  hostName?: string;
   /** The signed-in organiser's role here. The host panel asks it what they may
    *  grant; everything else reads the two flags below, which come from it. */
   callerRole: WeddingRole;
@@ -168,6 +179,8 @@ interface ModuleShellProps {
    *  when given and the module has it, else the module's default sub. One
    *  call, one route write. */
   onModule: (module: Module, sub?: string) => void;
+  /** Opens the search palette, for the phone's More menu. */
+  onSearch?: () => void;
   /** Report a sub-view switch up so the parent updates the hash. */
   onSub: (sub: string) => void;
   /** The event the RSVPs or Questions page shows, from the hash. Absent: the
@@ -227,6 +240,7 @@ const MODULE_SUB_TABS: ModuleSubTabs = {
     { id: "edit", label: "Edit", icon: PencilLine, edit: true },
     { id: "rsvps", label: "RSVPs", icon: MailCheck },
     { id: "questions", label: "Questions", icon: MessageCircleQuestionMark },
+    { id: "answers", label: "Answers", icon: MessageSquareText },
   ],
   invite: [
     { id: "template", label: "Template", icon: Palette, edit: true },
@@ -245,7 +259,8 @@ const MODULE_SUB_TABS: ModuleSubTabs = {
   ],
 };
 
-const ICON_TABS_BELOW_PX = 36 * 16;
+const ICON_TABS_BELOW_REM = 36;
+const GUESTS_ICON_TABS_BELOW_REM = 50;
 
 const EVENTS_EDITORS: ReadonlySet<string> = new Set(["events:edit", "guests:edit"]);
 
@@ -330,6 +345,7 @@ export default function ModuleShell(props: ModuleShellProps) {
       ensureSettings(props.weddingId, authFetch).catch(onReadError);
     },
   );
+  const [budgetFailed, setBudgetFailed] = createSignal(false);
   createEffect(
     () => props.tier,
     (tier) => {
@@ -338,11 +354,16 @@ export default function ModuleShell(props: ModuleShellProps) {
       }
       if (!isModuleLocked("vendors", tier)) {
         ensureVendors(props.weddingId, authFetch).catch(onReadError);
+        ensureBudget(props.weddingId, authFetch).catch((err: unknown) => {
+          setBudgetFailed(true);
+          onReadError(err);
+        });
       }
     },
   );
   const tasks = tasksAccessor(props.weddingId);
   const vendors = vendorsAccessor(props.weddingId);
+  const budget = budgetAccessor(props.weddingId);
   const today = createDayClock();
   const counts = createMemo(() =>
     railCounts({
@@ -350,6 +371,7 @@ export default function ModuleShell(props: ModuleShellProps) {
       replies: replies()?.events ?? null,
       tasks: tasks(),
       vendors: vendors() ?? null,
+      budget: budget() ?? (budgetFailed() ? NO_ITEMS : null),
       now: today(),
     }),
   );
@@ -379,7 +401,7 @@ export default function ModuleShell(props: ModuleShellProps) {
 
   function stackFoot(): number {
     const chrome = sentinel?.offsetHeight ?? 0;
-    return barContent?.isConnected
+    return barContent?.isConnected && sticks(barContent.closest("[data-view-bar]"))
       ? chrome + barContent.getBoundingClientRect().height + 1
       : chrome;
   }
@@ -407,6 +429,8 @@ export default function ModuleShell(props: ModuleShellProps) {
   function settingsLink(sub: string): InAppLink {
     return placeLink({ module: "settings", sub });
   }
+
+  const setMonthLink = () => (props.canManage ? settingsLink("wedding") : undefined);
 
   function placeLink(to: PlaceRoute): InAppLink {
     return {
@@ -453,10 +477,11 @@ export default function ModuleShell(props: ModuleShellProps) {
     observer.observe(panelEl);
     return () => observer.disconnect();
   });
-  const iconTabs = () => {
+  const iconTabs = createMemo(() => {
     const width = panelWidth();
-    return width !== null && width < ICON_TABS_BELOW_PX;
-  };
+    const below = module() === "guests" ? GUESTS_ICON_TABS_BELOW_REM : ICON_TABS_BELOW_REM;
+    return width !== null && width < below * rootFontPx();
+  });
 
   const [endMount, setEndMount] = createSignal<HTMLElement | undefined>(undefined, {
     ownedWrite: true,
@@ -538,7 +563,9 @@ export default function ModuleShell(props: ModuleShellProps) {
       const hairline = parseFloat(getComputedStyle(bar).borderBottomWidth) || 0;
       let written: string | undefined;
       const write = () => {
-        const value = `${content.getBoundingClientRect().height + hairline}px`;
+        const value = sticks(bar)
+          ? `${content.getBoundingClientRect().height + hairline}px`
+          : "0px";
         if (value === written) return;
         written = value;
         shellEl?.style.setProperty("--bar-h", value);
@@ -563,7 +590,7 @@ export default function ModuleShell(props: ModuleShellProps) {
         ref={bar}
         aria-label={`${moduleDef(module()).label} controls`}
         data-view-bar
-        class="border-border bg-bg sticky top-(--chrome-h) z-20 mb-6 border-b"
+        class="border-border bg-bg tight:-mt-1 tight:mb-3 sticky top-(--chrome-h) z-20 mb-6 border-b @max-[20rem]/frame:static"
       >
         <div ref={size.frame}>
           <div
@@ -573,7 +600,7 @@ export default function ModuleShell(props: ModuleShellProps) {
             }}
             class="flow-root"
           >
-            <div class="flex items-center gap-2 py-2">
+            <div class="tight:pt-1 flex items-center gap-2 py-2 @max-[20rem]/frame:flex-wrap">
               <div class={replacements() > 0 ? "hidden" : "contents"}>
                 <SegmentedTabs
                   items={subTabs().map((subTab) => ({
@@ -586,6 +613,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                   label="Views"
                   semantics="tabs"
                   iconOnly={iconTabs()}
+                  dense={iconTabs() && module() === "guests"}
                   tipAttribute="data-tip"
                   tabId={(sub) => tabId(module(), sub)}
                   panelId={() => panelId(module())}
@@ -595,7 +623,7 @@ export default function ModuleShell(props: ModuleShellProps) {
               </div>
               <div
                 ref={setEndMount}
-                class="flex min-w-0 flex-1 items-center justify-end gap-2 [&>div]:contents"
+                class="flex min-w-0 flex-1 items-center justify-end gap-2 @max-[20rem]/frame:basis-40 @max-[20rem]/frame:flex-wrap @max-[20rem]/frame:justify-start [&>div]:contents"
               />
             </div>
             <div
@@ -610,7 +638,11 @@ export default function ModuleShell(props: ModuleShellProps) {
 
   return (
     <div ref={shellEl} class="@container/shell">
-      <div class={BESIDE_RAIL}>
+      <div
+        class={BESIDE_RAIL}
+        data-splits-at-fold={splitsAtFold(module()) ? "" : undefined}
+        style={{ "--shell-measure": module() === "seating" ? "100%" : undefined }}
+      >
         <ModuleSidebar
           active={module()}
           weddingId={props.weddingId}
@@ -619,8 +651,10 @@ export default function ModuleShell(props: ModuleShellProps) {
           canManage={props.canManage}
           counts={counts()}
           card={card()}
-          setMonthLink={props.canManage ? settingsLink("wedding") : undefined}
+          welcome={{ name: props.hostName, now: today() }}
+          setMonthLink={setMonthLink()}
           onSelect={props.onModule}
+          onSearch={props.onSearch}
         />
 
         <div
@@ -665,6 +699,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                     tier={props.tier}
                     canManage={props.canManage}
                     today={today}
+                    setMonthLink={setMonthLink()}
                     onNavigate={props.onModule}
                   />
                 </Show>
@@ -740,6 +775,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                         currency={settings()?.currency ?? null}
                         canEdit={props.canEdit}
                         canManage={props.canManage}
+                        browse={placeLink({ module: "vendors", sub: "browse" })}
                       />
                     </Show>
                     <Show when={active() === "browse"}>
@@ -826,6 +862,20 @@ export default function ModuleShell(props: ModuleShellProps) {
                         canManage={props.canManage}
                         event={props.pageEvent}
                         onEvent={props.onPageEvent}
+                      />
+                    </Loading>
+                  </Show>
+                  <Show when={active() === "answers"}>
+                    <Loading fallback={<PanelLoading />}>
+                      <AnswersView
+                        weddingId={props.weddingId}
+                        weddingSlug={props.weddingSlug}
+                        tier={props.tier}
+                        canEdit={props.canEdit}
+                        canManage={props.canManage}
+                        event={props.pageEvent}
+                        onEvent={props.onPageEvent}
+                        onQuestions={() => props.onSub("questions")}
                       />
                     </Loading>
                   </Show>

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
 
 import { CIRE_ORGANISER, CLOCK_T0, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { closeTask, openTask, taskDetails, taskRow } from "../support/cire-checklist";
 import {
   expect,
   onSuiteClock,
@@ -34,8 +35,7 @@ function envelopeInDb(): string {
 }
 
 async function holdersOnStack(page: Page): Promise<string> {
-  const trigger = page.getByRole("button", { name: `Assign people to ${taskTitle}` });
-  const ids = await trigger
+  const ids = await taskRow(page, taskTitle)
     .locator("[data-holder]")
     .evaluateAll((faces) => faces.map((face) => face.getAttribute("data-holder")));
   return ids.join(",");
@@ -55,10 +55,10 @@ async function toggle(
           r.request().method() === method &&
           r.url() === `${WEDDING_API}/tasks/${taskId}/assignees/${person.hostId}`,
       );
-      const option = page.getByRole("option", { name: new RegExp(person.profileId) });
-      await option.click();
+      const name = taskDetails(page).getByRole("button", { name: person.profileId, exact: true });
+      await name.click();
       const status = (await response).status();
-      await expect(option).toHaveAttribute("aria-selected", method === "PUT" ? "true" : "false");
+      await expect(name).toHaveAttribute("aria-pressed", method === "PUT" ? "true" : "false");
       return status;
     },
   );
@@ -67,20 +67,19 @@ async function toggle(
 test("cire-checklist-holders", async ({ page, flow }) => {
   await signInToCireHost(flow, page);
 
-  const trigger = page.getByRole("button", { name: `Assign people to ${taskTitle}` });
+  const row = taskRow(page, taskTitle);
 
   await flow.step("open the wedding's checklist", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/checklist`);
-    await expect(trigger).toBeVisible();
+    await expect(row).toBeVisible();
   });
   flow.check("nobody holds the task at first", "", await holdersOnStack(page));
 
-  await flow.step("open the task's assign popover", async () => {
-    await trigger.click();
-    const people = page.getByRole("listbox", { name: "Co-hosts" });
-    await expect(people.getByRole("option")).toHaveCount(3);
-    await expect(people.getByRole("option", { name: new RegExp(editor.profileId) })).toBeVisible();
-    await expect(people.getByRole("option", { name: new RegExp(viewer.profileId) })).toBeVisible();
+  await flow.step("open the task's details", async () => {
+    const people = (await openTask(page, taskTitle)).getByRole("group", { name: "Who" });
+    await expect(people.getByRole("button")).toHaveCount(3);
+    await expect(people.getByRole("button", { name: editor.profileId })).toBeVisible();
+    await expect(people.getByRole("button", { name: viewer.profileId })).toBeVisible();
   });
 
   flow.check("editor put on", 200, await toggle(flow, page, editor, "PUT"));
@@ -93,10 +92,9 @@ test("cire-checklist-holders", async ({ page, flow }) => {
 
   flow.check("viewer taken off", 200, await toggle(flow, page, viewer, "DELETE"));
 
-  await flow.step("close the popover", async () => {
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("listbox", { name: "Co-hosts" })).toBeHidden();
-    await expect(trigger.locator("[data-holder]")).toHaveCount(1);
+  await flow.step("close the details", async () => {
+    await closeTask(page);
+    await expect(row.locator("[data-holder]")).toHaveCount(1);
   });
   flow.check("the stack shows the one person left", editor.hostId, await holdersOnStack(page));
   flow.check("task_assignees rows with one taken off", editor.hostId, holdersInDb());
@@ -114,12 +112,12 @@ test("cire-checklist-holders", async ({ page, flow }) => {
 
   const removed = await flow.step(`remove ${editor.profileId} from the wedding`, async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/settings/hosts`);
-    const row = page.getByRole("listitem").filter({ hasText: editor.profileId });
+    const seat = page.getByRole("listitem").filter({ hasText: editor.profileId });
     const response = page.waitForResponse(
       (r) =>
         r.request().method() === "DELETE" && r.url() === `${WEDDING_API}/hosts/${editor.profileId}`,
     );
-    await row.getByRole("button", { name: "Remove host" }).click();
+    await seat.getByRole("button", { name: "Remove host" }).click();
     const status = (await response).status();
     await expect(page.getByRole("listitem").filter({ hasText: editor.profileId })).toHaveCount(0);
     return status;
@@ -144,8 +142,8 @@ test("cire-checklist-holders", async ({ page, flow }) => {
 
   await flow.step("see the task with nobody on it", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/checklist`);
-    await expect(trigger).toBeVisible();
-    await expect(trigger.locator("[data-holder]")).toHaveCount(0);
+    await expect(row).toBeVisible();
+    await expect(row.locator("[data-holder]")).toHaveCount(0);
   });
   flow.check("the stack shows nobody", "", await holdersOnStack(page));
 

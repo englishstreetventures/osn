@@ -147,6 +147,108 @@ async function navRowFits(page: Page): Promise<boolean> {
   return lines === 1 && brand.x + brand.width < action.x && end <= page.viewportSize()!.width;
 }
 
+const BESIDE_THE_PAGE = ".sr-only, .vine-layer, [data-fan]:not([data-fan='centre']), script, style";
+
+async function browserTextSize(page: Page, px: number): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  await session.send("Page.setFontSizes", { fontSizes: { standard: px } });
+}
+
+const FRAMES_AT_REST = 10;
+
+async function atRest(page: Page): Promise<void> {
+  await page.evaluate(
+    async ({ beside, frames }) => {
+      const places = () =>
+        [...document.querySelectorAll("body *")]
+          .filter((el) => !el.closest(beside))
+          .map((el) => el.getBoundingClientRect())
+          .map((box) => `${box.x} ${box.y} ${box.width} ${box.height}`)
+          .join();
+      let last = "";
+      for (let still = 0; still < frames;) {
+        await document.fonts.ready;
+        await new Promise(requestAnimationFrame);
+        const now = places();
+        still = now === last ? still + 1 : 0;
+        last = now;
+      }
+    },
+    { beside: BESIDE_THE_PAGE, frames: FRAMES_AT_REST },
+  );
+}
+
+async function pastTheScreen(page: Page): Promise<string[]> {
+  await atRest(page);
+  return page.evaluate((beside) => {
+    const screen = document.documentElement.clientWidth;
+    const outside = (box: DOMRect) =>
+      box.width > 0 && box.height > 0 && (box.left < -0.5 || box.right > screen + 0.5);
+    const nameOf = (el: Element) => {
+      const place = el.closest("[data-step], [data-state], section, nav, footer");
+      const id = place?.getAttribute("data-step") ?? place?.getAttribute("data-state");
+      return `${id ?? place?.id ?? ""} ${el.localName}.${el.classList[0] ?? ""}`.trim();
+    };
+    const found = new Set<string>();
+    for (const el of document.querySelectorAll("body *")) {
+      if (el.closest(beside)) continue;
+      const text = document.createRange();
+      const words = [...el.childNodes].flatMap((node) => {
+        if (node.nodeType !== Node.TEXT_NODE) return [];
+        text.selectNodeContents(node);
+        return Array.from(text.getClientRects());
+      });
+      if ([el.getBoundingClientRect(), ...words].some(outside)) found.add(nameOf(el));
+    }
+    return [...found];
+  }, BESIDE_THE_PAGE);
+}
+
+async function pastTheirBox(page: Page): Promise<string[]> {
+  await atRest(page);
+  return page.evaluate(() => {
+    const holds = (el: Element) => {
+      const style = getComputedStyle(el);
+      return Number.parseFloat(style.borderRightWidth) > 0 || /hidden|clip/.test(style.overflowX);
+    };
+    const found = new Set<string>();
+    for (const el of document.querySelectorAll("#journey .board *")) {
+      let box = el;
+      while (!holds(box) && !box.matches(".board")) box = box.parentElement!;
+      const edge = box.getBoundingClientRect().right + 0.5;
+      const text = document.createRange();
+      for (const node of el.childNodes) {
+        if (node.nodeType !== Node.TEXT_NODE) continue;
+        text.selectNodeContents(node);
+        if ([...text.getClientRects()].some((line) => line.width > 0 && line.right > edge)) {
+          const step = el.closest("[data-step]")?.getAttribute("data-step");
+          found.add(`${step} "${node.textContent!.trim()}"`);
+        }
+      }
+    }
+    return [...found];
+  });
+}
+
+async function tabsLostToFocus(page: Page): Promise<string[]> {
+  const lost: string[] = [];
+  for (const { id, label } of JOURNEY) {
+    await page.evaluate((step) => {
+      const tabs = document.querySelector("#journey .tabs")!;
+      (document.activeElement as HTMLElement | null)?.blur();
+      scrollBy({ top: tabs.getBoundingClientRect().top - innerHeight + 60, behavior: "instant" });
+      document.getElementById(`js-${step}`)!.focus();
+    }, id);
+    await atRest(page);
+    const seen = await page.locator(`#journey [for="js-${id}"]`).evaluate((el) => {
+      const tab = el.getBoundingClientRect();
+      return tab.top >= 0 && tab.bottom <= innerHeight;
+    });
+    if (!seen) lost.push(label);
+  }
+  return lost;
+}
+
 async function readyForScreenshot(page: Page): Promise<void> {
   await page.evaluate(() => {
     for (const el of document.querySelectorAll("[data-reveal]"))
@@ -733,20 +835,109 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     flow.check("at 320 px the nav's marks end before its action", true, await navRowFits(page));
     flow.check("at 320 px the nav draws both marks", 2, await visibleMarks(page));
-    await page.addStyleTag({ content: "html { font-size: 200%; }" });
-    flow.check("at 320 px with text at 200% the nav draws one mark", 1, await visibleMarks(page));
+  });
+
+  await flow.step(
+    "read the site on a 320 px screen, at the browser's text size, half again and twice it",
+    async () => {
+      await page.setViewportSize({ width: 320, height: 640 });
+      for (const [size, rootSize] of [
+        ["100%", 16],
+        ["150%", 24],
+        ["200%", 32],
+      ] as const) {
+        const at = `at 320 px with the browser's text at ${size}`;
+        await browserTextSize(page, rootSize);
+        await page.goto(HOME);
+        flow.check(
+          `${at} the page's root size follows it`,
+          `${rootSize}px`,
+          await page.locator("html").evaluate((html) => getComputedStyle(html).fontSize),
+        );
+        flow.check(
+          `${at} nothing ends past the screen`,
+          "",
+          (await pastTheScreen(page)).join(", "),
+        );
+        flow.check(
+          `${at} the journey's dashboard cuts no word and none leaves its box`,
+          "",
+          (await pastTheirBox(page)).join(", "),
+        );
+        flow.check(
+          `${at} each journey tab is on the screen when it takes focus`,
+          "",
+          (await tabsLostToFocus(page)).join(", "),
+        );
+        const demo = page.locator("#see-it-live");
+        await demo.scrollIntoViewIfNeeded();
+        await expect(demo.locator("astro-island:not([ssr])")).toHaveCount(1);
+        await demo.getByRole("button", { name: "Respond" }).first().click();
+        const sheet = page.getByRole("dialog");
+        await expect(sheet.getByRole("button", { name: "Send RSVP" })).toBeVisible();
+        flow.check(
+          `${at} nothing in the demo's reply sheet ends past the screen`,
+          "",
+          (await pastTheScreen(page)).join(", "),
+        );
+        await page.keyboard.press("Escape");
+        await expect(sheet).toBeHidden();
+        for (const path of ["privacy/", "terms/"]) {
+          await page.goto(`${HOME}${path}`);
+          flow.check(
+            `${at} nothing on /${path} ends past the screen`,
+            "",
+            (await pastTheScreen(page)).join(", "),
+          );
+        }
+      }
+      await page.goto(HOME);
+      await atRest(page);
+      flow.check(
+        "at 320 px with the browser's text at 200% the nav draws one mark",
+        1,
+        await visibleMarks(page),
+      );
+      flow.check(
+        "at 320 px with the browser's text at 200% the nav's action ends on the screen",
+        true,
+        await page
+          .locator("[data-site-nav] a")
+          .last()
+          .evaluate((link) => {
+            const text = document.createRange();
+            text.selectNodeContents(link);
+            return [...text.getClientRects()].every((line) => line.right <= innerWidth);
+          }),
+      );
+    },
+  );
+
+  await flow.step("read the page on a 1024 px screen at twice the text size", async () => {
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await page.goto(HOME);
     flow.check(
-      "at 320 px with text at 200% the nav's action ends on the screen",
-      true,
+      "at 1024 px with the browser's text at 200% the plans take one column",
+      1,
       await page
-        .locator("[data-site-nav] a")
-        .last()
-        .evaluate((link) => {
-          const text = document.createRange();
-          text.selectNodeContents(link);
-          return [...text.getClientRects()].every((line) => line.right <= innerWidth);
-        }),
+        .locator("#pricing .plans")
+        .evaluate((plans) => getComputedStyle(plans).gridTemplateColumns.split(" ").length),
     );
+    flow.check(
+      "at 1024 px with the browser's text at 200% the outer pair of phones is not drawn",
+      "none none",
+      (
+        await page
+          .locator('#hero [data-fan^="far-"]')
+          .evaluateAll((phones) => phones.map((phone) => getComputedStyle(phone).display))
+      ).join(" "),
+    );
+    flow.check(
+      "at 1024 px with the browser's text at 200% nothing ends past the screen",
+      "",
+      (await pastTheScreen(page)).join(", "),
+    );
+    await browserTextSize(page, 16);
   });
 
   await flow.step("screenshot the page, each hero state and each journey tab", async () => {

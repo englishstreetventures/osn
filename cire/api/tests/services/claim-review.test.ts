@@ -5,7 +5,8 @@ import { epochSecondsToInstant } from "@cire/db/instant";
 import type { SendEmailInput } from "@shared/email";
 import { Temporal } from "@shared/temporal";
 import { and, eq, sql } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
@@ -18,50 +19,42 @@ import {
   owedEmailsQuery,
   type PendingClaimsSummary,
 } from "../../src/services/claim-review";
-import type { OsnOrganiserEmailLookup } from "../../src/services/osn-bridge";
-import type { ZapChatClient } from "../../src/services/zap-bridge";
+import type {
+  OsnOrganiserEmailLookup,
+  OsnProfileDisplayResolver,
+} from "../../src/services/osn-bridge";
+import { MAX_MESSAGE_LENGTH, type ZapChatClient } from "../../src/services/zap-bridge";
 import { beforeStatement, recordStatements } from "../test-helpers";
 import { fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { instantOf } from "../test-helpers/instant";
+import { fakeZapChats } from "../test-helpers/fake-zap";
 import { counterValue } from "../test-helpers/metrics-harness";
+import { everyoneHasAProfile } from "../test-helpers/profiles";
 import { insertWedding } from "../test-helpers/wedding";
 
 const COUPLE = "usr_couple";
 const VENDOR = "usr_vendor";
 
+const VENDOR_LINK = "https://vendor.cireweddings.test/#/enquiries";
+
 function fakeZap() {
-  const provisions: string[][] = [];
-  const sent: string[] = [];
-  const byChat: Record<string, string[]> = {};
-  let seq = 0;
-  const client: ZapChatClient = {
-    async provisionC2bChat(input) {
-      provisions.push(input.memberProfileIds);
-      seq += 1;
-      return { chatId: `chat_${seq}` };
+  const zap = fakeZapChats();
+  return {
+    client: zap.client,
+    get provisions() {
+      return zap.provisions.map((p) => p.memberProfileIds);
     },
-    async sendC2bMessage(chatId, input) {
-      sent.push(input.body);
-      (byChat[chatId] ??= []).push(input.body);
-      return { messageId: `msg_${seq}`, createdAt: 0 };
+    get sent() {
+      return zap.posted.map((m) => m.body);
     },
-    async listC2bMessages(chatId) {
-      return {
-        messages: (byChat[chatId] ?? []).map((body, i) => ({
-          id: `msg_${chatId}_${i}`,
-          senderProfileId: COUPLE,
-          body,
-          createdAt: 0,
-        })),
-      };
+    get sides() {
+      return zap.posted.map((m) => m.side);
     },
-  } as ZapChatClient;
-  return { client, provisions, sent };
+  };
 }
 
 function listing(db: TestDb, id: string, claimedBy: string | null, reviewOrgId: string | null) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(directoryVendors)
     .values({
       id,
@@ -72,8 +65,8 @@ function listing(db: TestDb, id: string, claimedBy: string | null, reviewOrgId: 
       name: id,
       email: `${id}@vendor.test`,
       listed: claimedBy ? "live" : "draft",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
 }
@@ -81,7 +74,9 @@ function listing(db: TestDb, id: string, claimedBy: string | null, reviewOrgId: 
 function buffer(db: TestDb, dvId: string, n: number) {
   const ids: string[] = [];
   for (let i = 0; i < n; i++) {
-    const now = new Date(Date.now() + i * 1000);
+    const now = Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds + i * 1000,
+    );
     const wid = `wed_${dvId}_${i}`;
     insertWedding(db, { id: wid, slug: wid, displayName: wid, owners: [COUPLE], createdAt: now });
     db.insert(vendors)
@@ -93,8 +88,8 @@ function buffer(db: TestDb, dvId: string, n: number) {
         category: "florist",
         status: "researching",
         sortOrder: 0,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     const id = `enq_${wid}`;
@@ -108,9 +103,9 @@ function buffer(db: TestDb, dvId: string, n: number) {
         pendingBody: `body ${dvId} ${i}`,
         status: "open",
         createdBy: COUPLE,
-        lastMessageAt: instantOf(now),
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     ids.push(id);
@@ -129,23 +124,30 @@ const sweep = (db: TestDb, zap: ZapChatClient | null, limit?: number) =>
 
 const sweepWith = (db: TestDb, zap: ZapChatClient | null, options: ClaimReviewSweepOptions) =>
   Effect.runPromise(
-    claimReviewService.sweep(zap, options).pipe(Effect.provideService(DbService, db)),
+    claimReviewService
+      .sweep(zap, { resolveDisplays: everyoneHasAProfile, ...options })
+      .pipe(Effect.provideService(DbService, db)),
   );
 
 const enquiry = (db: TestDb, id: string) =>
   db.select().from(vendorEnquiries).where(eq(vendorEnquiries.id, id)).get()!;
 
 describe("claimReviewService.sweep", () => {
-  it("hands a confirmed listing's buffered enquiries to its vendor", async () => {
+  it.each([
+    ["its claimant", VENDOR],
+    ["no claimant", null],
+  ])("hands an owned listing's buffered enquiries to its vendor, with %s", async (_, claimant) => {
     const db = db0();
     listing(db, "dv_confirmed", VENDOR, null);
+    db.update(directoryVendors).set({ claimedByProfileId: claimant }).run();
     const [id] = buffer(db, "dv_confirmed", 1);
     const zap = fakeZap();
 
     const res = await sweep(db, zap.client);
     expect(res.handedOff).toBe(1);
-    expect(zap.provisions).toEqual([[COUPLE, VENDOR]]);
+    expect(zap.provisions).toEqual([[COUPLE]]);
     expect(zap.sent).toEqual(["body dv_confirmed 0"]);
+    expect(zap.sides).toEqual(["consumer"]);
     expect(enquiry(db, id!).zapChatId).toBe("chat_1");
     expect(enquiry(db, id!).pendingBody).toBeNull();
   });
@@ -156,7 +158,7 @@ describe("claimReviewService.sweep", () => {
     const [id] = buffer(db, "dv_confirmed", 1);
     const weddingId = enquiry(db, id!).weddingId;
     db.update(weddings)
-      .set({ deletedAt: new Date(), deletedByOsnProfileId: COUPLE })
+      .set({ deletedAt: Temporal.Now.instant(), deletedByOsnProfileId: COUPLE })
       .where(eq(weddings.id, weddingId))
       .run();
     const zap = fakeZap();
@@ -265,9 +267,11 @@ describe("claimReviewService.sweep", () => {
     const db = db0();
     listing(db, "dv_p1", null, "org_a");
     listing(db, "dv_p2", null, "org_b");
-    const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000 - 60_000);
+    const threeDaysAgo = Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds - 3 * 24 * 60 * 60 * 1000 - 60_000,
+    );
     db.update(directoryVendors)
-      .set({ reviewRequestedAt: instantOf(threeDaysAgo) })
+      .set({ reviewRequestedAt: threeDaysAgo })
       .where(eq(directoryVendors.id, "dv_p1"))
       .run();
     db.update(directoryVendors)
@@ -280,6 +284,82 @@ describe("claimReviewService.sweep", () => {
       Effect.sync(() => void alerts.push(summary));
     await sweepWith(db, null, { alertOperator });
     expect(alerts).toEqual([{ pending: 2, oldestWaitingDays: 3 }]);
+  });
+
+  const HANDLES = { usr_here: "here", usr_leaving: "deleted_0123456789ab" };
+  const displays =
+    (handles: Record<string, string>): OsnProfileDisplayResolver =>
+    async (ids) =>
+      new Map(
+        ids.flatMap((id) =>
+          handles[id] ? [[id, { handle: handles[id], displayName: null, avatarUrl: null }]] : [],
+        ),
+      );
+
+  it("delivers a waiting enquiry only for a sender who still has a profile, and lets the others wait", async () => {
+    const db = db0();
+    listing(db, "dv_senders", VENDOR, null);
+    const [gone, leaving, here] = buffer(db, "dv_senders", 3);
+    for (const [id, createdBy, waited] of [
+      [gone!, "usr_gone", 3],
+      [leaving!, "usr_leaving", 2],
+      [here!, "usr_here", 1],
+    ] as const) {
+      const updatedAt = Temporal.Now.instant().subtract({ hours: waited });
+      db.update(vendorEnquiries)
+        .set({ createdBy, updatedAt })
+        .where(eq(vendorEnquiries.id, id))
+        .run();
+    }
+    const waiting = [gone!, leaving!].map((id) => enquiry(db, id));
+    const mailed: SendEmailInput[] = [];
+    const zap = fakeZap();
+    const daily = (handles: Record<string, string>, limit = 10) =>
+      sweepWith(db, zap.client, {
+        limit,
+        resolveDisplays: displays(handles),
+        vendorMail: {
+          enquiriesUrl: VENDOR_LINK,
+          sendEmail: (msg) => Effect.sync(() => (mailed.push(msg), true)),
+        },
+      });
+
+    expect((await daily(HANDLES, 2)).handedOff).toBe(0);
+    expect((await daily(HANDLES, 1)).handedOff).toBe(1);
+    expect(zap.provisions).toEqual([["usr_here"]]);
+    expect(zap.sent).toEqual(["body dv_senders 2"]);
+    expect(mailed).toHaveLength(1);
+    for (const before of waiting) {
+      expect(enquiry(db, before.id)).toEqual({ ...before, updatedAt: expect.anything() });
+    }
+
+    expect((await daily({ ...HANDLES, usr_leaving: "back" })).handedOff).toBe(1);
+    expect(zap.sent).toEqual(["body dv_senders 2", "body dv_senders 1"]);
+  });
+
+  it.each<[string, OsnProfileDisplayResolver | undefined]>([
+    ["is not configured", undefined],
+    ["does not answer", async () => new Map()],
+    ["throws", () => Promise.reject(new Error("osn-api down"))],
+  ])("delivers nothing while the profile lookup %s", async (_, resolveDisplays) => {
+    const db = db0();
+    listing(db, "dv_senders", VENDOR, null);
+    const [id] = buffer(db, "dv_senders", 1);
+    const zap = fakeZapChats();
+    let swept: Awaited<ReturnType<typeof sweepWith>> | undefined;
+    const logs = await captureLogs(async () => {
+      swept = await sweepWith(db, zap.client, { resolveDisplays });
+    });
+    expect(swept!.handedOff).toBe(0);
+    expect(zap.calls).toEqual([]);
+    expect(enquiry(db, id!)).toMatchObject({
+      routing: "thread",
+      zapChatId: null,
+      handoffUntil: null,
+      pendingBody: "body dv_senders 0",
+    });
+    expect(logs).toContain("WARN");
+    expect(logs).not.toContain(COUPLE);
   });
 
   it("does not email the operator when no claim waits", async () => {
@@ -301,7 +381,9 @@ describe("claimReviewService.sweep", () => {
       expect((await sweep(db, null)).handedOff).toBe(0);
     });
     expect(enquiry(db, id!).pendingBody).not.toBeNull();
-    expect(logs).toContain("vendor chat is not configured");
+    expect(logs).toContain(
+      "cire.claimReview: waiting enquiries not delivered: vendor chat is not configured",
+    );
   });
 
   it("logs the number of claims waiting for an operator", async () => {
@@ -314,7 +396,7 @@ describe("claimReviewService.sweep", () => {
       pending = (await sweep(db, null)).pending;
     });
     expect(pending).toBe(2);
-    expect(logs).toContain("vendor claims awaiting operator review");
+    expect(logs).toContain("cire.claimReview: vendor claims awaiting operator review");
   });
 });
 
@@ -379,16 +461,15 @@ describe("claimReviewService.sweep: the vendor gate", () => {
   }
 
   const age = (db: TestDb, id: string) => {
-    const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
-    db.update(vendorEnquiries)
-      .set({ updatedAt: instantOf(hourAgo) })
-      .where(eq(vendorEnquiries.id, id))
-      .run();
+    const hourAgo = Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds - 60 * 60 * 1000,
+    );
+    db.update(vendorEnquiries).set({ updatedAt: hourAgo }).where(eq(vendorEnquiries.id, id)).run();
     return enquiry(db, id).updatedAt.epochMilliseconds;
   };
 
   it("turns a non-subscriber's buffered enquiry into an email without the couple's address, with no Zap call and no lookup", async () => {
-    const began = Math.floor(Date.now() / 1000) * 1000;
+    const began = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) * 1000;
     const db = db0();
     listing(db, "dv_free", VENDOR, null);
     const [id] = buffer(db, "dv_free", 1);
@@ -424,7 +505,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     });
     const { emailedAt } = enquiry(db, id!);
     expect(emailedAt!.epochMilliseconds).toBeGreaterThanOrEqual(began);
-    expect(emailedAt!.epochMilliseconds).toBeLessThanOrEqual(Date.now());
+    expect(emailedAt!.epochMilliseconds).toBeLessThanOrEqual(
+      Temporal.Now.instant().epochMilliseconds,
+    );
     expect(mail.asked).toEqual([]);
     expect(mail.sent).toEqual([withoutAddress("dv_free")]);
 
@@ -523,7 +606,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(enquiry(db2, paid!)).toMatchObject({ routing: "thread", zapChatId: null });
   });
 
-  it("asks billing nothing for an enquiry to a listing no organisation owns, and hands it to its vendor", async () => {
+  it("leaves an enquiry to a listing no organisation owns waiting, whoever its claimant is, and asks billing nothing", async () => {
     const db = db0();
     listing(db, "dv_unowned", VENDOR, null);
     db.update(directoryVendors)
@@ -531,12 +614,19 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       .where(eq(directoryVendors.id, "dv_unowned"))
       .run();
     const [id] = buffer(db, "dv_unowned", 1);
+    const before = enquiry(db, id!);
     const { gate, calls } = gated("no");
     const mail = delivery();
+    const zap = fakeZap();
 
-    await sweepWith(db, fakeZap().client, { gate, emailOnly: mail.emailOnly });
+    await sweepWith(db, zap.client, {
+      gate,
+      emailOnly: mail.emailOnly,
+      vendorMail: { sendEmail: mail.emailOnly.sendEmail, enquiriesUrl: VENDOR_LINK },
+    });
     expect(calls).toEqual([]);
-    expect(enquiry(db, id!).zapChatId).toBe("chat_1");
+    expect(zap.provisions).toEqual([]);
+    expect(enquiry(db, id!)).toEqual(before);
     expect(mail.sent).toEqual([]);
   });
 
@@ -624,25 +714,31 @@ describe("claimReviewService.sweep: the vendor gate", () => {
   const owe = (
     db: TestDb,
     id: string,
-    dueAt: Date,
+    dueAt: Temporal.Instant,
     over: { carriesAddress?: boolean; attempts?: number } = {},
   ) =>
     db
       .update(vendorEnquiries)
       .set({
         routing: "email",
-        emailDueAt: instantOf(dueAt),
+        emailDueAt: dueAt,
         emailCarriesAddress: over.carriesAddress ?? true,
         emailAttempts: over.attempts ?? 1,
       })
       .where(eq(vendorEnquiries.id, id))
       .run();
-  const hourAgo = () => new Date(Date.now() - 60 * 60 * 1000);
-  const inAnHour = () => new Date(Date.now() + 60 * 60 * 1000);
+  const hourAgo = () =>
+    Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds - 60 * 60 * 1000,
+    );
+  const inAnHour = () =>
+    Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds + 60 * 60 * 1000,
+    );
   const expire = (db: TestDb, id: string) =>
     db
       .update(vendorEnquiries)
-      .set({ emailDueAt: instantOf(hourAgo()) })
+      .set({ emailDueAt: hourAgo() })
       .where(eq(vendorEnquiries.id, id))
       .run();
 
@@ -707,7 +803,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const [id] = buffer(db, "dv_free", 1);
     const zap = fakeZap();
     const down = delivery("address", true);
-    const before = Date.now();
+    const before = Temporal.Now.instant().epochMilliseconds;
 
     await sweepWith(db, zap.client, { gate: gated("no").gate, emailOnly: down.emailOnly });
     expect(down.refused).toHaveLength(1);
@@ -745,7 +841,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       emailAttempts: 4,
       emailFailedAt: null,
     });
-    expect(enquiry(db, id!).emailDueAt!.epochMilliseconds).toBeGreaterThan(Date.now());
+    expect(enquiry(db, id!).emailDueAt!.epochMilliseconds).toBeGreaterThan(
+      Temporal.Now.instant().epochMilliseconds,
+    );
     expect(logs).not.toContain(ENDED_LINE);
   });
 
@@ -832,7 +930,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(logs).not.toContain(ENDED_LINE);
     expect(enquiry(db, id!)).toMatchObject({ emailFailedAt: null });
     expect(enquiry(db, id!).emailDueAt!.epochMilliseconds).toBe(
-      Math.floor(claimed.getTime() / 1000) * 1000,
+      Math.floor(claimed.epochMilliseconds / 1000) * 1000,
     );
   });
 
@@ -867,7 +965,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     listing(db, "dv_free", VENDOR, null);
     const [id] = buffer(db, "dv_free", 1);
     db.update(vendorEnquiries)
-      .set({ handoffUntil: instantOf(inAnHour()) })
+      .set({ handoffUntil: inAnHour() })
       .where(eq(vendorEnquiries.id, id!))
       .run();
     const before = enquiry(db, id!);
@@ -885,9 +983,17 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const failing = ["dv_a", "dv_b", "dv_c", "dv_d", "dv_e"].map((dv) => buffer(db, dv, 1)[0]!);
     const [waiting] = buffer(db, "dv_ok", 1);
     for (const id of failing) owe(db, id, hourAgo());
-    owe(db, waiting!, new Date(Date.now() - 60 * 1000));
+    owe(
+      db,
+      waiting!,
+      Temporal.Instant.fromEpochMilliseconds(Temporal.Now.instant().epochMilliseconds - 60 * 1000),
+    );
     db.update(vendorEnquiries)
-      .set({ updatedAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 2 * 60 * 60 * 1000) })
+      .set({
+        updatedAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 2 * 60 * 60 * 1000,
+        ),
+      })
       .where(eq(vendorEnquiries.id, waiting!))
       .run();
     const sent: string[] = [];
@@ -901,7 +1007,11 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     };
     for (const id of failing) {
       db.update(vendorEnquiries)
-        .set({ updatedAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 30 * 60 * 1000) })
+        .set({
+          updatedAt: Temporal.Instant.fromEpochMilliseconds(
+            Temporal.Now.instant().epochMilliseconds - 30 * 60 * 1000,
+          ),
+        })
         .where(eq(vendorEnquiries.id, id))
         .run();
     }
@@ -913,7 +1023,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(left).toHaveLength(1);
     const [first] = await owedEmailsQuery(
       db,
-      Temporal.Instant.fromEpochMilliseconds(Date.now() + 60 * 60 * 1000),
+      Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds + 60 * 60 * 1000,
+      ),
       1,
     ).all();
     expect(first?.id).toBe(left[0]);
@@ -1025,7 +1137,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       .where(eq(vendorEnquiries.id, closed!))
       .run();
     db.update(weddings)
-      .set({ deletedAt: new Date(), deletedByOsnProfileId: COUPLE })
+      .set({ deletedAt: Temporal.Now.instant(), deletedByOsnProfileId: COUPLE })
       .where(eq(weddings.id, enquiry(db, deleted!).weddingId))
       .run();
     const mail = delivery();
@@ -1141,7 +1253,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     await sweepWith(db, null, { gate: gated("no").gate, emailOnly: delivery().emailOnly });
     expect(enquiry(db, kept!).emailDueAt).toBeNull();
     expect(enquiry(db, taken!).emailDueAt!.epochMilliseconds).toBe(
-      Math.floor(later.getTime() / 1000) * 1000,
+      Math.floor(later.epochMilliseconds / 1000) * 1000,
     );
   });
 
@@ -1151,7 +1263,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const [id] = buffer(db, "dv_free", 1);
     const sentAt = hourAgo();
     db.update(vendorEnquiries)
-      .set({ emailedAt: instantOf(sentAt), emailAttempts: 1, emailCarriesAddress: true })
+      .set({ emailedAt: sentAt, emailAttempts: 1, emailCarriesAddress: true })
       .where(eq(vendorEnquiries.id, id!))
       .run();
     const mail = delivery();
@@ -1167,7 +1279,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       emailCarriesAddress: true,
     });
     expect(enquiry(db, id!).emailedAt).toEqual(
-      epochSecondsToInstant(Math.floor(sentAt.getTime() / 1000)),
+      epochSecondsToInstant(Math.floor(sentAt.epochMilliseconds / 1000)),
     );
   });
 
@@ -1209,7 +1321,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(sent).toEqual([withoutAddress("dv_free", 1)]);
     const owed = enquiry(db, dies!);
     expect(owed).toMatchObject({ routing: "email", emailedAt: null, emailFailedAt: null });
-    expect(owed.emailDueAt!.epochMilliseconds).toBeGreaterThan(Date.now());
+    expect(owed.emailDueAt!.epochMilliseconds).toBeGreaterThan(
+      Temporal.Now.instant().epochMilliseconds,
+    );
     expect(enquiry(db, sends!)).toMatchObject({ routing: "email", emailDueAt: null });
     expect(enquiry(db, sends!).emailedAt).not.toBeNull();
     expect(
@@ -1254,7 +1368,11 @@ describe("claimReviewService.sweep: one hand-off at a time", () => {
     listing(db, "dv_confirmed", VENDOR, null);
     const [id] = buffer(db, "dv_confirmed", 1);
     db.update(vendorEnquiries)
-      .set({ handoffUntil: Temporal.Instant.fromEpochMilliseconds(Date.now() + 15 * 60 * 1000) })
+      .set({
+        handoffUntil: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds + 15 * 60 * 1000,
+        ),
+      })
       .where(eq(vendorEnquiries.id, id!))
       .run();
     const zap = fakeZap();
@@ -1270,7 +1388,11 @@ describe("claimReviewService.sweep: one hand-off at a time", () => {
     listing(db, "dv_confirmed", VENDOR, null);
     const [id] = buffer(db, "dv_confirmed", 1);
     db.update(vendorEnquiries)
-      .set({ handoffUntil: Temporal.Instant.fromEpochMilliseconds(Date.now() - 60 * 1000) })
+      .set({
+        handoffUntil: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 60 * 1000,
+        ),
+      })
       .where(eq(vendorEnquiries.id, id!))
       .run();
     const zap = fakeZap();
@@ -1321,12 +1443,317 @@ describe("claimReviewService.sweep: one hand-off at a time", () => {
       },
     };
 
-    const started = Date.now();
+    const started = Temporal.Now.instant().epochMilliseconds;
     await sweep(db, overlapping);
     expect(overlapped).toBe(true);
     expect(held!.epochMilliseconds).toBeGreaterThanOrEqual(started + 15 * 60 * 1000);
     expect(zap.provisions).toHaveLength(1);
     expect(zap.sent).toEqual(["body dv_confirmed 0"]);
     expect(enquiry(db, id!)).toMatchObject({ zapChatId: "chat_1", handoffUntil: null });
+  });
+});
+
+describe("claimReviewService.sweep: telling the vendor", () => {
+  const owned = (db: TestDb, id: string) => {
+    listing(db, id, null, null);
+    db.update(directoryVendors)
+      .set({ ownerOrgId: `org_${id}`, listed: "live" })
+      .where(eq(directoryVendors.id, id))
+      .run();
+  };
+
+  function vendorMail(
+    send: (msg: SendEmailInput) => Effect.Effect<boolean> = () => Effect.succeed(true),
+  ) {
+    const sent: SendEmailInput[] = [];
+    return {
+      sent,
+      vendorMail: {
+        enquiriesUrl: VENDOR_LINK,
+        sendEmail: (msg: SendEmailInput) =>
+          Effect.suspend(() => {
+            sent.push(msg);
+            return send(msg);
+          }),
+      },
+    };
+  }
+
+  it("delivers a waiting enquiry to an owned listing nobody claimed, and emails its vendor once", async () => {
+    const db = db0();
+    owned(db, "dv_owned");
+    const [id] = buffer(db, "dv_owned", 1);
+    db.update(vendorEnquiries)
+      .set({ sharedGuestCount: 120 })
+      .where(eq(vendorEnquiries.id, id!))
+      .run();
+    const zap = fakeZap();
+    const mail = vendorMail();
+
+    expect((await sweepWith(db, zap.client, { vendorMail: mail.vendorMail })).handedOff).toBe(1);
+    expect(zap.provisions).toEqual([[COUPLE]]);
+    expect(enquiry(db, id!)).toMatchObject({ zapChatId: "chat_1", pendingBody: null });
+    expect(mail.sent).toEqual([
+      {
+        template: "enquiry-new",
+        to: "dv_owned@vendor.test",
+        data: {
+          vendorName: "dv_owned",
+          weddingName: "wed_dv_owned_0",
+          message: "body dv_owned 0",
+          threadUrl: VENDOR_LINK,
+          unclaimed: false,
+          details: [{ label: "Guests", values: [expect.stringContaining("120")] }],
+        },
+      },
+    ]);
+
+    await sweepWith(db, zap.client, { vendorMail: mail.vendorMail });
+    expect(mail.sent).toHaveLength(1);
+  });
+
+  const CUT = "\n\n[This message was too long to send whole. The end is missing.]";
+  const kept = MAX_MESSAGE_LENGTH - CUT.length;
+
+  it.each([
+    {
+      stored: "one character past what Zap takes",
+      body: "x".repeat(8_001),
+      delivers: `${"x".repeat(kept)}${CUT}`,
+    },
+    {
+      stored: "past it with a surrogate pair where the cut falls",
+      body: `${"x".repeat(kept - 1)}\u{1F600}${"y".repeat(8_000)}`,
+      delivers: `${"x".repeat(kept - 1)}${CUT}`,
+    },
+    {
+      stored: "past it with a surrogate pair just before the cut",
+      body: `${"x".repeat(kept - 2)}\u{1F600}${"y".repeat(8_000)}`,
+      delivers: `${"x".repeat(kept - 2)}\u{1F600}${CUT}`,
+    },
+    {
+      stored: "exactly what Zap takes",
+      body: "x".repeat(8_000),
+      delivers: "x".repeat(8_000),
+    },
+  ])(
+    "delivers a stored message $stored as one message and one email",
+    async ({ body, delivers }) => {
+      const db = db0();
+      owned(db, "dv_owned");
+      const [id] = buffer(db, "dv_owned", 1);
+      db.update(vendorEnquiries)
+        .set({ pendingBody: body })
+        .where(eq(vendorEnquiries.id, id!))
+        .run();
+      const zap = fakeZap();
+      const mail = vendorMail();
+      const daily = () => sweepWith(db, zap.client, { vendorMail: mail.vendorMail });
+
+      expect((await daily()).handedOff).toBe(1);
+      await daily();
+      expect(zap.provisions).toHaveLength(1);
+      expect(zap.sent).toEqual([delivers]);
+      expect(delivers.length).toBeLessThanOrEqual(8_000);
+      expect(mail.sent.map((m) => (m.data as { message: string }).message)).toEqual([delivers]);
+      expect(enquiry(db, id!)).toMatchObject({
+        zapChatId: "chat_1",
+        pendingBody: null,
+        handoffChatId: null,
+        handoffUntil: null,
+      });
+    },
+  );
+
+  it("delivers without a second email when one about the enquiry already reached the vendor", async () => {
+    const db = db0();
+    owned(db, "dv_owned");
+    const [told] = buffer(db, "dv_owned", 2);
+    db.update(vendorEnquiries)
+      .set({ emailedAt: Temporal.Now.instant() })
+      .where(eq(vendorEnquiries.id, told!))
+      .run();
+    const mail = vendorMail();
+
+    expect((await sweepWith(db, fakeZap().client, { vendorMail: mail.vendorMail })).handedOff).toBe(
+      2,
+    );
+    expect(enquiry(db, told!).zapChatId).not.toBeNull();
+    expect(mail.sent.map((m) => (m.data as { message: string }).message)).toEqual([
+      "body dv_owned 1",
+    ]);
+  });
+
+  it("sends no second email when one reached the vendor between the run's read and its claim", async () => {
+    const db = db0();
+    owned(db, "dv_owned");
+    const [told, untold] = buffer(db, "dv_owned", 2);
+    beforeStatement(db, /^update "vendor_enquiries" set "handoff_until"/, () => {
+      db.update(vendorEnquiries)
+        .set({ emailedAt: Temporal.Now.instant() })
+        .where(eq(vendorEnquiries.id, told!))
+        .run();
+    });
+    const mail = vendorMail();
+
+    expect((await sweepWith(db, fakeZap().client, { vendorMail: mail.vendorMail })).handedOff).toBe(
+      2,
+    );
+    for (const id of [told, untold]) expect(enquiry(db, id!).zapChatId).not.toBeNull();
+    expect(enquiry(db, told!).emailedAt).not.toBeNull();
+    expect(mail.sent.map((m) => (m.data as { message: string }).message)).toEqual([
+      "body dv_owned 1",
+    ]);
+  });
+
+  it("delivers and emails the message its claim returns, in the chat another writer opened between the run's read and its claim", async () => {
+    const db = db0();
+    owned(db, "dv_owned");
+    const [id] = buffer(db, "dv_owned", 1);
+    const zap = fakeZapChats();
+    beforeStatement(db, /^update "vendor_enquiries" set "handoff_until"/, () => {
+      zap.hold("chat_left", [COUPLE]);
+      db.update(vendorEnquiries)
+        .set({ handoffChatId: "chat_left", pendingBody: "body at the claim" })
+        .where(eq(vendorEnquiries.id, id!))
+        .run();
+    });
+    const mail = vendorMail();
+
+    expect((await sweepWith(db, zap.client, { vendorMail: mail.vendorMail })).handedOff).toBe(1);
+    expect(zap.provisions).toEqual([]);
+    expect(zap.posted.map((m) => [m.chatId, m.body])).toEqual([["chat_left", "body at the claim"]]);
+    expect(enquiry(db, id!)).toMatchObject({
+      zapChatId: "chat_left",
+      handoffChatId: null,
+      pendingBody: null,
+    });
+    expect(mail.sent.map((m) => (m.data as { message: string }).message)).toEqual([
+      "body at the claim",
+    ]);
+  });
+
+  it("emails the vendor of each enquiry it delivered, and of none it could not", async () => {
+    const db = db0();
+    owned(db, "dv_good");
+    owned(db, "dv_bad");
+    buffer(db, "dv_good", 1);
+    const [failed] = buffer(db, "dv_bad", 1);
+    const zap = fakeZap();
+    const flaky: ZapChatClient = {
+      ...zap.client,
+      sendC2bMessage: async (chatId, input) => {
+        if (input.body === "body dv_bad 0") throw new Error("zap down");
+        return zap.client.sendC2bMessage(chatId, input);
+      },
+    };
+    const mail = vendorMail();
+
+    expect((await sweepWith(db, flaky, { vendorMail: mail.vendorMail })).handedOff).toBe(1);
+    expect(mail.sent.map((m) => m.to)).toEqual(["dv_good@vendor.test"]);
+    expect(enquiry(db, failed!).pendingBody).toBe("body dv_bad 0");
+  });
+
+  it("ends, with every enquiry delivered, when the mail service never answers", async () => {
+    const db = db0();
+    owned(db, "dv_a");
+    owned(db, "dv_b");
+    listing(db, "dv_pending", null, "org_pending");
+    const waiting = [...buffer(db, "dv_a", 1), ...buffer(db, "dv_b", 1)];
+    const [owed] = buffer(db, "dv_pending", 1);
+    db.update(vendorEnquiries)
+      .set({ routing: "email", emailDueAt: Temporal.Now.instant().subtract({ hours: 1 }) })
+      .where(eq(vendorEnquiries.id, owed!))
+      .run();
+    const started = Array.from({ length: 4 }, () => Promise.withResolvers<void>());
+    let sends = 0;
+    const hangs = Effect.suspend(() => {
+      started[sends]!.resolve();
+      sends += 1;
+      return Effect.never;
+    });
+    const zap = fakeZap();
+
+    const swept = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(
+          claimReviewService.sweep(zap.client, {
+            resolveDisplays: everyoneHasAProfile,
+            alertOperator: () => hangs,
+            emailOnly: {
+              lookup: async () => ({ answered: true, emails: new Map() }),
+              sendEmail: () => hangs,
+            },
+            vendorMail: { enquiriesUrl: VENDOR_LINK, sendEmail: () => hangs },
+          }),
+        );
+        for (const last of [0, 1, 3]) {
+          yield* Effect.promise(() => started[last]!.promise);
+          yield* TestClock.adjust("5 seconds");
+        }
+        return yield* Fiber.join(fiber);
+      }).pipe(Effect.provideService(DbService, db), Effect.provide(TestClock.layer())),
+    );
+    expect(swept).toEqual({ handedOff: 2, pending: 1 });
+    expect(zap.sent.toSorted()).toEqual(["body dv_a 0", "body dv_b 0"]);
+    for (const id of waiting) expect(enquiry(db, id).pendingBody).toBeNull();
+    expect(enquiry(db, owed!)).toMatchObject({ emailedAt: null, emailFailedAt: null });
+  });
+
+  it("emails nobody for a listing with no address, and still delivers", async () => {
+    const db = db0();
+    owned(db, "dv_mute");
+    db.update(directoryVendors)
+      .set({ email: null })
+      .where(eq(directoryVendors.id, "dv_mute"))
+      .run();
+    const [id] = buffer(db, "dv_mute", 1);
+    const mail = vendorMail();
+
+    await sweepWith(db, fakeZap().client, { vendorMail: mail.vendorMail });
+    expect(enquiry(db, id!).zapChatId).toBe("chat_1");
+    expect(mail.sent).toEqual([]);
+  });
+
+  it("writes one error line with the enquiry's id when the mail service refuses the email, and tries it once", async () => {
+    const db = db0();
+    owned(db, "dv_owned");
+    const [id] = buffer(db, "dv_owned", 1);
+    const mail = vendorMail(() => Effect.succeed(false));
+    const daily = () => sweepWith(db, fakeZap().client, { vendorMail: mail.vendorMail });
+
+    let handedOff = -1;
+    const logs = await captureLogs(async () => {
+      ({ handedOff } = await daily());
+      await daily();
+    });
+    expect(handedOff).toBe(1);
+    expect(enquiry(db, id!)).toMatchObject({ zapChatId: "chat_1", pendingBody: null });
+    expect(mail.sent).toHaveLength(1);
+    const errors = logs.split("\n").filter((line) => line.includes("ERROR"));
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain(id!);
+    expect(logs).not.toContain("body dv_owned 0");
+  });
+
+  it("counts every enquiry as delivered, and emails the other vendor, when one email dies", async () => {
+    const db = db0();
+    owned(db, "dv_a");
+    owned(db, "dv_b");
+    buffer(db, "dv_a", 1);
+    buffer(db, "dv_b", 1);
+    const mail = vendorMail((msg) =>
+      msg.to === "dv_a@vendor.test"
+        ? Effect.die(new Error("template broke"))
+        : Effect.succeed(true),
+    );
+
+    let handedOff = -1;
+    const logs = await captureLogs(async () => {
+      ({ handedOff } = await sweepWith(db, fakeZap().client, { vendorMail: mail.vendorMail }));
+    });
+    expect(handedOff).toBe(2);
+    expect(mail.sent.map((m) => m.to).toSorted()).toEqual(["dv_a@vendor.test", "dv_b@vendor.test"]);
+    expect(logs.split("\n").filter((line) => line.includes("ERROR"))).toHaveLength(1);
   });
 });

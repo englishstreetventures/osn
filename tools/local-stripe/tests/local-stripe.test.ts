@@ -153,6 +153,7 @@ describe("@tools/local-stripe refuses what Stripe refuses", () => {
     });
     expect(await stripe.expireSession("cs_nope")).toEqual({ ok: false, error: "no_such_session" });
     expect(stripe.expireSessionQuietly("cs_nope")).toEqual({ ok: false, error: "no_such_session" });
+    expect(stripe.returnsOf("cs_nope")).toBeNull();
     expect(await stripe.cancelSubscription("sub_nope")).toEqual({
       ok: false,
       error: "no_such_subscription",
@@ -291,6 +292,20 @@ describe("@tools/local-stripe's events", () => {
           retrying: false,
         },
       ],
+    });
+  });
+
+  test("a session says where it sends the buyer, paid or turned back", async () => {
+    const { stripe } = stripeWith();
+    const cancelUrl = "https://host.cire.localhost/plans";
+    const created = (await (
+      await stripe.handle(
+        post("/v1/checkout/sessions", { ...paymentSession, cancel_url: cancelUrl }),
+      )
+    ).json()) as { id: string };
+    expect(stripe.returnsOf(created.id)).toEqual({
+      successUrl: paymentSession.success_url,
+      cancelUrl,
     });
   });
 

@@ -1,10 +1,12 @@
-import Button from "@cire/ui/button";
+import Button, { proseLinkClass } from "@cire/ui/button";
 import Card from "@cire/ui/card";
+import Eyebrow from "@cire/ui/eyebrow";
 import Loading from "@cire/ui/loading";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Chip } from "@shared/ui/ui/chip";
+import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Field, Fieldset } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
@@ -13,9 +15,20 @@ import { Textarea } from "@shared/ui/ui/textarea";
 import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js";
 
 import { friendlyError } from "../lib/api";
+import { OSN_ACCOUNT_URL } from "../lib/osn";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
-import { fetchListing, putListing, takeSeededListing } from "../lib/vendor-store";
+import {
+  fetchListing,
+  type Listing,
+  needsAdmin,
+  putListing,
+  takeSeededListing,
+} from "../lib/vendor-store";
+
+const NOT_AN_ADMIN =
+  "Your changes weren't saved. Only an admin of this organisation can edit the listing.";
+
 const PRICE_BANDS = [
   { value: "", label: "None" },
   { value: "$", label: "$" },
@@ -23,6 +36,62 @@ const PRICE_BANDS = [
   { value: "$$$", label: "$$$" },
   { value: "$$$$", label: "$$$$" },
 ] as const;
+
+function EditedByAdmin(props: { handle: string }) {
+  return (
+    <Notice tone="info">
+      <a
+        class={proseLinkClass()}
+        href={`${OSN_ACCOUNT_URL}/organisations/${encodeURIComponent(props.handle)}`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        An admin of this organisation
+        <span aria-hidden="true">{" ↗"}</span>
+        <span class="sr-only"> (opens in a new tab)</span>
+      </a>{" "}
+      edits the listing. You can still answer enquiries.
+    </Notice>
+  );
+}
+
+const inMajorUnits = (minor: number | null) => (minor === null ? null : (minor / 100).toFixed(2));
+
+function detailsOf(listing: Listing): { label: string; value: string }[] {
+  const details: [string, string | null][] = [
+    ["Name", listing.name],
+    ["Categories", listing.categories.map(categoryLabel).join(", ")],
+    ["Description", listing.description],
+    ["Email", listing.email],
+    ["Phone", listing.phone],
+    ["Website", listing.website],
+    ["Instagram", listing.instagram],
+    ["Location", listing.locationText],
+    ["Price band", listing.priceBand],
+    ["Price min ($)", inMajorUnits(listing.priceMinMinor)],
+    ["Price max ($)", inMajorUnits(listing.priceMaxMinor)],
+  ];
+  return details.flatMap(([label, value]) => (value ? [{ label, value }] : []));
+}
+
+function ListingDetails(props: { listing: Listing }) {
+  return (
+    <dl class="m-0 flex flex-col gap-4">
+      <For each={detailsOf(props.listing)}>
+        {(detail) => (
+          <div class="flex flex-col gap-1">
+            <Eyebrow as="dt" tone="muted">
+              {detail.label}
+            </Eyebrow>
+            <dd class="font-body text-text text-ui-base leading-ui-normal m-0 wrap-anywhere whitespace-pre-line">
+              {detail.value}
+            </dd>
+          </div>
+        )}
+      </For>
+    </dl>
+  );
+}
 
 function Required() {
   return (
@@ -38,6 +107,8 @@ function Required() {
 interface ListingEditorProps {
   orgId: string;
   orgName: string;
+  /** Its handle, for the link to the organisation in musubi. */
+  orgHandle: string;
   /** A save went through: the listing exists now, whatever it was before. */
   onSaved?: () => void;
 }
@@ -58,10 +129,12 @@ export default function ListingEditor(props: ListingEditorProps) {
     },
     { loadingValue: undefined },
   );
-  const listing = () => {
+  const read = () => {
     const now = loaded();
     return now && "value" in now ? now.value : undefined;
   };
+  const listing = () => read()?.listing;
+  const canEdit = () => read()?.canEdit === true;
   const listingLoading = () => loaded() === undefined;
   const listingError = () => {
     const now = loaded();
@@ -89,7 +162,7 @@ export default function ListingEditor(props: ListingEditorProps) {
     () => (seeded() ? undefined : loaded()),
     (now) => {
       if (now === undefined) return;
-      const data = "value" in now ? now.value : null;
+      const data = "value" in now ? now.value.listing : null;
       if (data) {
         setName(data.name ?? "");
         setDescription(data.description ?? "");
@@ -153,9 +226,7 @@ export default function ListingEditor(props: ListingEditorProps) {
       props.onSaved?.();
     } catch (err) {
       haptic("reject");
-      const message = friendlyError(err);
-      setSaveError(message);
-      toast.error(message);
+      setSaveError(needsAdmin(err) ? NOT_AN_ADMIN : friendlyError(err));
     } finally {
       setSaving(false);
     }
@@ -163,8 +234,8 @@ export default function ListingEditor(props: ListingEditorProps) {
 
   return (
     <Card>
-      <div class="flex items-start justify-between gap-4">
-        <h2 class="font-display text-text text-ui-lg leading-ui-tight min-w-0 font-light">
+      <div class="flex items-start justify-between gap-4 max-[20rem]:flex-wrap">
+        <h2 class="font-display text-text text-ui-lg leading-ui-tight min-w-0 font-light max-[20rem]:basis-full max-[20rem]:wrap-anywhere">
           {props.orgName}
         </h2>
         <Show when={listing()}>
@@ -190,12 +261,21 @@ export default function ListingEditor(props: ListingEditorProps) {
 
       <Show when={awaitingConfirmation()}>
         <Notice tone="info">
-          Awaiting confirmation. We check every claim by hand before {props.orgName} takes over this
-          listing. Until then it isn't live, and couples' enquiries wait here for you.
+          <span class="wrap-anywhere">
+            Awaiting confirmation. We check every claim by hand before {props.orgName} takes over
+            this listing. Until then it isn't live, and couples' enquiries wait here for you.
+          </span>
         </Notice>
       </Show>
 
-      <Show when={!listingLoading() && !listingError() && seeded() && !awaitingConfirmation()}>
+      <Show when={read() && !canEdit() && !awaitingConfirmation()}>
+        <EditedByAdmin handle={props.orgHandle} />
+        <Show when={listing()} fallback={<EmptyState title="There is no listing yet" />}>
+          {(l) => <ListingDetails listing={l()} />}
+        </Show>
+      </Show>
+
+      <Show when={canEdit() && seeded() && !awaitingConfirmation()}>
         <form class="flex flex-col gap-5" novalidate onSubmit={handleSave}>
           <Field
             label={

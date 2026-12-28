@@ -11,6 +11,7 @@ import {
   createHistogram,
   LATENCY_BUCKETS_SECONDS,
 } from "@shared/observability/metrics";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import type { ChecklistTemplateId } from "./lib/checklist-templates";
@@ -36,6 +37,7 @@ export const CIRE_METRICS = {
   vendorClaimsSwept: "cire.vendor_claims.swept",
   vendorClaimReview: "cire.vendor_claim_review.events",
   vendorAvailabilitySaves: "cire.vendor_availability.saves",
+  vendorBookings: "cire.vendors.bookings",
   stalePreviewsSwept: "cire.imports.previews_swept",
   r2ObjectsSwept: "cire.r2.objects.swept",
   r2ReconcileBatchSize: "cire.r2.reconcile.batch.size",
@@ -444,7 +446,7 @@ type SessionSweptAttrs = { result: "ok" | "error" };
 
 type VendorClaimsSweptAttrs = { result: "ok" | "error" };
 
-/** What happened to a vendor claim held for operator review. */
+/** What happened to a vendor claim held for operator review, or to an enquiry the daily run delivers. */
 type VendorClaimReviewEvent =
   | "requested"
   | "handed_off"
@@ -455,6 +457,13 @@ type VendorClaimReviewAttrs = { event: VendorClaimReviewEvent };
 
 type VendorAvailabilitySaveOutcome = "ok" | "no_listing" | "awaiting_confirmation" | "error";
 type VendorAvailabilitySaveAttrs = { outcome: VendorAvailabilitySaveOutcome };
+
+/** `already`: they were booked, so nothing was written. `changed`: refused, as what was read had changed. */
+type VendorBookingAttrs = {
+  action: "book" | "unbook";
+  result: "ok" | "already" | "changed" | "not_found" | "error";
+  line: "made" | "linked" | "quoted" | "none";
+};
 
 type StalePreviewsSweptAttrs = { result: "ok" | "error" };
 /** `revoked`: none made, as the profile's sessions were revoked since the sign-in began. */
@@ -1016,7 +1025,7 @@ const vendorClaimsSwept = createCounter<VendorClaimsSweptAttrs>({
 const vendorClaimReview = createCounter<VendorClaimReviewAttrs>({
   name: CIRE_METRICS.vendorClaimReview,
   description:
-    "Vendor claims held for operator review — redeemed (requested), confirmed and handed to the vendor (handed_off), a hand-off that failed, or the daily operator reminder sent (operator_alerted) or failed",
+    "Vendor claims held for operator review: redeemed (requested), the daily operator reminder sent (operator_alerted) or failed. And waiting enquiries: delivered to the vendor by the daily run (handed_off), or not (handoff_error)",
   unit: "{claim}",
 });
 
@@ -1024,6 +1033,13 @@ const vendorAvailabilitySaves = createCounter<VendorAvailabilitySaveAttrs>({
   name: CIRE_METRICS.vendorAvailabilitySaves,
   description: "Saves of a vendor's availability calendar, by outcome",
   unit: "{save}",
+});
+
+const vendorBookings = createCounter<VendorBookingAttrs>({
+  name: CIRE_METRICS.vendorBookings,
+  description:
+    "Vendors booked, or a booking taken back, by outcome and by what the budget line had done to it",
+  unit: "{booking}",
 });
 
 const stalePreviewsSwept = createCounter<StalePreviewsSweptAttrs>({
@@ -1680,6 +1696,8 @@ export const metricVendorClaimReview = (event: VendorClaimReviewEvent, count = 1
 export const metricVendorAvailabilitySave = (outcome: VendorAvailabilitySaveOutcome): void =>
   vendorAvailabilitySaves.inc({ outcome });
 
+export const metricVendorBooking = (attrs: VendorBookingAttrs): void => vendorBookings.inc(attrs);
+
 /** Same shape as `metricSessionSwept`, for expired vendor-claim tokens. */
 export const metricVendorClaimsSwept = (result: "ok" | "error", count = 1): void =>
   vendorClaimsSwept.add(count, { result });
@@ -1976,7 +1994,7 @@ export const metricFamilyDeactivated = (
 ): void => familyDeactivated.inc({ action, result });
 
 /** Record a FIRST guest open of an invite (the best-effort claim-path write).
- *  `ok` = the timestamp was recorded; `error` = the best-effort write failed
+ *  `ok` = this claim's write recorded the timestamp; `error` = the best-effort write failed
  *  (the claim itself still succeeded). Host-preview opens are never recorded. */
 export const metricInviteOpened = (result: InviteOpenedResult): void =>
   inviteOpened.inc({ result });
@@ -2138,10 +2156,18 @@ const measureSecondsHelper =
   (onDuration: (seconds: number, outcome: "ok" | "error") => void) =>
   <A, E, Ctx>(effect: Effect.Effect<A, E, Ctx>): Effect.Effect<A, E, Ctx> =>
     Effect.suspend(() => {
-      const start = Date.now();
+      const start = Temporal.Now.instant().epochMilliseconds;
       return effect.pipe(
-        Effect.tap(() => Effect.sync(() => onDuration((Date.now() - start) / 1_000, "ok"))),
-        Effect.tapError(() => Effect.sync(() => onDuration((Date.now() - start) / 1_000, "error"))),
+        Effect.tap(() =>
+          Effect.sync(() =>
+            onDuration((Temporal.Now.instant().epochMilliseconds - start) / 1_000, "ok"),
+          ),
+        ),
+        Effect.tapError(() =>
+          Effect.sync(() =>
+            onDuration((Temporal.Now.instant().epochMilliseconds - start) / 1_000, "error"),
+          ),
+        ),
       );
     });
 

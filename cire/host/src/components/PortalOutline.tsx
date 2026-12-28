@@ -6,8 +6,8 @@ import { joinWait } from "../lib/one-wait";
 import { BESIDE_RAIL, RailSample } from "./ModuleSidebar";
 import { OverviewSample } from "./Overview";
 import { PanelBlocks } from "./PanelLoading";
-import { SHELL_PANEL } from "./shell-layout";
-import WeddingTile, { CreateAffordance } from "./WeddingTile";
+import { SHELL_PANEL, splitsAtFold } from "./shell-layout";
+import WeddingTile, { PlanAffordance } from "./WeddingTile";
 
 const SAMPLE_WEDDING = { displayName: "Amelia & James", slug: "amelia-and-james" } as const;
 
@@ -25,8 +25,8 @@ const SAMPLE_WEDDING = { displayName: "Amelia & James", slug: "amelia-and-james"
 export default function PortalOutline(props: { route: DashboardRoute; waited: number }) {
   const soFar = joinWait(performance.now() - untrack(() => props.waited));
   const page = () => {
-    const { view, weddingId, module } = props.route;
-    if (view !== "weddings") return "account";
+    if (props.route.view !== "weddings" || props.route.setup) return "blocks";
+    const { weddingId, module } = props.route;
     return weddingId === null ? "list" : module;
   };
   return (
@@ -36,16 +36,18 @@ export default function PortalOutline(props: { route: DashboardRoute; waited: nu
         {(drawn) => (
           <SkeletonOutline>
             <Switch fallback={<ModuleSample module={props.route.module} />}>
-              <Match when={drawn === "account"}>
-                <PanelBlocks />
+              <Match when={drawn === "blocks"}>
+                <div class="page-measure">
+                  <PanelBlocks />
+                </div>
               </Match>
               <Match when={drawn === "list"}>
-                <div class="auto-grid auto-rows-fr [--auto-grid-min:20rem]">
+                <div class="page-measure auto-grid auto-rows-fr [--auto-grid-min:20rem]">
                   <div class="flex">
                     <WeddingTile wedding={SAMPLE_WEDDING} onSelect={() => {}} />
                   </div>
                   <div class="flex">
-                    <CreateAffordance onClick={() => {}} />
+                    <PlanAffordance onClick={() => {}} />
                   </div>
                 </div>
               </Match>
@@ -60,8 +62,8 @@ export default function PortalOutline(props: { route: DashboardRoute; waited: nu
 function ModuleSample(props: { module: DashboardRoute["module"] }) {
   return (
     <div class="@container/shell">
-      <div class={BESIDE_RAIL}>
-        <RailSample active={props.module} />
+      <div class={BESIDE_RAIL} data-splits-at-fold={splitsAtFold(props.module) ? "" : undefined}>
+        <RailSample />
         <div class={SHELL_PANEL}>
           <Show when={props.module === "overview"} fallback={<PanelBlocks />}>
             <OverviewSample />

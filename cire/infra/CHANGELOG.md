@@ -1,5 +1,19 @@
 # @cire/infra
 
+## 0.10.10
+
+### Patch Changes
+
+- 6c73a1d: Add `@shared/infra/no-alchemy`, an entry that loads without Alchemy, and import from it wherever a stack is not being built
+- Updated dependencies [6c73a1d]
+  - @shared/infra@0.20.6
+
+## 0.10.9
+
+### Patch Changes
+
+- c9d6fcc: The cached D1 and Worker tests run again when `@cire/places` changes, and a change to that package alone deploys the Cire API.
+
 ## 0.10.8
 
 ### Patch Changes

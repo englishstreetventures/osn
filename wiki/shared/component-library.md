@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-28
 ---
 
 # Component Library (Zaidan)
@@ -163,11 +163,14 @@ osn/auth-ui/src/
 cire/ui/src/
 ├── button.tsx  card.tsx  disclosure.tsx  eyebrow.tsx  loading.tsx  note.tsx
 ├── file-input.tsx          ← a file input whose button is the quiet pill (FILE_BUTTON)
+├── combobox.tsx            ← Combobox: one choice from a list that narrows as you type
 ├── dietary-presets.tsx     dietary-presets-popover.tsx
+├── plans.ts                ← PLANS: each plan's name, guest limit and what it adds, with no price
 ├── reveal.tsx              ← opens a block to its own height; the wrapper outlives the content
 ├── enquiry-details.tsx     ← EnquiryDetails, EnquiryDetailsBox: what a couple sent with an enquiry, as labelled rows
 ├── message-thread.tsx      ← MessageThread: an enquiry's messages in timed segments, and the reply box
 ├── message-bubble.tsx      message-composer.tsx  message-info-menu.tsx  ← its parts, not exported
+├── lib/draft-key.ts        ← createDraftKey: the key a message is sent under, kept while its words are
 ├── lib/message-time.ts     ← the thread's order, segments and time words
 ├── person-avatar.tsx       ← PersonAvatar: a photo, the empty avatar or an initial
 ├── avatar-trigger-class.ts ← avatarTriggerClass: the round button an account menu opens from
@@ -295,7 +298,7 @@ passed through `render` (`cire/host`'s `KeyButton`, `TimeTrigger`, `LockTitle`).
   (`menu-classes.ts`): the same raised panel on the app's own `--elev-2`
   shadow, else the contract's `--ui-elev-2`, with no text size or wrapping of
   its own, so it keeps the text of where it is written (`cire/host`'s pickers,
-  module card, reply key, checklist popovers, the guest editor's cut-short event
+  module card, reply key, a task's time and `@` list, the guest editor's cut-short event
   name and an RSVP's dietary picker, the last two setting `text-ui-sm
   wrap-break-word` themselves). The default look sets the small text step,
   wrapping and `shadow-md`.
@@ -1276,11 +1279,11 @@ RSVP table ([[cire-rsvp-table]]) and household tables, in page mode.
 
 Each layer has its own specifier shape, and they do not agree on default versus
 named. `@shared/ui` exports a **named** binding per component. `@osn/auth-ui`
-exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-two
-components — `availability-calendar`, `availability-mark`, `button`, `card`, `dietary-presets`, `dietary-presets-popover`,
+exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-three
+components — `availability-calendar`, `availability-mark`, `button`, `card`, `combobox`, `dietary-presets`, `dietary-presets-popover`,
 `disclosure`, `enquiry-details`, `eyebrow`, `file-input`, `loading`, `message-thread`, `note`, `person-avatar`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
 `card` carries named `cardClass` / `cardBoxClass` / `CardCta` / `CardCtaButton` beside its
-default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
+default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
 `sign-in-panel` the `SignInAuth` type, `skeleton` the `SkeletonStandIn` type, `skeleton-outline` the `SkeletonOutlineProps` type, `sign-in-press` `createSignInPress` and `SIGN_IN_PENDING_RESET_MS`, and
 `wordmark` a named `WordmarkPlaceholder`. `sign-in-card.astro`, `site-footer.astro` and `legal-layout.astro` are Astro components, imported by default. So a named `Button` import from `@cire/ui/button` resolves to nothing:
 
@@ -2484,7 +2487,8 @@ tooltip layer reads (`data-tip` in the host portal); on an item it does the same
 for that item alone, so some choices can show as their marks beside a word that
 stays. `scroll` keeps the strip
 on one row and scrolls it sideways inside its box, the chosen choice and one
-the arrows reach kept in view without moving the page. `class` sets the
+the arrows reach kept in view without moving the page; a choice wider than the
+strip shows its start. `class` sets the
 strip's place in its row only.
 
 `GLASS_FILL` (`@cire/ui/lib/glass`) is the glass's look without its place, for
@@ -2777,6 +2781,55 @@ rather than loaded by Node (`server.deps.inline`, set in the `unit-dom` project 
 loaded by Node, its plain modules bring a second Solid and a part cannot find
 its root's context.
 
+### cire's `Combobox` — one choice, found by typing
+
+`Combobox` (`cire/ui/src/combobox.tsx`) is UI SDK's combobox as a form-height
+field over the accent menu's panel and rows. The host portal's country field
+(`cire/host/src/components/CountryField.tsx`) is it with the places, and its city
+field (`cire/host/src/components/CityField.tsx`) is it with `chosenOnly`.
+
+- **The caller searches.** `search` answers the rows for the text typed, the
+  likeliest first, and every row for none; `labelOf` names a value, so the
+  field can show one no row holds, and shows it for a row just chosen, whose own
+  `label` may say more. A row's `detail` is seen and not read out.
+- **Clearing the text clears the choice**, and `onChange` answers null. With
+  nothing typed no row is highlighted but the chosen one, so Enter chooses
+  nothing until an arrow or the pointer moves to a row.
+- **`onChange` says how the value changed**, as its second argument: `chosen`,
+  `settled` for text left in the field, which with late rows can be long after it was
+  typed, and `put-back` when Escape brings back a choice that clearing the text took
+  away. A caller that changes something beside the value reads it, as the event form
+  does with an event's zone.
+- **Text left in the field is taken when it means one value.** When focus
+  leaves, a press lands outside or the form is sent, the component takes the
+  value `meantBy` answers, or the one row left.
+- **`chosenOnly` takes only what `meantBy` answers**, never the one row left. Set
+  it when the one row left can be a value nobody meant, as the one town a
+  half-typed name still finds. It also asks `meantBy` again when rows arrive after the
+  field was left, so a slow list settles by itself.
+- **Other text stays in the field, and the caller refuses it.** `onUnmatched`
+  is told the text no choice has been made for, and null once there is none or
+  the field goes. `value` is still the earlier choice, so a form must send
+  nothing while there is such text: say so with the `Field`'s `errors` and focus
+  the input by its `name`, as `CountryPage` and `SettingsPanel` do.
+- **Escape closes the list and puts the choice back**, and with the list closed
+  over text left in the field it still puts the choice back. It closes nothing
+  else, inside a `Modal` too: the list is drawn in the top layer, beside the
+  field in the document.
+- **It says each choice aloud** in a polite live region of its own, the same
+  row chosen again included. UI SDK says how many rows are left.
+- **A row is 44px tall** in a window 40rem wide or less or under a coarse
+  pointer, and in a contrast theme the lit row has an outline.
+- **It takes listed values only.** `search` answers at once with the rows it has. A
+  `search` that reads a signal is asked again when that changes, so a caller may
+  fetch the rows and say in `empty` why there are none, as `CityField` does. With
+  `empty` blank and no row, no panel is drawn, for a caller that says why beside the
+  field. A
+  field that also takes what no row holds is not it: the host portal's
+  handle search (`cire/host/src/components/HandleSearch.tsx`) draws its own list.
+- **Import it from a lazy chunk** where the page's first load is watched. The
+  portal's Settings does ([[#Adding a new component]]).
+
 ### cire's waves — the builder's narrow preview, opened by a wave
 
 `@cire/waves` holds the two waves the invite builder's narrow preview opens
@@ -2789,7 +2842,8 @@ it, and `scripts/tests/deploy-surface-map.test.ts` fails if that filter drops it
 
 | Export | What it is | Fallbacks |
 |---|---|---|
-| `@cire/waves/gilded` — `GildedWave` | Ours. Takes a frame the caller positions and owns its `hidden`. A change of `revealed` runs a same-document View Transition: the frame's picture is held and cut by a feathered circle on the wave's front (`--cire-gilded-mask`, rules scoped to `:root.cire-gilded`), and a WebGL 2 canvas draws the gold band, its crest, the colour left on the frame's edges and the dust. Front, mask and gold come from one function of progress (`src/gilded/wave.ts`). It never pictures the page | no WebGL 2, or shaders that will not build: the transition alone. No View Transitions, or reduced motion: an opacity fade on `--dur-slow` |
+| `@cire/waves/gilded` — `GildedWave` | Ours. Takes a frame the caller positions and owns its `hidden`. A change of `revealed` runs a same-document View Transition: the frame's picture is held and cut by a feathered circle on the wave's front (`--cire-gilded-mask`, rules scoped to `:root.cire-gilded`), and a WebGL 2 canvas draws the gold band, its crest, the colour left on the frame's edges and the dust. Front, mask and gold come from one function of progress (`src/gilded/wave.ts`). It never pictures the page. With `fromBehind` set to the cloth (below) the gold gathers round the source's outline and leaves as one fold of cloth, the source whole above it, as setup's last press does; `prepare` makes either kind's canvas and shader ready while the page is idle. `onSwap` comes in the turn the frame shows or hides: as a wave or a fade in starts, and as a fade out ends; `onHandover` comes when the new side is live, later in the run; `onFinish` when the gold is gone | no WebGL 2, or shaders that will not build: the transition alone. No View Transitions, or reduced motion: an opacity fade on `--dur-slow` |
+| `@cire/waves/cloth` — `CLOTH` | The second kind of Gilded wave, handed to `GildedWave` as `fromBehind`: its path, its shader and its dust. An entry of its own, so a caller that only wants the band, as the invite preview does, loads none of it (`cire/waves/tests/hooks.test.ts`) | as `GildedWave` |
 | `@cire/waves/distortion` — `DistortionWave` | A Solid port of the React wrapper of Jakub Antalik's Distortion Waves round its core, vendored unedited in `cire/waves/vendor/` (MIT). Upstream's defaults: it pictures the element for its lens, takes the first picture at idle, uses the type's own palette. No `overlay` slot; the handle carries `reset`, the element and the controller. The MIT notice ships in the bundle as `DistortionWave.licence`, since a minified Vite 8 build keeps no comment | reduced motion or no WebGL 2: the controller's 300 ms crossfade. A controller call that throws: the crossfade from then on |
 
 Both are dynamic imports in the builder, so neither is in the portal's first
@@ -2817,7 +2871,7 @@ by the look:
 | Glyph          | `bare`                                | An arrow, a cross, a disclosure caret. No underline, because there is no word to underline                                                                                                                                                    |
 | Field          | `field`                               | A control shaped like the field it stands in for — the dietary picker's collapsed trigger, in a column of text inputs: an input's padding and weight, the text field's corner, transparent like the inputs around it |
 | Chrome         | `chip`, `round`                       | A control in a sheet's own chrome rather than its content. `chip`: the guest event sheet's badge, "Give RSVP →" and "← See details", in its bar beside the round close button — a pill on the surface fill, opaque because content scrolls under it, in accent ink because it leads somewhere. `round`: a glyph on that same opaque disc with no edge — the sheet's close × — muted ink that brightens on hover while the fill stays |
-| State and fill | `choice`, `toggle`, `glass`, `tile`   | `toggle`: one pill that is on or off by itself, `aria-pressed` — `quiet`'s rest and hover; pressed, a `--brand-wash` ground (an inset shadow, so it moves on `--dur-fast` with the edge and ink), a `--brand-ink` edge and the body ink, and no hover change (the portals' "Seat 2 together"). One option among several, marked through `aria-pressed` **or** `aria-checked` so a toggle group and a radio group look the same — an accent edge, accent ink and a 2px 60% ring, the edge and ring, chosen and under the pointer, in `--ui-accent-mark` ([[design-tokens]]); and the control that _is_ a block — a card, a row — where a hairline stops describing the target. Under the pointer an unchosen `choice` goes halfway to chosen (edge and ink a `color-mix` of rest and chosen, a 1px 30% ring, so chosen and hovered differ by the ring's width and not by gold alone), its hover on `--dur-fast` with the arriving curve and its choosing on `--dur-base` with `ease-in-out`. Locked with `aria-disabled` while its answer saves, a `choice` keeps its look and only stops answering the pointer; every other variant fades to 40%, and `disabled` fades a `choice` too. `glass` is the portals' one of several (a scheme preset, the preview's Desktop and Phone, a crop's shape): the glass track's look at rest, a strip choice's halfway hover, and chosen the strip's glass in readable gold at medium weight, the rest at normal — the cue that is not colour, as a strip's, with each word's width held by an unseen medium copy drawn as generated content (`GLASS_WORD`, the strip's own) and the pill named by its word — on the same two clocks; its classes are `GLASS_CHOICE` in `lib/glass.ts`, held to the strip's by `cire/ui/tests/glass.test.ts`, and the guest site keeps `choice`, as does a swatch whose own fill is what is chosen |
+| State and fill | `choice`, `toggle`, `glass`, `tile`   | `toggle`: one pill that is on or off by itself, `aria-pressed` — `quiet`'s rest and hover; pressed, a `--brand-wash` ground (an inset shadow, so it moves on `--dur-fast` with the edge and ink), a `--brand-ink` edge and the body ink, and no hover change (the portals' "Seat 2 together"). One option among several, marked through `aria-pressed` **or** `aria-checked` so a toggle group and a radio group look the same — an accent edge, accent ink and a 2px 60% ring, the edge and ring, chosen and under the pointer, in `--ui-accent-mark` ([[design-tokens]]); and the control that _is_ a block — a card, a row — where a hairline stops describing the target. Under the pointer an unchosen `choice` goes halfway to chosen (edge and ink a `color-mix` of rest and chosen, a 1px 30% ring, so chosen and hovered differ by the ring's width and not by gold alone), its hover on `--dur-fast` with the arriving curve and its choosing on `--dur-base` with `ease-in-out`. Locked with `aria-disabled`, no variant answers the pointer, and they differ in look alone: a `choice` keeps its look, so the answer just given stays legible while it saves, and every other variant fades to 40%. `disabled` fades a `choice` too. `glass` is the portals' one of several (a scheme preset, the preview's Desktop and Phone, a crop's shape): the glass track's look at rest, a strip choice's halfway hover, and chosen the strip's glass in readable gold at medium weight, the rest at normal — the cue that is not colour, as a strip's, with each word's width held by an unseen medium copy drawn as generated content (`GLASS_WORD`, the strip's own) and the pill named by its word — on the same two clocks; its classes are `GLASS_CHOICE` in `lib/glass.ts`, held to the strip's by `cire/ui/tests/glass.test.ts`, and the guest site keeps `choice`, as does a swatch whose own fill is what is chosen |
 
 Six sizes, and they are not one scale:
 
@@ -2849,7 +2903,14 @@ when the variant or size is written as a literal. Everything else takes
 the ordinary one, whose side padding is a step wider than a rectangle's because
 a pill's round ends eat into the room beside the label.
 
-Three more `Button` rules (`cire/ui/src/button.tsx`). `bare` keeps `min-h-6 min-w-6`, the 24px target floor of WCAG 2.2 SC 2.5.8; without it the glyph's box measures 22.3 × 18.8px. The transition names its properties rather than using `transition-colors`, which also fades `outline-color` and would ease the focus ring in over the hover's duration. And `aria-disabled` holds: the browser still fires a click on an `aria-disabled` button, so `Button` swallows it.
+**In a window narrower than 20rem**, which on cire's sites is a phone with the
+browser's text enlarged, a `Button` is never wider than its box, its label
+wraps, and the fixed heights (`sm` in the portals, `form`) become least heights,
+so it grows with its words. `Card`'s `md`, `lg` and `xl` paddings are 1rem
+there, `FileInput` never runs past its column, and a `SegmentedTabs` choice has
+0.5rem of padding at each side. No phone meets the step at 16px text.
+
+Three more `Button` rules (`cire/ui/src/button.tsx`). `bare` keeps `min-h-6 min-w-6`, the 24px target floor of WCAG 2.2 SC 2.5.8; without it the glyph's box measures 22.3 × 18.8px. The transition names its properties rather than using `transition-colors`, which also fades `outline-color` and would ease the focus ring in over the hover's duration. And `aria-disabled` holds: the browser still fires a click on an `aria-disabled` button, so `Button` swallows it. Nor does a locked button answer the pointer: every variant's hover is gated on `not-aria-disabled`, so under it the button looks as it does at rest (`cire/ui/tests/locked.browser.test.tsx`).
 
 *Unverified — no command or date recorded for the 22.3 × 18.8px glyph box.*
 
@@ -2889,7 +2950,7 @@ because Tailwind applies stacked variants left to right: `base:hover:x` compiles
 `:where(.x):hover`, which keeps the hover's own pseudo-class weight, and a gate
 of three `:not()` before `base:` would outrank a caller's plain `hover:` class.
 Written the other way the whole selector sits in `:where()` and a caller still
-wins (`cire/ui/tests/choice.browser.test.tsx`).
+wins (`cire/ui/tests/choice.browser.test.tsx`). A hover gated on nothing but the lock is written `not-aria-disabled:base:hover:…`, which compiles to `:where(…):hover`, the weight `base:hover:` has.
 
 **The press.** While a pointer or a held Space presses a cire `Button`
 (`:active`), or a held Enter does, it scales to 0.97 on `--dur-fast` and

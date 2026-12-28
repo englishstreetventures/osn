@@ -11,6 +11,7 @@ import {
   organisationMembers,
   organisations,
   passkeys,
+  profileApps,
   serviceAccountKeys,
   serviceAccounts,
   sessions,
@@ -83,6 +84,7 @@ function firstPartyClient(
     manageDataUrl?: string;
   },
   name: string,
+  app: "pulse" | "cire",
 ) {
   return {
     id: client.rowId,
@@ -94,6 +96,7 @@ function firstPartyClient(
     isFirstParty: true,
     createdAt: Math.floor(CLOCK_T0 / 1000),
     manageDataUrl: client.manageDataUrl ?? null,
+    app,
   };
 }
 
@@ -117,9 +120,10 @@ function thirdPartyClient() {
  * `MUSUBI_ORG`'s member profile with the two organisations it owns,
  * `RECOVERY_PERSON` and `RECOVERY_LEAVE_PERSON` each with the passkey they
  * have lost, `DELETION_PERSON` with a
- * Pulse enrolment, a live session, a passkey and an organisation whose heir
- * holds a live session and a passkey too, `CIRE_REMOVAL_PERSON` with a
- * live session, a passkey and a consent to cire, and
+ * Pulse enrolment and Pulse on for its profile, a live session, a passkey and
+ * an organisation whose heir holds a live session and a passkey too,
+ * `CIRE_REMOVAL_PERSON` with a live session, a passkey, a consent to cire and
+ * Cire on for its profile, and
  * `CIRE_GUEST_REMOVAL_PERSON` with a live session and a passkey.
  */
 export function seedOsn(path: string, cireArc?: CireArcKey): void {
@@ -130,8 +134,8 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
       const db = drizzle({ client: sqlite });
       db.insert(oauthClients)
         .values([
-          firstPartyClient(PULSE_OIDC, "Pulse"),
-          firstPartyClient(CIRE_OIDC, "Cire"),
+          firstPartyClient(PULSE_OIDC, "Pulse", "pulse"),
+          firstPartyClient(CIRE_OIDC, "Cire", "cire"),
           thirdPartyClient(),
         ])
         .run();
@@ -262,6 +266,14 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
           joinedAt: atSec,
         })
         .run();
+      db.insert(profileApps)
+        .values({
+          id: "pap_e2e_leaver_pulse",
+          profileId: leaver.profileId,
+          app: "pulse",
+          enabledAt: atSec,
+        })
+        .run();
 
       for (const other of [leaver.heir, leaver.member]) {
         db.insert(accounts)
@@ -366,6 +378,15 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
           profileId: remover.profileId,
           scope: "openid profile email",
           grantedAt: atSec,
+        })
+        .run();
+      db.insert(profileApps)
+        .values({
+          id: "pap_e2e_remover_cire",
+          profileId: remover.profileId,
+          app: "cire",
+          scope: "openid profile email",
+          enabledAt: atSec,
         })
         .run();
 

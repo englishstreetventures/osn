@@ -1,20 +1,42 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
-import { accounts, oauthAuthorizationCodes, oauthClients, oauthConsents } from "@osn/db/schema";
+import {
+  accounts,
+  oauthAuthorizationCodes,
+  oauthClients,
+  profileApps,
+  users,
+} from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { driverErrorText, rowsChanged } from "@shared/db-utils";
 import type { Temporal } from "@shared/temporal";
-import { and, eq, isNull, lte, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { Effect } from "effect";
 
+import { commitNamedBatch } from "../../lib/batch";
 import { now, toEpochSeconds } from "../../lib/clock";
 import { metricOidcManageDataLinkRefused } from "../../metrics";
 import { isClientUrlScheme, manageDataLink } from "./client-links";
 import {
   AUTHORIZATION_CODE_TTL,
   AUTHORIZE_REQUEST_TTL,
+  FIRST_PARTY_APPS,
   ID_TOKEN_TTL,
   isReservedOidcClientId,
+  MAIN_PROFILE_APPS,
   MAX_OIDC_CLIENT_ROWS_PER_ACCOUNT,
   MAX_OIDC_CLIENTS_PER_ACCOUNT,
   OIDC_CLIENT_MAX_REDIRECT_URIS,
@@ -43,6 +65,11 @@ export interface OidcClient {
   sectorIdentifier: string;
   allowedScopes: string;
   isFirstParty: boolean;
+  /**
+   * What `profile_apps.app` holds for this client: the first-party app it
+   * signs people in to, or its own client id when it names none.
+   */
+  appKey: string;
 }
 
 /**
@@ -103,29 +130,42 @@ type AuthorizeOutcome =
     }
   | { kind: "error"; code: OidcErrorCode; description: string };
 
-/** A live consent: which profile the relying party knows, and what it may read. */
-interface LiveConsent {
-  id: string;
+/** One profile of an account, and whether one app is on for it. */
+export interface AccountProfileApp {
   profileId: string;
-  scope: string;
+  /** Null while the app is off. Its scope is null when no `/authorize` turned it on. */
+  enabled: { scope: string | null } | null;
 }
 
 /**
  * The account behind a session, as `/authorize` must treat it: gone, with
- * its deletion pending, or live with its consent for one client (null when
- * never granted or revoked).
+ * its deletion pending, or live with its profiles, the main one first and
+ * then the oldest. For an app people sign in to as their main profile, that one alone.
  */
 export type AuthorizingAccount =
   | { state: "gone" }
   | { state: "pending_deletion" }
-  | { state: "live"; consent: LiveConsent | null };
+  | { state: "live"; profiles: readonly AccountProfileApp[] };
 
-/** The user's answer to a consent screen. */
+/** What the sign-in page has to ask before one parked request is answered. */
+export interface AuthorizeNeeds {
+  /** Whether the person must choose a profile before anything is answered. */
+  chooseProfile: boolean;
+  /** The listed profiles an approval may name with no consent screen shown. */
+  readyProfileIds: readonly string[];
+}
+
+/** The person's answer to a parked request. */
 export interface DecisionInput {
   requestId: string;
   accountId: string;
   profileId: string;
   approved: boolean;
+  /**
+   * False when the approval came with no consent screen shown, which only a
+   * profile in `AuthorizeNeeds.readyProfileIds` may do. Absent means true.
+   */
+  consentShown?: boolean;
   /** Unix seconds — creation time of the session making the decision. */
   authTime: number;
   /** The binding cookie's value, or null when the browser sent none. */
@@ -145,6 +185,16 @@ export interface DecisionResult {
   isNewLink: boolean;
   /** For the consent-granted metric — meaningful only when `isNewLink`. */
   isFirstParty: boolean;
+}
+
+interface CodeProfile {
+  id: string;
+  handle: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+  email: string;
+  accountDeletedAt: number | null;
+  grantedScope: string | null;
 }
 
 interface IssueCodeInput {
@@ -215,13 +265,14 @@ export interface ClientRegistrationResult {
   clientSecret: string | null;
 }
 
-/** One row of the user-facing "apps you have authorised" list. */
+/** One row of the user-facing list of apps that are on: one per profile and app. */
 export interface OidcConnectionSummary {
   clientId: string;
-  /** Null only if the client row was hand-deleted out from under the consent. */
+  /** Null only if the client row was hand-deleted out from under the connection. */
   clientName: string | null;
   logoUrl: string | null;
   profileId: string;
+  /** Empty when no `/authorize` turned the app on. */
   scope: string;
   /** Unix seconds. */
   grantedAt: number;
@@ -248,6 +299,28 @@ function scopeCovers(granted: string, requested: string): boolean {
 
 function mergeScope(a: string, b: string): string {
   return [...new Set([...parseScope(a), ...parseScope(b)])].join(" ");
+}
+
+/**
+ * What the sign-in page must ask for `account` to answer `parked`. The context
+ * route sends it and `completeAuthorization` enforces its `readyProfileIds`.
+ */
+export function authorizeNeeds(
+  parked: Pick<PendingAuthorizeRequest, "scope" | "asksAccount" | "asksConsent">,
+  client: Pick<OidcClient, "isFirstParty">,
+  account: AuthorizingAccount | null,
+): AuthorizeNeeds {
+  if (account?.state !== "live") return { chooseProfile: false, readyProfileIds: [] };
+  const asksAccount = parked.asksAccount ?? true;
+  const asksConsent = parked.asksConsent ?? true;
+  const { profiles } = account;
+  const on = profiles.filter((profile) => profile.enabled !== null);
+  const covered = on.filter((profile) => scopeCovers(profile.enabled?.scope ?? "", parked.scope));
+  const ready = client.isFirstParty ? profiles : covered;
+  return {
+    chooseProfile: profiles.length > 1 && (asksAccount || asksConsent || on.length !== 1),
+    readyProfileIds: asksConsent ? [] : ready.map((profile) => profile.profileId),
+  };
 }
 
 const sha256Hex = (input: string): string => createHash("sha256").update(input).digest("hex");
@@ -478,17 +551,23 @@ export const runExpiredAuthCodeSweep = (
     return { deleted: deleted.length };
   });
 
-const CONSENT_WRITE_PASSES = 2;
+const APP_WRITE_PASSES = 2;
 
-const namesMissingRow = (error: DatabaseError | CoordinationError): boolean =>
+const isForeignKeyFailure = (error: DatabaseError | CoordinationError): boolean =>
   error._tag === "DatabaseError" &&
   driverErrorText(error.cause).includes("FOREIGN KEY constraint failed");
+
+const rowKeptChanging = () =>
+  new DatabaseError({ cause: "the app's row changed under each pass of its write" });
 
 const ID_TOKEN_TTL_SEC = ID_TOKEN_TTL.total("seconds");
 
 export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
   const { config } = ctx;
-  const { findDefaultProfile, findProfileById, findProfileByIdIncludingTombstoned } = profiles;
+  const { findProfileByIdIncludingTombstoned } = profiles;
+
+  const isMainProfileOnly = (client: Pick<OidcClient, "clientId" | "appKey">): boolean =>
+    MAIN_PROFILE_APPS.has(client.appKey) || client.clientId === config.cireOidcClientId;
 
   const rowToClient = (
     row: Omit<
@@ -505,6 +584,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
     sectorIdentifier: row.sectorIdentifier,
     allowedScopes: row.allowedScopes,
     isFirstParty: row.isFirstParty,
+    appKey: row.app ?? row.clientId,
   });
 
   const findClient = (clientId: string): Effect.Effect<OidcClient | null, DatabaseError, Db> =>
@@ -524,6 +604,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
               sectorIdentifier: oauthClients.sectorIdentifier,
               allowedScopes: oauthClients.allowedScopes,
               isFirstParty: oauthClients.isFirstParty,
+              app: oauthClients.app,
               disabledAt: oauthClients.disabledAt,
             })
             .from(oauthClients)
@@ -674,36 +755,51 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
     return "pw_" + base64Url(mac);
   };
 
-  const findConsent = (
+  const findCodeProfile = (
     accountId: string,
-    clientId: string,
-  ): Effect.Effect<{ id: string; profileId: string; scope: string } | null, DatabaseError, Db> =>
+    client: Pick<OidcClient, "clientId" | "appKey">,
+    profileId: string,
+  ): Effect.Effect<CodeProfile | null, DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
       const rows = yield* Effect.tryPromise({
         try: () =>
           db
             .select({
-              id: oauthConsents.id,
-              profileId: oauthConsents.profileId,
-              scope: oauthConsents.scope,
-              revokedAt: oauthConsents.revokedAt,
+              id: users.id,
+              handle: users.handle,
+              displayName: users.displayName,
+              avatarUrl: users.avatarUrl,
+              email: accounts.email,
+              accountDeletedAt: accounts.deletedAt,
+              grantedScope: profileApps.scope,
             })
-            .from(oauthConsents)
+            .from(users)
+            .innerJoin(accounts, eq(accounts.id, users.accountId))
+            .innerJoin(
+              profileApps,
+              and(
+                eq(profileApps.profileId, users.id),
+                eq(profileApps.app, client.appKey),
+                isNull(profileApps.disabledAt),
+              ),
+            )
             .where(
-              and(eq(oauthConsents.accountId, accountId), eq(oauthConsents.clientId, clientId)),
+              and(
+                eq(users.id, profileId),
+                eq(users.accountId, accountId),
+                isMainProfileOnly(client) ? eq(users.isDefault, true) : undefined,
+              ),
             )
             .limit(1),
         catch: (cause) => new DatabaseError({ cause }),
       });
-      const row = rows[0];
-      if (!row || row.revokedAt !== null) return null;
-      return { id: row.id, profileId: row.profileId, scope: row.scope };
+      return rows[0] ?? null;
     });
 
   const findAuthorizingAccount = (
     accountId: string,
-    clientId: string,
+    client: Pick<OidcClient, "clientId" | "appKey">,
   ): Effect.Effect<AuthorizingAccount, DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -712,57 +808,68 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
           db
             .select({
               deletedAt: accounts.deletedAt,
-              id: oauthConsents.id,
-              profileId: oauthConsents.profileId,
-              scope: oauthConsents.scope,
-              revokedAt: oauthConsents.revokedAt,
+              profileId: users.id,
+              rowId: profileApps.id,
+              scope: profileApps.scope,
+              disabledAt: profileApps.disabledAt,
             })
             .from(accounts)
             .leftJoin(
-              oauthConsents,
-              and(eq(oauthConsents.accountId, accounts.id), eq(oauthConsents.clientId, clientId)),
+              users,
+              and(
+                eq(users.accountId, accounts.id),
+                isMainProfileOnly(client) ? eq(users.isDefault, true) : undefined,
+              ),
+            )
+            .leftJoin(
+              profileApps,
+              and(eq(profileApps.profileId, users.id), eq(profileApps.app, client.appKey)),
             )
             .where(eq(accounts.id, accountId))
-            .limit(1),
+            .orderBy(desc(users.isDefault), asc(users.createdAt), asc(users.id)),
         catch: (cause) => new DatabaseError({ cause }),
       });
-      const row = rows[0];
-      if (!row) return { state: "gone" as const };
-      if (row.deletedAt !== null) return { state: "pending_deletion" as const };
-      if (row.id === null || row.profileId === null || row.scope === null) {
-        return { state: "live" as const, consent: null };
-      }
-      if (row.revokedAt !== null) return { state: "live" as const, consent: null };
+      const first = rows[0];
+      if (!first) return { state: "gone" as const };
+      if (first.deletedAt !== null) return { state: "pending_deletion" as const };
       return {
         state: "live" as const,
-        consent: { id: row.id, profileId: row.profileId, scope: row.scope },
+        profiles: rows.flatMap((row): AccountProfileApp[] =>
+          row.profileId === null
+            ? []
+            : [
+                {
+                  profileId: row.profileId,
+                  enabled:
+                    row.rowId !== null && row.disabledAt === null ? { scope: row.scope } : null,
+                },
+              ],
+        ),
       };
     });
 
-  const recordConsent = (
-    accountId: string,
-    clientId: string,
+  const enableApp = (
+    client: Pick<OidcClient, "appKey">,
     profileId: string,
     scope: string,
   ): Effect.Effect<boolean, DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
       const nowSec = toEpochSeconds(now());
-      for (let pass = 0; pass < CONSENT_WRITE_PASSES; pass++) {
+      for (let pass = 0; pass < APP_WRITE_PASSES; pass++) {
         const inserted = yield* Effect.tryPromise({
           try: () =>
             db
-              .insert(oauthConsents)
+              .insert(profileApps)
               .values({
-                id: genId("ocs_"),
-                accountId,
-                clientId,
+                id: genId("pap_"),
                 profileId,
+                app: client.appKey,
                 scope,
-                grantedAt: nowSec,
+                enabledAt: nowSec,
               })
-              .onConflictDoNothing({ target: [oauthConsents.accountId, oauthConsents.clientId] })
-              .returning({ id: oauthConsents.id }),
+              .onConflictDoNothing({ target: [profileApps.profileId, profileApps.app] })
+              .returning({ id: profileApps.id }),
           catch: (cause) => new DatabaseError({ cause }),
         });
         if (inserted.length > 0) return true;
@@ -771,88 +878,122 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
           try: () =>
             db
               .select({
-                id: oauthConsents.id,
-                scope: oauthConsents.scope,
-                revokedAt: oauthConsents.revokedAt,
+                id: profileApps.id,
+                scope: profileApps.scope,
+                disabledAt: profileApps.disabledAt,
               })
-              .from(oauthConsents)
-              .where(
-                and(eq(oauthConsents.accountId, accountId), eq(oauthConsents.clientId, clientId)),
-              )
+              .from(profileApps)
+              .where(and(eq(profileApps.profileId, profileId), eq(profileApps.app, client.appKey)))
               .limit(1),
           catch: (cause) => new DatabaseError({ cause }),
         });
         const row = existing[0];
         if (!row) continue;
 
-        const nextScope = row.revokedAt !== null ? scope : mergeScope(row.scope, scope);
+        const wasOff = row.disabledAt !== null;
         const updated = yield* Effect.tryPromise({
           try: () =>
             db
-              .update(oauthConsents)
+              .update(profileApps)
               .set({
-                profileId,
-                scope: nextScope,
-                grantedAt: nowSec,
-                revokedAt: null,
+                scope: wasOff ? scope : mergeScope(row.scope ?? "", scope),
+                enabledAt: nowSec,
+                disabledAt: null,
               })
               .where(
                 and(
-                  eq(oauthConsents.id, row.id),
-                  eq(oauthConsents.scope, row.scope),
-                  row.revokedAt === null
-                    ? isNull(oauthConsents.revokedAt)
-                    : eq(oauthConsents.revokedAt, row.revokedAt),
+                  eq(profileApps.id, row.id),
+                  row.scope === null ? isNull(profileApps.scope) : eq(profileApps.scope, row.scope),
+                  row.disabledAt === null
+                    ? isNull(profileApps.disabledAt)
+                    : eq(profileApps.disabledAt, row.disabledAt),
                 ),
               ),
           catch: (cause) => new DatabaseError({ cause }),
         });
-        if (rowsChanged(updated) === 1) return row.revokedAt !== null;
+        if (rowsChanged(updated) === 1) return wasOff;
       }
-      return yield* Effect.fail(
-        new DatabaseError({ cause: "the consent changed under each pass of its write" }),
-      );
+      return yield* Effect.fail(rowKeptChanging());
     });
 
-  const revokeConsent = (
-    accountId: string,
-    clientId: string,
-  ): Effect.Effect<{ revoked: boolean }, DatabaseError, Db> =>
+  const widenApp = (
+    client: Pick<OidcClient, "appKey">,
+    profileId: string,
+    held: string | null,
+    scope: string,
+  ): Effect.Effect<boolean, DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
       const updated = yield* Effect.tryPromise({
         try: () =>
           db
-            .update(oauthConsents)
-            .set({ revokedAt: toEpochSeconds(now()) })
+            .update(profileApps)
+            .set({ scope: mergeScope(held ?? "", scope), enabledAt: toEpochSeconds(now()) })
             .where(
               and(
-                eq(oauthConsents.accountId, accountId),
-                eq(oauthConsents.clientId, clientId),
-                isNull(oauthConsents.revokedAt),
-              ),
-            )
-            .returning({ id: oauthConsents.id }),
-        catch: (cause) => new DatabaseError({ cause }),
-      });
-      if (updated.length === 0) return { revoked: false };
-
-      yield* Effect.tryPromise({
-        try: () =>
-          db
-            .delete(oauthAuthorizationCodes)
-            .where(
-              and(
-                eq(oauthAuthorizationCodes.accountId, accountId),
-                eq(oauthAuthorizationCodes.clientId, clientId),
+                eq(profileApps.profileId, profileId),
+                eq(profileApps.app, client.appKey),
+                held === null ? isNull(profileApps.scope) : eq(profileApps.scope, held),
+                isNull(profileApps.disabledAt),
               ),
             ),
         catch: (cause) => new DatabaseError({ cause }),
       });
-      return { revoked: true };
+      return rowsChanged(updated) === 1;
     });
 
-  const listConsents = (
+  const disableApp = (
+    accountId: string,
+    clientId: string,
+    profileId: string,
+  ): Effect.Effect<{ revoked: boolean }, DatabaseError, Db> =>
+    Effect.gen(function* () {
+      if (isReservedOidcClientId(clientId)) return { revoked: false };
+      const { db } = yield* Db;
+      const { off } = yield* Effect.tryPromise({
+        try: () =>
+          commitNamedBatch(db, {
+            off: db
+              .update(profileApps)
+              .set({ disabledAt: toEpochSeconds(now()) })
+              .where(
+                and(
+                  eq(profileApps.profileId, profileId),
+                  or(
+                    eq(profileApps.app, clientId),
+                    inArray(
+                      profileApps.app,
+                      db
+                        .select({ app: oauthClients.app })
+                        .from(oauthClients)
+                        .where(eq(oauthClients.clientId, clientId)),
+                    ),
+                  ),
+                  isNull(profileApps.disabledAt),
+                  exists(
+                    db
+                      .select({ id: users.id })
+                      .from(users)
+                      .where(and(eq(users.id, profileId), eq(users.accountId, accountId))),
+                  ),
+                ),
+              ),
+            codes: db
+              .delete(oauthAuthorizationCodes)
+              .where(
+                and(
+                  eq(oauthAuthorizationCodes.accountId, accountId),
+                  eq(oauthAuthorizationCodes.profileId, profileId),
+                  eq(oauthAuthorizationCodes.clientId, clientId),
+                ),
+              ),
+          }),
+        catch: (cause) => new DatabaseError({ cause }),
+      });
+      return { revoked: rowsChanged(off) > 0 };
+    }).pipe(Effect.withSpan("auth.oidc.connection.revoke"));
+
+  const listProfileApps = (
     accountId: string,
   ): Effect.Effect<OidcConnectionSummary[], DatabaseError, Db> =>
     Effect.gen(function* () {
@@ -861,32 +1002,51 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
         try: () =>
           db
             .select({
-              clientId: oauthConsents.clientId,
+              app: profileApps.app,
+              clientId: oauthClients.clientId,
               clientName: oauthClients.name,
               logoUrl: oauthClients.logoUrl,
-              profileId: oauthConsents.profileId,
-              scope: oauthConsents.scope,
-              grantedAt: oauthConsents.grantedAt,
+              profileId: profileApps.profileId,
+              scope: profileApps.scope,
+              enabledAt: profileApps.enabledAt,
               manageDataUrl: oauthClients.manageDataUrl,
               redirectUris: sql<string | null>`${oauthClients.redirectUris}`,
               disabledAt: oauthClients.disabledAt,
             })
-            .from(oauthConsents)
-            .leftJoin(oauthClients, eq(oauthClients.clientId, oauthConsents.clientId))
-            .where(and(eq(oauthConsents.accountId, accountId), isNull(oauthConsents.revokedAt)))
-            .orderBy(oauthConsents.grantedAt),
+            .from(profileApps)
+            .innerJoin(users, eq(users.id, profileApps.profileId))
+            .leftJoin(
+              oauthClients,
+              or(
+                eq(oauthClients.app, profileApps.app),
+                and(isNull(oauthClients.app), eq(oauthClients.clientId, profileApps.app)),
+              ),
+            )
+            .where(
+              and(
+                eq(users.accountId, accountId),
+                isNull(profileApps.disabledAt),
+                or(
+                  isNotNull(oauthClients.id),
+                  // oxlint-disable-next-line house/no-unbounded-in-array -- three, the constant's length
+                  notInArray(profileApps.app, [...FIRST_PARTY_APPS]),
+                ),
+              ),
+            )
+            .orderBy(asc(profileApps.enabledAt), asc(profileApps.id)),
         catch: (cause) => new DatabaseError({ cause }),
       });
       return rows.map((row): OidcConnectionSummary => {
-        const link = manageDataLink(row, config.clientAppOrigins?.get(row.clientId));
+        const clientId = row.clientId ?? row.app;
+        const link = manageDataLink(row, config.clientAppOrigins?.get(clientId));
         if (link !== null && "refused" in link) metricOidcManageDataLinkRefused(link.refused);
         return {
-          clientId: row.clientId,
+          clientId,
           clientName: row.clientName,
           logoUrl: row.logoUrl,
           profileId: row.profileId,
-          scope: row.scope,
-          grantedAt: row.grantedAt,
+          scope: row.scope ?? "",
+          grantedAt: row.enabledAt,
           manageDataUrl: link !== null && "url" in link ? link.url : null,
         };
       });
@@ -975,8 +1135,8 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
         );
       }
 
-      const consent = yield* findConsent(row.accountId, client.clientId);
-      if (!consent) {
+      const profile = yield* findCodeProfile(row.accountId, client, row.profileId);
+      if (!profile || !scopeCovers(profile.grantedScope ?? "", row.scope)) {
         return yield* Effect.fail(
           new OidcError({
             code: "invalid_grant",
@@ -985,8 +1145,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
         );
       }
 
-      const profile = yield* findProfileById(row.profileId);
-      if (!profile) {
+      if (profile.accountDeletedAt !== null) {
         return yield* Effect.fail(
           new OidcError({ code: "invalid_grant", description: "Profile is no longer available" }),
         );
@@ -1168,6 +1327,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
 
   const parkRequest = (
     request: ValidatedAuthorizeRequest,
+    prompts: Set<string>,
     requireAuthAfter: number | null,
   ): Effect.Effect<{ requestId: string; bindingSecret: string }, CoordinationError, never> =>
     Effect.gen(function* () {
@@ -1185,6 +1345,8 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
             codeChallenge: request.codeChallenge,
             maxAge: request.maxAge,
             requireAuthAfter,
+            asksAccount: prompts.has("select_account"),
+            asksConsent: prompts.has("consent"),
             bindingHash: sha256Hex(bindingSecret),
             expiresAt: now().add(AUTHORIZE_REQUEST_TTL).epochMilliseconds,
           },
@@ -1207,12 +1369,15 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
         reason: "login" | "select_account" | "consent" | "create",
         requireAuthAfter: number | null = null,
       ) =>
-        Effect.map(parkRequest(request, requireAuthAfter), ({ requestId, bindingSecret }) => ({
-          kind: "interaction" as const,
-          requestId,
-          reason,
-          bindingSecret,
-        }));
+        Effect.map(
+          parkRequest(request, prompts, requireAuthAfter),
+          ({ requestId, bindingSecret }) => ({
+            kind: "interaction" as const,
+            requestId,
+            reason,
+            bindingSecret,
+          }),
+        );
 
       if (prompts.has("create")) {
         return yield* interaction("create", nowSec);
@@ -1230,7 +1395,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
 
       const { accountId, authTime } = session;
 
-      const readAccount = () => findAuthorizingAccount(accountId, request.client.clientId);
+      const readAccount = () => findAuthorizingAccount(accountId, request.client);
       const noSession = {
         kind: "error" as const,
         code: "login_required" as const,
@@ -1274,16 +1439,11 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
         isSecondRead: boolean,
       ): Effect.Effect<AuthorizeOutcome, DatabaseError | CoordinationError, Db> =>
         Effect.gen(function* () {
+          const readOnceMore = () => Effect.flatMap(readAccount(), (fresh) => answer(fresh, true));
           const orReadOnceMore = (
             write: Effect.Effect<AuthorizeOutcome, DatabaseError | CoordinationError, Db>,
           ) =>
-            isSecondRead
-              ? write
-              : write.pipe(
-                  Effect.catchIf(namesMissingRow, () =>
-                    Effect.flatMap(readAccount(), (fresh) => answer(fresh, true)),
-                  ),
-                );
+            isSecondRead ? write : write.pipe(Effect.catchIf(isForeignKeyFailure, readOnceMore));
 
           if (authorizing.state === "gone") {
             return {
@@ -1296,34 +1456,47 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
             return silent ? noSession : yield* interaction("consent");
           }
 
-          const { consent } = authorizing;
-          if (
-            consent !== null &&
-            scopeCovers(consent.scope, request.scope) &&
-            !prompts.has("consent")
-          ) {
-            return yield* orReadOnceMore(codeFor(consent.profileId));
-          }
+          const { client, scope } = request;
+          const refusedOr = (
+            code: "consent_required" | "account_selection_required",
+            description: string,
+            reason: "consent" | "select_account",
+          ) =>
+            silent
+              ? Effect.succeed({ kind: "error" as const, code, description })
+              : interaction(reason);
+          const askConsent = refusedOr(
+            "consent_required",
+            "The user has not linked this account to this client",
+            "consent",
+          );
+          const askProfile = refusedOr(
+            "account_selection_required",
+            "The user has to choose a profile",
+            "select_account",
+          );
+          const turnOnFor = (profileId: string) =>
+            orReadOnceMore(Effect.andThen(enableApp(client, profileId, scope), codeFor(profileId)));
 
-          if (request.client.isFirstParty && !prompts.has("consent")) {
-            const profile = yield* findDefaultProfile(accountId);
-            if (profile) {
-              return yield* orReadOnceMore(
-                Effect.andThen(
-                  recordConsent(accountId, request.client.clientId, profile.id, request.scope),
-                  codeFor(profile.id),
-                ),
-              );
-            }
-          }
+          if (prompts.has("consent")) return yield* askConsent;
 
-          return silent
-            ? {
-                kind: "error" as const,
-                code: "consent_required" as const,
-                description: "The user has not linked this account to this client",
+          const { profiles: held } = authorizing;
+          const [on, another] = held.filter((profile) => profile.enabled !== null);
+          if (another) return yield* askProfile;
+          if (on) {
+            const heldScope = on.enabled?.scope ?? null;
+            if (!scopeCovers(heldScope ?? "", scope)) {
+              if (!client.isFirstParty) return yield* askConsent;
+              if (!(yield* widenApp(client, on.profileId, heldScope, scope))) {
+                return yield* isSecondRead ? Effect.fail(rowKeptChanging()) : readOnceMore();
               }
-            : yield* interaction("consent");
+            }
+            return yield* orReadOnceMore(codeFor(on.profileId));
+          }
+
+          const [main, second] = held;
+          if (!client.isFirstParty || !main) return yield* askConsent;
+          return yield* second ? askProfile : turnOnFor(main.profileId);
         });
 
       return yield* answer(silentRead ?? (yield* readAccount()), false);
@@ -1381,6 +1554,40 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
       parked.state,
     );
 
+  const deletionScheduled = () =>
+    new OidcError({
+      code: "access_denied",
+      description: "The account is scheduled for deletion",
+    });
+
+  const loadApprovalWithoutConsent = (
+    parked: PendingAuthorizeRequest,
+    input: DecisionInput,
+  ): Effect.Effect<
+    { client: OidcClient | null; isListed: boolean },
+    OidcError | DatabaseError,
+    Db
+  > =>
+    Effect.gen(function* () {
+      const client = yield* findClient(parked.clientId);
+      if (!client) return { client, isListed: false };
+      const account = yield* findAuthorizingAccount(input.accountId, client);
+      if (account.state === "pending_deletion") return yield* Effect.fail(deletionScheduled());
+      const isListed =
+        account.state === "live" &&
+        account.profiles.some((profile) => profile.profileId === input.profileId);
+      const { readyProfileIds } = authorizeNeeds(parked, client, account);
+      if (isListed && !readyProfileIds.includes(input.profileId)) {
+        return yield* Effect.fail(
+          new OidcError({
+            code: "consent_required",
+            description: "This app needs your consent first",
+          }),
+        );
+      }
+      return { client, isListed };
+    });
+
   const completeAuthorization = (
     input: DecisionInput,
   ): Effect.Effect<DecisionResult, OidcError | DatabaseError | CoordinationError, Db> =>
@@ -1404,13 +1611,12 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
         ? yield* findProfileByIdIncludingTombstoned(input.profileId)
         : null;
       if (named && named.accountId === input.accountId && named.accountDeletedAt != null) {
-        return yield* Effect.fail(
-          new OidcError({
-            code: "access_denied",
-            description: "The account is scheduled for deletion",
-          }),
-        );
+        return yield* Effect.fail(deletionScheduled());
       }
+
+      const consentShown = input.consentShown ?? true;
+      const approvalWithoutConsent =
+        input.approved && !consentShown ? yield* loadApprovalWithoutConsent(parked, input) : null;
 
       yield* claimRequest(input.requestId);
 
@@ -1418,7 +1624,9 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
         return { redirectTo: refusalRedirect(parked), isNewLink: false, isFirstParty: false };
       }
 
-      const client = yield* findClient(parked.clientId);
+      const client = approvalWithoutConsent
+        ? approvalWithoutConsent.client
+        : yield* findClient(parked.clientId);
       if (!client) {
         return yield* Effect.fail(
           new OidcError({ code: "invalid_client", description: "Client is no longer available" }),
@@ -1428,17 +1636,20 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
       const unknownProfile = () =>
         new OidcError({ code: "invalid_request", description: "Unknown profile" });
       const profile = named;
-      if (!profile || profile.accountId !== input.accountId) {
+      if (
+        !profile ||
+        approvalWithoutConsent?.isListed === false ||
+        profile.accountId !== input.accountId ||
+        (isMainProfileOnly(client) && !profile.isDefault)
+      ) {
         return yield* Effect.fail(unknownProfile());
       }
 
       const { isNewLink, code } = yield* Effect.gen(function* () {
-        const newLink = yield* recordConsent(
-          input.accountId,
-          client.clientId,
-          profile.id,
-          parked.scope,
-        );
+        const newLink =
+          approvalWithoutConsent === null || client.isFirstParty
+            ? yield* enableApp(client, profile.id, parked.scope)
+            : false;
         const issued = yield* createAuthorizationCode({
           clientId: client.clientId,
           accountId: input.accountId,
@@ -1450,7 +1661,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
           authTime: input.authTime,
         });
         return { isNewLink: newLink, code: issued };
-      }).pipe(Effect.catchIf(namesMissingRow, () => Effect.fail(unknownProfile())));
+      }).pipe(Effect.catchIf(isForeignKeyFailure, () => Effect.fail(unknownProfile())));
 
       return {
         redirectTo: buildCodeRedirect(parked.redirectUri, code, parked.state),
@@ -1476,11 +1687,11 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
     listOwnedClients,
     disableOwnedClient,
     pairwiseSub,
-    findConsent,
+    isMainProfileOnly,
     findAuthorizingAccount,
-    recordConsent,
-    revokeConsent,
-    listConsents,
+    enableApp,
+    disableApp,
+    listProfileApps,
     createAuthorizationCode,
     consumeAuthorizationCode,
     verifyPkce,

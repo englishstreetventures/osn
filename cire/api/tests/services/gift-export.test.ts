@@ -7,6 +7,8 @@ import {
   registryContributions,
   registryItems,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { eq } from "drizzle-orm";
 import { Cause, Effect, Exit, Logger, References } from "effect";
 
@@ -22,7 +24,6 @@ import { registryService } from "../../src/services/registry";
 import type { GiftLogEntryDto } from "../../src/services/registry";
 import { recordStatements } from "../test-helpers";
 import { failingReadOf } from "../test-helpers/d1-bindings";
-import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const withDb =
@@ -41,7 +42,7 @@ const withDb =
 
 const lines = (csv: string) => csv.split("\r\n");
 
-const at = (minutes: number) => new Date(Date.UTC(2026, 7, 20, 10, minutes, 0));
+const at = (minutes: number) => Temporal.Instant.from("2026-08-20T10:00:00Z").add({ minutes });
 
 function seedHousehold(db: Db) {
   db.insert(families)
@@ -59,8 +60,8 @@ function seedHousehold(db: Db) {
       id: "ritem_pan",
       weddingId: BOOTSTRAP_WEDDING_ID,
       title: "Copper Pan",
-      createdAt: instantOf(at(0)),
-      updatedAt: instantOf(at(0)),
+      createdAt: at(0),
+      updatedAt: at(0),
     })
     .run();
 }
@@ -82,8 +83,8 @@ function seedOverflow(db: Db, total: number) {
           id: `ritem_bulk_${i}`,
           weddingId: BOOTSTRAP_WEDDING_ID,
           title: `Item ${i}`,
-          createdAt: instantOf(at(0)),
-          updatedAt: instantOf(at(0)),
+          createdAt: at(0),
+          updatedAt: at(0),
         })),
       )
       .run();
@@ -97,8 +98,8 @@ function seedOverflow(db: Db, total: number) {
           quantity: 1,
           status: "purchased" as const,
           note: `row-${i}`,
-          createdAt: instantOf(at(i)),
-          updatedAt: instantOf(at(i)),
+          createdAt: at(i),
+          updatedAt: at(i),
         })),
       )
       .run();
@@ -114,8 +115,8 @@ function seedOverflow(db: Db, total: number) {
           amountMinor: 100,
           currency: "AUD",
           message: `row-${i}`,
-          createdAt: instantOf(at(i)),
-          updatedAt: instantOf(at(i)),
+          createdAt: at(i),
+          updatedAt: at(i),
         })),
       )
       .run();
@@ -141,8 +142,8 @@ function seedParity(db: Db) {
         id: `ritem_${name}`,
         weddingId: BOOTSTRAP_WEDDING_ID,
         title: name === "gone" ? "Deleted Lamp" : `The ${name}`,
-        createdAt: instantOf(at(0)),
-        updatedAt: instantOf(at(0)),
+        createdAt: at(0),
+        updatedAt: at(0),
       })),
     )
     .run();
@@ -157,9 +158,9 @@ function seedParity(db: Db) {
         status: "purchased",
         note: "Bought the pair",
         displayName: "Auntie Ros",
-        thankedAt: instantOf(at(30)),
-        createdAt: instantOf(at(1)),
-        updatedAt: instantOf(at(30)),
+        thankedAt: at(30),
+        createdAt: at(1),
+        updatedAt: at(30),
       },
       {
         id: "rclaim_reserved",
@@ -168,8 +169,8 @@ function seedParity(db: Db) {
         familyId: "fam_gifts",
         quantity: 1,
         status: "reserved",
-        createdAt: instantOf(at(2)),
-        updatedAt: instantOf(at(2)),
+        createdAt: at(2),
+        updatedAt: at(2),
       },
       {
         id: "rclaim_released",
@@ -179,10 +180,10 @@ function seedParity(db: Db) {
         quantity: 1,
         status: "released",
         note: "Changed my mind",
-        noteHiddenAt: instantOf(at(20)),
+        noteHiddenAt: at(20),
         noteHiddenByOsnProfileId: "usr_editor",
-        createdAt: instantOf(at(3)),
-        updatedAt: instantOf(at(3)),
+        createdAt: at(3),
+        updatedAt: at(3),
       },
     ])
     .run();
@@ -197,8 +198,8 @@ function seedParity(db: Db) {
     status: "succeeded" as const,
     amountMinor: 5_000,
     currency: "AUD",
-    createdAt: instantOf(at(minutes)),
-    updatedAt: instantOf(at(minutes)),
+    createdAt: at(minutes),
+    updatedAt: at(minutes),
     ...fields,
   });
   db.insert(registryContributions)
@@ -206,7 +207,7 @@ function seedParity(db: Db) {
       cash("rcon_general", 4, {
         message: "For the honeymoon",
         displayName: "The Marchettis",
-        noteHiddenAt: instantOf(at(21)),
+        noteHiddenAt: at(21),
         noteHiddenByOsnProfileId: "usr_editor",
       }),
       cash("rcon_pending", 5, { status: "pending", itemId: "ritem_vase", itemTitle: "The vase" }),
@@ -225,7 +226,7 @@ function seedParity(db: Db) {
         primaryAmountMinor: 20_400,
         primaryCurrency: "AUD",
         fxRate: "0.0102",
-        thankedAt: instantOf(at(40)),
+        thankedAt: at(40),
       }),
     ])
     .run();
@@ -254,8 +255,8 @@ function seedParity(db: Db) {
       id: "ritem_parity_other",
       weddingId: "wed_parity_other",
       title: "Someone Elses Kettle",
-      createdAt: instantOf(at(0)),
-      updatedAt: instantOf(at(0)),
+      createdAt: at(0),
+      updatedAt: at(0),
     })
     .run();
   db.insert(registryClaims)
@@ -266,8 +267,8 @@ function seedParity(db: Db) {
       familyId: "fam_parity_other",
       quantity: 1,
       status: "purchased",
-      createdAt: instantOf(at(12)),
-      updatedAt: instantOf(at(12)),
+      createdAt: at(12),
+      updatedAt: at(12),
     })
     .run();
   db.insert(registryContributions)
@@ -295,8 +296,8 @@ function asExportLine(e: GiftLogEntryDto): string {
       : minorToDecimal(e.primaryAmountMinor, e.primaryCurrency),
     e.primaryCurrency ?? "",
     e.fxRate ?? "",
-    e.thankedAt === null ? "" : new Date(e.thankedAt).toISOString(),
-    new Date(e.createdAt).toISOString(),
+    e.thankedAt === null ? "" : epochMillisecondsToIso(e.thankedAt),
+    epochMillisecondsToIso(e.createdAt),
   ].join(",");
 }
 
@@ -317,8 +318,8 @@ describe("giftExportService.giftsCsv", () => {
             status: "purchased",
             note: "Tie claim",
             displayName: "Auntie Ros",
-            createdAt: instantOf(at(5)),
-            updatedAt: instantOf(at(5)),
+            createdAt: at(5),
+            updatedAt: at(5),
           })
           .run();
         db.insert(registryContributions)
@@ -330,8 +331,8 @@ describe("giftExportService.giftsCsv", () => {
             amountMinor: 1_000,
             currency: "AUD",
             message: "Tie cash",
-            createdAt: instantOf(at(5)),
-            updatedAt: instantOf(at(5)),
+            createdAt: at(5),
+            updatedAt: at(5),
           })
           .run();
         const rows = lines(yield* giftExportService.giftsCsv(BOOTSTRAP_WEDDING_ID));
@@ -368,8 +369,8 @@ describe("giftExportService.giftsCsv", () => {
               amountMinor: 5000,
               currency: "AUD",
               message: "Card declined here",
-              createdAt: instantOf(at(1)),
-              updatedAt: instantOf(at(1)),
+              createdAt: at(1),
+              updatedAt: at(1),
             },
             {
               id: "rcon_refunded",
@@ -379,8 +380,8 @@ describe("giftExportService.giftsCsv", () => {
               amountMinor: 5000,
               currency: "AUD",
               message: "Sent back later",
-              createdAt: instantOf(at(2)),
-              updatedAt: instantOf(at(2)),
+              createdAt: at(2),
+              updatedAt: at(2),
             },
           ])
           .run();
@@ -411,8 +412,8 @@ describe("giftExportService.giftsCsv", () => {
             primaryAmountMinor: 20_400,
             primaryCurrency: "AUD",
             fxRate: "0.0102",
-            createdAt: instantOf(at(1)),
-            updatedAt: instantOf(at(1)),
+            createdAt: at(1),
+            updatedAt: at(1),
           })
           .run();
 
@@ -443,8 +444,8 @@ describe("giftExportService.giftsCsv", () => {
             amountMinor: 1000,
             currency: "AUD",
             message: "Ours",
-            createdAt: instantOf(at(1)),
-            updatedAt: instantOf(at(1)),
+            createdAt: at(1),
+            updatedAt: at(1),
           })
           .run();
 
@@ -470,8 +471,8 @@ describe("giftExportService.giftsCsv", () => {
             status: "purchased",
             note: "-1+1",
             displayName: "@evil",
-            createdAt: instantOf(at(1)),
-            updatedAt: instantOf(at(1)),
+            createdAt: at(1),
+            updatedAt: at(1),
           })
           .run();
         db.insert(registryContributions)
@@ -483,8 +484,8 @@ describe("giftExportService.giftsCsv", () => {
             amountMinor: 1000,
             currency: "AUD",
             message: "=cmd|' /C calc'!A0",
-            createdAt: instantOf(at(2)),
-            updatedAt: instantOf(at(2)),
+            createdAt: at(2),
+            updatedAt: at(2),
           })
           .run();
 
@@ -511,8 +512,8 @@ describe("giftExportService.giftsCsv", () => {
             amountMinor: 1000,
             currency: "AUD",
             message: 'Congrats;=HYPERLINK("http://evil.invalid")\n@SUM(1)',
-            createdAt: instantOf(at(2)),
-            updatedAt: instantOf(at(2)),
+            createdAt: at(2),
+            updatedAt: at(2),
           })
           .run();
 
@@ -537,10 +538,10 @@ describe("giftExportService.giftsCsv", () => {
             quantity: 1,
             status: "purchased",
             note: "Rude claim note",
-            noteHiddenAt: instantOf(at(9)),
+            noteHiddenAt: at(9),
             noteHiddenByOsnProfileId: "usr_editor",
-            createdAt: instantOf(at(1)),
-            updatedAt: instantOf(at(9)),
+            createdAt: at(1),
+            updatedAt: at(9),
           })
           .run();
         const cash = (
@@ -554,14 +555,14 @@ describe("giftExportService.giftsCsv", () => {
           status: "succeeded" as const,
           amountMinor: 1_000,
           currency: "AUD",
-          createdAt: instantOf(at(minutes)),
-          updatedAt: instantOf(at(minutes)),
+          createdAt: at(minutes),
+          updatedAt: at(minutes),
           ...fields,
         });
         db.insert(registryContributions)
           .values([
-            cash("rcon_hidden", 2, { message: "Rude cash note", noteHiddenAt: instantOf(at(9)) }),
-            cash("rcon_hidden_blank", 3, { message: null, noteHiddenAt: instantOf(at(9)) }),
+            cash("rcon_hidden", 2, { message: "Rude cash note", noteHiddenAt: at(9) }),
+            cash("rcon_hidden_blank", 3, { message: null, noteHiddenAt: at(9) }),
             cash("rcon_shown", 4, { message: "Kind words" }),
           ])
           .run();

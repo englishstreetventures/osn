@@ -1,4 +1,5 @@
 import { hostRsvpNotices, weddingHosts, weddingInviteCustomisations, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import {
   and,
   asc,
@@ -167,7 +168,7 @@ interface WeddingHostRow {
   id: string;
   osnProfileId: string;
   role: WeddingRole;
-  createdAt: Date;
+  createdAt: Temporal.Instant;
   /**
    * Who created this seat. Surfaced (not just stored) because a wedding can
    * have several owners and any of them may seat someone: an owner looking at
@@ -189,7 +190,7 @@ interface WeddingHostRow {
 interface RemovedSeat {
   role: WeddingRole;
   addedByOsnProfileId: string;
-  createdAt: Date;
+  createdAt: Temporal.Instant;
 }
 
 /** A seat could not be added: the target already holds a seat on this wedding
@@ -476,7 +477,7 @@ export const hostsService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const id = `whost_${crypto.randomUUID()}`;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const room = overSeats(input.weddingId, (seats, owners) => {
         const personFits = roomForOnePerson(input.weddingId, seats, owners);
         const peopleRoom =
@@ -725,7 +726,7 @@ export const hostsService = {
       const [seat] = results[0] as readonly { role: string; holdsPayout: number }[];
       const [updated] = results[1] as readonly {
         id: string;
-        createdAt: Date;
+        createdAt: Temporal.Instant;
         addedByOsnProfileId: string;
         runSheetScope: string;
       }[];
@@ -953,7 +954,7 @@ export const hostsService = {
       const [removed] = results[1] as readonly {
         role: string;
         addedByOsnProfileId: string;
-        createdAt: Date;
+        createdAt: Temporal.Instant;
       }[];
       return {
         removed: removed

@@ -3,7 +3,7 @@ import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService, dbQuery, outerColumn } from "../db";
-import { serialiseCsv } from "../lib/csv";
+import { isoCell, serialiseCsv } from "../lib/csv";
 
 /**
  * Row ceiling on `households.csv`. A wedding holds at most 1,000 guests by
@@ -22,8 +22,6 @@ const HEADER = [
   "Code Status",
   "Added",
 ];
-
-const iso = (at: Date | null): string => (at === null ? "" : at.toISOString());
 
 /**
  * The wedding's households for the whole-wedding archive
@@ -70,10 +68,10 @@ export const rosterExportService = {
             row.publicId,
             row.familyName,
             String(row.guestCount),
-            iso(row.codeSharedAt),
-            iso(row.firstOpenedAt),
+            isoCell(row.codeSharedAt),
+            isoCell(row.firstOpenedAt),
             row.deactivatedAt === null ? "Active" : "Deactivated",
-            iso(row.createdAt),
+            isoCell(row.createdAt),
           ]),
       );
     }).pipe(Effect.withSpan("cire.roster-export.householdsCsv"));

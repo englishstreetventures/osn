@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 import { Miniflare } from "miniflare";
 
@@ -21,11 +22,14 @@ import {
   type ReconcilePlan,
 } from "../../src/services/r2-reconcile";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { r2Uploaded } from "../test-helpers/library-dates";
 import { counterValue, histogramPoint } from "../test-helpers/metrics-harness";
 
-const NOW = new Date("2026-06-20T04:00:00.000Z");
-const OLD = new Date(NOW.getTime() - RECONCILE_GRACE_MS - 60_000);
-const FRESH = new Date(NOW.getTime() - 60_000);
+const NOW = Temporal.Instant.from("2026-06-20T04:00:00.000Z");
+const OLD = Temporal.Instant.fromEpochMilliseconds(
+  NOW.epochMilliseconds - RECONCILE_GRACE_MS - 60_000,
+);
+const FRESH = Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 60_000);
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const PREFIX = "imports/";
@@ -33,7 +37,7 @@ const PREFIX = "imports/";
 type ListOptions = { prefix?: string; cursor?: string; startAfter?: string; limit?: number };
 
 function createBucket(
-  initial: ReadonlyArray<{ key: string; uploaded: Date }>,
+  initial: ReadonlyArray<{ key: string; uploaded: Temporal.Instant }>,
   opts: {
     shortPages?: number;
     listThrowsOnCall?: number;
@@ -49,7 +53,7 @@ function createBucket(
   listCalls: ListOptions[];
   deletes: { reject: boolean };
 } {
-  const store = new Map(initial.map((o) => [o.key, o.uploaded]));
+  const store = new Map(initial.map((o) => [o.key, r2Uploaded(o.uploaded)]));
   const deleted = new Set<string>();
   const listCalls: ListOptions[] = [];
   const deletes = { reject: false };
@@ -278,7 +282,12 @@ describe("reconcileOrphanObjects", () => {
   it("keeps an object uploaded exactly at the grace cutoff", async () => {
     const bucket = createBucket([
       { key: "imports/live", uploaded: OLD },
-      { key: "imports/edge", uploaded: new Date(NOW.getTime() - RECONCILE_GRACE_MS) },
+      {
+        key: "imports/edge",
+        uploaded: Temporal.Instant.fromEpochMilliseconds(
+          NOW.epochMilliseconds - RECONCILE_GRACE_MS,
+        ),
+      },
     ]);
 
     expect(await run(reconcileOrphanObjects(bucket, plan(["imports/live"]).plan, NOW))).toBe(0);
@@ -469,16 +478,16 @@ describe("reconcileOrphanObjects", () => {
       await run(reconcileOrphanObjects(bucket, p.plan, NOW));
       expect(position.current()).toEqual({
         after: keyAt(11),
-        lapStartedAt: NOW.getTime(),
+        lapStartedAt: NOW.epochMilliseconds,
         referenced: 30,
       });
 
-      const later = new Date(NOW.getTime() + DAY_MS);
+      const later = Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + DAY_MS);
       await run(reconcileOrphanObjects(bucket, p.plan, later));
       expect(bucket.listCalls[1]).toEqual({ prefix: PREFIX, startAfter: keyAt(11), limit: 12 });
       expect(position.current()).toEqual({
         after: keyAt(23),
-        lapStartedAt: NOW.getTime(),
+        lapStartedAt: NOW.epochMilliseconds,
         referenced: 30,
       });
 
@@ -515,7 +524,7 @@ describe("reconcileOrphanObjects", () => {
     it("moves on past a stretch whose deletes all succeeded", async () => {
       const objects = objectsAt(30);
       const bucket = createBucket(objects);
-      const lapStartedAt = NOW.getTime() - DAY_MS;
+      const lapStartedAt = NOW.epochMilliseconds - DAY_MS;
       const position = memoryPosition({ after: keyAt(9), lapStartedAt });
       const p = plan(
         objects.map((o) => o.key).filter((k) => k !== keyAt(12)),
@@ -540,7 +549,7 @@ describe("reconcileOrphanObjects", () => {
       expect(await run(reconcileOrphanObjects(bucket, p.plan, NOW))).toBe(RECONCILE_DELETE_CAP);
       expect(position.current()).toEqual({
         after: null,
-        lapStartedAt: NOW.getTime(),
+        lapStartedAt: NOW.epochMilliseconds,
         referenced: 1,
       });
 
@@ -562,7 +571,7 @@ describe("reconcileOrphanObjects", () => {
     });
 
     it("leaves the position alone when the run aborts", async () => {
-      const stored = { after: keyAt(4), lapStartedAt: NOW.getTime() - DAY_MS };
+      const stored = { after: keyAt(4), lapStartedAt: NOW.epochMilliseconds - DAY_MS };
 
       const empty = memoryPosition(stored);
       await run(
@@ -591,7 +600,7 @@ describe("reconcileOrphanObjects", () => {
       ["a position outside the prefix", JSON.stringify({ after: "zzz", lapStartedAt: 0 })],
       [
         "a lap that starts in the future",
-        JSON.stringify({ after: keyAt(5), lapStartedAt: NOW.getTime() + DAY_MS }),
+        JSON.stringify({ after: keyAt(5), lapStartedAt: NOW.epochMilliseconds + DAY_MS }),
       ],
       ["the wrong shape", JSON.stringify({ after: 7 })],
       ["a lap that starts at minus infinity", '{"after":null,"lapStartedAt":-1e999}'],
@@ -637,7 +646,7 @@ describe("reconcileOrphanObjects", () => {
 
       expect(position.current()).toEqual({
         after: keyAt(9),
-        lapStartedAt: NOW.getTime(),
+        lapStartedAt: NOW.epochMilliseconds,
         referenced: 30,
       });
     });
@@ -700,7 +709,7 @@ describe("reconcileOrphanObjects", () => {
         run(
           reconcileOrphanObjects(
             createBucket(objects),
-            lapped(NOW.getTime() - LAP_WARNING_MS - DAY_MS),
+            lapped(NOW.epochMilliseconds - LAP_WARNING_MS - DAY_MS),
             NOW,
           ),
         ),
@@ -709,7 +718,7 @@ describe("reconcileOrphanObjects", () => {
         run(
           reconcileOrphanObjects(
             createBucket(objects),
-            lapped(NOW.getTime() - LAP_WARNING_MS + DAY_MS),
+            lapped(NOW.epochMilliseconds - LAP_WARNING_MS + DAY_MS),
             NOW,
           ),
         ),
@@ -726,7 +735,7 @@ describe("reconcileOrphanObjects", () => {
         {
           budget: budget(
             { maxObjects: 10, maxListCalls: 10 },
-            memoryPosition({ after: keyAt(14), lapStartedAt: NOW.getTime() }).store,
+            memoryPosition({ after: keyAt(14), lapStartedAt: NOW.epochMilliseconds }).store,
           ),
         },
       );
@@ -744,7 +753,7 @@ describe("reconcileOrphanObjects", () => {
         {
           budget: budget(
             { maxObjects: 10, maxListCalls: 10 },
-            memoryPosition({ after: keyAt(14), lapStartedAt: NOW.getTime() }).store,
+            memoryPosition({ after: keyAt(14), lapStartedAt: NOW.epochMilliseconds }).store,
           ),
         },
       );
@@ -757,7 +766,7 @@ describe("reconcileOrphanObjects", () => {
     it("keeps its place after a failed delete, counts it, and deletes on the next run", async () => {
       const objects = objectsAt(30);
       const bucket = createBucket(objects);
-      const stored = { after: keyAt(9), lapStartedAt: NOW.getTime() - DAY_MS };
+      const stored = { after: keyAt(9), lapStartedAt: NOW.epochMilliseconds - DAY_MS };
       const position = memoryPosition(stored);
       const p = plan(
         objects.map((o) => o.key).filter((k) => k !== keyAt(12)),
@@ -798,7 +807,7 @@ describe("reconcileOrphanObjects", () => {
 
       expect(position.current()).toEqual({
         after: "imports/live",
-        lapStartedAt: NOW.getTime(),
+        lapStartedAt: NOW.epochMilliseconds,
         referenced: 1,
       });
     });
@@ -816,14 +825,14 @@ describe("reconcileOrphanObjects", () => {
       expect(bucket.listCalls).toHaveLength(1);
       expect(position.current()).toEqual({
         after: keyAt(3),
-        lapStartedAt: NOW.getTime(),
+        lapStartedAt: NOW.epochMilliseconds,
         referenced: 30,
       });
     });
 
     it("keeps the position, with a warning, when the budget is spent without reaching an object", async () => {
       const bucket = createBucket(objectsAt(30), { shortPages: 0 });
-      const stored = { after: keyAt(4), lapStartedAt: NOW.getTime() - DAY_MS };
+      const stored = { after: keyAt(4), lapStartedAt: NOW.epochMilliseconds - DAY_MS };
       const position = memoryPosition(stored);
       const p = plan([keyAt(0)], {
         budget: budget({ maxObjects: 10, maxListCalls: 3 }, position.store),
@@ -877,12 +886,12 @@ describe("reconcileOrphanObjects", () => {
     });
 
     describe("the stop object", () => {
-      const stopAt = (uploaded: Date) => ({ key: RECONCILE_STOP_KEY, uploaded });
+      const stopAt = (uploaded: Temporal.Instant) => ({ key: RECONCILE_STOP_KEY, uploaded });
 
       it("deletes nothing, reads no position and asks nothing about references while reconcile/stop is there, and alerts with its age", async () => {
         const bucket = createBucket([
           ...objectsAt(5),
-          stopAt(new Date(NOW.getTime() - 3 * DAY_MS)),
+          stopAt(Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 3 * DAY_MS)),
         ]);
         const position = memoryPosition({ referenced: 100, heldRuns: 2 });
         let readCount = 0;
@@ -908,7 +917,10 @@ describe("reconcileOrphanObjects", () => {
       });
 
       it("counts a stop written after the Worker's clock as 0 days, never fewer", async () => {
-        const bucket = createBucket([...objectsAt(5), stopAt(new Date(NOW.getTime() + DAY_MS))]);
+        const bucket = createBucket([
+          ...objectsAt(5),
+          stopAt(Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + DAY_MS)),
+        ]);
         const p = plan([keyAt(0)]);
 
         expect(await run(reconcileOrphanObjects(bucket, p.plan, NOW))).toBe(0);
@@ -960,7 +972,11 @@ describe("reconcileOrphanObjects", () => {
 
       it("holds a run whose rows fell by more than half, keeping its place and the count before the drop, and alerts", async () => {
         const bucket = createBucket(objects());
-        const stored = { after: keyAt(9), lapStartedAt: NOW.getTime() - DAY_MS, referenced: 100 };
+        const stored = {
+          after: keyAt(9),
+          lapStartedAt: NOW.epochMilliseconds - DAY_MS,
+          referenced: 100,
+        };
         const position = memoryPosition(stored);
         let deleted = -1;
 
@@ -1033,7 +1049,7 @@ describe("reconcileOrphanObjects", () => {
 
       it("holds in the middle of a lap on the same stretch every run, then releases it there", async () => {
         const bucket = createBucket(objects());
-        const lapStartedAt = NOW.getTime() - DAY_MS;
+        const lapStartedAt = NOW.epochMilliseconds - DAY_MS;
         const position = memoryPosition({ after: keyAt(9), lapStartedAt, referenced: 100 });
         const p = plan(
           live,
@@ -1097,7 +1113,7 @@ describe("reconcileOrphanObjects", () => {
         expect(await run(reconcileOrphanObjects(freshBucket, guarded(fresh, 1).plan, NOW))).toBe(1);
         expect(fresh.current()).toEqual({ referenced: 1 });
 
-        const lapStartedAt = NOW.getTime() - DAY_MS;
+        const lapStartedAt = NOW.epochMilliseconds - DAY_MS;
         const older = memoryPosition({ after: keyAt(9), lapStartedAt });
         const olderBucket = createBucket(objects());
         expect(await run(reconcileOrphanObjects(olderBucket, guarded(older, 1).plan, NOW))).toBe(1);
@@ -1293,7 +1309,7 @@ describe("reconcileOrphanObjects against workerd's R2", () => {
   type WorkerdBucket = ReconcilableBucket &
     PositionBucket & {
       list(o: { prefix?: string; cursor?: string }): Promise<{
-        objects: Array<{ key: string; uploaded: Date }>;
+        objects: Array<{ key: string; uploaded: Pick<Date, "getTime"> }>;
         truncated: boolean;
         cursor?: string;
       }>;
@@ -1322,12 +1338,20 @@ describe("reconcileOrphanObjects against workerd's R2", () => {
       const page = await call<ListedPage>(bucket, "list", options ?? {});
       return {
         ...page,
-        objects: page.objects.map((o) => ({ key: o.key, uploaded: new Date(o.uploaded) })),
+        objects: page.objects.map((o) => ({
+          key: o.key,
+          uploaded: r2Uploaded(Temporal.Instant.from(o.uploaded)),
+        })),
       };
     },
     head: async (key) => {
       const object = await call<{ key: string; uploaded: string } | null>(bucket, "head", key);
-      return object && { key: object.key, uploaded: new Date(object.uploaded) };
+      return (
+        object && {
+          key: object.key,
+          uploaded: r2Uploaded(Temporal.Instant.from(object.uploaded)),
+        }
+      );
     },
     get: async (key) => {
       const object = await call<{ text: string } | null>(bucket, "get", key);
@@ -1375,7 +1399,10 @@ describe("reconcileOrphanObjects against workerd's R2", () => {
     return keys.toSorted();
   };
 
-  const later = () => new Date(Date.now() + RECONCILE_GRACE_MS + DAY_MS);
+  const later = () =>
+    Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds + RECONCILE_GRACE_MS + DAY_MS,
+    );
 
   it("follows workerd's cursor past the first page and reaps only unreferenced objects", async () => {
     const live = Array.from(

@@ -1,5 +1,13 @@
 # @osn/landing
 
+## 0.3.4
+
+### Patch Changes
+
+- a50f0f8: Move jsdom from 30.0.1 to 31.0.1. The crop tests in `@cire/invites` now compare
+  the parsed ratio and percentages instead of the engine's spelling of them, so
+  they read the same in jsdom and in Chrome.
+
 ## 0.3.3
 
 ### Patch Changes

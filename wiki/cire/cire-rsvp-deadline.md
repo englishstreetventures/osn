@@ -9,7 +9,7 @@ related:
   - "[[cire-invite-designs]]"
   - "[[cire-rsvp-questions]]"
   - "[[dates-and-times]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 # RSVP deadline
 
@@ -188,7 +188,7 @@ Both deadline keys travel together on that list. Admitting the date without the 
 
 The portal mirrors it: a co-host sees the profile fields disabled with the RSVP-by picker live, a **"Save RSVP-by date"** button (labelled for what it writes, since "Save settings" beside five disabled fields reads as a button about to overwrite them), and a body carrying the deadline pair *alone* — not the untouched values sitting in the disabled inputs, which would earn the 403.
 
-The two columns are **one fact**: clearing the date clears the zone in the same write, whichever order a client sends them in, so a zone can never outlive its date and re-appear next to an empty field.
+The two columns are **one fact**: clearing the date clears the zone in the same write, whichever order a client sends them in, so a zone can never outlive its date and re-appear next to an empty field. A patch naming one of them takes the other from the wedding, and writes only while the wedding still holds the pair it read. When another save moved it, the patch is decided once more on the stored pair, the past-date check included; if it moves again, nothing is written and the save answers 409 `rsvp_deadline_moved`.
 
 It is the only field on that panel guests feel, which is why its hint says so explicitly — and names the zone, since "the end of that day" means nothing without one.
 

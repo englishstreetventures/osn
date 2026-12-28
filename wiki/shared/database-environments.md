@@ -18,7 +18,7 @@ related:
   - "[[d1-read-replication]]"
   - "[[cire-development]]"
   - "[[infrastructure-as-code]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-28
 ---
 
 # Database Environments
@@ -229,7 +229,7 @@ asynchronously, and takes its path as a function called only on Bun, because
 Alchemy's bundler, rolldown, which builds the dev tier's API Workers, does resolve
 the indirect specifier and would fold `drizzle-orm/bun-sqlite` into a chunk that
 imports `bun:sqlite`. So `apiWorker()` marks it external (`BUN_ONLY_MODULES` in
-`shared/infra/src/worker.ts`), and each stack's tests bundle its API Worker
+`shared/infra/src/worker-bundle.ts`), and each stack's tests bundle its API Worker
 offline and fail when a module names `bun:sqlite`
 ([[infrastructure-as-code#The building blocks]]).
 

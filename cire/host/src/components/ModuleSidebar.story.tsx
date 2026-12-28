@@ -46,8 +46,11 @@ import ModuleSidebar from "./ModuleSidebar";
 export const meta = { title: "cire/host/ModuleSidebar", layout: "padded" as const };
 
 const RAIL_IN_LAB = `
+  .lab-shell { --rail-text: 0.82rem; --rail-row-py: 0.5rem; --strip-h: 1.75rem; }
+  .lab-shell > div { --rail-w: 14rem; }
+  .lab-shell > div:has([data-collapsed]) { --rail-w: 2.625rem; }
   .lab-shell [data-rail] { display: flex; }
-  .lab-shell [data-rail] + span { display: none; }
+  .lab-shell [data-rail] ~ span { display: none; }
 `;
 
 function Shell(props: { width: string; wide?: boolean; children: JSX.Element }) {
@@ -78,7 +81,7 @@ const controls = { tier: { kind: "select", options: TIERS } } as const;
 const COUNTS: RailCounts = {
   guests: { shown: "84/120", spoken: "84 of 120 replied" },
   checklist: { shown: "6 due", spoken: "6 tasks due within 14 days" },
-  vendors: { shown: "3 to book", spoken: "3 vendors to book" },
+  vendors: { shown: "3 to book", spoken: "3 services to book" },
 };
 
 const CARD: RailCard = {
@@ -178,10 +181,10 @@ export const Tiers = {
 
 /**
  * The wedding card in each of its states, off the Overview. Open Overview on
- * any rail: the card goes and the rows glide up into its room; open another
- * module and they glide back. Collapse a rail: the card becomes the day count,
- * or the month over its year, at the same height, so no icon moves, and says
- * the rest in its tooltip.
+ * any rail: the same card greets the host over today's date, and no row moves;
+ * open another module and the wedding's facts are back. Collapse a rail: the
+ * card becomes the day count, or the month over its year, at the same height,
+ * so no icon moves, and says the rest in its tooltip.
  */
 export const WeddingCard = {
   render: () => {
@@ -231,6 +234,7 @@ export const WeddingCard = {
                   tier="gold"
                   counts={COUNTS}
                   card={state.card}
+                  welcome={{ name: "Priya Raman", now: Date.now() }}
                   setMonthLink={state.owner ? SET_MONTH : undefined}
                   onSelect={setActive}
                 />

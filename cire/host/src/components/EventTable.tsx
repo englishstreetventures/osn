@@ -30,6 +30,7 @@ import {
   type ImageCrop,
 } from "../lib/image-crop";
 import { hasGuestPolicy, hasRunOfShow, hasText } from "../lib/invite-emptiness";
+import { cityWords } from "../lib/place-names";
 import { CsvExportButton } from "./CsvExportButton";
 import { MapPin, Pin } from "./icons";
 import { LINK_PILL_ROW, LinkPill } from "./LinkPill";
@@ -202,6 +203,9 @@ export default function EventTable(props: EventTableProps) {
                     </Show>
                     <Show when={event.address}>
                       <Detail label="Address" value={event.address!} />
+                    </Show>
+                    <Show when={event.place}>
+                      {(place) => <Detail label="City" value={cityWords(place())} />}
                     </Show>
                     <Show when={event.description}>
                       <Detail label="Description" value={event.description} span multiline />

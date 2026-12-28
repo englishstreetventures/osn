@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { AuthExpiredError } from "@shared/rp-auth";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -17,6 +17,10 @@ import { calendar, DAYS, EVENTS, json, LISTING, listings } from "../test-support
 
 let answer: () => Response | Promise<Response>;
 let rows: unknown[];
+
+beforeAll(async () => {
+  await import("../../src/components/ListingAvailability");
+}, 60_000);
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "Temporal"] });

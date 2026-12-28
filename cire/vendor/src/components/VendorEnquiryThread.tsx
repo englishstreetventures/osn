@@ -3,21 +3,26 @@ import Button from "@cire/ui/button";
 import Card, { cardBoxClass } from "@cire/ui/card";
 import { EnquiryDetailsBox } from "@cire/ui/enquiry-details";
 import Eyebrow from "@cire/ui/eyebrow";
+import { createDraftKey } from "@cire/ui/lib/draft-key";
 import MessageThread, { type MessageThreadItem } from "@cire/ui/message-thread";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, onFlush, refresh, Show } from "solid-js";
+import { createEffect, createSignal, onFlush, refresh, Show } from "solid-js";
 
 import {
+  CONVERSATION_ENDED,
+  endedConversation,
   friendlyEnquiryError,
   getEnquiryMessages,
-  ONLY_THE_CLAIMANT,
+  QuoteChanged,
   QuoteCurrencyChanged,
   replyToEnquiry,
+  STILL_OPENING,
   submitQuote,
+  type VendorEnquiryConversation,
   type VendorEnquiryMessage,
 } from "../lib/enquiries-store";
 import { belowSmallestUnitError, formatMinor, parseMinor } from "../lib/money";
@@ -27,13 +32,17 @@ const QUOTE_FORM_CLASS = `${cardBoxClass({ fill: "none", nested: true })} flex f
 
 interface VendorEnquiryThreadProps {
   enquiryId: string;
+  routing: "thread" | "email";
+  /** Whether the enquiry has gone to the listing's address by email. */
+  emailed: boolean;
   /** The wedding's currency, as the inbox row held it. Unknown: no quote can be sent. */
   currency: string | undefined;
-  /** False for a member who may only read. Unknown keeps the forms, and the API refuses. */
+  /** False while there is no conversation to write in. Unknown keeps the forms, and the API refuses. */
   canReply?: boolean;
+  /** Whether an email will tell the vendor when it opens. Unknown promises nothing. */
+  willEmail?: boolean;
   /** What the couple chose to send, as the inbox row held it. */
   details?: EnquiryDetails | undefined;
-  ownProfileId: string;
   onBack: () => void;
   onQuoted?: () => void;
 }
@@ -41,14 +50,15 @@ interface VendorEnquiryThreadProps {
 export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
   const { authFetch } = useAuth();
 
-  const readOnly = () => props.canReply === false;
+  const [endedNow, setEndedNow] = createSignal(false);
+  const readOnly = () => props.canReply === false || ended();
 
   const [messages, setMessages] = createSignal<
-    { list: VendorEnquiryMessage[] } | { error: unknown } | undefined
+    VendorEnquiryConversation | { error: unknown } | undefined
   >(
     async () => {
       try {
-        return { list: await getEnquiryMessages(authFetch, props.enquiryId) };
+        return await getEnquiryMessages(authFetch, props.enquiryId);
       } catch (error) {
         return { error };
       }
@@ -66,35 +76,76 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
     onFlush(() => void refresh(messages).finally(() => setRereading(false)));
   };
 
+  let seenMinor: number | null = null;
+  createEffect(
+    () => {
+      const now = messages();
+      return now && "quotedMinor" in now ? now : null;
+    },
+    (shown) => {
+      if (shown) seenMinor = shown.quotedMinor;
+    },
+  );
+
+  const ended = () => {
+    const now = messages();
+    return endedNow() || (now !== undefined && "ended" in now && now.ended);
+  };
+
+  const sentByEmail = () => props.routing === "email";
   const thread = () => {
     const now = messages();
-    return (now && "list" in now ? now.list : []).map((m): MessageThreadItem => ({
-      id: m.id,
-      from: m.senderProfileId === props.ownProfileId ? "me" : "them",
-      body: m.body,
-      sentAt: m.createdAt,
-      undelivered: m.id === "pending",
-    }));
+    return (now && "messages" in now && !ended() ? now.messages : []).map(
+      (m): MessageThreadItem => {
+        const byColleague = m.side === "vendor" && !m.mine;
+        return {
+          id: m.id,
+          from: m.side === "vendor" ? "me" : "them",
+          sender: byColleague ? (m.senderName ?? undefined) : undefined,
+          byAnother: byColleague ? "A colleague" : undefined,
+          body: m.body,
+          sentAt: m.createdAt,
+          undelivered: m.id === "pending" && !(sentByEmail() && props.emailed),
+        };
+      },
+    );
+  };
+
+  const opening = () => props.canReply === false && !sentByEmail();
+  const noConversation = () => {
+    if (!opening()) return "This enquiry goes out by email, so you can't reply to it here.";
+    return props.willEmail ? `${STILL_OPENING} We'll email you when you can reply.` : STILL_OPENING;
+  };
+
+  const addSent = (sent: VendorEnquiryMessage | null) => {
+    const now = messages();
+    if (sent && now && "messages" in now && !reading())
+      setMessages({
+        ...now,
+        messages: [sent, ...now.messages.filter((m) => m.id !== sent.id)],
+        quotedMinor: seenMinor,
+      });
+    else reread();
   };
 
   const [replyError, setReplyError] = createSignal<string | null>(null);
 
-  async function send(text: string) {
+  async function send(text: string, key: string) {
     setReplyError(null);
     let sent: VendorEnquiryMessage;
     try {
-      sent = await replyToEnquiry(authFetch, props.enquiryId, text);
+      sent = await replyToEnquiry(authFetch, props.enquiryId, text, key);
     } catch (err) {
       haptic("reject");
-      const message = friendlyEnquiryError(err);
-      setReplyError(message);
-      toast.error(message);
+      if (endedConversation(err)) {
+        setEndedNow(true);
+        throw err;
+      }
+      setReplyError(friendlyEnquiryError(err));
       throw err;
     }
     haptic("commit");
-    const now = messages();
-    if (now && "list" in now && !reading()) setMessages({ list: [sent, ...now.list] });
-    else reread();
+    addSent(sent);
   }
 
   const [quoteAmount, setQuoteAmount] = createSignal("");
@@ -130,6 +181,7 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
     return [quoteError(), tooSmall].filter((error) => error !== null);
   };
 
+  const quoteKey = createDraftKey();
   const quoteDisabled = () => quoting() || quote() === null;
 
   async function handleQuote() {
@@ -139,21 +191,33 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
     setQuoting(true);
     setQuoteError(null);
     try {
-      await submitQuote(authFetch, props.enquiryId, { ...sending, note });
+      const draft = { ...sending, seenMinor, note };
+      const { enquiry, message } = await submitQuote(authFetch, props.enquiryId, {
+        ...draft,
+        key: quoteKey.keyFor(JSON.stringify(draft)),
+      });
+      quoteKey.sent();
       haptic("commit");
       toast.success("Quote sent");
       props.onQuoted?.();
       setQuoteAmount("");
-      reread();
+      seenMinor = enquiry.quotedMinor;
+      addSent(message);
     } catch (err) {
       haptic("reject");
+      if (endedConversation(err)) {
+        setEndedNow(true);
+        return;
+      }
       if (err instanceof QuoteCurrencyChanged) {
         setChangedCurrency(err.currency);
         setQuoteAmount("");
       }
-      const message = friendlyEnquiryError(err);
-      setQuoteError(message);
-      toast.error(message);
+      if (err instanceof QuoteChanged) {
+        seenMinor = err.quotedMinor;
+        reread();
+      }
+      setQuoteError(friendlyEnquiryError(err));
     } finally {
       setQuoting(false);
     }
@@ -180,9 +244,16 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
         error={readFailed() ? "Could not load messages. Please refresh." : null}
         emptyHint={readOnly() ? "No messages yet." : "Your reply will start the thread."}
         reply={readOnly() ? undefined : { onSend: send, error: replyError() }}
+        ended={ended() ? { words: CONVERSATION_ENDED, justNow: endedNow() } : null}
       />
 
-      <Show when={!readOnly()} fallback={<Notice tone="info">{ONLY_THE_CLAIMANT}</Notice>}>
+      <Show when={props.canReply === false && !ended()}>
+        <Notice tone="info" size="sm">
+          {noConversation()}
+        </Notice>
+      </Show>
+
+      <Show when={!readOnly()}>
         <div class={QUOTE_FORM_CLASS}>
           <Eyebrow>Send a quote</Eyebrow>
 

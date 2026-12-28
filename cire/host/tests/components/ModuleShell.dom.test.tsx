@@ -129,11 +129,13 @@ beforeEach(() => {
   __resetSettingsCache();
   __resetTasksCache();
   __resetVendorsCache();
+  __resetBudgetCache();
   authFetch.mockReset();
   authFetch.mockImplementation(async (input: unknown) => {
     const path = String(input).split("?")[0]!;
     if (path.endsWith("/tasks")) return json({ tasks: [{ ...TASK, dueAt: soon() }] });
     if (path.endsWith("/vendors")) return json({ vendors: [VENDOR] });
+    if (path.endsWith("/budget")) return json(NO_BUDGET);
     if (path.endsWith("/rsvps")) return json({ events: [REPLY_EVENT] });
     if (path.endsWith("/settings")) return json({ wedding: SETTINGS });
     if (path.endsWith("/events")) return json([startsIn(12)]);
@@ -342,8 +344,12 @@ vi.mock("../../src/components/WeddingExport", () => ({
   ),
 }));
 vi.mock("../../src/components/VendorsView", () => ({
-  default: (p: { weddingId: string; currency: string | null }) => (
-    <div data-testid="vendors" data-currency={p.currency ?? "unknown"}>
+  default: (p: { weddingId: string; currency: string | null; browse?: { href: string } }) => (
+    <div
+      data-testid="vendors"
+      data-currency={p.currency ?? "unknown"}
+      data-browse-href={p.browse?.href}
+    >
       {p.weddingId}
     </div>
   ),
@@ -421,6 +427,7 @@ vi.mock("../../src/components/EnquiriesView", () => ({
 }));
 
 import ModuleShell, { PANEL_LOADER_KEYS } from "../../src/components/ModuleShell";
+import { lineRow, NO_BUDGET } from "../test-support/vendor-budget-server";
 
 function renderShell(opts: {
   canManage?: boolean;
@@ -460,6 +467,7 @@ function renderShell(opts: {
       weddingId="wed_1"
       weddingName="R & V"
       weddingSlug="r-and-v"
+      hostName="Priya Raman"
       callerRole={
         opts.role ??
         ((opts.canManage ?? true) ? "owner" : (opts.canEdit ?? true) ? "editor" : "viewer")
@@ -507,14 +515,14 @@ describe("ModuleShell", () => {
       const { setModule } = renderShell({ tier: "crimson" });
       await waitFor(() => expect(named("Guests, 1 of 4 replied")).toBeTruthy());
       await waitFor(() => expect(named("Checklist, 1 task due within 14 days")).toBeTruthy());
-      await waitFor(() => expect(named("Vendors, 1 vendor to book")).toBeTruthy());
+      await waitFor(() => expect(named("Vendors, 1 service to book")).toBeTruthy());
       for (const module of ["events", "invite", "settings", "overview"] as const) setModule(module);
-      expect([readsOf("/rsvps"), readsOf("/tasks"), readsOf("/vendors")]).toEqual([1, 1, 1]);
+      expect(["/rsvps", "/tasks", "/vendors", "/budget"].map(readsOf)).toEqual([1, 1, 1, 1]);
     });
 
     it("follows a ticked task and a booked vendor without reading again", async () => {
       renderShell({ tier: "crimson" });
-      await waitFor(() => expect(named("Vendors, 1 vendor to book")).toBeTruthy());
+      await waitFor(() => expect(named("Vendors, 1 service to book")).toBeTruthy());
       await waitFor(() => expect(named("Checklist, 1 task due within 14 days")).toBeTruthy());
       setCachedTasks("wed_1", [{ ...TASK, dueAt: soon(), status: "done" }]);
       setCachedVendors("wed_1", [{ ...VENDOR, status: "booked" }]);
@@ -539,12 +547,12 @@ describe("ModuleShell", () => {
     it("reads a module's count once when the plan rises to include it, and not again", async () => {
       const { setTier } = renderShell({ tier: "ivory" });
       await waitFor(() => expect(named("Guests, 1 of 4 replied")).toBeTruthy());
-      expect([readsOf("/tasks"), readsOf("/vendors")]).toEqual([0, 0]);
+      expect(["/tasks", "/vendors", "/budget"].map(readsOf)).toEqual([0, 0, 0]);
       setTier("crimson");
-      await waitFor(() => expect(named("Vendors, 1 vendor to book")).toBeTruthy());
+      await waitFor(() => expect(named("Vendors, 1 service to book")).toBeTruthy());
       await waitFor(() => expect(named("Checklist, 1 task due within 14 days")).toBeTruthy());
       setTier("crimson");
-      expect([readsOf("/tasks"), readsOf("/vendors")]).toEqual([1, 1]);
+      expect(["/tasks", "/vendors", "/budget"].map(readsOf)).toEqual([1, 1, 1]);
     });
 
     const answering = (path: string, status: number) => {
@@ -595,7 +603,28 @@ describe("ModuleShell", () => {
     it("reads nothing for a module the plan locks", async () => {
       renderShell({ tier: "ivory" });
       await waitFor(() => expect(named("Guests, 1 of 4 replied")).toBeTruthy());
-      expect([readsOf("/tasks"), readsOf("/vendors")]).toEqual([0, 0]);
+      expect(["/tasks", "/vendors", "/budget"].map(readsOf)).toEqual([0, 0, 0]);
+    });
+
+    it("counts a service set aside in the budget that nobody has been added for", async () => {
+      renderShell({ tier: "crimson" });
+      await waitFor(() => expect(named("Vendors, 1 service to book")).toBeTruthy());
+      setCachedBudget("wed_1", { ...NO_BUDGET, items: [lineRow({ category: "transport" })] });
+      flush();
+      expect(named("Vendors, 2 services to book")).toBeTruthy();
+    });
+
+    it("counts by the vendors alone when the budget cannot be read", async () => {
+      answering("/budget", 500);
+      renderShell({ tier: "crimson" });
+      await waitFor(() => expect(named("Vendors, 1 service to book")).toBeTruthy());
+      expect(auth.redirect).not.toHaveBeenCalled();
+    });
+
+    it("sends a signed-out organiser to sign in from the budget read", async () => {
+      answering("/budget", 401);
+      renderShell({ tier: "crimson" });
+      await waitFor(() => expect(auth.redirect).toHaveBeenCalledTimes(1));
     });
   });
 
@@ -634,6 +663,23 @@ describe("ModuleShell", () => {
       }
       expect([readsOf("/settings"), readsOf("/rsvps"), readsOf("/events")]).toEqual([1, 1, 1]);
       expect(card()).toContain("12 days to go");
+    });
+
+    it("greets the host on the Overview, and turns its date over at midnight", async () => {
+      vi.useFakeTimers({
+        now: new Date(2026, 11, 24, 23, 59),
+        toFake: ["Date", "Temporal", "setTimeout", "clearTimeout"],
+        shouldAdvanceTime: true,
+      });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      renderShell({ module: "overview" });
+      const welcome = () => within(rail()).getByRole("group", { name: "Welcome" }).textContent;
+      expect(welcome()).toBe("Welcome back,Priya RamanThursday 24 December");
+      vi.advanceTimersByTime(66_000);
+      flush();
+      expect(welcome()).toBe("Welcome back,Priya RamanFriday 25 December");
     });
 
     it("sends nothing on a move once the settings are a minute old", async () => {
@@ -884,7 +930,7 @@ describe("ModuleShell", () => {
       expect(setMonth()).toBeNull();
     });
 
-    it("shows on every module but the Overview", async () => {
+    it("counts down on every module but the Overview", async () => {
       const { setModule } = renderShell({ tier: "crimson", module: "events", sub: "list" });
       await waitFor(() => expect(card()).toContain("12 days to go"));
       const without = MODULE_NAV.map(({ id }) => id).filter((id) => {
@@ -1348,7 +1394,8 @@ describe("ModuleShell", () => {
     it("renders the vendors feature views on Crimson", async () => {
       renderShell({ module: "vendors", sub: "index", tier: "crimson" });
       expect(screen.queryByTestId("overview")).toBeNull();
-      expect(await screen.findByTestId("vendors")).toBeTruthy();
+      const vendors = await screen.findByTestId("vendors");
+      expect(vendors.dataset["browseHref"]).toMatch(/[?#&/]browse$|sub=browse/);
     });
 
     it("renders the browse sub-view on Crimson when active() is 'browse'", async () => {
@@ -1610,6 +1657,7 @@ describe("ModuleShell", () => {
         ["Edit", "0"],
         ["RSVPs", "-1"],
         ["Questions", "-1"],
+        ["Answers", "-1"],
       ]);
     });
 
@@ -1635,21 +1683,21 @@ describe("ModuleShell", () => {
     it("wraps at both ends", () => {
       renderShell({ module: "guests", sub: "list" });
       const list = tabs();
-      const [households, , , questions] = list;
+      const [households, , , , answers] = list;
       households!.focus();
       fireEvent.keyDown(households!, { key: "ArrowLeft" });
-      expect(document.activeElement).toBe(questions);
-      fireEvent.keyDown(questions!, { key: "ArrowRight" });
+      expect(document.activeElement).toBe(answers);
+      fireEvent.keyDown(answers!, { key: "ArrowRight" });
       expect(document.activeElement).toBe(households);
     });
 
     it("jumps to the ends with Home and End", () => {
       renderShell({ module: "guests", sub: "edit" });
-      const [households, edit, , questions] = tabs();
+      const [households, edit, , , answers] = tabs();
       edit!.focus();
       fireEvent.keyDown(edit!, { key: "End" });
-      expect(document.activeElement).toBe(questions);
-      fireEvent.keyDown(questions!, { key: "Home" });
+      expect(document.activeElement).toBe(answers);
+      fireEvent.keyDown(answers!, { key: "Home" });
       expect(document.activeElement).toBe(households);
     });
 

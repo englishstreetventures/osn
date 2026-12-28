@@ -177,7 +177,7 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
           </Notice>
         </Show>
 
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-3 max-[20rem]:flex-wrap">
           <Button
             variant="primary"
             type="button"

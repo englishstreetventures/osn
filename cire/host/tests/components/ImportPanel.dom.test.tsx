@@ -679,7 +679,7 @@ describe("ImportPanel — surfacing import failures", () => {
     fireEvent.click(screen.getByRole("button", { name: /apply import/i }));
     await waitFor(() => expect(document.body.textContent).toMatch(/applied/i));
     expect(document.body.textContent).toContain("chg_1");
-    expect(document.body.textContent).toContain("families: +2 / ~1 / -0");
+    expect(document.body.textContent).toContain("households: +2 / ~1 / -0");
     expect(document.body.textContent).not.toContain("undefined");
 
     expect(invalidateEventsMock).toHaveBeenCalledWith("wed_a");
@@ -740,7 +740,7 @@ describe("ImportPanel — surfacing import failures", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /apply import/i }));
     await waitFor(() => expect(document.body.textContent).toMatch(/applied/i));
-    expect(document.body.textContent).toContain("families: +1 / ~0 / -0");
+    expect(document.body.textContent).toContain("households: +1 / ~0 / -0");
   });
 
   it("bounces an expired token on PREVIEW to login rather than rendering it (T-S1)", async () => {
@@ -812,7 +812,7 @@ describe("ImportPanel — download templates", () => {
     await waitFor(() => expect(createdBlobs.length).toBeGreaterThan(0));
     const text = await blobText(createdBlobs[0]!);
     expect(text.split("\r\n")[0]).toBe(
-      "Event Name,Start,Timezone,End,Location,Address,Description,Dress Code Description,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note",
+      "Event Name,Start,Timezone,End,Location,Address,City,Country,Description,Dress Code Description,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note",
     );
     expect(createdBlobs[0]!.type).toContain("text/csv");
   });

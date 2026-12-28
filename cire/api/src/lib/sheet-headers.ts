@@ -6,6 +6,8 @@ const EVENT_SHEET_OPTIONAL_HEADERS = [
   "End",
   "Location",
   "Address",
+  "City",
+  "Country",
   "Description",
   "Dress Code Description",
   "Dress Code Palette",

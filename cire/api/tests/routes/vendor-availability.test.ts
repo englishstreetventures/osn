@@ -9,6 +9,7 @@ import {
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -24,7 +25,6 @@ import {
   refusal,
   setTier,
 } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -46,7 +46,7 @@ const OTHER_WEDDING = "wed_other";
 
 const DAY_MS = 86_400_000;
 const day = (offset: number): string =>
-  new Date(Date.now() + offset * DAY_MS).toISOString().slice(0, 10);
+  epochMillisecondsToIso(Temporal.Now.instant().epochMilliseconds + offset * DAY_MS).slice(0, 10);
 const inYears = (years: number): string =>
   Temporal.Now.plainDateISO("UTC").add({ years }).toString();
 
@@ -56,14 +56,14 @@ beforeAll(async () => {
 });
 
 function addListing(db: TestDb, id: string, over: Partial<typeof directoryVendors.$inferInsert>) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(directoryVendors)
     .values({
       id,
       name: id,
       listed: "live",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
       ...over,
     })
     .run();

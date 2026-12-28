@@ -1,4 +1,5 @@
 import { parseGuestEmail } from "@cire/guest-email";
+import { countryCalled } from "@cire/places";
 import { Effect, Data, Option, Schema, type Types } from "effect";
 
 import { unguardCsvCell } from "../lib/csv";
@@ -27,10 +28,12 @@ import {
   MAX_EVENTS,
   MAX_ROWS,
   MAX_RUN_OF_SHOW_ITEMS,
+  isCityName,
 } from "../schemas/import";
 import type {
   DesiredFamily,
   DesiredGuest,
+  EventPlace,
   ParsedEvent,
   Provenance,
   RunOfShowItem,
@@ -68,6 +71,8 @@ export type MalformedSpreadsheetReason =
   | "unterminated quoted cell"
   | "empty events sheet"
   | "empty guests sheet"
+  | "no rows in events sheet"
+  | "no rows in guests sheet"
   | "Event Name is required"
   | "Start is required"
   | "Timezone is required"
@@ -81,6 +86,10 @@ export type MalformedSpreadsheetReason =
   | "Run of Show lines need a label after the time"
   | "Run of Show labels must be at most 200 characters"
   | "Run of Show holds at most 40 items"
+  | "City needs a Country beside it"
+  | "City must be one line of at most 120 characters, none of them hidden"
+  | "Country needs a City beside it"
+  | "Country must be a country's name or two-letter code"
   | "Children must be Adults only, Children welcome or blank"
   | "Plus-Ones must be By invitation, Welcome or blank"
   | "Family Name is required"
@@ -391,6 +400,8 @@ function sheetText(
 }
 
 interface DetailColumns {
+  readonly city: number;
+  readonly country: number;
   readonly runOfShow: number;
   readonly gettingThere: number;
   readonly children: number;
@@ -400,7 +411,7 @@ interface DetailColumns {
 
 type SheetDetails = Pick<
   ParsedEvent,
-  "runOfShow" | "gettingThere" | "childrenPolicy" | "plusOnePolicy" | "guestPolicyNote"
+  "place" | "runOfShow" | "gettingThere" | "childrenPolicy" | "plusOnePolicy" | "guestPolicyNote"
 >;
 
 interface DetailRefusal {
@@ -414,12 +425,43 @@ const RUN_OF_SHOW_REASON = {
   long: "Run of Show labels must be at most 200 characters",
 } as const satisfies Record<string, MalformedSpreadsheetReason>;
 
+type SheetOrigin = "upload" | "stored" | "snapshot";
+
+function sheetPlace(
+  cityCell: string,
+  countryCell: string,
+  cols: Pick<DetailColumns, "city" | "country">,
+): EventPlace | DetailRefusal | null {
+  const city = nullableString(cityCell);
+  const country = nullableString(countryCell);
+  if (city === null && country === null) return null;
+  if (country === null) return { reason: "City needs a Country beside it", column: cols.city };
+  if (city === null) return { reason: "Country needs a City beside it", column: cols.country };
+  if (!isCityName(city)) {
+    return {
+      reason: "City must be one line of at most 120 characters, none of them hidden",
+      column: cols.city,
+    };
+  }
+  const code = countryCalled(country);
+  return code === null
+    ? { reason: "Country must be a country's name or two-letter code", column: cols.country }
+    : { city, country: code };
+}
+
 function sheetDetails(
   row: readonly string[],
   cols: DetailColumns,
-  snapshot: boolean,
+  origin: SheetOrigin,
 ): { readonly ok: true; readonly value: SheetDetails } | ({ readonly ok: false } & DetailRefusal) {
+  const snapshot = origin === "snapshot";
   const out: Types.Mutable<SheetDetails> = {};
+  if (cols.city !== -1 && cols.country !== -1) {
+    const place = sheetPlace(row[cols.city] ?? "", row[cols.country] ?? "", cols);
+    if (place === null || !("reason" in place)) out.place = place;
+    else if (origin === "upload") return { ok: false, ...place };
+    else if (snapshot) out.place = null;
+  }
   if (cols.runOfShow !== -1) {
     const items: RunOfShowItem[] = [];
     for (const line of (row[cols.runOfShow] ?? "").split(/\r\n|\r|\n/)) {
@@ -487,11 +529,26 @@ interface ParseEventsOptions {
    *    all, and on a value with no offset (a before-image written before
    *    snapshots kept offsets) it is refused, since there is no instant to
    *    restore;
-   *  - a URL that is not http(s) reads as blank.
+   *  - a URL that is not http(s) reads as blank, and so do a City and Country
+   *    that are not a good pair.
    *
    * Event Name stays required, and `MAX_EVENTS` still applies.
    */
   readonly snapshot?: boolean;
+  /**
+   * The sheet is an upload stored earlier, which its host can no longer mend.
+   * A City and Country that are not a good pair, and not two blanks, say
+   * nothing about the event's place instead of refusing the sheet. An apply and
+   * a revert that replays an earlier upload pass it.
+   */
+  readonly stored?: boolean;
+  /**
+   * Read a sheet that holds a header and no rows as an empty schedule. An
+   * upload holding one is refused, since applying it would delete every event.
+   * A snapshot always reads one: it is what an empty wedding saves. A revert
+   * passes this for an earlier upload it replays.
+   */
+  readonly allowNoRows?: boolean;
 }
 
 export function parseEventsCsv(
@@ -499,6 +556,7 @@ export function parseEventsCsv(
   options: ParseEventsOptions = {},
 ): Effect.Effect<ParsedEvent[], SpreadsheetParseError> {
   const snapshot = options.snapshot === true;
+  const origin: SheetOrigin = snapshot ? "snapshot" : options.stored ? "stored" : "upload";
   return Effect.gen(function* () {
     const result: CsvParseResult = snapshot
       ? { ok: true, rows: parseCsv(content) }
@@ -529,6 +587,11 @@ export function parseEventsCsv(
       }
     }
 
+    const isBlankRow = (row: string[]) => row.every((cell) => cell.trim().length === 0);
+    if (!snapshot && !options.allowNoRows && rows.slice(1).every(isBlankRow)) {
+      return yield* Effect.fail(new MalformedSpreadsheet({ reason: "no rows in events sheet" }));
+    }
+
     const idxName = indexOf("Event Name");
     const idxStart = indexOf("Start");
     const idxEnd = indexOf("End");
@@ -542,6 +605,8 @@ export function parseEventsCsv(
     const idxMaps = indexOf("Maps URL");
     const idxEventId = indexOf(EVENT_ID_HEADER);
     const detailColumns: DetailColumns = {
+      city: indexOf("City"),
+      country: indexOf("Country"),
       runOfShow: indexOf("Run of Show"),
       gettingThere: indexOf("Getting There"),
       children: indexOf("Children"),
@@ -552,7 +617,7 @@ export function parseEventsCsv(
     const out: ParsedEvent[] = [];
     for (let r = 1; r < rows.length; r += 1) {
       const row = rows[r]!;
-      if (row.every((cell) => cell.trim().length === 0)) continue;
+      if (isBlankRow(row)) continue;
 
       if (out.length === MAX_EVENTS) {
         return yield* Effect.fail(
@@ -574,7 +639,7 @@ export function parseEventsCsv(
           }),
         );
       }
-      const details = sheetDetails(row, detailColumns, snapshot);
+      const details = sheetDetails(row, detailColumns, origin);
       if (!details.ok) {
         return yield* Effect.fail(
           new MalformedSpreadsheet({
@@ -738,6 +803,13 @@ interface ParseGuestsOptions {
    *    revert re-creates keeps its provenance.
    */
   readonly snapshot?: boolean;
+  /**
+   * Read a sheet that names nobody as an empty guest list. An upload holding
+   * one is refused, since applying it would delete every household. A snapshot
+   * always reads one: it is what an empty wedding saves. A revert passes this
+   * for an earlier upload it replays.
+   */
+  readonly allowNoRows?: boolean;
 }
 
 const decodeEmailRecord = Schema.decodeUnknownOption(Schema.fromJsonString(EmailRecord));
@@ -782,6 +854,12 @@ export function parseGuestsCsv(
     const idxFamilyName = indexOf("Family Name");
     const idxFirst = indexOf("Guest First Name");
     const idxLast = indexOf("Guest Last Name");
+    const namesNobody = (row: string[]) =>
+      [idxFamilyName, idxFirst, idxLast].every((idx) => (row[idx] ?? "").trim().length === 0);
+    if (!snapshot && !options.allowNoRows && rows.slice(1).every(namesNobody)) {
+      return yield* Effect.fail(new MalformedSpreadsheet({ reason: "no rows in guests sheet" }));
+    }
+
     const idxNickname = indexOf(GUEST_NICKNAME_HEADER);
     const idxEmail = indexOf(GUEST_EMAIL_HEADER);
     const fixedCols = new Set([
@@ -866,11 +944,10 @@ export function parseGuestsCsv(
 
     for (let r = 1; r < rows.length; r += 1) {
       const row = rows[r]!;
+      if (namesNobody(row)) continue;
       const familyName = (row[idxFamilyName] ?? "").trim();
       const firstName = (row[idxFirst] ?? "").trim();
       const lastName = (row[idxLast] ?? "").trim();
-
-      if (familyName.length === 0 && firstName.length === 0 && lastName.length === 0) continue;
 
       if (familyName.length === 0) {
         return yield* Effect.fail(

@@ -280,6 +280,16 @@ describe("legal pages", () => {
     }
   });
 
+  it("the vendors' notice says when a claim link stops, and who sees the address before a claim", () => {
+    const text = flat(vendors);
+    expect(text).toContain(
+      "A claim link stops working seven days after it is made, or sooner if the couple changes the address your invite goes to. Its record is deleted within a day of that.",
+    );
+    expect(text).toContain(
+      "Until you claim a listing a couple created, that couple and the co-hosts who share their planning can see the email address your invite goes to.",
+    );
+  });
+
   it("the vendors' notice states the age to run a listing", () => {
     expect(flat(vendors)).toMatch(/18 or older/);
   });
@@ -325,10 +335,13 @@ describe("legal pages", () => {
   it("the hosts' notice says an enquiry to a vendor without a subscription goes by email with the sender's address", () => {
     const collected = section(hosts, "What we collect");
     expect(collected).toMatch(
-      /If a vendor who has claimed their listing has no Cire Vendor Pro subscription when you send the enquiry, we email it to them instead, with the email address on your account, and their reply goes to that address/,
+      /If the organisation that owns the listing has no Cire Vendor Pro subscription when you send the enquiry, we email it to them instead, with the email address on your account, and their reply goes to that address/,
     );
     expect(collected).toMatch(
-      /If they claim it without a subscription, an enquiry that waited for them is emailed without your address/,
+      /If an organisation claims the listing without a subscription, an enquiry that waited for it is emailed without your address/,
+    );
+    expect(collected).toMatch(
+      /An enquiry to a listing that no Musubi organisation owns waits in Cire until a claim to the listing is confirmed, and when the listing has an email address we also email the enquiry there/,
     );
     const shared = section(hosts, "Who we share it with");
     expect(shared).toMatch(
