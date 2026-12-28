@@ -2,10 +2,10 @@
 
 What the event form's city search reads. The host portal's build cuts `cities.tsv.gz` into small files with `cityFiles` (`../src/cities.ts`).
 
-| File              | What it holds                                                                                                                                                                            |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cities.tsv.gz`   | One town a line: name, country (ISO 3166 code), region, IANA time zone. The rows of `more-cities.tsv` first, then GeoNames' towns, most people first. `scripts/make-cities.ts` writes it |
-| `more-cities.tsv` | Our own rows, in the same four columns: names GeoNames does not use (Bombay, Firenze) and places it does not list (Bali, Santorini). Written by hand                                     |
+| File              | What it holds                                                                                                                                                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `cities.tsv.gz`   | One town a line: name, country (ISO 3166 code), region, IANA time zone. The rows of `more-cities.tsv` first, then GeoNames' towns, most people first. `scripts/make-cities.ts` writes it                                 |
+| `more-cities.tsv` | Our own rows, in the same four columns: names GeoNames does not use (Bombay, Firenze) or puts second in a double name (Vitoria, for `Gasteiz / Vitoria`), and places it does not list (Bali, Santorini). Written by hand |
 
 ## Source and licence
 
