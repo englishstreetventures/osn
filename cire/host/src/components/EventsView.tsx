@@ -30,6 +30,7 @@ import {
   type HeldPhoto,
   type ScheduleQuestion,
 } from "../lib/schedule-editor";
+import { shortName } from "../lib/short-name";
 import { registerUnsavedGuard } from "../lib/unsaved-guard";
 import { needsSignIn } from "../lib/wedding-read";
 import { Bench, createPick, PickedHere, SidePanel } from "./Bench";
@@ -144,7 +145,11 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
     settle?.(choice);
     settle = null;
   };
-  onCleanup(() => settle?.(null));
+  let gone = false;
+  onCleanup(() => {
+    gone = true;
+    settle?.(null);
+  });
 
   const [held, setHeld] = createSignal<Held | null>(null);
   const hold = (photo: HeldPhoto | null) => {
@@ -225,11 +230,17 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
     dropNew();
     editor?.letGo();
   };
+  const nameToAskAbout = (name = "") => shortName(name) || UNNAMED_EVENT;
   const leavingWords = () => {
+    const out = editor?.sending();
+    if (out) {
+      const done = out.kind === "save" ? "saved" : "deleted";
+      return `${nameToAskAbout(out.name)} is still being ${done}. Leave anyway?`;
+    }
     const id = untrack(pick.id);
     return id === NEW_EVENT
       ? "You have an unsaved new event. Leave without saving it?"
-      : `You have unsaved changes to ${nameOf(untrack(() => draftOf(id)?.name))}. Leave without saving them?`;
+      : `You have unsaved changes to ${nameToAskAbout(untrack(() => draftOf(id)?.name))}. Leave without saving them?`;
   };
 
   let lastField: HTMLElement | null = null;
@@ -269,7 +280,9 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
     },
   );
 
-  onSettled(() => (editor ? registerUnsavedGuard(unsaved, undefined, leavingWords) : undefined));
+  onSettled(() =>
+    editor ? registerUnsavedGuard(unsaved, undefined, leavingWords, editor.leave) : undefined,
+  );
   createEffect(unsaved, (on) => {
     if (!on) return;
     const stay = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -331,8 +344,8 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
       heading?.focus({ preventScroll: true });
     }
   };
-  createEffect(openGone, (gone) => {
-    if (gone) queueMicrotask(closeGone);
+  createEffect(openGone, (isGone) => {
+    if (isGone) queueMicrotask(closeGone);
   });
 
   const openDraft = createMemo<DraftEvent | undefined>(
@@ -368,6 +381,7 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
       { id: event.id, name: event.name },
       untrack(held)?.photo ?? null,
     );
+    if (gone) return true;
     if (saved === null) {
       setQuestion(null);
       return false;
@@ -396,6 +410,7 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
     if (!editor || !event || untrack(editor.busy)) return false;
     mine = event.id;
     const removed = await editor.remove({ id: event.id, name: event.name });
+    if (gone) return true;
     if (!removed) {
       mine = null;
       setQuestion(null);
