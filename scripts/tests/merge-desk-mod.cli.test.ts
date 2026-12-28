@@ -424,7 +424,7 @@ describe.concurrent("a message is offered first", () => {
     await d.tick();
     const [first] = d.mail();
     d.end("job1");
-    d.session(1, { ...IDLE, live: false, outcome: "stopped" });
+    d.session(1, { ...IDLE, live: false, outcome: "stopped", idleFor: 2 * HOUR });
     d.session(1, { ...IDLE, id: "next" });
     d.open("next", 1);
     await d.tick();
