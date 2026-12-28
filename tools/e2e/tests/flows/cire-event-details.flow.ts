@@ -518,7 +518,9 @@ test("cire-event-details", async ({ page, context, flow }) => {
     await page.getByRole("button", { name: "Add event", exact: true }).click();
     await expect(drawer).toBeVisible();
     const picked = await pickCity(CIRE_EVENT_EDIT.newEventCity, "drawer-new-event-city");
-    const line = (await drawer.getByText("Start and end are now in").textContent()) ?? "";
+    const moved = drawer.getByText("Start and end are now in");
+    const line = (await moved.textContent()) ?? "";
+    await moved.scrollIntoViewIfNeeded();
     await shot(page, "drawer-new-event-zone");
     await drawer.getByRole("button", { name: "Done" }).click();
     await expect(drawer).toBeHidden();

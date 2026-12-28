@@ -61,6 +61,9 @@ describe("an event's city in the draft", () => {
     const store = draftOf({ ...OLDER, place: JAIPUR }, { ...OLDER, id: "evt_2", sortOrder: 1 });
     expect(store.eventPlaces()).toBe(false);
     for (const event of sent(store)) expect(event).not.toHaveProperty("place");
+    store.reset();
+    flush();
+    expect(store.eventPlaces()).toBe(true);
 
     const empty = draftOf();
     expect(empty.eventPlaces()).toBe(true);
@@ -86,5 +89,8 @@ describe("an event's city in the draft", () => {
     store.rebase([{ ...OLDER, name: "Vows", place: UDAIPUR }], [], [], "rev_2");
     flush();
     expect(sent(store)[0]).toMatchObject({ name: "Vows", place: JAIPUR });
+    store.rebase([OLDER], [], [], "rev_3");
+    flush();
+    expect(sent(store)[0]).not.toHaveProperty("place");
   });
 });
