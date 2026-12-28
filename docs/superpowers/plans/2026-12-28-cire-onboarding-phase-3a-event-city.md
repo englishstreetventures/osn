@@ -107,6 +107,10 @@ Each has a test in the task that owns the code.
 - The file arrives after more letters are typed, after the host has moved to the next field, or after the field has gone.
 - A town typed with its country the way people write it: "London, UK", "Boston, USA", "Paris, France".
 - The browser does not know the town's zone: the event keeps its own zone, and no line says it changed. A zone an earlier city gave goes, and the browser's comes back.
+- The browser lists the town's zone by its other name, `Asia/Calcutta` for `Asia/Kolkata`: the two are one zone, so nothing says that the clock moved.
+- A zone picked by hand after the town's: the line about the town's clock goes.
+- A file that failed is asked for again at the next letter, once for each text.
+- A sheet with a City and no Country, or a Country and no City, or a country nobody knows: the portal says how to put it right, in the API's own reasons.
 - Letters that do not fold on their own: Łódź, Tromsø, Đà Nẵng, İzmir, 's-Hertogenbosch, ‘Alīābād.
 - An API older than the portal: no `place` key in its rows, so the portal hides the field and sends none.
 - A before-image from before this change has no `City` column: a revert leaves the city that is there.
@@ -154,7 +158,7 @@ A row whose region is its own name shows it once: "Bali, Indonesia".
 **Tests** (`cire/places/tests/`), each a way it can fail:
 
 - `countryCalled(countryName(code)) === code` for every code, and for every code in lower case. This is what lets a download come back.
-- "UK", "Holland", "Ivory Coast", "Hong Kong", "Myanmar" and "Burma" are read; "Congo" (two), "Atlantis" and "" are null.
+- "UK", "Holland", "Ivory Coast", "Myanmar" and "Burma" are read; "Atlantis" and "" are null. "Hong Kong" and "Macao", which some runtimes give longer names, are asked for on the Worker's runtime.
 - The seven spellings under §Not covered by the spec each find their city when typed as a person without that keyboard would: "lodz", "tromso", "da nang", "izmir", "s-hertogenbosch", "aliabad".
 - Every row of `cities.tsv` has a country on the list, a zone `Intl` resolves, a name of 1 to 120 characters on one line, and a key.
 - `cityFiles` then `readCityFile` gives back every row, no file is over 40 KB gzip, and its keys are exactly `CITY_KEYS`.

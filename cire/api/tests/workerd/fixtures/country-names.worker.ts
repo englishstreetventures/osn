@@ -4,7 +4,7 @@ import { COUNTRY_CODES, countryCalled, countryName } from "@cire/places";
 export interface CountryNamesAnswer {
   readonly countries: number;
   readonly lost: readonly string[];
-  /** The country each short name is read as, where this runtime's own is longer. */
+  /** The country each of the {@link SHORT_NAMES} is read as, whatever this runtime calls it. */
   readonly called: readonly (string | null)[];
 }
 

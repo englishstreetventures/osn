@@ -30,6 +30,19 @@ export function zoneWords(zone: string): string {
   return name.replace(/ Time$/, " time");
 }
 
+/**
+ * Whether two names are one zone's, as `Asia/Calcutta` and `Asia/Kolkata` are.
+ * Some browsers list the first and resolve both to it, and others keep each as
+ * it was written, so the names cannot tell. The words can: a browser says both
+ * the same way, and no two zones it has words for alike. "GMT" is not a zone's
+ * own words, so under it only equal names are one zone.
+ */
+export function isSameZone(one: string, other: string): boolean {
+  if (one === other) return true;
+  const words = zoneWords(one);
+  return words !== "GMT" && words === zoneWords(other);
+}
+
 /** {@link zoneWords} with the offset it is on: "India time (GMT+5:30)", or
  *  "GMT" alone. The offset is the one on the day `on` (`YYYY-MM-DD`), or
  *  today's for null. */

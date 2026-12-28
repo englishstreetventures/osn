@@ -11,7 +11,7 @@ import {
 import type { DraftEvent, EventPatch } from "../lib/guest-event-draft";
 import { optionalLabel } from "../lib/optional-label";
 import { haptic } from "../lib/touch-feedback";
-import { zoneWordsOn } from "../lib/zone-words";
+import { isSameZone, zoneWordsOn } from "../lib/zone-words";
 import CityField from "./CityField";
 
 /** What an event's form asks of its city before it closes. */
@@ -62,11 +62,11 @@ export default function EventCityField(props: {
   const lineId = createUniqueId();
   const [movedTo, setMovedTo] = createSignal<string | null>(null);
   const [townZone, setTownZone] = createSignal<string | null>(null);
-  let zoneWhenTyped: string | null = null;
+  let zoneWhenTyped = "";
   let cleared: (PlaceAndClock & { townZone: string | null }) | null = null;
 
   const apply = (patch: EventPatch) => {
-    if (patch.timezone !== undefined && patch.timezone !== props.event.timezone) {
+    if (patch.timezone !== undefined && !isSameZone(patch.timezone, props.event.timezone)) {
       setMovedTo(patch.timezone);
     }
     props.onPatch(patch);
@@ -79,7 +79,7 @@ export default function EventCityField(props: {
     }
     setTownZone(picked && picked.zone);
     const patch = placePatch(props.event, picked);
-    const zoneChosenSince = settled && props.event.timezone !== zoneWhenTyped;
+    const zoneChosenSince = settled && !isSameZone(props.event.timezone, zoneWhenTyped);
     apply(zoneChosenSince ? { place: patch.place } : patch);
   };
 
@@ -100,7 +100,10 @@ export default function EventCityField(props: {
   const line = () => {
     const { timezone, startAt } = props.event;
     const clock = () => zoneWordsOn(timezone, splitIso(startAt).date || null);
-    if (movedTo() === timezone) return `This event is now in ${clock()}, set under Timezone.`;
+    const moved = movedTo();
+    if (moved !== null && isSameZone(moved, timezone)) {
+      return `This event is now in ${clock()}, set under Timezone.`;
+    }
     return keepsAnother() ? `This event stays in ${clock()}. Change it under Timezone.` : null;
   };
 

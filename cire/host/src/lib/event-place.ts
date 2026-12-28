@@ -1,6 +1,7 @@
 import { type DateTimeParts, joinIso, splitIso } from "./event-datetime";
 import type { DraftEvent, EventPatch } from "./guest-event-draft";
 import { browserTimeZone, isKnownTimeZone, zoneOffset } from "./timezones";
+import { isSameZone } from "./zone-words";
 
 /** A town chosen from the list, with the zone its clocks keep. */
 export interface PickedCity {
@@ -45,7 +46,7 @@ export function placePatch(event: Zoned, picked: PickedCity | null): EventPatch 
   if (picked !== null && isKnownTimeZone(picked.zone)) {
     return { place, cityZone: picked.zone, ...inZone(event, picked.zone) };
   }
-  if (event.cityZone === null || event.timezone !== event.cityZone) return { place };
+  if (event.cityZone === null || !isSameZone(event.timezone, event.cityZone)) return { place };
   return { place, cityZone: null, ...inZone(event, browserTimeZone()) };
 }
 
@@ -68,7 +69,7 @@ export function isOnAnotherClock(
   { startAt, timezone }: Pick<DraftEvent, "startAt" | "timezone">,
   zone: string,
 ): boolean {
-  if (zone === timezone) return false;
+  if (isSameZone(zone, timezone)) return false;
   const { date, time } = splitIso(startAt);
   const own = zoneOffset(timezone, date, time);
   return own === null || own !== zoneOffset(zone, date, time);
