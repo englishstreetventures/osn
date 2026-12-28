@@ -98,10 +98,12 @@ describe("the revision the events are answered at", () => {
       });
       return {
         origin: res.headers.get("access-control-allow-origin"),
-        headers: res.headers.get("access-control-expose-headers")?.toLowerCase(),
+        headers: res.headers.get("access-control-expose-headers")?.toLowerCase().split(/,\s*/),
       };
     };
-    expect(await exposed(TEST_ORIGIN)).toEqual({ origin: TEST_ORIGIN, headers: HEADER });
+    const own = await exposed(TEST_ORIGIN);
+    expect(own.origin).toBe(TEST_ORIGIN);
+    expect(own.headers).toContain(HEADER);
     expect((await exposed("https://elsewhere.example")).origin).toBeNull();
   });
 });

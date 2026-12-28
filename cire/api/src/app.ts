@@ -939,7 +939,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         origin: (request) => corsOriginSet.has(request.headers.get("origin") ?? ""),
         methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allowedHeaders: ["Content-Type", "Authorization"],
-        exposeHeaders: [CHANGE_REVISION_HEADER],
+        exposeHeaders: [CHANGE_REVISION_HEADER, "Retry-After"],
         credentials: true,
       }),
     )
