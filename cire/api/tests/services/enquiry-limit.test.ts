@@ -286,19 +286,50 @@ describe("whether an enquiry may open across the weddings its sender made", () =
     expect(await from(full, GIVEN)).toBe("may open");
   });
 
+  const seatOf = (weddingId: string) =>
+    and(eq(weddingHosts.weddingId, weddingId), eq(weddingHosts.osnProfileId, SENDER));
+
   it.each(["editor", "viewer", "helper"] as const)(
-    "leaves out a wedding whose maker is now its %s, sent from or counted",
+    "holds a wedding whose maker is now its %s, sent from or counted",
     async (role) => {
-      const demotedOn = (weddingId: string) => {
-        const db = weddingsWith(across(40));
-        db.update(weddingHosts)
-          .set({ role })
-          .where(and(eq(weddingHosts.weddingId, weddingId), eq(weddingHosts.osnProfileId, SENDER)))
-          .run();
+      const nowOn = (weddingId: string, rows: readonly Sent[]) => {
+        const db = weddingsWith(rows);
+        db.update(weddingHosts).set({ role }).where(seatOf(weddingId)).run();
         return db;
       };
-      expect(await from(demotedOn(W3), W3)).toBe("may open");
-      expect(await from(demotedOn(W1), W3)).toBe("may open");
+      const wait = ["sender_limit", hence({ hours: 22, minutes: 21 })] as const;
+      expect(await from(nowOn(W3, across(40)), W3)).toEqual(wait);
+      expect(await from(nowOn(W1, across(40)), W3)).toEqual(wait);
+      const wrote = [{ listing: LISTING, opened: { hours: 1 }, weddingId: W1 }];
+      expect(await from(nowOn(W1, wrote), W2)).toEqual(["sender_recent", hence({ hours: 23 })]);
+      expect(await from(nowOn(W2, wrote), W2)).toEqual(["sender_recent", hence({ hours: 23 })]);
+    },
+  );
+
+  it("leaves out a wedding its maker has left, whoever seats them there again", async () => {
+    const wrote = { listing: LISTING, opened: { hours: 1 } };
+    const db = weddingsWith([...across(40), { ...wrote, weddingId: W1 }]);
+    db.delete(weddingHosts).where(seatOf(W1)).run();
+    expect(await from(db, W3)).toBe("may open");
+    seat(db, W1, SENDER, PARTNER);
+    expect(await from(db, W3)).toBe("may open");
+
+    const from1 = weddingsWith([...across(40, [W2, W3]), { ...wrote, weddingId: W2 }]);
+    from1.delete(weddingHosts).where(seatOf(W1)).run();
+    seat(from1, W1, SENDER, PARTNER);
+    expect(await from(from1, W1)).toBe("may open");
+  });
+
+  it.each(["owner", "editor", "viewer", "helper"] as const)(
+    "never counts a wedding where somebody else made them its %s",
+    async (role) => {
+      const db = weddingsWith([
+        ...across(39),
+        ...across(20, [GIVEN]),
+        { listing: LISTING, opened: { hours: 1 }, weddingId: GIVEN },
+      ]);
+      db.update(weddingHosts).set({ role }).where(seatOf(GIVEN)).run();
+      expect(await from(db, W3)).toBe("may open");
     },
   );
 

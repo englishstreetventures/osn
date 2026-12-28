@@ -2286,6 +2286,21 @@ describe("claimReviewService.sweep: one email to a listing in 24 hours", () => {
       },
     );
 
+    it.each(PATHS)(
+      "sends one email about $path, and leaves the other, when the maker now edits one of the weddings",
+      async ({ subscribed, owed }) => {
+        const { db, ids } = waitingFrom(2);
+        if (owed) for (const id of ids) oweOne(db, id);
+        giveRole(db, ids[0]!, "editor");
+        const left = enquiry(db, ids[1]!);
+        atHour(0);
+        const mail = mailbox();
+        await runs(subscribed, mail).daily(db);
+        expect(mail.sent).toEqual([body(0)]);
+        expect(enquiry(db, ids[1]!)).toEqual(left);
+      },
+    );
+
     it.each([true, false])(
       "takes a waiting enquiry before an owed email, which spends no attempt, with the vendor subscribing: %s",
       async (subscribed) => {

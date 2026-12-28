@@ -17,7 +17,7 @@ import {
 import { EmailError, EmailService, makeLogEmailLive } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import { type AppOptions, createApp } from "../../src/app";
@@ -2461,6 +2461,43 @@ describe("20 new enquiries in 24 hours, and one to a listing", () => {
       expect(
         (await send(built, { directoryVendorId: DV_CLAIMED }, BOOTSTRAP_OWNER, GIVEN)).status,
       ).toBe(201);
+    });
+
+    it("holds a maker who is now an editor on the wedding, which another owner has", async () => {
+      const editsNow = (built: Built, weddingId: string) => {
+        seat(built, weddingId, OTHER_OWNER, BOOTSTRAP_OWNER);
+        built.db
+          .update(weddingHosts)
+          .set({ role: "editor" })
+          .where(
+            and(
+              eq(weddingHosts.weddingId, weddingId),
+              eq(weddingHosts.osnProfileId, BOOTSTRAP_OWNER),
+            ),
+          )
+          .run();
+      };
+      const full = several();
+      recordAcross(full, 40, -60);
+      editsNow(full, THIRD);
+      const refused = await send(full, {}, BOOTSTRAP_OWNER, THIRD);
+      expect(refused.status).toBe(429);
+      expect(await jsonBody(refused)).toMatchObject({
+        error: "enquiry_limit",
+        limit: 40,
+        scope: "sender",
+      });
+
+      const wrote = several();
+      record(wrote, DV_UNCLAIMED, instantAt(-60), null, SECOND);
+      editsNow(wrote, SECOND);
+      const recent = await send(wrote, {}, BOOTSTRAP_OWNER, THIRD);
+      expect(recent.status).toBe(409);
+      expect(await jsonBody(recent)).toMatchObject({
+        error: "enquired_recently",
+        scope: "sender",
+        nextAt: "2027-03-02T03:00:00Z",
+      });
     });
 
     it("answers for an enquiry already stored as below the limit", async () => {
