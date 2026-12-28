@@ -355,7 +355,7 @@ export const events = sqliteTable(
     uniqueIndex("events_wedding_slug_unique").on(t.weddingId, t.slug),
     uniqueIndex("events_id_wedding_uniq").on(t.id, t.weddingId),
     check("events_country_ck", sql`country IS NULL OR country GLOB '[A-Z][A-Z]'`),
-    check("events_city_country_ck", sql`(city IS NULL) = (country IS NULL)`),
+    check("events_city_country_ck", sql`(city IS NULL) = (country IS NULL) AND trim(city) <> ''`),
   ],
 );
 

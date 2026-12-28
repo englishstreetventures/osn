@@ -179,7 +179,7 @@ CREATE TABLE IF NOT EXISTS events (
   created_at INTEGER,
   updated_at INTEGER,
   city TEXT,
-  country TEXT CONSTRAINT events_country_ck CHECK (country IS NULL OR country GLOB '[A-Z][A-Z]') CONSTRAINT events_city_country_ck CHECK ((city IS NULL) = (country IS NULL))
+  country TEXT CONSTRAINT events_country_ck CHECK (country IS NULL OR country GLOB '[A-Z][A-Z]') CONSTRAINT events_city_country_ck CHECK ((city IS NULL) = (country IS NULL) AND trim(city) <> '')
 );
 CREATE INDEX IF NOT EXISTS events_wedding_id_sort_idx ON events(wedding_id, sort_order);
 CREATE UNIQUE INDEX IF NOT EXISTS events_wedding_slug_unique ON events(wedding_id, slug);
