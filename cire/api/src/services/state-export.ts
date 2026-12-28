@@ -133,11 +133,12 @@ export const stateExportService = {
    * Events sheet: one row per event in `sortOrder` order — the parser assigns
    * `sortOrder` from row order, so exporting in that order makes the
    * re-imported ordering a fixpoint. `Location` carries the venue's name,
-   * `City` and `Country` its place, `Description` the event's description, `Run of Show` one `HH:MM label` line
-   * per item in the organiser's order, and `Children` and `Plus-Ones` their
-   * presets' words, at every fidelity, so a re-import and a before-image both
-   * put them back. URLs pass the http(s) guard so a
-   * legacy non-http value can't make the exported sheet un-importable.
+   * `City` and `Country` its place, `Description` the event's description,
+   * `Run of Show` one `HH:MM label` line per item in the organiser's order, and
+   * `Children` and `Plus-Ones` their presets' words, at every fidelity, so a
+   * re-import and a before-image both put them back. URLs pass the http(s)
+   * guard so a legacy non-http value can't make the exported sheet
+   * un-importable.
    */
   eventsCsv(
     weddingId: string,
