@@ -27,6 +27,7 @@ import {
 } from "./guest-validation";
 import type { OrganiserGuestRow } from "./guests-store";
 import type { OrganiserHouseholdRow } from "./households-store";
+import type { EventPlace } from "./place-names";
 import { browserTimeZone, isKnownTimeZone } from "./timezones";
 
 let keySeq = 0;
@@ -55,6 +56,11 @@ export interface DraftEvent {
   /** The venue's name, shown above the address; null when it has none. */
   venueName: string | null;
   address: string | null;
+  /** The town and country chosen for it; null when there is none. */
+  place: EventPlace | null;
+  /** The zone a city gave an event not saved yet (`placePatch`), so clearing
+   *  the city can take it back. Client-only; never sent. */
+  cityZone: string | null;
   /** The run of show in the organiser's order; the guest reads it in time order. */
   runOfShow: DraftRunOfShowItem[];
   /** Parking, transport and accessibility notes; null when there are none. */
@@ -73,7 +79,7 @@ export interface DraftEvent {
 /** The event fields the drawer form edits (everything on {@link DraftEvent}
  *  except the client `key`, the server `id`, and `sortOrder` — those are managed
  *  by the store, not typed into the form). */
-type EventPatch = Partial<
+export type EventPatch = Partial<
   Pick<
     DraftEvent,
     | "name"
@@ -83,6 +89,8 @@ type EventPatch = Partial<
     | "description"
     | "venueName"
     | "address"
+    | "place"
+    | "cityZone"
     | "runOfShow"
     | "gettingThere"
     | "childrenPolicy"
@@ -213,6 +221,8 @@ function buildDraft(
       description: e.description,
       venueName: e.venueName ?? null,
       address: e.address,
+      place: null,
+      cityZone: null,
       runOfShow: (e.runOfShow ?? []).map((item) => runOfShowItem(item.time, item.label)),
       gettingThere: e.gettingThere ?? null,
       childrenPolicy: e.childrenPolicy ?? null,
@@ -1025,6 +1035,8 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
         description: "",
         venueName: null,
         address: null,
+        place: null,
+        cityZone: null,
         runOfShow: [],
         gettingThere: null,
         childrenPolicy: null,

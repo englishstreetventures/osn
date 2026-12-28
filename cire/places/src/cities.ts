@@ -1,6 +1,8 @@
 import { CITY_KEYS } from "./city-keys";
 import { countryCalled, countryName } from "./names";
 
+export { CITY_KEYS };
+
 /** A town as the list holds it. `region` is empty where GeoNames names none. */
 export interface City {
   name: string;

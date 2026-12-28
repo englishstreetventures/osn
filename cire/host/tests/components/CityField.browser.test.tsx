@@ -34,8 +34,19 @@ const FAILED = "Could not load the list of towns.";
 const TYPE_MORE = "Type the first letters of a town.";
 const NONE = "No town of that name. Try the nearest one.";
 
+const NO_TOWNS = JSON.stringify({ z: [], r: [], c: [] });
+
 const fileOf = (key: string) =>
-  new Response(FILES.get(key), { headers: { "Content-Type": "application/json" } });
+  new Response(FILES.get(key) ?? NO_TOWNS, { headers: { "Content-Type": "application/json" } });
+
+const holdFiles = () => {
+  const gate = deferred<void>();
+  answer.mockImplementation(async (key) => {
+    await gate.promise;
+    return fileOf(key);
+  });
+  return () => gate.resolve();
+};
 
 const dashboard = () =>
   new Response("<!doctype html><title>Host portal</title>", {
@@ -104,30 +115,28 @@ describe("the city of an event", () => {
   });
 
   it("takes the town Enter is pressed on, when its rows came late", async () => {
-    const file = deferred<Response>();
-    answer.mockImplementation(() => file.promise);
+    const land = holdFiles();
     render(() => <Form />);
     await userEvent.type(input(), "jai");
     expect(await screen.findByText(TYPE_MORE)).toBeTruthy();
     expect(screen.queryByText(NONE)).toBeNull();
-    file.resolve(fileOf("ja"));
+    land();
     await waitFor(() =>
       expect(rows()).toEqual(["Jaipur, Rajasthan, India", "Jaisalmer, Rajasthan, India"]),
     );
     await userEvent.keyboard("{Enter}");
     expect(input().value).toBe("Jaipur, India");
     expect(picked.mock.calls).toEqual([[{ city: "Jaipur", country: "IN", zone: "Asia/Kolkata" }]]);
-    expect(asked()).toEqual(["ja"]);
+    expect(asked()).toEqual(["j_", "ja"]);
   });
 
   it("takes a town typed whole and left before its rows, once they land", async () => {
-    const file = deferred<Response>();
-    answer.mockImplementation(() => file.promise);
+    const land = holdFiles();
     render(() => <Form />);
     await userEvent.type(input(), "jaipur");
     await leave();
     expect(unmatched).toHaveBeenLastCalledWith("jaipur");
-    file.resolve(fileOf("ja"));
+    land();
     await waitFor(() => expect(input().value).toBe("Jaipur, India"));
     expect(picked.mock.calls).toEqual([[{ city: "Jaipur", country: "IN", zone: "Asia/Kolkata" }]]);
     expect(unmatched).toHaveBeenLastCalledWith(null);
@@ -205,7 +214,7 @@ describe("the city of an event", () => {
   ])("says the list did not load on %s, and finds the town on Try again", async (_what, bad) => {
     answer.mockImplementation(bad);
     render(() => <Form />);
-    await userEvent.type(input(), "ja");
+    await userEvent.fill(input(), "ja");
     await alertWith(FAILED);
     expect(screen.queryByText(NONE)).toBeNull();
     await leave();
@@ -224,7 +233,7 @@ describe("the city of an event", () => {
 
   it("asks for no file for letters no town starts with", async () => {
     render(() => <Form />);
-    await userEvent.type(input(), "zx");
+    await userEvent.fill(input(), "zx");
     expect(await screen.findByText(NONE)).toBeTruthy();
     expect(asked()).toEqual([]);
   });
