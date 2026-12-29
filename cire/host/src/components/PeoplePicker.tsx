@@ -85,7 +85,7 @@ export default function PeoplePicker(props: PeoplePickerProps) {
         aria-busy={"values" in props && props.busy ? "true" : undefined}
         class={controlClass(
           "form",
-          `${CONTROL_HEIGHT.form} flex max-w-full min-w-0 cursor-pointer items-center gap-2 text-start${"values" in props ? "" : " w-auto"}`,
+          `${CONTROL_HEIGHT.form} flex max-w-full min-w-0 cursor-pointer items-center gap-2 text-left ${"values" in props ? "" : "w-auto"}`,
         )}
       >
         <Show when={faces().length > 0}>

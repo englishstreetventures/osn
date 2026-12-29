@@ -1231,6 +1231,66 @@
   }
 }
 
+/* The checklist's two columns: what is due soonest, and Later. With nothing in
+ * the first, `data-open` is off, Later has the whole width, and the first is an
+ * empty track. `data-moving` is on while a task added, moved or deleted opens
+ * or shuts it, and off for every other change. In two columns the track slides
+ * open over content already laid out at its final width, so no line rewraps; in
+ * one it opens downwards, as `Reveal` does. */
+@utility later-columns {
+  --columns-gap: 1.5rem;
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  @container panel (min-width: 48rem) {
+    --columns-gap: 2rem;
+  }
+  > :first-child {
+    display: grid;
+    min-width: 0;
+    grid-template-rows: 0fr;
+  }
+  &[data-open] {
+    row-gap: var(--columns-gap);
+    > :first-child {
+      grid-template-rows: 1fr;
+    }
+  }
+  &[data-moving] > :first-child {
+    overflow: clip;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    &[data-moving] {
+      transition: row-gap var(--dur-base) var(--ease-out);
+      > :first-child {
+        transition: grid-template-rows var(--dur-base) var(--ease-out);
+      }
+    }
+  }
+  @container panel (min-width: 80rem) {
+    column-gap: 0;
+    grid-template-columns: 0fr 1fr;
+    > :first-child {
+      grid-template-rows: 1fr;
+      > * {
+        width: calc(50cqi - var(--columns-gap) / 2);
+      }
+    }
+    &[data-open] {
+      column-gap: var(--columns-gap);
+      row-gap: 0;
+      grid-template-columns: 1fr 1fr;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      &[data-moving] {
+        transition:
+          grid-template-columns var(--dur-slow) var(--ease-in-out),
+          column-gap var(--dur-slow) var(--ease-in-out);
+      }
+    }
+  }
+}
+
 /* One group of a list: its name beside its rows, or above them. */
 @utility bench-group {
   display: grid;
@@ -1414,10 +1474,7 @@
   grid-template-columns: minmax(0, 1fr);
   @variant snug {
     gap: 0.5rem;
-    grid-template-columns: repeat(
-      auto-fit,
-      minmax(min(100%, max(9rem, 50% - 0.25rem - 1px)), 1fr)
-    );
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(9rem, 50% - 0.25rem - 1px)), 1fr));
     > :last-child:nth-child(odd) {
       grid-column: 1 / -1;
     }

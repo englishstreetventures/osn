@@ -90,6 +90,7 @@ const NEW_TASK = "new";
 const EVERYONE = "all";
 const NOBODY = "none";
 const DONE = "done";
+const NOTHING_SOON = `Nothing due in the next ${SOON_DAYS} days`;
 
 const LIST = `${cardBoxClass()} overflow-clip`;
 const LATE_LIST = `${cardBoxClass({ fill: "none", tone: "danger" })} bg-error/8 overflow-clip`;
@@ -392,6 +393,23 @@ export default function ChecklistView(props: ChecklistViewProps) {
   const groups = createMemo(() =>
     checklistGroups(listed(), { weddingDay: weddingDay(), nowMs: today(), held: held() }),
   );
+  const hasFirst = () => {
+    const { late, soon, undated } = groups();
+    return late.length + soon.length + undated.length > 0;
+  };
+  const hasLater = () => groups().months.length > 0 || groups().done.length > 0;
+  const columns = createMemo<{ whose: string; open: boolean; moves: boolean }>((was) => {
+    const now = { whose: who(), open: hasFirst() || !hasLater() };
+    if (was?.whose === now.whose && was.open === now.open) return was;
+    return { ...now, moves: was?.whose === now.whose };
+  });
+  const [atRest, setAtRest] = createSignal<object | null>(null);
+  const moving = () => columns().moves && atRest() !== columns();
+  createEffect(columns, (now) => {
+    if (!now.moves) return;
+    const runs = list?.querySelector("[data-columns]")?.getAnimations?.({ subtree: true }) ?? [];
+    void Promise.allSettled(runs.map((run) => run.finished)).then(() => setAtRest(now));
+  });
   const openPlace = createMemo(() => {
     const id = pick.id();
     return id === null ? null : placeOfTask(groups(), id);
@@ -829,65 +847,82 @@ export default function ChecklistView(props: ChecklistViewProps) {
                 />
               }
             >
-              <div class="grid items-start gap-6 @3xl/panel:gap-8 @min-[80rem]/panel:grid-cols-2">
-                <div class="flex min-w-0 flex-col gap-6 @3xl/panel:gap-8">
-                  <Show when={groups().late.length > 0}>
-                    <section data-group="late">
-                      <ListHead late end={<ToDo tasks={groups().late} />}>
-                        Overdue
-                      </ListHead>
-                      {rows(() => groups().late, "late", LATE_LIST)}
-                    </section>
-                  </Show>
-                  <section data-group="soon">
-                    <ListHead
-                      end={groups().soon.length > 0 ? <ToDo tasks={groups().soon} /> : undefined}
-                    >
-                      Next {SOON_DAYS} days
-                    </ListHead>
-                    <Show
-                      when={groups().soon.length > 0}
-                      fallback={
-                        <p class="text-text-muted text-ui-base px-1">
-                          Nothing due in the next {SOON_DAYS} days.
-                        </p>
-                      }
-                    >
-                      {rows(() => groups().soon, "soon", LIST)}
-                    </Show>
-                  </section>
-                  <Show when={groups().undated.length > 0}>
-                    <section data-group="undated">
-                      <ListHead end={weddingDay() === null ? undefined : "usually done by now"}>
-                        No date yet
-                      </ListHead>
-                      {rows(() => groups().undated, "undated", LIST)}
+              <div class="@container/columns">
+                <div
+                  data-columns
+                  class="later-columns"
+                  data-open={columns().open ? "" : undefined}
+                  data-moving={moving() ? "" : undefined}
+                >
+                  <div>
+                    <div class="min-h-0 min-w-0">
+                      <Show when={columns().open}>
+                        <div class="flex flex-col gap-6 @3xl/panel:gap-8">
+                          <Show when={groups().late.length > 0}>
+                            <section data-group="late">
+                              <ListHead late end={<ToDo tasks={groups().late} />}>
+                                Overdue
+                              </ListHead>
+                              {rows(() => groups().late, "late", LATE_LIST)}
+                            </section>
+                          </Show>
+                          <section data-group="soon">
+                            <ListHead
+                              end={
+                                groups().soon.length > 0 ? (
+                                  <ToDo tasks={groups().soon} />
+                                ) : undefined
+                              }
+                            >
+                              Next {SOON_DAYS} days
+                            </ListHead>
+                            <Show
+                              when={groups().soon.length > 0}
+                              fallback={
+                                <p class="text-text-muted text-ui-base px-1">{NOTHING_SOON}.</p>
+                              }
+                            >
+                              {rows(() => groups().soon, "soon", LIST)}
+                            </Show>
+                          </section>
+                          <Show when={groups().undated.length > 0}>
+                            <section data-group="undated">
+                              <ListHead
+                                end={weddingDay() === null ? undefined : "usually done by now"}
+                              >
+                                No date yet
+                              </ListHead>
+                              {rows(() => groups().undated, "undated", LIST)}
+                            </section>
+                          </Show>
+                        </div>
+                      </Show>
+                    </div>
+                  </div>
+                  <Show when={hasLater()}>
+                    <section class="min-w-0">
+                      <ListHead end={columns().open ? undefined : NOTHING_SOON}>Later</ListHead>
+                      <div class={LIST}>
+                        <For each={groups().months} keyed={(month) => month.key}>
+                          {(month) =>
+                            fold(
+                              untrack(month).key,
+                              () => monthWords(month().key, today()),
+                              () => month().tasks,
+                            )
+                          }
+                        </For>
+                        <Show when={groups().done.length > 0}>
+                          {fold(
+                            DONE,
+                            () => "Done",
+                            () => groups().done,
+                          )}
+                        </Show>
+                      </div>
                     </section>
                   </Show>
                 </div>
-                <Show when={groups().months.length > 0 || groups().done.length > 0}>
-                  <section class="min-w-0">
-                    <ListHead>Later</ListHead>
-                    <div class={LIST}>
-                      <For each={groups().months} keyed={(month) => month.key}>
-                        {(month) =>
-                          fold(
-                            untrack(month).key,
-                            () => monthWords(month().key, today()),
-                            () => month().tasks,
-                          )
-                        }
-                      </For>
-                      <Show when={groups().done.length > 0}>
-                        {fold(
-                          DONE,
-                          () => "Done",
-                          () => groups().done,
-                        )}
-                      </Show>
-                    </div>
-                  </section>
-                </Show>
               </div>
             </Show>
           </div>
