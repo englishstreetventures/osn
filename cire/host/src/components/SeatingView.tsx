@@ -353,7 +353,7 @@ export default function SeatingView(props: SeatingViewProps) {
   });
   const seatedCount = (tableId: string) => guestsAt().get(tableId)?.length ?? 0;
 
-  const asked = (): SeatingViewName => props.view ?? "list";
+  const asked = createMemo<SeatingViewName>(() => props.view ?? "list");
   const [shown, setShown] = createSignal<SeatingViewName>(untrack(asked));
   const floor = () => shown() === "floor";
   async function showView(next: SeatingViewName) {
