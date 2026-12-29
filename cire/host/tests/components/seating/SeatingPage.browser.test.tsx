@@ -164,6 +164,20 @@ function transitionAnimations() {
     .filter((a) => (a.effect as KeyframeEffect | null)?.pseudoElement?.startsWith("::view-"));
 }
 
+// WARNING: hold a switch at its first frame before reading it: on a busy machine a click can return after the switch has ended.
+function holdNextSwitch() {
+  const real = document.startViewTransition.bind(document);
+  return vi.spyOn(document, "startViewTransition").mockImplementationOnce((update) => {
+    const transition = real(update as () => void);
+    const hold = async () => {
+      await transition.ready;
+      for (const a of transitionAnimations()) a.pause();
+    };
+    void hold();
+    return transition;
+  });
+}
+
 const pseudo = (selector: string) => getComputedStyle(root(), selector);
 
 function keyframesOf(animations: Animation[], name: string) {
@@ -230,7 +244,7 @@ describe("the List ↔ Floor switch", () => {
       }
       expect(nameOf(bar)).toBe("none");
 
-      const start = vi.spyOn(document, "startViewTransition");
+      const start = holdNextSwitch();
       await userEvent.click(tab("Floor"));
       await waitFor(() => expect(start).toHaveBeenCalledOnce());
       const transition = start.mock.results[0]!.value as ViewTransition;
