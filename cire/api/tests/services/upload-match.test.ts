@@ -1311,6 +1311,8 @@ describe("splitSameName", () => {
       9: ["Ro Smith", "Al Smith"],
       12: ["Al Smith"],
       20: ["Lu Smith"],
+      25: ["Sue Smith"],
+      30: ["Pat Smith"],
     };
     const homes = Array.from({ length: 60 }, (_, i) => `H${i}`);
     const db = wedding(
@@ -1327,12 +1329,13 @@ describe("splitSameName", () => {
       ["Kim Smith", "Lu Smith"],
       ["John Smith", "Kim Smith"],
       ["Kim Smith", "John Smith"],
+      ["Pat Smith", "Sue Smith"],
     ];
     const sheet = parts.flatMap((names, i) =>
       party(names, 2).guests.map((guest) => Object.assign(guest, { sheetHousehold: `${i}` })),
     );
     const split = await run(db, splitSameName([{ familyName: "Smith", guests: sheet }], W));
-    expect(split.map((family) => family.id)).toEqual(["H9", "H20", "H4", "H5"]);
+    expect(split.map((family) => family.id)).toEqual(["H9", "H20", "H4", "H5", "H25"]);
   });
 
   it("S12: a Guest ID says which of two like households a part is", async () => {

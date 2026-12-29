@@ -208,6 +208,13 @@ const autoChosen = () =>
 const storedMember = (db: TestDb) =>
   db.select({ member: sessions.memberGuestId }).from(sessions).get()?.member;
 
+function addAnn(db: TestDb, familyId: string): void {
+  const at = Temporal.Now.instant();
+  db.insert(guests)
+    .values({ id: "g_ann", familyId, firstName: "Ann", createdAt: at, updatedAt: at })
+    .run();
+}
+
 describe("a claim's choice for a household of one", () => {
   it("is neither made, shown nor counted when they move to another household before the session opens", async () => {
     const { db, app } = buildApp();
@@ -224,6 +231,22 @@ describe("a claim's choice for a household of one", () => {
     expect(storedMember(db)).toBeNull();
     expect((await autoChosen()) - chosen).toBe(0);
     expect((await restore(app, cookie)).status).toBe(200);
+  });
+
+  it("does not fall on a guest who has taken their place before the session opens", async () => {
+    const { db, app } = buildApp();
+    const ada = guestId(db, "Ada");
+    const home = familyOf(db, ada);
+    beforeStatement(db, /^insert into "sessions"/, () => {
+      db.update(guests)
+        .set({ familyId: familyOf(db, guestId(db, "Bo")) })
+        .where(eq(guests.id, ada))
+        .run();
+      addAnn(db, home);
+    });
+    const { body } = await claim(app, TESTFAMILY);
+    expect(body).toMatchObject({ member: null, members: [{ firstName: "Ann" }] });
+    expect(storedMember(db)).toBeNull();
   });
 });
 
@@ -262,17 +285,8 @@ describe("the restore's choice for a household of one", () => {
 
   it("gives way to the member the guest picked meanwhile", async () => {
     const { db, ada, answer } = await withNoMember();
-    const at = Temporal.Now.instant();
     beforeStatement(db, /^update "sessions"/, () => {
-      db.insert(guests)
-        .values({
-          id: "g_ann",
-          familyId: familyOf(db, ada),
-          firstName: "Ann",
-          createdAt: at,
-          updatedAt: at,
-        })
-        .run();
+      addAnn(db, familyOf(db, ada));
       db.run(sql`UPDATE sessions SET member_guest_id = 'g_ann'`);
     });
     expect(await answer()).toEqual({
