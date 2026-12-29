@@ -7,7 +7,7 @@ import type { CodeStyle } from "../lib/wedding-summary";
 import { hintClass } from "./MonthField";
 
 /**
- * The style of the wedding's household codes, in Settings, and an owner's way
+ * The style the wedding's new household codes are made in, in Settings, and an owner's way
  * to the page that changes it. A change replaces every code, so it is made
  * there, behind that page's warning. Draws nothing for a style it was not told
  * or does not know.
@@ -30,7 +30,7 @@ export default function HouseholdCodes(props: {
             Household codes
           </h3>
           <p class={hintClass}>
-            {style().label}. {style().hint}
+            Style for new codes: {style().label}. {style().hint}
             <Show when={props.codesPage}>
               {(page) => (
                 <>

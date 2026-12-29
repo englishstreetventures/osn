@@ -327,7 +327,7 @@ sits on a descendant.
   open, so the row count is asked for on the first open and kept per wedding
   (`module-rows-store.ts`, dropped with the other caches). Settings → Profile
   lists the same downloads for an owner in one place (`LockedModuleDownloads.tsx`),
-  under the style of the household codes (`HouseholdCodes.tsx`) and the plan with
+  under the style new household codes are made in (`HouseholdCodes.tsx`) and the plan with
   what is used of it (`WeddingPlan.tsx`), which every role sees
   ([[cire-entitlements#The portal]]).
   Settings › Export (`#/w/<weddingId>/settings/export`, `WeddingExport.tsx`)

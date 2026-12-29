@@ -20,6 +20,14 @@ describe("the household codes' style, in Settings", () => {
     expect(section()).not.toHaveTextContent("Recommended");
   });
 
+  it.each([
+    ["secure", "Style for new codes: Secure."],
+    ["simple", "Style for new codes: Simple."],
+  ] as const)("says that %s is the style of codes to come", (style, words) => {
+    render(() => <HouseholdCodes style={style} />);
+    expect(section()).toHaveTextContent(words);
+  });
+
   it("leads an owner to the codes page through the dashboard", () => {
     const onOpen = vi.fn();
     render(() => (
