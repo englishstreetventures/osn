@@ -83,11 +83,19 @@ const PAGES = [
   "/security",
 ] as const;
 
+// WARNING: wait on a ResizeObserver, not on requestAnimationFrame: the suite clock makes that a timer, which runs whether or not the browser has drawn the page at its new size.
 const settled = (page: Page) =>
-  page.evaluate(
-    () =>
-      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
-  );
+  page.evaluate(() => {
+    const drawn = () =>
+      new Promise<void>((done) => {
+        const watch = new ResizeObserver(() => {
+          watch.disconnect();
+          setTimeout(done, 0);
+        });
+        watch.observe(document.documentElement);
+      });
+    return drawn().then(drawn);
+  });
 
 // WARNING: a `goto` that changes only the hash returns with the last page still up; wait for this mark.
 function landed(page: Page, path: string) {
@@ -102,13 +110,13 @@ function landed(page: Page, path: string) {
 }
 
 // WARNING: keep this under four seconds, when Chromium ends a stopped view transition itself: a page the portal leaves stopped has to fail here.
-const SWITCH_ENDS_WITHIN = 3_000;
+const SWITCH_ENDS_WITHIN_MS = 3_000;
 
 const switchEnded = (page: Page, path: string): Promise<void> =>
   expect
     .poll(() => page.evaluate(() => document.activeViewTransition === null), {
       message: `${path}: its view transition is still running`,
-      timeout: SWITCH_ENDS_WITHIN,
+      timeout: SWITCH_ENDS_WITHIN_MS,
     })
     .toBe(true);
 
@@ -247,9 +255,9 @@ const past = (page: Page): Promise<number> =>
  * The host portal at the sizes it is laid out for: where the sidebar and the
  * page stand, what the fold of an unfolded phone runs through, that a resize
  * keeps what is being typed, that the portal ends a view switch the browser
- * stops, and that no page is wider than its window. Every
- * page is laid out with a scrollbar drawn over it, so a size here is the same
- * on Linux, whose scrollbar takes 15px, as on a phone or a Mac.
+ * stops, and that no page is wider than its window. Every page is laid out with
+ * a scrollbar drawn over it, so a size here is the same on Linux, whose
+ * scrollbar takes 15px, as on a phone or a Mac.
  */
 export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
   mkdirSync(SHOTS, { recursive: true });
@@ -323,17 +331,16 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
       await expect(page.locator("html[data-tab-bar]")).toBeAttached();
       const after = (await stands(page)).split(",")[0]!;
       await shoot("floor-stopped-then-folded-382x580");
-      return {
-        starts: await seen.evaluate(({ starts }) => starts),
-        sides: `${before}, then ${after}`,
-      };
+      const toFloor = await seen.evaluate(({ starts }) => starts);
+      await page.goBack();
+      await expect(page.getByRole("button", { name: "Add table", exact: true })).toBeVisible();
+      await switchEnded(page, `${WEDDING}/seating`);
+      const backToList = (await seen.evaluate(({ starts }) => starts)) - toFloor;
+      return { toFloor, backToList, sides: `${before}, then ${after}` };
     },
   );
-  flow.check(
-    "Seating's switch to Floor by its address: view transitions started",
-    1,
-    stopped.starts,
-  );
+  flow.check("Seating's Floor by its address: view transitions started", 1, stopped.toFloor);
+  flow.check("Back to Seating's List: view transitions started", 1, stopped.backToList);
   flow.check(
     "3440 to 382 while the switch to Floor is stopped: the sidebar goes",
     "sidebar 28 256, then no sidebar",
