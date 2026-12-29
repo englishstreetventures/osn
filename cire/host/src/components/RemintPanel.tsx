@@ -3,6 +3,7 @@ import { cardClass } from "@cire/ui/card";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Fieldset } from "@shared/ui/ui/field";
+import { Notice } from "@shared/ui/ui/notice";
 import { createSignal, For, onSettled, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
@@ -107,7 +108,7 @@ export default function RemintPanel(props: RemintPanelProps) {
   return (
     <div class={PANEL_CLASS}>
       <SectionIntro
-        title="Change the code style"
+        title="Change the codes' style"
         description="Each household has a private code they enter to open your invite and RSVP. If you'd rather they were shorter and friendlier — or longer and harder to guess — switch the style here. Re-minting replaces every code, so any code you've already shared will stop working."
       />
 
@@ -152,15 +153,15 @@ export default function RemintPanel(props: RemintPanelProps) {
       </Show>
 
       <Show when={confirming()}>
-        <div class="border-error/30 bg-error/5 flex flex-col gap-3 rounded-sm border p-4">
+        <div class="flex flex-col gap-3">
           <Show when={sharedCount() > 0}>
-            <p class="font-body text-error text-ui-base leading-ui-normal">
+            <Notice tone="danger">
               {sharedCount() === 1
                 ? "1 family has already been sent their code."
                 : `${sharedCount()} families have already been sent their codes.`}{" "}
               Re-minting will invalidate those codes — anyone who already has a link will need the
               new one.
-            </p>
+            </Notice>
           </Show>
           <p class="font-body text-text text-ui-base">
             Re-mint all {familyCount()} family codes in the{" "}
