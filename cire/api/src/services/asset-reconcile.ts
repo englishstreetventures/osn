@@ -1,4 +1,9 @@
-import { events, registryItems, weddingInviteCustomisations } from "@cire/db";
+import {
+  directoryVendorPhotos,
+  events,
+  registryItems,
+  weddingInviteCustomisations,
+} from "@cire/db";
 import { Temporal } from "@shared/temporal";
 import { sql } from "drizzle-orm";
 import { Effect } from "effect";
@@ -50,6 +55,7 @@ const slotKeyColumns = sql.join(
 );
 
 const otherSlots = sql.join(INVITE_IMAGE_SLOTS.slice(1).map(() => sql`, NULL`));
+const slotsPastPhotoKeys = sql.join(INVITE_IMAGE_SLOTS.slice(2).map(() => sql`, NULL`));
 
 function loadReferencedKeys(): Effect.Effect<ReferencedKeys, never, DbService> {
   return Effect.gen(function* () {
@@ -62,7 +68,10 @@ function loadReferencedKeys(): Effect.Effect<ReferencedKeys, never, DbService> {
         WHERE ${events.eventImageKey} IS NOT NULL
         UNION ALL
         SELECT ${registryItems.imageKey}${otherSlots} FROM ${registryItems}
-        WHERE ${registryItems.imageKey} IS NOT NULL`),
+        WHERE ${registryItems.imageKey} IS NOT NULL
+        UNION ALL
+        SELECT ${directoryVendorPhotos.imageKey}, ${directoryVendorPhotos.cardKey}${slotsPastPhotoKeys}
+        FROM ${directoryVendorPhotos}`),
     );
 
     const keys = new Set<string>();
