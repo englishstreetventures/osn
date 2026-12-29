@@ -14,7 +14,7 @@ related:
   - "[[tracing]]"
   - "[[billing-worker]]"
   - "[[sessions]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Testing Patterns
@@ -1794,6 +1794,20 @@ over every workflow step spends bun's 5000 ms default on a slow machine.
 case, and its slowest case takes 0.68 s.
 
 *Measured 2026-11-13 — `bun test scripts/tests/deploy-workflows.test.ts -t PW10 --reporter=junit --reporter-outfile=<file>`, slowest `testcase` time, 11 cases.*
+
+### Budgets for tests that fill a limit
+
+A test that must reach a large limit (10,000 people remembered, say) fills it by
+the cheapest public call that takes the same path, and makes full requests only
+for the entries its assertion names. A starved CI runner can take over ten times
+as long, so a loop that takes half a second there on a quiet run can outlive
+bun's 5000 ms default. Keep the real limit: a smaller one passed in for the test
+no longer proves the number that ships. Assert which entries are left, not how
+many, so that one entry too few and one too many each fail by name. P6 in
+`shared/db-utils/tests/deletion-records-supersede.test.ts` fills the store's
+memory through `accepted`, which writes nothing.
+
+*Measured 2026-12-24 — the test times in the Build & Test logs of CI runs 51603452766 and 51611800146, first run against rerun: a loop of 10,004 full requests took 389–520 ms on the rerun and passed 5000 ms on the first run, where a neighbouring test took 290–313 ms against 18 ms*
 
 ## Related
 
