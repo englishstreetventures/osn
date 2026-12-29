@@ -35,7 +35,8 @@ export function resetHeld(): void {
 /**
  * Hold the answer to the next request on a route: the API does what was asked
  * at once, and the portal hears of it when the returned function is called.
- * That function resolves once the portal has read the answer.
+ * That function resolves once the portal has read the answer's body with
+ * `json()`, and never if the portal reads it in another way or not at all.
  */
 export function holdNext(route: string): () => Promise<void> {
   const landed = signal();

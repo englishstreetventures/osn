@@ -1,4 +1,5 @@
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
+import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import PhotoBox, { StillPhotoBox } from "../src/photo-box";
@@ -40,6 +41,16 @@ describe("a listing's photo in its box", () => {
     const box = draw(UNREADABLE);
     await waitFor(() => expect(screen.queryByRole("img")).toBeNull());
     expect(size(box)).toBe("128x96");
+  });
+
+  it("draws the next photo after one that could not be read", async () => {
+    const [src, setSrc] = createSignal(UNREADABLE);
+    render(() => <PhotoBox src={src()} altText="" business="Rosewood Barn" class="w-32" />);
+    await waitFor(() => expect(screen.queryByRole("img")).toBeNull());
+
+    setSrc(DRAWN);
+    const image = await screen.findByRole<HTMLImageElement>("img");
+    await waitFor(() => expect(image.naturalHeight).toBe(900));
   });
 
   it("holds the same room as the still one an outline draws", () => {
