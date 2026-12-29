@@ -947,6 +947,17 @@ describe.concurrent("a second session for main", () => {
       expect(d.fixes()).toHaveLength(1);
     });
 
+  test("T27 none follows one that was stopped, and whose job folder then went", async () => {
+    const d = await desk();
+    await redMain(d);
+    d.session({ id: "fix4", opened: 0, outcome: "stopped" });
+    await d.tick();
+    rmSync(join(d.home, ".claude/jobs/fix4"), { recursive: true });
+    await d.tick(65 * MINUTE);
+    await d.tick(65 * MINUTE);
+    expect(d.fixes()).toHaveLength(1);
+  });
+
   test("T30 a state file from the last version is answered while main is red", async () => {
     const d = await desk();
     await redMain(d);

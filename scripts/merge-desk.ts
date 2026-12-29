@@ -2439,11 +2439,10 @@ function othersThan(p: RedPass, need: Need, tree: Worktree): Session[] {
 }
 
 function inTheWay(p: RedPass, need: Need, tree: Worktree): Session | undefined {
-  const joined = entryOf(p.pass.state.turns, need.view.number)?.session;
   return othersThan(p, need, tree).find(
     (s) =>
       (s.live || now - s.lastActive < HOUR) &&
-      (s.id === joined || s.id === need.replaced?.id || opens(s, need.pulls) || isInside(s, tree)),
+      (s.id === need.replaced?.id || opens(s, need.pulls) || isInside(s, tree)),
   );
 }
 

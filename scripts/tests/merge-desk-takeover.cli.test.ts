@@ -829,6 +829,7 @@ describe.concurrent("what the reviews found", () => {
     const d = await lostLine(1);
     d.over("job1", "failed");
     d.session(9, { id: "limited", outcome: "blocked", needs: LIMIT, live: true });
+    d.session(8, { id: "eight", live: false, account: TWO });
     d.setState((state) => (state.turns.entries[0].session = "limited-sid"));
     await ticks(d, 2);
     expect(d.calls()).toEqual([]);
@@ -1275,6 +1276,87 @@ describe.concurrent("what taking the guards out found", () => {
     d.over("new2", "failed");
     await ticks(d, 2, 65 * MINUTE);
     expect(d.starts()).toHaveLength(2);
+  });
+
+  test("M6 a new session counts as at work until it has joined, though it is idle", async () => {
+    const d = await contested(0);
+    d.claude();
+    for (const n of [1, 2]) d.worktree(n);
+    for (const n of [1, 2]) d.over(`job${n}`, "failed");
+    await d.tick();
+    expect(d.starts()).toHaveLength(1);
+    d.record("new1", { status: "idle" });
+    await ticks(d, 3);
+    expect(d.starts()).toHaveLength(1);
+  });
+
+  const atLimit = async () => {
+    const d = await contested(0);
+    d.claude();
+    d.worktree(1);
+    d.setState((state) => (state.turns.entries[0].session = "job1-sid"));
+    d.over("job1", "blocked", { needs: LIMIT, idleFor: 20 * MINUTE });
+    d.session(8, { id: "eight", live: false, account: TWO });
+    return d;
+  };
+  const toOld = (d: Desk) => d.wakes().filter((args) => args[2] === "job1-sid");
+
+  test("M7 the old session is told nothing about the line once its limit has passed", async () => {
+    const d = await atLimit();
+    await d.tick();
+    expect(d.starts()).toHaveLength(1);
+    d.setState((state) => {
+      state.turns.entries = state.turns.entries.filter((one: any) => one.id === 1);
+      state.turns.turn = null;
+    });
+    await ticks(d, 5, HOUR);
+    expect(toOld(d)).toEqual([]);
+  });
+
+  test("M8 one that lost its turn unused is taken up again without a new commit", async () => {
+    const d = await contested(0);
+    d.claude();
+    d.worktree(1);
+    await d.tick(46 * MINUTE);
+    d.over("job1", "failed");
+    await d.tick();
+    expect(d.starts()).toHaveLength(1);
+    await d.run(["join", 1], { CLAUDE_CODE_SESSION_ID: "new1-sid" });
+    await ticks(d, 2);
+    expect(await lineOf(d, 1)).toContain("needs");
+  });
+
+  test("M9 news the old session had not read is not sent to it later", async () => {
+    const d = await atLimit();
+    d.setState((state) => {
+      const red = { id: 90, kind: "red", text: "x", at: state.lastOk, wokenAt: null };
+      state.turns.news["1"] = [{ ...red, session: "job1-sid", head: "" }];
+    });
+    await d.tick();
+    expect(d.starts()).toHaveLength(1);
+    d.setState((state) => {
+      const cause = { kind: "test", key: "K9", job: "Build & Test", folders: [], repeated: false };
+      const causes = [{ cause, at: state.lastOk }];
+      const fix = { at: state.lastOk, job: null, name: "fix-ci-5-1" };
+      state.red.main = { run: 5, since: state.lastOk, causes, checked: [], fix, pulls: [] };
+      state.red.mainFixes = [];
+    });
+    await ticks(d, 5, HOUR);
+    expect(toOld(d)).toEqual([]);
+  });
+
+  test("M10 a new session idle since yesterday has an hour to answer a later failure", async () => {
+    const d = await orphan();
+    await d.tick();
+    d.push(1, { "a.txt": "one more\n" });
+    const cwd = join(d.bare, "p1");
+    await d.tick(5 * HOUR);
+    d.session(1, { id: "new1", name: "take-over-1-1", idleFor: 3 * HOUR, cwd });
+    await d.join(1);
+    await d.tick();
+    d.fail(1);
+    await ticks(d, 4);
+    expect(d.starts()).toHaveLength(1);
   });
 
   test("M5 a stack with a closed pull request in it gets no session", async () => {
