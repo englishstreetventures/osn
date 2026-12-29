@@ -302,6 +302,37 @@ describe("the starter's preview", () => {
     expect(previewReads).toBe(2);
   });
 
+  it("says it could not load, and opens on nothing old, when the tasks change during both reads", async () => {
+    setCachedTasks("wed_1", []);
+    const answers: ((res: Response) => void)[] = [];
+    let isHeld = false;
+    authFetchMock.mockImplementation((url: string) => {
+      if (url !== PREVIEW_URL) return Promise.resolve(json({ tasks: [] }));
+      if (isHeld) return new Promise<Response>((r) => answers.push(r));
+      return Promise.resolve(preview(null, [BUDGET]));
+    });
+    renderChecklist();
+    const dialog = await openPreview();
+    await dialog.findByRole("checkbox", { name: /agree on an overall budget/i });
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(dialogNamed()).toBeNull());
+
+    isHeld = true;
+    markTasksStale("wed_1");
+    await pressStarter();
+    for (const read of [0, 1]) {
+      await waitFor(() => expect(answers).toHaveLength(read + 1));
+      markTasksStale("wed_1");
+      answers[read]!(preview(null, [BUDGET]));
+    }
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't load the list. Try again in a moment.",
+    );
+    expect(dialogNamed()).toBeNull();
+    expect(answers).toHaveLength(2);
+  });
+
   it("keeps a tick from a later opening when an earlier opening's dropped read settles", async () => {
     setCachedTasks("wed_1", []);
     let answerFirst!: (res: Response) => void;

@@ -127,10 +127,11 @@ export function createStarter(props: StarterProps) {
 
   async function openWhenRead(gone: () => boolean): Promise<string | null> {
     try {
-      if (!hasStarterPreview(props.weddingId) && !(await read()) && !gone()) await read();
+      const isRead =
+        hasStarterPreview(props.weddingId) || (await read()) || (!gone() && (await read()));
       if (gone()) return null;
       const value = cached();
-      if (value === null) return NOT_READ;
+      if (!isRead || value === null) return NOT_READ;
       show(value);
       return null;
     } catch (err) {
