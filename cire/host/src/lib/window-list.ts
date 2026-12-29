@@ -47,7 +47,9 @@ import { createWindowVirtualizer } from "./window-virtualizer";
  *   the reader is. A row above it that turns out a different size than was
  *   laid out — measured for the first time, or any row while the page
  *   scrolls up, or re-wrapped by a narrower panel — moves the page by the
- *   difference, before the frame is painted, so that row stays put. A change
+ *   difference, before the frame is painted, so that row stays put. While a
+ *   `reveal` lands, only the rows wholly above the line do: one drawn below
+ *   the row it brings would push that row off its place. A change
  *   of layout puts it back as far from the stack's new foot, in the frame the
  *   layout changes, not the one after. The browser's
  *   own scroll anchoring is off for the box: the library corrects the scroll
@@ -197,6 +199,7 @@ export interface WindowList<T> {
 }
 
 const AT_FOOT_PX = 2;
+const LANDING_FRAMES = 3;
 
 /** A px length from CSS, measured with a probe in `scope`. */
 export function cssPx(value: string, scope: Element): number {
@@ -245,6 +248,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   const [printing, setPrinting] = createSignal(window.matchMedia("print").matches);
   const [fitted, setFitted] = createSignal(0);
   let fitCount = 0;
+  let landing = 0;
 
   let marginPx = 0;
   const [marginMoved, setMarginMoved] = createSignal(0);
@@ -375,6 +379,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
 
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
     const line = (instance.scrollOffset ?? 0) + footPx;
+    if (landing > 0) return item.end <= line + AT_FOOT_PX;
     if (!instance.itemSizeCache.has(item.key) && !regrown.has(String(item.key))) {
       if (item.start >= line && pinnedNow.has(String(item.key))) return false;
       return item.start < line || instance.scrollDirection === "backward";
@@ -535,6 +540,17 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     gone = true;
   });
 
+  function land() {
+    const waiting = landing > 0;
+    landing = LANDING_FRAMES;
+    if (waiting) return;
+    const step = () => {
+      landing -= 1;
+      if (landing > 0 && !gone) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
   function reveal(index: number, offset?: number): void;
   function reveal(
     index: number,
@@ -555,6 +571,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
       getItemKey: itemKeyNow(),
       scrollPaddingStart: pad,
     });
+    land();
     virtualizer.scrollToIndex(index, { align: "start" });
     const target = virtualizer.getOffsetForIndex(index, "start")?.[0];
     if (target !== undefined && Math.abs(window.scrollY - target) < 1) {

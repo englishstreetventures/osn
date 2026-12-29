@@ -1,5 +1,5 @@
 import { screen, within } from "@tools/solid-testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -285,6 +285,34 @@ describe("the replies draw near the screen", () => {
       void net;
     });
   }
+
+  it("at 390, with text a little over its usual size: moves the page once as an editor far down closes", async () => {
+    document.documentElement.style.fontSize = "16.6px";
+    onTestFinished(() => {
+      document.documentElement.style.removeProperty("font-size");
+    });
+    await openRsvps(390, 844);
+    answerPuts();
+    for (const i of [80, 60, 95, 41, 120]) {
+      const row = await bringReply(i, 100);
+      replyButton(row).click();
+      const button = await vi.waitFor(() => screen.getByRole("button", { name: "Cancel" }));
+      button.focus({ preventScroll: true });
+      window.scrollBy(0, 3 * innerHeight);
+      await repliesStill();
+      await frames(1);
+      const trail = everyFrame(() => scrollY);
+      await userEvent.keyboard("{Enter}");
+      await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull());
+      await repliesStill();
+      const ys = trail();
+      expectPass(
+        `rsvps Cancel at 16.6px, guest ${i}: the page never goes back down`,
+        ys.slice(1).every((y, k) => y - ys[k]! <= 0.5),
+        ys.join(", "),
+      );
+    }
+  });
 
   for (const [width, what, act, expected] of [
     [

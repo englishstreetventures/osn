@@ -115,7 +115,7 @@ afterEach(async () => {
   root.style.removeProperty("font-size");
   root.style.removeProperty("scrollbar-gutter");
   window.scrollTo(0, 0);
-  await commands.emulateMedia({ media: null });
+  await commands.emulateMedia({ media: null, forcedColors: "none" });
 });
 
 const column = () => screen.queryByRole("complementary", { name: "Reply counts and details" });
