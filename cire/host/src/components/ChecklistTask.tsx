@@ -125,32 +125,34 @@ export default function ChecklistTask(props: ChecklistTaskProps) {
           </Notice>
         }
       >
-        <div class="flex min-w-0 flex-col items-start gap-1.5">
-          <span class={LABEL}>Who</span>
-          <Show
-            when={props.seats}
-            fallback={
-              <HollowWait says="Finding your co-hosts…">
-                <PeoplePicker
-                  label="Who"
-                  choices={[]}
-                  values={[]}
-                  onToggle={() => {}}
-                  none="Nobody yet"
-                />
-              </HollowWait>
-            }
-          >
-            <PeoplePicker
-              label="Who"
-              choices={people()}
-              values={props.holders.map((holder) => holder.hostId)}
-              onToggle={props.onToggleHolder}
-              none="Nobody yet"
-              busy={props.holdersBusy}
-            />
-          </Show>
-        </div>
+        <Field label="Who" class="min-w-0">
+          {(field) => (
+            <Show
+              when={props.seats}
+              fallback={
+                <HollowWait says="Finding your co-hosts…">
+                  <PeoplePicker
+                    label="Who"
+                    choices={[]}
+                    values={[]}
+                    onToggle={() => {}}
+                    none="Nobody yet"
+                  />
+                </HollowWait>
+              }
+            >
+              <PeoplePicker
+                label="Who"
+                field={field}
+                choices={people()}
+                values={props.holders.map((holder) => holder.hostId)}
+                onToggle={props.onToggleHolder}
+                none="Nobody yet"
+                busy={props.holdersBusy}
+              />
+            </Show>
+          )}
+        </Field>
       </Show>
 
       <div class={DATES}>

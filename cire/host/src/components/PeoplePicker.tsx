@@ -1,5 +1,6 @@
 import PersonAvatar from "@cire/ui/person-avatar";
 import { CONTROL_HEIGHT, controlClass } from "@shared/ui/ui/control";
+import type { FieldControlProps } from "@shared/ui/ui/field";
 import { menuPanelClass, menuRowClass } from "@shared/ui/ui/menu-classes";
 import {
   Select as Root,
@@ -35,6 +36,8 @@ type PeoplePickerProps = {
   /** What is being chosen, said before the choice in the button's name. */
   label: string;
   choices: readonly PersonChoice[];
+  /** What `Field` hands its control, where the picker stands in a form. */
+  field?: FieldControlProps;
 } & (
   | { value: string; onChange: (value: string) => void }
   | {
@@ -83,6 +86,7 @@ export default function PeoplePicker(props: PeoplePickerProps) {
   const parts = () => (
     <div ref={root} class={["relative flex max-w-full min-w-0", { "w-full": "values" in props }]}>
       <SelectTrigger
+        {...props.field}
         aria-label={`${props.label}: ${words()}${toDo(count())}`}
         aria-busy={"values" in props && props.busy ? "true" : undefined}
         class={controlClass(
