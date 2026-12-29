@@ -166,7 +166,7 @@ export const Paddings: Story<ThemeArgs> = {
         <>
           Five steps: <Mono>sm</Mono> 16px, <Mono>md</Mono> 20px (the default), <Mono>lg</Mono> 24px
           and <Mono>xl</Mono> 32px. <Mono>snug</Mono> is <Mono>md</Mono>, and 10px by 14px in a
-          panel under 56rem, which this page has none of. Each caption is the padding the browser
+          panel under 56rem, which is where it stands here. Each caption is the padding the browser
           painted.
         </>
       }
@@ -174,9 +174,11 @@ export const Paddings: Story<ThemeArgs> = {
       <Panels theme={args.cireTheme}>
         <For each={Object.keys(PADDING_USE) as CardPadding[]}>
           {(padding) => (
-            <Measured name={`padding="${padding}"`} property="padding-top" padding={padding}>
-              <p class="text-ui-sm text-ui-ink">{PADDING_USE[padding]}</p>
-            </Measured>
+            <div class={padding === "snug" ? "@container/panel w-full" : undefined}>
+              <Measured name={`padding="${padding}"`} property="padding-top" padding={padding}>
+                <p class="text-ui-sm text-ui-ink">{PADDING_USE[padding]}</p>
+              </Measured>
+            </div>
           )}
         </For>
       </Panels>
