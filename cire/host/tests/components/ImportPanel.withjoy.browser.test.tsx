@@ -1,7 +1,7 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cleanup, fireEvent, screen, within } from "@tools/solid-testing";
 import { flush } from "solid-js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -294,10 +294,10 @@ async function preview(
 
 const heading = () => screen.getByRole("heading", { name: /^From WithJoy/ });
 const findBar = () => {
-  const [pressed] = screen.queryAllByRole("button", {
+  const [action] = screen.queryAllByRole("button", {
     name: /^(Next open question|Update preview|Updating…)$/,
   });
-  for (let el: HTMLElement | null | undefined = pressed; el; el = el.parentElement) {
+  for (let el: HTMLElement | null | undefined = action; el; el = el.parentElement) {
     if (getComputedStyle(el).position === "fixed") return el;
   }
   return null;
@@ -313,6 +313,11 @@ const update = () => screen.getByRole("button", { name: "Update preview" });
 const apply = () => screen.getByRole("button", { name: "Apply import" });
 const diffCounts = () => document.querySelector('[aria-label="Diff counts"]')!;
 const history = () => screen.getByText("Change history").closest("summary")!;
+const panel = () => {
+  let el = history().parentElement!;
+  while (!el.contains(document.querySelector('input[type="file"]'))) el = el.parentElement!;
+  return el;
+};
 const at = (el: Element) => el.getBoundingClientRect();
 const next = () => screen.getByRole("button", { name: "Next open question" });
 const asked = () => [...document.querySelectorAll("[data-question]")];
@@ -434,6 +439,10 @@ describe("a WithJoy file's preview, laid out", () => {
       await whenStill();
       const foot = () => Number.parseFloat(getComputedStyle(bar()).bottom);
       expect(at(bar()).bottom).toBeCloseTo(window.innerHeight - foot(), 0);
+      const tabs = document.querySelector("nav[data-tab-bar]");
+      expect(tabs === null).toBe(width === 1280);
+      const stand = tabs ? at(tabs).top : window.innerHeight;
+      expect(Math.abs(at(bar()).bottom - stand)).toBeLessThanOrEqual(1);
 
       const inReach = (el: Element) => {
         expect(at(el).top).toBeGreaterThanOrEqual(viewBarFoot());
@@ -633,6 +642,68 @@ describe("a WithJoy file's preview, laid out", () => {
       expect(places()).toEqual(before);
     },
   );
+
+  it.each([320, 360, 390])(
+    "moves nothing after the questions as each is answered, %ipx",
+    async (width) => {
+      await preview(second, width);
+      const before = places();
+      for (const question of asked()) {
+        within(question as HTMLElement)
+          .getByRole("radio", { name: "Same guest" })
+          .click();
+        flush();
+        // oxlint-disable-next-line no-await-in-loop -- one answer at a time
+        await whenStill();
+        expect({ ...places(), scrolled: 0 }).toEqual({ ...before, scrolled: 0 });
+      }
+      expect(await describedApply()).toBe("Update the preview first.");
+    },
+  );
+
+  it.each([320, 360, 390])(
+    "moves nothing after Apply as the boxes are ticked, %ipx",
+    async (width) => {
+      await preview(nothingOpen, width, 844, secondPlan, {
+        clears: { events: 0, households: 1 },
+        emailAttestations: 1,
+      });
+      const before = places();
+      const said = [await describedApply()];
+      for (const box of screen.getAllByRole("checkbox")) {
+        box.click();
+        flush();
+        // oxlint-disable-next-line no-await-in-loop -- one box at a time
+        await whenStill();
+        expect({ ...places(), scrolled: 0 }).toEqual({ ...before, scrolled: 0 });
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        said.push(await describedApply());
+      }
+      expect(said).toEqual(["Tick both boxes above first.", "Tick the box above first.", ""]);
+    },
+  );
+
+  it("keeps room at the page's end for a WithJoy preview alone", async () => {
+    await preview(nothingOpen, 390);
+    const room = () => Number.parseFloat(getComputedStyle(panel()).paddingBottom);
+    expect(room()).toBe(144);
+    screen.getByRole("button", { name: "Reset" }).click();
+    await expect.poll(room).toBe(0);
+  });
+
+  it("leaves Change history clear of a bar the reader's own text spacing makes taller", async () => {
+    await preview(second, 320);
+    const spacing = document.createElement("style");
+    spacing.textContent =
+      "* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important } p { margin-bottom: 2em !important }";
+    document.head.append(spacing);
+    onTestFinished(() => spacing.remove());
+    await answerOne();
+    expect(at(bar()).height).toBeGreaterThan(144);
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await whenStill();
+    expect(at(history()).bottom).toBeLessThanOrEqual(at(bar()).top);
+  });
 
   it.each([
     [320, 844, 16],
