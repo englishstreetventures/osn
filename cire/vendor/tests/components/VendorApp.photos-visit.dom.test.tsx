@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { SESSION, dashboardFetch } = await import("../test-support/dashboard");
@@ -27,10 +27,14 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
   signOutToLogin: async () => {},
 }));
 
+import { loadAvailabilityPanel, loadBillingPanel } from "../../src/components/OrgView";
 import VendorApp from "../../src/components/VendorApp";
 import { holdNext, refuseNext, resetHeld } from "../test-support/held-listing-api";
 import { api, photo, resetApi, sentTo, stored } from "../test-support/listing-api";
 
+beforeAll(async () => {
+  await Promise.all([loadAvailabilityPanel(), loadBillingPanel()]);
+});
 beforeEach(() => {
   resetApi();
   resetHeld();

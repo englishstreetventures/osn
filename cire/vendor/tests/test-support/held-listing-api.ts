@@ -13,6 +13,14 @@ interface Held {
 const held = new Map<string, Held[]>();
 const refused = new Map<string, Answer[]>();
 
+function signal() {
+  let resolve = () => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 const push = <T>(into: Map<string, T[]>, route: string, one: T) =>
   into.set(route, [...(into.get(route) ?? []), one]);
 
@@ -30,8 +38,8 @@ export function resetHeld(): void {
  * That function resolves once the portal has read the answer.
  */
 export function holdNext(route: string): () => Promise<void> {
-  const landed = Promise.withResolvers<void>();
-  const read = Promise.withResolvers<void>();
+  const landed = signal();
+  const read = signal();
   push(held, route, { landed: landed.promise, read: read.resolve });
   return () => {
     landed.resolve();
