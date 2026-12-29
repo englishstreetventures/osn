@@ -411,18 +411,21 @@ describe("adding a photo", () => {
     expect(new Set(positions).size).toBe(3);
   });
 
-  it("logs the binding's code when a picture cannot be made", async () => {
-    const built = setup({
-      images: imagesStub(() => {
-        throw imagesError(9424);
-      }),
-    });
-    const logs = await captureLogs(async () => {
-      expect((await upload(built.app)).status).toBe(503);
-    });
-    expect(logs).toContain("vendor photo unavailable");
-    expect(logs).toMatch(/"?code"?: ?9424\b/);
-  });
+  it.each([9424, 9522, 9529])(
+    "logs the binding's code %i when it makes no picture",
+    async (code) => {
+      const built = setup({
+        images: imagesStub(() => {
+          throw imagesError(code);
+        }),
+      });
+      const logs = await captureLogs(async () => {
+        expect((await upload(built.app)).status).toBe(503);
+      });
+      expect(logs).toContain("vendor photo unavailable");
+      expect(logs).toMatch(new RegExp(`"?code"?: ?${code}\\b`));
+    },
+  );
 
   it.each([
     {
@@ -604,8 +607,8 @@ describe("adding a photo", () => {
     { code: 9412, file: "are no pictures", status: 415 },
     { code: 9520, file: "have an unsupported format", status: 415 },
     { code: 9523, file: "have an invalid format", status: 415 },
-    { code: 9522, file: "pass the processing limit", status: 413 },
-    { code: 9529, file: "time out in processing", status: 413 },
+    { code: 9522, file: "pass the processing limit", status: 503 },
+    { code: 9529, file: "time out in processing", status: 503 },
   ])("holds files that $file, sent one after another, to the organisation's share", async (bad) => {
     const images = imagesStub(() => {
       throw imagesError(bad.code);
