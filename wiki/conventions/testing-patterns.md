@@ -14,7 +14,7 @@ related:
   - "[[tracing]]"
   - "[[billing-worker]]"
   - "[[sessions]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Testing Patterns
@@ -260,7 +260,7 @@ Requests are kept only for the APIs: osn-api and its second, pulse-api, and cire
 
    A paused page clock (`page.clock.pauseAt`) also stops `requestAnimationFrame` and timers, so a menu, a toast or a focus move that waits on either stays half done until the clock runs again. Wait for what the last step started to end before pausing, as `choosePlace` in `cire-preview-wave.ts` waits for its menu to leave. Under reduced motion the cire portals give every element a 0.01 ms transition, except the host portal's `.ui-modal` panels, which keep their own fade, so a style that has just changed computes to its old value until the next frame: poll a focus ring or a colour with `expect.poll` or `toHaveCSS`, never read it once.
 
-   A heading is not proof a screen has landed: a lazily loaded screen's loading frame can draw its heading with placeholders where the buttons go, so wait on the control the step reads or clicks. A pointer resting on a toast holds it, and a click that lands on a leaving toast reaches neither it nor the control under it: before clicking a control a toast may cover, move the pointer off (`page.mouse.move(0, 0)`) and wait for `.ui-toast` to have count 0, as `cire-checklist-holders` does before Restore.
+   A heading is not proof a screen has landed: a lazily loaded screen's loading frame can draw its heading with placeholders where the buttons go, so wait on the control the step reads or clicks. Nor are its words proof that the content has loaded: a `HollowWait` in the cire host portal holds the content's own words from a sample, drawn clear or at `opacity: 0`, and Playwright counts both as visible. Wait for what only the loaded content has, such as an enabled button. A pointer resting on a toast holds it, and a click that lands on a leaving toast reaches neither it nor the control under it: before clicking a control a toast may cover, move the pointer off (`page.mouse.move(0, 0)`) and wait for `.ui-toast` to have count 0, as `cire-checklist-holders` does before Restore.
 
 8. A step that ends on a server-rendered element leaves the page's islands still hydrating, and they keep running into the next step: `page.goto` replaces the page only when the next document answers. An island that reads a cookie or storage on mount, as the guest site's session restore reads `cire_claimed`, then sees whatever the next step set and sends requests the record keeps in one run and not the next, which the next step's `waitForResponse` can also take for its own. Before a step changes cookies or storage, leave the page with `page.goto("about:blank")`, as `cire-registry-locked.flow.ts` does before its return visit.
 9. Run the flow once, on its own: `bun run --cwd tools/e2e e2e <flow>`, where `<flow>` filters `tests/flows/` by file name, as `playwright test` does. Then read its record in `e2e-artifacts/results.json` for any value that could come out differently on another run: a random number, a generated id, a timestamp, a measured pixel, or a request status that a run-wide rate-limit window decides (step 6), which a run of one flow never reaches. Fix each before the pull request opens. The pull request runs the suite once; the daily `E2E determinism` job compares two whole runs and finds what this read misses.
