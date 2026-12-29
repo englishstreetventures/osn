@@ -907,7 +907,7 @@ describe("gifts side by side", () => {
     const long = "Kettle".repeat(12);
     await open(...at, [
       gift("a", long, 0, {
-        category: "Kitchen",
+        category: "Kitchenware".repeat(8),
         priceMinor: 4500,
         description: "Enamel".repeat(12),
       }),
@@ -922,6 +922,39 @@ describe("gifts side by side", () => {
       expect(under || rect(claimed).left >= rect(name!).right).toBe(true);
       expect(rect(editButton(title)).left).toBeGreaterThanOrEqual(rect(name!).right);
       expect(rect(editButton(title)).left).toBeGreaterThanOrEqual(rect(claimed).right);
+    }
+  });
+
+  it.each([
+    [320, 640],
+    [390, 844],
+    [951, 585],
+    [WIDE, 800],
+  ])("keep their words off a move button the keyboard shows, at %ix%i", async (...at) => {
+    const title = "Copper pan with a long handle";
+    await open(...at, [gift("a", title, 0, { priceMinor: 24_900 }), gift("b", "Wine fridge", 1)]);
+    const row = rowOf(title);
+    const move = within(row).getByRole("button", { name: `Move ${title} down` });
+    move.focus();
+    await frames(3);
+    expect(rect(move).width).toBeGreaterThan(100);
+    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+    const parts = [
+      move,
+      within(row)
+        .getAllByText(title)
+        .find((el) => !el.closest("button"))!,
+      editButton(title),
+      within(row).getByRole("button", { name: `Remove ${title}` }),
+    ].map(rect);
+    expect(parts[1]!.width).toBeGreaterThan(100);
+    for (const [i, a] of parts.entries()) {
+      expect(a.right).toBeLessThanOrEqual(rect(row).right);
+      for (const b of parts.slice(i + 1)) {
+        const isApart =
+          a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+        expect(isApart).toBe(true);
+      }
     }
   });
 

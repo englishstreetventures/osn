@@ -1736,9 +1736,11 @@ form waits behind "Add a gift" in the view bar and opens above the list, where
 Close puts it away and keeps what was typed. Both forms say what went wrong
 inside themselves, under the button that was pressed. Neither is printed.
 
-- **A gift's row** has its grip at the start and Edit and ✕ at the end, half-way down
-  it, at every width. The name comes first between them, and its kind, price, count
-  and link wrap under it where they do not fit beside it.
+- **A gift's row** has its grip at the start and Edit and ✕ at the end, level with the
+  middle of what stands between them: the name first, then its kind, price, count and
+  link, which wrap under it where they do not fit beside it. The description and an
+  open form go under all three. In a window under 20rem Edit and ✕ may wrap to the end
+  of a line of their own, and a move button the keyboard shows pushes the rest down.
 - **Both forms open at once**, not through `Reveal` (§4). Folding a phone moves a
   half-typed form from the column to its gift, and the page is scrolled to the field
   in hand as soon as the form has landed, so it has to have its full height by then.

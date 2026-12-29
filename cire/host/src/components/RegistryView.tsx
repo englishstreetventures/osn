@@ -59,7 +59,13 @@ import {
 } from "../lib/registry-store";
 import { sameButOrder } from "../lib/sortable-rows";
 import { haptic } from "../lib/touch-feedback";
-import { deleteWithUndo, isPendingDelete, isReturning, returned } from "../lib/undo-delete";
+import {
+  deleteWithUndo,
+  isDeleting,
+  isPendingDelete,
+  isReturning,
+  returned,
+} from "../lib/undo-delete";
 import { Bench, createPick, PickedHere, SidePanel } from "./Bench";
 import { CsvExportButton } from "./CsvExportButton";
 import { LinkPill } from "./LinkPill";
@@ -431,7 +437,7 @@ export default function RegistryView(props: RegistryViewProps) {
   const dropGone = () => {
     if (!openGone()) return;
     const gone = openItem();
-    if (gone && hasEditWords && !isPendingDelete(giftKey(gone.id))) {
+    if (gone && hasEditWords && !isDeleting(giftKey(gone.id))) {
       toast.error(
         `“${gone.title}” is no longer on the gift list, so your changes to it were not saved.`,
       );
@@ -838,19 +844,21 @@ export default function RegistryView(props: RegistryViewProps) {
                                     if (e.target === e.currentTarget) returned(giftKey(item().id));
                                   }}
                                 >
-                                  <div class="flex items-center gap-3 max-[20rem]:flex-wrap">
+                                  <div class="flex flex-wrap items-center gap-3">
                                     <Show when={props.canEdit}>
                                       <ReorderControls sortable={sortable} item={sortableItem} />
                                     </Show>
-                                    <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 max-[20rem]:basis-40">
+                                    <div class="flex min-w-0 flex-1 basis-36 flex-wrap items-center gap-x-3 gap-y-1">
                                       <span
                                         dir="auto"
-                                        class="text-text text-ui-base min-w-40 flex-1 text-left font-medium wrap-anywhere max-[20rem]:min-w-[min(100%,10rem)]"
+                                        class="text-text text-ui-base min-w-[min(100%,10rem)] flex-1 text-left font-medium wrap-anywhere"
                                       >
                                         {item().title}
                                       </span>
                                       <Show when={item().category}>
-                                        <Chip treatment="tag">{item().category}</Chip>
+                                        <Chip treatment="tag" class="min-w-0 wrap-anywhere">
+                                          {item().category}
+                                        </Chip>
                                       </Show>
                                       <Show when={item().priceMinor != null}>
                                         <span class="text-text text-ui-sm">
