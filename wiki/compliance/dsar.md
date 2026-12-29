@@ -387,6 +387,14 @@ owners, each with an `owner` seat. Two consequences:
   offers the first, and the portal's record form the second, for an answer the
   couple can see. The last answer of a reply with no dietary needs takes its
   consent records with it.
+
+  Cire also supplies the guest's ID in the service their file came from
+  (WithJoy's `ID` column), which no screen shows: `guests.external_id` on their
+  row, and the sheets in `cire-sheets` that name them, in the `WithJoy ID`
+  column of a translated WithJoy file and the `Guest External ID` column of a
+  before-image. The archive holds the translated file of an applied or reverted
+  change, and no before-image. Deleting the guest deletes the ID on their row;
+  the sheets go with the `imports` rows that name them ([[retention]]).
 - **Plus-ones (migration 0066).** A plus-one's `guests` row — their name, their
   replies and the link to the guest who brought them
   (`plus_one_of_guest_id`) — holds data another guest supplied, and the

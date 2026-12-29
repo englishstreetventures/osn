@@ -2996,8 +2996,7 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
   const removals: readonly [string, Remove][] = [
     [
       "the guest unlinks",
-      (home, guestId) =>
-        accountLinkService.unlink({ familyId: home, guestId, osnAccountId: "acc_ada" }),
+      (_home, guestId) => accountLinkService.unlink({ guestId, osnAccountId: "acc_ada" }),
     ],
     [
       "the guest removes their Cire data",

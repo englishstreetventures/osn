@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 
 import { CIRE_ORGANISER, CLOCK_T0, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { closeTask, openTask, taskDetails, taskRow } from "../support/cire-checklist";
+import { importFromWithJoy } from "../support/cire-withjoy-import";
 import {
   expect,
   onSuiteClock,
@@ -263,6 +264,7 @@ test("cire-checklist-holders", async ({ page, flow }) => {
   flow.check("the stored envelope once None is chosen", "none", envelopeInDb());
   flow.check("envelope saves sent: the pick and the clear", 2, envelopeSaves);
 
+  await importFromWithJoy(flow, page, weddingId);
   await settingsSteps(flow, page);
 });
 

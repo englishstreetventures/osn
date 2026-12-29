@@ -377,10 +377,15 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # read as it opens, the words for a send that must wait, and what to do about an enquiry whose sender may not read
 # enquiries. It adds no dependency. The increase is against the threshold above; main was not built again. The threshold
 # is the measured total.
-# cire/host is then raised by 152 B (englishstreetventures/osn#3195, 2026-12-29). That branch adds 79 B of it: the timer
-# that ends a view transition the browser stops, and the seating view's one switch for each navigation. Its base, main at 97e864acac, measured 810191 B on this machine. The
-# threshold is the measured total.
-cire/host      static  810270   # measured 810270
+# cire/host is then raised by 6352 B for the preview of a WithJoy guest file (englishstreetventures/osn#1289,
+# 2026-12-29): the report with its questions, the picks the import panel holds, guests who move in the counts and the
+# history, and the words for three refusals, nearly all in the lazy import chunk. It adds no dependency. The increase is
+# against the threshold above; main was not built again. The threshold is the measured total.
+# cire/host is then raised by 207 B (englishstreetventures/osn#3195, 2026-12-29). That branch adds 200 B of it: the timer
+# that ends a view transition the browser stops, the seating view's one switch for each navigation, and its check for a
+# swipe the browser has animated. Its base, main at cea782961, measured 816477 B on this machine. The threshold is the
+# measured total.
+cire/host      static  816677   # measured 816677
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
