@@ -9,7 +9,7 @@ related:
   - "[[cire-plus-ones]]"
   - "[[cire-rsvp-questions]]"
   - "[[component-library]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 # Guest + Event Editor — plan
 
@@ -161,6 +161,7 @@ Both doors bound the description, the venue name, the getting-there notes and th
 Generalise `imports` into a **change history**:
 
 - **Additive migration** on `imports`: `kind: 'import' | 'editor'` (default `'import'` backfills legacy rows), `before_events_r2_key` + `before_guests_r2_key` (nullable — legacy rows lack them).
+- **The database holds both value sets.** Two triggers for each column refuse a `status` other than `preview`, `applied` and `reverted`, and a `kind` other than `import` and `editor`, in an insert and in an update that changes it. A row stored with another value stays as it is, its other columns can still be written, and it can move only to a listed value.
 - **At apply time**, serialise the wedding's *current DB state* to the canonical snapshot CSVs (§5's serialiser) and store them as the change's **before-image** alongside the uploaded/derived after-sheets.
 - **Revert change N** = reconcile the halves N saved — its stored `scope` (§3.1) — to N's before-image (`services/revert.ts`). Each restored half is reset to its pre-N state regardless of what interleaved between imports and editor saves, so a row created in that half since is removed; the other half is not touched. The before-image is the only source: no earlier upload stands in for one. Once it is gone, from the row or from the bucket, the revert is refused with 409 `restore_point_gone` and nothing is written (§7).
   - `both` — events, households, guests and invitations, all from the snapshot.

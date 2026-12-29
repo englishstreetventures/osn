@@ -5364,6 +5364,33 @@ describe("cire/api over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
 
+  it("D1 refuses a change a status or a kind outside the listed ones, on insert and update", async () => {
+    const refusal = async (write: () => unknown): Promise<string> => {
+      try {
+        await write();
+        return "accepted";
+      } catch (error) {
+        return String((error as { cause?: unknown }).cause ?? error);
+      }
+    };
+    const add = (id: string, status: string, kind: string) =>
+      db.run(
+        sql`INSERT INTO imports (id, wedding_id, uploaded_at, format, events_r2_key, guests_r2_key, summary, status, kind) VALUES (${id}, ${BOOTSTRAP_WEDDING_ID}, 1, 'csv', 'e', 'g', '{}', ${status}, ${kind})`,
+      );
+    await add("imp_known", "applied", "editor");
+    const badStatus = "import status is not a known value";
+    const badKind = "import kind is not a known value";
+    expect(await refusal(() => add("imp_bad", "done", "import"))).toContain(badStatus);
+    expect(await refusal(() => add("imp_bad", "preview", "upload"))).toContain(badKind);
+    expect(await refusal(() => db.run(sql`UPDATE imports SET status = 'done'`))).toContain(
+      badStatus,
+    );
+    expect(await refusal(() => db.run(sql`UPDATE imports SET kind = 'upload'`))).toContain(badKind);
+    expect(
+      await db.select({ id: imports.id, status: imports.status, kind: imports.kind }).from(imports),
+    ).toEqual([{ id: "imp_known", status: "applied", kind: "editor" }]);
+  });
+
   it("the chunked sweeps drain more than one chunk over D1, counting each row once and reaping the deleted rows' sheets", async () => {
     const due = SWEEP_CHUNK_ROWS + 1;
     const now = Temporal.Instant.from("2026-07-30T04:00:00.000Z");
