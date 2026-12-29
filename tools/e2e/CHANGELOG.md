@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.3.71
+
+### Patch Changes
+
+- 817674b: The cire flows edit events on the one Events page: an address saved with no question, an earlier event first on the page and on the invite, a delete that names the replies that go, a save refused after a co-host's change, and the change history.
+
 ## 0.3.70
 
 ### Patch Changes
