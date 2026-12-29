@@ -37,6 +37,7 @@ import { useFallbackFonts } from "../test-support/fonts";
 import { whenStill } from "../test-support/guests-stack";
 import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
 import { expectReadable, over } from "../test-support/painted";
+import { usePhoneScrollbar } from "../test-support/phone-scrollbar";
 
 const SHOTS = "../../../../e2e-artifacts/cire-host/withjoy-preview";
 const LONG = "Wolfeschlegelsteinhausen".repeat(3).slice(0, 64);
@@ -231,6 +232,7 @@ let held: Promise<Response> | undefined;
 
 async function openImport(width: number, height: number) {
   useFallbackFonts();
+  if (width < 1000) usePhoneScrollbar();
   await page.viewport(width, height);
   renderOrganiserPage({ module: "guests", sub: "edit" });
   fireEvent.click(await screen.findByRole("radio", { name: "Spreadsheet import" }));

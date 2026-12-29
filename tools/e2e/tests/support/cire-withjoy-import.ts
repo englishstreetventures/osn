@@ -111,8 +111,8 @@ function guestRows(weddingId: string): readonly GuestRow[] {
               'id', g.id, 'externalId', g.external_id, 'email', g.email,
               'name', g.first_name || ' ' || g.last_name,
               'familyId', f.id, 'familyName', f.family_name, 'code', f.public_id,
-              'events', (SELECT json_group_array(e.name) FROM guest_events ge
-                           JOIN events e ON e.id = ge.event_id WHERE ge.guest_id = g.id))) AS rows
+              'events', json((SELECT json_group_array(e.name) FROM guest_events ge
+                           JOIN events e ON e.id = ge.event_id WHERE ge.guest_id = g.id)))) AS rows
        FROM guests g JOIN families f ON f.id = g.family_id
       WHERE f.wedding_id = ? AND f.kind = 'guest'`,
     weddingId,
