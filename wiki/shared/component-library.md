@@ -192,6 +192,7 @@ cire/ui/src/
 ├── lib/auto-size.ts        ← createAutoSize: a box animated between two content heights
 ├── lib/theme.ts            ← createPreferences: a portal's theme and haptics switch, under its own keys
 ├── lib/theme-boot.ts       ← themeBootScript: the inline script that sets the theme before first paint
+├── lib/view-transition.ts  ← endIfStalled: skips a view transition the browser has stopped before its first frame
 ├── lib/haptics.ts          ← createHaptics: touch feedback by event name, limited to a portal's names
 ├── brand/                  ← the brand's two SVG drawings, and how to replace them (README.md)
 └── wordmark.tsx            ← Wordmark: the portals' way home, the brand's marks; WordmarkPlaceholder, its still copy

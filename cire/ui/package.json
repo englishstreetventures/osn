@@ -39,6 +39,7 @@
     "./lib/status-mark": "./src/lib/status-mark.ts",
     "./lib/theme": "./src/lib/theme.ts",
     "./lib/theme-boot": "./src/lib/theme-boot.ts",
+    "./lib/view-transition": "./src/lib/view-transition.ts",
     "./loading": "./src/loading.tsx",
     "./message-thread": "./src/message-thread.tsx",
     "./note": "./src/note.tsx",

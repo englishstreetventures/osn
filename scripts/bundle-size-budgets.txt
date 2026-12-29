@@ -467,7 +467,10 @@ cire/host      static  830091   # measured 830091
 # in.
 # cire/vendor is then raised by 216 B (englishstreetventures/osn#2893, 2026-12-30): time read through
 # @shared/temporal/now and @shared/temporal/iso, with no polyfill and no dependency. The threshold is the measured total.
-cire/vendor    static  223926   # measured 223926
+# cire/vendor is then raised by 72 B (englishstreetventures/osn#3195, 2026-12-30): the timer that ends a view transition
+# the browser stops, in the theme fade. That branch adds 66 B of it, measured on its first base, main at 6ee7aeacb
+# (221552 B on this machine). It adds no dependency. The threshold is the measured total with main at 6d42ee384 merged in.
+cire/vendor    static  223998   # measured 223998
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
