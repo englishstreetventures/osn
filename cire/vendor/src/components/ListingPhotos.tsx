@@ -3,7 +3,8 @@ import Card from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
 import FileInput from "@cire/ui/file-input";
 import LateIn from "@cire/ui/late-in";
-import ReorderControls, { StillGrip } from "@cire/ui/reorder-controls";
+import PhotoBox, { StillPhotoBox } from "@cire/ui/photo-box";
+import ReorderControls, { reorderRowClass, StillGrip } from "@cire/ui/reorder-controls";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import {
   closestCenter,
@@ -24,10 +25,10 @@ import type { JSX } from "@solidjs/web";
 import {
   type Accessor,
   createEffect,
-  createSignal,
   createUniqueId,
   flush,
   For,
+  onCleanup,
   Show,
   untrack,
 } from "solid-js";
@@ -35,30 +36,6 @@ import {
 import { type ListingPhotos, MAX_PHOTO_ALT, MAX_PHOTOS, PHOTOS_FULL } from "../lib/listing-photos";
 import { haptic } from "../lib/touch-feedback";
 import { type ListingPhoto, photoUrl } from "../lib/vendor-store";
-
-const PICTURE = "bg-surface-sunk block aspect-4/3 overflow-hidden rounded-sm";
-const ROW = "relative rounded-sm border p-3";
-const ROW_AT_REST = "border-border bg-surface/10";
-const ROW_LIFTED = "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)";
-/** One photo in a box that holds its room: plain until the photo is in, and plain if it never is. */
-export function PhotoBox(props: { photo: ListingPhoto; business: string; class?: string }) {
-  const [failed, setFailed] = createSignal(false);
-  return (
-    <span class={`${PICTURE} ${props.class ?? ""}`}>
-      <Show when={!failed()}>
-        <img
-          src={photoUrl(props.photo.id)}
-          alt={props.photo.altText || `Photo from ${props.business}`}
-          class="size-full object-cover"
-          loading="lazy"
-          decoding="async"
-          draggable="false"
-          onError={() => setFailed(true)}
-        />
-      </Show>
-    </span>
-  );
-}
 
 function RowBody(props: {
   controls: JSX.Element;
@@ -91,10 +68,10 @@ const THUMB = "w-24 shrink-0 @2xl/frame:w-32";
 
 function StillRow() {
   return (
-    <div class={`${ROW} ${ROW_AT_REST}`}>
+    <div class={`${reorderRowClass({ lifted: false, dragging: false })} p-3`}>
       <RowBody
         controls={<StillGrip />}
-        picture={<span data-skeleton="block" class={`${PICTURE} ${THUMB}`} />}
+        picture={<StillPhotoBox class={THUMB} />}
         place={2}
         remove={
           <Button variant="bareDanger" size="icon" aria-label="Remove">
@@ -114,7 +91,8 @@ function StillRow() {
 /**
  * A listing's photos for an admin: add, order, describe and remove them, each
  * saved as it is made. A file on its way holds the row its photo will take at
- * the end of the list, so a photo that arrives moves nothing.
+ * the end of the list, so a photo that arrives moves nothing. A description
+ * still in its field as the editor goes is saved, as one is on leaving the field.
  */
 export default function ListingPhotosEditor(props: { photos: ListingPhotos; business: string }) {
   const store = untrack(() => props.photos);
@@ -145,6 +123,13 @@ export default function ListingPhotosEditor(props: { photos: ListingPhotos; busi
     },
   });
 
+  onCleanup(() => {
+    const left = untrack(store.photos);
+    queueMicrotask(() => {
+      for (const photo of left) void store.describe(photo);
+    });
+  });
+
   createEffect(full, (now) => {
     if (now && picker !== undefined && document.activeElement === picker) line?.focus();
   });
@@ -152,18 +137,17 @@ export default function ListingPhotosEditor(props: { photos: ListingPhotos; busi
   const choose = async (input: HTMLInputElement) => {
     const files = [...(input.files ?? [])];
     input.value = "";
-    await store.add(files);
-    haptic(store.notice() === null ? "commit" : "reject");
+    haptic((await store.add(files)) ? "commit" : "reject");
   };
 
   const remove = async (id: string) => {
     const place = placeOf(id);
     const row = list?.querySelector(`[data-photo="${CSS.escape(id)}"]`);
-    if (!(await store.remove(id))) return haptic("reject");
-    haptic("commit");
+    haptic((await store.remove(id)) ? "commit" : "reject");
+    flush();
+    if (placeOf(id) > 0) return;
     const held = document.activeElement;
     if (held !== null && held !== document.body && !row?.contains(held)) return;
-    flush();
     const rows = list?.querySelectorAll<HTMLElement>("[data-photo]") ?? [];
     (rows[Math.min(place, rows.length) - 1]?.querySelector("button") ?? picker)?.focus();
   };
@@ -179,19 +163,19 @@ export default function ListingPhotosEditor(props: { photos: ListingPhotos; busi
         data-photo={id}
         style={maybeTransformStyle(sortable.transform())}
         aria-busy={store.removing() === id ? "true" : undefined}
-        class={[
-          ROW,
-          sortable.isActiveDraggable() ? ROW_LIFTED : ROW_AT_REST,
-          {
-            "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
-              dnd.dragging() && !sortable.isActiveDraggable(),
-          },
-        ]}
+        class={`${reorderRowClass({ lifted: sortable.isActiveDraggable(), dragging: dnd.dragging() })} p-3`}
       >
         <div role="group" aria-label={`Photo ${index() + 1} of ${count()}`}>
           <RowBody
             controls={<ReorderControls sortable={sortable} item={item} />}
-            picture={<PhotoBox photo={photo()} business={props.business} class={THUMB} />}
+            picture={
+              <PhotoBox
+                src={photoUrl(id)}
+                altText={photo().altText}
+                business={props.business}
+                class={THUMB}
+              />
+            }
             place={index() + 1}
             remove={
               <Button
@@ -267,12 +251,17 @@ export default function ListingPhotosEditor(props: { photos: ListingPhotos; busi
         )}
       </Field>
 
-      <Show when={store.notice()}>
-        {(notice) => (
-          <Notice tone={notice().tone} size="sm" alert>
-            <span class="flex flex-col gap-1 wrap-anywhere">
-              <For each={notice().lines}>{(words) => <span>{words}</span>}</For>
-            </span>
+      <Show when={store.problems().length > 0}>
+        <Notice tone="danger" size="sm" alert>
+          <span class="flex flex-col gap-1 wrap-anywhere">
+            <For each={store.problems()}>{(words) => <span>{words}</span>}</For>
+          </span>
+        </Notice>
+      </Show>
+      <Show when={store.news()}>
+        {(words) => (
+          <Notice tone="warn" size="sm" alert>
+            {words()}
           </Notice>
         )}
       </Show>

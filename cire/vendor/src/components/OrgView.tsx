@@ -16,6 +16,7 @@ import {
 } from "solid-js";
 
 import { billingState } from "../lib/billing-store";
+import type { ListingPhotos } from "../lib/listing-photos";
 import { needsDays, type OrgAvailability } from "../lib/org-availability";
 import type { OrgBilling } from "../lib/org-billing";
 import type { OrgSummary } from "../lib/vendor-store";
@@ -151,6 +152,8 @@ export default function OrgView(props: {
   pane: OrgPane;
   billing: OrgBilling;
   availability: OrgAvailability;
+  /** Each organisation's photos, kept for the visit (`ListingEditor`). */
+  photosKept?: Map<string, ListingPhotos>;
   onPane: (next: OrgPane) => void;
   onBack: () => void;
 }) {
@@ -198,6 +201,7 @@ export default function OrgView(props: {
               if (props.availability.read()?.listed !== "live") props.availability.refresh();
             }}
             onGone={() => props.availability.refresh()}
+            photosKept={props.photosKept}
           />
         </div>
       </Show>

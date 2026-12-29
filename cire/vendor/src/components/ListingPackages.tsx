@@ -1,6 +1,6 @@
-import { CURRENCY_CODES, currencyOf } from "@cire/places";
+import { CURRENCY_CODES, currencyOf, type PriceKind, priceWords } from "@cire/places";
 import Button from "@cire/ui/button";
-import ReorderControls from "@cire/ui/reorder-controls";
+import ReorderControls, { reorderRowClass } from "@cire/ui/reorder-controls";
 import {
   closestCenter,
   createSortable,
@@ -17,34 +17,18 @@ import { Select } from "@shared/ui/ui/select";
 import { Textarea } from "@shared/ui/ui/textarea";
 import { type Accessor, createSignal, flush, For, Show, untrack } from "solid-js";
 
-import {
-  amountText,
-  belowSmallestUnitError,
-  exampleAmount,
-  formatMinor,
-  parseMinor,
-  tooManyDecimals,
-} from "../lib/money";
+import { amountText, exampleAmount, readAmount } from "../lib/package-amount";
 import { haptic } from "../lib/touch-feedback";
-import type { ListingPackage, PriceKind } from "../lib/vendor-store";
+import type { ListingPackage } from "../lib/vendor-store";
 import Required from "./Required";
 
 const MAX_PACKAGES = 6;
-
-const MAX_AMOUNT = 9_000_000_000_000;
 
 const KINDS = [
   { value: "from", label: "From" },
   { value: "per_person", label: "Per person" },
   { value: "fixed", label: "Fixed price" },
 ] as const satisfies readonly { value: PriceKind; label: string }[];
-
-/** A package's price in words: "From A$1,200.00", "A$95.00 per person", or the amount alone. */
-export function priceWords(price: NonNullable<ListingPackage["price"]>): string {
-  const amount = formatMinor(price.amountMinor, price.currency);
-  if (price.kind === "from") return `From ${amount}`;
-  return price.kind === "per_person" ? `${amount} per person` : amount;
-}
 
 function regionsCurrency(): string {
   try {
@@ -69,12 +53,12 @@ interface Draft {
 
 let drafts = 0;
 
-function draftOf(from: ListingPackage | null): Draft {
+function draftOf(from: ListingPackage | null, currency: string): Draft {
   const [name, setName] = createSignal(from?.name ?? "");
   const [description, setDescription] = createSignal(from?.description ?? "");
   const [kind, setKind] = createSignal<PriceKind | "">(from?.price?.kind ?? "");
   const [amount, setAmount] = createSignal(
-    from?.price ? amountText(from.price.amountMinor, from.price.currency) : "",
+    from?.price?.currency === currency ? amountText(from.price.amountMinor, currency) : "",
   );
   return {
     id: `package-${++drafts}`,
@@ -89,16 +73,8 @@ function draftOf(from: ListingPackage | null): Draft {
   };
 }
 
-function amountError(text: string, currency: string): string | null {
-  if (text.trim() === "") return "Write a price, or choose “No price”.";
-  const minor = parseMinor(text, currency);
-  if (minor !== null && minor > MAX_AMOUNT) return "That price is too high.";
-  if (minor !== null && !tooManyDecimals(text, currency)) return null;
-  return (
-    belowSmallestUnitError(text, currency) ??
-    `Write the price like ${exampleAmount(currency)}, with no commas or symbols.`
-  );
-}
+const currencyIn = (packages: readonly ListingPackage[] | undefined) =>
+  packages?.find(({ price }) => price !== null)?.price?.currency;
 
 const same = (a: readonly ListingPackage[], b: readonly ListingPackage[]) => {
   const words = (all: readonly ListingPackage[]) =>
@@ -117,8 +93,8 @@ export interface PackageDrafts {
   readonly rows: Accessor<readonly Draft[]>;
   readonly currency: Accessor<string>;
   readonly setCurrency: (next: string) => void;
-  /** A save was asked for, so what is missing or wrong says so beside its field. */
-  readonly checked: Accessor<boolean>;
+  /** A save was refused with this one in it, so what is missing or wrong says so beside its field. */
+  readonly checked: (id: string) => boolean;
   readonly add: () => Draft;
   readonly remove: (id: string) => void;
   readonly move: (from: number, to: number) => void;
@@ -135,12 +111,19 @@ export interface PackageDrafts {
   ) => void;
 }
 
+/**
+ * A listing's packages as a form's drafts, in one currency: the first the saved
+ * ones have. An amount saved in another is left empty, for the vendor to write
+ * again.
+ */
 export function createPackageDrafts(from: readonly ListingPackage[] | undefined): PackageDrafts {
   let known = from !== undefined;
-  const saved = from?.find(({ price }) => price !== null)?.price?.currency;
-  const [rows, setRows] = createSignal<readonly Draft[]>((from ?? []).map(draftOf));
-  const [currency, setCurrency] = createSignal(saved ?? regionsCurrency());
-  const [checked, setChecked] = createSignal(false);
+  const saved = currencyIn(from) ?? regionsCurrency();
+  const [rows, setRows] = createSignal<readonly Draft[]>(
+    (from ?? []).map((one) => draftOf(one, saved)),
+  );
+  const [currency, setCurrency] = createSignal(saved);
+  const [checked, setChecked] = createSignal<ReadonlySet<string>>(new Set());
 
   const read = (): ListingPackage[] | null | undefined => {
     const all = rows();
@@ -150,15 +133,13 @@ export function createPackageDrafts(from: readonly ListingPackage[] | undefined)
       const name = row.name().trim();
       const kind = row.kind();
       if (name === "") return null;
-      if (kind !== "" && amountError(row.amount(), currency()) !== null) return null;
-      packages.push({
-        name,
-        description: row.description().trim() || null,
-        price:
-          kind === ""
-            ? null
-            : { amountMinor: parseMinor(row.amount(), currency())!, currency: currency(), kind },
-      });
+      let price: ListingPackage["price"] = null;
+      if (kind !== "") {
+        const amount = readAmount(row.amount(), currency());
+        if ("problem" in amount) return null;
+        price = { amountMinor: amount.minor, currency: currency(), kind };
+      }
+      packages.push({ name, description: row.description().trim() || null, price });
     }
     return packages;
   };
@@ -167,9 +148,9 @@ export function createPackageDrafts(from: readonly ListingPackage[] | undefined)
     rows,
     currency,
     setCurrency,
-    checked,
+    checked: (id) => checked().has(id),
     add: () => {
-      const row = draftOf(null);
+      const row = draftOf(null, currency());
       setRows((now) => [...now, row]);
       return row;
     },
@@ -182,7 +163,7 @@ export function createPackageDrafts(from: readonly ListingPackage[] | undefined)
       }),
     read: () => {
       const packages = read();
-      setChecked(packages === null);
+      setChecked(new Set(packages === null ? rows().map(({ id }) => id) : []));
       return packages;
     },
     take: (answer, sent) => {
@@ -190,9 +171,9 @@ export function createPackageDrafts(from: readonly ListingPackage[] | undefined)
       known = true;
       const now = read();
       if (now === null || !same(now ?? [], sent ?? []) || same(answer, sent ?? [])) return;
-      setRows(answer.map(draftOf));
-      const theirs = answer.find(({ price }) => price !== null)?.price?.currency;
-      if (theirs !== undefined) setCurrency(theirs);
+      const theirs = currencyIn(answer) ?? currency();
+      setRows(answer.map((one) => draftOf(one, theirs)));
+      setCurrency(theirs);
     },
   };
 }
@@ -279,32 +260,27 @@ export default function ListingPackages(props: { drafts: PackageDrafts }) {
     const sortable = createSortable(draft.id);
     const [dnd] = useDragDropContext()!;
     const item = reorder.item(draft.id, index, count);
+    const checked = () => drafts.checked(draft.id);
     const priced = () => draft.kind() !== "";
-    const wrong = () => amountError(draft.amount(), drafts.currency());
-    const refused = () => (drafts.checked() && priced() ? wrong() : null);
-    const nameWrong = () => drafts.checked() && draft.name().trim() === "";
+    const amount = () => readAmount(draft.amount(), drafts.currency());
+    const refused = () => {
+      const now = amount();
+      return checked() && priced() && "problem" in now ? now.problem : null;
+    };
+    const nameWrong = () => checked() && draft.name().trim() === "";
     const hint = () => {
       const kind = draft.kind();
       if (kind === "") return "Couples see no price.";
-      const amountMinor = wrong() === null ? parseMinor(draft.amount(), drafts.currency()) : null;
-      if (amountMinor === null) return `For example, ${exampleAmount(drafts.currency())}`;
-      return `Couples see “${priceWords({ amountMinor, currency: drafts.currency(), kind })}”`;
+      const now = amount();
+      if ("problem" in now) return `For example, ${exampleAmount(drafts.currency())}`;
+      return `Couples see “${priceWords({ amountMinor: now.minor, currency: drafts.currency(), kind })}”`;
     };
     return (
       <li
         ref={sortable.ref}
         data-package={draft.id}
         style={maybeTransformStyle(sortable.transform())}
-        class={[
-          "relative rounded-sm border p-3",
-          sortable.isActiveDraggable()
-            ? "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)"
-            : "border-border bg-surface/10",
-          {
-            "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
-              dnd.dragging() && !sortable.isActiveDraggable(),
-          },
-        ]}
+        class={`${reorderRowClass({ lifted: sortable.isActiveDraggable(), dragging: dnd.dragging() })} p-3`}
       >
         <div
           role="group"

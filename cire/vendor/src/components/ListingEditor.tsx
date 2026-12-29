@@ -1,6 +1,8 @@
+import { priceWords } from "@cire/places";
 import Button, { proseLinkClass } from "@cire/ui/button";
 import Card from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
+import PhotoBox from "@cire/ui/photo-box";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Checkbox } from "@shared/ui/ui/checkbox";
@@ -11,10 +13,19 @@ import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { createMemo, createSignal, flush, For, type ParentProps, Show, untrack } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  flush,
+  For,
+  onCleanup,
+  type ParentProps,
+  Show,
+  untrack,
+} from "solid-js";
 
 import { friendlyError } from "../lib/api";
-import { createListingPhotos } from "../lib/listing-photos";
+import { createListingPhotos, type ListingPhotos } from "../lib/listing-photos";
 import { OSN_ACCOUNT_URL } from "../lib/osn";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
@@ -25,14 +36,15 @@ import {
   type ListingInput,
   needsAdmin,
   type OrgListing,
+  photoUrl,
   putListing,
   refusedAs,
   takeSeededListing,
 } from "../lib/vendor-store";
 import DeleteListing from "./DeleteListing";
 import HollowWait from "./HollowWait";
-import ListingPackages, { createPackageDrafts, priceWords } from "./ListingPackages";
-import ListingPhotosEditor, { PhotoBox } from "./ListingPhotos";
+import ListingPackages, { createPackageDrafts } from "./ListingPackages";
+import ListingPhotosEditor from "./ListingPhotos";
 import { PANE_HEADING, SAMPLE_ORG } from "./PaneParts";
 import Required from "./Required";
 
@@ -44,7 +56,7 @@ const LISTING_GONE =
 const LISTING_EXISTS =
   "Someone at your organisation has already made this listing. Reload the page to see it before you save.";
 const ALREADY_GONE =
-  "Someone at your organisation had already deleted this listing. Reload the page to see what it has now.";
+  "Someone at your organisation had already deleted this listing. Reload the page to see whether there is a new one.";
 
 function saveProblem(err: unknown): string {
   if (needsAdmin(err)) return NOT_AN_ADMIN;
@@ -140,7 +152,11 @@ function ListingDetails(props: { listing: Listing }) {
             <For each={props.listing.photos}>
               {(photo) => (
                 <li>
-                  <PhotoBox photo={photo} business={props.listing.name} />
+                  <PhotoBox
+                    src={photoUrl(photo.id)}
+                    altText={photo.altText}
+                    business={props.listing.name}
+                  />
                 </li>
               )}
             </For>
@@ -156,11 +172,15 @@ type ListingValues = Partial<Omit<Listing, "name" | "categories">> &
 
 type TypedListing = Omit<ListingInput, "listingId">;
 
+interface Outgoing {
+  answer: Promise<Listing>;
+  landed: (saved: Listing) => boolean;
+  refused: (err: unknown) => void;
+}
+
 function ListingForm(props: {
   listing: ListingValues | null;
-  send: (typed: TypedListing) => Promise<Listing>;
-  onSaved?: (saved: Listing) => void;
-  onRefused?: (err: unknown) => void;
+  send: (typed: TypedListing) => Outgoing;
 }) {
   const from = untrack(() => props.listing);
   const major = (minor: number | null | undefined) => (minor == null ? "" : String(minor / 100));
@@ -232,15 +252,16 @@ function ListingForm(props: {
 
     setSaving(true);
     setSaveError(null);
+    const outgoing = props.send(input);
     try {
-      const saved = await props.send(input);
-      props.onSaved?.(saved);
+      const saved = await outgoing.answer;
+      if (!outgoing.landed(saved)) return;
       packages.take(saved.packages, sent);
       haptic("commit");
       toast.success("Listing saved");
     } catch (err) {
       haptic("reject");
-      props.onRefused?.(err);
+      outgoing.refused(err);
       setSaveError(saveProblem(err));
     } finally {
       setSaving(false);
@@ -446,12 +467,18 @@ const SAMPLE_LISTING: ListingValues = {
   packages: [],
 };
 
+const unsent = (): Outgoing => ({
+  answer: new Promise(() => {}),
+  landed: () => false,
+  refused: () => {},
+});
+
 /**
  * The listing's form on its way, drawn hollow. Its one category is none of the
  * form's own, so Save is at full strength and no box is ticked.
  */
 export function ListingFormOutline() {
-  return <ListingForm listing={SAMPLE_LISTING} send={() => new Promise(() => {})} />;
+  return <ListingForm listing={SAMPLE_LISTING} send={unsent} />;
 }
 
 interface ListingEditorProps {
@@ -463,6 +490,12 @@ interface ListingEditorProps {
   onSaved?: () => void;
   /** The listing is gone, deleted here or by a colleague. */
   onGone?: () => void;
+  /**
+   * The photos of each organisation opened this visit, by its id. Kept above
+   * the view, so files on their way still land, and what was refused is still
+   * said, once the vendor comes back.
+   */
+  photosKept?: Map<string, ListingPhotos>;
 }
 
 type Loaded = { value: OrgListing } | { error: unknown };
@@ -470,13 +503,20 @@ type Loaded = { value: OrgListing } | { error: unknown };
 export default function ListingEditor(props: ListingEditorProps) {
   const { authFetch } = useAuth();
   const orgId = untrack(() => props.orgId);
+  const photosKept = untrack(() => props.photosKept) ?? new Map<string, ListingPhotos>();
 
   const [loaded, setLoaded] = createSignal<Loaded | undefined>(
     async () => {
       const seeded = takeSeededListing(orgId);
       if (seeded !== undefined) return { value: seeded };
+      const kept = photosKept.get(orgId);
+      const mark = kept?.mark();
       try {
-        return { value: await fetchListing(authFetch, orgId) };
+        const value = await fetchListing(authFetch, orgId);
+        if (mark !== undefined && value.listing?.id === kept?.listingId) {
+          kept?.take(value.listing?.photos ?? [], mark);
+        }
+        return { value };
       } catch (error) {
         return { error };
       }
@@ -506,11 +546,24 @@ export default function ListingEditor(props: ListingEditorProps) {
   const [photosProblem, setPhotosProblem] = createSignal<string | null>(null);
   let heading: HTMLHeadingElement | undefined;
 
+  let here = true;
+  onCleanup(() => {
+    here = false;
+  });
+
   const holdNone = (id: string) => {
-    if (listing()?.id !== id) return false;
+    if (!here || listing()?.id !== id) return false;
+    photosKept.delete(orgId);
     setLoaded({ value: { listing: null, canEdit: true } });
     props.onGone?.();
     return true;
+  };
+  const foundGone = (id: string, words: string) => {
+    const held = document.activeElement;
+    if (!holdNone(id)) return;
+    setPhotosProblem(words);
+    flush();
+    if (held !== null && !held.isConnected) heading?.focus({ preventScroll: true });
   };
 
   const savedId = createMemo(() =>
@@ -519,32 +572,38 @@ export default function ListingEditor(props: ListingEditorProps) {
   const photos = createMemo(() => {
     const listingId = savedId();
     if (listingId === null) return null;
-    return createListingPhotos({
-      authFetch,
-      orgId,
-      listingId,
-      photos: untrack(() => listing()?.photos ?? []),
-      onGone: () => {
-        if (holdNone(listingId)) setPhotosProblem(LISTING_GONE);
-      },
-    });
+    const kept = photosKept.get(orgId);
+    const store =
+      kept?.listingId === listingId
+        ? kept
+        : createListingPhotos({
+            authFetch,
+            orgId,
+            listingId,
+            photos: untrack(() => listing()?.photos ?? []),
+          });
+    photosKept.set(orgId, store);
+    store.whenGone(() => foundGone(listingId, LISTING_GONE));
+    return store;
   });
 
-  let outgoing: { listingId: string | null; mark: number | undefined } | undefined;
-  const send = (typed: TypedListing) => {
+  const send = (typed: TypedListing): Outgoing => {
     const listingId = listing()?.id ?? null;
-    outgoing = { listingId, mark: photos()?.mark() };
+    const mark = photos()?.mark();
     setPhotosProblem(null);
-    return putListing(authFetch, orgId, { ...typed, listingId });
-  };
-  const onSaved = (saved: Listing) => {
-    setLoaded({ value: { listing: saved, canEdit: true } });
-    if (saved.photos && outgoing?.mark !== undefined) photos()?.take(saved.photos, outgoing.mark);
-    props.onSaved?.();
-  };
-  const onRefused = (err: unknown) => {
-    const listingId = outgoing?.listingId ?? null;
-    if (listingId !== null && refusedAs(err, "listing_gone")) holdNone(listingId);
+    return {
+      answer: putListing(authFetch, orgId, { ...typed, listingId }),
+      landed: (saved) => {
+        if ((listing()?.id ?? null) !== listingId) return false;
+        setLoaded({ value: { listing: saved, canEdit: true } });
+        if (saved.photos && mark !== undefined) photos()?.take(saved.photos, mark);
+        props.onSaved?.();
+        return true;
+      },
+      refused: (err) => {
+        if (listingId !== null && refusedAs(err, "listing_gone")) holdNone(listingId);
+      },
+    };
   };
 
   const remove = async (listingId: string): Promise<string | null> => {
@@ -556,7 +615,7 @@ export default function ListingEditor(props: ListingEditorProps) {
       if (!refusedAs(err, "listing_not_found")) {
         return "We couldn't delete your listing. Please try again.";
       }
-      if (holdNone(listingId)) setPhotosProblem(ALREADY_GONE);
+      foundGone(listingId, ALREADY_GONE);
       return null;
     }
     haptic("commit");
@@ -616,12 +675,7 @@ export default function ListingEditor(props: ListingEditorProps) {
         </Show>
 
         <Show when={edits() && sheet()} keyed>
-          <ListingForm
-            listing={untrack(listing) ?? null}
-            send={send}
-            onSaved={onSaved}
-            onRefused={onRefused}
-          />
+          <ListingForm listing={untrack(listing) ?? null} send={send} />
         </Show>
       </Card>
 

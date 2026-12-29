@@ -26,22 +26,26 @@ const CHANGED = "Someone else at your organisation changed the photos.";
 const TOO_FAST = "Too many requests. Wait a minute, then try again.";
 const NOT_AN_ADMIN = "Only an admin of this organisation can change the photos.";
 
-/** What the vendor has to know: what was refused, or that a colleague changed the photos. */
-export interface PhotoNotice {
-  tone: "danger" | "warn";
-  lines: readonly string[];
-}
-
 /** A listing's photos as they are on screen, and the four ways to change them. */
 export interface ListingPhotos {
+  readonly listingId: string;
   /** In the order the vendor last chose, saved or on its way. */
   readonly photos: Accessor<readonly ListingPhoto[]>;
   /** How many chosen files are still to land. */
   readonly waiting: Accessor<number>;
-  readonly notice: Accessor<PhotoNotice | null>;
+  /**
+   * What could not be done, a line each. The files refused come first, and
+   * stay until the vendor picks again with none on its way. A change that
+   * failed stays until the vendor starts another, or that same change is saved
+   * after all.
+   */
+  readonly problems: Accessor<readonly string[]>;
+  /** That a colleague changed the photos, until the vendor starts a change. */
+  readonly news: Accessor<string | null>;
   /** The photo being removed, or `null`. */
   readonly removing: Accessor<string | null>;
-  readonly add: (files: readonly File[]) => Promise<void>;
+  /** False when a file was not added. */
+  readonly add: (files: readonly File[]) => Promise<boolean>;
   /** Put a photo in another place. False when that could not be saved, and it was put back. */
   readonly move: (from: number, to: number) => Promise<boolean>;
   /** A photo's description as its field shows it: what is typed, or else what is saved. */
@@ -50,10 +54,12 @@ export interface ListingPhotos {
   /** Save what was typed for a photo. False when it could not be, and what is saved shows again. */
   readonly describe: (photo: ListingPhoto) => Promise<boolean>;
   readonly remove: (id: string) => Promise<boolean>;
-  /** Where the photos stand as a save of the listing goes out, for {@link ListingPhotos.take}. */
+  /** Where the photos stand as a request that answers with them goes out, for {@link ListingPhotos.take}. */
   readonly mark: () => number;
-  /** Take the photos a save answered with, unless one changed since that mark. */
+  /** Take the photos a request answered with, unless one changed since that mark. */
   readonly take: (answer: readonly ListingPhoto[], mark: number) => void;
+  /** Who to tell that the API holds this listing no more, in place of whoever was told before. */
+  readonly whenGone: (tell: () => void) => void;
 }
 
 interface ListingPhotosOptions {
@@ -61,8 +67,6 @@ interface ListingPhotosOptions {
   orgId: string;
   listingId: string;
   photos: readonly ListingPhoto[];
-  /** The API holds this listing no more. */
-  onGone: () => void;
 }
 
 const quoted = (name: string) => `“${name}”`;
@@ -83,9 +87,15 @@ const stopWords = (err: unknown): string | null => {
   return null;
 };
 
+const unsendable = ({ name, size }: File): string | null => {
+  if (size === 0) return `${quoted(name)} is empty. Choose another photo.`;
+  return size > MAX_BYTES ? `${quoted(name)} is over 5 MB. Choose a smaller photo.` : null;
+};
+
 const fileWords = (err: unknown, name: string): string => {
-  if (refusedAs(err, "image_too_large"))
-    return `${quoted(name)} is over 5 MB. Choose a smaller photo.`;
+  if (refusedAs(err, "image_too_large")) {
+    return `${quoted(name)} is too large. Choose a smaller photo.`;
+  }
   if (refusedAs(err, "unsupported_image_type")) {
     return `${quoted(name)} isn't a JPEG, PNG or WebP photo.`;
   }
@@ -111,9 +121,10 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
   const [saved, setSaved] = createSignal<readonly ListingPhoto[]>(options.photos);
   const [wanted, setWanted] = createSignal<readonly string[] | null>(null);
   const [waiting, setWaiting] = createSignal(0);
-  const [notice, setNotice] = createSignal<PhotoNotice | null>(null);
+  const [refusals, setRefusals] = createSignal<readonly string[]>([]);
+  const [failures, setFailures] = createSignal<ReadonlyMap<string, readonly string[]>>(new Map());
+  const [news, setNews] = createSignal<string | null>(null);
   const [removing, setRemoving] = createSignal<string | null>(null);
-
   const [typed, setTyped] = createSignal<ReadonlyMap<string, string>>(new Map());
 
   let known: readonly ListingPhoto[] = options.photos;
@@ -121,6 +132,7 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
   let changes = 0;
   let writing = 0;
   let last: Promise<unknown> = Promise.resolve();
+  let tellGone = () => {};
 
   const photos = () => inOrder(saved(), wanted());
   const hold = (next: readonly ListingPhoto[]) => {
@@ -132,10 +144,16 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
     order = ids;
     setWanted(ids);
   };
-  let noticeOf: "files" | "change" = "change";
-  const say = (tone: PhotoNotice["tone"], ...lines: string[]) => {
-    noticeOf = "change";
-    setNotice({ tone, lines });
+
+  const failed = (what: string, lines: readonly string[] | null) =>
+    setFailures((now) => {
+      const next = new Map(now);
+      next.delete(what);
+      return lines === null ? next : next.set(what, lines);
+    });
+  const startChange = () => {
+    setFailures(new Map());
+    setNews(null);
   };
 
   function inTurn<T>(write: () => Promise<T>): Promise<T> {
@@ -150,89 +168,92 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
   }
 
   async function readAgain() {
-    want(null);
     try {
       const { listing } = await fetchListing(authFetch, orgId);
-      if (listing?.id !== listingId) return options.onGone();
+      if (listing?.id !== listingId) return tellGone();
       hold(listing.photos ?? []);
-      say("warn", `${CHANGED} Here they are now.`);
+      failed("read", null);
+      setNews(`${CHANGED} Here they are now.`);
     } catch {
-      say("danger", `${CHANGED} Reload the page to see them.`);
+      failed("read", [`${CHANGED} Reload the page to see them.`]);
     }
   }
 
   async function change(
+    what: string,
     write: () => Promise<readonly ListingPhoto[]>,
-    failed: () => string | null,
+    wordsFor: () => string | null,
   ): Promise<boolean> {
     try {
       hold(await write());
-      if (noticeOf === "change") setNotice(null);
+      failed(what, null);
       return true;
     } catch (err) {
-      const words = failed();
+      const words = wordsFor();
       const why = stopWords(err);
-      if (refusedAs(err, "listing_not_found")) options.onGone();
+      if (refusedAs(err, "listing_not_found")) tellGone();
       else if (refusedAs(err, "photos_changed") || refusedAs(err, "photo_not_found")) {
+        want(null);
         await readAgain();
-      } else if (words !== null) say("danger", ...(why === null ? [words] : [words, why]));
+      } else if (words !== null) failed(what, why === null ? [words] : [words, why]);
       return false;
     }
   }
 
+  let refused: string[] = [];
+  let stops = new Map<string, readonly File[]>();
+  const tellRefused = () =>
+    setRefusals([...refused, ...[...stops].flatMap(([words, files]) => [words, notAdded(files)])]);
+  const stop = (words: string, files: readonly File[]) =>
+    stops.set(words, [...(stops.get(words) ?? []), ...files]);
+
   async function add(files: readonly File[]) {
-    if (files.length === 0) return;
-    const refused: string[] = [];
-    const small = files.filter((file) => {
-      if (file.size <= MAX_BYTES) return true;
-      refused.push(fileWords(new Error("image_too_large"), file.name));
-      return false;
+    if (files.length === 0) return true;
+    startChange();
+    if (waiting() === 0) {
+      refused = [];
+      stops = new Map();
+    }
+    const sendable = files.filter((file) => {
+      const words = unsendable(file);
+      if (words !== null) refused.push(words);
+      return words === null;
     });
     const room = Math.max(0, MAX_PHOTOS - known.length - waiting());
-    const sending = small.slice(0, room);
-    let left = sending.length;
-    let stopped: { words: string; files: File[] } | null =
-      small.length > room ? { words: PHOTOS_FULL, files: small.slice(room) } : null;
-    const tell = () => {
-      noticeOf = "files";
-      const lines = stopped ? [...refused, stopped.words, notAdded(stopped.files)] : refused;
-      setNotice(lines.length > 0 ? { tone: "danger", lines: [...lines] } : null);
-    };
-    tell();
+    const sending = sendable.slice(0, room);
+    if (sendable.length > room) stop(PHOTOS_FULL, sendable.slice(room));
+    tellRefused();
     setWaiting((now) => now + sending.length);
 
+    let landed = 0;
     let over = false;
     await Promise.all(
-      sending.map((file) =>
+      sending.map((file, at) =>
         inTurn(async () => {
-          left--;
           if (over) return;
           try {
             hold(await photoApi.add(authFetch, orgId, file));
+            landed++;
           } catch (err) {
             const words = stopWords(err);
-            if (refusedAs(err, "listing_not_found")) {
-              over = true;
-              options.onGone();
-            } else if (words === null) refused.push(fileWords(err, file.name));
-            else {
-              over = true;
-              stopped = {
-                words,
-                files: [...sending.slice(sending.length - left - 1), ...small.slice(room)],
-              };
-            }
-            tell();
+            over = words !== null || refusedAs(err, "listing_not_found");
+            if (words !== null) stop(words, sending.slice(at));
+            else if (over) tellGone();
+            else refused.push(fileWords(err, file.name));
+            if (words === PHOTOS_FULL && known.length < MAX_PHOTOS) await readAgain();
+            tellRefused();
           }
-          setWaiting((now) => now - (over ? left + 1 : 1));
+          setWaiting((now) => now - (over ? sending.length - at : 1));
         }),
       ),
     );
+    return landed === files.length;
   }
 
   let orderWaits = false;
   let sent: Promise<boolean> = Promise.resolve(true);
   function move(from: number, to: number) {
+    startChange();
     const ids = inOrder(known, order).map(({ id }) => id);
     ids.splice(to, 0, ...ids.splice(from, 1));
     want(ids);
@@ -241,9 +262,10 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
     sent = inTurn(async () => {
       orderWaits = false;
       const sending = order;
-      if (sending === null) return true;
+      if (sending === null) return false;
       const now = inOrder(known, sending).map(({ id }) => id);
       const ok = await change(
+        "order",
         () => photoApi.order(authFetch, orgId, now),
         () => (order === sending ? "Couldn't save the new order. It has been put back." : null),
       );
@@ -253,55 +275,78 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
     return sent;
   }
 
+  const describing = new Map<string, { text: string; done: Promise<boolean> }>();
+  async function describe({ id, altText }: ListingPhoto) {
+    const text = typed().get(id);
+    const letGo = () =>
+      setTyped((now) => {
+        if (now.get(id) !== text) return now;
+        const next = new Map(now);
+        next.delete(id);
+        return next;
+      });
+    if (text === undefined) return true;
+    const words = text.trim();
+    const out = describing.get(id);
+    if (out?.text === words) return out.done;
+    if (out === undefined && words === altText) {
+      letGo();
+      return true;
+    }
+    startChange();
+    const done = inTurn(() =>
+      change(
+        `describe:${id}`,
+        () => photoApi.describe(authFetch, orgId, id, words),
+        () => {
+          letGo();
+          return "Couldn't save that description. It has been put back.";
+        },
+      ),
+    );
+    const sending = { text: words, done };
+    describing.set(id, sending);
+    const ok = await done;
+    if (describing.get(id) === sending) describing.delete(id);
+    letGo();
+    return ok;
+  }
+
+  async function remove(id: string) {
+    startChange();
+    setRemoving(id);
+    const place = photos().findIndex((photo) => photo.id === id) + 1;
+    const ok = await inTurn(() =>
+      change(
+        `remove:${id}`,
+        () => photoApi.remove(authFetch, orgId, id),
+        () => `Couldn't remove photo ${place}. It is still on your listing.`,
+      ),
+    );
+    setRemoving(null);
+    if (ok && stops.delete(PHOTOS_FULL)) tellRefused();
+    return ok;
+  }
+
   return {
+    listingId,
     photos,
     waiting,
-    notice,
+    problems: () => [...new Set([...refusals(), ...[...failures().values()].flat()])],
+    news,
     removing,
     add,
     move,
     words: ({ id, altText }) => typed().get(id) ?? altText,
     type: (id, text) => setTyped((now) => new Map(now).set(id, text)),
-    describe: async ({ id, altText }) => {
-      const text = typed().get(id);
-      const letGo = () =>
-        setTyped((now) => {
-          if (now.get(id) !== text) return now;
-          const next = new Map(now);
-          next.delete(id);
-          return next;
-        });
-      if (text === undefined || text.trim() === altText) {
-        letGo();
-        return true;
-      }
-      const ok = await inTurn(() =>
-        change(
-          () => photoApi.describe(authFetch, orgId, id, text.trim()),
-          () => {
-            letGo();
-            return "Couldn't save that description. It has been put back.";
-          },
-        ),
-      );
-      if (ok) letGo();
-      return ok;
-    },
-    remove: async (id) => {
-      setRemoving(id);
-      const place = photos().findIndex((photo) => photo.id === id) + 1;
-      const ok = await inTurn(() =>
-        change(
-          () => photoApi.remove(authFetch, orgId, id),
-          () => `Couldn't remove photo ${place}. It is still on your listing.`,
-        ),
-      );
-      setRemoving(null);
-      return ok;
-    },
+    describe,
+    remove,
     mark: () => (writing === 0 ? changes : -1),
     take: (answer, mark) => {
       if (writing === 0 && mark === changes) hold(answer);
+    },
+    whenGone: (tell) => {
+      tellGone = tell;
     },
   };
 }

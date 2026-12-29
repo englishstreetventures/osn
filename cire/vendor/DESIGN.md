@@ -207,8 +207,9 @@ the shared `DropdownMenu` on its accent look, as every portal menu is (host
 This portal holds no parts of its own: every part comes from the two packages
 the host portal draws on (host §7).
 
-- Shared with the host portal: `ReorderControls` and `StillGrip` (the start of a
-  photo's or a package's row, `@cire/ui`), `FileInput` (the photo picker),
+- Shared with the host portal: `ReorderControls`, `StillGrip` and
+  `reorderRowClass` (a photo's or a package's row and how it starts,
+  `@cire/ui`), `PhotoBox` (a listing's photo, `@cire/ui`), `FileInput` (the photo picker),
   `LateIn` and `SkeletonOutline` (a photo on its way), `Button`, `buttonClass`, `proseLinkClass` (the
   link inside a claim page's warning keeps the readable gold, as host §7 says
   of a link inside a tinted `Notice`), `Card`, `cardClass`,
@@ -237,9 +238,9 @@ table.
 **Used here and not in the host portal:**
 
 | Part               | Where                           | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| --------- | -------------------------- | ------------ |
+| ------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `Chip`, `ChipTone` | `shared/ui/src/ui/chip.tsx`     | A pill naming a state — a listing that is live or a draft, an enquiry open, quoted or closed. The tones are ramp tokens, never the raw Tailwind palette, so the chip moves when the theme flips. Its word is a badge, so it stays in small caps. Filled, its tint is 8% of the tone, so the word clears 4.5:1 on the light ramp; the host portal draws its badges, tags and run-sheet flags with the same part, outlined where a badge sits beside text (host `DESIGN.md` §7).                                                                                                 |
-| `Loading`          | `cire/ui/src/loading.tsx`       | `<p role="status">` with a pulse, for a wait whose words say what is being waited for: "Confirming your subscription…" after Checkout and "Checking invite…" on the claim page. Content on its way is `HollowWait` instead, with no visible words (below). `status`, not `alert`: something starting to load is not urgent. Its words are a status line, so they stay in small caps. |
+| `Loading`          | `cire/ui/src/loading.tsx`       | `<p role="status">` with a pulse, for a wait whose words say what is being waited for: "Confirming your subscription…" after Checkout and "Checking invite…" on the claim page. Content on its way is `HollowWait` instead, with no visible words (below). `status`, not `alert`: something starting to load is not urgent. Its words are a status line, so they stay in small caps.                                                                                                                                                                                           |
 | `NoticeAction`     | `shared/ui/src/ui/notice.tsx`   | The button a notice's line ends with: the billing view's "Check again" while Stripe confirms a subscription, its "Try again" when the read fails and "Refresh" after the Stripe portal, the listing view's "Open billing", and the "Try again" of the claim page and of `SessionOutage`, which the host portal draws too. Those two are one part, `RetryAction` (`cire/ui/src/session-outage.tsx`): it reads "Checking…" while it runs, keeps focus and takes no second press. One press from the sentence that says why, without a second button row under a one-line notice. |
 | `Checkbox`         | `shared/ui/src/ui/checkbox.tsx` | A native checkbox and its word as one clickable row, for the service-category grid. It takes its word as `label` and `box="native"`, so its box is the browser's own, as every cire box is (host §4, Checkboxes and radios).                                                                                                                                                                                                                                                                                                                                                   |
 
@@ -282,8 +283,8 @@ waits shows none of the three, and neither does one the API sent without them.
 (`wiki/shared/drag-and-drop.md`): the grip, a 4:3 picture (96px wide, 128px from
 a 42rem frame), its place, a `Chip` reading "Cover" on the first, the
 description's field and ✕. In a narrow frame the field takes a line of its own.
-Rows are the host's list row at 6px, `surface` at 10%, and the one being dragged
-takes the gold edge and `--elev-2`. All rows are one height, which the drag's
+Rows are `reorderRowClass`, the host's list row: 6px, `surface` at 10%, and the
+one being dragged takes the gold edge and `--elev-2`. All rows are one height, which the drag's
 gap needs.
 
 - The line under the picker says what it takes, or, at twelve, "You can have 12
@@ -291,13 +292,23 @@ gap needs.
 - Each chosen file holds a hollow row at the end of the list until its photo
   takes it, so nothing moves when one arrives. "Adding 3 photos…" is for a
   screen reader.
-- What was refused is one small `danger` notice under the picker, a line for
-  each file, by name. A colleague's change is the same notice in `warn`, over
-  the photos as they now are.
+- What could not be done is one small `danger` notice under the picker, a line
+  each: the files refused first, by name, then the changes that failed. A
+  refused file's line stays until the vendor picks again with nothing on its
+  way. A failed change's line stays until the vendor starts another change, or
+  that same one saves after all; another change that was already waiting does
+  not clear it.
+- A colleague's change is a notice of its own in `warn`, over the photos as they
+  now are. It goes when the vendor starts a change.
 - An order shows at once and a description on leaving its field. One that could
   not be saved is put back, and the notice says so.
+- The photos outlive the view for the visit. Files on their way still land when
+  the vendor goes to another organisation, a description being typed is saved,
+  and what was refused is there on coming back.
 - A photo that does not load leaves its box plain, on the sunk surface.
-- Removing a photo is one press, with no undo: it is gone from storage.
+- Removing a photo is one press, with no undo: it is gone from storage. The
+  focus goes to the photo that takes its place, or to the picker after the last,
+  whoever removed it.
 
 **Packages** are a `Fieldset` in the form: "Prices in", one currency for them
 all, then a row each in the same dress as a photo's, then "Add package"
@@ -305,7 +316,17 @@ all, then a row each in the same dress as a photo's, then "Add package"
 while the price is "No price", so choosing a kind moves nothing. The line under
 it says what couples will read ("Couples see “From A$1,200.50”"). Nothing is
 refused while it is being typed: "Save listing" is, with the reason in that
-line's place and the focus on the first field that is wrong.
+line's place and the focus on the first field that is wrong. A package added
+after that says nothing until the next save.
+
+- An amount is digits and one dot. Its decimals are counted as they are typed
+  and never rounded, so "4.500" in euros is refused: it is as likely to mean
+  four thousand five hundred.
+- A currency's decimals come from `currencyDecimals` in `@cire/places`, ISO
+  4217's, and never from `Intl`, whose engines disagree. `priceWords`, in the
+  same package, writes the price for this portal and the couple's.
+- A saved package in another currency than the rest opens with its amount empty,
+  so the save asks for it.
 
 **Deleting the listing** asks in place, since this portal has no `Modal`. At
 rest it is one `quietDanger` button. The first press puts a `danger` card with
@@ -313,12 +334,13 @@ no fill there, its title focused, and the two answers under what goes: "Keep
 listing" (`quiet`), which Escape also gives, and "Delete listing" (`danger`).
 A refusal is said in the card. Afterwards the page is a new organisation's
 empty form, focus is on the organisation's name, and a toast says "Listing
-deleted".
+deleted". A save still on its way then changes nothing and says nothing.
 
 **A listing a colleague deleted** keeps the form as it was typed. The page lets
 the listing go, so photos and delete leave with it, and the next save makes a
 new one. The reason is said once, where the press was: in the form for a save,
-in the photos card for a photo.
+and where the photos were for a photo or a delete. If what was pressed went with
+the listing, focus is on the organisation's name.
 
 `tests/components/listing.browser.test.tsx` holds the page still as photos
 arrive, keeps every part inside it at 390, 834 and 1440px, and pictures each
@@ -419,7 +441,7 @@ stands, then what the vendor can do about it. The chip's tone and word per
 state (`CHIP` in `BillingPanel.tsx`):
 
 | State                                    | Tone      | Word        |
-| --------- | -------------------------- | ------------ |
+| ---------------------------------------- | --------- | ----------- |
 | No subscription                          | `neutral` | free        |
 | Trial                                    | `accent`  | trial       |
 | Subscribed, or given Vendor Pro by Cire  | `success` | vendor pro  |
@@ -473,13 +495,13 @@ The statuses are a wrapping row of `glass` `Button`s, `aria-pressed`, in a
 discs do not fit a phone's width, and a strip would hide the last behind a
 scroll. The row is the calendar's legend too, so each pill carries its disc:
 
-| Pick      | Disc                       | Couples read |
+| Pick      | Disc                    | Couples read |
 | --------- | -------------------------- | ------------ |
-| Available | gold, a tick               | Available    |
-| Tentative | bronze, a question mark    | Tentative    |
-| Booked    | red, a bookmark            | Unavailable  |
-| Blocked   | a ring, a bar              | Unavailable  |
-| Clear     | an empty ring              | nothing      |
+| Available | gold, a tick            | Available    |
+| Tentative | bronze, a question mark | Tentative    |
+| Booked    | red, a bookmark         | Unavailable  |
+| Blocked   | a ring, a bar           | Unavailable  |
+| Clear     | an empty ring           | nothing      |
 
 Booked and Blocked differ by shape before colour: a job taken is a filled disc,
 a day off a ring. A blocked day's wash is neutral, the secondary ink at 10%.

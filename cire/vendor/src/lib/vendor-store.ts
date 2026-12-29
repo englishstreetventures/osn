@@ -1,3 +1,5 @@
+import type { PackagePrice } from "@cire/places";
+
 import { apiUrl } from "./api";
 
 /** `useAuth().authFetch`: a request with the session on it. */
@@ -21,14 +23,11 @@ export interface ListingPhoto {
   altText: string;
 }
 
-/** How a package's amount reads: "From A$900.00", "A$95.00 per person" or the amount alone. */
-export type PriceKind = "from" | "per_person" | "fixed";
-
 /** A package as a save sends it. */
 export interface ListingPackage {
   name: string;
   description: string | null;
-  price: { amountMinor: number; currency: string; kind: PriceKind } | null;
+  price: PackagePrice | null;
 }
 
 export interface Listing {
