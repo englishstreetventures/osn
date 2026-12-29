@@ -1,5 +1,13 @@
 # @tools/lab
 
+## 0.4.64
+
+### Patch Changes
+
+- 5d77b91: `Eyebrow` can be an `h4`, for a label inside a part that already has an `h3`.
+- Updated dependencies [5d77b91]
+  - @cire/ui@0.18.3
+
 ## 0.4.63
 
 ### Patch Changes

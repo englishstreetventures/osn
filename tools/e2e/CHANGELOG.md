@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.3.77
+
+### Patch Changes
+
+- 5d77b91: The window-size flow folds and unfolds a phone half way through a reply, saves a reply beside the guests, and reads Households two across.
+
 ## 0.3.76
 
 ### Patch Changes

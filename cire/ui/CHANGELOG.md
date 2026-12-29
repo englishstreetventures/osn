@@ -1,5 +1,11 @@
 # @cire/ui
 
+## 0.18.3
+
+### Patch Changes
+
+- 5d77b91: `Eyebrow` can be an `h4`, for a label inside a part that already has an `h3`.
+
 ## 0.18.2
 
 ### Patch Changes

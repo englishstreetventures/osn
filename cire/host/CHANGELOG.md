@@ -1,5 +1,16 @@
 # @cire/host
 
+## 0.102.0
+
+### Minor Changes
+
+- 5d77b91: RSVPs has a side column where there is room for one: the replies in figures, the dietary needs and notes the caterer may be told, with a count of any left out, and the reply you open, beside a list that stays still. On a phone the caterer's part is one folded line above the guests, and a page printed while the guests are filtered leaves it off. Households stands two across on a wide window. The replies hold still when a save changes a row above the one you are reading, and an open reply closes, and says so, when you lose the right to edit it.
+
+### Patch Changes
+
+- Updated dependencies [5d77b91]
+  - @cire/ui@0.18.3
+
 ## 0.101.4
 
 ### Patch Changes
