@@ -14,3 +14,9 @@ export const FIELD_BAR_CLASS = `${cardClass({ padding: "sm" })} flex-row flex-wr
  */
 export const ROW_FORM_CLASS =
   "border-border/60 ml-2 flex flex-wrap items-start gap-3 border-l pl-3";
+
+/** A muted line beside a page's fields or in a card, one step above a field's hint. */
+export const hintClass = "font-body text-text-muted text-ui-sm leading-ui-snug";
+
+/** The hint under a control that is not a `Field`, at `Field`'s own step. */
+export const fieldHintClass = "font-body text-text-muted text-ui-xs leading-ui-snug";

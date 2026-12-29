@@ -10,6 +10,7 @@ import { createSignal, Errored, lazy, Loading, onCleanup, onSettled, Show } from
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { invalidateBudget, peekCachedBudget } from "../lib/budget-store";
+import { fieldHintClass, hintClass } from "../lib/form-field";
 import type { InAppLink } from "../lib/link-click";
 import { ANSWER_REFUSALS } from "../lib/settings-refusals";
 import { inSettingsTurn, settingsSaved } from "../lib/settings-saved";
@@ -25,10 +26,10 @@ import { haptic } from "../lib/touch-feedback";
 import { legacyDate, monthOf } from "../lib/wedding-month";
 import { BenchPage } from "./Bench";
 import DatePicker from "./DatePicker";
-import MonthField, { hintClass } from "./MonthField";
+import MonthField from "./MonthField";
 import PlaceFieldsHeld from "./PlaceFieldsHeld";
 import SectionIntro from "./SectionIntro";
-import SettingsAside, { partHeadingClass } from "./SettingsAside";
+import SettingsAside from "./SettingsAside";
 
 const loadPlaceFields = () => import("./PlaceFields");
 const PlaceFields = lazy(loadPlaceFields);
@@ -36,8 +37,6 @@ const PlaceFields = lazy(loadPlaceFields);
 const PANEL_CLASS = `${cardClass({ padding: "lg" })} tight:gap-3 tight:p-4 @container/form gap-6`;
 
 type WeddingProfile = WeddingSettings;
-
-const labelClass = "font-body text-text-muted text-ui-xs tracking-ui-wider uppercase";
 
 interface RsvpDeadlinePatch {
   rsvpDeadline: string | null;
@@ -327,22 +326,12 @@ export default function SettingsPanel(props: SettingsPanelProps) {
           )}
         </Field>
 
-        <div class="flex flex-col gap-1.5">
-          <span id="settings-slug-label" class={labelClass}>
-            Invite link
-          </span>
-          <Input
-            size="form"
-            readonly
-            aria-labelledby="settings-slug-label"
-            aria-describedby="settings-slug-hint"
-            value={slug()}
-          />
-          <span id="settings-slug-hint" class={hintClass}>
-            This can&apos;t be changed, so invites you&apos;ve already shared or printed keep
-            working.
-          </span>
-        </div>
+        <Field
+          label="Invite link"
+          hint="This can't be changed, so invites you've already shared or printed keep working."
+        >
+          {(field) => <Input size="form" readonly {...field} value={slug()} />}
+        </Field>
       </Part>
 
       <Part title="Dates" note="Your checklist counts down to the month.">
@@ -368,13 +357,13 @@ export default function SettingsPanel(props: SettingsPanelProps) {
             when={rsvpDeadline()}
             fallback={
               <Show when={!rsvpReadOnly()}>
-                <span class={hintClass}>
+                <span class={fieldHintClass}>
                   Leave this empty to keep replies open right up to the day.
                 </span>
               </Show>
             }
           >
-            <span class={hintClass}>
+            <span class={fieldHintClass}>
               Replies close at the end of that day (
               {describeTimeZone(rsvpDeadlineTimezone() ?? "UTC", rsvpDeadline())}). You can still
               record late ones.
@@ -445,7 +434,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
       <div class="tight:sr-only">
         <SectionIntro
           title="Wedding profile"
-          description="The month, the guest count and the currency drive your planning tools. Where each event happens is set on Events."
+          description="Where each event happens is set on Events."
         />
       </div>
       <Show when={loadError()}>
@@ -491,7 +480,7 @@ function Part(props: { title: string; note: string; children: JSX.Element }) {
   return (
     <section class="border-border tight:first-of-type:border-t-0 tight:gap-y-2 tight:pt-3 tight:first-of-type:pt-0 grid gap-x-8 gap-y-3 border-t pt-5 @[44rem]/form:grid-cols-[11rem_minmax(0,1fr)]">
       <div class="flex flex-col gap-0.5">
-        <h3 class={partHeadingClass}>{props.title}</h3>
+        <h3 class="font-body text-text text-ui-base font-medium">{props.title}</h3>
         <p class={hintClass}>{props.note}</p>
       </div>
       <div class="auto-grid items-start [--auto-grid-min:14rem]">{props.children}</div>

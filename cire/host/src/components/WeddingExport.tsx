@@ -5,6 +5,7 @@ import { useAuth } from "@shared/rp-auth/solid";
 import { Notice } from "@shared/ui/ui/notice";
 import { createUniqueId, For, Show } from "solid-js";
 
+import { hintClass } from "../lib/form-field";
 import { followInApp, type InAppLink } from "../lib/link-click";
 import { haptic } from "../lib/touch-feedback";
 import {
@@ -13,11 +14,10 @@ import {
   startWeddingArchive,
   weddingArchiveState,
 } from "../lib/wedding-archive";
-import { BenchPage } from "./Bench";
+import { BenchPage, sideHeadingClass } from "./Bench";
 import SectionIntro from "./SectionIntro";
 
 const PANEL_CLASS = `${cardClass({ padding: "lg" })} gap-6`;
-const hintClass = "font-body text-text-muted text-ui-sm leading-ui-snug";
 
 const CONTENTS = [
   "The wedding's settings",
@@ -115,8 +115,8 @@ export default function WeddingExport(props: {
   }
 
   const contents = () => (
-    <section aria-labelledby={contentsId} class={cardClass({ padding: "lg" })}>
-      <h3 id={contentsId} class="font-display text-text text-ui-md leading-ui-tight font-light">
+    <section aria-labelledby={contentsId} class={cardClass()}>
+      <h3 id={contentsId} class={sideHeadingClass}>
         What&apos;s in it
       </h3>
       <ul class="font-body text-text-muted text-ui-sm leading-ui-normal flex max-w-prose list-disc flex-col gap-1 pl-5">

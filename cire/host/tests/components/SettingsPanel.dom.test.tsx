@@ -129,6 +129,29 @@ describe("SettingsPanel", () => {
     __resetModuleRowsStore();
   });
 
+  it("draws no column beside settings that could not be read", async () => {
+    authFetchMock.mockResolvedValueOnce(json({ error: "internal" }, 500));
+    render(() => (
+      <SettingsPanel exportPage={EXPORT_PAGE} weddingId="wed_1" tier="gold" canManage />
+    ));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByRole("complementary")).toBeNull();
+  });
+
+  it("sends a host whose session ended to sign in from the read of the people", async () => {
+    __resetHostsCache();
+    authFetchMock.mockImplementation(async (url: string) =>
+      String(url).endsWith("/hosts")
+        ? new Response(null, { status: 401 })
+        : json({ wedding: PROFILE }),
+    );
+    render(() => (
+      <SettingsPanel exportPage={EXPORT_PAGE} weddingId="wed_1" tier="gold" canManage />
+    ));
+    await waitFor(() => expect(redirectSpy).toHaveBeenCalled());
+    expect(screen.queryByText("Couldn't load the names.")).toBeNull();
+  });
+
   it("loads and seeds the form from the profile", async () => {
     authFetchMock.mockResolvedValueOnce(json({ wedding: PROFILE }));
     render(() => (

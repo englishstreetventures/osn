@@ -1,4 +1,5 @@
-import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
+import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
+import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -23,7 +24,9 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
   redirectToLogin: () => {},
 }));
 
-import { __resetHostsCache } from "../../src/lib/hosts-store";
+import SettingsPanel from "../../src/components/SettingsPanel";
+import { __resetHostsCache, invalidateHosts } from "../../src/lib/hosts-store";
+import { MembersChangedContext } from "../../src/lib/members-changed";
 import { frames, rect } from "../test-support/guests-stack";
 import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
 import { usePhoneScrollbar } from "../test-support/phone-scrollbar";
@@ -165,6 +168,104 @@ describe("the people on the wedding", () => {
     expect(people().queryByRole("listitem")).toBeNull();
     expect(people().getByRole("link", { name: "Manage co-hosts" })).toBeVisible();
     expect(nameField()).toHaveValue("Rosa & Viktor");
+  });
+});
+
+describe("the people, as seats change", () => {
+  const people = () => within(card("People"));
+  const rows = () =>
+    people()
+      .queryAllByRole("listitem")
+      .map((row) => row.textContent);
+
+  async function openWith(answers: (() => Response | Promise<Response>)[]) {
+    await page.viewport(1280, 800);
+    routeFetch(authFetch, { settings: { wedding: PROFILE } });
+    const routed = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (input: unknown, init?: RequestInit) =>
+      String(input).endsWith("/hosts") ? answers.shift()!() : routed(input, init),
+    );
+    const [changed, setChanged] = createSignal(0);
+    render(() => (
+      <MembersChangedContext value={changed}>
+        <SettingsPanel
+          weddingId="wed_1"
+          tier="crimson"
+          canManage
+          exportPage={{ href: "#/w/wed_1/settings/export", onOpen: () => {} }}
+        />
+      </MembersChangedContext>
+    ));
+    await screen.findByRole("textbox", { name: "Wedding name" });
+    return () => {
+      invalidateHosts("wed_1");
+      setChanged((n) => n + 1);
+    };
+  }
+
+  const seats = (...of: ReturnType<typeof seat>[]) => json({ hosts: of, total: of.length });
+
+  it("follows a seat that is given or taken while the page is open", async () => {
+    const change = await openWith([
+      () => seats(seat(1, "Rosa Host", "owner"), seat(2, "Viktor Shaw", "editor")),
+      () => seats(seat(1, "Rosa Host", "owner"), seat(3, "Mei Tan", "viewer")),
+    ]);
+    await waitFor(() => expect(rows()).toEqual(["Rosa HostOwner", "Viktor ShawEditor"]));
+    change();
+    await waitFor(() => expect(rows()).toEqual(["Rosa HostOwner", "Mei TanViewer"]));
+  });
+
+  it("shows the newer list when a seat changes during the first read", async () => {
+    let land: (answer: Response) => void = () => {};
+    const change = await openWith([
+      () => new Promise<Response>((done) => (land = done)),
+      () => seats(seat(1, "Rosa Host", "owner")),
+    ]);
+    change();
+    await waitFor(() => expect(rows()).toEqual(["Rosa HostOwner"]));
+    land(seats(seat(1, "Rosa Host", "owner"), seat(2, "Viktor Shaw", "editor")));
+    await frames(3);
+    expect(rows()).toEqual(["Rosa HostOwner"]);
+  });
+
+  it("tries again on the next change once a read has failed", async () => {
+    const change = await openWith([
+      () => json({ error: "internal" }, 500),
+      () => seats(seat(1, "Rosa Host", "owner")),
+    ]);
+    await waitFor(() => expect(people().getByText("Couldn't load the names.")).toBeVisible());
+    change();
+    await waitFor(() => expect(rows()).toEqual(["Rosa HostOwner"]));
+    expect(people().queryByText("Couldn't load the names.")).toBeNull();
+  });
+});
+
+describe("the names on the people card", () => {
+  const people = () => within(card("People"));
+  const rows = () =>
+    people()
+      .getAllByRole("listitem")
+      .map((row) => row.textContent);
+
+  it("gives the handles of two people who go by one name, though one is not listed", async () => {
+    const others = Array.from({ length: 5 }, (_, i) => seat(i + 10, `Guest ${i}`, "viewer"));
+    const same = [seat(1, "Rosa Host", "owner"), ...others, seat(2, " rosa  host", "viewer")];
+    await open(1280, 800, { hosts: () => json({ hosts: same, total: same.length }) });
+    await waitFor(() => expect(rows()).toHaveLength(6));
+    expect(rows()[0]).toBe("Rosa Host @person1Owner");
+    expect(rows()[1]).toBe("Guest 0Viewer");
+  });
+
+  it("puts the owners first", async () => {
+    const all = [seat(1, "Mei Tan", "viewer"), seat(2, "Rosa Host", "owner")];
+    await open(1280, 800, { hosts: () => json({ hosts: all, total: 2 }) });
+    await waitFor(() => expect(rows()).toEqual(["Rosa HostOwner", "Mei TanViewer"]));
+  });
+
+  it("offers someone who runs nothing a look at Co-hosts, not the running of it", async () => {
+    await open(1280, 800, { canManage: false });
+    expect(people().getByRole("link", { name: "See co-hosts" })).toBeVisible();
+    expect(people().queryByRole("link", { name: "Manage co-hosts" })).toBeNull();
   });
 });
 

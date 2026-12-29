@@ -68,7 +68,7 @@ import {
   type WeddingRole,
 } from "../lib/wedding-roles";
 import { TipNote } from "./ActionTip";
-import { BenchPage } from "./Bench";
+import { BenchPage, sideHeadingClass } from "./Bench";
 import ConfirmOwner from "./ConfirmOwner";
 import HandleSearch from "./HandleSearch";
 import LeaveWedding from "./LeaveWedding";
@@ -956,8 +956,8 @@ export default function HostsPanel(props: HostsPanelProps) {
 function RolesCard(props: { needsGold: boolean }) {
   const headingId = createUniqueId();
   return (
-    <section aria-labelledby={headingId} class={`${cardClass()} gap-4`}>
-      <h3 id={headingId} class="font-body text-text text-ui-base font-medium">
+    <section aria-labelledby={headingId} class={cardClass()}>
+      <h3 id={headingId} class={sideHeadingClass}>
         What each role can do
       </h3>
       <dl class="flex flex-col">

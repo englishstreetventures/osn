@@ -1,28 +1,48 @@
 import { proseLinkClass } from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
-import Skeleton from "@cire/ui/skeleton";
 import { useAuth } from "@shared/rp-auth/solid";
-import { createSignal, createUniqueId, For, onSettled, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js";
 
 import { redirectToLogin } from "../lib/api";
 import { fetchSeats } from "../lib/fetch-seats";
-import { ensureHostsLoaded, hostsAccessor, seatName } from "../lib/hosts-store";
+import { hintClass } from "../lib/form-field";
+import {
+  ensureHostsLoaded,
+  hostsAccessor,
+  type HostSeat,
+  seatName,
+  sharedNames,
+  tellingHandle,
+} from "../lib/hosts-store";
 import { followInApp, type InAppLink } from "../lib/link-click";
+import { useMembersChanged } from "../lib/members-changed";
 import type { PaidTier, Tier } from "../lib/tiers";
 import { TIER_LABEL } from "../lib/tiers";
 import { needsSignIn } from "../lib/wedding-read";
 import { ROLE_COPY } from "../lib/wedding-roles";
+import { sideHeadingClass } from "./Bench";
 import DeleteWeddingDialog from "./DeleteWeddingDialog";
+import HollowWait from "./HollowWait";
 import LockedModuleDownloads from "./LockedModuleDownloads";
-import { hintClass } from "./MonthField";
 import UnlockCodeDialog from "./UnlockCodeDialog";
-
-/** The heading of a part of Settings, beside its fields or over a card. */
-export const partHeadingClass = "font-body text-text text-ui-base font-medium";
 
 const linkClass = `${proseLinkClass()} text-ui-sm self-start`;
 
 const NAMES_SHOWN = 6;
+
+const SAMPLE: readonly HostSeat[] = [
+  { hostId: "1", osnProfileId: "1", displayName: "Amelia Reed", role: "owner" },
+  { hostId: "2", osnProfileId: "2", displayName: "James Osei", role: "editor" },
+];
 
 const lastDay = new Intl.DateTimeFormat("en-AU", {
   weekday: "long",
@@ -36,15 +56,15 @@ function WhatGuestsSee(props: { name: string; slug: string; replyBy: string; cur
   return (
     <section
       aria-labelledby={headingId}
-      class={`${cardClass({ tone: "accent" })} @min-[42rem]/aside:col-span-2`}
+      class={`${cardClass({ tone: "accent" })} @min-[42rem]/side:col-span-2`}
     >
-      <h3 id={headingId} class={partHeadingClass}>
+      <h3 id={headingId} class={sideHeadingClass}>
         What your guests see
       </h3>
       <div class="flex flex-col gap-1">
         <p
           dir="auto"
-          class="font-display text-text text-ui-2xl leading-ui-tight @max-[22rem]/aside:text-ui-xl text-left font-light wrap-anywhere"
+          class="font-display text-text text-ui-2xl leading-ui-tight @max-[22rem]/side:text-ui-xl text-left font-light wrap-anywhere"
         >
           {props.name.trim() || "Your names"}
         </p>
@@ -62,64 +82,83 @@ function WhatGuestsSee(props: { name: string; slug: string; replyBy: string; cur
   );
 }
 
-function WeddingPeople(props: { weddingId: string; coHosts?: InAppLink }) {
+function WeddingPeople(props: { weddingId: string; coHosts?: InAppLink; canManage: boolean }) {
   const { authFetch } = useAuth();
   const headingId = createUniqueId();
   const seats = hostsAccessor(props.weddingId);
   const [failed, setFailed] = createSignal(false);
-  onSettled(() => {
-    ensureHostsLoaded(props.weddingId, () => fetchSeats(authFetch, props.weddingId)).catch(
-      (err: unknown) => {
-        if (needsSignIn(err)) return redirectToLogin();
-        setFailed(true);
-      },
-    );
-  });
+  const read = () => {
+    setFailed(false);
+    untrack(() =>
+      ensureHostsLoaded(props.weddingId, () => fetchSeats(authFetch, props.weddingId)),
+    ).catch((err: unknown) => {
+      if (needsSignIn(err)) return redirectToLogin();
+      setFailed(true);
+    });
+  };
+  onSettled(read);
+  createEffect(useMembersChanged(), read, { defer: true });
+
+  const shared = createMemo(() => sharedNames(seats() ?? []));
+  const handleOf = (seat: HostSeat) =>
+    shared().has(seat.hostId) ? tellingHandle(seat, shared()) : null;
+  const shown = createMemo(() =>
+    (seats() ?? [])
+      .toSorted((a, b) => Number(b.role === "owner") - Number(a.role === "owner"))
+      .slice(0, NAMES_SHOWN),
+  );
   const rest = () => Math.max(0, (seats()?.length ?? 0) - NAMES_SHOWN);
 
+  const names = (people: () => readonly HostSeat[]) => (
+    <ul class="font-body text-ui-base flex flex-col">
+      <For each={people()}>
+        {(seat) => (
+          <li class="border-border/60 flex items-baseline justify-between gap-3 border-t py-1.5 first:border-t-0 first:pt-0">
+            <span dir="auto" class="text-text min-w-0 text-left wrap-anywhere">
+              {seatName(seat)}
+              <Show when={handleOf(seat)}>
+                {(handle) => (
+                  <>
+                    {" "}
+                    <bdi class="text-text-muted text-ui-sm">{handle()}</bdi>
+                  </>
+                )}
+              </Show>
+            </span>
+            <span class="text-text-muted text-ui-sm shrink-0">{ROLE_COPY[seat.role].label}</span>
+          </li>
+        )}
+      </For>
+    </ul>
+  );
+
   return (
-    <section
-      aria-labelledby={headingId}
-      aria-busy={!seats() && !failed() ? "true" : undefined}
-      class={cardClass()}
-    >
-      <h3 id={headingId} class={partHeadingClass}>
+    <section aria-labelledby={headingId} class={cardClass()}>
+      <h3 id={headingId} class={sideHeadingClass}>
         People
       </h3>
       <Show
         when={seats()}
         fallback={
-          <Show when={failed()} fallback={<Skeleton standsFor="row" class="h-16" />}>
-            <p class={hintClass}>Couldn't load the names.</p>
+          <Show
+            when={failed()}
+            fallback={<HollowWait says="Finding your co-hosts…">{names(() => SAMPLE)}</HollowWait>}
+          >
+            <p class={hintClass}>
+              <span>Couldn't load the names.</span> Refresh to try again.
+            </p>
           </Show>
         }
       >
-        {(people) => (
-          <>
-            <ul class="font-body text-ui-base flex flex-col">
-              <For each={people().slice(0, NAMES_SHOWN)}>
-                {(seat) => (
-                  <li class="border-border/40 flex items-baseline justify-between gap-3 border-t py-1.5 first:border-t-0 first:pt-0">
-                    <span dir="auto" class="text-text min-w-0 text-left wrap-anywhere">
-                      {seatName(seat)}
-                    </span>
-                    <span class="text-text-muted text-ui-sm shrink-0">
-                      {ROLE_COPY[seat.role].label}
-                    </span>
-                  </li>
-                )}
-              </For>
-            </ul>
-            <Show when={rest() > 0}>
-              <p class={hintClass}>and {rest()} more</p>
-            </Show>
-          </>
-        )}
+        {names(shown)}
+        <Show when={rest() > 0}>
+          <p class={hintClass}>and {rest()} more</p>
+        </Show>
       </Show>
       <Show when={props.coHosts}>
         {(link) => (
           <a href={link().href} class={linkClass} onClick={(e) => followInApp(link())(e)}>
-            Manage co-hosts
+            {props.canManage ? "Manage co-hosts" : "See co-hosts"}
           </a>
         )}
       </Show>
@@ -137,7 +176,7 @@ function PlanCard(props: {
   const headingId = createUniqueId();
   return (
     <section aria-labelledby={headingId} class={cardClass()}>
-      <h3 id={headingId} class={partHeadingClass}>
+      <h3 id={headingId} class={sideHeadingClass}>
         Plan
       </h3>
       <p class={hintClass}>This wedding is on {TIER_LABEL[props.tier]}.</p>
@@ -182,15 +221,19 @@ export default function SettingsAside(props: {
   onWeddingDeleted?: (restoreUntil: string) => void;
 }) {
   return (
-    <div class="@container/aside">
-      <div class="grid items-start gap-4 @min-[42rem]/aside:grid-cols-2">
+    <div class="@container/side">
+      <div class="grid items-start gap-4 @min-[42rem]/side:grid-cols-2">
         <WhatGuestsSee
           name={props.name}
           slug={props.slug}
           replyBy={props.replyBy}
           currency={props.currency}
         />
-        <WeddingPeople weddingId={props.weddingId} coHosts={props.coHosts} />
+        <WeddingPeople
+          weddingId={props.weddingId}
+          coHosts={props.coHosts}
+          canManage={props.canManage}
+        />
         <Show when={props.canManage}>
           <PlanCard
             weddingId={props.weddingId}
@@ -201,7 +244,7 @@ export default function SettingsAside(props: {
           />
           <Show when={props.onWeddingDeleted}>
             {(onDeleted) => (
-              <div class="@min-[42rem]/aside:col-span-2">
+              <div class="@min-[42rem]/side:col-span-2">
                 <DeleteWeddingDialog
                   weddingId={props.weddingId}
                   slug={props.slug}

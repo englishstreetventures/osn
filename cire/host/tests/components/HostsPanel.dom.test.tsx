@@ -153,12 +153,26 @@ describe("HostsPanel", () => {
       tip: ownerSummary,
       described: true,
     });
-    const editorSummary = "Can change guests, events and the invite.";
+    const editorSummary =
+      "Can change guests, events, the invite, the gift list and the planning tools.";
     expect(explanation(editor, "Editor", editorSummary)).toEqual({
       tip: editorSummary,
       described: true,
     });
   });
+
+  it.each(["owner", "editor", "viewer"] as const)(
+    "says what each of the four roles can do, to the %s",
+    async (callerRole) => {
+      authFetchMock.mockResolvedValueOnce(json({ hosts: [] }));
+      render(() => <HostsPanel weddingId="wed_a" callerRole={callerRole} />);
+      const roles = await screen.findByRole("region", { name: "What each role can do" });
+      const terms = within(roles)
+        .getAllByRole("term")
+        .map((term) => term.textContent!.replace(/ \(needs Gold\)$/, ""));
+      expect(terms).toEqual(["Owner", "Editor", "Viewer", "Helper"]);
+    },
+  );
 
   it("falls back to an owner's profile id when the handle can't be resolved", async () => {
     authFetchMock.mockResolvedValueOnce(

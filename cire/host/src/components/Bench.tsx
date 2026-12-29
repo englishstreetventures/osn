@@ -370,6 +370,9 @@ export function BenchPage(props: {
   );
 }
 
+/** The heading of a card in the column beside a page. */
+export const sideHeadingClass = "font-display text-text text-ui-md leading-ui-tight font-light";
+
 /** The heading over a card of rows, with a quiet word or a count at its end. */
 export function ListHead(props: { late?: boolean; end?: JSX.Element; children: JSX.Element }) {
   const end = children(() => props.end);
