@@ -2560,7 +2560,6 @@ function takeOver(p: RedPass, need: Need): Taken {
   const takeover: Takeover = { tries, waiting: null, at: now };
   for (const n of pulls) state.takeovers[n] = takeover;
   noteStart(p, fix);
-  save(p);
   const refusedAfterStop = (): string | null => {
     if (!replaced?.live) return null;
     try {

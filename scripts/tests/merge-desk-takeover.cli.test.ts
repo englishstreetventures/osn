@@ -827,7 +827,7 @@ describe.concurrent("what the reviews found", () => {
 
   test("R13 a live session that only a request names is not stopped", async () => {
     const d = await lostLine(1);
-    d.over("job1", "failed");
+    d.over("job1", "failed", { idleFor: 2 * HOUR });
     d.session(9, { id: "limited", outcome: "blocked", needs: LIMIT, live: true });
     d.session(8, { id: "eight", live: false, account: TWO });
     d.setState((state) => (state.turns.entries[0].session = "limited-sid"));
@@ -1278,16 +1278,61 @@ describe.concurrent("what taking the guards out found", () => {
     expect(d.starts()).toHaveLength(2);
   });
 
-  test("M6 a new session counts as at work until it has joined, though it is idle", async () => {
+  const redMain = (state: any) => {
+    const cause = { kind: "test", key: "K9", job: "Build & Test", folders: [], repeated: false };
+    const causes = [{ cause, at: state.lastOk }];
+    const fix = { at: state.lastOk, job: null, name: "fix-ci-5-1" };
+    state.red.main = { run: 5, since: state.lastOk, causes, checked: [], fix, pulls: [] };
+    state.red.mainFixes = [];
+  };
+  const another = async (d: Desk) => {
+    d.pull(3, { "b.txt": "three\n" });
+    d.worktree(3);
+    d.session(3, { live: false, outcome: "failed" });
+    await d.tick();
+    d.fail(3);
+    await ticks(d, 2);
+  };
+
+  test("M6 a new session is at work until it has joined, though it is idle and has no turn", async () => {
     const d = await contested(0);
     d.claude();
-    for (const n of [1, 2]) d.worktree(n);
-    for (const n of [1, 2]) d.over(`job${n}`, "failed");
+    d.worktree(1);
+    d.over("job1", "failed");
     await d.tick();
     expect(d.starts()).toHaveLength(1);
     d.record("new1", { status: "idle" });
-    await ticks(d, 3);
+    d.setState(redMain);
+    await another(d);
     expect(d.starts()).toHaveLength(1);
+  });
+
+  test("M11 a session whose start was not answered is still at work after an hour", async () => {
+    const d = await orphan();
+    d.claude({ silent: true });
+    await d.tick();
+    d.claude();
+    await d.tick(2 * HOUR);
+    await another(d);
+    expect(d.starts()).toHaveLength(1);
+  });
+
+  test("M12 a push that fails at once in the line is progress", async () => {
+    const d = await orphan();
+    await d.tick();
+    const cwd = join(d.bare, "p1");
+    d.session(1, { id: "new1", name: "take-over-1-1", idleFor: 0, cwd });
+    await d.run(["join", 1], { CLAUDE_CODE_SESSION_ID: "new1-sid" });
+    await d.tick();
+    d.push(1, { "a.txt": "fixed\n" });
+    d.fail(1);
+    await d.tick();
+    d.over("new1", "failed");
+    await d.tick(65 * MINUTE);
+    expect(d.starts()).toHaveLength(2);
+    d.over("new2", "failed");
+    await d.tick(65 * MINUTE);
+    expect(d.starts()).toHaveLength(3);
   });
 
   const atLimit = async () => {
@@ -1334,13 +1379,7 @@ describe.concurrent("what taking the guards out found", () => {
     });
     await d.tick();
     expect(d.starts()).toHaveLength(1);
-    d.setState((state) => {
-      const cause = { kind: "test", key: "K9", job: "Build & Test", folders: [], repeated: false };
-      const causes = [{ cause, at: state.lastOk }];
-      const fix = { at: state.lastOk, job: null, name: "fix-ci-5-1" };
-      state.red.main = { run: 5, since: state.lastOk, causes, checked: [], fix, pulls: [] };
-      state.red.mainFixes = [];
-    });
+    d.setState(redMain);
     await ticks(d, 5, HOUR);
     expect(toOld(d)).toEqual([]);
   });
@@ -1367,7 +1406,7 @@ describe.concurrent("what taking the guards out found", () => {
     d.setState((state) => {
       state.turns.entries = [{ ...state.turns.entries[0], pulls: [1, 2] }];
     });
-    d.over("job1", "failed");
+    for (const n of [1, 2]) d.over(`job${n}`, "failed", { idleFor: 2 * HOUR });
     d.fail(1);
     await d.tick();
     expect(d.starts()).toEqual([]);
