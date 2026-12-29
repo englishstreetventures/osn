@@ -7,6 +7,7 @@ import { createSignal, For, onSettled, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { BLOCK_CHOSEN, BLOCK_IDLE } from "../lib/chosen-block";
+import { CODE_STYLES } from "../lib/code-styles";
 import { guestListChanged } from "../lib/guest-list-changed";
 import { invalidateGuests } from "../lib/guests-store";
 import { invalidateHouseholds } from "../lib/households-store";
@@ -28,19 +29,6 @@ interface GuestRow {
   codeSharedAt: number | null;
   firstOpenedAt: number | null;
 }
-
-const STYLE_OPTIONS: { value: CodeStyle; label: string; hint: string }[] = [
-  {
-    value: "secure",
-    label: "Secure",
-    hint: "Longer codes that are harder to guess. Recommended.",
-  },
-  {
-    value: "simple",
-    label: "Simple",
-    hint: "Shorter, friendlier codes — easy to read aloud or type.",
-  },
-];
 
 /**
  * Owner-only control to re-mint every family's claim code onto a different
@@ -125,7 +113,7 @@ export default function RemintPanel(props: RemintPanelProps) {
 
       <Fieldset legend="New code style">
         <div class="flex flex-col gap-2 @lg/panel:flex-row">
-          <For each={STYLE_OPTIONS}>
+          <For each={CODE_STYLES}>
             {(option) => (
               <label
                 class={`rounded-ui-field bg-bg flex flex-1 cursor-pointer flex-col gap-1 border p-3 transition-[color,background-color,border-color,box-shadow] ${
@@ -144,7 +132,7 @@ export default function RemintPanel(props: RemintPanelProps) {
                   <span class="font-body text-text text-ui-base">{option.label}</span>
                 </span>
                 <span class="font-body text-text-muted text-ui-sm leading-ui-snug pl-6">
-                  {option.hint}
+                  {option.recommended ? `${option.hint} Recommended.` : option.hint}
                 </span>
               </label>
             )}

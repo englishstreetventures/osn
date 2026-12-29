@@ -63,6 +63,7 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
   const [loading, setLoading] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
   let attempted = false;
+  let reading = false;
   const [submitting, setSubmitting] = createSignal(false);
   const [checkoutFailed, setCheckoutFailed] = createSignal(false);
   const catalogue = () => catalogueAccessor(props.weddingId)();
@@ -81,10 +82,21 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
   };
 
   createEffect(
-    () => props.open && catalogue() === null,
-    (wanted) => {
-      if (!wanted || attempted) return;
+    () => props.open,
+    (open) => {
+      if (!open) return;
+      setFailed(false);
+      setCheckoutFailed(false);
+    },
+  );
+
+  createEffect(
+    () => ({ isOpen: props.open, isMissing: catalogue() === null }),
+    ({ isOpen, isMissing }) => {
+      if (!isOpen) attempted = false;
+      if (!isOpen || !isMissing || attempted || reading) return;
       attempted = true;
+      reading = true;
       setLoading(true);
       setFailed(false);
       void fetchCatalogue(authFetch, props.weddingId)
@@ -96,7 +108,10 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
           }
           setFailed(true);
         })
-        .finally(() => setLoading(false));
+        .finally(() => {
+          reading = false;
+          setLoading(false);
+        });
     },
   );
 

@@ -1,4 +1,4 @@
-import { cleanup, createEvent, fireEvent, render, screen } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -26,7 +26,7 @@ describe("the household codes' style, in Settings", () => {
       <HouseholdCodes style="secure" codesPage={{ href: "#/w/wed_1/invite/codes", onOpen }} />
     ));
     expect(link()).toHaveAttribute("href", "#/w/wed_1/invite/codes");
-    const press = createEvent.click(link()!, { button: 0 });
+    const press = new MouseEvent("click", { bubbles: true, cancelable: true });
     fireEvent(link()!, press);
     expect(press.defaultPrevented).toBe(true);
     expect(onOpen).toHaveBeenCalledTimes(1);

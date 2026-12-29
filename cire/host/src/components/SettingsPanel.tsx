@@ -10,6 +10,7 @@ import { createSignal, Errored, lazy, Loading, onCleanup, onSettled, Show } from
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { invalidateBudget, peekCachedBudget } from "../lib/budget-store";
 import type { InAppLink } from "../lib/link-click";
+import { type PlanUse, readPlanUse } from "../lib/plan-use";
 import { ANSWER_REFUSALS } from "../lib/settings-refusals";
 import { inSettingsTurn, settingsSaved } from "../lib/settings-saved";
 import {
@@ -18,18 +19,19 @@ import {
   settingsAccessor,
   type WeddingSettings,
 } from "../lib/settings-store";
-import { TIER_LABEL } from "../lib/tiers";
 import type { PaidTier, Tier } from "../lib/tiers";
 import { browserTimeZone, describeTimeZone } from "../lib/timezones";
 import { haptic } from "../lib/touch-feedback";
 import { legacyDate, monthOf } from "../lib/wedding-month";
+import type { CodeStyle } from "../lib/wedding-summary";
 import DatePicker from "./DatePicker";
 import DeleteWeddingDialog from "./DeleteWeddingDialog";
+import HouseholdCodes from "./HouseholdCodes";
 import LockedModuleDownloads from "./LockedModuleDownloads";
 import MonthField, { hintClass } from "./MonthField";
 import PlaceFieldsHeld from "./PlaceFieldsHeld";
 import SectionIntro from "./SectionIntro";
-import UnlockCodeDialog from "./UnlockCodeDialog";
+import WeddingPlan from "./WeddingPlan";
 
 const loadPlaceFields = () => import("./PlaceFields");
 const PlaceFields = lazy(loadPlaceFields);
@@ -64,8 +66,9 @@ interface SettingsPanelProps {
    *  editor may change — chasing replies is exactly their job — so it stays
    *  live while the rest of the form is read-only. Viewers get nothing. */
   canEditRsvpDeadline?: boolean;
-  /** The wedding's plan tier. An owner is offered the rows held in the modules
-   *  it locks, as downloads. */
+  /** The wedding's plan tier. Everyone here reads it with what is used of it; an
+   *  owner is offered the plans above it, and the rows held in the modules it
+   *  locks, as downloads. */
   tier: Tier;
   /** Reports a saved name/slug up so the header + wedding list stay current
    *  without a refetch. */
@@ -75,6 +78,11 @@ interface SettingsPanelProps {
   onWeddingDeleted?: (restoreUntil: string) => void;
   /** An owner redeemed an unlock code and the wedding is on `tier` now. */
   onTierRaised?: (tier: PaidTier) => void;
+  /** The API answered a tier that is not {@link SettingsPanelProps.tier}: the
+   *  portal's list of weddings is out of date. */
+  onTierOutdated?: () => void;
+  /** Invite › Codes, where an owner changes the code style. */
+  codesPage?: InAppLink;
   /** Settings → Export, where the delete dialog sends an owner for a copy
    *  first. */
   exportPage: InAppLink;
@@ -110,6 +118,8 @@ export default function SettingsPanel(props: SettingsPanelProps) {
   const [rsvpDeadline, setRsvpDeadline] = createSignal("");
   const [rsvpDeadlineTimezone, setRsvpDeadlineTimezone] = createSignal<string | null>(null);
   const [seededRsvpDeadline, setSeededRsvpDeadline] = createSignal("");
+  const [codeStyle, setCodeStyle] = createSignal<CodeStyle>();
+  const [planUse, setPlanUse] = createSignal<PlanUse | null>(null);
   // DEFER: answeredDate is kept for legacyDate until englishstreetventures/osn#2979 lands.
   let answeredDate: string | null = null;
 
@@ -135,6 +145,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     setRsvpDeadline(profile.rsvpDeadline ?? "");
     setSeededRsvpDeadline(profile.rsvpDeadline ?? "");
     setRsvpDeadlineTimezone(profile.rsvpDeadlineTimezone);
+    setCodeStyle(profile.codeStyle);
   }
 
   function changeRsvpDeadline(value: string | null) {
@@ -142,14 +153,17 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     setRsvpDeadlineTimezone(value ? browserTimeZone() : null);
   }
 
+  let answeredUse: PlanUse | null = null;
   const read = async (): Promise<WeddingProfile> => {
-    const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/settings")));
+    const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/settings?include=plan")));
     if (res.status === 401) {
       redirectToLogin();
       throw new Error("unauthenticated");
     }
     if (!res.ok) throw new Error(`Could not load the wedding profile (${res.status}).`);
-    return ((await res.json()) as { wedding: WeddingProfile }).wedding;
+    const body = (await res.json()) as { wedding: WeddingProfile; plan?: unknown };
+    answeredUse = readPlanUse(body.plan);
+    return body.wedding;
   };
 
   let gone = false;
@@ -161,6 +175,8 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     if (await ensureSettingsLoaded(props.weddingId, read)) {
       const profile = settingsAccessor(props.weddingId)();
       if (profile) seed(profile);
+      setPlanUse(answeredUse);
+      if (answeredUse && answeredUse.tier !== props.tier && !gone) props.onTierOutdated?.();
       return;
     }
     if (gone) return;
@@ -449,22 +465,15 @@ export default function SettingsPanel(props: SettingsPanelProps) {
         </form>
       </Show>
 
-      <Show when={props.canManage && !loading() && !loadError()}>
-        <section
-          aria-labelledby="plan-title"
-          class="border-border flex flex-col gap-2 border-t pt-5"
-        >
-          <h3 id="plan-title" class="font-display text-text text-ui-md leading-ui-tight font-light">
-            Plan
-          </h3>
-          <p class={hintClass}>This wedding is on {TIER_LABEL[props.tier]}.</p>
-          <Show when={props.tier !== "crimson"}>
-            <UnlockCodeDialog
-              weddingId={props.weddingId}
-              onRedeemed={(tier) => props.onTierRaised?.(tier)}
-            />
-          </Show>
-        </section>
+      <Show when={!loading() && !loadError()}>
+        <HouseholdCodes style={codeStyle()} codesPage={props.codesPage} />
+        <WeddingPlan
+          weddingId={props.weddingId}
+          tier={props.tier}
+          use={planUse()}
+          canManage={props.canManage}
+          onTierRaised={props.onTierRaised}
+        />
       </Show>
 
       <Show when={props.canManage && !loading() && !loadError()}>

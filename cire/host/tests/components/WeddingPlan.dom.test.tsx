@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
@@ -63,7 +63,12 @@ function show(
       onTierRaised={options.onTierRaised}
     />
   ));
-  return { setHeld };
+  return {
+    setHeld: (next: Tier) => {
+      setHeld(next);
+      flush();
+    },
+  };
 }
 
 afterEach(() => {

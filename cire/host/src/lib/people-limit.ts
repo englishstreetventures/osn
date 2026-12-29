@@ -8,7 +8,8 @@ export interface PeopleLimit {
   tier: Tier | null;
 }
 
-const isCount = (value: unknown): value is number =>
+/** A whole number, none or more, in an answer this build did not write. */
+export const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0;
 
 /**
@@ -35,7 +36,8 @@ export function upgradeTierFor(l: PeopleLimit): PaidTier | null {
 }
 
 /** "4 of 6 people". */
-export const peopleCountLabel = (l: PeopleLimit): string => `${l.used} of ${l.limit} people`;
+export const peopleCountLabel = (l: Pick<PeopleLimit, "used" | "limit">): string =>
+  `${l.used} of ${l.limit} people`;
 
 /**
  * Why no one more can join, and what would change that. Worded like the

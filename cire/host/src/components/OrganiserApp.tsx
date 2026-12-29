@@ -153,6 +153,7 @@ function WeddingDashboard(props: {
   onWeddingUpdated: (patch: { displayName: string; slug: string }) => void;
   onWeddingDeleted: (restoreUntil: string) => void;
   onTierRaised: (tier: PaidTier) => void;
+  onTierOutdated: () => void;
   onLeft: () => void;
   onOwnRoleChanged: (role: WeddingRole) => void;
   onFinishSetup: () => void;
@@ -197,6 +198,7 @@ function WeddingDashboard(props: {
           onWeddingUpdated={props.onWeddingUpdated}
           onWeddingDeleted={props.onWeddingDeleted}
           onTierRaised={props.onTierRaised}
+          onTierOutdated={props.onTierOutdated}
           onLeftWedding={props.onLeft}
           onOwnRoleChanged={props.onOwnRoleChanged}
           tier={tierOf(props.wedding)}
@@ -976,6 +978,7 @@ function Dashboard(props: {
                                     handleWeddingDeleted(weddingId, restoreUntil)
                                   }
                                   onTierRaised={(tier) => void handleTierRaised(weddingId, tier)}
+                                  onTierOutdated={() => void raiseTier(weddingId, null)}
                                   onLeft={() => handleLeftWedding(weddingId)}
                                   onOwnRoleChanged={(role) => handleOwnRoleChanged(weddingId, role)}
                                   onFinishSetup={() => selectWedding(summary())}
