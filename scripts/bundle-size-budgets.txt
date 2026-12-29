@@ -386,7 +386,12 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # needs left out of it, the form that moves between its two places, the list that keeps its place as it goes from table to
 # rows, and Households printed one under another. It adds no dependency. The increase is against the threshold above; main
 # was not built again. The threshold is the measured total.
-cire/host      static  821065   # measured 821065
+# cire/host is then raised by 4265 B for the pages that are forms (englishstreetventures/osn#3125, 2026-12-29): the
+# column on Settings, Co-hosts and Export, the gift list with its forms beside it and two across, a drag in a grid,
+# both devices at once in the invite's preview, the field in hand kept on screen across a fold, and the Card's snug
+# step. It adds no dependency. The increase is against the threshold above; its base was not built again. The
+# threshold is the measured total.
+cire/host      static  825330   # measured 825330
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -446,9 +451,10 @@ cire/host      static  821065   # measured 821065
 # cire/vendor is then raised by 342 B (englishstreetventures/osn#1306, 2026-12-26). That branch adds 189 B of it: the
 # classes of @cire/ui's Combobox, which its stylesheet scans and it does not draw. Its base, main at 271a8332c, measured
 # 219265 B on this machine. The threshold is the measured total.
-# cire/vendor is then raised by 92 B for the snug step of @cire/ui's Card, which its stylesheet scans and no page of
-# its draws (englishstreetventures/osn#3125, 2026-12-29). The threshold is the measured total.
-cire/vendor    static  219546   # measured 219546
+# cire/vendor is then raised by 327 B (englishstreetventures/osn#3125, 2026-12-29): 92 B for the snug step of
+# @cire/ui's Card, which its stylesheet scans and no page of its draws, and what main added since the line above was
+# measured. The threshold is the measured total.
+cire/vendor    static  219781   # measured 219781
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
@@ -485,10 +491,10 @@ cire/vendor    static  219546   # measured 219546
 # 5d624f40c, measured 74514 B on this machine. The threshold is the measured total.
 # cire/landing is then raised by 344 B (englishstreetventures/osn#1306, 2026-12-26). That branch adds 273 B of it: classes
 # of @cire/ui's Combobox, as above. Its base, main at 271a8332c, measured 75227 B on this machine. The threshold is the measured total.
-# cire/landing is then raised by 96 B (englishstreetventures/osn#3125, 2026-12-29): 94 B for the snug step of
-# @cire/ui's Card, which its stylesheet scans and no page of its draws, and 2 B it measured before that. The threshold
-# is the measured total.
-cire/landing   static  75596    # measured 75596
+# cire/landing is then raised by 135 B (englishstreetventures/osn#3125, 2026-12-29): 94 B for the snug step of
+# @cire/ui's Card, which its stylesheet scans and no page of its draws, and what main added since the line above was
+# measured. The threshold is the measured total.
+cire/landing   static  75635    # measured 75635
 # musubi/landing and pulse/landing are raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-10): Solid 2's
 # client runtime (@solidjs/signals, @solidjs/web, solid-js) and the Astro Solid renderer's island props store,
 # +19938 B and +21391 B on the Task 1 tree's 15387 and 17057. No headroom: the threshold is the measured total.
