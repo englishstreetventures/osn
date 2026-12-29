@@ -463,7 +463,12 @@ cire/host      static  829973   # measured 829973
 # the outlines and their samples. That branch adds 1978 B of it, measured on its first base, main at c99d020cd
 # (221552 B on this machine). It adds no dependency. The threshold is the measured total with main at 4fd4092ff merged
 # in.
-cire/vendor    static  223710   # measured 223710
+# cire/vendor is then raised by 12989 B for a listing's photos, packages and "Delete listing"
+# (englishstreetventures/osn#3209, 2026-12-30): the three parts and their classes, @shared/sortable for the drag, and
+# @cire/places for a currency from the browser's region. The owner has turned down parts that load on demand and can
+# fail in view, so all of it is on the first load. It adds no package from outside this repository. Its base, main at
+# 99f0fac52 merged in, measured the line above on this machine. The threshold is the measured total.
+cire/vendor    static  236699   # measured 236699
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
