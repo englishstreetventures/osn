@@ -204,16 +204,66 @@ describe("a starter task whose new date has already passed is left with no date"
     expectFollowing(rows);
   });
 
-  it.each([
-    ["nearer", "2027-06"],
-    ["later but not far enough", "2027-09"],
-  ])("when it was overdue already and the wedding moves %s", async (_way, month) => {
+  it.each([["nearer", "2027-06"]])(
+    "when it was overdue already and the wedding moves %s",
+    async (_way, month) => {
+      const { addStarter, setMonth, taskOf } = build();
+      await setMonth("2027-08");
+      await addStarter();
+      expect((await taskOf("agree-budget")).dueAt).toBe("2026-08-01");
+      await setMonth(month);
+      expect(await taskOf("agree-budget")).toMatchObject({ dueAt: null, dueSource: "template" });
+    },
+  );
+});
+
+describe("an overdue starter task whose date moves later stays overdue on the new date", () => {
+  it("when the wedding moves later but not far enough", async () => {
     const { addStarter, setMonth, taskOf } = build();
     await setMonth("2027-08");
     await addStarter();
     expect((await taskOf("agree-budget")).dueAt).toBe("2026-08-01");
-    await setMonth(month);
+    await setMonth("2027-09");
+    expect(await taskOf("agree-budget")).toMatchObject({
+      dueAt: "2026-09-01",
+      dueSource: "template",
+    });
+  });
+
+  it("when an event moves later by one day", async () => {
+    const { addStarter, setFirstEvent, taskOf } = build();
+    await setFirstEvent("2027-08-01");
+    await addStarter();
+    expect((await taskOf("agree-budget")).dueAt).toBe("2026-08-01");
+    await setFirstEvent("2027-08-02");
+    expect(await taskOf("agree-budget")).toMatchObject({
+      dueAt: "2026-08-02",
+      dueSource: "template",
+    });
+  });
+
+  it("until the wedding moves back, which leaves it with no date", async () => {
+    const { addStarter, setMonth, taskOf } = build();
+    await setMonth("2027-08");
+    await addStarter();
+    await setMonth("2027-09");
+    expect((await taskOf("agree-budget")).dueAt).toBe("2026-09-01");
+    await setMonth("2027-08");
     expect(await taskOf("agree-budget")).toMatchObject({ dueAt: null, dueSource: "template" });
+  });
+
+  it("when it was done before the move and is reopened after it", async () => {
+    const { addStarter, setMonth, patch, taskOf } = build();
+    await setMonth("2027-08");
+    await addStarter();
+    await patch("agree-budget", { status: "done" });
+    await setMonth("2027-09");
+    expect((await taskOf("agree-budget")).dueAt).toBe("2026-08-01");
+    expect(await patch("agree-budget", { status: "open" })).toMatchObject({
+      dueAt: "2026-09-01",
+      dueSource: "template",
+      status: "open",
+    });
   });
 });
 
@@ -279,6 +329,18 @@ describe("a date the couple set by hand", () => {
     });
     expect(await taskOf("send-invitations")).toMatchObject({
       dueAt: "2026-11-20",
+      dueSource: "manual",
+    });
+  });
+
+  it("does not change when the wedding moves later", async () => {
+    const { addStarter, setMonth, patch, taskOf } = build();
+    await setMonth("2027-08");
+    await addStarter();
+    await patch("agree-budget", { dueAt: "2026-07-15" });
+    await setMonth("2027-09");
+    expect(await taskOf("agree-budget")).toMatchObject({
+      dueAt: "2026-07-15",
       dueSource: "manual",
     });
   });

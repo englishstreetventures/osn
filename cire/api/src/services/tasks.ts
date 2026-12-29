@@ -361,7 +361,7 @@ export const anchoredDueAt = (weddingId: string, offset: SQL): SQL =>
 const followingDueAt = (weddingId: string): SQL => {
   const anchored = anchoredDueAt(weddingId, sql`${tasks.dueOffsetDays}`);
   const today = furthestDay(Temporal.Now.instant());
-  return sql`CASE WHEN ${tasks.dueAt} IS ${anchored} OR ${anchored} >= ${today} THEN ${anchored} END`;
+  return sql`CASE WHEN ${tasks.dueAt} <= ${anchored} OR ${anchored} >= ${today} THEN ${anchored} END`;
 };
 
 /** The SET that opens a finished task: one whose date follows the wedding is dated by it again. */
@@ -373,12 +373,14 @@ export const reopenedTask = (weddingId: string) => ({
 
 /**
  * Re-date every open task of `weddingId` whose due date follows the wedding,
- * from its month and events as stored. A new date that has already passed
- * ({@link furthestDay}) is stored as NULL, and the task still follows the
- * wedding, so a later move can date it. A task already on its date keeps it,
- * passed or not: that one is overdue. A done task keeps the date it was done
- * against, and a date the couple set (`due_source = 'manual'`) is never
- * touched. A task with nothing to change is not written, so a change that
+ * from its month and events as stored. A task already on its date keeps it,
+ * passed or not: that one is overdue. A task whose date moves later takes the
+ * new one, passed or not, so an overdue task stays overdue on it. Any other new
+ * date that has already passed ({@link furthestDay}) is stored as NULL, and the
+ * task still follows the wedding, so a later move can date it. A done task keeps
+ * the date it was done against, and a date the couple set
+ * (`due_source = 'manual'`) is never touched. A task with nothing to change is
+ * not written, so a change that
  * does not move the day they count from writes no task row. Returned unrun, so
  * a settings save commits it in the same batch as the month it reads, and an
  * event change in the same batch as the last event it writes; it answers the id
