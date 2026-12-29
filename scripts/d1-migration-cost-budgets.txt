@@ -28,10 +28,10 @@
 # own — it is the chain regrowing until a day's rebuilds no longer fit.
 #
 # A squash cannot go below the schema's own object count: that is the floor,
-# and it rises with the schema. The owner set the line at 250 when the floor
-# was 182 (2026-12-18, englishstreetventures/osn#2915); twelve days later the
-# floor is 210. The rule stays: squash first, and raise the line only when the
-# floor itself has come near it, which is the owner's choice to make.
+# and it rises with the schema. The owner set the line at 250 over a floor of
+# 182 (2026-12-18, englishstreetventures/osn#2915). The rule: squash first, and
+# raise the line only when the floor itself has come near it, which is the
+# owner's choice to make.
 #
 # In rows: 5670 for the baseline, 6750 at the line, so a replay goes from 5.67%
 # to 6.75% of the day's 100,000 rows written and from roughly 17 replays a day

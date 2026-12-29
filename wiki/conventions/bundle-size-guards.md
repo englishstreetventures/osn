@@ -1995,6 +1995,10 @@ it. The
 headroom is in the exact unit, so it holds wherever in the 22–27 band the
 constant really sits.
 
+*Measured 2026-12-30 — the 18 migrations' costs: `measureChain` over a copy of
+`cire/db/migrations-archive/long-lived/` grown one file at a time, each file's
+cost the difference.*
+
 The other half of that: **this guard has a remedy the bundle guards do not.**
 Squashing the chain into a fresh baseline puts the number back down instead of
 moving the line up: the 311 schema writes of the chain dev and production ran
