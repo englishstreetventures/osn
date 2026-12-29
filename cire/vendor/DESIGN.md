@@ -105,9 +105,10 @@ the same split `cire/host` made.
 ### Haptics: three names, not five
 
 `commit`, `reject`, `dismiss`: the `names` `src/lib/touch-feedback.ts` passes
-to `createHaptics`, which plays no other. The host portal's vocabulary has
-`pickup` and `step` because it has drag-to-reorder; this portal has neither, and a name with
-no call site is a name the next person will find a use for.
+to `createHaptics`, which plays no other. The host portal also has `pickup` and
+`step`, which follow a row while it is dragged. This portal drags a listing's
+photos and packages, and answers a move once, with `commit`, when it lands. A
+name with no call site is a name the next person will find a use for.
 
 ### Storage keys: `cire.vendor.*`
 
@@ -206,7 +207,9 @@ the shared `DropdownMenu` on its accent look, as every portal menu is (host
 This portal holds no parts of its own: every part comes from the two packages
 the host portal draws on (host §7).
 
-- Shared with the host portal: `Button`, `buttonClass`, `proseLinkClass` (the
+- Shared with the host portal: `ReorderControls` and `StillGrip` (the start of a
+  photo's or a package's row, `@cire/ui`), `FileInput` (the photo picker),
+  `LateIn` and `SkeletonOutline` (a photo on its way), `Button`, `buttonClass`, `proseLinkClass` (the
   link inside a claim page's warning keeps the readable gold, as host §7 says
   of a link inside a tinted `Notice`), `Card`, `cardClass`,
   `cardBoxClass`, `Eyebrow`, `eyebrowClass`, `Wordmark` and
@@ -236,7 +239,7 @@ table.
 | Part               | Where                           | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `Chip`, `ChipTone` | `shared/ui/src/ui/chip.tsx`     | A pill naming a state — a listing that is live or a draft, an enquiry open, quoted or closed. The tones are ramp tokens, never the raw Tailwind palette, so the chip moves when the theme flips. Its word is a badge, so it stays in small caps. Filled, its tint is 8% of the tone, so the word clears 4.5:1 on the light ramp; the host portal draws its badges, tags and run-sheet flags with the same part, outlined where a badge sits beside text (host `DESIGN.md` §7).                                                                                                 |
-| `Loading`          | `cire/ui/src/loading.tsx`       | `<p role="status">` with a pulse, for a wait whose words say what is being waited for: "Confirming your subscription…" after Checkout and "Checking invite…" on the claim page. Content on its way is `HollowWait` instead, with no visible words (below). `status`, not `alert`: something starting to load is not urgent. Its words are a status line, so they stay in small caps. |
+| `Loading`          | `cire/ui/src/loading.tsx`       | `<p role="status">` with a pulse, for a wait whose words say what is being waited for: "Confirming your subscription…" after Checkout and "Checking invite…" on the claim page. Content on its way is `HollowWait` instead, with no visible words (below). `status`, not `alert`: something starting to load is not urgent. Its words are a status line, so they stay in small caps.                                                                                                                                                                                           |
 | `NoticeAction`     | `shared/ui/src/ui/notice.tsx`   | The button a notice's line ends with: the billing view's "Check again" while Stripe confirms a subscription, its "Try again" when the read fails and "Refresh" after the Stripe portal, the listing view's "Open billing", and the "Try again" of the claim page and of `SessionOutage`, which the host portal draws too. Those two are one part, `RetryAction` (`cire/ui/src/session-outage.tsx`): it reads "Checking…" while it runs, keeps focus and takes no second press. One press from the sentence that says why, without a second button row under a one-line notice. |
 | `Checkbox`         | `shared/ui/src/ui/checkbox.tsx` | A native checkbox and its word as one clickable row, for the service-category grid. It takes its word as `label` and `box="native"`, so its box is the browser's own, as every cire box is (host §4, Checkboxes and radios).                                                                                                                                                                                                                                                                                                                                                   |
 
@@ -245,7 +248,7 @@ vendor portal's other loading words next"), as in the host portal (host §4,
 Hollow rows). `HollowWait` (`src/components/HollowWait.tsx`) draws the content's
 own markup hollow from a sample, unseen for the first 300ms, beside a status
 only a screen reader finds: one organisation in the list, three rows of the
-inbox, the listing's form, a month of the calendar, and the billing view of an
+inbox, the listing's form with no packages, a month of the calendar, and the billing view of an
 organisation with no subscription, with its two plans. A view whose code is
 still on its way (`PaneBody`) is two lines and a block in its card, as tall as
 the view's own outline to a line of text: the calendar's and billing's under the organisation's
@@ -267,6 +270,59 @@ pictures to `e2e-artifacts/cire-vendor/waits/`.
 each reason in Chromium at 320 and 1280px, light and dark, at rest, hovered,
 focused and checking, holds its notice and action in place through a check, and
 writes each picture to `e2e-artifacts/cire-session-outage/vendor/`.
+
+**A listing's page has three parts** for an admin: the form in one `Card`, its
+photos in a second, and "Delete listing" under both. The form's packages wait
+for "Save listing"; a photo's change saves as it is made, so it sits outside
+the form. A member sees both among the details, packages as a name, a price and
+a line of secondary ink, photos as a grid of 4:3 boxes. A listing whose claim
+waits shows none of the three, and neither does one the API sent without them.
+
+**Photos** are one list, a row each, so that the shared drag works in it
+(`wiki/shared/drag-and-drop.md`): the grip, a 4:3 picture (96px wide, 128px from
+a 42rem frame), its place, a `Chip` reading "Cover" on the first, the
+description's field and ✕. In a narrow frame the field takes a line of its own.
+Rows are the host's list row at 6px, `surface` at 10%, and the one being dragged
+takes the gold edge and `--elev-2`. All rows are one height, which the drag's
+gap needs.
+
+- The line under the picker says what it takes, or, at twelve, "You can have 12
+  photos. Remove one to add another."; both hold the same room.
+- Each chosen file holds a hollow row at the end of the list until its photo
+  takes it, so nothing moves when one arrives. "Adding 3 photos…" is for a
+  screen reader.
+- What was refused is one small `danger` notice under the picker, a line for
+  each file, by name. A colleague's change is the same notice in `warn`, over
+  the photos as they now are.
+- An order shows at once and a description on leaving its field. One that could
+  not be saved is put back, and the notice says so.
+- A photo that does not load leaves its box plain, on the sunk surface.
+- Removing a photo is one press, with no undo: it is gone from storage.
+
+**Packages** are a `Fieldset` in the form: "Prices in", one currency for them
+all, then a row each in the same dress as a photo's, then "Add package"
+(`outline`, `sm`) with a line on what they are. "Amount" is always drawn, off
+while the price is "No price", so choosing a kind moves nothing. The line under
+it says what couples will read ("Couples see “From A$1,200.50”"). Nothing is
+refused while it is being typed: "Save listing" is, with the reason in that
+line's place and the focus on the first field that is wrong.
+
+**Deleting the listing** asks in place, since this portal has no `Modal`. At
+rest it is one `quietDanger` button. The first press puts a `danger` card with
+no fill there, its title focused, and the two answers under what goes: "Keep
+listing" (`quiet`), which Escape also gives, and "Delete listing" (`danger`).
+A refusal is said in the card. Afterwards the page is a new organisation's
+empty form, focus is on the organisation's name, and a toast says "Listing
+deleted".
+
+**A listing a colleague deleted** keeps the form as it was typed. The page lets
+the listing go, so photos and delete leave with it, and the next save makes a
+new one. The reason is said once, where the press was: in the form for a save,
+in the photos card for a photo.
+
+`tests/components/listing.browser.test.tsx` holds the page still as photos
+arrive, keeps every part inside it at 390, 834 and 1440px, and pictures each
+state in both themes in `e2e-artifacts/cire-vendor/listing/`.
 
 **Corners here** follow host §4. The small steps this portal draws: the
 wordmark's hover wash at 6px (a nav highlight, `Wordmark`); the profile menu's panel and
@@ -417,13 +473,13 @@ The statuses are a wrapping row of `glass` `Button`s, `aria-pressed`, in a
 discs do not fit a phone's width, and a strip would hide the last behind a
 scroll. The row is the calendar's legend too, so each pill carries its disc:
 
-| Pick      | Disc                       | Couples read |
-| --------- | -------------------------- | ------------ |
-| Available | gold, a tick               | Available    |
-| Tentative | bronze, a question mark    | Tentative    |
-| Booked    | red, a bookmark            | Unavailable  |
-| Blocked   | a ring, a bar              | Unavailable  |
-| Clear     | an empty ring              | nothing      |
+| Pick      | Disc                    | Couples read |
+| --------- | ----------------------- | ------------ |
+| Available | gold, a tick            | Available    |
+| Tentative | bronze, a question mark | Tentative    |
+| Booked    | red, a bookmark         | Unavailable  |
+| Blocked   | a ring, a bar           | Unavailable  |
+| Clear     | an empty ring           | nothing      |
 
 Booked and Blocked differ by shape before colour: a job taken is a filled disc,
 a day off a ring. A blocked day's wash is neutral, the secondary ink at 10%.

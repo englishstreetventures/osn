@@ -1,6 +1,7 @@
 import { apiUrl } from "./api";
 
-type AuthFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+/** `useAuth().authFetch`: a request with the session on it. */
+export type AuthFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 export interface OrgSummary {
   id: string;
@@ -11,6 +12,23 @@ export interface OrgSummary {
   ownerId: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/** One photo of a listing. The first is its cover. */
+export interface ListingPhoto {
+  id: string;
+  /** Empty when the vendor has not described it. */
+  altText: string;
+}
+
+/** How a package's amount reads: "From A$900.00", "A$95.00 per person" or the amount alone. */
+export type PriceKind = "from" | "per_person" | "fixed";
+
+/** A package as a save sends it. */
+export interface ListingPackage {
+  name: string;
+  description: string | null;
+  price: { amountMinor: number; currency: string; kind: PriceKind } | null;
 }
 
 export interface Listing {
@@ -34,6 +52,10 @@ export interface Listing {
    */
   awaitingConfirmation?: boolean;
   categories: string[];
+  /** In order. Absent from an API that knows no photos: the portal can deploy first. */
+  photos?: ListingPhoto[];
+  /** In order. Absent from an API that knows no packages. */
+  packages?: ListingPackage[];
   createdAt: number;
   updatedAt: number;
 }
@@ -55,6 +77,10 @@ export interface ListingInput {
   priceBand?: string | null;
   priceMinMinor?: number | null;
   priceMaxMinor?: number | null;
+  /** All of them, in order. Left out, the API leaves the saved ones alone. */
+  packages?: ListingPackage[];
+  /** The listing this save is for, or `null` to make a new one. */
+  listingId?: string | null;
 }
 
 async function safeJson<T>(res: Response): Promise<(T & { error?: string }) | null> {
@@ -90,6 +116,10 @@ export const needsAdmin = (err: unknown): boolean =>
 export const claimIsDead = (err: unknown): boolean =>
   err instanceof Error && err.message === "claim_invalid";
 
+/** Whether the API refused with this code. */
+export const refusedAs = (err: unknown, code: string): boolean =>
+  err instanceof Error && err.message === code;
+
 /** An organisation's listing, if it has one, and whether the reader may change it. */
 export interface OrgListing {
   listing: Listing | null;
@@ -119,6 +149,68 @@ export async function putListing(
   if (!body?.listing) throw new Error("Invalid response saving listing");
   return body.listing;
 }
+
+const listingPath = (orgId: string, rest: string) =>
+  apiUrl(`/api/vendor/orgs/${encodeURIComponent(orgId)}/listing/${rest}`);
+
+/** Delete an organisation's listing: its photos, packages, calendar and details. */
+export async function deleteListing(
+  authFetch: AuthFetch,
+  orgId: string,
+  listingId: string,
+): Promise<void> {
+  const res = await authFetch(listingPath(orgId, encodeURIComponent(listingId)), {
+    method: "DELETE",
+  });
+  await ensureOk(res);
+}
+
+/** Where a live listing's photo is read from, at the size of a card. */
+export const photoUrl = (photoId: string): string =>
+  apiUrl(`/api/vendor/photos/${encodeURIComponent(photoId)}?size=card`);
+
+async function photosOf(res: Response): Promise<ListingPhoto[]> {
+  await ensureOk(res);
+  const body = await safeJson<{ photos: ListingPhoto[] }>(res);
+  if (!Array.isArray(body?.photos)) throw new Error("Invalid response changing photos");
+  return body.photos;
+}
+
+const sendJson = (
+  method: string,
+  body: { photoIds: string[] } | { altText: string },
+): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** The four ways to change a listing's photos. Each answers with all of them, as they now are. */
+export const photoApi = {
+  add: async (authFetch: AuthFetch, orgId: string, file: File) =>
+    photosOf(
+      await authFetch(listingPath(orgId, "photos"), {
+        method: "POST",
+        headers: { "Content-Type": file.type || "application/octet-stream" },
+        body: file,
+      }),
+    ),
+  order: async (authFetch: AuthFetch, orgId: string, photoIds: string[]) =>
+    photosOf(await authFetch(listingPath(orgId, "photos"), sendJson("PUT", { photoIds }))),
+  describe: async (authFetch: AuthFetch, orgId: string, photoId: string, altText: string) =>
+    photosOf(
+      await authFetch(
+        listingPath(orgId, `photos/${encodeURIComponent(photoId)}`),
+        sendJson("PATCH", { altText }),
+      ),
+    ),
+  remove: async (authFetch: AuthFetch, orgId: string, photoId: string) =>
+    photosOf(
+      await authFetch(listingPath(orgId, `photos/${encodeURIComponent(photoId)}`), {
+        method: "DELETE",
+      }),
+    ),
+};
 
 /**
  * The listing an invite's link names, or `null` once the API says that it knows

@@ -57,6 +57,8 @@ export const LISTING: Listing = {
   priceMaxMinor: null,
   listed: "live",
   categories: ["venue", "catering"],
+  photos: [],
+  packages: [],
   createdAt: 1,
   updatedAt: 2,
 };

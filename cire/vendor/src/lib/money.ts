@@ -62,3 +62,22 @@ export function belowSmallestUnitError(text: string, currency: string): string |
   if (!(Number(text) > 0) || parseMinor(text, currency) !== null) return null;
   return `Amounts between 0 and ${formatMinor(1, currency)} are not allowed.`;
 }
+
+/** An amount in minor units as it is typed: `amountText(120050, "AUD")` → `"1200.50"`, and `"1200"` for a whole one. */
+export function amountText(minor: number, currency: string): string {
+  const { exponent } = formatterFor(currency);
+  const major = minor / 10 ** exponent;
+  return Number.isInteger(major) ? String(major) : major.toFixed(exponent);
+}
+
+/** An amount as {@link parseMinor} reads one, with the decimals the currency has: `"1200.50"`, or `"1200"` in yen. */
+export function exampleAmount(currency: string): string {
+  const { exponent } = formatterFor(currency);
+  return exponent === 0 ? "1200" : (1200.5).toFixed(exponent);
+}
+
+/** Whether the text holds more decimals than the currency has, so that reading it would round it. */
+export function tooManyDecimals(text: string, currency: string): boolean {
+  const decimals = text.trim().split(".")[1] ?? "";
+  return decimals.replace(/0+$/, "").length > formatterFor(currency).exponent;
+}
