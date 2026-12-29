@@ -12,7 +12,7 @@ related:
   - "[[d1-limits]]"
   - "[[toast]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-29
 ---
 # Checklist / Tasks
 
@@ -234,34 +234,52 @@ row at once, and the focus follows a row or a checkbox that held it. A tick's
 `PATCH` sends `status` alone, and its answer folds in only what it sent, so a
 save out beside it is not undone.
 
-**Whose tasks.** Once somebody holds a task a strip of names narrows the page to
-one person's: Everyone, Mine, each person who holds one, and Nobody yet, each
-with its count of open tasks. The month list counts what the filter leaves. The
+**Two columns.** From 80rem of panel Later stands beside the other groups. While
+nothing is overdue, due soon or undated for the person chosen, Later takes the
+whole width and says "Nothing due in the next 30 days" in its heading. The
+`columns` memo in `ChecklistView.tsx` says whether the first column is open, and
+whether it slides: it does for any change to the tasks, this person's or a
+co-host's, and not for a change of person.
+
+**Whose tasks.** Once somebody holds a task a people picker
+([`PeoplePicker.tsx`](../../cire/host/src/components/PeoplePicker.tsx)) narrows
+the page to one person's: Everyone, Mine, each person who holds one, and Nobody
+yet, each with its count of open tasks. The month list counts what the filter
+leaves. The
 choice lasts for the visit. A task added while one person is chosen is put on
 that person, with a second request, and the add form says who it goes to.
 
 **A person's name.** A person picks their own display name, and two on one
-wedding can read the same. Where a person is chosen (the strip, a task's Who, the
+wedding can read the same. Where a person is chosen (the filter, a task's Who, the
 add form's "Goes to") such a pair show their handles too (`sharedNames` in
 [`hosts-store.ts`](../../cire/host/src/lib/hosts-store.ts), which ignores case,
 spacing and characters nobody sees). Who and "Goes to" give a helper's handle
 whatever their name, and mark them "(helper)", since a task put on one is theirs
 to read on the run sheet ([[cire-run-sheet]]).
 
-**The months ahead.** While nothing is open the side column lists this month, the
+**Tasks by month.** While nothing is open the side column lists this month, the
 wedding's, and each month that holds a task or an event (`ChecklistRun.tsx`,
-`monthsAhead`). A month leads to its tasks in the list. Below 48rem of panel it
-is not drawn.
+`monthsAhead`). What a press does follows from where the month's tasks stand
+(`placeOfMonth` in `checklist-groups.ts`):
+
+| The month's tasks | A press |
+|---|---|
+| under the month's own line | opens the line, and a second press closes it (`aria-expanded`) |
+| all done | opens Done and goes to the month's first task there; a second press closes Done |
+| in Overdue, Next 30 days or No date yet | goes to that group |
+| none, only an event | nothing: it is not a button |
+
+Below 48rem of panel the months are not drawn.
 
 **A task's details** (`ChecklistTask.tsx`) open in the side column, or under the
 row where there is none: title, who, due, run sheet, notes, Delete task. Each
 field is one `PATCH` of its own, sent as the field is left, so a new title never
 sends the date: a date sent with it would stop a seeded task following the
 wedding's month and events. A field shows what is stored until someone types in
-it. A date typed with the keys goes as the field is left or on Enter, one picked
-from the calendar at once; clearing it sends `dueAt: null`. An empty title, one
-past 200 characters, and a date half typed, which the browser reads as empty, are
-refused before anything is sent. A task's title, date, notes and tick are sent
+it. A date is picked in the portal's own calendar (`DatePicker.tsx`) and goes at
+once; "Clear date" sends `dueAt: null`. An empty title and one past 200
+characters are refused before anything is sent. A date can be refused only by
+the server, and the reason stands under the field. A task's title, date, notes and tick are sent
 one write at a time
 ([`write-queue.ts`](../../cire/host/src/lib/write-queue.ts)), so no late answer
 puts an old value back. A viewer gets the same details as words.
@@ -269,17 +287,24 @@ puts an old value back. A viewer gets the same details as words.
 **Adding a task** (`AddTask`) takes a title and a date, or a rough time. With a
 date, the task's bucket is the one the date falls in, counted from the wedding
 day (`bandOf`), and never `day_of`, which would list it on the run sheet
-([[cire-run-sheet]]). With none it is the bucket chosen. The new task opens
-where it lands.
+([[cire-run-sheet]]). With none it is the bucket chosen. The new task's details
+open, and its row opens a gap where it lands (`arrive` in
+[`undo-delete.ts`](../../cire/host/src/lib/undo-delete.ts),
+[`RowEnter.tsx`](../../cire/host/src/components/RowEnter.tsx)). Where the task
+opens a closed month or the first column, that is the one thing that moves.
 
-`tools/e2e/tests/flows/cire-checklist-by-date.flow.ts` writes a task due
-yesterday, one next week and one months out, then reads the groups, narrows them
-to one person, ticks with the Space key and checks the focus and the row, moves
-the overdue task's date, and adds a dated task and finds it open in its month
-with the bucket of its date in D1. It pictures the page at 1280 and 390px.
-`ChecklistView.dates.browser.test.tsx` holds the focus in every frame of a tick
-and the date field's keys; `ChecklistView.side.dom.test.tsx` and
-`checklist-groups.test.ts` the places a task goes.
+`tools/e2e/tests/flows/cire-checklist-by-date.flow.ts` starts with a task months
+out and a finished one, and finds Later at the full width. It adds a task due in
+ten days, by the calendar, and finds the first column open beside Later. It
+writes a task due yesterday and one next week, reads the groups, narrows them to
+one person through the picker, ticks with the Space key and checks the focus and
+the row, moves the overdue task's date, and adds a dated task and finds it open
+in its month with the bucket of its date in D1. It presses a month twice and a
+finished month once. It pictures the page at 1280 and 390px.
+`ChecklistView.dates.browser.test.tsx` holds the focus in every frame of a tick;
+`DatePicker.fields.browser.test.tsx` the calendar in every field that takes a
+day; `ChecklistView.side.dom.test.tsx` and `checklist-groups.test.ts` the places
+a task goes.
 
 ## Notes and mentions
 
@@ -483,14 +508,16 @@ someone, or when an owner or editor opens a task. Until the seats answer, the st
 holder and says "Held by 2 people". A seat the loaded list no longer has has
 gone — the server took it off its tasks — and is left off the stack.
 
-An owner or editor changes who holds a task in its details: one toggle button per
-person on the wedding (`aria-pressed`), the reader first and marked "(you)",
-then the order `GET /hosts` lists them. A press puts them on the task or takes
-them off at once. The buttons stay usable while writes are out; their row says
-`aria-busy` instead.
+An owner or editor changes who holds a task in its details, in the people picker
+the filter uses: a list box of everyone on the wedding (`aria-selected`), the
+reader first and marked "(you)", then the order `GET /hosts` lists them. A press
+puts them on the task or takes them off at once, and the list stays open for the
+next. The picker stays usable while writes are out; its button says `aria-busy`
+instead. From eight people up it has a search field, which matches a name or a
+handle.
 
 The rows are keyed by task id, and everything on one reads the live task by id.
-A change to a task, by anyone, therefore keeps its row, its buttons and an open
+A change to a task, by anyone, therefore keeps its row, its picker and an open
 field; only a task that goes takes its row with it, and the focus it held goes
 to the list's heading.
 
@@ -708,8 +735,15 @@ through the settings, schedule and task routes.
 
 ### In the portal
 
-`ChecklistStarter.tsx`, rendered by `ChecklistView` for an owner or editor: a
-card on an empty checklist, a quiet "Starter checklist" button otherwise. The
+`ChecklistStarter.tsx`, for an owner or editor: "Start from a list", a link under
+the button of the Add task form, on an empty checklist and a full one alike. The
+form asks for the preview as it opens (`readAhead`), and says nothing if that
+read fails. A press opens the dialog once the preview is read, so the dialog has
+one height from its first frame; until then the link says "Opening…", and a
+press whose read fails says "Couldn't load the list. Try again in a moment."
+under it. Closing the form before the read lands opens nothing. The dialog is
+drawn by the page and not by the form, so it stays when the page turns from two
+columns to one. The
 dialog lists each new item whose date is still ahead (or that has none yet)
 under its bucket, with its due date, and ticks it. It says
 what the due dates count from, taking the month from the settings the rail has
@@ -750,7 +784,7 @@ day the reader saw.
 The button reads "Adding…" and a second press does nothing until the answer is
 in. It is `aria-disabled` meanwhile, never `disabled`, so keyboard focus stays on
 it through the read, a redraw and a failure. After an add the browser puts focus
-back on the button that opened the dialog, if the page still shows it.
+back on the link that opened the dialog, if the page still shows it.
 
 After a redraw the line at the top says only that due dates count back from the
 wedding, in that opening and later ones, until the settings are read again: the
@@ -758,13 +792,13 @@ ones held may be older than the move, so the move marks them stale.
 
 A dialog closed before the read answers still posts when nothing moved. When the
 day did move it posts nothing, and a toast says "The wedding date changed, so
-nothing was added. Open the starter checklist to see the new dates." What is
+nothing was added. Open the list again to see the new dates." What is
 posted is always the ticks and dates of the drawing Add was pressed on, even if
 the dialog was closed and opened again before the answer. A move that lands
 between the read and the post is not caught.
 
 Each opening starts from the preview's own ticks, never from an earlier
-opening's picks, and with nothing ticked while a preview is still being read.
+opening's picks.
 The preview is cached per wedding (`starter-store.ts`,
 [[cire-host-portal-layout#View caches: one factory, one minute]]), so a dialog
 opened again draws at once with no request, unless the last one had to draw its
@@ -778,8 +812,8 @@ after a save that sent the wedding month, whether or not it moved, and `schedule
 (`schedule-changed.ts`) does after a schedule change; either makes the preview
 read again too.
 
-`tools/e2e/tests/flows/cire-checklist-starter.flow.ts` previews and applies the
-starter on a Gold wedding in June 2099 with no events, in the portal against the
+`tools/e2e/tests/flows/cire-checklist-starter.flow.ts` opens the starter from the
+Add task form and applies it on a Gold wedding in June 2099 with no events, in the portal against the
 real cire-api, and checks the `tasks` rows it wrote: one per ticked item, seeded
 from the template, the first due on 2098-06-01, a year before the month's 1st.
 It changes one seeded task's title, which leaves its `due_source` at

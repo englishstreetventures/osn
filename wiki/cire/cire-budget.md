@@ -11,7 +11,7 @@ related:
   - "[[cire-registry]]"
   - "[[cire-entitlements]]"
   - "[[toast]]"
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-29
 ---
 # Budget
 
@@ -228,9 +228,9 @@ Every amount is an integer in minor units of `weddings.currency`, and a minor un
 
 [`BudgetView.tsx`](../../cire/host/src/components/BudgetView.tsx) draws three parts, and [`DESIGN.md`](../../cire/host/DESIGN.md) §7, The Budget, says how they look:
 
-- **The figures** ([`BudgetFigures.tsx`](../../cire/host/src/components/BudgetFigures.tsx)): the total, what is left of it or how far over it the costs run, and the three figures.
+- **The figures** ([`BudgetFigures.tsx`](../../cire/host/src/components/BudgetFigures.tsx)): the total, what is left of it or how far over it the costs run, a bar in three solid parts, and the three figures the bar draws.
 - **Payments due** ([`BudgetDue.tsx`](../../cire/host/src/components/BudgetDue.tsx)): the unpaid payments of every item, overdue first, then the next 30 days, then later. **Mark paid** writes `paidAt` and offers Undo, which writes it back to nothing.
-- **The items**, by service in `SERVICE_CATEGORIES` order, then in the order they were added. The couple cannot rearrange them.
+- **The items**, by service in `SERVICE_CATEGORIES` order, then in the order they were added. The couple cannot rearrange them. A new item opens a gap where it lands and is uncovered there ([`RowEnter.tsx`](../../cire/host/src/components/RowEnter.tsx)); the first of a service opens the whole service, and the first of all appears at once.
 
 An item opens to its details ([`BudgetLine.tsx`](../../cire/host/src/components/BudgetLine.tsx)): beside the list, in place of Payments due, where the panel is 48rem or wider, and under its row where it is not. One item is open at a time. See [[cire-host-portal-layout#A list with a side column]].
 
@@ -246,9 +246,11 @@ The owner sets the wedding's one budget total on the Budget page, or on setup's 
 ([`cire-registry-money.flow.ts`](../../tools/e2e/tests/flows/cire-registry-money.flow.ts),
 [[testing-patterns#The end-to-end suite]]). On Money Wedding the owner adds an
 item with an estimate, records its final price, sets a total the item runs
-over, schedules a deposit and marks it paid from Payments due. They type a note,
-narrow the window to a phone's width and widen it again, and the note is still
-there and saves once. Then they delete the item and let its Undo toast run out;
+over, schedules a deposit, its day picked in the calendar, and marks it paid from
+Payments due. They type a note, narrow the window to a phone's width and widen it
+again, and the note is still there and saves once. They add a second item, which
+the flow stops and pictures while its gap is part open, and the bar with all
+three parts. They delete that one. Then they delete the first item and let its Undo toast run out;
 the flow reads the three figures, `budget_items` and `payments` as it goes.
 On a Crimson wedding it adds a vendor's quote from an enquiry with Add to
 budget, and finds the line in the module at the quoted figure. There
