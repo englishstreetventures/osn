@@ -1,5 +1,12 @@
 # @cire/api
 
+## 0.99.1
+
+### Patch Changes
+
+- 4374bb1: The Crimson upgrade describes one place to plan with everyone involved and message vendors, and the envelope for the invitation. It no longer lists premium invite frames, since every frame is free.
+- 4374bb1: The upgrade dialog says above its payment button that an upgrade is one payment and no subscription, and Gold's description names the run sheet.
+
 ## 0.99.0
 
 ### Minor Changes
