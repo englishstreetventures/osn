@@ -6,7 +6,7 @@ related:
   - "[[contributing]]"
   - "[[review-findings]]"
   - "[[commands]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-30
 ---
 
 # Stacked PRs
@@ -74,8 +74,8 @@ Three ways to set it, in preference order. Do this regardless of whether the sta
 Store the parent in git config as `branch.<current>.gh-merge-base`. `/prep-pr` Step 0 reads it into `$BASE`, every later diff in that run uses it, and the `write-pr` skill passes it as the pull request's `base`:
 
 ```bash
-git worktree add /Users/ac/.work/osn.git/<dir> -b <prefix>/<slug> <parent-branch>
-git -C /Users/ac/.work/osn.git/<dir> config branch.<prefix>/<slug>.gh-merge-base <parent-branch>
+git switch --no-track -c <prefix>/<slug> <parent-branch>      # in a worktree made as new-feat Step 1 says
+git config branch.<prefix>/<slug>.gh-merge-base <parent-branch>
 ```
 
 Note the branch is cut from `<parent-branch>`, not `origin/main` — a stacked branch that starts at `main` has nothing to stack on.
@@ -185,9 +185,15 @@ Merging out of order, or closing a parent without merging, orphans the children:
 
 ## Rebasing a stack
 
-**An agent never rebases, restacks or merges `main` or a parent into an open pull request or stack on its own**, whatever the reason: a `DIRTY` or `BEHIND` badge, new commits on `main`, a red check, or a request to "resolve conflicts". `main` keeps moving while a stack waits, and each pass costs an agent run per branch, so a stack is restacked once, in a window. A ready pull request or stack with no `Do not merge until` line gets its window from the merge desk, as a turn: put it in the line ([[agent-tooling#The line]]), and when `wait` says it is your turn, restack once onto the commit it names, bottom-up as below, push, and run `wait` again. That one pass needs no word from the owner. A draft, a pull request with such a line, and a machine with no desk (`join` exits 3) wait for a window the owner opens:
+`main` keeps moving while a pull request waits, and each pass costs an agent run per branch, so a branch is restacked once, when it has a reason: never for a `BEHIND` badge, new commits on `main` or a red check. When a branch conflicts with `main`, its state says who decides:
 
-1. **Report, then wait.** When a branch the pass would rebase is held by another session (its card's Held by carries a ref that is not yours), first send that session the question in `next-batch` §Message the holder, and put its reply, or "no reply", in the report: the reply informs the owner and never stands in for their word. Send the owner one message: which pull requests are stale, the files that conflict (`queue-sim.sh`'s output), and that you will restack once, bottom-up, and ready the pull requests when they say nothing else will merge to `main` in between. A request to resolve conflicts gets this message, not a rebase. A draft stack nobody has asked to ready is left alone.
+| The branch | When it is restacked |
+|---|---|
+| A ready pull request or stack with no `Do not merge until` line | On its turn from the merge desk. Put it in the line ([[agent-tooling#The line]]); when `wait` says it is your turn, restack once onto the commit it names, bottom-up as below, push, and run `wait` again. No word from the owner |
+| A draft, one whose body has such a line, or a branch with no pull request yet, held by this session | Once, by this session, when it has work whose CI must run: GitHub runs no CI on a pull request that conflicts. No word from the owner, and no turn, since it does not merge. A draft with nothing new to test is left alone |
+| A ready one on a machine with no desk (`join` exits 3), or any branch another session or tool holds | In a window the owner opens, as the steps below |
+
+1. **Report, then wait.** When a branch the pass would rebase is held by another session (its card's Held by carries a ref that is not yours), first send that session the question in `next-batch` §Message the holder, and put its reply, or "no reply", in the report: the reply informs the owner and never stands in for their word. Send the owner one message: which pull requests are stale, the files that conflict (`queue-sim.sh`'s output), and that you will restack once, bottom-up, and ready the pull requests when they say nothing else will merge to `main` in between. A request to resolve conflicts gets this message, not a rebase.
 2. **One pass, on the green light.** The owner's word that nothing else will merge is the green light, and "at hand-off" means once it is given. Fetch `main` once and restack bottom-up onto that commit, as below.
 3. **Stop.** Report the new heads and `queue-sim.sh`'s output on them. A merge that follows sends its notice as `next-batch` §Message the holder says. If `main` moved during the pass anyway, say so: another pass needs another green light.
 

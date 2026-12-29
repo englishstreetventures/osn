@@ -73,12 +73,7 @@ for (const file of args.slice(3)) {
 process.exit(failed ? 1 : 0);
 `;
 
-async function breakLock(dir: string): Promise<void> {
-  const lock = git(dir, "rev-parse", "HEAD");
-  await writeFile(
-    join(dir, "NEW-FEAT.md"),
-    `## Locked tests\n\nLocked tests: ${lock}\n- \`pkg/tests/a.test.ts\`\n`,
-  );
+async function changeWithoutInstall(dir: string): Promise<void> {
   await writeFile(join(dir, "pkg/tests/a.test.ts"), "expect(1).toBe(1);\n");
 }
 
@@ -155,19 +150,19 @@ function reason(stdout: string): string {
 
 describe("the Stop and SubagentStop hook commands", () => {
   test("a failing check blocks through the JSON decision, with exit 0", async () => {
-    await breakLock(feature);
+    await changeWithoutInstall(feature);
     for (const [event, extra] of [
       ["Stop", {}],
       ["SubagentStop", { agent_type: "implementer", agent_id: "a1" }],
     ] as const) {
       const result = await run(event, { cwd: feature, ...extra });
       expect(result.status).toBe(0);
-      expect(reason(result.stdout)).toContain("locked tests");
+      expect(reason(result.stdout)).toContain("no node_modules");
     }
   });
 
   test("a read-only subagent, main, and a ref without the script all pass silently", async () => {
-    await breakLock(feature);
+    await changeWithoutInstall(feature);
     const silent = { status: 0, stdout: "" };
     const reviewer = await run("SubagentStop", {
       cwd: feature,
@@ -206,10 +201,10 @@ describe("lint", () => {
 describe("state", () => {
   test("it lives beside the transcript and caps retries across runs", async () => {
     const dir = await worktree("state");
-    await breakLock(dir);
+    await changeWithoutInstall(dir);
     const tmp = await mkdtemp(join(base, "tmp-"));
     const first = await run("Stop", { cwd: dir }, { tmp });
-    expect(reason(first.stdout)).toContain("locked tests");
+    expect(reason(first.stdout)).toContain("no node_modules");
     const state = join(tmp, "s1.jsonl.stop-check.json");
     expect(JSON.parse(await readFile(state, "utf8"))).toMatchObject({ streak: 1, blocked: true });
     expect(existsSync(join(tmp, "claude-stop-check"))).toBe(false);
@@ -217,7 +212,7 @@ describe("state", () => {
     for (const k of [2, 3]) {
       await writeFile(join(dir, `note-${k}.md`), "x\n");
       const retry = await run("Stop", { cwd: dir, stop_hook_active: true }, { tmp });
-      expect(reason(retry.stdout)).toContain("locked tests");
+      expect(reason(retry.stdout)).toContain("no node_modules");
     }
     await writeFile(join(dir, "note-4.md"), "x\n");
     const tired = await run("Stop", { cwd: dir, stop_hook_active: true }, { tmp });
@@ -229,7 +224,7 @@ describe("state", () => {
 
   test("a transcript in a directory that does not exist lets the stop through", async () => {
     const dir = await worktree("no-dir");
-    await breakLock(dir);
+    await changeWithoutInstall(dir);
     const tmp = await mkdtemp(join(base, "tmp-"));
     const result = await run(
       "Stop",
@@ -241,94 +236,43 @@ describe("state", () => {
 
   test("paths git cannot hash still fingerprint, so an unchanged tree is not checked twice", async () => {
     const dir = await worktree("unhashable");
-    await breakLock(dir);
+    await changeWithoutInstall(dir);
     await mkdir(join(dir, "real"), { recursive: true });
     symlinkSync(join(dir, "real"), join(dir, "linked"));
     await mkdir(join(dir, "nested"), { recursive: true });
     sh(join(dir, "nested"), ["git", "init", "-q"]);
     const tmp = await mkdtemp(join(base, "tmp-"));
-    expect(reason((await run("Stop", { cwd: dir }, { tmp })).stdout)).toContain("locked tests");
+    expect(reason((await run("Stop", { cwd: dir }, { tmp })).stdout)).toContain("no node_modules");
     expect((await run("Stop", { cwd: dir }, { tmp })).stdout).toBe("");
   });
 
   test("a corrupt state file counts as none, so the checks run", async () => {
     const dir = await worktree("corrupt");
-    await breakLock(dir);
+    await changeWithoutInstall(dir);
     const tmp = await mkdtemp(join(base, "tmp-"));
     await writeFile(join(tmp, "s1.jsonl.stop-check.json"), "not json");
-    expect(reason((await run("Stop", { cwd: dir }, { tmp })).stdout)).toContain("locked tests");
+    expect(reason((await run("Stop", { cwd: dir }, { tmp })).stdout)).toContain("no node_modules");
   });
 
   test("a symlink planted at the state path is replaced, never followed", async () => {
     const dir = await worktree("symlink");
-    await breakLock(dir);
+    await changeWithoutInstall(dir);
     const tmp = await mkdtemp(join(base, "tmp-"));
     const victim = join(base, "victim.txt");
     await writeFile(victim, "keep\n");
     const state = join(tmp, "s1.jsonl.stop-check.json");
     symlinkSync(victim, state);
-    expect(reason((await run("Stop", { cwd: dir }, { tmp })).stdout)).toContain("locked tests");
+    expect(reason((await run("Stop", { cwd: dir }, { tmp })).stdout)).toContain("no node_modules");
     expect(await readFile(victim, "utf8")).toBe("keep\n");
     expect(lstatSync(state).isSymbolicLink()).toBe(false);
     expect(JSON.parse(await readFile(state, "utf8"))).toMatchObject({ blocked: true });
   });
 });
 
-describe("locked tests", () => {
-  test("a lock that names no commit, or a path the commit lacks, is reported", async () => {
-    const dir = await worktree("locks");
-    await writeFile(
-      join(dir, "NEW-FEAT.md"),
-      "## Locked tests\n\nLocked tests: deadbeef\n- `pkg/tests/a.test.ts`\n",
-    );
-    expect(reason((await run("Stop", { cwd: dir })).stdout)).toContain("is not a commit");
-
-    const head = git(dir, "rev-parse", "HEAD");
-    await writeFile(
-      join(dir, "NEW-FEAT.md"),
-      `## Locked tests\n\nLocked tests: ${head}\n- \`pkg/tests/a.test.ts\`\n- \`pkg/tests/typo.test.ts\`\n`,
-    );
-    expect(reason((await run("Stop", { cwd: dir })).stdout)).toContain("pkg/tests/typo.test.ts");
-  });
-
-  test("a second lock line holds its own paths: a changed assertion under it blocks", async () => {
-    const dir = await worktree("two-locks");
-    const first = git(dir, "rev-parse", "HEAD");
-    await writeFile(join(dir, "pkg/tests/b.test.ts"), "expect(3).toBe(3);\n");
-    git(dir, "add", "pkg/tests/b.test.ts");
-    git(dir, "commit", "-q", "-m", "second lock");
-    const second = git(dir, "rev-parse", "HEAD");
-    await writeFile(
-      join(dir, "NEW-FEAT.md"),
-      `## Locked tests\n\nLocked tests: ${first}\n- \`pkg/tests/a.test.ts\`\n\nLocked tests: ${second}\n- \`pkg/tests/b.test.ts\`\n`,
-    );
-    await writeFile(join(dir, "pkg/tests/b.test.ts"), "expect(3).toBe(4);\n");
-    const text = reason((await run("Stop", { cwd: dir })).stdout);
-    expect(text).toContain(`since ${second}`);
-    expect(text).not.toContain(`since ${first}`);
-  });
-
-  test("the first of two lock lines holds its own paths: a changed assertion under it blocks", async () => {
-    const dir = await worktree("two-locks-first");
-    const first = git(dir, "rev-parse", "HEAD");
-    await writeFile(join(dir, "pkg/tests/b.test.ts"), "expect(3).toBe(3);\n");
-    git(dir, "add", "pkg/tests/b.test.ts");
-    git(dir, "commit", "-q", "-m", "second lock");
-    const second = git(dir, "rev-parse", "HEAD");
-    await writeFile(
-      join(dir, "NEW-FEAT.md"),
-      `## Locked tests\n\nLocked tests: ${first}\n- \`pkg/tests/a.test.ts\`\n\nLocked tests: ${second}\n- \`pkg/tests/b.test.ts\`\n`,
-    );
-    await writeFile(join(dir, "pkg/tests/a.test.ts"), "expect(1).toBe(1);\n");
-    const text = reason((await run("Stop", { cwd: dir })).stdout);
-    expect(text).toContain(`since ${first}`);
-    expect(text).toContain("-expect(2).toBe(2);");
-    expect(text).not.toContain(`since ${second}`);
-  });
-
-  test("with no origin/main the locked tests are still checked, with a note", async () => {
+describe("a branch with no origin/main", () => {
+  test("the stop passes with a note that lint did not run", async () => {
     const dir = await worktree("no-origin");
-    await breakLock(dir);
+    await changeWithoutInstall(dir);
     const origin = git(repo, "rev-parse", "refs/remotes/origin/main");
     git(repo, "update-ref", "-d", "refs/remotes/origin/main");
     try {
@@ -337,11 +281,26 @@ describe("locked tests", () => {
         { cwd: dir },
         { env: { AGENT_GUARD_REF: "refs/heads/main" } },
       );
-      const text = reason(result.stdout);
-      expect(text).toContain("locked tests");
-      expect(text).toContain("origin/main");
+      const output = JSON.parse(result.stdout) as { decision?: string; systemMessage: string };
+      expect(output.decision).toBeUndefined();
+      expect(output.systemMessage).toContain("lint did not run");
     } finally {
       git(repo, "update-ref", "refs/remotes/origin/main", origin);
     }
+  });
+});
+
+describe("tests a plan once locked", () => {
+  test("a changed assertion passes, whatever NEW-FEAT.md says", async () => {
+    const dir = await worktree("unlocked");
+    await mkdir(join(dir, "node_modules/.bin"), { recursive: true });
+    await writeFile(join(dir, "node_modules/.bin/oxlint"), OXLINT_STUB, { mode: 0o755 });
+    const head = git(dir, "rev-parse", "HEAD");
+    await writeFile(
+      join(dir, "NEW-FEAT.md"),
+      `## Locked tests\n\nLocked tests: ${head}\n- \`pkg/tests/a.test.ts\`\n`,
+    );
+    await writeFile(join(dir, "pkg/tests/a.test.ts"), "expect(1).toBe(3);\n");
+    expect((await run("Stop", { cwd: dir })).stdout).toBe("");
   });
 });
