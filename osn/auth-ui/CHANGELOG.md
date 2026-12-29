@@ -1,5 +1,12 @@
 # @osn/ui
 
+## 7.8.27
+
+### Patch Changes
+
+- Updated dependencies [c0655ac]
+  - @shared/ui@0.31.5
+
 ## 7.8.26
 
 ### Patch Changes

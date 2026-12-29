@@ -1,5 +1,16 @@
 # @cire/invites
 
+## 0.45.13
+
+### Patch Changes
+
+- c0655ac: - **`Modal`**: a dialog opened again as its last close finishes stays open, and that close calls neither `onClose` nor `afterClose`.
+  - **`AvailabilityMark`**: in a box too narrow for its disc and its word side by side, the word stands under the disc, whole.
+- Updated dependencies [c0655ac]
+- Updated dependencies [c0655ac]
+  - @cire/ui@0.17.0
+  - @shared/ui@0.31.5
+
 ## 0.45.12
 
 ### Patch Changes
