@@ -384,21 +384,21 @@ export const accountLinkService = {
   /**
    * Removes an invitee's account link, and the "signed in" mark on the
    * replies that seat sent, in one batch. An address the account unsubscribed
-   * stays so: that is kept by its hash, not by the link. Scoped to
-   * `(familyId, guestId)` so a session can only unlink invitees in its own household, and to
-   * `osnAccountId`, the account the caller checked, so a link another account
-   * writes after that check matches nothing. Idempotent: removing a link that
+   * stays so: that is kept by its hash, not by the link. It matches the guest
+   * and `osnAccountId`, the account the caller checked, so a link another
+   * account writes after that check matches nothing. It takes no household: a
+   * guest who moves after the check is unlinked in the one they are in, and the
+   * caller answers for whose seat it is. Idempotent: removing a link that
    * isn't there succeeds and clears nothing. Answers the wedding of the link it
    * removed, for the caller to record the unlink, or null when none went.
    */
   unlink(input: {
-    familyId: string;
     guestId: string;
     osnAccountId: string;
   }): Effect.Effect<{ readonly weddingId: string } | null, AccountLinkWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const seat = sql`(${eq(guestAccountLinks.familyId, input.familyId)} AND ${eq(guestAccountLinks.guestId, input.guestId)} AND ${eq(guestAccountLinks.osnAccountId, input.osnAccountId)})`;
+      const seat = sql`(${eq(guestAccountLinks.guestId, input.guestId)} AND ${eq(guestAccountLinks.osnAccountId, input.osnAccountId)})`;
       const [, removed] = yield* Effect.tryPromise({
         try: () =>
           commitBatchResults(db, [

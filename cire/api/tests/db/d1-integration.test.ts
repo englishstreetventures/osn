@@ -1084,7 +1084,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       links: (await db.select({ id: guestAccountLinks.id }).from(guestAccountLinks)).length,
     });
     const unlink = accountLinkService.unlink({
-      familyId: FAMILY_ID,
       guestId: GUEST_1,
       osnAccountId: "acc_d1_unlink",
     });
