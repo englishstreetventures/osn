@@ -95,7 +95,7 @@ describe.each([390, 1280, 1920])("the figures at %ipx", (width) => {
   it("say each part's name and amount and nothing under it", async () => {
     await show(width);
     const terms = [...document.querySelectorAll("dl > div")].map((el) => el.textContent);
-    expect(terms).toEqual(["Paid$9,000", "Agreed$11,000", "Estimated$8,000"]);
+    expect(terms).toEqual(["PaidA$9,000", "AgreedA$11,000", "EstimatedA$8,000"]);
     expect(bar().getAttribute("aria-hidden")).toBe("true");
     for (const theme of THEMES) {
       document.documentElement.dataset.theme = theme;
