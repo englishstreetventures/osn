@@ -143,9 +143,9 @@ const SAMPLE_RSVPS: Pick<OverviewData, "rsvps" | "rsvpEvents"> = {
 
 const SAMPLE_COUNTS = { households: 48, events: 3, estimate: 150 } as const;
 
-const cardLinkClass = `${cardClass({ interactive: true })} overview-card`;
+const cardLinkClass = cardClass({ padding: "snug", interactive: true });
 
-const panelCard = `${cardBoxClass()} overview-card`;
+const panelCard = cardClass({ padding: "snug" });
 
 function HollowCard(props: ParentProps) {
   return (

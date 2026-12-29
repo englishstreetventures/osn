@@ -150,11 +150,12 @@ function Measured(props: {
 const PADDING_USE = {
   sm: "A filter bar, or a small card in a list.",
   md: "The ordinary card, and the default.",
+  snug: "A card that shares a small panel with many: md until the panel is under 56rem.",
   lg: "A panel that holds a whole form.",
   xl: "The sign-in card, alone on its page.",
 } satisfies Record<CardPadding, string>;
 
-/** The four padding steps, each measured. `md` is the default. */
+/** The five padding steps, each measured. `md` is the default. */
 export const Paddings: Story<ThemeArgs> = {
   args: { cireTheme: "both" },
   controls: themeControl,
@@ -163,8 +164,10 @@ export const Paddings: Story<ThemeArgs> = {
       title="cire/ui Card — padding"
       intro={
         <>
-          Four steps: <Mono>sm</Mono> 16px, <Mono>md</Mono> 20px (the default), <Mono>lg</Mono> 24px
-          and <Mono>xl</Mono> 32px. Each caption is the padding the browser painted.
+          Five steps: <Mono>sm</Mono> 16px, <Mono>md</Mono> 20px (the default), <Mono>lg</Mono> 24px
+          and <Mono>xl</Mono> 32px. <Mono>snug</Mono> is <Mono>md</Mono>, and 10px by 14px in a
+          panel under 56rem, which this page has none of. Each caption is the padding the browser
+          painted.
         </>
       }
     >

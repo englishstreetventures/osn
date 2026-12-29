@@ -1475,19 +1475,6 @@
   }
 }
 
-/* The room inside an Overview card, close in a small panel. It goes on a box
- * with no padding of its own (`cardBoxClass`). */
-@utility overview-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding: 1.25rem;
-  @variant snug {
-    gap: 0.375rem;
-    padding: 0.625rem 0.875rem;
-  }
-}
-
 /* The lit top edge that turns a flat panel into an object. Paired with a
  * border, never used alone. */
 @utility lip {
