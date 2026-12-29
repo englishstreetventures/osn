@@ -128,7 +128,7 @@ describe("the revert question", () => {
     ["sheet", true],
     ["guests-2", true],
     ["events-3", false],
-  ])("for %s says what becomes of a household's code: %p", async (id, says) => {
+  ])("for %s says what becomes of a household's code: %s", async (id, says) => {
     expect((await question(id)).includes("keeps its invite code where we still have it")).toBe(
       says,
     );

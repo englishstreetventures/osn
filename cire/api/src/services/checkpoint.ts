@@ -4,7 +4,7 @@ import { Temporal } from "@shared/temporal";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
-import { DbService, dbQuery } from "../db";
+import { commitBatchResults, DbService, dbQuery } from "../db";
 import type { ChangeScope } from "../schemas/import";
 import { PREVIEW_EXPIRES_AFTER_MS } from "./changes";
 import type { DeletableBucket } from "./r2-cleanup";
@@ -117,17 +117,17 @@ export function pruneBeforeImages(
     const keys = stale.flatMap((r) => [r.beforeEventsR2Key, r.beforeGuestsR2Key]);
     yield* reapR2Objects(bucket, "sheets", keys);
 
-    yield* dbQuery(() =>
-      db
-        .update(imports)
-        .set({ beforeEventsR2Key: null, beforeGuestsR2Key: null })
-        .where(inArray(imports.id, jsonEachIn(stale.map((r) => r.id))))
-        .run(),
-    );
-
     const anHourAgo = Temporal.Now.instant().subtract({ hours: 1 }).epochMilliseconds;
     const before = Temporal.Instant.fromEpochMilliseconds(Math.min(oldestKept, anHourAgo));
-    yield* dbQuery(() => forgetRemovedBeforeStatement(db, weddingId, before).run());
+    yield* dbQuery(() =>
+      commitBatchResults(db, [
+        db
+          .update(imports)
+          .set({ beforeEventsR2Key: null, beforeGuestsR2Key: null })
+          .where(inArray(imports.id, jsonEachIn(stale.map((r) => r.id)))),
+        forgetRemovedBeforeStatement(db, weddingId, before),
+      ]),
+    );
 
     yield* Effect.logInfo("before-image prune complete", {
       wedding: weddingId,

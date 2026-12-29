@@ -14,7 +14,7 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
-import { epochSecondsToInstant } from "@cire/db/instant";
+import { epochSecondsToInstant, toEpochSeconds } from "@cire/db/instant";
 import { formatDietaryCell, parsePresets } from "@cire/dietary";
 import { isValidGuestEmail, normaliseGuestEmail } from "@cire/guest-email";
 import { jsonEachIn } from "@shared/db-utils";
@@ -87,6 +87,7 @@ import { generateFamilyCode } from "./family-code";
 import type { CodeStyle } from "./family-code";
 import {
   HELD_EVENT_RULES,
+  normaliseName,
   REFUSED_EVENT_FIELDS,
   refusedEventFields,
   sameRunOfShow,
@@ -153,10 +154,6 @@ export class InvalidEventFields extends Data.TaggedError("InvalidEventFields")<{
   /** Which fields, never their values. */
   readonly fields: readonly RefusedEventField[];
 }> {}
-
-function normaliseName(s: string): string {
-  return s.trim().replace(/\s+/g, " ").toLowerCase();
-}
 
 export function mintEventSlug(name: string): string {
   const base = name
@@ -963,7 +960,12 @@ export function diffAgainstDb(
             db
               .select({ id: removedHouseholds.householdId, code: removedHouseholds.publicId })
               .from(removedHouseholds)
-              .where(eq(removedHouseholds.weddingId, weddingId))
+              .where(
+                and(
+                  sql`+${removedHouseholds.weddingId} = ${weddingId}`,
+                  inArray(removedHouseholds.householdId, jsonEachIn(goneSince.map((f) => f.id!))),
+                ),
+              )
               .all(),
           );
     const lastCodeOf = new Map(lastCodes.map(({ id, code }) => [id, code]));
@@ -1330,9 +1332,10 @@ export function diffAgainstDb(
     );
     const warnings: string[] = [...clearWarnings, ...plusOneWarnings, ...emailWarnings];
 
+    const askedCodes = new Set(restore ? [] : desiredFamilies.map((d) => d.publicId));
     const carriedCodes = familyCreates
       .map((f, i) => ({ i, publicId: f.publicId }))
-      .filter((f) => desiredFamilies.some((d) => d.publicId === f.publicId));
+      .filter((f) => askedCodes.has(f.publicId));
     if (carriedCodes.length > 0) {
       let kept = carriedCodes.length;
       const taken = yield* dbQuery(() =>
@@ -1359,7 +1362,7 @@ export function diffAgainstDb(
       }
       if (kept > 0 && (options.warnings ?? true)) {
         warnings.push(
-          `${kept === 1 ? "1 household will use the invite code" : `${kept} households will use the invite codes`} in this file. A code you have since turned off or replaced will work again.`,
+          `${kept === 1 ? "1 household will use the invite code" : `${kept} households will use the invite codes`} in this file. A code you have since deactivated or replaced will work again.`,
         );
       }
     }
@@ -1634,7 +1637,7 @@ function writeSet() {
   };
 }
 
-function insertHouseholds(
+export function insertHouseholds(
   db: Db,
   creates: readonly FamilyCreate[],
   weddingId: string,
@@ -1657,31 +1660,35 @@ function insertHouseholds(
     codeStyle === undefined
       ? planned
       : sql`CASE WHEN (SELECT "style"."code_style" FROM "weddings" AS "style" WHERE "style"."id" = ${weddingId}) = ${codeStyle} THEN ${planned} END`;
-  const before = sql` LEFT JOIN "removed_households" AS "before" ON "before"."wedding_id" = ${weddingId} AND "before"."public_id" = (SELECT "kept"."public_id" FROM "removed_households" AS "kept" WHERE "kept"."wedding_id" = ${weddingId} AND ("kept"."household_id" = json_extract("household".value, '$[4]') OR "kept"."public_id" = json_extract("household".value, '$[5]')) AND NOT EXISTS (SELECT 1 FROM "families" AS "live" WHERE "live"."public_id" = "kept"."public_id") ORDER BY "kept"."household_id" IS json_extract("household".value, '$[4]') DESC LIMIT 1)`;
+  const keptBy = (column: AnySQLiteColumn, position: number) =>
+    sql`(SELECT "kept"."public_id" FROM "removed_households" AS "kept" WHERE "kept"."wedding_id" = ${weddingId} AND "kept".${sql.identifier(column.name)} = json_extract("household".value, ${`$[${position}]`}) AND NOT EXISTS (SELECT 1 FROM "families" AS "live" WHERE "live"."public_id" = "kept"."public_id") LIMIT 1)`;
+  const last = sql` LEFT JOIN "removed_households" AS "last" ON "last"."wedding_id" = ${weddingId} AND "last"."public_id" = coalesce(${keptBy(removedHouseholds.householdId, 4)}, ${keptBy(removedHouseholds.publicId, 5)})`;
   const field = (position: number, column: AnySQLiteColumn) =>
     sql`json_extract("household".value, ${`$[${position}]`})`.as(column.name);
   const unset = (column: AnySQLiteColumn) => sql`NULL`.as(column.name);
+  const kept = (column: AnySQLiteColumn) =>
+    restores ? sql.raw(`"last"."${column.name}"`).as(column.name) : unset(column);
   return db.insert(families).select(
     db
       .select({
         id: field(0, families.id),
         weddingId: bound(weddingId, families.weddingId),
-        publicId: (restores ? sql`coalesce("before"."public_id", ${inStyle})` : inStyle).as(
+        publicId: (restores ? sql`coalesce("last"."public_id", ${inStyle})` : inStyle).as(
           families.publicId.name,
         ),
         familyName: field(2, families.familyName),
         kind: bound("guest", families.kind),
         codeSharedAt: unset(families.codeSharedAt),
-        codeChangedAt: unset(families.codeChangedAt),
+        codeChangedAt: kept(families.codeChangedAt),
         firstOpenedAt: unset(families.firstOpenedAt),
-        deactivatedAt: restores
-          ? sql`"before"."deactivated_at"`.as(families.deactivatedAt.name)
-          : unset(families.deactivatedAt),
+        deactivatedAt: kept(families.deactivatedAt),
         source: field(3, families.source),
-        createdAt: bound(now, families.createdAt),
+        createdAt: restores
+          ? sql`coalesce("last"."created_at", ${toEpochSeconds(now)})`.as(families.createdAt.name)
+          : bound(now, families.createdAt),
         updatedAt: bound(now, families.updatedAt),
       })
-      .from(sql`json_each(${rows}) AS "household"${restores ? before : sql``}`),
+      .from(sql`json_each(${rows}) AS "household"${restores ? last : sql``}`),
   );
 }
 

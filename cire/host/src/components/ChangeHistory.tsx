@@ -101,7 +101,7 @@ const SAMPLE_ENTRIES: readonly ChangeEntry[] = [
 ];
 
 const CODES_BACK =
-  " A household it brings back keeps its invite code where we still have it, and stays off if its invite was off. Otherwise it gets a new code for you to send.";
+  " A household it brings back keeps its invite code where we still have it, and gets a new one for you to send where we don't. One that keeps its code stays deactivated if it was.";
 
 const REVERT_CONFIRM = {
   both:

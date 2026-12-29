@@ -14,10 +14,11 @@ import type { DesiredFamily } from "../../src/schemas/import";
 import { claimChanges, commitClaimStatement } from "../../src/services/changes";
 import { captureBeforeImage } from "../../src/services/checkpoint";
 import { familyDeactivateService } from "../../src/services/family-deactivate";
-import { applyImport, diffAgainstDb } from "../../src/services/import";
+import { applyImport, diffAgainstDb, insertHouseholds } from "../../src/services/import";
 import { createR2Stub, R2Service } from "../../src/services/r2-imports";
 import { regenerateCodeService } from "../../src/services/regenerate-code";
 import { remintCodesService } from "../../src/services/remint-codes";
+import { recordRemovedStatement } from "../../src/services/removed-households";
 import { revertImport } from "../../src/services/revert";
 import { ddlStatements } from "../test-helpers/ddl-statements";
 
@@ -27,6 +28,7 @@ setDefaultTimeout(60_000);
 
 let mf: Miniflare;
 let db: Db;
+let d1: D1Database;
 
 const run = <A, E>(eff: Effect.Effect<A, E, DbService>): Promise<A> =>
   Effect.runPromise(eff.pipe(Effect.provideService(DbService, db)));
@@ -37,7 +39,7 @@ beforeAll(async () => {
     script: "export default { fetch() { return new Response('ok'); } };",
     d1Databases: { DB: ":memory:" },
   });
-  const d1 = (await mf.getD1Database("DB")) as unknown as D1Database;
+  d1 = (await mf.getD1Database("DB")) as unknown as D1Database;
   for (const stmt of ddlStatements(DDL)) await d1.prepare(stmt).run();
   db = createD1Db(createSessionRoutedClient(d1, "fetch"));
   const now = Temporal.Now.instant();
@@ -197,7 +199,9 @@ describe("the codes of deleted households over real D1 (Miniflare)", () => {
     };
     try {
       await run(
-        applyImport("imp_long", long, BOOTSTRAP_WEDDING_ID, [commitClaimStatement(db, claim)]),
+        applyImport("imp_long", long, BOOTSTRAP_WEDDING_ID, [
+          commitClaimStatement(db, claim, null),
+        ]),
       );
     } finally {
       batchable.batch = batch;
@@ -220,5 +224,53 @@ describe("the codes of deleted households over real D1 (Miniflare)", () => {
     const failed = await run(Effect.flip(applyImport("imp_late", late, BOOTSTRAP_WEDDING_ID)));
     expect(failed._tag).toBe("ImportError");
     expect(await named("Late")).toBeUndefined();
+  });
+
+  it("cost a few rows each to keep and to give back, however long the list", async () => {
+    const W = "wed_long_list";
+    const COUNT = 300;
+    const now = Temporal.Now.instant();
+    await db
+      .insert(weddings)
+      .values({ id: W, slug: W, displayName: W, createdAt: now, updatedAt: now });
+    const removed = Array.from({ length: COUNT }, (_, i) => ({
+      id: `fam_list_${i}`,
+      familyName: `List ${i}`,
+      publicId: `LIST-${i}`,
+    }));
+    await d1.batch(
+      removed.map((f) =>
+        d1
+          .prepare(
+            "INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)",
+          )
+          .bind(f.id, W, f.publicId, f.familyName),
+      ),
+    );
+    const rowsRead = async (statement: unknown) => {
+      const { sql, params } = (
+        statement as { toSQL: () => { sql: string; params: unknown[] } }
+      ).toSQL();
+      const { meta } = await d1
+        .prepare(sql)
+        .bind(...params)
+        .run();
+      return meta.rows_read;
+    };
+    const keep = await rowsRead(recordRemovedStatement(db, W, removed, now));
+    await db.delete(families).where(eq(families.weddingId, W));
+    const creates = removed.map((f) => ({
+      id: `${f.id}_again`,
+      publicId: `UNUSED-${f.id}`,
+      familyName: f.familyName,
+      restores: { id: f.id, publicId: f.publicId },
+    }));
+    const giveBack = await rowsRead(insertHouseholds(db, creates, W, "secure", now));
+    const back = await db.select().from(families).where(eq(families.weddingId, W));
+    expect(back.map((f) => f.publicId).toSorted()).toEqual(
+      removed.map((f) => f.publicId).toSorted(),
+    );
+    expect(keep).toBeLessThan(COUNT * 15);
+    expect(giveBack).toBeLessThan(COUNT * 15);
   });
 });

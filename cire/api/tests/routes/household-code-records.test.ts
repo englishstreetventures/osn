@@ -1,6 +1,13 @@
 import { afterEach, beforeAll, describe, expect, it, setSystemTime } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, families, sessions, weddingHosts, weddings } from "@cire/db";
+import {
+  BOOTSTRAP_WEDDING_ID,
+  families,
+  removedHouseholds,
+  sessions,
+  weddingHosts,
+  weddings,
+} from "@cire/db";
 import {
   type DeletionRecordStore,
   memoryDeletionRecordStore,
@@ -599,11 +606,13 @@ describe("a household's new code beside what else changes the household", () => 
     },
   );
 
-  it("L15: a re-mint that finds every code changed meanwhile answers 409, and leaves no record", async () => {
+  it("L15: a re-mint that finds every code changed meanwhile moves the style, keeps those codes and leaves a record", async () => {
     const records = memoryDeletionRecordStore();
     const { db, app } = build(records);
     const style = () => db.select().from(weddings).where(eq(weddings.id, W)).get()!.codeStyle;
-    const before = style();
+    const to = style() === "simple" ? "secure" : "simple";
+    const codes = () => households(db).map((f) => f.publicId);
+    const before = codes();
     beforeStatement(db, /^update "families"/i, () => {
       db.update(families)
         .set({
@@ -614,13 +623,49 @@ describe("a household's new code beside what else changes the household", () => 
         .where(eq(families.weddingId, W))
         .run();
     });
-    const res = await remint(app, before === "simple" ? "secure" : "simple");
+    const res = await remint(app, to);
     expect({ status: res.status, body: await jsonBody(res) }).toEqual({
-      status: 409,
-      body: { error: "code_changed" },
+      status: 200,
+      body: { codeStyle: to, reminted: 0 },
     });
-    expect(style()).toBe(before);
-    expect(records.records()).toEqual([]);
+    expect({ style: style(), codes: codes() }).toEqual({ style: to, codes: before });
+    expect(records.records()).toMatchObject([{ kind: "household_codes_reminted", codeStyle: to }]);
+  });
+
+  it("L16: a new code for a household a change has just deleted answers 404, and leaves a record when it ends a kept code", async () => {
+    const records = memoryDeletionRecordStore();
+    const { db, app } = build(records);
+    const { id, publicId, createdAt } = theFamily(db);
+    const ahead = Temporal.Instant.fromEpochMilliseconds(
+      Math.floor(Temporal.Now.instant().epochMilliseconds / 1_000) * 1_000 + 60_000,
+    );
+    db.insert(removedHouseholds)
+      .values({
+        weddingId: W,
+        publicId,
+        householdId: id,
+        nameKey: "testtwo",
+        codeChangedAt: ahead,
+        createdAt,
+        removedAt: createdAt,
+      })
+      .run();
+    db.delete(families).where(eq(families.id, id)).run();
+    const res = await regenerate(app, id);
+    expect({ status: res.status, body: await jsonBody(res) }).toEqual({
+      status: 404,
+      body: { error: "family_not_found" },
+    });
+    expect(records.records()).toMatchObject([
+      {
+        kind: "household_code_replaced",
+        weddingId: W,
+        familyId: id,
+        at: ahead.epochMilliseconds + 1_000,
+      },
+    ]);
+    expect((await regenerate(app, id)).status).toBe(404);
+    expect(records.records()).toHaveLength(1);
   });
 
   it("L11: is refused for the host's preview household", async () => {

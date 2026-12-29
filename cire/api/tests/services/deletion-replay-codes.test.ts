@@ -659,8 +659,29 @@ describe("the code of a household deleted from the restored rows", () => {
     expect(off.map((r) => r.householdId)).toEqual(["gone_named"]);
   });
 
-  it("R13: stays on a dry run", async () => {
+  it("R13: stays when it changed in the record's second, and goes when it was made in it", async () => {
     const db = restored();
+    gone(db, "gone_by_record", { changedAtMs: at(30) });
+    await replayed(db, await bucketWith([replaced("gone_by_record", at(30))]));
+    expect(left(db)).toEqual(["gone_by_record"]);
+    db.delete(removedHouseholds).run();
+    gone(db, "gone_made_then", { createdAtMs: at(30) });
+    await replayed(db, await bucketWith([reminted("secure", at(30))]));
+    expect(left(db)).toEqual([]);
+  });
+
+  it.each([
+    ["with households", () => restored()],
+    [
+      "with none",
+      () => {
+        const db = makeDb();
+        wedding(db, W);
+        return db;
+      },
+    ],
+  ])("R13: stays on a dry run and goes on the live one: %s", async (_, start) => {
+    const db = start();
     gone(db, "gone_old");
     const bucket = await bucketWith([reminted("secure", at(30))]);
     expect((await dryThenLive(db, bucket)).dryWrote).toBe(false);

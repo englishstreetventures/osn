@@ -313,6 +313,21 @@ describe("a household a revert makes again", () => {
     ]);
   });
 
+  it("comes back as it was at its second delete, not its first", async () => {
+    const p = portal({ Smith: ["Ana"], Lee: ["Cy"] });
+    await p.turnOff(p.one("Smith").id);
+    await p.remove("chg_1", "Smith");
+    await p.revert("chg_1");
+    await p.turnOff(p.one("Smith").id, false);
+    const long = Temporal.Instant.fromEpochMilliseconds(1_700_000_000_000);
+    p.db.update(removedHouseholds).set({ removedAt: long }).run();
+    await p.remove("chg_2", "Smith");
+    const [kept] = p.db.select().from(removedHouseholds).all();
+    expect(kept!.removedAt.epochMilliseconds).toBeGreaterThan(long.epochMilliseconds);
+    await p.revert("chg_2");
+    expect(p.state("Smith")).toEqual({ code: codeOf("Smith"), off: false });
+  });
+
   it("has a new code when the one it came back with was replaced", async () => {
     const p = portal({ Smith: ["Ana"], Lee: ["Cy"] });
     await p.remove("chg_delete", "Smith");
@@ -465,7 +480,186 @@ describe("what lands while a change is saved", () => {
   });
 });
 
+describe("a household a change has just deleted", () => {
+  const kept = (db: TestDb) => db.select().from(removedHouseholds).all();
+  const deleteNow = (
+    db: TestDb,
+    id: string,
+    more: { nameKey?: string; publicId?: string } = {},
+  ) => {
+    const { publicId, createdAt } = db.select().from(families).where(eq(families.id, id)).get()!;
+    db.insert(removedHouseholds)
+      .values({
+        weddingId: W,
+        publicId,
+        householdId: id,
+        nameKey: "smith",
+        createdAt,
+        removedAt: now,
+        ...more,
+      })
+      .run();
+    db.delete(families).where(eq(families.id, id)).run();
+  };
+
+  it("comes back off once it is turned off, though the answer is that it is gone", async () => {
+    const p = portal({ Smith: ["Ana"], Lee: ["Cy"] });
+    const { id } = p.one("Smith");
+    await p.remove("chg", "Smith");
+    const gone = await p.run(Effect.flip(familyDeactivateService.setDeactivated(W, id, true)));
+    expect(gone._tag).toBe("FamilyNotInWedding");
+    await p.revert("chg");
+    expect(p.state("Smith")).toEqual({ code: codeOf("Smith"), off: true });
+  });
+
+  it("comes back with a new code once it is given one, and one of its name is off", async () => {
+    const p = portal({ Smith: ["Ana"], Lee: ["Cy"] });
+    const { id } = p.one("Smith");
+    await p.remove("chg", "Smith");
+    p.db
+      .insert(removedHouseholds)
+      .values({
+        weddingId: W,
+        publicId: "NAMESAKE",
+        householdId: "fam_namesake",
+        nameKey: "smith",
+        createdAt: now,
+        removedAt: now,
+      })
+      .run();
+    const gone = await p.run(Effect.flip(regenerateCodeService.regenerate(W, id)));
+    expect(gone._tag).toBe("FamilyNotInWedding");
+    expect(kept(p.db).map((r) => [r.publicId, r.deactivatedAt !== null])).toEqual([
+      ["NAMESAKE", true],
+    ]);
+    await p.revert("chg");
+    expect(p.state("Smith").off).toBe(false);
+    expect(await p.opens(codeOf("Smith"))).toBe(false);
+  });
+
+  it("stays as it is when it is turned on", async () => {
+    const p = portal({ Smith: ["Ana"], Lee: ["Cy"] });
+    const { id } = p.one("Smith");
+    await p.turnOff(id);
+    await p.remove("chg", "Smith");
+    const before = kept(p.db);
+    await p.run(Effect.flip(familyDeactivateService.setDeactivated(W, id, false)));
+    expect(kept(p.db)).toEqual(before);
+  });
+
+  it("loses its code when the delete lands just before its new code is written", async () => {
+    const p = portal({ Smith: ["Ana"], Lee: ["Cy"] });
+    const { id } = p.one("Smith");
+    beforeStatement(p.db, /^update "families"/i, () => deleteNow(p.db, id));
+    const gone = await p.run(Effect.flip(regenerateCodeService.regenerate(W, id)));
+    expect(gone._tag).toBe("FamilyNotInWedding");
+    expect(kept(p.db)).toEqual([]);
+  });
+
+  it("is off when it was renamed, given a code and deleted just before it is turned off", async () => {
+    const p = portal({ Smith: ["Ana"], Lee: ["Cy"] });
+    const { id } = p.one("Smith");
+    beforeStatement(p.db, /^update "families"/i, () =>
+      deleteNow(p.db, id, { nameKey: "smythe", publicId: "SMYTHE-NEW" }),
+    );
+    await p.run(Effect.flip(familyDeactivateService.setDeactivated(W, id, true)));
+    expect(kept(p.db).map((r) => r.deactivatedAt !== null)).toEqual([true]);
+  });
+
+  it("is not reached from another wedding", async () => {
+    const p = portal({ Smith: ["Ana"], Lee: ["Cy"] });
+    const { id } = p.one("Smith");
+    await p.remove("chg", "Smith");
+    wedding(p.db, OTHER);
+    const before = kept(p.db);
+    await p.run(Effect.flip(familyDeactivateService.setDeactivated(OTHER, id, true)));
+    await p.run(Effect.flip(regenerateCodeService.regenerate(OTHER, id)));
+    expect(kept(p.db)).toEqual(before);
+  });
+});
+
+describe("a code kept for a deleted household that a live one has under another name", () => {
+  const renamed = async () => {
+    const p = portal({ Smith: ["Ana"], Lee: ["Cy"] });
+    await p.remove("chg_delete", "Smith");
+    await p.add("chg_upload", "Smythe", "Ana", codeOf("Smith"));
+    return p;
+  };
+  const kept = (db: TestDb) => db.select().from(removedHouseholds).all();
+
+  it("is off once that one is turned off", async () => {
+    const p = await renamed();
+    await p.turnOff(p.one("Smythe").id);
+    expect(kept(p.db).map((r) => r.deactivatedAt !== null)).toEqual([true]);
+  });
+
+  it("goes with a new code, and stays when the new code is refused", async () => {
+    const p = await renamed();
+    const { id } = p.one("Smythe");
+    beforeStatement(p.db, /^update "families"/i, () => {
+      p.db.update(weddings).set({ codeStyle: "simple" }).run();
+    });
+    await p.run(Effect.flip(regenerateCodeService.regenerate(W, id)));
+    expect(kept(p.db).map((r) => r.publicId)).toEqual([codeOf("Smith")]);
+    await p.newCode(id);
+    expect(kept(p.db)).toEqual([]);
+  });
+});
+
+describe("the row of a household a revert makes again", () => {
+  it("has the times of the one that was deleted, so its code keeps its age", async () => {
+    const p = portal({ Smith: ["Ana"], Lee: ["Cy"] });
+    const at = (ms: number) => Temporal.Instant.fromEpochMilliseconds(ms);
+    p.db
+      .update(families)
+      .set({ createdAt: at(1_600_000_000_000), codeChangedAt: at(1_700_000_000_000) })
+      .where(eq(families.familyName, "Smith"))
+      .run();
+    await p.remove("chg", "Smith", "Lee");
+    await p.revert("chg");
+    expect(p.one("Smith").createdAt).toEqual(at(1_600_000_000_000));
+    expect(p.one("Smith").codeChangedAt).toEqual(at(1_700_000_000_000));
+    expect(p.one("Lee").codeChangedAt).toBeNull();
+  });
+
+  it("takes the code kept under its id before one kept under the code it was saved with", async () => {
+    const p = portal({ Smith: ["Ana"], Lee: ["Cy"] });
+    await p.touch("chg_older", "Lee");
+    const second = await p.newCode(p.one("Smith").id);
+    await p.remove("chg_first", "Smith");
+    await p.add("chg_upload", "Smith", "Ana", codeOf("Smith"));
+    await p.remove("chg_second", "Smith");
+    await p.revert("chg_older");
+    expect(p.state("Smith").code).toBe(second);
+  });
+});
+
 describe("another wedding with the same code", () => {
+  it("keeps its codes through this one's re-mint, and this one's new code", async () => {
+    const p = portal({ Smith: ["Ana"], Lee: ["Cy"] });
+    await p.save("chg_none", []);
+    p.db.delete(removedHouseholds).run();
+    wedding(p.db, OTHER);
+    household(p.db, "Smith", ["Ana"], OTHER);
+    await p.save("chg_other", [], OTHER);
+    const before = p.db.select().from(removedHouseholds).all();
+    expect(before).toHaveLength(1);
+    household(p.db, "Smith", []);
+    await p.newCode(p.one("Smith").id);
+    await p.remint("simple");
+    expect(p.db.select().from(removedHouseholds).all()).toEqual(before);
+  });
+
+  it("has no code kept by a change of this one that names its household", async () => {
+    const p = portal({ Lee: ["Cy"] });
+    wedding(p.db, OTHER);
+    household(p.db, "Smith", ["Ana"], OTHER);
+    const plan = await p.run(diffAgainstDb([], p.current(), W, { scope: "guests" }));
+    const named = { id: `fam_${OTHER}_Smith`, familyName: "Smith" };
+    await p.run(applyImport("chg", { ...plan, familyRemoves: [named] }, W));
+    expect(p.db.select().from(removedHouseholds).all()).toEqual([]);
+  });
+
   it("neither reads this one's record nor changes it", async () => {
     const p = portal({ Smith: ["Ana"], Lee: ["Cy"] });
     await p.turnOff(p.one("Smith").id);
@@ -490,13 +684,32 @@ describe("another wedding with the same code", () => {
 });
 
 describe("a household an upload makes", () => {
-  it("is not stored once the wedding's code style has moved", async () => {
-    const p = portal({ Lee: ["Cy"] });
+  const newGuest: DesiredGuest = {
+    firstName: "Ana",
+    lastName: "Smith",
+    nickname: null,
+    eventNames: ["Ceremony"],
+  };
+  it.each([
+    ["no guest", 0, () => []],
+    ["a new guest", 0, () => [newGuest]],
+    ["a guest of another household", 1, (g: DesiredGuest) => [{ ...g, moved: true }]],
+  ])("is not stored once the wedding's code style has moved: %s", async (_, moves, people) => {
+    const p = portal({ Lee: ["Cy", "Di"] });
+    const [lee] = p.current();
+    const [first, ...rest] = lee!.guests;
     const plan = await p.run(
-      diffAgainstDb([], [...p.current(), { familyName: "Smith", settled: true, guests: [] }], W, {
-        scope: "guests",
-      }),
+      diffAgainstDb(
+        [],
+        [
+          { ...lee!, guests: moves === 0 ? lee!.guests : rest },
+          { familyName: "Smith", settled: true, guests: people(first!) },
+        ],
+        W,
+        { scope: "guests" },
+      ),
     );
+    expect(plan.guestMoves ?? []).toHaveLength(moves);
     expect(plan.codeStyle).toBe("secure");
     p.db.update(weddings).set({ codeStyle: "simple" }).where(eq(weddings.id, W)).run();
     const failed = await p.run(Effect.flip(applyImport("chg", plan, W)));
@@ -520,7 +733,7 @@ describe("a household an upload makes", () => {
         await p.run(diffAgainstDb([], [...p.current(), ...more], W, { scope: "guests", warnings }))
       ).warnings.filter((w) => w.includes("in this file"));
     expect(await said(bring)).toEqual([
-      `${start} A code you have since turned off or replaced will work again.`,
+      `${start} A code you have since deactivated or replaced will work again.`,
     ]);
     expect(await said(bring, false)).toEqual([]);
     expect(await said([{ familyName: "Fresh", settled: true, guests: [] }])).toEqual([]);

@@ -42,7 +42,8 @@ export function recordRemovedStatement(
           sql`json_each(${rows}) AS "gone"`,
           eq(families.id, sql`json_extract("gone".value, '$[0]')`),
         )
-        .where(eq(families.weddingId, weddingId)),
+        // WARNING: the + keeps the wedding's index out of the plan; with it, D1 reads the whole list once a household.
+        .where(sql`+${families.weddingId} = ${weddingId}`),
     )
     .onConflictDoUpdate({
       target: [removedHouseholds.weddingId, removedHouseholds.publicId],
@@ -103,15 +104,77 @@ const named = (ended: readonly EndedCode[]) =>
 export function turnOffRemovedStatement(
   db: Db,
   weddingId: string,
-  household: EndedCode,
+  household: EndedCode & { readonly id: string },
   now: Temporal.Instant,
 ): BatchItem<"sqlite"> {
   return offNow(
     db,
     weddingId,
     now,
-    or(eq(removedHouseholds.publicId, household.publicId), named([household])),
+    or(
+      eq(removedHouseholds.publicId, household.publicId),
+      eq(removedHouseholds.householdId, household.id),
+      named([household]),
+    ),
   );
+}
+
+/**
+ * Turn off the code kept for `householdId`, which a change has just deleted,
+ * and those of deleted households of its name.
+ */
+export function turnOffDeletedStatement(
+  db: Db,
+  weddingId: string,
+  householdId: string,
+  now: Temporal.Instant,
+): BatchItem<"sqlite"> {
+  return offNow(
+    db,
+    weddingId,
+    now,
+    inArray(
+      removedHouseholds.nameKey,
+      db
+        .select({ nameKey: removedHouseholds.nameKey })
+        .from(removedHouseholds)
+        .where(
+          and(
+            eq(removedHouseholds.weddingId, weddingId),
+            eq(removedHouseholds.householdId, householdId),
+          ),
+        ),
+    ),
+  );
+}
+
+/**
+ * End the code kept for `householdId`, which a change has just deleted, as a
+ * new code would have: it goes, and those of deleted households of its name
+ * are turned off. A household that is still there has none, so nothing is
+ * written for it. The last statement returns the times of the code that went.
+ */
+export function endDeletedStatements(
+  db: Db,
+  weddingId: string,
+  householdId: string,
+  now: Temporal.Instant,
+): BatchItem<"sqlite">[] {
+  return [
+    turnOffDeletedStatement(db, weddingId, householdId, now),
+    db
+      .delete(removedHouseholds)
+      .where(
+        and(
+          eq(removedHouseholds.weddingId, weddingId),
+          eq(removedHouseholds.householdId, householdId),
+        ),
+      )
+      .returning({
+        codeChangedAt: removedHouseholds.codeChangedAt,
+        createdAt: removedHouseholds.createdAt,
+      }),
+  ];
 }
 
 /**

@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-28
+last-reviewed: 2026-12-30
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -1561,6 +1561,14 @@ needs it (§5.9, §6.2). As for osn-api, nothing deploys cire-api by hand (§5.1
 > record and leave the host's alone, which the daily run clears once the newer
 > Worker is back. Roll forward instead unless the rollback cannot wait. See
 > [[cire-rsvp-questions#Two records on one reply]].
+
+> [!warning]
+> **Rolling cire-api back past `removed_households` leaves its rows out of date.**
+> A Worker built before migration `20261229152309_removed_households` neither reads
+> nor writes the table. Before cire-api goes forward again, the owner empties it
+> (`bunx wrangler d1 execute cire-db --env production --remote --command
+> "DELETE FROM removed_households"`). A revert of an earlier delete then gives new
+> codes. See [[cire-guest-event-editor]].
 
 ### 5.3 cire/invites (guest SSR Worker) + cire/host, cire/vendor, cire/landing (sites)
 

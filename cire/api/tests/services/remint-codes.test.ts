@@ -2,7 +2,7 @@ import { describe, it, expect } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, families, sessions, weddings } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -10,6 +10,7 @@ import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { CLAIM_TTL_MS } from "../../src/services/changes";
 import { remintCodesService } from "../../src/services/remint-codes";
+import { beforeStatement } from "../test-helpers";
 
 function run<A, E>(db: TestDb, eff: Effect.Effect<A, E, DbService>): Promise<A> {
   return Effect.runPromise(eff.pipe(Effect.provideService(DbService, db)));
@@ -279,6 +280,37 @@ describe("remintCodesService.remint, beside another change of the same codes", (
     expect(kept.map(({ id }) => id)).toContain("ses_own");
   });
 
+  it("moves the style before it reads the households, so a code given meanwhile is in it", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    let style: string | undefined;
+    beforeStatement(db, /^select .* from "families"/i, () => {
+      style = styleOf(db);
+    });
+    await run(db, remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "simple"));
+    expect(style).toBe("simple");
+  });
+
+  it("says to try again when the revision moves before each of its two tries", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const claims = /^update "weddings" set "change_claim"/i;
+    const move = () =>
+      void db
+        .update(weddings)
+        .set({ changeRev: sql`${weddings.changeRev} + 1` })
+        .run();
+    beforeStatement(db, claims, () => {
+      move();
+      beforeStatement(db, claims, move);
+    });
+    const refused = await run(
+      db,
+      Effect.flip(remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "simple")),
+    );
+    expect(refused).toMatchObject({ _tag: "ChangeConflict", reason: "in_progress" });
+  });
+
   it("moves the style of a wedding that has no household yet", async () => {
     const db = createDb(":memory:");
     seedDb(db);
@@ -331,7 +363,7 @@ describe("remintCodesService.remint — chunking contract (>24 families)", () =>
     const result = await run(db, remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "secure"));
     expect(result.reminted).toBe(30);
 
-    expect(batchSizes).toEqual([50, 14]);
+    expect(batchSizes).toEqual([49, 13]);
 
     const after = guestFamilies(db, BOOTSTRAP_WEDDING_ID);
     expect(after.every((f) => !f.publicId.startsWith("CHUNK-OLD-"))).toBe(true);

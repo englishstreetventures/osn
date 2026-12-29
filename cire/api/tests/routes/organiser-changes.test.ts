@@ -5275,3 +5275,33 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     expect(task(db, "tsk_toast")?.eventRemovedAt).not.toBeNull();
   });
 });
+
+describe("a change previewed before every code was re-minted", () => {
+  it("is refused at apply, and its preview does not say which style it was made in", async () => {
+    const { app, db } = buildApp();
+    const preview = await editorPreview(app, {
+      desiredState: {
+        events: [],
+        families: [
+          {
+            familyName: "Smith",
+            guests: [{ firstName: "Ana", lastName: "Smith", nickname: null, eventNames: [] }],
+          },
+        ],
+      },
+      scope: "guests",
+    });
+    expect(preview.status).toBe(200);
+    const body = (await preview.json()) as { changeId: string; plan: Record<string, unknown> };
+    expect(body.plan.familyCreates).toHaveLength(1);
+    expect(body.plan).not.toHaveProperty("codeStyle");
+    const remint = await ownerPost(app, `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/remint`, {
+      codeStyle: "simple",
+    });
+    expect(remint.status).toBe(200);
+    const res = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: body.changeId });
+    expect(res.status).toBe(409);
+    expect(await jsonBody(res)).toMatchObject({ reason: "head_moved" });
+    expect(db.select().from(families).where(eq(families.familyName, "Smith")).all()).toEqual([]);
+  });
+});

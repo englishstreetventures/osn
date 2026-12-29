@@ -287,7 +287,11 @@ export const createOrganiserRegenerateCodeRoute = (
               Effect.provideService(DbService, db),
               Effect.tap((code) => recordChange(code)),
               Effect.tapError((error) =>
-                error._tag === "RegenerateWriteError" ? recordChange(error, true) : Effect.void,
+                error._tag === "RegenerateWriteError"
+                  ? recordChange(error, true)
+                  : error._tag === "FamilyNotInWedding" && error.changedAt !== undefined
+                    ? recordChange({ changedAt: error.changedAt })
+                    : Effect.void,
               ),
               Effect.map((r) => ({ familyId: r.familyId, publicId: r.publicId })),
               Effect.catchTags({
@@ -791,12 +795,6 @@ export const createOrganiserRemintRoutes = (
                 Effect.gen(function* () {
                   yield* Effect.logWarning("re-mint refused: a change is being saved");
                   return claimRefused(set, e, "State changed — try again");
-                }),
-              ),
-              Effect.catchTag("CodesReplaced", () =>
-                Effect.sync(() => {
-                  set.status = 409;
-                  return { error: "code_changed" };
                 }),
               ),
               Effect.catchTag("RemintWriteError", () =>

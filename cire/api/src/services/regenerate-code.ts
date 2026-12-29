@@ -1,4 +1,5 @@
 import { families, sessions, weddings as weddingsTable } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq, exists, inArray } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Data, Effect } from "effect";
@@ -6,9 +7,11 @@ import { Data, Effect } from "effect";
 import { commitBatchResults, DbService, dbQuery } from "../db";
 import { metricFamilyCodeRegenerated } from "../metrics";
 import { codeChangeTime, generateFamilyCode } from "./family-code";
-import { endReplacedStatements } from "./removed-households";
+import { endDeletedStatements, endReplacedStatements } from "./removed-households";
 
-class FamilyNotInWedding extends Data.TaggedError("FamilyNotInWedding") {}
+class FamilyNotInWedding extends Data.TaggedError("FamilyNotInWedding")<{
+  changedAt?: number;
+}> {}
 
 class CodeReplaced extends Data.TaggedError("CodeReplaced") {}
 
@@ -26,10 +29,13 @@ interface RegeneratedCode {
 export const regenerateCodeService = {
   /**
    * Rotate `familyId`'s claim code and revoke its sessions, atomically; the
-   * new code is neither sent nor opened. The old one ends for a deleted household
-   * a revert may make again, too ({@link endReplacedStatements}). Fails `FamilyNotInWedding` if
-   * `weddingId` has no such guest household (the host's preview household has
-   * a code of its own kind, which this leaves alone), and `CodeReplaced` when
+   * new code is neither sent nor opened. The old one ends for a deleted
+   * household a revert may make again, too ({@link endReplacedStatements}).
+   * Fails `FamilyNotInWedding` if `weddingId` has no such guest household (the
+   * host's preview household has a code of its own kind, which this leaves
+   * alone), having ended the code kept for one that a change has deleted
+   * ({@link endDeletedStatements}); it then carries the time, as a new code
+   * does. Fails `CodeReplaced` when
    * the household's code or the wedding's code style changed after it was read:
    * nothing was written then. `changedAt` is the time the write gave the row
    * ({@link codeChangeTime}), in unix milliseconds; a failed write carries it
@@ -67,8 +73,28 @@ export const regenerateCodeService = {
           .all(),
       );
       const [row] = yield* read;
+      const endDeleted = endDeletedStatements(db, weddingId, familyId, Temporal.Now.instant());
+      const commit = (statements: BatchItem<"sqlite">[], changedAt: number) =>
+        Effect.tryPromise({
+          try: () => commitBatchResults(db, statements),
+          catch: (cause) => new RegenerateWriteError({ reason: String(cause), changedAt }),
+        }).pipe(
+          Effect.tapError((err) =>
+            Effect.logError("family-code regenerate failed", { reason: err.reason }),
+          ),
+        );
+      const notThere = (results: readonly unknown[]) => {
+        const ended = results.at(-1) as ReadonlyArray<{
+          codeChangedAt: Temporal.Instant | null;
+          createdAt: Temporal.Instant;
+        }>;
+        return new FamilyNotInWedding(
+          ended.length === 0 ? {} : { changedAt: codeChangeTime(ended).epochMilliseconds },
+        );
+      };
       if (!row) {
-        return yield* Effect.fail(new FamilyNotInWedding());
+        const results = yield* commit(endDeleted, codeChangeTime([]).epochMilliseconds);
+        return yield* Effect.fail(notThere(results));
       }
       const newCode = generateFamilyCode(row.familyName, row.codeStyle);
       const now = codeChangeTime([row]);
@@ -111,20 +137,15 @@ export const regenerateCodeService = {
           .returning({ id: families.id }),
         db.delete(sessions).where(and(eq(sessions.familyId, familyId), done)),
         ...endReplacedStatements(db, weddingId, [row], now, done),
+        ...endDeleted,
       ];
 
-      const [replaced] = yield* Effect.tryPromise({
-        try: () => commitBatchResults(db, statements),
-        catch: (cause) => new RegenerateWriteError({ reason: String(cause), changedAt }),
-      }).pipe(
-        Effect.tapError((err) =>
-          Effect.logError("family-code regenerate failed", { reason: err.reason }),
-        ),
-      );
+      const results = yield* commit(statements, changedAt);
+      const [replaced] = results;
 
       if ((replaced as ReadonlyArray<unknown>).length === 0) {
         const [left] = yield* read;
-        return yield* Effect.fail(left ? new CodeReplaced() : new FamilyNotInWedding());
+        return yield* Effect.fail(left ? new CodeReplaced() : notThere(results));
       }
       return { familyId, publicId: newCode, changedAt };
     }).pipe(

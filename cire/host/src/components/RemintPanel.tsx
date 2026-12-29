@@ -99,7 +99,7 @@ export default function RemintPanel(props: RemintPanelProps) {
         haptic("reject");
         toast.error(
           isChangeInProgress(refused)
-            ? "The guest list is being saved. Try again in a moment."
+            ? "Another change is being saved. Try again in a moment."
             : "Could not re-mint the codes. Please try again.",
         );
         return;

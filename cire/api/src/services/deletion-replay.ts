@@ -31,7 +31,8 @@ import {
   runReplayCall,
 } from "@shared/db-utils/replay-engine";
 import { Temporal } from "@shared/temporal";
-import { and, count, eq, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Clock, Data, Effect } from "effect";
 
@@ -1257,15 +1258,20 @@ const forgetEndedStatement = (
   ended: ReadonlyArray<EndedCodes>,
 ): BatchItem<"sqlite"> => {
   const { householdId, codeChangedAt, createdAt } = removedHouseholds;
-  const rules = JSON.stringify(ended.map((e) => [e.householdId, e.atS, e.ownStampS]));
+  const older = (atS: SQL | number, ownStampS: SQL | number | null) =>
+    sql`case when ${codeChangedAt} is null then ${createdAt} <= ${atS} else ${codeChangedAt} < ${atS} and ${codeChangedAt} is not ${ownStampS} end`;
+  const own = ended.filter((e) => e.householdId !== null);
+  const rules = JSON.stringify(own.map((e) => [e.householdId, e.atS]));
+  const ofOne = and(
+    inArray(householdId, jsonEachIn(own.map((e) => e.householdId!))),
+    sql`exists (select 1 from json_each(${rules}) as ended where json_extract(ended.value, '$[0]') = ${householdId} and ${older(sql`json_extract(ended.value, '$[1]')`, null)})`,
+  );
+  const ofAll = ended
+    .filter((e) => e.householdId === null)
+    .map(({ atS, ownStampS }) => older(atS, ownStampS));
   return db
     .delete(removedHouseholds)
-    .where(
-      and(
-        eq(removedHouseholds.weddingId, weddingId),
-        sql`exists (select 1 from json_each(${rules}) as ended where coalesce(json_extract(ended.value, '$[0]'), ${householdId}) = ${householdId} and case when ${codeChangedAt} is null then ${createdAt} <= json_extract(ended.value, '$[1]') else ${codeChangedAt} < json_extract(ended.value, '$[1]') and ${codeChangedAt} is not json_extract(ended.value, '$[2]') end)`,
-      ),
-    );
+    .where(and(eq(removedHouseholds.weddingId, weddingId), or(ofOne, ...ofAll)));
 };
 
 const applyCodes = (subject: ReplaySubject<CodeRecord>, step: SubjectStep) =>
