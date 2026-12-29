@@ -128,6 +128,15 @@ describe("RemintPanel", () => {
     expect(hasCachedHouseholds("wed_a")).toBe(true);
   });
 
+  it("says the guest list is being saved when that is why the re-mint was refused", async () => {
+    await remintWith(json({ error: "Busy", reason: "change_in_progress" }, 409));
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        "The guest list is being saved. Try again in a moment.",
+      ),
+    );
+  });
+
   it("counts an OPENED (but never-copied) family toward the already-sent warning", async () => {
     authFetchMock.mockResolvedValueOnce(json(OPENED_ONLY_GUESTS));
     render(() => <RemintPanel weddingId="wed_a" />);

@@ -8,6 +8,7 @@ import { Effect } from "effect";
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
+import { CLAIM_TTL_MS } from "../../src/services/changes";
 import { remintCodesService } from "../../src/services/remint-codes";
 
 function run<A, E>(db: TestDb, eff: Effect.Effect<A, E, DbService>): Promise<A> {
@@ -156,47 +157,92 @@ const styleOf = (db: TestDb) =>
     .from(weddings)
     .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
     .get()!.codeStyle;
+const claimOf = (db: TestDb) =>
+  db
+    .select({
+      rev: weddings.changeRev,
+      claim: weddings.changeClaim,
+      at: weddings.changeClaimedAt,
+    })
+    .from(weddings)
+    .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
+    .get();
 const parts = (db: TestDb) =>
   new Set(guestFamilies(db, BOOTSTRAP_WEDDING_ID).map((f) => f.publicId.split("-").length));
 
 describe("remintCodesService.remint, beside another change of the same codes", () => {
   it.each([
-    ["between the first one's batches", 2, 24],
-    ["before the first one's first batch", 1, 0],
-  ])(
-    "leaves every household, and the style, to the re-mint that started later: %s",
-    async (_name, nth, reminted) => {
-      const db = createDb(":memory:");
-      seedDb(db);
-      thirtyHouseholds(db);
-      let later: { reminted: number } | undefined;
-      beforeBatch(db, nth, async () => {
-        const [first] = guestFamilies(db, BOOTSTRAP_WEDDING_ID);
-        if (nth === 1) {
-          db.update(families)
-            .set({
-              codeChangedAt: Temporal.Instant.fromEpochMilliseconds(
-                Temporal.Now.instant().epochMilliseconds + 2_000,
-              ),
-            })
-            .where(eq(families.id, first!.id))
-            .run();
-        }
-        later = await run(db, remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "simple"));
-      });
-      const earlier = await run(
+    ["between its batches", 2],
+    ["before its first batch", 1],
+  ])("refuses a second re-mint until it is done: %s", async (_name, nth) => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    thirtyHouseholds(db);
+    let second: { _tag: string } | undefined;
+    beforeBatch(db, nth, async () => {
+      second = await run(
         db,
-        remintCodesService
-          .remint(BOOTSTRAP_WEDDING_ID, "secure")
-          .pipe(Effect.catchTag("CodesReplaced", () => Effect.succeed({ reminted: 0 }))),
+        Effect.flip(remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "simple")),
       );
+    });
+    const { reminted } = await run(db, remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "secure"));
 
-      expect(styleOf(db)).toBe("simple");
-      expect([...parts(db)]).toEqual([3]);
-      expect(later!.reminted).toBe(30);
-      expect(earlier.reminted).toBe(reminted);
-    },
-  );
+    expect(second).toMatchObject({ _tag: "ChangeConflict", reason: "in_progress" });
+    expect({ reminted, style: styleOf(db), parts: [...parts(db)] }).toEqual({
+      reminted: 30,
+      style: "secure",
+      parts: [4],
+    });
+    expect(claimOf(db)).toEqual({ rev: 1, claim: null, at: null });
+  });
+
+  it("writes nothing while a change is being saved", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const claimed = {
+      changeClaim: "chg",
+      changeClaimedAt: Temporal.Now.instant().epochMilliseconds,
+    };
+    db.update(weddings).set(claimed).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID)).run();
+    const before = [db.select().from(families).all(), db.select().from(weddings).all()];
+    const refused = await run(
+      db,
+      Effect.flip(remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "simple")),
+    );
+    expect(refused).toMatchObject({ _tag: "ChangeConflict", reason: "in_progress" });
+    expect([db.select().from(families).all(), db.select().from(weddings).all()]).toEqual(before);
+  });
+
+  it("goes through when the change that held the wedding never finished", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    db.update(weddings)
+      .set({
+        changeClaim: "lost",
+        changeClaimedAt: Temporal.Now.instant().epochMilliseconds - CLAIM_TTL_MS - 1_000,
+      })
+      .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
+      .run();
+    await run(db, remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "simple"));
+    expect(styleOf(db)).toBe("simple");
+    expect(claimOf(db)).toEqual({ rev: 2, claim: null, at: null });
+  });
+
+  it("frees the wedding and moves its revision when a batch fails part way", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    thirtyHouseholds(db);
+    beforeBatch(db, 2, () => Promise.reject(new Error("injected")));
+    const failed = await run(
+      db,
+      Effect.flip(remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "simple")),
+    );
+    expect(failed._tag).toBe("RemintWriteError");
+    expect(
+      guestFamilies(db, BOOTSTRAP_WEDDING_ID).some((f) => f.publicId.startsWith("OVERLAP")),
+    ).toBe(true);
+    expect(claimOf(db)).toEqual({ rev: 1, claim: null, at: null });
+  });
 
   it("moves the style when one household was given a code of its own meanwhile, and keeps that code", async () => {
     const db = createDb(":memory:");
@@ -285,7 +331,7 @@ describe("remintCodesService.remint — chunking contract (>24 families)", () =>
     const result = await run(db, remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "secure"));
     expect(result.reminted).toBe(30);
 
-    expect(batchSizes).toEqual([49, 13]);
+    expect(batchSizes).toEqual([50, 14]);
 
     const after = guestFamilies(db, BOOTSTRAP_WEDDING_ID);
     expect(after.every((f) => !f.publicId.startsWith("CHUNK-OLD-"))).toBe(true);

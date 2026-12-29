@@ -1,6 +1,6 @@
 import { describe, it, expect } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, families, guests, imports } from "@cire/db";
+import { BOOTSTRAP_WEDDING_ID, families, guests, imports, removedHouseholds } from "@cire/db";
 import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
@@ -17,6 +17,7 @@ import { applyImport, diffAgainstDb } from "../../src/services/import";
 import { R2Service, createR2Stub, storeUpload } from "../../src/services/r2-imports";
 import { parseEventsCsv, parseGuestsCsv } from "../../src/services/spreadsheet";
 import { boundParameterCount, recordStatements } from "../test-helpers";
+import { insertWedding } from "../test-helpers/wedding";
 
 const EVENTS = [
   "Event Name,Start,End,Timezone,Location,Address,Dress Code Description,Dress Code Palette,Pinterest URL,Maps URL",
@@ -198,5 +199,84 @@ describe("pruneBeforeImages — a long backlog of stale before-images", () => {
     const writes = statements.filter((s) => s.sql.startsWith('update "imports"'));
     expect(writes).toHaveLength(1);
     expect(boundParameterCount(writes[0]!.sql)).toBe(3);
+  });
+});
+
+describe("pruneBeforeImages — the codes of deleted households", () => {
+  const HOUR = 3_600_000;
+  const base = Math.floor(Temporal.Now.instant().epochMilliseconds / 1_000) * 1_000 - 48 * HOUR;
+
+  function change(
+    db: ReturnType<typeof createDb>,
+    id: string,
+    uploadedAt: number,
+    more: { scope?: "events" | "guests"; status?: "applied" | "reverted" } = {},
+  ) {
+    db.insert(imports)
+      .values({
+        id,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        uploadedAt,
+        format: "csv",
+        eventsR2Key: "",
+        guestsR2Key: "",
+        summary: JSON.stringify({ scope: more.scope ?? "guests" }),
+        status: more.status ?? "applied",
+        beforeEventsR2Key: `imports/${id}/before/events.csv`,
+        beforeGuestsR2Key: `imports/${id}/before/guests.csv`,
+      })
+      .run();
+  }
+  function gone(
+    db: ReturnType<typeof createDb>,
+    id: string,
+    removedAt: number,
+    weddingId?: string,
+  ) {
+    const at = Temporal.Instant.fromEpochMilliseconds(removedAt);
+    db.insert(removedHouseholds)
+      .values({
+        weddingId: weddingId ?? BOOTSTRAP_WEDDING_ID,
+        publicId: `CODE-${id}`,
+        householdId: id,
+        nameKey: id,
+        createdAt: at,
+        removedAt: at,
+      })
+      .run();
+  }
+  const left = (db: ReturnType<typeof createDb>) =>
+    db
+      .select({ id: removedHouseholds.householdId })
+      .from(removedHouseholds)
+      .all()
+      .map(({ id }) => id)
+      .toSorted();
+  const prune = (layer: TestLayer) =>
+    Effect.runPromise(
+      pruneBeforeImages(BOOTSTRAP_WEDDING_ID, undefined).pipe(Effect.provide(layer)),
+    );
+
+  it("go once no change kept is as old as the delete, whatever the event changes' ages", async () => {
+    const { db, layer } = makeLayer();
+    insertWedding(db, { id: "w_else", slug: "else", displayName: "Else", owners: ["usr_else"] });
+    change(db, "events_old", base - HOUR, { scope: "events" });
+    for (let i = 0; i <= BEFORE_IMAGE_RETENTION; i += 1)
+      change(db, `chg_${i}`, base + i * HOUR + 400);
+    gone(db, "of_the_dropped", base + HOUR - 1_000);
+    gone(db, "of_the_oldest_kept", base + HOUR);
+    gone(db, "late", base + 5 * HOUR);
+    gone(db, "elsewhere", base - HOUR, "w_else");
+    await prune(layer);
+    expect(left(db)).toEqual(["elsewhere", "late", "of_the_oldest_kept"]);
+  });
+
+  it("stay for an hour when no change is kept, for one being saved now", async () => {
+    const { db, layer } = makeLayer();
+    change(db, "undone", base, { status: "reverted" });
+    gone(db, "old", base);
+    gone(db, "just_now", Temporal.Now.instant().epochMilliseconds - 60_000);
+    await prune(layer);
+    expect(left(db)).toEqual(["just_now"]);
   });
 });

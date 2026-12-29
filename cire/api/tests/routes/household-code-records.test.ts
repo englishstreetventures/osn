@@ -195,6 +195,53 @@ describe("the record a household's new code leaves outside the database", () => 
     expect(db.select().from(families).all()).toEqual(before);
   });
 
+  it("L3: a re-mint refused while a change is being saved leaves none, and changes no code", async () => {
+    const records = memoryDeletionRecordStore();
+    const { db, app } = build(records);
+    db.update(weddings)
+      .set({
+        changeClaim: "another-change",
+        changeClaimedAt: Temporal.Now.instant().epochMilliseconds,
+      })
+      .where(eq(weddings.id, W))
+      .run();
+    const before = households(db);
+
+    const res = await remint(app, "simple");
+
+    expect({ status: res.status, body: await jsonBody(res) }).toEqual({
+      status: 409,
+      body: {
+        error: "Another change is being saved — try again in a moment",
+        reason: "change_in_progress",
+      },
+    });
+    expect(records.records()).toEqual([]);
+    expect(households(db)).toEqual(before);
+  });
+
+  it("a code is turned off, turned on or replaced while a change is being saved", async () => {
+    const { db, app } = build();
+    db.update(weddings)
+      .set({
+        changeClaim: "another-change",
+        changeClaimedAt: Temporal.Now.instant().epochMilliseconds,
+      })
+      .where(eq(weddings.id, W))
+      .run();
+    const { id } = theFamily(db);
+    for (const [action, off] of [
+      ["deactivate", true],
+      ["reactivate", false],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other is the case
+      expect((await app.fetch(await ownerRequest(`/families/${id}/${action}`))).status).toBe(200);
+      expect(household(db, id).deactivatedAt !== null).toBe(off);
+    }
+    expect((await regenerate(app, id)).status).toBe(200);
+    expect(household(db, id).publicId).not.toBe(FAMILY_CODE);
+  });
+
   it("L3: a call that names no household, or no style, tries to write none", async () => {
     const { app } = build();
     const statuses: number[] = [];
