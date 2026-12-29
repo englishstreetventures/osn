@@ -616,8 +616,10 @@ heights, chosen by what the field does (the owner's choice):
   `--dur-fast` with `--ease-out`; under reduced motion it turns at once. The
   date picker's read-only box and the invite link's are a `readOnly` `Input`
   at `form`, in full ink; the date picker's trigger takes
-  `controlClass("form", …)` and `CONTROL_HEIGHT.form`, so its edge, fill and
-  focus are a form field's, and so are the colour picker's and a task's time.
+  `controlClass("form", …)`, so its edge, fill and focus are a form field's, and
+  so are the colour picker's and a task's time, both at `CONTROL_HEIGHT.form`.
+  The date picker's height is one rule, 34px at least with 4px above and below
+  its words, so a long date that takes two lines grows it and is never cut.
   Under forced colours, where `controlClass`'s ring, a box shadow, is dropped,
   the colour picker's and the time's draw a 2px outline, 2px off. The dietary picker's trigger is `Button`'s
   `field` at `form`, 34px. A

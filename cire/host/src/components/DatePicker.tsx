@@ -1,5 +1,5 @@
 import Button from "@cire/ui/button";
-import { CONTROL_HEIGHT, controlClass } from "@shared/ui/ui/control";
+import { controlClass } from "@shared/ui/ui/control";
 import { Input } from "@shared/ui/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
 import type { SafeProps } from "@shared/ui/ui/props";
@@ -15,8 +15,7 @@ function DateTrigger(props: SafeProps<"button">) {
     <button
       type="button"
       {...props}
-      style={{ "min-height": "fit-content" }}
-      class={`${CONTROL_HEIGHT.form} ${controlClass("form", "flex items-center justify-between gap-2 text-left")} data-invalid:border-error max-[20rem]:h-auto max-[20rem]:min-h-8.5 max-[20rem]:py-1`}
+      class={`${controlClass("form", "flex min-h-8.5 items-center justify-between gap-2 py-1 text-left")} data-invalid:border-error`}
     />
   );
 }
@@ -233,11 +232,8 @@ export default function DatePicker(props: {
           disabled={props.disabled}
           render={(attrs) => <DateTrigger {...attrs} />}
         >
-          <Show
-            when={selected()}
-            fallback={<span class="text-text-muted italic opacity-60">Pick a date…</span>}
-          >
-            {(d) => <span class="py-1">{drawn(d())}</span>}
+          <Show when={selected()} fallback={<span class="text-text-muted">Pick a date…</span>}>
+            {(d) => <span>{drawn(d())}</span>}
           </Show>
           <svg
             class="text-gold-dim h-4 w-4 shrink-0"
