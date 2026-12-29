@@ -287,6 +287,47 @@ describe("RegistryView — the gift list", () => {
     expect(authFetch).not.toHaveBeenCalled();
   });
 
+  it.each(["0", "100", "1.5", "0.5", ""])(
+    "refuses %j of a gift, adding or editing, and sends nothing",
+    async (typed) => {
+      setCachedRegistry("wed_1", snapshot({ items: [item({ title: "Copper pan" })] }));
+      const { container } = render(() => (
+        <RegistryView weddingId="wed_1" weddingSlug="wed-1" view="list" canEdit={true} />
+      ));
+      const refused = "How many must be a whole number between 1 and 99.";
+      fireEvent.input(await screen.findByPlaceholderText(/copper pan/i), {
+        target: { value: "Kettle" },
+      });
+      fireEvent.input(screen.getByLabelText("How many"), { target: { value: typed } });
+      fireEvent.submit(container.querySelector("form")!);
+      expect(await screen.findByRole("alert")).toHaveTextContent(refused);
+
+      fireEvent.click(screen.getByRole("button", { name: /edit copper pan/i }));
+      const editForm = (await screen.findByRole("button", { name: /save/i })).closest("form")!;
+      fireEvent.input(within(editForm).getByLabelText("How many"), { target: { value: typed } });
+      fireEvent.submit(editForm);
+      expect(await within(editForm).findByRole("alert")).toHaveTextContent(refused);
+      expect(authFetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([1, 99])("takes %i of a gift, the ends of what it may ask for", async (wanted) => {
+    setCachedRegistry("wed_1", snapshot());
+    authFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ item: item({ id: "new_1", title: "Kettle" }) }), {
+        status: 200,
+      }),
+    );
+    render(() => <RegistryView weddingId="wed_1" weddingSlug="wed-1" view="list" canEdit={true} />);
+    fireEvent.input(await screen.findByPlaceholderText(/copper pan/i), {
+      target: { value: "Kettle" },
+    });
+    fireEvent.input(screen.getByLabelText("How many"), { target: { value: String(wanted) } });
+    fireEvent.click(screen.getByRole("button", { name: /add gift/i }));
+    await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(authFetch.mock.calls[0]![1].body)).toMatchObject({ quantityWanted: wanted });
+  });
+
   it("reorders with arrow buttons — optimistically, then PATCH /reorder", async () => {
     setCachedRegistry(
       "wed_1",
