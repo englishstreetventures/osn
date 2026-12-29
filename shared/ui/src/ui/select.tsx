@@ -54,6 +54,10 @@ const CHEVRON_INSET = {
   narrow: "base:mr-2.5",
 } as const;
 
+const CHEVRON_FORCED =
+  // oxlint-disable-next-line shadcn/no-arbitrary-values -- a contrast theme's system colours, which no token holds
+  "base:forced-colors:text-[color:CanvasText] base:forced-colors:peer-disabled:text-[color:GrayText]";
+
 const Select: Component<SelectProps> = (props) => {
   const others = omit(props, "size", "fill", "class", "style", "hidden");
   const size = () => props.size ?? "md";
@@ -83,7 +87,7 @@ const Select: Component<SelectProps> = (props) => {
         stroke-width="1.5"
         stroke-linecap="round"
         stroke-linejoin="round"
-        class={`base:text-ui-ink-secondary base:pointer-events-none base:col-start-1 base:row-start-1 base:h-1.5 base:w-2.5 base:self-center base:justify-self-end base:peer-disabled:opacity-50 ${CHEVRON_INSET[width()]}`}
+        class={`base:text-ui-ink-secondary base:pointer-events-none base:col-start-1 base:row-start-1 base:h-1.5 base:w-2.5 base:self-center base:justify-self-end base:peer-disabled:opacity-50 ${CHEVRON_FORCED} ${CHEVRON_INSET[width()]}`}
       >
         <path d="M1 1l4 4 4-4" />
       </svg>
