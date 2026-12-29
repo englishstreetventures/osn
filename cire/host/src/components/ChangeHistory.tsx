@@ -25,6 +25,7 @@ interface ChangeSummaryCounts {
   guestCreates?: number;
   guestUpdates?: number;
   guestRemoves?: number;
+  guestMoves?: number;
   linkedTasksKept?: number;
   linkedTasksRemoved?: number;
 }
@@ -122,6 +123,7 @@ function summarise(s: ChangeSummaryCounts): string {
   const guestAdds = s.guestCreates ?? 0;
   const guestRemoves = s.guestRemoves ?? 0;
   const guestUpdates = s.guestUpdates ?? 0;
+  const guestMoves = s.guestMoves ?? 0;
   const eventAdds = s.eventCreates ?? 0;
   const eventUpdates = s.eventUpdates ?? 0;
   const eventRemoves = s.eventRemoves ?? 0;
@@ -132,6 +134,7 @@ function summarise(s: ChangeSummaryCounts): string {
   if (guestAdds) parts.push(`+${guestAdds} guests`);
   if (guestRemoves) parts.push(`−${guestRemoves} guests`);
   if (guestUpdates) parts.push(`${guestUpdates} guests updated`);
+  if (guestMoves) parts.push(`${guestMoves} guests moved`);
   if (familyAdds) parts.push(`+${familyAdds} families`);
   if (familyUpdates) parts.push(`${familyUpdates} families renamed`);
   if (familyRemoves) parts.push(`−${familyRemoves} families`);

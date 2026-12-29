@@ -148,7 +148,7 @@ const answersTo = (report: WithJoyReport, choices: Omit<RowAnswer, "about">) => 
 
 describe("a WithJoy file through preview and apply", () => {
   it("R1: the apply writes what the preview planned, for the same file, main event and answers", async () => {
-    const { db, upload, preview, people, invited } = setup();
+    const { db, upload, preview, people, invited, summaryOf } = setup();
     await upload({ eventsCsv: EVENTS_CSV });
     const first = await upload({ guestsCsv: FIRST, mainEvent: "Ceremony" });
     expect(first.withJoy).toMatchObject({
@@ -195,6 +195,8 @@ describe("a WithJoy file through preview and apply", () => {
     });
     expect(second.clears).toEqual({ events: 0, households: 1 });
     expect(second.plan.guestMoves).toHaveLength(1);
+    expect(summaryOf(first.changeId)).not.toHaveProperty("guestMoves");
+    expect(summaryOf(second.changeId).guestMoves).toBe(1);
     expect(people()).toEqual([
       { name: "Ana Lee", household: "Lee", externalId: "wjid-ana" },
       { name: "Ben Lee", household: "Roe", externalId: "wjid-ben" },
@@ -243,12 +245,12 @@ describe("a WithJoy file through preview and apply", () => {
 
   it("R1: the file and an events sheet sent together are read against that sheet's events", async () => {
     const { upload, invited } = setup();
-    const { withJoy } = await upload({
+    const { withJoy: report } = await upload({
       eventsCsv: EVENTS_CSV,
       guestsCsv: FIRST,
       mainEvent: "ceremony",
     });
-    expect(withJoy!.eventOptions).toEqual(["Ceremony", "Rehearsal"]);
+    expect(report!.eventOptions).toEqual(["Ceremony", "Rehearsal"]);
     expect(invited()).toHaveLength(5);
   });
 
@@ -301,8 +303,8 @@ describe("a WithJoy file through preview and apply", () => {
       ...["WithJoy ID", "Person", "Place"].map((name) => `${name},2027-01-02T10:00,UTC`),
     ].join("\n");
     await upload({ eventsCsv: named });
-    const { changeId, withJoy } = await upload({ guestsCsv: claims });
-    expect(withJoy).toBeUndefined();
+    const { changeId, withJoy: report } = await upload({ guestsCsv: claims });
+    expect(report).toBeUndefined();
     expect(summaryOf(changeId).sheet).toBeUndefined();
     expect(invited()).toEqual(["Ana: Place", "Ana: WithJoy ID"]);
     expect(people()).toEqual([{ name: "Ana Lee", household: "Lee", externalId: null }]);

@@ -202,6 +202,7 @@ interface ChangeSummary {
   guestCreates: number;
   guestRemoves: number;
   guestUpdates: number;
+  guestMoves?: number;
 }
 
 function desiredStateFromRow(
@@ -396,6 +397,7 @@ export const createOrganiserChangeRoutes = (
                 guestCreates: plan.guestCreates.length,
                 guestRemoves: plan.guestRemoves.length,
                 guestUpdates: plan.guestUpdates.length,
+                guestMoves: plan.guestMoves?.length,
               };
 
               const dbService = yield* DbService;

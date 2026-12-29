@@ -150,6 +150,9 @@ const KIND = {
   }
 >;
 
+const WITHJOY_SCOPE_HINT =
+  "Guests only — your guest list will be updated from this file. Your events won't be touched.";
+
 const ONE_MB = 1 * 1024 * 1024;
 
 function readFile(file: File): Promise<string> {
@@ -441,7 +444,7 @@ export default function ImportPanel(props: {
         <Show when={file()}>
           <div aria-live="polite">
             <Notice tone="info" size="sm">
-              {copy().scopeHint}
+              {preview()?.withJoy ? WITHJOY_SCOPE_HINT : copy().scopeHint}
             </Notice>
           </div>
         </Show>

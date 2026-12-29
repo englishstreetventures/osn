@@ -280,12 +280,19 @@ describe("ImportPanel, a WithJoy file's preview", () => {
     });
   });
 
-  it("forgets the report and the picks on Reset, and on another file", async () => {
+  it("forgets the report, its notice and the picks on Reset, and on another file", async () => {
+    const notice = () => screen.queryByText(/^Guests only —/)?.textContent;
     await previewed(report());
     for (const leave of [() => fireEvent.click(button("Reset")), () => choose("other.csv")]) {
+      expect(notice()).toBe(
+        "Guests only — your guest list will be updated from this file. Your events won't be touched.",
+      );
       await pick(mainEvent(), "Ceremony");
       leave();
       await waitFor(() => expect(reportHeading()).toBeNull());
+      expect(notice()).toBe(
+        "Guests only — your guest list and who's invited to what will be updated to match this file. Your events won't be touched.",
+      );
       await pressPreview(previewOf(report()));
       await waitFor(() => expect(reportHeading()).not.toBeNull());
       expect(sent(authFetchMock.mock.calls.length - 1)).toEqual({ guestsCsv: CSV });
