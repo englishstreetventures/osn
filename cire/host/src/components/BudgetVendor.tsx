@@ -77,7 +77,7 @@ export default function BudgetVendor(props: {
             <optgroup label={categoryLabel(props.item.category)}>{options(alike)}</optgroup>
           </Show>
           <Show when={other().length > 0}>
-            <optgroup label="Other categories">{options(other)}</optgroup>
+            <optgroup label="Other services">{options(other)}</optgroup>
           </Show>
         </Select>
       )}

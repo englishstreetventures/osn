@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { Request, Route } from "@playwright/test";
 
 import { CIRE_HOUSEHOLD, CIRE_RSVP_CLOSED_ISO, DB_FILES, ORIGINS } from "../../src/config";
+import { rsvpSaid } from "../support/cire-rsvp-form";
 import { expect, mailFor, onSuiteClock, queryOne, suiteNow, test } from "../support/fixtures";
 
 const RECEPTION_ID = "9f7a2c14-1b3d-4e5f-8a01-000000000004";
@@ -78,8 +79,7 @@ test("cire-member-step", async ({ page, context, flow }) => {
     await attending.nth(0).click();
     await attending.nth(1).click();
     await sheet.getByRole("button", { name: "Save" }).click();
-    await expect(sheet.getByRole("button", { name: "Saved" })).toBeVisible();
-    await expect(sheet).toBeHidden();
+    await rsvpSaid(page, "Reception");
   });
 
   flow.check(
@@ -134,8 +134,7 @@ test("cire-member-step", async ({ page, context, flow }) => {
     await reception.click();
     await sheet.getByRole("button", { name: "Not attending", exact: true }).first().click();
     await sheet.getByRole("button", { name: "Save" }).click();
-    await expect(sheet.getByRole("button", { name: "Saved" })).toBeVisible();
-    await expect(sheet).toBeHidden();
+    await rsvpSaid(page, "Reception");
   });
 
   const changed = queryOne<{ status: string; sender: string | null }>(

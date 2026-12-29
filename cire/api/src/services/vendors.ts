@@ -1,9 +1,10 @@
-import { vendors, type VendorStatus } from "@cire/db";
+import { directoryVendors, vendors, type VendorStatus } from "@cire/db";
 import { Temporal } from "@shared/temporal";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { DbService, commitGroupedBatches, dbQuery } from "../db";
+import { inviteEmail, linkedListing } from "./vendor-invitable";
 
 /** No vendor with this id under this wedding (missing or another wedding's). 404-class. */
 export class VendorNotInWedding extends Data.TaggedError("VendorNotInWedding") {}
@@ -23,6 +24,12 @@ export interface VendorDto {
   sortOrder: number;
   createdAt: number;
   updatedAt: number;
+}
+
+/** A vendor as `GET …/vendors` answers it. No write answers `inviteEmail`. */
+export interface VendorListItemDto extends VendorDto {
+  /** The listing's address, while its claim invite can be sent again; null when it cannot. Never says why. */
+  inviteEmail: string | null;
 }
 
 interface CreateVendorInput {
@@ -49,7 +56,7 @@ interface UpdateVendorPatch {
   quotedMinor?: number | null;
 }
 
-interface VendorRow {
+export interface VendorRow {
   id: string;
   weddingId: string;
   directoryVendorId: string | null;
@@ -66,7 +73,7 @@ interface VendorRow {
   updatedAt: Temporal.Instant;
 }
 
-const toDto = (r: VendorRow): VendorDto => ({
+export const toVendorDto = (r: VendorRow): VendorDto => ({
   id: r.id,
   weddingId: r.weddingId,
   directoryVendorId: r.directoryVendorId,
@@ -84,18 +91,21 @@ const toDto = (r: VendorRow): VendorDto => ({
 });
 
 export const vendorsService = {
-  list(weddingId: string): Effect.Effect<VendorDto[], never, DbService> {
+  list(weddingId: string): Effect.Effect<VendorListItemDto[], never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const rows = yield* dbQuery(() =>
         db
-          .select()
+          .select({ vendor: vendors, inviteEmail })
           .from(vendors)
+          .leftJoin(directoryVendors, linkedListing)
           .where(eq(vendors.weddingId, weddingId))
           .orderBy(asc(vendors.status), asc(vendors.sortOrder))
           .all(),
       );
-      return (rows as VendorRow[]).map(toDto);
+      return rows.map((row) =>
+        Object.assign(toVendorDto(row.vendor), { inviteEmail: row.inviteEmail }),
+      );
     }).pipe(Effect.withSpan("cire.vendors.list"));
   },
 
@@ -132,7 +142,7 @@ export const vendorsService = {
         updatedAt: now,
       };
       yield* dbQuery(() => db.insert(vendors).values(row).run());
-      return toDto(row);
+      return toVendorDto(row);
     }).pipe(Effect.withSpan("cire.vendors.create"));
   },
 
@@ -163,7 +173,7 @@ export const vendorsService = {
           .all(),
       );
       if (!updated) return yield* Effect.fail(new VendorNotInWedding());
-      return toDto(updated as VendorRow);
+      return toVendorDto(updated as VendorRow);
     }).pipe(Effect.withSpan("cire.vendors.update"));
   },
 

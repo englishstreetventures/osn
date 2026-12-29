@@ -113,7 +113,7 @@ function authValue() {
   return {
     sessionError: () => undefined,
     session: resource(session),
-    profiles: resource([]),
+    profiles: resource([{ ...person("ada", "Ada"), id: "prof_1" }]),
     maxProfiles: () => 5,
     mainProfileId: () => null,
     activeProfileId: () => null,
@@ -292,7 +292,9 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
             clientId: "cli_pulse",
             clientName: "Pulse",
             logoUrl: null,
+            profileId: "prof_1",
             scope: "openid profile",
+            grantedAt: 1_700_000_000,
             manageDataUrl: null,
           },
         ],

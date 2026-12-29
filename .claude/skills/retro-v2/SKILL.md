@@ -32,10 +32,10 @@ BLOCK="${TMPDIR:-/tmp}/card-$SLUG.md"
 BASE="origin/$(git config --get "branch.$BRANCH.gh-merge-base" || echo main)"
 ```
 
-**Before the pull request opens** (the usual `prep-pr` Step 9 case — `--resolve-issue` finds no PR yet): match only a bare public `#N` from `NEW-FEAT.md` so a tracker reference leaves `FLAGS` empty:
+**Before the pull request opens** (the usual `prep-pr` Step 9 case — `--resolve-issue` finds no PR yet): match only a bare `#N` or `englishstreetventures/osn#N` from `NEW-FEAT.md` so a tracker reference leaves `FLAGS` empty:
 
 ```bash
-ISSUE=$(grep -m1 -oE '^Issues?: #[0-9]+' NEW-FEAT.md 2>/dev/null | grep -oE '[0-9]+$' || true)
+ISSUE=$(grep -m1 -oE '^Issues?: (englishstreetventures/osn)?#[0-9]+' NEW-FEAT.md 2>/dev/null | grep -oE '[0-9]+$' || true)
 FLAGS=()
 [ -n "$ISSUE" ] && FLAGS=(--issue "$ISSUE" --issue-labels \
   "$(gh issue view "$ISSUE" --repo englishstreetventures/osn --json labels --jq '[.labels[].name] | join(",")')")

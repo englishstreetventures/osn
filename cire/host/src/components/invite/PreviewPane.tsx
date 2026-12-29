@@ -54,7 +54,7 @@ export default function PreviewPane(props: PreviewPaneProps) {
 
   return (
     <div class="flex flex-col gap-2">
-      <span class="flex items-center justify-between gap-2">
+      <span class="flex items-center justify-between gap-2 max-[20rem]:flex-wrap">
         <span class="font-body text-text-muted text-ui-sm">Live invite preview</span>
         <DeviceToggle value={device()} onChange={setDevice} />
       </span>

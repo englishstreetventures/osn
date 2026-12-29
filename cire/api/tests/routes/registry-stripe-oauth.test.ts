@@ -23,7 +23,6 @@ import { OAuthReplyError, type StripeConnectOAuth } from "../../src/services/str
 import type { Tier } from "../../src/services/tiers";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -136,7 +135,7 @@ function buildApp(
         osnProfileId: EDITOR,
         addedByOsnProfileId: OWNER,
         role: "editor",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       },
     ])
     .run();
@@ -203,14 +202,12 @@ const settingsRow = (db: TestDb, weddingId = BOOTSTRAP_WEDDING_ID) =>
 const stateRows = (db: TestDb) => db.select().from(registryStripeOAuthStates).all();
 
 function openedRegistry(db: TestDb, weddingId = BOOTSTRAP_WEDDING_ID) {
-  const now = new Date();
-  db.insert(registrySettings)
-    .values({ weddingId, createdAt: instantOf(now), updatedAt: instantOf(now) })
-    .run();
+  const now = Temporal.Now.instant();
+  db.insert(registrySettings).values({ weddingId, createdAt: now, updatedAt: now }).run();
 }
 
 function otherWeddingWith(db: TestDb, accountId: string, connector: string, owners: string[]) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   insertWedding(db, { id: "wed_other", slug: "other-wedding", displayName: "Other", owners });
   db.insert(registrySettings)
     .values({
@@ -221,9 +218,9 @@ function otherWeddingWith(db: TestDb, accountId: string, connector: string, owne
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      stripeAccountUpdatedAt: instantOf(now),
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      stripeAccountUpdatedAt: now,
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
 }
@@ -288,14 +285,16 @@ describe("starting a connect", () => {
 
   it("deletes states past their time whenever anyone starts", async () => {
     const { app, db } = buildApp();
-    const past = new Date(Date.now() - 60_000);
+    const past = Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds - 60_000,
+    );
     db.insert(registryStripeOAuthStates)
       .values({
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: SECOND,
         stateHash: "0".repeat(64),
-        expiresAt: instantOf(past),
-        createdAt: instantOf(past),
+        expiresAt: past,
+        createdAt: past,
       })
       .run();
     await start(app, OWNER);
@@ -344,7 +343,11 @@ describe("the callback refuses every state but the one it issued", () => {
     const { app, db } = buildApp({ oauth: oauth.client });
     const state = await start(app);
     db.update(registryStripeOAuthStates)
-      .set({ expiresAt: instantOf(new Date(Date.now() - 1000)) })
+      .set({
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 1000,
+        ),
+      })
       .run();
     expect((await callback(app, { state, code: "ac_x" })).outcome).toBe("expired");
     expect(oauth.exchanged).toEqual([]);
@@ -356,12 +359,12 @@ describe("the callback refuses every state but the one it issued", () => {
     ["at that second", 0, "expired"],
   ])("answers a state %s", async (_when, offset, outcome) => {
     const { app, db } = buildApp({ oauth: oauthStub().client, stripe: stripeStub().client });
-    setSystemTime(new Date("2026-12-23T04:05:06.789Z"));
+    setSystemTime(Temporal.Instant.from("2026-12-23T04:05:06.789Z").epochMilliseconds);
     const state = await start(app);
     const { ends } = db.$client
       .query("SELECT expires_at AS ends FROM registry_stripe_oauth_states")
       .get() as { ends: number };
-    setSystemTime(new Date(ends * 1000 + offset));
+    setSystemTime(ends * 1000 + offset);
     expect((await callback(app, { state, code: "ac_edge" })).outcome).toBe(outcome);
   });
 
@@ -458,7 +461,7 @@ describe("the callback refuses what the wedding cannot take", () => {
     const { app, db } = buildApp({ oauth: oauth.client });
     const state = await start(app);
     db.update(weddings)
-      .set({ deletedAt: new Date() })
+      .set({ deletedAt: Temporal.Now.instant() })
       .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
       .run();
     expect((await callback(app, { state, code: "ac_x" })).outcome).toBe("forbidden");
@@ -470,14 +473,14 @@ describe("the callback refuses what the wedding cannot take", () => {
     const oauth = oauthStub();
     const { app, db } = buildApp({ oauth: oauth.client });
     const state = await start(app);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(registrySettings)
       .values({
         weddingId: BOOTSTRAP_WEDDING_ID,
         stripeAccountId: "acct_meanwhile",
         stripeConnectedByOsnProfileId: SECOND,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     expect((await callback(app, { state, code: "ac_x" })).outcome).toBe("already_connected");
@@ -611,7 +614,7 @@ describe("the callback refuses what the wedding cannot take", () => {
     const held: { db?: TestDb } = {};
     const oauth = oauthStub({
       duringExchange: () => {
-        const now = new Date();
+        const now = Temporal.Now.instant();
         held.db
           ?.insert(registrySettings)
           .values({
@@ -619,8 +622,8 @@ describe("the callback refuses what the wedding cannot take", () => {
             stripeAccountId: "acct_won",
             stripeConnectedByOsnProfileId: SECOND,
             stripeAccountType: "express",
-            createdAt: instantOf(now),
-            updatedAt: instantOf(now),
+            createdAt: now,
+            updatedAt: now,
           })
           .onConflictDoUpdate({
             target: registrySettings.weddingId,
@@ -891,7 +894,7 @@ describe("an account Stripe connected that cire then cannot store", () => {
           } else {
             held.db
               .update(weddings)
-              .set({ deletedAt: new Date() })
+              .set({ deletedAt: Temporal.Now.instant() })
               .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
               .run();
           }
@@ -933,7 +936,9 @@ describe("the Stripe account when the wedding changes around it", () => {
       (settingsRow(db)?.stripeConnectedAt?.epochMilliseconds ?? 0) / 1000,
     );
     db.update(registrySettings)
-      .set({ stripeAccountUpdatedAt: instantOf(new Date((connectedAt + 3600) * 1000)) })
+      .set({
+        stripeAccountUpdatedAt: Temporal.Instant.fromEpochMilliseconds((connectedAt + 3600) * 1000),
+      })
       .where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID))
       .run();
     const cleared = await run(
@@ -967,7 +972,7 @@ describe("the Stripe account when the wedding changes around it", () => {
     const oauth = oauthStub({
       duringDeauthorize: () => {
         if (!held.db) return;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         insertWedding(held.db, {
           id: "wed_tab2",
           slug: "tab-two",
@@ -981,9 +986,9 @@ describe("the Stripe account when the wedding changes around it", () => {
             stripeAccountId: STANDARD.id,
             stripeConnectedByOsnProfileId: OWNER,
             stripeAccountType: "standard",
-            stripeConnectedAt: instantOf(now),
-            createdAt: instantOf(now),
-            updatedAt: instantOf(now),
+            stripeConnectedAt: now,
+            createdAt: now,
+            updatedAt: now,
           })
           .run();
       },
@@ -1004,7 +1009,10 @@ describe("the Stripe account when the wedding changes around it", () => {
     const oauth = oauthStub();
     const { app, db } = buildApp({ oauth: oauth.client });
     otherWeddingWith(db, STANDARD.id, "usr_someone", ["usr_someone"]);
-    db.update(weddings).set({ deletedAt: new Date() }).where(eq(weddings.id, "wed_other")).run();
+    db.update(weddings)
+      .set({ deletedAt: Temporal.Now.instant() })
+      .where(eq(weddings.id, "wed_other"))
+      .run();
     const state = await start(app);
     expect((await callback(app, { state, code: "ac_x" })).outcome).toBe(
       "account_on_deleted_wedding",

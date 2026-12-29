@@ -36,6 +36,8 @@ export {
 
 export { plainName } from "./templates/guest-frame";
 
+export { singleLine } from "./templates/single-line";
+
 export {
   EMAIL_METRICS,
   metricEmailSendAttempt,

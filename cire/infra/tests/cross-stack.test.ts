@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { origin, stageHosts } from "@shared/infra";
+import { origin, stageHosts } from "@shared/infra/no-alchemy";
 import { describe, expect, test } from "vitest";
 
 import { musubiDeclaration } from "../../../musubi/infra/src/declaration";

@@ -5,7 +5,7 @@ import { gzipSync } from "node:zlib";
 import { mintArcKid } from "@shared/crypto/arc-kid";
 import { exportKeyToJwk, generateArcKeyPair, signArcToken } from "@shared/crypto/jwk";
 import { makeAccessTokenSigner } from "@shared/crypto/testing";
-import { PRODUCTION_STAGE_HOSTS, stageHosts, type StageHosts } from "@shared/infra";
+import { PRODUCTION_STAGE_HOSTS, stageHosts, type StageHosts } from "@shared/infra/no-alchemy";
 import { createSchemaSql } from "@zap/db/testing";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -20,6 +20,7 @@ const SERVICE_SECRET = "service-secret-service-secret-service";
 const REPLAY_SECRET = "replay-secret-replay-secret-replay-secret";
 const ALICE = "usr_alice";
 const BOB = "usr_bob";
+const CAROL = "usr_carol";
 
 type Stage = "dev" | "production";
 
@@ -238,6 +239,24 @@ const ROWS: readonly Row[] = [
     },
     okStatus: 201,
     bad: { method: "POST", path: "/internal/chats", auth: "service", scope: "chat:c2b", body: {} },
+  },
+  {
+    route: "POST /internal/chats/:chatId/members",
+    ok: {
+      method: "POST",
+      path: `/internal/chats/${C2B}/members`,
+      auth: "service",
+      scope: "chat:c2b",
+      body: { profileId: CAROL },
+    },
+    okStatus: 200,
+    bad: {
+      method: "POST",
+      path: `/internal/chats/${C2B}/members`,
+      auth: "service",
+      scope: "chat:c2b",
+      body: {},
+    },
   },
   {
     route: "POST /internal/chats/:chatId/messages",

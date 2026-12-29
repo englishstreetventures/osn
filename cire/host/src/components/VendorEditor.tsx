@@ -1,3 +1,6 @@
+import { toast } from "@shared/toast";
+import { onCleanup, untrack } from "solid-js";
+
 import type { QuoteEntry } from "../lib/quote-entry";
 import type { RowEdit, SaveResult } from "../lib/row-edits";
 import {
@@ -24,9 +27,19 @@ interface VendorEditorProps {
   onClose: () => void;
 }
 
-/** A vendor's details, edited under its row. Only what changed is sent. */
+/**
+ * A vendor's details, edited under the button that opened them. Only what
+ * changed is sent. A save refused once the form is out of sight says so in a
+ * toast, and the form keeps the reason for when it is opened again.
+ */
 export default function VendorEditor(props: VendorEditorProps) {
-  const send = async (): Promise<SaveResult> => {
+  let up = true;
+  onCleanup(() => {
+    up = false;
+  });
+  const { name } = untrack(() => props.edit.opened);
+
+  const attempt = async (): Promise<SaveResult> => {
     const { opened, words, quote } = props.edit;
     const typed = words();
     const refused = wordsRefusal(typed);
@@ -35,6 +48,11 @@ export default function VendorEditor(props: VendorEditorProps) {
     if ("refused" in read) return read;
     const changes = changesSince(opened, typed, read.minor);
     return Object.keys(changes).length === 0 ? "saved" : props.onSave(changes);
+  };
+  const send = async (): Promise<SaveResult> => {
+    const result = await attempt();
+    if (!up && result !== "saved" && result.refused) toast.error(`${name}: ${result.refused}`);
+    return result;
   };
 
   return (
@@ -46,7 +64,6 @@ export default function VendorEditor(props: VendorEditorProps) {
       onClose={props.onClose}
     >
       <VendorFields
-        compact
         words={props.edit.words()}
         onType={props.edit.type}
         quote={props.edit.quote}

@@ -205,9 +205,10 @@ export interface BeginLoginOptions {
    * Passed through as the `prompt` parameter. Two values only:
    *  - `create` — "Initiating User Registration via OpenID Connect 1.0", which
    *    asks the issuer to lead with its sign-up screen;
-   *  - `select_account` — the issuer always shows which account is signed in
-   *    and offers another, even when consent is on file, so a sign-in never
-   *    comes back silently as whoever last used the browser.
+   *  - `select_account` — the issuer shows a signed-in person which account
+   *    that is and offers another, even when consent is on file, so a sign-in
+   *    never comes back silently as whoever last used the browser. Someone
+   *    signed out picks the account by signing in.
    * The caller allowlists the value before it reaches here; nothing else, and
    * `none` in particular, may cross this seam from a query string.
    */

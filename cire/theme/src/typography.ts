@@ -92,21 +92,19 @@ export const TYPOGRAPHY_VAR_NAMES = {
  * base look, which every consumer writes as the `var()` fallback:
  * `var(--invite-heading-weight, 300)`.
  *
- * These are the counterpart to the value maps above. Those say what a SET
- * option resolves to and have always lived in one place; the un-set state was
- * a literal repeated at every call site — 33 references across the two guest
- * packs plus the organiser previews — with nothing checking they agreed. A
- * pack that changed its base heading weight would have left every organiser
- * preview quietly misrepresenting "Default": the same class of bug as a
- * preview that ignores the variable outright, one level down.
+ * These are the counterpart to the value maps above: those say what a SET
+ * option resolves to, these what an un-set one looks like. A consumer whose
+ * fallback differs shows "Default" wrongly.
  *
  * Consumers that build their declarations at runtime (the organiser's preview
  * samples) import {@link typographyVar} and hold no literal at all. The guest
- * packs CANNOT: their declarations are Tailwind arbitrary-property classes
- * (`[font-weight:var(--invite-heading-weight,300)]`), and Tailwind generates
- * CSS by scanning source text, so an interpolated class name emits no rule.
- * Those stay literal by necessity and are held to these values by
- * `typography-fallbacks.test.ts`, which scans both packages.
+ * site CANNOT: Tailwind generates CSS by scanning source text, so an
+ * interpolated name emits no rule. Its stylesheet holds the literals: the
+ * heading three once each, in the `invite-heading-*` utility every frame's
+ * headings use, and the body pair in the page's own rule. The organiser's
+ * class-based body previews hold theirs in the class.
+ * `typography-fallbacks.test.ts` holds them all to these values, and every
+ * frame's headings to the utility.
  */
 export const TYPOGRAPHY_FALLBACKS = {
   headingSize: "1",

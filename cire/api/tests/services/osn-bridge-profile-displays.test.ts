@@ -145,6 +145,23 @@ describe("createArcProfileDisplayResolver", () => {
   });
 });
 
+describe("whether osn-api answered", () => {
+  const ok = (body: unknown) => async () => Response.json(body);
+  it.each<[string, () => Promise<Response>, number]>([
+    ["is not flagged for an answer that names nobody", ok({ profiles: [] }), 0],
+    ["is flagged for an error status", async () => new Response("no", { status: 503 }), 1],
+    ["is flagged for an answer with no list", ok({ error: "x" }), 1],
+    ["is flagged for one that is not JSON", async () => new Response("<html>"), 1],
+    ["is flagged when the call fails", () => Promise.reject(new Error("ECONNREFUSED")), 1],
+  ])("%s", async (_, respond, flagged) => {
+    globalThis.fetch = mockFetch(respond);
+    let unanswered = 0;
+    const displays = await (await resolver())(["usr_a"], { unanswered: () => (unanswered += 1) });
+    expect(displays).toEqual(new Map());
+    expect(unanswered).toBe(flagged);
+  });
+});
+
 describe("createProfileDisplayResolverFromEnv", () => {
   it("allows photos from the OSN issuer's origin and no other", async () => {
     const jwk = await exportKeyToJwk((await generateArcKeyPair()).privateKey);

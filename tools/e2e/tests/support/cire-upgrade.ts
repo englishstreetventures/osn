@@ -16,7 +16,7 @@ import { expect, mailFor, queryOne, suiteNow, writeRow, type Flow } from "./fixt
 
 const REFUND_SUBJECT = "Your Cire upgrade payment has been refunded";
 
-const GOLD_MINOR = 7900;
+const GOLD_MINOR = 9900;
 
 const SETTLE_WAIT_MS = 30_000;
 
@@ -66,7 +66,8 @@ type CheckoutEntry = "locked row" | "footer";
 
 const checkoutWaiters = new WeakMap<Page, (sessionId: string) => void>();
 
-async function routeCheckout(page: Page): Promise<void> {
+/** Stands in for Stripe's purchase page in `page`; {@link nextCheckout} hears each one opened. */
+export async function routeCheckout(page: Page): Promise<void> {
   if (checkoutWaiters.has(page)) return;
   checkoutWaiters.set(page, () => {});
   await page.route(`${STRIPE_CHECKOUT_HOST}/**`, async (route) => {
@@ -78,7 +79,8 @@ async function routeCheckout(page: Page): Promise<void> {
   });
 }
 
-const nextCheckout = (page: Page): Promise<string> =>
+/** Answers the id of the next purchase page `page` opens. Call it before the press that opens it. */
+export const nextCheckout = (page: Page): Promise<string> =>
   new Promise<string>((resolveSession) => checkoutWaiters.set(page, resolveSession));
 
 interface Opened {
@@ -121,6 +123,9 @@ async function openCheckout(
     const dialog = page.getByRole("dialog", { name: "Upgrade: Gold" });
     const price = dialog.locator("p", { hasText: "one-off" }).first();
     await expect(price).toBeVisible();
+    await expect(dialog).toContainText("run sheet");
+    await expect(dialog).toContainText("One payment for this wedding. No subscription.");
+    await screenshot(page, "upgrade-dialog.png");
     const status = (await catalogue).status();
     const priceText = (await price.textContent())?.replace(/\s+/g, " ").trim() ?? "";
     await dialog.getByRole("button", { name: "Continue to payment" }).click();
@@ -173,7 +178,7 @@ const refundRecord = (purchaseId: string): RefundRecord | undefined =>
 export async function refundGold(flow: Flow, page: Page): Promise<void> {
   const { weddingId, name } = CIRE_ORGANISER.upgrade.refunded;
   const opened = await openCheckout(flow, page, CIRE_ORGANISER.upgrade.refunded, "");
-  flow.check("refund: the dialog shows Gold at 79.00, one-off", true, isGoldPrice(opened.price));
+  flow.check("refund: the dialog shows Gold at 99.00, one-off", true, isGoldPrice(opened.price));
   const opening = purchaseOn(weddingId, opened.sessionId);
   flow.check("refund: the purchase is pending on its page", "pending", opening?.status ?? "");
   flow.check("refund: the billing Worker sold it", "billing_worker", opening?.billing_shape ?? "");
@@ -278,7 +283,7 @@ export async function buyGold(flow: Flow, page: Page): Promise<void> {
   const { weddingId } = CIRE_ORGANISER.upgrade.bought;
   const first = await openCheckout(flow, page, CIRE_ORGANISER.upgrade.bought, "");
   flow.check("upgrade: cire-api prices Gold for an Ivory wedding", 200, first.catalogue);
-  flow.check("upgrade: the dialog shows Gold at 79.00, one-off", true, isGoldPrice(first.price));
+  flow.check("upgrade: the dialog shows Gold at 99.00, one-off", true, isGoldPrice(first.price));
   flow.check(
     "upgrade: the first page is pending",
     "pending",

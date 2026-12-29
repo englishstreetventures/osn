@@ -11,7 +11,7 @@ related:
   - "[[native-dialog-over-kobalte]]"
   - "[[component-library]]"
   - "[[decisions/README]]"
-last-reviewed: 2026-10-21
+last-reviewed: 2026-12-25
 ---
 
 # Nothing ranks against a sheet: the top layer, not a bigger number
@@ -66,9 +66,9 @@ consumer's to state.
 
 `TOAST < CONSENT` is easy to lose to a large number satisfying every lower bound,
 which is exactly what 9999 did. So the guard is two-sided and measured rather
-than read: `cire/invites/tests/designs/InvitePage.browser.test.tsx` walks up from
+than read: `cire/invites/tests/frames/InvitePage.browser.test.tsx` walks up from
 the rendered toast to the fixed container and asserts its **computed** `z-index`
-against both `Z_LAYER.STICKY_RAIL` and `Z_LAYER.CONSENT`. The relationship
+against both `Z_LAYER.HERO_CUE` and `Z_LAYER.CONSENT`. The relationship
 between the constants, and the absence of a `MODAL` key, are pinned separately in
 `cire/invites/tests/lib/z-index.test.ts`.
 

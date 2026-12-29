@@ -11,9 +11,10 @@ Status: outline
 ## Scope
 
 - osn-api: `POST /internal/app-profiles` over ARC, answering which of up to 50 profile ids have the calling app on. The app comes from the token's issuer.
-- Cire: `wedding_host_invites`, unique on wedding and profile, live for 30 days, with a retention sweep. `POST …/hosts` seats a profile with Cire on and invites any other. Routes to list, accept, decline and withdraw. Accepting checks again that the invite stands, that no block exists and that its sender may still seat someone.
+- The handle of a profile that is not its account's main one is invited too: osn-api's `GET /graph/internal/profile-by-handle` says so in `isMain`, and the "no such handle" answer phase 2 gave it goes. The host sees the same "invite sent" as for any profile without Cire, and the person accepts as their main profile. The invite is held by account, or it could not be accepted. The accept screen says before the press that the host will see the main profile's handle, since the seat then shows it; until the accept nothing tells the host there is one.
+- Cire: `wedding_host_invites`, unique on wedding and account, live for 30 days, with a retention sweep. `POST …/hosts` seats a profile with Cire on and invites any other. Routes to list, accept, decline and withdraw. Accepting checks again that the invite stands, that no block exists and that its sender may still seat someone.
 - The invite's email, to the account's address, which osn-api gives out through `/internal/accounts/emails`. It names the wedding and the sender's handle, and links to the host portal.
-- The host portal: the invited person's invites with Accept and Decline, and the pending invites in the co-host panel with Withdraw. Signed in as another profile, the portal says which profile the invite is for. The builder is `designer`.
+- The host portal: the invited person's invites with Accept and Decline, and the pending invites in the co-host panel with Withdraw. The builder is `designer`.
 
 ## Files
 
@@ -32,5 +33,5 @@ Status: outline
 ## Prove
 
 - End to end: a host invites a profile without Cire; it signs in, accepts and holds the seat.
-- An expired invite, a withdrawn one, one whose sender lost the right, and one opened as another profile.
+- An expired invite, a withdrawn one, one whose sender lost the right, and one to the handle of a profile that is not the main one, accepted as the main one.
 - Limits on invites and on their emails.

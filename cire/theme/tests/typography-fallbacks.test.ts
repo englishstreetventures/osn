@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { TYPOGRAPHY_FALLBACKS, TYPOGRAPHY_VAR_NAMES, type TypographyKey } from "../src/index";
+import {
+  TYPOGRAPHY_FALLBACKS,
+  TYPOGRAPHY_VAR_NAMES,
+  typographyVar,
+  type TypographyKey,
+} from "../src/index";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
@@ -12,6 +17,8 @@ const SCANNED = [
   "cire/invites/src/styles",
   "cire/host/src/components",
 ] as const;
+
+const GUEST_STYLESHEET = "cire/invites/src/styles/global.css";
 
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".css", ".astro"];
 
@@ -58,15 +65,42 @@ function typographyReferences(): VarReference[] {
 describe("typography fallbacks stay in lockstep across packages", () => {
   const refs = typographyReferences();
 
-  test("the scan actually finds the consumers", () => {
-    expect(refs.length).toBeGreaterThanOrEqual(30);
+  test("the scan finds the guest site's stylesheet and the organiser's previews", () => {
     const files = new Set(refs.map((r) => r.file));
-    expect([...files].some((f) => f.startsWith("cire/invites/src/frames/classic/"))).toBe(true);
-    expect([...files].some((f) => f.startsWith("cire/invites/src/frames/gala/"))).toBe(true);
-    expect([...files].some((f) => f.startsWith("cire/invites/src/frames/atelier/"))).toBe(true);
-    expect(files).toContain("cire/invites/src/components/LoginSection.tsx");
-    expect([...files].some((f) => f.startsWith("cire/host/"))).toBe(true);
-    expect(files).toContain("cire/invites/src/styles/global.css");
+    expect(files).toContain(GUEST_STYLESHEET);
+    expect(files).toContain("cire/host/src/components/PaletteField.tsx");
+    expect(files).toContain("cire/host/src/components/invite/previews.tsx");
+  });
+
+  test("the guest heading utility reads each heading setting, with its fallback", () => {
+    const utility = /@utility invite-heading-\* \{([^}]*)\}/.exec(
+      readFileSync(`${REPO_ROOT}${GUEST_STYLESHEET}`, "utf8"),
+    )?.[1];
+    expect(utility).toBeDefined();
+    const declarations = Object.fromEntries(
+      utility!
+        .split(";")
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => [
+          line.slice(0, line.indexOf(":")),
+          line.slice(line.indexOf(":") + 1).trim(),
+        ]),
+    );
+    expect(declarations["font-size"]).toContain(typographyVar("headingSize"));
+    expect(declarations["font-weight"]).toBe(typographyVar("headingWeight"));
+    expect(declarations["font-style"]).toBe(typographyVar("headingStyle"));
+  });
+
+  test("every frame's headings, its login panel's included, use the utility", () => {
+    const without = ["atelier", "classic", "gala"]
+      .flatMap((frame) =>
+        ["FaqSection.tsx", "InviteHeader.tsx", "InvitePage.tsx", "login-panel.ts"].map(
+          (file) => `cire/invites/src/frames/${frame}/${file}`,
+        ),
+      )
+      .filter((file) => !readFileSync(`${REPO_ROOT}${file}`, "utf8").includes("invite-heading-["));
+    expect(without).toEqual([]);
   });
 
   test("every key is exercised somewhere", () => {

@@ -1,5 +1,6 @@
 import { weddingInviteCustomisations } from "@cire/db";
 import { GUEST_RSVP_CONSENT } from "@cire/dietary";
+import { Temporal } from "@shared/temporal";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
@@ -32,6 +33,7 @@ export const WEDDING_CHILD_TABLES = [
   "payments",
   "vendors",
   "vendor_enquiries",
+  "vendor_enquiry_sends",
   "wedding_entitlements",
   "registry_settings",
   "registry_items",
@@ -117,15 +119,15 @@ function slotCells(id: string): { columns: SQL; values: SQL } {
  */
 export function fullWeddingStatements(
   id: string,
-  opts: { deletedAt?: Date | null; owner?: string; now?: Date } = {},
+  opts: { deletedAt?: Temporal.Instant | null; owner?: string; now?: Temporal.Instant } = {},
 ): SQL[] {
-  const now = opts.now ?? new Date();
-  const s = Math.floor(now.getTime() / 1000);
+  const now = opts.now ?? Temporal.Now.instant();
+  const s = Math.floor(now.epochMilliseconds / 1000);
   const owner = opts.owner ?? `usr_owner_${id}`;
   const deletedAt =
     opts.deletedAt === undefined || opts.deletedAt === null
       ? null
-      : Math.floor(opts.deletedAt.getTime() / 1000);
+      : Math.floor(opts.deletedAt.epochMilliseconds / 1000);
   const deletedBy = deletedAt === null ? null : owner;
   const keys = fullWeddingKeys(id);
   const assets = assetKeys(id);
@@ -177,6 +179,7 @@ export function fullWeddingStatements(
     sql`INSERT INTO directory_vendors (id, name, created_at, updated_at) VALUES (${dirVendor}, 'Listing', ${s}, ${s})`,
     sql`INSERT INTO vendors (id, wedding_id, name, category, created_at, updated_at) VALUES (${vendor}, ${id}, 'Florist', 'florist', ${s}, ${s})`,
     sql`INSERT INTO vendor_enquiries (id, wedding_id, directory_vendor_id, vendor_id, created_by, last_message_at, created_at, updated_at) VALUES (${`enq_${id}`}, ${id}, ${dirVendor}, ${vendor}, ${owner}, ${s}, ${s}, ${s})`,
+    sql`INSERT INTO vendor_enquiry_sends (wedding_id, directory_vendor_id, opened_at, email_at) VALUES (${id}, ${dirVendor}, ${s}, ${s})`,
     sql`INSERT INTO wedding_entitlements (wedding_id, entitlement, source, granted_at, granted_by) VALUES (${id}, 'registry', 'comp', ${s}, ${owner})`,
     sql`INSERT INTO registry_settings (wedding_id, created_at, updated_at, published) VALUES (${id}, ${s}, ${s}, 1)`,
     sql`INSERT INTO registry_items (id, wedding_id, title, image_key, created_at, updated_at) VALUES (${item}, ${id}, 'Vase', ${assets.registry}, ${s}, ${s})`,

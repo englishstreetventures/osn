@@ -26,7 +26,7 @@ import { parseSessionToken } from "../../src/lib/cookie";
 import { setExecutionCtx } from "../../src/lib/execution-ctx";
 import { guestLinkKeysFor, mailboxTag } from "../../src/lib/guest-comms-links";
 import { hashGuestEmail, mailboxKey } from "../../src/services/email-suppression";
-import { failStatements } from "../test-helpers";
+import { beforeStatement, failStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { fakeKeyedEmail, type KeyedAnswer, unkeyedEmail } from "../test-helpers/fake-keyed-email";
 import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
@@ -187,7 +187,7 @@ describe("saving an address: the email that follows", () => {
   });
 
   it("R4 answers the same whatever other weddings, other households or a linked account did", async () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = Temporal.Now.plainDateISO("UTC").toString();
     const tag = await mailboxTag((await guestLinkKeysFor(SECRET)!()).mailbox, ADA);
     const hash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, ADA);
     const answerAfter = async (prepare: (db: TestDb) => void) => {
@@ -222,7 +222,7 @@ describe("saving an address: the email that follows", () => {
     expect(atItsLimit).toEqual({ answer: plain.answer, mailed: 0 });
     expect(stoppedElsewhere.answer).toEqual(plain.answer);
 
-    const linked = async (mailStoppedAt: Date | null) =>
+    const linked = async (mailStoppedAt: Temporal.Instant | null) =>
       answerAfter((db) => {
         insertGuestAccountLink(db, {
           guestId: guestId(db, "Cleo"),
@@ -234,7 +234,7 @@ describe("saving an address: the email that follows", () => {
       });
     const toAccount = { status: 200, body: { email: own(ADA), delivery: "account" } };
     expect(await linked(null)).toEqual({ answer: toAccount, mailed: 1 });
-    expect(await linked(new Date())).toEqual({ answer: toAccount, mailed: 0 });
+    expect(await linked(Temporal.Now.instant())).toEqual({ answer: toAccount, mailed: 0 });
   });
 
   it("R5 stores a household's 11th save of a day without an email or a promise of one, whoever makes it", async () => {
@@ -360,6 +360,21 @@ describe("saving an address: the email that follows", () => {
     expect(storedEmail(world.db)).toBeNull();
   });
 
+  it("R8b a save whose seat is removed first is refused, and leaves no email waiting", async () => {
+    const { calls, layer } = fakeKeyedEmail();
+    const world = buildApp(layer);
+    const cookie = await answeringAs(world, "Cleo");
+    const saved = saving(world, cookie, "Cleo", ADA);
+    beforeStatement(world.db, /^update "guests"/i, () => {
+      world.db.delete(guests).where(eq(guests.firstName, "Cleo")).run();
+    });
+    const res = await saved.answer();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "member_required" });
+    expect(calls).toEqual([]);
+    expect(world.db.select().from(guestMailWaiting).all()).toEqual([]);
+  });
+
   it("R9 promises nothing for an address a housemate stopped, and mails nothing", async () => {
     const { calls, layer } = fakeKeyedEmail();
     const world = buildApp(layer);
@@ -370,7 +385,7 @@ describe("saving an address: the email that follows", () => {
         email: ADA,
         emailHash: await hashGuestEmail(BOOTSTRAP_WEDDING_ID, ADA),
         emailSource: "organiser_attested",
-        emailConsentAt: new Date(),
+        emailConsentAt: Temporal.Now.instant(),
       })
       .where(eq(guests.id, id))
       .run();

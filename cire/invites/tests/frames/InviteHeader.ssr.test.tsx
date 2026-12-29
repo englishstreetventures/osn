@@ -118,7 +118,7 @@ describe.each(packs)("%s InviteHeader, rendered on the server", (_pack, InviteHe
 
     const hero = /<section[^>]*data-edge-hero[^>]*>/.exec(html)?.[0] ?? "";
     expect(hero).toContain('data-hero-backdrop="pending"');
-    expect(hero).toMatch(/--hero-photo:\s*0\.01\b/);
+    expect(hero).toMatch(/--hero-photo:\s*0\s*[;"]/);
   });
 
   it("frosts the title panel for Safari too, under its prefixed name", async () => {

@@ -37,9 +37,6 @@ export const TODAY = "2026-12-15";
 /** `ms` after {@link NOW}. */
 export const later = (ms: number): Temporal.Instant => NOW.add({ milliseconds: ms });
 
-/** `at` for a column that still holds a `Date`. */
-export const dateOf = (at: Temporal.Instant): Date => new Date(at.epochMilliseconds);
-
 /** Links under a test key. */
 export const LINKS: GuestCommsLinks = {
   apiOrigin: "https://api.example.test",
@@ -67,8 +64,8 @@ export function household(db: TestDb, weddingId = WEDDING): string {
       publicId: `PUB-${sequence}`,
       familyName: `Family ${sequence}`,
       kind: "guest",
-      createdAt: dateOf(NOW),
-      updatedAt: dateOf(NOW),
+      createdAt: NOW,
+      updatedAt: NOW,
     })
     .run();
   return id;
@@ -92,9 +89,9 @@ export async function seat(
       email,
       emailHash: await hashGuestEmail(weddingId, email),
       emailSource: "guest",
-      emailConsentAt: dateOf(givenAt),
-      createdAt: dateOf(NOW),
-      updatedAt: dateOf(NOW),
+      emailConsentAt: givenAt,
+      createdAt: NOW,
+      updatedAt: NOW,
     })
     .run();
   return id;

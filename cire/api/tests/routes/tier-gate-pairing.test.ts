@@ -242,7 +242,7 @@ describe("weddingTier mounts in cire/api/src", () => {
     );
     expect(inventory).toEqual({
       "routes/budget.ts": 4,
-      "routes/organiser-enquiries.ts": 3,
+      "routes/organiser-enquiries.ts": 1,
       "routes/registry-stripe-oauth.ts": 1,
       "routes/registry-stripe.ts": 1,
       "routes/registry.ts": 6,
@@ -250,8 +250,8 @@ describe("weddingTier mounts in cire/api/src", () => {
       "routes/run-sheet.ts": 2,
       "routes/seating.ts": 4,
       "routes/tasks.ts": 2,
-      "routes/vendor-directory.ts": 2,
-      "routes/vendors.ts": 2,
+      "routes/vendor-directory.ts": 1,
+      "routes/vendors.ts": 3,
     });
   });
 });

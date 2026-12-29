@@ -5,6 +5,7 @@ import {
   DB_FILES,
   ORIGINS,
 } from "../../src/config";
+import { rsvpSaid } from "../support/cire-rsvp-form";
 import { expect, onSuiteClock, queryOne, test } from "../support/fixtures";
 
 const HINDU_ID = "9f7a2c14-1b3d-4e5f-8a01-000000000003";
@@ -66,7 +67,7 @@ test("cire-rsvp-partial-after-deadline", async ({ page, flow }) => {
       .getByRole("button", { name: "Attending", exact: true })
       .click();
     await sheet.getByRole("button", { name: "Save" }).click();
-    await expect(sheet.getByRole("button", { name: "Saved" })).toBeVisible();
+    await rsvpSaid(page, "Hindu Ceremony");
     await expect(hindu.getByRole("button", { name: "Respond" })).toBeVisible();
   });
 

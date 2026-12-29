@@ -232,7 +232,7 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
     });
     flow.check(
       `the ${frame} hero photo is unseen while it downloads`,
-      "0.01",
+      "0",
       await opacityOf(heroPhoto(page)),
     );
 
@@ -268,6 +268,22 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
     await island.stop();
 
     const isPhoto = (url: URL) => url.searchParams.get("variant") === "hero-bg";
+    const latePhoto = await hold(page, isPhoto);
+    await flow.step(`let the ${frame} header island run before its photo arrives`, async () => {
+      await page.goto(`${PHOTO}&frame=${frame}`, { waitUntil: "commit" });
+      await latePhoto.asked;
+      await expect.poll(hydrated).toBe(true);
+    });
+    flow.check(
+      `the ${frame} hero photo still downloading stays unseen once its island runs`,
+      "pending, 0",
+      `${await page.locator(HERO).getAttribute("data-hero-backdrop")}, ${await opacityOf(heroPhoto(page))}`,
+    );
+    await flow.step(`let the ${frame} hero photo arrive after its island`, async () => {
+      latePhoto.release();
+      await expect.poll(() => opacityOf(heroPhoto(page))).toBe("1");
+    });
+    await latePhoto.stop();
     const lateIsland = await hold(page, (url) =>
       url.pathname.endsWith(`/frames/${frame}/InviteHeader.tsx`),
     );
@@ -283,7 +299,7 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
     });
     flow.check(
       `the ${frame} hero photo that failed stays unseen and has no words to show`,
-      '0.01, alt ""',
+      '0, alt ""',
       `${await opacityOf(heroPhoto(page))}, alt "${await heroPhoto(page).getAttribute("alt")}"`,
     );
     await flow.step(`let the ${frame} header island drop the failed photo`, async () => {

@@ -29,6 +29,9 @@ interface Flags {
   readonly concurrency?: number;
 }
 
+const MARKUP_HINT =
+  'If the initial test run failed on a component whose tests pass on their own, name the lines outside its markup with --mutate: see wiki/conventions/testing-patterns.md, "A Solid component\'s markup can fail the dry run".\n';
+
 async function runMutation(
   this: MutationContext,
   flags: Flags,
@@ -81,7 +84,11 @@ async function runMutation(
   if (flags.dryRun) cmd.push("--dryRunOnly");
   if (flags.concurrency !== undefined) cmd.push("--concurrency", String(flags.concurrency));
   cmd.push(...passthrough);
-  this.process.exitCode = await this.spawn(cmd, this.repoRoot);
+  const status = await this.spawn(cmd, this.repoRoot);
+  this.process.exitCode = status;
+  if (status === 1 && mutate?.some((entry) => !entry.startsWith("!") && /tsx[^/]*$/.test(entry))) {
+    this.process.stderr.write(MARKUP_HINT);
+  }
 }
 
 const command = buildCommand<Flags, string[], MutationContext>({

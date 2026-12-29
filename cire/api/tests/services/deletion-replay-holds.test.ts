@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
 import { weddingHosts, weddingReplayHolds, weddings } from "@cire/db";
-import { and, eq } from "drizzle-orm";
+import { Temporal } from "@shared/temporal";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -23,7 +24,7 @@ import { captureSpans } from "../test-helpers/capture-spans";
 import { insertWedding } from "../test-helpers/wedding";
 
 const S = 1_000;
-const SINCE_MS = Date.parse("2026-10-01T00:00:00.000Z") + 500;
+const SINCE_MS = Temporal.Instant.from("2026-10-01T00:00:00.000Z").epochMilliseconds + 500;
 const UNTIL_MS = SINCE_MS + 2 * 3_600 * S;
 const SINCE_S = Math.floor(SINCE_MS / S);
 const UNTIL_S = Math.ceil(UNTIL_MS / S);
@@ -44,16 +45,19 @@ function wedding(
     id,
     slug: `slug-${id}`,
     displayName: `Wedding ${id}`,
-    deletedAt: deletedAtS === null ? null : new Date(deletedAtS * S),
+    deletedAt: deletedAtS === null ? null : Temporal.Instant.fromEpochMilliseconds(deletedAtS * S),
     owners,
-    createdAt: new Date((SINCE_S - 60 * DAY_S) * S),
+    createdAt: Temporal.Instant.fromEpochMilliseconds((SINCE_S - 60 * DAY_S) * S),
   });
 }
 
 const setDeletedAt = (db: TestDb, id: string, deletedAtS: number | null) =>
   db
     .update(weddings)
-    .set({ deletedAt: deletedAtS === null ? null : new Date(deletedAtS * S) })
+    .set({
+      deletedAt:
+        deletedAtS === null ? null : Temporal.Instant.fromEpochMilliseconds(deletedAtS * S),
+    })
     .where(eq(weddings.id, id))
     .run();
 
@@ -80,7 +84,7 @@ const holdRows = (db: TestDb): HoldRow[] =>
     .map((row) => ({
       weddingId: row.weddingId,
       since: row.since,
-      deletedAtS: row.deletedAt.getTime() / S,
+      deletedAtS: row.deletedAt.epochMilliseconds / S,
       released: row.releasedAt !== null,
       key: row.key,
     }))
@@ -105,7 +109,7 @@ describe("placeWeddingHolds", () => {
         osnProfileId: "usr_editor",
         addedByOsnProfileId: "usr_editor",
         role: "editor",
-        createdAt: new Date(SINCE_MS),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(SINCE_MS),
       })
       .run();
 
@@ -123,7 +127,9 @@ describe("placeWeddingHolds", () => {
     expect(rows[0]!.key).not.toBe(rows[1]!.key);
     const placedAt = db.select({ at: weddingReplayHolds.placedAt }).from(weddingReplayHolds).all();
     for (const { at } of placedAt) {
-      expect(Math.abs(at.getTime() - Date.now())).toBeLessThan(60 * S);
+      expect(
+        Math.abs(at.epochMilliseconds - Temporal.Now.instant().epochMilliseconds),
+      ).toBeLessThan(60 * S);
     }
   });
 
@@ -254,6 +260,12 @@ describe("readWeddingHolds", () => {
       },
     ]);
     expect(HELD_WEDDING_KIND).toBe("held_wedding");
+    db.run(sql`UPDATE weddings SET deleted_at = 'not a time' WHERE id = 'wed_open'`);
+    db.run(
+      sql`UPDATE wedding_replay_holds SET deleted_at = 'not a time' WHERE wedding_id = 'wed_open'`,
+    );
+    const unreadable = await run(db, readWeddingHolds(NOW_MS));
+    expect(unreadable.find(({ subject }) => subject === "wed_open")?.reason).toBe("window_passed");
     expect([...CIRE_HOLD_REASONS].toSorted()).toEqual(["window_open", "window_passed"]);
   });
 
@@ -299,7 +311,9 @@ describe("releaseWeddingHolds", () => {
       .from(weddingReplayHolds)
       .where(eq(weddingReplayHolds.key, a))
       .all();
-    expect(Math.abs(released!.at!.getTime() - Date.now())).toBeLessThan(60 * S);
+    expect(
+      Math.abs(released!.at!.epochMilliseconds - Temporal.Now.instant().epochMilliseconds),
+    ).toBeLessThan(60 * S);
   });
 
   it("on a dry run counts the unreleased holds its keys name and writes nothing", async () => {

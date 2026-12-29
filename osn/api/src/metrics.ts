@@ -706,8 +706,7 @@ export const metricSessionPasskeylessRefused = (reader: PasskeylessRefusedReader
 
 /**
  * What made osn-api end cire organiser sessions: those of the whole account,
- * or, for `profile_deleted`, those of the profile deleted from it, and those of
- * its other profiles when the account's consent to cire went with it.
+ * or, for `profile_deleted`, those of the profile deleted from it alone.
  */
 export type CireSessionRevokeTrigger =
   | "sign_out_everywhere"
@@ -988,7 +987,7 @@ const oidcToken = createCounter<OidcTokenAttrs>({
 
 const oidcConsentGranted = createCounter<OidcConsentAttrs>({
   name: OSN_METRICS.oidcConsentGranted,
-  description: "Accounts newly linked to a relying party (first consent granted)",
+  description: "Relying parties a person turned on for a profile by their answer to a sign-in",
   unit: "{grant}",
 });
 

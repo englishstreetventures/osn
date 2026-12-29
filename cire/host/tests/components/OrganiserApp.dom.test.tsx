@@ -59,7 +59,6 @@ vi.mock("../../src/components/WeddingList", () => ({
     weddings: { id: string; displayName: string }[];
     deleted?: { id: string }[];
     onSelect: (w: unknown) => void;
-    onCreated: (w: unknown) => void;
     onRestored?: (weddingId: string) => void;
     onRestoreExpired?: (weddingId: string) => void;
   }) => (
@@ -73,21 +72,6 @@ vi.mock("../../src/components/WeddingList", () => ({
       </button>
       <button onClick={() => props.onRestoreExpired?.(props.deleted![0]!.id)}>
         expire-first-deleted
-      </button>
-      <button
-        onClick={() =>
-          props.onCreated({
-            id: "wed_new",
-            slug: "new-x",
-            displayName: "Fresh Wedding",
-            role: "owner",
-            tier: "ivory",
-            entitlements: [],
-            guestCap: 100,
-          })
-        }
-      >
-        create
       </button>
     </div>
   ),
@@ -146,6 +130,8 @@ vi.mock("../../src/components/ModuleShell", async () => {
           <button onClick={() => props.onPageEvent?.("evt_2")}>pick-event</button>
           <button onClick={() => props.onModule("invite", "codes")}>go-invite-codes</button>
           <button onClick={() => props.onModule("guests", "codes")}>go-guests-codes</button>
+          <button onClick={() => props.onModule("vendors")}>go-vendors</button>
+          <button onClick={() => props.onModule("vendors", "index")}>go-vendors-list</button>
           <button
             onClick={() =>
               void authFetch(`https://api.test/api/organiser/weddings/${props.weddingId}/vendors`)
@@ -287,6 +273,7 @@ describe("OrganiserApp Dashboard", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise((resolve) => requestAnimationFrame(resolve));
     resetOrganiserMocks();
+    sessionStorage.clear();
     vi.unstubAllGlobals();
     topic.url = null;
     topic.onSignal = null;
@@ -321,7 +308,9 @@ describe("OrganiserApp Dashboard", () => {
 
   it("reloads a page the browser restores from its back-forward cache", async () => {
     const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
-    authFetchMock.mockResolvedValue(listResponse([]));
+    authFetchMock.mockResolvedValue(
+      listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }]),
+    );
     render(() => <OrganiserApp />);
     await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
     const pageshow = (persisted: boolean) =>
@@ -436,6 +425,68 @@ describe("OrganiserApp Dashboard", () => {
         expect(banner()?.textContent).toBe("Could not load weddings. Is the API running?"),
       );
       expect(redirectSpy).not.toHaveBeenCalled();
+    });
+
+    it("offers a failed read again on Remove my Cire data, then links the weddings this profile holds", async () => {
+      history.replaceState(null, "", "/#/remove-data");
+      let up = false;
+      authFetchMock.mockImplementation(async (url: unknown) => {
+        const path = String(url).replace("https://api.test/api/organiser", "");
+        if (path === "/weddings") {
+          return up
+            ? listResponse([
+                { id: "wed_a", slug: "a", displayName: "Alice & Bob" },
+                { id: "wed_c", slug: "c", displayName: "Cleo & Dan" },
+              ])
+            : new Response(null, { status: 500 });
+        }
+        const body =
+          path === "/account/removal/preview"
+            ? {
+                weddings: [
+                  {
+                    weddingId: "wed_a",
+                    name: "Alice & Bob",
+                    role: "owner",
+                    soleOwner: true,
+                    deleted: false,
+                  },
+                  {
+                    weddingId: "wed_b",
+                    name: "Rosa & Viktor",
+                    role: "owner",
+                    soleOwner: true,
+                    deleted: false,
+                  },
+                ],
+                more: 0,
+                openActions: [
+                  { id: "cire:wedding:wed_a", weddingId: "wed_a" },
+                  { id: "cire:wedding:wed_b", weddingId: "wed_b" },
+                ],
+                confirmed: false,
+              }
+            : { weddings: [], more: 0, confirmed: false };
+        return new Response(JSON.stringify(body), {
+          headers: { "Content-Type": "application/json" },
+        });
+      });
+      render(() => <OrganiserApp />);
+      expect(await screen.findByText("Alice & Bob")).toBeTruthy();
+      expect(
+        await screen.findByText(/^Cire couldn't check which of these weddings you can open/),
+      ).toBeTruthy();
+      expect(screen.queryByText(/Another of your Musubi profiles/)).toBeNull();
+      expect(screen.queryByRole("link", { name: "Download wedding" })).toBeNull();
+
+      up = true;
+      const askedBefore = weddingsAsked();
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText(/^Another of your Musubi profiles owns this/)).toBeTruthy();
+      expect(screen.getAllByRole("link", { name: "Download wedding" })).toHaveLength(1);
+      expect(screen.queryByText(/^Cire couldn't check which/)).toBeNull();
+      expect(weddingsAsked()).toBe(askedBefore + 1);
+      history.replaceState(null, "", "/");
     });
 
     it("draws the list and no banner when the read answers", async () => {
@@ -823,15 +874,6 @@ describe("OrganiserApp Dashboard", () => {
     }
   });
 
-  it("auto-opens a freshly created wedding's dashboard", async () => {
-    authFetchMock.mockResolvedValue(listResponse([]));
-    render(() => <OrganiserApp />);
-    await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
-
-    fireEvent.click(screen.getByText("create"));
-    expect(screen.getByTestId("module-shell").textContent).toContain("wed_new");
-  });
-
   it("opens the Security (devices / passkeys) panel from the profile menu", async () => {
     authFetchMock.mockResolvedValue(
       listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }]),
@@ -1016,6 +1058,26 @@ describe("OrganiserApp Dashboard", () => {
     fireEvent.click(screen.getByRole("button", { name: /All weddings/i }));
     expect(screen.getByTestId("wedding-list")).toBeTruthy();
     expect(window.location.hash).toBe("#/weddings");
+  });
+
+  it.each([
+    ["ivory", "#/w/wed_a/vendors/browse"],
+    ["gold", "#/w/wed_a/vendors/browse"],
+    ["crimson", "#/w/wed_a/vendors"],
+  ])("opens Vendors on %s at %s, and its list where the list is asked for", async (tier, hash) => {
+    authFetchMock.mockResolvedValue(
+      listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob", tier }]),
+    );
+    render(() => <OrganiserApp />);
+    await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
+    fireEvent.click(screen.getByText("select-first"));
+
+    fireEvent.click(screen.getByText("go-vendors"));
+    expect(window.location.hash).toBe(hash);
+
+    fireEvent.click(screen.getByText("go-vendors-list"));
+    expect(window.location.hash).toBe("#/w/wed_a/vendors");
+    expect(shell().getAttribute("data-sub")).toBe("index");
   });
 
   it("moves to another module's sub in one history entry, never through its default sub", async () => {
@@ -2518,7 +2580,9 @@ describe("OrganiserApp Dashboard", () => {
       );
       expect(alert.lastElementChild).not.toBe(firstWords);
 
-      authFetchMock.mockResolvedValue(listResponse([]));
+      authFetchMock.mockResolvedValue(
+        listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }]),
+      );
       refreshMock.mockImplementationOnce(async () => {
         setErrSig(null);
         setSessionSig({ osnProfileId: "usr_org" });

@@ -23,7 +23,7 @@ import { createTotpModule } from "./totp";
 export type { OidcErrorCode } from "./errors";
 export type { AuthConfig } from "./config";
 export type { AuthorizeSession } from "./oidc";
-export { validateClientRegistration } from "./oidc";
+export { authorizeNeeds, validateClientRegistration } from "./oidc";
 export type { PublicProfile } from "./types";
 
 export function createAuthService(config: AuthConfig) {
@@ -163,8 +163,9 @@ export function createAuthService(config: AuthConfig) {
     buildOidcErrorRedirect: oidc.buildErrorRedirect,
     exchangeAuthorizationCode: oidc.exchangeAuthorizationCode,
     findAuthorizingAccount: oidc.findAuthorizingAccount,
-    revokeOidcConsent: oidc.revokeConsent,
-    listOidcConsents: oidc.listConsents,
+    isMainProfileOnly: oidc.isMainProfileOnly,
+    disableApp: oidc.disableApp,
+    listProfileApps: oidc.listProfileApps,
     registerOidcClient: oidc.registerClient,
     listOwnedOidcClients: oidc.listOwnedClients,
     disableOwnedOidcClient: oidc.disableOwnedClient,

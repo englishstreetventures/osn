@@ -3,6 +3,7 @@ import { afterEach, expect, it } from "vitest";
 import { commands, page } from "vitest/browser";
 
 import { EventCard } from "../../src/components/EventCard";
+import { GiftRegistryTeaser } from "../../src/components/gift-registry/GiftRegistryTeaser";
 import { InviteClosing } from "../../src/components/InviteClosing";
 import type { EventSummary } from "../../src/components/types";
 
@@ -100,6 +101,54 @@ for (const viewport of VIEWPORTS) {
     );
   });
 }
+
+const giftBand = (previewImageNames: string[], headline = "Our gift list") => (
+  <GiftRegistryTeaser
+    apiUrl={API}
+    slug="anita-and-ben"
+    summary={{ headline, message: null, intro: null, previewImageNames }}
+  />
+);
+
+for (const viewport of VIEWPORTS) {
+  it(`keeps no place in the gift band for a picture that fails, at ${viewport.name}`, async () => {
+    await page.viewport(viewport.width, viewport.height);
+    await serveImages();
+    const { container } = render(() =>
+      giftBand(["registry-a", "missing-b", "registry-c", "registry-d"]),
+    );
+    const names = () =>
+      [...container.querySelectorAll<HTMLImageElement>("[data-gift-teaser-preview] li img")].map(
+        (img) => new URL(img.src).pathname.split("/").at(-1),
+      );
+    await until(() => names().length === 3, 3000);
+    await page.screenshot({
+      path: `${SHOTS}/gift-band-${viewport.name}.png`,
+      element: container.firstElementChild as HTMLElement,
+    });
+    expect(names()).toEqual(["registry-a", "registry-c", "registry-d"]);
+    for (const tile of container.querySelectorAll("[data-gift-teaser-preview] li")) {
+      expect(tile.getBoundingClientRect().width).toBeGreaterThan(0);
+    }
+  });
+}
+
+it("drops the gift band's row once no picture in it loads", async () => {
+  await serveImages();
+  const { container } = render(() => giftBand(["missing-a", "missing-b"]));
+  await until(() => container.querySelector("[data-gift-teaser-preview]") === null, 3000);
+  expect(container.querySelector("[data-gift-teaser-preview]")).toBeNull();
+  expect(container.querySelector("[data-gift-teaser-link]")).not.toBeNull();
+});
+
+it("wraps a long unbroken gift list headline inside a 320px screen", async () => {
+  await page.viewport(320, 900);
+  const { container } = render(() => giftBand([], "Hochzeitsgeschenkewunschlistenverzeichnis"));
+  await document.fonts.ready;
+  const heading = container.querySelector("h2")!;
+  expect(heading.scrollWidth).toBeLessThanOrEqual(heading.clientWidth);
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+});
 
 it("keeps the frame of a cropped image that loads, and lets its probe go", async () => {
   await serveImages();

@@ -106,7 +106,15 @@
 # check that skips a palette already painted and the bare domain's cached redirect. Shared: the branch
 # measured 238613 B with main at 8843977da, less 300 B a frame, plus 500 B. Main at 058f8b223 measured 238077 B in
 # this worktree. Each frame is 90 to 93 B smaller than its reading on 2026-12-23, above.
-cire/invites   worker  238213 15900   # measured shared 238613, atelier 14375, gala 13895, classic 13700
+# cire/invites is then raised for the page's own spoken line for a saved RSVP (2026-12-25): the live region at the
+# root of the invite page, the timer that fills it and the toast for a save that ends after its sheet has closed
+# join the shared code. Shared: the branch measured 239314 B, less
+# 300 B a frame, plus 500 B. Main at 94036f48a measured 239109 B in this worktree.
+# cire/invites is then raised by 236 B for text that follows the browser's own size (2026-12-25): the classes for a
+# window under 20rem in the shared pages and sheets. It adds no dependency. Shared: the branch measured 239550 B, less
+# 300 B a frame, plus 500 B. 220 B is that branch's own: its base, main at dad60aa1b, measured 239330 B on this
+# machine. Each frame is 42 to 48 B under the reading above: a heading's size, weight and slant are one class.
+cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, gala 13926, classic 13744
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
@@ -324,7 +332,59 @@ cire/invites   worker  238213 15900   # measured shared 238613, atelier 14375, g
 # (englishstreetventures/osn#3118, 2026-12-24): the side column and the row that opens, the three figures and their bar,
 # the payments due, and the item's details, less the old rows and their drag handles. It adds no dependency. Its base,
 # main at 30b19ddb0, measured 720076 B on this machine. The threshold is the measured total.
-cire/host      static  726484   # measured 726484
+# cire/host is then raised by 867 B for the import's preview (2026-12-25): the confirmation of deleted events and
+# households and the line that says which tick is missing, the diff counts as lines in a narrow box, and the message for
+# a sheet with no rows. It adds no dependency. Its base, main at 95e55b450, measured 727067 B on this machine, 583 B over
+# the line above. The threshold is the measured total, which takes in both.
+# cire/host is then raised by 2085 B for the Checklist by due date (englishstreetventures/osn#3119, 2026-12-25): the
+# groups, the filter by person, the months ahead and a task's details beside the list, less the buckets, the drag
+# handles, the assign popover and the notes popover. It adds no dependency. Measured against main at 9eba92a49.
+# The threshold is the measured total on main at 3a936ac5d, which takes in 487 B main had gained since the line above.
+# cire/host is then raised by 5021 B for text that follows the browser's own size (2026-12-25): the classes for a window
+# under 20rem across the portal, Search in the phone's More menu, and breakpoints and height guesses measured from the
+# root's size. It adds no dependency. 3655 B is that branch's own: its base, main at 5d624f40c, measured 731872 B on
+# this machine. The threshold is the measured total.
+# cire/host is then raised by 568 B for the crop editor and the closing preview (2026-12-25): the editor's text on what
+# the invite does with a frame and who can open an image, the fit that runs as it opens and when its frame changes size,
+# the refusal of a box off the image, and the preview's held box. It adds no dependency. Its base, main at 9a5972453,
+# measured the line above on this machine. The threshold is the measured total.
+# cire/host is then raised by 13684 B for the Answers page (englishstreetventures/osn#1404, 2026-12-25): the lazy page
+# (9884 B), its request and sections, its Download menu, and the reply form in a chunk of its own. It adds no
+# dependency. The increase is against the threshold above; main was not built again. The threshold is the measured total.
+# cire/host is then raised by 20 B for @cire/ui's SegmentedTabs showing the start of a choice wider than its
+# strip (2026-12-25). The threshold is the measured total.
+# cire/host is then raised by 36407 B for setting a wedding up and the wave that ends it (englishstreetventures/osn#1306,
+# 2026-12-26): six pages of questions and the scene beside them, the country field with UI SDK's combobox and the
+# country and currency lists, and the second kind of Gilded wave, all in lazy chunks; the rest is what opens them. It
+# adds no dependency. The same branch groups the portal's always-loaded code into two files
+# (cire/host/src/lib/portal-chunk.ts), so its part is what setup adds less what the grouping saves, 34581 B. Its base,
+# main at 271a8332c, measured 751625 B on this machine, 1826 B over the line above. The threshold is the measured total.
+# cire/host is then raised by 4679 B for the portal filling the window (englishstreetventures/osn#3125, 2026-12-26):
+# the sidebar's rule for when it is icons and its probes, the Overview's one-line strip and folded list, the bars'
+# size steps and the classes for a phone held sideways. It adds no dependency. Its base is the line above, 786206 B.
+# The threshold is the measured total.
+# cire/host is then raised by 7810 B for My vendors by service (englishstreetventures/osn#3120, 2026-12-26): the lists of
+# services, a candidate's tile, a vendor's details and what is coming up beside the lists, the add form, and booking with
+# its Undo and its messages, less the old rows and the offer of tasks to tick. It adds no dependency. The increase is
+# against the threshold above; main was not built again. The threshold is the measured total.
+# cire/host is then raised by 5877 B for the city on each event (englishstreetventures/osn#2473, 2026-12-28): the search
+# field in the event drawer, the search over the towns, and the names of the 647 files that hold them, which let the
+# field tell a town that is not listed from a file that did not load. The towns themselves are outside dist/_astro. It
+# adds no dependency. The increase is against main, built beside it at the threshold above. The threshold is the
+# measured total.
+# cire/host is then raised by 5546 B for vendors on every plan (2026-12-28): the card in place of My vendors, a listing's
+# Enquire and "Enquired", the move of an email enquiry to a conversation, deleting an enquiry, a listing's contact details
+# read as it opens, the words for a send that must wait, and what to do about an enquiry whose sender may not read
+# enquiries. It adds no dependency. The increase is against the threshold above; main was not built again. The threshold
+# is the measured total.
+# cire/host is then raised by 6352 B for the preview of a WithJoy guest file (englishstreetventures/osn#1289,
+# 2026-12-29): the report with its questions, the picks the import panel holds, guests who move in the counts and the
+# history, and the words for three refusals, nearly all in the lazy import chunk. It adds no dependency. The increase is
+# against the threshold above; main was not built again. The threshold is the measured total.
+# cire/host is then raised by 373 B for an enquiry's messages drawn hollow while they are read
+# (englishstreetventures/osn#3126, 2026-12-29). That branch adds 344 B of it and no dependency. Its base, main at
+# cea782961c, measured 816499 B on this machine. The threshold is the measured total.
+cire/host      static  816843   # measured 816843
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -374,7 +434,20 @@ cire/host      static  726484   # measured 726484
 # cire/vendor is then raised by 1139 B for the same details (englishstreetventures/osn#3024, 2026-12-24): the box on
 # an enquiry, the line in the inbox row, and the module that words them. It adds no dependency. Its base, main at
 # 152100791, measured the line above on this machine. The threshold is the measured total.
-cire/vendor    static  219976   # measured 219976
+# cire/vendor is then set 949 B lower, with text that follows the browser's own size (2026-12-25): the classes for a
+# window under 20rem in the bar, the rows, the Button and the Card add 618 B and no dependency, and its base, main at
+# 5d624f40c, measured 218409 B on this machine. The threshold is the measured total.
+# cire/vendor is then raised by 74 B for the dense choice of @cire/ui's SegmentedTabs (englishstreetventures/osn#1404,
+# 2026-12-25). The threshold is the measured total.
+# cire/vendor is then raised by 11 B for @cire/ui's SegmentedTabs showing the start of a choice wider than its
+# strip (2026-12-25). The threshold is the measured total.
+# cire/vendor is then raised by 342 B (englishstreetventures/osn#1306, 2026-12-26). That branch adds 189 B of it: the
+# classes of @cire/ui's Combobox, which its stylesheet scans and it does not draw. Its base, main at 271a8332c, measured
+# 219265 B on this machine. The threshold is the measured total.
+# cire/vendor is then raised by 2106 B (englishstreetventures/osn#3126, 2026-12-29). That branch adds 1871 B of it: the
+# hollow messages, with SkeletonOutline's script and classes, which this portal did not draw before. It adds no
+# dependency. Its base, main at cea782961c, measured 219689 B on this machine. The threshold is the measured total.
+cire/vendor    static  221560   # measured 221560
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
@@ -406,7 +479,12 @@ cire/vendor    static  219976   # measured 219976
 # cire/landing is then raised by 80 B for the same details (englishstreetventures/osn#3024, 2026-12-24): it draws none
 # of them, but its stylesheet scans @cire/ui, whose box brings new classes. Its base, main at 152100791, measured the
 # line above on this machine. The threshold is the measured total.
-cire/landing   static  75364    # measured 75364
+# cire/landing is then set 208 B lower, with the same change (2026-12-25): the demo's classes, the journey's wrapped
+# tabs and tally, and @cire/ui's narrow Button, whose classes its stylesheet scans, add 642 B, and its base, main at
+# 5d624f40c, measured 74514 B on this machine. The threshold is the measured total.
+# cire/landing is then raised by 344 B (englishstreetventures/osn#1306, 2026-12-26). That branch adds 273 B of it: classes
+# of @cire/ui's Combobox, as above. Its base, main at 271a8332c, measured 75227 B on this machine. The threshold is the measured total.
+cire/landing   static  75500    # measured 75500
 # musubi/landing and pulse/landing are raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-10): Solid 2's
 # client runtime (@solidjs/signals, @solidjs/web, solid-js) and the Astro Solid renderer's island props store,
 # +19938 B and +21391 B on the Task 1 tree's 15387 and 17057. No headroom: the threshold is the measured total.

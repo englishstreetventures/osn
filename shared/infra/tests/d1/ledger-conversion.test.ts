@@ -14,8 +14,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Credentials } from "@alchemy.run/cloudflare";
 import { CloudflareEnvironment } from "@alchemy.run/cloudflare/CloudflareEnvironment";
+import { Credentials } from "@alchemy.run/cloudflare/Credentials";
 import * as D1 from "@alchemy.run/cloudflare/D1/Database";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { Temporal } from "@shared/temporal";

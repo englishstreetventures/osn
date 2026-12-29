@@ -393,7 +393,7 @@ describe("10b. wrappers", () => {
     "bash scripts/heavy.sh bash scripts/retry.sh 2 60 git push origin main",
     "bash scripts/retry.sh 2 60 gh pr merge 1 --admin",
     "bash scripts/retry.sh -k 5 2 60 gh pr merge 1 --admin",
-    "bash scripts/e2e-with-retry.sh 2 900 git push origin main",
+    "bash scripts/e2e-with-retry.sh 2 1080 git push origin main",
     "bash scripts/e2e-with-retry.sh --run f git push origin main",
     "bash scripts/test-with-retry.sh 2 300 Unit git push origin main",
     'bash scripts/heavy.sh timeout 60 bash -c "gh pr merge 1 --admin"',

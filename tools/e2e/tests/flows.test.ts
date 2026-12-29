@@ -87,7 +87,7 @@ describe("flow sources", () => {
     flowSources()
       .filter((source) => toSecondApi(source) === second)
       .reduce((sum, source) => sum + (source.match(pattern)?.length ?? 0), 0);
-  const BEGINS = /name: "Send verification link" \}\)\.click\(|registerThroughApi\(/g;
+  const BEGINS = /name: "Send verification link" \}\)\.(?:click|press)\(|registerThroughApi\(/g;
 
   test("the flows begin no more sign-ups than osn-api allows in a minute", () => {
     const begins = countIn(BEGINS);

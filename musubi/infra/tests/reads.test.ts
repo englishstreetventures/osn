@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { stageHosts, tierSecrets } from "@shared/infra";
+import { stageHosts, tierSecrets } from "@shared/infra/no-alchemy";
 import { describe, expect, test } from "vitest";
 
 import { musubiDeclaration } from "../src/declaration";

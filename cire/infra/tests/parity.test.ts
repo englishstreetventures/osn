@@ -93,6 +93,8 @@ const PRODUCTION_ONLY: Readonly<Record<string, string>> = {
   ZAP_API_URL:
     "dev does not call zap: unset, the enquiry chat bridge is off and no vendor mail is sent",
   GROWTHBOOK_CLIENT_KEY: "dev has no GrowthBook key; every flag serves its coded default",
+  ENQUIRY_HANDOFFS_PER_RUN: "dev keeps the daily run's default of 10, inside its 50 D1 calls",
+  ENQUIRY_OWED_EMAILS_PER_RUN: "dev keeps the daily run's default of 5, inside its 50 D1 calls",
 };
 
 const sendEmailOf = (binding: unknown): Promise<unknown> =>

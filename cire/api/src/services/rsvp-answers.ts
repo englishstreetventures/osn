@@ -1340,7 +1340,10 @@ interface HouseholdMember {
  * invitations and removed events, and the household answers of removed events
  * and of every household {@link settleUninvited} would take them from: one with
  * nobody left who may come, or with no member's consent left behind them. One
- * batch of two reads, only when the change removes one of the three.
+ * batch of two reads, only when the change removes one of the three or moves a
+ * guest. `moved` holds each guest who goes to another household, plus-ones
+ * among them, with that household: a third read gives their replies, which count
+ * there and no longer where they were.
  * `stillInvited` is every invitation as the change leaves it, or `null` for a
  * change that leaves the guest list as it is, which reads no guest or reply. It
  * has no bound, so it is matched here and never sent.
@@ -1352,16 +1355,19 @@ export function answersLoss(
     eventIds: readonly string[];
     links: readonly { guestId: string; eventId: string }[];
     stillInvited: readonly { guestId: string; familyId: string; eventId: string }[] | null;
+    moved?: ReadonlyMap<string, string>;
   },
 ): Effect.Effect<number, never, DbService> {
   return Effect.gen(function* () {
     if (
       removed.guestIds.length === 0 &&
       removed.eventIds.length === 0 &&
-      removed.links.length === 0
+      removed.links.length === 0 &&
+      (removed.moved?.size ?? 0) === 0
     ) {
       return 0;
     }
+    const moved = removed.moved ?? new Map<string, string>();
     const db = yield* DbService;
     const pairs = removed.links.map((link) => `${link.guestId}\u001f${link.eventId}`);
     const held = db
@@ -1375,7 +1381,7 @@ export function answersLoss(
       .where(eq(rsvpQuestions.weddingId, weddingId))
       .groupBy(rsvpHouseholdAnswers.familyId, rsvpHouseholdAnswers.eventId);
     const perHousehold = held.as("loss_held");
-    const [personRows, heldRows] = (yield* dbQuery(() =>
+    const [personRows, heldRows, movedRows = []] = (yield* dbQuery(() =>
       commitBatchResults(db, [
         db
           .select({ n: count() })
@@ -1428,12 +1434,41 @@ export function answersLoss(
                 rsvps,
                 and(eq(rsvps.guestId, guests.id), eq(rsvps.eventId, perHousehold.eventId)),
               ),
+        ...(moved.size === 0
+          ? []
+          : [
+              db
+                .select({
+                  guestId: guests.id,
+                  plusOneOf: guests.plusOneOfGuestId,
+                  eventId: rsvps.eventId,
+                  status: rsvps.status,
+                  consents: sql<number>`coalesce(${consentCovers(rsvps, false)}, 0)`,
+                })
+                .from(guests)
+                .innerJoin(rsvps, eq(rsvps.guestId, guests.id))
+                .where(inArray(guests.id, jsonEachIn([...moved.keys()]))),
+            ]),
       ]),
-    )) as [{ n: number }[], (HouseholdHeld & Partial<HouseholdMember>)[]];
+    )) as [
+      { n: number }[],
+      (HouseholdHeld & Partial<HouseholdMember>)[],
+      (HouseholdMember & { eventId: string })[]?,
+    ];
     const households = new Map(heldRows.map((r) => [pairKey(r.familyId, r.eventId), r]));
-    const memberRows = heldRows.filter((r): r is HouseholdHeld & HouseholdMember =>
-      Boolean(r.guestId),
-    );
+    const memberRows = [
+      ...heldRows.filter((r): r is HouseholdHeld & HouseholdMember =>
+        Boolean(r.guestId && !moved.has(r.guestId)),
+      ),
+      ...movedRows.map(({ guestId, plusOneOf, eventId, status, consents }) => ({
+        familyId: moved.get(guestId) ?? "",
+        guestId,
+        plusOneOf,
+        eventId,
+        status,
+        consents,
+      })),
+    ];
     const removedEvents = new Set(removed.eventIds);
     const removedGuests = new Set(removed.guestIds);
     const replies = new Map(memberRows.map((m) => [pairKey(m.guestId, m.eventId), m]));

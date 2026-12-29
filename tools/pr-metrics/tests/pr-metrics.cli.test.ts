@@ -84,7 +84,7 @@ async function run(
     await git("add", ".");
     await git("commit", "-qm", "work");
 
-    const project = join(dir, "sessions", "-some-encoded-worktree");
+    const project = join(dir, "sessions", await projectDirFor(dir));
     const subagents = join(project, "sess-1", "subagents");
     await mkdir(subagents, { recursive: true });
 

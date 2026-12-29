@@ -32,6 +32,13 @@
    `SessionOutage` needs these two lines gone. */
 @source not "../../../ui/src/require-auth.tsx";
 @source not "../../../ui/src/session-outage.tsx";
+/* Nor the portals' message thread. A page that draws `MessageThread`,
+   `MessageBubble`, `MessageComposer` or `MessageInfoMenu` needs these four
+   lines gone. */
+@source not "../../../ui/src/message-thread.tsx";
+@source not "../../../ui/src/message-bubble.tsx";
+@source not "../../../ui/src/message-composer.tsx";
+@source not "../../../ui/src/message-info-menu.tsx";
 /* Nor a person's avatar or its account trigger. A page that draws
    `PersonAvatar` or `avatarTriggerClass` needs the matching line gone. */
 @source not "../../../ui/src/person-avatar.tsx";
@@ -163,7 +170,7 @@
     /* The fixed masthead is 4.25rem tall: an in-page link or a focused
        control scrolled into view lands below it, not under it. */
     scroll-padding-top: 5rem;
-    font-size: 16px;
+    font-size: 100%;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     scroll-behavior: smooth;
@@ -331,6 +338,12 @@
       background-color var(--dur-fast) var(--ease-out),
       border-color var(--dur-fast) var(--ease-out),
       transform var(--dur-fast) var(--ease-out);
+  }
+  @media (max-width: 15rem) {
+    .cta-primary,
+    .cta-ghost {
+      padding-inline: 1rem;
+    }
   }
   .cta-primary {
     background: var(--color-gold);

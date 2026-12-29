@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { origin, stageHosts } from "@shared/infra";
+import { origin, stageHosts } from "@shared/infra/no-alchemy";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { osnSeedSql } from "../../src/seeds";

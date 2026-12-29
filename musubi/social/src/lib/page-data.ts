@@ -1,6 +1,6 @@
 import { graphClient, orgClient, recommendationClient } from "./api";
 import { connectionsClient } from "./authClients";
-import { appRowKind } from "./connected-apps";
+import { appRowKinds } from "./connected-apps";
 import { pageQuery } from "./page-cache";
 import { PAGE_DATA } from "./page-names";
 
@@ -77,5 +77,5 @@ export const connectedApps = pageQuery(
   PAGE_DATA.connectedApps,
   async () => (await connectionsClient.list()).connections,
   (value) => value.length,
-  (value) => value.map(appRowKind),
+  appRowKinds,
 );

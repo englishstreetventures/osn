@@ -1,6 +1,6 @@
 import { ORGANISER_EMAIL_ATTESTATION } from "@cire/guest-email";
 import Button, { proseLinkClass } from "@cire/ui/button";
-import { cardClass } from "@cire/ui/card";
+import { cardBoxClass, cardClass } from "@cire/ui/card";
 import Disclosure from "@cire/ui/disclosure";
 import Eyebrow from "@cire/ui/eyebrow";
 import FileInput from "@cire/ui/file-input";
@@ -8,7 +8,16 @@ import { useAuth } from "@shared/rp-auth/solid";
 import { Field } from "@shared/ui/ui/field";
 import { Notice } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, Show, For, onSettled } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  flush,
+  Show,
+  For,
+  onSettled,
+} from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { isChangeInProgress, isHeadMoved } from "../lib/change-revision";
@@ -34,12 +43,23 @@ import { haptic } from "../lib/touch-feedback";
 import ChangeHistory from "./ChangeHistory";
 import {
   type ApplyChangeBody,
+  type RemovalCounts,
+  DeletionCheck,
   type LinkedTaskPreview,
   LinkedTasksChoice,
   PlanCounts,
 } from "./ChangePreview";
 import EmailAttestationCheck from "./EmailAttestationCheck";
+import ImportColumn from "./ImportColumn";
 import SectionIntro from "./SectionIntro";
+import WithJoyReport, {
+  NO_PICKS,
+  openQuestions,
+  picksBody,
+  picksDiffer,
+  picksOf,
+  type WithJoyFile,
+} from "./WithJoyReport";
 
 const DIFF_PREVIEW_CLASS = `${cardClass({ padding: "sm", fill: "well" })} gap-4`;
 
@@ -53,6 +73,7 @@ interface ImportPlan {
   guestCreates: { id: string; firstName: string; lastName: string }[];
   guestUpdates: { id: string; lastName: string }[];
   guestRemoves: { id: string; firstName: string }[];
+  guestMoves?: number;
   eventLinkCreates: unknown[];
   eventLinkRemoves: unknown[];
   warnings: string[];
@@ -73,6 +94,9 @@ interface PreviewResponse {
   warnings: string[];
   scope?: ImportKind | "both";
   emailAttestations?: number;
+  clears?: RemovalCounts | null;
+  invitationRemoves?: number;
+  withJoy?: WithJoyFile;
 }
 
 interface ApplyResponse {
@@ -90,6 +114,8 @@ interface ApplyResponse {
   };
 }
 
+type Applied = ApplyResponse["summary"] & { guestsMoved: number };
+
 const KIND = {
   events: {
     noun: "events",
@@ -102,7 +128,7 @@ const KIND = {
     exportHint:
       "Already have events? Download them in the same format — edit the file and upload it straight back.",
     scopeHint:
-      "Events only — your schedule will be updated to match this file. Your guest list won't be touched (though guests are dropped from any event this file removes).",
+      "Events only — your schedule will be updated to match this file. Your guest list won't be touched (though guests are dropped from any event this file deletes).",
     bodyKey: "eventsCsv",
   },
   guests: {
@@ -135,6 +161,9 @@ const KIND = {
   }
 >;
 
+const WITHJOY_SCOPE_HINT =
+  "Guests only — your guest list will be updated from this file. Your events won't be touched.";
+
 const ONE_MB = 1 * 1024 * 1024;
 
 function readFile(file: File): Promise<string> {
@@ -155,8 +184,7 @@ function readFile(file: File): Promise<string> {
 /**
  * The spreadsheet half of a module's edit mode: upload ONE sheet — this module's
  * — preview the diff, apply it. The other half of the wedding is left alone
- * because this panel never sends its key at all (an empty string would read as
- * "an empty sheet", i.e. delete everything).
+ * because this panel never sends its key at all.
  *
  * Imports are authorised by the caller's OSN access JWT (attached by authFetch)
  * plus ownership of the wedding named in the path — the organiser picks the
@@ -179,16 +207,93 @@ export default function ImportPanel(props: {
   const [exporting, setExporting] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [preview, setPreview] = createSignal<PreviewResponse | null>(null);
-  const [applied, setApplied] = createSignal<ApplyResponse["summary"] | null>(null);
+  const [applied, setApplied] = createSignal<Applied | null>(null);
   const [removeLinked, setRemoveLinked] = createSignal(false);
   const [attested, setAttested] = createSignal(false);
+  const [deletionConfirmed, setDeletionConfirmed] = createSignal(false);
   createEffect(preview, () => {
     setAttested(false);
+    setDeletionConfirmed(false);
   });
+  const needsDeletionCheck = () => Boolean(preview()?.clears);
   const needsAttestation = () => (preview()?.emailAttestations ?? 0) > 0;
+  const [picks, setPicks] = createSignal(NO_PICKS);
+  const [updating, setUpdating] = createSignal(false);
+  let sheet = "";
+  let previewButton: HTMLButtonElement | undefined;
+  let reportHeading: HTMLElement | undefined;
+  const besideApplyId = createUniqueId();
+  const ticksMissing = () =>
+    Number(needsAttestation() && !attested()) +
+    Number(needsDeletionCheck() && !deletionConfirmed());
+  const waitsFor = createMemo((): string | null => {
+    const report = preview()?.withJoy;
+    const open = report ? openQuestions(report, picks()) : 0;
+    if (open === 1) return "Answer the open question above first.";
+    if (open > 1) return `Answer the ${open} open questions above first.`;
+    if (report && picksDiffer(report, picks())) return "Update the preview above first.";
+    if (ticksMissing() > 1) return "Tick both boxes above first.";
+    return ticksMissing() === 1 ? "Tick the box above first." : null;
+  });
+  const goesWithout = (): string | null => {
+    const shown = preview();
+    const unpicked = shown?.withJoy?.mainEvent === null && shown.withJoy.eventOptions.length > 0;
+    return unpicked && shown.plan.guestCreates.length > 0
+      ? "No main event picked, so new guests aren't invited to one yet."
+      : null;
+  };
+  const besideApply = () => waitsFor() ?? goesWithout();
+
+  async function requestPreview(asked: File) {
+    const res = await authFetch(importUrl("preview"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ [copy().bodyKey]: sheet, ...picksBody(picks()) }),
+    });
+    if (file() !== asked) return;
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as ImportErrorBody;
+      throw new Error(formatImportError(res.status, body));
+    }
+    const next = (await res.json()) as PreviewResponse;
+    if (file() !== asked) return;
+    setRemoveLinked(false);
+    setPicks(next.withJoy ? picksOf(next.withJoy) : NO_PICKS);
+    setPreview(next);
+    haptic("commit");
+  }
+
+  function takeFocus(from: () => HTMLElement | undefined) {
+    flush();
+    const held = document.activeElement;
+    if (held === null || held === document.body) from()?.focus();
+  }
+
+  async function updatePreview() {
+    const asked = file();
+    if (busy() || !asked) return;
+    setError(null);
+    setUpdating(true);
+    setBusy(true);
+    try {
+      await requestPreview(asked);
+      takeFocus(() => reportHeading);
+    } catch (err) {
+      if (isAuthExpired(err)) return redirectToLogin();
+      if (file() !== asked) return;
+      haptic("reject");
+      setPreview(null);
+      setError(err instanceof Error ? err.message : "Preview failed.");
+      takeFocus(() => previewButton);
+    } finally {
+      setUpdating(false);
+      setBusy(false);
+    }
+  }
 
   async function handlePreview(e: Event) {
     e.preventDefault();
+    if (busy()) return;
     setError(null);
     setApplied(null);
     setPreview(null);
@@ -205,21 +310,13 @@ export default function ImportPanel(props: {
 
     setBusy(true);
     try {
-      const csv = await readFile(chosen);
-      const res = await authFetch(importUrl("preview"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ [copy().bodyKey]: csv }),
-      });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as ImportErrorBody;
-        throw new Error(formatImportError(res.status, body));
-      }
-      setRemoveLinked(false);
-      setPreview((await res.json()) as PreviewResponse);
-      haptic("commit");
+      const text = await readFile(chosen);
+      if (file() !== chosen) return;
+      sheet = text;
+      await requestPreview(chosen);
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
+      if (file() !== chosen) return;
       haptic("reject");
       setError(err instanceof Error ? err.message : "Preview failed.");
     } finally {
@@ -229,6 +326,7 @@ export default function ImportPanel(props: {
 
   function applyBody(p: PreviewResponse): ApplyChangeBody {
     const body: ApplyChangeBody = { changeId: p.changeId };
+    if (p.clears) body.confirmClears = p.clears;
     const linked = p.plan.linkedTasks ?? [];
     if (removeLinked() && linked.length > 0) body.removeLinkedTasks = linked.map((t) => t.id);
     if (needsAttestation() && attested()) {
@@ -239,7 +337,7 @@ export default function ImportPanel(props: {
 
   async function handleApply() {
     const p = preview();
-    if (!p) return;
+    if (!p || busy()) return;
     setError(null);
     setBusy(true);
     try {
@@ -250,7 +348,8 @@ export default function ImportPanel(props: {
       });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as ImportErrorBody;
-        if (res.status === 409 ? !isChangeInProgress(body) : isHeadMoved(body)) setPreview(null);
+        const ended = isHeadMoved(body) || body.reason === "answers_missing";
+        if (res.status === 409 ? !isChangeInProgress(body) : ended) setPreview(null);
         if (isHeadMoved(body)) {
           invalidateEvents(props.weddingId);
           invalidateGuests(props.weddingId);
@@ -261,7 +360,7 @@ export default function ImportPanel(props: {
       }
       const data = (await res.json()) as ApplyResponse;
       haptic("commit");
-      setApplied(data.summary);
+      setApplied({ ...data.summary, guestsMoved: p.plan.guestMoves ?? 0 });
       setPreview(null);
       setFile(null);
       if (fileInput) fileInput.value = "";
@@ -283,6 +382,7 @@ export default function ImportPanel(props: {
   function reset() {
     haptic("dismiss");
     setPreview(null);
+    setPicks(NO_PICKS);
     setApplied(null);
     setError(null);
   }
@@ -290,7 +390,9 @@ export default function ImportPanel(props: {
   function selectFile(next: File | null) {
     setFile(next);
     setPreview(null);
+    setPicks(NO_PICKS);
     setApplied(null);
+    setError(null);
     if (next === null && fileInput) fileInput.value = "";
   }
 
@@ -356,7 +458,7 @@ export default function ImportPanel(props: {
             )}
           </Field>
           <Show when={file()}>
-            <span class="flex items-center gap-2">
+            <span class="flex items-center gap-2 max-[20rem]:flex-wrap">
               <span class="text-text-muted text-ui-xs font-ui-mono">{file()?.name}</span>
               <Button variant="subtle" size="sm" type="button" onClick={clearFile}>
                 Remove {copy().fileName}
@@ -366,16 +468,21 @@ export default function ImportPanel(props: {
         </div>
 
         <Show when={file()}>
-          <p
-            aria-live="polite"
-            class="border-border bg-bg/40 text-text-muted text-ui-sm rounded-sm border p-3"
-          >
-            {copy().scopeHint}
-          </p>
+          <div aria-live="polite">
+            <Notice tone="info" size="sm">
+              {preview()?.withJoy ? WITHJOY_SCOPE_HINT : copy().scopeHint}
+            </Notice>
+          </div>
         </Show>
 
         <div class="flex flex-wrap items-center gap-3">
-          <Button type="submit" variant="outline" disabled={busy() || file() === null}>
+          <Button
+            ref={(el: HTMLButtonElement) => (previewButton = el)}
+            type="submit"
+            variant="outline"
+            disabled={file() === null}
+            aria-disabled={busy() ? "true" : undefined}
+          >
             {busy() ? "Working…" : "Preview"}
           </Button>
           <Show when={preview() || applied() || error()}>
@@ -394,18 +501,28 @@ export default function ImportPanel(props: {
 
       <Show when={preview()}>
         {(p) => (
-          <div class={DIFF_PREVIEW_CLASS}>
+          <div class={DIFF_PREVIEW_CLASS} aria-busy={updating() ? "true" : undefined}>
             <h3 class="font-display text-gold-ink text-ui-md">Diff preview</h3>
-            <Show
-              when={p().scope !== undefined && p().scope !== props.kind}
-              fallback={<p class="text-text-muted text-ui-sm">{copy().scopeHint}</p>}
-            >
+            <Show when={p().scope !== undefined && p().scope !== props.kind}>
               <Notice tone="danger" alert>
                 This change covers more than your {copy().noun} — the server reports a scope of “
                 {p().scope}”. Check the counts below before applying; nothing is saved until you do.
               </Notice>
             </Show>
-            <PlanCounts plan={p().plan} />
+            <Show when={p().withJoy}>
+              {(report) => (
+                <WithJoyReport
+                  report={report()}
+                  picks={picks()}
+                  onPick={setPicks}
+                  onUpdate={() => void updatePreview()}
+                  busy={busy()}
+                  updating={updating()}
+                  headingRef={(heading) => (reportHeading = heading)}
+                />
+              )}
+            </Show>
+            <PlanCounts plan={p().plan} invitationRemoves={p().invitationRemoves} />
             <Show when={p().plan.linkedTasks?.length}>
               <LinkedTasksChoice
                 plan={p().plan}
@@ -427,29 +544,51 @@ export default function ImportPanel(props: {
                 disabled={busy()}
               />
             </Show>
-            <Button
-              variant="primary"
-              class="self-start"
-              onClick={handleApply}
-              disabled={busy() || (needsAttestation() && !attested())}
-            >
-              {busy() ? "Applying…" : "Apply import"}
-            </Button>
+            <Show when={p().clears}>
+              {(clears) => (
+                <DeletionCheck
+                  clears={clears()}
+                  checked={deletionConfirmed()}
+                  onChange={setDeletionConfirmed}
+                  disabled={busy()}
+                />
+              )}
+            </Show>
+            <div class="flex flex-wrap items-center gap-3">
+              <Button
+                variant="primary"
+                onClick={handleApply}
+                disabled={waitsFor() !== null}
+                aria-disabled={busy() ? "true" : undefined}
+                aria-describedby={besideApply() !== null ? besideApplyId : undefined}
+              >
+                {busy() && !updating() ? "Applying…" : "Apply import"}
+              </Button>
+              <Show when={besideApply()}>
+                <p id={besideApplyId} class="font-body text-text-muted text-ui-sm">
+                  {besideApply()}
+                </p>
+              </Show>
+            </div>
           </div>
         )}
       </Show>
 
       <Show when={applied()}>
         {(s) => (
-          <div class="border-gold/30 bg-gold/5 text-text text-ui-base flex flex-col gap-2 rounded-sm border p-4">
-            <p class="font-display text-gold-ink text-ui-md">Applied</p>
-            <p class="text-text-muted text-ui-xs font-ui-mono">{s().changeId}</p>
-            <p>
-              events: +{s().eventsCreated} / ~{s().eventsUpdated} / -{s().eventsRemoved} · families:
-              +{s().familiesCreated} / ~{s().familiesUpdated ?? 0} / -{s().familiesRemoved} ·
-              guests: +{s().guestsCreated} / ~{s().guestsUpdated} / -{s().guestsRemoved}
-            </p>
-          </div>
+          <Notice tone="success" alert>
+            <div class="flex flex-col gap-2">
+              <p class="font-display text-ui-md">Applied</p>
+              <p class="text-text-muted text-ui-xs font-ui-mono">{s().changeId}</p>
+              <p>
+                events: +{s().eventsCreated} / ~{s().eventsUpdated} / -{s().eventsRemoved} ·
+                households: +{s().familiesCreated} / ~{s().familiesUpdated ?? 0} / -
+                {s().familiesRemoved} · guests: +{s().guestsCreated} / ~{s().guestsUpdated} / -
+                {s().guestsRemoved}
+                <Show when={s().guestsMoved > 0}> / {s().guestsMoved} moved</Show>
+              </p>
+            </div>
+          </Notice>
         )}
       </Show>
 
@@ -458,35 +597,15 @@ export default function ImportPanel(props: {
   );
 }
 
-function Col(props: { children: string; required?: boolean }) {
-  return (
-    <code
-      class={[
-        "text-ui-xs rounded-hair font-ui-mono border px-1.5 py-0.5",
-        {
-          "text-gold-ink bg-gold/12 border-gold/45": props.required === true,
-          "text-text-muted bg-bg/60 border-border": props.required !== true,
-        },
-      ]}
-    >
-      {props.children}
-      <Show when={props.required === true}>
-        <span aria-hidden="true">*</span>
-        <span class="sr-only"> (mandatory)</span>
-      </Show>
-    </code>
-  );
-}
-
 function KeyLegend() {
   return (
     <div class="text-ui-sm flex flex-wrap items-center gap-x-4 gap-y-1.5">
       <Eyebrow as="span">Key</Eyebrow>
       <span class="text-text-muted flex items-center gap-1.5">
-        <Col required>Aa</Col> indicates mandatory fields
+        <ImportColumn required>Aa</ImportColumn> indicates mandatory fields
       </span>
       <span class="text-text-muted flex items-center gap-1.5">
-        <Col>Aa</Col> indicates optional fields
+        <ImportColumn>Aa</ImportColumn> indicates optional fields
       </span>
     </div>
   );
@@ -510,8 +629,8 @@ function StepBadge(props: { n: number }) {
 
 function MiniMatrix() {
   return (
-    <div class="border-border/70 rounded-hair overflow-hidden border">
-      <table class="text-ui-xs font-ui-mono w-full border-collapse">
+    <div class="border-border/70 rounded-hair overflow-x-auto border">
+      <table class="text-ui-xs font-ui-mono w-full border-collapse max-[20rem]:[&_:is(td,th)]:px-1">
         <thead>
           <tr class="bg-bg/50 text-gold-ink">
             <th class="px-2 py-1 text-left font-normal">Name</th>
@@ -538,7 +657,7 @@ function MiniMatrix() {
 
 function StepCard(props: { n: number; title: string; children: JSX.Element }) {
   return (
-    <li class="border-border bg-surface/30 flex flex-col gap-3 rounded-sm border p-4">
+    <li class={`${cardBoxClass({ nested: true })} flex flex-col gap-3 p-4`}>
       <div class="flex items-center gap-2.5">
         <StepBadge n={props.n} />
         <h3 class="font-display text-text text-ui-md">{props.title}</h3>
@@ -556,14 +675,14 @@ function EventsGuidance() {
         <For each={EVENT_REQUIRED_HEADERS}>
           {(h) => (
             <li>
-              <Col required>{h}</Col>
+              <ImportColumn required>{h}</ImportColumn>
             </li>
           )}
         </For>
         <For each={EVENT_OPTIONAL_HEADERS}>
           {(h) => (
             <li>
-              <Col>{h}</Col>
+              <ImportColumn>{h}</ImportColumn>
             </li>
           )}
         </For>
@@ -574,20 +693,32 @@ function EventsGuidance() {
           <div class="flex flex-col gap-0.5">
             <dt class="text-text">Timestamps</dt>
             <dd class="text-text-muted">
-              <Col required>Start</Col> and <Col>End</Col> as{" "}
+              <ImportColumn required>Start</ImportColumn> and <ImportColumn>End</ImportColumn> as{" "}
               <span class="text-text font-ui-mono">YYYY-MM-DDTHH:MM</span> — e.g.{" "}
               <span class="text-text font-ui-mono">2026-11-14T15:00</span> is 3 pm on 14 Nov 2026.
-              Give the LOCAL time; the <Col required>Timezone</Col> column says which clock it's on,
-              so there's no UTC offset to work out. Leave <Col>End</Col> blank for an open-ended
-              event — the invite shows just the start time.
+              Give the LOCAL time; the <ImportColumn required>Timezone</ImportColumn> column says
+              which clock it's on, so there's no UTC offset to work out. Leave{" "}
+              <ImportColumn>End</ImportColumn> blank for an open-ended event — the invite shows just
+              the start time.
             </dd>
           </div>
           <div class="flex flex-col gap-0.5">
             <dt class="text-text">Venue</dt>
             <dd class="text-text-muted">
-              <Col>Location</Col> is the venue's name, shown above the <Col>Address</Col> on the
-              invite. Without a <Col>Maps URL</Col>, the map searches for the address, or for the
+              <ImportColumn>Location</ImportColumn> is the venue's name, shown above the{" "}
+              <ImportColumn>Address</ImportColumn> on the invite. Without a{" "}
+              <ImportColumn>Maps URL</ImportColumn>, the map searches for the address, or for the
               name when there is no address.
+            </dd>
+          </div>
+          <div class="flex flex-col gap-0.5">
+            <dt class="text-text">City and country</dt>
+            <dd class="text-text-muted">
+              <ImportColumn>City</ImportColumn> is the nearest town and{" "}
+              <ImportColumn>Country</ImportColumn> its country, by name or two-letter code:{" "}
+              <span class="text-text">India</span> or <span class="text-text">IN</span>. Fill in
+              both, or leave both blank. They don't change the{" "}
+              <ImportColumn required>Timezone</ImportColumn>, and guests don't see them.
             </dd>
           </div>
           <div class="flex flex-col gap-0.5">
@@ -603,32 +734,39 @@ function EventsGuidance() {
           <div class="flex flex-col gap-0.5">
             <dt class="text-text">Run of show</dt>
             <dd class="text-text-muted">
-              <Col>Run of Show</Col> is one item per line in the cell: a 24-hour time, a space, then
-              what happens — e.g. <span class="text-text font-ui-mono">15:30 Vows</span>. Times are
-              the event's own <Col required>Timezone</Col>. Guests see the items in time order from
-              the start, so a time earlier than <Col required>Start</Col> reads as after midnight.
-              At most 40 items of 200 characters.
+              <ImportColumn>Run of Show</ImportColumn> is one item per line in the cell: a 24-hour
+              time, a space, then what happens — e.g.{" "}
+              <span class="text-text font-ui-mono">15:30 Vows</span>. Times are the event's own{" "}
+              <ImportColumn required>Timezone</ImportColumn>. Guests see the items in time order
+              from the start, so a time earlier than <ImportColumn required>Start</ImportColumn>{" "}
+              reads as after midnight. At most 40 items of 200 characters.
             </dd>
           </div>
           <div class="flex flex-col gap-0.5">
             <dt class="text-text">Getting there and guest policy</dt>
             <dd class="text-text-muted">
-              <Col>Getting There</Col> is parking, transport and access, shown last in the event's
-              details. <Col>Children</Col> is <span class="text-text">Adults only</span> or{" "}
-              <span class="text-text">Children welcome</span>; <Col>Plus-Ones</Col> is{" "}
-              <span class="text-text">By invitation</span> or <span class="text-text">Welcome</span>
-              . Leave either blank to say nothing. Who may bring a plus-one is still set per guest,
-              and the invite never tells a household without one that plus-ones are welcome.{" "}
-              <Col>Guest Policy Note</Col> is any words to go with them.
+              <ImportColumn>Getting There</ImportColumn> is parking, transport and access, shown
+              last in the event's details. <ImportColumn>Children</ImportColumn> is{" "}
+              <span class="text-text">Adults only</span> or{" "}
+              <span class="text-text">Children welcome</span>;{" "}
+              <ImportColumn>Plus-Ones</ImportColumn> is <span class="text-text">By invitation</span>{" "}
+              or <span class="text-text">Welcome</span>. Leave either blank to say nothing. Who may
+              bring a plus-one is still set per guest, and the invite never tells a household
+              without one that plus-ones are welcome. <ImportColumn>Guest Policy Note</ImportColumn>{" "}
+              is any words to go with them.
             </dd>
           </div>
           <div class="flex flex-col gap-0.5">
             <dt class="text-text">Leaving a column out</dt>
             <dd class="text-text-muted">
-              A sheet without a <Col>Location</Col>, <Col>Description</Col>, <Col>Run of Show</Col>,{" "}
-              <Col>Getting There</Col>, <Col>Children</Col>, <Col>Plus-Ones</Col> or{" "}
-              <Col>Guest Policy Note</Col> column leaves what each event already has. A blank cell
-              in one clears it.
+              A sheet without a <ImportColumn>Location</ImportColumn>,{" "}
+              <ImportColumn>Description</ImportColumn>, <ImportColumn>Run of Show</ImportColumn>,{" "}
+              <ImportColumn>Getting There</ImportColumn>, <ImportColumn>Children</ImportColumn>,{" "}
+              <ImportColumn>Plus-Ones</ImportColumn> or{" "}
+              <ImportColumn>Guest Policy Note</ImportColumn> column leaves what each event already
+              has. A blank cell in one clears it. <ImportColumn>City</ImportColumn> and{" "}
+              <ImportColumn>Country</ImportColumn> are read together: a sheet needs both columns, or
+              each event keeps the city it has.
             </dd>
           </div>
           <div class="flex flex-col gap-0.5">
@@ -649,14 +787,15 @@ function EventsGuidance() {
           <div class="flex flex-col gap-0.5">
             <dt class="text-text">URLs</dt>
             <dd class="text-text-muted">
-              <Col>Pinterest URL</Col> and <Col>Maps URL</Col> as full links (e.g.{" "}
+              <ImportColumn>Pinterest URL</ImportColumn> and <ImportColumn>Maps URL</ImportColumn>{" "}
+              as full links (e.g.{" "}
               <span class="text-text font-ui-mono">https://www.pinterest.com/...</span>).
             </dd>
           </div>
           <div class="flex flex-col gap-0.5">
             <dt class="text-text">Dress code palette</dt>
             <dd class="text-text-muted">
-              <Col>Dress Code Palette</Col> as{" "}
+              <ImportColumn>Dress Code Palette</ImportColumn> as{" "}
               <span class="text-text font-ui-mono">DisplayName:#RGB</span>, e.g.{" "}
               <span class="text-text font-ui-mono">Blush:#f4c2c2</span>. Separate swatches with{" "}
               <span class="text-text font-ui-mono">|</span>.
@@ -676,7 +815,7 @@ function GuestsGuidance() {
         <For each={GUEST_TEMPLATE_FIXED_HEADERS}>
           {(h) => (
             <li>
-              <Col required>{h}</Col>
+              <ImportColumn required>{h}</ImportColumn>
             </li>
           )}
         </For>
@@ -689,7 +828,7 @@ function GuestsGuidance() {
         <For each={GUEST_OPTIONAL_HEADERS}>
           {(h) => (
             <li>
-              <Col>{h}</Col>
+              <ImportColumn>{h}</ImportColumn>
             </li>
           )}
         </For>
@@ -705,8 +844,8 @@ function GuestsGuidance() {
           <div class="flex flex-col gap-0.5">
             <dt class="text-text">Group a household</dt>
             <dd class="text-text-muted">
-              Repeat the same <Col required>Family Name</Col> to group guests — they claim &amp;
-              RSVP together.
+              Repeat the same <ImportColumn required>Family Name</ImportColumn> to group guests —
+              they claim &amp; RSVP together.
             </dd>
           </div>
           <div class="flex flex-col gap-0.5">
@@ -723,9 +862,9 @@ function GuestsGuidance() {
             <dt class="text-text">Guest Nickname (optional)</dt>
             <dd class="text-text-muted">
               When a code has just <strong class="text-text">one</strong> guest, their invite greets
-              them by name (&ldquo;Dear Chi&rdquo;). Set a <Col>Guest Nickname</Col> to greet them
-              by that instead of their first name. Ignored for multi-guest households (they're
-              greeted as a family).
+              them by name (&ldquo;Dear Chi&rdquo;). Set a{" "}
+              <ImportColumn>Guest Nickname</ImportColumn> to greet them by that instead of their
+              first name. Ignored for multi-guest households (they're greeted as a family).
             </dd>
           </div>
           <div class="flex flex-col gap-0.5">
@@ -766,8 +905,14 @@ function CsvFormatHelp(props: { kind: ImportKind }) {
             </p>
             <Show when={props.kind === "guests"}>
               <p class="text-text-muted text-ui-sm">
-                In the guests template, rename the <Col>{GUEST_TEMPLATE_EXAMPLE_EVENTS[0]}</Col> /{" "}
-                <Col>{GUEST_TEMPLATE_EXAMPLE_EVENTS[1]}</Col> columns to your real event names.
+                In the guests template, rename the{" "}
+                <ImportColumn>{GUEST_TEMPLATE_EXAMPLE_EVENTS[0]}</ImportColumn> /{" "}
+                <ImportColumn>{GUEST_TEMPLATE_EXAMPLE_EVENTS[1]}</ImportColumn> columns to your real
+                event names.
+              </p>
+              <p class="text-text-muted text-ui-sm">
+                <strong class="text-text">Coming from WithJoy?</strong> Upload WithJoy's template or
+                its “Export All Guests” file as it is.
               </p>
             </Show>
           </StepCard>

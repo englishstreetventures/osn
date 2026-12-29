@@ -2,6 +2,7 @@ import Button, { buttonClass } from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Disclosure from "@cire/ui/disclosure";
 import Eyebrow from "@cire/ui/eyebrow";
+import LateIn from "@cire/ui/late-in";
 import Skeleton from "@cire/ui/skeleton";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
@@ -86,7 +87,6 @@ import { IconButton } from "./ActionTip";
 import { DownloadButton } from "./CsvExportButton";
 import { FilterSelect } from "./FilterField";
 import { Redo2, Undo2, X } from "./icons";
-import LateIn from "./LateIn";
 import PanelLoading, { PanelBlocks } from "./PanelLoading";
 import ReorderControls from "./ReorderControls";
 import DeleteTableDialog from "./seating/DeleteTableDialog";
@@ -893,7 +893,7 @@ export default function SeatingView(props: SeatingViewProps) {
                 <FilterSelect
                   {...field}
                   onChange={(e) => setEventId(e.currentTarget.value)}
-                  class="min-w-56"
+                  class="min-w-56 max-[20rem]:min-w-[min(100%,14rem)]"
                 >
                   <For each={sortedEvents()}>
                     {(event) => (
@@ -948,7 +948,7 @@ export default function SeatingView(props: SeatingViewProps) {
                           ref={planPicker}
                           value={current().planId ?? current().plans[0]?.id ?? ""}
                           onChange={(e) => openPlan(e.currentTarget.value)}
-                          class="min-w-56"
+                          class="min-w-56 max-[20rem]:min-w-[min(100%,14rem)]"
                         >
                           <For each={current().plans}>
                             {(plan) => (
@@ -1510,7 +1510,7 @@ function Place(props: {
           <Eyebrow as="h3" id={headingId} tone="muted">
             {props.title}
           </Eyebrow>
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 @max-[20rem]/frame:flex-wrap">
             <Show when={props.table}>
               {(table) => (
                 <span class="font-body text-text-muted text-ui-sm" data-numeric>
@@ -1839,7 +1839,10 @@ function GuestMenu(props: {
             >
               {action()}
             </DropdownMenuTrigger>
-            <DropdownMenuContent variant="accent" class="max-h-80 min-w-56 overflow-y-auto">
+            <DropdownMenuContent
+              variant="accent"
+              class="max-h-80 min-w-[min(14rem,100vw-1rem)] overflow-y-auto"
+            >
               <Show when={props.onPick && !props.guest.withdrawn}>
                 <DropdownMenuItem onSelect={() => props.onPick?.()}>
                   Choose a chair on the floor

@@ -20,7 +20,6 @@ import type { OsnRemovalBridge } from "../../src/services/osn-bridge";
 import { appRequest, beforeStatement, failStatements, jsonBody } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -28,7 +27,7 @@ const SECRET = "operator-erasure-".repeat(3);
 const WRONG = "wrong-bearer-".repeat(4);
 const PATH = "/internal/erase-cire-data";
 const PORTAL = "https://host.example.test";
-const NOW = new Date("2026-11-16T12:00:00.000Z");
+const NOW = Temporal.Instant.from("2026-11-16T12:00:00.000Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ACCOUNT = "acc_holder";
 const P = "usr_holder";
@@ -72,7 +71,7 @@ function seat(db: TestDb, weddingId: string, profile: string, role: "owner" | "e
       osnProfileId: profile,
       addedByOsnProfileId: OTHER,
       role,
-      createdAt: new Date(NOW.getTime() - 30 * DAY_MS),
+      createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 30 * DAY_MS),
     })
     .run();
 }
@@ -83,7 +82,7 @@ function wedding(db: TestDb, id: string, owners: readonly string[]) {
     slug: `slug-${id}`,
     displayName: `Wedding ${id}`,
     owners,
-    createdAt: new Date(NOW.getTime() - 60 * DAY_MS),
+    createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 60 * DAY_MS),
   });
 }
 
@@ -93,8 +92,8 @@ function holds(db: TestDb, weddingId: string, profile: string) {
       weddingId,
       stripeAccountId: `acct_${weddingId}`,
       stripeConnectedByOsnProfileId: profile,
-      createdAt: instantOf(NOW),
-      updatedAt: instantOf(NOW),
+      createdAt: NOW,
+      updatedAt: NOW,
     })
     .run();
 }
@@ -106,8 +105,10 @@ function signedIn(db: TestDb, profile: string) {
       token: `tok_${profile}`,
       osnProfileId: profile,
       osnSub: "sub",
-      expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() + DAY_MS),
-      createdAt: instantOf(NOW),
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds + DAY_MS,
+      ),
+      createdAt: NOW,
     })
     .run();
 }
@@ -448,8 +449,8 @@ describe("POST /internal/erase-cire-data — what it refuses before any write", 
         slug: "slug-w_gone",
         displayName: "Wedding w_gone",
         owners: [P],
-        createdAt: new Date(NOW.getTime() - 60 * DAY_MS),
-        deletedAt: new Date(NOW.getTime() - DAY_MS),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 60 * DAY_MS),
+        deletedAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - DAY_MS),
       });
     });
     const res = await post(h.app, { profileIds: [P] });

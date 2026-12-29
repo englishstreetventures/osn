@@ -1,6 +1,6 @@
 {
   "name": "@shared/infra",
-  "version": "0.20.5",
+  "version": "0.20.6",
   "private": true,
   "license": "UNLICENSED",
   "author": "English Street Ventures Pty Ltd",
@@ -11,6 +11,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./no-alchemy": "./src/no-alchemy.ts",
     "./production-sites": "./src/production-sites.ts"
   },
   "scripts": {

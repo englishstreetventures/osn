@@ -7,6 +7,7 @@
  * `transition-ui-colors`, the colour-only fade every cire app stylesheet defines
  * word for word, so a cire component's story hovers as it does in its app. */
 @import "../../../musubi/social/src/App.css";
+@import "@cire/ui/late-in.css";
 
 /* Tailwind only generates classes it can see. App.css already scans
  * shared/ui/src; these add the lab's own chrome and any story file living next

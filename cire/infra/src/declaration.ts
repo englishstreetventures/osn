@@ -34,7 +34,7 @@ import {
   type SiteWorkerInput,
   type StageHosts,
   type StageNames,
-} from "@shared/infra";
+} from "@shared/infra/no-alchemy";
 
 import { BILLING_WORKER_COMPATIBILITY } from "./billing-worker";
 
@@ -486,6 +486,8 @@ export function cireProductionApis(input: {
         GROWTHBOOK_API_HOST: "https://cdn.growthbook.io",
         CIRE_R2_RECONCILE_DISABLED: "false",
         CIRE_OPS_EMAIL_FROM: opsEmailFrom(hosts),
+        ENQUIRY_HANDOFFS_PER_RUN: "20",
+        ENQUIRY_OWED_EMAILS_PER_RUN: "10",
       },
       bindings: {
         DB: { kind: "d1" },

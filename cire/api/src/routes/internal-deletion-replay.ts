@@ -6,6 +6,7 @@ import {
 } from "@shared/db-utils/deletion-replay";
 import { checkReplayWindow } from "@shared/db-utils/replay-engine";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { Effect, Option, Schema } from "effect";
 import { Elysia, type HTTPHeaders } from "elysia";
 
@@ -140,7 +141,7 @@ export const createInternalDeletionReplayRoutes = (
       }
       if (bucket === null) return refuse(set, 501, { error: "no_bucket" });
 
-      const nowMs = Date.now();
+      const nowMs = Temporal.Now.instant().epochMilliseconds;
       const failed = (tag: string) =>
         Effect.logError("deletion replay call failed").pipe(
           Effect.annotateLogs({ tag }),

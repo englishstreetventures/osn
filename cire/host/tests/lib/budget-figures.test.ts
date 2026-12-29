@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { budgetFigures, dueGroups, dueWords } from "../../src/lib/budget-figures";
+import { budgetFigures, dueGroups } from "../../src/lib/budget-figures";
 import type { BudgetItemRow, BudgetSnapshot, PaymentRow } from "../../src/lib/budget-store";
+import { dueWords } from "../../src/lib/due-dates";
 import { lineRow, paymentRow } from "../test-support/vendor-budget-server";
 
 const item = (over: Partial<BudgetItemRow>) => lineRow({ quotedMinor: null, ...over });

@@ -1,5 +1,46 @@
 # @tools/local-billing
 
+## 0.4.21
+
+### Patch Changes
+
+- 4374bb1: Gold costs A$99 and moving from Gold to Crimson costs A$50; Crimson stays A$149. The two changed prices take new lookup keys, `gold_v2` and `crimson_from_gold_v2`, so the plan sync has to run before a Worker with this version can sell them.
+- Updated dependencies [4374bb1]
+  - @cire/billing@0.3.0
+
+## 0.4.20
+
+### Patch Changes
+
+- Updated dependencies [c0655ac]
+  - @cire/infra@0.10.11
+
+## 0.4.19
+
+### Patch Changes
+
+- Updated dependencies [6c73a1d]
+  - @shared/infra@0.20.6
+  - @cire/infra@0.10.10
+  - @cire/billing@0.2.11
+
+## 0.4.18
+
+### Patch Changes
+
+- c9d6fcc: The `cire-setup-checkout` flow sets a wedding up with a partner, leaves and comes back, turns back from a payment and then pays; local Stripe says where a session sends its buyer at `GET /__local/stripe/sessions/:id`.
+- Updated dependencies [c9d6fcc]
+- Updated dependencies [c9d6fcc]
+  - @cire/infra@0.10.9
+  - @tools/local-stripe@0.1.2
+
+## 0.4.17
+
+### Patch Changes
+
+- @cire/billing@0.2.11
+  - @cire/infra@0.10.8
+
 ## 0.4.16
 
 ### Patch Changes

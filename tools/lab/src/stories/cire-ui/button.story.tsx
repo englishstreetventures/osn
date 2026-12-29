@@ -79,7 +79,7 @@ const LABEL = {
   toggle: "Seat 2 together",
   glass: "Desktop",
   tile: "Open dashboard",
-  dashed: "Create a wedding",
+  dashed: "Plan another wedding",
   field: "Vegetarian, no nuts",
   danger: "Delete wedding",
   chip: "See details",
@@ -296,6 +296,49 @@ export const PortalPills: Story<ThemeArgs> = {
               </div>
             </Section>
           </>
+        )}
+      </Panels>
+    </Gallery>
+  ),
+};
+
+/**
+ * Every variant locked with `aria-disabled` beside the same one unlocked.
+ * Point at each: only the unlocked one answers.
+ */
+export const Locked: Story<ThemeArgs> = {
+  args: { cireTheme: "both" },
+  controls: themeControl,
+  render: (args) => (
+    <Gallery
+      title="cire/ui Button — locked"
+      intro={
+        <>
+          A locked button keeps its tab stop and swallows the click through{" "}
+          <Mono>aria-disabled</Mono>. Under the pointer it looks as it does at rest, in every
+          variant. Every variant but <Mono>choice</Mono> also fades to 40%.
+        </>
+      }
+    >
+      <Panels theme={args.cireTheme}>
+        {() => (
+          <For each={VARIANTS}>
+            {(variant) => (
+              <div class="flex flex-col gap-1.5">
+                <Mono muted>{variant}</Mono>
+                <div class="flex flex-wrap items-end gap-6">
+                  <div class="flex flex-col items-start gap-1">
+                    <Mono muted>unlocked</Mono>
+                    <Specimen variant={variant} size="md" />
+                  </div>
+                  <div class="flex flex-col items-start gap-1">
+                    <Mono muted>locked</Mono>
+                    <Specimen variant={variant} size="md" ariaDisabled />
+                  </div>
+                </div>
+              </div>
+            )}
+          </For>
         )}
       </Panels>
     </Gallery>

@@ -1,5 +1,6 @@
 import {
   families,
+  guests,
   hostRsvpNotices,
   RSVP_CHANGE_KINDS,
   rsvpChanges,
@@ -31,6 +32,7 @@ import { Data, Effect } from "effect";
 import type { Db } from "../db";
 import { DbService } from "../db";
 import { metricRsvpChangeSwept } from "../metrics";
+import { oneChunk, SWEEP_CHUNKS_PER_RUN, sweepInChunks } from "./chunked-sweep";
 
 /** Change rows older than this are deleted by the daily cron. */
 export const RSVP_CHANGE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
@@ -121,7 +123,6 @@ export function classifyRsvpChanges(
 
 const TUPLE_FIELDS = [
   "weddingId",
-  "familyId",
   "guestId",
   "eventId",
   "kind",
@@ -132,7 +133,6 @@ const TUPLE_FIELDS = [
 
 type ChangeTuple = [
   weddingId: string,
-  familyId: string,
   guestId: string,
   eventId: string | null,
   kind: RsvpChangeKind | RsvpHostChangeKind,
@@ -141,26 +141,33 @@ type ChangeTuple = [
   actorOsnProfileId: string | null,
 ];
 
+const CHANGE = sql.identifier("change");
+
+const tupleField = (position: number): SQL =>
+  sql`json_extract(${CHANGE}.value, ${`$[${position}]`})`;
+
 function insertChanges(db: Db, tuples: readonly ChangeTuple[], when?: SQL): BatchItem<"sqlite"> {
   const payload = JSON.stringify(tuples);
   const selectList = Object.keys(getTableColumns(rsvpChanges)).map((key): SQL => {
     if (key === "seq") return sql`NULL`;
+    if (key === "familyId") return sql`${guests.familyId}`;
     const position = (TUPLE_FIELDS as readonly string[]).indexOf(key);
     if (position < 0) throw new Error(`rsvp_changes column "${key}" has no tuple position`);
-    return sql`json_extract(value, ${`$[${position}]`})`;
+    return tupleField(position);
   });
+  const ofGuest = eq(guests.id, tupleField(TUPLE_FIELDS.indexOf("guestId")));
   return db
     .insert(rsvpChanges)
     .select(
-      when
-        ? sql`SELECT ${sql.join(selectList, sql`, `)} FROM json_each(${payload}) WHERE ${when}`
-        : sql`SELECT ${sql.join(selectList, sql`, `)} FROM json_each(${payload})`,
+      sql`SELECT ${sql.join(selectList, sql`, `)} FROM json_each(${payload}) AS ${CHANGE} CROSS JOIN ${guests} WHERE ${and(ofGuest, when)}`,
     );
 }
 
 /**
  * One `INSERT … SELECT … FROM json_each(?)` for the household's whole change
- * set, or `null` when there is nothing to record. It names no organiser.
+ * set, or `null` when there is nothing to record. It names no organiser. Each
+ * row takes its household from its guest's own row, as the statement runs, so a
+ * guest who moves meanwhile is logged where they are; one who is gone has none.
  *
  * It is an insert builder rather than `db.run(sql)` because a builder runs
  * when the batch runs, on both drivers; `db.run` on bun:sqlite runs the
@@ -177,7 +184,6 @@ export function buildRecordStatement(
   db: Db,
   input: {
     weddingId: string;
-    familyId: string;
     changes: readonly RsvpChangeInput[];
     /** The household member who made every change here; null when none chosen. */
     actorGuestId?: string | null;
@@ -192,7 +198,6 @@ export function buildRecordStatement(
     db,
     changes.map((change): ChangeTuple => [
       input.weddingId,
-      input.familyId,
       change.guestId,
       change.eventId,
       change.kind,
@@ -215,7 +220,6 @@ export function buildHostStatusStatement(
   db: Db,
   input: {
     weddingId: string;
-    familyId: string;
     guestId: string;
     eventId: string;
     /** The organiser who saved the status. */
@@ -226,7 +230,6 @@ export function buildHostStatusStatement(
   return insertChanges(db, [
     [
       input.weddingId,
-      input.familyId,
       input.guestId,
       input.eventId,
       "host_status_set",
@@ -662,20 +665,32 @@ export const rsvpChangeService = {
     }).pipe(Effect.withSpan("cire.rsvp_changes.setDigest"));
   },
 
-  /** Delete change rows past the retention window. Returns rows deleted. */
+  /**
+   * Delete change rows past the retention window in chunks, at most `maxChunks`
+   * a run ({@link sweepInChunks}). Returns rows deleted.
+   */
   sweepExpired(
     now: Temporal.Instant = Temporal.Now.instant(),
+    maxChunks: number = SWEEP_CHUNKS_PER_RUN,
   ): Effect.Effect<number, RsvpChangeError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const cutoff = now.subtract({ milliseconds: RSVP_CHANGE_RETENTION_MS });
-      const result = yield* Effect.tryPromise({
+      const past = lt(rsvpChanges.createdAt, cutoff);
+      const deleteChunk = Effect.tryPromise({
         try: () =>
-          Promise.resolve(db.delete(rsvpChanges).where(lt(rsvpChanges.createdAt, cutoff)).run()),
+          Promise.resolve(
+            db
+              .delete(rsvpChanges)
+              .where(oneChunk(db, rsvpChanges, past))
+              .run(),
+          ),
         catch: (e) => new RsvpChangeError({ op: "sweep", reason: String(e) }),
-      });
-      const deleted = rowsChanged(result);
-      yield* Effect.sync(() => metricRsvpChangeSwept("ok", deleted));
+      }).pipe(
+        Effect.map(rowsChanged),
+        Effect.tap((gone) => Effect.sync(() => metricRsvpChangeSwept("ok", gone))),
+      );
+      const deleted = yield* sweepInChunks("rsvp_changes", maxChunks, deleteChunk);
       yield* Effect.logInfo("rsvp change sweep complete", { deleted });
       return deleted;
     }).pipe(

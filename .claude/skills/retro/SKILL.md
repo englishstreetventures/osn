@@ -95,12 +95,12 @@ finds nothing yet — `resolveIdentity` in `tools/pr-metrics/index.ts` returns a
 soon as `gh pr list --head` lists no pull request, before it reads
 `NEW-FEAT.md` — so name the issue and pass its labels. Only this
 repository's issue: the `card` run takes any number it is given, and a tracker
-number on a card is a disclosure. The `grep` below matches a bare `#N` and
-nothing else, so a tracker reference (`englishstreetventures/osn-tracker#N`)
-leaves `FLAGS` empty:
+number on a card is a disclosure. The `grep` below matches a bare `#N` or
+`englishstreetventures/osn#N` and no other repository, so a tracker reference
+(`englishstreetventures/osn-tracker#N`) leaves `FLAGS` empty:
 
 ```bash
-ISSUE=$(grep -m1 -oE '^Issues?: #[0-9]+' NEW-FEAT.md | grep -oE '[0-9]+$')
+ISSUE=$(grep -m1 -oE '^Issues?: (englishstreetventures/osn)?#[0-9]+' NEW-FEAT.md | grep -oE '[0-9]+$')
 FLAGS=()
 [ -n "$ISSUE" ] && FLAGS=(--issue "$ISSUE" --issue-labels \
   "$(gh issue view "$ISSUE" --repo englishstreetventures/osn --json labels --jq '[.labels[].name] | join(",")')")

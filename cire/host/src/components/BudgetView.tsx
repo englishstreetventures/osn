@@ -18,7 +18,7 @@ import {
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
-import { budgetFigures, dueGroups, dueWords, type LineFigures } from "../lib/budget-figures";
+import { budgetFigures, dueGroups, type LineFigures } from "../lib/budget-figures";
 import {
   type BudgetItemRow,
   type BudgetSnapshot,
@@ -46,6 +46,7 @@ import {
 import { createDayClock } from "../lib/day-clock";
 import { createDeleteRefusal, isGone } from "../lib/delete-refusal";
 import { isVendorDeleted } from "../lib/deleted-vendors";
+import { dueWords } from "../lib/due-dates";
 import { formatMinor } from "../lib/money";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
 import { patchBudgetTotal } from "../lib/settings-store";
@@ -60,7 +61,7 @@ import {
   vendorsAccessor,
 } from "../lib/vendors-store";
 import { needsSignIn } from "../lib/wedding-read";
-import { Bench, createPick, PickedHere, PickRow } from "./Bench";
+import { Bench, createPick, PickedHere, PickRow, ServiceGroup } from "./Bench";
 import BudgetDue from "./BudgetDue";
 import BudgetFigures from "./BudgetFigures";
 import BudgetLine, { AddBudgetLine, type NewLine, type NewPayment } from "./BudgetLine";
@@ -643,26 +644,22 @@ export default function BudgetView(props: BudgetViewProps) {
                   <div class="border-border/60 @container/list min-w-0 not-first:border-l">
                     <For each={half()} keyed={(service) => service.key}>
                       {(service) => (
-                        <section class="bench-group border-border/60 border-t first:border-t-0">
-                          <div class="px-4 pt-3 pb-1 @lg/list:py-3">
-                            <h4 class="text-text text-ui-sm leading-ui-snug font-medium">
-                              {service().label}
-                            </h4>
+                        <ServiceGroup
+                          name={service().label}
+                          note={
                             <Show when={service().items.length > 1}>
-                              <p
-                                class="text-text-muted text-ui-sm leading-ui-snug"
-                                data-testid={`budget-sum-${service().key}`}
-                              >
+                              <span data-testid={`budget-sum-${service().key}`}>
                                 {money(serviceCost(service()))}
-                              </p>
+                              </span>
                             </Show>
-                          </div>
-                          <ul class="min-w-0" data-testid={`budget-${service().key}`}>
+                          }
+                        >
+                          <ul data-testid={`budget-${service().key}`}>
                             <For each={service().items} keyed={(item) => item.id}>
                               {(item) => row(item)}
                             </For>
                           </ul>
-                        </section>
+                        </ServiceGroup>
                       )}
                     </For>
                   </div>

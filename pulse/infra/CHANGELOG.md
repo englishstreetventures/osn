@@ -1,5 +1,13 @@
 # @pulse/infra
 
+## 0.2.14
+
+### Patch Changes
+
+- 6c73a1d: Add `@shared/infra/no-alchemy`, an entry that loads without Alchemy, and import from it wherever a stack is not being built
+- Updated dependencies [6c73a1d]
+  - @shared/infra@0.20.6
+
 ## 0.2.13
 
 ### Patch Changes

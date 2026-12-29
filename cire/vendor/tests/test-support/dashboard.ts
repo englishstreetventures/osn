@@ -70,7 +70,9 @@ const json = (body: unknown) =>
 export async function dashboardFetch(input: RequestInfo | URL): Promise<Response> {
   const { pathname } = new URL(String(input));
   if (pathname === "/api/vendor/orgs") return json({ organisations: ORGS });
-  if (pathname === `/api/vendor/orgs/${ORGS[0]!.id}/listing`) return json({ listing: LISTING });
+  if (pathname === `/api/vendor/orgs/${ORGS[0]!.id}/listing`) {
+    return json({ listing: LISTING, canEdit: true });
+  }
   if (pathname === "/api/vendor/enquiries") return json({ enquiries: [], nextCursor: null });
   return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
 }
@@ -81,9 +83,11 @@ export const ENQUIRY = {
   weddingId: "wed_harbour",
   directoryVendorId: "dv_rosewood",
   vendorId: ORGS[0]!.id,
-  zapChatId: null,
+  canReply: true,
+  willEmail: false,
   status: "open",
-  createdBy: "usr_couple",
+  routing: "thread",
+  emailed: false,
   quotedMinor: null,
   currency: "AUD",
   lastMessageAt: Date.now() - 2 * 60 * 60 * 1000,
@@ -107,11 +111,15 @@ export async function surfacesFetch(input: RequestInfo | URL): Promise<Response>
       messages: [
         {
           id: "msg_harbour",
-          senderProfileId: "usr_couple",
+          side: "couple",
+          mine: false,
+          senderName: null,
           body: "Is the barn free on the first Saturday of March?",
           createdAt: Date.now() - 2 * 60 * 60 * 1000,
         },
       ],
+      ended: false,
+      quotedMinor: ENQUIRY.quotedMinor,
     });
   }
   return dashboardFetch(input);

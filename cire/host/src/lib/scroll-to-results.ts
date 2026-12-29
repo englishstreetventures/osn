@@ -14,14 +14,24 @@ export function scrollToResults(results: Element, stackFoot: number): void {
 }
 
 /**
+ * True where a bar stays at its edge as the page scrolls. In a frame narrower
+ * than 20rem the tall bars stay in the page's flow, so nothing clears them.
+ */
+export function sticks(bar: Element | null | undefined): boolean {
+  if (!bar) return false;
+  const { position } = getComputedStyle(bar);
+  return position === "sticky" || position === "fixed";
+}
+
+/**
  * Where the stuck chrome above a view ends: the bottom of the view bar when
- * the module draws one, else the top bar's, read from the page as it is now.
+ * the module draws one that sticks, else the top bar's, read from the page as it is now.
  * The view bar is the last layer above a list's own head row, which is part of
  * the list, so this is the line a list's top is brought to.
  */
 export function chromeFoot(from: Element): number {
   const bar = document.querySelector("[data-view-bar]");
-  if (bar) return bar.getBoundingClientRect().bottom;
+  if (bar && sticks(bar)) return bar.getBoundingClientRect().bottom;
   const probe = document.createElement("div");
   probe.style.cssText = "position:absolute;visibility:hidden;height:var(--chrome-h)";
   from.parentElement?.append(probe);

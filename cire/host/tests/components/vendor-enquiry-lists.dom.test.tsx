@@ -9,9 +9,11 @@ import EnquiriesView from "../../src/components/EnquiriesView";
 import ModuleShell from "../../src/components/ModuleShell";
 import VendorsView from "../../src/components/VendorsView";
 import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
+import { __resetDeletedEnquiries } from "../../src/lib/deleted-enquiries";
 import {
   __resetDirectoryCache,
   type BrowseListing,
+  invalidateDirectoryPage,
   setFreshDirectoryPage,
 } from "../../src/lib/directory-store";
 import {
@@ -26,6 +28,7 @@ import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
 import { __resetWeddingScope, closeWeddingScope } from "../../src/lib/wedding-scope";
 import { NO_BUDGET, vendorRow } from "../test-support/vendor-budget-server";
+import { openVendor } from "../test-support/vendor-page";
 
 const { authFetch, redirect } = vi.hoisted(() => ({ authFetch: vi.fn(), redirect: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -45,12 +48,11 @@ const LISTING: BrowseListing = {
   priceMaxMinor: null,
   website: null,
   instagram: null,
-  email: null,
-  phone: null,
   inWedding: false,
+  enquired: false,
 };
 const ROSES = vendorRow({ id: "ven_old", directoryVendorId: "dv_1", name: "Blue Roses" });
-const BAND = vendorRow({ id: "ven_band", name: "The Band", category: "music" });
+const BAND = vendorRow({ id: "ven_band", name: "The Band", category: "music_entertainment" });
 
 interface Stored {
   id: string;
@@ -62,6 +64,8 @@ const server = {
   vendors: [] as VendorRow[],
   enquiries: [] as Stored[],
   second: "stands" as "stands" | "can_move",
+  sentToday: new Set<string>(),
+  limit: 20,
   log: [] as string[],
   refuseDelete: false,
   refuseSend: false,
@@ -71,12 +75,20 @@ const server = {
   hold: {} as Record<string, Promise<void> | undefined>,
   posted: [] as Record<string, unknown>[],
   repliesByEmail: false,
+  canReceive: true,
   refuseReach: false,
   guests: null as number | null,
   offer: [] as { id: string; name: string; date: string; canSendName: boolean }[],
 };
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
+
+function refusal(listingId: string) {
+  const nextAt = new Date(Date.now() + 3 * 3_600_000).toISOString();
+  if (server.sentToday.has(listingId)) return { error: "enquired_recently", nextAt };
+  const { limit } = server;
+  return server.sentToday.size >= limit ? { error: "enquiry_limit", limit, nextAt } : null;
+}
 
 function vendorForListing(): VendorRow {
   const there = server.vendors.find((v) => v.directoryVendorId === "dv_1");
@@ -96,6 +108,8 @@ const inboxRow = ({ id, vendorId }: Stored) => ({
   emailCarriesAddress: false,
   emailed: false,
   emailFailed: false,
+  emailedUnclaimed: false,
+  senderLeft: false,
   status: "open" as const,
   createdBy: "p_me",
   quotedMinor: null,
@@ -114,6 +128,11 @@ async function answer(url: string, init?: RequestInit): Promise<Response> {
     await server.hold.delete;
     if (server.refuseDelete) return json({}, 500);
     const gone = path.split("/").at(-1);
+    if (path.includes("/enquiries/")) {
+      const there = server.enquiries.some((e) => e.id === gone);
+      server.enquiries = server.enquiries.filter((e) => e.id !== gone);
+      return there ? json({ ok: true }) : json({ error: "enquiry_not_found" }, 404);
+    }
     server.vendors = server.vendors.filter((v) => v.id !== gone);
     server.enquiries = server.enquiries.filter((e) => e.vendorId !== gone);
     return json({ ok: true });
@@ -123,9 +142,11 @@ async function answer(url: string, init?: RequestInit): Promise<Response> {
     const events = enquired ? [] : server.offer;
     await server.hold.reach;
     if (server.refuseReach) return json({}, 500);
-    const listing = { id: "dv_1", repliesByEmail: server.repliesByEmail, canReceive: true };
+    const { repliesByEmail, canReceive } = server;
+    const listing = { id: "dv_1", repliesByEmail, canReceive };
     return json({
       listing,
+      mustWait: refusal(path.split("/").at(-2)!),
       sharing: { enquired, events, guestCountEstimate: enquired ? null : server.guests },
     });
   }
@@ -133,10 +154,13 @@ async function answer(url: string, init?: RequestInit): Promise<Response> {
     server.log.push("ENQUIRE");
     await server.hold.send;
     if (server.refuseSend) return json({ error: "vendor_cannot_receive" }, 409);
-    const sent = JSON.parse(String(init!.body)) as { message: string };
+    const sent = JSON.parse(String(init!.body)) as { message: string; directoryVendorId: string };
     const { message } = sent;
-    server.posted.push(sent);
     const stored = server.enquiries[0];
+    const refused = stored ? null : refusal(sent.directoryVendorId);
+    if (refused) return json(refused, refused.error === "enquiry_limit" ? 429 : 409);
+    server.posted.push(sent);
+    server.sentToday.add(sent.directoryVendorId);
     const enquiry = stored ?? { id: "enq_new", vendorId: vendorForListing().id, message };
     if (!stored) server.enquiries = [enquiry];
     return json(
@@ -162,7 +186,11 @@ async function answer(url: string, init?: RequestInit): Promise<Response> {
     await server.hold.list;
     return json({ vendors }, server.listStatus);
   }
-  if (path.endsWith("/directory")) return json({ listings: [LISTING], total: 1 });
+  if (path.endsWith("/directory")) {
+    const inWedding = server.vendors.some((v) => v.directoryVendorId === "dv_1");
+    const enquired = server.enquiries.some((e) => e.id !== "enq_band");
+    return json({ listings: [{ ...LISTING, inWedding, enquired }], total: 1 });
+  }
   if (path.endsWith("/budget")) return json(NO_BUDGET);
   if (path.endsWith("/events")) return json([]);
   if (path.endsWith("/rsvps")) return json({ events: [] });
@@ -194,6 +222,8 @@ beforeEach(() => {
     vendors: [BAND],
     enquiries: [],
     second: "stands",
+    sentToday: new Set(),
+    limit: 20,
     log: [],
     refuseDelete: false,
     refuseSend: false,
@@ -203,6 +233,7 @@ beforeEach(() => {
     hold: {},
     posted: [],
     repliesByEmail: false,
+    canReceive: true,
     refuseReach: false,
     guests: null,
     offer: [],
@@ -214,6 +245,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   resetToasts();
+  __resetDeletedEnquiries();
   cleanup();
   await settled();
 });
@@ -242,6 +274,7 @@ function deleteOneACohostAddedThenBrowse(enquired = false, listings = [LISTING])
   setCachedVendors("wed_1", server.vendors);
   setFreshDirectoryPage("wed_1", { listings, total: listings.length });
   const mine = render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} />);
+  openVendor("Blue Roses");
   fireEvent.click(screen.getByRole("button", { name: "Delete Blue Roses" }), { detail: 1 });
   mine.unmount();
   browse();
@@ -397,20 +430,84 @@ describe("a vendor's listing written to while its delete waits", () => {
     },
   );
 
-  it("tells the server only what the composer showed when Send was pressed", async () => {
+  const BY_EMAIL = "This vendor replies by email and will receive your email address.";
+  const NO_ADDRESS = "This vendor can't take enquiries yet: their listing has no email address.";
+
+  it("says at Send that the vendor gets the couple's address, before the delete goes", async () => {
+    deleteOneACohostAddedThenBrowse(true);
+    await openComposer();
+    expect(screen.queryByText(BY_EMAIL)).toBeNull();
+    server.repliesByEmail = true;
+    pressSend("Again");
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      `${BY_EMAIL} Send again to go ahead.`,
+    );
+    expect(message()).toHaveValue("Again");
+    expect(server.log).toEqual([]);
+    expect(deleteToast()).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(server.posted).toHaveLength(1));
+    expect(server.posted[0]).toMatchObject({ message: "Again", repliesByEmailShown: true });
+    expect(server.log.slice(0, 2)).toEqual(["DELETE", "ENQUIRE"]);
+  });
+
+  it("stops for it when Send was pressed before the composer had read it", async () => {
     server.repliesByEmail = true;
     deleteOneACohostAddedThenBrowse();
     const landReach = held("reach");
-    const release = held("delete");
     await openComposer();
     pressSend();
-    await waitFor(() => expect(server.log).toEqual(["DELETE"]));
+    await settled();
+    expect(server.log).toEqual([]);
     landReach();
-    await screen.findByText(/will receive your email address/i);
-    release();
-    await waitFor(() => expect(server.posted).toHaveLength(1));
-    expect(server.posted[0]).toMatchObject({ repliesByEmailShown: false });
+    expect(await screen.findByText(`${BY_EMAIL} Send again to go ahead.`)).toBeInTheDocument();
+    await settled();
+    expect(server.log).toEqual([]);
   });
+
+  it("asks for no second Send when the composer showed it from the start", async () => {
+    server.repliesByEmail = true;
+    deleteOneACohostAddedThenBrowse(true);
+    await openComposer();
+    expect(screen.getByText(BY_EMAIL)).toBeInTheDocument();
+    pressSend("Again");
+    await waitFor(() => expect(said()).toContain("Enquiry sent"));
+    expect(server.posted[0]).toMatchObject({ repliesByEmailShown: true });
+  });
+
+  it("says at Send that the vendor can't take enquiries, before the delete goes", async () => {
+    deleteOneACohostAddedThenBrowse(true);
+    await openComposer();
+    server.canReceive = false;
+    pressSend("Again");
+    expect(await screen.findByRole("alert")).toHaveTextContent(NO_ADDRESS);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus());
+    expect(message()).toHaveValue("Again");
+    expect(server.log).toEqual([]);
+    deleteToast()!.action!.onClick();
+    await waitFor(() => expect(enquiryStands()).not.toBeNull());
+    expect(server.enquiries.map((e) => e.message)).toEqual(["First"]);
+  });
+
+  it.each([
+    ["can't take enquiries", { canReceive: false }, /can't take enquiries/],
+    ["replies by email", { repliesByEmail: true }, /repl(y|ies) by email/],
+  ])(
+    "says so in a toast, and sends nothing, when it was closed at Send and the vendor %s",
+    async (_label, given, words) => {
+      deleteOneACohostAddedThenBrowse(true);
+      await openComposer();
+      Object.assign(server, given);
+      const landReach = held("reach");
+      pressSend("Again");
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      landReach();
+      await waitFor(() => expect(said().some((line) => words.test(line))).toBe(true));
+      await settled();
+      expect(server.log).toEqual([]);
+      expect(deleteToast()).toBeDefined();
+    },
+  );
 
   it("sends the details as they were when Send was pressed", async () => {
     deleteOneACohostAddedThenBrowse();
@@ -447,6 +544,19 @@ describe("a vendor's listing written to while its delete waits", () => {
     expect(server.enquiries.map((e) => e.message)).toEqual(["Again"]);
   });
 
+  it("makes that offer in an alert of its own when the vendor replies by email", async () => {
+    Object.assign(server, { offer: [CEREMONY], repliesByEmail: true });
+    deleteOneACohostAddedThenBrowse(true);
+    await openComposer();
+    const standing = screen.getByText(/will receive your email address/i);
+    pressSend("Again");
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "You can now choose what this vendor will get. Send again to go ahead.",
+    );
+    expect(standing.isConnected).toBe(true);
+    expect(standing).toHaveTextContent(/^This vendor replies by email[^.]*\.$/);
+  });
+
   it("sends without a stop when what to offer cannot be read", async () => {
     server.offer = [CEREMONY];
     deleteOneACohostAddedThenBrowse(true);
@@ -470,6 +580,92 @@ describe("a vendor's listing written to while its delete waits", () => {
     expect(server.enquiries.map((e) => e.message)).toEqual(["Again"]);
   });
 
+  const RECENT = /^It's too soon to write to this vendor again\. You can send your enquiry /;
+
+  it.each([
+    ["wrote to the vendor today", () => server.sentToday.add("dv_1"), RECENT],
+    [
+      "has sent all it may today",
+      () => Object.assign(server, { limit: 3, sentToday: new Set(["dv_7", "dv_8", "dv_9"]) }),
+      /^This wedding has sent 3 enquiries in the last 24 hours\. You can send the next one /,
+    ],
+  ])(
+    "says so as it opens and at Send, with the delete still to take back, when the wedding %s",
+    async (_label, given, words) => {
+      given();
+      deleteOneACohostAddedThenBrowse(true);
+      await openComposer();
+      expect(screen.getByText(words)).toBeInTheDocument();
+      pressSend("Again");
+      expect(await screen.findByRole("alert")).toHaveTextContent(words);
+      expect(message()).toHaveValue("Again");
+      expect(server.log).toEqual([]);
+      deleteToast()!.action!.onClick();
+      await waitFor(() => expect(enquiryStands()).not.toBeNull());
+      expect(screen.queryByText(words)).toBeNull();
+      expect(server.enquiries.map((e) => e.message)).toEqual(["First"]);
+      expect(server.log).toEqual([]);
+    },
+  );
+
+  it("learns at Send of a wait that began after it opened, before the delete goes", async () => {
+    deleteOneACohostAddedThenBrowse(true);
+    await openComposer();
+    expect(screen.queryByText(RECENT)).toBeNull();
+    server.sentToday.add("dv_1");
+    pressSend("Again");
+    expect(await screen.findByRole("alert")).toHaveTextContent(RECENT);
+    expect(server.log).toEqual([]);
+    expect(deleteToast()).toBeDefined();
+  });
+
+  it("goes by what it read as it opened when Send cannot read it again", async () => {
+    server.sentToday.add("dv_1");
+    deleteOneACohostAddedThenBrowse(true);
+    await openComposer();
+    server.refuseReach = true;
+    pressSend("Again");
+    expect(await screen.findByRole("alert")).toHaveTextContent(RECENT);
+    expect(server.log).toEqual([]);
+  });
+
+  it("sends once Send reads that the wait it opened with is over", async () => {
+    server.sentToday.add("dv_1");
+    deleteOneACohostAddedThenBrowse(true);
+    await openComposer();
+    server.sentToday.clear();
+    pressSend("Again");
+    await waitFor(() => expect(said()).toContain("Enquiry sent"));
+    expect(server.enquiries.map((e) => e.message)).toEqual(["Again"]);
+  });
+
+  it("says so in a toast, and sends nothing, when the composer was closed at Send", async () => {
+    server.sentToday.add("dv_1");
+    deleteOneACohostAddedThenBrowse(true);
+    await openComposer();
+    const landReach = held("reach");
+    pressSend("Again");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    landReach();
+    await waitFor(() => expect(said().some((words) => RECENT.test(words))).toBe(true));
+    expect(server.log).toEqual([]);
+  });
+
+  it("keeps the message and the offer when the send that follows a finished delete is refused", async () => {
+    server.sentToday.add("dv_1");
+    deleteOneACohostAddedThenBrowse(true);
+    toast.dismiss(deleteToast()!.id);
+    await waitFor(() => expect(server.log).toEqual(["DELETE"]));
+    await settled();
+    await openComposer();
+    pressSend("Again");
+    await waitFor(() => expect(server.log).toEqual(["DELETE", "ENQUIRE"]));
+    expect(await screen.findByRole("alert")).toHaveTextContent(RECENT);
+    expect(message()).toHaveValue("Again");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByRole("button", { name: "Add to wedding" })).toBeEnabled();
+  });
+
   it("adds it to the wedding again, not to the row on its way out", async () => {
     deleteOneACohostAddedThenBrowse();
     fireEvent.click(screen.getByRole("button", { name: "Add to wedding" }));
@@ -480,6 +676,137 @@ describe("a vendor's listing written to while its delete waits", () => {
     await settled();
     expect(server.vendors.map((v) => v.id)).toEqual(["ven_band", "ven_new"]);
     expect(server.log).toEqual(["DELETE", "ADD"]);
+  });
+});
+
+describe("an enquiry deleted from its thread, then its listing", () => {
+  const link = { href: "#/w/wed_1/vendors/enquiries", onOpen: () => {} };
+  const browseLocked = () =>
+    render(() => <DirectoryBrowseView weddingId="wed_1" canEdit enquiriesLink={link} />);
+  const enquire = () => screen.findByRole("button", { name: "Enquire with Blue Roses" });
+
+  async function deleteFromThread() {
+    server.vendors = [BAND, ROSES];
+    server.enquiries = [{ id: "enq_old", vendorId: ROSES.id, message: "First" }];
+    setFreshDirectoryPage("wed_1", {
+      listings: [{ ...LISTING, inWedding: true, enquired: true }],
+      total: 1,
+    });
+    const inbox = render(() => (
+      <EnquiriesView weddingId="wed_1" currency="AUD" canEdit listLocked />
+    ));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Delete enquiry/ }), { detail: 1 });
+    inbox.unmount();
+    server.log = [];
+  }
+
+  it("is offered Enquire at once, and Undo takes the offer back", async () => {
+    await deleteFromThread();
+    browseLocked();
+    expect(await enquire()).toBeEnabled();
+    expect(screen.queryByText("Enquired")).toBeNull();
+    deleteToast()!.action!.onClick();
+    expect(await screen.findByText("Enquired")).toBeInTheDocument();
+    expect(server.log).toEqual([]);
+  });
+
+  it("is still offered Enquire when the page is read while the delete waits", async () => {
+    await deleteFromThread();
+    invalidateDirectoryPage("wed_1");
+    browseLocked();
+    expect(await enquire()).toBeEnabled();
+    toast.dismiss(deleteToast()!.id);
+    await waitFor(() => expect(server.log).toEqual(["DELETE"]));
+    await settled();
+    expect(await enquire()).toBeEnabled();
+  });
+
+  it("reads as written to again once a co-host has written after the delete", async () => {
+    await deleteFromThread();
+    toast.dismiss(deleteToast()!.id);
+    await waitFor(() => expect(server.log).toEqual(["DELETE"]));
+    await settled();
+    server.enquiries = [{ id: "enq_cohost", vendorId: ROSES.id, message: "Theirs" }];
+    invalidateDirectoryPage("wed_1");
+    browseLocked();
+    expect(await screen.findByText("Enquired")).toBeInTheDocument();
+  });
+
+  it("does not hide a co-host's later enquiry from the composer", async () => {
+    await deleteFromThread();
+    toast.dismiss(deleteToast()!.id);
+    browseLocked();
+    fireEvent.click(await enquire());
+    await waitFor(() => expect(server.log).toEqual(["DELETE"]));
+    await settled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    server.enquiries = [{ id: "enq_cohost", vendorId: ROSES.id, message: "Theirs" }];
+    fireEvent.click(await enquire());
+    await waitFor(() => expect(enquiryStands()).not.toBeNull());
+  });
+
+  it("goes out before a new enquiry, which is the one that stays", async () => {
+    await deleteFromThread();
+    browseLocked();
+    await enquire();
+    await openComposer();
+    expect(enquiryStands()).toBeNull();
+    pressSend("Again");
+    await waitFor(() => expect(said()).toContain("Enquiry sent"));
+    expect(server.log).toEqual(["DELETE", "ENQUIRE"]);
+    expect(server.enquiries.map((e) => e.message)).toEqual(["Again"]);
+    expect(await screen.findByText("Enquired")).toBeInTheDocument();
+  });
+
+  it("can still be taken back when a new one must wait", async () => {
+    server.sentToday.add("dv_1");
+    await deleteFromThread();
+    browseLocked();
+    await enquire();
+    await openComposer();
+    pressSend("Again");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^It's too soon to write/);
+    expect(server.log).toEqual([]);
+    deleteToast()!.action!.onClick();
+    await waitFor(() => expect(enquiryStands()).not.toBeNull());
+  });
+
+  it("stays written to when the delete is refused", async () => {
+    server.refuseDelete = true;
+    await deleteFromThread();
+    browseLocked();
+    await enquire();
+    toast.dismiss(deleteToast()!.id);
+    expect(await screen.findByText("Enquired")).toBeInTheDocument();
+    expect(said()).toContain(
+      "Couldn't delete your enquiry with “Blue Roses”. It is back in Enquiries.",
+    );
+  });
+});
+
+describe("an enquiry sent from My vendors", () => {
+  it("marks its listing as written to, with no new read", async () => {
+    server.vendors = [ROSES];
+    setCachedVendors("wed_1", server.vendors);
+    setFreshDirectoryPage("wed_1", { listings: [{ ...LISTING, inWedding: true }], total: 1 });
+    const mine = render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} />);
+    openVendor("Blue Roses");
+    fireEvent.click(screen.getByRole("button", { name: /^Enquire/ }));
+    await settled();
+    pressSend();
+    await waitFor(() => expect(said()).toContain("Enquiry sent"));
+    mine.unmount();
+    authFetch.mockClear();
+    render(() => (
+      <DirectoryBrowseView
+        weddingId="wed_1"
+        canEdit={true}
+        enquiriesLink={{ href: "#/w/wed_1/vendors/enquiries", onOpen: () => {} }}
+      />
+    ));
+    expect(screen.getByText("Enquired")).toBeInTheDocument();
+    expect(authFetch).not.toHaveBeenCalled();
   });
 });
 
@@ -658,7 +985,7 @@ describe("the Enquiries list, read before an enquiry was sent", () => {
   });
 });
 
-describe("the rail's vendors to book", () => {
+describe("the rail's services to book", () => {
   const count = (name: string) =>
     within(screen.getAllByRole("navigation")[0]!).queryByRole("button", { name });
 
@@ -685,19 +1012,19 @@ describe("the rail's vendors to book", () => {
 
   it("counts a vendor an enquiry added", async () => {
     await openWedding();
-    await waitFor(() => expect(count("Vendors, 1 vendor to book")).toBeTruthy());
+    await waitFor(() => expect(count("Vendors, 1 service to book")).toBeTruthy());
     await openComposer();
     pressSend();
     await waitFor(() => expect(said()).toContain("Enquiry sent"));
-    await waitFor(() => expect(count("Vendors, 2 vendors to book")).toBeTruthy());
+    await waitFor(() => expect(count("Vendors, 2 services to book")).toBeTruthy());
   });
 
   it("counts a vendor added with an answer that carries no row", async () => {
     server.addedWithoutRow = true;
     await openWedding();
-    await waitFor(() => expect(count("Vendors, 1 vendor to book")).toBeTruthy());
+    await waitFor(() => expect(count("Vendors, 1 service to book")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Add to wedding" }));
-    await waitFor(() => expect(count("Vendors, 2 vendors to book")).toBeTruthy());
+    await waitFor(() => expect(count("Vendors, 2 services to book")).toBeTruthy());
   });
 
   it.each([
@@ -717,14 +1044,14 @@ describe("the rail's vendors to book", () => {
     await waitFor(() => expect(server.vendors).toHaveLength(2));
     await settled();
     release();
-    await waitFor(() => expect(count("Vendors, 2 vendors to book")).toBeTruthy());
+    await waitFor(() => expect(count("Vendors, 2 services to book")).toBeTruthy());
     await settled();
-    expect(count("Vendors, 2 vendors to book")).toBeTruthy();
+    expect(count("Vendors, 2 services to book")).toBeTruthy();
   });
 
   it("asks for sign-in when the session ended before the list was read again", async () => {
     await openWedding();
-    await waitFor(() => expect(count("Vendors, 1 vendor to book")).toBeTruthy());
+    await waitFor(() => expect(count("Vendors, 1 service to book")).toBeTruthy());
     await openComposer();
     server.listStatus = 401;
     pressSend();
@@ -734,7 +1061,7 @@ describe("the rail's vendors to book", () => {
 
   it("asks for sign-in when the list cannot be sent for because the session ended", async () => {
     await openWedding();
-    await waitFor(() => expect(count("Vendors, 1 vendor to book")).toBeTruthy());
+    await waitFor(() => expect(count("Vendors, 1 service to book")).toBeTruthy());
     await openComposer();
     server.listExpired = true;
     pressSend();
@@ -743,7 +1070,7 @@ describe("the rail's vendors to book", () => {
 
   it("shows no count, rather than the old one, when the list cannot be read again", async () => {
     await openWedding();
-    await waitFor(() => expect(count("Vendors, 1 vendor to book")).toBeTruthy());
+    await waitFor(() => expect(count("Vendors, 1 service to book")).toBeTruthy());
     await openComposer();
     server.listStatus = 500;
     pressSend();

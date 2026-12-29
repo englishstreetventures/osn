@@ -32,7 +32,6 @@ import {
 import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import {
   counterKeys,
-  dateOf,
   guestMailDb,
   household,
   later,
@@ -89,8 +88,8 @@ function emptySeat(db: TestDb, familyId = household(db)): string {
       familyId,
       firstName: "G",
       sortOrder: sequence,
-      createdAt: dateOf(NOW),
-      updatedAt: dateOf(NOW),
+      createdAt: NOW,
+      updatedAt: NOW,
     })
     .run();
   return id;
@@ -521,7 +520,7 @@ describe("an own-save email that did not go", () => {
       osnAccountId: "acc_eve",
       osnProfileId: "usr_eve",
       accountEmail: EVE,
-      linkedAt: dateOf(at),
+      linkedAt: at,
     });
 
   it("Q4 does not wait with an unanswered request to confirm, and does with a refused one", async () => {
@@ -568,7 +567,7 @@ describe("an own-save email that did not go", () => {
             email: BO,
             emailHash: await hashGuestEmail(WEDDING, BO),
             emailSource: "organiser_attested",
-            emailConsentAt: dateOf(NOW),
+            emailConsentAt: NOW,
           })
           .where(eq(guests.id, ada))
           .run(),
@@ -582,7 +581,7 @@ describe("an own-save email that did not go", () => {
             email: ADA,
             emailHash: await hashGuestEmail(WEDDING, ADA),
             emailSource: "guest",
-            emailConsentAt: dateOf(NOW),
+            emailConsentAt: NOW,
             emailConsentVersion: GUEST_EMAIL_CONSENT.version,
           })
           .where(eq(guests.id, ada))
@@ -597,7 +596,7 @@ describe("an own-save email that did not go", () => {
             email: BO,
             emailHash: await hashGuestEmail(WEDDING, BO),
             emailSource: "guest",
-            emailConsentAt: dateOf(later(-HOUR)),
+            emailConsentAt: later(-HOUR),
           })
           .where(eq(guests.id, ada))
           .run();
@@ -611,7 +610,7 @@ describe("an own-save email that did not go", () => {
       (db) =>
         db
           .update(families)
-          .set({ deactivatedAt: dateOf(later(MINUTE)) })
+          .set({ deactivatedAt: later(MINUTE) })
           .run(),
     ],
     [
@@ -619,7 +618,7 @@ describe("an own-save email that did not go", () => {
       (db) =>
         db
           .update(weddings)
-          .set({ deletedAt: dateOf(later(MINUTE)) })
+          .set({ deletedAt: later(MINUTE) })
           .run(),
     ],
   ])("Q5 mails nothing once %s", async (_, change) => {
@@ -1011,10 +1010,7 @@ describe("an own-save email that did not go", () => {
     const { promised } = await store(db, mail, ada, ADA, NOW);
     beforeStatement(db, /^select .*"wedding_slug"|^select .*"display_name"/i, () => {
       const saved = later(1000);
-      db.update(guests)
-        .set({ emailConsentAt: dateOf(saved) })
-        .where(eq(guests.id, ada))
-        .run();
+      db.update(guests).set({ emailConsentAt: saved }).where(eq(guests.id, ada)).run();
       db.update(guestMailWaiting).set({ savedAt: saved }).run();
     });
     const counted = await countedAs();

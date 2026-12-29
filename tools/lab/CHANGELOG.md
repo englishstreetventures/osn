@@ -1,5 +1,143 @@
 # @tools/lab
 
+## 0.4.60
+
+### Patch Changes
+
+- d2bee53: The `MessageThread` stories gain `OnItsWay`, the hollow thread, and `Failed`, in place of `LoadingAndError`.
+- Updated dependencies [d2bee53]
+  - @cire/ui@0.17.3
+
+## 0.4.59
+
+### Patch Changes
+
+- Updated dependencies [e6d806f]
+  - @osn/auth-ui@7.8.29
+  - @shared/ui@0.31.7
+  - @cire/ui@0.17.2
+
+## 0.4.58
+
+### Patch Changes
+
+- Updated dependencies [26a64c5]
+  - @shared/ui@0.31.6
+  - @cire/ui@0.17.1
+  - @osn/auth-ui@7.8.28
+
+## 0.4.57
+
+### Patch Changes
+
+- Updated dependencies [c0655ac]
+- Updated dependencies [c0655ac]
+  - @cire/ui@0.17.0
+  - @shared/ui@0.31.5
+  - @osn/auth-ui@7.8.27
+
+## 0.4.56
+
+### Patch Changes
+
+- Updated dependencies [7de8190]
+  - @osn/client@5.7.1
+  - @osn/auth-ui@7.8.26
+  - @cire/ui@0.16.1
+
+## 0.4.55
+
+### Patch Changes
+
+- 951d5ec: A story for `Combobox` with `chosenOnly`.
+- Updated dependencies [951d5ec]
+  - @cire/ui@0.16.0
+
+## 0.4.54
+
+### Patch Changes
+
+- c9d6fcc: `@cire/ui/combobox` is a field that picks one row from a list that narrows as you type, with rows of 44px on a phone, and `@cire/ui/plans` holds each Cire plan's name, guest limit and what it adds, with no price.
+- Updated dependencies [c9d6fcc]
+  - @cire/ui@0.15.0
+
+## 0.4.53
+
+### Patch Changes
+
+- Updated dependencies [a0d8ccf]
+  - @osn/client@5.7.0
+  - @osn/auth-ui@7.8.25
+
+## 0.4.52
+
+### Patch Changes
+
+- 5adb35c: The `cire/ui/Button` stories gain `Locked`: every variant locked beside unlocked, each labelled.
+- Updated dependencies [5adb35c]
+  - @cire/ui@0.14.4
+
+## 0.4.51
+
+### Patch Changes
+
+- Updated dependencies [17bd64c]
+  - @cire/ui@0.14.3
+
+## 0.4.50
+
+### Patch Changes
+
+- 5735858: `SegmentedTabs` takes `dense`, which narrows each choice so that five icons fit where four did.
+- Updated dependencies [5735858]
+  - @cire/ui@0.14.2
+
+## 0.4.49
+
+### Patch Changes
+
+- Updated dependencies [9a59724]
+  - @cire/ui@0.14.1
+
+## 0.4.48
+
+### Patch Changes
+
+- @osn/auth-ui@7.8.24
+
+## 0.4.47
+
+### Patch Changes
+
+- 5d624f4: Anyone in a vendor's organisation can read a couple's enquiry, answer it and send a quote under their own name; only its admins can claim a listing or change it. An enquiry to a listing an organisation owns opens a conversation as it is sent, unless the organisation's plan sends enquiries by email. One the messaging service does not take is kept for a daily run to deliver.
+
+  While a couple's first message waits, a line stands in place of the reply box: it says that we have emailed the message and they can write again once the vendor joins, when an email to an unclaimed listing went, and otherwise that the message has not reached the vendor yet. A vendor reads when an enquiry is still opening or goes out by email. The couple see the name of whoever writes for the vendor, and colleagues see each other's names; someone on the reader's own side with no name shows as "Your co-host" or "A colleague".
+
+  A message sent again after a failure is kept once, and a quote replaces only the price its sender had seen. A message holds up to 8,000 characters. When the person who started a conversation deletes their account before anyone else has written in it, both sides see that it has ended.
+
+  The claim page says what failed when a claim does not go through or the invite cannot be opened, and keeps the invite so it can be tried again. The email about a new enquiry to a listing an organisation owns links to the vendor's Enquiries page. The hosts' and vendors' privacy notices say who at a vendor sees and answers an enquiry.
+
+- Updated dependencies [5d624f4]
+  - @cire/ui@0.14.0
+
+## 0.4.46
+
+### Patch Changes
+
+- Updated dependencies [a8ad9e8]
+  - @osn/client@5.6.0
+  - @osn/auth-ui@7.8.23
+
+## 0.4.45
+
+### Patch Changes
+
+- Updated dependencies [8bdc74e]
+  - @shared/color@0.3.12
+  - @shared/design-tokens@0.14.1
+  - @cire/ui@0.13.4
+  - @shared/ui@0.31.4
+
 ## 0.4.44
 
 ### Patch Changes

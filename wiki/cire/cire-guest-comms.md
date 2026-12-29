@@ -11,7 +11,7 @@ related:
   - "[[dpia/cire-guest-data]]"
   - "[[free-tier-limits]]"
   - "[[backup-dr]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-29
 ---
 
 # Cire guest comms pipeline
@@ -63,7 +63,7 @@ Anyone with a household's code can type any address on its seats. So when a gues
 
 **A removal and an unsubscribe of one address** are two rows, so confirming lifts the one and leaves the other. A guest who removes or replaces their address takes their seat's name off its `unsubscribed` row (`leaveUnsubscribesStatement`), so the row is not taken for why the seat has no address.
 
-**A guest's delete** leaves every row in place, under no seat. One that bound the seat alone takes the time of the delete (`leaveSeatsStatement`), so it binds the same person added again and not a guest who was given the address in between, and a confirmation asked for before the delete does not lift it. **A revert** never puts back an address the hosts would be warned of were they to give it now ([[#What a host sees]]). It puts back a linked account's own address that the account stopped, which still gets nothing but the request to confirm.
+**A guest's delete** leaves every row in place, under no seat. One that bound the seat alone takes the time of the delete (`leaveSeatsStatement`), so it binds the same person added again and not a guest who was given the address in between, and a confirmation asked for before the delete does not lift it. **A revert** never puts back an address the hosts would be warned of were they to give it now ([[#What a host sees]]), nor one whose row names a guest it deletes in the same change. It puts back a linked account's own address that the account stopped, which still gets nothing but the request to confirm.
 
 ## Confirmation
 
@@ -209,7 +209,7 @@ A guest who links their seat to a Musubi account is told, before the Link button
 
 | Column on `guest_account_links` | Written by |
 |---|---|
-| `account_email` | the link route, from the guest's own `cire_org_session` email when that session is the linking profile's and still stands; every sign-in of a profile that made one of the account's links, on every versioned link of the account that is not stopped; cleared by a stop, when a sign-in brings no proven address or one cire does not store (`isValidGuestEmail` in `@cire/guest-email`), and when osn-api revokes the account's sessions (connection revoked, sign out everywhere, recovery disowned, email changed, erasure). A deleted profile's links go with it. The account's other links keep the address, unless the account's consent to cire named that profile: osn-api then revokes the account's sessions, and the address is cleared as above ([[sessions#Sign out everywhere else reaches cire]]) |
+| `account_email` | the link route, from the guest's own `cire_org_session` email when that session is the linking profile's and still stands; every sign-in of a profile that made one of the account's links, on every versioned link of the account that is not stopped; cleared by a stop, when a sign-in brings no proven address or one cire does not store (`isValidGuestEmail` in `@cire/guest-email`), and when osn-api revokes the account's sessions (connection revoked, sign out everywhere, recovery disowned, email changed, erasure). A deleted profile's links go with it. The account's other links keep the address ([[sessions#Sign out everywhere else reaches cire]]) |
 | `email_notice_version` | the link route |
 | `mail_stopped_at` | an unsubscribe of the account, or of the address the link keeps; a `link:` row in `email_suppressions` says it was the account's own |
 

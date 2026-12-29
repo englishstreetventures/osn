@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import { Credentials } from "@alchemy.run/cloudflare";
+import { Credentials } from "@alchemy.run/cloudflare/Credentials";
 import { Cause, Clock, Duration, Effect, Exit, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { describe, expect, test } from "vitest";

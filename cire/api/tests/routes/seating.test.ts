@@ -17,6 +17,7 @@ import {
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { and, count as sqlCount, eq } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 
@@ -36,7 +37,6 @@ import {
 } from "../../src/schemas/seating";
 import { appRequest, jsonBody, refusal, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -63,7 +63,7 @@ beforeAll(async () => {
 function buildDb(tier: "ivory" | "gold" | "crimson" = "gold"): TestDb {
   const db = createDb(":memory:");
   seedBootstrapWedding(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   for (const [id, osnProfileId, role] of [
     ["whost_editor", EDITOR, "editor"],
     ["whost_viewer", VIEWER, "viewer"],
@@ -133,8 +133,8 @@ function buildDb(tier: "ivory" | "gold" | "crimson" = "gold"): TestDb {
         eventId: eventId!,
         name: "Plan 1",
         selected: true,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })),
     )
     .run();
@@ -191,14 +191,14 @@ function buildDb(tier: "ivory" | "gold" | "crimson" = "gold"): TestDb {
         guestId: "g_ada",
         eventId: REC,
         status: "attending",
-        createdAt: instantOf(now),
+        createdAt: now,
       },
       {
         id: "rsvp_bo",
         guestId: "g_bo",
         eventId: REC,
         status: "declined",
-        createdAt: instantOf(now),
+        createdAt: now,
       },
     ])
     .run();
@@ -644,7 +644,7 @@ describe("seating — tables", () => {
 
   it("refuses a hundred and first table in one plan", async () => {
     const { app, db } = setup();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(seatingTables)
       .values(
         Array.from({ length: 100 }, (_, i) => ({
@@ -655,8 +655,8 @@ describe("seating — tables", () => {
           name: `T${i}`,
           capacity: 8,
           sortOrder: i,
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         })),
       )
       .run();
@@ -929,7 +929,7 @@ describe("seating — seats", () => {
     await req(app, "PUT", seatPath(REC, "g_bo"), EDITOR, { tableId: one.id });
     await req(app, "PATCH", tablePath(one.id), EDITOR, { capacity: 1 });
     await req(app, "PUT", seatPath(REC, "g_gone"), EDITOR, { tableId: one.id });
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(seatingTables)
       .values(
         Array.from({ length: 99 }, (_, i) => ({
@@ -940,8 +940,8 @@ describe("seating — seats", () => {
           name: `T${i}`,
           capacity: 8,
           sortOrder: i + 1,
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         })),
       )
       .run();
@@ -1047,7 +1047,10 @@ describe("seating — seats", () => {
     const two = await createTable(app, REC, "Table 2");
     db.update(families).set({ deactivatedAt: null }).where(eq(families.id, "fam_gone")).run();
     await req(app, "PUT", seatPath(REC, "g_gone"), EDITOR, { tableId: one.id });
-    db.update(families).set({ deactivatedAt: new Date() }).where(eq(families.id, "fam_gone")).run();
+    db.update(families)
+      .set({ deactivatedAt: Temporal.Now.instant() })
+      .where(eq(families.id, "fam_gone"))
+      .run();
 
     const move = await req(app, "PUT", seatPath(REC, "g_gone"), EDITOR, { tableId: two.id });
     expect(move.status).toBe(409);
@@ -1104,7 +1107,10 @@ describe("seating — the chart", () => {
     const table = await createTable(app, REC, "Table 1");
     db.update(families).set({ deactivatedAt: null }).where(eq(families.id, "fam_gone")).run();
     await req(app, "PUT", seatPath(REC, "g_gone"), EDITOR, { tableId: table.id });
-    db.update(families).set({ deactivatedAt: new Date() }).where(eq(families.id, "fam_gone")).run();
+    db.update(families)
+      .set({ deactivatedAt: Temporal.Now.instant() })
+      .where(eq(families.id, "fam_gone"))
+      .run();
     const seated = (await chart(app, REC)).guests.find((g) => g.id === "g_gone");
     expect(seated).toMatchObject({ withdrawn: true, tableId: table.id });
     await req(app, "PUT", seatPath(REC, "g_gone"), EDITOR, { tableId: null });
@@ -1120,7 +1126,10 @@ describe("seating — plans", () => {
     await req(app, "PUT", seatPath(REC, "g_bo"), EDITOR, { tableId: one.id });
     db.update(families).set({ deactivatedAt: null }).where(eq(families.id, "fam_gone")).run();
     await req(app, "PUT", seatPath(REC, "g_gone"), EDITOR, { tableId: two.id });
-    db.update(families).set({ deactivatedAt: new Date() }).where(eq(families.id, "fam_gone")).run();
+    db.update(families)
+      .set({ deactivatedAt: Temporal.Now.instant() })
+      .where(eq(families.id, "fam_gone"))
+      .run();
     return { one, two };
   }
 
@@ -1189,7 +1198,7 @@ describe("seating — plans", () => {
   it("refuses a copy past what a wedding may copy in a day, writes nothing, and spends nothing on a blank plan", async () => {
     const { app, db } = setup();
     await arranged(app, db);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = epochMillisecondsToIso(Temporal.Now.instant().epochMilliseconds).slice(0, 10);
     const spent = () =>
       db
         .select({
@@ -1268,7 +1277,7 @@ describe("seating — plans", () => {
   it("is refused by the database itself when a table names a plan of another event or wedding", async () => {
     const { app, db } = setup();
     const table = await createTable(app, REC, "Table 1");
-    const now = new Date();
+    const now = Temporal.Now.instant();
     for (const planId of [PLAN[CER]!, PLAN[OTHER_EVENT]!]) {
       expect(
         refusal(() =>
@@ -1281,8 +1290,8 @@ describe("seating — plans", () => {
               planId,
               name: "Wrong",
               capacity: 8,
-              createdAt: instantOf(now),
-              updatedAt: instantOf(now),
+              createdAt: now,
+              updatedAt: now,
             })
             .run(),
         ),
@@ -1521,7 +1530,10 @@ describe("seating — plans", () => {
       status: "declined",
     });
     expect(reply.status).toBe(200);
-    db.update(families).set({ deactivatedAt: new Date() }).where(eq(families.id, "fam_a")).run();
+    db.update(families)
+      .set({ deactivatedAt: Temporal.Now.instant() })
+      .where(eq(families.id, "fam_a"))
+      .run();
     expect(seatsByPlan(db, REC)).toEqual(before);
     for (const planId of [PLAN[REC]!, copy.id]) {
       const ada = (await chart(app, REC, EDITOR, planId)).guests.find((g) => g.id === "g_ada");
@@ -1742,7 +1754,7 @@ describe("seating — the event's plan in use, at the event's own addresses", ()
     }
     expect(plansIn(db, REC)).toEqual(before);
 
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(seatingTables)
       .values(
         Array.from({ length: MAX_TABLES_PER_PLAN - 1 }, (_, i) => ({
@@ -1753,8 +1765,8 @@ describe("seating — the event's plan in use, at the event's own addresses", ()
           name: `T${i}`,
           capacity: 8,
           sortOrder: i + 1,
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         })),
       )
       .run();
@@ -1821,7 +1833,10 @@ describe("seating — the venue file", () => {
     await req(app, "PUT", seatPath(CER, "g_cy"), EDITOR, { tableId: cer.id });
     db.update(families).set({ deactivatedAt: null }).where(eq(families.id, "fam_gone")).run();
     await req(app, "PUT", seatPath(REC, "g_gone"), EDITOR, { tableId: one.id });
-    db.update(families).set({ deactivatedAt: new Date() }).where(eq(families.id, "fam_gone")).run();
+    db.update(families)
+      .set({ deactivatedAt: Temporal.Now.instant() })
+      .where(eq(families.id, "fam_gone"))
+      .run();
     db.insert(rsvps)
       .values({
         id: "rsvp_cy",
@@ -1868,7 +1883,7 @@ describe("seating — the venue file", () => {
     const { app, db } = setup();
     await seatTheirGuest(app);
     db.$client.exec("DROP TRIGGER seating_tables_plan_at_event");
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(seatingTables)
       .values({
         id: "stb_smuggled",
@@ -1877,8 +1892,8 @@ describe("seating — the venue file", () => {
         planId: PLAN[REC]!,
         name: "Smuggled",
         capacity: 8,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(seatingAssignments)
@@ -1887,7 +1902,7 @@ describe("seating — the venue file", () => {
         planId: PLAN[REC]!,
         eventId: OTHER_EVENT,
         guestId: "g_xeno",
-        createdAt: instantOf(now),
+        createdAt: now,
       })
       .run();
     const file = await (await req(app, "GET", `${base}/seating.csv`, OWNER)).text();
@@ -1902,7 +1917,11 @@ describe("seating — the venue file", () => {
     const lawn = await createTable(app, REC, "Lawn", 6, garden.id);
     await req(app, "PUT", `${planPath(garden.id)}/guests/g_bo`, EDITOR, { tableId: lawn.id });
     db.update(seatingPlans)
-      .set({ createdAt: instantOf(new Date(Date.now() + 60_000)) })
+      .set({
+        createdAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds + 60_000,
+        ),
+      })
       .where(eq(seatingPlans.id, garden.id))
       .run();
     await req(app, "PUT", selectPath(REC), EDITOR, { planId: garden.id });
@@ -2045,7 +2064,7 @@ describe("seating — what each answer says, and what a failure hides", () => {
 const MANY = Array.from({ length: 8 }, (_, i) => `g_m${i}`);
 
 function invite(db: TestDb, ...guestIds: string[]) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(families)
     .values({
       id: "fam_m",
@@ -2476,7 +2495,7 @@ describe("seating — chairs", () => {
       .set({ xCm: 500, yCm: 600, rotation: 90 })
       .where(eq(seatingTables.id, one.id))
       .run();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(seatingFeatures)
       .values({
         id: "sft_dance",
@@ -2489,8 +2508,8 @@ describe("seating — chairs", () => {
         rotation: 0,
         widthCm: 500,
         lengthCm: 400,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     const read = await chart(app, REC);
@@ -2539,7 +2558,7 @@ describe("seating — chairs", () => {
       .run();
     await seatAt(app, "g_ada", one.id, 3);
     await seatAt(app, "g_bo", one.id, 1);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(seatingFeatures)
       .values({
         id: "sft_bar",
@@ -2552,8 +2571,8 @@ describe("seating — chairs", () => {
         rotation: 0,
         widthCm: 300,
         lengthCm: 100,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     const copy = await createPlan(app, REC, "Copy", PLAN[REC]);
@@ -2649,17 +2668,16 @@ describe("seating — chairs", () => {
     await seatAt(app, "g_ada", one.id, 3);
     const updates = () => counterValue(CIRE_METRICS.seatingTableWrite, { action: "update" });
     const before = await updates();
-    const old = new Date("2020-01-01T00:00:00Z");
+    const old = Temporal.Instant.from("2020-01-01T00:00:00Z");
     for (const [name, patch] of [
       ["Top", { name: "Top" }],
       ["Head", { name: "Head", capacity: 4 }],
     ] as const) {
-      db.update(seatingTables)
-        .set({ updatedAt: instantOf(old) })
-        .where(eq(seatingTables.id, one.id))
-        .run();
+      db.update(seatingTables).set({ updatedAt: old }).where(eq(seatingTables.id, one.id)).run();
       const res = await req(app, "PATCH", tablePath(one.id), EDITOR, patch);
-      expect(tableRow(db, one.id).updatedAt.epochMilliseconds).toBeGreaterThan(old.getTime());
+      expect(tableRow(db, one.id).updatedAt.epochMilliseconds).toBeGreaterThan(
+        old.epochMilliseconds,
+      );
       expect(res.status).toBe(200);
       const body = (await jsonBody(res)) as unknown as { table: TableDto };
       expect([body.table.id, body.table.name, body.table.capacity]).toEqual([one.id, name, 4]);
@@ -2865,7 +2883,7 @@ function insertFeature(
   id: string,
   extra: Partial<typeof seatingFeatures.$inferInsert> = {},
 ) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(seatingFeatures)
     .values({
       id,
@@ -2878,8 +2896,8 @@ function insertFeature(
       rotation: 0,
       widthCm: 350,
       lengthCm: 100,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
       ...extra,
     })
     .run();
@@ -2904,7 +2922,7 @@ const ROOM_WAS = { ratio: "3:2", widthCm: null, lengthCm: null };
 const bulkPath = (planId: string) => `${planPath(planId)}/tables/bulk`;
 const bulkDeletePath = (planId: string, ids: readonly string[], flag = "&ifEmpty=1") =>
   `${planPath(planId)}/tables?ids=${ids.join(",")}${flag}`;
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => epochMillisecondsToIso(Temporal.Now.instant().epochMilliseconds).slice(0, 10);
 const spentToday = (db: TestDb, weddingId = W) =>
   db
     .select({ spent: seatingLayoutBudget.spent })
@@ -2921,7 +2939,7 @@ function setSpent(db: TestDb, spent: number, weddingId = W, day = today()) {
     .run();
 }
 function fillTables(db: TestDb, n: number, planId = PLAN[REC]!) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(seatingTables)
     .values(
       Array.from({ length: n }, (_, i) => ({
@@ -2932,8 +2950,8 @@ function fillTables(db: TestDb, n: number, planId = PLAN[REC]!) {
         name: `T${i}`,
         capacity: 8,
         sortOrder: i,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })),
     )
     .run();
@@ -3070,7 +3088,7 @@ describe("seating — arranging the room", () => {
     };
     expect((await req(app, "PATCH", layoutPath(PLAN[REC]!), EDITOR, body)).status).toBe(200);
     db.update(seatingTables)
-      .set({ updatedAt: instantOf(new Date(0)) })
+      .set({ updatedAt: Temporal.Instant.fromEpochMilliseconds(0) })
       .where(eq(seatingTables.id, one.id))
       .run();
     const before = layoutState(db);
@@ -3100,11 +3118,11 @@ describe("seating — arranging the room", () => {
     };
     expect((await req(app, "PATCH", layoutPath(PLAN[REC]!), EDITOR, body)).status).toBe(200);
     db.update(seatingPlans)
-      .set({ updatedAt: instantOf(new Date(0)) })
+      .set({ updatedAt: Temporal.Instant.fromEpochMilliseconds(0) })
       .where(eq(seatingPlans.id, PLAN[REC]!))
       .run();
     db.update(seatingFeatures)
-      .set({ updatedAt: instantOf(new Date(0)) })
+      .set({ updatedAt: Temporal.Instant.fromEpochMilliseconds(0) })
       .where(eq(seatingFeatures.id, "sft_bar"))
       .run();
     const before = layoutState(db);
@@ -3115,8 +3133,8 @@ describe("seating — arranging the room", () => {
     const was = await counted();
     expect((await req(app, "PATCH", layoutPath(PLAN[REC]!), EDITOR, body)).status).toBe(200);
     expect(layoutState(db)).toEqual(before);
-    expect(planRow(db, PLAN[REC]!)?.updatedAt).toEqual(instantOf(new Date(0)));
-    expect(featureRow(db, "sft_bar")?.updatedAt).toEqual(instantOf(new Date(0)));
+    expect(planRow(db, PLAN[REC]!)?.updatedAt).toEqual(Temporal.Instant.fromEpochMilliseconds(0));
+    expect(featureRow(db, "sft_bar")?.updatedAt).toEqual(Temporal.Instant.fromEpochMilliseconds(0));
     expect(await counted()).toEqual(was);
   });
 
@@ -3153,7 +3171,7 @@ describe("seating — arranging the room", () => {
     const atRest = { xCm: 300, yCm: 300, rotation: 0, widthCm: 350, lengthCm: 100 };
     const moves = await counterValue(CIRE_METRICS.seatingLayoutWrite, { action: "move" });
     db.update(seatingTables)
-      .set({ xCm: 100, yCm: 100, updatedAt: instantOf(new Date(0)) })
+      .set({ xCm: 100, yCm: 100, updatedAt: Temporal.Instant.fromEpochMilliseconds(0) })
       .where(eq(seatingTables.id, two.id))
       .run();
     const res = await req(app, "PATCH", layoutPath(PLAN[REC]!), EDITOR, {
@@ -3170,7 +3188,7 @@ describe("seating — arranging the room", () => {
       features: [{ id: "sft_bar", ...atRest, was: atRest }],
     });
     expect(res.status).toBe(200);
-    expect(tableRow(db, two.id)?.updatedAt).toEqual(instantOf(new Date(0)));
+    expect(tableRow(db, two.id)?.updatedAt).toEqual(Temporal.Instant.fromEpochMilliseconds(0));
     expect(await counterValue(CIRE_METRICS.seatingLayoutWrite, { action: "move" })).toBe(moves + 1);
   });
 

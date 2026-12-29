@@ -481,6 +481,12 @@ CIRE_R2_RECONCILE_DISABLED = "false"
 # The sender of the alert that guest email is failing: see CIRE_OPS_EMAIL in
 # the top-level [vars] note.
 CIRE_OPS_EMAIL_FROM = "hello@cireweddings.com"
+# How many waiting enquiries the daily run hands to their vendors, and how many
+# owed enquiry emails it sends. Whole numbers from 1 to 100; unset, as on dev,
+# 10 and 5. Each may send one email, so together they stay at 30 of the 100 a
+# day that Resend's Free plan allows (wiki/shared/free-tier-limits.md).
+ENQUIRY_HANDOFFS_PER_RUN = "20"
+ENQUIRY_OWED_EMAILS_PER_RUN = "10"
 # No bootstrap-owner config is needed: every authenticated OSN user is a
 # first-class organiser who creates their own weddings via
 # POST /api/organiser/weddings, with per-wedding access scoped by

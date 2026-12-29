@@ -5,7 +5,7 @@
 // guest site's three-line message, its link and the household's code, and a
 // reply. Under the copy, "Your names" previews the link Cire would make from
 // them, and the call to action carries the names to the organiser portal as
-// `?name=`, where the create form opens with them filled in.
+// `?name=`, where setup's names page opens with them filled in.
 //
 // The call to action stays a link, never a form: the CSP's `form-action
 // 'self'` refuses a submit to the portal's origin, and a link needs no
@@ -147,7 +147,7 @@ import { ORGANISER_URL } from '../../lib/site'
     margin: 0 auto;
   }
 
-  @media (min-width: 900px) {
+  @media (min-width: 56.25rem) {
     .closing__inner {
       grid-template-columns: minmax(0, 1fr) auto;
       align-items: center;
@@ -165,7 +165,7 @@ import { ORGANISER_URL } from '../../lib/site'
     text-wrap: balance;
     margin: 0;
     color: var(--color-text);
-    font-size: clamp(2.2rem, 6vw, 4rem);
+    font-size: min(clamp(2.2rem, 6vw, 4rem), 15vw);
     line-height: var(--ui-leading-none);
   }
 
@@ -242,7 +242,7 @@ import { ORGANISER_URL } from '../../lib/site'
     margin-top: 1rem;
   }
 
-  @media (max-width: 639px) {
+  @media (max-width: 39.9375rem) {
     .claim__cta {
       align-self: stretch;
       text-align: center;
@@ -254,10 +254,10 @@ import { ORGANISER_URL } from '../../lib/site'
   }
 
   .thread-phone {
-    --phone-w: 13rem;
+    --phone-w: min(13rem, 100vw - 3rem);
   }
 
-  @media (min-width: 900px) {
+  @media (min-width: 56.25rem) {
     .thread-phone {
       --phone-w: 15rem;
     }

@@ -101,7 +101,7 @@ describe("FaqEditor", () => {
     renderEditor([PARKING, CHILDREN]);
     expect(shownOrder()).toEqual(["Is there parking?", "Are children invited?"]);
     expect(screen.getByText(`2 of ${FAQ_CAPS.maxEntries} questions`)).toBeInTheDocument();
-    expect(screen.getByText("Applies immediately")).toBeInTheDocument();
+    expect(screen.getAllByText("Applies immediately")[0]).toBeInTheDocument();
   });
 
   it("renders organiser text as text, never as markup", () => {

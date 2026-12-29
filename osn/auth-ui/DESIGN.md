@@ -31,7 +31,7 @@ and `ChangeEmailForm` after it, last on that tab. Musubi's profile
 switcher is its own, the account menu's radio rows; the package draws none.
 Musubi's own dialogs take their header and footer from it (`AuthHeader`,
 `DialogActions`), so every dialog in the product has one shape, and
-`/authorize`'s account and picker screens take their heading from
+`/authorize`'s account and chooser screens take their heading from
 `AuthHeader`'s page host.
 
 **What a host supplies.**
@@ -1936,7 +1936,7 @@ The package has one motion of its own, `CheckEmailView`'s wait fill, below.
 fill: Musubi's §Motion lists the fill as `CheckEmailView`'s, and a second
 place for it is the host's `DESIGN.md` to grant first.
 Otherwise a view takes its host's: in Musubi, colour and opacity transitions
-only, beside the two `Button` draws, the orb and the press
+only, beside the orb and `Button`'s press
 (`musubi/social/DESIGN.md` §Motion). Musubi's §Motion lists the wait fill
 among its exceptions. The host's
 `transition-ui-colors` utility fades colours and leaves the outline out, so a

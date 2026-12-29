@@ -16,12 +16,20 @@ import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 
 const NAME = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
+const UTC_SECOND = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
 /** Why `name` cannot name a migration, or null when it can. */
 export function refuseName(name: string): string | null {
   return NAME.test(name)
     ? null
     : `"${name}" is not snake_case (lower-case letters and digits, single underscores between words)`;
+}
+
+function parseUtcSecond(value: string): Date | null {
+  if (!UTC_SECOND.test(value)) return null;
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) return null;
+  return at.toISOString() === value.replace("Z", ".000Z") ? at : null;
 }
 
 /** `<YYYYMMDDHHMMSS>_<name>.sql` for `now`, in UTC. */
@@ -66,6 +74,7 @@ interface Args {
   readonly from: string;
   readonly custom: boolean;
   readonly hints: string | undefined;
+  readonly now: Date | undefined;
 }
 
 export function parseArgs(argv: readonly string[]): Args | { readonly error: string } {
@@ -77,6 +86,7 @@ export function parseArgs(argv: readonly string[]): Args | { readonly error: str
   let from = "HEAD";
   let custom = false;
   let hints: string | undefined;
+  let now: Date | undefined;
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i];
     const value = rest[i + 1];
@@ -88,13 +98,17 @@ export function parseArgs(argv: readonly string[]): Args | { readonly error: str
     if (flag === "--name") name = value;
     else if (flag === "--from") from = value;
     else if (flag === "--hints") hints = value;
-    else return { error: `unknown or incomplete argument: ${flag}` };
+    else if (flag === "--now") {
+      const at = parseUtcSecond(value);
+      if (!at) return { error: `--now "${value}" is not a UTC second, YYYY-MM-DDTHH:MM:SSZ` };
+      now = at;
+    } else return { error: `unknown or incomplete argument: ${flag}` };
     i++;
   }
   if (name === undefined) return { error: "--name <snake_case> is required" };
   const refused = refuseName(name);
   if (refused) return { error: refused };
-  return { packageDir: resolve(packageDir), name, from, custom, hints };
+  return { packageDir: resolve(packageDir), name, from, custom, hints, now };
 }
 
 interface DrizzleConfig {
@@ -204,9 +218,14 @@ async function main(args: Args): Promise<void> {
     if (refused)
       fail(`refusing this migration: ${refused}. Write it by hand with --custom instead.`);
 
-    const file = join(migrationsDir, migrationFileName(new Date(), args.name));
-    if (existsSync(file)) fail(`${basename(file)} already exists; wait a second and run again`);
-    writeFileSync(file, sql);
+    const file = join(migrationsDir, migrationFileName(args.now ?? new Date(), args.name));
+    try {
+      writeFileSync(file, sql, { flag: "wx" });
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+      const retry = args.now ? "with a later --now" : "for a later second";
+      fail(`${basename(file)} already exists; run again ${retry}`);
+    }
     process.stdout.write(`${relative(root, file)}\n`);
   } finally {
     rmSync(work, { recursive: true, force: true });

@@ -21,7 +21,6 @@ import {
   askedAt,
   askOf,
   counterKeys,
-  dateOf,
   guestMailDb,
   HOST,
   hostSend,
@@ -331,8 +330,8 @@ describe("guest email limits — a host's sends", () => {
       osnAccountId: "acc_ada",
       osnProfileId: "usr_ada",
       accountEmail: stopped ? null : ADA,
-      mailStoppedAt: stopped ? dateOf(later(-HOUR)) : null,
-      linkedAt: dateOf(later(-DAY)),
+      mailStoppedAt: stopped ? later(-HOUR) : null,
+      linkedAt: later(-DAY),
     });
 
   type Held = readonly [string, (db: TestDb, guestId: string) => Promise<unknown> | unknown];
@@ -638,7 +637,7 @@ describe("guest email limits — a guest's own save", () => {
       osnAccountId: "acc_ada",
       osnProfileId: "usr_ada",
       accountEmail: "account@example.test",
-      linkedAt: dateOf(NOW),
+      linkedAt: NOW,
     });
     return ada;
   };

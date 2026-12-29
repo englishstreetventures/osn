@@ -1,9 +1,11 @@
 import { families, guests, events, guestEvents } from "@cire/db";
+import { countryName } from "@cire/places";
+import type { Temporal } from "@shared/temporal";
 import { and, asc, count, eq, ne } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { EffectDbService } from "../db/effect-handle";
-import { serialiseCsv } from "../lib/csv";
+import { isoCell, serialiseCsv } from "../lib/csv";
 import { eventsByStart } from "../lib/event-order";
 import { formatWallTime } from "../lib/event-time";
 import { decodePalette, safeHttpUrl, withPlusOnesAfterInviters } from "./claim";
@@ -114,9 +116,9 @@ export const tableExportService = {
         lastName: string;
         publicId: string;
         familyName: string;
-        codeSharedAt: Date | null;
-        firstOpenedAt: Date | null;
-        deactivatedAt: Date | null;
+        codeSharedAt: Temporal.Instant | null;
+        firstOpenedAt: Temporal.Instant | null;
+        deactivatedAt: Temporal.Instant | null;
         invited: Set<string>;
       }
       const byGuest = new Map<string, GuestAcc>();
@@ -170,8 +172,8 @@ export const tableExportService = {
           .filter((e) => g.invited.has(e.id))
           .map((e) => e.name)
           .join("; "),
-        g.codeSharedAt?.toISOString() ?? "",
-        g.firstOpenedAt?.toISOString() ?? "",
+        isoCell(g.codeSharedAt),
+        isoCell(g.firstOpenedAt),
         g.deactivatedAt === null ? "Active" : "Deactivated",
         fullName(g.plusOneOf),
       ]);
@@ -203,6 +205,8 @@ export const tableExportService = {
               timezone: events.timezone,
               venueName: events.venueName,
               address: events.address,
+              city: events.city,
+              country: events.country,
               gettingThere: events.gettingThere,
               childrenPolicy: events.childrenPolicy,
               plusOnePolicy: events.plusOnePolicy,
@@ -233,6 +237,8 @@ export const tableExportService = {
         "Timezone",
         "Venue",
         "Address",
+        "City",
+        "Country",
         "Description",
         "Dress Code",
         "Dress Code Palette",
@@ -255,6 +261,8 @@ export const tableExportService = {
           e.timezone,
           e.venueName ?? "",
           e.address ?? "",
+          e.city ?? "",
+          e.country === null ? "" : countryName(e.country),
           e.description,
           e.dressCodeDescription ?? "",
           (palette ?? []).map((s) => `${s.name} (${s.color})`).join("; "),

@@ -3,7 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService, dbQuery } from "../db";
-import { serialiseCsv } from "../lib/csv";
+import { type CsvCell, numberCell, serialiseCsv } from "../lib/csv";
 import { minorToDecimal } from "../lib/money";
 
 /**
@@ -80,8 +80,8 @@ export const registryExportService = {
           Effect.annotateLogs({ weddingId, exportCap: MAX_REGISTRY_EXPORT_ROWS }),
         );
       }
-      const money = (minor: number | null, currency: string): string =>
-        minor === null ? "" : minorToDecimal(minor, currency);
+      const money = (minor: number | null, currency: string): CsvCell =>
+        minor === null ? "" : numberCell(minorToDecimal(minor, currency));
       const listed = rows.slice(0, MAX_REGISTRY_EXPORT_ROWS);
       const csv = serialiseCsv(
         HEADER,
@@ -91,7 +91,7 @@ export const registryExportService = {
           row.category ?? "",
           row.description ?? "",
           money(row.priceMinor, row.currency),
-          String(row.quantityWanted),
+          numberCell(String(row.quantityWanted)),
           row.allowPartial ? "Yes" : "No",
           money(row.targetMinor, row.currency),
           row.currency,

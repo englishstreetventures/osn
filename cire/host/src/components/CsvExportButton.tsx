@@ -8,6 +8,26 @@ import { downloadBlob } from "../lib/download";
 import { haptic } from "../lib/touch-feedback";
 import { Download } from "./icons";
 
+/** How a download button is drawn: its words, or its icon alone. */
+export const downloadLook = (compact: boolean | undefined) =>
+  compact
+    ? ({ variant: "bar", size: "icon" } as const)
+    : ({ variant: "outline", size: "sm" } as const);
+
+/** A download button's glyph and words. */
+export function DownloadFace(props: { text: string; compact: boolean | undefined }) {
+  return (
+    <>
+      <Download
+        aria-hidden="true"
+        strokeWidth={1.75}
+        class={props.compact ? "size-4 shrink-0" : "size-3.5 shrink-0"}
+      />
+      <span class={props.compact ? "sr-only" : undefined}>{props.text}</span>
+    </>
+  );
+}
+
 /**
  * The portal's one download button: `Button`'s `outline` at `sm`, the 28px
  * pill of a bar's actions, led by the `download` glyph at 14px with its label
@@ -37,25 +57,20 @@ export function DownloadButton(props: {
   const text = () => (props.busy && props.busyLabel ? props.busyLabel : props.label);
   return (
     <Button
-      variant={props.compact ? "bar" : "outline"}
-      size={props.compact ? "icon" : "sm"}
+      {...downloadLook(props.compact)}
       class={props.class}
       data-tip={props.compact ? text() : undefined}
       aria-disabled={props.busy ? "true" : undefined}
       aria-describedby={props.describedBy}
       onClick={() => props.onClick()}
     >
-      <Download
-        aria-hidden="true"
-        strokeWidth={1.75}
-        class={props.compact ? "size-4 shrink-0" : "size-3.5 shrink-0"}
-      />
-      <span class={props.compact ? "sr-only" : undefined}>{text()}</span>
+      <DownloadFace text={text()} compact={props.compact} />
     </Button>
   );
 }
 
-const EXPORTS = {
+/** The words of each file, by the name the API gives it. */
+export const EXPORTS = {
   events: {
     label: "Download events CSV",
     busy: "Exporting events…",
@@ -86,58 +101,88 @@ const EXPORTS = {
     done: "Run sheet export downloaded",
     failed: "Run sheet export failed. Try again.",
   },
+  "rsvp-answers": {
+    label: "Every answer",
+    busy: "Exporting…",
+    done: "Answers downloaded",
+    failed: "Answers export failed. Try again.",
+  },
+  catering: {
+    label: "Catering list",
+    busy: "Exporting…",
+    done: "Catering list downloaded",
+    failed: "Catering list export failed. Try again.",
+  },
+  "catering-totals": {
+    label: "Meal totals",
+    busy: "Exporting…",
+    done: "Meal totals downloaded",
+    failed: "Meal totals export failed. Try again.",
+  },
 } as const;
 
 export type CsvExportKind = keyof typeof EXPORTS;
 
-/**
- * A {@link DownloadButton} that fetches one of the wedding's CSV exports,
- * built and formula-sanitised server-side at `GET …/<kind>.csv`, and saves it
- * as `cire-<kind>-<slug>.csv` (the wedding id where no slug is known, as the
- * API's own `Content-Disposition` names it).
- *
- * The API gives every file but one to an owner alone (`weddingOwner()`), so a
- * call site draws those for an owner. `run-sheet` is for everyone who can read
- * the run sheet, and holds what that reader sees on it.
- *
- * One request at a time: a second click while one runs would spend another
- * call from the reader's export rate limit and save the file twice. The
- * outcome goes to a toast, since a failed download is a thing the reader
- * retries; a lapsed session goes to sign-in instead.
- */
-export function CsvExportButton(props: {
+/** Whose file it is. */
+export interface CsvDownloadOf {
   weddingId: string;
   weddingSlug?: string;
-  kind: CsvExportKind;
-  compact?: boolean;
-  class?: string;
-}) {
+}
+
+/** Fetches a file and saves it, one at a time. */
+export function createCsvDownload(props: CsvDownloadOf) {
   const { authFetch } = useAuth();
   const [busy, setBusy] = createSignal(false);
-  const copy = () => EXPORTS[props.kind];
+  let running = false;
 
-  function failed() {
+  function failed(kind: CsvExportKind) {
     haptic("reject");
-    toast.error(copy().failed);
+    toast.error(EXPORTS[kind].failed);
   }
 
-  async function download() {
+  async function download(kind: CsvExportKind) {
+    if (running) return;
+    running = true;
     setBusy(true);
     try {
-      const res = await authFetch(apiUrl(weddingPath(props.weddingId, `/${props.kind}.csv`)));
+      const res = await authFetch(apiUrl(weddingPath(props.weddingId, `/${kind}.csv`)));
       if (res.status === 401) return redirectToLogin();
-      if (!res.ok) return failed();
+      if (!res.ok) return failed(kind);
       const blob = await res.blob();
-      downloadBlob(`cire-${props.kind}-${props.weddingSlug ?? props.weddingId}.csv`, blob);
-      toast.success(copy().done);
+      downloadBlob(`cire-${kind}-${props.weddingSlug ?? props.weddingId}.csv`, blob);
+      toast.success(EXPORTS[kind].done);
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
-      failed();
+      failed(kind);
     } finally {
+      running = false;
       setBusy(false);
     }
   }
 
+  return { busy, download };
+}
+
+/**
+ * A {@link DownloadButton} that fetches one of the wedding's CSV exports, built
+ * and formula-sanitised server-side at `GET …/<kind>.csv`, and saves it as
+ * `cire-<kind>-<slug>.csv` (the wedding id where no slug is known, as the API's
+ * own `Content-Disposition` names it).
+ *
+ * One request at a time: a second while one runs would spend another call from
+ * the reader's export rate limit. The outcome goes to a toast, since a failed
+ * download is a thing the reader retries; a lapsed session goes to sign-in
+ * instead.
+ *
+ * The API gives every file but one to an owner alone (`weddingOwner()`), so a
+ * call site draws those for an owner. `run-sheet` is for everyone who can read
+ * the run sheet, and holds what that reader sees on it.
+ */
+export function CsvExportButton(
+  props: CsvDownloadOf & { kind: CsvExportKind; compact?: boolean; class?: string },
+) {
+  const { busy, download } = createCsvDownload(props);
+  const copy = () => EXPORTS[props.kind];
   return (
     <DownloadButton
       label={copy().label}
@@ -145,7 +190,7 @@ export function CsvExportButton(props: {
       busy={busy()}
       compact={props.compact}
       class={props.class}
-      onClick={() => void download()}
+      onClick={() => void download(props.kind)}
     />
   );
 }
