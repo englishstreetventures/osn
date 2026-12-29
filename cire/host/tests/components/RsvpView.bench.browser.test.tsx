@@ -512,43 +512,52 @@ describe("a phone folding", () => {
 });
 
 describe("a fold with the page deep in the guests", () => {
-  const standing = () => {
-    const line = foot();
-    const row = [...document.querySelectorAll<HTMLElement>("[data-row-key]")].find(
-      (r) => rect(r).bottom > line + 1,
-    )!;
-    return { key: row.dataset.rowKey, gone: (line - rect(row).top) / rect(row).height };
+  const rowsDrawn = () => [...document.querySelectorAll<HTMLElement>("[data-row-key]")];
+  const underBar = () => rowsDrawn().find((r) => rect(r).bottom > foot() + 1)!.dataset.rowKey!;
+  const shareGone = (key: string) => {
+    const box = rect(rowsDrawn().find((r) => r.dataset.rowKey === key)!);
+    return (foot() - box.top) / box.height;
   };
 
   it.each([
-    ["goes", 4000, "nothing open"],
-    ["goes", 9000, "nothing open"],
-    ["goes", 4000, "a reply open"],
-    ["comes", 3900, "nothing open"],
-    ["comes", 9000, "nothing open"],
-    ["comes", 9000, "a reply open"],
+    [1280, 700, 4000, "nothing open"],
+    [1280, 700, 9000, "nothing open"],
+    [1280, 700, 4000, "a reply open"],
+    [700, 1280, 3900, "nothing open"],
+    [700, 1280, 9000, "nothing open"],
+    [700, 1280, 9000, "a reply open"],
+    [700, 1440, 3900, "nothing open"],
+    [700, 1440, 4000, "nothing open"],
+    [700, 1440, 9000, "nothing open"],
+    [1440, 700, 3900, "nothing open"],
+    [1440, 700, 9000, "nothing open"],
+    [940, 880, 4000, "nothing open"],
+    [940, 880, 9000, "nothing open"],
+    [940, 880, 4000, "a reply open"],
+    [880, 940, 4000, "nothing open"],
+    [880, 940, 9000, "nothing open"],
   ] as const)(
-    "keeps the guest under the bar as the column %s, from %ipx with %s",
-    async (way, deep, what) => {
-      const goes = way === "goes";
-      await open(goes ? 1280 : 700, 900, { rsvps: RSVPS_300 });
+    "keeps the guest under the bar from %i to %i, at %ipx with %s",
+    async (from, to, deep, what) => {
+      await open(from, 900, { rsvps: RSVPS_300 });
       window.scrollTo(0, deep);
       await settle();
       if (what === "a reply open") {
-        const row = [...document.querySelectorAll<HTMLElement>("[data-row-key]")].find(
+        const row = rowsDrawn().find(
           (r) => rect(r).top > 250 && r.querySelector('[data-status="attending"]'),
         )!;
         await userEvent.click(row.querySelector<HTMLElement>("[data-reply]")!);
         words().focus({ preventScroll: true });
         await settle();
       }
-      const before = standing();
-      await resize(goes ? 700 : 1280, 900);
+      const guest = underBar();
+      const before = shareGone(guest);
+      expect(column() === null).toBe(from < 940);
+      await resize(to, 900);
       await settle();
-      expect(column() === null).toBe(goes);
-      const after = standing();
-      expect(after.key).toBe(before.key);
-      expect(Math.abs(after.gone - before.gone)).toBeLessThan(0.05);
+      expect(column() === null).toBe(to < 940);
+      expect(table() !== null).toBe(to === 1440);
+      expect(Math.abs(shareGone(guest) - before)).toBeLessThan(0.05);
     },
   );
 });

@@ -591,7 +591,8 @@ sits on a descendant.
     follows), and stands at the same place as the column comes or goes
     (`list.stand()`). Either way it holds the guest under the stuck stack for a
     few frames, since the bar gives its new height a frame after the list is
-    laid out, unless an open reply's field has to be brought into view.
+    laid out and a row can be measured before it has its new width, unless an
+    open reply's field has to be brought into view.
   - Only the replies near the screen are drawn (`WindowedReplies` on
     `lib/window-list.ts`), in flow between two spacer rows in the table and two
     spacer items in the stacked list. The head row is a fixed

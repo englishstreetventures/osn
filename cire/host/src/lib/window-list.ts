@@ -185,17 +185,17 @@ export interface WindowList<T> {
    * The row across the foot of the stuck stack, as the list last laid it out,
    * or null while the list's top is on screen. Read as a list is about to be
    * drawn another way, it is the place from before, whatever the page has
-   * already done to the rows or the browser to the scroll. While a place is still being held
-   * ({@link WindowList.stand}, or `start`) it is that place.
+   * already done to the rows or the browser to the scroll. While a place is
+   * still being held ({@link WindowList.stand}, or `start`) it is that place.
    */
   where: () => ListPlace | null;
   /**
    * Put the page back at a place {@link WindowList.where} gave, once what stands
    * above the list or the width of its rows has changed. Both are read again
    * first, and for a few frames after: a bar that wraps says its new height a
-   * frame late. A {@link WindowList.reveal} or {@link WindowList.scrollBy} in
-   * those frames wins. For a list that stays on the page; one drawn afresh
-   * takes `start`.
+   * frame late, and a row can be measured before it has its new width. A
+   * {@link WindowList.reveal} or {@link WindowList.scrollBy} in those frames
+   * wins. For a list that stays on the page; one drawn afresh takes `start`.
    */
   stand: (place: ListPlace) => void;
   /** The run of rows drawn around the screen, 0-based, and how many there are. */
@@ -690,21 +690,22 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   }
 
   function stand(place: ListPlace) {
-    let foot = Number.NaN;
+    let laid = "";
     const step = (left: number) => {
       if (gone) return;
       reread();
-      if (footPx !== foot) {
-        foot = footPx;
-        remeasure();
-        virtualizer.getTotalSize();
-        const index = indexed().byKey.get(place.key);
-        const size = index === undefined ? undefined : virtualizer.measurementsCache[index]?.size;
-        if (index === undefined || size === undefined) {
-          held = null;
-          return;
-        }
-        reveal(index, -place.gone * size);
+      remeasure();
+      virtualizer.getTotalSize();
+      const index = indexed().byKey.get(place.key);
+      const at = index === undefined ? undefined : virtualizer.measurementsCache[index];
+      if (index === undefined || at === undefined) {
+        held = null;
+        return;
+      }
+      const now = `${footPx}|${at.start}|${at.size}`;
+      if (now !== laid) {
+        laid = now;
+        reveal(index, -place.gone * at.size);
         held = place;
       }
       if (left === 0) held = null;
