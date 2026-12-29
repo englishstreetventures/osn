@@ -250,7 +250,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | shared 239550 B; largest frame 14412 B | shared 239150 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
-| cire/host | static | 817200 B | 817200 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, an enquiry to a vendor being deleted, the agent tools, the Questions page with the form a host records a reply in, the import's preview, the Checklist by due date, text that follows the browser's own size, and the crop editor's text and the fit that follows its frame's size, then the Answers page, then 20 B for `SegmentedTabs`' scrolling strip, then setting a wedding up, then the portal filling the window, then My vendors by service, then the city on each event, then vendors on every plan, then a WithJoy file's preview, then an enquiry's messages drawn hollow, then the reply circles' edge and envelopes — see below, and the budgets file for what came between)* |
+| cire/host | static | 829973 B | 829973 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, an enquiry to a vendor being deleted, the agent tools, the Questions page with the form a host records a reply in, the import's preview, the Checklist by due date, text that follows the browser's own size, and the crop editor's text and the fit that follows its frame's size, then the Answers page, then 20 B for `SegmentedTabs`' scrolling strip, then setting a wedding up, then the portal filling the window, then My vendors by service, then the city on each event, then vendors on every plan, then a WithJoy file's preview, then an enquiry's messages drawn hollow, then the one Events page, then the reply circles' edge and envelopes — see below, and the budgets file for what came between)* |
 | cire/vendor | static | 221724 B | 221724 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency, the sign-out request that outlives its page and the details a couple sends with an enquiry, then text that follows the browser's own size, then 74 B for the dense choice of `SegmentedTabs`, then 11 B for its scrolling strip, then an enquiry's messages drawn hollow, then the thin edge on `AvailabilityDisc` — see below, and the budgets file for what came between)* |
 | cire/landing | static | 75536 B | 75536 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes, the brand's marks, `main`'s own changes since, the enquiry details' classes and text that follows the browser's own size — see below, and the budgets file for what came between)* |
 | musubi/landing | static | 35328 B | 35328 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
@@ -1362,6 +1362,36 @@ files`, from 727067.
 which ends with the guard's own total line, on the merge of `main` at
 `95e55b450` into `fix/cire-import-export-checks`, and on the same tree with
 `main`'s `cire/host/src`, bun 1.5.0, Node 24, macOS.*
+
+### `cire/host` raised for the one Events page
+
+The Events page ([[cire-guest-event-editor]], englishstreetventures/osn#3121) adds
+12771 B over `main`'s threshold of 816843 B, to 829614 B across 66 files. Built beside
+`main` at `62597419c` it added 12597 B, from 804572 B across 59 files to 817169 B across 65.
+No dependency comes with it. The page is a file of its own, as My vendors and Seating
+are, so what every signed-in page loads gets smaller. Where it sits, by chunk, in that
+second pair of builds:
+
+| Chunk | Loaded with | `main` | With the page |
+|---|---|---:|---:|
+| `EventsView` | the Events page | none | 25082 B |
+| `EventsEditor` | the events editor | 13813 B | none |
+| `portal` | every signed-in page | 308176 B | 302955 B |
+| `ImportPanel` | the import | 10610 B | 11940 B |
+| `image-crop`, `LinkPill`, `event-guest-details`, `file-input`, `short-name`, `counted` | the pages that share them | none | 4074 B |
+| `event-display`, `availability-mark` on `main` | the pages that show an event's day | 1051 B | 1215 B |
+| `preference-keys.css` | every signed-in page | 38900 B | 39263 B |
+
+The rest are under 140 B each. The first visit to Events downloads 61429 B that no
+other page has loaded, the colour picker's 13569 B and the country names' 5212 B among
+it; the portal asks for it once the browser is idle.
+
+*Measured 2026-12-29 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd cire/host
+build`, which ends with the guard's own total line, on
+`feat/cire-host-events-one-page-by-date` with `main` at `c99d020cd` merged in, and before
+that merge; the same build of `main` at `62597419c`, and no later `main`; each
+chunk by Python's `gzip` at level 9, and the first visit by following each file's static
+imports.*
 
 ### `cire/host` raised for the city on each event
 

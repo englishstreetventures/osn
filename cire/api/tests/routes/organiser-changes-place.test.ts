@@ -270,33 +270,13 @@ describe("an event's place in a sheet that is already stored", () => {
     return `${PLACE_HEADER}\n${TEA},${city},"${country.join(",")}"`;
   };
 
-  it.each(TARGETS)("is left alone by a revert to an import holding %s", async (_, cells) => {
-    const { db, r2, post, save, upload, place, idOf } = build();
-    const earlier = await upload(`${PLAIN_HEADER}\n${TEA}`);
-    const later = await save(editorEvent({ id: idOf(), place: JAIPUR }));
-    const { eventsR2Key } = db
-      .select()
-      .from(imports)
-      .where(eq(imports.id, earlier.changeId))
-      .get()!;
-    await r2.put(eventsR2Key, storedSheet(cells));
-    db.update(imports).set({ uploadedAt: 1 }).where(eq(imports.id, earlier.changeId)).run();
-    db.update(imports)
-      .set({ beforeEventsR2Key: null, beforeGuestsR2Key: null })
-      .where(eq(imports.id, later.changeId))
-      .run();
-
-    expect((await post("revert", { changeId: later.changeId })).status).toBe(200);
-    expect(place()).toEqual(JAIPUR);
-  });
-
-  it("is left alone by an apply of a sheet previewed before the columns were read", async () => {
+  it.each(TARGETS)("is left alone by an apply of a stored sheet holding %s", async (_, cells) => {
     const { db, r2, post, save, place } = build();
     await save(editorEvent({ place: JAIPUR }));
     const preview = await post("preview", { eventsCsv: `${PLAIN_HEADER}\n${TEA}` });
     const { changeId } = (await preview.json()) as { changeId: string };
     const { eventsR2Key } = db.select().from(imports).where(eq(imports.id, changeId)).get()!;
-    await r2.put(eventsR2Key, storedSheet(TARGETS[0][1]));
+    await r2.put(eventsR2Key, storedSheet(cells));
 
     expect((await post("apply", { changeId })).status).toBe(200);
     expect(place()).toEqual(JAIPUR);

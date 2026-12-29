@@ -2193,7 +2193,7 @@ leave the parent from **`afterClose`**, which runs once the dialog has closed
 and its exit has finished, for every close in the table above that calls it,
 and never on an unmount.
 `cire/invites`' `AnimatedModal` and `ConsentPreferences` and `cire/host`'s
-`EventDrawer` and `ImageCropModal` work this way.
+`ImageCropModal` work this way.
 
 The tests are `shared/ui/tests/modal-escape.browser.test.tsx`, beside the
 `DropdownMenu`-in-`Modal` case in `dropdown-menu.browser.test.tsx`.

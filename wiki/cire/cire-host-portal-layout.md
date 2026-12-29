@@ -10,7 +10,7 @@ related:
   - "[[cire-rsvp-table]]"
   - "[[cire-rsvp-questions]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-29
 ---
 
 # Host Portal Layout System
@@ -118,8 +118,8 @@ The browser tier pins both rules: `cire/host/tests/styles/scroll-gutter.browser.
   as a length. A layout that has to find the middle of the window adds half of it
   to half of its own panel, since up to 56rem of panel the page ends where the
   shell does. It has to inherit, so it is set only on the pages that read it:
-  `splitsAtFold` in `shell-layout.tsx` names them (the Overview, the Checklist,
-  the Budget and Vendors), and `ModuleShell` and `PortalOutline` put `data-splits-at-fold` on the row. **A page
+  `splitsAtFold` in `shell-layout.tsx` names them (the Overview, Events, the
+  Checklist, the Budget and Vendors), and `ModuleShell` and `PortalOutline` put `data-splits-at-fold` on the row. **A page
   that takes `bench` or finds the middle of the window goes on that list**; off
   it the value is 0px, and its columns part to the right of the fold, so the left
   one crosses it. On a
@@ -130,8 +130,10 @@ The browser tier pins both rules: `cire/host/tests/styles/scroll-gutter.browser.
   measurement.** It is `position: fixed` in a `<Portal>`, outside every
   container, so no container unit can place its contents. `saveBarHeight`
   (`src/lib/save-bar.ts`) writes how far in the rows it saves start and end, and
-  `save-bar-column` pads by that. Only the events and guests editors ask for it
-  (`{ column: true }`); the invite builder's bar stands in its own form.
+  `save-bar-column` pads by that. Only the guests editor asks for it
+  (`{ column: true }`); the invite builder's bar and an event form's foot stand in
+  their own forms. The height is measured again as the bar or the window changes
+  size, and is `0px` while the bar is in the page's flow.
 
 ## The bars, a size up on a wide window
 
@@ -206,8 +208,7 @@ Three constraints:
   be wider, use an explicit container-query grid (Overview does).
 - **The track minimum must stay a fixed length.** `minmax(min(100%, <length>),
   1fr)` never asks a child for its intrinsic contribution, and that is what makes
-  it safe to put `container-type: inline-size` on an `auto-grid` child — which the
-  event cards do. Swapping the minimum for `min-content` / `max-content` / `auto`
+  it safe to put `container-type: inline-size` on an `auto-grid` child. Swapping the minimum for `min-content` / `max-content` / `auto`
   would ask an inline-size container for a contribution it cannot give and
   collapse every such track to zero width. Invisible from the CSS alone, so it is
   also asserted in `styles/layout-utilities.test.ts`.
@@ -224,14 +225,13 @@ That guard is the one CSS-layer risk here that _is_ mechanically checkable.
 | Surface | `--auto-grid-min` | Why |
 |---|---|---|
 | Wedding list | 20rem | Slug + display name + CTA line. |
-| Event cards | 26rem | Header, details grid, palette chips, links. |
 | Directory listings | 19rem | Name + category chips + a line of meta. |
 | Settings fields, import steps | 17rem | A single input or a short paragraph. |
 | Builder field grids | 15rem | A labelled `<select>`. |
 
 ## A list with a side column
 
-`Bench.tsx` lays out a planning page as a list with one column beside it. The Budget, the Checklist and My vendors use it. The column holds what is open, and what the page rests on while nothing is: Payments due on the Budget, the months to the wedding on the Checklist, Coming up on My vendors.
+`Bench.tsx` lays out a planning page as a list with one column beside it. The Budget, the Checklist, My vendors and the Events page use it. The column holds what is open, and what the page rests on while nothing is: Payments due on the Budget, the months to the wedding on the Checklist, Coming up on My vendors, Still to fill in on the Events page.
 
 | Panel width | Layout |
 |---|---|
@@ -239,11 +239,12 @@ That guard is the one CSS-layer risk here that _is_ mechanically checkable.
 | 48rem to 56rem | Two. The side column starts just past the middle of the window, so on a phone unfolded like a book the fold falls in the gap |
 | 56rem and up | The list takes up to 52rem and the column the rest, at least 20rem |
 | 80rem and up | The Checklist's later months and done tasks stand in a second column of the list |
-| 92rem and up | The Budget's list splits into two halves inside one box; on My vendors the booked services stand beside those still to book |
+| 92rem and up | The Budget's list splits into two halves inside one box; on My vendors the booked services stand beside those still to book; the Events page puts its cards two across and drops the day headings |
 
 - **The script decides, not the stylesheet.** `createPane` in `ViewBar.tsx` reads the panel's width in the reader's own rem and sets `data-pane`; the `bench` utility follows the attribute. A container query beside it would be a second reader of the same line, and the two part company for a reader with larger text.
 - **The middle of the window** is half the panel and half of `--rail-beside` ([[#The page beside the sidebar: `beside-rail`]]). The Overview finds it the same way.
 - **What is open is drawn once, and moves.** Details render through a `Portal` into an element that `Bench` puts under the row or in the column. Unfolding a phone or turning a tablet with a form half filled therefore loses nothing typed, ticked or chosen, and there is no second copy to keep in step. Moving an element blurs the field in hand, so `createPick` holds its `change` back, puts focus and the cursor back after, and sends the `change` when the field is really left.
+- **A bar at a form's foot sticks only where there is room.** An event form's foot is back in the page's flow in a frame under 20rem, and on any window under 448px high through the `shallow:` variant (`global.css`), which has no bounds on width or orientation as `short:` has.
 - **The column sticks** under the bars and scrolls inside the screen (`bench-pane`). It clips at its edge, so it holds a card (`SidePanel`): a bare control there would lose part of its focus ring. Safari leaves a scroll box with no control in it out of the Tab order, so the column is a tab stop itself while it scrolls and holds none.
 
 ## Named containers
@@ -255,7 +256,7 @@ That guard is the one CSS-layer risk here that _is_ mechanically checkable.
 | `shell` | `ModuleShell`'s root, and a helper's `RunSheetSeat` | rail vs bottom bar, shell gap, rail width, whether an unset rail is open, the shell's foot padding |
 | `panel` | the module panel | per-module layout switches |
 | `builder` | the invite-builder card | form-only vs form + preview pane |
-| `card` | an event card | the card's own details grid |
+| `list` | a list beside a side column (`EventsView`, `BudgetView`) | on Events, the day beside its cards or above them, and a card's photo beside its words or above them |
 | `enquiries` | the enquiries view | inbox-or-thread vs inbox-and-thread |
 | `run-sheet` | a loaded run sheet (`RunSheetView`) | the time column's width, the holders' column |
 | `brief`, `replies`, `agenda` | the Overview's briefing, its replies and its agenda | how each part of the Overview breaks its own lines |
@@ -388,12 +389,12 @@ sits on a descendant.
   and the run sheet stale in an open tab (`checklistChanged` in
   `OrganiserApp.tsx`) but not the events, so the countdown on the card and the
   Overview stays as it was until the page reloads, the wedding is opened again,
-  or that tab opens the Events or Guests editor. No push marks the settings
+  or that tab opens the Events page or the guests editor. No push marks the settings
   either, so after another owner changes the month the starter dialog can show
   the new due dates over a sentence about the old month, until the page
   reloads or the Overview or Settings › Profile reads the settings again. The
-  card leaves Settings › Profile, the RSVPs tab and the Events and Guests editors to their own reads,
-  which fill the caches. Each cache also keeps whether its last read failed,
+  card leaves Settings › Profile, the RSVPs tab and the guests editor to their own reads,
+  which fill the caches; the Events page waits for the shell's read and draws from it. Each cache also keeps whether its last read failed,
   whichever view made it (`settingsFailedAccessor`, `rsvpsFailedAccessor`,
   `eventsFailedAccessor`), and the shell reads that to know a read is over. An
   editor whose read of the change head fails asks for no events, so it says so
@@ -544,8 +545,9 @@ sits on a descendant.
      is shipped — PR #860 (write through the signal instead of
      deleting the entry) and PR #864 (stale-while-revalidate).
 
-- **Event cards** (`EventTable`) — cards flow in an `auto-grid`; each card is its
-  own `@container/card` and its details grid switches at `@md/card`.
+- **Events** (`EventsView`, `EventCard`) — a list with a side column (above). The
+  day stands beside its cards from 48rem of `list`, and a card's photo beside its
+  words from 36rem; the look is `cire/host/DESIGN.md` §The Events page.
 - **The view bar** (`ModuleShell`, `ViewBar.tsx`) — every module with sub-tabs
   opens with one compact bar that sticks under the top bar: the
   sub-tabs (icon and label, icons alone below a 36rem panel, 50rem on Guests), then the controls
@@ -613,8 +615,7 @@ sits on a descendant.
   from, and the list reads its foot from. Add household and the save bar's
   "Fix N errors" button take focus to a card wherever it is: at once when it is
   drawn, otherwise once the list has brought it on screen and the page has come
-  to rest. The Events module's Edit tab shares
-  `EditWorkspace`, so its mode switch is in the bar too.
+  to rest.
 - **Run sheet** (`RunSheetView`) — the view declares `@container/run-sheet`
   itself, because in a helper's seat there is no `panel` to measure. Each day's
   rows are grids on three lengths (`--rs-pad`, `--rs-time`, `--rs-gap`, in the
@@ -827,15 +828,26 @@ changed. The RSVP table (its badge rows) and the change editors (their head)
 still read once drawn, and drop their rows on a refusal; an editor told its head is refused says the seat can no
 longer edit.
 
+**The Events page's chunk is fetched early.** `ModuleShell` warms it once the
+browser is idle (`whenIdle`), so opening Events from another page waits for no
+code. A fetch that fails there says nothing and is asked for again on opening.
+The form is in the same chunk: splitting it would add a load that can fail in
+view.
+
 **`guestListChanged`** (`guest-list-changed.ts`, beside `schedule-changed.ts`)
 drops the RSVP replies after any committed change to what they hold: an editor
 save, a spreadsheet import, a revert, a re-mint (the replies carry each
 household's code) and a plus-one removal.
 
-**The change editors reuse rows under a basis.** An editor reads the change head
-before its rows ([[cire-guest-event-editor]] §3.2). `change-basis.ts` records,
-per slice, the head an editor read and the exact rows array it then loaded. A
-later visit whose slices are still those arrays, fresh, under one head, draws
+**The change editors reuse rows under a basis.** `change-basis.ts` records, per
+slice, the exact rows array and the change head it was read at. For the events
+that head comes with the rows, in `/events`' `Change-Revision` header, and
+`ensureEvents` records it whichever page asked. So the Events page opens cold on
+one request: its editor waits for the read the shell has out, takes those rows,
+and does not check rows the shell read for this visit (`justRead`). The guests
+editor, which needs three slices under one head, reads the head before its rows
+([[cire-guest-event-editor]] §3.2); so does the Events page where an answer
+names no head, as an API older than the header sends it. A later visit whose slices are still those arrays, fresh, under one head, draws
 the draft from them at once and reads `/changes/head` after the frame that drew
 it (`after-paint.ts`). The check acts only on the draft it started from: if a
 save or a keep-edits reload moved the draft's head while the head read was out,
@@ -843,10 +855,12 @@ or is still running, the check does nothing. A head that moved marks an edited
 draft stale with the save bar's notice. An untouched draft reloads with the
 head as its basis, with Save held (`busy`) until the rows land; if the
 organiser edited meanwhile, the edits go back on top of the new rows as
-"Reload and keep my edits" puts them, replay notes included, and the schedule
-editor's open drawer stays on its event. A refused head (403 or 404) drops the
+"Reload and keep my edits" puts them, replay notes included, and the Events
+page's open form stays on its event. There a typed-in form counts as edited, and
+its foot carries the notice. A refused head (403 or 404) drops the
 draft. Any reload or patch replaces an array, which ends the basis; so does the
-wedding's drop.
+wedding's drop. A photo or a crop stored on the Events page patches a row and
+records the basis again, since neither moves the head.
 
 **The Overview draws stale values at once, with one exception.** Its events and
 guests decide whether the home is Getting started or the briefing, so when
@@ -937,9 +951,12 @@ drops the rows. The re-read runs on:
   sends no request, so without the move trigger a tab in use could go from
   module to module and never be refused. A 401 on the re-read signs the tab
   out, and that full page load discards the heap.
-- **a schedule change this tab commits** — an events save, an import or a
-  revert, each of which calls `scheduleChanged` (`lib/schedule-changed.ts`)
-  once it commits — at once, outside the once-a-minute limit. The list carries
+- **a change of the events' times this tab commits** — a save or a delete on the
+  Events page that adds or removes an event, moves a start, an end or a zone, or
+  renames an event whose times cannot be read
+  (`eventTimesChanged`, `lib/event-times-changed.ts`) — at once, outside the
+  once-a-minute limit. Any other save of words reads nothing, and an import or a
+  revert reloads the page. The list carries
   each wedding's guest-data warning for its owners and editors (`guestDataBound`,
   drawn by `GuestDataBoundNotice`), which turns on whether every event can be
   dated, so the warning leaves on the save that dates the last event and
@@ -1060,8 +1077,8 @@ What that leaves testable, and where it lives:
 | The bars' sizes either side of 90, 115 and 155rem, and the room over a stuck bar | `ViewBar.strip.browser.test.tsx` |
 | The collapsed rail: icons and toggle that do not move, collapsed icons at 3:1 and the tooltip's text at 4.5:1 in both themes, the tooltip's place and stacking, a label closed with a transition running inside it gone in one frame, labels only on the collapsed rail, Chrome's names and descriptions, labels kept off a locked row's card and no dwell, a locked row's label back on Escape and gone once the focus leaves the row, the label fade only after a press, the slide only on a press, reduced motion, and the phone's menu ignoring the choice at 390; the phone's bottom bar absent at 1280 with `--foot-h` at 0px, at 390 a fixed box at `bottom: var(--foot-h)` and a toast region standing on its top, and an open menu closed by widening past the rail breakpoint | `ModuleSidebar.collapse.browser.test.tsx`, real Chromium, real `ModuleShell`; clears `cire.host.rail` before and after each test, since the browser context is shared across files. Its frame-time measurement runs only with `VITE_RAIL_SLIDE_BENCH=1`. The toggle, the stored choice across a reload, a locked card opened and closed from the narrow rail and the rail sticking below the real top bar are in the `cire-checklist-starter` E2E flow |
 | The stuck stack on Households, Edit and RSVPs under Guests at 1280 and 390, under the real `TopBar`: layers meeting to the pixel inside the height limits, the household bar on screen, the household list drawn near the screen (at most 30 of 300 drawn, the last reachable, focus and an open menu's household kept, Tab and Shift+Tab past the drawn edge, a search drawing matches edge to edge, the households drawn meeting edge to edge halfway down, across 47rem and after a print, nothing jumping as the page scrolls up or the panel narrows, every household in print, the hidden range line), the editor's cards drawn near the screen (at most 30 drawn and under 4,000 elements before and after the first key, Tab and Shift+Tab past the drawn edge, Add household and "Fix 1 error" landing focus on screen, an open popover's card kept, a card's sideways scroll kept, the cut-short heads read from a card still drawn, the page still as a card gains and loses a guest, the card at the stack's foot held through Undo, Discard and Reload and keep my edits far above, a deleted card closed over, nothing jumping as the page scrolls up three windows, every card in print, the hidden range line), searches, reply filters, sorts, event and sub-tab changes landing at the stack's foot, a first reply recorded deep under every reply order leaving the page where it was, the panel's hold letting go, `--bar-h` ahead of the bar's slide and gone with the bar, focus kept clear, an invite-message link's view on screen, no sideways scroll on a phone, each view's narrow line, the invite builder's two tiers in the bar (one row at 1280, two at 1024, the phone's pill and menu at 390), one tooltip and no per-household popup | `GuestsStack.browser.test.tsx` and its six `GuestsStack.*.browser.test.tsx` siblings (the household list, the editor's cards and the replies, split so Vitest runs them side by side), 300 households in the real `ModuleShell`; a pass or fail per check in `cire/host/.vitest/guests-stack/results-<part>.json`, one per file |
-| The arriving view's fade in the module panel: the first view not fading, a sub-tab press under the stuck bar, a module change to a view with no `Suspense`, the `Suspense` hand-off, the run sheet's day replacing its own loading row at once, reduced motion, the invite builder not re-faded, and the Guests and Events editors' save bars outside the fade | `ModuleShell.view-arrive.browser.test.tsx`, real Chromium, real `ModuleShell` under the real `TopBar`; a pass or fail per check in `cire/host/.vitest/view-arrive/results.json`, and pictures of a sub-tab press at 390 and 1280 in light and dark in `e2e-artifacts/cire-host/view-arrive/` |
+| The arriving view's fade in the module panel: the first view not fading, a sub-tab press under the stuck bar, a module change to a view with no `Suspense`, the `Suspense` hand-off, the run sheet's day replacing its own loading row at once, reduced motion, the invite builder not re-faded, and the guests editor's save bar outside the fade | `ModuleShell.view-arrive.browser.test.tsx`, real Chromium, real `ModuleShell` under the real `TopBar`; a pass or fail per check in `cire/host/.vitest/view-arrive/results.json`, and pictures of a sub-tab press at 390 and 1280 in light and dark in `e2e-artifacts/cire-host/view-arrive/` |
 | The page's one tooltip: hover after its delay (none if the pointer leaves first, kept while it moves within the control), the skip window, never for a touch or a tap, keyboard focus at once, closed by Escape, activation, a press, leaving or blur, gone with its control, in `<body>` over a sticky bar, `TipNote` a tab stop described once by its text, ringed inside its edge, its keyboard tip or one in a modal keeping Escape, the scale-in on a delayed open only and from the near edge when flipped below, open while the pointer crosses to the panel and rests there, a closing panel gone in one frame, the next tip on a scripted focus move, and one Escape closing both the tip and an earlier popover | `ActionTip.browser.test.tsx`, real Chromium |
-| The editors' unsaved-changes bar rising from the window's foot, gone at once on Discard, still under reduced motion, and a control Tab reaches behind it scrolling clear | `unsaved-bar.browser.test.tsx`, real Chromium, both editors |
+| The guests editor's unsaved-changes bar rising from the window's foot, gone at once on Discard, still under reduced motion, and a control Tab reaches behind it scrolling clear | `unsaved-bar.browser.test.tsx`, real Chromium; a toast standing clear above the bar at 1280 and 390, `unsaved-bar.toast.browser.test.tsx` |
 | The run sheet's thread, and its `run-sheet` switch from two grid tracks to three | `RunSheetView.browser.test.tsx`, at 390 and 1280px |
 | The container queries themselves | `bun run --cwd cire/host test:browser` — a real-Chromium tier documented in `wiki/conventions/browser-tests.md`. Worked example: `cire/host/tests/components/PreviewInviteButton.browser.test.tsx`, which asserts the "Preview invite" label is clipped to `sr-only` at phone width and swaps to the written label once the `frame` container passes 42rem. |

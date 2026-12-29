@@ -93,4 +93,44 @@ describe("an event's city in the draft", () => {
     flush();
     expect(sent(store)[0]).not.toHaveProperty("place");
   });
+
+  it("is fresh, on the same event, after a reload with nothing edited", () => {
+    const store = draftOf({ ...OLDER, sortOrder: 4, place: JAIPUR });
+    const { key } = store.draft.events[0]!;
+    expect(store.rebase([{ ...OLDER, sortOrder: 4, place: UDAIPUR }], [], [], "rev_2")).toEqual([]);
+    flush();
+    expect(JAIPUR, "the rows it was given are left alone").toEqual({
+      city: "Jaipur",
+      country: "IN",
+    });
+    expect(store.dirty()).toBe(false);
+    expect(store.draft.events[0]).toMatchObject({ key, id: "evt_1", place: UDAIPUR });
+  });
+
+  it("stays on a new event through a reload, with the zone it gave", () => {
+    const store = draftOf({ ...OLDER, place: null });
+    const key = store.addEvent();
+    flush();
+    store.updateEvent(key, { place: JAIPUR, cityZone: "Asia/Kolkata", timezone: "Asia/Kolkata" });
+    flush();
+    store.rebase([{ ...OLDER, name: "Vows", place: null }], [], [], "rev_2");
+    flush();
+    expect(store.draft.events.find((event) => event.id === null)).toMatchObject({
+      key,
+      place: JAIPUR,
+      cityZone: "Asia/Kolkata",
+      timezone: "Asia/Kolkata",
+    });
+  });
+
+  it("goes with the events a delete leaves, only to an API that has places", () => {
+    const left = (...rows: EventRow[]) => {
+      const store = draftOf(...rows, { ...rows[0]!, id: "evt_2", name: "Party" });
+      return store.wireWithout(store.draft.events[1]!.key).events;
+    };
+    expect(left({ ...OLDER, place: JAIPUR })).toEqual([
+      expect.objectContaining({ id: "evt_1", place: JAIPUR }),
+    ]);
+    expect(left(OLDER)[0]).not.toHaveProperty("place");
+  });
 });

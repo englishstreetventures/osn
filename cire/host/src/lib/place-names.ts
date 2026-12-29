@@ -15,7 +15,7 @@ const currencyNames = new Intl.DisplayNames([LOCALE], { type: "currency" });
  *  code for one this browser cannot name. */
 export const placeName = countryName;
 
-/** "Jaipur, India": where an event is, as the events list and the field say it. */
+/** "Jaipur, India": where an event is, as an event's card and the field say it. */
 export const cityWords = (place: EventPlace): string =>
   `${place.city}, ${placeName(place.country)}`;
 

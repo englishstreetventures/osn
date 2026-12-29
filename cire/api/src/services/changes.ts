@@ -103,11 +103,10 @@ interface DecodedChange {
   readonly matchByName: boolean;
   /**
    * The CSV texts to persist when the change came in as a spreadsheet upload,
-   * so the change row keeps the uploaded sheets (legacy revert + apply re-diff).
+   * so the change row keeps the uploaded sheets for apply's re-diff.
    * A sheet the organiser did not upload is `null` — the row stores `""` in that
-   * slot and {@link DecodedChange.scope} is what tells apply/revert to skip it.
-   * The whole field is `null` for a DesiredState-JSON editor save — the
-   * before-image (E3) is the revert source for those.
+   * slot and {@link DecodedChange.scope} is what tells apply to skip it.
+   * The whole field is `null` for a DesiredState-JSON editor save.
    */
   readonly uploadedCsv: {
     readonly eventsCsv: string | null;
@@ -145,6 +144,13 @@ interface DecodedChange {
 export function createSourceFor(kind: "import" | "editor"): Provenance {
   return kind === "editor" ? "manual" : "import";
 }
+
+/**
+ * The header `GET /events` answers the wedding's change revision in, the value
+ * `GET /changes/head` answers as `revision`. The portal is on another origin,
+ * so the app's CORS policy exposes it.
+ */
+export const CHANGE_REVISION_HEADER = "Change-Revision";
 
 /**
  * The wedding's CURRENT events, in the parser's shape.

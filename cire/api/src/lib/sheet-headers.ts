@@ -69,8 +69,10 @@ export const GUEST_SOURCE_HEADER = "Guest Source";
 export const GUEST_EMAIL_RECORD_HEADER = "Guest Email Record";
 /**
  * The guest's ID in the service their file came from, always the last column of
- * a before-image and only there when some guest holds one. A before-image
- * without it was taken when nobody had an ID, so a revert to it leaves none.
+ * a before-image and only there when some guest holds one. The before-image of
+ * a change to the events alone never has it, and its revert changes no guest. Any
+ * other one without it was taken when nobody had an ID, so a revert to it leaves
+ * none.
  */
 export const GUEST_EXTERNAL_ID_HEADER = "Guest External ID";
 
