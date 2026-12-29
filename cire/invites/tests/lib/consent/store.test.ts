@@ -28,6 +28,20 @@ import {
 import { resetConsentForTest, seedConsentForTest } from "../../test-support/consent";
 import { onSecureOriginWithJar } from "../../test-support/secure-origin";
 
+describe("saveConsent — the moment of the decision", () => {
+  it("stamps the record with the time it is saved", () => {
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: 1_785_319_205_000 });
+    try {
+      resetConsentForTest();
+      saveConsent(defaultGrants());
+      expect(consentRecord()?.decidedAt).toBe("2026-07-29T10:00:05.000Z");
+    } finally {
+      vi.useRealTimers();
+      resetConsentForTest();
+    }
+  });
+});
+
 describe("saveConsent — reload on granted → revoked", () => {
   const reload = vi.fn();
 

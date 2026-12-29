@@ -95,6 +95,17 @@ describe("MessageThread messages", () => {
     }
   });
 
+  it("measures a time line from the clock, and gives the moment to a machine", () => {
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: T0 + MINUTE });
+    try {
+      render(() => <MessageThread messages={[msg({ id: "a", sentAt: T0 })]} emptyHint="Hint" />);
+      const line = screen.getByText(/^Today /);
+      expect(line).toHaveAttribute("datetime", "2026-10-14T00:00:00.000Z");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("holds one sender's run close and spaces a change of sender", () => {
     const thread = [
       msg({ id: "a", from: "them", body: "First", sentAt: T0 }),

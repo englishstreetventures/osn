@@ -747,6 +747,11 @@ describe("BillingPanel: what each state says", () => {
     for (const line of lines) expect(exactly(line)).toBeInTheDocument();
   });
 
+  it("gives the renewal day to a machine as well as a reader", () => {
+    show(billing(holds(sub(), ACCESS)));
+    expect(screen.getByText("1 Jan 2027")).toHaveAttribute("datetime", "2027-01-01T12:00:00.000Z");
+  });
+
   it("offers the plans on a grant, and asks to subscribe only when the grant ends", () => {
     show(billing(grant("2027-03-01T12:00:00.000Z")));
     expect(planCards()).toHaveLength(2);

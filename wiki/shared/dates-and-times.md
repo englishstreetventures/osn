@@ -187,7 +187,7 @@ _Measured 2026-12-17 — `Bun.build` with `target: "browser"`, `minify: true` an
 
 Import it only in code that uses Temporal, so a bundle grows only when it holds Temporal code.
 
-Four apps read the clock through `@shared/rp-auth` and, in `cire/host`, `@shared/realtime`'s client. Both read it through `@shared/temporal/now`, so none of the four ships the polyfill:
+Four apps read the clock through `@shared/rp-auth` and, in `cire/host`, `@shared/realtime`'s client; the guest site and the vendor portal read it in their own source and `@cire/ui`'s too ([[#In Cire's web apps]]). All read it through `@shared/temporal/now`, so none of the four ships the polyfill:
 
 | App            | Measured                                                | Before    | After     | Growth |
 | -------------- | ------------------------------------------------------- | --------- | --------- | ------ |

@@ -283,7 +283,7 @@ describe("the billing Worker's bundle", () => {
     });
     const billing = await mf.getWorker("billing");
     const ticked = await billing.queue("billing-tick-dev", [
-      // oxlint-disable-next-line house/no-date -- a queue message carries a Date
+      // oxlint-disable-next-line house/no-date -- workerd takes a Date
       { id: "tick_1", timestamp: new Date(0), body: { kind: "tick", at: 0 }, attempts: 1 },
     ]);
     expect(ticked).toMatchObject({ outcome: "ok", ackAll: true, retryBatch: { retry: false } });

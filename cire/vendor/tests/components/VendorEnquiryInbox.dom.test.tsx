@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
@@ -115,6 +116,14 @@ describe("VendorEnquiryInbox", () => {
 
     const age = await screen.findByText(/ago$/);
     expect(age).toHaveTextContent("0m ago");
+  });
+
+  it("gives the last message's moment to a machine as well as a reader", async () => {
+    mockListEnquiries.mockResolvedValue(
+      pageOf([{ ...baseItem, lastMessageAt: isoToEpochMilliseconds("2026-10-14T00:00:00.000Z") }]),
+    );
+    renderInbox();
+    expect(await screen.findByText(/ago$/)).toHaveAttribute("datetime", "2026-10-14T00:00:00.000Z");
   });
 
   it("formats the three bands it has", async () => {

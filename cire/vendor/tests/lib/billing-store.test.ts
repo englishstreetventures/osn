@@ -427,6 +427,33 @@ describe("billingState", () => {
     ).toEqual({ kind: "needs_portal", status: "active" });
   });
 
+  it.each(["soon", "1970-01-01T00:00:00.000Z"])(
+    "F10 gives no date for a held subscription's %s",
+    (unreadable) => {
+      const on = access(true, "subscription", "active", "2027-01-03T12:00:00.000Z");
+      const held = (over: Partial<BillingSubscription>, features = on) =>
+        billingState(free({ subscriptions: [sub(over)], features }), NOW);
+      expect(held({ status: "trialing", trialEnd: unreadable })).toEqual({
+        kind: "trial",
+        ends: null,
+        interval: "month",
+      });
+      expect(held({ currentPeriodEnd: unreadable })).toEqual({
+        kind: "active",
+        renews: null,
+        interval: "month",
+      });
+      expect(held({ cancelAtPeriodEnd: true, currentPeriodEnd: unreadable })).toEqual({
+        kind: "cancelling",
+        ends: null,
+      });
+      expect(held({ status: "past_due" }, access(true, "grace", "past_due", unreadable))).toEqual({
+        kind: "past_due",
+        graceEnds: null,
+      });
+    },
+  );
+
   it("F10 lapsed: every subscription over", () => {
     expect(
       billingState(
