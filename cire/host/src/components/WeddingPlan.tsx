@@ -70,7 +70,7 @@ export default function WeddingPlan(props: WeddingPlanProps) {
                   </h4>
                   <Show when={props.use}>
                     {(use) => (
-                      <p class="font-body text-text text-ui-sm leading-ui-snug tabular-nums">
+                      <p class="font-body text-text text-ui-sm leading-ui-snug">
                         Up to {grouped(use().limits[plan.id].guests)} guests and{" "}
                         {use().limits[plan.id].people} people
                       </p>
@@ -123,7 +123,7 @@ function Used(props: { use: PlanUse; limits: PlanLimits }) {
     ].filter((message) => message !== null);
   return (
     <>
-      <div class="font-body text-text text-ui-sm leading-ui-snug tabular-nums">
+      <div class="font-body text-text text-ui-sm leading-ui-snug">
         <p>
           {grouped(props.use.guests)} of {grouped(props.limits.guests)} guests
         </p>

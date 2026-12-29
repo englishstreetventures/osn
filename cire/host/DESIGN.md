@@ -2532,9 +2532,10 @@ downloads and the danger zone. Every role reads both.
   that page holds the warning.
 - **The plan** (`WeddingPlan`) names itself as the rail's footer does, the `gem`
   icon and "This wedding is on Gold.", in `--text` at `base`. Under it the two
-  counts, "62 of 500 guests" and "4 of 15 people", in `--text` at `sm` with
-  tabular numerals: figures to read, so no bar or ring stands for them. Who
-  does not count as a person is said in the secondary ink.
+  counts, "62 of 500 guests" and "4 of 15 people", in `--text` at `sm`: figures to
+  read, so no bar or ring stands for them. They are the face's ordinary figures,
+  as the Budget's amounts are: the tabular ones would set "1,000" as "1 , 000".
+  Who does not count as a person is said in the secondary ink.
 - **Over a limit** is an `inline` `warn` `Notice` for each count, that everyone
   keeps their place and no one can be added. It raises no alert: it is a state
   the page opens in.

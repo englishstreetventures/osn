@@ -331,6 +331,9 @@ function settingsGuestsInDb(): number {
 }
 
 async function shootPlan(page: Page, plan: Locator, tier: "gold" | "crimson"): Promise<void> {
+  await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
+  await page.mouse.move(0, 0);
+  await expect(page.locator(".ui-toast")).toHaveCount(0);
   for (const [width, height, device] of [
     [1280, 720, "desktop"],
     [390, 844, "phone"],
@@ -338,7 +341,8 @@ async function shootPlan(page: Page, plan: Locator, tier: "gold" | "crimson"): P
     await page.setViewportSize({ width, height });
     for (const scheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: scheme });
-      await plan.screenshot({
+      await plan.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await page.screenshot({
         path: resolve(
           SCREENSHOT_DIR,
           `cire-checklist-holders--settings-plan-${tier}-${device}-${scheme}.png`,
