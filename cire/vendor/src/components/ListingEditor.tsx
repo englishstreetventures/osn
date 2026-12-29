@@ -25,12 +25,11 @@ import {
 } from "solid-js";
 
 import { friendlyError } from "../lib/api";
-import { createListingPhotos, type ListingPhotos } from "../lib/listing-photos";
+import { createListingPhotos, type ListingEnd, type ListingPhotos } from "../lib/listing-photos";
 import { OSN_ACCOUNT_URL } from "../lib/osn";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
 import {
-  deleteListing,
   fetchListing,
   type Listing,
   type ListingInput,
@@ -55,7 +54,7 @@ const LISTING_GONE =
   "Someone at your organisation deleted this listing, so nothing was saved. Save again to make a new one.";
 const LISTING_EXISTS =
   "Someone at your organisation has already made this listing. Reload the page to see it before you save.";
-const ALREADY_GONE =
+const DELETED_FIRST =
   "Someone at your organisation had already deleted this listing. Reload the page to see whether there is a new one.";
 
 function saveProblem(err: unknown): string {
@@ -175,7 +174,7 @@ type TypedListing = Omit<ListingInput, "listingId">;
 interface Outgoing {
   answer: Promise<Listing>;
   landed: (saved: Listing) => boolean;
-  refused: (err: unknown) => void;
+  refused: (err: unknown) => string | null;
 }
 
 function ListingForm(props: {
@@ -260,9 +259,9 @@ function ListingForm(props: {
       haptic("commit");
       toast.success("Listing saved");
     } catch (err) {
-      haptic("reject");
-      outgoing.refused(err);
-      setSaveError(saveProblem(err));
+      const words = outgoing.refused(err);
+      if (words !== null) haptic("reject");
+      setSaveError(words);
     } finally {
       setSaving(false);
     }
@@ -470,7 +469,7 @@ const SAMPLE_LISTING: ListingValues = {
 const unsent = (): Outgoing => ({
   answer: new Promise(() => {}),
   landed: () => false,
-  refused: () => {},
+  refused: () => null,
 });
 
 /**
@@ -505,18 +504,27 @@ export default function ListingEditor(props: ListingEditorProps) {
   const orgId = untrack(() => props.orgId);
   const photosKept = untrack(() => props.photosKept) ?? new Map<string, ListingPhotos>();
 
+  const [photosProblem, setPhotosProblem] = createSignal<string | null>(null);
+
+  async function readListing(): Promise<OrgListing> {
+    const kept = photosKept.get(orgId);
+    const mark = kept?.mark();
+    const value = await fetchListing(authFetch, orgId);
+    if (kept === undefined || mark === undefined) return value;
+    if (value.listing?.id !== kept.listingId) kept.foundGone();
+    else if (!kept.hasEnded()) kept.take(value.listing.photos ?? [], mark);
+    const unsaid = kept.takeUnsaid();
+    if (unsaid !== null) setPhotosProblem(unsaid);
+    const isOld = kept.hasEnded() && value.listing?.id === kept.listingId;
+    return isOld ? { ...value, listing: null } : value;
+  }
+
   const [loaded, setLoaded] = createSignal<Loaded | undefined>(
     async () => {
       const seeded = takeSeededListing(orgId);
       if (seeded !== undefined) return { value: seeded };
-      const kept = photosKept.get(orgId);
-      const mark = kept?.mark();
       try {
-        const value = await fetchListing(authFetch, orgId);
-        if (mark !== undefined && value.listing?.id === kept?.listingId) {
-          kept?.take(value.listing?.photos ?? [], mark);
-        }
-        return { value };
+        return { value: await readListing() };
       } catch (error) {
         return { error };
       }
@@ -543,28 +551,33 @@ export default function ListingEditor(props: ListingEditorProps) {
   const edits = () => canEdit() && !awaitingConfirmation();
 
   const [sheet, setSheet] = createSignal<object>({});
-  const [photosProblem, setPhotosProblem] = createSignal<string | null>(null);
   let heading: HTMLHeadingElement | undefined;
 
   let here = true;
   onCleanup(() => {
     here = false;
+    photosKept.get(orgId)?.tell(null);
   });
 
-  const holdNone = (id: string) => {
-    if (!here || listing()?.id !== id) return false;
-    photosKept.delete(orgId);
+  const holdNone = () => {
     setLoaded({ value: { listing: null, canEdit: true } });
     props.onGone?.();
-    return true;
   };
-  const foundGone = (id: string, words: string) => {
+  const ended = (how: ListingEnd) => {
     const held = document.activeElement;
-    if (!holdNone(id)) return;
-    setPhotosProblem(words);
+    const isOurs = how === "deleted";
+    if (isOurs) setSheet({});
+    setPhotosProblem({ deleted: null, deletedFirst: DELETED_FIRST, gone: LISTING_GONE }[how]);
+    holdNone();
     flush();
-    if (held !== null && !held.isConnected) heading?.focus({ preventScroll: true });
+    if (isOurs) heading?.focus();
+    else if (held !== null && !held.isConnected) heading?.focus({ preventScroll: true });
   };
+  const claimWaits = () =>
+    void readListing().then(
+      (value) => setLoaded({ value }),
+      () => {},
+    );
 
   const savedId = createMemo(() =>
     edits() && listing()?.photos !== undefined ? listing()!.id : null,
@@ -581,51 +594,50 @@ export default function ListingEditor(props: ListingEditorProps) {
             orgId,
             listingId,
             photos: untrack(() => listing()?.photos ?? []),
+            news: untrack(photosProblem),
+            before: kept,
           });
     photosKept.set(orgId, store);
-    store.whenGone(() => foundGone(listingId, LISTING_GONE));
+    store.tell({ ended, claimWaits });
     return store;
   });
 
   const send = (typed: TypedListing): Outgoing => {
     const listingId = listing()?.id ?? null;
-    const mark = photos()?.mark();
+    const store = photos();
+    const mark = store?.mark();
     setPhotosProblem(null);
     return {
       answer: putListing(authFetch, orgId, { ...typed, listingId }),
       landed: (saved) => {
         if ((listing()?.id ?? null) !== listingId) return false;
         setLoaded({ value: { listing: saved, canEdit: true } });
-        if (saved.photos && mark !== undefined) photos()?.take(saved.photos, mark);
-        props.onSaved?.();
+        if (saved.photos && mark !== undefined) store?.take(saved.photos, mark);
+        if (here) props.onSaved?.();
         return true;
       },
       refused: (err) => {
-        if (listingId !== null && refusedAs(err, "listing_gone")) holdNone(listingId);
+        if (listingId === null || !refusedAs(err, "listing_gone")) return saveProblem(err);
+        store?.foundGone();
+        if (store?.deletedHere()) return null;
+        if (store === null && here) holdNone();
+        setPhotosProblem(null);
+        return saveProblem(err);
       },
     };
   };
 
-  const remove = async (listingId: string): Promise<string | null> => {
+  const remove = async (store: ListingPhotos): Promise<string | null> => {
     try {
-      await deleteListing(authFetch, orgId, listingId);
+      const isOurs = await store.deleteListing();
+      haptic(isOurs ? "commit" : "reject");
+      if (isOurs) toast.success("Listing deleted");
+      return null;
     } catch (err) {
       haptic("reject");
       if (needsAdmin(err)) return "Only an admin of this organisation can delete the listing.";
-      if (!refusedAs(err, "listing_not_found")) {
-        return "We couldn't delete your listing. Please try again.";
-      }
-      foundGone(listingId, ALREADY_GONE);
-      return null;
+      return "We couldn't delete your listing. Please try again.";
     }
-    haptic("commit");
-    if (holdNone(listingId)) {
-      setSheet({});
-      flush();
-      heading?.focus();
-    }
-    toast.success("Listing deleted");
-    return null;
   };
 
   return (
@@ -707,8 +719,8 @@ export default function ListingEditor(props: ListingEditorProps) {
         )}
       </Show>
 
-      <Show when={savedId()} keyed>
-        {(id: string) => <DeleteListing onDelete={() => remove(id)} />}
+      <Show when={photos()} keyed>
+        {(store) => <DeleteListing onDelete={() => remove(store)} />}
       </Show>
     </>
   );

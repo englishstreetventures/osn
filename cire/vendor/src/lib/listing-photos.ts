@@ -2,6 +2,7 @@ import { type Accessor, createSignal } from "solid-js";
 
 import {
   type AuthFetch,
+  deleteListing,
   fetchListing,
   type ListingPhoto,
   needsAdmin,
@@ -25,8 +26,19 @@ const MONTH_SPENT =
 const CHANGED = "Someone else at your organisation changed the photos.";
 const TOO_FAST = "Too many requests. Wait a minute, then try again.";
 const NOT_AN_ADMIN = "Only an admin of this organisation can change the photos.";
+const CLAIM_WAITS = "You can't change the photos until we confirm your claim on this listing.";
+const GONE_WHILE_AWAY = "Someone at your organisation deleted this listing while you were away.";
 
-/** A listing's photos as they are on screen, and the four ways to change them. */
+/**
+ * How a listing ended: deleted here, by a colleague before a delete here, or
+ * by a colleague and found gone by any other request.
+ */
+export type ListingEnd = "deleted" | "deletedFirst" | "gone";
+
+/**
+ * A listing's photos as they are on screen, the four ways to change them, and
+ * the listing's end. Once it has ended, nothing still queued is sent.
+ */
 export interface ListingPhotos {
   readonly listingId: string;
   /** In the order the vendor last chose, saved or on its way. */
@@ -58,8 +70,29 @@ export interface ListingPhotos {
   readonly mark: () => number;
   /** Take the photos a request answered with, unless one changed since that mark. */
   readonly take: (answer: readonly ListingPhoto[], mark: number) => void;
-  /** Who to tell that the API holds this listing no more, in place of whoever was told before. */
-  readonly whenGone: (tell: () => void) => void;
+  /**
+   * Delete the listing. What is queued waits for the answer, and goes out only
+   * if the listing is still there. False when a colleague had deleted it.
+   */
+  readonly deleteListing: () => Promise<boolean>;
+  /** Whether the vendor's own delete is on its way or done, so nobody else is to blame. */
+  readonly deletedHere: () => boolean;
+  /** A request found the listing gone. While a delete here is on its way, its answer decides. */
+  readonly foundGone: () => void;
+  readonly hasEnded: () => boolean;
+  /** Who is on screen to be told of the listing, in place of whoever was before, or `null`. */
+  readonly tell: (screen: ListingScreen | null) => void;
+  /** That a colleague's delete ended the listing with nobody on screen, and which files it cost. Said once. */
+  readonly takeUnsaid: () => string | null;
+  /** The last write, when one may have reached a listing made after this one ended, or `null`. */
+  readonly stray: () => Promise<boolean> | null;
+}
+
+/** The page a listing is open on. */
+export interface ListingScreen {
+  ended: (how: ListingEnd) => void;
+  /** The listing's claim waits for confirmation, so what the page shows is old. */
+  claimWaits: () => void;
 }
 
 interface ListingPhotosOptions {
@@ -67,7 +100,13 @@ interface ListingPhotosOptions {
   orgId: string;
   listingId: string;
   photos: readonly ListingPhoto[];
+  /** What to say of a colleague from the start, as {@link ListingPhotos.news} does. */
+  news: string | null;
+  /** The photos of the listing this one took the place of. */
+  before: ListingPhotos | undefined;
 }
+
+const claimWaits = (err: unknown) => refusedAs(err, "listing_awaiting_confirmation");
 
 const quoted = (name: string) => `“${name}”`;
 
@@ -84,6 +123,7 @@ const stopWords = (err: unknown): string | null => {
   if (refusedAs(err, "photo_budget_spent")) return MONTH_SPENT;
   if (refusedAs(err, "Too many requests")) return TOO_FAST;
   if (needsAdmin(err)) return NOT_AN_ADMIN;
+  if (claimWaits(err)) return CLAIM_WAITS;
   return null;
 };
 
@@ -115,15 +155,19 @@ const inOrder = (photos: readonly ListingPhoto[], ids: readonly string[] | null)
  * answers with all of the photos, so the last answer is what the API holds.
  * An order shows at once; the newest one waiting is the only one sent, and one
  * that fails gives way to the order the API holds.
+ *
+ * An upload names the organisation, not the listing, so one on its way as this
+ * listing ended may land on the next: the photos that take this one's place
+ * wait for it and read again.
  */
 export function createListingPhotos(options: ListingPhotosOptions): ListingPhotos {
   const { authFetch, orgId, listingId } = options;
   const [saved, setSaved] = createSignal<readonly ListingPhoto[]>(options.photos);
   const [wanted, setWanted] = createSignal<readonly string[] | null>(null);
-  const [waiting, setWaiting] = createSignal(0);
+  const [waiting, setWaiting] = createSignal<readonly File[]>([]);
   const [refusals, setRefusals] = createSignal<readonly string[]>([]);
   const [failures, setFailures] = createSignal<ReadonlyMap<string, readonly string[]>>(new Map());
-  const [news, setNews] = createSignal<string | null>(null);
+  const [news, setNews] = createSignal(options.news);
   const [removing, setRemoving] = createSignal<string | null>(null);
   const [typed, setTyped] = createSignal<ReadonlyMap<string, string>>(new Map());
 
@@ -131,8 +175,14 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
   let order: readonly string[] | null = null;
   let changes = 0;
   let writing = 0;
-  let last: Promise<unknown> = Promise.resolve();
-  let tellGone = () => {};
+  let last = Promise.resolve(true);
+  let pending: readonly File[] = [];
+  let screen: ListingScreen | null = null;
+  let ended: ListingEnd | null = null;
+  let unsaid = false;
+  let strayed = false;
+  let deletion: Promise<boolean> | null = null;
+  let goneMeanwhile = false;
 
   const photos = () => inOrder(saved(), wanted());
   const hold = (next: readonly ListingPhoto[]) => {
@@ -145,6 +195,41 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
     setWanted(ids);
   };
 
+  const wait = (files: readonly File[]) => {
+    pending = files;
+    setWaiting(files);
+  };
+
+  const end = (how: ListingEnd) => {
+    if (ended !== null) return;
+    ended = how;
+    if (screen !== null) screen.ended(how);
+    else unsaid = how !== "deleted";
+  };
+  const foundGone = () => {
+    if (deletion === null) end("gone");
+    else goneMeanwhile = true;
+  };
+
+  async function deleteHere() {
+    let how: ListingEnd | null = null;
+    try {
+      await deleteListing(authFetch, orgId, listingId);
+      how = "deleted";
+      return true;
+    } catch (err) {
+      if (refusedAs(err, "listing_not_found")) {
+        how = "deletedFirst";
+        return false;
+      }
+      if (goneMeanwhile) how = "gone";
+      throw err;
+    } finally {
+      deletion = null;
+      if (how !== null) end(how);
+    }
+  }
+
   const failed = (what: string, lines: readonly string[] | null) =>
     setFailures((now) => {
       const next = new Map(now);
@@ -156,28 +241,43 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
     setNews(null);
   };
 
-  function inTurn<T>(write: () => Promise<T>): Promise<T> {
+  function inTurn(write: () => Promise<boolean>): Promise<boolean> {
     writing++;
-    const done = last.then(write);
+    const done = last.then(async () => {
+      await deletion?.catch(() => {});
+      return ended === null && (await write());
+    });
     last = done
-      .catch(() => {})
-      .then(() => {
+      .catch(() => false)
+      .then((ok) => {
         writing--;
+        return ok;
       });
     return done;
   }
 
+  async function read() {
+    const { listing } = await fetchListing(authFetch, orgId);
+    if (listing?.id !== listingId) {
+      foundGone();
+      return false;
+    }
+    hold(listing.photos ?? []);
+    return true;
+  }
+
   async function readAgain() {
     try {
-      const { listing } = await fetchListing(authFetch, orgId);
-      if (listing?.id !== listingId) return tellGone();
-      hold(listing.photos ?? []);
+      if (!(await read())) return;
       failed("read", null);
       setNews(`${CHANGED} Here they are now.`);
     } catch {
       failed("read", [`${CHANGED} Reload the page to see them.`]);
     }
   }
+
+  const stray = options.before?.stray() ?? null;
+  if (stray !== null) void inTurn(() => stray.then(read)).catch(() => {});
 
   async function change(
     what: string,
@@ -191,11 +291,12 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
     } catch (err) {
       const words = wordsFor();
       const why = stopWords(err);
-      if (refusedAs(err, "listing_not_found")) tellGone();
+      if (refusedAs(err, "listing_not_found")) foundGone();
       else if (refusedAs(err, "photos_changed") || refusedAs(err, "photo_not_found")) {
         want(null);
         await readAgain();
       } else if (words !== null) failed(what, why === null ? [words] : [words, why]);
+      if (claimWaits(err)) screen?.claimWaits();
       return false;
     }
   }
@@ -210,7 +311,7 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
   async function add(files: readonly File[]) {
     if (files.length === 0) return true;
     startChange();
-    if (waiting() === 0) {
+    if (pending.length === 0) {
       refused = [];
       stops = new Map();
     }
@@ -219,31 +320,39 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
       if (words !== null) refused.push(words);
       return words === null;
     });
-    const room = Math.max(0, MAX_PHOTOS - known.length - waiting());
+    const room = Math.max(0, MAX_PHOTOS - known.length - pending.length);
     const sending = sendable.slice(0, room);
     if (sendable.length > room) stop(PHOTOS_FULL, sendable.slice(room));
     tellRefused();
-    setWaiting((now) => now + sending.length);
+    wait([...pending, ...sending]);
 
     let landed = 0;
-    let over = false;
     await Promise.all(
-      sending.map((file, at) =>
+      sending.map((file) =>
         inTurn(async () => {
-          if (over) return;
+          if (!pending.includes(file)) return false;
+          let done: readonly File[] = [file];
           try {
             hold(await photoApi.add(authFetch, orgId, file));
             landed++;
           } catch (err) {
+            if (refusedAs(err, "listing_not_found")) {
+              foundGone();
+              return false;
+            }
             const words = stopWords(err);
-            over = words !== null || refusedAs(err, "listing_not_found");
-            if (words !== null) stop(words, sending.slice(at));
-            else if (over) tellGone();
-            else refused.push(fileWords(err, file.name));
+            if (words === null) refused.push(fileWords(err, file.name));
+            else {
+              done = claimWaits(err) ? pending : pending.filter((one) => sending.includes(one));
+              stop(words, done);
+            }
             if (words === PHOTOS_FULL && known.length < MAX_PHOTOS) await readAgain();
             tellRefused();
+            if (claimWaits(err)) screen?.claimWaits();
           }
-          setWaiting((now) => now - (over ? sending.length - at : 1));
+          strayed ||= ended !== null;
+          wait(pending.filter((one) => !done.includes(one)));
+          return true;
         }),
       ),
     );
@@ -331,7 +440,7 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
   return {
     listingId,
     photos,
-    waiting,
+    waiting: () => waiting().length,
     problems: () => [...new Set([...refusals(), ...[...failures().values()].flat()])],
     news,
     removing,
@@ -345,8 +454,18 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
     take: (answer, mark) => {
       if (writing === 0 && mark === changes) hold(answer);
     },
-    whenGone: (tell) => {
-      tellGone = tell;
+    deleteListing: () => (deletion ??= deleteHere()),
+    deletedHere: () => deletion !== null || ended === "deleted",
+    foundGone,
+    hasEnded: () => ended !== null,
+    tell: (to) => {
+      screen = to;
     },
+    takeUnsaid: () => {
+      if (!unsaid) return null;
+      unsaid = false;
+      return pending.length > 0 ? `${GONE_WHILE_AWAY} ${notAdded(pending)}` : GONE_WHILE_AWAY;
+    },
+    stray: () => (writing > 0 || strayed ? last : null),
   };
 }

@@ -102,6 +102,10 @@ export default function ListingPhotosEditor(props: { photos: ListingPhotos; busi
   const placeOf = (id: string | number) => ids().indexOf(String(id)) + 1;
   const full = () => count() + store.waiting() >= MAX_PHOTOS;
 
+  const buzz = (how: "commit" | "reject") => {
+    if (!store.deletedHere()) haptic(how);
+  };
+
   let list: HTMLDivElement | undefined;
   let picker: HTMLInputElement | undefined;
   let line: HTMLSpanElement | undefined;
@@ -112,10 +116,9 @@ export default function ListingPhotosEditor(props: { photos: ListingPhotos; busi
     noun: "photo",
     onMove: (from, to) => {
       void store.move(from, to).then((saved) => {
-        if (!saved) {
-          haptic("reject");
-          reorder.clearAnnouncement();
-        }
+        if (saved) return;
+        buzz("reject");
+        reorder.clearAnnouncement();
       });
     },
     onPhase: (phase) => {
@@ -137,13 +140,13 @@ export default function ListingPhotosEditor(props: { photos: ListingPhotos; busi
   const choose = async (input: HTMLInputElement) => {
     const files = [...(input.files ?? [])];
     input.value = "";
-    haptic((await store.add(files)) ? "commit" : "reject");
+    buzz((await store.add(files)) ? "commit" : "reject");
   };
 
   const remove = async (id: string) => {
     const place = placeOf(id);
     const row = list?.querySelector(`[data-photo="${CSS.escape(id)}"]`);
-    haptic((await store.remove(id)) ? "commit" : "reject");
+    buzz((await store.remove(id)) ? "commit" : "reject");
     flush();
     if (placeOf(id) > 0) return;
     const held = document.activeElement;
@@ -201,7 +204,7 @@ export default function ListingPhotosEditor(props: { photos: ListingPhotos; busi
                     onInput={(e) => store.type(id, e.currentTarget.value)}
                     onBlur={() =>
                       void store.describe(photo()).then((saved) => {
-                        if (!saved) haptic("reject");
+                        if (!saved) buzz("reject");
                       })
                     }
                     maxlength={MAX_PHOTO_ALT}

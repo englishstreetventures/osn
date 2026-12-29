@@ -209,11 +209,11 @@ the host portal draws on (host §7).
 
 - Shared with the host portal: `ReorderControls`, `StillGrip` and
   `reorderRowClass` (a photo's or a package's row and how it starts,
-  `@cire/ui`), `PhotoBox` (a listing's photo, `@cire/ui`), `FileInput` (the photo picker),
-  `LateIn` and `SkeletonOutline` (a photo on its way), `Button`, `buttonClass`, `proseLinkClass` (the
-  link inside a claim page's warning keeps the readable gold, as host §7 says
-  of a link inside a tinted `Notice`), `Card`, `cardClass`,
-  `cardBoxClass`, `Eyebrow`, `eyebrowClass`, `Wordmark` and
+  `@cire/ui`), `PhotoBox` (a listing's photo, `@cire/ui`), `FileInput` (the
+  photo picker), `LateIn` and `SkeletonOutline` (a photo on its way), `Button`,
+  `buttonClass`, `proseLinkClass` (the link inside a claim page's warning keeps
+  the readable gold, as host §7 says of a link inside a tinted `Notice`),
+  `Card`, `cardClass`, `cardBoxClass`, `Eyebrow`, `eyebrowClass`, `Wordmark` and
   `WordmarkPlaceholder` (the top bar's way home, the brand's monogram with its
   lettering from a 42rem frame up, and the boot bar's copy: host §7),
   `SignInCard` and `SignInPanel` (the login page), `RequireAuth` and its
@@ -305,6 +305,9 @@ gap needs.
 - The photos outlive the view for the visit. Files on their way still land when
   the vendor goes to another organisation, a description being typed is saved,
   and what was refused is there on coming back.
+- A photo refused because the listing's claim waits stops every file still
+  queued, names them, and reads the listing again, so the page shows "awaiting
+  confirmation" once it is so.
 - A photo that does not load leaves its box plain, on the sunk surface.
 - Removing a photo is one press, with no undo: it is gone from storage. The
   focus goes to the photo that takes its place, or to the picker after the last,
@@ -334,13 +337,23 @@ no fill there, its title focused, and the two answers under what goes: "Keep
 listing" (`quiet`), which Escape also gives, and "Delete listing" (`danger`).
 A refusal is said in the card. Afterwards the page is a new organisation's
 empty form, focus is on the organisation's name, and a toast says "Listing
-deleted". A save still on its way then changes nothing and says nothing.
+deleted". While the delete is on its way, files still queued wait for its
+answer: they go up if it fails, and are dropped if it succeeds. A save or a photo
+that finds the listing gone in that time says nothing and buzzes nothing, since
+the vendor did it.
 
 **A listing a colleague deleted** keeps the form as it was typed. The page lets
 the listing go, so photos and delete leave with it, and the next save makes a
 new one. The reason is said once, where the press was: in the form for a save,
 and where the photos were for a photo or a delete. If what was pressed went with
-the listing, focus is on the organisation's name.
+the listing, focus is on the organisation's name. Files picked for that listing
+never go to the next one. One already on its way may land there, so the new
+listing's photos are read again once it has.
+
+If the listing went while the vendor was in another organisation, the page says
+so once on coming back: "Someone at your organisation deleted this listing while
+you were away. “arch.jpg” wasn't added." It stands where the photos were, or in
+`warn` over the photos when a colleague has made a new listing.
 
 `tests/components/listing.browser.test.tsx` holds the page still as photos
 arrive, keeps every part inside it at 390, 834 and 1440px, and pictures each
@@ -496,7 +509,7 @@ discs do not fit a phone's width, and a strip would hide the last behind a
 scroll. The row is the calendar's legend too, so each pill carries its disc:
 
 | Pick      | Disc                    | Couples read |
-| --------- | -------------------------- | ------------ |
+| --------- | ----------------------- | ------------ |
 | Available | gold, a tick            | Available    |
 | Tentative | bronze, a question mark | Tentative    |
 | Booked    | red, a bookmark         | Unavailable  |

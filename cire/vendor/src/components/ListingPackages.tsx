@@ -51,7 +51,7 @@ interface Draft {
   setAmount: (next: string) => void;
 }
 
-let drafts = 0;
+let made = 0;
 
 function draftOf(from: ListingPackage | null, currency: string): Draft {
   const [name, setName] = createSignal(from?.name ?? "");
@@ -61,7 +61,7 @@ function draftOf(from: ListingPackage | null, currency: string): Draft {
     from?.price?.currency === currency ? amountText(from.price.amountMinor, currency) : "",
   );
   return {
-    id: `package-${++drafts}`,
+    id: `package-${++made}`,
     name,
     setName,
     description,
