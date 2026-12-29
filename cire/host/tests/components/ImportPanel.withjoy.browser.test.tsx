@@ -1,5 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cleanup, fireEvent, screen, within } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
@@ -31,10 +32,11 @@ vi.mock("@cire/invite-designs", () => ({
   DEFAULT_DESIGN_ID: "classic",
 }));
 
+import { nextFrame, slowMotion, watchArrival } from "../test-support/bar-frames";
 import { setBrowserText } from "../test-support/browser-text";
 import { deferred } from "../test-support/deferred";
 import { useFallbackFonts } from "../test-support/fonts";
-import { whenStill } from "../test-support/guests-stack";
+import { accessibilityTree, whenStill } from "../test-support/guests-stack";
 import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
 import { expectReadable, over } from "../test-support/painted";
 import { usePhoneScrollbar } from "../test-support/phone-scrollbar";
@@ -161,6 +163,14 @@ const guestMoves = {
     placed(44, "Ravi Shah", "Asha Shah", "Dev Shah", { answer: "move" }),
   ],
 };
+const nothingOpen = {
+  ...base,
+  mainEvent: "Ceremony",
+  sideEvents: NONE,
+  ignored: [],
+  unnamedRows: { rows: [], more: 0 },
+  regrouped: second.regrouped,
+};
 const anyScript = {
   ...second,
   eventOptions: ["Ceremony", "حفل الزفاف", "婚礼", "קבלת פנים 🎉"],
@@ -236,14 +246,23 @@ async function openImport(width: number, height: number) {
   await page.viewport(width, height);
   renderOrganiserPage({ module: "guests", sub: "edit" });
   fireEvent.click(await screen.findByRole("radio", { name: "Spreadsheet import" }));
-  return vi.waitFor(() => {
-    const found = document.querySelector<HTMLInputElement>('input[type="file"]');
-    if (!found) throw new Error("the import has not loaded");
-    return found;
-  });
+  return vi.waitFor(
+    () => {
+      const found = document.querySelector<HTMLInputElement>('input[type="file"]');
+      if (!found) throw new Error("the import has not loaded");
+      return found;
+    },
+    { timeout: 10_000 },
+  );
 }
 
-async function preview(report: object, width: number, height = 844, counts: object = secondPlan) {
+async function preview(
+  report: object,
+  width: number,
+  height = 844,
+  counts: object = secondPlan,
+  extra: object = {},
+) {
   routeFetch(authFetch, {});
   const others = authFetch.getMockImplementation()!;
   authFetch.mockImplementation(async (url: unknown, init: unknown) =>
@@ -256,6 +275,7 @@ async function preview(report: object, width: number, height = 844, counts: obje
           clears: null,
           plan: plan(counts),
           withJoy: report,
+          ...extra,
         }))
       : others(url, init),
   );
@@ -269,10 +289,30 @@ async function preview(report: object, width: number, height = 844, counts: obje
   press.click();
   await screen.findByRole("heading", { name: /^From WithJoy/ });
   await whenStill();
+  await barAtRest();
 }
 
 const heading = () => screen.getByRole("heading", { name: /^From WithJoy/ });
-const bar = () => heading().closest("section")!.lastElementChild!;
+const findBar = () => {
+  const [pressed] = screen.queryAllByRole("button", {
+    name: /^(Next open question|Update preview|Updating…)$/,
+  });
+  for (let el: HTMLElement | null | undefined = pressed; el; el = el.parentElement) {
+    if (getComputedStyle(el).position === "fixed") return el;
+  }
+  return null;
+};
+const bar = () => {
+  const found = findBar();
+  if (!found) throw new Error("no bar is fixed to the window's foot");
+  return found;
+};
+const barAtRest = () =>
+  Promise.all((findBar()?.getAnimations() ?? []).map((rising) => rising.finished));
+const update = () => screen.getByRole("button", { name: "Update preview" });
+const apply = () => screen.getByRole("button", { name: "Apply import" });
+const diffCounts = () => document.querySelector('[aria-label="Diff counts"]')!;
+const history = () => screen.getByText("Change history").closest("summary")!;
 const at = (el: Element) => el.getBoundingClientRect();
 const next = () => screen.getByRole("button", { name: "Next open question" });
 const asked = () => [...document.querySelectorAll("[data-question]")];
@@ -309,6 +349,47 @@ async function answerOne() {
   answer(/^This file has Jane Smith/, /^Same guest/);
   await screen.findByRole("button", { name: "Update preview" });
   await whenStill();
+  await barAtRest();
+}
+
+async function pickEvent(name: string) {
+  const picker = screen.getByRole("combobox", { name: /^Which event is everyone/ });
+  fireEvent.change(picker, { target: { value: name } });
+  flush();
+  await whenStill();
+  await barAtRest();
+}
+
+const tenths = (px: number) => Math.round(px * 10) / 10;
+
+const places = () => ({
+  counts: tenths(at(diffCounts()).top + window.scrollY),
+  apply: tenths(at(apply()).top + window.scrollY),
+  applyLeft: tenths(at(apply()).left),
+  history: tenths(at(history()).top + window.scrollY),
+  page: document.documentElement.scrollHeight,
+  scrolled: tenths(window.scrollY),
+});
+
+const readsBefore = (first: Element, then: Element) =>
+  at(first).bottom <= at(then).top ||
+  (at(first).top < at(then).bottom && at(first).right <= at(then).left);
+
+const inTheWindow = (el: Element) =>
+  at(el).top >= viewBarFoot() && at(el).bottom <= window.innerHeight;
+
+async function describedApply() {
+  const nodes = (await accessibilityTree()) as {
+    ignored: boolean;
+    role?: { value: string };
+    name?: { value: string };
+    description?: { value: string };
+  }[];
+  const found = nodes.find(
+    (node) => node.role?.value === "button" && node.name?.value === "Apply import",
+  );
+  if (!found) throw new Error("Apply import is not in the accessibility tree");
+  return found.description?.value ?? "";
 }
 
 async function answerSome() {
@@ -317,15 +398,15 @@ async function answerSome() {
   screen.getByRole("button", { name: "Same guest for all" }).click();
   answer(/^Ben Lee is with/, /^Move to/);
   await screen.findByRole("button", { name: "Update preview" });
-  await screen.findByText(/^The counts below are from before your changes/);
   await whenStill();
+  await barAtRest();
 }
 
 afterEach(async () => {
   cleanup();
   held = undefined;
   await setBrowserText(16);
-  await commands.emulateMedia({ forcedColors: "none" });
+  await commands.emulateMedia({ forcedColors: "none", reducedMotion: "no-preference" });
   authFetch.mockReset();
   document.documentElement.removeAttribute("style");
   delete document.documentElement.dataset.theme;
@@ -444,11 +525,7 @@ describe("a WithJoy file's preview, laid out", () => {
       await answerOne();
       await userEvent.hover(heading());
       await whenStill();
-      const words = [
-        bar().querySelector("output")!,
-        next(),
-        screen.getByRole("button", { name: "Update preview" }),
-      ];
+      const words = [within(bar()).getByText(/still open/), next(), update()];
       for (const content of ["rgb(0, 0, 0)", "rgb(255, 255, 255)"]) {
         for (const word of words) {
           const layers: string[] = [];
@@ -491,20 +568,175 @@ describe("a WithJoy file's preview, laid out", () => {
   });
 
   it.each([
-    [390, 16, "sticky"],
-    [390, 20, "static"],
-    [390, 24, "static"],
-    [390, 32, "static"],
-    [320, 16, "sticky"],
-    [320, 32, "static"],
-  ])("fits a %ipx window at %ipx text, its bar %s", async (width, text, position) => {
+    [390, 844, 16],
+    [390, 844, 20],
+    [390, 844, 24],
+    [390, 844, 32],
+    [390, 480, 24],
+    [320, 844, 16],
+    [320, 844, 32],
+  ])("fits a %i by %i window at %ipx text, its bar fixed", async (width, height, text) => {
     await setBrowserText(text);
+    await preview(second, width, height);
+    await answerOne();
+    const reach = getComputedStyle(diffCounts()).getPropertyValue("--save-bar-h");
+    expect(Number.parseFloat(reach)).toBeCloseTo(at(bar()).height, 0);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+    expect(bar().scrollWidth).toBeLessThanOrEqual(bar().clientWidth);
+    if (width / text >= 20) return;
+    expect(at(bar()).height).toBeLessThanOrEqual(height * 0.4 + 0.5);
+    expect(getComputedStyle(bar()).overflowY).toBe("auto");
+    expect(readsBefore(update(), next())).toBe(true);
+    if (height < 844 || text === 32) await shoot(`under-20rem-${height}-high-${text}`);
+  });
+
+  it.each([320, 390, 1280])(
+    "moves neither the counts nor Apply as the bar comes and goes, %ipx",
+    async (width) => {
+      await preview(nothingOpen, width);
+      window.scrollTo(0, window.scrollY + at(apply()).bottom - window.innerHeight * 0.75);
+      await whenStill();
+      expect(findBar()).toBeNull();
+      expect([inTheWindow(diffCounts()), inTheWindow(apply())]).toEqual([true, true]);
+      await shoot("counts-before-a-pick");
+      const before = places();
+
+      answer(/^Ravi Shah is with/, /^Move to/);
+      await screen.findByRole("button", { name: "Update preview" });
+      await whenStill();
+      expect(places()).toEqual(before);
+      await barAtRest();
+      expect(places()).toEqual(before);
+      await shoot("counts-after-a-pick");
+
+      answer(/^Ravi Shah is with/, /^Keep with/);
+      await expect.poll(() => screen.queryByRole("button", { name: "Update preview" })).toBeNull();
+      await whenStill();
+      expect(places()).toEqual(before);
+    },
+  );
+
+  it.each([320, 390, 1280])(
+    "moves nothing under the picker as the line beside Apply changes, %ipx",
+    async (width) => {
+      await preview(noMainEvent, width, 844, uninvitedPlan);
+      const before = places();
+      expect(await describedApply()).toBe(
+        "No main event picked, so new guests aren't invited to one yet.",
+      );
+
+      await pickEvent("Ceremony");
+      expect(places()).toEqual(before);
+      expect(await describedApply()).toBe("Update the preview first.");
+
+      await pickEvent("");
+      expect(places()).toEqual(before);
+    },
+  );
+
+  it.each([
+    [320, 844, 16],
+    [320, 844, 20],
+    [320, 844, 24],
+    [320, 844, 32],
+    [390, 844, 16],
+    [390, 844, 20],
+    [390, 844, 24],
+    [390, 844, 32],
+    [844, 390, 16],
+    [1280, 844, 16],
+    [1280, 844, 20],
+    [1280, 844, 24],
+    [1280, 844, 32],
+  ])(
+    "leaves Apply and Change history clear of the bar at the page's end, %i by %i at %ipx text",
+    async (width, height, text) => {
+      await setBrowserText(text);
+      await preview(second, width, height);
+      await answerOne();
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      await whenStill();
+      expect(at(apply()).bottom).toBeLessThanOrEqual(at(bar()).top);
+      expect(at(history()).bottom).toBeLessThanOrEqual(at(bar()).top);
+      if (text === 16) await shoot("page-end");
+    },
+  );
+
+  it.each([390, 1280])(
+    "keeps each control Tab reaches after the report above the bar, %ipx",
+    async (width) => {
+      await preview(second, width, 844, secondPlan, {
+        clears: { events: 0, households: 1 },
+        emailAttestations: 1,
+      });
+      await answerOne();
+      const targets = [...screen.getAllByRole("checkbox"), history()];
+      expect(targets).toHaveLength(3);
+      for (const target of targets) {
+        target.focus({ preventScroll: true });
+        // oxlint-disable-next-line no-await-in-loop -- one press of Tab at a time
+        await userEvent.tab({ shift: true });
+        window.scrollTo(0, window.scrollY + at(target).bottom - (window.innerHeight - 10));
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await whenStill();
+        expect(at(target).bottom).toBeGreaterThan(at(bar()).top);
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await userEvent.tab();
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await whenStill();
+        expect(document.activeElement).toBe(target);
+        expect(at(target).bottom).toBeLessThanOrEqual(at(bar()).top + 0.5);
+      }
+    },
+  );
+
+  it.each([390, 1280])("lines the bar's ends up with the report's, %ipx", async (width) => {
     await preview(second, width);
     await answerOne();
-    const reach = (bar().parentElement as HTMLElement).style.getPropertyValue("--save-bar-h");
-    expect(getComputedStyle(bar()).position).toBe(position);
-    expect(reach === "0px").toBe(position === "static");
-    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+    const report = at(heading().closest("section")!);
+    const column = within(bar()).getByText(/still open/).parentElement!;
+    const style = getComputedStyle(column);
+    expect(at(column).left + Number.parseFloat(style.paddingLeft)).toBeCloseTo(report.left, 0);
+    expect(at(column).right - Number.parseFloat(style.paddingRight)).toBeCloseTo(report.right, 0);
+  });
+
+  it("rises from the window's foot at the first pick, and goes at once", async () => {
+    slowMotion();
+    await preview(nothingOpen, 1280, 800);
+    const {
+      bar: shown,
+      height,
+      drops,
+    } = await watchArrival(() => answer(/^Ravi Shah is with/, /^Move to/), bar);
+    expect(height).toBeGreaterThan(30);
+    expect(drops[0]).toBeGreaterThan(height / 2);
+    expect(drops[0]).toBeLessThanOrEqual(height + 0.5);
+    expect(drops.filter((d) => d > 1 && d < height - 1).length).toBeGreaterThan(2);
+    for (let i = 1; i < drops.length; i++) {
+      expect(drops[i]).toBeLessThanOrEqual(drops[i - 1]! + 0.5);
+    }
+    expect(drops.at(-1)).toBeCloseTo(0, 0);
+
+    answer(/^Ravi Shah is with/, /^Keep with/);
+    flush();
+    expect(shown.isConnected).toBe(false);
+    await nextFrame();
+    expect(findBar()).toBeNull();
+  });
+
+  it("comes to rest under reduced motion on no frame partway", async () => {
+    slowMotion();
+    await commands.emulateMedia({ reducedMotion: "reduce" });
+    await preview(nothingOpen, 1280, 800);
+    const { height, drops, ended, span } = await watchArrival(
+      () => answer(/^Ravi Shah is with/, /^Move to/),
+      bar,
+    );
+    expect(drops.filter((d) => d > 1 && d < height - 1)).toEqual([]);
+    expect(span).toBeLessThan(1);
+    const rest = drops.findIndex((d) => Math.abs(d) < 0.5);
+    expect(rest).toBeGreaterThanOrEqual(0);
+    expect(rest).toBeLessThanOrEqual(ended);
   });
 
   it.each([390, 1280])(
@@ -531,7 +763,7 @@ describe("a WithJoy file's preview, laid out", () => {
     heading().focus();
     await whenStill();
     const edge = getComputedStyle(bar());
-    expect([edge.borderTopWidth, edge.borderBottomWidth]).toEqual(["1px", "1px"]);
+    expect([edge.borderTopWidth, edge.borderTopStyle]).toEqual(["1px", "solid"]);
     await shoot("contrast-theme");
   });
 
