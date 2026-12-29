@@ -541,7 +541,7 @@ describe("the starter with a day to count from", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^March/, hidden: true }));
     const march = screen.getByTestId("tasks-2027-03");
     expect(within(march).getByText("Send your invitations")).toBeInTheDocument();
-    expect(march.querySelectorAll("[data-holder]")).toHaveLength(0);
+    expect(march.querySelectorAll("[data-face]")).toHaveLength(0);
     await waitFor(() => expect(dialogNamed()).toBeNull());
   });
 

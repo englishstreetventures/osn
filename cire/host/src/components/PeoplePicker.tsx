@@ -15,6 +15,7 @@ import { createMemo, For, Show } from "solid-js";
 
 import type { SeatFace } from "../lib/hosts-store";
 import { listOfNames, listOfNamesInParts } from "../lib/list-of-names";
+import FaceStack from "./FaceStack";
 import { Check, ChevronDown } from "./icons";
 
 /** One row of a {@link PeoplePicker}. */
@@ -47,7 +48,6 @@ type PeoplePickerProps = {
     }
 );
 
-const FACES = 3;
 const SEARCH_FROM = 8;
 
 const ROW =
@@ -72,7 +72,8 @@ export default function PeoplePicker(props: PeoplePickerProps) {
     const values = "values" in props ? props.values : [props.value];
     return values.flatMap((value) => props.choices.find((choice) => choice.value === value) ?? []);
   });
-  const faces = () => chosen().filter((choice) => choice.seat);
+  const faces = () =>
+    chosen().flatMap(({ value, seat }) => (seat ? { id: value, avatarUrl: seat.avatarUrl } : []));
   const none = () => ("values" in props ? props.none : "");
   const count = () => ("values" in props ? undefined : chosen()[0]?.count);
   const words = () => listOfNames(chosen().map(said)) || none();
@@ -90,25 +91,7 @@ export default function PeoplePicker(props: PeoplePickerProps) {
         )}
       >
         <Show when={faces().length > 0}>
-          <span aria-hidden="true" class="flex shrink-0 items-center -space-x-1.5">
-            <For each={faces().slice(0, FACES)} keyed={(choice) => choice.value}>
-              {(choice) => (
-                <span data-face={choice().value} class="rounded-full">
-                  <PersonAvatar
-                    fallback="blank"
-                    ring
-                    url={choice().seat?.avatarUrl}
-                    class="size-6"
-                  />
-                </span>
-              )}
-            </For>
-            <Show when={faces().length > FACES}>
-              <span class="bg-surface-raised text-text border-border-strong ring-bg font-body text-ui-xs relative flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full border px-1 font-medium tabular-nums ring-2">
-                {`+${faces().length - FACES}`}
-              </span>
-            </Show>
-          </span>
+          <FaceStack size="field" people={faces()} />
         </Show>
         <span class="min-w-0 grow truncate">
           <Show when={chosen().length > 0} fallback={none()}>
