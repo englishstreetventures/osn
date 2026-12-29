@@ -61,13 +61,21 @@ it("G1: a wave whose page has stopped ends at the bound, on the frame asked for,
   const changed = stopTheNextWave();
   flip(true);
   await changed;
+  const from = performance.now();
   let drawn = false;
   requestAnimationFrame(() => (drawn = true));
 
   await wait(STALL_MS / 2);
   expect([drawn, said], "the page is stopped, as in a stall").toEqual([false, []]);
 
+  const mustDraw = () => {
+    if (!drawn) throw new Error("the page has drawn nothing");
+  };
+  await vi.waitFor(mustDraw, { timeout: 2_000 });
   await vi.waitFor(() => expect(drawn).toBe(true), { timeout: STALL_MS });
+  expect(performance.now() - from, "well inside the browser's own four seconds").toBeLessThan(
+    2_000,
+  );
   expect(said).toEqual(["handover true", "finish true"]);
   expect(frame.hidden).toBe(false);
   expect(wave.debug.mode).toBeNull();

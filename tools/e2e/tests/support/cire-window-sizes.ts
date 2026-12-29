@@ -111,6 +111,7 @@ function landed(page: Page, path: string) {
 
 // WARNING: keep this under four seconds, when Chromium ends a stopped view transition itself: a page the portal leaves stopped has to fail here.
 const SWITCH_ENDS_WITHIN_MS = 3_000;
+const SKIPPED_WITHIN_MS = 2_000;
 
 const switchEnded = (page: Page, path: string): Promise<void> =>
   expect
@@ -135,11 +136,17 @@ async function open(page: Page, path: string): Promise<void> {
   await settled(page);
 }
 
+interface Switches {
+  starts: number;
+  firstIsHeld: boolean;
+  skipsByPortal: number;
+}
+
 // WARNING: a pending update is how the browser itself stops a page; it draws nothing until a skip, or for four seconds.
-const stopNextSwitch = (page: Page): Promise<JSHandle<{ starts: number }>> =>
+const stopNextSwitch = (page: Page): Promise<JSHandle<Switches>> =>
   page.evaluateHandle(() => {
     const real = document.startViewTransition.bind(document);
-    const seen = { starts: 0 };
+    const seen = { starts: 0, firstIsHeld: false, skipsByPortal: 0 };
     document.startViewTransition = (update) => {
       seen.starts += 1;
       if (seen.starts > 1) return real(update);
@@ -148,6 +155,7 @@ const stopNextSwitch = (page: Page): Promise<JSHandle<{ starts: number }>> =>
       const transition = real(async () => {
         if (typeof update === "function") await update();
         changed.resolve();
+        seen.firstIsHeld = true;
         await held.promise;
       });
       return {
@@ -156,6 +164,7 @@ const stopNextSwitch = (page: Page): Promise<JSHandle<{ starts: number }>> =>
         finished: transition.finished,
         types: transition.types,
         skipTransition() {
+          seen.skipsByPortal += 1;
           transition.skipTransition();
           held.resolve();
         },
@@ -324,9 +333,18 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
       await open(page, `${WEDDING}/seating`);
       const before = (await stands(page)).split(",")[0]!;
       const seen = await stopNextSwitch(page);
+      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
       await page.goto(`${PORTAL}${FLOOR}`);
-      await expect(landed(page, FLOOR)).toBeVisible();
+      await expect.poll(() => seen.evaluate((now) => now.firstIsHeld)).toBe(true);
       await page.setViewportSize(FOLDED);
+      const folded = await seen.evaluate((now) => ({
+        skips: now.skipsByPortal,
+        running: document.activeViewTransition !== null,
+      }));
+      await page.clock.runFor(SKIPPED_WITHIN_MS);
+      const skips = await seen.evaluate((now) => now.skipsByPortal);
+      await page.clock.resume();
+      await expect(landed(page, FLOOR)).toBeVisible();
       await switchEnded(page, FLOOR);
       await expect(page.locator("html[data-tab-bar]")).toBeAttached();
       const after = (await stands(page)).split(",")[0]!;
@@ -336,9 +354,15 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
       await expect(page.getByRole("button", { name: "Add table", exact: true })).toBeVisible();
       await switchEnded(page, `${WEDDING}/seating`);
       const backToList = (await seen.evaluate(({ starts }) => starts)) - toFloor;
-      return { toFloor, backToList, sides: `${before}, then ${after}` };
+      return { folded, skips, toFloor, backToList, sides: `${before}, then ${after}` };
     },
   );
+  flow.check(
+    "3440 to 382: folded while the switch is stopped, before the portal acts",
+    "running, 0 skips",
+    `${stopped.folded.running ? "running" : "ended"}, ${stopped.folded.skips} skips`,
+  );
+  flow.check("the portal skips a stopped switch within two seconds", 1, stopped.skips);
   flow.check("Seating's Floor by its address: view transitions started", 1, stopped.toFloor);
   flow.check("Back to Seating's List: view transitions started", 1, stopped.backToList);
   flow.check(
