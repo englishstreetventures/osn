@@ -45,5 +45,5 @@ it("gives guests' last day to reply as chosen, to a host west of Greenwich", asy
   });
   renderOrganiserPage({ module: "settings", sub: "wedding" });
   expect(new Date("2099-05-01T00:00:00Z").getDate()).toBe(30);
-  expect(await screen.findByText("Reply by Friday 1 May")).toBeVisible();
+  expect(await screen.findByText("RSVP by Friday 1 May")).toBeVisible();
 });

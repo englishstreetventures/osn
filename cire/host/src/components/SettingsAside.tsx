@@ -72,7 +72,7 @@ function WhatGuestsSee(props: { name: string; slug: string; replyBy: string; cur
       </div>
       <p class="font-body text-text text-ui-base">
         {props.replyBy
-          ? `Reply by ${lastDay.format(new Date(`${props.replyBy}T00:00:00Z`))}`
+          ? `RSVP by ${lastDay.format(new Date(`${props.replyBy}T00:00:00Z`))}`
           : "Replies stay open until the day"}
       </p>
       <p class={hintClass}>

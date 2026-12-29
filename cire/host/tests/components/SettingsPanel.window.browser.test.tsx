@@ -113,7 +113,7 @@ describe("what the guests see, beside the settings", () => {
 
   it("gives the last day to reply, until the host clears it", async () => {
     await open(1280, 800);
-    expect(guestsSee().getByText("Reply by Friday 1 May")).toBeVisible();
+    expect(guestsSee().getByText("RSVP by Friday 1 May")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: /^RSVP by/ }));
     await userEvent.click(await screen.findByRole("button", { name: "Clear date" }));
     expect(guestsSee().getByText("Replies stay open until the day")).toBeVisible();
