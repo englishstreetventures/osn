@@ -165,12 +165,6 @@ const CURRENCIES_BY_DECIMALS = [
   [3, "BHD IQD JOD KWD LYD OMR TND"],
 ] as const;
 
-const DECIMALS_BY_CURRENCY: ReadonlyMap<string, number> = new Map(
-  CURRENCIES_BY_DECIMALS.flatMap(([decimals, currencies]) =>
-    currencies.split(" ").map((currency) => [currency, decimals] as const),
-  ),
-);
-
 const COUNTRY_AND_CURRENCY = Object.entries(COUNTRIES_BY_CURRENCY).flatMap(
   ([currency, countries]) => countries.split(" ").map((country) => [country, currency] as const),
 );
@@ -215,4 +209,4 @@ export const isCurrencyCode = (value: string): boolean => KNOWN_CURRENCIES.has(v
  * minor units by one would be read back a hundred times too large by another.
  */
 export const currencyDecimals = (currency: string): number | null =>
-  DECIMALS_BY_CURRENCY.get(currency) ?? null;
+  CURRENCIES_BY_DECIMALS.find(([, listed]) => listed.split(" ").includes(currency))?.[0] ?? null;
