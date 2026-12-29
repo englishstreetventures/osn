@@ -222,7 +222,7 @@ A new household is named by its guests' last names: `Silva`, `Silva & Okafor`. T
 
 **Who is who** (`settleWithJoy`). A step before the diff gives each household and guest the id of its row, so the diff never matches one of these files by name (`settled`). It tries, in this order, each on what the one before left:
 
-1. the ID, when the first name agrees;
+1. the ID, which is a question when the first name differs;
 2. a household with exactly the same names, when as many parties as households have them;
 3. a household that shares two guests or more, one of them by ID or full name;
 4. a full name alone, which is always a question;
