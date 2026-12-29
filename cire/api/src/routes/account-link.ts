@@ -100,7 +100,6 @@ export const createAccountLinkRoutes = (
           }
           if (linkedAccountId !== null) {
             const unlinked = yield* accountLinkService.unlink({
-              familyId,
               guestId,
               osnAccountId: linkedAccountId,
             });

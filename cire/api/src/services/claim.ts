@@ -166,6 +166,11 @@ export interface AccountLinkGate {
    * fresh claim passes null.
    */
   memberGuestId?: string | null;
+  /**
+   * False where the session took no member just now: the payload names nobody
+   * then, a household of one included.
+   */
+  chooseOnlyMember?: boolean;
   /** Resolves a profile to its account, to compare a sign-in with a link. */
   resolveAccountId?: OsnAccountResolver;
   /** Hosts a profile picture may load from. */
@@ -242,7 +247,7 @@ function buildClaimResponse(
         }
         let state = linkState;
         let member = gate?.memberGuestId ?? null;
-        if (member === null) {
+        if (member === null && gate?.chooseOnlyMember !== false) {
           member = singleChoosableMember(invite.members);
           if (member !== null && facts !== null) {
             state = yield* linkStateFor(facts, {
@@ -368,7 +373,13 @@ function buildInvite(family: FamilyRow): Effect.Effect<
             })
             .from(rsvps)
             .innerJoin(guests, eq(rsvps.guestId, guests.id))
-            .leftJoin(submitter, eq(submitter.id, rsvps.submittedByGuestId))
+            .leftJoin(
+              submitter,
+              and(
+                eq(submitter.id, rsvps.submittedByGuestId),
+                eq(submitter.familyId, guests.familyId),
+              ),
+            )
             .where(eq(guests.familyId, family.id))
             .all(),
         ),

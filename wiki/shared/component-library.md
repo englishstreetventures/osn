@@ -620,7 +620,9 @@ opens nothing.
 in the text colour it inherits, that moves while something is in progress.
 It is decoration. The
 canvas is `aria-hidden` with no role, no name and no tab stop, so it belongs
-inside a control whose own label says what is happening.
+beside words that say what is happening: inside a control with its own label,
+or on `/authorize`'s splash, the one page that draws it
+(`musubi/social/DESIGN.md` §The orb).
 
 ```tsx
 import { Orb } from "@shared/ui/ui/orb";
@@ -661,8 +663,8 @@ leave a declaration file unchecked. `orb.tsx` declares its `Orb` as the type
 **Nothing under `src/` imports `orb.tsx` by a relative path** (the package's
 own tests may): a consumer's type check would follow that import into the
 engine and fail. `Button` imports it through the export instead, dynamically,
-so the orb is a chunk of its own that only a page holding a `Button` that
-passes a `busy` prop fetches ([[#The orb chunk]]).
+so the orb is a chunk of its own, fetched by a page that holds a `Button` with a
+`busy` prop or draws the orb itself ([[#The orb chunk]]).
 
 **One loop draws every orb.** While at least one orb is mounted, the module
 holds one `requestAnimationFrame` loop, one `IntersectionObserver`, one
@@ -846,7 +848,10 @@ passes none, emits the chunk and never requests it. Until the module arrives a
 20px `aria-hidden` box holds the orb's room, so the label does not move when it
 lands. If the fetch fails the box stays and the label and ARIA still say busy;
 the next button to turn busy asks for the module again, and Chromium fetches it
-anew. No `lazy()` or `<Loading>`: a lazy component suspends to the nearest
+anew. `/authorize`'s splash (`musubi/social/src/components/SplashOrb.tsx`)
+imports the module the same way, with a 64px box; `Button`'s loaded copy is its
+own, so the splash asks again and gets the module the page already has. No
+`lazy()` or `<Loading>`: a lazy component suspends to the nearest
 `<Loading>` above it, which in musubi is the route's, and blanks the page while
 the chunk loads.
 

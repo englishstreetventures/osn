@@ -100,6 +100,18 @@ describe("captureBeforeImage, by the change's scope", () => {
     expect(sheet).toContain(db.select().from(families).get()!.publicId);
   });
 
+  it("leaves the ID a guest has from another service out of an events change, and nothing else", async () => {
+    const { capture, db, ada } = await build();
+    db.update(guests).set({ externalId: "wjid-ada" }).where(eq(guests.id, ada.id)).run();
+    const header = (sheet: string) => sheet.split("\r\n")[0];
+    const schedule = (await capture("events")).guests;
+    expect(header(schedule)).toBe(SCHEDULE_HEADER);
+    expect(schedule).not.toContain("wjid-ada");
+    const both = (await capture("both")).guests;
+    expect(header(both)).toBe(`${FULL_HEADER},Guest External ID`);
+    expect(both).toContain("wjid-ada");
+  });
+
   it("writes the sheets the exports write, from one read of events, households and invitations", async () => {
     const { capture, db, run } = await build();
     const exported = await run(

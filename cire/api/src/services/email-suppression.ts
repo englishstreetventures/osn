@@ -861,11 +861,14 @@ const LISTED = sql.identifier("listed");
  * The suppression list for `hashes`. One read, bounded by the hashes asked
  * about (they ride as one bound parameter) and the seats that have a row for each,
  * none for an empty list: a range on the index for each key, so a removal whose
- * row holds a whole `hashGuestEmail` is found too.
+ * row holds a whole `hashGuestEmail` is found too. A row that names one of the
+ * guests `leaving`, whom the caller is about to delete, answers for every seat, as
+ * it does once it names nobody.
  */
 export function suppressedAmong(
   weddingId: string,
   hashes: readonly string[],
+  leaving: ReadonlySet<string> = new Set(),
 ): Effect.Effect<Suppressions, never, DbService> {
   return Effect.gen(function* () {
     if (hashes.length === 0) return NOTHING_SUPPRESSED;
@@ -889,7 +892,11 @@ export function suppressedAmong(
         )
         .all(),
     );
-    const list = new Set(rows.map((r) => `${r.why}\n${r.hash}\n${r.seat ?? ""}`));
+    const list = new Set(
+      rows.map(
+        (r) => `${r.why}\n${r.hash}\n${r.seat === null || leaving.has(r.seat) ? "" : r.seat}`,
+      ),
+    );
     const listed = (why: Suppression, key: string, guestId: string) =>
       list.has(`${why}\n${key}\n`) || list.has(`${why}\n${key}\n${guestId}`);
     const answer: Suppressions = {

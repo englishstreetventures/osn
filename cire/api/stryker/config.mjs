@@ -15,6 +15,6 @@ export default {
   timeoutMS: 60_000,
   testRunner: "command",
   commandRunner: {
-    command: `cd ${pkg} && bun test --preload ./tests/test-helpers/metrics-harness.ts ${tests}`,
+    command: `cd ${pkg} && CIRE_MUTATION_RUN=1 exec bun test --preload ./tests/test-helpers/metrics-harness.ts ${tests}`,
   },
 };

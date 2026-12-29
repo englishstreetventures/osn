@@ -297,6 +297,7 @@ function restoreBeforeImage(
         removeManual: RESTORE_MANAGES_MANUAL,
         warnings: false,
         emails: "restore",
+        restore: true,
       }).pipe(Effect.orDie);
       plan = {
         ...diffed,
@@ -334,9 +335,10 @@ function restoreBeforeImage(
         removeManual: RESTORE_MANAGES_MANUAL,
         warnings: false,
         emails: "restore",
+        restore: true,
       }).pipe(Effect.orDie);
     }
-    return yield* applyImport(changeId, plan, weddingId, finalize);
+    return yield* applyImport(changeId, plan, weddingId, finalize, { via: "revert" });
   });
 }
 
@@ -350,9 +352,13 @@ function restoreBeforeImage(
  * at apply time): {@link restoreBeforeImage} reconciles the change's halves to
  * those sheets. This restores the pre-change state of those halves REGARDLESS
  * of what interleaved between changes (other imports, editor saves). Rows that
- * still exist match by id, so a rename since is undone in place. A change with
- * no before-image left is refused before anything is written: no earlier
- * upload stands in for it.
+ * still exist match by id, so a rename since is undone in place, and a guest who
+ * has gone to another household since goes back with their reply. A household
+ * whose row is gone is found by its invite code, never by its name, which another
+ * household may share; one found by neither is made again with that code. A guest
+ * whose row is gone is made again under the id the before-image has for them,
+ * unless a row holds it. A change with no before-image left is refused before
+ * anything is written: no earlier upload stands in for it.
  *
  * Non-goals ([[guest-event-editor]] §4), not claimed otherwise: a revert does
  * not restore cascade-deleted RSVPs, nor the image/crop of a re-created event

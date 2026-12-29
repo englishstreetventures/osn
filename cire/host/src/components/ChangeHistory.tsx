@@ -3,6 +3,7 @@ import { cardBoxClass } from "@cire/ui/card";
 import Disclosure from "@cire/ui/disclosure";
 import { eyebrowClass } from "@cire/ui/eyebrow";
 import { useAuth } from "@shared/rp-auth/solid";
+import { Chip } from "@shared/ui/ui/chip";
 import { Notice } from "@shared/ui/ui/notice";
 import { createMemo, createSignal, For, Show } from "solid-js";
 
@@ -28,6 +29,7 @@ interface ChangeSummaryCounts {
   guestCreates?: number;
   guestUpdates?: number;
   guestRemoves?: number;
+  guestMoves?: number;
   linkedTasksKept?: number;
   linkedTasksRemoved?: number;
   events?: { name: string; change: EventChange }[];
@@ -171,23 +173,20 @@ function formatDate(ms: number): string {
 
 function countsOf(s: ChangeSummaryCounts): string[] {
   const parts: string[] = [];
-  const guestAdds = s.guestCreates ?? 0;
-  const guestRemoves = s.guestRemoves ?? 0;
-  const guestUpdates = s.guestUpdates ?? 0;
-  const familyAdds = s.familyCreates ?? 0;
-  const familyUpdates = s.familyUpdates ?? 0;
-  const familyRemoves = s.familyRemoves ?? 0;
-
-  if (guestAdds) parts.push(`+${counted(guestAdds, "guest")}`);
-  if (guestRemoves) parts.push(`−${counted(guestRemoves, "guest")}`);
-  if (guestUpdates) parts.push(`${counted(guestUpdates, "guest")} updated`);
-  if (familyAdds) parts.push(`+${counted(familyAdds, "household")}`);
-  if (familyUpdates) parts.push(`${counted(familyUpdates, "household")} renamed`);
-  if (familyRemoves) parts.push(`−${counted(familyRemoves, "household")}`);
+  const add = (n: number | undefined, one: string, { sign = "", verb = "" } = {}) => {
+    if (n) parts.push(`${sign}${counted(n, one)}${verb}`);
+  };
+  add(s.guestCreates, "guest", { sign: "+" });
+  add(s.guestRemoves, "guest", { sign: "−" });
+  add(s.guestUpdates, "guest", { verb: " updated" });
+  add(s.guestMoves, "guest", { verb: " moved" });
+  add(s.familyCreates, "household", { sign: "+" });
+  add(s.familyUpdates, "household", { verb: " renamed" });
+  add(s.familyRemoves, "household", { sign: "−" });
   if (s.events) return parts;
-  if (s.eventCreates) parts.push(`+${s.eventCreates} events`);
-  if (s.eventUpdates) parts.push(`${s.eventUpdates} events updated`);
-  if (s.eventRemoves) parts.push(`−${s.eventRemoves} events`);
+  add(s.eventCreates, "event", { sign: "+" });
+  add(s.eventUpdates, "event", { verb: " updated" });
+  add(s.eventRemoves, "event", { sign: "−" });
   return parts;
 }
 
@@ -340,17 +339,9 @@ export default function ChangeHistory(props: { weddingId: string }) {
           <span class={ROW_LABEL_CLASS}>{KIND_LABEL[entry.kind] ?? "Change"}</span>
           <span class="font-body text-text text-ui-base">{formatDate(entry.uploadedAt)}</span>
           <ChangeWords summary={entry.summary} />
-          <span
-            class={[
-              "font-body text-ui-xs tracking-ui-widest uppercase",
-              {
-                "text-gold-ink": stands(),
-                "text-text-muted": !stands(),
-              },
-            ]}
-          >
+          <Chip variant="outline" tone={stands() ? "accent" : "neutral"} class="mt-1 self-start">
             {gone() ? UNDONE_LABEL[gone()!] : STATUS_LABEL[entry.status]}
-          </span>
+          </Chip>
         </div>
 
         <Show when={canRevert(entry)}>

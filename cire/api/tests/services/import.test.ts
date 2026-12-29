@@ -10,7 +10,7 @@ import {
   weddings,
 } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { Effect, Exit, Layer } from "effect";
 
 import { DbService } from "../../src/db";
@@ -1239,6 +1239,39 @@ describe("applyImport — the guest cap holds inside the write", () => {
     });
     expect(guestCount(db)).toBe(98);
   });
+
+  for (const [first, ofOwn] of [
+    ["a new household and its guest end the batch", 0],
+    ["the next household and its guest no longer fit in the batch", 1],
+  ] as const) {
+    it(`refuses at the end of the first batch when ${first}`, async () => {
+      const db = createDb(":memory:");
+      seedBootstrapWedding(db);
+      seedHousehold(db, "fam_cap", 70);
+      const late = ["l1", "l2", "l3", "l4", "l5", "l6"];
+      beforeStatement(db, /^insert into "guests"/, () => {
+        for (const id of late) addGuest(db, "fam_cap", id);
+      });
+      const households = Array.from({ length: 28 }, (_, i) => `fam_new${i}`);
+      const plan = planOf({
+        familyCreates: households.map((id) => ({ id, publicId: `${id}-CODE`, familyName: id })),
+        guestCreates: [
+          ...newGuests("fam_cap", ofOwn),
+          ...households.flatMap((id) => newGuests(id, 1)),
+        ],
+      });
+
+      const error = await applyError(db, plan);
+
+      expect(error._tag === "ImportError" ? error.capacity : undefined).toMatchObject({
+        limit: 100,
+        current: 76,
+      });
+      expect(guestCount(db)).toBe(76);
+      const made = db.select().from(families).where(like(families.id, "fam_new%")).all();
+      expect(made).toEqual([]);
+    });
+  }
 
   for (const { tier, cap, next } of [
     { tier: "gold", cap: 500, next: "crimson" },

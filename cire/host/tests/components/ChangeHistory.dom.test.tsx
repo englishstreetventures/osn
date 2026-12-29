@@ -148,14 +148,15 @@ describe("ChangeHistory", () => {
     expect(body).toContain("3 events updated");
   });
 
-  it("summarises a rename-only editor save — not 'No changes'", async () => {
+  it("summarises a rename-only save and a move-only import — not 'No changes'", async () => {
     const RENAME_ONLY = {
       ...EDITOR_APPLIED,
       id: "chg_rename",
       summary: { familyUpdates: 1 },
     };
+    const MOVE_ONLY = { ...IMPORT_APPLIED, id: "chg_move", summary: { guestMoves: 2 } };
     authFetchMock.mockResolvedValueOnce(
-      jsonResponse({ imports: [RENAME_ONLY, IMPORT_APPLIED], nextCursor: null }),
+      jsonResponse({ imports: [RENAME_ONLY, MOVE_ONLY, IMPORT_APPLIED], nextCursor: null }),
     );
 
     render(() => <ChangeHistory weddingId="wed_a" />);
@@ -163,8 +164,39 @@ describe("ChangeHistory", () => {
 
     await waitFor(() => expect(document.body.textContent).toContain("1 household renamed"));
     const body = document.body.textContent ?? "";
+    expect(body).toContain("2 guests moved");
     expect(body).not.toContain("No changes");
     expect(body).toContain("+12 guests");
+  });
+
+  it.each([
+    [
+      1,
+      "+1 guest, −1 guest, 1 guest updated, 1 guest moved, +1 household, 1 household renamed, −1 household, +1 event, 1 event updated, −1 event",
+    ],
+    [
+      2,
+      "+2 guests, −2 guests, 2 guests updated, 2 guests moved, +2 households, 2 households renamed, −2 households, +2 events, 2 events updated, −2 events",
+    ],
+  ])("counts %i of each in words that agree", async (n, words) => {
+    const summary = {
+      guestCreates: n,
+      guestRemoves: n,
+      guestUpdates: n,
+      guestMoves: n,
+      familyCreates: n,
+      familyUpdates: n,
+      familyRemoves: n,
+      eventCreates: n,
+      eventUpdates: n,
+      eventRemoves: n,
+    };
+    authFetchMock.mockResolvedValueOnce(
+      jsonResponse({ imports: [{ ...IMPORT_APPLIED, summary }], nextCursor: null }),
+    );
+    render(() => <ChangeHistory weddingId="wed_a" />);
+    openHistory();
+    await waitFor(() => expect(screen.getByText(words)).toBeTruthy());
   });
 
   it("offers Revert on revertable applied entries and a note on aged-out ones", async () => {

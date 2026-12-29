@@ -80,7 +80,7 @@ describe("what a row of the history says", () => {
     ["+2 events", { eventCreates: 2 }],
     ["No changes", { events: [] }],
     [
-      "+1 events, 8 events updated, −2 events",
+      "+1 event, 8 events updated, −2 events",
       { eventCreates: 1, eventUpdates: 8, eventRemoves: 2 },
     ],
   ])("reads “%s”", async (words, summary) => {

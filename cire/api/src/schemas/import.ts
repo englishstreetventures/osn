@@ -256,6 +256,21 @@ export type ParsedFamily = Schema.Schema.Type<typeof ParsedFamily>;
  */
 export type Provenance = "import" | "manual";
 
+/** The longest `about` a {@link RowAnswer} may carry, in characters. */
+export const MAX_ABOUT_LENGTH = 200;
+
+/**
+ * What the couple answered about one guest of a WithJoy file: whether they are
+ * the guest Cire found, and whether they go to their household in the file.
+ * `about` says which question it answers, so an answer to an older question is
+ * not taken for this one.
+ */
+export interface RowAnswer {
+  readonly person?: "same" | "new";
+  readonly place?: "keep" | "move";
+  readonly about: string;
+}
+
 /**
  * A desired guest as the diff reads it: the wire shape plus the provenance a
  * row it creates takes. `source` is deliberately not on {@link ParsedGuest}:
@@ -271,12 +286,34 @@ export interface DesiredGuest extends ParsedGuest {
    * own, or skip the organiser's attestation.
    */
   readonly emailRecord?: EmailRecord;
+  /**
+   * The guest's ID in the service their file came from. Absent leaves a stored
+   * one as it is; `null` clears it. Like every field below, only the server
+   * sets it.
+   */
+  readonly externalId?: string | null;
+  /** The guest's row in the translated WithJoy sheet, counting its header as 1. */
+  readonly sheetRow?: number;
+  /** The couple's answer about this row of a WithJoy file. */
+  readonly answer?: RowAnswer;
+  /** The `Family ID` cell of an uploaded Cire sheet, as written. */
+  readonly sheetHousehold?: string;
+  /** The guest's place in their household, in place of their index in the sheet. */
+  readonly sortOrder?: number;
+  /** The events the guest is invited to, in place of `eventNames`: two events
+   *  can share a name. */
+  readonly eventIds?: readonly string[];
+  /** The couple moves this guest here from another household. */
+  readonly moved?: boolean;
 }
 
 /** A desired household as the diff reads it — see {@link DesiredGuest}. */
 export interface DesiredFamily extends Omit<ParsedFamily, "guests"> {
   readonly guests: readonly DesiredGuest[];
   readonly source?: Provenance;
+  /** The server has worked out which rows this household and its guests are, so
+   *  the diff matches them by id or creates them, and never by name. */
+  readonly settled?: boolean;
 }
 
 /**
@@ -374,6 +411,8 @@ export const GuestCreate = Schema.Struct({
   sortOrder: Schema.Number,
   /** The `source` the insert writes; absent ⇒ `'import'`, the column default. */
   source: Schema.optional(ProvenanceSchema),
+  /** The guest's ID in the service their file came from; absent ⇒ none. */
+  externalId: Schema.optional(Schema.String),
 });
 export type GuestCreate = Schema.Schema.Type<typeof GuestCreate>;
 
@@ -389,8 +428,24 @@ export const GuestUpdate = Schema.Struct({
   lastName: Schema.String,
   nickname: Schema.NullOr(Schema.String),
   sortOrder: Schema.Number,
+  /** Present only when the stored ID changes; `null` clears it. */
+  externalId: Schema.optional(Schema.NullOr(Schema.String)),
 });
 export type GuestUpdate = Schema.Schema.Type<typeof GuestUpdate>;
+
+/**
+ * A guest who goes to another household of the wedding and keeps their row, with
+ * their plus-one. `fromFamilyId` is the household the diff read them in: the
+ * write moves nobody who has left it since. `familyId` may be a household the
+ * same plan creates.
+ */
+export const GuestMove = Schema.Struct({
+  id: Schema.String,
+  firstName: Schema.String,
+  fromFamilyId: Schema.String,
+  familyId: Schema.String,
+});
+export type GuestMove = Schema.Schema.Type<typeof GuestMove>;
 
 export const GuestRemove = Schema.Struct({
   id: Schema.String,
@@ -461,6 +516,9 @@ export const ImportPlan = Schema.Struct({
   guestCreates: Schema.Array(GuestCreate),
   guestUpdates: Schema.Array(GuestUpdate),
   guestRemoves: Schema.Array(GuestRemove),
+  /** Guests who go to another household; absent when none does. Their
+   *  plus-ones, who go with them, are not listed. */
+  guestMoves: Schema.optional(Schema.Array(GuestMove)),
   eventLinkCreates: Schema.Array(EventLink),
   eventLinkRemoves: Schema.Array(EventLink),
   /** Addresses set or cleared, after the guest creates and updates. Absent

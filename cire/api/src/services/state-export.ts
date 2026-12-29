@@ -15,6 +15,7 @@ import {
   FAMILY_SOURCE_HEADER,
   GUEST_EMAIL_HEADER,
   GUEST_EMAIL_RECORD_HEADER,
+  GUEST_EXTERNAL_ID_HEADER,
   GUEST_ID_HEADER,
   GUEST_NICKNAME_HEADER,
   GUEST_SHEET_FIXED_HEADERS,
@@ -75,19 +76,21 @@ import { runOfShowColumn, runOfShowFrom } from "./run-of-show";
  *    internal family id. The parser honours them, so a re-import matches rows by
  *    id. A full download contains live claim codes.
  *  - `"snapshot"` — what the checkpoint writes as a change's before-image, and
- *    never a download. It is `"full"` with five differences, each so a revert
+ *    never a download. It is `"full"` with six differences, each so a revert
  *    puts back exactly what is stored:
  *     - one household-only row (Family ID, Family Name and Family Code set,
  *       every guest cell blank) for each household that has no guests;
  *     - `Family Source` and `Guest Source` columns carrying each row's
  *       provenance;
+ *     - a last `Guest External ID` column when some guest holds an ID from the
+ *       service their file came from;
  *     - Start and End as stored, offset included, so an event whose zone does
  *       not resolve still restores the instant it had;
  *     - the event's country as its code, since a runtime may rename a country
  *       before the image is read back;
  *     - no `'` formula guard, since no spreadsheet tool opens it.
  *    The guests sheet of a change to the events alone leaves out the address,
- *    its consent record and the household code
+ *    its consent record, the external ID and the household code
  *    ({@link stateExportService.snapshot}).
  *    Only the revert's readers (`parseEventsCsv` / `parseGuestsCsv` with
  *    `{ snapshot: true }`) read it; the upload parser refuses its rows.
@@ -171,6 +174,7 @@ interface Guest {
   readonly sortOrder: number;
   readonly source: string;
   readonly emailRecord: string;
+  readonly externalId: string | null;
 }
 
 interface Household {
@@ -210,6 +214,7 @@ const readHouseholds = (weddingId: string, fidelity: ExportFidelity) =>
       emailConsentAt: guests.emailConsentAt,
       emailConsentVersion: guests.emailConsentVersion,
       emailAttestedBy: guests.emailAttestedByOsnProfileId,
+      externalId: guests.externalId,
     };
     const rows = yield* fidelity === "snapshot"
       ? dbQuery(() =>
@@ -252,6 +257,7 @@ const readHouseholds = (weddingId: string, fidelity: ExportFidelity) =>
         sortOrder: row.sortOrder ?? 0,
         source: ("guestSource" in row ? row.guestSource : null) ?? "import",
         emailRecord: "emailSource" in row ? emailRecordCell(row) : "",
+        externalId: "externalId" in row ? row.externalId : null,
       });
     }
     const householdKey = (h: Household) => h.familyName.trim().toLowerCase();
@@ -332,6 +338,9 @@ function guestsSheet(
   }
   if (snapshot && withContact) {
     columns.push({ header: GUEST_EMAIL_RECORD_HEADER, cell: (_h, g) => g?.emailRecord ?? "" });
+    if (households.some((h) => h.guests.some((g) => g.externalId !== null))) {
+      columns.push({ header: GUEST_EXTERNAL_ID_HEADER, cell: (_h, g) => g?.externalId ?? "" });
+    }
   }
 
   const data = households.flatMap((h, familyIndex) => {
