@@ -334,7 +334,7 @@ describe("translateWithJoy", () => {
     });
     expect((await read(file(headers, [loose]))).report.guests).toBe(1);
 
-    for (const column of ["First Name", "Last Name", "ID"]) {
+    for (const column of ["First Name", "Last Name", "ID"] as const) {
       const error = await refusal(
         file(headers, [loose, { ...guest("Ben", "Silva"), [column]: " =1+1" }]),
       );
@@ -349,7 +349,7 @@ describe("translateWithJoy", () => {
 
   it("W9 refuses a name or an ID longer than a cell may be, and says where it is", async () => {
     const longest = "a".repeat(10_000);
-    for (const column of ["First Name", "Last Name", "ID"]) {
+    for (const column of ["First Name", "Last Name", "ID"] as const) {
       const sheet = (value: string) =>
         file(EXPORT_HEADERS, [guest("Ana"), guest("Ben", "", { [column]: value })]);
       expect((await read(sheet(longest))).families).toHaveLength(2);
