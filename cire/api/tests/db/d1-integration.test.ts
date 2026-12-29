@@ -1,5 +1,14 @@
 import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+  setSystemTime,
+} from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -289,6 +298,7 @@ let d1: D1Database;
 let db: Db;
 
 const MF_TIMEOUT_MS = 30_000;
+setDefaultTimeout(MF_TIMEOUT_MS);
 
 const runEffect = <A, E>(eff: Effect.Effect<A, E, EffectDbService>): Promise<A> =>
   Effect.runPromise(eff.pipe(Effect.provideService(EffectDbService, effectDbFor(d1, "fetch"))));

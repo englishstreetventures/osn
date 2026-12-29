@@ -43,7 +43,7 @@ import { ddlStatements } from "../test-helpers/ddl-statements";
 import { Miniflare } from "../test-helpers/miniflare";
 import { ownerSeat } from "../test-helpers/wedding";
 
-setDefaultTimeout(30_000);
+setDefaultTimeout(120_000);
 
 const SECRET = "deletion-replay-d1-".repeat(3);
 const PATH = "https://api.example.com/internal/deletion-records/replay";
