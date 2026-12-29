@@ -173,7 +173,8 @@ const loadEnquiryForVendor = (
  *   POST /api/vendor/enquiries/:id/messages   — reply (limiter) → 201
  *   POST /api/vendor/enquiries/:id/quote      — structured quote (limiter) → 201
  *
- * Tagged-error mapping (same as the couple-side routes): EnquiryNotFound→404,
+ * Tagged-error mapping (as on the couple-side routes, but for ListingGone, a 409
+ * there): EnquiryNotFound→404 and ListingGone→404, both `enquiry_not_found`,
  * EnquiryAwaitingVendor→409 `awaiting_vendor`, ConversationEnded→409
  * `conversation_ended`, ZapUnavailable→503 `vendor_chat_unavailable`, parse→400
  * (a message is at most `MAX_MESSAGE_LENGTH` characters, which is all Zap takes).

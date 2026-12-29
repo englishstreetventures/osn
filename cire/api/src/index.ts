@@ -352,6 +352,7 @@ const handler: ExportedHandler<Env> = {
           arcPrivateKeyJwk: env.CIRE_API_ARC_PRIVATE_KEY,
           arcKeyId: env.CIRE_API_ARC_KEY_ID,
         })) ?? undefined,
+      restoreStop: { bucket: env.DELETION_RECORDS, deployed: isDeployedTier(env) },
     };
     if (alertOperator) sweepOptions.alertOperator = alertOperator;
     if (resendConfig) {

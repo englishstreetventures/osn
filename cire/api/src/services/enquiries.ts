@@ -1255,7 +1255,7 @@ function flushOnce(
       .where(
         and(
           eq(vendorEnquiries.id, enq.id),
-          ne(vendorEnquiries.status, "quoted"),
+          inArray(vendorEnquiries.status, ["open", "closed"]),
           eq(vendorEnquiries.routing, "thread"),
           isNull(vendorEnquiries.zapChatId),
         ),
@@ -1550,6 +1550,19 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       return yield* unlessStored(listing, input, refusal);
     });
 
+  const asStoredNow = (
+    enquiryId: string,
+    listing: ListingOwner,
+  ): Effect.Effect<OpenedEnquiry, EnquiryNotFound, DbService> =>
+    Effect.gen(function* () {
+      const db = yield* DbService;
+      const [current] = yield* dbQuery(() =>
+        db.select().from(vendorEnquiries).where(eq(vendorEnquiries.id, enquiryId)).all(),
+      );
+      if (!current) return yield* Effect.fail(new EnquiryNotFound());
+      return newEnquiry(current, listing);
+    });
+
   const openByEmail = (
     input: OpenEnquiryInput,
     listing: DirectoryVendorRow,
@@ -1624,7 +1637,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         }),
       );
       yield* settleEmail(outcome, { enquiryId: row.id, emailAt: now });
-      if (outcome !== "taken") return newEnquiry(row, listing);
+      if (outcome !== "taken") return yield* asStoredNow(row.id, listing);
       const [cleared] = yield* dbQuery(() =>
         db
           .update(vendorEnquiries)
@@ -1637,11 +1650,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           .all(),
       );
       if (cleared) return newEnquiry({ ...row, ...cleared }, listing);
-      const [current] = yield* dbQuery(() =>
-        db.select().from(vendorEnquiries).where(eq(vendorEnquiries.id, row.id)).all(),
-      );
-      if (!current) return yield* Effect.fail(new EnquiryNotFound());
-      return newEnquiry(current, listing);
+      return yield* asStoredNow(row.id, listing);
     });
 
   const linkFor = (reader: EnquirySide, weddingId: string): string =>
@@ -1839,7 +1848,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           enquiriesUrl: vendorEnquiriesUrl(deps.vendorPortalOrigin),
         };
         if (owned) {
-          if (handedOff === null) return newEnquiry(row, listing);
+          if (handedOff === null) return yield* asStoredNow(row.id, listing);
           if (handedOff.emailAt && listing.email) {
             const outcome = yield* emailOpenedChat(sendEmail, row.id, {
               ...notice,

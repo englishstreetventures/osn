@@ -422,7 +422,7 @@ function saveRefused(
         .all(),
     );
     const claimWaits = listings.some((one) => one.reviewOrgId === orgId);
-    const own = listings.find((one) => one.reviewOrgId !== orgId)?.id ?? null;
+    const own = listings.find((one) => one.reviewOrgId !== orgId)?.id;
     if (claimWaits || listingId === undefined || listingId === own) {
       return yield* Effect.fail(new ListingAwaitingConfirmation());
     }
