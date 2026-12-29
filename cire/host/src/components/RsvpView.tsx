@@ -555,6 +555,17 @@ export default function RsvpView(props: RsvpViewProps) {
     if (was !== undefined && was !== next) carried = leaveList();
     return next;
   });
+  createEffect(
+    () => {
+      pane();
+      const list = untrack(() => replies?.list);
+      return { list, place: list?.where() ?? null };
+    },
+    ({ list, place }) => {
+      if (place && list === replies?.list) list?.stand(place);
+    },
+    { defer: true },
+  );
   function leaveList() {
     const at = document.activeElement;
     const row = at?.matches("[data-reply]") ? at.closest("[data-row-key]") : null;

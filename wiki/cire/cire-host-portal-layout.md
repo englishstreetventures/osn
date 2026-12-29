@@ -10,7 +10,7 @@ related:
   - "[[cire-rsvp-table]]"
   - "[[cire-rsvp-questions]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Host Portal Layout System
@@ -588,7 +588,10 @@ sits on a descendant.
     1280px window has them with or without a scrollbar's gutter.
   - The list takes the reader's place and the focus with it when it goes from
     table to rows or back (`list.where()`, and `start` for the list that
-    follows).
+    follows), and stands at the same place as the column comes or goes
+    (`list.stand()`). Either way it holds the guest under the stuck stack for a
+    few frames, since the bar gives its new height a frame after the list is
+    laid out, unless an open reply's field has to be brought into view.
   - Only the replies near the screen are drawn (`WindowedReplies` on
     `lib/window-list.ts`), in flow between two spacer rows in the table and two
     spacer items in the stacked list. The head row is a fixed

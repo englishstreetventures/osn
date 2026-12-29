@@ -511,6 +511,48 @@ describe("a phone folding", () => {
   });
 });
 
+describe("a fold with the page deep in the guests", () => {
+  const standing = () => {
+    const line = foot();
+    const row = [...document.querySelectorAll<HTMLElement>("[data-row-key]")].find(
+      (r) => rect(r).bottom > line + 1,
+    )!;
+    return { key: row.dataset.rowKey, gone: (line - rect(row).top) / rect(row).height };
+  };
+
+  it.each([
+    ["goes", 4000, "nothing open"],
+    ["goes", 9000, "nothing open"],
+    ["goes", 4000, "a reply open"],
+    ["comes", 3900, "nothing open"],
+    ["comes", 9000, "nothing open"],
+    ["comes", 9000, "a reply open"],
+  ] as const)(
+    "keeps the guest under the bar as the column %s, from %ipx with %s",
+    async (way, deep, what) => {
+      const goes = way === "goes";
+      await open(goes ? 1280 : 700, 900, { rsvps: RSVPS_300 });
+      window.scrollTo(0, deep);
+      await settle();
+      if (what === "a reply open") {
+        const row = [...document.querySelectorAll<HTMLElement>("[data-row-key]")].find(
+          (r) => rect(r).top > 250 && r.querySelector('[data-status="attending"]'),
+        )!;
+        await userEvent.click(row.querySelector<HTMLElement>("[data-reply]")!);
+        words().focus({ preventScroll: true });
+        await settle();
+      }
+      const before = standing();
+      await resize(goes ? 700 : 1280, 900);
+      await settle();
+      expect(column() === null).toBe(goes);
+      const after = standing();
+      expect(after.key).toBe(before.key);
+      expect(Math.abs(after.gone - before.gone)).toBeLessThan(0.05);
+    },
+  );
+});
+
 describe("a no that takes away what the guest gave", () => {
   it("rests on the guest once recorded, however fast the save", async () => {
     await open(1280, 800, {
