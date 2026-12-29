@@ -153,6 +153,29 @@ describe("Settings › Profile, a plan the portal has not heard of yet", () => {
   });
 });
 
+describe("Settings › Profile, closed before its answer", () => {
+  it("does not say the tier is out of date", async () => {
+    let answer!: (response: Response) => void;
+    authFetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
+    const onTierOutdated = vi.fn();
+    const { unmount } = render(() => (
+      <SettingsPanel
+        exportPage={{ href: "#/w/wed_1/settings/export", onOpen: () => {} }}
+        weddingId="wed_1"
+        tier="gold"
+        canManage
+        onTierOutdated={onTierOutdated}
+      />
+    ));
+    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(1));
+    unmount();
+    answer(Response.json({ wedding: PROFILE, plan: { ...PLAN, tier: "crimson" } }));
+    await waitFor(() => expect(settingsAccessor("wed_1")()).toEqual(PROFILE));
+    await Promise.resolve();
+    expect(onTierOutdated).not.toHaveBeenCalled();
+  });
+});
+
 describe("Settings › Profile, the household codes", () => {
   it("names the style above the plan, with an owner's way to change it", async () => {
     await open({ body: { wedding: PROFILE, plan: PLAN } });

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { createSignal } from "solid-js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { rpAuthSolidMock } = await import("../test-support/mocks");
@@ -447,6 +447,10 @@ describe("SettingsPanel", () => {
   });
 
   describe("where they are based, and their currency", () => {
+    beforeAll(async () => {
+      await import("../../src/components/PlaceFields");
+    });
+
     const country = () =>
       screen.findByRole<HTMLInputElement>("combobox", { name: "Where you are based" });
     const currency = () => screen.findByRole<HTMLSelectElement>("combobox", { name: "Currency" });
