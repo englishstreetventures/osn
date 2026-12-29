@@ -15,7 +15,7 @@ const ANIMATED = file(
   "UklGRlIAAABXRUJQVlA4WAoAAAASAAAAAAAAAAAAQU5JTQYAAAD/////AABBTk1GJgAAAAAAAAAAAAAAAAAAAGQAAABWUDhMDQAAAC8AAAAQBxAREYiI/gcA",
 );
 
-const text = (value: string) => new TextEncoder().encode(value);
+const text = (value: string) => Uint8Array.from(new TextEncoder().encode(value));
 
 const METADATA: WebpChunk[] = [
   ["EXIF", text("GPS 33.8688 S, 151.2093 E")],

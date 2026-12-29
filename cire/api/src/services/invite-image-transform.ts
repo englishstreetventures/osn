@@ -150,7 +150,7 @@ export interface ImageTransformOptions {
 
 export interface ImageTransformHandle {
   transform(t: ImageTransformOptions): ImageTransformHandle;
-  output(o: { format: OutputFormat; quality?: number }): Promise<ImageOutput>;
+  output(o: { format: OutputFormat; quality?: number; anim?: boolean }): Promise<ImageOutput>;
 }
 
 export interface ImagesBindingLike {
@@ -163,6 +163,30 @@ class ImageTransformError extends Data.TaggedError("ImageTransformError")<{
   readonly format: OutputFormat;
   readonly cause?: unknown;
 }> {}
+
+const REFUSALS = {
+  9412: "not_a_picture",
+  9413: "too_many_pixels",
+  9422: "allowance_spent",
+} as const;
+
+/**
+ * Why the Images binding refused a transform, for the codes a caller answers
+ * apart: the bytes are no picture, the picture is over 100 megapixels, or the
+ * account's allowance is spent. Null for any other failure. The codes are
+ * Cloudflare's own list
+ * (https://developers.cloudflare.com/images/reference/troubleshooting/).
+ */
+export function imagesRefusal(cause: unknown): (typeof REFUSALS)[keyof typeof REFUSALS] | null {
+  if (typeof cause !== "object" || cause === null || !("code" in cause)) return null;
+  const { code } = cause;
+  return code === 9412 || code === 9413 || code === 9422 ? REFUSALS[code] : null;
+}
+
+/** Whether a transform failed because the bytes given to it are not a picture. */
+export function isInputRejection(cause: unknown): boolean {
+  return imagesRefusal(cause) === "not_a_picture";
+}
 
 const OUTPUT_QUALITY = 82;
 
@@ -179,6 +203,9 @@ const OUTPUT_QUALITY = 82;
  * `hero_blur`, migration 0018) takes precedence over the {@link VARIANT_BLUR}
  * default when given. A `0` override is honoured (sharp backdrop) — only
  * `undefined` falls back to the variant default. Sharp variants stay un-blurred.
+ *
+ * `still` asks for the first frame alone of an animated picture, which
+ * otherwise comes back animated where the format can hold it.
  */
 export function transformAsset(
   images: ImagesBindingLike,
@@ -186,6 +213,7 @@ export function transformAsset(
   variant: ImageVariant,
   format: OutputFormat,
   blurOverride?: number,
+  still = false,
 ): Effect.Effect<StoredAsset, ImageTransformError> {
   return Effect.tryPromise({
     try: async () => {
@@ -205,7 +233,11 @@ export function transformAsset(
       const out = await images
         .input(stream)
         .transform(options)
-        .output({ format, quality: OUTPUT_QUALITY });
+        .output(
+          still
+            ? { format, quality: OUTPUT_QUALITY, anim: false }
+            : { format, quality: OUTPUT_QUALITY },
+        );
       const bytes = await out.response().arrayBuffer();
       return { bytes, contentType: out.contentType() };
     },
@@ -261,7 +293,8 @@ function imageEtag(
   return `W/"${version}-${variant}-${format.replace("image/", "")}"`;
 }
 
-function ifNoneMatchHits(header: string | null, etag: string): boolean {
+/** Whether an `If-None-Match` header names `etag`, weak or strong. */
+export function ifNoneMatchHits(header: string | null, etag: string): boolean {
   if (!header) return false;
   const opaque = (tag: string) => tag.trim().replace(/^W\//, "");
   const wanted = opaque(etag);

@@ -141,6 +141,7 @@ export const CIRE_METRICS = {
   enquiryDisclosureRefused: "cire.enquiry.disclosure_refused.count",
   enquiryRefused: "cire.enquiry.refused.count",
   enquiryDetails: "cire.enquiry.details.count",
+  vendorPhoto: "cire.vendor.photo.count",
 } as const;
 
 /** Outcome of a guest claim attempt. `rate_limited` is gated upstream by the
@@ -2320,6 +2321,24 @@ const enquiryRefused = createCounter<{ reason: EnquiryRefusedReason }>({
 
 export const metricEnquiryRefused = (reason: EnquiryRefusedReason): void =>
   enquiryRefused.inc({ reason });
+
+/** A vendor's write to the photos of its listing. */
+export type VendorPhotoAction = "add" | "describe" | "order" | "remove";
+
+/**
+ * How it ended. `budget_spent` is a month's transformations gone: the
+ * organisation's, every vendor's or the account's.
+ */
+export type VendorPhotoResult = "ok" | "refused" | "budget_spent" | "error";
+
+const vendorPhoto = createCounter<{ action: VendorPhotoAction; result: VendorPhotoResult }>({
+  name: CIRE_METRICS.vendorPhoto,
+  description: "Writes to a listing's photos past the vendor's gate, by what they did and how",
+  unit: "{write}",
+});
+
+export const metricVendorPhoto = (action: VendorPhotoAction, result: VendorPhotoResult): void =>
+  vendorPhoto.inc({ action, result });
 
 /** A kind of detail a couple sent with an enquiry: which, never what it said. */
 export type EnquiryDetailKind = "event" | "event_name" | "area" | "guests";

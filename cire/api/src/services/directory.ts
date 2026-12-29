@@ -28,6 +28,7 @@ import { Data, Effect } from "effect";
 import { bound, commitBatchResults, DbService, dbQuery } from "../db";
 import { metricVendorClaimReview } from "../metrics";
 import { eventAvailability, type EventAvailabilityDto } from "./couple-availability";
+import { type ListingPhotoDto, listingPhotos, photosOf } from "./listing-photos";
 import { invitable, linkedListing } from "./vendor-invitable";
 import { VendorNotInWedding } from "./vendors";
 
@@ -141,11 +142,13 @@ export interface ListingDto {
    */
   awaitingConfirmation: boolean;
   categories: string[];
+  /** In their order; the first is the cover. */
+  photos: ListingPhotoDto[];
   createdAt: number;
   updatedAt: number;
 }
 
-interface LiveListingInWeddingDto extends ListingDto {
+interface LiveListingInWeddingDto extends Omit<ListingDto, "photos"> {
   inWedding: boolean;
 }
 
@@ -301,7 +304,7 @@ function generateToken(): string {
     .replace(/=+$/, "");
 }
 
-function toDto(row: DvRow, categories: string[]): ListingDto {
+function toDto(row: DvRow, categories: string[]): Omit<ListingDto, "photos"> {
   return {
     id: row.id,
     ownerOrgId: row.ownerOrgId,
@@ -374,8 +377,11 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
         );
         if (!row) return null;
         const dvRow = row as DvRow;
-        const categories = yield* fetchCategories(dvRow.id);
-        return toDto(dvRow, categories);
+        const [categories, photos] = yield* Effect.all(
+          [fetchCategories(dvRow.id), photosOf(dvRow.id)],
+          { concurrency: "unbounded" },
+        );
+        return { ...toDto(dvRow, categories), photos };
       }).pipe(Effect.withSpan("cire.directory.getListingByOrg"));
     },
 
@@ -396,7 +402,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
         );
         const saveable = and(eq(directoryVendors.ownerOrgId, orgId), noClaimWaits);
 
-        const [[saved]] = (yield* dbQuery(() =>
+        const [[saved], , , photos] = (yield* dbQuery(() =>
           commitBatchResults(db, [
             db
               .insert(directoryVendors)
@@ -436,11 +442,15 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                 .crossJoin(sql`json_each(${JSON.stringify(categories)})`)
                 .where(saveable),
             ),
+            listingPhotos(
+              db,
+              sql`${db.select({ id: directoryVendors.id }).from(directoryVendors).where(saveable)}`,
+            ),
           ]),
-        )) as [DvRow[], unknown, unknown];
+        )) as [DvRow[], unknown, unknown, ListingPhotoDto[]];
         if (!saved) return yield* Effect.fail(new ListingAwaitingConfirmation());
 
-        return toDto(saved, categories);
+        return { ...toDto(saved, categories), photos };
       }).pipe(Effect.withSpan("cire.directory.upsertListingForOrg"));
     },
 
@@ -828,7 +838,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
         yield* Effect.logWarning("vendor claim awaiting operator review").pipe(
           Effect.annotateLogs({ directoryVendorId: held.id }),
         );
-        return toDto(held, categories);
+        return { ...toDto(held, categories), photos: [] };
       }).pipe(Effect.withSpan("cire.directory.consumeClaim"));
     },
 

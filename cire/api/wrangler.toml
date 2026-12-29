@@ -316,6 +316,16 @@ type = "ratelimit"
 namespace_id = "1005"
 simple = { limit = 20, period = 60 }
 
+# A vendor's writes to its listing's photos, counted by profile id. Each upload
+# spends two Images transforms and two R2 writes. 30/60 fits twelve uploads,
+# their descriptions and an order, and mirrors `defaultVendorPhotoLimiter` in
+# src/app.ts.
+[[unsafe.bindings]]
+name = "VENDOR_PHOTO_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1007"
+simple = { limit = 30, period = 60 }
+
 # Realtime push hub: `@shared/realtime`'s `TopicHub`, exported from
 # src/entry.ts, one Durable Object per wedding topic. Named environments do NOT
 # inherit this binding — it is redeclared under [env.production]; the dev
@@ -532,6 +542,12 @@ name = "REGISTRY_GUEST_RATE_LIMITER"
 type = "ratelimit"
 namespace_id = "1005"
 simple = { limit = 20, period = 60 }
+
+[[env.production.unsafe.bindings]]
+name = "VENDOR_PHOTO_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1007"
+simple = { limit = 30, period = 60 }
 
 [[env.production.durable_objects.bindings]]
 name = "REALTIME_HUB"

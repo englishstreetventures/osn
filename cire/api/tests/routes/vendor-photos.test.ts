@@ -38,7 +38,7 @@ const FIVE_MB = 5 * 1024 * 1024;
 
 const NOW = Temporal.Instant.from("2026-06-20T04:00:00.000Z");
 
-const text = (value: string) => new TextEncoder().encode(value);
+const text = (value: string) => Uint8Array.from(new TextEncoder().encode(value));
 
 const PNG_SIGNATURE = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
 const TAKEN_AT = "taken at 33.8688 S, 151.2093 E";
@@ -475,6 +475,30 @@ describe("adding a photo", () => {
     expect(two.map((response) => response.status).toSorted()).toEqual([201, 429]);
     expect(shared.images.calls).toHaveLength(2);
     expect(spentBy(shared.db, ORG) + spentBy(shared.db, OTHER_ORG)).toBe(2);
+
+    for (const { spender, before, after } of [
+      { spender: ORG, before: 70, after: 72 },
+      { spender: "org_everyone_else", before: 998, after: 1_000 },
+    ]) {
+      const overtaken = setup();
+      spend(overtaken.db, spender, before);
+      let charges = 0;
+      const watching = failStatements(overtaken.db, (sql) => {
+        if (/^insert into "vendor_photo_transforms"/i.test(sql)) {
+          charges += 1;
+          overtaken.db.update(vendorPhotoTransforms).set({ used: after }).run();
+        }
+        return false;
+      });
+      expect(await answerOf(await upload(overtaken.app))).toEqual({
+        status: 429,
+        error: "photo_budget_spent",
+      });
+      watching.restore();
+      expect(charges).toBe(1);
+      expect(overtaken.images.calls).toEqual([]);
+      expect(spentBy(overtaken.db, spender)).toBe(after);
+    }
   });
 
   it("counts each organisation, and each month, on its own", async () => {

@@ -241,6 +241,7 @@ const RATE_LIMITS: readonly {
   { name: "REGISTRY_IMAGE_RATE_LIMITER", namespaceId: 1104, limit: 10 },
   { name: "REGISTRY_THUMB_RATE_LIMITER", namespaceId: 1106, limit: 60 },
   { name: "REGISTRY_GUEST_RATE_LIMITER", namespaceId: 1105, limit: 20 },
+  { name: "VENDOR_PHOTO_RATE_LIMITER", namespaceId: 1107, limit: 30 },
 ];
 
 const DEV_OBSERVABILITY: ApiWorkerObservability = {

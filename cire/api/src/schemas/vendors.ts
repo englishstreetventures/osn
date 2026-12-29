@@ -110,6 +110,28 @@ export const UpsertListingBody = Schema.Struct({
   priceMaxMinor: OptMinor,
 });
 
+/** The most photos one listing holds. */
+export const MAX_LISTING_PHOTOS = 12;
+
+/** The most characters a photo's description holds. */
+export const MAX_PHOTO_ALT = 200;
+
+/** Vendor says what a photo of its listing shows; empty takes the words away. */
+export const DescribePhotoBody = Schema.Struct({
+  altText: Schema.String.check(Schema.isMaxLength(MAX_PHOTO_ALT)),
+});
+
+/** Vendor orders its listing's photos by naming every one, each once. */
+export const OrderPhotosBody = Schema.Struct({
+  photoIds: Schema.Array(Id).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_LISTING_PHOTOS),
+    Schema.makeFilter((ids) =>
+      new Set(ids).size === ids.length ? undefined : "a photo is named twice",
+    ),
+  ),
+});
+
 /** Vendor consumes a claim token, binding the listing to their chosen org. */
 export const ConsumeClaimBody = Schema.Struct({
   orgId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(50)),

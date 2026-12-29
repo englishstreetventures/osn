@@ -12,7 +12,7 @@ const upload = (chunks: number, headers: Record<string, string>, tail?: Uint8Arr
 
 describe("readBoundedBytes", () => {
   it.each([
-    { length: "no length", headers: {} },
+    { length: "no length", headers: {} as Record<string, string> },
     { length: "a length shorter than the body", headers: { "content-length": "10" } },
   ])("stops at the limit and cancels the rest of a body that declares $length", async (sent) => {
     const { request, seen } = upload(100, sent.headers);

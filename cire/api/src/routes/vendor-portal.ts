@@ -78,6 +78,34 @@ function forbidden(set: { status?: number | string }) {
   return { error: "forbidden" };
 }
 
+type OrgRole = "admin" | "member";
+
+/** What {@link orgGate} found: the caller's role, or the refusal to answer with. */
+type OrgGate =
+  | { readonly role: OrgRole; readonly refused?: undefined }
+  | { readonly refused: { readonly error: string } };
+
+/**
+ * The organisation part of a vendor route's gate. Sets the status and answers
+ * the refusal for a caller with no session (401 `unauthorised`), one outside
+ * the organisation (403 `not_org_member`), and a member who is not an admin
+ * where the route needs one (403 `forbidden`). It asks osn-api over ARC, so a
+ * per-person limiter goes before it.
+ */
+export async function orgGate(
+  orgMembership: OsnOrgMembershipResolver,
+  orgId: string,
+  profileId: string | undefined,
+  needs: OrgRole,
+  set: { status?: number | string },
+): Promise<OrgGate> {
+  if (!profileId) return { refused: unauthorisedSync(set) };
+  const role = await orgMembership(orgId, profileId);
+  if (!role) return { refused: notMember(set) };
+  if (needs === "admin" && role !== "admin") return { refused: forbidden(set) };
+  return { role };
+}
+
 export interface VendorPortalDeps {
   directoryService: ReturnType<typeof createDirectoryService>;
   orgMembership: OsnOrgMembershipResolver;
@@ -157,9 +185,10 @@ export function createVendorPortalRoutes(
             const body = yield* Schema.decodeUnknownEffect(ConsumeClaimBody)(raw.value);
             const { orgId } = body;
 
-            const role = yield* Effect.promise(() => orgMembership(orgId, profileId));
-            if (!role) return notMember(set);
-            if (role !== "admin") return forbidden(set);
+            const gate = yield* Effect.promise(() =>
+              orgGate(orgMembership, orgId, profileId, "admin", set),
+            );
+            if (gate.refused) return gate.refused;
 
             const listing = yield* directoryService.consumeClaim(params.token, orgId, profileId);
             return { listing };
@@ -180,15 +209,13 @@ export function createVendorPortalRoutes(
       return { organisations };
     })
     .get("/orgs/:orgId/listing", async ({ params, set, osnProfileId: profileId }) => {
-      if (!profileId) return unauthorisedSync(set);
-
-      const role = await orgMembership(params.orgId, profileId);
-      if (!role) return notMember(set);
+      const gate = await orgGate(orgMembership, params.orgId, profileId, "member", set);
+      if (gate.refused) return gate.refused;
 
       return runCire(
         directoryService.getListingByOrg(params.orgId).pipe(
           Effect.provideService(DbService, db),
-          Effect.map((listing) => ({ listing, canEdit: role === "admin" })),
+          Effect.map((listing) => ({ listing, canEdit: gate.role === "admin" })),
           Effect.catchDefect(() => internal(set)),
         ),
       );
@@ -197,11 +224,8 @@ export function createVendorPortalRoutes(
       "/orgs/:orgId/listing",
       manualParse,
       async ({ params, request, set, osnProfileId: profileId }) => {
-        if (!profileId) return unauthorisedSync(set);
-
-        const role = await orgMembership(params.orgId, profileId);
-        if (!role) return notMember(set);
-        if (role !== "admin") return forbidden(set);
+        const gate = await orgGate(orgMembership, params.orgId, profileId, "admin", set);
+        if (gate.refused) return gate.refused;
 
         const raw = await readBoundedJson(request, MAX_BODY_BYTES);
         if (raw === null) return tooLarge(set);
@@ -233,10 +257,8 @@ export function createVendorPortalRoutes(
       },
     )
     .get("/orgs/:orgId/availability", async ({ params, set, osnProfileId: profileId }) => {
-      if (!profileId) return unauthorisedSync(set);
-
-      const role = await orgMembership(params.orgId, profileId);
-      if (!role) return notMember(set);
+      const gate = await orgGate(orgMembership, params.orgId, profileId, "member", set);
+      if (gate.refused) return gate.refused;
 
       return runCire(
         vendorCalendar(params.orgId).pipe(
@@ -250,10 +272,8 @@ export function createVendorPortalRoutes(
       "/orgs/:orgId/availability",
       manualParse,
       async ({ params, request, set, osnProfileId: profileId }) => {
-        if (!profileId) return unauthorisedSync(set);
-
-        const role = await orgMembership(params.orgId, profileId);
-        if (!role) return notMember(set);
+        const gate = await orgGate(orgMembership, params.orgId, profileId, "member", set);
+        if (gate.refused) return gate.refused;
 
         const raw = await readBoundedJson(request, MAX_AVAILABILITY_BYTES);
         if (raw === null) return tooLarge(set);
