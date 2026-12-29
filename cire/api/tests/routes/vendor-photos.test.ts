@@ -19,7 +19,7 @@ import type {
 } from "../../src/services/invite-image-transform";
 import type { OsnOrgMembershipResolver } from "../../src/services/osn-bridge";
 import { buildWorker } from "../../src/worker-app";
-import { appRequest, failStatements } from "../test-helpers";
+import { appRequest, failAfterRunning, failStatements } from "../test-helpers";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -395,7 +395,7 @@ describe("adding a photo", () => {
     expect(spentBy(built.db, ORG)).toBe(failure.spent);
   });
 
-  it("deletes what it stored, and keeps the count, when a later step fails", async () => {
+  it("deletes what it stored, and keeps the count, when an object cannot be stored", async () => {
     const assets = createAssetsStub();
     const { put } = assets;
     let puts = 0;
@@ -412,16 +412,26 @@ describe("adding a photo", () => {
     expect(assets._store.size).toBe(0);
     expect(rowsOf(halfWritten.db)).toEqual([]);
     expect(spentBy(halfWritten.db, ORG)).toBe(2);
+  });
 
-    const unsaved = setup();
-    const failing = failStatements(unsaved.db, (sql) =>
+  it.each([
+    { insert: "commits and then answers an error", fail: failAfterRunning, rows: 1 },
+    { insert: "fails", fail: failStatements, rows: 0 },
+  ])("leaves both objects to the daily clean-up when the row's insert $insert", async (lost) => {
+    const built = setup();
+    const failing = lost.fail(built.db, (sql) =>
       /^insert into "directory_vendor_photos"/i.test(sql),
     );
-    expect((await upload(unsaved.app)).status).toBe(500);
+    expect((await upload(built.app)).status).toBe(500);
     expect(failing.failed()).toBe(1);
     failing.restore();
-    expect(everything(unsaved)).toEqual({ rows: [], objects: [] });
-    expect(spentBy(unsaved.db, ORG)).toBe(2);
+    const { rows, objects } = everything(built);
+    expect(objects).toHaveLength(2);
+    expect(rows).toHaveLength(lost.rows);
+    for (const row of rows) {
+      expect([row.imageKey, row.cardImageKey].toSorted()).toEqual(objects);
+    }
+    expect(spentBy(built.db, ORG)).toBe(2);
   });
 
   it("drops the metadata the binding left in, and keeps the colour profile and transparency", async () => {
