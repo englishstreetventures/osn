@@ -899,9 +899,19 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   const PROFILE: ViewContent = { selector: "label", text: "Wedding name" };
   const COHOSTS: ViewContent = { selector: "div", text: `@${CIRE_ORGANISER.handle}` };
   const INVITE: ViewContent = { selector: '[aria-label="Invite frame"]' };
-  await logged("settings profile, first visit", "settings", PROFILE, toModule("Settings"));
+  await logged(
+    "settings profile, first visit",
+    "settings?include=plan",
+    PROFILE,
+    toModule("Settings"),
+  );
   await logged("co-hosts, first visit", "hosts", COHOSTS, toTab("Co-hosts"));
-  await logged("settings profile, second visit", "settings", PROFILE, toTab("Profile"));
+  await logged(
+    "settings profile, second visit",
+    "settings?include=plan",
+    PROFILE,
+    toTab("Profile"),
+  );
   await logged("co-hosts, second visit", "", COHOSTS, toTab("Co-hosts"));
   await logged("invite builder, first visit", "invite", INVITE, toModule("Invite"));
   await logged("overview, between invite builder visits", "", OVERVIEW, toModule("Overview"));
