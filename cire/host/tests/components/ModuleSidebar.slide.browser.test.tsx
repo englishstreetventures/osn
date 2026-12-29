@@ -154,5 +154,19 @@ describe("the page beside a rail that slides", () => {
     await expect.poll(() => inPanel("--rail-beside")).toBe("0px");
     shown.setModule("checklist");
     await expect.poll(() => inPanel("--rail-beside")).toBe("256px");
+    const tabs = [
+      ["settings", "wedding", "256px"],
+      ["registry", "gifts", "0px"],
+      ["registry", "list", "256px"],
+      ["settings", "hosts", "256px"],
+      ["settings", "export", "256px"],
+    ] as const;
+    for (const [module, sub, beside] of tabs) {
+      shown.setModule(module);
+      shown.setSub(sub);
+      await expect
+        .poll(() => inPanel("--rail-beside"), { message: `${module}/${sub}` })
+        .toBe(beside);
+    }
   });
 });

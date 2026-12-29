@@ -503,7 +503,7 @@ describe("the registry, a portal list", () => {
   });
 
   it("puts the dropped row in its new slot before it settles, and keeps it lifted until it lands", async () => {
-    await page.viewport(1280, 900);
+    await page.viewport(700, 900);
     render(() => (
       <div class="bg-bg text-text p-6">
         <RegistryView weddingId="wed_1" weddingSlug="wed-1" view="list" canEdit={true} />
@@ -532,7 +532,7 @@ describe("the registry, a portal list", () => {
     run!.currentTime = 0;
     const first = shown(moved);
     expect(look(moved), "the row lost its lifted look before it landed").toEqual(lifted);
-    await page.screenshot({ path: `${ARTIFACTS}/registry-first-frame-desktop-light.png` });
+    await page.screenshot({ path: `${ARTIFACTS}/registry-first-frame-tablet-light.png` });
 
     run!.finish();
     await run!.finished;

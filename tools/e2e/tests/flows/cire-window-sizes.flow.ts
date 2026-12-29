@@ -133,6 +133,17 @@ function writeWedding() {
     dayFromStart(-1),
     now,
   );
+  for (const [order, title] of W.gifts.entries()) {
+    write(
+      "INSERT INTO registry_items (id, wedding_id, title, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+      `reg_e2e_sizes_${order}`,
+      W.weddingId,
+      title,
+      order,
+      now,
+      now,
+    );
+  }
 }
 
 test("cire-window-sizes", async ({ page, context, flow }) => {

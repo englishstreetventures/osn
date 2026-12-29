@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
-import type { JSHandle, Page } from "@playwright/test";
+import type { JSHandle, Locator, Page } from "@playwright/test";
 
 import { CIRE_WINDOW_SIZES, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { expect, type Flow, queryOne } from "./fixtures";
@@ -104,6 +104,20 @@ const swipeNext = (page: Page): Promise<JSHandle<() => void>> =>
     return () => void Object.defineProperty(PopStateEvent.prototype, name, real);
   });
 
+const frames = (page: Page, count: number) =>
+  page.evaluate(
+    (all) =>
+      new Promise<void>((done) => {
+        const next = (left: number) =>
+          requestAnimationFrame(() => (left > 1 ? next(left - 1) : done()));
+        next(all);
+      }),
+    count,
+  );
+
+// WARNING: the shell puts the field in hand back on screen four frames after a resize; two frames measure too soon.
+const RESIZE_FRAMES = 8;
+
 async function settled(page: Page): Promise<void> {
   await drawn(page);
   await drawn(page);
@@ -192,6 +206,7 @@ const stopNextSwitch = (page: Page): Promise<JSHandle<Switches>> =>
 async function resize(page: Page, size: { width: number; height: number }): Promise<void> {
   await page.setViewportSize({ width: size.width, height: size.height });
   await settled(page);
+  await frames(page, RESIZE_FRAMES);
 }
 
 const stands = (page: Page): Promise<string> =>
@@ -275,6 +290,17 @@ const lateInView = (page: Page): Promise<string> =>
 
 const COLUMN = "Reply counts and details";
 
+const SPLIT = [
+  ["events", "Events"],
+  ["checklist", "the Checklist"],
+  ["budget", "Budget"],
+  ["guests/rsvps", "RSVPs"],
+  ["registry", "Registry"],
+  ["settings", "Settings"],
+  ["settings/hosts", "Co-hosts"],
+  ["settings/export", "Export"],
+] as const;
+
 const glance = (page: Page): Promise<string> =>
   page.getByRole("complementary", { name: COLUMN }).evaluate((column) => {
     const words = (el: Element) => (el as HTMLElement).innerText.replaceAll(/\s+/g, " ").trim();
@@ -285,9 +311,9 @@ const glance = (page: Page): Promise<string> =>
     return [...figures, ...[...column.querySelectorAll("li")].map(words), leftOut?.[0]].join("; ");
   });
 
-const replyField = (page: Page): Promise<string> =>
-  page.getByLabel("Anything else", { exact: true }).evaluate((el) => {
-    const field = el as HTMLTextAreaElement;
+const held = (typedIn: Locator): Promise<string> =>
+  typedIn.evaluate((el) => {
+    const field = el as HTMLInputElement | HTMLTextAreaElement;
     const box = field.getBoundingClientRect();
     const bar = document.querySelector("[data-view-bar]")!.getBoundingClientRect();
     const tabs = document.querySelector("nav[data-tab-bar]")?.getBoundingClientRect();
@@ -296,26 +322,44 @@ const replyField = (page: Page): Promise<string> =>
       `${field.value} at ${field.selectionStart}`,
       document.activeElement === field ? "focused" : "not focused",
       box.top >= bar.bottom - 1 && box.bottom <= foot + 1 ? "in view" : "out of view",
-      field.closest("[data-bench-side]") ? "beside the guests" : "in the guest's row",
+      field.closest("[data-bench-side]") ? "in the side column" : "in the list's place",
     ].join(", ");
   });
 
+const standAcross = (list: Locator, card: string, names: readonly string[]): Promise<string> =>
+  list.evaluate(
+    (el, { card: selector, names: known }) => {
+      const frame = el.getBoundingClientRect();
+      const middle = frame.left + frame.width / 2;
+      const tops: number[] = [];
+      return [...el.querySelectorAll(selector)]
+        .map((one) => {
+          const box = one.getBoundingClientRect();
+          const top = Math.round(box.top);
+          if (!tops.includes(top)) tops.push(top);
+          const name = known.find((each) => one.textContent!.includes(each)) ?? "unknown";
+          const side =
+            box.right <= middle + 1 ? "left" : box.left >= middle - 1 ? "right" : "across both";
+          return `${name} ${side} of row ${tops.indexOf(top) + 1}`;
+        })
+        .join("; ");
+    },
+    { card, names },
+  );
+
 const householdsStand = (page: Page): Promise<string> =>
-  page.locator("[data-household-list]").evaluate((list) => {
-    const frame = list.getBoundingClientRect();
-    const middle = frame.left + frame.width / 2;
-    const tops: number[] = [];
-    return [...list.querySelectorAll("[data-household]")]
-      .map((household) => {
-        const box = household.getBoundingClientRect();
-        const top = Math.round(box.top);
-        if (!tops.includes(top)) tops.push(top);
-        const name = document.getElementById(household.getAttribute("aria-labelledby")!)!;
-        const side =
-          box.right <= middle + 1 ? "left" : box.left >= middle - 1 ? "right" : "across both";
-        return `${name.textContent} ${side} of row ${tops.indexOf(top) + 1}`;
-      })
-      .join("; ");
+  standAcross(page.locator("[data-household-list]"), "[data-household]", [
+    "Casement",
+    "Dormer",
+    "Windowpane",
+  ]);
+
+const columnStands = (page: Page, name: string): Promise<string> =>
+  page.getByRole("complementary", { name, exact: true }).evaluate((side) => {
+    const column = side.getBoundingClientRect();
+    const main = side.previousElementSibling!.getBoundingClientRect();
+    if (column.left >= main.right) return "beside";
+    return column.top >= main.bottom ? "below" : "over";
   });
 
 const past = (page: Page): Promise<number> =>
@@ -325,10 +369,11 @@ const past = (page: Page): Promise<number> =>
  * The host portal at the sizes it is laid out for: where the sidebar and the
  * page stand, what the fold of an unfolded phone runs through, that a resize
  * keeps what is being typed, that the portal ends a view switch the browser
- * stops, what stands beside the guests on RSVPs, where Households goes two
- * across, and that no page is wider than its window. Every page is laid out with
- * a scrollbar drawn over it, so a size here is the same on Linux, whose
- * scrollbar takes 15px, as on a phone or a Mac.
+ * stops, what stands beside the guests on RSVPs, where Households and the gift
+ * list go two across, where the pages that are forms show their column, and
+ * that no page is wider than its window. Every page is laid out with a
+ * scrollbar drawn over it, so a size here is the same on Linux, whose scrollbar
+ * takes 15px, as on a phone or a Mac.
  */
 export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
   mkdirSync(SHOTS, { recursive: true });
@@ -462,26 +507,23 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
     await expect(page.getByRole("banner")).toContainText(CIRE_WINDOW_SIZES.weddingName);
     const overview = await acrossTheFold(page);
     await shoot("fold-overview-951x585");
-    const split = async (path: "events" | "checklist" | "budget" | "guests/rsvps") => {
+    const split = async (path: (typeof SPLIT)[number][0]) => {
       await open(page, `${WEDDING}/${path}`);
       await expect(page.locator(".bench")).toBeVisible();
       await expect(page.getByRole("banner")).toContainText(CIRE_WINDOW_SIZES.weddingName);
       const crossing = await acrossTheFold(page);
-      await shoot(`fold-${path.replace("/", "-")}-951x585`);
+      await shoot(`fold-${path.replaceAll("/", "-")}-951x585`);
       return crossing;
     };
-    const events = await split("events");
-    const checklist = await split("checklist");
-    const budget = await split("budget");
-    const rsvps = await split("guests/rsvps");
-    return { overview, events, checklist, budget, rsvps };
+    const pages: string[] = [];
+    for (const [path] of SPLIT) pages.push(await split(path));
+    return { overview, pages };
   });
   const CLEAR = "nothing; cards on the left and right";
   flow.check("951x585: what crosses the fold on the Overview", CLEAR, folds.overview);
-  flow.check("951x585: what crosses the fold on Events", CLEAR, folds.events);
-  flow.check("951x585: what crosses the fold on the Checklist", CLEAR, folds.checklist);
-  flow.check("951x585: what crosses the fold on Budget", CLEAR, folds.budget);
-  flow.check("951x585: what crosses the fold on RSVPs", CLEAR, folds.rsvps);
+  SPLIT.forEach(([, name], i) => {
+    flow.check(`951x585: what crosses the fold on ${name}`, CLEAR, folds.pages[i]!);
+  });
 
   const typed = await flow.step("window sizes: unfold and fold while typing", async () => {
     await resize(page, FOLDED);
@@ -490,23 +532,18 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
     const was = await field.inputValue();
     await field.fill("Half a name");
     await field.evaluate((el: HTMLInputElement) => el.setSelectionRange(4, 4));
-    const held = () =>
-      field.evaluate(
-        (el: HTMLInputElement) =>
-          `${el.value} at ${el.selectionStart}, ${document.activeElement === el ? "focused" : "not focused"}`,
-      );
     await resize(page, UNFOLDED);
     await expect(page.locator("[data-rail]")).toBeVisible();
-    const sideways = await held();
+    const sideways = await held(field);
     await resize(page, UNFOLDED_UPRIGHT);
     await expect(page.locator("[data-rail]")).toBeHidden();
-    const upright = await held();
+    const upright = await held(field);
     await resize(page, FOLDED);
-    const folded = await held();
+    const folded = await held(field);
     await field.fill(was);
     return { sideways, upright, folded };
   });
-  const HELD = "Half a name at 4, focused";
+  const HELD = "Half a name at 4, focused, in view, in the list's place";
   flow.check("382 to 951, tab bar to sidebar: the name being typed", HELD, typed.sideways);
   flow.check("951 to 669, sidebar to tab bar: the name being typed", HELD, typed.upright);
   flow.check("669 back to 382: the name being typed", HELD, typed.folded);
@@ -523,25 +560,75 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
       const column = page.getByRole("complementary", { name: COLUMN });
       await resize(page, UNFOLDED);
       await expect(column).toBeVisible();
-      const sideways = await replyField(page);
+      const sideways = await held(field);
       await shoot("reply-beside-951x585");
       await resize(page, UNFOLDED_UPRIGHT);
       await expect(column).toBeHidden();
-      const upright = await replyField(page);
+      const upright = await held(field);
       await shoot("reply-in-row-669x867");
       await resize(page, UNFOLDED);
       await expect(column).toBeVisible();
       await resize(page, FOLDED);
       await expect(column).toBeHidden();
-      const folded = await replyField(page);
+      const folded = await held(field);
       await page.getByRole("button", { name: "Cancel", exact: true }).click();
       return { sideways, upright, folded };
     },
   );
   const TYPED = "No coriander at 4, focused, in view";
-  flow.check("382 to 951: the reply being typed", `${TYPED}, beside the guests`, reply.sideways);
-  flow.check("951 to 669: the reply being typed", `${TYPED}, in the guest's row`, reply.upright);
-  flow.check("951 to 382: the reply being typed", `${TYPED}, in the guest's row`, reply.folded);
+  flow.check("382 to 951: the reply being typed", `${TYPED}, in the side column`, reply.sideways);
+  flow.check("951 to 669: the reply being typed", `${TYPED}, in the list's place`, reply.upright);
+  flow.check("951 to 382: the reply being typed", `${TYPED}, in the list's place`, reply.folded);
+
+  const forms = await flow.step(
+    "window sizes: unfold and fold while typing in a form page",
+    async () => {
+      const fields = [
+        ["settings/hosts", () => page.getByRole("combobox", { name: "Musubi handle" }), "half_a"],
+        ["registry", () => page.getByLabel("Gift", { exact: true }), "Half a teapot"],
+        ["invite/content", () => page.getByLabel("Couple title", { exact: true }), "Half & half"],
+      ] as const;
+      const found: { sideways: string; upright: string; folded: string }[] = [];
+      for (const [path, find, words] of fields) {
+        await resize(page, FOLDED);
+        await open(page, `${WEDDING}/${path}`);
+        if (path === "registry") await page.getByRole("button", { name: "Add a gift" }).click();
+        const field = find();
+        await field.fill(words);
+        await field.evaluate((el: HTMLInputElement) => el.setSelectionRange(4, 4));
+        await resize(page, UNFOLDED);
+        await expect(page.locator("[data-rail]")).toBeVisible();
+        const sideways = await held(field);
+        await shoot(`typing-${path.replaceAll("/", "-")}-951x585`);
+        await resize(page, UNFOLDED_UPRIGHT);
+        await expect(page.locator("[data-rail]")).toBeHidden();
+        const upright = await held(field);
+        await resize(page, FOLDED);
+        const folded = await held(field);
+        await shoot(`typing-${path.replaceAll("/", "-")}-382x580`);
+        await field.fill("");
+        found.push({ sideways, upright, folded });
+      }
+      return found;
+    },
+  );
+  for (const [i, [name, words, beside]] of (
+    [
+      ["the handle on Co-hosts", "half_a", false],
+      ["a gift's name", "Half a teapot", true],
+      ["the couple's title on the invite", "Half & half", false],
+    ] as const
+  ).entries()) {
+    const kept = `${words} at 4, focused, in view`;
+    const place = beside ? "in the side column" : "in the list's place";
+    flow.check(`382 to 951: ${name}, half typed`, `${kept}, ${place}`, forms[i]!.sideways);
+    flow.check(
+      `951 to 669: ${name}, half typed`,
+      `${kept}, in the list's place`,
+      forms[i]!.upright,
+    );
+    flow.check(`669 to 382: ${name}, half typed`, `${kept}, in the list's place`, forms[i]!.folded);
+  }
 
   const counted = await flow.step("window sizes: save a reply beside the guests", async () => {
     await resize(page, { width: 1440, height: 900 });
@@ -595,6 +682,54 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
     "1440x900: Households, one across",
     "Casement across both of row 1; Dormer across both of row 2; Windowpane across both of row 3",
     households.down,
+  );
+
+  const wideForms = await flow.step("window sizes: the form pages, 1920px and 669px", async () => {
+    const DESKTOP = { width: 1920, height: 1080 };
+    const columns: string[] = [];
+    for (const [path, name] of [
+      ["settings", "What guests see, people and plan"],
+      ["settings/hosts", "What each role can do"],
+      ["settings/export", "What's in the download"],
+    ] as const) {
+      await resize(page, DESKTOP);
+      await open(page, `${WEDDING}/${path}`);
+      const wideStand = await columnStands(page, name);
+      await shoot(`${path.replaceAll("/", "-")}-1920x1080`);
+      await resize(page, UNFOLDED_UPRIGHT);
+      columns.push(`${wideStand}, then ${await columnStands(page, name)}`);
+    }
+    await resize(page, DESKTOP);
+    await open(page, `${WEDDING}/registry`);
+    const gifts = await standAcross(
+      page.getByTestId("registry-items"),
+      ":scope > li",
+      CIRE_WINDOW_SIZES.gifts,
+    );
+    await shoot("registry-1920x1080");
+    await open(page, `${WEDDING}/invite`);
+    const previews = await page
+      .getByRole("figure", { name: /^Invite preview/ })
+      .evaluateAll((all) => all.map((one) => one.getAttribute("aria-label")).join("; "));
+    await shoot("invite-1920x1080");
+    return { columns, gifts, previews };
+  });
+  ["Settings", "Co-hosts", "Export"].forEach((name, i) => {
+    flow.check(
+      `1920 then 669: where the column stands on ${name}`,
+      "beside, then below",
+      wideForms.columns[i]!,
+    );
+  });
+  flow.check(
+    "1920x1080: the gifts, across and then down",
+    "Copper pan left of row 1; Kettle right of row 1; Picnic blanket left of row 2",
+    wideForms.gifts,
+  );
+  flow.check(
+    "1920x1080: the invite's previews",
+    "Invite preview, desktop; Invite preview, phone",
+    wideForms.previews,
   );
 
   const swept = await flow.step("window sizes: no page wider than its window", async () => {

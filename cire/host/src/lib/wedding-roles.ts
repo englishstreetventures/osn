@@ -21,7 +21,7 @@ const ASSIGNABLE = {
 } satisfies Record<AssignableRole, true>;
 
 /** Every role a seat can be given, most privilege first — the order the
- *  dropdown and the explainers above the handle input read in. */
+ *  dropdown and the card of roles on Co-hosts read in. */
 export const ASSIGNABLE_ROLES: readonly AssignableRole[] = (
   Object.keys(ASSIGNABLE) as AssignableRole[]
 ).toSorted((a, b) => ROLE_RANK[b] - ROLE_RANK[a]);
@@ -133,8 +133,8 @@ export function surfacesFor(role: WeddingRole): RoleSurfaces {
 interface RoleCopy {
   /** The label on a badge, a dropdown option or an explainer. */
   label: string;
-  /** What the role carries, said ABOUT someone — the explainers beside the
-   *  handle input, and the dropdown that sets another person's seat. */
+  /** What the role carries, said ABOUT someone — the card of roles on Co-hosts,
+   *  and the questions asked before a seat changes. */
   summary: string;
   /** The same fact said TO the person holding it, for the chip in the top bar.
    *  Two strings rather than one: the chip is worn and the explainer is read
@@ -159,7 +159,7 @@ export const ROLE_COPY = {
   },
   editor: {
     label: "Editor",
-    summary: "Can change guests, events and the invite.",
+    summary: "Can change guests, events, the invite, the gift list and the planning tools.",
     badgeTitle: "You can view and edit this wedding",
   },
   viewer: {
