@@ -13,6 +13,7 @@ import {
   untrack,
 } from "solid-js";
 
+import { CLEAR_OF_SAVE_BAR, CLEAR_OF_STUCK_STACK } from "../lib/save-bar";
 import { isReturning, returned } from "../lib/undo-delete";
 import { createPane } from "./ViewBar";
 
@@ -357,8 +358,11 @@ export function BenchPage(props: {
 }) {
   const pane = createPane();
   return (
-    <div class="bench" data-pane={pane() ? "even" : undefined}>
-      <div class="min-w-0">{props.children}</div>
+    <div
+      class="bench print:[&>[data-bench-side]_section]:break-inside-avoid"
+      data-pane={pane() ? "even" : undefined}
+    >
+      <div class={`min-w-0 ${CLEAR_OF_STUCK_STACK} ${CLEAR_OF_SAVE_BAR}`}>{props.children}</div>
       <SideColumn label={props.label} stuck={pane()}>
         {props.side}
       </SideColumn>

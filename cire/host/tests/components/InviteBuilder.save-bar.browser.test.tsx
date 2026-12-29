@@ -216,6 +216,47 @@ describe("InviteBuilder save bar on a phone, over its tab bar", () => {
   });
 });
 
+describe("InviteBuilder save bar where the window is short, and on paper", () => {
+  const inFrame = async (width: number, height: number) => {
+    await page.viewport(width, height);
+    render(() => (
+      <div class="@container/frame">
+        <InviteBuilder
+          weddingId="wed_1"
+          weddingSlug="anita-ben"
+          weddingName="Anita & Ben"
+          view="template"
+          canEdit
+          entitlements={[]}
+        />
+      </div>
+    ));
+    await waitFor(() => screen.getByText("Save invite"));
+    await settle();
+  };
+  const longLine = () => screen.getByText(/^Copy, colours/);
+
+  it("keeps the button and gives up its long line on a phone unfolded on its side", async () => {
+    await inFrame(951, 585);
+    expect(longLine()).not.toBeVisible();
+    expect(screen.getByRole("button", { name: "Save invite" })).toBeVisible();
+    const unfolded = bar().getBoundingClientRect().height;
+    await page.viewport(951, 800);
+    await settle();
+    expect(longLine()).toBeVisible();
+    expect(bar().getBoundingClientRect().height).toBeGreaterThan(unfolded);
+  });
+
+  it("is not printed", async () => {
+    await inFrame(1000, 800);
+    const box = bar();
+    expect(box).toBeVisible();
+    await commands.emulateMedia({ media: "print" });
+    expect(box).not.toBeVisible();
+    await commands.emulateMedia({ media: null });
+  });
+});
+
 describe("InviteBuilder stuck stack, as laid out", () => {
   it("stops a control reached backwards below the top bar and the view bar", async () => {
     render(() => (

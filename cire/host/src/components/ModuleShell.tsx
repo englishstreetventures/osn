@@ -28,6 +28,7 @@ import {
 } from "../lib/dashboard-route";
 import { createDayClock } from "../lib/day-clock";
 import { ensureEvents, eventsAccessor, eventsFailedAccessor } from "../lib/events-store";
+import { keepFieldInView } from "../lib/keep-field-in-view";
 import type { InAppLink } from "../lib/link-click";
 import { isModuleLocked, moduleDef, vendorListOpen } from "../lib/module-nav";
 import { keepFocusThrough } from "../lib/panel-focus";
@@ -485,6 +486,7 @@ export default function ModuleShell(props: ModuleShellProps) {
     observer.observe(panelEl);
     return () => observer.disconnect();
   });
+  onSettled(() => (panelEl ? keepFieldInView(panelEl) : undefined));
   const panelSize = createAutoSize();
   let panelContent: HTMLDivElement | undefined;
   createEffect(

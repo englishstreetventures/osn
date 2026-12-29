@@ -51,7 +51,7 @@ import {
 } from "../../lib/invite-store";
 import { CIRE_WEB_URL } from "../../lib/osn";
 import { rootFontPx } from "../../lib/root-font";
-import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../../lib/save-bar";
+import { CLEAR_OF_SAVE_BAR, CLEAR_OF_STUCK_STACK, saveBarHeight } from "../../lib/save-bar";
 import { haptic } from "../../lib/touch-feedback";
 import { registerUnsavedGuard } from "../../lib/unsaved-guard";
 import { ChevronDown } from "../icons";
@@ -1616,7 +1616,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
 
               <div
                 ref={saveBar}
-                class="border-border bg-bg/90 rounded-b-ui-lg sticky bottom-(--foot-h) z-10 -mx-6 -mb-6 flex flex-col gap-3 border-t px-6 py-4 backdrop-blur @max-[20rem]/frame:static @max-[20rem]/frame:-mx-4 @max-[20rem]/frame:-mb-4 @max-[20rem]/frame:px-4"
+                class="border-border bg-bg/90 rounded-b-ui-lg sticky bottom-(--foot-h) z-10 -mx-6 -mb-6 flex flex-col gap-3 border-t px-6 py-4 backdrop-blur @max-[20rem]/frame:static @max-[20rem]/frame:-mx-4 @max-[20rem]/frame:-mb-4 @max-[20rem]/frame:px-4 print:hidden"
               >
                 <Show when={saveBarError()}>
                   <Notice tone="danger" alert>
@@ -1646,7 +1646,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                       Unsaved changes
                     </span>
                   </Show>
-                  <span class="font-body text-text-muted text-ui-sm tight:hidden">
+                  <span class="font-body text-text-muted text-ui-sm tight:hidden low:hidden">
                     Copy, colours, fonts, hero display and which sections show save together.
                     Images, crops and the design apply as soon as you change them.
                   </span>
@@ -1659,9 +1659,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     </section>
   );
 }
-
-const CLEAR_OF_STUCK_STACK =
-  "[&_:is(button,input,select,textarea,a,[tabindex])]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)]";
 
 const TONE_LABELS = {
   ground: "Page",

@@ -1749,6 +1749,10 @@ nothing past its measure.
 - **Co-hosts** is read beside "What each role can do", all four roles, for
   everyone.
 - **Export** is read beside "What's in it".
+- **The names under "What your guests see"** take `text-ui-2xl`, and `text-ui-xl`
+  in a column under 22rem, where the larger one would break a long surname in two.
+- **On paper** the column prints after the page, and no card is cut by the edge of
+  a sheet that has room for it on the next.
 
 **The sidebar stands on the window's edge, and the page in its middle** (the
 owner's choice, englishstreetventures/osn#3125: "the capped content should sit
@@ -4990,7 +4994,16 @@ and without the margin Tab would leave focus under it. The bars' own buttons,
 the builder's tab row, the drawers, the editors' preview modals and the
 builder's narrow preview (its Gilded frame covers the bar) carry no margin. The bottom offset is the measured bar, never a guess.
 `InviteBuilder.save-bar.browser.test.tsx` and `unsaved-bar.browser.test.tsx`
-hold it.
+hold it. The builder's bar gives up its long line, and keeps the button and what
+is unsaved, on a phone and on one unfolded on its side (`tight`, `low`). It is
+not printed.
+
+**The field in hand stays on screen when the window changes size**
+(`keepFieldInView`, `src/lib/keep-field-in-view.ts`). A phone unfolded or turned
+over lays the page out again, so a field half filled can end up past the foot or
+under the bars. Four frames later, once the bars and the forms have found their
+places, the shell brings it back by the shortest way, clear of whatever is stuck.
+A field the host had scrolled away from stays where it is.
 
 A stuck layer is the same box stuck or not: nothing in it changes size when it
 sticks, because Safari has no scroll anchoring to hide the jump. A shadow on

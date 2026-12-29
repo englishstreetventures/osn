@@ -252,7 +252,7 @@ Gifts stand as many across as fit at 22rem each (`auto-grid`), so two from about
 
 ### A page that is a form
 
-`BenchPage`, in the same file, is for a page with no list: Settings › Profile, Co-hosts and Export. Its column is read beside the page and never holds anything opened from it, so neither part moves: both stand in one grid, the column beside the page from 48rem of panel and after it under that. A phone folded over a half-filled form therefore has nothing to lose. `data-pane="even"` marks it, and from 92rem the two share the panel nearly evenly.
+`BenchPage`, in the same file, is for a page with no list: Settings › Profile, Co-hosts and Export. Its column is read beside the page and never holds anything opened from it, so neither part moves: both stand in one grid, the column beside the page from 48rem of panel and after it under that. A phone folded over a half-filled form therefore has nothing to lose. The shell keeps the field in hand on screen across the change, on every page (`keepFieldInView`, `lib/keep-field-in-view.ts`): it waits four frames for the bars and the crossing forms, then scrolls the shortest way, and leaves alone a field that was off screen before. `data-pane="even"` marks it, and from 92rem the two share the panel nearly evenly.
 
 The three pages take their column's words from what the page already holds: `SettingsAside.tsx` reads the form's own signals for "What your guests see", the co-hosts store for the people, and the seats (`lib/fetch-seats.ts`) for their names.
 
@@ -1083,6 +1083,7 @@ What that leaves testable, and where it lives:
 | The same in a real browser: the tracks at each width with no sideways scroll, a field's text, cursor and focus kept as it moves, no half-typed amount sent, and the bar's parts at their share | `BudgetView.bench.browser.test.tsx` |
 | The gift list beside its forms in a real browser: which places each width draws, what is typed kept across the change of layout, a refusal in the form it is about, a removed gift and a lost right to edit, two across, and print | `RegistryView.bench.browser.test.tsx` |
 | Settings, Co-hosts and Export beside and above their column, what is typed kept across the change, a dialog left open over it, and print | `BenchPage.browser.test.tsx`, `SettingsPanel.window.browser.test.tsx` |
+| The field being typed in kept on screen as a phone is unfolded and folded, and a long name whole in the narrowest column | `ModuleShell.typing.browser.test.tsx` |
 | RSVPs beside its column in a real browser: which layout each width draws, no head, badge or button cut, a reply opening beside a list that holds still, what is typed kept across the change of layout with the page on the same guest, the keyboard's way in and back, print in one column, and text at 200% | `RsvpView.bench.browser.test.tsx` |
 | What the caterer is told: only those attending counted, each need once a guest, every note shown, and a need the API says may not be passed on left out and counted | `RsvpGlance.dom.test.tsx` |
 | Households two across: the order on screen and in the document, rows of unlike height, the range line, the head strips over their columns, the reader's place across the change of width, and one across on paper | `GuestTable.halves.browser.test.tsx` |

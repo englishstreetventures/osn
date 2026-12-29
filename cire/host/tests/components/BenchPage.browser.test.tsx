@@ -137,4 +137,20 @@ describe("a page with a column beside it", () => {
     expect(rect(side()).left).toBeCloseTo(rect(content()).left, 0);
     expect(side().scrollHeight).toBeLessThanOrEqual(side().clientHeight);
   });
+
+  it("cuts no card of the column between two sheets", async () => {
+    await page.viewport(1280, 800);
+    render(() => (
+      <PanelShell>
+        <BenchPage label="Beside it" side={<section>A card</section>}>
+          <p>The page</p>
+        </BenchPage>
+      </PanelShell>
+    ));
+    await frames(3);
+    const card = screen.getByText("A card");
+    expect(getComputedStyle(card).breakInside).toBe("auto");
+    await commands.emulateMedia({ media: "print" });
+    expect(getComputedStyle(card).breakInside).toBe("avoid");
+  });
 });

@@ -44,7 +44,7 @@ function WhatGuestsSee(props: { name: string; slug: string; replyBy: string; cur
       <div class="flex flex-col gap-1">
         <p
           dir="auto"
-          class="font-display text-text text-ui-2xl leading-ui-tight text-left font-light wrap-anywhere"
+          class="font-display text-text text-ui-2xl leading-ui-tight @max-[22rem]/aside:text-ui-xl text-left font-light wrap-anywhere"
         >
           {props.name.trim() || "Your names"}
         </p>
