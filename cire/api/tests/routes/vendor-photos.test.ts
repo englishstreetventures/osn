@@ -1,0 +1,702 @@
+import { beforeAll, describe, expect, it } from "bun:test";
+
+import { directoryVendorPhotos, directoryVendors, vendorPhotoTransforms } from "@cire/db";
+import { createRateLimiter } from "@shared/rate-limit";
+import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
+import { and, asc, eq } from "drizzle-orm";
+
+import { createApp } from "../../src/app";
+import type { AppOptions } from "../../src/app";
+import { runInD1Session } from "../../src/db/d1-session";
+import { localD1Binding } from "../../src/db/local-d1";
+import { createDb } from "../../src/db/setup";
+import type { TestDb } from "../../src/db/setup";
+import { createAssetsStub } from "../../src/services/invite-assets";
+import type {
+  ImagesBindingLike,
+  ImageTransformHandle,
+} from "../../src/services/invite-image-transform";
+import type { OsnOrgMembershipResolver } from "../../src/services/osn-bridge";
+import { buildWorker } from "../../src/worker-app";
+import { appRequest, failStatements } from "../test-helpers";
+import { seedOrganiserSession } from "../test-helpers/organiser-session";
+import { makeOsnTestAuth } from "../test-helpers/osn-token";
+import type { OsnTestAuth } from "../test-helpers/osn-token";
+import { countedStream, streamedInit } from "../test-helpers/streamed-body";
+import { chunksOf, vp8x, WEBP_FLAGS, webpOf } from "../test-helpers/webp";
+
+const ADMIN = "usr_admin";
+const MEMBER = "usr_member";
+const STRANGER = "usr_stranger";
+const OTHER_ADMIN = "usr_other_admin";
+const ORG = "org_fern";
+const OTHER_ORG = "org_moss";
+const LISTING = "dv_fern";
+const OTHER_LISTING = "dv_moss";
+const FIVE_MB = 5 * 1024 * 1024;
+
+const NOW = Temporal.Instant.from("2026-06-20T04:00:00.000Z");
+
+const text = (value: string) => new TextEncoder().encode(value);
+
+const PNG_SIGNATURE = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+const TAKEN_AT = "taken at 33.8688 S, 151.2093 E";
+const PNG = Uint8Array.of(...PNG_SIGNATURE, ...text(TAKEN_AT));
+
+const PICTURE = text("a lossy picture");
+const PROFILE = text("a colour profile");
+const TRANSPARENCY = text("transparency");
+const { icc, alpha, exif, xmp } = WEBP_FLAGS;
+const MADE = webpOf([
+  ["VP8X", vp8x(icc | alpha | exif | xmp)],
+  ["ICCP", PROFILE],
+  ["ALPH", TRANSPARENCY],
+  ["VP8 ", PICTURE],
+  ["EXIF", text(TAKEN_AT)],
+  ["XMP ", text(TAKEN_AT)],
+  ["C2PA", text(TAKEN_AT)],
+]);
+
+const imagesError = (code: number) => Object.assign(new Error("refused"), { code });
+
+interface MadePicture {
+  width: number | undefined;
+  format: string;
+  anim: boolean | undefined;
+}
+
+function imagesStub(before: (nth: number) => unknown = () => undefined): ImagesBindingLike & {
+  calls: MadePicture[];
+} {
+  const calls: MadePicture[] = [];
+  return {
+    calls,
+    input() {
+      let width: number | undefined;
+      const handle: ImageTransformHandle = {
+        transform(options) {
+          width = options.width;
+          return handle;
+        },
+        async output(options) {
+          calls.push({ width, format: options.format, anim: options.anim });
+          await before(calls.length);
+          return {
+            response: () => new Response(MADE),
+            contentType: () => options.format,
+          };
+        },
+      };
+      return handle;
+    },
+  };
+}
+
+function meeting(count: number): () => Promise<void> {
+  const met = Promise.withResolvers<void>();
+  let arrived = 0;
+  return () => {
+    arrived += 1;
+    if (arrived >= count) met.resolve();
+    return met.promise;
+  };
+}
+
+let auth: OsnTestAuth;
+beforeAll(async () => {
+  auth = await makeOsnTestAuth();
+});
+
+const roles: Record<string, "admin" | "member"> = {
+  [`${ORG} ${ADMIN}`]: "admin",
+  [`${ORG} ${MEMBER}`]: "member",
+  [`${OTHER_ORG} ${OTHER_ADMIN}`]: "admin",
+};
+
+const unlimited = (): RateLimiterBackend =>
+  createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 });
+
+function setup(options: Partial<AppOptions> = {}) {
+  const db = createDb(":memory:");
+  const assets = createAssetsStub();
+  const images = imagesStub();
+  const membershipCalls: string[] = [];
+  const orgMembership: OsnOrgMembershipResolver = (orgId, profileId) => {
+    membershipCalls.push(profileId);
+    return Promise.resolve(roles[`${orgId} ${profileId}`] ?? null);
+  };
+  const app = createApp(db, {
+    osnTestKey: auth.key,
+    orgMembership,
+    assets,
+    images,
+    vendorPhotoLimiter: unlimited(),
+    vendorPhotoRequireTransform: true,
+    ...options,
+  });
+  addListing(db, LISTING, { ownerOrgId: ORG });
+  addListing(db, OTHER_LISTING, { ownerOrgId: OTHER_ORG });
+  return { db, assets, images, membershipCalls, app };
+}
+
+type Setup = ReturnType<typeof setup>;
+
+function addListing(
+  db: TestDb,
+  id: string,
+  row: { ownerOrgId?: string; reviewOrgId?: string; listed?: string },
+) {
+  db.insert(directoryVendors)
+    .values({ id, name: id, listed: "live", createdAt: NOW, updatedAt: NOW, ...row })
+    .run();
+}
+
+function addPhotos(
+  { db, assets }: Pick<Setup, "db" | "assets">,
+  count: number,
+  listingId = LISTING,
+): string[] {
+  return Array.from({ length: count }, (_, position) => {
+    const id = `dvp_${listingId}_${position}`;
+    const imageKey = `assets/${listingId}/photo-full-${position}`;
+    const cardImageKey = `assets/${listingId}/photo-card-${position}`;
+    db.insert(directoryVendorPhotos)
+      .values({
+        id,
+        directoryVendorId: listingId,
+        imageKey,
+        cardImageKey,
+        altText: `photo ${position}`,
+        position,
+        createdAt: NOW,
+      })
+      .run();
+    for (const key of [imageKey, cardImageKey]) {
+      void assets.put(key, text(key), { httpMetadata: { contentType: "image/webp" } });
+    }
+    return id;
+  });
+}
+
+const rowsOf = (db: TestDb, listingId = LISTING) =>
+  db
+    .select()
+    .from(directoryVendorPhotos)
+    .where(eq(directoryVendorPhotos.directoryVendorId, listingId))
+    .orderBy(asc(directoryVendorPhotos.position), asc(directoryVendorPhotos.id))
+    .all();
+
+const everything = ({ db, assets }: Pick<Setup, "db" | "assets">) => ({
+  rows: [...rowsOf(db), ...rowsOf(db, OTHER_LISTING)],
+  objects: [...assets._store.keys()].toSorted(),
+});
+
+const thisMonth = () => Temporal.Now.instant().toString().slice(0, 7);
+
+const lastMonth = () =>
+  Temporal.Now.zonedDateTimeISO("UTC")
+    .toPlainDate()
+    .toPlainYearMonth()
+    .subtract({ months: 1 })
+    .toString();
+
+const spend = (db: TestDb, orgId: string, used: number, period = thisMonth()) =>
+  db.insert(vendorPhotoTransforms).values({ period, orgId, used }).run();
+
+const spentBy = (db: TestDb, orgId: string) =>
+  db
+    .select()
+    .from(vendorPhotoTransforms)
+    .where(
+      and(eq(vendorPhotoTransforms.period, thisMonth()), eq(vendorPhotoTransforms.orgId, orgId)),
+    )
+    .get()?.used ?? 0;
+
+const photosPath = (orgId = ORG) => `/api/vendor/orgs/${orgId}/listing/photos`;
+
+async function send(
+  app: Setup["app"],
+  method: string,
+  path: string,
+  caller: string | null,
+  body?: BodyInit,
+  contentType = "application/json",
+): Promise<Response> {
+  const headers: Record<string, string> = { "content-type": contentType };
+  if (caller) headers.authorization = `Bearer ${await auth.sign(caller)}`;
+  return appRequest(app, path, { method, headers, ...(body === undefined ? null : { body }) });
+}
+
+const upload = (app: Setup["app"], caller: string | null = ADMIN, orgId = ORG, bytes = PNG) =>
+  send(app, "POST", photosPath(orgId), caller, bytes, "image/png");
+
+const writes = (app: Setup["app"], photoId: string, orgId = ORG) =>
+  [
+    ["adds", (caller: string | null) => upload(app, caller, orgId)],
+    [
+      "describes",
+      (caller: string | null) =>
+        send(
+          app,
+          "PATCH",
+          `${photosPath(orgId)}/${photoId}`,
+          caller,
+          JSON.stringify({ altText: "A table laid for ten" }),
+        ),
+    ],
+    [
+      "orders",
+      (caller: string | null) =>
+        send(app, "PUT", photosPath(orgId), caller, JSON.stringify({ photoIds: [photoId] })),
+    ],
+    [
+      "removes",
+      (caller: string | null) => send(app, "DELETE", `${photosPath(orgId)}/${photoId}`, caller),
+    ],
+  ] as const;
+
+async function answerOf(response: Response): Promise<{ status: number; error: unknown }> {
+  const body = (await response.json()) as { error?: unknown };
+  return { status: response.status, error: body.error };
+}
+
+describe("who may change a listing's photos", () => {
+  it.each([
+    { caller: MEMBER, who: "a member who is not an admin", status: 403, error: "forbidden" },
+    { caller: STRANGER, who: "someone outside", status: 403, error: "not_org_member" },
+    { caller: null, who: "someone signed out", status: 401, error: "unauthorised" },
+  ])("refuses $who on every write, and lets an admin", async ({ caller, status, error }) => {
+    const built = setup();
+    const [photo] = addPhotos(built, 1);
+    const before = everything(built);
+    for (const [, write] of writes(built.app, photo!)) {
+      expect(await answerOf(await write(caller))).toEqual({ status, error });
+    }
+    expect(everything(built)).toEqual(before);
+    expect(built.images.calls).toEqual([]);
+
+    expect((await upload(built.app)).status).toBe(201);
+    expect(rowsOf(built.db)).toHaveLength(2);
+  });
+
+  it("asks nothing of a person past the limiter, membership included", async () => {
+    const built = setup({
+      vendorPhotoLimiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
+    });
+    const [photo] = addPhotos(built, 1);
+    expect((await upload(built.app)).status).toBe(201);
+    const before = everything(built);
+    expect(built.membershipCalls).toEqual([ADMIN]);
+    for (const [, write] of writes(built.app, photo!)) {
+      expect((await write(ADMIN)).status).toBe(429);
+    }
+    expect(built.membershipCalls).toEqual([ADMIN]);
+    expect(everything(built)).toEqual(before);
+  });
+});
+
+describe("adding a photo", () => {
+  it.each([
+    { kind: "HTML", bytes: text("<!doctype html><title>no picture</title>") },
+    { kind: "SVG", bytes: text("<svg xmlns='http://www.w3.org/2000/svg'/>") },
+    { kind: "GIF", bytes: text("GIF89a, and then some") },
+  ])("refuses $kind sent as image/png, and takes a PNG sent as text", async ({ bytes }) => {
+    const built = setup();
+    const refused = await answerOf(await upload(built.app, ADMIN, ORG, bytes));
+    expect(refused).toEqual({ status: 415, error: "unsupported_image_type" });
+    expect(everything(built)).toEqual({ rows: [], objects: [] });
+    expect(built.images.calls).toEqual([]);
+    const taken = await send(built.app, "POST", photosPath(), ADMIN, PNG, "text/plain");
+    expect(taken.status).toBe(201);
+  });
+
+  it.each([
+    { length: "its true length", declared: String(12 * 1024 * 1024), reads: 2 },
+    { length: "a false length", declared: "10", reads: 83 },
+    { length: "no length", declared: null, reads: 83 },
+  ])("stores nothing over 5 MB that declares $length, and stops reading", async (sent) => {
+    const built = setup();
+    const chunk = new Uint8Array(64 * 1024);
+    chunk.set(PNG);
+    const { body, seen } = countedStream(chunk, 192);
+    const headers: Record<string, string> = { authorization: `Bearer ${await auth.sign(ADMIN)}` };
+    if (sent.declared) headers["content-length"] = sent.declared;
+    const response = await appRequest(built.app, photosPath(), streamedInit(body, headers));
+    expect(await answerOf(response)).toEqual({ status: 413, error: "image_too_large" });
+    expect(seen.pulled).toBeLessThanOrEqual(sent.reads);
+    expect(everything(built)).toEqual({ rows: [], objects: [] });
+    expect(built.images.calls).toEqual([]);
+
+    const onTheLimit = new Uint8Array(FIVE_MB);
+    onTheLimit.set(PNG);
+    expect((await upload(built.app, ADMIN, ORG, onTheLimit)).status).toBe(201);
+  });
+
+  it("stores the two pictures it makes, still ones, and never the file it was sent", async () => {
+    const built = setup();
+    const response = await upload(built.app);
+    expect(response.status).toBe(201);
+    const [row] = rowsOf(built.db);
+    expect(await response.json()).toEqual({ photos: [{ id: row!.id, altText: "" }] });
+    expect(built.images.calls.toSorted((a, b) => a.width! - b.width!)).toEqual([
+      { width: 800, format: "image/webp", anim: false },
+      { width: 1600, format: "image/webp", anim: false },
+    ]);
+    expect(everything(built).objects).toEqual([row!.imageKey, row!.cardImageKey].toSorted());
+    for (const { bytes, contentType } of built.assets._store.values()) {
+      expect(contentType).toBe("image/webp");
+      expect(new TextDecoder("latin1").decode(bytes)).not.toContain(TAKEN_AT);
+    }
+
+    const unbound = setup({ images: undefined });
+    expect(await answerOf(await upload(unbound.app))).toEqual({
+      status: 503,
+      error: "photo_unavailable",
+    });
+    expect(everything(unbound)).toEqual({ rows: [], objects: [] });
+  });
+
+  it.each([
+    {
+      fails: "the first picture, for no fault of the file",
+      nth: 1,
+      code: 9424,
+      status: 503,
+      spent: 0,
+    },
+    {
+      fails: "the second picture, for no fault of the file",
+      nth: 2,
+      code: 9424,
+      status: 503,
+      spent: 1,
+    },
+    { fails: "the account's own allowance", nth: 1, code: 9422, status: 429, spent: 0 },
+    { fails: "a file that is no picture", nth: 1, code: 9412, status: 415, spent: 1 },
+    { fails: "a picture of too many pixels", nth: 1, code: 9413, status: 413, spent: 1 },
+  ])("stores nothing and counts $spent when it fails on $fails", async (failure) => {
+    const built = setup({
+      images: imagesStub((nth) => {
+        if (nth === failure.nth) throw imagesError(failure.code);
+      }),
+    });
+    const { status, error } = await answerOf(await upload(built.app));
+    expect(status).toBe(failure.status);
+    expect(error).toBe(
+      {
+        503: "photo_unavailable",
+        429: "photo_budget_spent",
+        415: "unsupported_image_type",
+        413: "image_too_large",
+      }[failure.status],
+    );
+    expect(everything(built)).toEqual({ rows: [], objects: [] });
+    expect(spentBy(built.db, ORG)).toBe(failure.spent);
+  });
+
+  it("deletes what it stored, and keeps the count, when a later step fails", async () => {
+    const assets = createAssetsStub();
+    const { put } = assets;
+    let puts = 0;
+    const halfWritten = setup({
+      assets: Object.assign(assets, {
+        put: (...args: Parameters<typeof put>) => {
+          puts += 1;
+          return puts === 2 ? Promise.reject(new Error("no room")) : put(...args);
+        },
+      }),
+    });
+    expect((await upload(halfWritten.app)).status).toBe(503);
+    expect(puts).toBe(2);
+    expect(assets._store.size).toBe(0);
+    expect(rowsOf(halfWritten.db)).toEqual([]);
+    expect(spentBy(halfWritten.db, ORG)).toBe(2);
+
+    const unsaved = setup();
+    const failing = failStatements(unsaved.db, (sql) =>
+      /^insert into "directory_vendor_photos"/i.test(sql),
+    );
+    expect((await upload(unsaved.app)).status).toBe(500);
+    expect(failing.failed()).toBe(1);
+    failing.restore();
+    expect(everything(unsaved)).toEqual({ rows: [], objects: [] });
+    expect(spentBy(unsaved.db, ORG)).toBe(2);
+  });
+
+  it("drops the metadata the binding left in, and keeps the colour profile and transparency", async () => {
+    const built = setup();
+    expect((await upload(built.app)).status).toBe(201);
+    const stored = [...built.assets._store.values()];
+    expect(stored).toHaveLength(2);
+    for (const { bytes } of stored) {
+      expect(chunksOf(bytes)).toEqual({
+        chunks: [
+          ["VP8X", vp8x(icc | alpha)],
+          ["ICCP", PROFILE],
+          ["ALPH", TRANSPARENCY],
+          ["VP8 ", PICTURE],
+        ],
+        sizeIsTrue: true,
+      });
+    }
+  });
+
+  it("asks the binding for nothing once the organisation's month is spent, or everyone's is", async () => {
+    const spentMonths = [
+      { org: 71, others: 0 },
+      { org: 0, others: 999 },
+    ];
+    for (const { org, others } of spentMonths) {
+      const built = setup();
+      spend(built.db, ORG, org);
+      spend(built.db, "org_everyone_else", others);
+      expect(await answerOf(await upload(built.app))).toEqual({
+        status: 429,
+        error: "photo_budget_spent",
+      });
+      expect(built.images.calls).toEqual([]);
+      expect(everything(built)).toEqual({ rows: [], objects: [] });
+      expect(spentBy(built.db, ORG)).toBe(org);
+    }
+  });
+
+  it("lets one of two uploads have the last of a month, the organisation's or everyone's", async () => {
+    const own = setup();
+    spend(own.db, ORG, 70);
+    const both = await Promise.all([upload(own.app), upload(own.app)]);
+    expect(both.map((response) => response.status).toSorted()).toEqual([201, 429]);
+    expect(own.images.calls).toHaveLength(2);
+    expect(spentBy(own.db, ORG)).toBe(72);
+
+    const shared = setup();
+    spend(shared.db, "org_everyone_else", 998);
+    const two = await Promise.all([upload(shared.app), upload(shared.app, OTHER_ADMIN, OTHER_ORG)]);
+    expect(two.map((response) => response.status).toSorted()).toEqual([201, 429]);
+    expect(shared.images.calls).toHaveLength(2);
+    expect(spentBy(shared.db, ORG) + spentBy(shared.db, OTHER_ORG)).toBe(2);
+  });
+
+  it("counts each organisation, and each month, on its own", async () => {
+    const built = setup();
+    spend(built.db, ORG, 72);
+    spend(built.db, OTHER_ORG, 72, lastMonth());
+    expect((await upload(built.app)).status).toBe(429);
+    expect((await upload(built.app, OTHER_ADMIN, OTHER_ORG)).status).toBe(201);
+    expect(spentBy(built.db, OTHER_ORG)).toBe(2);
+  });
+
+  it("holds files that are no pictures, sent one after another, to the organisation's share", async () => {
+    const images = imagesStub(() => {
+      throw imagesError(9412);
+    });
+    const built = setup({ images });
+    const statuses = new Set<number>();
+    for (let sent = 0; sent < 80; sent += 1) {
+      statuses.add((await upload(built.app)).status);
+    }
+    expect([...statuses]).toEqual([415, 429]);
+    expect(images.calls.length).toBeLessThanOrEqual(72);
+    expect(images.calls.length).toBeGreaterThan(30);
+    expect(spentBy(built.db, ORG)).toBeLessThanOrEqual(72);
+    expect(spentBy(built.db, ORG)).toBeGreaterThanOrEqual(images.calls.length);
+    expect((await upload(built.app, OTHER_ADMIN, OTHER_ORG)).status).toBe(415);
+  });
+
+  it("stores twelve photos and no more, and makes no picture for a listing that has them", async () => {
+    const bothMade = meeting(2);
+    const images = imagesStub((nth) => (nth <= 2 ? bothMade() : undefined));
+    const built = setup({ images });
+    addPhotos(built, 11);
+    const answers = await Promise.all([upload(built.app), upload(built.app)]);
+    expect(answers.map((response) => response.status).toSorted()).toEqual([201, 409]);
+    const refused = answers.find((response) => response.status === 409)!;
+    expect(await refused.json()).toEqual({ error: "photo_limit" });
+    const { rows, objects } = everything(built);
+    expect(rows).toHaveLength(12);
+    expect(rows.at(-1)!.position).toBe(11);
+    expect(objects).toEqual(rows.flatMap((row) => [row.imageKey, row.cardImageKey]).toSorted());
+
+    const made = images.calls.length;
+    const spent = spentBy(built.db, ORG);
+    expect(await answerOf(await upload(built.app))).toEqual({ status: 409, error: "photo_limit" });
+    expect(images.calls).toHaveLength(made);
+    expect(spentBy(built.db, ORG)).toBe(spent);
+  });
+});
+
+describe("while a claim of the organisation waits", () => {
+  it("refuses every write, and an upload the claim overtook", async () => {
+    const built = setup();
+    const [photo] = addPhotos(built, 1);
+    addListing(built.db, "dv_claimed", { reviewOrgId: ORG, listed: "draft" });
+    const before = everything(built);
+    for (const [, write] of writes(built.app, photo!)) {
+      expect(await answerOf(await write(ADMIN))).toEqual({
+        status: 409,
+        error: "listing_awaiting_confirmation",
+      });
+    }
+    expect(everything(built)).toEqual(before);
+    expect(built.images.calls).toEqual([]);
+
+    const overtaken = setup({
+      images: imagesStub((nth) => {
+        if (nth === 2) addListing(overtaken.db, "dv_claimed", { reviewOrgId: ORG });
+      }),
+    });
+    expect(await answerOf(await upload(overtaken.app))).toEqual({
+      status: 409,
+      error: "listing_awaiting_confirmation",
+    });
+    expect(everything(overtaken)).toEqual({ rows: [], objects: [] });
+  });
+});
+
+describe("a photo's own listing", () => {
+  it("answers another organisation's admin as if the photo were not there", async () => {
+    const built = setup();
+    const [photo] = addPhotos(built, 1);
+    const [theirs] = addPhotos(built, 1, OTHER_LISTING);
+    const before = everything(built);
+    const [, ...onOnePhoto] = writes(built.app, photo!, OTHER_ORG);
+    const answers = [];
+    for (const [verb, write] of onOnePhoto) {
+      answers.push([verb, await answerOf(await write(OTHER_ADMIN))]);
+    }
+    expect(answers).toEqual([
+      ["describes", { status: 404, error: "photo_not_found" }],
+      ["orders", { status: 409, error: "photos_changed" }],
+      ["removes", { status: 404, error: "photo_not_found" }],
+    ]);
+    expect(everything(built)).toEqual(before);
+
+    for (const [, write] of writes(built.app, theirs!, OTHER_ORG).slice(1)) {
+      expect((await write(OTHER_ADMIN)).status).toBe(200);
+    }
+    expect(rowsOf(built.db, OTHER_LISTING)).toEqual([]);
+    expect(rowsOf(built.db)).toHaveLength(1);
+  });
+
+  it("orders exactly the photos the listing has, or none, and changes no description", async () => {
+    const built = setup();
+    const [first, second, third] = addPhotos(built, 3) as [string, string, string];
+    addPhotos(built, 1, OTHER_LISTING);
+    const order = (photoIds: string[]) =>
+      send(built.app, "PUT", photosPath(), ADMIN, JSON.stringify({ photoIds }));
+    const before = everything(built);
+    for (const photoIds of [
+      [third, first],
+      [third, first, "dvp_gone"],
+      [third, first, second, "dvp_gone"],
+      [third, first, second, `dvp_${OTHER_LISTING}_0`],
+    ]) {
+      expect(await answerOf(await order(photoIds))).toEqual({
+        status: 409,
+        error: "photos_changed",
+      });
+    }
+    for (const photoIds of [[], [third, third, first]]) {
+      expect((await order(photoIds)).status).toBe(400);
+    }
+    expect(everything(built)).toEqual(before);
+
+    const ordered = await order([third, first, second]);
+    expect(ordered.status).toBe(200);
+    const photos = [
+      { id: third, altText: "photo 2" },
+      { id: first, altText: "photo 0" },
+      { id: second, altText: "photo 1" },
+    ];
+    expect(await ordered.json()).toEqual({ photos });
+    expect(rowsOf(built.db).map(({ id, altText }) => ({ id, altText }))).toEqual(photos);
+    expect(rowsOf(built.db, OTHER_LISTING)).toEqual(before.rows.slice(3));
+  });
+
+  it("deletes both objects of a photo it removes, and no other's", async () => {
+    const built = setup();
+    const [gone, kept] = addPhotos(built, 2);
+    const response = await send(built.app, "DELETE", `${photosPath()}/${gone}`, ADMIN);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ photos: [{ id: kept!, altText: "photo 1" }] });
+    const { rows, objects } = everything(built);
+    expect(rows.map((row) => row.id)).toEqual([kept!]);
+    expect(objects).toEqual([rows[0]!.imageKey, rows[0]!.cardImageKey].toSorted());
+  });
+});
+
+describe("GET /api/vendor/photos/:photoId", () => {
+  it("answers a live listing's picture to a signed-in reader alone, for no shared cache", async () => {
+    const built = setup();
+    const [photo] = addPhotos(built, 1);
+    addListing(built.db, "dv_draft", { listed: "draft" });
+    const [draft] = addPhotos(built, 1, "dv_draft");
+    const get = async (id: string, caller: string | null, tag?: string, query = "") => {
+      const headers = new Headers();
+      if (caller) headers.set("authorization", `Bearer ${await auth.sign(caller)}`);
+      if (tag) headers.set("if-none-match", tag);
+      return appRequest(built.app, `/api/vendor/photos/${id}${query}`, { headers });
+    };
+
+    const card = await get(photo!, STRANGER);
+    expect(card.status).toBe(200);
+    expect(await card.text()).toBe(`assets/${LISTING}/photo-card-0`);
+    expect(card.headers.get("content-type")).toBe("image/webp");
+    expect(card.headers.get("cache-control")).toBe("private, max-age=3600");
+    expect(card.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(card.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
+    const full = await get(photo!, STRANGER, undefined, "?size=full");
+    expect(await full.text()).toBe(`assets/${LISTING}/photo-full-0`);
+
+    const tag = card.headers.get("etag")!;
+    expect(tag).toBeTruthy();
+    expect(full.headers.get("etag")).not.toBe(tag);
+    const unchanged = await get(photo!, STRANGER, tag);
+    expect(unchanged.status).toBe(304);
+    expect(unchanged.headers.get("cache-control")).toBe("private, max-age=3600");
+
+    expect((await get(photo!, null, tag)).status).toBe(401);
+    expect((await get("dvp_none", STRANGER)).status).toBe(404);
+    expect((await get(draft!, STRANGER)).status).toBe(404);
+    built.db.update(directoryVendors).set({ listed: "draft" }).run();
+    expect((await get(photo!, STRANGER, tag)).status).toBe(404);
+  });
+});
+
+describe("a deployed Worker with no photo limiter binding", () => {
+  it("refuses the photo writes with 503 and serves the listing beside them", async () => {
+    const db = createDb(":memory:");
+    const d1 = localD1Binding(db.$client);
+    const { app } = await buildWorker(
+      {
+        OSN_ENV: "production",
+        WEB_ORIGIN: "https://app.example.com",
+        OSN_JWKS_URL: "https://id.example.com/.well-known/jwks.json",
+        OSN_ISSUER_URL: "https://id.example.com",
+        OSN_AUDIENCE: "osn-access",
+      },
+      d1,
+    );
+    const cookie = `__Host-cire_org_session=${await seedOrganiserSession(db, ADMIN)}`;
+    const ask = (method: string, path: string) =>
+      runInD1Session(d1, () =>
+        appRequest(app, path, {
+          method,
+          headers: { cookie, origin: "https://app.example.com" },
+        }),
+      );
+    for (const [method, path] of [
+      ["POST", photosPath()],
+      ["PUT", photosPath()],
+      ["PATCH", `${photosPath()}/dvp_1`],
+      ["DELETE", `${photosPath()}/dvp_1`],
+    ] as const) {
+      expect(await answerOf(await ask(method, path))).toEqual({
+        status: 503,
+        error: "rate_limiter_unavailable",
+      });
+    }
+    const listing = await ask("GET", `/api/vendor/orgs/${ORG}/listing`);
+    expect(await answerOf(listing)).toEqual({ status: 403, error: "not_org_member" });
+  });
+});
