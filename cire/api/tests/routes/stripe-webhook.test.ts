@@ -1050,6 +1050,24 @@ describe("charge.dispute — events that arrive out of order", () => {
     expect(await gift()).toEqual({ status: "refunded", wonAt: FIRST_OPENED });
   });
 
+  it("refunds an older dispute that is lost after a newer one was won", async () => {
+    const { send, gift } = await settled();
+    await send(closed("won", SECOND_OPENED, "dp_2"));
+
+    expect(await send(closed("lost", FIRST_OPENED))).toBe("refunded");
+
+    expect(await gift()).toEqual({ status: "refunded", wonAt: SECOND_OPENED });
+  });
+
+  it("writes nothing for a win on a received gift when its opening time is missing", async () => {
+    const { db, send } = await settled();
+    const statements = recordStatements(db);
+
+    expect(await send(closed("won", undefined))).toBe("ignored");
+
+    expect(statements.filter(({ sql }) => /^update/i.test(sql))).toEqual([]);
+  });
+
   it("records nothing for a dispute that is lost", async () => {
     const { send, gift } = await settled();
     await send(opened(FIRST_OPENED));
