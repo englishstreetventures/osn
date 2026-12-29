@@ -15,7 +15,9 @@ import { __resetSettingsCache } from "../../src/lib/settings-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { createChecklistServer, seat, taskRow, WEDDING } from "../test-support/checklist-server";
 import { DateField, turnsOf, WhoField } from "../test-support/labelled-fields";
-import { settle } from "../test-support/picture-each";
+import { expectReadable } from "../test-support/painted";
+import { PanelShell } from "../test-support/panel-shell";
+import { pictureViewport, settle } from "../test-support/picture-each";
 
 beforeEach(async () => {
   for (const reset of [
@@ -31,6 +33,7 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   authFetch.mockReset();
+  delete document.documentElement.dataset.theme;
 });
 
 const FIELDS = [
@@ -121,4 +124,67 @@ describe("Who, while the co-hosts are on their way", () => {
     await userEvent.click(screen.getByText("Who"));
     expect(await screen.findByRole("option", { name: /^Ana/ })).toBeTruthy();
   });
+});
+
+describe("the fields, pictured", () => {
+  const SHOTS = "../../../../e2e-artifacts/cire-host/checklist";
+  const LOOKS = [390, 1280].flatMap((width) =>
+    (["light", "dark"] as const).map((theme) => [width, theme] as const),
+  );
+
+  it.each(LOOKS)("a date empty, filled and refused, at %ipx, %s", async (width, theme) => {
+    await page.viewport(width, 420);
+    document.documentElement.dataset.theme = theme;
+    render(() => (
+      <div class="bg-bg p-4">
+        <div
+          class="border-border bg-surface flex max-w-sm flex-col gap-5 rounded-lg border p-4"
+          data-testid="card"
+        >
+          <DateField />
+          <DateField value="2027-09-22" />
+          <DateField value="2020-09-22" hint="Counts to the day." errors={["That day has gone."]} />
+        </div>
+      </div>
+    ));
+    expectReadable(screen.getByTestId("card"));
+    const edges = screen
+      .getAllByRole("button")
+      .map((button) => getComputedStyle(button).borderTopColor);
+    expect(edges[1]).toBe(edges[0]);
+    expect(edges[2]).not.toBe(edges[0]);
+    await settle();
+    await pictureViewport(`${SHOTS}/date-field-${width}-${theme}.png`);
+  });
+
+  it.each(LOOKS.flatMap(([width, theme]) => [0, 5].map((held) => [width, theme, held] as const)))(
+    "who holds a task, at %ipx, %s, with %i people",
+    async (width, theme, held) => {
+      await page.viewport(width, 844);
+      document.documentElement.dataset.theme = theme;
+      const names = ["Ana", "Sam", "Priya", "Jo", "Tom"];
+      const server = createChecklistServer([
+        taskRow({
+          dueAt: "2020-01-01",
+          assigneeHostIds: names.slice(0, held).map((name) => seat(name).hostId),
+        }),
+      ]);
+      server.state.hosts = names.map((name) => seat(name));
+      authFetch.mockImplementation(server.authFetch);
+      render(() => (
+        <PanelShell>
+          <ChecklistView weddingId={WEDDING} canEdit />
+        </PanelShell>
+      ));
+      await userEvent.click(await screen.findByRole("button", { name: "Book the venue" }));
+      const who = await screen.findByRole("combobox", { name: /^Who: / });
+      expect(who.getBoundingClientRect().height).toBe(34);
+      expect(who.querySelectorAll("[data-face]")).toHaveLength(Math.min(held, 3));
+      expect(who.scrollWidth).toBeLessThanOrEqual(who.clientWidth);
+      expectReadable(who);
+      who.scrollIntoView({ block: "center", behavior: "instant" });
+      await settle();
+      await pictureViewport(`${SHOTS}/who-${held}-${width}-${theme}.png`);
+    },
+  );
 });
