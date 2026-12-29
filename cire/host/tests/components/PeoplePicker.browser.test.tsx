@@ -1,0 +1,244 @@
+import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
+import { createSignal } from "solid-js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
+
+import "../../src/styles/global.css";
+
+const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
+vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
+
+import ChecklistView from "../../src/components/ChecklistView";
+import PeoplePicker, { type PersonChoice } from "../../src/components/PeoplePicker";
+import { __resetEventsCache } from "../../src/lib/events-store";
+import { __resetHostsCache } from "../../src/lib/hosts-store";
+import { __resetSettingsCache } from "../../src/lib/settings-store";
+import { __resetTasksCache } from "../../src/lib/tasks-store";
+import { createChecklistServer, seat, taskRow, WEDDING } from "../test-support/checklist-server";
+import { settle } from "../test-support/picture-each";
+
+const WIDTHS = [
+  { name: "390", width: 390, height: 844 },
+  { name: "1280", width: 1280, height: 800 },
+] as const;
+
+const person = (name: string, more: Partial<PersonChoice> = {}): PersonChoice => ({
+  value: name.toLowerCase(),
+  label: name,
+  seat: seat(name),
+  ...more,
+});
+
+const ANA = person("Ana Okafor", { value: "ana", aside: "(you)" });
+const SAM = person("Sam Lee", { value: "sam" });
+const CROWD = [
+  ANA,
+  SAM,
+  ...Array.from({ length: 18 }, (_, i) => person(`Person ${String.fromCharCode(65 + i)}`)),
+];
+
+const list = () => screen.findByRole("listbox");
+const noList = () =>
+  waitFor(() => {
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+function drawAssign(choices: readonly PersonChoice[], held: string[] = []) {
+  const [values, setValues] = createSignal<readonly string[]>(held);
+  const toggled = vi.fn((value: string) => {
+    setValues((now) =>
+      now.includes(value) ? now.filter((other) => other !== value) : [...now, value],
+    );
+  });
+  render(() => (
+    <div style={{ padding: "16px", width: "340px", "max-width": "100%" }}>
+      <PeoplePicker
+        label="Who"
+        choices={choices}
+        values={values()}
+        onToggle={toggled}
+        none="Nobody yet"
+      />
+    </div>
+  ));
+  return { toggled, button: () => screen.getByRole("combobox", { name: /^Who: / }) };
+}
+
+function drawFilter(choices: readonly PersonChoice[]) {
+  const [value, setValue] = createSignal("all");
+  const chosen = vi.fn((next: string) => {
+    setValue(next);
+  });
+  render(() => (
+    <PeoplePicker label="Whose tasks" choices={choices} value={value()} onChange={chosen} />
+  ));
+  return { chosen, button: () => screen.getByRole("combobox", { name: /^Whose tasks: / }) };
+}
+
+const EVERYONE: PersonChoice = { value: "all", label: "Everyone", count: 3 };
+
+beforeEach(() => {
+  __resetTasksCache();
+  __resetHostsCache();
+  __resetEventsCache();
+  __resetSettingsCache();
+});
+
+afterEach(() => {
+  cleanup();
+  authFetch.mockReset();
+  window.scrollTo(0, 0);
+});
+
+for (const viewport of WIDTHS) {
+  describe(`the people picker at ${viewport.name}px`, () => {
+    beforeEach(() => page.viewport(viewport.width, viewport.height));
+
+    it("says its label and the one choice, with what is left to do", () => {
+      drawFilter([EVERYONE, { ...ANA, count: 1 }]);
+      expect(
+        screen.queryByRole("combobox", { name: "Whose tasks: Everyone, 3 to do" }),
+      ).not.toBeNull();
+    });
+
+    it("says everyone who is on it, and says when nobody is", async () => {
+      const { button } = drawAssign([ANA, SAM], ["ana", "sam"]);
+      expect(button()).toHaveAccessibleName("Who: Ana Okafor (you) and Sam Lee");
+      await userEvent.click(button());
+      await userEvent.click(within(await list()).getByRole("option", { name: /^Ana Okafor/ }));
+      await userEvent.click(within(await list()).getByRole("option", { name: /^Sam Lee/ }));
+      expect(button()).toHaveAccessibleName("Who: Nobody yet");
+    });
+
+    it.each([
+      { people: 7, fields: 0 },
+      { people: 8, fields: 1 },
+    ])("draws $fields search fields for $people people", async ({ people, fields }) => {
+      const { button } = drawFilter([
+        EVERYONE,
+        ...CROWD.slice(0, people),
+        { value: "none", label: "Nobody yet", count: 0 },
+      ]);
+      await userEvent.click(button());
+      await list();
+      expect(document.querySelectorAll("input")).toHaveLength(fields);
+    });
+
+    it.each(["sam", "SAM", "sám"])("leaves Sam alone when %s is typed", async (typed) => {
+      const { button } = drawAssign(CROWD);
+      await userEvent.click(button());
+      const search = document.querySelector("input")!;
+      await userEvent.click(search);
+      await userEvent.keyboard(typed);
+      await waitFor(() =>
+        expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+          expect.stringContaining("Sam Lee"),
+        ]),
+      );
+    });
+
+    it("closes on a filter's choice, and gives its button focus", async () => {
+      const { chosen, button } = drawFilter([EVERYONE, { ...SAM, count: 2 }]);
+      await userEvent.click(button());
+      await userEvent.click(within(await list()).getByRole("option", { name: /^Sam Lee/ }));
+      await noList();
+      expect(chosen.mock.calls).toEqual([["sam"]]);
+      expect(document.activeElement).toBe(button());
+      expect(button()).toHaveAccessibleName("Whose tasks: Sam Lee, 2 to do");
+    });
+
+    it("stays open as a person is put on, and says so once", async () => {
+      const { toggled, button } = drawAssign([ANA, SAM], ["ana"]);
+      await userEvent.click(button());
+      await userEvent.click(within(await list()).getByRole("option", { name: /^Sam Lee/ }));
+      expect(toggled.mock.calls).toEqual([["sam"]]);
+      const options = within(await list()).getAllByRole("option");
+      expect(options.map((option) => option.getAttribute("aria-selected"))).toEqual([
+        "true",
+        "true",
+      ]);
+    });
+
+    it("closes on Escape with focus on its button", async () => {
+      const { toggled, button } = drawAssign([ANA, SAM]);
+      await userEvent.click(button());
+      await list();
+      await userEvent.keyboard("{Escape}");
+      await noList();
+      expect(document.activeElement).toBe(button());
+      expect(toggled).not.toHaveBeenCalled();
+    });
+
+    it("scrolls twenty people inside the list, and never the page", async () => {
+      const { button } = drawAssign(CROWD);
+      await userEvent.click(button());
+      const box = await list();
+      const last = within(box).getAllByRole("option").at(-1)!;
+      await userEvent.keyboard("{End}");
+      if (document.activeElement instanceof HTMLInputElement)
+        last.scrollIntoView({ block: "nearest" });
+      await waitFor(() => {
+        const [outer, inner] = [box.getBoundingClientRect(), last.getBoundingClientRect()];
+        expect(inner.bottom).toBeLessThanOrEqual(outer.bottom + 0.5);
+      });
+      expect(box.scrollHeight).toBeGreaterThan(box.clientHeight);
+      expect(box.getBoundingClientRect().bottom).toBeLessThanOrEqual(viewport.height);
+      expect(window.scrollY).toBe(0);
+      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(viewport.width);
+    });
+
+    it("keeps its button to one line inside its row, whoever is on it", async () => {
+      const long = person("Maximiliana Alexandrina Featherstonehaugh-Okonkwo of Wagga Wagga", {
+        value: "max",
+        aside: "@maximiliana_featherstonehaugh (helper)",
+      });
+      const { button } = drawAssign([ANA, SAM]);
+      const oneLine = button().getBoundingClientRect().height;
+      cleanup();
+      const crowd = drawAssign([long, ...CROWD], ["max", ...CROWD.map((one) => one.value)]);
+      const box = crowd.button().getBoundingClientRect();
+      const row = crowd.button().parentElement!.getBoundingClientRect();
+      expect(box.height).toBe(oneLine);
+      expect(box.right).toBeLessThanOrEqual(row.right + 0.5);
+      expect(crowd.button().scrollWidth).toBeLessThanOrEqual(crowd.button().clientWidth);
+      expect(crowd.button().querySelectorAll("[data-face]")).toHaveLength(3);
+      expect(crowd.button().textContent).toContain("+18");
+    });
+
+    it("takes another pick while one is still on its way", async () => {
+      const server = createChecklistServer([taskRow({ dueAt: "2099-01-01" })]);
+      server.state.hosts = [seat("Ana"), seat("Sam")];
+      server.state.viewerHostId = "whost_ana";
+      let answerNow!: () => void;
+      const held = new Promise<void>((done) => {
+        answerNow = done;
+      });
+      const waiting: Promise<Response>[] = [];
+      server.answer((request) => {
+        if (request.method !== "PUT" || waiting.length > 0) return undefined;
+        const answer = held.then(() =>
+          Response.json({ task: { ...server.state.tasks[0], assigneeHostIds: ["whost_ana"] } }),
+        );
+        waiting.push(answer);
+        return answer;
+      });
+      authFetch.mockImplementation(server.authFetch);
+      render(() => <ChecklistView weddingId={WEDDING} canEdit />);
+      await userEvent.click(await screen.findByRole("button", { name: /^January/ }));
+      await userEvent.click(await screen.findByRole("button", { name: "Book the venue" }));
+      await userEvent.click(await screen.findByRole("combobox", { name: "Who: Nobody yet" }));
+      await userEvent.click(within(await list()).getByRole("option", { name: /^Ana/ }));
+      await userEvent.click(within(await list()).getByRole("option", { name: /^Sam/ }));
+      const button = () => screen.getByRole("combobox", { name: /^Who: / });
+      expect(button()).toHaveAccessibleName("Who: Ana (you) and Sam");
+      answerNow();
+      await waitFor(() => expect(button().getAttribute("aria-busy")).toBeNull());
+      expect(server.writes()).toEqual([
+        ["PUT /tasks/tsk_1/assignees/whost_ana", null],
+        ["PUT /tasks/tsk_1/assignees/whost_sam", null],
+      ]);
+      expect(button()).toHaveAccessibleName("Who: Ana (you) and Sam");
+      await settle();
+    });
+  });
+}
