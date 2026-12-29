@@ -1471,6 +1471,8 @@ once there too. `GuestDataBoundNotice.browser.test.tsx` holds the shrink, the
 closed space and the reduced-motion path.
 
 **The unsaved-changes bar rises from the window's foot and goes at once.** The
+bar of a WithJoy file's preview does the same (the owner's choice, 2026-12-29;
+§A WithJoy file's preview). The
 guests editor's bar, fixed to the foot of the window, mounts with
 whichever edit first makes the draft differ from the saved one — a keystroke
 in a field as often as a press — and rises from that edge by its own height
@@ -1489,8 +1491,8 @@ never an ancestor, so the window stays its containing block. An engine without
 at rest at once. Under reduced motion the global switch puts it straight at
 rest: it may show its start until the engine ends the switch's 0.01ms
 transition, a frame or two and more on a loaded machine, then rest, on no
-frame partway. `tests/components/unsaved-bar.browser.test.tsx` reads both
-editors' bar frame by frame: drawn first below its place by no more than its
+frame partway. `tests/components/unsaved-bar.browser.test.tsx` reads the
+editor's bar frame by frame, and `ImportPanel.withjoy.browser.test.tsx` the preview's: drawn first below its place by no more than its
 height, rising over several frames and never sinking, at rest at the end, gone
 on the frame Discard runs, and under reduced motion on no frame partway, its
 transition under a millisecond with its delay, and at rest by the first frame
@@ -1876,8 +1878,9 @@ screen, be cut to a letter or two, or lie under something else. The rules:
   screen. A layer that does not stick covers nothing, so it writes `0px` for
   its height (`--bar-h`, `--save-bar-h`; `sticks()` in
   `src/lib/scroll-to-results.ts`), and an event form's foot is in the page's
-  flow too, as it is on any window under 448px high (`shallow:`). The guests editor's save bar stays fixed, takes
-  40% of the screen at most and scrolls inside itself, Save first.
+  flow too, as it is on any window under 448px high (`shallow:`). The guests editor's save bar and the
+  bar of a WithJoy file's preview stay fixed, take 40% of the screen at most and
+  scroll inside themselves, Save or Update preview first of the buttons.
 - **A reply's guest has the row's first line alone**, on a phone: the status
   and Edit stand under the name.
 - **A planning row's end drops under its name** (`PickRow`): an amount, a date or
@@ -2354,7 +2357,8 @@ was weighed against:
   height plus the safe-area inset under it (0 otherwise). The inset is 0
   today: `index.astro`'s viewport meta has no `viewport-fit=cover`, so the
   browser keeps the page clear of the home indicator itself. The guests
-  editor's save bar, an open event's Save under its card, the invite builder's
+  editor's save bar, the bar of a WithJoy file's preview, an open event's Save
+  under its card, the invite builder's
   save bar (the owner's choice, 2026-12-24) and narrow preview, and the toasts
   sit at `bottom: var(--foot-h)`; the shell pads its own foot by the same amount, so a
   view's last row scrolls clear of it.
@@ -5059,20 +5063,23 @@ switch adds a rem: its focusable input sits inside its label, below the
 track's top edge.
 
 The same holds at the foot. The invite builder's save bar sticks to the foot
-of the window, on the phone's tab bar where there is one, and the events and
-guests editors' unsaved-changes bar is fixed there, so each writes its measured height as `--save-bar-h` on a box round
-its rows: the builder's form, and each editor's list, which the bar names
-because it is portalled to `<body>` (`saveBarHeight`,
+of the window, on the phone's tab bar where there is one, and the guests
+editor's unsaved-changes bar and the bar of a WithJoy file's preview are fixed
+there, so each writes its measured height as `--save-bar-h` on a box round
+what it can cover: the builder's form, the editor's list and the whole import
+panel, which the last two name
+because they are portalled to `<body>` (`saveBarHeight`,
 `src/lib/save-bar.ts`). A `ResizeObserver` rewrites it when an error row joins
 the bar or the line wraps, and it goes with the bar. A control that takes focus
-in the builder's section cards or an editor's list carries
+in the builder's section cards, the editor's list or the import panel carries
 `scroll-margin-bottom: calc(var(--foot-h, 0px) + var(--save-bar-h, 0px) + 0.5rem)`
 (`CLEAR_OF_SAVE_BAR`): a browser counts a control behind the bar as in view,
-and without the margin Tab would leave focus under it. The bars' own buttons,
+and without the margin Tab would leave focus under it. The import panel's
+disclosure summaries carry the same margin. The bars' own buttons,
 the builder's tab row, the drawers, the editors' preview modals and the
 builder's narrow preview (its Gilded frame covers the bar) carry no margin. The bottom offset is the measured bar, never a guess.
-`InviteBuilder.save-bar.browser.test.tsx` and `unsaved-bar.browser.test.tsx`
-hold it.
+`InviteBuilder.save-bar.browser.test.tsx`, `unsaved-bar.browser.test.tsx` and
+`ImportPanel.withjoy.browser.test.tsx` hold it.
 
 A stuck layer is the same box stuck or not: nothing in it changes size when it
 sticks, because Safari has no scroll anchoring to hide the jump. A shadow on
@@ -5255,20 +5262,33 @@ on a phone, so:
   answer, and a sentence can name ten people, so the row scrolls to stand
   between the view bar and the foot bar.
 - **Who a guest is starts with no answer; where they go starts on Keep.**
-- **The open count stays in view.** The report ends in a bar that sticks to the
-  foot of the window, on the phone's tab bar, while the report is on screen: the
-  builder's save bar at `py-3`, with a hairline above and below. It says how
-  many questions are open and, after a pick, that the counts are from before
-  it, and holds "Next open question" and Update preview. "Next open question"
-  brings the next one to the middle of the window with the focus in it, going on
-  from the question the focus was last in and round to the first, as the guest
-  editor's "Show next" does. Below `md`, where the two pills' targets grow to
-  44px, the bar's rows stand 16px apart, so stacked targets do not meet. It
-  arrives and goes at once: it answers a press, and it may stand in the page's
-  flow, where rising would slide it over the counts. That is the builder's choice
-  for now, which the owner has not ruled on; the editors' bars rise (§4). It
-  writes `--save-bar-h` as the other bars do (§The stuck stack), and in a frame
-  under 20rem it is `static`.
+- **The open count stays in view.** While a question is open or a pick differs
+  from the preview, a bar stands at the foot of the window, on the phone's tab
+  bar. It is the guests editor's save bar: `fixed` in a `Portal`, `--surface` at
+  95% under one hairline, `py-3`, its ends in line with the report's own text
+  (`save-bar-column`). It says how many questions are open and, after a pick,
+  that the counts are from before it, and holds "Next open question" and Update
+  preview. The words take the row beside the buttons where 12rem is left for
+  them, and a row of their own where it is not; the buttons stay together. "Next
+  open question" brings the next one to the middle of the window with the focus
+  in it, going on from the question the focus was last in and round to the
+  first, as the guest editor's "Show next" does. Below `md`, where the two
+  pills' targets grow to 44px, stacked pills stand 16px apart, so their targets
+  do not meet.
+- **The bar rises, and nothing on the page moves** (the owner's choice,
+  2026-12-29: "it causes CLS which is not good"). It rises as the editor's bar
+  does and goes at once (§4, The unsaved-changes bar). It stands over the page,
+  so the page keeps room for it at its end for as long as a WithJoy preview is
+  on screen, whether the bar shows or not: 9rem, 6rem from `md`, and 40% of the
+  screen under 20rem of window, which is the most the bar takes there. The room
+  is never less than the bar, whose tallest is 8.9rem at 20rem of window, 6.1rem
+  at 24rem and 3.9rem at 48rem. The import of a Cire sheet has no such bar and
+  gets no room.
+- **A line that changes with a pick keeps the room of its longest words**
+  (`holds-longest`): the line beside Apply, which stands empty when Apply is
+  ready, and the picker's hint, which loses a sentence once an event is picked.
+  The words that hold the room are unseen generated text, in no accessible name
+  or description.
 - **Apply names the first thing it waits for**: the open questions, then the
   update, then the ticks. With nothing to wait for and no main event picked, the
   same place says what applying now goes without: "No main event picked, so new
@@ -5285,9 +5305,11 @@ An update keeps the old preview on screen, `aria-busy`, its answers held still,
 and then puts the focus on the report's heading; a failed one puts it on
 Preview. `ImportPanel.withjoy.dom.test.tsx` holds the states, and
 `ImportPanel.withjoy.browser.test.tsx` the words inside the box at 390 and
-1280px and every question clear of the bar and the view bar as Tab and "Next
-open question" reach it, the bar's words at 4.5:1 over black and white, and its
-targets apart.
+1280px, every question clear of the bar and the view bar as Tab and "Next
+open question" reach it, each control after the report clear of the bar, the
+bar's words at 4.5:1 over black and white, its targets apart, and its rise. It
+also reads the place of the counts, Apply and Change history before and after
+the bar comes and goes, and at the page's end with text at 16 to 32px.
 
 ### A table that scrolls with the page
 

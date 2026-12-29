@@ -10,7 +10,7 @@ related:
   - "[[cire-rsvp-table]]"
   - "[[cire-rsvp-questions]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Host Portal Layout System
@@ -126,12 +126,15 @@ The browser tier pins both rules: `cire/host/tests/styles/scroll-gutter.browser.
   collapse the host presses for it changes once the
   slide is over (`data-sliding`), so a side column does not step while the page
   beside it is still growing.
-- **An editor's save bar runs the window's width and lines up with the page by
+- **A bar fixed to the window's foot runs its width and lines up with the page by
   measurement.** It is `position: fixed` in a `<Portal>`, outside every
   container, so no container unit can place its contents. `saveBarHeight`
-  (`src/lib/save-bar.ts`) writes how far in the rows it saves start and end, and
-  `save-bar-column` pads by that. Only the guests editor asks for it
-  (`{ column: true }`); the invite builder's bar and an event form's foot stand in
+  (`src/lib/save-bar.ts`) writes how far in the rows it is about start and end, and
+  `save-bar-column` pads by that. The guests editor and a WithJoy file's preview
+  ask for it (`{ column: true }`). The preview's bar takes two such
+  refs: one measures the report for the column, the other writes the height on
+  the whole import panel, since the bar also stands over the counts, Apply and
+  Change history. The invite builder's bar and an event form's foot stand in
   their own forms. The height is measured again as the bar or the window changes
   size, and is `0px` while the bar is in the page's flow.
 
@@ -1080,5 +1083,6 @@ What that leaves testable, and where it lives:
 | The arriving view's fade in the module panel: the first view not fading, a sub-tab press under the stuck bar, a module change to a view with no `Suspense`, the `Suspense` hand-off, the run sheet's day replacing its own loading row at once, reduced motion, the invite builder not re-faded, and the guests editor's save bar outside the fade | `ModuleShell.view-arrive.browser.test.tsx`, real Chromium, real `ModuleShell` under the real `TopBar`; a pass or fail per check in `cire/host/.vitest/view-arrive/results.json`, and pictures of a sub-tab press at 390 and 1280 in light and dark in `e2e-artifacts/cire-host/view-arrive/` |
 | The page's one tooltip: hover after its delay (none if the pointer leaves first, kept while it moves within the control), the skip window, never for a touch or a tap, keyboard focus at once, closed by Escape, activation, a press, leaving or blur, gone with its control, in `<body>` over a sticky bar, `TipNote` a tab stop described once by its text, ringed inside its edge, its keyboard tip or one in a modal keeping Escape, the scale-in on a delayed open only and from the near edge when flipped below, open while the pointer crosses to the panel and rests there, a closing panel gone in one frame, the next tip on a scripted focus move, and one Escape closing both the tip and an earlier popover | `ActionTip.browser.test.tsx`, real Chromium |
 | The guests editor's unsaved-changes bar rising from the window's foot, gone at once on Discard, still under reduced motion, and a control Tab reaches behind it scrolling clear | `unsaved-bar.browser.test.tsx`, real Chromium; a toast standing clear above the bar at 1280 and 390, `unsaved-bar.toast.browser.test.tsx` |
+| The bar of a WithJoy file's preview: its rise, its place over the report at 390 and 1280, the counts, Apply and Change history holding still as it comes and goes, the room at the page's end with text at 16 to 32px, and each control after the report clear of it | `ImportPanel.withjoy.browser.test.tsx`, real Chromium, real `ModuleShell`; pictures in `e2e-artifacts/cire-host/withjoy-preview/` |
 | The run sheet's thread, and its `run-sheet` switch from two grid tracks to three | `RunSheetView.browser.test.tsx`, at 390 and 1280px |
 | The container queries themselves | `bun run --cwd cire/host test:browser` — a real-Chromium tier documented in `wiki/conventions/browser-tests.md`. Worked example: `cire/host/tests/components/PreviewInviteButton.browser.test.tsx`, which asserts the "Preview invite" label is clipped to `sr-only` at phone width and swaps to the written label once the `frame` container passes 42rem. |
