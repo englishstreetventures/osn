@@ -3,8 +3,8 @@
 cire's own component layer: the chrome `@shared/ui` should not carry, because it is
 this product's house style rather than anything a second product would want.
 
-Twenty-four components: `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Combobox`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`,
-`RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover` and `Reveal`. Everything a cire surface needs that is not house style —
+Twenty-five components: `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Combobox`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`,
+`ReorderControls`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover` and `Reveal`. Everything a cire surface needs that is not house style —
 `Field`, `Notice`, `EmptyState`, `Chip`, `Stat`, `Meter`, `Table`, `Modal`,
 `SafeProps` — is in `@shared/ui`, because none of it is cire-specific; it was
 only cire-_located_.
@@ -51,6 +51,12 @@ rules.
 `Combobox` is one choice from a list that narrows as you type, on UI SDK. It is
 large, so import it from a lazy chunk where the first load is watched.
 `wiki/shared/component-library.md` §cire's `Combobox` has the rules.
+
+`ReorderControls` is the start of a row that can be dragged into another order:
+the grip, and the "move up" and "move down" buttons a screen reader and a
+keyboard use, over `@shared/sortable`. `StillGrip` is the grip alone, for a row
+a loading outline draws. Both portals draw it. The guest and marketing sites do
+not, and leave the file out of their Tailwind scan.
 
 Three names here are also `@shared/ui` parts: `Button`, `Card` and `Skeleton`.
 `Button` and `Card` are the house style above.

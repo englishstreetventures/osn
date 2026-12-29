@@ -8,9 +8,9 @@ import {
 import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
-import ReorderControls from "../../src/components/ReorderControls";
+import ReorderControls from "../src/reorder-controls";
 
-import "../../src/styles/global.css";
+import "./test-support/tailwind.css";
 
 const MINIMUM_TARGET = 24;
 

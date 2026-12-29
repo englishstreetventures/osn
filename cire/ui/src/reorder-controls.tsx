@@ -1,7 +1,8 @@
-import Button from "@cire/ui/button";
 import type { Sortable, SortableItem } from "@shared/sortable";
 
-const FRAME = "flex shrink-0 items-center";
+import Button from "./button";
+
+const FRAME = "base:flex base:shrink-0 base:items-center";
 
 /** The grip alone, for a row a loading outline draws: it moves nothing. */
 export const StillGrip = () => (
@@ -22,7 +23,7 @@ export const StillGrip = () => (
  * until focused, so a sighted keyboard user never lands on an invisible control.
  *
  * `size="icon"` on a borderless button carries the 24px minimum target, so no
- * size class belongs on the grip; `ReorderControls.browser.test.tsx` measures it.
+ * size class belongs on the grip; `tests/reorder-controls.browser.test.tsx` measures it.
  */
 export default function ReorderControls(props: {
   /** The row's `createSortable`, for the pointer drag. */
@@ -52,7 +53,7 @@ export default function ReorderControls(props: {
       >
         ⠿
       </Button>
-      <span class="flex flex-col">
+      <span class="base:flex base:flex-col">
         {moveButton(-1)}
         {moveButton(1)}
       </span>

@@ -1,5 +1,6 @@
 import { MAX_LIVE_QUESTIONS_PER_EVENT, MAX_QUESTIONS_PER_EVENT } from "@cire/dietary";
 import Button from "@cire/ui/button";
+import ReorderControls, { StillGrip } from "@cire/ui/reorder-controls";
 import Skeleton from "@cire/ui/skeleton";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
@@ -54,7 +55,6 @@ import { deleteWithUndo, isReturning, returned } from "../lib/undo-delete";
 import EventStrip from "./EventStrip";
 import QuestionEditor, { choiceKey, offersChoices, type Rewording } from "./QuestionEditor";
 import QuestionForm, { emptyDraft, type QuestionDraft } from "./QuestionForm";
-import ReorderControls, { StillGrip } from "./ReorderControls";
 import SectionIntro from "./SectionIntro";
 import UpgradeDialog from "./UpgradeDialog";
 import { holdUntilReady, ViewBar } from "./ViewBar";

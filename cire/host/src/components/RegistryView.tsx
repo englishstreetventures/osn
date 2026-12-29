@@ -1,6 +1,7 @@
 import Button, { proseLinkClass } from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
+import ReorderControls from "@cire/ui/reorder-controls";
 import { useAuth } from "@shared/rp-auth/solid";
 import {
   closestCenter,
@@ -66,7 +67,6 @@ import { CsvExportButton } from "./CsvExportButton";
 import GiftNameField from "./GiftNameField";
 import { LinkPill } from "./LinkPill";
 import RegistryImageField from "./RegistryImageField";
-import ReorderControls from "./ReorderControls";
 
 const giftKey = (itemId: string) => `gift:${itemId}`;
 
