@@ -36,6 +36,7 @@ beforeAll(async () => {
     name: solid.default.name,
     entrypoint: "@astrojs/solid-js/client.js",
   });
+  await loadEveryPage();
 }, 120_000);
 
 afterAll(() => server.close());
@@ -67,6 +68,15 @@ const PAGES = [
   ["the gala invitation", "[slug]", `/${CODE_IN_LOWER_CASE}?frame=gala`],
   ["the atelier invitation", "[slug]", `/${CODE_IN_LOWER_CASE}?frame=atelier`],
 ] as const;
+
+async function loadEveryPage(): Promise<void> {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(null, { status: 500 })),
+  );
+  await Promise.all(PAGES.map(([, page, address]) => open(page, address)));
+  vi.unstubAllGlobals();
+}
 
 const WEDDING = {
   hero: { imageUrl: null, title: "Ana & Ben", subtitle: null },
