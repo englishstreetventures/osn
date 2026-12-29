@@ -1032,31 +1032,42 @@ describe.skipIf(UNDER_MUTATION)("settleGuests at the size of a full sheet", () =
     ];
   }
 
-  function timeOf([parties, cire]: File) {
-    let best = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < 4; i += 1) {
-      const start = process.cpuUsage().user;
-      settleGuests(parties, cire, { removeManual: false, events: [] });
-      best = Math.min(best, process.cpuUsage().user - start);
-    }
-    return best;
+  const cpuTime = () => {
+    const { user, system } = process.cpuUsage();
+    return user + system;
+  };
+
+  async function timeOf(work: () => unknown): Promise<number> {
+    const long = 50_000;
+    let runs = 1;
+    const batch = async () => {
+      const start = cpuTime();
+      for (let i = 0; i < runs; i += 1) await work();
+      return cpuTime() - start;
+    };
+    while ((await batch()) < long) runs *= 2;
+    const batches = [await batch(), await batch(), await batch()];
+    return Math.min(...batches) / runs;
   }
 
-  function growthOf(file: (n: number) => File, from = 1000) {
-    timeOf(file(from));
-    const small = timeOf(file(from));
-    return timeOf(file(8 * from)) / small;
+  async function growthOf(file: (n: number) => File, from = 1000): Promise<number> {
+    const settle = (n: number) => {
+      const [parties, cire] = file(n);
+      return () => settleGuests(parties, cire, { removeManual: false, events: [] });
+    };
+    const small = await timeOf(settle(from));
+    return (await timeOf(settle(8 * from))) / small;
   }
 
   for (const [name, shape] of Object.entries(shapes)) {
-    it(`S11: ${name}: the time grows with the guests, not with their square`, () => {
-      expect(growthOf((n) => fileOf(shape, n))).toBeLessThan(32);
+    it(`S11: ${name}: the time grows with the guests, not with their square`, async () => {
+      expect(await growthOf((n) => fileOf(shape, n))).toBeLessThan(32);
     });
   }
 
   it.each([1, 2, 3, 4])(
     "S11: guests of one name who are each not %i of those in Cire: the time grows with the guests",
-    (refusals) => {
+    async (refusals) => {
       const id = (kind: string, i: number) => `${kind}${i}`.padEnd(36, "-");
       const inCire = (n: number) => Array.from({ length: n + 1 }, (_, i) => i);
       const file = (n: number): File => [
@@ -1077,20 +1088,20 @@ describe.skipIf(UNDER_MUTATION)("settleGuests at the size of a full sheet", () =
           invitations: [],
         },
       ];
-      expect(growthOf(file, 250)).toBeLessThan(32);
+      expect(await growthOf(file, 250)).toBeLessThan(32);
     },
   );
 
-  it("S11: one party of new guests beside a stored one: the time grows with the party", () => {
+  it("S11: one party of new guests beside a stored one: the time grows with the party", async () => {
     const file = (n: number): File => [
       [party(["Ann Roe", ...Array.from({ length: n }, (_, i) => `New${i} Roe`)], 2)],
       stored([[row("g0", "H0", "Ann Roe", { externalId: "1" })]]),
     ];
-    expect(growthOf(file)).toBeLessThan(32);
+    expect(await growthOf(file)).toBeLessThan(32);
   });
 
   it("S11: a Cire sheet's households of one name and one guest's name: the time grows with them", async () => {
-    const time = async (n: number) => {
+    const time = (n: number) => {
       const db = wedding(
         Object.fromEntries(Array.from({ length: n }, (_, i) => [`H${i}`, ["Guest Smith"]])),
         Object.fromEntries(Array.from({ length: n }, (_, i) => [`H${i}`, "Guest"])),
@@ -1105,24 +1116,18 @@ describe.skipIf(UNDER_MUTATION)("settleGuests at the size of a full sheet", () =
           sheetHousehold: `${i}`,
         })),
       };
-      let best = Number.POSITIVE_INFINITY;
-      for (let i = 0; i < 3; i += 1) {
-        const start = process.cpuUsage().user;
-        await run(db, splitSameName([sheet], W));
-        best = Math.min(best, process.cpuUsage().user - start);
-      }
-      return best;
+      return timeOf(() => run(db, splitSameName([sheet], W)));
     };
-    await time(300);
-    expect((await time(2400)) / (await time(300))).toBeLessThan(32);
+    const small = await time(300);
+    expect((await time(2400)) / small).toBeLessThan(32);
   });
 
   it("S11: a household of 5,000 and a party of 5,000 of one name", () => {
     const names = Array.from({ length: 5000 }, () => "John Smith");
     const cire = stored([names.slice(1).map((name, i) => row(`g${i}`, "H0", name))]);
-    const start = process.cpuUsage().user;
+    const start = cpuTime();
     const { who } = settleGuests([party(names, 2)], cire, { removeManual: false, events: [] });
-    expect(process.cpuUsage().user - start).toBeLessThan(2_000_000);
+    expect(cpuTime() - start).toBeLessThan(2_000_000);
     expect(who.identity).toEqual([]);
   });
 });
