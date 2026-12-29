@@ -1839,6 +1839,36 @@ describe("an address unsubscribed from the wedding", () => {
     );
   });
 
+  it.each([
+    [
+      "removed it",
+      async (app: App, db: TestDb) => {
+        const session = await guestSession(app, db, "Ada");
+        expect((await session.remove()).status).toBe(200);
+      },
+    ],
+    ["stopped it from a linked account", (_: App, db: TestDb) => accountStops(db)],
+  ])(
+    "is not put back by a revert that makes its guest a second time, once they %s",
+    async (_, takes) => {
+      const { db, app } = buildApp();
+      await seeded(app, "");
+      const first = await guestSession(app, db, "Ada");
+      expect((await first.give(FIRST)).status).toBe(200);
+      gaveHourAgo(db, "Ada");
+      const older = await change(app, { guestsCsv: guestsCsv("", OTHER) });
+      await revert(app, await edit(app, adaOnly(db, [])));
+      const again = guestId(db, "Ada");
+      expect(record(db, "Ada")?.email).toBe(FIRST);
+      await takes(app, db);
+
+      await revert(app, older);
+      expect(guestId(db, "Ada")).not.toBe(again);
+      expect(record(db, "Ada")?.email).toBeNull();
+      expect(await mailedTo(db, "Ada")).toEqual([]);
+    },
+  );
+
   it("still gets its emails at a seat a revert gives it back, though another guest stopped it from a linked account", async () => {
     const { db, app } = buildApp();
     await seeded(app, "", FIRST);

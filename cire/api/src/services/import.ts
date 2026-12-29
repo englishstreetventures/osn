@@ -335,8 +335,9 @@ export interface DiffOptions {
  *    touches one a guest gave themselves.
  *  - `"restore"` — a before-image revert. Restores an address with the consent
  *    record the before-image holds, never one without a record, never one the
- *    guest has withdrawn (on the suppression list for the wedding, or for that
- *    seat), and never changes an address a guest gave themselves.
+ *    guest has withdrawn (on the suppression list for the wedding, for that seat,
+ *    or for a seat that is gone or goes in the same change), and never changes an
+ *    address a guest gave themselves.
  *  - `"ignore"` — the legacy replay of an earlier upload, which carries no
  *    attestation: addresses are left as they are.
  */
@@ -373,6 +374,7 @@ function planEmailWrites(
   candidates: readonly EmailCandidate[],
   mode: EmailMode,
   weddingId: string,
+  removing: ReadonlySet<string>,
 ): Effect.Effect<EmailPlan, never, DbService> {
   return Effect.gen(function* () {
     const warnings: string[] = [];
@@ -416,7 +418,11 @@ function planEmailWrites(
     const setHashes = hashes.filter((h): h is string => h !== null);
     const { suppressed, seated } = yield* Effect.all(
       {
-        suppressed: suppressedAmong(weddingId, setHashes),
+        suppressed: suppressedAmong(
+          weddingId,
+          setHashes,
+          mode === "restore" ? removing : undefined,
+        ),
         seated:
           mode === "restore"
             ? seatedAttesters(planned, weddingId)
@@ -1198,7 +1204,12 @@ export function diffAgainstDb(
       writes: emailWrites,
       warnings: emailWarnings,
       attestationDigest: emailAttestationDigest,
-    } = yield* planEmailWrites(emailCandidates, options.emails ?? "upload", weddingId);
+    } = yield* planEmailWrites(
+      emailCandidates,
+      options.emails ?? "upload",
+      weddingId,
+      removingGuestIds,
+    );
     const warnings: string[] = [...clearWarnings, ...plusOneWarnings, ...emailWarnings];
 
     const carriedCodes = familyCreates
