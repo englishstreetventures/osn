@@ -437,7 +437,11 @@ describe("GET /directory/:directoryVendorId/contact", () => {
         const res = await contact(app, LA, profileId);
         expect([res.status, await jsonBody(res)]).toEqual([
           200,
-          { contact: { email: "hello@apricothall.test", phone: "+61400000001" } },
+          {
+            contact: { email: "hello@apricothall.test", phone: "+61400000001" },
+            photos: [],
+            packages: [],
+          },
         ]);
       }
     },
@@ -451,6 +455,8 @@ describe("GET /directory/:directoryVendorId/contact", () => {
       .run();
     expect(await jsonBody(await contact(app, LA, OWNER))).toEqual({
       contact: { email: null, phone: null },
+      photos: [],
+      packages: [],
     });
   });
 

@@ -103,7 +103,6 @@ async function seedClaimable(db: ReturnType<typeof createDb>) {
         email: "owner@claimable.test",
         name: "Claimable",
         phone: null,
-        claimedByProfileId: null,
         leadForwardEmail: null,
       })
       .pipe(Effect.provideService(DbService, db)),

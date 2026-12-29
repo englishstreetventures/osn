@@ -323,7 +323,6 @@ describe("directoryService.issueClaimForListing", () => {
         email: "owned@vendor.com",
         name: "Owned Listing",
         phone: null,
-        claimedByProfileId: null,
         leadForwardEmail: null,
       }),
     );
@@ -1580,10 +1579,13 @@ describe("directoryService.browse + getLiveListingById", () => {
     }
   });
 
-  it("getLiveContact answers a live listing's address and phone number, and nothing for a draft or a missing one", async () => {
-    expect(await run(svc.getLiveContact("LA"))).toEqual({ email: "hello@acorn.com", phone: null });
-    expect(await run(svc.getLiveContact("LD"))).toBeNull();
-    expect(await run(svc.getLiveContact("nope"))).toBeNull();
+  it("getLiveDetails answers a live listing's address and phone number, and nothing for a draft or a missing one", async () => {
+    expect((await run(svc.getLiveDetails("LA")))?.contact).toEqual({
+      email: "hello@acorn.com",
+      phone: null,
+    });
+    expect(await run(svc.getLiveDetails("LD"))).toBeNull();
+    expect(await run(svc.getLiveDetails("nope"))).toBeNull();
   });
 
   it("sets inWedding true only for listings already in THIS wedding's CRM", async () => {

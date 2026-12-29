@@ -138,7 +138,6 @@ const LISTING_BY_VENDOR_ID: Record<string, DirectoryVendorRow> = {
     email: "claimed@vendor.test",
     name: "Bloom & Co",
     phone: "0400000001",
-    claimedByProfileId: VENDOR_PROFILE_ID,
     leadForwardEmail: null,
     listed: "live",
   },
@@ -149,7 +148,6 @@ const LISTING_BY_VENDOR_ID: Record<string, DirectoryVendorRow> = {
     email: "unclaimed@vendor.test",
     name: "Wildflower Studio",
     phone: "0400000002",
-    claimedByProfileId: null,
     leadForwardEmail: "leads@wildflower.test",
     listed: "live",
   },
@@ -1606,13 +1604,13 @@ function ownedListing(
     email: over.email === undefined ? `${id}@vendor.test` : over.email,
     name: `Listing ${id}`,
     phone: null,
-    claimedByProfileId: over.claimant === undefined ? VENDOR_PROFILE_ID : over.claimant,
     leadForwardEmail: null,
     listed: "live",
   };
+  const claimedByProfileId = over.claimant === undefined ? VENDOR_PROFILE_ID : over.claimant;
   const now = Temporal.Now.instant();
   db.insert(directoryVendors)
-    .values({ ...row, createdAt: now, updatedAt: now })
+    .values({ ...row, claimedByProfileId, createdAt: now, updatedAt: now })
     .run();
   return row;
 }

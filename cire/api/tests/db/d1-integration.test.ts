@@ -3380,7 +3380,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           email: "claim@example.com",
           name: "Claim Florals",
           phone: null,
-          claimedByProfileId: null,
           leadForwardEmail: null,
         }),
       );
@@ -3447,7 +3446,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           email: "open@example.com",
           name: "Open",
           phone: null,
-          claimedByProfileId: null,
           leadForwardEmail: null,
         }),
       );
@@ -7586,7 +7584,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
         email: `${directoryVendorId}@vendor.test`,
         name: `Listing ${directoryVendorId}`,
         phone: null,
-        claimedByProfileId: null,
         leadForwardEmail: null,
         listed: "live" as const,
       },
