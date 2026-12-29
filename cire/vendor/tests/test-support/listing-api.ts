@@ -18,7 +18,7 @@ export type StoredListing = Omit<Listing, "photos" | "packages"> & {
 };
 
 interface Refusal {
-  on: "PUT /listing" | "DELETE /listing" | "PUT /photos" | "PATCH /photos";
+  on: "PUT /listing" | "DELETE /listing" | "POST /photos" | "PUT /photos" | "PATCH /photos";
   status: number;
   error: string;
 }

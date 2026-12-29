@@ -140,6 +140,31 @@ const STATES: Record<string, (width: number) => Promise<unknown>> = {
     fireEvent.click(screen.getByRole("button", { name: "Move photo 1 down" }));
     await alerts(1);
   },
+  "photos-claim-waits": async (width) => {
+    await open(width, { photos: PHOTOS });
+    api.refusals = [{ on: "POST /photos", status: 409, error: "listing_awaiting_confirmation" }];
+    choose(
+      new File(["1"], "arch.jpg", { type: "image/jpeg" }),
+      new File(["2"], "table.jpg", { type: "image/jpeg" }),
+    );
+    await alerts(1);
+  },
+  "listing-gone-while-away": async (width) => {
+    await open(width, { photos: PHOTOS });
+    let land = () => {};
+    api.hold = new Promise((done) => {
+      land = done;
+    });
+    choose(new File(["1"], "arch.jpg", { type: "image/jpeg" }));
+    await waitFor(() => expect(api.uploading).toBe(1));
+    fireEvent.click(screen.getByRole("button", { name: "← All organisations" }));
+    const back = await screen.findByRole("button", { name: /Rosewood Barn/ });
+    api.listing = null;
+    fireEvent.click(back);
+    await alerts(1);
+    land();
+    await settle();
+  },
   "packages-yen": async (width) => {
     await open(width, {
       packages: [
