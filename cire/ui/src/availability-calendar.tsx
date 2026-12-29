@@ -76,7 +76,8 @@ const DAY_LABEL = {
 const WASH = {
   available:
     "base:bg-[color:color-mix(in_srgb,var(--status-yes,var(--ui-accent))_16%,transparent)]",
-  tentative: "base:bg-[color:color-mix(in_srgb,var(--status-yes,var(--ui-accent))_7%,transparent)]",
+  tentative:
+    "base:bg-[color:color-mix(in_srgb,var(--status-maybe,var(--ui-accent-soft))_16%,transparent)]",
   unavailable: "base:bg-ui-danger/10",
   booked: "base:bg-ui-danger/10",
   blocked: "base:bg-ui-ink-secondary/10",

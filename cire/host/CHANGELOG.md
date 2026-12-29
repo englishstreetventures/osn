@@ -1,5 +1,23 @@
 # @cire/host
 
+## 0.101.1
+
+### Patch Changes
+
+- Updated dependencies [9e00f84]
+  - @cire/envelope@0.2.0
+
+## 0.101.0
+
+### Minor Changes
+
+- 03bae99: Reply circles: Maybe, Sent and Tentative are a bronze that reads at a glance, and every filled circle has the same thin edge. The tick and the question mark sit in the middle of their circles. Sent and Opened are a closed and an open envelope. On the seating chart the Maybe, Declined and withdrawn chairs have a ring that shows on both floors, and a Tentative day on a vendor's calendar has a bronze tint.
+
+### Patch Changes
+
+- Updated dependencies [03bae99]
+  - @cire/ui@0.18.0
+
 ## 0.100.0
 
 ### Minor Changes

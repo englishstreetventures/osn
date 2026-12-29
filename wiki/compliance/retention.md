@@ -12,7 +12,7 @@ related:
   - "[[billing-worker]]"
   - "[[account-deletion]]"
   - "[[ai-worker]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Retention
@@ -216,3 +216,21 @@ when it finishes. The next run deletes every earlier row when it starts, so the
 table holds the newest run alone: its random id and whether it was a dry run,
 no personal data once finished. Enforcement: app code (the run's last call, and
 the next run's first). Owner: Identity.
+
+## Dev tier
+
+Dev's databases and upload buckets hold real people's personal data
+([[data-map#Dev tier]]). The yearly clearing covers `osn-db-dev` alone.
+
+| Store | Retention | Enforcement | Status | Owner |
+|---|---|---|---|---|
+| `osn-db-dev` | **Cleared once a year, with notice to testers first** (owner decision, 2026-12-30). The owner sets the date. Between clearings a row goes when osn-api's own deletions and sweeps remove it | No workflow or script clears it | **No clearing has been done yet** | Identity |
+| `cire-db-dev` | No period set. No workflow rebuilds or clears it on any schedule: a dev deploy applies new migrations and imports a seed again when its file changes ([[dev-environment#What resets dev data]]) | cire-api's own deletes, its daily crons on dev among them (the 1-year guest-data sweep and the purge of deleted weddings above) | No period set | Cire |
+| `zap-db-dev` | No period set, and nothing clears it on a schedule. `zap-api-dev` has no cron | An account's erasure, and the app's own deletes | No period set | Zap |
+| `billing-db-dev` | No period set for the store; the billing rows above give each table's | The billing Worker's own deletes, on dev as on production; nothing clears the database | No period set | Cire |
+| `musubi-ai-db-dev` | No period set for the store; the `musubi-ai` rows above give each table's | The Worker's `tidy`, `forget` and `endAccess`; nothing clears the database | No period set | Musubi |
+| R2 `cire-assets-dev`, `cire-sheets-dev` | No period set; an object goes as the Cire R2 rows above say | cire-api's deletes and daily orphan reconciliation, which run on dev; nothing clears the buckets | No period set | Cire |
+
+A row deleted or cleared from a dev database stays in D1 Time Travel for 7 days
+(the Time Travel row above).
+

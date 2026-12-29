@@ -38,6 +38,7 @@ vi.mock("../../src/lib/osn", () => ({
 }));
 
 import GuestTable from "../../src/components/GuestTable";
+import { OpenedGlyph, SentGlyph } from "../../src/components/InviteGlyphs";
 import RsvpView from "../../src/components/RsvpView";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
@@ -187,6 +188,38 @@ describe("a reply's status", () => {
       });
     }
   }
+});
+
+describe("a household's invite", () => {
+  const paths = (el: Element) => [...el.querySelectorAll<SVGPathElement>("svg path")];
+  const drawing = (el: Element) => paths(el).map((path) => path.getAttribute("d"));
+  const inked = (el: Element, x: number, y: number) =>
+    paths(el).some((path) => path.isPointInFill({ x, y }) || path.isPointInStroke({ x, y }));
+
+  async function markOf(word: string) {
+    const isIt = (mark: Element) =>
+      mark.querySelector("[data-status-label]")?.textContent?.trim() === word;
+    const marksIn = (el: Element) =>
+      [...el.querySelectorAll("[data-status-dot]")].map((dot) => dot.parentElement!);
+    const bar = await revealWhere((b) => marksIn(b).some(isIt), "[data-household-bar]");
+    return marksIn(bar).find(isIt)!;
+  }
+
+  it("is a closed envelope once sent and an open one once opened, flap and front apart", async () => {
+    await page.viewport(1280, 844);
+    await households(false);
+    for (const { word, Glyph, flap, gap, front } of [
+      { word: "Sent", Glyph: SentGlyph, flap: 8, gap: 14, front: 18 },
+      { word: "Opened", Glyph: OpenedGlyph, flap: 9, gap: 16.3, front: 19.5 },
+    ]) {
+      const mark = await markOf(word);
+      const { container } = render(() => <Glyph />);
+      expect([word, drawing(mark)]).toEqual([word, drawing(container)]);
+      const down = [flap, gap, front].map((y) => inked(mark, 12, y));
+      expect([word, down]).toEqual([word, [true, false, true]]);
+    }
+    expect(drawing(await markOf("Sent"))).not.toEqual(drawing(await markOf("Opened")));
+  });
 });
 
 describe("a guest's name", () => {
