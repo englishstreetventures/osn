@@ -27,7 +27,7 @@ packages:
   - "@shared/ui"
   - "@musubi/social"
   - "@osn/auth-ui"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Frontend Patterns
@@ -1183,6 +1183,19 @@ To stop a page the same way in a test, hold the update callback: return a
 promise that stays pending. The page is then stopped by the browser itself, and
 draws again on `skipTransition()`
 (`cire/ui/tests/lib/view-transition.browser.test.ts`).
+
+### Read a `popstate` in the handler that changes the route
+
+Chromium runs the listeners on `window` in the order they were added, whatever
+their `capture` setting, and Solid's update runs between two of them. A
+component's own `popstate` listener therefore hears the event after the router's
+handler has changed the page. Read what the event says, such as
+`hasUAVisualTransition` for a swipe the browser has already animated, at the top
+of the handler that changes the route: `cire/host`'s `OrganiserApp` calls
+`noteBrowserSwipe` first (`cire/host/src/lib/browser-swipe.ts`).
+
+A `popstate` the test dispatches itself does not show a mistake here. Go Back or
+Forward for real, as `cire-window-sizes` does.
 
 ### A named part paints over the page's bars while a view transition runs
 
