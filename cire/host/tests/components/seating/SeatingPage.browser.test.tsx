@@ -1,6 +1,6 @@
 import { cleanup, screen, waitFor } from "@tools/solid-testing";
 import { flush } from "solid-js";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import "../../../src/styles/global.css";
@@ -201,6 +201,12 @@ async function unhandledRejections(body: () => Promise<void>): Promise<unknown[]
   return caught;
 }
 
+// WARNING: load both views first: on a busy machine a cold load takes longer than the tests wait for the page.
+beforeAll(async () => {
+  await import("../../../src/components/SeatingView");
+  await import("../../../src/components/seating/FloorView");
+});
+
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const a of transitionAnimations()) a.finish();
@@ -293,6 +299,25 @@ describe("the List ↔ Floor switch", () => {
     });
   }
 
+  it("starts no switch when List is asked for again before the room is ready", async () => {
+    await page.viewport(1280, 800);
+    const shell = await openList();
+    await userEvent.click(tab("Floor"));
+    await waitFor(() => expect(floorPlan()).not.toBeNull());
+    await userEvent.click(tab("List"));
+    await waitFor(() => expect(floorPlan()).toBeNull());
+    await waitFor(() => expect(root().classList.contains(SEATING_SWAP_CLASS)).toBe(false));
+
+    const start = vi.spyOn(document, "startViewTransition");
+    for (const view of ["floor", "list"] as const) {
+      shell.setSub(view);
+      flush();
+    }
+    await userEvent.click(tab("Floor"));
+    await waitFor(() => expect(floorPlan()).not.toBeNull());
+    expect(start).toHaveBeenCalledOnce();
+  });
+
   it("starts one switch when Floor, List and Floor are asked for before the room has loaded", async () => {
     await page.viewport(1280, 800);
     const shell = await openList();
@@ -304,35 +329,6 @@ describe("the List ↔ Floor switch", () => {
     await waitFor(() => expect(floorPlan()).not.toBeNull());
     await waitFor(() => expect(root().classList.contains(SEATING_SWAP_CLASS)).toBe(false));
     expect(start).toHaveBeenCalledOnce();
-  });
-
-  it("switches at once after a swipe back the browser has animated, and animates the next press", async () => {
-    await page.viewport(390, 844);
-    const shell = await openList();
-    await userEvent.click(tab("Floor"));
-    await waitFor(() => expect(floorPlan()).not.toBeNull());
-    await waitFor(() => expect(root().classList.contains(SEATING_SWAP_CLASS)).toBe(false));
-
-    const start = vi.spyOn(document, "startViewTransition");
-    const goBack = () => shell.setSub("list");
-    window.addEventListener("popstate", goBack, { once: true });
-    window.dispatchEvent(new PopStateEvent("popstate", { hasUAVisualTransition: true }));
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Add table" })).toBeTruthy());
-    expect(start).not.toHaveBeenCalled();
-    expect(floorPlan()).toBeNull();
-
-    await userEvent.click(tab("Floor"));
-    await waitFor(() => expect(start).toHaveBeenCalledOnce());
-  });
-
-  it("does not take an earlier swipe back to another page for the next press", async () => {
-    await page.viewport(390, 844);
-    await openList();
-    const start = vi.spyOn(document, "startViewTransition");
-    window.dispatchEvent(new PopStateEvent("popstate", { hasUAVisualTransition: true }));
-    await userEvent.click(tab("Floor"));
-    await waitFor(() => expect(start).toHaveBeenCalledOnce());
   });
 
   it("lands on the last of two quick switches, and the skipped one raises nothing", async () => {

@@ -384,7 +384,11 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # cire/host is then raised by 373 B for an enquiry's messages drawn hollow while they are read
 # (englishstreetventures/osn#3126, 2026-12-29). That branch adds 344 B of it and no dependency. Its base, main at
 # cea782961c, measured 816499 B on this machine. The threshold is the measured total.
-cire/host      static  816843   # measured 816843
+# cire/host is then raised by 164 B (englishstreetventures/osn#3195, 2026-12-30). That branch adds 91 B of it: the timer
+# that ends a view transition the browser stops, the seating view's one switch for each navigation, and its check for a
+# swipe the browser has animated. Its base, main at 6ee7aeacb, measured 816916 B on this machine. The threshold is the
+# measured total.
+cire/host      static  817007   # measured 817007
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -447,7 +451,10 @@ cire/host      static  816843   # measured 816843
 # cire/vendor is then raised by 2106 B (englishstreetventures/osn#3126, 2026-12-29). That branch adds 1871 B of it: the
 # hollow messages, with SkeletonOutline's script and classes, which this portal did not draw before. It adds no
 # dependency. Its base, main at cea782961c, measured 219689 B on this machine. The threshold is the measured total.
-cire/vendor    static  221560   # measured 221560
+# cire/vendor is then raised by 58 B (englishstreetventures/osn#3195, 2026-12-30). That branch adds 66 B: the same timer,
+# in the theme fade it shares with cire/host. Its base, main at 6ee7aeacb, measured 221552 B on this machine. The
+# threshold is the measured total.
+cire/vendor    static  221618   # measured 221618
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.

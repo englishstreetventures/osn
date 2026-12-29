@@ -47,6 +47,7 @@ import {
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { browserHasSwiped } from "../lib/browser-swipe";
 import { ensureEventsLoaded, type EventRow, eventsAccessor } from "../lib/events-store";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
 import { downloadLockedExport, SEATING_VENUE_FILE } from "../lib/locked-exports";
@@ -357,17 +358,8 @@ export default function SeatingView(props: SeatingViewProps) {
   const [shown, setShown] = createSignal<SeatingViewName>(untrack(asked));
   const floor = () => shown() === "floor";
   let changing = false;
-  let swiped = false;
-  onSettled(() => {
-    const onPopState = (event: PopStateEvent) => {
-      swiped = event.hasUAVisualTransition === true;
-      if (swiped) setTimeout(() => (swiped = false), 0);
-    };
-    window.addEventListener("popstate", onPopState, { capture: true });
-    return () => window.removeEventListener("popstate", onPopState, { capture: true });
-  });
   async function showView(next: SeatingViewName) {
-    const animated = swiped;
+    const swiped = browserHasSwiped();
     await (next === "floor" ? FloorView.preload().catch(() => undefined) : undefined);
     if (changing || asked() !== next || shown() === next) return;
     const change = () => {
@@ -376,7 +368,7 @@ export default function SeatingView(props: SeatingViewProps) {
       flush();
     };
     changing = true;
-    if (animated) change();
+    if (swiped) change();
     else swapSeatingView(change);
   }
   createEffect(asked, (next) => void showView(next));

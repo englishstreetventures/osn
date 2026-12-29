@@ -96,6 +96,15 @@ const drawn = (page: Page) =>
       }),
   );
 
+// WARNING: no test browser animates a swipe, so this says what one would on every Back and Forward until it is restored.
+const swipeNext = (page: Page): Promise<JSHandle<() => void>> =>
+  page.evaluateHandle(() => {
+    const name = "hasUAVisualTransition";
+    const real = Object.getOwnPropertyDescriptor(PopStateEvent.prototype, name)!;
+    Object.defineProperty(PopStateEvent.prototype, name, { ...real, get: () => true });
+    return () => void Object.defineProperty(PopStateEvent.prototype, name, real);
+  });
+
 async function settled(page: Page): Promise<void> {
   await drawn(page);
   await drawn(page);
@@ -357,8 +366,24 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
       await page.goBack();
       await expect(page.getByRole("button", { name: "Add table", exact: true })).toBeVisible();
       await switchEnded(page, `${WEDDING}/seating`);
-      const backToList = (await seen.evaluate(({ starts }) => starts)) - toFloor;
-      return { folded, skips, toFloor, backToList, sides: `${before}, then ${after}` };
+      const atList = await seen.evaluate(({ starts }) => starts);
+      const endSwipe = await swipeNext(page);
+      await page.goForward();
+      await expect(landed(page, FLOOR)).toBeVisible();
+      const atFloor = await seen.evaluate(({ starts }) => starts);
+      await endSwipe.evaluate((restore) => restore());
+      await page.getByRole("tab", { name: /List/ }).click();
+      await expect(page.getByRole("button", { name: "Add table", exact: true })).toBeVisible();
+      await switchEnded(page, `${WEDDING}/seating`);
+      return {
+        folded,
+        skips,
+        toFloor,
+        backToList: atList - toFloor,
+        swiped: atFloor - atList,
+        pressed: (await seen.evaluate(({ starts }) => starts)) - atFloor,
+        sides: `${before}, then ${after}`,
+      };
     },
   );
   flow.check(
@@ -369,6 +394,12 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
   flow.check("the portal skips a stopped switch within two seconds", 1, stopped.skips);
   flow.check("Seating's Floor by its address: view transitions started", 1, stopped.toFloor);
   flow.check("Back to Seating's List: view transitions started", 1, stopped.backToList);
+  flow.check(
+    "a swipe forward to Floor the browser has animated: view transitions started",
+    0,
+    stopped.swiped,
+  );
+  flow.check("a press on List after that swipe: view transitions started", 1, stopped.pressed);
   flow.check(
     "3440 to 382 while the switch to Floor is stopped: the sidebar goes",
     "sidebar 28 256, then no sidebar",
