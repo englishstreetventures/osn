@@ -395,7 +395,12 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # the measured total with main at 817674b29 merged in.
 # cire/host is then raised by 118 B (englishstreetventures/osn#2893, 2026-12-30): @cire/ui's message thread reads
 # time through @shared/temporal/iso. It adds no dependency. The threshold is the measured total.
-cire/host      static  830091   # measured 830091
+# cire/host is then raised by 4704 B for the side column on RSVPs and Households two across (englishstreetventures/osn#3125,
+# 2026-12-30): the replies in figures with the bar's edge and hatched part, the caterer's part and the line that counts the
+# needs left out of it, the form that moves between its two places, the list that keeps its place as it goes from table to
+# rows, and Households printed one under another. It adds no dependency. The increase is against the threshold above; main
+# was not built again. The threshold is the measured total.
+cire/host      static  834795   # measured 834795
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
