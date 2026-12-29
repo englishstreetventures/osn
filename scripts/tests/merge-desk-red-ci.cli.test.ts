@@ -141,13 +141,14 @@ else die("HTTP 404 " + path);
 `;
 
 const CLAUDE = `
-import { appendFileSync, copyFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, readFileSync } from "node:fs";
 const args = process.argv.slice(2);
 const account = process.env.CLAUDE_CONFIG_DIR.split("/").at(-1);
 appendFileSync(process.env.STUBS + "/claude.log", JSON.stringify({ account, args, cwd: process.cwd() }) + "\\n");
 if (args[0] !== "stop") copyFileSync(process.env.HOME + "/Library/Application Support/osn-merge-desk/state.json", process.env.STUBS + "/state-at-start.json");
 if (process.env.CLAUDE_FAILS) process.exit(1);
-console.log("backgrounded · fix" + args.length);
+const starts = readFileSync(process.env.STUBS + "/claude.log", "utf8").split("\\n").filter((line) => line.includes('"-n"')).length;
+console.log("backgrounded · fix" + args.length + (starts > 1 ? "-" + starts : ""));
 `;
 
 const GIT_ENV: Record<string, string> = {
@@ -232,6 +233,7 @@ interface SessionOptions {
   readonly id?: string;
   readonly cwd?: string;
   readonly live?: boolean;
+  readonly needs?: string;
 }
 
 interface Call {
@@ -427,7 +429,10 @@ async function desk() {
           linkScanPath: join(account, "jobs", id, "t.jsonl"),
           inFlight: { tasks: o.tasks ?? 0 },
           ...(o.selfWake ? { selfWake: true } : {}),
-          children: [{ id: "1", kind: "pr", href: `https://github.com/${REPO}/pull/${o.opened}` }],
+          ...(o.needs ? { needs: o.needs } : {}),
+          children: o.opened
+            ? [{ id: "1", kind: "pr", href: `https://github.com/${REPO}/pull/${o.opened}` }]
+            : [],
         }),
       );
       const isLive = Boolean(o.live ?? (o.status || o.tasks || o.watched));
@@ -839,6 +844,111 @@ describe.concurrent("main", () => {
     d.green({}, ["Browser tests (new)"]);
     await d.tick();
     expect(d.state().red.main).toBeNull();
+  });
+});
+
+const LIMIT = "rate limited — wait and retry · You've hit your weekly limit";
+const ticketAt = (d: Desk, later: number) => {
+  const folder = join(d.bare, "heavy-tests");
+  mkdirSync(folder, { recursive: true });
+  const ticket = join(folder, "000000000000001-77.ticket");
+  writeFileSync(ticket, "{}");
+  const at = (NOW + d.now() + later) / 1000;
+  utimesSync(ticket, at, at);
+};
+
+describe.concurrent("a second session for main", () => {
+  test("T26 one that fails is followed by another after an hour, then by the owner's list", async () => {
+    const d = await desk();
+    await redMain(d);
+    d.session({ id: "fix4", opened: 0, outcome: "failed", idleFor: 0 });
+    await d.tick(30 * MINUTE);
+    expect(d.fixes()).toHaveLength(1);
+    ticketAt(d, 35 * MINUTE);
+    await d.tick(35 * MINUTE);
+    expect(d.fixes()).toHaveLength(2);
+    expect(d.fixes()[1]?.args.at(-1)).toContain("evidence/main-");
+    d.session({ id: "fix4-2", opened: 0, outcome: "done", idleFor: 0 });
+    await d.tick(30 * MINUTE);
+    expect(await d.list()).not.toContain("ended without a fix");
+    await d.tick(35 * MINUTE);
+    await d.tick(HOUR);
+    expect(d.fixes()).toHaveLength(2);
+    expect(await d.list()).toMatch(/main .*fix4.*fix4-2.* ended without a fix/);
+  });
+
+  test("T26 one at its limit is followed by one on another account, and costs no try", async () => {
+    const d = await desk();
+    d.pull(8);
+    d.session({ id: "eight", opened: 8, account: ".claude-two" });
+    await redMain(d);
+    d.session({ id: "fix4", opened: 0, outcome: "blocked", needs: LIMIT, idleFor: 0 });
+    await d.tick(12 * MINUTE);
+    expect(d.fixes().map((call) => call.account)).toEqual([".claude", ".claude-two"]);
+    const second = { id: "fix4-2", opened: 0, outcome: "failed", account: ".claude-two" };
+    d.session({ ...second, idleFor: 0 });
+    await d.tick(61 * MINUTE);
+    expect(d.fixes()).toHaveLength(3);
+  });
+
+  test("T26 four sessions a day, however often main breaks", async () => {
+    const d = await desk();
+    for (let n = 0; n < 6; n += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one break after another
+      await redMain(d);
+      d.green({ created: d.now() + MINUTE });
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await d.tick(20 * MINUTE);
+    }
+    expect(d.fixes()).toHaveLength(4);
+  });
+
+  const kept: readonly [string, (d: Desk) => unknown][] = [
+    ["was stopped", (d) => d.session({ id: "fix4", opened: 0, outcome: "stopped" })],
+    ["waits for an answer", (d) => d.session({ id: "fix4", opened: 0, outcome: "blocked" })],
+    [
+      "waits for an approval",
+      (d) => d.session({ id: "fix4", opened: 0, outcome: "working", status: "waiting" }),
+    ],
+    [
+      "has its pull request open",
+      (d) => {
+        d.pull(7);
+        d.session({ id: "fix4", opened: 7 });
+      },
+    ],
+    [
+      "has just merged its pull request",
+      (d) => {
+        d.pull(7, { state: "MERGED" });
+        d.session({ id: "fix4", opened: 7 });
+      },
+    ],
+  ];
+  for (const [name, set] of kept)
+    test(`T27 none starts beside one that ${name}`, async () => {
+      const d = await desk();
+      await redMain(d);
+      await d.tick(50 * MINUTE);
+      set(d);
+      await d.tick(65 * MINUTE);
+      await d.tick();
+      expect(d.fixes()).toHaveLength(1);
+    });
+
+  test("T30 a state file from the last version is answered while main is red", async () => {
+    const d = await desk();
+    await redMain(d);
+    const state = d.state();
+    for (const key of ["openers", "takeovers", "outAt", "deskStops"]) delete state[key];
+    delete state.red.mainFixes;
+    delete state.red.main.tried;
+    delete state.red.main.pulls;
+    state.red.main.fix = { at: state.red.main.fix.at, job: "fix4" };
+    state.red.flakeFixes = [{ at: NOW, job: "gone" }];
+    writeFileSync(join(d.app, "state.json"), JSON.stringify(state));
+    expect(await d.tick(65 * MINUTE)).not.toContain("failed:");
+    expect(d.fixes()).toHaveLength(2);
   });
 });
 
@@ -1749,11 +1859,74 @@ describe.concurrent("flakes", () => {
     expect(d.fixes()).toHaveLength(1);
     await redMain(d);
     expect(d.fixes()).toHaveLength(2);
+    d.session({ id: "fix4-2", opened: 0, outcome: "blocked", idleFor: 0 });
     await d.tick(2 * HOUR);
     await d.tick(2 * HOUR);
     await d.tick(2 * HOUR);
     expect(d.fixes()).toHaveLength(3);
     expect(await d.list()).toContain("Flaky tests wait");
+  });
+
+  const twice = async () => {
+    const d = await desk();
+    await flake(d);
+    await flake(d);
+    expect(d.fixes()).toHaveLength(1);
+    return d;
+  };
+
+  test("T28 a session that ends with its issue open is followed by one more, then the owner's list", async () => {
+    const d = await twice();
+    d.session({ id: "fix4", opened: 0, outcome: "failed", idleFor: 0 });
+    await d.tick(30 * MINUTE);
+    expect(d.fixes()).toHaveLength(1);
+    await d.tick(25 * HOUR);
+    expect(d.fixes()).toHaveLength(2);
+    expect(d.fixes()[1]?.args.at(-1)).toContain("#900");
+    d.session({ id: "fix4-2", opened: 0, outcome: "failed", idleFor: 0 });
+    await d.tick(65 * MINUTE);
+    await d.tick(25 * HOUR);
+    expect(d.fixes()).toHaveLength(2);
+    expect(await d.list()).toMatch(/#900.*fix4.*fix4-2/);
+  });
+
+  const settled: readonly [string, (d: Desk) => unknown][] = [
+    [
+      "whose issue is closed",
+      (d) => {
+        d.session({ id: "fix4", opened: 0 });
+        d.change((fix) => (fix.issues = [{ number: 900, state: "closed" }]));
+      },
+    ],
+    ["that opened a pull request", (d) => d.session({ id: "fix4", opened: 7 })],
+    ["that was stopped", (d) => d.session({ id: "fix4", opened: 0, outcome: "stopped" })],
+    [
+      "that waits for an approval",
+      (d) => d.session({ id: "fix4", opened: 0, outcome: "working", status: "waiting" }),
+    ],
+  ];
+  for (const [name, set] of settled)
+    test(`T28 one ${name} is not followed`, async () => {
+      const d = await twice();
+      await d.tick(50 * MINUTE);
+      set(d);
+      await d.tick(65 * MINUTE);
+      await d.tick(65 * MINUTE);
+      expect(d.fixes()).toHaveLength(1);
+    });
+
+  test("T29 none starts while a test run waits", async () => {
+    const d = await desk();
+    await flake(d);
+    const id = d.run("push", 0, [host()]);
+    await d.tick();
+    d.finish(id);
+    ticketAt(d, 2 * MINUTE);
+    await d.tick();
+    expect(d.issues()).toHaveLength(1);
+    expect(d.fixes()).toEqual([]);
+    await d.tick();
+    expect(d.fixes()).toHaveLength(1);
   });
 
   test("the issue on record gets the comment, without a search", async () => {
