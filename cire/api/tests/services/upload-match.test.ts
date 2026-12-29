@@ -923,6 +923,22 @@ describe("settleWithJoy", () => {
     expect(changes(again.plan)).toEqual({});
   });
 
+  it("S10: a move answered for a guest who is where their party is placed changes nothing", async () => {
+    const db = wedding({ H1: ["Ana Lee#1", "Abe Lee#2", "Carla Roe#7"], H2: ["Ben Lee#4"] });
+    const content = withJoyFile(
+      [["Ana Lee#1", "Abe Lee#2", "Ben Lee#4", "New Lee#9"], ["Carla Roe#7"]],
+      {},
+    );
+    const answers = new Map([[4, { about: "Ben_Lee@H2 H2", place: "move" as const }]]);
+    const { who, plan } = await settleFile(db, content, {}, answers);
+    expect(regrouped(who)).toEqual(["Carla Roe"]);
+    await run(db, applyImport("chg", plan, W));
+    expect(rooms(db)).toEqual({
+      H1: ["Ana Lee#1", "Abe Lee#2", "Carla Roe#7"],
+      H2: ["Ben Lee#4", "+New Lee#9"],
+    });
+  });
+
   it("S8: a first file whose import stops part way is finished by the same file, with one household a party", async () => {
     const db = wedding({});
     const file = Array.from({ length: 60 }, (_, i) => [`Guest${i} Lee#${i}`]);
@@ -1286,6 +1302,37 @@ describe("splitSameName", () => {
       ),
     );
     expect(split.map((family) => family.id)).toEqual(["H0", "H7", "H1", "H2"]);
+  });
+
+  it("S12: a part goes where most of its rarer names are, then by the common ones, and with none of its own by the rarest", async () => {
+    const own: Record<number, readonly string[]> = {
+      2: ["Ro Smith"],
+      3: ["Lu Smith"],
+      9: ["Ro Smith", "Al Smith"],
+      12: ["Al Smith"],
+      20: ["Lu Smith"],
+    };
+    const homes = Array.from({ length: 60 }, (_, i) => `H${i}`);
+    const db = wedding(
+      Object.fromEntries(
+        homes.map((home, i) => [
+          home,
+          ["John Smith", ...(i < 4 ? [] : ["Kim Smith"]), `Own${i} Smith`, ...(own[i] ?? [])],
+        ]),
+      ),
+      Object.fromEntries(homes.map((home) => [home, "Smith"])),
+    );
+    const parts = [
+      ["John Smith", "Ro Smith", "Al Smith"],
+      ["Kim Smith", "Lu Smith"],
+      ["John Smith", "Kim Smith"],
+      ["Kim Smith", "John Smith"],
+    ];
+    const sheet = parts.flatMap((names, i) =>
+      party(names, 2).guests.map((guest) => Object.assign(guest, { sheetHousehold: `${i}` })),
+    );
+    const split = await run(db, splitSameName([{ familyName: "Smith", guests: sheet }], W));
+    expect(split.map((family) => family.id)).toEqual(["H9", "H20", "H4", "H5"]);
   });
 
   it("S12: a Guest ID says which of two like households a part is", async () => {
