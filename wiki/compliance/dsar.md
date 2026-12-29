@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # DSAR Runbook
@@ -451,7 +451,10 @@ owners, each with an `owner` seat. Two consequences:
   the registry's whole design keeps that record even when the listing goes
   (`item_id` is `ON DELETE SET NULL`). Full erasure of the household still
   works through the normal path: delete the `families` row and all three
-  registry tables cascade. A note a host has **hidden** (`note_hidden_at` set,
+  registry tables cascade. When a change in the portal deletes the household,
+  `removed_households` keeps its name and invite code for a revert
+  ([[retention]]): an access request returns that row, and an erasure deletes
+  it too, by `household_id`. A note a host has **hidden** (`note_hidden_at` set,
   migration 0062) is still in the row and still the guest's data: an access
   request returns it, and an erasure nulls it the same way. The hide only
   keeps it off the couple's gift log and CSV ([[cire-registry#Hiding a note]]).
