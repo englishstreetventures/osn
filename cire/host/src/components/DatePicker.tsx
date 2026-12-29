@@ -5,6 +5,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
 import type { SafeProps } from "@shared/ui/ui/props";
 import { createSignal, createUniqueId, For, Show } from "solid-js";
 
+import { optionalLabel } from "../lib/optional-label";
+import FieldErrors from "./FieldErrors";
+
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] as const;
 
 function DateTrigger(props: SafeProps<"button">) {
@@ -12,7 +15,8 @@ function DateTrigger(props: SafeProps<"button">) {
     <button
       type="button"
       {...props}
-      class={`${CONTROL_HEIGHT.form} ${controlClass("form", "flex items-center justify-between gap-2 text-left")} max-[20rem]:h-auto max-[20rem]:min-h-8.5 max-[20rem]:py-1`}
+      style={{ "min-height": "fit-content" }}
+      class={`${CONTROL_HEIGHT.form} ${controlClass("form", "flex items-center justify-between gap-2 text-left")} data-invalid:border-error max-[20rem]:h-auto max-[20rem]:min-h-8.5 max-[20rem]:py-1`}
     />
   );
 }
@@ -41,6 +45,12 @@ function formatLong(date: Date): string {
     year: "numeric",
   }).format(date);
 }
+
+const short = new Intl.DateTimeFormat("en-AU", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
 
 function sameDay(a: Date, b: Date): boolean {
   return (
@@ -73,7 +83,22 @@ export default function DatePicker(props: {
   readOnly?: boolean;
   /** Disable the trigger while a save is in flight (mirrors SettingsPanel). */
   disabled?: boolean;
+  /** `short` draws "30 Dec 2026", for a narrow field; its name stays the long date. */
+  words?: "long" | "short";
+  /** Marks the label "(optional)". */
+  optional?: boolean;
+  /** What the date is for, drawn under it and read with it. */
+  hint?: string;
+  /** What is wrong with the date, drawn under it and read with it. */
+  errors?: readonly string[];
 }) {
+  const errorId = createUniqueId();
+  const hintId = createUniqueId();
+  const hasErrors = () => (props.errors?.length ?? 0) > 0;
+  const describedBy = () =>
+    [hasErrors() && errorId, props.hint && hintId].filter(Boolean).join(" ") || undefined;
+  const name = () => (props.optional ? `${props.label} (optional)` : props.label);
+  const drawn = (date: Date) => (props.words === "short" ? short.format(date) : formatLong(date));
   const selected = () => parseIso(props.value);
 
   const [cursor, setCursor] = createSignal(selected() ?? startOfDay(new Date()));
@@ -198,11 +223,13 @@ export default function DatePicker(props: {
   return (
     <div ref={root} class="flex flex-col gap-1.5">
       <span class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">
-        {props.label}
+        {props.optional ? optionalLabel(props.label) : props.label}
       </span>
       <Popover open={open()} onOpenChange={onOpenChange}>
         <PopoverTrigger
-          aria-label={`${props.label}${selected() ? `: ${formatLong(selected()!)}` : ", no date set"}`}
+          aria-label={`${name()}${selected() ? `: ${formatLong(selected()!)}` : ", no date set"}`}
+          aria-describedby={describedBy()}
+          data-invalid={hasErrors() ? "" : undefined}
           disabled={props.disabled}
           render={(attrs) => <DateTrigger {...attrs} />}
         >
@@ -210,7 +237,7 @@ export default function DatePicker(props: {
             when={selected()}
             fallback={<span class="text-text-muted italic opacity-60">Pick a date…</span>}
           >
-            {(d) => <span>{formatLong(d())}</span>}
+            {(d) => <span class="py-1">{drawn(d())}</span>}
           </Show>
           <svg
             class="text-gold-dim h-4 w-4 shrink-0"
@@ -372,6 +399,12 @@ export default function DatePicker(props: {
           </div>
         </PopoverContent>
       </Popover>
+      <Show when={props.hint}>
+        <p id={hintId} class="font-body text-text-muted text-ui-xs leading-ui-snug">
+          {props.hint}
+        </p>
+      </Show>
+      <FieldErrors id={errorId} words={props.errors} />
     </div>
   );
 }

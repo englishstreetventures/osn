@@ -11,6 +11,7 @@ import { __resetSettingsCache } from "../../src/lib/settings-store";
 import { TasksChangedContext } from "../../src/lib/tasks-changed";
 import { __resetTasksCache, peekCachedTasks, type TaskRow } from "../../src/lib/tasks-store";
 import { createChecklistServer, taskRow, WEDDING } from "../test-support/checklist-server";
+import { chosenDay, dateButton, pickDay } from "../test-support/date-picker";
 
 let server: ReturnType<typeof createChecklistServer>;
 vi.mock("@shared/rp-auth/solid", () => ({
@@ -87,7 +88,7 @@ describe("a task's title", () => {
   it("is not sent when it is the one stored, or nobody touched it, spaces and all", async () => {
     await open({ title: " Book the venue " });
     write("Task", " Book the venue ");
-    write("Due", "2098-06-25");
+    pickDay(dateButton("Due"), "2098-06-25");
     await waitFor(() => expect(patches()).toEqual([{ dueAt: "2098-06-25" }]));
   });
 
@@ -119,18 +120,19 @@ describe("a task's title", () => {
 describe("a task's date", () => {
   it("goes alone, and shows on the row", async () => {
     await open();
-    expect(field("Due")).toHaveValue("2098-06-20");
-    write("Due", "2098-06-12");
+    expect(chosenDay(dateButton("Due"))).toBe("2098-06-20");
+    pickDay(dateButton("Due"), "2098-06-12");
     await waitFor(() => expect(patches()).toEqual([{ dueAt: "2098-06-12" }]));
     await waitFor(() => expect(row("Book the venue").closest("li")).toHaveTextContent(/12 June?/));
   });
 
   it("goes as null when it is cleared, and has nothing to clear after", async () => {
     await open();
-    fireEvent.click(screen.getByRole("button", { name: "Clear date" }));
+    pickDay(dateButton("Due"), null);
     await waitFor(() => expect(patches()).toEqual([{ dueAt: null }]));
-    expect(field("Due")).toHaveValue("");
-    expect(field("Due")).toHaveFocus();
+    expect(chosenDay(dateButton("Due"))).toBeNull();
+    expect(dateButton("Due")).toHaveFocus();
+    fireEvent.click(dateButton("Due"));
     expect(screen.queryByRole("button", { name: "Clear date" })).not.toBeInTheDocument();
     expect(row("Book the venue").closest("li")).toHaveTextContent("No date");
   });
@@ -259,19 +261,19 @@ describe("two writes at once", () => {
     type("Task", "Book the boathouse");
     server.state.tasks[0]!.dueAt = "2098-06-25";
     live.tasksChanged();
-    await waitFor(() => expect(field("Due")).toHaveValue("2098-06-25"));
+    await waitFor(() => expect(chosenDay(dateButton("Due"))).toBe("2098-06-25"));
     expect(field("Task")).toHaveValue("Book the boathouse");
     leave("Task");
     await waitFor(() => expect(patches()).toEqual([{ title: "Book the boathouse" }]));
   });
 
-  it("leaves a date nobody typed in alone when a co-host moves it: leaving it sends nothing", async () => {
+  it("shows a date a co-host moves, and leaving it sends nothing", async () => {
     const live = await open();
-    field("Due").focus();
+    dateButton("Due").focus();
     server.state.tasks[0]!.dueAt = "2098-06-25";
     live.tasksChanged();
-    await waitFor(() => expect(field("Due")).toHaveValue("2098-06-25"));
-    field("Due").blur();
+    await waitFor(() => expect(chosenDay(dateButton("Due"))).toBe("2098-06-25"));
+    dateButton("Due").blur();
     write("Task", "Book the boathouse");
     await waitFor(() => expect(patches()).toEqual([{ title: "Book the boathouse" }]));
   });

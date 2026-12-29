@@ -20,6 +20,7 @@ import {
   taskRow,
   WEDDING,
 } from "../test-support/checklist-server";
+import { dateButton, pickDay } from "../test-support/date-picker";
 import { backdrop, expectReadable, over } from "../test-support/painted";
 import { PanelShell } from "../test-support/panel-shell";
 import { pickerButton } from "../test-support/people-picker";
@@ -136,21 +137,6 @@ function watchFocus() {
   };
 }
 
-const toMonth = async (due: HTMLInputElement) => {
-  const probe = Object.assign(document.createElement("input"), {
-    type: "date",
-    value: "2098-06-20",
-  });
-  document.body.append(probe);
-  probe.focus();
-  await userEvent.keyboard("{ArrowUp}");
-  const monthFirst = probe.value === "2098-07-20";
-  probe.remove();
-  due.focus();
-  if (!monthFirst) await userEvent.keyboard("{ArrowRight}");
-  return monthFirst;
-};
-
 describe("ticking with the keyboard", () => {
   it("keeps focus on the checkbox through the save, in every frame", async () => {
     let answer!: () => void;
@@ -207,100 +193,16 @@ describe("ticking with the keyboard", () => {
   });
 });
 
-describe("a date typed part by part", () => {
-  const openCake = async (width: number) => {
-    await show(width);
+describe("a date chosen in the calendar", () => {
+  it("keeps the row in its place under it, and moves it into its month as it is closed", async () => {
+    await show(NARROW);
     await userEvent.click(month("June 2098"));
     await userEvent.click(row("Order the cake"));
-    await twoFrames();
-  };
-
-  it("sends one write, as the field is left", async () => {
-    await openCake(WIDE);
-    const monthFirst = await toMonth(field("Due"));
-    await userEvent.keyboard(monthFirst ? "0315" : "03{ArrowLeft}{ArrowLeft}15");
-    await twoFrames();
-    expect(server.writes()).toEqual([]);
-    expect(inList("2098-06")).toEqual(["Order the cake"]);
-    const typed = field("Due").value;
-    expect(typed).toMatch(/^2098-/);
-    await userEvent.click(field("Task"));
-    await waitFor(() => expect(patches()).toEqual([{ dueAt: typed }]));
-    expect(inList(typed.slice(0, 7))).toEqual(["Order the cake"]);
-    expect(focusedName()).toBe("Task");
-  });
-
-  it("sends it on Enter too, and stays in the field", async () => {
-    await openCake(WIDE);
-    await toMonth(field("Due"));
-    await userEvent.keyboard("03{Enter}");
-    await waitFor(() => expect(patches()).toEqual([{ dueAt: "2098-03-20" }]));
-    expect(focusedName()).toBe("Due");
-  });
-
-  it("stays in the field when Enter's save is refused", async () => {
-    await openCake(WIDE);
-    server.answer((request) =>
-      request.method === "PATCH" ? Response.json({}, { status: 500 }) : undefined,
-    );
-    await toMonth(field("Due"));
-    const stop = watchFocus();
-    await userEvent.keyboard("03{Enter}");
-    expect(await screen.findByText("Couldn't save those changes. Try again.")).toBeTruthy();
-    await twoFrames();
-    expect(stop()).toBe(0);
-    expect(focusedName()).toBe("Due");
-    expect(inList("2098-06")).toEqual(["Order the cake"]);
-  });
-
-  it("adds nothing half typed, and says so", async () => {
-    await show(WIDE);
-    await userEvent.click(screen.getByRole("button", { name: "Add task" }));
-    const form = within(screen.getByRole("form", { name: "Add a task" }));
-    await userEvent.fill(form.getByLabelText("Task"), "Hire the marquee");
-    const due = form.getByLabelText<HTMLInputElement>("Due");
-    await userEvent.fill(due, "2098-06-20");
-    await toMonth(due);
-    await userEvent.keyboard("{Backspace}");
-    expect(due.value).toBe("");
-    await userEvent.click(form.getByRole("button", { name: "Add task" }));
-    expect(await form.findByText("Finish the date, or clear it.")).toBeTruthy();
-    expect(server.writes()).toEqual([]);
-  });
-
-  it("sends nothing half typed, says so, and keeps the parts still there", async () => {
-    await openCake(WIDE);
-    await toMonth(field("Due"));
-    await userEvent.keyboard("{Backspace}");
-    expect(field("Due").value).toBe("");
-    await userEvent.click(field("Task"));
-    expect(await screen.findByText("Finish the date, or clear it.")).toBeTruthy();
-    expect(server.writes()).toEqual([]);
-    await toMonth(field("Due"));
-    await userEvent.keyboard("03");
-    expect(field("Due").value).toBe("2098-03-20");
-    await userEvent.click(field("Task"));
-    await waitFor(() => expect(patches()).toEqual([{ dueAt: "2098-03-20" }]));
-    expect(screen.queryByText("Finish the date, or clear it.")).toBeNull();
-  });
-
-  it("is cleared with Clear date, which hands focus to the field", async () => {
-    await openCake(WIDE);
-    await userEvent.click(screen.getByRole("button", { name: "Clear date" }));
-    await waitFor(() => expect(patches()).toEqual([{ dueAt: null }]));
-    expect(focusedName()).toBe("Due");
-    expect(screen.queryByRole("button", { name: "Clear date" })).toBeNull();
-  });
-
-  it("keeps the row in its place under it, and moves it into its month as it is closed", async () => {
-    await openCake(NARROW);
-    await toMonth(field("Due"));
-    await userEvent.keyboard("03");
-    await userEvent.click(field("Task"));
+    pickDay(dateButton("Due"), "2098-03-20");
     await waitFor(() => expect(patches()).toEqual([{ dueAt: "2098-03-20" }]));
     await twoFrames();
     expect(inList("2098-06")).toEqual(["Order the cake"]);
-    expect(focusedName()).toBe("Task");
+    expect(document.activeElement).toBe(dateButton("Due"));
     await userEvent.click(row("Order the cake"));
     expect(inList("2098-03")).toEqual(["Order the cake"]);
     expect(document.activeElement).toBe(row("Order the cake"));
@@ -319,20 +221,8 @@ describe.each([
   };
   const cross = async () => {
     await resize(to);
-    expect(row("Order the cake").closest("li")!.contains(field("Due"))).toBe(to === NARROW);
+    expect(row("Order the cake").closest("li")!.contains(dateButton("Due"))).toBe(to === NARROW);
   };
-
-  it("sends no date in hand, and the whole one once the field is left", async () => {
-    await start();
-    await toMonth(field("Due"));
-    await userEvent.keyboard("03");
-    await cross();
-    expect(server.writes()).toEqual([]);
-    expect(focusedName()).toBe("Due");
-    expect(field("Due").value).toBe("2098-03-20");
-    await userEvent.click(field("Task"));
-    await waitFor(() => expect(patches()).toEqual([{ dueAt: "2098-03-20" }]));
-  });
 
   it("sends no title in hand, and the whole one once the field is left", async () => {
     await start();
@@ -366,9 +256,7 @@ describe("a month folded over a task", () => {
     await show(NARROW);
     await userEvent.click(month("June 2098"));
     await userEvent.click(row("Order the cake"));
-    await toMonth(field("Due"));
-    await userEvent.keyboard("03");
-    await userEvent.click(field("Task"));
+    pickDay(dateButton("Due"), "2098-03-20");
     await waitFor(() => expect(patches()).toEqual([{ dueAt: "2098-03-20" }]));
     await userEvent.click(row("Book the band"));
     expect(month("March 2098").getAttribute("aria-expanded")).toBe("true");
@@ -602,7 +490,7 @@ describe("two people of one long name", () => {
     );
     expect(starter!.top).toBe(add!.top);
     const edge = (el: Element) => getComputedStyle(el).borderTopColor;
-    expect(edge(screen.getByRole("button", { name: /^Set a time/ }))).toBe(edge(field("Due")));
+    expect(edge(screen.getByRole("button", { name: /^Set a time/ }))).toBe(edge(dateButton("Due")));
     await page.screenshot({
       path: `../../../../e2e-artifacts/cire-host/checklist/one-name-${width}.png`,
     });

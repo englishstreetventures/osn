@@ -328,6 +328,7 @@ describe("a short date", () => {
       document.documentElement.style.fontSize = "32px";
       await document.fonts.ready;
       const button = dateButton(field.label);
+      await vi.waitUntil(() => button.getBoundingClientRect().right <= 320);
       const words = document.createRange();
       words.selectNodeContents(button.querySelector("span")!);
       const edge = button.getBoundingClientRect();

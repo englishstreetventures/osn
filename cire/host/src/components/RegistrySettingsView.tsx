@@ -23,6 +23,7 @@ import {
   type RegistrySnapshot,
 } from "../lib/registry-store";
 import { haptic } from "../lib/touch-feedback";
+import DatePicker from "./DatePicker";
 import PayoutAccountActions, {
   type AfterRetire,
   type PayoutAccountMode,
@@ -284,7 +285,7 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
   const [headline, setHeadline] = createSignal("");
   const [message, setMessage] = createSignal("");
   const [shippingAddress, setShippingAddress] = createSignal("");
-  const [shippingVisibleFrom, setShippingVisibleFrom] = createSignal("");
+  const [shippingVisibleFrom, setShippingVisibleFrom] = createSignal<string | null>(null);
   const [cashGifts, setCashGifts] = createSignal(false);
 
   const settingsUrl = () => apiUrl(weddingPath(props.weddingId, "/registry/settings"));
@@ -339,7 +340,7 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
     if (!keep.has("headline")) setHeadline(s.headline ?? "");
     if (!keep.has("message")) setMessage(s.message ?? "");
     if (!keep.has("shippingAddress")) setShippingAddress(s.shippingAddress ?? "");
-    if (!keep.has("shippingVisibleFrom")) setShippingVisibleFrom(s.shippingVisibleFrom ?? "");
+    if (!keep.has("shippingVisibleFrom")) setShippingVisibleFrom(s.shippingVisibleFrom ?? null);
     if (!keep.has("cashGiftsEnabled")) setCashGifts(s.cashGiftsEnabled);
     setBase(s);
     setSeeded(true);
@@ -352,7 +353,7 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
       message: textOrNull(message()),
       cashGiftsEnabled: cashGifts(),
       shippingAddress: textOrNull(shippingAddress()),
-      shippingVisibleFrom: shippingVisibleFrom() === "" ? null : shippingVisibleFrom(),
+      shippingVisibleFrom: shippingVisibleFrom(),
     };
   }
 
@@ -898,20 +899,12 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
                 />
               )}
             </Field>
-            <Field
+            <DatePicker
               label="Hide the address until"
               hint="For “don’t post anything before we’re back”. Leave it empty to show it as soon as someone reserves a gift."
-            >
-              {(field) => (
-                <Input
-                  size="form"
-                  {...field}
-                  type="date"
-                  value={shippingVisibleFrom()}
-                  onInput={(event) => setShippingVisibleFrom(event.currentTarget.value)}
-                />
-              )}
-            </Field>
+              value={shippingVisibleFrom()}
+              onChange={setShippingVisibleFrom}
+            />
           </fieldset>
 
           <fieldset class="flex flex-col gap-3 border-0 p-0">

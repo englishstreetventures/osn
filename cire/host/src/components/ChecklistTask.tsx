@@ -5,10 +5,9 @@ import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
 import { Textarea } from "@shared/ui/ui/textarea";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, flush, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { TIMEFRAME_BUCKETS, type TimeframeBucket } from "../lib/checklist-buckets";
-import { readDate } from "../lib/due-dates";
 import { formatEventDay } from "../lib/event-day";
 import type { EventRow } from "../lib/events-store";
 import {
@@ -24,6 +23,7 @@ import { createRefusals } from "../lib/refusals";
 import { tooLong } from "../lib/row-edits";
 import type { TaskPatch } from "../lib/task-patch";
 import type { TaskRow } from "../lib/tasks-store";
+import DatePicker from "./DatePicker";
 import HollowWait from "./HollowWait";
 import MentionText from "./MentionText";
 import NotesField from "./NotesField";
@@ -67,9 +67,7 @@ interface ChecklistTaskProps {
 /**
  * One task's details: its title, who holds it, when it is due, its time on the
  * run sheet and its notes. Each field saves as it is left, alone, and shows
- * what is stored until someone types in it. A date field says it changed at
- * every part typed into it, so a date typed with the keys is sent as the field
- * is left, or on Enter, and one picked from the calendar at once.
+ * what is stored until someone types in it. A day is sent as it is chosen.
  */
 export default function ChecklistTask(props: ChecklistTaskProps) {
   const refusals = createRefusals<"title">();
@@ -191,81 +189,21 @@ function DueField(props: {
   onSave: (dueAt: string | null) => Promise<string | null>;
 }) {
   const refusals = createRefusals<"due">();
-  const [filled, setFilled] = createSignal(false);
-  let input!: HTMLInputElement;
-  let typing = false;
-  let leaving = false;
-  let unsent = false;
-  let mine = false;
-
-  const look = () => setFilled(input.value !== "" || input.validity.badInput);
-  const show = (dueAt: string | null) => {
-    if (mine) return;
-    input.value = dueAt ?? "";
-    look();
+  const save = async (dueAt: string | null) => {
+    if (dueAt === props.dueAt) return;
+    refusals.say("due", null);
+    refusals.say("due", await props.onSave(dueAt));
   };
-  createEffect(() => props.dueAt, show);
-
-  const save = async () => {
-    unsent = false;
-    const typed = readDate(input);
-    refusals.say("due", typed.ok ? null : typed.refused);
-    if (!typed.ok) return;
-    const refused = typed.day === props.dueAt ? null : await props.onSave(typed.day);
-    refusals.say("due", refused);
-    if (refused !== null || unsent) return;
-    mine = false;
-    show(props.dueAt);
-  };
-  const clear = () => {
-    input.value = "";
-    mine = true;
-    look();
-    void save();
-    flush();
-    input.focus();
-  };
-
   return (
-    <Field label="Due" class={DATE} errors={refusals.at("due")}>
-      {(field) => (
-        <>
-          <Input
-            size="form"
-            class="w-full"
-            {...field}
-            ref={(el) => (input = el)}
-            type="date"
-            onFocus={() => {
-              if (!unsent) typing = false;
-            }}
-            onKeyDown={(e) => {
-              typing = true;
-              if (e.key === "Enter" && unsent) void save();
-            }}
-            onInput={() => {
-              unsent = true;
-              mine = true;
-              look();
-            }}
-            onChange={() => {
-              if (unsent && (leaving || !typing)) void save();
-            }}
-            onBlur={() => {
-              if (!unsent) return;
-              leaving = true;
-              input.dispatchEvent(new Event("change", { bubbles: true }));
-              leaving = false;
-            }}
-          />
-          <Show when={filled()}>
-            <Button variant="subtle" size="sm" class="self-start" onClick={clear}>
-              Clear date
-            </Button>
-          </Show>
-        </>
-      )}
-    </Field>
+    <div class={DATE}>
+      <DatePicker
+        label="Due"
+        words="short"
+        value={props.dueAt}
+        onChange={(dueAt) => void save(dueAt)}
+        errors={refusals.at("due")}
+      />
+    </div>
   );
 }
 
@@ -324,24 +262,22 @@ export function AddTask(props: {
   /** Answers why the task was refused, or `null`. */
   onAdd: (task: NewTask) => Promise<string | null>;
 }) {
-  const refusals = createRefusals<"title" | "due" | "sent">();
+  const refusals = createRefusals<"title" | "sent">();
   const [title, setTitle] = createSignal("");
+  const [due, setDue] = createSignal<string | null>(null);
   const [band, setBand] = createSignal<TimeframeBucket>("1m");
   const [sending, setSending] = createSignal(false);
-  let due!: HTMLInputElement;
 
   const submit = async (e: Event) => {
     e.preventDefault();
     if (sending()) return;
     const typed = title().trim();
     const wrongTitle = titleRefusal(typed, "Say what there is to do.");
-    const date = readDate(due);
     refusals.say("title", wrongTitle);
-    refusals.say("due", date.ok ? null : date.refused);
     refusals.say("sent", null);
-    if (wrongTitle !== null || !date.ok) return;
+    if (wrongTitle !== null) return;
     setSending(true);
-    const refused = await props.onAdd({ title: typed, dueAt: date.day, band: band() });
+    const refused = await props.onAdd({ title: typed, dueAt: due(), band: band() });
     setSending(false);
     refusals.say("sent", refused);
   };
@@ -362,11 +298,9 @@ export function AddTask(props: {
         )}
       </Field>
       <div class={DATES}>
-        <Field label="Due" class={DATE} errors={refusals.at("due")}>
-          {(field) => (
-            <Input size="form" class="w-full" {...field} ref={(el) => (due = el)} type="date" />
-          )}
-        </Field>
+        <div class={DATE}>
+          <DatePicker label="Due" words="short" value={due()} onChange={setDue} />
+        </div>
         <Field label="Or roughly" class="min-w-0 grow basis-28">
           {(field) => (
             <Select

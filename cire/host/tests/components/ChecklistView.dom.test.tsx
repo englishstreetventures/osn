@@ -12,6 +12,7 @@ import { __resetSettingsCache } from "../../src/lib/settings-store";
 import { TasksChangedContext } from "../../src/lib/tasks-changed";
 import { __resetTasksCache, setCachedTasks, type TaskRow } from "../../src/lib/tasks-store";
 import { taskRow } from "../test-support/checklist-server";
+import { dateButton } from "../test-support/date-picker";
 
 const authFetch = vi.fn();
 vi.mock("@shared/rp-auth/solid", () => ({
@@ -402,7 +403,8 @@ describe("ChecklistView — a task's time on the run sheet", () => {
     await openTask("Book venue");
     const trigger = screen.getByRole("button", { name: /Set a time for Book venue/ });
     fireEvent.click(trigger);
-    fireEvent.input(await screen.findByLabelText("Date"), { target: { value: "2099-06-20" } });
+    fireEvent.click(await waitFor(() => dateButton("Date")));
+    fireEvent.click(screen.getByRole("button", { name: "Today" }));
     fireEvent.input(screen.getByLabelText("Time"), { target: { value: "12:00" } });
     fireEvent.change(screen.getByLabelText("Time zone"), {
       target: { value: "Australia/Sydney" },
