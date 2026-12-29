@@ -11,7 +11,7 @@ related:
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
   - "[[ai-worker]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Dev environment (cire + OSN identity)
@@ -370,13 +370,19 @@ reads a credential nobody classified, or when any workflow but
 dev account credential. A workflow that declares no Environment and needs to write
 has no credential to read — that is the design.
 
-### The dev data is not reset
+### What resets dev data
 
-Nothing resets a dev database. Alchemy creates each one on the first deploy,
-applies every migration it has not recorded, and imports the seeds after them,
-re-importing a seed only when its file changes
-([[infrastructure-as-code#Seeds and the ARC registration]]). A wedding or an
-account a tester makes by hand survives until someone deletes it.
+`osn-db-dev` is cleared once a year, with notice to testers first; the owner
+sets the date, and no workflow or script does it ([[retention#Dev tier]]). A
+clearing that empties its tables takes the seed's rows too, and a deploy
+imports a seed again only when its file changes.
+
+No workflow rebuilds or clears any other dev database. Alchemy creates each
+database on the first deploy, applies every migration it has not recorded, and
+imports the seeds after them, re-importing a seed only when its file changes
+([[infrastructure-as-code#Seeds and the ARC registration]]). A wedding a tester
+makes by hand survives until someone deletes it or the app's own sweeps do, and
+an account until someone deletes it or `osn-db-dev` is cleared.
 
 The cire seed is the sample wedding, matching a real live one in shape and
 size — 5 events, 199 households, 494 guests, 1131 invitations, 168 replies, 3
@@ -1013,7 +1019,9 @@ and a dev rollback made by hand carries no smoke-check message, so no later run
 sees it and re-uploads the declared code.
 
 **Dev is disposable. Prod is not.** No script in this repo can reset or seed
-production, and nothing here should ever grow one.
+production, and nothing here should ever grow one. Disposable data is still
+personal data: dev holds real people's, testers' own accounts and whatever they
+type or upload ([[data-map#Dev tier]], [[retention#Dev tier]]).
 
 ---
 

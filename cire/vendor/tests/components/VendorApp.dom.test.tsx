@@ -232,6 +232,7 @@ describe("VendorApp", () => {
       expect(sessionStorage.getItem(CLAIMED_LISTING_KEY)).toBeNull();
 
       await waitFor(() => expect(screen.getByDisplayValue("Rosewood Barn")).toBeInTheDocument());
+      expect(document.querySelector("[data-skeleton-outline]")).toBeNull();
       expect(fetchListing).not.toHaveBeenCalled();
     });
 

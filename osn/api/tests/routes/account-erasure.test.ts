@@ -1039,12 +1039,6 @@ describe("the apps' open actions", () => {
     const seeded = await seed(layer, apps.config(), cireOrganiserRevoke);
     const token = await stepUpFor(seeded.auth, seeded.profile.accountId, "account_delete", layer);
     const attempt = (body: Record<string, unknown> = {}) =>
-      requestDeletion(seeded.app, seeded.authed, {
-        confirm_handle: seeded.profile.handle,
-        step_up_token: token,
-        ...body,
-      });
-    const settledAttempt = (body: Record<string, unknown> = {}) =>
       requestDeletion(
         seeded.app,
         seeded.authed,
@@ -1066,7 +1060,7 @@ describe("the apps' open actions", () => {
           }),
         )
       )[0];
-    return { ...seeded, layer, attempt, settledAttempt, job };
+    return { ...seeded, layer, attempt, job };
   }
 
   const callsTo = (path: string, profileId: string) =>
@@ -1276,13 +1270,15 @@ describe("the apps' open actions", () => {
   it("a soft delete ends the person's Pulse sessions, with their profiles, and only Pulse's", async () => {
     pulseHolds();
     const p = await person();
-    expect((await p.settledAttempt()).status).toBe(202);
+    const counted = vi.spyOn(metrics, "metricAppSessionRevocation");
+    expect((await p.attempt()).status).toBe(202);
     const revokes = callsTo("/internal/account-sessions/revoke", p.profile.id);
     expect(revokes.map((c) => c.app)).toEqual(["pulse"]);
     const [call] = revokes;
     expect(call).toMatchObject({ app: "pulse", body: { profileIds: [p.profile.id] } });
     expect(call!.body).not.toHaveProperty("accountId");
     expect(call!.authorization).toMatch(/^ARC /);
+    expect(counted.mock.calls).toEqual([["pulse", "account_deletion", "ok"]]);
   });
 
   it("a soft delete ends the person's cire organiser sessions once, through cire's revoke", async () => {
@@ -1316,19 +1312,19 @@ describe("the apps' open actions", () => {
           call.body.osnProfileId === p.profile.id,
       );
 
-    expect((await p.settledAttempt()).status).toBe(202);
+    expect((await p.attempt()).status).toBe(202);
     expect(revokes()).toHaveLength(1);
     expect(revokes()[0]!.authorization).toBe(`Bearer ${cire.secret}`);
 
-    expect((await p.settledAttempt()).status).toBe(202);
+    expect((await p.attempt()).status).toBe(202);
     expect(revokes()).toHaveLength(1);
   });
 
   it("a soft delete stands when Pulse refuses to end the sessions", async () => {
     answer = (call) =>
-      call.path === "/internal/account-sessions/revoke" ? { status: 503, body: {} } : undefined;
+      call.path === "/internal/account-sessions/revoke" ? { status: 403, body: {} } : undefined;
     const p = await person();
-    expect((await p.settledAttempt()).status).toBe(202);
+    expect((await p.attempt()).status).toBe(202);
     expect(callsTo("/internal/account-sessions/revoke", p.profile.id).map((c) => c.app)).toEqual([
       "pulse",
     ]);

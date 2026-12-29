@@ -10,7 +10,7 @@ related:
   - "[[eprivacy]]"
   - "[[frontend-patterns]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Envelope opening
@@ -18,9 +18,10 @@ last-reviewed: 2026-12-24
 A couple on Crimson (or holding `premium_templates`) can put an envelope in
 front of their invite ([[cire-invite-builder#Organiser UI]]). On a guest's
 first visit the page opens behind it: a paper envelope sealed with wax, in a
-Three.js scene. The guest taps, the phone buzzes, the seal breaks one of three
-ways, the flap lifts, and the card slides out and grows until it fills the
-screen. The card is the invite's own hero, drawn live into the scene with the
+Three.js scene. It sails in and floats until the guest taps. Then the phone
+buzzes, the seal breaks one of three ways, the flap springs open, and the card
+comes straight out of the pocket and sticks to the screen, top edge first. The
+card is the invite's own hero, drawn live into the scene with the
 HTML-in-Canvas API, so when it lands it is the page underneath pixel for pixel,
 and the overlay steps aside over an identical picture.
 
@@ -133,7 +134,9 @@ loads it only when the banner does), calls `hydrateConsent()` and arms the
 envelope only once `consentRecord()` is not null; until then taps do nothing and the idle timer
 has not started. If no answer is on record 8 s after the reveal and no dialog is
 open, the prompt never mounted, and the envelope arms anyway rather than strand
-the guest. The watch and its timer are torn down when the opening ends, so a
+the guest. Until it is armed the envelope only arrives: its float dies away and
+it is still 4.5 s after the reveal, so nothing moves for long behind the prompt
+the guest is reading. Arming it sets it floating again. The watch and its timer are torn down when the opening ends, so a
 replay never adds a second one.
 
 ## Failure and time limits
@@ -156,7 +159,8 @@ No guest is left behind a cover or an overlay:
 - **A lost WebGL context** (Android drops them for backgrounded tabs), a throw
   in the frame loop, or a refused scene module: the attribute goes, the overlay
   goes, the flag says `failed`.
-- **The replay** starts its own 3 s readiness watchdog.
+- **The replay** starts its own 3 s readiness watchdog, and stops the one the
+  replay before it started, which could otherwise lift the new cover early.
 
 The guest site has no client error reporting, so each of these is silent: the
 guest sees the invite without an envelope. If client reporting lands, the mount
@@ -182,7 +186,7 @@ font, together. Then:
    them) and any `background-image` pointed at the blob.
 3. In the canvas's `paint` event, it allocates an `RGBA8` texture the size of the
    drawing buffer and copies the clone into it with `texElementSubImage2D`
-   (rows flipped for three's UVs). three 0.186's own `HTMLTexture` calls only the
+   (rows flipped for three's UVs). three 0.187's own `HTMLTexture` calls only the
    pre-155 `texElementImage2D`, so the scene wraps its own WebGL texture in
    `ExternalTexture`.
 
@@ -190,17 +194,24 @@ The overlay is painted from the moment it is added, looking exactly like the
 cover beneath it: a drawable child that is not painted has no paint record, and
 the upload throws.
 
-The card mesh is a window onto that texture: full width, its height growing.
-Inside the envelope it shows the hero's middle at a smaller scale; in `fill`
-the card and the window grow together until the plane is the viewport at
-`z = 0`, with the camera at `fitDistance` (half the viewport height over
-`tan(fov / 2)`). Colour management is off for the scene, every material sits in
-three's transparent list ordered by `renderOrder`, and at opacity 1 the texel
-reaches the screen unchanged.
+The card is a sheet that bends ([`card-paper.ts`](../../cire/envelope/src/scene/card-paper.ts))
+and carries the whole of that texture. In the envelope it is the screen's shape
+at a smaller scale; it grows as it leaves until it is the viewport at `z = 0`,
+with the camera at `fitDistance` (half the viewport height over `tan(fov / 2)`).
+
+The rest of the scene is lit; the card's light is a tint on each of its points,
+worked out from the way the paper faces there, and its shadows are a second
+sheet laid over it. Both reach zero in `done`, where the bend and the paper edge
+are zero too. The texture is already
+in screen colour, so the card's material drops three's output conversion
+(`colorspace_fragment`), and the texel reaches the screen unchanged. Colours
+from the theme are `oklch()`, which three's `Color` cannot read: they are painted
+through a 2D canvas.
 
 The clone is made again at the start of `slide` from the live hero, so a title
-a returning household's restore changed is on the card when it lands; `done`
-waits up to 300 ms for that upload. The clone's animations are held at their
+a returning household's restore changed is on the card when it lands, and again
+when the viewport changes size; `done` waits up to 300 ms for the upload in
+flight. The clone's animations are held at their
 start like the hero's, so the scroll cue matches at the hand-over and begins its
 own entrance after it.
 
@@ -244,19 +255,49 @@ a vibration) and starts the opening; each tap after it steps the playback rate
 
 | Phase | Animation seconds |
 |---|---|
-| `breaking` (at least; longer only if the seal has not let go) | 0.45 |
-| `flap` | 0.55 |
-| `slide` | 0.6 |
-| `fill` | 0.8 |
+| `breaking` (at least; longer only if the seal has not let go) | 0.4               |
+| `flap`                                                        | 0.4               |
+| `slide`                                                       | 0.36              |
+| `fill`                                                        | 0.74              |
 
-Two quick taps land in about 0.8 s.
+Two quick taps, the second at 250 ms, land within 1000 ms. The total of 1.9 s
+puts that landing at 0.8 s; a total over 2.35 s leaves so few frames to spare
+that the flow can miss the limit.
 
-The seal is `buildSeal({ radius, flap, layers, font })`, returning
-`{ group, break(style), update(dt), setOpacity(alpha), dispose() }`. `break`
+Where the envelope and the card are at each moment is worked out in
+[`flight.ts`](../../cire/envelope/src/scene/flight.ts), from the time alone, so
+a tap that speeds the opening up changes the pace and never the path:
+
+- **Waiting** — the envelope takes 2 s to sail in from the upper right, then
+  floats: slow waves of different lengths move and turn it by a few pixels and
+  degrees. It does this on every frame until the tap. A page can be offered a
+  frame every 16 ms while the graphics chip is seconds behind, so each floating
+  frame leaves a fence ([`backlog.ts`](../../cire/envelope/src/scene/backlog.ts))
+  and none is drawn while two are unfinished. A frame that came more than 70 ms
+  after the one before counts one against the float and a quicker one takes a
+  tenth back; at four the envelope stops where it is. So a device that cannot
+  draw the float smoothly shows a still envelope, and the opening still plays.
+- **`breaking` and `flap`** — the snap of the wax knocks the envelope. It sinks
+  and tips back as the flap is thrown open, past flat and back again. Within
+  0.45 s of the tap the path no longer depends on where it was floating.
+- **`slide`** — the card is pulled up out of the pocket and the envelope kicks
+  down. While any of the card is above the fold, the flap is held behind it.
+- **`fill`** — the card sticks to the screen: a peel run backwards. Each line
+  across the card rides the pocket until it clears the mouth, then goes straight
+  to its own place on the screen, bowed towards the viewer on the way. The top
+  line starts first and lands at 0.58 s after the card starts to leave, the
+  bottom one at 1.05 s, and the left corner of each a little ahead of the right.
+  The part out of the pocket is drawn 45% of the way to a straight sheet between
+  its two ends (`STRAIGHTER`): the one number to turn for more or less ripple.
+  The emptied envelope turns over and sinks behind it.
+
+The seal is `buildSeal({ radius, flap, drop, font })`, returning
+`{ group, break(style), update(dt), dispose() }`. `break`
 resolves once the seal has released the flap; the scene owns the clock and
 calls `update` with animation seconds already scaled by the rate, so a tap
-speeds the break too. A piece that rides the flap is attached to `flap` and
-takes the flap's layer. The three breaks:
+speeds the break too. A piece that rides the flap is attached to `flap`, a point
+on the flap under the seal that moves with its bend; a piece that falls is
+hidden once it is `drop` below. The three breaks:
 
 - **split** — a crack along the flap's edge; the upper half opens with the flap,
   the lower stays on the pocket.
@@ -268,17 +309,21 @@ takes the flap's layer. The three breaks:
 The opening has no design document of its own; these are its settled choices.
 The seal is a placeholder until the owner's references for the real one arrive.
 
-| Element | Choice |
-|---|---|
-| Ground | The invite's `--color-bg`: the cover, the overlay and the canvas's clear colour behind the scene |
-| Envelope | Warm ivory paper (`#f2ebdd` family), portrait on a portrait screen, landscape on a landscape one, a little over half the screen's height, below centre. Side and bottom flaps in slightly different shades with a soft edge shadow, fine paper grain: a 128-texel tile from a fixed seed, laid as a repeating pattern |
-| Liner | The open flap's inside: `--color-surface-raised` with a diagonal hatch in `--color-gold`, so it follows the couple's palette |
-| Seal (placeholder) | Crimson wax (`#7d1622`), an irregular poured rim, a pressed ring and a raised "C" in `--font-display`, lit by one key light. The guest site's link-preview card (`cire/invites/public/link-preview.png`, drawn by `cire/invites/scripts/link-preview.ts`) shows the same seal; a new seal redraws it |
-| Card | The hero, with a 5 px paper edge (`#fbf8f1`) that shrinks to nothing as it fills |
-| Prompt | "Open your invitation", `--font-body`, 0.8125 rem, 0.2 em tracking, upper case, `--color-text-muted`, near the bottom edge, fading in over 0.6 s |
-| Focus | A 2 px `--color-gold-ink` ring inset on the overlay's button whenever it has keyboard focus, in every phase (Enter and Space speed the opening up); the hero, focused once the cover goes, draws none |
-| Replay | "Open the envelope again", a quiet underlined text button above the footer in the footer's type and colour |
-| Layer | `Z_LAYER.ENVELOPE` (160): above menus and toasts, below `CONSENT`; the consent dialog is in the top layer above it |
+| Element            | Choice                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ground             | The invite's `--color-bg`: the cover, the overlay and the canvas's clear colour behind the scene                                                                                                                                                                                                                                                                                                                                                               |
+| Envelope           | Warm ivory cotton paper (`#f5f0e6`), an ordinary envelope on every screen: 1.4 times as wide as it is tall, up to 86% of the screen's width and half its height, floating near the middle while sealed. Four sheets a few pixels apart, with a V-shaped mouth, rounded folds and a swell while the card is inside. The surface is a 256-texel tile from fixed seeds, a colour map and a normal map: soft unevenness, fibres and grain                          |
+| Flap               | Lifts from its tip, bends as it is thrown open, swings past flat and flutters as the card goes by                                                                                                                                                                                                                                                                                                                                                              |
+| Flight             | A letter in the air, not one on a table (the owner, 2026-12-24: "Almost like the floating letters in Harry Potter"), and a card that comes swiftly and sticks (the same day: "sort of imagine the invite being on the viewport and being peeled off the screen, the opposite of that should be the invite coming to stick to the screen")                                                                                                                      |
+| Liner              | The open flap's inside and the pocket's back: `--color-surface-raised` with a diagonal hatch in `--color-gold` that shines like foil, inside a margin of bare paper, so it follows the couple's palette                                                                                                                                                                                                                                                        |
+| Light              | One key light high and a little to the left, whose shadows fall on every sheet and the card; one soft painted shadow behind the envelope, low and to the right, which fades as it sinks; a soft fill from the sky; a weak, warm light low on the right, which foil and lifted paper catch                                                                                                                                                                      |
+| Leaving            | No paper fades: the envelope tumbles away below the card, and falling wax leaves by the bottom of the screen                                                                                                                                                                                                                                                                                                                                                   |
+| Seal (placeholder) | Crimson wax (`#7d1622`), an irregular poured rim, a pressed ring and a raised "C" in `--font-display`. A domed solid, cut so the pieces of a break fill the whole seal, glossy where the die pressed and dull where it broke; its light is a painted matcap. The guest site's link-preview card (`cire/invites/public/link-preview.png`, drawn by `cire/invites/scripts/link-preview.ts`) draws its own flat seal in the same colours: change the two together |
+| Card               | The hero, with a 4 px paper edge (`#fbf8f1`) that shrinks to nothing as it fills. On a phone it is taller than the envelope it comes out of, on purpose (the owner, 2026-12-24: "the fact that the invite is taller can be part of the magic")                                                                                                                                                                                                                 |
+| Prompt             | "Open your invitation", `--font-body`, 0.8125 rem, 0.2 em tracking, upper case, `--color-text-muted`, near the bottom edge, fading in over 0.6 s                                                                                                                                                                                                                                                                                                               |
+| Focus              | A 2 px `--color-gold-ink` ring inset on the overlay's button whenever it has keyboard focus, in every phase (Enter and Space speed the opening up); the hero, focused once the cover goes, draws none                                                                                                                                                                                                                                                          |
+| Replay             | "Open the envelope again", a quiet underlined text button above the footer in the footer's type and colour                                                                                                                                                                                                                                                                                                                                                     |
+| Layer              | `Z_LAYER.ENVELOPE` (160): above menus and toasts, below `CONSENT`; the consent dialog is in the top layer above it                                                                                                                                                                                                                                                                                                                                             |
 
 ## Storage
 
@@ -296,10 +341,10 @@ only for a sealed page, so no other guest downloads `three`. `cire/invites`'s
 `build` runs `scripts/guard-no-scene-in-server.sh` after the bundle-size guard
 and fails if `WebGLRenderer` appears anywhere in `dist/server`.
 
-The scene chunk is **148,468 bytes** gzip (580,634 raw). What the Worker weighs,
+The scene chunk is **144,407 bytes** gzip (567,835 raw). What the Worker weighs,
 and its budget, are in [[bundle-size-guards]].
 
-*Measured 2026-12-22 — `bun run --cwd cire/invites build`, then `bun run scripts/guard-first-load.ts cire/invites`, which prints the chunk's gzip size; `wc -c` on `dist/client/_astro/scene.*.js` for the raw one*
+_Measured 2026-12-25 — `bun run --cwd cire/invites build`, then `bun run scripts/guard-first-load.ts cire/invites`, which prints the chunk's gzip size; `wc -c` on `dist/client/_astro/scene.*.js` for the raw one_
 
 `astro dev`'s toolbar audits every `<img>` by fetching its `src`, the card's
 `blob:` included, which logs a report-only `connect-src` line in development
@@ -318,15 +363,22 @@ only.
 - **E2E** (`tools/e2e/tests/flows/cire-invite-envelope.flow.ts`): Pixel 7 profile,
   Chromium with `CanvasDrawElement`. Sealed behind consent with the hero image
   downloaded once, Tab kept off the page and stray focus returned, the prompt,
-  a viewport change while sealed, the split with one haptic, two taps landing
+  a viewport change while sealed with the redrawn wax and paper checked, the split with one haptic, two taps landing
   within 1000 ms of page time on a frame that matches the hero at the new size
   and focus on the hero, the seen reload, peel by tap and crumble by Enter (its
   ring showing) from the replay button, each break read off
-  `data-envelope-break`, a hero with no image in the gala pack, reduced motion
-  and no API getting the page as it is, a refused scene module, a scene module
+  `data-envelope-break` and photographed in its `flap`, `slide` and `fill`, with
+  named points of each photograph checked for lit paper and the lining, so an
+  opening with a part missing or unlit fails, the last
+  frame of every break matched to the hero (pixels that differ, and the mean
+  difference, so a card left a shade dark fails), a replay with no reload on a
+  desk whose seal is seen to move while it floats and to stop after a run of slow
+  frames, with the flap's shadow checked, landed by three taps, one turned from desk to phone while the card rises
+  and landed at the new size, a hero with no image in the gala pack, reduced motion
+  and no API getting the page as it is, a refused scene module, no WebGL context, a scene module
   and a first paint that come after the watchdog (the page inert meanwhile, and
-  a replay's watchdog), the 6 s deadline, a lost WebGL context, a consent prompt
-  that never mounts, a hero image that fails and one that never arrives, and a
+  a replay's watchdog, which the replay after it stops), the 6 s deadline, a lost WebGL context, a consent prompt
+  that never mounts (the envelope at rest until it is armed, and floating after), a hero image that fails and one that never arrives, and a
   shown hero with no envelope. Every other flow takes the API
   away by default (`NO_HTML_IN_CANVAS`, the fixture's `envelope` option); see
   [[testing-patterns#The end-to-end suite]].

@@ -59,6 +59,7 @@ import {
   runEnrollmentNoticeSweep,
   sendPendingEnrollmentNotice,
 } from "./enrollmentNotices";
+import { webSessionService } from "./webSession";
 
 const PULSE_LEAVE_GRACE_SECONDS = 7 * 24 * 60 * 60;
 
@@ -557,11 +558,13 @@ export const runEventCancellationSweep = (
 
 /**
  * One pass of the leave sweeps, in order: enrolment notices not yet settled
- * are sent again (`runEnrollmentNoticeSweep`, on Effect's clock), then leave
- * jobs past their window are hard-deleted, then hosted events past their
- * cancellation window. Each notice call is bounded, and a notice sweep that
- * cannot read the asks is logged and passed over, so neither osn-api nor the
- * notices table ever holds up the hard delete.
+ * are sent again (`runEnrollmentNoticeSweep`, on Effect's clock), then web
+ * sessions and revoke marks past their expiry are deleted
+ * (`webSessionService.sweepExpired`), then leave jobs past their window are
+ * hard-deleted, then hosted events past their cancellation window. Each notice
+ * call is bounded, and a notice or session sweep that fails is logged and
+ * passed over, so neither osn-api nor those two tables ever hold up the hard
+ * delete.
  */
 export const runLeaveSweeps = (
   opts: { nowMs?: number } = {},
@@ -572,6 +575,9 @@ export const runLeaveSweeps = (
         Effect.logWarning("pulse.enrollment_notice sweep could not read the asks"),
       ),
     );
+    yield* webSessionService
+      .sweepExpired(new Date(opts.nowMs ?? Date.now()))
+      .pipe(Effect.catchTag("WebSessionWriteError", () => Effect.void));
     yield* runHardDeleteSweep(opts);
     yield* runEventCancellationSweep(opts);
   });
@@ -915,24 +921,3 @@ export const purgeAccount = (
       kept: yield* keptOf(profileIds),
     };
   }).pipe(Effect.withSpan("pulse.account_erasure.purge"));
-
-/**
- * Ends every Pulse web session of `profileIds`: called when the person's OSN
- * account deletion is requested, so no browser stays signed in to Pulse
- * through the window. Answers how many ended.
- */
-export const revokeWebSessions = (
-  profileIds: ReadonlyArray<string>,
-): Effect.Effect<number, PulseErasureDbError, Db> =>
-  Effect.gen(function* () {
-    if (profileIds.length === 0) return 0;
-    const { db } = yield* Db;
-    const result = yield* Effect.tryPromise({
-      try: () =>
-        db
-          .delete(pulseWebSessions)
-          .where(inArray(pulseWebSessions.osnProfileId, jsonEachIn(profileIds))),
-      catch: (cause) => new PulseErasureDbError({ cause }),
-    });
-    return rowsChanged(result);
-  }).pipe(Effect.withSpan("pulse.account_erasure.revoke_sessions"));

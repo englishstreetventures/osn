@@ -1,9 +1,9 @@
 import { pulseWebSessions } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { generateToken, hashToken } from "@shared/crypto/tokens";
-import { rowsChanged } from "@shared/db-utils";
+import { commitBatchResults, jsonEachIn, rowsChanged } from "@shared/db-utils";
 import type { OsnIdentity } from "@shared/osn-auth-client/oidc-rp";
-import { and, eq, isNull, lte } from "drizzle-orm";
+import { and, eq, exists, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import {
@@ -17,12 +17,18 @@ class WebSessionInvalid extends Data.TaggedError("WebSessionInvalid")<{
   reason: "missing" | "expired";
 }> {}
 
+class WebSessionRevoked extends Data.TaggedError("WebSessionRevoked")<{}> {}
+
 export class WebSessionWriteError extends Data.TaggedError("WebSessionWriteError")<{
-  op: "insert" | "delete" | "deleteAllForProfile" | "sweep" | "refreshProfile";
+  op: "insert" | "delete" | "revokeAllForProfiles" | "sweep" | "refreshProfile";
   reason: string;
 }> {}
 
 const DEFAULT_TTL_SECONDS = 7 * 24 * 60 * 60;
+
+const REVOKE_MARK_SECONDS = 60 * 60;
+
+const REVOKE_MARK_PREFIX = "pwr_";
 
 const PROFILE_FRESH_MS = 5 * 60 * 1000;
 
@@ -60,41 +66,74 @@ function writeProfile<T>(write: () => PromiseLike<T>): Effect.Effect<void> {
 }
 
 export const webSessionService = {
+  /**
+   * Makes a session for a sign-in that began at `began`: the moment its
+   * callback arrived, before the code was exchanged. One batch writes the row
+   * and deletes it again when the profile's sessions were ended at or after
+   * that moment ({@link webSessionService.revokeAllForProfiles}), so a sign-in
+   * under way at a revoke never outlives it; it then fails with
+   * `WebSessionRevoked`. Times are whole seconds, so one that began in the
+   * revoke's own second is refused too.
+   */
   create(
     identity: WebIdentity,
+    began: Date,
     ttlSeconds: number = DEFAULT_TTL_SECONDS,
-  ): Effect.Effect<CreatedWebSession, WebSessionWriteError, Db> {
+  ): Effect.Effect<CreatedWebSession, WebSessionWriteError | WebSessionRevoked, Db> {
     return Effect.gen(function* () {
       const { db } = yield* Db;
       const token = generateToken();
       const tokenHash = yield* hashToken(token);
       const now = new Date();
       const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
-      yield* Effect.tryPromise({
+      const id = `pws_${crypto.randomUUID()}`;
+      const revokedSince = db
+        .select({ id: pulseWebSessions.id })
+        .from(pulseWebSessions)
+        .where(
+          and(
+            eq(pulseWebSessions.id, `${REVOKE_MARK_PREFIX}${identity.osnProfileId}`),
+            gte(pulseWebSessions.createdAt, began),
+          ),
+        );
+      const [, dropped] = yield* Effect.tryPromise({
         try: () =>
-          db.insert(pulseWebSessions).values({
-            id: `pws_${crypto.randomUUID()}`,
-            token: tokenHash,
-            osnProfileId: identity.osnProfileId,
-            osnSub: identity.osnSub,
-            email: identity.email,
-            handle: identity.handle,
-            displayName: identity.displayName,
-            avatarUrl: identity.avatarUrl,
-            profileCheckedAt: now,
-            expiresAt,
-            createdAt: now,
-          }),
+          commitBatchResults(db, [
+            db.insert(pulseWebSessions).values({
+              id,
+              token: tokenHash,
+              osnProfileId: identity.osnProfileId,
+              osnSub: identity.osnSub,
+              email: identity.email,
+              handle: identity.handle,
+              displayName: identity.displayName,
+              avatarUrl: identity.avatarUrl,
+              profileCheckedAt: now,
+              expiresAt,
+              createdAt: now,
+            }),
+            db
+              .delete(pulseWebSessions)
+              .where(and(eq(pulseWebSessions.id, id), exists(revokedSince))),
+          ]),
         catch: (e) => new WebSessionWriteError({ op: "insert", reason: String(e) }),
       }).pipe(
         Effect.tapError((err) =>
           Effect.logError("web session insert failed", { reason: err.reason }),
         ),
       );
+      if (rowsChanged(dropped) > 0) {
+        yield* Effect.logInfo("web sign-in refused: the profile's sessions were ended meanwhile");
+        return yield* Effect.fail(new WebSessionRevoked());
+      }
       yield* Effect.sync(() => metricWebSessionCreated("ok"));
       return { token, expiresAt };
     }).pipe(
-      Effect.tapError(() => Effect.sync(() => metricWebSessionCreated("error"))),
+      Effect.tapError((err) =>
+        Effect.sync(() =>
+          metricWebSessionCreated(err._tag === "WebSessionRevoked" ? "revoked" : "error"),
+        ),
+      ),
       Effect.withSpan("pulse.webSession.create"),
     );
   },
@@ -226,29 +265,71 @@ export const webSessionService = {
   },
 
   /**
-   * Sign out everywhere for one OSN profile. Called on `?all=1` sign-out, and
-   * the hook an OSN-side account deletion or OIDC connection revocation should
-   * reach for: this is the only browser credential Pulse holds.
+   * Ends every web session of `osnProfileIds`, the only browser credential
+   * Pulse holds, and answers how many ended. Called on `?all=1` sign-out, and
+   * by osn-api when the account signs out everywhere else, changes its email,
+   * disowns a recovery or asks for its deletion.
+   *
+   * It leaves one row a profile marking when this happened, for an hour, which
+   * refuses a sign-in that began by then ({@link webSessionService.create}). An
+   * ID token lives five minutes, so no such sign-in is left when the row goes.
+   * A mark's times only move forward. No cookie names a mark: a session is
+   * found by the SHA-256 of its cookie, and a mark's token is its own id. The
+   * mark is written before the sessions are deleted, since bun:sqlite runs the
+   * two one at a time: a sign-in landing between them meets the mark.
    */
-  revokeAllForProfile(osnProfileId: string): Effect.Effect<void, WebSessionWriteError, Db> {
+  revokeAllForProfiles(
+    osnProfileIds: ReadonlyArray<string>,
+  ): Effect.Effect<number, WebSessionWriteError, Db> {
     return Effect.gen(function* () {
+      if (osnProfileIds.length === 0) return 0;
       const { db } = yield* Db;
-      yield* Effect.tryPromise({
+      const now = new Date();
+      const createdAt = pulseWebSessions.createdAt.mapToDriverValue(now);
+      const expiresAt = pulseWebSessions.expiresAt.mapToDriverValue(
+        new Date(now.getTime() + REVOKE_MARK_SECONDS * 1000),
+      );
+      const [, ended] = yield* Effect.tryPromise({
         try: () =>
-          db.delete(pulseWebSessions).where(eq(pulseWebSessions.osnProfileId, osnProfileId)),
-        catch: (e) => new WebSessionWriteError({ op: "deleteAllForProfile", reason: String(e) }),
+          commitBatchResults(db, [
+            db
+              .insert(pulseWebSessions)
+              .select(
+                sql`select ${REVOKE_MARK_PREFIX} || value, ${REVOKE_MARK_PREFIX} || value, value, '', null, null, null, null, null, ${expiresAt}, ${createdAt} from json_each(${JSON.stringify(osnProfileIds)}) where true`,
+              )
+              .onConflictDoUpdate({
+                target: pulseWebSessions.id,
+                set: {
+                  createdAt: sql`max(${pulseWebSessions.createdAt}, excluded.created_at)`,
+                  expiresAt: sql`max(${pulseWebSessions.expiresAt}, excluded.expires_at)`,
+                },
+              }),
+            db
+              .delete(pulseWebSessions)
+              .where(
+                and(
+                  inArray(pulseWebSessions.osnProfileId, jsonEachIn(osnProfileIds)),
+                  ne(
+                    pulseWebSessions.id,
+                    sql`${REVOKE_MARK_PREFIX} || ${pulseWebSessions.osnProfileId}`,
+                  ),
+                ),
+              ),
+          ]),
+        catch: (e) => new WebSessionWriteError({ op: "revokeAllForProfiles", reason: String(e) }),
       }).pipe(
         Effect.tapError((err) =>
-          Effect.logError("web session deleteAllForProfile failed", { reason: err.reason }),
+          Effect.logError("web session revokeAllForProfiles failed", { reason: err.reason }),
         ),
       );
-    }).pipe(Effect.withSpan("pulse.webSession.revokeAllForProfile"));
+      return rowsChanged(ended);
+    }).pipe(Effect.withSpan("pulse.webSession.revokeAllForProfiles"));
   },
 
   /**
-   * Prune every session past its expiry (`<= now`). `validate` only *reports*
-   * expiry, so without this the table grows without bound. Returns the number
-   * of rows deleted.
+   * Prune every session and revoke mark past its expiry (`<= now`). `validate`
+   * only *reports* expiry, so without this the table grows without bound. Run
+   * by `accountErasure.runLeaveSweeps`. Returns the number of rows deleted.
    */
   sweepExpired(now: Date = new Date()): Effect.Effect<number, WebSessionWriteError, Db> {
     return Effect.gen(function* () {

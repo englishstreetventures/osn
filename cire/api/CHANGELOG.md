@@ -1,5 +1,27 @@
 # @cire/api
 
+## 0.101.3
+
+### Patch Changes
+
+- Updated dependencies [7ea04fa]
+  - @shared/db-utils@0.16.4
+  - @shared/crypto@0.20.9
+  - @shared/osn-auth-client@0.10.10
+
+## 0.101.2
+
+### Patch Changes
+
+- 93e8191: The local dev server adds two weddings, one per code style, with claim codes from the real generator when `CIRE_LOCAL_MINTED_CODES=1`, and logs each household's code and guest page as it starts. It also starts again on a `CIRE_LOCAL_DB_PATH` file it has already seeded.
+
+## 0.101.1
+
+### Patch Changes
+
+- Updated dependencies [9e00f84]
+  - @cire/envelope@0.2.0
+
 ## 0.101.0
 
 ### Minor Changes
