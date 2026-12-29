@@ -405,7 +405,11 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # both devices at once in the invite's preview, the field in hand kept on screen across a fold, and the Card's snug
 # step. It adds no dependency. The increase is against the threshold above. The threshold is the measured total with
 # main at 5d77b915c merged in.
-cire/host      static  839096   # measured 839096
+# cire/host is then raised by 68 B for the row of a dragged list (englishstreetventures/osn#3209, 2026-12-30): its look
+# is one class in @cire/ui, which names a fallback for each token, where three lists wrote it out. It adds no
+# dependency. The increase is against the threshold above; main was not built again. The threshold is the measured total
+# with main at 3be4a105c merged in.
+cire/host      static  839164   # measured 839164
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -483,7 +487,13 @@ cire/host      static  839096   # measured 839096
 # cire/vendor is then raised by 97 B for the snug step of @cire/ui's Card (englishstreetventures/osn#3125, 2026-12-29),
 # which its stylesheet scans and no page of its draws. The threshold is the measured total with main at 5d77b915c merged
 # in.
-cire/vendor    static  224095   # measured 224095
+# cire/vendor is then raised by 14250 B for a listing's photos, packages and "Delete listing"
+# (englishstreetventures/osn#3209, 2026-12-30): the three parts and their classes, @shared/sortable for the drag, and
+# @cire/places for a currency from the browser's region and the decimals each currency has. The owner has turned down
+# parts that load on demand and can fail in view, so all of it is on the first load. It adds no package from outside
+# this repository. The increase is against the threshold above; main was not built again. The threshold is the measured
+# total with main at 3be4a105c merged in.
+cire/vendor    static  238345   # measured 238345
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
