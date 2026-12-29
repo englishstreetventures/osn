@@ -261,8 +261,8 @@ export default function DatePicker(props: {
           motion="menu-pop"
           variant="accent"
           padding="loose"
-          container={root.closest("dialog")}
-          class="flex w-64 max-w-[calc(100vw-16px)] flex-col gap-3 max-[20rem]:gap-1"
+          container={root.closest("dialog") ?? undefined}
+          class="flex max-h-(--available-height) w-64 max-w-[calc(100vw-16px)] flex-col gap-3 overflow-y-auto overscroll-contain max-[20rem]:gap-1"
         >
           <div class="flex items-center justify-between gap-2">
             <Button

@@ -2806,6 +2806,11 @@ control for both jobs: whose tasks the page lists, and who holds a task.
 - **A filter closes as it is chosen. Who holds a task stays open**, so several
   people are put on in one visit. A press shows at once and is saved on its own;
   while one is out the button says `aria-busy` and stays usable.
+- **It outlives a turned or unfolded phone.** The list and the date picker's
+  calendar are drawn in `<body>` (in the dialog, inside one) and not beside
+  their button, whose column can move under them: they stay open, follow the
+  button and keep the focus. In a window too short for a whole month the
+  calendar scrolls inside itself, so "Clear date" is always in reach.
 
 ### A list inside a form: the event drawer's run of show
 

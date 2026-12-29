@@ -67,6 +67,7 @@ const toDo = (count: number | undefined) => (count === undefined ? "" : `, ${cou
  * open for the next, and is told to `onToggle` one at a time.
  */
 export default function PeoplePicker(props: PeoplePickerProps) {
+  let root!: HTMLDivElement;
   const chosen = createMemo(() => {
     const values = "values" in props ? props.values : [props.value];
     return values.flatMap((value) => props.choices.find((choice) => choice.value === value) ?? []);
@@ -79,7 +80,7 @@ export default function PeoplePicker(props: PeoplePickerProps) {
   const searched = () => props.choices.filter((choice) => choice.seat).length >= SEARCH_FROM;
 
   const parts = () => (
-    <div class={["relative flex max-w-full min-w-0", { "w-full": "values" in props }]}>
+    <div ref={root} class={["relative flex max-w-full min-w-0", { "w-full": "values" in props }]}>
       <SelectTrigger
         aria-label={`${props.label}: ${words()}${toDo(count())}`}
         aria-busy={"values" in props && props.busy ? "true" : undefined}
@@ -128,6 +129,7 @@ export default function PeoplePicker(props: PeoplePickerProps) {
         />
       </SelectTrigger>
       <SelectContent
+        container={root.closest("dialog") ?? document.body}
         align="start"
         sideOffset={4}
         collisionPadding={8}

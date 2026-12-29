@@ -26,6 +26,8 @@ import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { createChecklistServer, taskRow, WEDDING } from "../test-support/checklist-server";
 import { dateButton, dayName } from "../test-support/date-picker";
+import { PanelShell } from "../test-support/panel-shell";
+import { settle } from "../test-support/picture-each";
 import { createVendorBudgetServer, lineRow } from "../test-support/vendor-budget-server";
 
 const isoOf = (date: Date) => {
@@ -342,4 +344,44 @@ describe("a short date", () => {
       }
     },
   );
+});
+
+describe("the calendar on a phone that unfolds", () => {
+  const openDue = async () => {
+    authFetch.mockImplementation(checklist.authFetch);
+    render(() => (
+      <PanelShell>
+        <ChecklistView weddingId={WEDDING} canEdit />
+      </PanelShell>
+    ));
+    await userEvent.click(await screen.findByRole("button", { name: "Book the venue" }));
+    await userEvent.click(dateButton("Due"));
+    return (await calendar()).closest<HTMLElement>('[role="dialog"]')!;
+  };
+
+  it("stays open over the page, beside its button, with the focus on its day", async () => {
+    await page.viewport(390, 844);
+    const panel = await openDue();
+    const held = document.activeElement;
+    await page.viewport(951, 844);
+    await waitFor(() => {
+      expect(screen.getByRole("complementary").contains(dateButton("Due"))).toBe(true);
+      const button = dateButton("Due").getBoundingClientRect();
+      expect(Math.abs(panel.getBoundingClientRect().left - button.left)).toBeLessThan(2);
+    });
+    expect(panel.matches(":popover-open")).toBe(true);
+    expect(document.activeElement).toBe(held);
+  });
+
+  it("keeps Clear date in reach in a window too short for the month", async () => {
+    await page.viewport(951, 440);
+    const panel = await openDue();
+    await settle();
+    const box = panel.getBoundingClientRect();
+    expect(box.top).toBeGreaterThanOrEqual(0);
+    expect(box.bottom).toBeLessThanOrEqual(440);
+    const clear = screen.getByRole("button", { name: "Clear date" });
+    clear.scrollIntoView({ block: "nearest" });
+    expect(clear.getBoundingClientRect().bottom).toBeLessThanOrEqual(box.bottom);
+  });
 });

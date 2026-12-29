@@ -286,3 +286,39 @@ describe("the people picker on the Checklist, pictured", () => {
     }
   });
 });
+
+describe("a phone unfolded with a picker open", () => {
+  it.each([3, 11])("keeps the list of %i people open, beside its button", async (people) => {
+    await page.viewport(390, 844);
+    const names = CROWD.slice(0, people).map((choice) => choice.label);
+    const server = createChecklistServer([taskRow({ dueAt: "2020-01-01" })]);
+    server.state.hosts = names.map((name) => seat(name));
+    authFetch.mockImplementation(server.authFetch);
+    render(() => (
+      <PanelShell>
+        <ChecklistView weddingId={WEDDING} canEdit />
+      </PanelShell>
+    ));
+    await userEvent.click(await screen.findByRole("button", { name: "Book the venue" }));
+    const who = () => screen.getByRole("combobox", { name: /^Who: / });
+    await waitFor(who);
+    await userEvent.click(who());
+    await list();
+    await settle();
+    await page.viewport(951, 700);
+    await waitFor(() => {
+      expect(screen.getByRole("complementary").contains(who())).toBe(true);
+    });
+    await settle();
+    await waitFor(async () => {
+      const box = (await list()).getBoundingClientRect();
+      const button = who().getBoundingClientRect();
+      expect(box.height).toBeGreaterThan(100);
+      expect(Math.abs(box.left - button.left)).toBeLessThan(12);
+    });
+    expect(document.activeElement).not.toBe(document.body);
+    await userEvent.keyboard("{Escape}");
+    await noList();
+    expect(document.activeElement).toBe(who());
+  });
+});
