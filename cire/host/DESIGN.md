@@ -5003,7 +5003,8 @@ not printed.
 over lays the page out again, so a field half filled can end up past the foot or
 under the bars. Four frames later, once the bars and the forms have found their
 places, the shell brings it back by the shortest way, clear of whatever is stuck.
-A field the host had scrolled away from stays where it is.
+A field the host had scrolled away from stays where it is, and so does the page
+if they scroll, press or type in those four frames (`claimFocus`).
 
 A stuck layer is the same box stuck or not: nothing in it changes size when it
 sticks, because Safari has no scroll anchoring to hide the jump. A shadow on

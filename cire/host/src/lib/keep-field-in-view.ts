@@ -1,3 +1,4 @@
+import { claimFocus, type FocusClaim } from "./focus-claim";
 import { chromeFoot } from "./scroll-to-results";
 
 const FIELD = "input, select, textarea";
@@ -15,12 +16,14 @@ const marginOf = (value: string) => Number.parseFloat(value) || 0;
  * above the bars or below the window.
  *
  * Only a field that was on screen before the change is brought back: one the
- * host has scrolled away from stays where it is. `page` holds the fields. The
+ * host has scrolled away from stays where it is, and so does the page when they
+ * scroll, press or type before it has settled. `page` holds the fields. The
  * function it answers stops it.
  */
 export function keepFieldInView(page: HTMLElement): () => void {
   let seen: HTMLElement | null = null;
   let settling = 0;
+  let claim: FocusClaim | null = null;
 
   const look = () => {
     if (settling !== 0) return;
@@ -41,11 +44,19 @@ export function keepFieldInView(page: HTMLElement): () => void {
     field.style.scrollMarginBlock = "";
   };
 
+  const letGo = () => {
+    const taken = claim?.signal.aborted ?? false;
+    claim?.end();
+    claim = null;
+    return taken;
+  };
+
   const settle = (left: number) => {
     settling = requestAnimationFrame(() => {
       if (left > 1) return settle(left - 1);
       settling = 0;
-      if (seen && document.activeElement === seen) bringBack(seen);
+      const taken = letGo();
+      if (seen && !taken && document.activeElement === seen) bringBack(seen);
       look();
     });
   };
@@ -53,6 +64,7 @@ export function keepFieldInView(page: HTMLElement): () => void {
   const onResize = () => {
     if (!seen) return;
     cancelAnimationFrame(settling);
+    claim ??= claimFocus();
     settle(SETTLING_FRAMES);
   };
 
@@ -62,6 +74,7 @@ export function keepFieldInView(page: HTMLElement): () => void {
   window.addEventListener("resize", onResize);
   return () => {
     cancelAnimationFrame(settling);
+    letGo();
     page.removeEventListener("focusin", look);
     page.removeEventListener("input", look);
     window.removeEventListener("scroll", look, { capture: true });
