@@ -1,3 +1,5 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { createSignal, flush, Show } from "solid-js";
@@ -38,9 +40,9 @@ const baseItem: VendorEnquiryListItem = {
   emailed: false,
   quotedMinor: null,
   currency: "AUD",
-  lastMessageAt: Date.now() - 3600_000,
-  createdAt: Date.now() - 86_400_000,
-  updatedAt: Date.now() - 3600_000,
+  lastMessageAt: epochMilliseconds() - 3600_000,
+  createdAt: epochMilliseconds() - 86_400_000,
+  updatedAt: epochMilliseconds() - 3600_000,
   vendorName: "Blooms & Co",
   category: "florals",
   weddingName: "Alex & Sam",
@@ -108,12 +110,20 @@ describe("VendorEnquiryInbox", () => {
 
   it("never renders a negative age when the server clock runs ahead", async () => {
     mockListEnquiries.mockResolvedValue(
-      pageOf([{ ...baseItem, lastMessageAt: Date.now() + 90_000 }]),
+      pageOf([{ ...baseItem, lastMessageAt: epochMilliseconds() + 90_000 }]),
     );
     renderInbox();
 
     const age = await screen.findByText(/ago$/);
     expect(age).toHaveTextContent("0m ago");
+  });
+
+  it("gives the last message's moment to a machine as well as a reader", async () => {
+    mockListEnquiries.mockResolvedValue(
+      pageOf([{ ...baseItem, lastMessageAt: isoToEpochMilliseconds("2026-10-14T00:00:00.000Z") }]),
+    );
+    renderInbox();
+    expect(await screen.findByText(/ago$/)).toHaveAttribute("datetime", "2026-10-14T00:00:00.000Z");
   });
 
   it("formats the three bands it has", async () => {
@@ -123,7 +133,7 @@ describe("VendorEnquiryInbox", () => {
       [6 * 86_400_000, "6d ago"],
     ] as const) {
       mockListEnquiries.mockResolvedValue(
-        pageOf([{ ...baseItem, lastMessageAt: Date.now() - offsetMs }]),
+        pageOf([{ ...baseItem, lastMessageAt: epochMilliseconds() - offsetMs }]),
       );
       const { unmount } = renderInbox();
       const age = await screen.findByText(/ago$/);

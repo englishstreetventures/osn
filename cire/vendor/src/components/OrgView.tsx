@@ -1,6 +1,7 @@
 import Button from "@cire/ui/button";
 import Card from "@cire/ui/card";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import {
   createEffect,
@@ -102,7 +103,7 @@ export function OrgOutline(props: { pane: OrgPane }) {
 function BillingBanner(props: { billing: OrgBilling; onOpen: () => void }) {
   const kind = createMemo(() => {
     const read = props.billing.read();
-    return read ? billingState(read, new Date()).kind : null;
+    return read ? billingState(read, epochMilliseconds()).kind : null;
   });
   return (
     <Switch>

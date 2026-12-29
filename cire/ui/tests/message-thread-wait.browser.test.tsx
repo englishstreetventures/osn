@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { createSignal, flush, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,8 +12,13 @@ afterEach(cleanup);
 
 const SAYS = "Loading messages…";
 const LANDED: MessageThreadItem[] = [
-  { id: "a", from: "them", body: "Is the barn free?", sentAt: Date.UTC(2026, 9, 14, 1) },
-  { id: "b", from: "me", body: "It is.", sentAt: Date.UTC(2026, 9, 14, 2) },
+  {
+    id: "a",
+    from: "them",
+    body: "Is the barn free?",
+    sentAt: isoToEpochMilliseconds("2026-10-14T01:00:00Z"),
+  },
+  { id: "b", from: "me", body: "It is.", sentAt: isoToEpochMilliseconds("2026-10-14T02:00:00Z") },
 ];
 
 const outline = () => document.querySelector<HTMLElement>("[data-skeleton-outline]");

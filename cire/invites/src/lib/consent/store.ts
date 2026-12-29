@@ -1,5 +1,6 @@
 import { CONSENT_CATEGORIES, type ConsentCategory } from "@cire/ui/consent-categories";
 import { vendorById } from "@cire/ui/consent-vendors";
+import { epochMilliseconds } from "@shared/temporal/now";
 
 import { createSharedSignal } from "../shared-signal";
 import { readConsentFromDocument, writeConsentToDocumentAndVerify } from "./cookie";
@@ -168,7 +169,7 @@ export function noteGatedContentLoaded(category: ConsentCategory, vendorId: stri
  */
 export function saveConsent(grants: ConsentGrants): void {
   const previous = currentGrants();
-  const next = makeConsentRecord(normaliseGrants(grants), new Date());
+  const next = makeConsentRecord(normaliseGrants(grants), epochMilliseconds());
   const written = writeConsentToDocumentAndVerify(next);
   setRecord(next);
   setPreferencesOpen(false);
