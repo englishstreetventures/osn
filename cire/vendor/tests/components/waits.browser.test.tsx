@@ -405,8 +405,8 @@ describe("the portal before its session is known", () => {
         const places = () => {
           const { top } = main().getBoundingClientRect();
           return all(drawn)().map((el) => {
-            const [y, ...rest] = placeOf(el);
-            return [y! - Math.round(top), ...rest];
+            const place = placeOf(el);
+            return place.with(0, place[0]! - Math.round(top));
           });
         };
         const gate = places();
