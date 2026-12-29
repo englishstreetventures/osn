@@ -2,6 +2,7 @@ import { EVENT_NAMES_CONSENT } from "@cire/dietary/enquiry-details";
 
 import { apiUrl, weddingPath } from "./api";
 import type {
+  ClosedAfter,
   EnquiryConversation,
   EnquiryListItem,
   EnquiryMessage,
@@ -302,6 +303,26 @@ export function postEnquiryToBudget(
 /** Said in place of the messages and the reply box once the conversation has ended. */
 export const CONVERSATION_ENDED =
   "This conversation has ended because the person who started it deleted their Musubi account. You can still reach the vendor through the contact details on their listing.";
+
+const CLOSED_WORDS = {
+  conversation: (vendor) => `${vendor} has left Cire, so you can't write to them here any more.`,
+  conversation_and_email: (vendor) =>
+    `${vendor} has left Cire, so you can't write to them here any more. They can still reply to the email we sent them.`,
+  email_with_address: (vendor) =>
+    `We emailed your message to ${vendor}. They have since left Cire, but can still reply to that email.`,
+  email: (vendor) => `We emailed your message to ${vendor}. They have since left Cire.`,
+  email_unsure: (vendor) =>
+    `We tried to email your message to ${vendor}, but we can't tell whether it arrived. They have since left Cire.`,
+  nothing: (vendor) => `${vendor} left Cire before your message reached them.`,
+} satisfies Record<ClosedAfter, (vendor: string) => string>;
+
+/** What a thread says once its vendor has deleted their listing, in place of the reply box. */
+export const closedWords = (closedAfter: ClosedAfter, vendorName: string): string =>
+  CLOSED_WORDS[closedAfter](vendorName);
+
+/** Whether the API refused because the vendor has deleted their listing. */
+export const listingIsGone = (err: unknown): boolean =>
+  err instanceof EnquiryApiError && err.code === "listing_gone";
 
 /** Whether the API refused because the conversation has ended. */
 export const endedConversation = (err: unknown): boolean =>

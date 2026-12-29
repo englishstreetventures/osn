@@ -409,7 +409,11 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # is one class in @cire/ui, which names a fallback for each token, where three lists wrote it out. It adds no
 # dependency. The increase is against the threshold above; main was not built again. The threshold is the measured total
 # with main at 3be4a105c merged in.
-cire/host      static  839164   # measured 839164
+# cire/host is then raised by 3513 B for a vendor's photos and packages (englishstreetventures/osn#3209, 2026-12-30):
+# the cover on a directory card, the opened listing's photo strip and packages, the lines a thread shows once its vendor
+# has left Cire, and @cire/places' price words, which it already depends on. It adds no dependency. The increase is
+# against the threshold above; main was not built again. The threshold is the measured total.
+cire/host      static  842677   # measured 842677
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

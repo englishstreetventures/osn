@@ -6,6 +6,21 @@ import { withoutDeleted } from "./deleted-vendors";
 import { createSharedSignal } from "./shared-signal";
 import { isWeddingClosed } from "./wedding-scope";
 
+/**
+ * What became of the couple's message to a listing since deleted: a
+ * conversation holds it, and with `conversation_and_email` the vendor was
+ * emailed it with the couple's address too; the vendor was emailed it, with
+ * that address or without; an email was tried and nobody can say it arrived;
+ * or it never left Cire.
+ */
+export type ClosedAfter =
+  | "conversation"
+  | "conversation_and_email"
+  | "email_with_address"
+  | "email"
+  | "email_unsure"
+  | "nothing";
+
 /** One enquiry row as the organiser API returns it (timestamps are ms-epoch numbers). */
 export interface EnquiryListItem {
   id: string;
@@ -40,6 +55,12 @@ export interface EnquiryListItem {
   senderLeft: boolean;
   /** open | quoted | closed */
   status: "open" | "quoted" | "closed";
+  /**
+   * What became of the message, once the vendor has deleted its listing; `null`
+   * on any other enquiry. Optional because the portal can deploy before the API
+   * that sends it; absent reads as one that still stands.
+   */
+  closedAfter?: ClosedAfter | null;
   createdBy: string;
   quotedMinor: number | null;
   lastMessageAt: number;

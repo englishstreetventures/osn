@@ -35,6 +35,8 @@ export default function VendorDetails(props: {
   budget?: Opens;
   /** Absent once their listing is claimed. */
   invite?: Opens;
+  /** The vendor had a listing and deleted it. */
+  leftCire?: boolean;
   /** Absent for a vendor with no listing. */
   onEnquire?: () => void;
   onDelete: (click: MouseEvent) => void;
@@ -131,6 +133,10 @@ export default function VendorDetails(props: {
       </Show>
 
       {props.figures}
+
+      <Show when={props.leftCire}>
+        <p class="text-text-muted text-ui-base">No longer on Cire</p>
+      </Show>
 
       <Show when={props.canEdit}>
         <div class="flex flex-col">

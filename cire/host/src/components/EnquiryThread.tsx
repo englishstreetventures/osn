@@ -12,9 +12,11 @@ import { createSignal, Show } from "solid-js";
 import type { BudgetItemRow } from "../lib/budget-store";
 import {
   awaitingVendor,
+  closedWords,
   CONVERSATION_ENDED,
   endedConversation,
   enquiryIsGone,
+  listingIsGone,
 } from "../lib/enquiries-api";
 import type { EnquiryListItem, EnquiryMessage } from "../lib/enquiries-store";
 import type { EnquiryMoveState } from "../lib/enquiry-move";
@@ -30,7 +32,7 @@ import { LineChoice } from "./VendorBudget";
 interface EnquiryThreadProps {
   enquiry: EnquiryListItem;
   messages: EnquiryMessage[];
-  /** Set once the conversation has ended; `justNow` when a reply from here found that out. */
+  /** Set once the conversation has ended or its vendor has left Cire; `justNow` when a reply from here found that out. */
   ended: { justNow: boolean } | null;
   loading: boolean;
   error: string | null;
@@ -79,7 +81,16 @@ function emailNote(enquiry: EnquiryListItem, ownProfileId: string, moveAdvises: 
 }
 
 export default function EnquiryThread(props: EnquiryThreadProps) {
-  const byEmail = () => props.enquiry.routing === "email";
+  const closed = () => props.enquiry.closedAfter ?? null;
+  const byEmail = () => closed() === null && props.enquiry.routing === "email";
+  const ended = () => {
+    const closedAfter = closed();
+    if (closedAfter === null && !props.ended) return null;
+    return {
+      words: closedAfter ? closedWords(closedAfter, props.enquiry.vendorName) : CONVERSATION_ENDED,
+      justNow: props.ended?.justNow ?? false,
+    };
+  };
   const move = () => (props.canEdit && byEmail() ? (props.move ?? null) : null);
   const moveAdvises = () => {
     const state = move();
@@ -87,7 +98,7 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
   };
   const waiting = () =>
     !byEmail() &&
-    !props.ended &&
+    !ended() &&
     props.enquiry.zapChatId === null &&
     props.messages.every((m) => m.id === "pending");
   const wentByEmail = () => props.enquiry.emailedUnclaimed || props.enquiry.emailed;
@@ -113,7 +124,7 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
       byAnother: m.side === "couple" && !m.mine ? "Your co-host" : undefined,
       body: m.body,
       sentAt: m.createdAt,
-      undelivered: m.id === "pending" && !wentByEmail(),
+      undelivered: m.id === "pending" && !wentByEmail() && closed() === null,
     }));
 
   async function send(text: string, key: string) {
@@ -124,7 +135,7 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
       if (enquiryIsGone(err)) throw err;
       haptic("reject");
       if (awaitingVendor(err)) setRefusedAsWaiting(true);
-      else if (!endedConversation(err)) {
+      else if (!endedConversation(err) && !listingIsGone(err)) {
         toast.error("Couldn't send your message. Please try again.");
       }
       throw err;
@@ -222,16 +233,18 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
         {(details) => <EnquiryDetailsBox title="Sent with your enquiry" details={details()} />}
       </Show>
 
-      <MessageThread
-        messages={messages()}
-        loading={props.loading}
-        error={props.error}
-        emptyHint="Your message will start the thread."
-        reply={props.canEdit && !byEmail() && !waiting() ? { onSend: send } : undefined}
-        ended={props.ended && { words: CONVERSATION_ENDED, justNow: props.ended.justNow }}
-      />
+      <div class="wrap-anywhere">
+        <MessageThread
+          messages={messages()}
+          loading={props.loading}
+          error={props.error}
+          emptyHint="Your message will start the thread."
+          reply={props.canEdit && !byEmail() && !waiting() ? { onSend: send } : undefined}
+          ended={ended()}
+        />
+      </div>
 
-      <Show when={waiting() || refusedAsWaiting()}>
+      <Show when={waiting() || (refusedAsWaiting() && closed() === null)}>
         <Notice tone="info" size="sm" alert={refusedAsWaiting()}>
           <span class="wrap-anywhere">{waitingNote()}</span>
         </Notice>

@@ -27,7 +27,7 @@ export default function LockedVendorList(props: { weddingId: string; canManage: 
         fallback={<LockBlurb>An owner can upgrade this wedding.</LockBlurb>}
       >
         <Button
-          variant="quiet"
+          variant="primary"
           size="sm"
           type="button"
           class="mt-1"

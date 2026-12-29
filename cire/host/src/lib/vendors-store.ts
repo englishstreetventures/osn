@@ -27,6 +27,9 @@ export interface VendorRow {
   /** The listing's address, while its claim invite can be sent again; null when it cannot.
    *  In the list alone: no write answers it, so a write's answer goes over the row it changed. */
   inviteEmail?: string | null;
+  /** Whether the listing `directoryVendorId` names has been deleted. In the list alone, as
+   *  `inviteEmail` is, and absent from an API that does not say, which reads as no. */
+  listingGone?: boolean;
 }
 
 interface CacheEntry {

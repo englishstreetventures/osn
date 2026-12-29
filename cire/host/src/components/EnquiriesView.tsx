@@ -23,6 +23,7 @@ import {
   enquiryUrl,
   fetchEnquiries,
   fetchMessages,
+  listingIsGone,
   movedWords,
   postEnquiryToBudget,
   replyEnquiry,
@@ -149,6 +150,18 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     return !messagesLoading() && loaded && "error" in loaded ? loaded.error : undefined;
   };
 
+  const vendorLeft = (id: string) => {
+    const row = enquiries().find((e) => e.id === id);
+    if (!row) return;
+    upsertCachedEnquiry(props.weddingId, {
+      ...row,
+      status: "closed",
+      closedAfter: "conversation",
+    });
+    if (selectedId() !== id || messagesError()) return;
+    setMessages({ enquiryId: id, items: messagesFor(id), ended: { justNow: true } });
+  };
+
   const handleSend = async (message: string, key: string) => {
     const row = selectedEnquiry();
     if (!row) return;
@@ -162,6 +175,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
         setMessages({ enquiryId: id, items: [], ended: { justNow: true } });
         setMessagesLoading(false);
       }
+      if (listingIsGone(err)) vendorLeft(id);
       if (enquiryIsGone(err)) enquiryGone(row);
       throw err;
     }
@@ -200,6 +214,9 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
 
   const open = (id: string | null) => {
     choice.drop(selectedId() ?? "");
+    setMessages((held) =>
+      held && "items" in held && held.ended ? { ...held, ended: { justNow: false } } : held,
+    );
     setSelectedId(id);
   };
 

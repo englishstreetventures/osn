@@ -36,6 +36,7 @@ import {
 import { formatDay } from "../lib/event-display";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
 import type { InAppLink } from "../lib/link-click";
+import { createListingRead } from "../lib/listing-read";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
 import { readVendors, settleVendorDelete } from "../lib/vendor-writes";
@@ -46,6 +47,7 @@ import { Globe } from "./icons";
 import { InstagramMark, LINK_PILL_ROW, LinkPill } from "./LinkPill";
 import ListingContact from "./ListingContact";
 import ListingEnquiry from "./ListingEnquiry";
+import { ListingCover, ListingPackages, ListingPhotos } from "./ListingShowcase";
 import PanelLoading from "./PanelLoading";
 
 const loadListingAvailability = () => import("./ListingAvailability");
@@ -259,13 +261,13 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
   };
 
   let closeListing: HTMLButtonElement | undefined;
+  const viewButton = (listingId: string) =>
+    document.querySelector<HTMLElement>(`[data-browse-key="${CSS.escape(listingId)}"]`);
   const focusIfLost = (listingId: string) => {
     flush();
     if (document.activeElement !== document.body) return;
     if (modalListing() !== null) return closeListing?.focus();
-    document
-      .querySelector<HTMLElement>(`[data-browse-key="${CSS.escape(listingId)}"]`)
-      ?.focus({ preventScroll: true });
+    viewButton(listingId)?.focus({ preventScroll: true });
   };
 
   const closeEnquiry = (listingId: string) => {
@@ -327,6 +329,16 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
   const handlePickerConfirm = (listingId: string) => {
     if (!pickerCategory()) return;
     void doAdd(listingId, pickerCategory());
+  };
+
+  const pictured = createMemo(() => {
+    const first = listings().findIndex((item) => item.cover);
+    return first === -1 ? Infinity : first - (first % PAGE_SIZE);
+  });
+
+  const openListing = (item: BrowseListing, opener: HTMLElement | null) => {
+    modalOpener = opener;
+    setModalListing(item);
   };
 
   const closeModal = () => {
@@ -418,142 +430,150 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
       </Show>
 
       <Show when={listings().length > 0}>
-        <ul class="auto-grid items-start [--auto-grid-min:19rem]">
-          <For each={listings()}>
-            {(item) => (
-              <li class={LISTING_CLASS}>
-                <div class="flex flex-col gap-1">
-                  <span class="text-text text-ui-base font-medium">{item.name}</span>
+        <div class="@container/listings">
+          <ul class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] items-start gap-4">
+            <For each={listings()}>
+              {(item, index) => (
+                <li class={LISTING_CLASS}>
+                  <Show when={index() >= pictured()}>
+                    <ListingCover
+                      cover={item.cover ?? null}
+                      name={item.name}
+                      onOpen={() => openListing(item, viewButton(item.id))}
+                    />
+                  </Show>
+                  <div class="flex flex-col gap-1">
+                    <span data-listing-name class="text-text text-ui-base font-medium">
+                      {item.name}
+                    </span>
 
-                  <div class="flex flex-wrap gap-1">
-                    <For each={item.categories}>
-                      {(cat) => <Chip treatment="tag">{categoryLabel(cat)}</Chip>}
-                    </For>
+                    <div class="flex flex-wrap gap-1">
+                      <For each={item.categories}>
+                        {(cat) => <Chip treatment="tag">{categoryLabel(cat)}</Chip>}
+                      </For>
+                    </div>
+
+                    <Show when={item.locationText}>
+                      <span class="text-text-muted text-ui-sm">{item.locationText}</span>
+                    </Show>
+
+                    <Show when={item.priceBand}>
+                      <span class="text-text-muted text-ui-sm">{item.priceBand}</span>
+                    </Show>
+
+                    <Show when={item.description}>
+                      <p class="text-text-muted text-ui-sm line-clamp-2">{item.description}</p>
+                    </Show>
                   </div>
 
-                  <Show when={item.locationText}>
-                    <span class="text-text-muted text-ui-sm">{item.locationText}</span>
+                  <Show when={item.availability?.length ? item.availability : null}>
+                    {(events) => <CardEvents events={events()} />}
                   </Show>
 
-                  <Show when={item.priceBand}>
-                    <span class="text-text-muted text-ui-sm">{item.priceBand}</span>
-                  </Show>
-
-                  <Show when={item.description}>
-                    <p class="text-text-muted text-ui-sm line-clamp-2">{item.description}</p>
-                  </Show>
-                </div>
-
-                <Show when={item.availability?.length ? item.availability : null}>
-                  {(events) => <CardEvents events={events()} />}
-                </Show>
-
-                <div class="flex flex-wrap items-center gap-2 pt-1">
-                  <Button
-                    variant="link"
-                    type="button"
-                    data-browse-key={item.id}
-                    onClick={(e) => {
-                      modalOpener = e.currentTarget;
-                      setModalListing(item);
-                    }}
-                  >
-                    View
-                  </Button>
-
-                  <Show when={props.enquiriesLink}>
-                    {(link) => (
-                      <ListingEnquiry
-                        name={item.name}
-                        enquired={enquired(item)}
-                        canEdit={props.canEdit ?? false}
-                        size="sm"
-                        enquiriesLink={link()}
-                        onEnquire={() => setEnquireListing(item)}
-                      />
-                    )}
-                  </Show>
-
-                  <Show when={props.canEdit && !props.enquiriesLink}>
-                    <Show
-                      when={!inWedding(item)}
-                      fallback={
-                        <Button
-                          variant="bare"
-                          type="button"
-                          disabled
-                          aria-label="Already added to this wedding"
-                        >
-                          Added ✓
-                        </Button>
-                      }
+                  <div class="flex flex-wrap items-center gap-2 pt-1">
+                    <Button
+                      variant="link"
+                      type="button"
+                      data-browse-key={item.id}
+                      onClick={(e) => openListing(item, e.currentTarget)}
                     >
+                      View
+                    </Button>
+
+                    <Show when={props.enquiriesLink}>
+                      {(link) => (
+                        <ListingEnquiry
+                          name={item.name}
+                          enquired={enquired(item)}
+                          canEdit={props.canEdit ?? false}
+                          size="sm"
+                          enquiriesLink={link()}
+                          onEnquire={() => setEnquireListing(item)}
+                        />
+                      )}
+                    </Show>
+
+                    <Show when={props.canEdit && !props.enquiriesLink}>
                       <Show
-                        when={pickerListingId() === item.id}
+                        when={!inWedding(item)}
                         fallback={
-                          <div class="flex items-center gap-2 max-[20rem]:flex-wrap">
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              disabled={addingId() === item.id}
-                              onClick={() => handleAddClick(item)}
-                            >
-                              {addingId() === item.id ? "Adding…" : "Add to wedding"}
-                            </Button>
-                            <Button
-                              variant="link"
-                              type="button"
-                              aria-label={`Enquire with ${item.name}`}
-                              onClick={() => setEnquireListing(item)}
-                            >
-                              Enquire
-                            </Button>
-                          </div>
+                          <Button
+                            variant="bare"
+                            type="button"
+                            disabled
+                            aria-label="Already added to this wedding"
+                          >
+                            Added ✓
+                          </Button>
                         }
                       >
-                        <div class="flex flex-col gap-2">
-                          <RadioGroup
-                            box="native"
-                            size="sm"
-                            name={`add-cat-${item.id}`}
-                            value={pickerCategory()}
-                            onChange={setPickerCategory}
-                            aria-label="Pick a category"
-                          >
-                            <For each={item.categories}>
-                              {(cat) => <RadioGroupItem value={cat} label={categoryLabel(cat)} />}
-                            </For>
-                          </RadioGroup>
-                          <div class="flex gap-2 max-[20rem]:flex-wrap">
-                            <Button
-                              variant="primary"
+                        <Show
+                          when={pickerListingId() === item.id}
+                          fallback={
+                            <div class="flex items-center gap-2 max-[20rem]:flex-wrap">
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                disabled={addingId() === item.id}
+                                onClick={() => handleAddClick(item)}
+                              >
+                                {addingId() === item.id ? "Adding…" : "Add to wedding"}
+                              </Button>
+                              <Button
+                                variant="link"
+                                type="button"
+                                aria-label={`Enquire with ${item.name}`}
+                                onClick={() => setEnquireListing(item)}
+                              >
+                                Enquire
+                              </Button>
+                            </div>
+                          }
+                        >
+                          <div class="flex flex-col gap-2">
+                            <RadioGroup
+                              box="native"
                               size="sm"
-                              aria-label="Confirm add"
-                              onClick={() => handlePickerConfirm(item.id)}
+                              name={`add-cat-${item.id}`}
+                              value={pickerCategory()}
+                              onChange={setPickerCategory}
+                              aria-label="Pick a category"
                             >
-                              Confirm
-                            </Button>
-                            <Button
-                              variant="quiet"
-                              size="sm"
-                              aria-label="Cancel category selection"
-                              onClick={() => {
-                                setPickerListingId(null);
-                                setPickerCategory("");
-                              }}
-                            >
-                              Cancel
-                            </Button>
+                              <For each={item.categories}>
+                                {(cat) => <RadioGroupItem value={cat} label={categoryLabel(cat)} />}
+                              </For>
+                            </RadioGroup>
+                            <div class="flex gap-2 max-[20rem]:flex-wrap">
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                aria-label="Confirm add"
+                                onClick={() => handlePickerConfirm(item.id)}
+                              >
+                                Confirm
+                              </Button>
+                              <Button
+                                variant="quiet"
+                                size="sm"
+                                aria-label="Cancel category selection"
+                                onClick={() => {
+                                  setPickerListingId(null);
+                                  setPickerCategory("");
+                                }}
+                              >
+                                Cancel
+                              </Button>
+                            </div>
                           </div>
-                        </div>
+                        </Show>
                       </Show>
                     </Show>
-                  </Show>
-                </div>
-              </li>
-            )}
-          </For>
-        </ul>
+                  </div>
+                </li>
+              )}
+            </For>
+          </ul>
+        </div>
 
         <Show when={listings().length < total()}>
           <div class="flex justify-center pt-2 max-[20rem]:flex-wrap">
@@ -573,7 +593,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
         open={modalListing() !== null}
         onClose={closeModal}
         label={shownListing()?.name ?? "Vendor"}
-        class={`max-h-[90vh] w-full gap-4 overflow-y-auto open:flex open:flex-col ${
+        class={`mt-[5vh] max-h-[90vh] w-full gap-4 overflow-y-auto open:flex open:flex-col ${
           shownListing()?.availability ? "max-w-4xl" : "max-w-lg"
         }`}
       >
@@ -598,145 +618,165 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
 
               <div class="@container/listing max-[20rem]:-mx-2">
                 <div class="flex flex-col gap-6 @2xl/listing:flex-row @2xl/listing:gap-8">
-                  <div class="flex min-w-0 flex-1 flex-col gap-4 wrap-anywhere">
-                    <div class="flex flex-wrap gap-1">
-                      <For each={ml().categories}>
-                        {(cat) => <Chip treatment="tag">{categoryLabel(cat)}</Chip>}
-                      </For>
-                    </div>
+                  <Show when={ml().id} keyed>
+                    {(id) => {
+                      const read = createListingRead(
+                        untrack(() => props.weddingId),
+                        id,
+                        authFetch,
+                      );
+                      const photos = () =>
+                        read.opened()?.photos ?? (ml().cover ? [ml().cover!] : []);
+                      return (
+                        <div class="flex min-w-0 flex-1 flex-col gap-4 wrap-anywhere">
+                          <ListingPhotos photos={photos()} business={ml().name} />
 
-                    <Show when={ml().locationText}>
-                      <p class="text-text-muted text-ui-sm">{ml().locationText}</p>
-                    </Show>
-
-                    <Show when={ml().priceBand}>
-                      <p class="text-text-muted text-ui-sm">
-                        {ml().priceBand}
-                        <Show when={ml().priceMinMinor != null || ml().priceMaxMinor != null}>
-                          {" "}
-                          <span class="text-text-muted text-ui-sm">
-                            {ml().priceMinMinor != null
-                              ? `from $${(ml().priceMinMinor! / 100).toFixed(0)}`
-                              : ""}
-                            {ml().priceMinMinor != null && ml().priceMaxMinor != null ? " – " : ""}
-                            {ml().priceMaxMinor != null
-                              ? `to $${(ml().priceMaxMinor! / 100).toFixed(0)}`
-                              : ""}
-                          </span>
-                        </Show>
-                      </p>
-                    </Show>
-
-                    <Show when={ml().description}>
-                      <p class="text-text text-ui-base">{ml().description}</p>
-                    </Show>
-
-                    <Show when={shownWebsite() || shownInstagram()}>
-                      <div class={LINK_PILL_ROW}>
-                        <Show when={shownWebsite()}>
-                          {(href) => (
-                            <LinkPill
-                              href={href()}
-                              mark={Globe}
-                              hint={`for ${ml().name}`}
-                              label="Website"
-                            />
-                          )}
-                        </Show>
-                        <Show when={shownInstagram()}>
-                          {(href) => (
-                            <LinkPill
-                              href={href()}
-                              mark={InstagramMark}
-                              hint={`for ${ml().name}`}
-                              label="Instagram"
-                            />
-                          )}
-                        </Show>
-                      </div>
-                    </Show>
-                    <Show when={ml().id} keyed>
-                      {(id) => <ListingContact weddingId={props.weddingId} listingId={id} />}
-                    </Show>
-
-                    <Show when={props.enquiriesLink}>
-                      {(link) => (
-                        <ListingEnquiry
-                          name={ml().name}
-                          enquired={enquired(ml())}
-                          canEdit={props.canEdit ?? false}
-                          enquiriesLink={link()}
-                          onEnquire={() => setEnquireListing(ml())}
-                        />
-                      )}
-                    </Show>
-
-                    <Show when={props.canEdit && !props.enquiriesLink}>
-                      <Show
-                        when={!inWedding(ml())}
-                        fallback={
-                          <Button
-                            variant="bare"
-                            type="button"
-                            disabled
-                            aria-label="Already added to this wedding"
-                          >
-                            Added ✓
-                          </Button>
-                        }
-                      >
-                        <Show
-                          when={pickerListingId() === ml().id}
-                          fallback={
-                            <Button
-                              variant="primary"
-                              class="self-start"
-                              disabled={addingId() === ml().id}
-                              onClick={() => handleAddClick(ml())}
-                            >
-                              {addingId() === ml().id ? "Adding…" : "Add to wedding"}
-                            </Button>
-                          }
-                        >
-                          <div class="flex flex-col gap-2">
-                            <RadioGroup
-                              box="native"
-                              size="sm"
-                              name={`modal-add-cat-${ml().id}`}
-                              value={pickerCategory()}
-                              onChange={setPickerCategory}
-                              aria-label="Pick a category"
-                            >
-                              <For each={ml().categories}>
-                                {(cat) => <RadioGroupItem value={cat} label={categoryLabel(cat)} />}
-                              </For>
-                            </RadioGroup>
-                            <div class="flex gap-2 max-[20rem]:flex-wrap">
-                              <Button
-                                variant="primary"
-                                size="sm"
-                                aria-label="Confirm add"
-                                onClick={() => handlePickerConfirm(ml().id)}
-                              >
-                                Confirm
-                              </Button>
-                              <Button
-                                variant="quiet"
-                                size="sm"
-                                aria-label="Cancel category selection"
-                                onClick={() => {
-                                  setPickerListingId(null);
-                                  setPickerCategory("");
-                                }}
-                              >
-                                Cancel
-                              </Button>
-                            </div>
+                          <div class="flex flex-wrap gap-1">
+                            <For each={ml().categories}>
+                              {(cat) => <Chip treatment="tag">{categoryLabel(cat)}</Chip>}
+                            </For>
                           </div>
-                        </Show>
-                      </Show>
-                    </Show>
-                  </div>
+
+                          <Show when={ml().locationText}>
+                            <p class="text-text-muted text-ui-sm">{ml().locationText}</p>
+                          </Show>
+
+                          <Show when={ml().priceBand}>
+                            <p class="text-text-muted text-ui-sm">
+                              {ml().priceBand}
+                              <Show when={ml().priceMinMinor != null || ml().priceMaxMinor != null}>
+                                {" "}
+                                <span class="text-text-muted text-ui-sm">
+                                  {ml().priceMinMinor != null
+                                    ? `from $${(ml().priceMinMinor! / 100).toFixed(0)}`
+                                    : ""}
+                                  {ml().priceMinMinor != null && ml().priceMaxMinor != null
+                                    ? " – "
+                                    : ""}
+                                  {ml().priceMaxMinor != null
+                                    ? `to $${(ml().priceMaxMinor! / 100).toFixed(0)}`
+                                    : ""}
+                                </span>
+                              </Show>
+                            </p>
+                          </Show>
+
+                          <Show when={ml().description}>
+                            <p class="text-text text-ui-base">{ml().description}</p>
+                          </Show>
+
+                          <Show when={shownWebsite() || shownInstagram()}>
+                            <div class={LINK_PILL_ROW}>
+                              <Show when={shownWebsite()}>
+                                {(href) => (
+                                  <LinkPill
+                                    href={href()}
+                                    mark={Globe}
+                                    hint={`for ${ml().name}`}
+                                    label="Website"
+                                  />
+                                )}
+                              </Show>
+                              <Show when={shownInstagram()}>
+                                {(href) => (
+                                  <LinkPill
+                                    href={href()}
+                                    mark={InstagramMark}
+                                    hint={`for ${ml().name}`}
+                                    label="Instagram"
+                                  />
+                                )}
+                              </Show>
+                            </div>
+                          </Show>
+
+                          <ListingContact read={read} />
+
+                          <Show when={props.enquiriesLink}>
+                            {(link) => (
+                              <ListingEnquiry
+                                name={ml().name}
+                                enquired={enquired(ml())}
+                                canEdit={props.canEdit ?? false}
+                                enquiriesLink={link()}
+                                onEnquire={() => setEnquireListing(ml())}
+                              />
+                            )}
+                          </Show>
+
+                          <Show when={props.canEdit && !props.enquiriesLink}>
+                            <Show
+                              when={!inWedding(ml())}
+                              fallback={
+                                <Button
+                                  variant="bare"
+                                  type="button"
+                                  disabled
+                                  aria-label="Already added to this wedding"
+                                >
+                                  Added ✓
+                                </Button>
+                              }
+                            >
+                              <Show
+                                when={pickerListingId() === ml().id}
+                                fallback={
+                                  <Button
+                                    variant="primary"
+                                    class="self-start"
+                                    disabled={addingId() === ml().id}
+                                    onClick={() => handleAddClick(ml())}
+                                  >
+                                    {addingId() === ml().id ? "Adding…" : "Add to wedding"}
+                                  </Button>
+                                }
+                              >
+                                <div class="flex flex-col gap-2">
+                                  <RadioGroup
+                                    box="native"
+                                    size="sm"
+                                    name={`modal-add-cat-${ml().id}`}
+                                    value={pickerCategory()}
+                                    onChange={setPickerCategory}
+                                    aria-label="Pick a category"
+                                  >
+                                    <For each={ml().categories}>
+                                      {(cat) => (
+                                        <RadioGroupItem value={cat} label={categoryLabel(cat)} />
+                                      )}
+                                    </For>
+                                  </RadioGroup>
+                                  <div class="flex gap-2 max-[20rem]:flex-wrap">
+                                    <Button
+                                      variant="primary"
+                                      size="sm"
+                                      aria-label="Confirm add"
+                                      onClick={() => handlePickerConfirm(ml().id)}
+                                    >
+                                      Confirm
+                                    </Button>
+                                    <Button
+                                      variant="quiet"
+                                      size="sm"
+                                      aria-label="Cancel category selection"
+                                      onClick={() => {
+                                        setPickerListingId(null);
+                                        setPickerCategory("");
+                                      }}
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </div>
+                                </div>
+                              </Show>
+                            </Show>
+                          </Show>
+
+                          <ListingPackages packages={read.opened()?.packages ?? []} />
+                        </div>
+                      );
+                    }}
+                  </Show>
 
                   <Show when={shownListing()?.availability && shownListing()?.id} keyed>
                     {(id) => (

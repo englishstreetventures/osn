@@ -29,7 +29,7 @@ function openingMonth(calendar: CoupleCalendar): string {
  * load. A vendor who has marked nothing gets a line saying so in the calendar's
  * place: an empty calendar would read as a vendor free every day. The loading
  * state holds the calendar's height, and a shorter answer closes to its own, so
- * the centred dialog never jumps. Never changes a day. In its own chunk: only
+ * the dialog never jumps. Never changes a day. In its own chunk: only
  * an opened listing draws the calendar.
  */
 export default function ListingAvailability(props: {

@@ -1,3 +1,4 @@
+import type { PackagePrice } from "@cire/places";
 import { untrack } from "solid-js";
 
 import { createSharedSignal } from "./shared-signal";
@@ -27,6 +28,21 @@ export interface CoupleCalendar {
   events: EventDay[];
 }
 
+/** One photo of a listing. The first is its cover. */
+export interface ListingPhoto {
+  id: string;
+  /** Empty when the vendor has not described it. */
+  altText: string;
+}
+
+/** What a vendor offers for a price, or with none said. */
+export interface ListingPackage {
+  id: string;
+  name: string;
+  description: string | null;
+  price: PackagePrice | null;
+}
+
 export interface BrowseListing {
   id: string;
   name: string;
@@ -50,12 +66,27 @@ export interface BrowseListing {
    * listing shows nothing of its calendar.
    */
   availability?: EventAvailability[];
+  /**
+   * The listing's first photo; `null` when it has none. Optional because the
+   * portal can deploy before the API that sends it; absent reads as none.
+   */
+  cover?: ListingPhoto | null;
 }
 
 /** How to reach a vendor outside Cire. Either is `null` where the listing has none. */
 export interface ListingContact {
   email: string | null;
   phone: string | null;
+}
+
+/**
+ * What a listing shows once it is opened: its contact details, and its photos
+ * and packages in the vendor's order. Those two are optional because the
+ * portal can deploy before the API that sends them; absent reads as none.
+ */
+export interface OpenedListing extends ListingContact {
+  photos?: ListingPhoto[];
+  packages?: ListingPackage[];
 }
 
 export interface DirectoryPage {
@@ -216,8 +247,8 @@ export const refuseDirectoryPage = (weddingId: string) => cache.refuse(weddingId
 
 interface HeldContact {
   askedAt: number;
-  read: Promise<ListingContact>;
-  contact: ListingContact | null;
+  read: Promise<OpenedListing>;
+  contact: OpenedListing | null;
 }
 const contacts = new Map<string, HeldContact>();
 
@@ -226,20 +257,20 @@ const heldContact = (weddingId: string, listingId: string): HeldContact | null =
   return held && Date.now() - held.askedAt < CACHE_MAX_AGE_MS ? held : null;
 };
 
-/** A listing's contact details, when they have been read and are still fresh. */
-export const freshListingContact = (weddingId: string, listingId: string): ListingContact | null =>
+/** An opened listing's details, when they have been read and are still fresh. */
+export const freshListingContact = (weddingId: string, listingId: string): OpenedListing | null =>
   heldContact(weddingId, listingId)?.contact ?? null;
 
 /**
- * A listing's contact details, asked for once while what was asked is as fresh
+ * An opened listing's details, asked for once while what was asked is as fresh
  * as the page may be: a listing opened again before they land waits for the
  * same answer. A failed read is not held.
  */
 export function readListingContact(
   weddingId: string,
   listingId: string,
-  fetcher: () => Promise<ListingContact>,
-): Promise<ListingContact> {
+  fetcher: () => Promise<OpenedListing>,
+): Promise<OpenedListing> {
   const held = heldContact(weddingId, listingId);
   if (held) return held.read;
   const place = placeOf(weddingId, listingId);
@@ -258,7 +289,7 @@ export function readListingContact(
   return read;
 }
 
-/** Forget the wedding's page, and its listings' contact details. */
+/** Forget the wedding's page, and what its opened listings hold. */
 export const dropDirectoryPage = (weddingId: string) => {
   cache.drop(weddingId);
   const theirs = placeOf(weddingId, "");
