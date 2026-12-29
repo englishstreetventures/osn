@@ -199,6 +199,23 @@ describe("the packages on a listing", () => {
     expect(stored().packages).toHaveLength(7);
   });
 
+  it("read back at the length they were sent when half of an emoji was cut off, and save again", async () => {
+    const { app } = setup();
+    const cut = {
+      name: `${"a".repeat(99)}\ud83c`,
+      description: `\udf38${"b".repeat(999)}`,
+      price: null,
+    };
+    const answer = await send(app, "PUT", ADMIN, saved({ packages: [cut] }));
+    const read = withoutIds((await send(app, "GET", ADMIN)).listing?.packages);
+    expect(read).toEqual([
+      { name: `${"a".repeat(99)}\ufffd`, description: `\ufffd${"b".repeat(999)}`, price: null },
+    ]);
+    expect(withoutIds(answer.listing?.packages)).toEqual(read);
+    const again = await send(app, "PUT", ADMIN, saved({ packages: read }));
+    expect(withoutIds(again.listing?.packages)).toEqual(read);
+  });
+
   it("change for an admin, and not for a member who is not one", async () => {
     const { app, stored } = setup();
     const before = stored();

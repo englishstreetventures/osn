@@ -143,7 +143,7 @@ function setup() {
   };
 }
 
-const coversOf = ({ body }: { body: unknown }) =>
+const coversIn = ({ body }: { body: unknown }) =>
   Object.fromEntries(
     (body as { listings: { id: string; cover: unknown }[] }).listings.map((listing) => [
       listing.id,
@@ -157,14 +157,14 @@ describe("a listing's cover on a page of the directory", () => {
     addPhotos(db, LISTING, { third: 2, second: 1, first: 0 });
     addListing(db, "dv_level");
     addPhotos(db, "dv_level", { b: 4, a: 4 });
-    expect(coversOf(await browse())).toEqual({
+    expect(coversIn(await browse())).toEqual({
       [LISTING]: photo(LISTING, "first"),
       dv_level: photo("dv_level", "a"),
     });
 
     const order = ["second", "third", "first"].map((name) => photo(LISTING, name));
     expect((await orderPhotos(order.map(({ id }) => id))).status).toBe(200);
-    expect(coversOf(await browse())[LISTING]).toEqual(photo(LISTING, "second"));
+    expect(coversIn(await browse())[LISTING]).toEqual(photo(LISTING, "second"));
     expect((await open(LISTING)).body).toMatchObject({ photos: order });
   });
 
@@ -172,7 +172,7 @@ describe("a listing's cover on a page of the directory", () => {
     const { db, browse } = setup();
     addListing(db, "dv_moss");
     addPhotos(db, "dv_moss", { only: 0 });
-    expect(coversOf(await browse())).toEqual({
+    expect(coversIn(await browse())).toEqual({
       [LISTING]: null,
       dv_moss: photo("dv_moss", "only"),
     });
@@ -186,7 +186,7 @@ describe("a listing's cover on a page of the directory", () => {
       addPhotos(db, `dv_extra_${i}`, { a: 0, b: 1, c: 2 });
     }
     const statements = recordStatements(db);
-    const covers = Object.values(coversOf(await browse()));
+    const covers = Object.values(coversIn(await browse()));
     expect(covers).toHaveLength(count);
     expect(covers).not.toContain(null);
     const reads = statements.filter(({ sql }) => sql.includes("directory_vendor_photos"));
@@ -216,7 +216,7 @@ describe("a listing a couple opens", () => {
       .where(eq(directoryVendors.id, LISTING))
       .run();
     expect(await open(LISTING)).toEqual({ status: 404, body: { error: "listing_not_found" } });
-    expect(Object.keys(coversOf(await browse()))).toEqual(["dv_moss"]);
+    expect(Object.keys(coversIn(await browse()))).toEqual(["dv_moss"]);
   });
 
   it("shows them to a viewer, and not to a helper", async () => {
@@ -227,7 +227,7 @@ describe("a listing a couple opens", () => {
       photos: [photo(LISTING, "only")],
       packages: packagesOn(LISTING),
     });
-    expect(coversOf(await browse(VIEWER))).toEqual({ [LISTING]: photo(LISTING, "only") });
+    expect(coversIn(await browse(VIEWER))).toEqual({ [LISTING]: photo(LISTING, "only") });
     for (const refused of [await open(LISTING, HELPER), await browse(HELPER)]) {
       expect(refused.status).toBe(403);
       expect(refused.body).not.toHaveProperty("photos");
