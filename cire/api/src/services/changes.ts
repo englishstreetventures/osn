@@ -119,9 +119,6 @@ interface DecodedChange {
    * the file.
    */
   readonly withJoy: WithJoyReport | null;
-  /** The size of the sheets as they were sent, in bytes. A WithJoy file's
-   *  translation is smaller than the file. */
-  readonly sentBytes: number;
   /** `'import'` (spreadsheet) or `'editor'` (draft-save) — the change kind (E3). */
   readonly kind: "import" | "editor";
   /**
@@ -224,8 +221,21 @@ export function currentEventsAsParsed(
   }).pipe(Effect.withSpan("cire.changes.currentEventsAsParsed"));
 }
 
+/** The most text one change may carry, as sent and as stored, in bytes. */
+export const MAX_CHANGE_BYTES = 1024 * 1024;
+
+/** The size of these texts together, in bytes of UTF-8. */
+export function textBytes(...texts: readonly string[]): number {
+  const encoder = new TextEncoder();
+  return texts.reduce((total, text) => total + encoder.encode(text).length, 0);
+}
+
+/** A change's text is longer than {@link MAX_CHANGE_BYTES}. */
+export class ChangeTooLarge extends Data.TaggedError("ChangeTooLarge") {}
+
 /**
- * Decode either request shape into a normalised {@link DecodedChange}. The CSV
+ * Decode either request shape into a normalised {@link DecodedChange}. Sheets
+ * past {@link MAX_CHANGE_BYTES} are refused before either is parsed. The CSV
  * shape runs the same parser the import always has (`parseEventsCsv` /
  * `parseGuestsCsv`), so both front doors produce an identical DesiredState the
  * one pipeline consumes. A guests sheet from WithJoy is translated first, and
@@ -235,7 +245,11 @@ export function currentEventsAsParsed(
 export function decodeChangeBody(
   raw: unknown,
   weddingId: string,
-): Effect.Effect<DecodedChange, SpreadsheetParseError | Schema.SchemaError, DbService> {
+): Effect.Effect<
+  DecodedChange,
+  SpreadsheetParseError | Schema.SchemaError | ChangeTooLarge,
+  DbService
+> {
   return Effect.gen(function* () {
     const body = yield* Schema.decodeUnknownEffect(ChangeBody)(
       yield* Schema.decodeUnknownEffect(ExclusiveFrontDoor)(raw),
@@ -252,11 +266,14 @@ export function decodeChangeBody(
         matchByName: false,
         uploadedCsv: null,
         withJoy: null,
-        sentBytes: 0,
         kind: "editor",
         scope: body.scope ?? "both",
         createSource: createSourceFor("editor"),
       } satisfies DecodedChange;
+    }
+
+    if (textBytes(body.eventsCsv ?? "", body.guestsCsv ?? "") > MAX_CHANGE_BYTES) {
+      return yield* new ChangeTooLarge();
     }
 
     const scope: ChangeScope =
@@ -282,7 +299,6 @@ export function decodeChangeBody(
             removeManual: body.removeManual ?? false,
             events: desiredEvents,
           });
-    const encoder = new TextEncoder();
 
     return {
       desiredState: {
@@ -294,8 +310,6 @@ export function decodeChangeBody(
       matchByName: true,
       uploadedCsv: { eventsCsv: body.eventsCsv ?? null, guestsCsv: guestsCsv ?? null },
       withJoy: translated && who ? { ...translated.report, ...who } : null,
-      sentBytes:
-        encoder.encode(body.eventsCsv ?? "").length + encoder.encode(body.guestsCsv ?? "").length,
       kind: "import",
       scope,
       createSource: createSourceFor("import"),

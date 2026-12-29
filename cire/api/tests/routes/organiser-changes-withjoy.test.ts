@@ -9,7 +9,7 @@ import { serialiseCsv } from "../../src/lib/csv";
 import type { RowAnswer } from "../../src/schemas/import";
 import { createR2Stub } from "../../src/services/r2-imports";
 import type { WithJoyReport } from "../../src/services/upload-match";
-import { appRequest } from "../test-helpers";
+import { appRequest, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
 
@@ -31,7 +31,7 @@ beforeAll(async () => {
 interface Preview {
   readonly changeId: string;
   readonly clears: { readonly events: number; readonly households: number } | null;
-  readonly plan: Readonly<Record<string, readonly unknown[]>>;
+  readonly plan: Readonly<Record<string, unknown>>;
   readonly withJoy?: WithJoyReport;
 }
 
@@ -194,7 +194,8 @@ describe("a WithJoy file through preview and apply", () => {
       leaving: { items: ["Zoe Fox"] },
     });
     expect(second.clears).toEqual({ events: 0, households: 1 });
-    expect(second.plan.guestMoves).toHaveLength(1);
+    expect(first.plan.guestMoves).toBe(0);
+    expect(second.plan.guestMoves).toBe(1);
     expect(summaryOf(first.changeId)).not.toHaveProperty("guestMoves");
     expect(summaryOf(second.changeId).guestMoves).toBe(1);
     expect(people()).toEqual([
@@ -330,7 +331,7 @@ describe("a WithJoy file through preview and apply", () => {
       guestCreates: [],
       eventLinkCreates: [],
     });
-    expect(claims.plan.guestMoves).toBeUndefined();
+    expect(claims.plan.guestMoves).toBe(0);
   });
 
   it("refuses a main event or an answer of the wrong shape", async () => {
@@ -354,7 +355,7 @@ describe("a WithJoy file through preview and apply", () => {
     expect((await post("preview", { guestsCsv: FIRST, answers: [widest] })).status).toBe(200);
   });
 
-  it("R5: the text sent is held to 1 MB, though what is stored of it is small", async () => {
+  it("R5: the text sent is held to 1 MB, though what is stored of it is small, before the wedding is read", async () => {
     const { upload, post, db } = setup();
     await upload({ eventsCsv: EVENTS_CSV });
     const rows = (note: number) => [
@@ -364,8 +365,13 @@ describe("a WithJoy file through preview and apply", () => {
     const large = Array.from({ length: 150 }, (_, i) =>
       person("Ana", "Lee", `wjid-${i}`, `${i}`, { Note: "n".repeat(8000) }),
     );
+    const statements = recordStatements(db);
     const res = await post("preview", { guestsCsv: withJoy(large, ["Note"]) });
     expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: "Upload too large (max 1MB total)" });
+    expect(
+      statements.filter(({ sql: text }) => /from "(events|guests|families)"/.test(text)),
+    ).toEqual([]);
     expect(db.select().from(imports).all()).toHaveLength(before);
     expect((await post("preview", { guestsCsv: withJoy(rows(9000), ["Note"]) })).status).toBe(200);
   });

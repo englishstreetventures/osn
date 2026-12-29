@@ -218,7 +218,7 @@ The Guests import takes WithJoy's two files as they are, the import template and
 
 A new household is named by its guests' last names: `Silva`, `Silva & Okafor`. Two households may have one name, since the name greets the guests and nothing else tells them another "Smith" is invited.
 
-**Only the translation is stored.** The file is translated into a Cire guests sheet, and that sheet is what goes to R2, with `sheet: "withjoy"` in the change's summary, written by the server. No contact detail, tag or answer reaches D1, R2 or a log. The 1 MB cap covers the text as it was sent, though its translation is smaller. The formula scan covers the cells that are stored: names and IDs. Apply reads the stored translation and works out who each guest is again.
+**Only the translation is stored.** The file is translated into a Cire guests sheet, and that sheet is what goes to R2, with `sheet: "withjoy"` in the change's summary, written by the server. No contact detail, tag or answer reaches D1, R2 or a log. The 1 MB cap holds the file as it was sent, checked before it is parsed or the wedding is read for it, and the translation as it is stored, which can be the larger of the two. The formula scan covers the cells that are stored: names and IDs. Apply reads the stored translation and works out who each guest is again.
 
 **Who is who** (`settleWithJoy`). A step before the diff gives each household and guest the id of its row, so the diff never matches one of these files by name (`settled`). It tries, in this order, each on what the one before left:
 

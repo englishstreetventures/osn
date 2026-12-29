@@ -21,7 +21,10 @@ import {
   committedRevision,
   createSourceFor,
   currentEventsAsParsed,
+  ChangeTooLarge,
   decodeChangeBody,
+  MAX_CHANGE_BYTES,
+  textBytes,
   headRevision,
   holdsWithJoySheet,
   refuseUnlessMoved,
@@ -52,8 +55,6 @@ import type {
 } from "../services/spreadsheet";
 import { CapacityExceeded } from "../services/tiers";
 import { settleUpload, sheetForLog } from "../services/upload-match";
-
-const ONE_MB = 1 * 1024 * 1024;
 
 const MAX_REFLECTED_LABEL = 64;
 
@@ -116,14 +117,18 @@ function catchParseErrors(set: { status?: number | string }) {
 
 function planToShow(
   plan: ImportPlan,
-): Omit<ImportPlan, "emailWrites" | "emailAttestationDigest" | "invitationRemoves"> {
+): Omit<
+  ImportPlan,
+  "emailWrites" | "emailAttestationDigest" | "invitationRemoves" | "guestMoves"
+> & { readonly guestMoves: number } {
   const {
     emailWrites: _emailWrites,
     emailAttestationDigest: _digest,
     invitationRemoves: _invitationRemoves,
+    guestMoves = [],
     ...rest
   } = plan;
-  return rest;
+  return { ...rest, guestMoves: guestMoves.length };
 }
 
 const withoutExternalId = <T extends { readonly externalId?: string | null }>({
@@ -258,7 +263,8 @@ function desiredStateFromRow(
  *    row (input in R2, `baseRevision` + `removeManual` + `scope` in the
  *    summary). Returns `{changeId, plan, warnings, baseRevision, scope, clears,
  *    invitationRemoves}`, the last being the invitations that go with a deleted
- *    event, household or guest, which the plan does not list. A guests sheet
+ *    event, household or guest, which the plan does not list; of the guests who
+ *    change household it says how many (`guestMoves`). A guests sheet
  *    from WithJoy may come with a `mainEvent` and `answers`; its preview adds
  *    `withJoy`: what the file holds, what is left behind, and who each guest is.
  *    Only its translation is stored, and the 1 MB cap also holds the file sent.
@@ -323,7 +329,7 @@ export const createOrganiserChangeRoutes = (
           const contentLengthHeader = request.headers.get("content-length");
           if (contentLengthHeader) {
             const declared = Number.parseInt(contentLengthHeader, 10);
-            if (Number.isFinite(declared) && declared > ONE_MB) {
+            if (Number.isFinite(declared) && declared > MAX_CHANGE_BYTES) {
               set.status = 413;
               return { error: "Payload too large" };
             }
@@ -349,12 +355,8 @@ export const createOrganiserChangeRoutes = (
                 ? (decoded.uploadedCsv.eventsCsv ?? "")
                 : JSON.stringify(decoded.desiredState);
               const guestsPayload = decoded.uploadedCsv?.guestsCsv ?? "";
-              const totalBytes =
-                new TextEncoder().encode(eventsPayload).length +
-                new TextEncoder().encode(guestsPayload).length;
-              if (Math.max(totalBytes, decoded.sentBytes) > ONE_MB) {
-                set.status = 413;
-                return { error: "Upload too large (max 1MB total)" };
+              if (textBytes(eventsPayload, guestsPayload) > MAX_CHANGE_BYTES) {
+                return yield* new ChangeTooLarge();
               }
 
               const plan: ImportPlan = yield* diffAgainstDb(
@@ -458,6 +460,12 @@ export const createOrganiserChangeRoutes = (
                 }),
               ),
               Effect.catchTags(catchParseErrors(set)),
+              Effect.catchTag("ChangeTooLarge", () =>
+                Effect.sync(() => {
+                  set.status = 413;
+                  return { error: "Upload too large (max 1MB total)" };
+                }),
+              ),
               Effect.catchTag("MovedSinceRead", () =>
                 Effect.gen(function* () {
                   yield* Effect.logWarning("change refused: draft older than the latest change", {
