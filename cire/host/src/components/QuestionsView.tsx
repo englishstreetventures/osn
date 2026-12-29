@@ -1,6 +1,6 @@
 import { MAX_LIVE_QUESTIONS_PER_EVENT, MAX_QUESTIONS_PER_EVENT } from "@cire/dietary";
 import Button from "@cire/ui/button";
-import ReorderControls, { StillGrip } from "@cire/ui/reorder-controls";
+import ReorderControls, { reorderRowClass, StillGrip } from "@cire/ui/reorder-controls";
 import Skeleton from "@cire/ui/skeleton";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
@@ -88,8 +88,7 @@ const IN_FORM = "form";
 const INTRO =
   "Guests see these under their reply once they say yes. Each one is optional, and guests agree before anything they answer is stored.";
 
-const ROW = "relative rounded-sm border";
-const ROW_AT_REST = "border-border bg-surface/10 p-3";
+const ROW_AT_REST = `${reorderRowClass({ lifted: false, dragging: false })} p-3`;
 const ROW_OPEN = "border-gold/30 bg-surface/60 p-4";
 
 const KIND_WORDS = {
@@ -610,14 +609,12 @@ export default function QuestionsView(props: QuestionsViewProps) {
         style={maybeTransformStyle(sortable.transform())}
         onAnimationEnd={settleReturn(id)}
         class={[
-          ROW,
-          open() ? ROW_OPEN : ROW_AT_REST,
+          reorderRowClass({
+            lifted: sortable.isActiveDraggable(),
+            dragging: dndState.dragging(),
+          }),
+          open() ? ROW_OPEN : "p-3",
           returning(id),
-          {
-            "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)": sortable.isActiveDraggable(),
-            "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
-              dndState.dragging() && !sortable.isActiveDraggable(),
-          },
         ]}
       >
         <Show
@@ -666,7 +663,7 @@ export default function QuestionsView(props: QuestionsViewProps) {
         data-question={id}
         tabindex="-1"
         onAnimationEnd={settleReturn(id)}
-        class={[ROW, ROW_AT_REST, "flex flex-col gap-2", returning(id)]}
+        class={[ROW_AT_REST, "flex flex-col gap-2", returning(id)]}
       >
         <div class={body}>
           {details(question)}
@@ -823,7 +820,7 @@ export default function QuestionsView(props: QuestionsViewProps) {
             <ul class="flex flex-col gap-2">
               <For each={SAMPLE}>
                 {(question) => (
-                  <li class={[ROW, ROW_AT_REST]}>
+                  <li class={ROW_AT_REST}>
                     {closedRow(
                       () => question,
                       () => (

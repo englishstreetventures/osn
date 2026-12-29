@@ -3,7 +3,7 @@
 cire's own component layer: the chrome `@shared/ui` should not carry, because it is
 this product's house style rather than anything a second product would want.
 
-Twenty-five components: `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Combobox`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`,
+Twenty-six components: `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Combobox`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `PhotoBox`,
 `ReorderControls`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover` and `Reveal`. Everything a cire surface needs that is not house style —
 `Field`, `Notice`, `EmptyState`, `Chip`, `Stat`, `Meter`, `Table`, `Modal`,
 `SafeProps` — is in `@shared/ui`, because none of it is cire-specific; it was
@@ -55,8 +55,17 @@ large, so import it from a lazy chunk where the first load is watched.
 `ReorderControls` is the start of a row that can be dragged into another order:
 the grip, and the "move up" and "move down" buttons a screen reader and a
 keyboard use, over `@shared/sortable`. `StillGrip` is the grip alone, for a row
-a loading outline draws. Both portals draw it. The guest and marketing sites do
-not, and leave the file out of their Tailwind scan.
+a loading outline draws. `reorderRowClass` is the look of the whole row: at rest,
+lifted while it is dragged, and gliding aside while another is. It sets the
+corner, border and ground, never the room inside, and a class of the caller's
+wins over it. Both portals draw these. The guest and marketing sites do not, and
+leave the file out of their Tailwind scan.
+
+`PhotoBox` is one of a vendor's photos in a 4:3 box that holds its room before
+the photo is in, and stays plain if it never is. The caller sets its width.
+Where the photo has no description, its alt text is "Photo from" and the
+business. `StillPhotoBox` is the box alone, for a loading outline. The guest and
+marketing sites leave this file out of their scan too.
 
 Three names here are also `@shared/ui` parts: `Button`, `Card` and `Skeleton`.
 `Button` and `Card` are the house style above.

@@ -44,6 +44,7 @@
     "./message-thread": "./src/message-thread.tsx",
     "./note": "./src/note.tsx",
     "./person-avatar": "./src/person-avatar.tsx",
+    "./photo-box": "./src/photo-box.tsx",
     "./plans": "./src/plans.ts",
     "./reorder-controls": "./src/reorder-controls.tsx",
     "./require-auth": "./src/require-auth.tsx",

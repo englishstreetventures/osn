@@ -36,6 +36,9 @@
 /* Nor the portals' drag handle. A page that draws `ReorderControls` needs
    this line gone. */
 @source not "../../../ui/src/reorder-controls.tsx";
+/* Nor a vendor's photo in its box. A page that draws `PhotoBox` needs this
+   line gone. */
+@source not "../../../ui/src/photo-box.tsx";
 /* Nor the portals' message thread. A page that draws `MessageThread`,
    `MessageBubble`, `MessageComposer` or `MessageInfoMenu` needs these four
    lines gone. */

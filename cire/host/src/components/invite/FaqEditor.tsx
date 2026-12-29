@@ -1,5 +1,5 @@
 import Button from "@cire/ui/button";
-import ReorderControls from "@cire/ui/reorder-controls";
+import ReorderControls, { reorderRowClass } from "@cire/ui/reorder-controls";
 import { useAuth } from "@shared/rp-auth/solid";
 import {
   closestCenter,
@@ -398,15 +398,10 @@ export default function FaqEditor(props: FaqEditorProps) {
                         ref={sortable.ref}
                         data-faq-entry={entry.id}
                         style={maybeTransformStyle(sortable.transform())}
-                        class={[
-                          "border-border bg-surface/10 relative flex flex-col gap-2 rounded-sm border px-3 py-2",
-                          {
-                            "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)":
-                              sortable.isActiveDraggable(),
-                            "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
-                              dndState.dragging() && !sortable.isActiveDraggable(),
-                          },
-                        ]}
+                        class={`${reorderRowClass({
+                          lifted: sortable.isActiveDraggable(),
+                          dragging: dndState.dragging(),
+                        })} flex flex-col gap-2 px-3 py-2`}
                       >
                         <Show
                           when={editingId() === entry.id}

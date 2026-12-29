@@ -1,4 +1,4 @@
-import ReorderControls, { StillGrip } from "@cire/ui/reorder-controls";
+import ReorderControls, { reorderRowClass, StillGrip } from "@cire/ui/reorder-controls";
 import {
   closestCenter,
   createSortable,
@@ -8,6 +8,7 @@ import {
   maybeTransformStyle,
   type SortableItem,
   SortableProvider,
+  useDragDropContext,
 } from "@shared/sortable";
 import type { JSX } from "@solidjs/web";
 import { createSignal, For } from "solid-js";
@@ -19,8 +20,7 @@ export const meta = { title: "cire/ui/ReorderControls", layout: "padded" as cons
 
 const THEMES = ["dark", "light"] as const satisfies readonly CireTheme[];
 
-const ROW =
-  "rounded-ui-sm border-ui-hairline bg-ui-ground text-ui-ink flex items-center gap-2 border p-3";
+const INSIDE = "flex items-center gap-2 p-3";
 
 function BothThemes(props: { children: (theme: CireTheme) => JSX.Element }) {
   return (
@@ -43,8 +43,13 @@ function BothThemes(props: { children: (theme: CireTheme) => JSX.Element }) {
 
 function Row(props: { id: string; item: SortableItem }) {
   const sortable = createSortable(props.id);
+  const [dnd] = useDragDropContext()!;
   return (
-    <li ref={sortable.ref} style={maybeTransformStyle(sortable.transform())} class={ROW}>
+    <li
+      ref={sortable.ref}
+      style={maybeTransformStyle(sortable.transform())}
+      class={`${reorderRowClass({ lifted: sortable.isActiveDraggable(), dragging: dnd.dragging() })} ${INSIDE}`}
+    >
       <ReorderControls sortable={sortable} item={props.item} />
       {props.id}
     </li>
@@ -86,9 +91,27 @@ export const InAList = () => <BothThemes>{() => <List />}</BothThemes>;
 export const Still = () => (
   <BothThemes>
     {() => (
-      <div class={ROW}>
+      <div class={`${reorderRowClass({ lifted: false, dragging: false })} ${INSIDE}`}>
         <StillGrip />
         Ceremony
+      </div>
+    )}
+  </BothThemes>
+);
+
+/** The row's two looks that hold still: at rest, and lifted while it is dragged. */
+export const Rows = () => (
+  <BothThemes>
+    {() => (
+      <div class="flex flex-col gap-4">
+        <div class={`${reorderRowClass({ lifted: false, dragging: false })} ${INSIDE}`}>
+          <StillGrip />
+          At rest
+        </div>
+        <div class={`${reorderRowClass({ lifted: true, dragging: true })} ${INSIDE}`}>
+          <StillGrip />
+          Lifted
+        </div>
       </div>
     )}
   </BothThemes>

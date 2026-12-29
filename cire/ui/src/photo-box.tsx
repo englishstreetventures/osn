@@ -1,0 +1,42 @@
+import { createSignal, Show } from "solid-js";
+
+const BOX =
+  "base:block base:aspect-4/3 base:overflow-hidden base:rounded-ui-sm base:bg-ui-surface-sunk";
+
+interface PhotoBoxProps {
+  src: string;
+  /** What the vendor wrote of the photo, or an empty string. */
+  altText: string;
+  /** Whose photo it is, which names one with no description. */
+  business: string;
+  /** The box's width; its height follows, at 4:3. */
+  class?: string;
+}
+
+/**
+ * One of a listing's photos in a 4:3 box that holds its room: plain until the
+ * photo is in, and plain if it never is, so no broken picture shows.
+ */
+export default function PhotoBox(props: PhotoBoxProps) {
+  const [failed, setFailed] = createSignal(false);
+  return (
+    <span class={`${BOX} ${props.class ?? ""}`}>
+      <Show when={!failed()}>
+        <img
+          src={props.src}
+          alt={props.altText || `Photo from ${props.business}`}
+          class="base:size-full base:object-cover"
+          loading="lazy"
+          decoding="async"
+          draggable="false"
+          onError={() => setFailed(true)}
+        />
+      </Show>
+    </span>
+  );
+}
+
+/** The box alone, for a photo a loading outline stands in for. */
+export const StillPhotoBox = (props: { class?: string }) => (
+  <span data-skeleton="block" class={`${BOX} ${props.class ?? ""}`} />
+);
