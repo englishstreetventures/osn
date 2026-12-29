@@ -12,11 +12,12 @@ import {
   vendors,
 } from "@cire/db";
 import {
+  type DeletionRecord,
   type DeletionRecordStore,
   memoryDeletionRecordStore,
   missingDeletionRecordStore,
 } from "@shared/db-utils/deletion-records";
-import { EmailService, type SendEmailInput } from "@shared/email";
+import { EmailError, EmailService, type SendEmailInput } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
@@ -31,7 +32,7 @@ import type { EmailOutcome } from "../../src/services/enquiries";
 import { createAssetsStub } from "../../src/services/invite-assets";
 import type { OsnOrganiserEmailLookup } from "../../src/services/osn-bridge";
 import { type ZapChatClient, ZapChatRejected } from "../../src/services/zap-bridge";
-import { appRequest } from "../test-helpers";
+import { appRequest, beforeStatement } from "../test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
 import { fakeZapChats } from "../test-helpers/fake-zap";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -143,6 +144,7 @@ const everything = (db: TestDb) => ({
 interface Seams {
   onMessage?: () => Promise<void>;
   onEmail?: () => Promise<void>;
+  emailFails?: EmailError["reason"];
 }
 
 function setup(options: Partial<AppOptions> = {}, listing: Listing = { ownerOrgId: ORG }) {
@@ -159,6 +161,7 @@ function setup(options: Partial<AppOptions> = {}, listing: Listing = { ownerOrgI
 
   const seams: Seams = {};
   const records = memoryDeletionRecordStore();
+  const written: DeletionRecord[] = [];
   const assets = createAssetsStub();
   const fake = fakeZapChats();
   const zap: ZapChatClient = {
@@ -183,11 +186,23 @@ function setup(options: Partial<AppOptions> = {}, listing: Listing = { ownerOrgI
     enquiryReadLimiter: unlimited(),
     enquiryZapClient: zap,
     enquiryEmailLayer: Layer.succeed(EmailService, {
-      send: (input: SendEmailInput) => Effect.asVoid(mail(input)),
+      send: (input: SendEmailInput) =>
+        Effect.flatMap(mail(input), () =>
+          seams.emailFails
+            ? Effect.fail(new EmailError({ reason: seams.emailFails }))
+            : Effect.void,
+        ),
     }),
     organiserEmailLookup: coupleAddress,
     resolveOsnProfileDisplays: everyoneHasAProfile,
-    deletionRecords: records,
+    deletionRecords: {
+      ...records,
+      write: (record) =>
+        Effect.suspend(() => {
+          written.push(record);
+          return records.write(record);
+        }),
+    },
     assets,
     ...options,
   });
@@ -211,6 +226,7 @@ function setup(options: Partial<AppOptions> = {}, listing: Listing = { ownerOrgI
     app,
     seams,
     records,
+    written,
     assets,
     fake,
     zap,
@@ -327,7 +343,7 @@ describe("who may delete a listing", () => {
     const before = everything(built.db);
     expect(await built.remove(caller, orgId)).toEqual({ status, body: { error } });
     expect(everything(built.db)).toEqual(before);
-    expect(built.records.records()).toEqual([]);
+    expect(built.written).toEqual([]);
   });
 
   it("not a claimant whose claim waits, and nothing is recorded", async () => {
@@ -339,7 +355,7 @@ describe("who may delete a listing", () => {
       body: { error: "listing_awaiting_confirmation" },
     });
     expect(everything(built.db)).toEqual(before);
-    expect(built.records.records()).toEqual([]);
+    expect(built.written).toEqual([]);
   });
 });
 
@@ -500,13 +516,20 @@ describe("a quote taken back after the listing was deleted", () => {
 });
 
 describe("an email accepted while the listing is deleted", () => {
-  it("is recorded on the closed enquiry the couple has just sent", async () => {
+  it("is recorded on the closed enquiry the couple has just sent, and on no other", async () => {
     const built = setup(freeVendor());
+    const other = addEnquiry(built.db, "enq_moss", OTHER_LISTING, {
+      routing: "email",
+      status: "closed",
+      emailCarriesAddress: true,
+    });
+    const before = enquiryRow(built.db, other);
     built.seams.onEmail = built.leave;
     const { status, body } = await built.write();
     expect(built.left).toEqual([200]);
     expect(built.emails).toHaveLength(1);
-    const [row] = everything(built.db).enquiries;
+    expect(enquiryRow(built.db, other)).toEqual(before);
+    const row = everything(built.db).enquiries.find(({ id }) => id !== other);
     expect(row).toMatchObject({ status: "closed", emailDueAt: null, emailAttempts: 1 });
     expect(row!.emailedAt).not.toBeNull();
     expect(status).toBe(201);
@@ -554,6 +577,41 @@ describe("an email accepted while the listing is deleted", () => {
         return { status, emailDueAt, emailed: emailedAt !== null };
       }),
     ).toEqual(ids.map((_, n) => ({ status: "closed" as const, emailDueAt: null, emailed: n < 5 })));
+  });
+});
+
+describe("an enquiry whose listing is deleted while its first send fails", () => {
+  it.each<[string, () => Partial<AppOptions>, (built: Built) => Seams, string]>([
+    [
+      "the mail service refuses its email",
+      freeVendor,
+      ({ leave }) => ({ onEmail: leave, emailFails: "rate_limited" }),
+      "email_unsure",
+    ],
+    [
+      "nobody can answer for its email",
+      freeVendor,
+      ({ leave }) => ({ onEmail: leave, emailFails: "api_unreachable" }),
+      "email_unsure",
+    ],
+    [
+      "Zap does not take its message",
+      () => ({}),
+      ({ leave }) => ({
+        onMessage: async () => {
+          await leave();
+          throw new Error("the fake zap-api did not answer");
+        },
+      }),
+      "nothing",
+    ],
+  ])("answers that it is closed when %s", async (_, options, seams, closedAfter) => {
+    const built = setup(options());
+    Object.assign(built.seams, seams(built));
+    const { status, body } = await built.write();
+    expect(built.left).toEqual([200]);
+    expect(status).toBe(201);
+    expect(body.enquiry).toMatchObject({ status: "closed", closedAfter });
   });
 });
 
@@ -612,6 +670,7 @@ describe("a chat Zap opened while the listing was deleted", () => {
 });
 
 const PACKAGE = { name: "Stale", description: null, price: null };
+const READS_THE_CAUSE = /^select "id", "review_org_id" from "directory_vendors"/;
 
 describe("a save of a listing's form", () => {
   it("that names a deleted listing makes no new one", async () => {
@@ -675,6 +734,34 @@ describe("a save of a listing's form", () => {
     expect(everything(built.db)).toEqual(before);
   });
 
+  it("that believed there was none is told there was one, when that one goes before the answer", async () => {
+    const built = setup();
+    beforeStatement(built.db, READS_THE_CAUSE, () => {
+      built.db.delete(directoryVendors).where(eq(directoryVendors.id, LISTING)).run();
+    });
+    expect(await built.save({ listingId: null })).toEqual({
+      status: 409,
+      body: { error: "listing_exists" },
+    });
+    expect(everything(built.db).listings.map(({ id }) => id)).toEqual([OTHER_LISTING]);
+  });
+
+  it("that names a listing is refused for its claim, when that claim is approved before the answer", async () => {
+    const built = setup({}, { reviewOrgId: ORG });
+    beforeStatement(built.db, READS_THE_CAUSE, () => {
+      built.db
+        .update(directoryVendors)
+        .set({ ownerOrgId: ORG, reviewOrgId: null })
+        .where(eq(directoryVendors.id, LISTING))
+        .run();
+    });
+    expect(await built.save({ listingId: LISTING })).toEqual({
+      status: 409,
+      body: { error: "listing_awaiting_confirmation" },
+    });
+    expect(everything(built.db).listings[0]).toMatchObject({ ownerOrgId: ORG, name: LISTING });
+  });
+
   it.each([
     ["names the listing", { listingId: LISTING }],
     ["does not say", {}],
@@ -712,7 +799,7 @@ describe("a delete that names a listing since replaced", () => {
     const before = everything(built.db);
     expect(await built.remove()).toEqual({ status: 404, body: { error: "listing_not_found" } });
     expect(everything(built.db)).toEqual(before);
-    expect(built.records.records()).toHaveLength(1);
+    expect(built.written).toHaveLength(1);
   });
 
   it("leaves one made while its own record was written, and takes that record back", async () => {

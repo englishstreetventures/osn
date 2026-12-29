@@ -1837,8 +1837,9 @@ describe("D1 session routing at the entry points", () => {
       }
       return Promise.resolve(Response.json({}, { status: 404 }));
     }) as typeof fetch);
+    let logs = "";
     try {
-      await captureLogs(() =>
+      logs = await captureLogs(() =>
         runCron({ BILLING: billing.binding, RESEND_API_KEY: "re_test", ...env }),
       );
     } finally {
@@ -1863,7 +1864,7 @@ describe("D1 session routing at the entry points", () => {
       (c) => c.method === "check" && c.input.ref.endsWith(`:org_${id}`),
     );
     const coupleLookedUp = lookedUp.some((body) => body.includes(couple));
-    return { checks, toVendor, reminders, row, sent, coupleLookedUp };
+    return { checks, toVendor, reminders, row, sent, coupleLookedUp, logs };
   }
 
   it("sends a free vendor's buffered enquiry as an email from the daily run, without the couple's address", async () => {
@@ -1938,6 +1939,43 @@ describe("D1 session routing at the entry points", () => {
       "https://vendor.example.com/#/enquiries",
     );
     expect(swept.coupleLookedUp).toBe(false);
+  });
+
+  it("hands over and emails no enquiry while sweep/stop stands or a deployed tier binds no bucket, and still reminds the operator", async () => {
+    const id = "cron_stop";
+    const env = {
+      ZAP_API_URL: "https://zap.example.test",
+      CIRE_OPS_EMAIL: "ops@example.test",
+      ...(await osnArc()),
+    };
+    const stopped = memoryDeletionRecordBucket();
+    await stopped.put(SWEEP_STOP_KEY, "restore");
+    const whileStopped = async (row: Record<string, unknown>) => {
+      for (const [bucket, logged] of [
+        [stopped, /WARN[^\n]*vendor enquiries paused by the restore stop\s*\{"age_days":0\}/],
+        [undefined, /ERROR[^\n]*vendor enquiries paused by the restore stop/],
+      ] as const) {
+        // oxlint-disable-next-line no-await-in-loop -- one run at a time
+        const swept = await sweepGatedEnquiryThroughCron(id, { ...env, DELETION_RECORDS: bucket });
+        expect(swept.row).toEqual({ pending_body: "Are you free in March?", ...row } as never);
+        expect(swept.toVendor).toEqual([]);
+        expect(swept.reminders).toHaveLength(1);
+        expect(swept.logs).toMatch(logged);
+      }
+    };
+
+    await whileStopped({ routing: "thread", zap_chat_id: null, email_due_at: null });
+    await DB.prepare(
+      "UPDATE vendor_enquiries SET routing = 'email', email_due_at = 1, email_carries_address = 0 WHERE id = ?",
+    )
+      .bind(`enq_${id}`)
+      .run();
+    await whileStopped({ routing: "email", zap_chat_id: null, email_due_at: 1 });
+
+    const swept = await sweepGatedEnquiryThroughCron(id, env);
+    expect(swept.toVendor).toHaveLength(1);
+    expect(swept.row).toMatchObject({ routing: "email", email_due_at: null });
+    expect(swept.logs).not.toContain("paused by the restore stop");
   });
 
   it("leaves a free vendor's enquiry buffered without Resend, and still asks billing", async () => {
