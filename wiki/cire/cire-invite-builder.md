@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-12-28
+last-reviewed: 2026-12-29
 ---
 # Cire invite builder
 
@@ -1408,7 +1408,7 @@ endpoints; `@shared/toast` for feedback, `isAuthExpired` / `redirectToLogin` for
 | `invite/model.ts` | Wire types, closed option sets, `COPY_CAPS` (client mirror of `InviteTextBody`), the `InviteDraft` shape + pure `textPayload`/`themePayload` builders |
 | `invite/fields.tsx` | `TextField` / `TextAreaField` (live counters) / `ChoiceField` / `SliderField` (`aria-valuetext`) / `SectionCard` (`hidden` prop; `visibility` prop renders the "Show on the invite" switch, the reason line and a visually hidden `<output>` live region, and sets the fieldset's `data-state`) / `Disclosure` / `InstantBadge` |
 | `invite/previews.tsx` | `HeroSample`+`HeroPreview` (crop-aware, desktop/phone toggle), `SectionSample`+`SectionPreview`, `DeviceToggle` |
-| `invite/PreviewPane.tsx` | The composed whole-invite preview markup (exports `PreviewPaneProps`) — sticky side pane at wide widths |
+| `invite/PreviewPane.tsx` | The composed whole-invite preview markup (exports `PreviewPaneProps`), and `PreviewColumn`, the sticky side pane that draws it at wide widths and measures its own room |
 | `invite/NarrowPreview.tsx` | The SAME composed preview below the wide breakpoint, opened by the "Preview" button in the module's view bar with a wave from `@cire/waves`: the Gilded frame (`PreviewFrame`), or Distortion's second view (`?preview-wave=distortion`); the open and close states, focus and Escape. The Gilded wave loads through `lib/gilded-loader.ts`, one cached import for every screen that runs it; Distortion's import is here |
 | `invite/DesignPicker.tsx` | Design radiogroup, roving tabindex, `aria-disabled` locked cards, thumbnails |
 | `invite/EnvelopePicker.tsx` | Envelope radiogroup ("None", then the `@cire/envelope` catalog) under the design cards: the same card layout and roving tabindex, the premium lock, a stored choice shown switched off, and the notes on why guests would not see it |
@@ -1554,7 +1554,13 @@ render under each card on narrow layouts; at the builder's wide container
 breakpoint they hide and a **sticky composed `PreviewPane`** takes over — the
 whole guest page as one continuous column (hero → story → welcome → events →
 closing) on its tone surfaces, with a desktop/phone frame toggle, so the tone
-rhythm down the page is visible while editing. Both layers share
+rhythm down the page is visible while editing. From 680px of its own width the
+pane draws both devices side by side and hides the toggle; under that it draws
+the one last chosen. CSS `zoom` sizes the miniature to its room, so its spacing
+grows with its type. `PreviewColumn` reads that width outside the box the pane
+scrolls in: read inside, a scrollbar could cross the line, change what is drawn
+and go again. One preview is named "Invite preview"; a pair is "Invite preview,
+desktop" and "Invite preview, phone". Both layers share
 `HeroSample`/`SectionSample` and are styled with the SAME derived tokens the
 guest consumes (`derivePalette` + `typographyVars` from `@cire/theme`,
 resolved once in the `previewTokens` memo — and shared into `PaletteField`

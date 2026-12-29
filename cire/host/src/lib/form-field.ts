@@ -1,11 +1,9 @@
 import { cardClass } from "@cire/ui/card";
 
 /**
- * A bar of fields on a card, at the card's small step: an add form (a gift, a
- * table) or a filter bar. The fields wrap in a row, aligned on their foot so a
- * field with a hint and one without share a baseline. The gift's form adds
- * `items-start`: an offer can open under its name, and the fields beside hold
- * still.
+ * A bar of fields on a card, at the card's small step: the form that adds a
+ * table, or a filter bar. The fields wrap in a row, aligned on their foot so a
+ * field with a hint and one without share a baseline.
  */
 export const FIELD_BAR_CLASS = `${cardClass({ padding: "sm" })} flex-row flex-wrap items-end gap-3`;
 
