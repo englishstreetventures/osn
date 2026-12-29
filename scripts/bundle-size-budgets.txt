@@ -384,7 +384,10 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # cire/host is then raised by 373 B for an enquiry's messages drawn hollow while they are read
 # (englishstreetventures/osn#3126, 2026-12-29). That branch adds 344 B of it and no dependency. Its base, main at
 # cea782961c, measured 816499 B on this machine. The threshold is the measured total.
-cire/host      static  816843   # measured 816843
+# cire/host is then raised by 47 B (englishstreetventures/osn#2893, 2026-12-30): @cire/ui's message thread reads time
+# through @shared/temporal/iso, 106 B. Its base, main at d2bee53a2, measured 816784 B on this machine. The threshold is
+# the measured total.
+cire/host      static  816890   # measured 816890
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -486,7 +489,9 @@ cire/vendor    static  221669   # measured 221669
 # 5d624f40c, measured 74514 B on this machine. The threshold is the measured total.
 # cire/landing is then raised by 344 B (englishstreetventures/osn#1306, 2026-12-26). That branch adds 273 B of it: classes
 # of @cire/ui's Combobox, as above. Its base, main at 271a8332c, measured 75227 B on this machine. The threshold is the measured total.
-cire/landing   static  75500    # measured 75500
+# cire/landing is then raised by 37 B (2026-12-30), all of it main's own: d2bee53a2 measured 75537 B on this machine.
+# The threshold is the measured total.
+cire/landing   static  75537    # measured 75537
 # musubi/landing and pulse/landing are raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-10): Solid 2's
 # client runtime (@solidjs/signals, @solidjs/web, solid-js) and the Astro Solid renderer's island props store,
 # +19938 B and +21391 B on the Task 1 tree's 15387 and 17057. No headroom: the threshold is the measured total.
