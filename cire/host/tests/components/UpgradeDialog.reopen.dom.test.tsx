@@ -127,6 +127,13 @@ describe("an upgrade dialog left mounted, opened again", () => {
     expect(screen.queryByText(/could not load the price/i)).toBeNull();
   });
 
+  it("says so for a read the API fails, and keeps the host signed in", async () => {
+    authFetchMock.mockResolvedValueOnce(Response.json({ error: "down" }, { status: 503 }));
+    mount();
+    expect(await screen.findByText(/could not load the price/i)).toBeInTheDocument();
+    expect(redirectSpy).not.toHaveBeenCalled();
+  });
+
   it("starts no second read while the first is still out", async () => {
     let answer!: (response: Response) => void;
     authFetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
