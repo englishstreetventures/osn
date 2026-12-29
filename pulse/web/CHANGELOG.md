@@ -1,5 +1,13 @@
 # @osn/pulse
 
+## 0.26.31
+
+### Patch Changes
+
+- Updated dependencies [7de8190]
+  - @shared/rp-auth@0.3.6
+  - @pulse/api@0.31.19
+
 ## 0.26.30
 
 ### Patch Changes

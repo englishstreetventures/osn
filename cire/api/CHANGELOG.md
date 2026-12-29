@@ -1,5 +1,12 @@
 # @cire/api
 
+## 0.97.1
+
+### Patch Changes
+
+- Updated dependencies [7de8190]
+  - @shared/osn-auth-client@0.10.8
+
 ## 0.97.0
 
 ### Minor Changes

@@ -1,5 +1,12 @@
 # @cire/ui
 
+## 0.16.1
+
+### Patch Changes
+
+- Updated dependencies [7de8190]
+  - @shared/rp-auth@0.3.6
+
 ## 0.16.0
 
 ### Minor Changes

@@ -1,5 +1,14 @@
 # @cire/invites
 
+## 0.45.12
+
+### Patch Changes
+
+- 7de8190: Signing in to one of our own apps through Musubi goes straight to the app when there is no profile to choose. The passkey, the sign-up or "Keep my account" is the last thing to press. The app's name stays on screen until it opens. Other companies' apps still show "Allow". The Privacy Notice and the terms say which apps ask, what our own receive and what turning one off does. Once a person refuses an app, nothing is approved without a new press.
+- Updated dependencies [7de8190]
+  - @shared/rp-auth@0.3.6
+  - @cire/ui@0.16.1
+
 ## 0.45.11
 
 ### Patch Changes

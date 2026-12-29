@@ -1,5 +1,12 @@
 # @osn/ui
 
+## 7.8.26
+
+### Patch Changes
+
+- Updated dependencies [7de8190]
+  - @osn/client@5.7.1
+
 ## 7.8.25
 
 ### Patch Changes

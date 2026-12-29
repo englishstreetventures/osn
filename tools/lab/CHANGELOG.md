@@ -1,5 +1,14 @@
 # @tools/lab
 
+## 0.4.56
+
+### Patch Changes
+
+- Updated dependencies [7de8190]
+  - @osn/client@5.7.1
+  - @osn/auth-ui@7.8.26
+  - @cire/ui@0.16.1
+
 ## 0.4.55
 
 ### Patch Changes
