@@ -4,11 +4,11 @@ import { Field } from "@shared/ui/ui/field";
 import { Notice } from "@shared/ui/ui/notice";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
 import { Select } from "@shared/ui/ui/select";
-import type { JSX } from "@solidjs/web";
+import { type JSX, Portal } from "@solidjs/web";
 import { createMemo, createUniqueId, For, Show } from "solid-js";
 
 import { listOfNamesInParts } from "../lib/list-of-names";
-import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../lib/save-bar";
+import { saveBarHeight } from "../lib/save-bar";
 import { TOUCH_TARGET } from "../lib/touch-target";
 import ImportColumn from "./ImportColumn";
 
@@ -158,9 +158,6 @@ const CONTROLS_CLEAR_OF_STUCK_STACK =
 const QUESTION_CLEAR_OF_BARS =
   "scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)] scroll-mb-[calc(var(--foot-h,0px)+var(--save-bar-h,0px)+0.5rem)]";
 
-const FOOT_BAR =
-  "border-border bg-bg/90 sticky bottom-(--foot-h) z-10 -mx-4 flex flex-wrap items-center gap-x-4 gap-y-2 max-md:gap-y-4 border-y px-4 py-3 backdrop-blur @max-[20rem]/frame:static";
-
 function Names(props: { of: readonly string[]; more?: number; strong?: boolean }) {
   const names = () => (props.more ? [...props.of, `${props.more} more`] : props.of);
   return (
@@ -249,6 +246,7 @@ function Questions<Q extends AskedOf>(props: {
 
 const PICK_HINT =
   "WithJoy doesn't say who is invited, so Cire invites new guests to the one you pick.";
+const UNPICKED_HINT = `${PICK_HINT} If you pick none, new guests are added without an invitation to a main event.`;
 
 const IGNORED = {
   replies: "Replies. Guests answer on their Cire invite.",
@@ -288,9 +286,11 @@ function NewsOfNames(props: { said: string; names: Listed<string>; then?: string
  * and what stays behind. Controlled: the panel holds the picks, sends them all
  * at once from `onUpdate`, and keeps them when a preview fails.
  *
- * The line at its foot counts the open questions and holds Update preview. It
- * sticks to the foot of the window while the report is on screen, since a file
- * can ask about fifty guests.
+ * While a question is open or the picks differ from the preview, a bar counts
+ * the open questions and holds Update preview. It is fixed to the foot of the
+ * window, since a file can ask about fifty guests, and rises there as the
+ * guests editor's save bar does. It stands over the page and moves nothing in
+ * it, so the page keeps room for it at its end.
  */
 export default function WithJoyReport(props: {
   report: WithJoyFile;
@@ -303,6 +303,8 @@ export default function WithJoyReport(props: {
   busy: boolean;
   /** The request that is out is an update of this report. */
   updating: boolean;
+  /** The box round everything the bar can stand over, which learns its height. */
+  over: () => HTMLElement;
   /** The report's heading, which takes the focus when an update lands. */
   headingRef: (heading: HTMLElement) => void;
 }) {
@@ -312,15 +314,24 @@ export default function WithJoyReport(props: {
   const open = createMemo(() => openQuestions(props.report, props.picks));
   const stale = createMemo(() => picksDiffer(props.report, props.picks));
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const news = createMemo(() =>
+    [
+      open() > 0 && `${count(open(), "question is", "questions are")} still open.`,
+      stale() && "The counts are from before your changes.",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
   const pick = (questions: readonly AskedOf[], change: Parameters<typeof answered>[2]) =>
     props.onPick((picks) => answered(picks, questions, change));
 
   const pickEvent = (mainEvent: string | null) =>
     props.onPick((picks) => ({ ...picks, mainEvent }));
 
+  let section!: HTMLElement;
   let reached: number | undefined;
-  const nextOpen = (report: HTMLElement | null) => {
-    const asked = [...(report?.querySelectorAll<HTMLElement>("[data-question]") ?? [])];
+  const nextOpen = () => {
+    const asked = [...section.querySelectorAll<HTMLElement>("[data-question]")];
     const from = asked.findIndex((question) => question.dataset.question === String(reached)) + 1;
     const next = [...asked.slice(from), ...asked.slice(0, from)].find(
       (question) => question.dataset.openQuestion !== undefined,
@@ -388,8 +399,8 @@ export default function WithJoyReport(props: {
   };
 
   return (
-    <section aria-labelledby={headingId} class="flex flex-col gap-6">
-      <div class={`flex flex-col gap-6 ${CLEAR_OF_SAVE_BAR} ${CONTROLS_CLEAR_OF_STUCK_STACK}`}>
+    <section ref={section} aria-labelledby={headingId}>
+      <div class={`flex flex-col gap-6 ${CONTROLS_CLEAR_OF_STUCK_STACK}`}>
         <h4
           ref={props.headingRef}
           id={headingId}
@@ -413,9 +424,9 @@ export default function WithJoyReport(props: {
             class="max-w-prose"
             label="Which event is everyone in this file invited to?"
             hint={
-              props.picks.mainEvent === null
-                ? `${PICK_HINT} If you pick none, new guests are added without an invitation to a main event.`
-                : PICK_HINT
+              <span class="holds-longest" data-longest={UNPICKED_HINT}>
+                <span>{props.picks.mainEvent === null ? UNPICKED_HINT : PICK_HINT}</span>
+              </span>
             }
           >
             {(field) => (
@@ -674,42 +685,55 @@ export default function WithJoyReport(props: {
         </p>
       </div>
 
-      <div
-        ref={saveBarHeight((bar) => bar.parentElement!)}
-        class={open() > 0 || stale() ? FOOT_BAR : "sr-only"}
-      >
-        <output class="font-body text-text text-ui-sm leading-ui-snug block min-w-0 flex-1 basis-48">
-          {[
-            open() > 0 && `${count(open(), "question is", "questions are")} still open.`,
-            stale() && "The counts below are from before your changes.",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-        </output>
-        <Show when={open() > 0}>
-          <Button
-            variant="quiet"
-            size="sm"
-            class={TOUCH_TARGET}
-            type="button"
-            onClick={(e) => nextOpen(e.currentTarget.closest("section"))}
-          >
-            Next open question
-          </Button>
-        </Show>
-        <Show when={stale()}>
-          <Button
-            variant="outline"
-            size="sm"
-            class={TOUCH_TARGET}
-            type="button"
-            onClick={() => props.onUpdate()}
-            aria-disabled={props.busy ? "true" : undefined}
-          >
-            {props.updating ? "Updating…" : "Update preview"}
-          </Button>
-        </Show>
-      </div>
+      <output class="sr-only">{news()}</output>
+      <Show when={news() !== ""}>
+        {(_shown) => {
+          const height = saveBarHeight(props.over);
+          const column = saveBarHeight(() => section, { column: true });
+          return (
+            <Portal>
+              <div
+                ref={(bar) => {
+                  height(bar);
+                  column(bar);
+                }}
+                class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur max-[20rem]:max-h-[40svh] max-[20rem]:overflow-y-auto max-[20rem]:overscroll-contain"
+              >
+                <div class="save-bar-column flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+                  <p class="font-body text-text text-ui-sm leading-ui-snug min-w-0 flex-1 basis-48">
+                    {news()}
+                  </p>
+                  <div class="flex flex-wrap items-center gap-2 max-md:gap-y-4">
+                    <Show when={open() > 0}>
+                      <Button
+                        variant="quiet"
+                        size="sm"
+                        class={TOUCH_TARGET}
+                        type="button"
+                        onClick={nextOpen}
+                      >
+                        Next open question
+                      </Button>
+                    </Show>
+                    <Show when={stale()}>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        class={`${TOUCH_TARGET} max-[20rem]:order-first`}
+                        type="button"
+                        onClick={() => props.onUpdate()}
+                        aria-disabled={props.busy ? "true" : undefined}
+                      >
+                        {props.updating ? "Updating…" : "Update preview"}
+                      </Button>
+                    </Show>
+                  </div>
+                </div>
+              </div>
+            </Portal>
+          );
+        }}
+      </Show>
     </section>
   );
 }
