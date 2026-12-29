@@ -60,6 +60,7 @@ const CLEAR = "linear-gradient(transparent, transparent)";
 const WHOLE = "linear-gradient(#000, #000)";
 const HELD_FOR = "600s";
 const DEADLINE_SLACK_MS = 2500;
+/** How long a wave may show no frame after its change before it ends. */
 export const STALL_MS = 500;
 const PRESS_WINDOW_MS = 2000;
 const FADE_FALLBACK_MS = 200;
