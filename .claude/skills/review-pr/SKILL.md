@@ -14,7 +14,7 @@ reviewed, so nothing of it runs on this machine until this run has read it.
 ## What this run must produce
 
 1. **The branch, merge-ready, on its own branch** — rebased only when it
-   conflicts and the merge desk or the owner has said to (Step 3), every gate re-run by this run,
+   conflicts and the owner has said to (Step 3), every gate re-run by this run,
    every finding fixed on the branch or filed. In the branch's existing
    worktree; never a second one.
 2. **The body rewritten with `write-pr`**: every sentence true of the head
@@ -128,13 +128,24 @@ it:
 `EnterWorktree({name: "<dir>"})`, then in it:
 
 ```bash
+git worktree unlock .                                                  # the merge desk skips a locked worktree
 git switch <branch>                                                    # a local branch exists
 git switch --no-track -c <branch> refs/remotes/origin/<branch>         # it does not
 git branch -D worktree-<dir>                                           # the placeholder branch the tool made
 ```
 
+A `git switch` that fails with `Operation not permitted` under `.claude/` met the
+sandbox: read what the branch changes there (Step 2), then run that one command
+outside it. A session or subagent without the tool makes the worktree outside the
+sandbox instead, one command on its own line, and gives each later command its path:
+
+```bash
+git -C /Users/ac/.work/osn.git worktree add /Users/ac/.work/osn.git/<dir> <branch>                      # a local branch exists
+git -C /Users/ac/.work/osn.git worktree add /Users/ac/.work/osn.git/<dir> -b <branch> --no-track refs/remotes/origin/<branch>   # it does not
+```
+
 `<dir>` is the branch name without its prefix. `new-feat` Step 1 says why the
-tool gets a `name` and never a `path`, and what to do without it. On the remote environment, where
+tool gets a `name` and never a `path`. On the remote environment, where
 there is no bare repository, `git checkout -B <branch> refs/remotes/origin/<branch>` in the
 checkout instead. Every later step runs in that checkout.
 
@@ -187,23 +198,17 @@ says what follows, and accepting one is the owner's decision.
 
 ## Step 3 — Rebase, and regenerate `bun.lock`
 
-`behind` alone needs no rebase: the merge queue tests the pull request on top of
-`main`. On `dirty`, list the conflicting files
-(`git merge-tree --write-tree refs/remotes/origin/main HEAD`), then:
+**Only on the owner's word.** `behind` alone needs no rebase: the merge queue
+tests the pull request on top of `main`. On `dirty`, list the conflicting files
+(`git merge-tree --write-tree refs/remotes/origin/main HEAD`) and ask the owner
+first, as `AGENTS.md` §How work runs says: the branch is not this run's, and a
+rebase rewrites what its author pushed. A request to review and fix the pull
+request is not that answer unless it says to rebase. Without it, report the
+conflict and go to Step 4. GitHub answers `unknown` while it is still working
+the state out: read it again after ten seconds rather than taking `unknown` as
+clean.
 
-- **Ready, with no `Do not merge until` line, and this run is to merge it:** the
-  merge desk gives the turn, without asking the owner. Finish Steps 4 to 6 first,
-  then `join` and `wait` as `prep-pr` §A ready pull request is this session's
-  says, and rebase when `wait` says it is your turn.
-- **Any other:** only on the owner's word, as `AGENTS.md` §How work runs says:
-  the branch is not this run's, and a rebase rewrites what its author pushed. A
-  request to review and fix the pull request is not that answer unless it says
-  to rebase. Without it, report the conflict and go to Step 4.
-
-GitHub answers `unknown` while it is still working the state out: read it again
-after ten seconds rather than taking `unknown` as clean.
-
-With the turn or the owner's go-ahead, rebase once.
+With the owner's go-ahead, rebase once.
 
 Record both commits in the report before rebasing — the evidence below needs
 them, by value, after the rebase has moved `HEAD`:
@@ -446,7 +451,7 @@ from here would watch the same checks twice.
 | `git worktree add` for the pull request's branch | `git worktree list \| grep -F "[<branch>]"` first; git refuses a second worktree for a branch anyway |
 | Stashing or resetting a dirty worktree to start clean | Stop and report: it is someone else's work |
 | `bun install` or a test run before reading the branch's scripts and hooks | Step 2 first; the branch's code runs with this machine's credentials |
-| Rebasing a conflicting branch because the task said "fix" | Step 3: a ready one waits for its turn from the merge desk; for any other, name the conflicting files and ask the owner |
+| Rebasing a conflicting branch because the task said "fix" | Step 3: name the conflicting files and ask the owner; a rebase waits for their word |
 | Taking one side of `bun.lock`, or letting git merge it | Main's lockfile plus `bun add` for each of the branch's changes, then the evidence script |
 | A bare `bun install` to "fix" the lockfile | It drops other platforms' entries; `bun install --frozen-lockfile` only proves the file |
 | `$MB` or `$ORIG` set in one Bash call and read in the next | Record both in the report and pass them by value; the evidence script refuses an empty one |

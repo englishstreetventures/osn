@@ -291,7 +291,7 @@ describe("a branch with no origin/main", () => {
 });
 
 describe("tests a plan once locked", () => {
-  test("a changed assertion passes, whatever NEW-FEAT.md says", async () => {
+  test("a changed assertion is not reported, whatever NEW-FEAT.md says, while lint still is", async () => {
     const dir = await worktree("unlocked");
     await mkdir(join(dir, "node_modules/.bin"), { recursive: true });
     await writeFile(join(dir, "node_modules/.bin/oxlint"), OXLINT_STUB, { mode: 0o755 });
@@ -300,7 +300,9 @@ describe("tests a plan once locked", () => {
       join(dir, "NEW-FEAT.md"),
       `## Locked tests\n\nLocked tests: ${head}\n- \`pkg/tests/a.test.ts\`\n`,
     );
-    await writeFile(join(dir, "pkg/tests/a.test.ts"), "expect(1).toBe(3);\n");
-    expect((await run("Stop", { cwd: dir })).stdout).toBe("");
+    await writeFile(join(dir, "pkg/tests/a.test.ts"), "debugger;\nexpect(1).toBe(3);\n");
+    const failed = reason((await run("Stop", { cwd: dir })).stdout);
+    expect(failed).toContain("no-debugger");
+    expect(failed).not.toContain("locked");
   });
 });

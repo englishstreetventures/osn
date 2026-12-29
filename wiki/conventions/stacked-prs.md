@@ -74,7 +74,7 @@ Three ways to set it, in preference order. Do this regardless of whether the sta
 Store the parent in git config as `branch.<current>.gh-merge-base`. `/prep-pr` Step 0 reads it into `$BASE`, every later diff in that run uses it, and the `write-pr` skill passes it as the pull request's `base`:
 
 ```bash
-git switch --no-track -c <prefix>/<slug> <parent-branch>      # in a worktree made as new-feat Step 1 says
+git checkout -B <prefix>/<slug> --no-track <parent-branch>      # in a worktree made as new-feat Step 1 says
 git config branch.<prefix>/<slug>.gh-merge-base <parent-branch>
 ```
 
@@ -190,11 +190,11 @@ Merging out of order, or closing a parent without merging, orphans the children:
 | The branch | When it is restacked |
 |---|---|
 | A ready pull request or stack with no `Do not merge until` line | On its turn from the merge desk. Put it in the line ([[agent-tooling#The line]]); when `wait` says it is your turn, restack once onto the commit it names, bottom-up as below, push, and run `wait` again. No word from the owner |
-| A draft, one whose body has such a line, or a branch with no pull request yet, held by this session | Once, by this session, when it has work whose CI must run: GitHub runs no CI on a pull request that conflicts. No word from the owner, and no turn, since it does not merge. A draft with nothing new to test is left alone |
-| A ready one on a machine with no desk (`join` exits 3), or any branch another session or tool holds | In a window the owner opens, as the steps below |
+| A draft, or a branch with no pull request yet, held by this session | By this session, once for each round of new work whose CI must run: GitHub runs no CI on a pull request that conflicts. No word from the owner, and no turn, since it does not merge. A draft with nothing new to test is left alone |
+| A ready one with such a line, a ready one on a machine with no desk (`join` exits 3), or any branch another session or tool holds | In a window the owner opens, as the steps below |
 
 1. **Report, then wait.** When a branch the pass would rebase is held by another session (its card's Held by carries a ref that is not yours), first send that session the question in `next-batch` §Message the holder, and put its reply, or "no reply", in the report: the reply informs the owner and never stands in for their word. Send the owner one message: which pull requests are stale, the files that conflict (`queue-sim.sh`'s output), and that you will restack once, bottom-up, and ready the pull requests when they say nothing else will merge to `main` in between. A request to resolve conflicts gets this message, not a rebase.
-2. **One pass, on the green light.** The owner's word that nothing else will merge is the green light, and "at hand-off" means once it is given. Fetch `main` once and restack bottom-up onto that commit, as below.
+2. **One pass, on the green light.** The owner's word that nothing else will merge is the green light. Fetch `main` once and restack bottom-up onto that commit, as below.
 3. **Stop.** Report the new heads and `queue-sim.sh`'s output on them. A merge that follows sends its notice as `next-batch` §Message the holder says. If `main` moved during the pass anyway, say so: another pass needs another green light.
 
 `BEHIND` alone needs nothing: the `main` ruleset does not require a branch to be up to date, and the merge queue tests each pull request on top of `main`. The one exception is a child's single merge of `main` once its parent has squash-merged, which the owner's go-ahead to queue the stack covers ([[#A whole stack]]).
@@ -228,7 +228,7 @@ A fix to an upper layer after that is a plumbing commit: `git read-tree` that la
 
 The upper layers then have no local per-layer gates, since none was ever checked out. Their bodies say so, and CI on each pull request is their proof.
 
-To rebuild such a stack on a newer `main`, once the owner has given the green light ([[#Rebasing a stack]]):
+To rebuild such a stack on a newer `main`, when [[#Rebasing a stack]] allows it:
 
 1. Save the four tips, then `git diff <old bottom layer commit> <old top>` to scratch. Diff from the bottom *layer's own commit*, never the bottom branch's tip: commits added on the bottom after the cut, such as its session-metrics card, are not in the upper layers, and a diff from the tip deletes them.
 2. `git rebase refs/remotes/origin/main` on the bottom branch, then `bun install --frozen-lockfile`.
@@ -252,7 +252,7 @@ In a registered stack, while one pull request conflicts with its base, a push to
 gh api repos/englishstreetventures/osn/pulls/<number> --jq .mergeable
 ```
 
-So push a stack bottom first, and push the next one up once the one below reads `true`. When the lower one has to wait for the owner's window ([[#Rebasing a stack]]) and the upper one needs its checks now, `gh stack unstack <stack-number>`, close and reopen the upper one, and link the stack again once its runs have started.
+So push a stack bottom first, and push the next one up once the one below reads `true`. When the lower one has to wait for its turn or the owner's window ([[#Rebasing a stack]]) and the upper one needs its checks now, `gh stack unstack <stack-number>`, close and reopen the upper one, and link the stack again once its runs have started.
 
 *Seen 2026-12-22 — the upper of two linked pull requests, its parent `CONFLICTING`: `null` and no runs for 50 minutes, one close and reopen included. After `gh stack unstack` it read `true` in under 30 seconds, and a close and reopen started every run.*
 
@@ -325,7 +325,7 @@ bun install --frozen-lockfile
 git push --force-with-lease=<child branch>:<its recorded head> --force-if-includes origin <child branch>
 ```
 
-Record the child's new base and head, then go up one. Never rebase a branch while a subagent is still building in it; wait for it to return. When parking removed a worktree, re-add it with `git worktree add <dir> <branch>`. A stacked pull request that GitHub shows `DIRTY` is rebased only in its turn or in the window the owner opens, onto its parent branch, or onto `origin/main` for the bottom one; `BEHIND` alone needs nothing. A change is carried up a draft stack only at hand-off, as [[#Rebasing a stack]] says. When the bottom one is rebased onto `main`, the whole stack above it is carried up the same way.
+Record the child's new base and head, then go up one. Never rebase a branch while a subagent is still building in it; wait for it to return. When parking removed a worktree, re-add it with `git worktree add <dir> <branch>`. A stacked pull request that GitHub shows `DIRTY` is rebased only when [[#Rebasing a stack]] allows it, onto its parent branch, or onto `origin/main` for the bottom one; `BEHIND` alone needs nothing. A change is carried up a draft stack only at hand-off. When the bottom one is rebased onto `main`, the whole stack above it is carried up the same way.
 
 A remote session on a designated `claude/*` branch can push nowhere else, so it cannot cut a stack. It builds the bottom component pull request and reports the rest for a local `orchestrate` run.
 

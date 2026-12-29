@@ -85,17 +85,21 @@ Any `taken` line means an earlier pull request used the name. Session-metrics ca
 Make the worktree with the `EnterWorktree` tool and a `name`, never a `path`: `EnterWorktree({name: "<dir>"})`, where `<dir>` is the branch name without its prefix. It makes `/Users/ac/.work/osn.git/.claude/worktrees/<dir>` and moves the session there with no approval prompt. Given the `path` of a worktree that `git worktree add` made, it asks the owner and the session stalls until they answer, or refuses the folder. Then put the real branch on it:
 
 ```bash
-git switch --no-track -c <branch> refs/remotes/origin/main
+git worktree unlock .                 # the tool locks it, and the merge desk neither removes nor messages a locked one
+git show-ref --verify --quiet refs/heads/<branch> && echo "taken: local branch"    # then add -2, since -B would overwrite it
+git checkout -B <branch> --no-track refs/remotes/origin/main
 git branch -D worktree-<dir>          # the placeholder EnterWorktree made; its config-lock error in the sandbox is harmless
 bun install --frozen-lockfile         # a fresh worktree has no node_modules
 ```
 
-"Already in a worktree session" means `EnterWorktree` moved this session before: run `ExitWorktree` with `action: "keep"`, then try again. A session without the tool runs `git -C /Users/ac/.work/osn.git worktree add --no-track /Users/ac/.work/osn.git/.claude/worktrees/<dir> -b <branch> refs/remotes/origin/main` outside the sandbox, on its own line, and works there with `cd`.
+Keep the order of `checkout -B <branch>`: the session-metrics collector reads the branch from it.
 
-If the work **stacks on another open PR's branch**, cut from that branch instead of `origin/main` and record the base, or `prep-pr` opens the PR against `main`. The sandbox refuses the second command, which writes the shared config, so run it outside:
+"Already in a worktree session" means `EnterWorktree` moved this session before: run `ExitWorktree` with `action: "keep"`, then try again. A session or subagent without the tool runs `git -C /Users/ac/.work/osn.git worktree add /Users/ac/.work/osn.git/<dir> -b <branch> --no-track refs/remotes/origin/main` outside the sandbox, on its own line, and gives each later command that path.
+
+If the work **stacks on another open PR's branch**, cut from that branch instead of `origin/main` and record the base, or `prep-pr` opens the PR against `main`. Run both outside the sandbox: it refuses writes to the shared config, and to `.claude/skills/` where the parent changes it:
 
 ```bash
-git switch --no-track -c <branch> <parent-branch>
+git checkout -B <branch> --no-track <parent-branch>
 git config branch.<branch>.gh-merge-base <parent-branch>
 ```
 
