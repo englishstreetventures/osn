@@ -35,9 +35,11 @@ function envelopeInDb(): string {
   return row ? (row.envelope_id ?? "none") : "no row";
 }
 
+const STACKED = '[data-face]:not([role="combobox"] [data-face])';
+
 async function holdersOnStack(page: Page): Promise<string> {
   const ids = await taskRow(page, taskTitle)
-    .locator("[data-face]")
+    .locator(STACKED)
     .evaluateAll((faces) => faces.map((face) => face.getAttribute("data-face")));
   return ids.join(",");
 }
@@ -108,7 +110,7 @@ test("cire-checklist-holders", async ({ page, flow }) => {
     await expect(people).toBeFocused();
     await expect(people).toHaveAttribute("aria-label", `Who: ${editor.profileId}`);
     await closeTask(page);
-    await expect(row.locator("[data-face]")).toHaveCount(1);
+    await expect(row.locator(STACKED)).toHaveCount(1);
   });
   flow.check("the stack shows the one person left", editor.hostId, await holdersOnStack(page));
   flow.check("task_assignees rows with one taken off", editor.hostId, holdersInDb());
@@ -157,7 +159,7 @@ test("cire-checklist-holders", async ({ page, flow }) => {
   await flow.step("see the task with nobody on it", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/checklist`);
     await expect(row).toBeVisible();
-    await expect(row.locator("[data-face]")).toHaveCount(0);
+    await expect(row.locator(STACKED)).toHaveCount(0);
   });
   flow.check("the stack shows nobody", "", await holdersOnStack(page));
 

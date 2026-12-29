@@ -143,7 +143,9 @@ const heldBy = (title: string) => within(rowOf(title)).queryByText(/^Held by/)?.
 const heldLine = (names: string[]) =>
   `Held by ${new Intl.ListFormat("en-AU", { type: "conjunction" }).format(names)}`;
 const faces = (title: string) =>
-  [...rowOf(title).querySelectorAll("[data-face]")].map((el) => el.getAttribute("data-face"));
+  [...rowOf(title).querySelectorAll("[data-face]")]
+    .filter((el) => !el.closest("[role=combobox]"))
+    .map((el) => el.getAttribute("data-face"));
 const more = (title: string) => rowOf(title).querySelector("[data-more]")?.textContent ?? null;
 const face = (title: string, hostId: string) =>
   rowOf(title).querySelector<HTMLElement>(`[data-face="${hostId}"]`)!;
