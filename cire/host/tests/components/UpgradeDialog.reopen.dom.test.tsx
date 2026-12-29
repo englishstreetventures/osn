@@ -17,7 +17,11 @@ vi.mock("../../src/lib/api", async () => {
 });
 
 import UpgradeDialog from "../../src/components/UpgradeDialog";
-import { __resetUpgradeStore, invalidateCatalogue } from "../../src/lib/upgrade-store";
+import {
+  __resetUpgradeStore,
+  invalidateCatalogue,
+  setCatalogue,
+} from "../../src/lib/upgrade-store";
 import { authFetchMock, redirectSpy, resetOrganiserMocks } from "../test-support/mocks";
 
 const catalogue = (blurb = "The first answer.") =>
@@ -132,6 +136,64 @@ describe("an upgrade dialog left mounted, opened again", () => {
     mount();
     expect(await screen.findByText(/could not load the price/i)).toBeInTheDocument();
     expect(redirectSpy).not.toHaveBeenCalled();
+  });
+
+  it("shows a price another dialog read after this one failed, and no failure over it", async () => {
+    authFetchMock.mockRejectedValueOnce(new Error("offline"));
+    const dialog = mount();
+    await screen.findByText(/could not load the price/i);
+    await dialog.close();
+    setCatalogue("wed_1", {
+      tier: "ivory",
+      upgrades: [
+        {
+          tier: "gold",
+          fromTier: "ivory",
+          title: "Gold",
+          blurb: "Read by another dialog.",
+          amountMinor: 100,
+          currency: "AUD",
+        },
+      ],
+    });
+
+    dialog.reopen();
+    expect(await screen.findByText("Read by another dialog.")).toBeInTheDocument();
+    expect(pay()).toBeEnabled();
+    expect(screen.queryByText(/could not load the price/i)).toBeNull();
+    expect(authFetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("announces a failed read, and Try again reads once more in place", async () => {
+    authFetchMock.mockRejectedValueOnce(new Error("offline"));
+    mount();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load the price just now.",
+    );
+    expect(pay()).toBeDisabled();
+
+    authFetchMock.mockResolvedValueOnce(catalogue());
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(pay()).toBeEnabled());
+    expect(screen.getByText("paid once")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(authFetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("says so again when Try again fails too", async () => {
+    authFetchMock.mockRejectedValueOnce(new Error("offline"));
+    mount();
+    const again = await screen.findByRole("button", { name: "Try again" });
+    let refuse!: (reason: Error) => void;
+    authFetchMock.mockReturnValueOnce(new Promise((_resolve, reject) => (refuse = reject)));
+    fireEvent.click(again);
+    await screen.findByText(/checking the price/i);
+    expect(screen.queryByRole("alert")).toBeNull();
+    refuse(new Error("offline"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load the price just now.",
+    );
+    expect(authFetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("starts no second read while the first is still out", async () => {

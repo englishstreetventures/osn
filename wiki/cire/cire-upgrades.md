@@ -11,7 +11,7 @@ related:
   - "[[cire-auth]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-development]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Self-serve upgrades — buying a plan tier
@@ -571,8 +571,10 @@ its offers, any plan above the wedding's, and returns the owner to Settings
   first time a dialog opens.
   A failed fetch does not loop: the dialog reads when it opens with no price
   held, or when the price it held is dropped while it is open, and a failure is
-  neither, so only reopening the dialog tries again. Reopened, it also shows no
-  failure from the last time, of the price or of the checkout.
+  neither. It is announced as an alert, with "Try again" in the line, which reads
+  once more in place and hands the focus to Cancel; reopening the dialog reads
+  again too. Reopened, it shows no failure from the last time, of the price or
+  of the checkout.
 - The eyebrow reads **Upgrade from Gold** when the entry's `fromTier` is Gold,
   so the smaller figure is not read as Crimson's full price.
 - With a price to show, it says "One payment for this wedding. No
