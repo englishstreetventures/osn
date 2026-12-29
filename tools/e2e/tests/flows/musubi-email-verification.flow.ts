@@ -47,7 +47,8 @@ test("musubi-email-verification", async ({ page, context, browser, flow }) => {
     await page.getByLabel("Email").fill(joan.email);
     await page.getByLabel("Handle").fill(joan.handle);
     await page.getByLabel("Date of birth").fill("1990-01-01");
-    await page.getByRole("button", { name: "Send verification link" }).click();
+    await expect(page.getByRole("button", { name: "Send verification link" })).toBeEnabled();
+    await page.getByRole("button", { name: "Send verification link" }).press("Enter");
     await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
   });
   const control = await linkFor(joan.email);
@@ -81,7 +82,8 @@ test("musubi-email-verification", async ({ page, context, browser, flow }) => {
     await page.locator(TOKEN_FIELD).evaluate((el, value) => {
       (el as HTMLInputElement).value = value;
     }, token);
-    await page.getByRole("button", { name: "Send verification link" }).click();
+    await expect(page.getByRole("button", { name: "Send verification link" })).toBeEnabled();
+    await page.getByRole("button", { name: "Send verification link" }).press("Enter");
     await expect(page.getByRole("button", { name: "Add a passkey" })).toBeVisible();
   });
 

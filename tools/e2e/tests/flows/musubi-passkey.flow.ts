@@ -2146,7 +2146,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     await expect(page.getByLabel("Email or @handle")).toBeVisible();
     return withPasskey;
   });
-  const cireLanding = await flow.step("the passkey alone signs in to cire", intoCire);
+  const cireLanding = await flow.step("the passkey alone signs in to cire", () => intoCire());
   flow.check("cire is sent a code with nothing more pressed", true, cireLanding.coded);
   flow.check(
     "cire: the decision names the main profile",
