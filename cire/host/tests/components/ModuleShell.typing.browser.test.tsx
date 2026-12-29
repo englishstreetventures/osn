@@ -1,6 +1,6 @@
 import { cleanup, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cdp, page, userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -113,36 +113,46 @@ describe("a field being typed in, as a phone is unfolded and folded", () => {
     expect(rect(field(/^Wedding name/)).bottom).toBeLessThan(0);
   });
 
-  it("is left where it is while the page is still gliding from a scroll", async () => {
-    await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-    try {
-      await open();
-      const name = field(/^Wedding name/);
-      await userEvent.fill(name, "Rosa and Vik");
-      name.scrollIntoView({ block: "center" });
-      await frames(3);
-      const from = window.scrollY;
-      const places: number[] = [];
-      const watch = () => places.push(window.scrollY);
-      window.addEventListener("scroll", watch);
-      const frame = window.frameElement!.getBoundingClientRect();
-      const finger = (type: string, y: number) =>
-        cdp().send("Input.dispatchTouchEvent", {
-          type: type as "touchStart",
-          touchPoints: type === "touchEnd" ? [] : [{ x: frame.left + 190, y: frame.top + y }],
-        });
-      await finger("touchStart", 400);
-      for (let y = 390; y >= 300; y -= 15) await finger("touchMove", y);
-      await finger("touchEnd", 0);
-      await page.viewport(FOLDED[0], FOLDED[1] + 56);
-      await frames(30);
-      window.removeEventListener("scroll", watch);
-      expect(window.scrollY).toBeGreaterThan(from);
-      expect(places).toEqual(places.toSorted((a, b) => a - b));
-      expect(document.activeElement).toBe(name);
-    } finally {
-      await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: false });
-    }
+  it.each([
+    ["folded", FOLDED],
+    ["unfolded", UPRIGHT],
+  ])("is left half under the bars when the address bar folds away, %s", async (_, size) => {
+    await open();
+    await resize(size);
+    const name = field(/^Wedding name/);
+    await userEvent.fill(name, "Rosa and Vik");
+    await frames(3);
+    window.scrollBy(0, rect(name).top + rect(name).height / 2 - rect(viewBar()).bottom);
+    await frames(3);
+    const at = window.scrollY;
+    expect(isClear(name)).toBe(false);
+    await resize([size[0], size[1] + 56]);
+    expect(window.scrollY).toBe(at);
+    expect(document.activeElement).toBe(name);
+  });
+
+  it("comes back when the window gets shorter and nothing was scrolled", async () => {
+    await open();
+    const guests = field(/^Expected guests/);
+    guests.scrollIntoView({ block: "end" });
+    await frames(3);
+    await userEvent.fill(guests, "80");
+    await frames(3);
+    await userEvent.type(guests, "1");
+    await resize([FOLDED[0], FOLDED[1] - 200]);
+    expect(isClear(guests)).toBe(true);
+  });
+
+  it("comes back when the window gets shorter after a fold", async () => {
+    await open();
+    const guests = field(/^Expected guests/);
+    await userEvent.fill(guests, "80");
+    await frames(3);
+    const before = window.scrollY;
+    await resize(UNFOLDED);
+    expect(window.scrollY).not.toBe(before);
+    await resize([UNFOLDED[0], Math.ceil(rect(guests).bottom) - 10]);
+    expect(isClear(guests)).toBe(true);
   });
 });
 
@@ -165,6 +175,6 @@ describe("walking a page with Tab on a folded phone", () => {
       );
       await userEvent.tab();
     }
-    expect(seen.size).toBeGreaterThan(sub === "export" ? 0 : 1);
+    expect([sub, seen.size, stops.length]).toEqual([sub, stops.length, stops.length]);
   });
 });

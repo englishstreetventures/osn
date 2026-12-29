@@ -7,8 +7,6 @@ const SETTLING_FRAMES = 4;
 
 const AIR_PX = 8;
 
-const GLIDE_GAP_MS = 100;
-
 const marginOf = (value: string) => Number.parseFloat(value) || 0;
 
 /**
@@ -19,16 +17,18 @@ const marginOf = (value: string) => Number.parseFloat(value) || 0;
  *
  * Only a field that was on screen before the change is brought back: one the
  * host has scrolled away from stays where it is, and so does the page when they
- * scroll, press or type before it has settled, or when it is still gliding from
- * a scroll: a phone's address bar folds away as one ends, and that is a change
- * of size too. `page` holds the fields. The function it answers stops it.
+ * scroll, press or type before it has settled. A window that changes in height
+ * alone leaves the page where the host last scrolled it: a phone's address bar
+ * folds away on a scroll, and that is a change of size too. `page` holds the
+ * fields. The function it answers stops it.
  */
 export function keepFieldInView(page: HTMLElement): () => void {
   let seen: HTMLElement | null = null;
   let settling = 0;
   let claim: FocusClaim | null = null;
-  let glidedAt = Number.NEGATIVE_INFINITY;
-  let isOurs = false;
+  let width = window.innerWidth;
+  let hasScrolled = false;
+  let ours = 0;
 
   const look = () => {
     if (settling !== 0) return;
@@ -39,6 +39,14 @@ export function keepFieldInView(page: HTMLElement): () => void {
     if (bottom > 0 && top < window.innerHeight) seen = at;
   };
 
+  const takePlace = () => {
+    hasScrolled = false;
+    cancelAnimationFrame(ours);
+    ours = requestAnimationFrame(() => {
+      ours = 0;
+    });
+  };
+
   const bringBack = (field: HTMLElement) => {
     const tabs = document.querySelector("nav[data-tab-bar]")?.getBoundingClientRect().height ?? 0;
     const own = getComputedStyle(field);
@@ -46,8 +54,8 @@ export function keepFieldInView(page: HTMLElement): () => void {
     const bottom = Math.max(marginOf(own.scrollMarginBottom), tabs + AIR_PX);
     field.style.scrollMarginBlock = `${top}px ${bottom}px`;
     field.scrollIntoView({ block: "nearest", behavior: "instant" });
-    isOurs = true;
     field.style.scrollMarginBlock = "";
+    takePlace();
   };
 
   const letGo = () => {
@@ -68,34 +76,34 @@ export function keepFieldInView(page: HTMLElement): () => void {
   };
 
   const onScroll = () => {
-    if (!isOurs && settling === 0) glidedAt = performance.now();
-    isOurs = false;
+    if (ours === 0 && settling === 0) hasScrolled = true;
     look();
   };
-  const onScrollEnd = () => {
-    glidedAt = Number.NEGATIVE_INFINITY;
+  const onTyping = () => {
+    takePlace();
+    look();
   };
 
   const onResize = () => {
-    if (!seen) return;
-    if (settling === 0 && performance.now() - glidedAt < GLIDE_GAP_MS) return;
+    const hasNewWidth = window.innerWidth !== width;
+    width = window.innerWidth;
+    if (!seen || (hasScrolled && !hasNewWidth && settling === 0)) return;
     cancelAnimationFrame(settling);
     claim ??= claimFocus();
     settle(SETTLING_FRAMES);
   };
 
-  page.addEventListener("focusin", look);
-  page.addEventListener("input", look);
+  page.addEventListener("focusin", onTyping);
+  page.addEventListener("input", onTyping);
   window.addEventListener("scroll", onScroll, { capture: true, passive: true });
-  window.addEventListener("scrollend", onScrollEnd, { capture: true, passive: true });
   window.addEventListener("resize", onResize);
   return () => {
     cancelAnimationFrame(settling);
+    cancelAnimationFrame(ours);
     letGo();
-    page.removeEventListener("focusin", look);
-    page.removeEventListener("input", look);
+    page.removeEventListener("focusin", onTyping);
+    page.removeEventListener("input", onTyping);
     window.removeEventListener("scroll", onScroll, { capture: true });
-    window.removeEventListener("scrollend", onScrollEnd, { capture: true });
     window.removeEventListener("resize", onResize);
   };
 }
