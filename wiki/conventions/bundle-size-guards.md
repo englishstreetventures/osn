@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Guards with a threshold
@@ -1945,29 +1945,28 @@ guard reads; if the two disagree, it is right and this page is stale.
 
 | Chain | Schema writes now | Line | Priced at 27 | Replays a day (indicative) |
 |---|---:|---:|---:|---:|
-| `cire/db/migrations` | **182** | **250** | 4,914 rows | ~20 |
+| `cire/db/migrations` | **210** | **250** | 5,670 rows | ~17 |
 
-*Measured 2026-12-18 — `bun run scripts/guard-d1-migration-cost.ts --all`.*
+*Measured 2026-12-30 — `bun run scripts/guard-d1-migration-cost.ts --all`.*
 
 The chain is one baseline file, one `CREATE` per table, index and trigger
-(54 tables, 105 indexes, 23 triggers), squashed on 2026-12-18. The line is 250
-schema writes (6,750 rows), 50 above it. A squash cannot go below the schema's
-own object count, so that count is the floor: with the schema at 182 objects, a
-squash alone left 18 writes under the old line of 200, less than the next
-feature migration. The owner chose to squash and raise the line to 50 above the
-new baseline (englishstreetventures/osn#2915).
+(59 tables, 109 indexes, 42 triggers), squashed on 2026-12-30. The line is 250
+schema writes (6,750 rows), 40 above it. A squash cannot go below the schema's
+own object count, so that count is the floor, and it rises with the schema. The
+owner set the line at 250 over a floor of 182
+(englishstreetventures/osn#2915), and only the owner moves it.
 
 The left two columns are exact; the right two move with the constant. For
 scale, the chains the baseline stands for replay at more:
 
 | Chain | Files | Schema writes | Priced at 27 |
 |---|---:|---:|---:|
-| `cire/db/migrations-archive/long-lived` (dev's and production's since the first squash) | 35 | 248 | 6,696 rows |
+| `cire/db/migrations-archive/long-lived` (dev's and production's since the first squash) | 53 | 311 | 8,397 rows |
 | `cire/db/migrations-archive` (the original chain) | 81 | 351 | 9,479 rows |
 
-*Measured 2026-12-18 — `bun -e 'import { measureChain } from "./scripts/guard-d1-migration-cost.ts"; console.log(measureChain("cire/db/migrations-archive/long-lived"), measureChain("cire/db/migrations-archive"))'`.*
+*Measured 2026-12-30 — `bun -e 'import { measureChain } from "./scripts/guard-d1-migration-cost.ts"; console.log(measureChain("cire/db/migrations-archive/long-lived"), measureChain("cire/db/migrations-archive"))'`.*
 
-To see the guard fail, lower the row in the budgets file below 4,914 and run
+To see the guard fail, lower the row in the budgets file below 5,670 and run
 it. When the chain reaches the line, squash it into a fresh baseline again —
 `cire/db/README.md` has the method — and raise the line only when the schema's
 own object count has come near it.
@@ -1984,8 +1983,9 @@ The rule further up this page — headroom smaller than the smallest mistake —
 assumes a baseline that is not supposed to move. A migration chain is supposed
 to grow, and the mistake here is not one bad migration: nothing in the chain
 that went over the ceiling was wrong. So the line sits a real step above the
-squashed baseline: 50 schema writes over 182, two to eight ordinary
-migrations. A budget tight enough to trip on one ordinary feature migration —
+squashed baseline: 40 schema writes over 210. The 18 migrations between the last
+two baselines took 63, the seating floor view 22 of them and the others 0 to 7
+each. A budget tight enough to trip on one ordinary feature migration —
 `0057_registry` was 15 schema writes on its own, `20261215133320_guest_comms`
 14, the seating floor view 22 — would be raised on sight every few pull requests, which is the failure the
 second rule names. The headroom is not a doubling of the baseline because a
@@ -1997,8 +1997,8 @@ constant really sits.
 
 The other half of that: **this guard has a remedy the bundle guards do not.**
 Squashing the chain into a fresh baseline puts the number back down instead of
-moving the line up: the 248 schema writes of the chain dev and production ran
-rebuild as a 182-write baseline. Reach for that before raising the budget; once
+moving the line up: the 311 schema writes of the chain dev and production ran
+rebuild as a 210-write baseline. Reach for that before raising the budget; once
 the baseline itself nears the line, only a raise helps.
 
 ### Where it runs
