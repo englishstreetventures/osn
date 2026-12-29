@@ -1,5 +1,10 @@
 import type { DragTarget, MeasuredTarget } from "./types";
 
+const middleOf = (rect: DOMRect) => ({
+  x: rect.left + rect.width / 2,
+  y: rect.top + rect.height / 2,
+});
+
 /**
  * The droppable whose centre is nearest the pointer.
  *
@@ -37,6 +42,46 @@ export function closestCenter(
     }
   }
   return best ? { id: best.id, node: best.node } : null;
+}
+
+/**
+ * The place nearest the middle of the dragged card, or `null` while that is the
+ * place it came from.
+ *
+ * The detector for a grid. Beside `closestCenter` it differs twice. It measures
+ * from the card and not from the pointer, since a wide card held by one end has
+ * its pointer over a neighbour before it has moved at all. And a card brought
+ * back to where it was is over nothing, so nothing moves and nothing is saved.
+ *
+ * The card's middle is its own at the start of the drag plus the way the
+ * pointer has come since `origin`. A tie goes to the card's own place, then to
+ * the first.
+ */
+export function closestSlot(
+  draggable: DragTarget,
+  droppables: MeasuredTarget[],
+  pointer: { x: number; y: number },
+  origin: { x: number; y: number },
+): DragTarget | null {
+  const own = droppables.find((candidate) => candidate.id === draggable.id);
+  if (!own) return null;
+  const start = middleOf(own.rect);
+  const middle = { x: start.x + pointer.x - origin.x, y: start.y + pointer.y - origin.y };
+  const away = ({ rect }: MeasuredTarget) => {
+    const { x, y } = middleOf(rect);
+    return (x - middle.x) ** 2 + (y - middle.y) ** 2;
+  };
+
+  let best = own;
+  let bestDistance = away(own);
+  for (const candidate of droppables) {
+    const distance = away(candidate);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = candidate;
+    }
+  }
+  return best === own ? null : { id: best.id, node: best.node };
 }
 
 /**
