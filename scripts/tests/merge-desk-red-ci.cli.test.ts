@@ -1659,8 +1659,12 @@ describe.concurrent("flakes", () => {
   });
 
   const limits = [
-    ["an open issue that only names the job is not a time limit's", [5], "issues"],
-    ["an open issue that quotes the time limit gets its comment", [5, 6], "issues/6/comments"],
+    ["a job cut at its limit does not take an open issue that only names the job", [5], "issues"],
+    [
+      "a job cut at its limit comments on the open issue that quotes `cut <job>`",
+      [5, 6],
+      "issues/6/comments",
+    ],
   ] as const;
   const bodies = {
     5: "One check in the Browser tests job reads a font size too early.",
