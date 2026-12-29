@@ -31,7 +31,8 @@ export interface GuestMoveGroup {
  *  2. The other links follow. SQLite checks the unique index on household and
  *     account one row at a time, so two guests of one account who swap
  *     households would collide halfway: each link's account is first made its
- *     own by putting the link's id before it, and taken off as it moves.
+ *     own by putting the link's id before it, and taken off as it moves. Its
+ *     `updated_at` stays: that is when the link was made.
  *  3. The sessions that chose a guest who moves end, and so do those with no
  *     member in a household somebody leaves: the next visit could make either
  *     one the guest left behind.
@@ -150,7 +151,6 @@ export function moveGuestsGroup(
         .set({
           familyId: sql`${moving.joins}`,
           osnAccountId: sql`substr(${guestAccountLinks.osnAccountId}, length(${guestAccountLinks.id}) + 2)`,
-          updatedAt: now,
         })
         .from(moving)
         .where(eq(guestAccountLinks.guestId, moving.guestId)),

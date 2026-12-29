@@ -267,6 +267,9 @@ describe("a guest moved to another household", () => {
         dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
       })
       .run();
+    db.update(guestAccountLinks)
+      .set({ updatedAt: now.subtract({ hours: 24 }) })
+      .run();
     db.update(guests).set({ nickname: "Addie" }).where(eq(guests.id, ada)).run();
     const plusOne = seedPlusOne(db, ada, { firstName: "Pat" });
     db.insert(rsvps)
@@ -284,12 +287,7 @@ describe("a guest moved to another household", () => {
         .orderBy(asc(guests.id))
         .all()
         .map(({ updatedAt: _touched, ...row }) => row);
-    const accounts = () =>
-      db
-        .select()
-        .from(guestAccountLinks)
-        .all()
-        .map(({ updatedAt: _touched, ...row }) => row);
+    const accounts = () => db.select().from(guestAccountLinks).all();
     const log = () => db.select().from(rsvpChanges).orderBy(asc(rsvpChanges.seq)).all();
     const goes = new Set([ada, plusOne]);
     const moved = <T extends { familyId: string }>(rows: T[], idOf: (row: T) => string) =>
