@@ -2783,8 +2783,10 @@ and exports the disc alone as `AvailabilityDisc`.
   out of their Tailwind scan** (`@source not` in each stylesheet), as they do the
   glass.
 - **A filled disc's shape and edge come from `@cire/ui/lib/status-mark`**, which
-  the host's reply circles and seating chairs draw from too. Change a tick, a
-  question mark or the edge there, never in one of the three.
+  the host's reply circles draw from too. Change a tick, a question mark or the
+  edge there. The host's seating chairs take the question mark from it and
+  repeat the edge's mix as a stroke, `MARK_RING` in `seating/FloorTable.tsx`:
+  change that with it, or `ChairMark.browser.test.tsx` fails.
 
 A headless test of a page that draws it needs UI SDK transformed with the app
 rather than loaded by Node (`server.deps.inline`, set in the `unit-dom` project of

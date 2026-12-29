@@ -7,7 +7,7 @@ import { commands } from "vitest/browser";
 import "../../src/styles/global.css";
 import { glyphMiddle, shadowsOf } from "../../../ui/tests/test-support/mark-shape";
 import { Ban, Minus } from "../../src/components/icons";
-import { OpenedGlyph, SentGlyph } from "../../src/components/invite-glyphs";
+import { OpenedGlyph, SentGlyph } from "../../src/components/InviteGlyphs";
 import { StatusDot, StatusMark, type MarkTone } from "../../src/components/StatusMark";
 import { backdrop } from "../test-support/painted";
 

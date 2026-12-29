@@ -32,7 +32,8 @@ import { X } from "./icons";
 
 export type MarkTone = "yes" | "no" | "maybe" | "none";
 
-type Glyph = Component<{ class?: string; strokeWidth?: number; "aria-hidden"?: "true" }>;
+/** What a circle can hold: an icon of the portal's, or a drawing that takes the same props. */
+export type Glyph = Component<{ class?: string; strokeWidth?: number; "aria-hidden"?: "true" }>;
 
 const DOT = {
   yes: `bg-status-yes text-on-gold [--mark:var(--status-yes)] ${MARK_EDGE}`,

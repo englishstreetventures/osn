@@ -21,8 +21,9 @@ import { MARK_EDGE, QUESTION_PATH, TICK_PATH } from "./lib/status-mark";
  * | `booked` | deep red | a bookmark |
  * | `blocked` | none, a ring | a bar |
  *
- * A filled disc has the reply circles' thin edge (`lib/status-mark`). The discs take the portals' `--status-*` tokens and fall back to the `ui-*`
- * contract where an app sets none, as the lab does.
+ * A filled disc has the reply circles' thin edge (`lib/status-mark`). The discs
+ * take the portals' `--status-*` tokens and fall back to the `ui-*` contract
+ * where an app sets none, as the lab does.
  *
  * Its own module, apart from `availability-calendar`, so a page that draws a
  * mark alone does not load the calendar.

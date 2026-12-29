@@ -33,8 +33,8 @@ the inline script that sets the theme before first paint, under each portal's
 own storage keys), `createHaptics` (touch feedback by event name) and
 `createDraftKey` (the key a message is sent under, kept while its words are).
 `status-mark` holds the tick, the question mark and the thin edge that the host's
-reply circles, its seating chairs and `AvailabilityMark` share. The
-guest and marketing sites import none of them. `setThemePreference(next,
+reply circles and `AvailabilityMark` share; the host's seating chairs take the
+question mark. The guest and marketing sites import none of them. `setThemePreference(next,
 { fade: true })` cross-fades the page through a view transition, which each
 portal's stylesheet times (`cire/host/DESIGN.md` §4); without `fade` the theme
 changes at once.

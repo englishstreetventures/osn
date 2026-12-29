@@ -4258,9 +4258,9 @@ circle with a glyph, then its word in tiny caps — `text-ui-xs`, medium,
 
 | Tone    | Circle                              | Glyph                | Word           | Used for                                 |
 | ------- | ----------------------------------- | -------------------- | -------------- | ---------------------------------------- |
-| `yes`   | solid `--status-yes` (gold)         | `--on-gold`          | `--gold-ink`   | Attending; a household's Opened (an open envelope) |
+| `yes`   | solid `--status-yes` (gold)         | `--on-gold`          | `--gold-ink`   | Attending; Opened (an open envelope)     |
 | `no`    | deep muted red `--status-no`        | `--status-no-ink`    | `--error`      | Declined (`x`); Deactivated (`ban`)      |
-| `maybe` | bronze `--status-maybe`             | `--status-maybe-ink` | `--text-muted` | Maybe (`?`); a household's Sent (a closed envelope) |
+| `maybe` | bronze `--status-maybe`             | `--status-maybe-ink` | `--text-muted` | Maybe (`?`); Sent (a closed envelope)    |
 | `none`  | an empty 2px ring in `--text-faint` | —                    | `--text-muted` | No reply                                 |
 
 Contrast, measured from the ramps (`GuestsMarks.browser.test.tsx` holds each
@@ -4287,20 +4287,23 @@ they should all have edges"). It is a shadow, `MARK_EDGE` in
 forced-colours theme drops the fill and the shadow, so there it is a 1px border.
 The empty ring has no second edge.
 
-Maybe's bronze is about as dark as Attending's gold, so the two circles read as
-one size; a pale tint reads as smaller.
+Maybe's bronze is a little darker than Attending's gold and far from the page in
+both themes (the fill on `--bg` is 4.52:1 in dark, 2.04:1 in light), so its
+circle reads as the same size; a tint near the page's own colour reads as
+smaller.
 
 The circle is 16px beside its word in a table cell, and 20px over it
 (`stacked`) in the fixed column that starts a phone row. Each glyph sits in the
 middle of its circle by its outline: halfway between its first and last painted
 column, and its first and last row, whatever the weight of its ink (the owner's
 choice). So the tick is Lucide's half a unit lower, and the question mark is
-drawn for the circle, as wide and as tall as the tick and the cross.
+drawn for the circle: 13.4 units wide and 17.8 tall with its stroke, beside the
+tick's 19 by 14 and the cross's 15 by 15.
 `StatusMark.browser.test.tsx` paints each reply at its three sizes at four
 sub-pixel places and finds the glyph's middle within 0.3px of the circle's.
 
 A household's Sent and Opened are one envelope, closed and then open (the
-owner's choice), drawn solid in `invite-glyphs.tsx`: an outline with that much
+owner's choice), drawn solid in `InviteGlyphs.tsx`: an outline with that much
 detail fills in at 10px. Declined is never a red
 border: at 1px a red edge on either ground was the poorest contrast on the page.
 The circle alone (`StatusDot`, 14px) stands for its word on a chip that names
@@ -4313,8 +4316,10 @@ The seating floor plan draws chair marks of its own, not `StatusMark`: a chair
 is drawn in the room's centimetres, attending is the plain brand chair, and
 only the other replies are marked (§7, The floor plan). Its
 question mark is the path `StatusMark` draws (`@cire/ui/lib/status-mark`), its
-cross and ban are the same Lucide nodes (`lib/reply-glyph-paths.ts`), and a
-marked chair's ring is its circle's edge, so the two cannot drift.
+cross and ban are the same Lucide nodes (`lib/reply-glyph-paths.ts`), so no
+glyph can drift. A marked chair's ring repeats the edge's mix as a stroke
+(`MARK_RING` in `seating/FloorTable.tsx`): change it with `MARK_EDGE`, and
+`ChairMark.browser.test.tsx` fails while the two differ.
 
 ### A vendor's days
 
@@ -4384,10 +4389,10 @@ portal) is a month with weeks from Sunday, as `DatePicker`'s are:
   mark's disc. From 56rem of its own width it is 64px tall and writes the
   mark's word.
 - A marked day has no edge and a wash of its tone, gold at 16% for Available,
-  bronze at 16% for Tentative (the owner's choice), red at 10% for Unavailable; a day with no mark has the
-  hairline and no fill. The wash only helps the eye: the disc's glyph and the
-  day's name ("Sunday 14 February 2027, Unavailable, your Ceremony and
-  Reception") say it.
+  bronze at 16% for Tentative (the owner's choice), red at 10% for Unavailable;
+  a day with no mark has the hairline and no fill. The wash only helps the eye:
+  the disc's glyph and the day's name ("Sunday 14 February 2027, Unavailable,
+  your Ceremony and Reception") say it.
 - The couple's event days have a 2px edge in `--gold-ink`, because `--gold` is
   1.55:1 on the light ground and an edge that means something owes 3:1. The name
   says the event.
@@ -4761,7 +4766,9 @@ and tags on its wash (`lit-table-contrast.json`):
 
 A dimmed table is not a place the party can go, so it does not hold 3:1: at
 0.5 its edges and chairs fall below it in light (measured from the ramp: an
-empty ring 2.10:1, the name 3.60:1). Its label says why in words.
+empty ring 2.10:1, the name 3.60:1), and in dark so do the rings of a Maybe
+chair (2.92:1) and a Declined or withdrawn one (2.31:1). Its label says why in
+words.
 
 ### Names and meta lines
 

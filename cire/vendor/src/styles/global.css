@@ -120,9 +120,10 @@
 
   /* Reply marks: a filled circle and a glyph (`cire/host/DESIGN.md` §Status marks).
      Attending is solid gold with `--on-gold` on it; Declined a deep muted red
-     with a light glyph, never a red border; Maybe a bronze darker than
-     Attending's gold, so it reads as large. Each glyph clears 4.5:1 on its
-     circle. No reply is a ring in `--text-faint`. */
+     with a light glyph, never a red border; Maybe a bronze a little
+     darker than Attending's gold and far from the page in both themes, where a
+     tint near the page's own colour reads as smaller. Each glyph clears 4.5:1
+     on its circle. No reply is a ring in `--text-faint`. */
   --status-yes: oklch(68.2% 0.078 77);
   --status-no: oklch(42% 0.1 22);
   --status-no-ink: oklch(95% 0.015 22);
