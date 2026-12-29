@@ -568,10 +568,10 @@ its offers, any plan above the wedding's, and returns the owner to Settings
   `already_held`) closes it before it raises its toast.
 - It prices from the cached catalogue (`lib/upgrade-store.ts`), fetched the
   first time a dialog opens.
-  A failed fetch does not loop: the dialog keeps an "already tried" flag
-  apart from its loading and failed state, and clears it when it closes, so only
-  reopening the dialog tries again. Reopened, it also shows no failure from the
-  last time, of the price or of the checkout.
+  A failed fetch does not loop: the dialog reads when it opens with no price
+  held, or when the price it held is dropped while it is open, and a failure is
+  neither, so only reopening the dialog tries again. Reopened, it also shows no
+  failure from the last time, of the price or of the checkout.
 - The eyebrow reads **Upgrade from Gold** when the entry's `fromTier` is Gold,
   so the smaller figure is not read as Crimson's full price.
 - A catalogue `tier` at or above the one on offer reads as already held, and

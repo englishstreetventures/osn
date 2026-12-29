@@ -84,6 +84,15 @@ describe("Settings › Profile, the plan's counts", () => {
     expect(settingsAccessor("wed_1")()).toEqual(PROFILE);
   });
 
+  it("counts from nought, as a new wedding has", async () => {
+    await open({
+      body: { wedding: PROFILE, plan: { ...PLAN, tier: "ivory", guests: 0, people: 0 } },
+      tier: "ivory",
+    });
+    expect(region("Plan")).toHaveTextContent("0 of 100 guests");
+    expect(region("Plan")).toHaveTextContent("0 of 6 people");
+  });
+
   it("keeps them after a save, whose answer holds none", async () => {
     await open({ body: { wedding: PROFILE, plan: PLAN } });
     authFetchMock.mockResolvedValueOnce(
@@ -113,6 +122,7 @@ describe("Settings › Profile, the plan's counts", () => {
     ["part of a person", { ...PLAN, people: 4.5 }],
     ["no limits", { ...PLAN, limits: undefined }],
     ["limits of null", { ...PLAN, limits: null }],
+    ["one plan's limits null", { ...PLAN, limits: { ...PLAN.limits, gold: null } }],
     ["one plan's limits missing", { ...PLAN, limits: { ...PLAN.limits, crimson: undefined } }],
     [
       "a plan with no guest limit",

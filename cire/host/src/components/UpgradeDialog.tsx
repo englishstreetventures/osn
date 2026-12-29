@@ -62,7 +62,6 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
   const { authFetch } = useAuth();
   const [loading, setLoading] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
-  let attempted = false;
   let reading = false;
   const [submitting, setSubmitting] = createSignal(false);
   const [checkoutFailed, setCheckoutFailed] = createSignal(false);
@@ -91,11 +90,9 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
   );
 
   createEffect(
-    () => ({ isOpen: props.open, isMissing: catalogue() === null }),
-    ({ isOpen, isMissing }) => {
-      if (!isOpen) attempted = false;
-      if (!isOpen || !isMissing || attempted || reading) return;
-      attempted = true;
+    () => props.open && catalogue() === null,
+    (wanted) => {
+      if (!wanted || reading) return;
       reading = true;
       setLoading(true);
       setFailed(false);
