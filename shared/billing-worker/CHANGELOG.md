@@ -1,5 +1,13 @@
 # @shared/billing-worker
 
+## 0.5.7
+
+### Patch Changes
+
+- Updated dependencies [7ea04fa]
+  - @shared/db-utils@0.16.4
+  - @shared/billing@0.7.7
+
 ## 0.5.6
 
 ### Patch Changes

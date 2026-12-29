@@ -1658,6 +1658,34 @@ describe.concurrent("flakes", () => {
     expect(e.issues().map((i) => i.path)).toEqual([`repos/${REPO}/issues`]);
   });
 
+  const limits = [
+    ["a job cut at its limit does not take an open issue that only names the job", [5], "issues"],
+    [
+      "a job cut at its limit comments on the open issue that quotes `cut <job>`",
+      [5, 6],
+      "issues/6/comments",
+    ],
+  ] as const;
+  const bodies = {
+    5: "One check in the Browser tests job reads a font size too early.",
+    6: "```text\ncut Browser tests\n```",
+  };
+  for (const [name, numbers, path] of limits)
+    test(name, async () => {
+      const d = await desk();
+      d.change((fix) => {
+        fix.issues = numbers.map((number) => ({
+          number,
+          author_association: "MEMBER",
+          title: "A flaky check",
+          body: bodies[number],
+        }));
+      });
+      await flake(d, cut);
+      await flake(d, cut);
+      expect(d.issues().map((i) => i.path)).toEqual([`repos/${REPO}/${path}`]);
+    });
+
   test("many tests in one run are one issue and one session", async () => {
     const d = await desk();
     const names = Array.from({ length: 36 }, (_, i) => `(fail) queue > case ${i} [1.00ms]`);

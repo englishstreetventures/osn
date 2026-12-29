@@ -26,7 +26,7 @@ beforeAll(async () => {
   const config = await makeTestAuthConfig();
   auth = createAuthService(config);
   oidc = createOidcModule(createAuthContext(config), createProfilesModule());
-  profiles = createProfileService(auth);
+  profiles = createProfileService(auth, { aiExpected: false });
 });
 
 function harness(firstParty: boolean) {

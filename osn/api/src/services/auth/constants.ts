@@ -200,19 +200,19 @@ export const RECOVERY_SESSION_TTL = duration({ minutes: 15 });
 export const ROTATION_GRACE = duration({ seconds: 10 });
 /**
  * Bounds on one `runRotatedSessionSweep` pass: chunks of this many expired
- * `rotated_sessions` rows, and by default at most this many chunks — 5 000
- * rows and 10 deletes a run, the Workers Free tier's share of its per-run D1
+ * `rotated_sessions` rows, and by default at most this many chunks — 4 000
+ * rows and 8 deletes a run, the Workers Free tier's share of its per-run D1
  * queries. A tier on Workers Paid raises the chunk count with
  * `OSN_ROTATED_SESSION_SWEEP_MAX_CHUNKS` (see `rotatedSweepMaxChunks` in
  * `tokens.ts`). Anything left over goes on the next run, six hours later.
  */
 export const ROTATED_SESSION_SWEEP_CHUNK = 500;
-export const ROTATED_SESSION_SWEEP_MAX_CHUNKS = 10;
+export const ROTATED_SESSION_SWEEP_MAX_CHUNKS = 8;
 /**
  * Pause between two chunks of one `runRotatedSessionSweep` pass, so the
  * requests waiting to write to the database run between the sweep's deletes
  * (the sweeper design contract in `wiki/compliance/retention.md`). At most
- * nine a pass.
+ * seven a pass.
  */
 export const ROTATED_SESSION_SWEEP_PAUSE = duration({ milliseconds: 75 });
 /**

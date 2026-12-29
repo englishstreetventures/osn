@@ -82,6 +82,7 @@ import { undoKey } from "../lib/seating-arrange";
 import type { ArrangeController } from "../lib/seating-arrange-controller";
 import { chairsFirst, partyOf } from "../lib/seating-seats";
 import { swapSeatingView } from "../lib/seating-swap";
+import { shortName } from "../lib/short-name";
 import { sameButOrder } from "../lib/sortable-rows";
 import { haptic } from "../lib/touch-feedback";
 import { IconButton } from "./ActionTip";
@@ -188,12 +189,10 @@ export default function SeatingView(props: SeatingViewProps) {
     });
   });
 
-  const sortedEvents = createMemo(() =>
-    (events() ?? []).toSorted((a, b) => a.sortOrder - b.sortOrder),
-  );
+  const eventList = () => events() ?? [];
 
   createEffect(
-    () => (eventId() === null ? sortedEvents()[0]?.id : undefined),
+    () => (eventId() === null ? eventList()[0]?.id : undefined),
     (first) => {
       if (first) setEventId(first);
     },
@@ -642,9 +641,10 @@ export default function SeatingView(props: SeatingViewProps) {
     const plan = shownPlan();
     const before = planInUse();
     if (!id || !plan || plan.selected) return;
+    const called = shortName(plan.name);
     const ok = window.confirm(
-      `Use ${plan.name} for this event? The venue file will print ${plan.name}` +
-        (before ? ` instead of ${before.name}, which stays saved.` : "."),
+      `Use ${called} for this event? The venue file will print ${called}` +
+        (before ? ` instead of ${shortName(before.name)}, which stays saved.` : "."),
     );
     if (!ok) return;
     void planWrite(async () => {
@@ -668,8 +668,9 @@ export default function SeatingView(props: SeatingViewProps) {
     const id = eventId();
     const plan = shownPlan();
     if (!id || !plan || plan.selected) return;
+    const used = planInUse();
     const ok = window.confirm(
-      `Delete ${plan.name}? Its tables and seats go with it. ${planInUse()?.name ?? "The plan in use"} stays in use.`,
+      `Delete ${shortName(plan.name)}? Its tables and seats go with it. ${used ? shortName(used.name) : "The plan in use"} stays in use.`,
     );
     if (!ok) return;
     void planWrite(async () => {
@@ -874,7 +875,7 @@ export default function SeatingView(props: SeatingViewProps) {
   return (
     <div class={`flex flex-col gap-6 ${CLEAR_OF_STACK}`}>
       <Show
-        when={sortedEvents().length > 0}
+        when={eventList().length > 0}
         fallback={
           <Show
             when={events() !== null}
@@ -902,7 +903,7 @@ export default function SeatingView(props: SeatingViewProps) {
                   onChange={(e) => setEventId(e.currentTarget.value)}
                   class="min-w-56 max-[20rem]:min-w-[min(100%,14rem)]"
                 >
-                  <For each={sortedEvents()}>
+                  <For each={eventList()}>
                     {(event) => (
                       <option value={event.id} selected={event.id === eventId()}>
                         {event.name}

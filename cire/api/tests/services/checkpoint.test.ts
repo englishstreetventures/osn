@@ -61,6 +61,7 @@ async function applyWithCheckpoint(
       const before = yield* captureBeforeImage(
         importId,
         BOOTSTRAP_WEDDING_ID,
+        "both",
         Temporal.Now.instant().epochMilliseconds,
       );
       yield* applyImport(importId, plan, BOOTSTRAP_WEDDING_ID);

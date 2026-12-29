@@ -1,4 +1,5 @@
 import { isAuthExpired } from "@shared/rp-auth";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 
 import { apiUrl } from "./api";
 
@@ -191,18 +192,29 @@ export async function pollUntilActive(
   return "processing";
 }
 
-/** The one state the billing screen shows, with the dates it names. */
+/**
+ * The one state the billing screen shows, with the dates it names in epoch
+ * milliseconds. A date is null when there is none or it cannot be read. The
+ * epoch counts as unreadable: the billing Worker sends it for a stored time it
+ * cannot read.
+ */
 export type BillingState =
   | { kind: "free" }
-  | { kind: "trial"; ends: Date | null; interval: string | null }
-  | { kind: "active"; renews: Date | null; interval: string | null }
-  | { kind: "cancelling"; ends: Date | null }
-  | { kind: "past_due"; graceEnds: Date | null }
+  | { kind: "trial"; ends: number | null; interval: string | null }
+  | { kind: "active"; renews: number | null; interval: string | null }
+  | { kind: "cancelling"; ends: number | null }
+  | { kind: "past_due"; graceEnds: number | null }
   | { kind: "needs_portal"; status: string }
   | { kind: "lapsed" }
-  | { kind: "granted"; until: Date | null };
+  | { kind: "granted"; until: number | null };
 
-const date = (iso: string | null): Date | null => (iso === null ? null : new Date(iso));
+const BILLING_UNREADABLE = 0;
+
+function billingDate(iso: string | null): number | null {
+  if (iso === null) return null;
+  const at = isoToEpochMilliseconds(iso);
+  return Number.isNaN(at) || at === BILLING_UNREADABLE ? null : at;
+}
 
 /**
  * What the organisation's billing is, read from one answer at `now`.
@@ -216,7 +228,7 @@ const date = (iso: string | null): Date | null => (iso === null ? null : new Dat
  * grant still running is `granted`, a past subscription `lapsed`, and
  * nothing `free`.
  */
-export function billingState(read: BillingRead, now: Date): BillingState {
+export function billingState(read: BillingRead, now: number): BillingState {
   const access = read.status.features.vendor_pro;
   const allowed = access?.allowed === true;
   const held = heldSubscription(read);
@@ -224,13 +236,13 @@ export function billingState(read: BillingRead, now: Date): BillingState {
     if (!allowed) return { kind: "needs_portal", status: held.status };
     switch (held.status) {
       case "trialing": {
-        const ends = date(held.trialEnd ?? held.currentPeriodEnd);
+        const ends = billingDate(held.trialEnd ?? held.currentPeriodEnd);
         return held.cancelAtPeriodEnd
           ? { kind: "cancelling", ends }
           : { kind: "trial", ends, interval: held.interval };
       }
       case "active": {
-        const end = date(held.currentPeriodEnd);
+        const end = billingDate(held.currentPeriodEnd);
         return held.cancelAtPeriodEnd
           ? { kind: "cancelling", ends: end }
           : { kind: "active", renews: end, interval: held.interval };
@@ -238,7 +250,7 @@ export function billingState(read: BillingRead, now: Date): BillingState {
       case "past_due": {
         return {
           kind: "past_due",
-          graceEnds: access?.reason === "grace" ? date(access.until) : null,
+          graceEnds: access?.reason === "grace" ? billingDate(access.until) : null,
         };
       }
       default: {
@@ -247,8 +259,8 @@ export function billingState(read: BillingRead, now: Date): BillingState {
     }
   }
   if (allowed && access?.reason === "grant") {
-    const until = date(access.until);
-    if (until === null || until.getTime() > now.getTime()) return { kind: "granted", until };
+    const until = billingDate(access.until);
+    if (access.until === null || (until !== null && until > now)) return { kind: "granted", until };
   }
   return read.status.subscriptions.length > 0 ? { kind: "lapsed" } : { kind: "free" };
 }

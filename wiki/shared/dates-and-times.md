@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[testing-patterns]]"
   - "[[monorepo-structure]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-30
 ---
 
 # Dates and times
@@ -128,6 +128,14 @@ The type is a `customType` in [cire/db/src/instant.ts](../../cire/db/src/instant
 
 **`cire/api/scripts/d1-latency-probe.ts` imports `@shared/temporal`'s files by path**, not by name. Its workflow installs one other package and runs it with `--no-install` ([[d1-read-replication]]).
 
+### In Cire's web apps
+
+The guest site (`cire/invites`), the vendor portal (`cire/vendor`) and `@cire/ui` hold every moment as a number of epoch milliseconds. They read the clock with `epochMilliseconds()` ([[#Reading the clock in browser code]]), read an API's ISO text with `isoToEpochMilliseconds` ([[#ISO text in browser code]]) and write labels with native `Intl.DateTimeFormat`. Their source never imports the package's main entry, so neither app ships the polyfill: `temporal-polyfill.node.test.ts` in `cire/invites/tests` (which reads `cire/ui/src` too) and in `cire/vendor/tests` fails when a file does, and `scripts/guard-no-temporal-polyfill.sh`, at the end of each app's `build`, fails when a package the app bundles brings it into the browser's files. A test may import it.
+
+- **Test a moment with `=== null`, not for truth**, unless its reader already turns `0` into null, as `billing-store.ts` does. The epoch is `0`, which is falsy where a `Date` was not.
+- **Decide what `NaN` reads as before a value reaches `Intl` or `epochMillisecondsToIso`**, since both throw on it. An event's unreadable end is its start in the calendar menu (`calendar.ts`); a billing date that cannot be read, or that the billing Worker sent as the epoch, is left out of the line (`billing-store.ts`), and a grant that ends on one is over.
+- **A signal that holds the clock takes `{ equals: false }`**, so a read of the same millisecond still runs its effect (`createRsvpDeadlineState.ts`).
+
 ## Formatting
 
 Format a Temporal value with the package's `DateTimeFormat`, never `Intl.DateTimeFormat`. Where `Temporal` is the polyfill, `DateTimeFormat` is the polyfill's `Intl.DateTimeFormat`; native `Intl.DateTimeFormat` refuses a polyfill object with `TypeError: Cannot use valueOf`. Where `Temporal` is native, `DateTimeFormat` is the runtime's own. Under the `development` entry, `x instanceof DateTimeFormat` holds only for the polyfill's instances; nothing should test it.
@@ -179,7 +187,7 @@ _Measured 2026-12-17 — `Bun.build` with `target: "browser"`, `minify: true` an
 
 Import it only in code that uses Temporal, so a bundle grows only when it holds Temporal code.
 
-Four apps read the clock through `@shared/rp-auth` and, in `cire/host`, `@shared/realtime`'s client. Both read it through `@shared/temporal/now`, so none of the four ships the polyfill:
+Four apps read the clock through `@shared/rp-auth` and, in `cire/host`, `@shared/realtime`'s client; the guest site and the vendor portal read it in their own source and `@cire/ui`'s too ([[#In Cire's web apps]]). All read it through `@shared/temporal/now`, so none of the four ships the polyfill:
 
 | App            | Measured                                                | Before    | After     | Growth |
 | -------------- | ------------------------------------------------------- | --------- | --------- | ------ |

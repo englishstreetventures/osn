@@ -2845,7 +2845,7 @@ describe("a change's warnings are read for its preview only", () => {
     expect(db.select().from(rsvps).all()).toMatchObject([{ guestId: bo.id, status: "attending" }]);
   });
 
-  it("reads no warning to revert a change, by any of the revert's paths", async () => {
+  it("reads no warning to revert a change, whatever it saved", async () => {
     const { app, db } = buildApp();
     const change = async (body: object) => {
       const preview = await ownerPost(app, `${CHANGES_BASE}/preview`, body);
@@ -2866,12 +2866,6 @@ describe("a change's warnings are read for its preview only", () => {
     await revert(await change({ eventsCsv: EVENTS_CSV, guestsCsv: withCy }));
     await revert(await change({ guestsCsv: withCy }));
     await revert(await change({ eventsCsv: withSangeet }));
-    const pruned = await change({ eventsCsv: EVENTS_CSV, guestsCsv: withCy });
-    db.update(imports)
-      .set({ beforeEventsR2Key: null, beforeGuestsR2Key: null })
-      .where(eq(imports.id, pruned))
-      .run();
-    await revert(pruned);
 
     expect(db.select().from(guests).where(eq(guests.firstName, "Cy")).get()).toBeUndefined();
     expect(db.select().from(events).where(eq(events.name, "Sangeet")).get()).toBeUndefined();

@@ -28,8 +28,8 @@ function Editor() {
   return <div data-testid="editor">the web editor</div>;
 }
 
-function mount(kind: "events" | "guests" = "guests") {
-  return render(() => <EditWorkspace weddingId="wed_a" kind={kind} editor={() => <Editor />} />);
+function mount() {
+  return render(() => <EditWorkspace weddingId="wed_a" editor={() => <Editor />} />);
 }
 
 const mode = (name: RegExp) => screen.getByRole("radio", { name });
@@ -54,10 +54,10 @@ describe("EditWorkspace", () => {
     expect(screen.queryByTestId("import")).toBeNull();
   });
 
-  it("gives the import the module's own sheet", async () => {
-    mount("events");
+  it("gives the import the guests sheet", async () => {
+    mount();
     fireEvent.click(mode(/spreadsheet import/i));
-    expect((await screen.findByTestId("import")).getAttribute("data-kind")).toBe("events");
+    expect((await screen.findByTestId("import")).getAttribute("data-kind")).toBe("guests");
   });
 
   it("asks before dropping an unsaved editor draft", async () => {

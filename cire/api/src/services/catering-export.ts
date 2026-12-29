@@ -17,6 +17,7 @@ import { Effect } from "effect";
 import { type Db, outerColumn } from "../db";
 import { EffectDbService } from "../db/effect-handle";
 import { type CappedCsv, serialiseCsv } from "../lib/csv";
+import { startOrder } from "../lib/event-order";
 import {
   attendingGuest,
   authorisedDietary,
@@ -130,13 +131,7 @@ export const cateringExportService = {
         )
         .leftJoin(seatingTables, eq(seatingTables.id, seatingAssignments.tableId))
         .where(and(eq(events.weddingId, weddingId), attendingGuest))
-        .orderBy(
-          asc(events.sortOrder),
-          asc(events.id),
-          asc(families.familyName),
-          asc(guests.familyId),
-          ...guestOrder(),
-        )
+        .orderBy(...startOrder, asc(families.familyName), asc(guests.familyId), ...guestOrder())
         .limit(MAX_CATERING_EXPORT_ROWS + 1)
         .all()
         .pipe(Effect.orDie);
@@ -220,8 +215,7 @@ export const cateringExportService = {
         .leftJoin(chosen, eq(chosen.optionId, rsvpQuestionOptions.id))
         .where(eq(events.weddingId, weddingId))
         .orderBy(
-          asc(events.sortOrder),
-          asc(events.id),
+          ...startOrder,
           asc(rsvpQuestionOptions.sortOrder),
           asc(rsvpQuestionOptions.createdAt),
           asc(rsvpQuestionOptions.id),

@@ -39,7 +39,7 @@ Then the tasks. A task is the smallest piece that has its own test and that a re
 
 - **Files**, by exact path
 - **Consumes** and **Produces**: the names and signatures it takes from earlier tasks and leaves for later ones. Its builder may see no other task
-- **Steps**, as checkboxes, one action each: write the failing test (its name and assertions, with the spec's values), run it and see it fail, commit the test, write the code (its signature and file; a body only when the signature and test leave the algorithm open), run it and see it pass, commit the code. The test's own commit is what the test lock names. What gets a test, and which kind: `wiki/conventions/testing-patterns.md` §What to test, and when
+- **Steps**, as checkboxes, one action each: write the failing test (its name and assertions, with the spec's values), run it and see it fail, commit the test, write the code (its signature and file; a body only when the signature and test leave the algorithm open), run it and see it pass, commit the code. What gets a test, and which kind: `wiki/conventions/testing-patterns.md` §What to test, and when
 - **Check**: the command to run and the output that means it passed
 
 Before handing the plan on, read the spec again beside it: every requirement has a task, every name matches between tasks, no step leaves the builder to guess ("handle edge cases" decides nothing), and the plan has not grown into the program written out in full.

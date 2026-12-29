@@ -373,7 +373,10 @@ async function arcPost(
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(call.timeoutMs ?? 10_000),
   });
-  if (!res.ok) throw new OutboundArcHttpError(url, res.status);
+  if (!res.ok) {
+    void res.body?.cancel().catch(() => undefined);
+    throw new OutboundArcHttpError(url, res.status);
+  }
   return res;
 }
 

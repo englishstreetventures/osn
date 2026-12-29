@@ -13,6 +13,7 @@ import type { CoordinationStores } from "./lib/coordination";
 import { createOriginGuard } from "./lib/origin-guard";
 import { createAccountErasureRoutes } from "./routes/account-erasure";
 import { createAccountExportRoutes } from "./routes/account-export";
+import { createAiOperatorRoutes, type AiOperatorConfig } from "./routes/ai-operator";
 import { createArcJwksRoutes } from "./routes/arc-jwks";
 import { createAuthRoutes } from "./routes/auth";
 import type { DevLoginConfig } from "./routes/auth/dev-login";
@@ -21,13 +22,14 @@ import { createDeletionReplayRoutes } from "./routes/deletion-replay";
 import { createDisplayNameSweepRoutes } from "./routes/display-name-sweep";
 import { createGraphRoutes } from "./routes/graph";
 import { createInternalGraphRoutes } from "./routes/graph-internal";
-import { createAiHealthRoutes, type AiHealthProbe } from "./routes/health-ai";
+import { createAiHealthRoutes } from "./routes/health-ai";
 import { createCoordinationHealthRoutes } from "./routes/health-coordination";
 import { createInternalAccountRoutes } from "./routes/internal-account";
 import { createOrganisationRoutes } from "./routes/organisation";
 import { createInternalOrganisationRoutes } from "./routes/organisation-internal";
 import { createProfileRoutes } from "./routes/profile";
 import { createRecommendationRoutes } from "./routes/recommendations";
+import type { AiAccountBinding } from "./services/ai-account";
 import type { AuthConfig } from "./services/auth";
 import { frontendOrigin } from "./services/auth/helpers";
 import type { CireOrganiserRevokeConfig } from "./services/cire-organiser-revoke";
@@ -137,7 +139,11 @@ export interface AppDeps {
   /** Per-IP limiter in front of it and of `GET /health/ai`: native where the Worker has the binding. */
   healthProbeLimiter: CoordinationStores["healthProbeLimiter"];
   /** The Musubi AI Worker `GET /health/ai` asks; null where none is bound, which it answers 503. */
-  ai: AiHealthProbe | null;
+  ai: AiAccountBinding | null;
+  /** Whether that Worker is expected here (`aiExpected`), so a deleted profile is queued for it. */
+  aiExpected: boolean;
+  /** Where `POST /internal/ai/wallet` is served, and the bearer it takes (`routes/ai-operator.ts`). */
+  aiOperator: Pick<AiOperatorConfig, "tier" | "secret">;
   /**
    * Client-IP trust policy. Derived from `TRUSTED_PROXY_COUNT`. Threaded
    * into the auth + profile route factories so per-IP rate-limit keying + the
@@ -263,6 +269,8 @@ export function createApp(deps: AppDeps) {
     healthProbe,
     healthProbeLimiter,
     ai,
+    aiExpected,
+    aiOperator,
     clientIpConfig,
     internalServiceSecret,
     changeNoticeSecret,
@@ -367,6 +375,7 @@ export function createApp(deps: AppDeps) {
         turnstileVerifier,
         devLogin,
         cireOrganiserRevoke,
+        deletionApps,
       ),
     )
     .use(
@@ -387,6 +396,7 @@ export function createApp(deps: AppDeps) {
     .use(
       createProfileRoutes(
         sharedAuthConfig,
+        { aiExpected },
         DbLive,
         observabilityLayer,
         profileRateLimiters,
@@ -421,6 +431,7 @@ export function createApp(deps: AppDeps) {
       createAccountExportRoutes(
         sharedAuthConfig,
         cookieConfig,
+        { binding: ai, expected: aiExpected },
         DbLive,
         observabilityLayer,
         accountExportLimiter,
@@ -464,17 +475,30 @@ export function createApp(deps: AppDeps) {
       ),
     )
     .use(
-      createDeletionReplayRoutes(
-        {
-          secret: deletionReplaySecret,
-          bucket: deletionRecordBucket,
-          authConfig: sharedAuthConfig,
-          cireOrganiserRevoke,
-        },
-        DbLive,
-        observabilityLayer,
-        appRuntime,
-      ),
+      new Elysia()
+        .use(
+          createDeletionReplayRoutes(
+            {
+              secret: deletionReplaySecret,
+              bucket: deletionRecordBucket,
+              authConfig: sharedAuthConfig,
+              cireOrganiserRevoke,
+              aiExpected,
+            },
+            DbLive,
+            observabilityLayer,
+            appRuntime,
+          ),
+        )
+        .use(
+          createAiOperatorRoutes(
+            { ...aiOperator, ai, limiter: healthProbeLimiter },
+            DbLive,
+            observabilityLayer,
+            clientIpConfig,
+            appRuntime,
+          ),
+        ),
     );
 }
 

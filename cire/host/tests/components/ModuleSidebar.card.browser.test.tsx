@@ -108,6 +108,7 @@ function answer({
         },
       });
     }
+    if (path.endsWith("/changes/head")) return json({ revision: "rev-1" });
     if (path.endsWith("/events")) {
       if (days === null) return json([]);
       const start = dayOf(days);
@@ -465,7 +466,7 @@ describe("the rail's wedding card", () => {
   for (const width of [1280, 1440, 1920, 2560]) {
     it(`draws the toggle's rule level with the rule under the sub-tabs, ${width}px`, async () => {
       await page.viewport(width, 800);
-      mount();
+      mount({ module: "guests" });
       await drawn();
       await still();
       const underToggle = box(document.querySelector("[data-rail] > div")!).bottom;
@@ -595,9 +596,9 @@ describe("the rail's wedding card", () => {
       await expect.poll(() => box(rail()).width).toBe(state === "open" ? COLLAPSED : 224);
     });
 
-    it(`holds the pointer on its tooltip, with both tabs free beside it, ${state}`, async () => {
+    it(`holds the pointer on its tooltip, with every tab free beside it, ${state}`, async () => {
       await page.viewport(1280, 800);
-      mount({ name: LONG_NAME });
+      mount({ name: LONG_NAME, module: "guests" });
       await drawn();
       await still();
       if (state === "collapsed") await collapse();
@@ -609,7 +610,13 @@ describe("the rail's wedding card", () => {
       expect(tip()).toBe(panel);
       expect(panel.matches(":hover")).toBe(true);
       const tabs = screen.getAllByRole("tab");
-      expect(tabs.map((tab) => tab.textContent)).toEqual(["List", "Edit"]);
+      expect(tabs.map((tab) => tab.textContent)).toEqual([
+        "Households",
+        "Edit",
+        "RSVPs",
+        "Questions",
+        "Answers",
+      ]);
       for (const tab of tabs) {
         const { left, top, right, bottom } = box(tab);
         const { x: across, y: down } = centre(tab);
@@ -641,7 +648,7 @@ describe("the rail's wedding card", () => {
           ["replies", { invited: 120, responded: 84 }],
           ["no-replies", { invited: 0, responded: 0 }],
         ] as const) {
-          mount({ name: LONG_NAME, replies });
+          mount({ name: LONG_NAME, module: "guests", replies });
           await drawn();
           await still();
           if (state === "collapsed") await collapse();
@@ -669,7 +676,7 @@ describe("the rail's wedding card", () => {
 
     it(`keeps its tooltip under the tabs with the rail scrolled, ${state}`, async () => {
       await page.viewport(1280, 600);
-      mount({ name: LONG_NAME });
+      mount({ name: LONG_NAME, module: "guests" });
       await drawn();
       await still();
       if (state === "collapsed") await collapse();

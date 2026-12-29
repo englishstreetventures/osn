@@ -712,18 +712,18 @@ moved, which the merge queue does not mind; `blocked` means a required check or 
 is pending or has failed, so read the checks; `draft`, `unstable`, `clean` and
 `has_hooks` do not stop this step.
 
-**A conflict is reported, never fixed here unasked.** Report it with the
-conflicting files and say the branch is not ready to merge. This step does not
-rebase, merge `main` or force-push on its own account, whatever the badge says
-(`AGENTS.md` §How work runs). `behind` alone needs nothing: the merge queue
+**A conflict on this session's own branch is not a question for the owner while
+the merge desk runs** (`AGENTS.md` §How work runs). `behind` alone needs nothing: the merge queue
 tests the pull request on top of `main`. A ready pull request that conflicts
-goes in the merge desk's line (below), which gives it a turn to be restacked, as
-the rest of this paragraph describes, with no word from the owner. A draft, or a
-machine with no desk, waits for the owner: tell the owner which
-files conflict and that the branch will be rebased once, onto its base, when
+goes in the merge desk's line (below), which gives it a turn to be restacked. A
+draft this session holds takes no turn: restack it yourself, once for each round
+of new work, because GitHub runs no CI on a pull request that conflicts, and leave
+it when only `main` has moved. While a conflict stands, for whatever reason, report it with the
+conflicting files and say the branch is not ready to merge. A ready pull request whose body says `Do not merge
+until`, one on a machine with no desk, and a branch another session holds wait for the owner: name the
+files that conflict and say the branch will be rebased once, onto its base, when
 they say nothing else will merge to `main` in between; under `orchestrate`, the
-orchestrator sends that message (its `DIRTY` rule). Once the desk has given the
-turn, or the owner that green light, rebase once onto the base, `origin/main` for a bottom or
+orchestrator does all of this (its `DIRTY` rule). To restack, rebase once onto the base, `origin/main` for a bottom or
 single pull request and its parent branch for a stacked one, never under a
 session still building a lower layer. Record the head before the fetch and push
 with the lease pinned to it,

@@ -1,5 +1,48 @@
 # @tools/e2e
 
+## 0.3.75
+
+### Patch Changes
+
+- 0742c8e: The guest site, the vendor portal and `@cire/ui` read time through `@shared/temporal/now` and `@shared/temporal/iso` instead of `Date`, and neither site ships the Temporal polyfill. An event whose end time cannot be read keeps its "Add to calendar" menu, with the end on the start, and a vendor's billing screen leaves out a date it cannot read. With no end date to show, a trial or a cancelled subscription words its next step without one.
+
+## 0.3.74
+
+### Patch Changes
+
+- 1146287: Signing out everywhere else, changing the account's email and disowning a recovery end the account's sessions in each app that keeps its own, through one helper. Pulse's leave sweeps delete expired web sessions.
+- 2af141c: The Musubi flows read an element's size, weight and colours again when the page replaced that element during the read, so a search result redrawn by a newer answer no longer fails the check of its size and weight.
+- Updated dependencies [1146287]
+  - @pulse/db@0.20.46
+
+## 0.3.73
+
+### Patch Changes
+
+- @osn/db@0.37.1
+  - @pulse/db@0.20.45
+
+## 0.3.72
+
+### Patch Changes
+
+- 9e00f84: The envelope a guest opens before a wedding invite is now drawn as real paper under one light, and it floats. It sails in and hangs in the air until the guest taps. Then the wax snaps, the flap springs open, and the invite comes straight out of the pocket and sticks to the screen from the top down, like a peel run backwards, while the empty envelope sinks away. The envelope is an ordinary one, wider than it is tall, on every screen. Shadows follow every part, and the wax is domed and breaks to a rough edge. The three breaks, the taps that speed the opening up and the hand-over to the invite are the same. On a device too slow to draw the float, the envelope hangs still. Replaying the envelope twice within three seconds no longer cuts the second replay short.
+
+## 0.3.71
+
+### Patch Changes
+
+- 817674b: The cire flows edit events on the one Events page: an address saved with no question, an earlier event first on the page and on the invite, a delete that names the replies that go, a save refused after a co-host's change, and the change history.
+
+## 0.3.70
+
+### Patch Changes
+
+- Updated dependencies [55103a1]
+- Updated dependencies [55103a1]
+  - @shared/dev-urls@0.5.0
+  - @osn/db@0.37.0
+
 ## 0.3.69
 
 ### Patch Changes

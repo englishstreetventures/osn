@@ -7,7 +7,8 @@ related:
   - "[[monorepo-structure]]"
   - "[[contributing]]"
   - "[[passkey-primary]]"
-last-reviewed: 2026-12-17
+  - "[[ai-worker]]"
+last-reviewed: 2026-12-24
 ---
 
 # Devloop URLs
@@ -46,6 +47,7 @@ bunx portless clean              # undo it all: state, CA trust entry, hosts blo
 | `@cire/api` | `https://api.cire.localhost` |
 | `@zap/api` | `https://zap.cire.localhost` |
 | `@tools/local-billing` | `https://billing.cire.localhost` |
+| `@tools/local-ai` | `https://ai.musubi.localhost` |
 | `@tools/lab` | `https://lab.localhost` |
 
 The names mirror production hostnames — `id.musubi` for `id.musubi.social`, `host.cire` for `host.cireweddings.com`. `@tools/lab` is the exception: the component lab has no production host, so it is simply `lab`.
@@ -68,7 +70,10 @@ Nothing collides, and no worktree has to wait for another to give up a port. The
 
 Because that branch prefix exists, no app can be told where its siblings live from a committed `.env`: the answer differs per worktree.
 
-`@shared/dev-urls` derives it instead. Its `dev-env` launcher fronts each `dev:app`, reads the app's own `PORTLESS_URL`, splits off the shared prefix and TLD, and rebuilds every sibling's origin from them. It then exports the same environment variables the deployed tiers set — `OSN_ISSUER_URL`, `OSN_RP_ID`, `OSN_ORIGIN`, `OSN_CORS_ORIGIN`, `DEV_LOGIN_RETURN_ORIGINS`, `WEB_ORIGIN`, `CIRE_API_ORIGIN`, `PULSE_CORS_ORIGIN`, `PUBLIC_API_URL`, `VITE_API_URL` and the rest. Three are for the local servers alone. `BILLING_HTTP_URL` names the local billing Worker to cire-api and osn-api, and `BILLING_EVENTS_URL` names cire-api to that Worker, which posts each purchase change there ([[cire-upgrades#Local development]]). Each server takes only a loopback origin or an `https` one on `*.localhost`, whose certificate proves who answers, and stops on any other, so `dev-env` leaves both out under another TLD or when portless runs without TLS. With them cire-api gets `WEDDING_UPGRADES_ENABLED=true`, and osn-api never does.
+`@shared/dev-urls` derives it instead. Its `dev-env` launcher fronts each `dev:app`, reads the app's own `PORTLESS_URL`, splits off the shared prefix and TLD, and rebuilds every sibling's origin from them. It then exports the same environment variables the deployed tiers set — `OSN_ISSUER_URL`, `OSN_RP_ID`, `OSN_ORIGIN`, `OSN_CORS_ORIGIN`, `DEV_LOGIN_RETURN_ORIGINS`, `WEB_ORIGIN`, `CIRE_API_ORIGIN`, `PULSE_CORS_ORIGIN`, `PUBLIC_API_URL`, `VITE_API_URL` and the rest. Four are for the local servers alone. `AI_HTTP_URL` names the local Musubi AI Worker to cire-api and osn-api ([[ai-worker#Running it locally]]), `BILLING_HTTP_URL` names the local billing Worker to cire-api and osn-api, and `BILLING_EVENTS_URL` names cire-api to that Worker, which posts each purchase change there ([[cire-upgrades#Local development]]). Each server takes only a loopback origin or an `https` one on `*.localhost`, whose certificate proves who answers, and stops on any other, so `dev-env` leaves them out under another TLD or when portless runs without TLS. With the two billing ones cire-api gets `WEDDING_UPGRADES_ENABLED=true`, and osn-api never does.
+
+> [!note] A local Worker that hangs holds the request that calls it
+> A Bun server has no `waitUntil`, so what a deployed Worker does after its answer, the Bun server does before it. Removing a host from a wedding ends what they lend it, so `DELETE …/hosts/…` on the local cire-api waits up to 10 seconds while the local Musubi AI Worker does not answer. The row stays queued, and the host is removed either way.
 
 ```mermaid
 flowchart LR
@@ -90,7 +95,7 @@ Three places, all of which must agree:
 
 1. The `"portless"` key in that package's `package.json` — the name the proxy registers, and `"script": "dev:app"`.
 2. `DEV_APPS` in `shared/dev-urls/src/index.ts` — the same name, plus the port the app falls back to without portless.
-3. `DEV_ENV` in `shared/dev-urls/src/app-env.ts` — which sibling URLs that app needs, keyed by the env var it already reads. An app that needs none still gets an entry returning `{}` — `@tools/lab` is the one — because the map has to cover every `DEV_APPS` key, and an entry it can forget is one an app can forget too.
+3. `DEV_ENV` in `shared/dev-urls/src/app-env.ts` — which sibling URLs that app needs, keyed by the env var it already reads. An app that needs none still gets an entry returning `{}`, as `@tools/lab`, `@tools/local-ai` and `@tools/metrics` do, because the map has to cover every `DEV_APPS` key, and an entry it can forget is one an app can forget too.
 
 ## What the proxy costs
 

@@ -12,6 +12,7 @@ import {
   DISABLED_CIRE_ORGANISER_REVOKE,
   type CireOrganiserRevokeConfig,
 } from "../../services/cire-organiser-revoke";
+import { NO_DELETION_APPS, type DeletionAppsConfig } from "../../services/deletion-apps";
 import { createAuthRouteContext } from "./context";
 import { createCrossDeviceRoutes } from "./cross-device";
 import { createDevLoginRoutes, type DevLoginConfig } from "./dev-login";
@@ -46,6 +47,7 @@ export function createAuthRoutes(
   turnstileVerifier: TurnstileVerifier | null = null,
   devLogin: DevLoginConfig | null = null,
   cireOrganiserRevoke: CireOrganiserRevokeConfig = DISABLED_CIRE_ORGANISER_REVOKE,
+  deletionApps: DeletionAppsConfig = NO_DELETION_APPS,
 ) {
   const ctx = createAuthRouteContext({
     authConfig,
@@ -57,6 +59,7 @@ export function createAuthRoutes(
     runtime,
     turnstileVerifier,
     cireOrganiserRevoke,
+    deletionApps,
   });
 
   const devLoginPlugin = devLogin ? createDevLoginRoutes(ctx, devLogin) : new Elysia();

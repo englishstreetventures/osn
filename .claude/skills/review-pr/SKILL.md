@@ -125,18 +125,33 @@ exists, run the same `log refs/remotes/origin/<branch>..<branch>` check on it fi
 on the local machine, make a worktree and note in the report that this run owns
 it:
 
+`EnterWorktree({name: "<dir>"})`, then in it:
+
 ```bash
-git -C /Users/ac/.work/osn.git worktree add /Users/ac/.work/osn.git/<dir> <branch>                      # a local branch exists
-git -C /Users/ac/.work/osn.git worktree add /Users/ac/.work/osn.git/<dir> -b <branch> refs/remotes/origin/<branch>   # it does not
+git worktree unlock .                                                  # the merge desk skips a locked worktree
+git switch <branch>                                                    # a local branch exists
+git switch --no-track -c <branch> refs/remotes/origin/<branch>         # it does not
+git branch -D worktree-<dir>                                           # the placeholder branch the tool made
 ```
 
-`<dir>` is the branch name without its prefix. On the remote environment, where
+A `git switch` that fails with `Operation not permitted` under `.claude/` met the
+sandbox: read what the branch changes there (Step 2), then run that one command
+outside it. A session or subagent without the tool makes the worktree outside the
+sandbox instead, one command on its own line, and gives each later command its path:
+
+```bash
+git -C /Users/ac/.work/osn.git worktree add /Users/ac/.work/osn.git/<dir> <branch>                      # a local branch exists
+git -C /Users/ac/.work/osn.git worktree add /Users/ac/.work/osn.git/<dir> -b <branch> --no-track refs/remotes/origin/<branch>   # it does not
+```
+
+`<dir>` is the branch name without its prefix. `new-feat` Step 1 says why the
+tool gets a `name` and never a `path`. On the remote environment, where
 there is no bare repository, `git checkout -B <branch> refs/remotes/origin/<branch>` in the
 checkout instead. Every later step runs in that checkout.
 
-Never run `git worktree add` for a branch that already has one — git refuses
+Never make a worktree for a branch that already has one — git refuses
 with `fatal: '<branch>' is already used by worktree at '<path>'` — never
-`git checkout <branch>` inside another worktree, and never cut a new branch from
+`git checkout <branch>` inside a worktree other work uses, and never cut a new branch from
 the pull request to get round either: its commits would reach no pull request.
 
 After the merge, the merge desk removes the worktree when it is running

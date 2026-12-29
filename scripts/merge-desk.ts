@@ -55,6 +55,7 @@ const GENERATED = [
   ".vitest",
   ".vite",
   ".alchemy",
+  ".local-ai",
   ".local-billing",
   ".cc-writes",
 ];
@@ -2371,7 +2372,7 @@ function openIssue(p: RedPass, filing: Filing): number {
     if (recorded && gh<FoundIssue>(`repos/${REPO}/issues/${recorded}`).state === "open")
       return recorded;
   }
-  const name = (filing.keys[0] ?? "").replace(/^\w+ /, "");
+  const name = (filing.keys[0] ?? "").replace(/^test /, "");
   const text = `repo:${REPO} is:issue is:open ${words(name).slice(0, 180)}`;
   const { items } = gh<{ items: readonly FoundIssue[] }>(
     `search/issues?per_page=20&q=${encodeURIComponent(text)}`,

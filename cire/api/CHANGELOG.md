@@ -1,5 +1,46 @@
 # @cire/api
 
+## 0.101.3
+
+### Patch Changes
+
+- Updated dependencies [7ea04fa]
+  - @shared/db-utils@0.16.4
+  - @shared/crypto@0.20.9
+  - @shared/osn-auth-client@0.10.10
+
+## 0.101.2
+
+### Patch Changes
+
+- 93e8191: The local dev server adds two weddings, one per code style, with claim codes from the real generator when `CIRE_LOCAL_MINTED_CODES=1`, and logs each household's code and guest page as it starts. It also starts again on a `CIRE_LOCAL_DB_PATH` file it has already seeded.
+
+## 0.101.1
+
+### Patch Changes
+
+- Updated dependencies [9e00f84]
+  - @cire/envelope@0.2.0
+
+## 0.101.0
+
+### Minor Changes
+
+- 817674b: Every list of a wedding's events, the guest invite and the exports included, is in date order: by the day and clock time each start is written with. `changes/preview` also answers `loses`, `eventsChanged`, `replyRemoves` and `budgetLinesLost`, and `changes/apply` answers `createdEventIds`. A change that clears an event's address, dress code, palette, links or end time warns about it. A row of the change history names the events it touched when there are at most three. A wedding keeps the last 10 restore points for changes to its events and the last 10 for all others, and a reverted change takes none of those places. A revert whose restore point is gone answers 409 with the reason `restore_point_gone` and changes nothing, and one for a change the wedding does not have answers 404. `GET /events` answers the change revision in a `Change-Revision` header, and `GET /guests` lists each guest's events in date order. The guest site can read `Retry-After` on a refused request, so it says how long to wait.
+
+## 0.100.0
+
+### Minor Changes
+
+- 55103a1: cire-api is bound to the Musubi AI Worker on dev. It can run a feature through it, ends what a host lends a wedding when their seat goes, and has a purged wedding forgotten, from a queue it sends until the Worker answers: 200 rows a call and at most 1,000 a daily run. `CireAi.endAccess` ends up to 200 loans and forgets up to 200 weddings in one call, in place of `endLoans` and `forgetGroup`. An operator's route, on dev and local alone, sends one probe. A host's removal of their Cire data takes at most 6 owner seats a call, always whole weddings, and answers `not_finished` until the rest are gone. An account's erasure takes at most two owned weddings a call where the Worker is expected, and three elsewhere.
+
+### Patch Changes
+
+- Updated dependencies [55103a1]
+  - @cire/db@0.62.0
+  - @shared/crypto@0.20.8
+  - @shared/osn-auth-client@0.10.9
+
 ## 0.99.1
 
 ### Patch Changes

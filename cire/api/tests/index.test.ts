@@ -1,4 +1,14 @@
-import { afterAll, beforeAll, describe, expect, it, spyOn, setDefaultTimeout } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+  spyOn,
+} from "bun:test";
 
 import { directoryVendors, vendorEnquiries, vendors, weddingHosts, weddings } from "@cire/db";
 import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
@@ -1423,6 +1433,147 @@ describe("D1 session routing at the entry points", () => {
     expect(pending).toEqual([]);
   }, 30_000);
 
+  describe("the Musubi AI endings on the hand-back trigger", () => {
+    const EXPECTED = { AI_EXPECTED: "true" };
+    const HAND_BACK = {
+      STRIPE_SECRET_KEY: "sk_test_cron",
+      STRIPE_CONNECT_CLIENT_ID: "ca_testcron",
+      CIRE_API_ORIGIN: "https://api.example.test",
+    };
+
+    function aiWorker() {
+      const groups: string[] = [];
+      const binding = {
+        endAccess: async (asked: { loans: readonly unknown[]; groups: readonly string[] }) => {
+          groups.push(...asked.groups);
+          return asked.loans.length > 0 ? { ok: false, error: "bad_request" } : { ok: true };
+        },
+      };
+      return { binding, groups };
+    }
+
+    const waiting = async () =>
+      (
+        await DB.prepare("SELECT wedding_id FROM ai_endings").all<{ wedding_id: string }>()
+      ).results.map((row) => row.wedding_id);
+
+    beforeEach(async () => {
+      await DB.exec(
+        "INSERT INTO ai_endings (wedding_id, profile_id, queued_at) VALUES ('wed_cron_gone', '', 1)",
+      );
+    });
+    afterEach(async () => {
+      await DB.exec("DELETE FROM ai_endings");
+    });
+
+    it.each([
+      ["without Stripe OAuth", {}, 1, HAND_BACK_CRON],
+      ["beside the hand-back, where Stripe OAuth is set up", HAND_BACK, 2, HAND_BACK_CRON],
+      ["at 04:30 on the hourly trigger", HAND_BACK, 2, HOURLY_CRON],
+    ])("drains them %s, on the mirrored runtime", async (_label, stripe, jobs, cron) => {
+      const ai = aiWorker();
+      const { pending, opened } = await runCron(
+        { ...EXPECTED, ...stripe, AI: ai.binding },
+        undefined,
+        cron,
+      );
+      expect(pending).toHaveLength(jobs);
+      expect(opened).toContain("cire.ai.endings.drain");
+      expect(ai.groups).toEqual(["wed_cron_gone"]);
+      expect(await waiting()).toEqual([]);
+    });
+
+    it("keeps them, and logs an error, where the Worker is expected and not bound", async () => {
+      const logs = await captureLogs(() => runCron(EXPECTED, undefined, HAND_BACK_CRON));
+      expect(logs).toContain("Musubi AI ending failed");
+      expect(logs).toContain('"reason":"not_bound"');
+      expect(await waiting()).toEqual(["wed_cron_gone"]);
+    });
+
+    it("neither calls nor reads the queue where the Worker is not expected, nor on the daily trigger or the hourly one at another hour", async () => {
+      const ai = aiWorker();
+      const off = await runCron(HAND_BACK, undefined, HAND_BACK_CRON);
+      const daily = await runCron({ ...EXPECTED, AI: ai.binding });
+      const hourly = await runCron(
+        { ...EXPECTED, AI: ai.binding },
+        undefined,
+        HOURLY_CRON,
+        undefined,
+        "2026-12-15T05:30:00Z",
+      );
+      expect(off.probe.sessionQueries.flat().filter((q) => q.includes("ai_endings"))).toEqual([]);
+      expect(daily.opened).not.toContain("cire.ai.endings.drain");
+      expect(hourly.pending).toEqual([]);
+      expect(ai.groups).toEqual([]);
+      expect(await waiting()).toEqual(["wed_cron_gone"]);
+    });
+
+    it("waits while sweep/stop stands, or a deployed tier binds no bucket", async () => {
+      const ai = aiWorker();
+      const bucket = memoryDeletionRecordBucket();
+      await bucket.put(SWEEP_STOP_KEY, "restore");
+      const logs = await captureLogs(async () => {
+        await runCron(
+          { ...EXPECTED, AI: ai.binding, DELETION_RECORDS: bucket },
+          undefined,
+          HAND_BACK_CRON,
+        );
+        await runCron(
+          { ...EXPECTED, AI: ai.binding, DELETION_RECORDS: undefined },
+          undefined,
+          HAND_BACK_CRON,
+        );
+      });
+      expect(logs).toContain("deletion sweeps stopped");
+      expect(logs).toContain("deletion sweep stop unreadable; the sweep waits");
+      expect(ai.groups).toEqual([]);
+      expect(await waiting()).toEqual(["wed_cron_gone"]);
+    });
+
+    it("sends no second pass once sweep/stop is put during the first", async () => {
+      await DB.exec(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200) INSERT INTO ai_endings (wedding_id, profile_id, queued_at) SELECT 'wed_cron_more_' || i, '', 2 FROM n",
+      );
+      const bucket = memoryDeletionRecordBucket();
+      const calls: number[] = [];
+      const ai = {
+        endAccess: async ({ groups }: { groups: readonly string[] }) => {
+          calls.push(groups.length);
+          await bucket.put(SWEEP_STOP_KEY, "restore");
+          return { ok: true };
+        },
+      };
+      const logs = await captureLogs(() =>
+        runCron({ ...EXPECTED, AI: ai, DELETION_RECORDS: bucket }, undefined, HAND_BACK_CRON),
+      );
+      expect(calls).toEqual([200]);
+      expect(await waiting()).toHaveLength(1);
+      expect(logs).toContain("deletion sweeps stopped");
+    });
+
+    describe.each([
+      ["expected", EXPECTED, "wed_cron_ai_on", ["wed_cron_ai_on", "wed_cron_gone"]],
+      ["not expected", {}, "wed_cron_ai_off", ["wed_cron_gone"]],
+    ])("the daily purge with the Worker %s", (_label, env, id, queued) => {
+      beforeEach(async () => {
+        for (const statement of fullWeddingStatements(id, {
+          deletedAt: Temporal.Now.instant().subtract({ hours: 9 * 24 }),
+        })) {
+          // oxlint-disable-next-line no-await-in-loop -- in order
+          await drizzle(DB).run(statement);
+        }
+      }, MF_HOOK_TIMEOUT_MS);
+
+      it("hands the purge whether the Worker is expected, so the purged wedding queues its row there alone", async () => {
+        await runCron(env);
+        expect(
+          await DB.prepare("SELECT id FROM weddings WHERE id = ?").bind(id).first(),
+        ).toBeNull();
+        expect((await waiting()).toSorted()).toEqual(queued);
+      });
+    });
+  });
+
   it("gives the realtime budget sweep a session of its own", async () => {
     const { probe } = await runCron();
     const sweep = probe.sessionQueries.filter((queries) =>
@@ -1462,9 +1613,7 @@ describe("D1 session routing at the entry points", () => {
     expect(unbound!.opened).not.toContain("cire.maintenance.purgeDeletedWeddings");
     expect(unbound!.opened).toContain("cire.retention.sweepExpiredGuestData");
     expect(purgeQueries(unbound!.probe)).toHaveLength(0);
-    expect(unboundLogs).toMatch(
-      /ERROR[^\n]*deletion sweep stop unreadable; the wedding purge waits/,
-    );
+    expect(unboundLogs).toMatch(/ERROR[^\n]*deletion sweep stop unreadable; the sweep waits/);
   }, 30_000);
 
   it("hands the purge both R2 buckets, so a purged wedding's sheets and assets are deleted", async () => {
@@ -3053,6 +3202,91 @@ describe("co-host add at the Worker entry", () => {
   });
 });
 
+describe("co-host removal at the Worker entry", () => {
+  const PORTAL = "https://host.example.com";
+  const OWNER = "usr_remove_owner";
+
+  const freshBinding = (): D1Database =>
+    new Proxy(DB_REALTIME, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop, target) as unknown;
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+  it("tells the Worker it is a deployed tier, so with no deletion-record bucket a removal ends no loans and keeps the row", async () => {
+    const db = createD1Db(DB_REALTIME);
+    const now = Temporal.Now.instant();
+    await db
+      .insert(weddings)
+      .values({
+        id: "wed_remove",
+        slug: "remove",
+        displayName: "Remove",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing();
+    await db.insert(weddingHosts).values(ownerSeat("wed_remove", OWNER)).onConflictDoNothing();
+    const token = await seedOrganiserSession(db, OWNER);
+
+    const remove = async (profile: string, records: Record<string, unknown>) => {
+      await db.insert(weddingHosts).values({ ...ownerSeat("wed_remove", profile), role: "host" });
+      const ended: string[] = [];
+      const env = {
+        ...BASE_ENV,
+        OSN_ENV: "dev",
+        DB: freshBinding(),
+        WEB_ORIGIN: PORTAL,
+        AI_EXPECTED: "true",
+        AI: {
+          endAccess: async ({ loans }: { loans: readonly { profile: string }[] }) => {
+            ended.push(...loans.map(({ profile: lender }) => lender));
+            return { ok: true };
+          },
+        },
+        ...records,
+      } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1];
+      const later: Promise<unknown>[] = [];
+      let status = 0;
+      await captureLogs(async () => {
+        const res = await handler.fetch!(
+          new Request(
+            `https://api.example.com/api/organiser/weddings/wed_remove/hosts/${profile}`,
+            {
+              method: "DELETE",
+              headers: {
+                origin: PORTAL,
+                cookie: `__Host-cire_org_session=${token}`,
+                "cf-connecting-ip": "203.0.113.31",
+              },
+            },
+          ) as Parameters<NonNullable<typeof handler.fetch>>[0],
+          env,
+          { ...ctx, waitUntil: (promise) => void later.push(promise) },
+        );
+        status = res.status;
+        await Promise.all(later);
+      });
+      const rows = await DB_REALTIME.prepare(
+        "SELECT profile_id FROM ai_endings WHERE wedding_id = 'wed_remove' AND profile_id = ?",
+      )
+        .bind(profile)
+        .all<{ profile_id: string }>();
+      return { status, ended, waiting: rows.results.map((row) => row.profile_id) };
+    };
+
+    expect(
+      await remove("usr_remove_bound", { DELETION_RECORDS: memoryDeletionRecordBucket() }),
+    ).toEqual({ status: 200, ended: ["usr_remove_bound"], waiting: [] });
+    expect(await remove("usr_remove_unbound", {})).toEqual({
+      status: 200,
+      ended: [],
+      waiting: ["usr_remove_unbound"],
+    });
+  });
+});
+
 describe("osn-api's ARC key ids on the Worker", () => {
   const SHORT = "x".repeat(31);
   const WARNING =
@@ -3346,6 +3580,7 @@ describe("one app per isolate, however requests arrive", () => {
         body: { since: now - 7_200_000, restoredAt: now - 60_000, run: now, dryRun: true },
       },
       CIRE_OPERATOR_ERASURE_SECRET: { path: "/internal/erase-cire-data", body: {} },
+      CIRE_AI_PROBE_SECRET: { path: "/internal/ai/probe", body: {} },
     };
     let calls = 0;
     const call = async (
@@ -3380,6 +3615,7 @@ describe("one app per isolate, however requests arrive", () => {
       hasProgram.mockImplementation((id) => id instanceof Elysia);
       answers.replay = await run("CIRE_DELETION_REPLAY_SECRET");
       answers.erasure = await run("CIRE_OPERATOR_ERASURE_SECRET");
+      answers.probe = await run("CIRE_AI_PROBE_SECRET");
     }).finally(() => hasProgram.mockRestore());
     expect(answers).toEqual({
       replay: [
@@ -3396,7 +3632,35 @@ describe("one app per isolate, however requests arrive", () => {
         "400 invalid_request",
         "503 unavailable",
       ],
+      probe: Array.from({ length: 5 }, () => "404 not_found"),
     });
     expect(logs.split(UNNAMED_TIER).length - 1).toBe(1);
+  });
+
+  it("on dev, refuses the probe the moment its bearer is deleted, while it keeps its app", async () => {
+    const entry = (tag: string): Promise<{ default: typeof handler }> =>
+      import(`../src/index.ts?${tag}`);
+    const { default: fresh } = await entry("probe-secret");
+    const hasProgram = spyOn(Compiled, "hasProgram");
+    const FIRST = "first-run-bearer-".repeat(3);
+    const SECOND = "second-run-bearer-".repeat(3);
+    const statuses: number[] = [];
+    const held = [undefined, FIRST, SECOND, undefined];
+    try {
+      for (const [i, secret] of held.entries()) {
+        const sent = new Request("https://api.example.com/internal/ai/probe", {
+          method: "POST",
+          headers: { authorization: `Bearer ${FIRST}`, "cf-connecting-ip": `203.0.113.${150 + i}` },
+          body: "{}",
+        }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0];
+        const env = envOn(bindingOn(), { OSN_ENV: "dev", CIRE_AI_PROBE_SECRET: secret });
+        // oxlint-disable-next-line no-await-in-loop -- one isolate, one request after another
+        statuses.push((await fresh.fetch!(sent, env, ctx)).status);
+        hasProgram.mockImplementation((id) => id instanceof Elysia);
+      }
+    } finally {
+      hasProgram.mockRestore();
+    }
+    expect(statuses).toEqual([501, 400, 401, 501]);
   });
 });

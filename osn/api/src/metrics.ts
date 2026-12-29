@@ -91,6 +91,7 @@ export const OSN_METRICS = {
   authSessionStaleRefused: "osn.auth.session.stale_refused",
   authSessionPasskeylessRefused: "osn.auth.session.passkeyless_refused",
   authCireSessionRevocations: "osn.auth.cire_session.revocations",
+  authAppSessionRevocations: "osn.auth.app_session.revocations",
   authAppStepUpRequests: "osn.auth.app_step_up.requests",
   authRecoveryLockout: "osn.auth.recovery.lockout",
   authStepUpLockout: "osn.auth.step_up.lockout",
@@ -130,6 +131,7 @@ export const OSN_METRICS = {
   orgMemberOps: "osn.org.member.operations",
   orgInviteEmailSkipped: "osn.org.invite.email_skipped",
   orgBillingForgets: "osn.org.billing.forgets",
+  aiForgets: "osn.ai.forgets",
   profileSwitchAttempts: "osn.auth.profile_switch.attempts",
   profileCrudOps: "osn.profile.crud.operations",
   profileCrudDuration: "osn.profile.crud.duration",
@@ -142,7 +144,6 @@ export const OSN_METRICS = {
   accountDeletionFanout: "osn.account.deletion.fanout",
   accountDeletionFanoutOldestAge: "osn.account.deletion.fanout_oldest_age",
   accountDeletionAppPreview: "osn.account.deletion.app_preview",
-  accountDeletionAppSessionsEnded: "osn.account.deletion.app_sessions_ended",
   deletionRecordWrites: "osn.deletion.record.writes",
   deletionReplayRecords: "osn.deletion.replay.records",
   deletionReplayHolds: "osn.deletion.replay.holds",
@@ -301,7 +302,7 @@ const profileCrudDuration = createHistogram<ProfileCrudAttrs>({
  * populated per call — the type stays flat because the caller spreads it into
  * a log-annotation record either way.
  */
-type SafeErrorSummary = {
+export type SafeErrorSummary = {
   _tag?: string;
   message?: string;
   error?: string;
@@ -738,6 +739,30 @@ export const metricCireSessionRevocation = (
   trigger: CireSessionRevokeTrigger,
   result: CireSessionRevokeResult,
 ): void => authCireSessionRevocations.inc({ trigger, result });
+
+/** Why osn-api asked an app over ARC to end an account's sessions there. */
+export type AppSessionRevokeTrigger =
+  | "sign_out_everywhere"
+  | "email_changed"
+  | "recovery_disowned"
+  | "account_deletion";
+type AppSessionRevokeAttrs = {
+  service: DeletionFanoutService;
+  trigger: AppSessionRevokeTrigger;
+  result: DeletionFanoutResult;
+};
+
+const authAppSessionRevocations = createCounter<AppSessionRevokeAttrs>({
+  name: OSN_METRICS.authAppSessionRevocations,
+  description: "Accounts whose sessions an app was asked to end, by outcome after any retry",
+  unit: "{account}",
+});
+
+export const metricAppSessionRevocation = (
+  service: DeletionFanoutService,
+  trigger: AppSessionRevokeTrigger,
+  result: DeletionFanoutResult,
+): void => authAppSessionRevocations.inc({ service, trigger, result });
 
 /** Which step of an app's step-up request: begun by the app, confirmed on Musubi, verified by the app. */
 export type AppStepUpStage = "begin" | "confirm" | "verify";
@@ -1355,6 +1380,17 @@ export type OrgBillingForgetOutcome =
   | "failed"
   | "not_configured";
 type OrgBillingForgetAttrs = { outcome: OrgBillingForgetOutcome };
+
+/** What a queued Musubi AI forget names. */
+export type AiForgetKind = "wallet" | "profile";
+
+/**
+ * How one queued Musubi AI forget came out: the Worker forgot it, refused it,
+ * was not there to (it answered `unavailable`, or none is bound), or the call
+ * failed (threw, timed out or answered outside the contract).
+ */
+export type AiForgetOutcome = "forgotten" | "refused" | "unavailable" | "failed";
+type AiForgetAttrs = { kind: AiForgetKind; outcome: AiForgetOutcome };
 type DeletionOrganisationAttrs = { outcome: DeletionOrganisationOutcome };
 type AppEnrollmentJoinedAttrs = { app: AppEnrollmentApp };
 type AppEnrollmentLeftAttrs = { app: AppEnrollmentApp; result: Result };
@@ -1395,12 +1431,6 @@ const accountDeletionFanoutOldestAge = createHistogram<DeletionFanoutOldestAgeAt
 const accountDeletionAppPreview = createCounter<DeletionAppCallAttrs>({
   name: OSN_METRICS.accountDeletionAppPreview,
   description: "Each app's answer to a deletion preview: ok, timeout, error, or skipped",
-  unit: "{call}",
-});
-
-const accountDeletionAppSessionsEnded = createCounter<DeletionAppCallAttrs>({
-  name: OSN_METRICS.accountDeletionAppSessionsEnded,
-  description: "Each app's answer when the soft delete ends the person's sessions there",
   unit: "{call}",
 });
 
@@ -1447,6 +1477,12 @@ const orgBillingForgets = createCounter<OrgBillingForgetAttrs>({
   name: OSN_METRICS.orgBillingForgets,
   description: "Queued billing forgets of deleted organisations, by outcome",
   unit: "{organisation}",
+});
+
+const aiForgets = createCounter<AiForgetAttrs>({
+  name: OSN_METRICS.aiForgets,
+  description: "Queued Musubi AI forgets of deleted wallets and profiles, by kind and outcome",
+  unit: "{forget}",
 });
 
 const appEnrollmentJoined = createCounter<AppEnrollmentJoinedAttrs>({
@@ -1511,11 +1547,6 @@ export const metricAccountDeletionAppPreview = (
   result: DeletionFanoutResult,
 ): void => accountDeletionAppPreview.inc({ service, result });
 
-export const metricAccountDeletionAppSessionsEnded = (
-  service: DeletionFanoutService,
-  result: DeletionFanoutResult,
-): void => accountDeletionAppSessionsEnded.inc({ service, result });
-
 export const metricDeletionRecordWrite = (
   kind: DeletionRecordKind,
   result: DeletionRecordWriteResult,
@@ -1540,6 +1571,12 @@ export const metricAccountDeletionOrganisation = (
 
 export const metricOrgBillingForgets = (outcome: OrgBillingForgetOutcome, count: number): void =>
   orgBillingForgets.add(count, { outcome });
+
+export const metricAiForgets = (
+  kind: AiForgetKind,
+  outcome: AiForgetOutcome,
+  count: number,
+): void => aiForgets.add(count, { kind, outcome });
 
 export const metricAppEnrollmentJoined = (app: AppEnrollmentApp): void =>
   appEnrollmentJoined.inc({ app });
