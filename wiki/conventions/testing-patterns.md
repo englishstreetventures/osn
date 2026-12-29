@@ -1798,14 +1798,17 @@ case, and its slowest case takes 0.68 s.
 ### Budgets for tests that fill a limit
 
 A test that must reach a large limit (10,000 people remembered, say) fills it by
-the cheapest public call that takes the same path, and makes full requests only
-for the entries its assertion names. A starved CI runner can take over ten times
+the cheapest public call that reaches the same bound, and makes full requests
+only for the entries its assertion names. What the cheap call skips needs a test
+of its own: list it, and check each part is covered, before cutting the full
+requests. A starved CI runner can take over ten times
 as long, so a loop that takes half a second there on a quiet run can outlive
 bun's 5000 ms default. Keep the real limit: a smaller one passed in for the test
 no longer proves the number that ships. Assert which entries are left, not how
 many, so that one entry too few and one too many each fail by name. P6 in
 `shared/db-utils/tests/deletion-records-supersede.test.ts` fills the store's
-memory through `accepted`, which writes nothing.
+memory through `accepted`, which writes nothing and hashes no ids, so a second P6
+case checks the hash against a known answer.
 
 *Measured 2026-12-24 — the test times in the Build & Test logs of CI runs 51603452766 and 51611800146, first run against rerun: a loop of 10,004 full requests took 389–520 ms on the rerun and passed 5000 ms on the first run, where a neighbouring test took 290–313 ms against 18 ms*
 
