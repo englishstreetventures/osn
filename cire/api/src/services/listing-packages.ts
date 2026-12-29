@@ -1,9 +1,8 @@
 import { directoryVendorPackages, directoryVendors } from "@cire/db";
 import type { PackagePriceKind } from "@cire/db";
-import { asc, eq, sql } from "drizzle-orm";
-import { Effect } from "effect";
+import { sql } from "drizzle-orm";
 
-import { DbService, dbQuery, outerColumn } from "../db";
+import { outerColumn } from "../db";
 
 /** What a package costs, in minor units of its currency. */
 export interface PackagePrice {
@@ -47,19 +46,3 @@ export const packagesColumn =
       (JSON.parse(String(packages)) as PackageRow[]).map(toPackageDto),
     )
     .as("packages");
-
-/** A listing's packages in their order. */
-export function packagesOf(listingId: string): Effect.Effect<PackageDto[], never, DbService> {
-  return Effect.gen(function* () {
-    const db = yield* DbService;
-    const rows = yield* dbQuery(() =>
-      db
-        .select()
-        .from(directoryVendorPackages)
-        .where(eq(directoryVendorPackages.directoryVendorId, listingId))
-        .orderBy(asc(directoryVendorPackages.position))
-        .all(),
-    );
-    return rows.map(toPackageDto);
-  });
-}

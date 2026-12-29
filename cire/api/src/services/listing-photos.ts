@@ -31,14 +31,6 @@ export const photosColumn =
     .mapWith((photos): ListingPhotoDto[] => JSON.parse(String(photos)))
     .as("photos");
 
-/** A listing's photos in their order. */
-export function photosOf(listingId: string): Effect.Effect<ListingPhotoDto[], never, DbService> {
-  return Effect.gen(function* () {
-    const db = yield* DbService;
-    return yield* dbQuery(() => listingPhotos(db, listingId).all());
-  });
-}
-
 /** The first photo of each of these listings, by listing id. One with no photo is not in it. */
 export function coversOf(
   listingIds: readonly string[],

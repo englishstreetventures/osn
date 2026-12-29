@@ -24,14 +24,15 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
 import { bound, commitBatchResults, DbService, dbQuery } from "../db";
 import { metricVendorClaimReview } from "../metrics";
 import { eventAvailability, type EventAvailabilityDto } from "./couple-availability";
-import { type PackageDto, packagesColumn, packagesOf, toPackageDto } from "./listing-packages";
-import { coversOf, type ListingPhotoDto, photosColumn, photosOf } from "./listing-photos";
+import { type PackageDto, packagesColumn, toPackageDto } from "./listing-packages";
+import { coversOf, type ListingPhotoDto, photosColumn } from "./listing-photos";
 import { invitable, linkedListing } from "./vendor-invitable";
 import { VendorNotInWedding } from "./vendors";
 
@@ -360,6 +361,19 @@ function bindRefused(
   });
 }
 
+const wellFormed = (text: string) => text.replace(/\p{Surrogate}/gu, "\ufffd");
+
+function packagesJson(packages: NonNullable<UpsertListingBody["packages"]>): string {
+  return JSON.stringify(
+    packages.map((one) => ({
+      id: `dvk_${crypto.randomUUID()}`,
+      name: wellFormed(one.name),
+      description: one.description === null ? null : wellFormed(one.description),
+      price: one.price,
+    })),
+  );
+}
+
 function fetchCategories(dvId: string): Effect.Effect<string[], never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
@@ -384,15 +398,19 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
       return Effect.gen(function* () {
         const db = yield* DbService;
         const [row] = yield* dbQuery(() =>
-          db.select().from(directoryVendors).where(ownedOrPending(orgId)).all(),
+          db
+            .select({
+              ...getTableColumns(directoryVendors),
+              photos: photosColumn,
+              packages: packagesColumn,
+            })
+            .from(directoryVendors)
+            .where(ownedOrPending(orgId))
+            .all(),
         );
         if (!row) return null;
-        const dvRow = row as DvRow;
-        const [categories, photos, packages] = yield* Effect.all(
-          [fetchCategories(dvRow.id), photosOf(dvRow.id), packagesOf(dvRow.id)],
-          { concurrency: "unbounded" },
-        );
-        return { ...toDto(dvRow, categories), photos, packages };
+        const categories = yield* fetchCategories(row.id);
+        return { ...toDto(row, categories), photos: row.photos, packages: row.packages };
       }).pipe(Effect.withSpan("cire.directory.getListingByOrg"));
     },
 
@@ -417,10 +435,8 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
           .from(directoryVendors)
           .where(saveable);
 
-        const replacePackages = (sent: NonNullable<UpsertListingBody["packages"]>) => [
-          db
-            .delete(directoryVendorPackages)
-            .where(inArray(directoryVendorPackages.directoryVendorId, saveableListing)),
+        const insertPackages =
+          packages &&
           db
             .insert(directoryVendorPackages)
             .select(
@@ -436,71 +452,72 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                   position: sql`key`.as("position"),
                 })
                 .from(directoryVendors)
-                .crossJoin(
-                  sql`json_each(${JSON.stringify(
-                    sent.map((one) => ({ ...one, id: `dvk_${crypto.randomUUID()}` })),
-                  )})`,
-                )
+                .crossJoin(sql`json_each(${packagesJson(packages)})`)
                 .where(saveable),
             )
-            .returning(),
-        ];
-
-        const [[saved], , , , stored] = (yield* dbQuery(() =>
-          commitBatchResults(db, [
-            db
-              .insert(directoryVendors)
-              .select(
-                db
-                  .select({
-                    id: bound(`dv_${crypto.randomUUID()}`, directoryVendors.id),
-                    ownerOrgId: bound(orgId, directoryVendors.ownerOrgId),
-                    ...listingColumns(fields),
-                    listed: bound("live", directoryVendors.listed),
-                    createdAt: bound(now, directoryVendors.createdAt),
-                    updatedAt: bound(now, directoryVendors.updatedAt),
-                  })
-                  .from(sql`(select 1)`)
-                  .where(noClaimWaits),
-              )
-              .onConflictDoUpdate({
-                target: directoryVendors.ownerOrgId,
-                set: { ...fields, listed: "live", updatedAt: now },
-              })
-              .returning({
-                ...getTableColumns(directoryVendors),
-                photos: photosColumn,
-                packages: packagesColumn,
-              }),
-            db
-              .delete(directoryVendorCategories)
-              .where(inArray(directoryVendorCategories.directoryVendorId, saveableListing)),
-            db.insert(directoryVendorCategories).select(
+            .returning();
+        const statements: BatchItem<"sqlite">[] = [
+          db
+            .insert(directoryVendors)
+            .select(
               db
                 .select({
-                  directoryVendorId: directoryVendors.id,
-                  category: sql`value`.as("category"),
+                  id: bound(`dv_${crypto.randomUUID()}`, directoryVendors.id),
+                  ownerOrgId: bound(orgId, directoryVendors.ownerOrgId),
+                  ...listingColumns(fields),
+                  listed: bound("live", directoryVendors.listed),
+                  createdAt: bound(now, directoryVendors.createdAt),
+                  updatedAt: bound(now, directoryVendors.updatedAt),
                 })
-                .from(directoryVendors)
-                .crossJoin(sql`json_each(${JSON.stringify(categories)})`)
-                .where(saveable),
-            ),
-            ...(packages ? replacePackages(packages) : []),
-          ]),
-        )) as [
-          (DvRow & Pick<ListingDto, "photos" | "packages">)[],
-          unknown,
-          unknown,
-          unknown,
-          (typeof directoryVendorPackages.$inferSelect)[] | undefined,
+                .from(sql`(select 1)`)
+                .where(noClaimWaits),
+            )
+            .onConflictDoUpdate({
+              target: directoryVendors.ownerOrgId,
+              set: { ...fields, listed: "live", updatedAt: now },
+            })
+            .returning({
+              ...getTableColumns(directoryVendors),
+              photos: photosColumn,
+              packages: packagesColumn,
+            }),
+          db
+            .delete(directoryVendorCategories)
+            .where(inArray(directoryVendorCategories.directoryVendorId, saveableListing)),
+          db.insert(directoryVendorCategories).select(
+            db
+              .select({
+                directoryVendorId: directoryVendors.id,
+                category: sql`value`.as("category"),
+              })
+              .from(directoryVendors)
+              .crossJoin(sql`json_each(${JSON.stringify(categories)})`)
+              .where(saveable),
+          ),
+          ...(insertPackages
+            ? [
+                db
+                  .delete(directoryVendorPackages)
+                  .where(inArray(directoryVendorPackages.directoryVendorId, saveableListing)),
+                insertPackages,
+              ]
+            : []),
         ];
+        const results = yield* dbQuery(() => commitBatchResults(db, statements));
+        const [saved] = results[0] as (DvRow & Pick<ListingDto, "photos" | "packages">)[];
         if (!saved) return yield* Effect.fail(new ListingAwaitingConfirmation());
 
         return {
           ...toDto(saved, categories),
           photos: saved.photos,
-          packages: stored
-            ? stored.toSorted((a, b) => a.position - b.position).map(toPackageDto)
+          packages: insertPackages
+            ? (
+                results[
+                  statements.indexOf(insertPackages)
+                ] as (typeof directoryVendorPackages.$inferSelect)[]
+              )
+                .toSorted((a, b) => a.position - b.position)
+                .map(toPackageDto)
             : saved.packages,
         };
       }).pipe(Effect.withSpan("cire.directory.upsertListingForOrg"));
