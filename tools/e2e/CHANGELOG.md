@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.3.78
+
+### Patch Changes
+
+- 3be4a10: The window-sizes flow checks the pages that are forms: what an unfolded phone's fold crosses, what is half typed across a fold, and where each column stands.
+
 ## 0.3.77
 
 ### Patch Changes

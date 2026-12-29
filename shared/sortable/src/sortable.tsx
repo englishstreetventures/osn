@@ -54,8 +54,7 @@ export function createSortable(id: Id): Sortable {
     transform: createMemo(
       (): Transform | null => {
         if (state.isDragged(id)) return state.transform();
-        const dy = state.displacement(id);
-        return dy === 0 ? null : { x: 0, y: dy };
+        return state.displacement(id);
       },
       { equals: sameTransform },
     ),

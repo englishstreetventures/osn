@@ -46,6 +46,7 @@ const PROFILE = {
 const month = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Month" });
 const year = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Year" });
 const pair = () => screen.getByRole("group", { name: "Wedding month" });
+const replyBy = () => screen.getByRole("button", { name: /^RSVP by/ });
 const rect = (el: Element) => el.getBoundingClientRect();
 // WARNING: hidden classic scrollbars leave the root's gutter in `clientWidth` and `innerWidth`; only the root's box is the page.
 const pageWidth = () => rect(document.documentElement).width;
@@ -118,12 +119,11 @@ describe("Settings, the wedding month", () => {
         pageWidth(),
       );
     }
-    const name = screen.getByRole("textbox", { name: "Wedding name" });
-    const label = screen.getByText("Wedding name");
-    expect(rect(pair()).left, "a column beside the name").toBeGreaterThan(rect(name).right);
-    expect(rect(month()).top, "controls level").toBeCloseTo(rect(name).top, 0);
+    const deadline = replyBy();
+    expect(rect(deadline).left, "a column beside the month").toBeGreaterThan(rect(pair()).right);
+    expect(rect(month()).top, "controls level").toBeCloseTo(rect(deadline).top, 0);
     expect(rect(screen.getByText("Wedding month")).top, "labels level").toBeCloseTo(
-      rect(label).top,
+      rect(screen.getByText("RSVP by")).top,
       0,
     );
     await pictures("settings-owner");
@@ -171,8 +171,8 @@ describe("Settings, the wedding month", () => {
     expect(document.documentElement.scrollWidth).toBe(320);
     fits("320px");
     await page.viewport(1280, 900);
-    pair().style.width = "272px";
-    fits("a 272px column");
+    pair().style.width = "224px";
+    fits("a 224px column");
   });
 
   it("shows which select has the focus, in dark", async () => {
@@ -201,10 +201,10 @@ describe("Settings, the wedding month", () => {
 
   it("stands level with the field beside it, and as tall, as an editor's text and while a save is out", async () => {
     const beside = (el: Element, state: string) => {
-      const name = rect(screen.getByRole("textbox", { name: "Wedding name" }));
-      expect(rect(el).left, `${state}, a column beside the name`).toBeGreaterThan(name.right);
-      expect(rect(el).top, `${state}, level`).toBeCloseTo(name.top, 0);
-      expect(rect(el).height, `${state}, as tall`).toBe(name.height);
+      const deadline = rect(replyBy());
+      expect(deadline.left, `${state}, a column beside it`).toBeGreaterThan(rect(el).right);
+      expect(rect(el).top, `${state}, level`).toBeCloseTo(deadline.top, 0);
+      expect(rect(el).height, `${state}, as tall`).toBe(deadline.height);
     };
     await page.viewport(1280, 900);
     await openSettings(PROFILE, false);

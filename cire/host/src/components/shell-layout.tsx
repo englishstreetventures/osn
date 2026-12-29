@@ -16,7 +16,13 @@ const SPLIT_AT_FOLD: ReadonlySet<Module> = new Set([
   "vendors",
 ]);
 
-const SUB_SPLIT_AT_FOLD: ReadonlySet<string> = new Set(["guests/rsvps"]);
+const SUB_SPLIT_AT_FOLD: ReadonlySet<string> = new Set([
+  "guests/rsvps",
+  "registry/list",
+  "settings/wedding",
+  "settings/hosts",
+  "settings/export",
+]);
 
 /**
  * Does this page put its columns either side of the window's middle?

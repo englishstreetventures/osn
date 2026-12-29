@@ -231,22 +231,31 @@ That guard is the one CSS-layer risk here that _is_ mechanically checkable.
 
 ## A list with a side column
 
-`Bench.tsx` lays out a page as a list with one column beside it. The Budget, the Checklist, My vendors, the Events page and the RSVPs tab of Guests use it. The column holds what is open, and what the page rests on while nothing is: Payments due on the Budget, the months to the wedding on the Checklist, Coming up on My vendors, Still to fill in on the Events page, the replies in figures and "For the caterer" on RSVPs.
+`Bench.tsx` lays out a page as a list with one column beside it. The Budget, the Checklist, My vendors, the Events page, the RSVPs tab of Guests and the gift list use it. The column holds what is open, and what the page rests on while nothing is: Payments due on the Budget, the months to the wedding on the Checklist, Coming up on My vendors, Still to fill in on the Events page, the replies in figures and "For the caterer" on RSVPs, the form that adds a gift on the gift list.
 
 | Panel width | Layout |
 |---|---|
-| Under 48rem | One column. What is open stands under its row; what rests stands above the list, but for Coming up, which is not drawn |
+| Under 48rem | One column. What is open stands under its row; what rests stands above the list, but for Coming up, which is not drawn, and the form that adds a gift, which waits for "Add a gift" in the view bar |
 | 48rem to 56rem | Two. The side column starts just past the middle of the window, so on a phone unfolded like a book the fold falls in the gap |
 | 56rem and up | The list takes up to 52rem and the column the rest, at least 20rem |
 | 58rem and up | A viewer's guests on RSVPs stand in a table beside the column; an editor's do from 64.5rem. Narrower they are stacked rows |
 | 80rem and up | The Checklist's later months and done tasks stand in a second column of the list |
 | 92rem and up | The Budget's list splits into two halves inside one box; on My vendors the booked services stand beside those still to book; the Events page puts its cards two across and drops the day headings |
 
+Gifts stand as many across as fit at 22rem each (`auto-grid`), so two from about 46rem of list.
+
 - **The script decides, not the stylesheet.** `createPane` in `ViewBar.tsx` reads the panel's width in the reader's own rem and sets `data-pane`; the `bench` utility follows the attribute. A container query beside it would be a second reader of the same line, and the two part company for a reader with larger text.
 - **The middle of the window** is half the panel and half of `--rail-beside` ([[#The page beside the sidebar: `beside-rail`]]). The Overview finds it the same way.
 - **What is open is drawn once, and moves.** Details render through a `Portal` into an element that `Bench` puts under the row or in the column. Unfolding a phone or turning a tablet with a form half filled therefore loses nothing typed, ticked or chosen, and there is no second copy to keep in step. Moving an element blurs the field in hand, so `createSplit` holds its `change` back, puts focus and the cursor back after, and sends the `change` when the field is really left. `createPick` adds the open row to it; RSVPs, whose open row is its reply editor's, calls `createSplit` alone and says in `landed` where the page goes once the form has crossed.
 - **A bar at a form's foot sticks only where there is room.** An event form's foot is back in the page's flow in a frame under 20rem, and on any window under 448px high through the `shallow:` variant (`global.css`), which has no bounds on width or orientation as `short:` has.
+- **A gift's form closes once it cannot be used.** Removing the open gift closes its form, and Undo brings the gift back with its form closed. Losing the right to edit closes both forms, and a toast says what was not saved. A gift someone else removed closes its form too, with a toast that names it when something in the form was not saved.
 - **The column sticks** under the bars and scrolls inside the screen (`bench-pane`). It clips at its edge, so it holds a card (`SidePanel`): a bare control there would lose part of its focus ring. Safari leaves a scroll box with no control in it out of the Tab order, so the column is a tab stop itself while it scrolls and holds none.
+
+### A page that is a form
+
+`BenchPage`, in the same file, is for a page with no list: Settings › Profile, Co-hosts and Export. Its column is read beside the page and never holds anything opened from it, so neither part moves: both stand in one grid, the column beside the page from 48rem of panel and after it under that. A phone folded over a half-filled form therefore has nothing to lose. The shell keeps the field in hand on screen across the change, on every page (`keepFieldInView`, `lib/keep-field-in-view.ts`): it waits four frames for the bars and the crossing forms, then scrolls the shortest way, and leaves alone a field that was off screen before, and a page the host scrolls meanwhile. A window that changes in height alone leaves the page where the host last scrolled it, since a phone's address bar folds away on a scroll; focusing a field or typing in it makes the page the field's again. `data-pane="even"` marks it, and from 92rem the two share the panel nearly evenly.
+
+The three pages take their column's words from what the page already holds: `SettingsAside.tsx` reads the form's own signals for "What your guests see", and the seats (`lib/hosts-store.ts`, filled by `lib/fetch-seats.ts`) for the people, their names and roles, on opening and whenever a seat changes.
 
 ## Named containers
 
@@ -256,7 +265,8 @@ That guard is the one CSS-layer risk here that _is_ mechanically checkable.
 | `page` | `OrganiserApp`'s root | views outside the module shell |
 | `shell` | `ModuleShell`'s root, and a helper's `RunSheetSeat` | rail vs bottom bar, shell gap, rail width, whether an unset rail is open, the shell's foot padding |
 | `panel` | the module panel | per-module layout switches |
-| `side` | what RSVPs rests on (`RsvpGlance`), in its column or over the guests | the figures and the needs one or two across |
+| `side` | what RSVPs rests on (`RsvpGlance`), in its column or over the guests; the cards beside the Settings form (`SettingsAside`) | the figures and the needs, or the cards, one or two across; the step of the couple's names |
+| `form` | the card of the Settings form (`SettingsPanel`) | each part's heading over its fields or beside them |
 | `builder` | the invite-builder card | form-only vs form + preview pane |
 | `list` | a list beside a side column (`EventsView`, `BudgetView`) | on Events, the day beside its cards or above them, and a card's photo beside its words or above them |
 | `enquiries` | the enquiries view | inbox-or-thread vs inbox-and-thread |
@@ -453,8 +463,10 @@ sits on a descendant.
   named utility rather than arbitrary classes, which Tailwind does not extract from
   a quoted template.
 - **Invite builder** (`invite/InviteBuilder`) — `@4xl/builder` puts the composed
-  `PreviewPane` beside the form (sticky, `w-80`, `w-96` from `@6xl/builder`). This
-  code predates this pass; it was simply unreachable under the old page cap.
+  `PreviewPane` beside the form (sticky, `w-80`). From `@6xl/builder` the form
+  stops at 46rem and the preview takes what is left, and from 680px of its own
+  width it draws the desktop and the phone side by side
+  ([[cire-invite-builder#Organiser UI]]).
 
   The builder itself shows **one section at a time** (2026-07-30) — a real tab
   switcher (`activeSection` signal + `role="tablist"`/`role="tab"`, small-caps
@@ -1091,6 +1103,9 @@ What that leaves testable, and where it lives:
 | The same in a real browser: a ticked box keeping the focus in every frame, a date typed part by part, and no sideways scroll from 288 to 1600px of panel | `ChecklistView.dates.browser.test.tsx` |
 | The Budget's side column: what is open in either place, focus and unsaved fields kept across the change of layout, and what a refused write leaves | `BudgetView.side.dom.test.tsx` |
 | The same in a real browser: the tracks at each width with no sideways scroll, a field's text, cursor and focus kept as it moves, no half-typed amount sent, and the bar's parts at their share | `BudgetView.bench.browser.test.tsx` |
+| The gift list beside its forms in a real browser: which places each width draws, what is typed kept across the change of layout, a refusal in the form it is about, a removed gift and a lost right to edit, two across, and print | `RegistryView.bench.browser.test.tsx` |
+| Settings, Co-hosts and Export beside and above their column, what is typed kept across the change, a dialog left open over it, and print | `BenchPage.browser.test.tsx`, `SettingsPanel.window.browser.test.tsx` |
+| The field being typed in kept on screen as a phone is unfolded and folded, and a long name whole in the narrowest column | `ModuleShell.typing.browser.test.tsx` |
 | RSVPs beside its column in a real browser: which layout each width draws, no head, badge or button cut, a reply opening beside a list that holds still, what is typed kept across the change of layout with the page on the same guest, the keyboard's way in and back, print in one column, and text at 200% | `RsvpView.bench.browser.test.tsx` |
 | What the caterer is told: only those attending counted, each need once a guest, every note shown, and a need the API says may not be passed on left out and counted | `RsvpGlance.dom.test.tsx` |
 | Households two across: the order on screen and in the document, rows of unlike height, the range line, the head strips over their columns, the reader's place across the change of width, and one across on paper | `GuestTable.halves.browser.test.tsx` |

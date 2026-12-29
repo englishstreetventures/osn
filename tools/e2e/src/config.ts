@@ -1079,10 +1079,10 @@ export const CIRE_REMOVAL_PERSON = {
  * that wedding. The flow writes every cire row itself: the session (its token's
  * SHA-256, as cire's sign-in leaves it), the wedding on Crimson, which locks no
  * page, two events, three households, one need given with no consent on record,
- * three late tasks, a budget line with a late payment and a vendor. No other
- * flow reads them, and the flow signs nobody in, so it spends none of the run's
- * sign-in windows. Its name is too long for the top bar of a small window. A
- * readable token on purpose: a fixture of a local stack, like
+ * three late tasks, a budget line with a late payment, a vendor and three
+ * gifts. No other flow reads them, and the flow signs nobody in, so it spends
+ * none of the run's sign-in windows. Its name is too long for the top bar of a
+ * small window. A readable token on purpose: a fixture of a local stack, like
  * `DEV_LOGIN_SECRET`.
  */
 export const CIRE_WINDOW_SIZES = {
@@ -1098,6 +1098,7 @@ export const CIRE_WINDOW_SIZES = {
     "Ask both families for the names and addresses still missing",
     "Book the string quartet for the ceremony and the drinks after it",
   ],
+  gifts: ["Copper pan", "Kettle", "Picnic blanket"],
   note: "Nut allergy: carries an adrenaline pen, so please keep her plate and the serving spoons apart from anything with almonds",
   /** The version `@cire/dietary` gives a guest's own consent. */
   consent: "2026-12-15",
