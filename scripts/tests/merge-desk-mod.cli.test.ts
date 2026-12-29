@@ -140,7 +140,7 @@ describe.concurrent("a message is offered first", () => {
     await ticks(d, 4);
     expect(d.mail()).toEqual([]);
     expect(d.calls()).toEqual([]);
-    expect(d.state().red.entries).toEqual([]);
+    expect(d.state().red.entries.map((entry: any) => entry.stage)).toEqual(["told"]);
     d.fail(1);
     await ticks(d, 2, 11 * MINUTE);
     expect(d.mail()).toEqual([]);
