@@ -160,7 +160,7 @@ test("cire-checklist-by-date", async ({ page, context, flow }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`${ORIGINS.cireHost}/#/w/${WEDDING.id}/checklist`);
     await noDevToolbar();
-    await expectWhose(page, "Everyone, 1 to do");
+    await expect(monthLine(page, LATER.dueAt)).toBeVisible();
     await expect(page.getByText("Nothing due in the next 30 days", { exact: true })).toBeVisible();
     return { share: await laterShare(page), groups: await page.locator("[data-group]").count() };
   });
