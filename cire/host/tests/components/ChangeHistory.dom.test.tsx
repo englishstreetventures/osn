@@ -162,11 +162,41 @@ describe("ChangeHistory", () => {
     render(() => <ChangeHistory weddingId="wed_a" />);
     openHistory();
 
-    await waitFor(() => expect(document.body.textContent).toContain("1 families renamed"));
+    await waitFor(() => expect(document.body.textContent).toContain("1 household renamed"));
     const body = document.body.textContent ?? "";
     expect(body).toContain("2 guests moved");
     expect(body).not.toContain("No changes");
     expect(body).toContain("+12 guests");
+  });
+
+  it.each([
+    [
+      1,
+      "+1 guest, −1 guest, 1 guest updated, 1 guest moved, +1 household, 1 household renamed, −1 household, +1 event, 1 event updated, −1 event",
+    ],
+    [
+      2,
+      "+2 guests, −2 guests, 2 guests updated, 2 guests moved, +2 households, 2 households renamed, −2 households, +2 events, 2 events updated, −2 events",
+    ],
+  ])("counts %i of each in words that agree", async (n, words) => {
+    const summary = {
+      guestCreates: n,
+      guestRemoves: n,
+      guestUpdates: n,
+      guestMoves: n,
+      familyCreates: n,
+      familyUpdates: n,
+      familyRemoves: n,
+      eventCreates: n,
+      eventUpdates: n,
+      eventRemoves: n,
+    };
+    authFetchMock.mockResolvedValueOnce(
+      jsonResponse({ imports: [{ ...IMPORT_APPLIED, summary }], nextCursor: null }),
+    );
+    render(() => <ChangeHistory weddingId="wed_a" />);
+    openHistory();
+    await waitFor(() => expect(screen.getByText(words)).toBeTruthy());
   });
 
   it("offers Revert on revertable applied entries and a note on aged-out ones", async () => {
@@ -178,7 +208,10 @@ describe("ChangeHistory", () => {
     openHistory();
 
     await waitFor(() => expect(screen.getAllByRole("button", { name: /revert/i }).length).toBe(1));
-    expect(document.body.textContent).toContain("Restore point no longer available");
+    const note = screen.getByRole("button", { name: /^Restore point no longer available/ });
+    expect(document.getElementById(note.getAttribute("aria-describedby")!)!.textContent).toBe(
+      "Only the ten most recent changes keep a restore point.",
+    );
   });
 
   it("does not revert when the confirm is declined", async () => {
