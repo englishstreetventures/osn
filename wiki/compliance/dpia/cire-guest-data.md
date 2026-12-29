@@ -289,7 +289,8 @@ final sign-off now turns only on the residual retention gaps below.
   consent record and the wedding's suppression list, and — the focus of this
   DPIA — the dietary
   fields `rsvps.dietary_presets` and `rsvps.dietary`. Raw organiser spreadsheets are stored in
-  R2 (`cire-sheets`). All in cire's **own** Cloudflare D1 + R2, separate
+  R2 (`cire-sheets`), but not a file from WithJoy: Cire stores its own translation of it, with none of its contact
+  details, replies or answers ([[cire-guest-event-editor#5.1 Files from other services]]). All in cire's **own** Cloudflare D1 + R2, separate
   from `osn/db`.
 - **Roles.** A wedding's owners are **joint controllers** of its guest data
   (Art. 26): every owner holds every owner power and decides alone what to
