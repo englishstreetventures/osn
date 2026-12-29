@@ -124,44 +124,66 @@ function footerRow(cancel: Locator): Promise<string> {
   );
 }
 
+async function rereadIfDetached(read: () => Promise<string | null>): Promise<string> {
+  for (;;) {
+    const value = await read();
+    if (value !== null) return value;
+  }
+}
+
 function computed(target: Locator, property: string): Promise<string> {
-  return target.evaluate((el, prop) => getComputedStyle(el).getPropertyValue(prop), property);
+  return rereadIfDetached(() =>
+    target.evaluate(
+      (el, prop) => (el.isConnected ? getComputedStyle(el).getPropertyValue(prop) : null),
+      property,
+    ),
+  );
 }
 
 function painted(target: Locator, value: string): Promise<string> {
-  return target.evaluate((el, colour) => {
-    const probe = document.createElement("span");
-    probe.style.color = colour;
-    el.parentElement!.append(probe);
-    const resolved = getComputedStyle(probe).color;
-    probe.remove();
-    return resolved;
-  }, value);
+  return rereadIfDetached(() =>
+    target.evaluate((el, colour) => {
+      if (!el.isConnected) return null;
+      const probe = document.createElement("span");
+      probe.style.color = colour;
+      el.parentElement!.append(probe);
+      const resolved = getComputedStyle(probe).color;
+      probe.remove();
+      return resolved;
+    }, value),
+  );
 }
 
-function probed(target: Locator, classes: string, property: string): Promise<string> {
-  return target.evaluate(
-    (el, [cls, prop]) => {
-      const probe = document.createElement("span");
-      probe.className = cls!;
-      el.parentElement!.append(probe);
-      const value = getComputedStyle(probe).getPropertyValue(prop!);
-      probe.remove();
-      return value;
-    },
-    [classes, property] as const,
+function probed(target: Locator, classes: string, ...properties: string[]): Promise<string> {
+  return rereadIfDetached(() =>
+    target.evaluate(
+      (el, [cls, props]) => {
+        if (!el.isConnected) return null;
+        const probe = document.createElement("span");
+        probe.className = cls;
+        el.parentElement!.append(probe);
+        const style = getComputedStyle(probe);
+        const values = props.map((prop) => style.getPropertyValue(prop)).join(" ");
+        probe.remove();
+        return values;
+      },
+      [classes, properties] as const,
+    ),
   );
 }
 
 function type(target: Locator): Promise<string> {
-  return target.evaluate((el) => {
-    const style = getComputedStyle(el);
-    return `${style.fontSize} ${style.fontWeight}`;
-  });
+  return rereadIfDetached(() =>
+    target.evaluate((el) => {
+      if (!el.isConnected) return null;
+      const style = getComputedStyle(el);
+      return `${style.fontSize} ${style.fontWeight}`;
+    }),
+  );
 }
 
-async function probedType(target: Locator, classes: string): Promise<string> {
-  return `${await probed(target, classes, "font-size")} ${await probed(target, classes, "font-weight")}`;
+function probedType(target: Locator, classes: string): Promise<string> {
+  return probed(target, classes, "font-size", "font-weight");
 }
 
 async function padding(target: Locator): Promise<string> {
