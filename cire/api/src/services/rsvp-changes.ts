@@ -1,5 +1,6 @@
 import {
   families,
+  guests,
   hostRsvpNotices,
   RSVP_CHANGE_KINDS,
   rsvpChanges,
@@ -122,7 +123,6 @@ export function classifyRsvpChanges(
 
 const TUPLE_FIELDS = [
   "weddingId",
-  "familyId",
   "guestId",
   "eventId",
   "kind",
@@ -133,7 +133,6 @@ const TUPLE_FIELDS = [
 
 type ChangeTuple = [
   weddingId: string,
-  familyId: string,
   guestId: string,
   eventId: string | null,
   kind: RsvpChangeKind | RsvpHostChangeKind,
@@ -142,26 +141,33 @@ type ChangeTuple = [
   actorOsnProfileId: string | null,
 ];
 
+const CHANGE = sql.identifier("change");
+
+const tupleField = (position: number): SQL =>
+  sql`json_extract(${CHANGE}.value, ${`$[${position}]`})`;
+
 function insertChanges(db: Db, tuples: readonly ChangeTuple[], when?: SQL): BatchItem<"sqlite"> {
   const payload = JSON.stringify(tuples);
   const selectList = Object.keys(getTableColumns(rsvpChanges)).map((key): SQL => {
     if (key === "seq") return sql`NULL`;
+    if (key === "familyId") return sql`${guests.familyId}`;
     const position = (TUPLE_FIELDS as readonly string[]).indexOf(key);
     if (position < 0) throw new Error(`rsvp_changes column "${key}" has no tuple position`);
-    return sql`json_extract(value, ${`$[${position}]`})`;
+    return tupleField(position);
   });
+  const ofGuest = eq(guests.id, tupleField(TUPLE_FIELDS.indexOf("guestId")));
   return db
     .insert(rsvpChanges)
     .select(
-      when
-        ? sql`SELECT ${sql.join(selectList, sql`, `)} FROM json_each(${payload}) WHERE ${when}`
-        : sql`SELECT ${sql.join(selectList, sql`, `)} FROM json_each(${payload})`,
+      sql`SELECT ${sql.join(selectList, sql`, `)} FROM json_each(${payload}) AS ${CHANGE} CROSS JOIN ${guests} WHERE ${and(ofGuest, when)}`,
     );
 }
 
 /**
  * One `INSERT … SELECT … FROM json_each(?)` for the household's whole change
- * set, or `null` when there is nothing to record. It names no organiser.
+ * set, or `null` when there is nothing to record. It names no organiser. Each
+ * row takes its household from its guest's own row, as the statement runs, so a
+ * guest who moves meanwhile is logged where they are; one who is gone has none.
  *
  * It is an insert builder rather than `db.run(sql)` because a builder runs
  * when the batch runs, on both drivers; `db.run` on bun:sqlite runs the
@@ -178,7 +184,6 @@ export function buildRecordStatement(
   db: Db,
   input: {
     weddingId: string;
-    familyId: string;
     changes: readonly RsvpChangeInput[];
     /** The household member who made every change here; null when none chosen. */
     actorGuestId?: string | null;
@@ -193,7 +198,6 @@ export function buildRecordStatement(
     db,
     changes.map((change): ChangeTuple => [
       input.weddingId,
-      input.familyId,
       change.guestId,
       change.eventId,
       change.kind,
@@ -216,7 +220,6 @@ export function buildHostStatusStatement(
   db: Db,
   input: {
     weddingId: string;
-    familyId: string;
     guestId: string;
     eventId: string;
     /** The organiser who saved the status. */
@@ -227,7 +230,6 @@ export function buildHostStatusStatement(
   return insertChanges(db, [
     [
       input.weddingId,
-      input.familyId,
       input.guestId,
       input.eventId,
       "host_status_set",

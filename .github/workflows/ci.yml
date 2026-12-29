@@ -926,6 +926,21 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      # osn-api's and cire-api's bundles, each bound to the Musubi AI Worker's
+      # in workerd ({musubi,cire}/infra/tests/workerd/ai-binding.test.ts): what
+      # an account's export holds and what its deletion leaves, a probe and its
+      # charge, a host who leaves and a purged wedding. The tests write the
+      # files when they fail too; a cached run restores them (each package's
+      # turbo.json declares its own), and a rerun writes the same bytes.
+      - name: Upload the Musubi AI Worker's results beside osn-api and cire-api
+        if: always() && matrix.leg == 'rest'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: musubi-ai-connect
+          path: e2e-artifacts/musubi-ai-connect/
+          if-no-files-found: warn
+          retention-days: 14
+
       # cire-api's bundle settling that Worker's purchases off its queue
       # (cire/api/tests/workerd/upgrade-queue.test.ts): for a grant, a refund,
       # an expiry and a purged wedding, what the queue was told, what Cire

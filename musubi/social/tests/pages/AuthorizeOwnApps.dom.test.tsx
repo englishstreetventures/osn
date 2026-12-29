@@ -56,6 +56,7 @@ const DIFFERENT_ACCOUNT = "You signed in as a different account — check this b
 const NEEDS_OK = "This app needs your OK first.";
 const OFFLINE = "We couldn't connect.";
 const CHECKING = "Checking this request…";
+const SIGNING_IN = "Signing you in…";
 
 const profile = (n: number, handle: string): PublicProfile => ({
   id: `usr_${n}`,
@@ -668,12 +669,12 @@ describe("an answer that is slow", () => {
     expect(sent()).toEqual([answer(alice)]);
 
     await vi.advanceTimersByTimeAsync(1_900);
-    expect(screen.getByText(CHECKING)).toBeDefined();
+    expect(screen.getByText(SIGNING_IN)).toBeDefined();
     expect(buttons()).toEqual([]);
 
     await vi.advanceTimersByTimeAsync(60_000);
     expect(screen.getByRole("heading", { level: 1, name: "Kite" })).toBeDefined();
-    expect(screen.getByText(CHECKING)).toBeDefined();
+    expect(screen.getByText(SIGNING_IN)).toBeDefined();
     expect(buttons()).toEqual([]);
   });
 
@@ -699,7 +700,7 @@ describe("an answer that is slow", () => {
     open();
     await finishSignIn();
 
-    expect(await screen.findByText(CHECKING)).toBeDefined();
+    expect(await screen.findByText(firstParty ? SIGNING_IN : CHECKING)).toBeDefined();
     const headings = screen.queryAllByRole("heading", { level: 1 });
     expect(headings.map((heading) => heading.textContent)).toEqual(names);
   });
@@ -713,8 +714,8 @@ describe("an answer that is slow", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     press("finish sign-in");
     await vi.advanceTimersByTimeAsync(2_100);
-    expect(document.title).toBe("Checking this request · Musubi");
-    expect(screen.getByRole("status").textContent).toBe("Checking this request.");
+    expect(document.title).toBe("Signing you in · Musubi");
+    expect(screen.getByRole("status").textContent).toBe("Signing you in.");
 
     out.reject(offline());
     await vi.advanceTimersByTimeAsync(0);
@@ -739,7 +740,7 @@ describe("an answer that is slow", () => {
     await vi.advanceTimersByTimeAsync(1_000);
 
     expect(sent()).toEqual([answer(alice), answer(alice)]);
-    expect(screen.getByText(CHECKING)).toBeDefined();
+    expect(screen.getByText(SIGNING_IN)).toBeDefined();
     expect(buttons()).toEqual([]);
   });
 
@@ -754,7 +755,7 @@ describe("an answer that is slow", () => {
 
     await waitFor(() => expect(sent()).toEqual([answer(alice), answer(alice)]));
     expect(screen.getByRole("heading", { level: 1, name: "Kite" })).toBeDefined();
-    expect(screen.getByText(CHECKING)).toBeDefined();
+    expect(screen.getByText(SIGNING_IN)).toBeDefined();
     expect(buttons()).toEqual([]);
   });
 });

@@ -22,6 +22,7 @@ import { Effect } from "effect";
 import { DbService, dbQuery } from "../db";
 import type { EffectDbService } from "../db/effect-handle";
 import { serialiseCsv } from "../lib/csv";
+import { startOrder } from "../lib/event-order";
 import { StoredZip } from "../lib/stored-zip";
 import { metricWeddingArchiveDownload, metricWeddingArchiveFile } from "../metrics";
 import type { WeddingArchiveFileStatus } from "../metrics";
@@ -269,7 +270,7 @@ function readFileRows(weddingId: string) {
             .select({ name: events.name, key: events.eventImageKey })
             .from(events)
             .where(eq(events.weddingId, weddingId))
-            .orderBy(asc(events.sortOrder), asc(events.id))
+            .orderBy(...startOrder)
             .all(),
         ),
         dbQuery(() =>

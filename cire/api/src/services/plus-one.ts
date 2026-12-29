@@ -97,7 +97,6 @@ function recordPlusOneChange(
   db: Db,
   input: {
     weddingId: string;
-    familyId: string;
     inviterGuestId: string;
     actorGuestId?: string | null;
   },
@@ -108,7 +107,6 @@ function recordPlusOneChange(
     db,
     {
       weddingId: input.weddingId,
-      familyId: input.familyId,
       changes: [{ guestId: input.inviterGuestId, eventId: null, kind }],
       actorGuestId: input.actorGuestId ?? null,
     },
@@ -618,7 +616,6 @@ export const plusOneService = {
             db,
             {
               weddingId: context.weddingId,
-              familyId,
               inviterGuestId,
               actorGuestId: actorFor(context.weddingId),
             },

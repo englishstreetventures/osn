@@ -1,4 +1,5 @@
-import { type DateTimeParts, joinIso, splitIso } from "./event-datetime";
+import { splitIso } from "./event-datetime";
+import { stampIn } from "./event-times";
 import type { DraftEvent, EventPatch } from "./guest-event-draft";
 import { browserTimeZone, isKnownTimeZone, zoneOffset } from "./timezones";
 import { isSameZone } from "./zone-words";
@@ -12,16 +13,9 @@ export interface PickedCity {
 
 type Times = Pick<DraftEvent, "startAt" | "endAt">;
 
-/** The offset `zone` is on for a date and time, or the one the parts already
- *  carry when the time is not whole or the zone is unknown. */
-export const stamped = (parts: DateTimeParts, zone: string): DateTimeParts => ({
-  ...parts,
-  offset: zoneOffset(zone, parts.date, parts.time) ?? parts.offset,
-});
-
 function restamp(value: string, zone: string): string {
   const parts = splitIso(value);
-  return parts.date === "" ? value : joinIso(stamped(parts, zone));
+  return parts.date === "" ? value : stampIn(zone, parts);
 }
 
 /** What moving an event to `zone` changes: 4 pm stays 4 pm, on the new clock. */

@@ -502,7 +502,12 @@ describe("after a claim that came to nothing", () => {
     const s = await claimed();
     await Effect.runPromise(
       accountErasureService
-        .erase({ accountId: "acc_claimant", profileIds: [CLAIMANT], now: Temporal.Now.instant() })
+        .erase({
+          accountId: "acc_claimant",
+          profileIds: [CLAIMANT],
+          now: Temporal.Now.instant(),
+          aiExpected: false,
+        })
         .pipe(Effect.provideService(DbService, s.db)),
     );
 

@@ -1,5 +1,79 @@
 # @cire/host
 
+## 0.101.2
+
+### Patch Changes
+
+- Updated dependencies [7ea04fa]
+  - @shared/db-utils@0.16.4
+
+## 0.101.1
+
+### Patch Changes
+
+- Updated dependencies [9e00f84]
+  - @cire/envelope@0.2.0
+
+## 0.101.0
+
+### Minor Changes
+
+- 03bae99: Reply circles: Maybe, Sent and Tentative are a bronze that reads at a glance, and every filled circle has the same thin edge. The tick and the question mark sit in the middle of their circles. Sent and Opened are a closed and an open envelope. On the seating chart the Maybe, Declined and withdrawn chairs have a ring that shows on both floors, and a Tentative day on a vendor's calendar has a bronze tint.
+
+### Patch Changes
+
+- Updated dependencies [03bae99]
+  - @cire/ui@0.18.0
+
+## 0.100.0
+
+### Minor Changes
+
+- 817674b: Events is one page. The events stand in date order, by day, and each opens in place, beside the list or under its card. Save stores an event at once and asks first only when something would be lost; Delete always asks and lists what goes. An event's city is chosen in the same form and shown on its card, after the address. The List and Edit tabs, the drawer and sorting events by hand are gone, and the spreadsheet import is behind a button on the page. The change history names the events a change touched, and a message stands above the unsaved-changes bar instead of over it. Leaving during a save still tells you how it ended: a refusal after that comes as a message on the page you are on. Reverting a change says how many later changes go with it and how many an earlier revert had undone come back. A change that a later revert undid says so, and the history counts households. Every delete says where the event can be brought back from. In a contrast theme the open row of the Budget, the Checklist, My vendors and Events has an edge. Leaving the guests editor with changes asks about the guest list.
+
+## 0.99.3
+
+### Patch Changes
+
+- 4374bb1: The upgrade dialog says above its payment button that an upgrade is one payment and no subscription, and Gold's description names the run sheet.
+
+## 0.99.2
+
+### Patch Changes
+
+- d2bee53: An enquiry's messages on their way are drawn as hollow message bubbles in both portals, unseen for the first 300ms, in place of the words "Loading messages…". A screen reader still finds the status. An empty thread read again keeps "No messages yet" on screen, and the vendor portal takes a failed read's alert down while it reads again. `@cire/ui` gains `LateIn`, `late-in.css` and `lib/one-wait`, which the host portal held.
+
+  A vendor with no conversation to reply in reads "No messages yet" once, not twice. The quote note's guidance sits under its box, where a phone does not cut it. The host's "Pick an enquiry" panel is the shared `EmptyState`.
+
+- Updated dependencies [d2bee53]
+  - @cire/ui@0.17.3
+
+## 0.99.1
+
+### Patch Changes
+
+- Updated dependencies [e6d806f]
+  - @shared/ui@0.31.7
+  - @cire/ui@0.17.2
+
+## 0.99.0
+
+### Minor Changes
+
+- 56d021d: The guests import takes WithJoy's import template or its "Export All Guests" file as it is. The preview says what the file holds and which columns stay behind, asks which event everyone is invited to, and asks about each guest it cannot be sure of. A later export updates the same guests and undoes nothing set in Cire. Contact details, replies, tags and answers in the file are never stored.
+
+  A guest can move to another household and keep their reply, answers, seat, address, plus-one and linked account, through such a file or a revert. A move, or a guest's removal, ends the invite sessions that chose them and those in the household they leave that chose nobody. A before-image holds each guest's ID in WithJoy. A revert finds a household by its id or invite code and a guest by their id, never by name, and a guest it brings back keeps that id.
+
+  A Cire guests sheet with two households of one name keeps them apart. The change history counts guests who move.
+
+## 0.98.1
+
+### Patch Changes
+
+- Updated dependencies [26a64c5]
+  - @shared/ui@0.31.6
+  - @cire/ui@0.17.1
+
 ## 0.98.0
 
 ### Minor Changes

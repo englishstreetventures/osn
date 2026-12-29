@@ -40,6 +40,11 @@ const GROUNDS = {
       <div class="flex flex-wrap gap-2">{pills}</div>
     </div>
   ),
+  well: (pills: JSX.Element) => (
+    <div class={cardClass({ fill: "well" })}>
+      <div class="flex flex-wrap gap-2">{pills}</div>
+    </div>
+  ),
 } as const;
 
 const still = document.createElement("style");

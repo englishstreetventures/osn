@@ -1,6 +1,6 @@
 import { events, families, guests, imports, weddings } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { and, asc, desc, eq, lt, ne } from "drizzle-orm";
+import { and, asc, eq, ne } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Effect, Data, Option, Schema } from "effect";
 
@@ -15,23 +15,23 @@ import type {
   ImportSummary,
   ParsedEvent,
 } from "../schemas/import";
-import {
-  ChangeConflict,
-  claimChanges,
-  commitClaimStatement,
-  currentEventsAsParsed,
-  underClaim,
-} from "./changes";
+import { ChangeConflict, claimChanges, commitClaimStatement, underClaim } from "./changes";
 import { normaliseName, nullableString } from "./guest-event-validation";
 import { applyImport, diffAgainstDb, ImportError } from "./import";
-import { R2Service, fetchUpload, R2Error } from "./r2-imports";
+import { R2Service, fetchUpload, KEY_NOT_FOUND, R2Error } from "./r2-imports";
 import { parseCsv, parseEventsCsv, parseGuestsCsv } from "./spreadsheet";
 import type { SheetKind, SpreadsheetParseError } from "./spreadsheet";
 import { CapacityExceeded } from "./tiers";
 
-export class NoPriorImport extends Data.TaggedError("NoPriorImport")<{
-  readonly currentImportId: string;
-}> {}
+/** The wedding has no change by the id a revert named. */
+export class ChangeNotFound extends Data.TaggedError("ChangeNotFound") {}
+
+/**
+ * The change's before-image is gone, from the row or from the bucket: it was
+ * pruned, or the change was applied before they were kept. Nothing else holds
+ * the state before it, so it can never be reverted.
+ */
+export class RestorePointGone extends Data.TaggedError("RestorePointGone") {}
 
 export class RevertParseError extends Data.TaggedError("RevertParseError")<{
   readonly reason: string;
@@ -44,7 +44,8 @@ class ChangeNotApplied extends Data.TaggedError("ChangeNotApplied")<{
 type RevertError =
   | ChangeConflict
   | ChangeNotApplied
-  | NoPriorImport
+  | ChangeNotFound
+  | RestorePointGone
   | R2Error
   | RevertParseError
   | ImportError
@@ -84,40 +85,15 @@ export function revertScopeOf(parsedSummary: unknown): ChangeScope {
 const parseFailed = (sheet: SheetKind) => (e: SpreadsheetParseError) =>
   new RevertParseError({ reason: `${sheet} parse failed: ${e._tag}` });
 
-function reconcileToSnapshot(
-  targetImportId: string,
-  weddingId: string,
-  eventsCsv: string,
-  guestsCsv: string,
-  finalize: BatchItem<"sqlite">[] = [],
-): Effect.Effect<ImportSummary, RevertParseError | ImportError | CapacityExceeded, DbService> {
-  return Effect.gen(function* () {
-    const hasEvents = eventsCsv.trim().length > 0;
-    const hasGuests = guestsCsv.trim().length > 0;
-    if (!hasEvents && !hasGuests) {
-      return yield* Effect.fail(new RevertParseError({ reason: "snapshot carries neither sheet" }));
-    }
-    const scope: ChangeScope = !hasEvents ? "guests" : !hasGuests ? "events" : "both";
-
-    const desiredEvents = hasEvents
-      ? yield* parseEventsCsv(eventsCsv, { allowNoRows: true, stored: true }).pipe(
-          Effect.mapError(parseFailed("events")),
-        )
-      : yield* currentEventsAsParsed(weddingId);
-    const desiredFamilies = hasGuests
-      ? yield* parseGuestsCsv(guestsCsv, desiredEvents, { allowNoRows: true }).pipe(
-          Effect.mapError(parseFailed("guests")),
-        )
-      : [];
-
-    const plan = yield* diffAgainstDb(desiredEvents, desiredFamilies, weddingId, {
-      scope,
-      warnings: false,
-      emails: "ignore",
-    }).pipe(Effect.orDie);
-    return yield* applyImport(targetImportId, plan, weddingId, finalize);
-  });
-}
+const fetchBeforeImage = (
+  key: string,
+): Effect.Effect<string, R2Error | RestorePointGone, R2Service> =>
+  fetchUpload(key).pipe(
+    Effect.catchIf(
+      (e) => e.reason === KEY_NOT_FOUND,
+      () => Effect.fail(new RestorePointGone()),
+    ),
+  );
 
 const RESTORE_MANAGES_MANUAL = true;
 
@@ -227,9 +203,13 @@ export function translateAttendance(
 function reinviteToRecreatedEvents(
   plan: ImportPlan,
   snapshotEvents: readonly ParsedEvent[],
-  guestsCsv: Effect.Effect<string, R2Error, R2Service>,
+  guestsCsv: Effect.Effect<string, R2Error | RestorePointGone, R2Service>,
   weddingId: string,
-): Effect.Effect<EventLink[], RevertParseError | R2Error, DbService | R2Service> {
+): Effect.Effect<
+  EventLink[],
+  RevertParseError | R2Error | RestorePointGone,
+  DbService | R2Service
+> {
   return Effect.gen(function* () {
     if (plan.eventCreates.length === 0) return [];
     const recreatedIdByName = new Map(
@@ -283,14 +263,14 @@ function restoreBeforeImage(
   finalize: BatchItem<"sqlite">[],
 ): Effect.Effect<
   ImportSummary,
-  RevertParseError | ImportError | CapacityExceeded | R2Error,
+  RevertParseError | ImportError | CapacityExceeded | R2Error | RestorePointGone,
   DbService | R2Service
 > {
   return Effect.gen(function* () {
     let plan: ImportPlan;
     if (scope === "guests") {
       const [eventsCsv, guestsCsv] = yield* Effect.all(
-        [fetchUpload(keys.events), fetchUpload(keys.guests)],
+        [fetchBeforeImage(keys.events), fetchBeforeImage(keys.guests)],
         { concurrency: 2 },
       );
       const snapshotEvents = yield* readSnapshotEventKeys(eventsCsv);
@@ -317,13 +297,14 @@ function restoreBeforeImage(
         removeManual: RESTORE_MANAGES_MANUAL,
         warnings: false,
         emails: "restore",
+        restore: true,
       }).pipe(Effect.orDie);
       plan = {
         ...diffed,
         eventLinkRemoves: diffed.eventLinkRemoves.filter((link) => knownEventIds.has(link.eventId)),
       };
     } else if (scope === "events") {
-      const snapshotEvents = yield* parseEventsCsv(yield* fetchUpload(keys.events), {
+      const snapshotEvents = yield* parseEventsCsv(yield* fetchBeforeImage(keys.events), {
         snapshot: true,
       }).pipe(Effect.mapError(parseFailed("events")));
       const diffed = yield* diffAgainstDb(snapshotEvents, [], weddingId, {
@@ -334,13 +315,13 @@ function restoreBeforeImage(
       const reinvites = yield* reinviteToRecreatedEvents(
         diffed,
         snapshotEvents,
-        fetchUpload(keys.guests),
+        fetchBeforeImage(keys.guests),
         weddingId,
       );
       plan = { ...diffed, eventLinkCreates: [...diffed.eventLinkCreates, ...reinvites] };
     } else {
       const [eventsCsv, guestsCsv] = yield* Effect.all(
-        [fetchUpload(keys.events), fetchUpload(keys.guests)],
+        [fetchBeforeImage(keys.events), fetchBeforeImage(keys.guests)],
         { concurrency: 2 },
       );
       const snapshotEvents = yield* parseEventsCsv(eventsCsv, { snapshot: true }).pipe(
@@ -354,9 +335,10 @@ function restoreBeforeImage(
         removeManual: RESTORE_MANAGES_MANUAL,
         warnings: false,
         emails: "restore",
+        restore: true,
       }).pipe(Effect.orDie);
     }
-    return yield* applyImport(changeId, plan, weddingId, finalize);
+    return yield* applyImport(changeId, plan, weddingId, finalize, { via: "revert" });
   });
 }
 
@@ -365,29 +347,28 @@ function restoreBeforeImage(
  * it saved — its stored `scope` ({@link storedRevertScope}) — as they were
  * before it was applied.
  *
- * BEFORE-IMAGE PATH (E3, [[guest-event-editor]] §4): when the change row carries
- * a before-image (`beforeEventsR2Key`/`beforeGuestsR2Key`, captured at apply
- * time), reconcile the change's halves to those snapshot CSVs
- * ({@link restoreBeforeImage}). This restores the pre-change state of those
- * halves REGARDLESS of what interleaved between changes (other imports, editor
- * saves) — it is not the "re-apply the previous import's sheets" heuristic.
- * Rows that still exist match by id, so a rename since is undone in place.
+ * The state comes from the change's own before-image alone
+ * ([[guest-event-editor]] §4: `beforeEventsR2Key`/`beforeGuestsR2Key`, captured
+ * at apply time): {@link restoreBeforeImage} reconciles the change's halves to
+ * those sheets. This restores the pre-change state of those halves REGARDLESS
+ * of what interleaved between changes (other imports, editor saves). Rows that
+ * still exist match by id, so a rename since is undone in place, and a guest who
+ * has gone to another household since goes back with their reply. A household
+ * whose row is gone is found by its invite code, never by its name, which another
+ * household may share; one found by neither is made again with that code. A guest
+ * whose row is gone is made again under the id the before-image has for them,
+ * unless a row holds it. A change with no before-image left is refused before
+ * anything is written: no earlier upload stands in for it.
  *
- * LEGACY FALLBACK: a row with NO before-image (NULL keys — an import applied
- * before E3, or one whose before-image was pruned) keeps the old behaviour:
- * re-fetch the most-recent-earlier applied import's uploaded sheets and re-apply
- * them — only the sheet for the change's half when its scope names one.
- *
- * Non-goals ([[guest-event-editor]] §4), true of BOTH paths and not claimed
- * otherwise: a revert does not restore cascade-deleted RSVPs, nor the
- * image/crop of a re-created event — an id-matched update leaves those
- * columns untouched, and a recreate cannot recover them. The revert plan
- * therefore never asserts it restores them.
+ * Non-goals ([[guest-event-editor]] §4), not claimed otherwise: a revert does
+ * not restore cascade-deleted RSVPs, nor the image/crop of a re-created event
+ * — an id-matched update leaves those columns untouched, and a recreate cannot
+ * recover them. The revert plan therefore never asserts it restores them.
  *
  * Failure modes:
+ *  - `ChangeNotFound` — the wedding has no such change.
  *  - `ChangeNotApplied` — the change is a `preview` or already `reverted`.
- *  - `NoPriorImport` — legacy path only: there is no earlier `applied` import,
- *    or it did not carry the sheet for the change's half.
+ *  - `RestorePointGone` — its before-image is not on the row, or not in the bucket.
  */
 export function revertImport(
   importId: string,
@@ -405,11 +386,15 @@ export function revertImport(
         .all(),
     );
     if (!found) {
-      return yield* Effect.fail(new NoPriorImport({ currentImportId: importId }));
+      return yield* Effect.fail(new ChangeNotFound());
     }
     const current = found.change;
     if (current.status !== "applied") {
       return yield* Effect.fail(new ChangeNotApplied({ status: current.status }));
+    }
+    const { beforeEventsR2Key, beforeGuestsR2Key } = current;
+    if (beforeEventsR2Key === null || beforeGuestsR2Key === null) {
+      return yield* Effect.fail(new RestorePointGone());
     }
     const scope = storedRevertScope(current.summary);
 
@@ -422,57 +407,16 @@ export function revertImport(
         .where(and(eq(imports.id, current.id), eq(imports.status, "applied"))),
     ];
 
-    const hasBeforeImage = Boolean(current.beforeEventsR2Key && current.beforeGuestsR2Key);
-    const restore = Effect.gen(function* () {
-      if (current.beforeEventsR2Key && current.beforeGuestsR2Key) {
-        return yield* restoreBeforeImage(
-          current.id,
-          weddingId,
-          scope,
-          { events: current.beforeEventsR2Key, guests: current.beforeGuestsR2Key },
-          markReverted,
-        );
-      }
-
-      const [prior] = yield* dbQuery(() =>
-        db
-          .select({
-            id: imports.id,
-            eventsR2Key: imports.eventsR2Key,
-            guestsR2Key: imports.guestsR2Key,
-          })
-          .from(imports)
-          .where(
-            and(
-              eq(imports.weddingId, weddingId),
-              eq(imports.status, "applied"),
-              eq(imports.kind, "import"),
-              ne(imports.id, current.id),
-              lt(imports.uploadedAt, current.uploadedAt),
-            ),
-          )
-          .orderBy(desc(imports.uploadedAt))
-          .limit(1)
-          .all(),
-      );
-      if (!prior) {
-        return yield* Effect.fail(new NoPriorImport({ currentImportId: importId }));
-      }
-
-      const eventsCsv = scope === "guests" ? "" : yield* fetchUpload(prior.eventsR2Key);
-      const guestsCsv = scope === "events" ? "" : yield* fetchUpload(prior.guestsR2Key);
-      const scopedHalf = scope === "events" ? eventsCsv : scope === "guests" ? guestsCsv : null;
-      if (scopedHalf !== null && scopedHalf.trim().length === 0) {
-        return yield* Effect.fail(new NoPriorImport({ currentImportId: importId }));
-      }
-      return yield* reconcileToSnapshot(prior.id, weddingId, eventsCsv, guestsCsv, markReverted);
-    });
+    const restore = restoreBeforeImage(
+      current.id,
+      weddingId,
+      scope,
+      { events: beforeEventsR2Key, guests: beforeGuestsR2Key },
+      markReverted,
+    );
     const summary = yield* underClaim(claim, restore, (e) => e._tag !== "ImportError");
 
-    yield* Effect.logInfo("change reverted", {
-      scope,
-      path: hasBeforeImage ? "before-image" : "legacy",
-    });
+    yield* Effect.logInfo("change reverted", { scope });
     return summary;
   }).pipe(
     Effect.tap(() => Effect.sync(() => metricImportReverted("ok"))),

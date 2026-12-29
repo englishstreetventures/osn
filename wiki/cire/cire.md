@@ -83,7 +83,7 @@ Two separate systems by design — full contract in [[cire-auth]]:
 ## Local dev
 
 ```bash
-bun run dev:cire   # @cire/api + @cire/invites + @cire/host + @osn/api + the local billing Worker
+bun run dev:cire   # @cire/api + @cire/invites + @cire/host + @osn/api + the local billing and Musubi AI Workers
 ```
 
 `@osn/api` is included because organiser sign-in redirects to the OSN issuer. Every
@@ -107,32 +107,51 @@ bun run --cwd cire/db db:reset            # cire only: wipe local D1 → db:push
 bun run --cwd cire/db db:seed             # seed only (runs scripts/cire-db-seed.sh)
 ```
 
-`scripts/cire-db-seed.sh` seeds the local miniflare D1 with a sample wedding
-owned by the fixed dev id `usr_dev_bootstrap_owner`, then hands that wedding's
-owner seat to `CIRE_DEV_OWNER_PROFILE_ID` so it shows under your signed-in dev
-account. Set it in `cire/db/.env`:
+Two databases hold the sample wedding, each owned by the fixed dev id
+`usr_dev_bootstrap_owner` until `CIRE_DEV_OWNER_PROFILE_ID` names your profile:
 
 ```bash
 CIRE_DEV_OWNER_PROFILE_ID=usr_<your-osn-profile-id>
 ```
 
-The `cire/api` dev server (`local.ts`) seeds the same sample wedding into its
-own **in-memory** DB (not the persistent D1), so `bun run dev:cire` shows it
-without a separate seed step. When `CIRE_DEV_OWNER_PROFILE_ID` is set in its
-environment, it hands over the owner seat the same way, through
-`repointDevOwnerSeat` in [`cire/api/src/db/setup.ts`](../../cire/api/src/db/setup.ts).
+| Database | Seeded by | Reads the variable from |
+|---|---|---|
+| The dev server's own, which `bun run dev:cire` serves | `cire/api/src/local.ts`, as it starts | `cire/api/.env` |
+| The local miniflare D1, which the dev server never reads | `scripts/cire-db-seed.sh` | `cire/db/.env` |
+
+So to see the sample wedding under your signed-in dev account, set it in
+`cire/api/.env`. The dev server keeps its database **in memory**, and hands over the
+owner seat through `repointDevOwnerSeat` in
+[`cire/api/src/db/setup.ts`](../../cire/api/src/db/setup.ts).
 Set `CIRE_LOCAL_DB_PATH` to a file path and it keeps that DB in the file instead
 of in memory, so another process can read what it writes; the E2E suite does
-this ([[testing-patterns#The end-to-end suite]]). The seed runs on every boot,
-so the file must not exist yet.
+this ([[testing-patterns#The end-to-end suite]]). A file that already holds the
+sample wedding keeps its rows and is not seeded again, so delete it to pick up a
+changed seed or schema.
 
-Both repoints first delete any other seat the profile holds on the sample
-wedding, because a profile holds one seat per wedding. They are two copies of
-one rule — SQL in a shell string in
+Both the script and `repointDevOwnerSeat` first delete any other seat the profile holds
+on the sample wedding, because a profile holds one seat per wedding. They are two copies
+of one rule — SQL in a shell string in
 [`scripts/cire-db-seed.sh`](../../scripts/cire-db-seed.sh), Drizzle in
-`setup.ts` — so a change to one belongs in the other. Both paths are dev-only:
-neither runs in the deployed Worker (entry `src/entry.ts`, which
+`setup.ts` — so a change to one belongs in the other. The Drizzle copy also applies it
+to the two minted weddings below, which the D1 seed does not have. Both paths are
+dev-only: neither runs in the deployed Worker (entry `src/entry.ts`, which
 re-exports the handler in `src/index.ts` and the realtime hub class).
+
+The seed's claim codes are fixed, so tests can name them. To sign in as a guest with
+codes from the real generator, set `CIRE_LOCAL_MINTED_CODES=1` in `cire/api/.env`. The
+dev server then adds two weddings, one with `simple` codes and one with `secure`
+(`applyLocalMintedCodes` in `setup.ts`), and logs one line per household as it starts:
+
+```text
+dev: claim code NGUYEN-MERLIN-08S6H7 for The Nguyen Family at https://invite.cire.localhost/minted-simple-codes
+```
+
+Open the page on the line and type its code there: a code opens its own wedding, and
+only that wedding's page keeps the guest signed in after a reload. The address is the
+first entry of `WEB_ORIGIN`, which `dev-env` sets for each worktree ([[devloop-urls]]).
+Each start mints new codes; with `CIRE_LOCAL_DB_PATH` set, a restart keeps the ones in
+the file.
 
 `cire/db` drizzle.config points `db:studio` at the local D1 sqlite (override via
 `CIRE_DATABASE_URL`; the hashed file name follows the local database id in

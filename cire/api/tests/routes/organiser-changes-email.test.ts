@@ -8,6 +8,7 @@ import {
   families,
   guestAccountLinks,
   guestCommsLog,
+  guestEvents,
   guests,
   imports,
   weddingHosts,
@@ -29,6 +30,7 @@ import { addressKey, hashGuestEmail, mailboxKey } from "../../src/services/email
 import { guestCommsService } from "../../src/services/guest-comms";
 import { applyImport, diffAgainstDb } from "../../src/services/import";
 import { createR2Stub } from "../../src/services/r2-imports";
+import { stateExportService } from "../../src/services/state-export";
 import { appRequest, jsonBody } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
@@ -514,7 +516,7 @@ describe("revert", () => {
     expect(record(db, "Bo")?.email).toBe("bo@example.test");
   });
 
-  it("restores a deleted event even when the before-image's consent record is unreadable", async () => {
+  it("restores a deleted event from a sheet stored with consent records, even an unreadable one", async () => {
     const { db, r2, app } = buildApp();
     await seeded(app, "ada@example.test");
     const reception = db.select().from(events).where(eq(events.name, "Reception")).all()[0]!;
@@ -544,12 +546,16 @@ describe("revert", () => {
         ],
       },
     });
+    const csv = await Effect.runPromise(
+      stateExportService
+        .guestsCsv(BOOTSTRAP_WEDDING_ID, "snapshot")
+        .pipe(Effect.provideService(DbService, db)),
+    );
     expect((await apply(app, p.changeId)).status).toBe(200);
     expect(db.select().from(events).where(eq(events.name, "Mehndi")).all()).toHaveLength(0);
 
     const [row] = db.select().from(imports).where(eq(imports.id, p.changeId)).all();
     const key = row!.beforeGuestsR2Key!;
-    const csv = await (await r2.get(key))!.text();
     expect(csv).toContain("organiser_attested");
     const tampered = csv.replace(/"\{[^\n]*\}"/, '"{not json"');
     expect(tampered).not.toBe(csv);
@@ -557,18 +563,6 @@ describe("revert", () => {
     await revert(app, p.changeId);
     expect(db.select().from(events).where(eq(events.name, "Mehndi")).all()).toHaveLength(1);
     expect(record(db, "Ada")?.email).toBe("ada@example.test");
-  });
-
-  it("touches no address when it replays an earlier upload", async () => {
-    const { db, app } = buildApp();
-    await seeded(app, "first@example.test");
-    const later = await change(app, { guestsCsv: guestsCsv("second@example.test", "") });
-    db.update(imports)
-      .set({ beforeEventsR2Key: null, beforeGuestsR2Key: null })
-      .where(eq(imports.id, later))
-      .run();
-    await revert(app, later);
-    expect(record(db, "Ada")?.email).toBe("second@example.test");
   });
 });
 
@@ -1521,7 +1515,7 @@ describe("an address unsubscribed from the wedding", () => {
       await unsubscribes(db, before);
       await way(app, db);
       const { id } = db.select().from(guests).where(like(guests.firstName, "Ada%")).get()!;
-      expect(id).not.toBe(before);
+      expect(id === before).toBe(!givesIt);
       expect(await mailedTo(db, "Ada")).toEqual(givesIt ? ASK : []);
     });
 
@@ -1838,6 +1832,65 @@ describe("an address unsubscribed from the wedding", () => {
       },
     );
   });
+
+  const takenAway = [
+    [
+      "removed it",
+      async (app: App, db: TestDb) => {
+        const session = await guestSession(app, db, "Ada");
+        expect((await session.remove()).status).toBe(200);
+      },
+    ],
+    ["stopped it from a linked account", (_: App, db: TestDb) => accountStops(db)],
+  ] as const;
+
+  it.each(takenAway)(
+    "is not put back by an earlier revert on a guest one brought back, once they %s",
+    async (_, takes) => {
+      const { db, app } = buildApp();
+      await seeded(app, "");
+      const first = await guestSession(app, db, "Ada");
+      expect((await first.give(FIRST)).status).toBe(200);
+      gaveHourAgo(db, "Ada");
+      const seat = guestId(db, "Ada");
+      const older = await change(app, { guestsCsv: guestsCsv("", OTHER) });
+      await revert(app, await edit(app, adaOnly(db, [])));
+      expect(record(db, "Ada")?.email).toBe(FIRST);
+      await takes(app, db);
+      const left = record(db, "Ada");
+
+      await revert(app, older);
+      expect(guestId(db, "Ada")).toBe(seat);
+      expect(record(db, "Ada")).toEqual(left!);
+      expect(await mailedTo(db, "Ada")).toEqual([]);
+    },
+  );
+
+  it.each(takenAway)(
+    "is not put back by a revert that makes its guest again in place of a row with another id, once they %s",
+    async (_, takes) => {
+      const { db, app } = buildApp();
+      await seeded(app, "");
+      const first = await guestSession(app, db, "Ada");
+      expect((await first.give(FIRST)).status).toBe(200);
+      gaveHourAgo(db, "Ada");
+      const older = await change(app, { guestsCsv: guestsCsv("", OTHER) });
+      await revert(app, await edit(app, adaOnly(db, [])));
+      const again = "g_ada_again";
+      const image = guestId(db, "Ada");
+      db.run(sql`PRAGMA foreign_keys = OFF`);
+      db.update(guests).set({ id: again }).where(eq(guests.id, image)).run();
+      db.update(guestEvents).set({ guestId: again }).where(eq(guestEvents.guestId, image)).run();
+      db.run(sql`PRAGMA foreign_keys = ON`);
+      expect(record(db, "Ada")?.email).toBe(FIRST);
+      await takes(app, db);
+
+      await revert(app, older);
+      expect(guestId(db, "Ada")).toBe(image);
+      expect(record(db, "Ada")?.email).toBeNull();
+      expect(await mailedTo(db, "Ada")).toEqual([]);
+    },
+  );
 
   it("still gets its emails at a seat a revert gives it back, though another guest stopped it from a linked account", async () => {
     const { db, app } = buildApp();

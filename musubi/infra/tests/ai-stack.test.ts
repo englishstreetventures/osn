@@ -65,13 +65,16 @@ describe("the Musubi AI Worker on dev", () => {
     });
   });
 
-  test("AI2: AI is off and the three limits are dev's; it holds its database, its limiter and its key, and nothing else", () => {
-    for (const evaluation of [dev, probe]) {
+  test("AI2: AI is on for dev alone and the three limits are dev's; it holds its database, its limiter and its key, and nothing else", () => {
+    for (const [evaluation, enabled] of [
+      [dev, "true"],
+      [probe, "false"],
+    ] as const) {
       const resources = resourcesOf(evaluation);
       const { DB, RL_AI_PROFILE_20_60, [KEY]: key, ...vars } = resources.MusubiAi?.Props.env ?? {};
       expect(vars).toEqual({
         OSN_ENV: "dev",
-        AI_ENABLED: "false",
+        AI_ENABLED: enabled,
         AI_DAILY_CAP: "5000000",
         AI_FREE_DAILY_CAP: "1000000",
         AI_FREE_OWNER_CAP: "200000",
@@ -131,6 +134,12 @@ describe("the Musubi AI Worker on dev", () => {
     }
   });
 
+  test("AI9: osn-api is told to expect the Worker on every stage that binds it", () => {
+    for (const evaluation of [dev, probe]) {
+      expect(resourcesOf(evaluation).OsnApi?.Props.env?.AI_EXPECTED).toBe("true");
+    }
+  });
+
   test.each([
     ["unset", undefined],
     ["empty, as GitHub passes a secret nobody has added", ""],
@@ -171,6 +180,7 @@ describe("Musubi AI on production", () => {
     const resources = resourcesOf(production);
     expect(Object.keys(resources).filter((id) => id.startsWith("MusubiAi"))).toEqual([]);
     expect(resources.OsnApi?.Props.env).not.toHaveProperty("AI");
+    expect(resources.OsnApi?.Props.env).not.toHaveProperty("AI_EXPECTED");
     expect(existsSync(join(production.generatedDir, "migrations", "musubi-ai-db"))).toBe(false);
     expect(production.fetches).toEqual([]);
   });

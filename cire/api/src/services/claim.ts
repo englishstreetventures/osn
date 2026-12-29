@@ -18,6 +18,7 @@ import { Effect, Data, type Types } from "effect";
 
 import { DbService, dbQuery, outerColumn } from "../db";
 import { memberStepOn } from "../lib/account-linking";
+import { eventsByStart, startOrder } from "../lib/event-order";
 import { resolveRsvpDeadline } from "../lib/rsvp-deadline";
 import {
   measureClaimLookup,
@@ -165,6 +166,11 @@ export interface AccountLinkGate {
    * fresh claim passes null.
    */
   memberGuestId?: string | null;
+  /**
+   * False where the session took no member just now: the payload names nobody
+   * then, a household of one included.
+   */
+  chooseOnlyMember?: boolean;
   /** Resolves a profile to its account, to compare a sign-in with a link. */
   resolveAccountId?: OsnAccountResolver;
   /** Hosts a profile picture may load from. */
@@ -241,7 +247,7 @@ function buildClaimResponse(
         }
         let state = linkState;
         let member = gate?.memberGuestId ?? null;
-        if (member === null) {
+        if (member === null && gate?.chooseOnlyMember !== false) {
           member = singleChoosableMember(invite.members);
           if (member !== null && facts !== null) {
             state = yield* linkStateFor(facts, {
@@ -367,7 +373,13 @@ function buildInvite(family: FamilyRow): Effect.Effect<
             })
             .from(rsvps)
             .innerJoin(guests, eq(rsvps.guestId, guests.id))
-            .leftJoin(submitter, eq(submitter.id, rsvps.submittedByGuestId))
+            .leftJoin(
+              submitter,
+              and(
+                eq(submitter.id, rsvps.submittedByGuestId),
+                eq(submitter.familyId, guests.familyId),
+              ),
+            )
             .where(eq(guests.familyId, family.id))
             .all(),
         ),
@@ -473,7 +485,6 @@ function buildInvite(family: FamilyRow): Effect.Effect<
       if (questions !== undefined) summary.questions = questionsByEvent.get(e.id) ?? [];
       eventList.push(summary);
     }
-    eventList.sort((a, b) => a.sortOrder - b.sortOrder);
 
     const closingVisible = closing?.visible ?? true;
     const closingContent = closingVisible ? closing : undefined;
@@ -486,7 +497,7 @@ function buildInvite(family: FamilyRow): Effect.Effect<
       familyName: family.familyName,
       preview: family.kind === "host",
       members: withPlusOnesAfterInviters(Array.from(memberMap.values())),
-      events: eventList,
+      events: eventsByStart(eventList),
       householdReplied: rsvpRows.some((r) => r.consentSource !== "organiser_attested"),
       rsvps: rsvpRows.map(
         ({
@@ -641,7 +652,7 @@ export const claimService = {
     }).pipe(measureClaimLookup, Effect.withSpan("cire.claim.restore"));
   },
 
-  /** All events for one wedding (organiser view). weddingId is required —
+  /** All events for one wedding (organiser view), in date order. weddingId is required —
    * an unscoped variant would be a cross-tenant leak waiting to happen.
    * `weddingSlug` scopes the first-party event-image paths — distinct from
    * `events.slug`, the per-event slug. The route takes it from the member gate,
@@ -684,10 +695,9 @@ export const claimService = {
           .select({ ...getTableColumns(events), runOfShow: runOfShowColumn })
           .from(events)
           .where(eq(events.weddingId, weddingId))
-          .orderBy(asc(events.sortOrder))
           .all(),
       );
-      return rows.map((row) => {
+      return eventsByStart(rows).map((row) => {
         const { palette } = decodePalette(row.dressCodePalette);
         return {
           id: row.id,
@@ -720,42 +730,60 @@ export const claimService = {
     }).pipe(Effect.withSpan("cire.claim.listEvents"));
   },
 
-  /** All guests for one wedding (organiser view). weddingId is required —
-   * an unscoped variant would be a cross-tenant leak waiting to happen. */
+  /** All guests for one wedding (organiser view), each with the ids of their
+   * events in date order. weddingId is required — an unscoped variant would be
+   * a cross-tenant leak waiting to happen. */
   getAllGuests(weddingId: string): Effect.Effect<OrganiserGuestRow[], never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
 
-      const rows = yield* dbQuery(() =>
-        db
-          .select({
-            guestId: guests.id,
-            familyId: families.id,
-            firstName: guests.firstName,
-            lastName: guests.lastName,
-            nickname: guests.nickname,
-            plusOneAllowed: guests.plusOneAllowed,
-            plusOneOf: guests.plusOneOfGuestId,
-            publicId: families.publicId,
-            familyName: families.familyName,
-            codeSharedAt: families.codeSharedAt,
-            firstOpenedAt: families.firstOpenedAt,
-            deactivatedAt: families.deactivatedAt,
-            email: guests.email,
-            emailSource: guests.emailSource,
-            mailStops: sql<number>`${storedAddressStops}`.mapWith(Number),
-            unsubscribedAway:
-              sql<number>`(${unsubscribedSeat(sql`0`)} or (${guests.emailHash} is null and ${accountStoppedSeat}))`.mapWith(
-                Number,
-              ),
-            events: sql<string>`(select json_group_array(${guestEvents.eventId}) from ${guestEvents} where ${guestEvents.guestId} = ${guests.id})`,
-          })
-          .from(guests)
-          .innerJoin(families, eq(guests.familyId, families.id))
-          .where(and(eq(families.weddingId, weddingId), ne(families.kind, "host")))
-          .orderBy(asc(guests.sortOrder))
-          .all(),
+      const [schedule, rows] = yield* Effect.all(
+        [
+          dbQuery(() =>
+            db
+              .select({ id: events.id })
+              .from(events)
+              .where(eq(events.weddingId, weddingId))
+              .orderBy(...startOrder)
+              .all(),
+          ),
+          dbQuery(() =>
+            db
+              .select({
+                guestId: guests.id,
+                familyId: families.id,
+                firstName: guests.firstName,
+                lastName: guests.lastName,
+                nickname: guests.nickname,
+                plusOneAllowed: guests.plusOneAllowed,
+                plusOneOf: guests.plusOneOfGuestId,
+                publicId: families.publicId,
+                familyName: families.familyName,
+                codeSharedAt: families.codeSharedAt,
+                firstOpenedAt: families.firstOpenedAt,
+                deactivatedAt: families.deactivatedAt,
+                email: guests.email,
+                emailSource: guests.emailSource,
+                mailStops: sql<number>`${storedAddressStops}`.mapWith(Number),
+                unsubscribedAway:
+                  sql<number>`(${unsubscribedSeat(sql`0`)} or (${guests.emailHash} is null and ${accountStoppedSeat}))`.mapWith(
+                    Number,
+                  ),
+                events: sql<string>`(select json_group_array(${guestEvents.eventId}) from ${guestEvents} where ${guestEvents.guestId} = ${guests.id})`,
+              })
+              .from(guests)
+              .innerJoin(families, eq(guests.familyId, families.id))
+              .where(and(eq(families.weddingId, weddingId), ne(families.kind, "host")))
+              .orderBy(asc(guests.sortOrder))
+              .all(),
+          ),
+        ],
+        { concurrency: 2 },
       );
+      const places = new Map(schedule.map(({ id }, place) => [id, place]));
+      const placeOf = (eventId: string) => places.get(eventId) ?? places.size;
+      const inDateOrder = (eventIds: string[]) =>
+        eventIds.toSorted((a, b) => placeOf(a) - placeOf(b));
 
       return rows.map((row) => ({
         guestId: row.guestId,
@@ -765,7 +793,7 @@ export const claimService = {
         firstName: row.firstName,
         lastName: row.lastName,
         nickname: row.nickname,
-        events: (JSON.parse(row.events) as string[]).toSorted(),
+        events: inDateOrder(JSON.parse(row.events) as string[]),
         plusOneAllowed: row.plusOneAllowed,
         plusOneOf: row.plusOneOf,
         codeSharedAt: row.codeSharedAt === null ? null : row.codeSharedAt.epochMilliseconds,

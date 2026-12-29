@@ -88,7 +88,12 @@ Use `GET /account/export`. The endpoint returns a JSON bundle:
 - `zap.chats[]` — chat ids, role, joined-at. **The content of an end-to-end encrypted chat is excluded**, because we cannot decrypt it; the user's local Zap client can export the decrypted history separately.
 - `zap.c2b_messages[]` — chat id, body and time of the plain-text messages in consumer-to-business chats, such as a couple's enquiry to a vendor: every message the person wrote, and every message of a chat they were in when it opened. Someone who joined later, as a colleague who answers for a vendor does, gets only their own, so the export never hands them what others wrote (Art. 15(4)). At most the latest 5,000 ([[zap#DSAR / account-export]]).
 - `cire.weddings[]` — fetched via ARC from `@cire/api` (`cire/api/src/routes/internal-account-export.ts`, `services/account-export.ts`): one record for every seat a profile of the account holds on a cire wedding, a soft-deleted wedding's included until its purge. Each has `weddingId`, `name`, `profileId` (the account's own profile holding the seat), `role`, `seatAddedAt`, `seatAddedBy` (the profile that gave the seat, the source of the data, Art. 15(1)(g)), `otherOwners` (a count; other owners are never named, Art. 15(4)), `deletedAt`, `restoreUntil` and `deletedByYou` (filled only where the requester owns the wedding or deleted it: cire never tells a co-host a wedding was deleted), and `download`: for an owner of a live wedding, the host-portal page that downloads the whole wedding, `<organiser origin>/#/w/<weddingId>/settings/export` (null unless the portal is `https:`, or `http:` on a loopback host). The wedding's own data is not in the bundle — guest data is not the owner's personal data ([[#Cire (wedding-invite) data]]), the fan-out gives each app 10 seconds for its whole answer, and NDJSON cannot carry the wedding's pictures — so the owner takes it from that download. The link works only while the account can sign in to cire: a pending deletion ends cire's organiser sessions and `/authorize` refuses the account, so the download comes before the deletion is confirmed. Past 500 seats the section ends with `{"degraded":"cire","reason":"too_many_weddings"}`. Tests: `cire/api/tests/routes/internal-account-export.test.ts`; end to end, `tools/e2e/tests/flows/musubi-step-up-email.flow.ts`.
-- `musubi_ai` — before the first Musubi AI wallet opens: the account's funds, permissions and calls, and its profiles' free use ([[data-map]], [[ai-worker#Endings]]). No product writes these rows yet, so there is nothing to export.
+- What Musubi AI holds, read over the service binding from the AI Worker ([[ai-worker]]), on the tiers that bind it; production binds none, so its export has no such line. It also comes while the account's deletion is pending. An amount is in millionths of a US dollar. The wallet's id is never written. Test: `osn/api/tests/services/account-export.test.ts`.
+  - `musubi_ai.funds[]` — the wallet's plan periods and credits, and the included AI that counts as one of the profiles': `kind`, `group`, `amount`, `startsAt`, `endsAt`, `createdAt`.
+  - `musubi_ai.fund_changes[]` — each purchase and refund: `source`, `amount`, `createdAt`.
+  - `musubi_ai.permissions[]` — each approval of a product and each loan: `id`, `product`, `loan`, `profile`, `group`, `monthlyLimit`, `used`, `endedAt`.
+  - `musubi_ai.free_use[]` — what each profile's free groups have spent: `product`, `profile`, `spent`.
+  - `musubi_ai.calls[]` — each model call a profile ran, or that the wallet or a profile's free limit paid for. A call the person ran has `feature`, `model`, `paidBy`, `group`, `charged`, `inputTokens`, `outputTokens`, `outcome` and `at`; the model, the charge and the tokens are null where somebody else's loan paid. A call somebody else ran has only `paidBy`, `charged` and its UTC `day`, and never says who (Art. 15(4)); once its ids are cleared after 90 days ([[retention]]) it says `no_longer_known`. No prompt and no answer is kept, so none is here.
 - `consents[]` — once consent records ship.
 - `dsar_requests[]` — once the `dsar_requests` table ships.
 
@@ -97,8 +102,9 @@ Use `GET /account/export`. The endpoint returns a JSON bundle:
 - **NDJSON envelope** — one JSON object per line, prefixed by a header line `{"version":1,"sections":[...]}` and terminated by `{"end":true}`. This lets the response stream via `ReadableStream` without ever holding the full bundle in memory.
 - **Per-section keyset pagination** — every multi-row section (`security_events`, `sessions`, `connections`, `pulse.rsvps`, `pulse.events_hosted`, `zap.chats`) is fetched in batches of `LIMIT 500` ordered by `id` with `WHERE id > :cursor`. No `OFFSET` (degrades on large tables).
 - **ARC fan-out sub-bundles streamed** — `pulse.*`, `zap.*` and `cire.*` sections are fetched via ARC and re-serialised line-by-line into the outer NDJSON; the bridge call uses chunked transfer too.
-- **Memory** — streamed: each osn section is read in keyset pages of 500 and each app's sub-bundle is piped through line by line, so the Worker never holds the whole bundle. There is no size cap and no truncation record.
+- **Memory** — streamed: each osn section is read in keyset pages of 500 and each app's sub-bundle is piped through line by line, so the Worker never holds the whole bundle. Only `musubi_ai.calls` has a cap, below.
 - **Apps one after another** — osn-api asks each app in `DELETION_APPS` in turn, 10 s each ([`routes/account-export.ts`](../../osn/api/src/routes/account-export.ts)). An app that fails, or that the tier gives no address, becomes one `{"degraded":"pulse|zap|cire","reason":"..."}` line, so the person sees the gap and can ask again later.
+- **Musubi AI in pages** — osn-api asks the AI Worker for 2,000 calls at a time, 10 s for each page and at most 20 pages, before it asks the apps. A page that fails ends the section with `{"degraded":"musubi_ai","reason":"..."}`, whose reason is `threw`, `timed_out`, `refused` or `answer_outside_contract`; the pages before it stay. Past 20 pages (40,000 calls) the reason is `truncated`, and it is `not_bound` where the tier runs the Worker (`AI_EXPECTED`) but has no binding to it. Each such line also logs one error, `Musubi AI export page failed`, with the reason and the page and no id. A tier that does not run the Worker writes no line.
 
 Auth: bearer access token + step-up token. Rate-limit: 1 export per 24 h per account.
 
@@ -283,6 +289,23 @@ owners, each with an `owner` seat. Two consequences:
     its deleter, counts nothing and answers no kept item, since the removal
     screen says this before the person confirms. They can sign in
     to cire again later and start with no weddings.
+
+    **What stays in the Musubi AI Worker**, on the tiers that run it
+    ([[ai-worker#Endings]]; production does not). The removal ends each loan
+    the person made to a wedding they leave, at the next 04:30 UTC run. It
+    does not touch the rest, which is part of their Musubi account and in its
+    export ([[#Art. 15 — Right of access]]):
+
+    | What | How long |
+    |---|---|
+    | Their own approval of Cire, with its monthly limit. It is still live, so it pays again if they come back to Cire | Until the profile or the Musubi account is deleted. No page ends one yet |
+    | The rows of the loans that ended, with the profile's and the wedding's ids | Until the profile or the account is deleted, or the wedding is purged |
+    | Their free use: one number, what the free weddings counted against them have spent | Until the profile or the account is deleted |
+    | Their profile id as the owner a wedding's included AI counts against, where the wedding stays with other owners | Until that wedding is purged, its included AI names another owner, or the profile or the account is deleted |
+    | Their profile id on model calls, as who ran one or whose free limit it used | 90 days from the call, then the Worker's `tidy` clears it. Sooner if the profile or the account is deleted |
+
+    A person who wants these gone deletes their Musubi account, and osn-api's
+    `forget` clears them.
   - *A guest removing their Cire data* and keeping the account
     ([[cire-auth#A guest removes their Cire data]]): after the same
     confirmation on Musubi, every guest account link naming the account or
@@ -387,6 +410,15 @@ owners, each with an `owner` seat. Two consequences:
   offers the first, and the portal's record form the second, for an answer the
   couple can see. The last answer of a reply with no dietary needs takes its
   consent records with it.
+
+  Cire also supplies the guest's ID in the service their file came from
+  (WithJoy's `ID` column), which no screen shows: `guests.external_id` on their
+  row, and the sheets in `cire-sheets` that name them, in the `WithJoy ID`
+  column of a translated WithJoy file and the `Guest External ID` column of a
+  before-image. The before-image of a change to the events alone has no such
+  column. The archive holds the translated file of an applied or reverted
+  change, and no before-image. Deleting the guest deletes the ID on their row;
+  the sheets go with the `imports` rows that name them ([[retention]]).
 - **Plus-ones (migration 0066).** A plus-one's `guests` row — their name, their
   replies and the link to the guest who brought them
   (`plus_one_of_guest_id`) — holds data another guest supplied, and the

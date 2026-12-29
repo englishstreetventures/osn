@@ -7,21 +7,27 @@ import { Elysia } from "elysia";
 
 import { DbService, dbQuery } from "../db";
 import type { Db } from "../db";
+import { afterWrite } from "../lib/deletion-records";
 import { metricGuestEmailBlocked } from "../metrics";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { weddingEditor } from "../middleware/wedding-editor";
 import { runCire } from "../observability";
 import { ApplyBody, ChangeScope, DesiredState, RevertBody } from "../schemas/import";
-import type { ImportPlan, ParsedFamily } from "../schemas/import";
+import type { ParsedFamily } from "../schemas/import";
 import {
+  AnswersMissing,
   claimChanges,
   commitClaimStatement,
   committedRevision,
   createSourceFor,
   currentEventsAsParsed,
+  ChangeTooLarge,
   decodeChangeBody,
+  MAX_CHANGE_BYTES,
+  textBytes,
   headRevision,
+  holdsWithJoySheet,
   refuseUnlessMoved,
   RemovalsUnconfirmed,
   removalsToConfirm,
@@ -34,6 +40,7 @@ import { eventFieldsRefusal } from "../services/guest-event-validation";
 import {
   applyImport,
   diffAgainstDb,
+  type DiffedPlan,
   type EmailMode,
   emailsNeedingAttestation,
 } from "../services/import";
@@ -42,15 +49,14 @@ import { R2Service, fetchUpload, storeUpload } from "../services/r2-imports";
 import type { R2Bucket } from "../services/r2-imports";
 import { createWeddingSignals, type WeddingSignals } from "../services/realtime";
 import { revertImport, revertScopeOf } from "../services/revert";
-import { parseEventsCsv, parseGuestsCsv } from "../services/spreadsheet";
+import { parseEventsCsv } from "../services/spreadsheet";
 import type {
   MalformedSpreadsheetReason,
   SheetKind,
   SpreadsheetParseError,
 } from "../services/spreadsheet";
 import { CapacityExceeded } from "../services/tiers";
-
-const ONE_MB = 1 * 1024 * 1024;
+import { settleUpload, sheetForLog } from "../services/upload-match";
 
 const MAX_REFLECTED_LABEL = 64;
 
@@ -112,16 +118,38 @@ function catchParseErrors(set: { status?: number | string }) {
 }
 
 function planToShow(
-  plan: ImportPlan,
-): Omit<ImportPlan, "emailWrites" | "emailAttestationDigest" | "invitationRemoves"> {
+  plan: DiffedPlan,
+): Omit<
+  DiffedPlan,
+  | "emailWrites"
+  | "emailAttestationDigest"
+  | "invitationRemoves"
+  | "guestMoves"
+  | "eventsChanged"
+  | "eventsLeftAlone"
+  | "loses"
+  | "replyRemoves"
+  | "budgetLinesLost"
+> & { readonly guestMoves: number } {
   const {
     emailWrites: _emailWrites,
     emailAttestationDigest: _digest,
     invitationRemoves: _invitationRemoves,
+    guestMoves = [],
+    eventsChanged: _eventsChanged,
+    eventsLeftAlone: _eventsLeftAlone,
+    loses: _loses,
+    replyRemoves: _replyRemoves,
+    budgetLinesLost: _budgetLinesLost,
     ...rest
   } = plan;
-  return rest;
+  return { ...rest, guestMoves: guestMoves.length };
 }
+
+const withoutExternalId = <T extends { readonly externalId?: string | null }>({
+  externalId: _externalId,
+  ...guest
+}: T): Omit<T, "externalId"> => guest;
 
 function emailModeFor(kind: "import" | "editor"): EmailMode {
   return kind === "editor" ? "editor" : "upload";
@@ -178,21 +206,49 @@ export function claimRefused(set: { status?: number | string }, e: ChangeConflic
     : { error: retry, reason: "head_moved" as const };
 }
 
+const MAX_NAMED_EVENTS = 3;
+const MAX_HISTORY_NAME = 120;
+
+function historyName(name: string): string {
+  const characters = [...name];
+  return characters.length > MAX_HISTORY_NAME
+    ? `${characters.slice(0, MAX_HISTORY_NAME).join("")}…`
+    : name;
+}
+
+interface EventChange {
+  name: string;
+  change: "added" | "changed" | "removed";
+}
+
+function namedEvents(plan: DiffedPlan): EventChange[] | undefined {
+  const touched = [
+    ...plan.eventCreates.map(({ event }) => ({ name: event.name, change: "added" as const })),
+    ...plan.eventsChanged.map(({ name }) => ({ name, change: "changed" as const })),
+    ...plan.eventRemoves.map(({ name }) => ({ name, change: "removed" as const })),
+  ];
+  if (touched.length > MAX_NAMED_EVENTS) return undefined;
+  return touched.map(({ name, change }) => ({ name: historyName(name), change }));
+}
+
 interface ChangeSummary {
   baseRevision: string;
   removeManual: boolean;
   matchByName?: boolean;
   scope?: ChangeScope;
+  sheet?: "withjoy";
   emailAttestationDigest?: string;
   eventCreates: number;
   eventUpdates: number;
   eventRemoves: number;
+  events?: EventChange[];
   familyCreates: number;
   familyUpdates: number;
   familyRemoves: number;
   guestCreates: number;
   guestRemoves: number;
   guestUpdates: number;
+  guestMoves?: number;
 }
 
 function desiredStateFromRow(
@@ -200,24 +256,29 @@ function desiredStateFromRow(
     kind: "import" | "editor";
     eventsR2Key: string;
     guestsR2Key: string;
+    summary: string;
   },
   scope: ChangeScope,
   weddingId: string,
+  removeManual: boolean,
 ) {
   return Effect.gen(function* () {
     if (row.kind === "editor") {
       const json = yield* fetchUpload(row.eventsR2Key);
-      return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(DesiredState))(json);
+      const draft = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(DesiredState))(json);
+      return { ...draft, unanswered: 0 };
     }
     const events =
       scope === "guests"
         ? yield* currentEventsAsParsed(weddingId)
         : yield* parseEventsCsv(yield* fetchUpload(row.eventsR2Key), { stored: true });
-    const families =
-      scope === "events"
-        ? []
-        : ((yield* parseGuestsCsv(yield* fetchUpload(row.guestsR2Key), events)) as ParsedFamily[]);
-    return { events, families };
+    if (scope === "events") return { events, families: [], unanswered: 0 };
+    const { families, unanswered } = yield* settleUpload(
+      yield* fetchUpload(row.guestsR2Key),
+      weddingId,
+      { withJoy: holdsWithJoySheet(row.summary), removeManual, events },
+    );
+    return { events, families: families as ParsedFamily[], unanswered };
   });
 }
 
@@ -242,21 +303,42 @@ function desiredStateFromRow(
  *    (409 `stale_draft`) before anything is stored. Persists a `preview` change
  *    row (input in R2, `baseRevision` + `removeManual` + `scope` in the
  *    summary). Returns `{changeId, plan, warnings, baseRevision, scope, clears,
- *    invitationRemoves}`, the last being the invitations that go with a deleted
- *    event, household or guest, which the plan does not list.
+ *    loses, eventsChanged, invitationRemoves, replyRemoves, budgetLinesLost,
+ *    emailAttestations}`. `loses` says whether the change takes anything away,
+ *    which `warnings` cannot, since one of its lines reports no loss;
+ *    `eventsChanged` counts the events whose details differ, where the plan's
+ *    `eventUpdates` lists every one it matched. The three counts after it are
+ *    what goes with a deleted event, household or guest and the plan does not
+ *    list: invitations, and with an event its replies and the per-head budget
+ *    lines that name it. Of the guests who change household the plan says how
+ *    many (`guestMoves`). A guests sheet from WithJoy may come with a
+ *    `mainEvent` and `answers`; its preview adds `withJoy`: what the file holds,
+ *    what is left behind, and who each guest is. Only its translation is stored,
+ *    and the 1 MB cap also holds the file sent.
  *  - `apply` — `{changeId, confirmClears?}`. Re-reads the head revision and 409s
  *    if it moved since preview (optimistic concurrency — a co-host applied in
  *    between), then 409s `preview_expired` for a preview at least
  *    `PREVIEW_EXPIRES_AFTER_MS` old. Re-diffs against live state (TOCTOU); an
  *    editor save that empties a half of the wedding, or an upload that deletes
- *    an event or a household, needs `confirmClears` to match the preview's `clears`. Takes
- *    the wedding's change claim at the preview's head (409 when another change
- *    holds it or the head moved), checkpoints the before-image (E3; 409
- *    `preview_expired` again if the preview reached that age meanwhile),
- *    applies, prunes. Returns `{summary, revision}`, `revision` being the head
- *    after this change.
- *  - `revert` — `{changeId}`. Before-image restore (E3).
- *  - `list` — paginated change history (imports + editor saves).
+ *    an event or a household, needs `confirmClears` to match the preview's
+ *    `clears`. A WithJoy file is settled again from the stored sheet, and
+ *    refused (422 `answers_missing`) while a question of who a guest is has no
+ *    answer. Takes the wedding's change claim at the preview's head (409 when
+ *    another change holds it or the head moved), checkpoints the before-image
+ *    (E3; 409 `preview_expired` again if the preview reached that age
+ *    meanwhile), applies, and once it has answered drops old before-images.
+ *    Returns `{summary, revision, createdEventIds}`, `revision` being the head
+ *    after this change. `createdEventIds` are the stored ids of the events it
+ *    made, in the order they were sent; the ids in a preview's plan are never
+ *    stored.
+ *  - `revert` — `{changeId}`. Before-image restore (E3). 409
+ *    `restore_point_gone`, with nothing written, once the change's before-image
+ *    has been pruned: no later press can succeed.
+ *  - `list` — paginated change history (imports + editor saves). A row's
+ *    `summary` counts in `eventUpdates` the events the change altered, and
+ *    names the events it touched in `events` when there are at most three, each
+ *    name cut at 120 characters. A row stored before `events` existed counted
+ *    every event it matched.
  *
  * A change that removes an event a checklist task is linked to: the preview's
  * plan lists those tasks (`linkedTasks`), apply removes the ones named in
@@ -303,7 +385,7 @@ export const createOrganiserChangeRoutes = (
           const contentLengthHeader = request.headers.get("content-length");
           if (contentLengthHeader) {
             const declared = Number.parseInt(contentLengthHeader, 10);
-            if (Number.isFinite(declared) && declared > ONE_MB) {
+            if (Number.isFinite(declared) && declared > MAX_CHANGE_BYTES) {
               set.status = 413;
               return { error: "Payload too large" };
             }
@@ -329,15 +411,11 @@ export const createOrganiserChangeRoutes = (
                 ? (decoded.uploadedCsv.eventsCsv ?? "")
                 : JSON.stringify(decoded.desiredState);
               const guestsPayload = decoded.uploadedCsv?.guestsCsv ?? "";
-              const totalBytes =
-                new TextEncoder().encode(eventsPayload).length +
-                new TextEncoder().encode(guestsPayload).length;
-              if (totalBytes > ONE_MB) {
-                set.status = 413;
-                return { error: "Upload too large (max 1MB total)" };
+              if (textBytes(eventsPayload, guestsPayload) > MAX_CHANGE_BYTES) {
+                return yield* new ChangeTooLarge();
               }
 
-              const plan: ImportPlan = yield* diffAgainstDb(
+              const plan = yield* diffAgainstDb(
                 decoded.desiredState.events,
                 decoded.desiredState.families as ParsedFamily[],
                 weddingId,
@@ -366,16 +444,19 @@ export const createOrganiserChangeRoutes = (
                 removeManual: decoded.removeManual,
                 matchByName: decoded.matchByName,
                 scope: decoded.scope,
+                sheet: decoded.withJoy ? "withjoy" : undefined,
                 emailAttestationDigest: plan.emailAttestationDigest,
                 eventCreates: plan.eventCreates.length,
-                eventUpdates: plan.eventUpdates.length,
+                eventUpdates: plan.eventsChanged.length,
                 eventRemoves: plan.eventRemoves.length,
+                events: namedEvents(plan),
                 familyCreates: plan.familyCreates.length,
                 familyUpdates: plan.familyUpdates.length,
                 familyRemoves: plan.familyRemoves.length,
                 guestCreates: plan.guestCreates.length,
                 guestRemoves: plan.guestRemoves.length,
                 guestUpdates: plan.guestUpdates.length,
+                guestMoves: plan.guestMoves?.length,
               };
 
               const dbService = yield* DbService;
@@ -397,16 +478,20 @@ export const createOrganiserChangeRoutes = (
               );
 
               yield* Effect.logInfo(
-                `change preview accepted: kind=${decoded.kind} scope=${decoded.scope} families=${decoded.desiredState.families.length} events=${decoded.desiredState.events.length} removeManual=${decoded.removeManual}`,
+                `change preview accepted: kind=${decoded.kind} scope=${decoded.scope} families=${decoded.desiredState.families.length} events=${decoded.desiredState.events.length} removeManual=${decoded.removeManual}${decoded.kind === "import" ? ` ${sheetForLog(decoded.withJoy)}` : ""}`,
                 { changeId },
               );
 
-              return {
+              const answer = {
                 changeId,
                 baseRevision,
                 scope: decoded.scope,
                 clears: removalsToConfirm(decoded.kind, decoded.desiredState, plan, decoded.scope),
+                loses: plan.loses,
+                eventsChanged: plan.eventsChanged.length,
                 invitationRemoves: plan.invitationRemoves ?? 0,
+                replyRemoves: plan.replyRemoves ?? 0,
+                budgetLinesLost: plan.budgetLinesLost ?? 0,
                 plan: {
                   ...planToShow(plan),
                   eventCreates: [...plan.eventCreates],
@@ -415,8 +500,8 @@ export const createOrganiserChangeRoutes = (
                   familyCreates: [...plan.familyCreates],
                   familyUpdates: [...plan.familyUpdates],
                   familyRemoves: [...plan.familyRemoves],
-                  guestCreates: [...plan.guestCreates],
-                  guestUpdates: [...plan.guestUpdates],
+                  guestCreates: plan.guestCreates.map(withoutExternalId),
+                  guestUpdates: plan.guestUpdates.map(withoutExternalId),
                   guestRemoves: [...plan.guestRemoves],
                   eventLinkCreates: [...plan.eventLinkCreates],
                   eventLinkRemoves: [...plan.eventLinkRemoves],
@@ -425,6 +510,7 @@ export const createOrganiserChangeRoutes = (
                 warnings: [...plan.warnings],
                 emailAttestations: emailsNeedingAttestation(plan),
               };
+              return decoded.withJoy ? { ...answer, withJoy: decoded.withJoy } : answer;
             }).pipe(
               Effect.provideService(DbService, db),
               Effect.provideService(R2Service, r2 as R2Bucket),
@@ -435,6 +521,12 @@ export const createOrganiserChangeRoutes = (
                 }),
               ),
               Effect.catchTags(catchParseErrors(set)),
+              Effect.catchTag("ChangeTooLarge", () =>
+                Effect.sync(() => {
+                  set.status = 413;
+                  return { error: "Upload too large (max 1MB total)" };
+                }),
+              ),
               Effect.catchTag("MovedSinceRead", () =>
                 Effect.gen(function* () {
                   yield* Effect.logWarning("change refused: draft older than the latest change", {
@@ -538,16 +630,24 @@ export const createOrganiserChangeRoutes = (
                 return { error: "Change is missing its scope — re-preview" };
               }
               const scope = Option.getOrElse(storedScope, (): ChangeScope => "both");
-              const desired = yield* desiredStateFromRow(row, scope, weddingId);
+              const removeManual = Option.getOrElse(
+                Schema.decodeUnknownOption(Schema.Boolean)(stored.removeManual),
+                () => false,
+              );
+              const desired = yield* desiredStateFromRow(row, scope, weddingId, removeManual);
+              if (desired.unanswered > 0) {
+                yield* refuseUnlessMoved(
+                  weddingId,
+                  baseRevision,
+                  new AnswersMissing({ unanswered: desired.unanswered }),
+                );
+              }
               const plan = yield* diffAgainstDb(
                 desired.events,
                 desired.families as ParsedFamily[],
                 weddingId,
                 {
-                  removeManual: Option.getOrElse(
-                    Schema.decodeUnknownOption(Schema.Boolean)(stored.removeManual),
-                    () => false,
-                  ),
+                  removeManual,
                   scope,
                   matchByName: Option.getOrElse(
                     Schema.decodeUnknownOption(Schema.Boolean)(stored.matchByName),
@@ -626,7 +726,12 @@ export const createOrganiserChangeRoutes = (
               const summary = yield* underClaim(
                 claim,
                 Effect.gen(function* () {
-                  const before = yield* captureBeforeImage(changeId, weddingId, row.uploadedAt);
+                  const before = yield* captureBeforeImage(
+                    changeId,
+                    weddingId,
+                    scope,
+                    row.uploadedAt,
+                  );
                   return yield* applyImport(
                     changeId,
                     plan,
@@ -663,9 +768,16 @@ export const createOrganiserChangeRoutes = (
               );
               if (touchesSchedule) yield* signals.tasksChanged(weddingId, request);
 
-              yield* pruneBeforeImages(weddingId, r2 as DeletableBucket | undefined);
+              const prune = pruneBeforeImages(weddingId, r2 as DeletableBucket | undefined).pipe(
+                Effect.provideService(DbService, db),
+              );
+              yield* Effect.promise(() => afterWrite(request, prune));
 
-              return { summary, revision: committedRevision(claim) };
+              return {
+                summary,
+                revision: committedRevision(claim),
+                createdEventIds: plan.eventCreates.map((event) => event.id),
+              };
             }).pipe(
               Effect.provideService(DbService, db),
               Effect.provideService(R2Service, r2 as R2Bucket),
@@ -676,6 +788,18 @@ export const createOrganiserChangeRoutes = (
                 }),
               ),
               Effect.catchTags(catchParseErrors(set)),
+              Effect.catchTag("AnswersMissing", (e) =>
+                Effect.gen(function* () {
+                  yield* Effect.logWarning("change refused: a guest question is not answered", {
+                    unanswered: e.unanswered,
+                  });
+                  set.status = 422;
+                  return {
+                    error: "Say who each guest is — re-open the preview",
+                    reason: "answers_missing" as const,
+                  };
+                }),
+              ),
               Effect.catchTag("RemovalsUnconfirmed", (e) =>
                 Effect.gen(function* () {
                   const attributes = {
@@ -794,10 +918,20 @@ export const createOrganiserChangeRoutes = (
                   return { error: "Missing or invalid fields" };
                 }),
               ),
-              Effect.catchTag("NoPriorImport", () =>
+              Effect.catchTag("ChangeNotFound", () =>
                 Effect.sync(() => {
+                  set.status = 404;
+                  return { error: "Change not found" };
+                }),
+              ),
+              Effect.catchTag("RestorePointGone", () =>
+                Effect.gen(function* () {
+                  yield* Effect.logWarning("revert refused: the restore point is gone");
                   set.status = 409;
-                  return { error: "No prior applied change to revert to" };
+                  return {
+                    error: "This change can no longer be reverted: its restore point is gone",
+                    reason: "restore_point_gone" as const,
+                  };
                 }),
               ),
               Effect.catchTag("ChangeNotApplied", () =>

@@ -8,16 +8,9 @@ import { DbService } from "./db";
 import { runInD1Session } from "./db/d1-session";
 import { effectDbFor } from "./db/effect-handle";
 import { localD1Binding } from "./db/local-d1";
-import {
-  applyE2eGiftList,
-  applyE2eOrganiser,
-  applyE2eOrganiserAssets,
-  applyE2eRsvpDeadline,
-  createDb,
-  repointDevOwnerSeat,
-  seedDb,
-} from "./db/setup";
+import { applyE2eOrganiserAssets, createDb, repointDevOwnerSeat, seedLocalDb } from "./db/setup";
 import { LOCAL_GUEST_LINK_SECRET } from "./lib/guest-comms-links";
+import { localAiBinding } from "./lib/local-ai";
 import { localBillingBinding } from "./lib/local-billing";
 import { createLocalBillingEvents } from "./lib/local-billing-events";
 import { localClientAddress } from "./lib/local-client-address";
@@ -50,12 +43,7 @@ import { createPurchaseSettler } from "./services/upgrade-settle";
 import { createZapChatClientFromEnv } from "./services/zap-bridge";
 
 const db = createDb(process.env.CIRE_LOCAL_DB_PATH || ":memory:");
-db.$client.transaction(() => {
-  seedDb(db);
-  applyE2eRsvpDeadline(db, process.env);
-  applyE2eGiftList(db, process.env);
-  applyE2eOrganiser(db, process.env);
-})();
+const mintedCodes = db.$client.transaction(() => seedLocalDb(db, process.env))();
 
 const devOwner = process.env.CIRE_DEV_OWNER_PROFILE_ID;
 if (devOwner) {
@@ -131,6 +119,10 @@ const appOptions: Parameters<typeof createApp>[1] = {
   internalRevokeSecret: process.env.CIRE_INTERNAL_REVOKE_SECRET ?? null,
   operatorErasureSecret: process.env.CIRE_OPERATOR_ERASURE_SECRET ?? null,
   deletionReplaySecret: process.env.CIRE_DELETION_REPLAY_SECRET,
+  aiProbe: {
+    tier: process.env.OSN_ENV ?? "local",
+    secret: process.env.CIRE_AI_PROBE_SECRET ?? null,
+  },
   osnArcKidSecret: process.env.OSN_ARC_KID_SECRET,
   stripe,
   stripeConnectOAuth: stripeOAuth.oauth,
@@ -196,6 +188,12 @@ if (billingBinding) {
   runCireSync(Effect.logInfo("dev: billing binding answered by a local billing Worker"));
 }
 
+const aiBinding = localAiBinding({ AI_HTTP_URL: process.env.AI_HTTP_URL });
+if (aiBinding) {
+  appOptions.ai = { binding: aiBinding, expected: true };
+  runCireSync(Effect.logInfo("dev: AI binding answered by a local Musubi AI Worker"));
+}
+
 if (process.env.CIRE_LOCAL_VENDOR_CHAT === "true") {
   const zap = await createZapChatClientFromEnv({
     zapApiUrl: process.env.ZAP_API_URL,
@@ -259,3 +257,8 @@ const server = Bun.serve({
   },
 });
 runCireSync(Effect.logInfo("cire-api dev server listening", { port: server.port }));
+for (const { code, household, slug } of mintedCodes) {
+  const page = `${origins[0] ?? ""}/${slug}`;
+  // WARNING: a claim code goes in log text, past the redactor, only because this file never ships.
+  runCireSync(Effect.logInfo(`dev: claim code ${code} for ${household} at ${page}`));
+}

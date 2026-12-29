@@ -14,10 +14,12 @@ import type { FrameId } from "@cire/invite-frames";
 import { hashRecoveryCode } from "@shared/crypto/recovery";
 import { LOCAL_SQLITE_BUSY_TIMEOUT_MS } from "@shared/db-utils";
 import { Temporal } from "@shared/temporal";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
 import { DEFAULT_RSVP_DEADLINE_TIMEZONE, resolveRsvpDeadline } from "../lib/rsvp-deadline";
+import { generateFamilyCode } from "../services/family-code";
+import type { CodeStyle } from "../services/family-code";
 import type { AssetsBucket } from "../services/invite-assets";
 import type { Db } from "./index";
 
@@ -978,6 +980,13 @@ CREATE TABLE IF NOT EXISTS wedding_replay_holds (
   key TEXT NOT NULL UNIQUE,
   PRIMARY KEY (wedding_id, since)
 );
+CREATE TABLE IF NOT EXISTS ai_endings (
+  wedding_id TEXT NOT NULL,
+  profile_id TEXT NOT NULL,
+  queued_at INTEGER NOT NULL,
+  failed_at INTEGER,
+  PRIMARY KEY (wedding_id, profile_id)
+);
 CREATE TRIGGER IF NOT EXISTS seating_tables_adopt_plan AFTER INSERT ON seating_tables
 WHEN NEW.plan_id IS NULL
 BEGIN
@@ -1345,32 +1354,40 @@ export function seedDb(db: Db): void {
 /**
  * Hands the sample wedding's owner seat (id `DEV_OWNER_SEAT_ID`) to
  * `osnProfileId`, so the local dev server lists the sample wedding for a real
- * signed-in account. Afterwards the profile holds that seat as `owner` and no
- * other seat on the sample wedding; its seats on other weddings are untouched.
+ * signed-in account, and with it the owner seats of the weddings
+ * {@link applyLocalMintedCodes} adds, where they exist. Afterwards the profile
+ * holds each of those seats as `owner` and no other seat on those weddings; its
+ * seats on other weddings are untouched.
  *
- * Any other seat the profile holds on the sample wedding is deleted first: a
- * profile holds one seat per wedding (`wedding_hosts_wedding_profile_uniq`), so
- * the update would otherwise fail on the unique index. `seedDb` seeds no co-host
+ * Any other seat the profile holds on one of them is deleted first: a profile
+ * holds one seat per wedding (`wedding_hosts_wedding_profile_uniq`), so the
+ * update would otherwise fail on the unique index. `seedDb` seeds no co-host
  * seats, so on a fresh seed that delete matches nothing.
  *
  * Takes the synchronous `createDb()` handle because the delete must land before
- * the update. `scripts/cire-db-seed.sh` repoints the D1 seed with the same two
- * statements in SQL; a change to one belongs in the other.
+ * the update. `scripts/cire-db-seed.sh` repoints the D1 seed's sample wedding
+ * with the same two statements in SQL; a change to one belongs in the other.
  */
 export function repointDevOwnerSeat(db: TestDb, osnProfileId: string): void {
-  db.delete(schema.weddingHosts)
-    .where(
-      and(
-        eq(schema.weddingHosts.weddingId, schema.BOOTSTRAP_WEDDING_ID),
-        eq(schema.weddingHosts.osnProfileId, osnProfileId),
-        ne(schema.weddingHosts.id, DEV_OWNER_SEAT_ID),
-      ),
-    )
-    .run();
-  db.update(schema.weddingHosts)
-    .set({ osnProfileId, addedByOsnProfileId: osnProfileId, role: "owner" })
-    .where(eq(schema.weddingHosts.id, DEV_OWNER_SEAT_ID))
-    .run();
+  const seats = [
+    { id: schema.BOOTSTRAP_WEDDING_ID, ownerSeatId: DEV_OWNER_SEAT_ID },
+    ...MINTED_WEDDINGS,
+  ];
+  for (const { id: weddingId, ownerSeatId } of seats) {
+    db.delete(schema.weddingHosts)
+      .where(
+        and(
+          eq(schema.weddingHosts.weddingId, weddingId),
+          eq(schema.weddingHosts.osnProfileId, osnProfileId),
+          ne(schema.weddingHosts.id, ownerSeatId),
+        ),
+      )
+      .run();
+    db.update(schema.weddingHosts)
+      .set({ osnProfileId, addedByOsnProfileId: osnProfileId, role: "owner" })
+      .where(eq(schema.weddingHosts.id, ownerSeatId))
+      .run();
+  }
 }
 
 /**
@@ -3251,4 +3268,142 @@ export async function applyE2eOrganiserAssets(
       assets.put(key, bytes, { httpMetadata: { contentType: "image/jpeg" } }),
     ),
   );
+}
+
+const MINTED_WEDDINGS = [
+  { style: "simple", id: "wed_minted_simple", ownerSeatId: "whost_minted_simple_owner" },
+  { style: "secure", id: "wed_minted_secure", ownerSeatId: "whost_minted_secure_owner" },
+] as const satisfies readonly { style: CodeStyle; id: string; ownerSeatId: string }[];
+
+const MINTED_HOUSEHOLDS = [
+  { name: "The Nguyen Family", guests: ["Linh", "Minh"] },
+  { name: "The O'Connell-Featherstonehaugh Family", guests: ["Aoife"] },
+  { name: "山田家", guests: ["花子", "太郎"] },
+];
+
+function seedMintedWedding(
+  db: TestDb,
+  { style, id: weddingId, ownerSeatId }: (typeof MINTED_WEDDINGS)[number],
+): void {
+  const now = Temporal.Now.instant();
+  const eventId = `evt_minted_${style}`;
+  const { slug, name, startAt, endAt, timezone, address, description } = eventsData.reception;
+  db.insert(schema.weddings)
+    .values({
+      id: weddingId,
+      slug: `minted-${style}-codes`,
+      displayName: `Minted ${style} codes`,
+      codeStyle: style,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  seatDevOwner(db, weddingId, ownerSeatId, now);
+  db.insert(schema.events)
+    .values({
+      id: eventId,
+      weddingId,
+      slug,
+      name,
+      startAt,
+      endAt,
+      timezone,
+      address,
+      description,
+    })
+    .run();
+  MINTED_HOUSEHOLDS.forEach((household, h) => {
+    const familyId = `fam_minted_${style}_${h}`;
+    db.insert(schema.families)
+      .values({
+        id: familyId,
+        weddingId,
+        publicId: generateFamilyCode(household.name, style),
+        familyName: household.name,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    household.guests.forEach((firstName, sortOrder) => {
+      const guestId = `gst_minted_${style}_${h}_${sortOrder}`;
+      db.insert(schema.guests)
+        .values({ id: guestId, familyId, firstName, sortOrder, createdAt: now, updatedAt: now })
+        .run();
+      db.insert(schema.guestEvents).values({ guestId, eventId }).run();
+    });
+  });
+}
+
+function hasWedding(db: TestDb, id: string): boolean {
+  return (
+    db
+      .select({ id: schema.weddings.id })
+      .from(schema.weddings)
+      .where(eq(schema.weddings.id, id))
+      .get() !== undefined
+  );
+}
+
+/** A guest household of a wedding {@link applyLocalMintedCodes} added, and its working code. */
+export interface MintedHouseholdCode {
+  readonly code: string;
+  readonly household: string;
+  /** The wedding's page on the guest site is `/<slug>`. */
+  readonly slug: string;
+}
+
+/**
+ * The local dev server's reading of `CIRE_LOCAL_MINTED_CODES`: `"1"` adds two
+ * weddings, one per code style, whose households get their codes from
+ * `generateFamilyCode`, and returns the code of each guest household there that
+ * can claim; anything else, unset included, changes nothing and returns none.
+ *
+ * A wedding the database already holds is left alone, so its households keep
+ * their codes when the server restarts on the same `CIRE_LOCAL_DB_PATH` file.
+ */
+export function applyLocalMintedCodes(
+  db: TestDb,
+  env: Readonly<Record<string, string | undefined>>,
+): readonly MintedHouseholdCode[] {
+  if (env.CIRE_LOCAL_MINTED_CODES !== "1") return [];
+  return MINTED_WEDDINGS.flatMap((wedding) => {
+    if (!hasWedding(db, wedding.id)) seedMintedWedding(db, wedding);
+    return db
+      .select({
+        code: schema.families.publicId,
+        household: schema.families.familyName,
+        slug: schema.weddings.slug,
+      })
+      .from(schema.families)
+      .innerJoin(schema.weddings, eq(schema.weddings.id, schema.families.weddingId))
+      .where(
+        and(
+          eq(schema.weddings.id, wedding.id),
+          eq(schema.families.kind, "guest"),
+          isNull(schema.weddings.deletedAt),
+          isNull(schema.families.deactivatedAt),
+        ),
+      )
+      .orderBy(schema.families.id)
+      .all();
+  });
+}
+
+/**
+ * Seeds the local dev server's database, and returns what
+ * {@link applyLocalMintedCodes} does. A `CIRE_LOCAL_DB_PATH` file that already
+ * holds the sample wedding gets neither that nor the E2E weddings again; the
+ * RSVP deadline and the minted codes are read on every start.
+ */
+export function seedLocalDb(
+  db: TestDb,
+  env: Readonly<Record<string, string | undefined>>,
+): readonly MintedHouseholdCode[] {
+  if (!hasWedding(db, schema.BOOTSTRAP_WEDDING_ID)) {
+    seedDb(db);
+    applyE2eGiftList(db, env);
+    applyE2eOrganiser(db, env);
+  }
+  applyE2eRsvpDeadline(db, env);
+  return applyLocalMintedCodes(db, env);
 }

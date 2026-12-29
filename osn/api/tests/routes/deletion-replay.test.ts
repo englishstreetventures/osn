@@ -87,7 +87,7 @@ async function world() {
   await bucket.put(SWEEP_STOP_KEY, "restore");
   const store = r2DeletionRecordStore(bucket);
   const auth = createAuthService(config);
-  const profiles = createProfileService(auth);
+  const profiles = createProfileService(auth, { aiExpected: false });
   const signIn = async (email: string, handle: string) => {
     const profile = await runOn(layer, auth.registerProfile(email, handle, handle));
     const tokens = await runOn(
@@ -189,6 +189,7 @@ function restore(
     bucket?: DeletionRecordBucket | null;
     secret?: string | undefined;
     now?: () => number;
+    aiExpected?: boolean;
   } = {},
 ) {
   const sqlite = Database.deserialize(snapshot.bytes);
@@ -208,6 +209,7 @@ function restore(
       bucket: options.bucket === undefined ? w.bucket : options.bucket,
       authConfig: config,
       cireOrganiserRevoke: CIRE,
+      aiExpected: options.aiExpected ?? true,
     },
     Layer.succeed(Db, { db: held.db }),
     logged,
@@ -461,9 +463,10 @@ describe("an account deletion accepted after the restore point", () => {
     );
     const sweep = (nowMs: number) =>
       Effect.runPromise(
-        runHardDeleteSweep({ now: Temporal.Instant.fromEpochMilliseconds(nowMs) }).pipe(
-          Effect.provide(Layer.succeed(Db, { db: drizzle({ client: r.sqlite }) })),
-        ),
+        runHardDeleteSweep({
+          aiExpected: false,
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+        }).pipe(Effect.provide(Layer.succeed(Db, { db: drizzle({ client: r.sqlite }) }))),
       );
     expect(await sweep((job.hard_delete_at - 1) * 1_000)).toEqual({ purged: 0 });
     expect(await sweep(job.hard_delete_at * 1_000)).toEqual({ purged: 1 });
@@ -586,6 +589,25 @@ describe("a withdrawal", () => {
     expect(r.row("SELECT 1 FROM users WHERE id = ?", second.id)).toBeNull();
     expect((await r.list()).map((e) => e.reason)).toEqual(["raced"]);
   });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])(
+    "queues a replayed profile's Musubi AI forget where the Worker is expected: %s",
+    async (aiExpected, rows) => {
+      const w = await world();
+      const second = await w.addProfile("erasertwo");
+      const snap = w.snapshot();
+      await w.deleteProfile(second.id);
+      const r = restore(w, snap, { aiExpected });
+      const { counts: got } = await r.replay(snap.at);
+      expect(got.profile_deleted?.applied).toBe(1);
+      expect(
+        r.rows("SELECT kind, id FROM ai_forgets WHERE kind = 'profile' AND id = ?", second.id),
+      ).toHaveLength(rows);
+    },
+  );
 
   it("recorded after its job's window ended is refused, the job kept", async () => {
     const w = await world();
@@ -765,14 +787,14 @@ describe("what the records cannot settle goes to the operator", () => {
     const { answers } = await r.replay(snap.at);
 
     expect(answers.map((a) => a.body.done)).toEqual([false, false, true]);
-    expect(answers[0]?.body.counts).toEqual(counts({ profile_deleted: { applied: 3 } }));
+    expect(answers[0]?.body.counts).toEqual(counts({ profile_deleted: { applied: 2 } }));
     expect(answers[1]?.body.counts).toEqual(
       counts({
         account_deletion_requested: { needs_operator: 1 },
         profile_deleted: { applied: 2 },
       }),
     );
-    expect(answers[2]?.body.counts).toEqual(counts({ profile_deleted: { applied: 1 } }));
+    expect(answers[2]?.body.counts).toEqual(counts({ profile_deleted: { applied: 2 } }));
     expect(answers.map((a) => a.body.unreadable)).toEqual([1, 0, 0]);
     expect(
       r.row<{ deleted_at: number | null }>(

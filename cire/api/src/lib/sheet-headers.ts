@@ -67,3 +67,19 @@ export const GUEST_SOURCE_HEADER = "Guest Source";
  * the guest has no address.
  */
 export const GUEST_EMAIL_RECORD_HEADER = "Guest Email Record";
+/**
+ * The guest's ID in the service their file came from, always the last column of
+ * a before-image and only there when some guest holds one. The before-image of
+ * a change to the events alone never has it, and its revert changes no guest. Any
+ * other one without it was taken when nobody had an ID, so a revert to it leaves
+ * none.
+ */
+export const GUEST_EXTERNAL_ID_HEADER = "Guest External ID";
+
+/**
+ * The last three columns of a translated WithJoy file, in order: the guest's ID
+ * in WithJoy, then the couple's answers to who the guest is and where they go.
+ * Read by position, and only from a sheet the server wrote: an uploaded column
+ * of one of these names is an event column like any other.
+ */
+export const WITHJOY_SHEET_HEADERS = ["WithJoy ID", "Person", "Place"] as const;

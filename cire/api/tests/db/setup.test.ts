@@ -1,24 +1,30 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import * as schema from "@cire/db";
+import { createRateLimiter } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 
+import { createApp } from "../../src/app";
 import {
   createDb,
   DEV_OWNER_PROFILE_ID,
   DEV_OWNER_SEAT_ID,
   repointDevOwnerSeat,
   seedDb,
+  seedLocalDb,
   applyE2eGiftList,
   applyE2eOrganiser,
   applyE2eRsvpDeadline,
+  applyLocalMintedCodes,
   setSampleRsvpDeadline,
   type TestDb,
 } from "../../src/db/setup";
-import { refusal } from "../test-helpers";
+import { generateFamilyCode, normaliseSurname } from "../../src/services/family-code";
+import { appRequest, refusal } from "../test-helpers";
 
 describe("multi-tenant schema", () => {
   it("seeds a bootstrap wedding and scopes families/events to it", () => {
@@ -358,5 +364,169 @@ describe("applyE2eOrganiser", () => {
       expect(db.select().from(schema.weddingHosts).all()).toHaveLength(1);
       expect(db.select().from(schema.tasks).all()).toEqual([]);
     }
+  });
+});
+
+describe("applyLocalMintedCodes", () => {
+  const ON = { CIRE_LOCAL_MINTED_CODES: "1" };
+
+  const booted = (env: Record<string, string> = ON) => {
+    const db = createDb();
+    return { db, codes: seedLocalDb(db, env) };
+  };
+
+  const randomParts = (code: string) =>
+    code
+      .split("-")
+      .slice(2)
+      .map((part) => part.length);
+
+  const styleOf = (db: TestDb, code: string) =>
+    db
+      .select({ style: schema.weddings.codeStyle })
+      .from(schema.families)
+      .innerJoin(schema.weddings, eq(schema.weddings.id, schema.families.weddingId))
+      .where(eq(schema.families.publicId, code))
+      .get()!.style;
+
+  it("adds no wedding when the dev server boots without CIRE_LOCAL_MINTED_CODES", () => {
+    for (const env of [{}, { CIRE_LOCAL_MINTED_CODES: "" }, { CIRE_LOCAL_MINTED_CODES: "0" }]) {
+      const db = createDb();
+      seedDb(db);
+      const before = db.select().from(schema.families).all();
+      expect(applyLocalMintedCodes(db, env)).toEqual([]);
+      expect(db.select().from(schema.weddings).all()).toHaveLength(1);
+      expect(db.select().from(schema.families).all()).toEqual(before);
+    }
+  });
+
+  it("mints each household's code with the generator, in its wedding's style", () => {
+    const { db, codes } = booted();
+    expect(new Set(codes.map(({ code }) => styleOf(db, code)))).toEqual(
+      new Set(["simple", "secure"]),
+    );
+    for (const { code, household } of codes) {
+      expect(code).toStartWith(`${normaliseSurname(household)}-`);
+      expect(randomParts(code)).toEqual(
+        randomParts(generateFamilyCode(household, styleOf(db, code))),
+      );
+    }
+    const next = new Set(booted().codes.map(({ code }) => code));
+    expect(codes.filter(({ code }) => next.has(code))).toEqual([]);
+  });
+
+  it("mints from the names the fixed seed skips: filler words, a long one, none in A to Z", () => {
+    const { codes } = booted();
+    const surnames = [
+      { household: "The Nguyen Family", surname: "NGUYEN" },
+      { household: "The O'Connell-Featherstonehaugh Family", surname: "OCONNELLFEATHERS" },
+      { household: "山田家", surname: "FAMILY" },
+    ];
+    for (const slug of ["minted-simple-codes", "minted-secure-codes"]) {
+      expect(
+        codes
+          .filter((minted) => minted.slug === slug)
+          .map(({ household, code }) => ({ household, surname: code.split("-")[0]! })),
+      ).toEqual(surnames);
+    }
+  });
+
+  it("claims the household's invite over HTTP with each minted code", async () => {
+    const { db, codes } = booted();
+    const app = createApp(db, {
+      claimLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
+    });
+    expect(codes).toHaveLength(6);
+    for (const { code, household } of codes) {
+      // oxlint-disable-next-line no-await-in-loop
+      const res = await appRequest(app, "/api/claim", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ publicId: code }),
+      });
+      expect(res.status).toBe(200);
+      // oxlint-disable-next-line no-await-in-loop
+      const invite = (await res.json()) as {
+        familyName: string;
+        members: { eventIds: string[] }[];
+        events: { id: string }[];
+      };
+      expect(invite.familyName).toBe(household);
+      expect(invite.events).toHaveLength(1);
+      expect(invite.members.length).toBeGreaterThan(0);
+      for (const { eventIds } of invite.members) {
+        expect(eventIds).toEqual(invite.events.map(({ id }) => id));
+      }
+    }
+  });
+
+  it("keeps the codes when the server restarts on the same file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cire-minted-codes-"));
+    try {
+      const path = join(dir, "cire.db");
+      const first = createDb(path);
+      const codes = seedLocalDb(first, { ...ON, CIRE_E2E_REGISTRY: "1", CIRE_E2E_ORGANISER: "1" });
+      const households = first.select().from(schema.families).all();
+      first.$client.close();
+
+      const second = createDb(path);
+      expect(codes).toHaveLength(6);
+      expect(
+        seedLocalDb(second, { ...ON, CIRE_E2E_REGISTRY: "1", CIRE_E2E_ORGANISER: "1" }),
+      ).toEqual(codes);
+      expect(second.select().from(schema.families).all()).toEqual(households);
+      second.$client.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("gives both weddings the sample wedding's owner, before and after a repoint", () => {
+    const { db } = booted();
+    const owners = () =>
+      db
+        .select({ profile: schema.weddingHosts.osnProfileId, role: schema.weddingHosts.role })
+        .from(schema.weddingHosts)
+        .all();
+    const sampleAndMintedOwnedBy = (profile: string) =>
+      Array.from({ length: 3 }, () => ({ profile, role: "owner" as const }));
+    expect(owners()).toEqual(sampleAndMintedOwnedBy(DEV_OWNER_PROFILE_ID));
+
+    repointDevOwnerSeat(db, "usr_real");
+    expect(owners()).toEqual(sampleAndMintedOwnedBy("usr_real"));
+  });
+
+  it("lists no code that has stopped working", () => {
+    const { db, codes } = booted();
+    const now = Temporal.Now.instant();
+    const kept = codes[0]!;
+    const removed = codes.find((c) => c.slug === kept.slug && c !== kept)!;
+    db.update(schema.families)
+      .set({ deactivatedAt: now })
+      .where(eq(schema.families.publicId, removed.code))
+      .run();
+    const other = codes.find((c) => c.slug !== kept.slug)!;
+    db.update(schema.weddings)
+      .set({ deletedAt: now })
+      .where(eq(schema.weddings.slug, other.slug))
+      .run();
+    expect(seedLocalDb(db, ON)).toEqual(codes.filter((c) => c.slug === kept.slug && c !== removed));
+  });
+
+  it("lists no code of a minted wedding's preview household", () => {
+    const { db, codes } = booted();
+    const now = Temporal.Now.instant();
+    db.insert(schema.families)
+      .values({
+        id: "fam_minted_simple_host",
+        weddingId: "wed_minted_simple",
+        publicId: "HOST-FERN-AA11BB",
+        familyName: "Host preview",
+        kind: "host",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    expect(seedLocalDb(db, ON)).toEqual(codes);
   });
 });

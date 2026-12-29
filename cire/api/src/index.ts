@@ -9,6 +9,7 @@ import { Compiled } from "elysia";
 import "./aot-capture";
 import { createD1Db, DbService } from "./db";
 import { createSessionRoutedClient, runInD1Session } from "./db/d1-session";
+import { aiExpected } from "./lib/ai-worker";
 import { claimReviewAlertTarget, sendClaimReviewAlert } from "./lib/claim-review-email";
 import { cronRunOf } from "./lib/crons";
 import { setExecutionCtx } from "./lib/execution-ctx";
@@ -24,6 +25,7 @@ import {
   webOriginProblem,
 } from "./lib/web-origin";
 import { runCire } from "./observability";
+import { drainAiEndings } from "./services/ai-endings";
 import { assetReconcileService } from "./services/asset-reconcile";
 import { createBillingClient, createPurchaseClient, vendorBillingFlags } from "./services/billing";
 import { sweepChunksFor } from "./services/chunked-sweep";
@@ -43,7 +45,7 @@ import {
   createProfileDisplayResolverFromEnv,
   type OsnOrganiserEmailLookup,
 } from "./services/osn-bridge";
-import { purgeUnlessStopped } from "./services/purge-stop";
+import { sweepMayRun, sweepUnlessStopped } from "./services/purge-stop";
 import { reconcileDisabled } from "./services/r2-reconcile";
 import { sweepRealtimeSubscribeBudget } from "./services/realtime";
 import { retentionService, type GiftSummaryNotice } from "./services/retention";
@@ -219,6 +221,21 @@ const handler: ExportedHandler<Env> = {
     }
     if (cronRun === "hourly") return;
     if (cronRun === "hand_back") {
+      if (aiExpected(env)) {
+        runSweep("Musubi AI endings", () =>
+          runCire(
+            drainAiEndings(env.AI ?? null, {
+              mayRun: Effect.suspend(() =>
+                sweepMayRun({
+                  bucket: env.DELETION_RECORDS,
+                  deployed: isDeployedTier(env),
+                  nowMs: Temporal.Now.instant().epochMilliseconds,
+                }),
+              ),
+            }).pipe(Effect.provide(dbLayer)),
+          ),
+        );
+      }
       const deauthorize = stripeConnectOAuthFromEnv(env).oauth?.deauthorize;
       const handBackStripe = createStripeClientFromEnv(env);
       if (deauthorize && handBackStripe) {
@@ -406,12 +423,13 @@ const handler: ExportedHandler<Env> = {
 
     runSweep("wedding purge", () =>
       runCire(
-        purgeUnlessStopped(
+        sweepUnlessStopped(
           Effect.suspend(() =>
             maintenanceSweeps.purgeDeletedWeddings(
               Temporal.Now.instant(),
               { sheets: env.SHEETS, assets: env.ASSETS },
               { deauthorize: stripeConnectOAuthFromEnv(env).oauth?.deauthorize },
+              { aiExpected: aiExpected(env) },
             ),
           ).pipe(
             Effect.asVoid,

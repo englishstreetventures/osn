@@ -6,6 +6,7 @@
 @import "tailwindcss";
 @import "@shared/toast/toast.css";
 @import "@shared/design-tokens/tokens.css";
+@import "@cire/ui/late-in.css";
 
 /* `@cire/ui` lives outside this package, so Tailwind has to be told where to
  * look for its classes. The line goes HERE and not in `@shared/design-tokens`:
@@ -103,13 +104,15 @@
 
   /* Reply marks: a filled circle and a glyph (DESIGN.md §Status marks).
      Attending is solid gold with `--on-gold` on it; Declined a deep muted red
-     with a light glyph, never a red border; Maybe a gold tint. Each glyph
-     clears 4.5:1 on its circle. No reply is a ring in `--text-faint`. */
+     with a light glyph, never a red border; Maybe a bronze a little
+     darker than Attending's gold and far from the page in both themes, where a
+     tint near the page's own colour reads as smaller. Each glyph clears 4.5:1
+     on its circle. No reply is a ring in `--text-faint`. */
   --status-yes: oklch(68.2% 0.078 77);
   --status-no: oklch(42% 0.1 22);
   --status-no-ink: oklch(95% 0.015 22);
-  --status-maybe: oklch(40% 0.05 80);
-  --status-maybe-ink: oklch(88% 0.06 82);
+  --status-maybe: oklch(59% 0.09 58);
+  --status-maybe-ink: oklch(15% 0.03 50);
 
   /* The focus ring is its own token rather than an alias of gold: gold is
      unreadable on the light ground and a focus indicator has a 3:1 floor. */
@@ -188,8 +191,8 @@
     --status-yes: oklch(77% 0.066 83);
     --status-no: oklch(47% 0.14 24);
     --status-no-ink: oklch(97% 0.01 24);
-    --status-maybe: oklch(84% 0.045 84);
-    --status-maybe-ink: oklch(38% 0.055 76);
+    --status-maybe: oklch(70% 0.095 60);
+    --status-maybe-ink: oklch(20% 0.04 50);
 
     --focus: oklch(45% 0.062 74);
 
@@ -242,8 +245,8 @@
   --status-yes: oklch(77% 0.066 83);
   --status-no: oklch(47% 0.14 24);
   --status-no-ink: oklch(97% 0.01 24);
-  --status-maybe: oklch(84% 0.045 84);
-  --status-maybe-ink: oklch(38% 0.055 76);
+  --status-maybe: oklch(70% 0.095 60);
+  --status-maybe-ink: oklch(20% 0.04 50);
 
   --focus: oklch(45% 0.062 74);
 
@@ -360,9 +363,10 @@
   --foot-h: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
 }
 
-/* The toasts stand on the bottom bar rather than under it. */
+/* The toasts stand on the bottom bar rather than under it, and on a save bar
+   while one shows (`--toast-lift`, from `saveBarHeight`). */
 :root .ui-toaster--bottom-right {
-  bottom: var(--foot-h);
+  bottom: calc(var(--foot-h) + var(--toast-lift, 0px));
 }
 
 .chrome-scope {
@@ -560,6 +564,15 @@
     @container frame (30rem <= width < 64rem) {
       @slot;
     }
+  }
+}
+
+/* `shallow` is a window as low as `short`'s at any width and any way up: a
+ * desktop window pulled down, or a page zoomed to 400%. A bar stuck to the foot
+ * of a form goes back into the page's flow there. */
+@custom-variant shallow {
+  @media (height < 448px) {
+    @slot;
   }
 }
 
@@ -826,6 +839,9 @@
    * 28px. The guest site and the marketing site set neither, so their pills
    * stay clear and their small buttons keep their padding's height. */
   --pill-ground: color-mix(in oklab, var(--surface) 30%, transparent);
+  /* A card's wash with the page under it, opaque: for a bar stuck to a card's
+   * foot, which the card's own rows pass behind (DESIGN.md §The Events page). */
+  --card-ground: color-mix(in oklab, var(--surface) 30%, var(--bg));
   --pill-sm-height: 1.75rem;
 
   /* The corner each role paints, the same in every cire app: buttons are
@@ -1162,8 +1178,8 @@
  *   one cell must be wider than the others, use an explicit container-query grid.
  * - **The track minimum must stay a fixed length.** `minmax(min(100%, <length>),
  *   1fr)` never asks a child for its intrinsic contribution — which is exactly
- *   what makes it safe to put `container-type: inline-size` (e.g. an event
- *   card's `@container/card`) on an `auto-grid` child. Swapping the minimum for
+ *   what makes it safe to put `container-type: inline-size` on an `auto-grid`
+ *   child. Swapping the minimum for
  *   `min-content` / `max-content` / `auto` would ask an inline-size container
  *   for a contribution it cannot give, collapsing the track to zero width.
  *
@@ -1196,6 +1212,10 @@
   gap: 1.5rem;
   align-items: start;
   grid-template-columns: minmax(0, 1fr);
+  /* What rests above the list may be nothing, and then takes no row of its own. */
+  & > [data-bench-above]:not(:has(> * > * > *)) {
+    display: none;
+  }
   &[data-pane] {
     column-gap: 2rem;
     grid-template-columns:
@@ -1236,6 +1256,20 @@
   display: grid;
   @container list (min-width: 32rem) {
     grid-template-columns: 10rem minmax(0, 1fr);
+  }
+}
+
+/* ── What is open in a list: open-mark ──────────────────────────────────────
+ * An open row or card is marked by its tint alone (the owner's choice), and a
+ * contrast theme paints every ground its own. There, and there alone, it takes
+ * an edge in the theme's highlight. The edge stands inside the row, clear of
+ * the focus ring at the row's own edge; `--open-mark-offset` moves it for a
+ * part whose inside a picture covers.
+ */
+@utility open-mark {
+  @media (forced-colors: active) {
+    outline: 2px solid Highlight;
+    outline-offset: var(--open-mark-offset, -5px);
   }
 }
 
@@ -1414,10 +1448,7 @@
   grid-template-columns: minmax(0, 1fr);
   @variant snug {
     gap: 0.5rem;
-    grid-template-columns: repeat(
-      auto-fit,
-      minmax(min(100%, max(9rem, 50% - 0.25rem - 1px)), 1fr)
-    );
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(9rem, 50% - 0.25rem - 1px)), 1fr));
     > :last-child:nth-child(odd) {
       grid-column: 1 / -1;
     }
@@ -1596,27 +1627,6 @@
   @media (prefers-reduced-motion: reduce) {
     display: none;
   }
-}
-
-/* ── A late outline ─────────────────────────────────────────────────────────
- * Around `PortalOutline`: hidden for the first 300ms of a load, then shown, so
- * a refresh that answers promptly flashes no skeleton. `--waited` is the time
- * already spent when the outline mounts, which keeps the one drawn before the
- * session answers and the one drawn after it on one clock. Held by
- * `animation-delay`, which the reduced-motion block leaves alone: this is a
- * wait, not motion, and it is the same length for everyone. By `opacity`, not
- * `visibility`: that is inherited, and under reduced motion each level of the
- * outline would show a frame after the one around it.
- */
-@keyframes late-in {
-  from {
-    opacity: 0;
-  }
-}
-
-@utility late-in {
-  /* motion-literal: a wait before the outline is drawn, not motion; every host waits the same */
-  animation: late-in 1ms step-end calc(300ms - var(--waited, 0ms)) backwards;
 }
 
 /* ── Attention glow ─────────────────────────────────────────────────────────
@@ -2109,7 +2119,7 @@
 }
 
 /* ── The unsaved-changes bar rising: bar-rise ───────────────────────────────
- * The events and guests editors' bar, fixed to the window's foot, rises from
+ * The guests editor's bar, fixed to the window's foot, rises from
  * that edge by its own height when the first edit of a run mounts it, on
  * `--dur-slow` (the owner's rung, DESIGN.md §4). `@starting-style` gives the
  * arrival its from-state; an engine older than Chrome 117, Safari 17.5 or

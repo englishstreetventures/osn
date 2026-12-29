@@ -8,7 +8,7 @@ related:
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-28
 ---
 # Run sheet
 
@@ -463,7 +463,7 @@ titles and notes are sensitive).
 - `tools/e2e/tests/flows/cire-helper-scope.flow.ts` — end to end, after the
   scope steps and on the same sign-in: an owner's day in order on Sydney's
   clock with the browser in UTC, "Coming up" at a held 10:05, a run of show
-  across midnight inside its band; an event moved in the Events editor and
+  across midnight inside its band; an event moved on the Events page and
   its task moving with it; an event removed keeping its task and one removed
   with it; and a helper seeing their own tasks, whose `GET …/run-sheet` holds
   only their task, its event and that event's run of show. Both print and

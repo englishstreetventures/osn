@@ -10,18 +10,21 @@ import {
   Show,
 } from "solid-js";
 
+import LateIn from "./late-in";
 import { dividerLabel, orderMessages, segmentMessages, usableTime } from "./lib/message-time";
 import { createSelected } from "./lib/selected";
-import Loading from "./loading";
 import MessageBubble, {
   drawnName,
   MESSAGE_RING,
+  messageFillClass,
+  messageRowClass,
   type MessageSpacing,
   type MessageThreadItem,
   sameWriter,
 } from "./message-bubble";
 import MessageComposer, { type MessageComposerProps } from "./message-composer";
 import MessageInfoMenu from "./message-info-menu";
+import SkeletonOutline from "./skeleton-outline";
 
 export type { MessageThreadItem } from "./message-bubble";
 
@@ -30,12 +33,18 @@ export type MessageThreadReply = MessageComposerProps;
 
 export interface MessageThreadProps {
   messages: readonly MessageThreadItem[];
-  /** True while the messages are on their way; the list stays if it has any. */
+  /**
+   * True while the messages are on their way, from the first render on. Until the
+   * first answer the thread is drawn hollow; after it, a read leaves on screen
+   * what the thread already says.
+   */
   loading?: boolean;
+  /** Whose message starts the thread, so the hollow one stands on the right sides. "me" when left out. */
+  openedBy?: MessageThreadItem["from"];
   /** A failed read, raised as an alert. */
   error?: string | null;
-  /** The line under "No messages yet": what starts the thread from this side. */
-  emptyHint: string;
+  /** The line under "No messages yet": what starts the thread from this side. Left out where this reader cannot. */
+  emptyHint?: string;
   /** The reply box; left out where this reader cannot reply. */
   reply?: MessageThreadReply;
   /**
@@ -47,6 +56,34 @@ export interface MessageThreadProps {
 }
 
 const KEY_ECHO_MS = 500;
+
+const TIME_LINE = "base:text-center base:text-ui-xs base:leading-4 base:text-ui-ink-secondary";
+
+const SAMPLE_TIME = "Wed 14 Oct, 9:12 am";
+const SAMPLE_FIRST: MessageThreadItem["body"] =
+  "Are you free on 14 March? We would be about 120 guests.";
+const SAMPLE_ANSWER: MessageThreadItem["body"] = "We are, and we would love to help.";
+
+function LoadingStatus() {
+  return <output class="base:sr-only">Loading messages…</output>;
+}
+
+function HollowThread(props: { openedBy: MessageThreadItem["from"] }) {
+  const answeredBy = () => (props.openedBy === "me" ? "them" : "me");
+  return (
+    <SkeletonOutline>
+      <p class={TIME_LINE}>{SAMPLE_TIME}</p>
+      <ol class="base:flex base:flex-col">
+        <li class={messageRowClass(props.openedBy, "first")}>
+          <div class={messageFillClass(props.openedBy)}>{SAMPLE_FIRST}</div>
+        </li>
+        <li class={messageRowClass(answeredBy(), "change")}>
+          <div class={messageFillClass(answeredBy())}>{SAMPLE_ANSWER}</div>
+        </li>
+      </ol>
+    </SkeletonOutline>
+  );
+}
 
 function selectionInside(row: Element): boolean {
   const selection = typeof window === "undefined" ? null : window.getSelection();
@@ -92,7 +129,10 @@ function StateLine(props: { onLeaveWithFocus: () => void; class: string; childre
  * opens each: "Today 10:05 am", "Yesterday 6:20 pm", "Tue 11:30 am",
  * "Wed 14 Oct, 9:12 am" (`lib/message-time.ts`). One sender's messages in a row
  * sit 4px apart, and a change of sender 12px. A thread with no messages says
- * so, in the same quiet centred voice as the time lines.
+ * so, in the same quiet centred voice as the time lines. Until the first answer
+ * it is drawn hollow: a time line and a message on each side, unseen for 300ms
+ * (`LateIn`), with a status only a screen reader finds. An empty thread read
+ * again keeps its line, with that status beside it.
  *
  * A run opens with the name of the person who wrote it, or with the words the
  * portal gives for someone unnamed on the reader's side. The reader's own opens
@@ -130,7 +170,7 @@ function StateLine(props: { onLeaveWithFocus: () => void; class: string; childre
  * now. When that message goes, the info closes and focus goes to the
  * thread's tab stop, the newest message left; with none left, to the reply
  * box, or else to the line the thread shows in their place: "No messages
- * yet", the failed read, or "Loading messages…". When a line holding focus
+ * yet", the failed read, or the hollow thread. When a line holding focus
  * gives way, focus moves on in the same order, so a message that arrives
  * takes it; focus that something else has taken stays put. A message that
  * leaves in the same moment as its right-click opens no info, then or when
@@ -309,7 +349,11 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
     return above && message && sameWriter(above, message) ? "same" : "change";
   }
 
-  const empty = () => !props.loading && !props.error && ordered().length === 0;
+  const answered = createMemo<boolean>(
+    (was) => was === true || ordered().length > 0 || (!props.loading && !props.error),
+  );
+  const waiting = () => Boolean(props.loading) && !answered();
+  const empty = () => answered() && !props.error && ordered().length === 0;
 
   return (
     <div ref={thread} class="base:flex base:flex-col base:gap-4">
@@ -322,9 +366,14 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
           </StateLine>
         )}
       </Show>
-      <Show when={props.loading && ordered().length === 0}>
+      <Show when={waiting()}>
         <StateLine onLeaveWithFocus={regainFocus} class="base:rounded-ui-lg">
-          <Loading label="Loading messages…" />
+          <LoadingStatus />
+          <div aria-busy="true">
+            <LateIn>
+              <HollowThread openedBy={props.openedBy ?? "me"} />
+            </LateIn>
+          </div>
         </StateLine>
       </Show>
       <Show when={empty() && !props.ended}>
@@ -332,8 +381,13 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
           onLeaveWithFocus={regainFocus}
           class="base:rounded-ui-lg base:text-center base:text-ui-ink-secondary"
         >
+          <Show when={props.loading}>
+            <LoadingStatus />
+          </Show>
           <p class="base:text-ui-sm base:leading-5">No messages yet</p>
-          <p class="base:text-ui-xs base:leading-4">{props.emptyHint}</p>
+          <Show when={props.emptyHint}>
+            <p class="base:text-ui-xs base:leading-4">{props.emptyHint}</p>
+          </Show>
         </StateLine>
       </Show>
       <div
@@ -356,7 +410,7 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
             const opensAt = () => byId().get(segment()[0] ?? "")?.sentAt ?? Number.NaN;
             return (
               <div class="base:mt-5 base:first:mt-0">
-                <p class="base:text-center base:text-ui-xs base:leading-4 base:text-ui-ink-secondary">
+                <p class={TIME_LINE}>
                   <time
                     id={labelId}
                     datetime={usableTime(opensAt()) ? new Date(opensAt()).toISOString() : undefined}

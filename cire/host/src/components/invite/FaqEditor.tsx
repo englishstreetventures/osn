@@ -24,6 +24,7 @@ import {
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../../lib/api";
+import { shortName } from "../../lib/short-name";
 import { haptic } from "../../lib/touch-feedback";
 import ReorderControls from "../ReorderControls";
 import { InstantBadge, TextAreaField, TextField } from "./fields";
@@ -277,7 +278,7 @@ export default function FaqEditor(props: FaqEditorProps) {
     if (
       typeof window !== "undefined" &&
       !window.confirm(
-        `Delete “${entry.question}”? It disappears from your live invite immediately.`,
+        `Delete “${shortName(entry.question)}”? It disappears from your live invite immediately.`,
       )
     ) {
       return;
