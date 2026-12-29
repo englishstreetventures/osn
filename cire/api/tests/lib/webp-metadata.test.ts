@@ -64,4 +64,10 @@ describe("withoutWebpMetadata", () => {
     }
     expect(withoutWebpMetadata(text("RIFF\0\0\0\0WAVEfmt ").buffer)).toBeNull();
   });
+
+  it.each([0, 1, 2, 3])("refuses a file that says it is %i bytes long", (size) => {
+    const lying = LOSSY.slice(0);
+    new DataView(lying).setUint32(4, size, true);
+    expect(withoutWebpMetadata(lying)).toBeNull();
+  });
 });
