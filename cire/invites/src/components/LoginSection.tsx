@@ -80,8 +80,7 @@ export interface LoginPanelClasses {
   box: string;
 }
 
-const HEADING =
-  "font-display leading-ui-none [font-weight:var(--invite-heading-weight,300)] [font-style:var(--invite-heading-style,normal)]";
+const HEADING = "font-display leading-ui-none";
 
 interface LoginSectionProps {
   apiUrl: string;

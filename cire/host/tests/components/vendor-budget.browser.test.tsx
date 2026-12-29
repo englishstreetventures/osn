@@ -18,14 +18,12 @@ import EnquiriesView from "../../src/components/EnquiriesView";
 import VendorsView from "../../src/components/VendorsView";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { __resetEnquiriesCache } from "../../src/lib/enquiries-store";
-import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import {
   createVendorBudgetServer,
   enquiryRow,
   lineRow,
   paymentRow,
-  taskRow,
   vendorRow,
   WEDDING,
 } from "../test-support/vendor-budget-server";
@@ -38,7 +36,6 @@ const LONG = "Bower & Bloom of the Upper Yarra Valley and District";
 beforeEach(() => {
   __resetBudgetCache();
   __resetEnquiriesCache();
-  __resetTasksCache();
   __resetVendorsCache();
   server = createVendorBudgetServer();
   server.state.vendors = [
@@ -53,14 +50,6 @@ beforeEach(() => {
   server.state.payments = [
     paymentRow({ amountMinor: 200_000, paidAt: 5 }),
     paymentRow({ id: "pay_2", label: "Balance", amountMinor: 990_000 }),
-  ];
-  server.state.tasks = [
-    taskRow(),
-    taskRow({
-      id: "tsk_2",
-      title: "Book the remaining suppliers",
-      templateItem: "book-other-suppliers",
-    }),
   ];
 });
 
@@ -96,7 +85,8 @@ async function held(view: string, theme: string, width: number, quotes: number) 
   await document.fonts.ready;
   await settled();
   expect(wide(document.documentElement)).toBeLessThanOrEqual(0);
-  for (const row of document.querySelectorAll("main li")) expect(wide(row)).toBeLessThanOrEqual(0);
+  for (const row of document.querySelectorAll("main li, [data-testid^=vendors-] section"))
+    expect(wide(row)).toBeLessThanOrEqual(0);
   expect(offers()).toEqual(Array.from({ length: quotes }, () => 1));
   const chosen = [...document.querySelectorAll<HTMLElement>("main .w-56 select")];
   expect(chosen.map((select) => select.getBoundingClientRect().width)).toEqual(
@@ -120,20 +110,13 @@ describe.each(THEMES)("a vendor's budget, in %s", (theme) => {
         <VendorsView weddingId={WEDDING} currency="AUD" canEdit />
       </main>
     ));
+    await press(LONG);
     await press(`Budget for ${LONG}`);
     const lines = await screen.findByLabelText("Budget line");
     fireEvent.change(lines, { target: { value: "new" } });
     await screen.findByLabelText("Name");
     stacks(lines);
     await held("vendors", theme, width, 1);
-    await press("Cancel");
-    fireEvent.change(screen.getByLabelText(`Status for ${LONG}`), { target: { value: "booked" } });
-    await screen.findByRole("group", { name: "Tasks this booking may finish" });
-    await held("booked", theme, width, 1);
-    const [first, second] = [...document.querySelectorAll("fieldset label")].map((label) =>
-      label.getBoundingClientRect(),
-    );
-    expect(second!.top - first!.bottom).toBeCloseTo(8, 0);
     cleanup();
 
     render(() => (

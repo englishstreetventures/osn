@@ -1,8 +1,9 @@
 import { directoryVendors, vendorEnquiries, weddings } from "@cire/db";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
-import { Elysia } from "elysia";
+import { Elysia, type HTTPHeaders } from "elysia";
 
 import { DbService, dbQuery } from "../db";
 import type { Db } from "../db";
@@ -17,15 +18,26 @@ import { weddingTier } from "../middleware/wedding-tier";
 import { runCire } from "../observability";
 import { EnquiryDetailsBody } from "../schemas/enquiry-details";
 import { MAX_ENQUIRY_BODY_BYTES, MessageText, ReplyBody } from "../schemas/enquiry-message";
-import type { createDirectoryService, DirectoryVendorRow } from "../services/directory";
+import { CategoryKey } from "../schemas/vendors";
+import { type createDirectoryService, directoryVendorColumns } from "../services/directory";
 import { type createEnquiryService, type EnquiryRow, routesByEmail } from "../services/enquiries";
 import { offerDetails } from "../services/enquiry-details";
+import {
+  enquiryRefusal,
+  type EnquiryRefused,
+  REFUSED_AS,
+  refuseEnquiry,
+} from "../services/enquiry-limit";
 
 const manualParse = { parse: () => ({}) };
 
+const ReachBody = Schema.NullOr(
+  Schema.Struct({ for: Schema.optionalKey(Schema.Literal("thread")) }),
+);
+
 const OpenBody = Schema.Struct({
   directoryVendorId: Schema.String.check(Schema.isMinLength(1)),
-  category: Schema.String.check(Schema.isMinLength(1)),
+  category: CategoryKey,
   message: MessageText,
   repliesByEmailShown: Schema.optional(Schema.Boolean),
   details: Schema.optionalKey(EnquiryDetailsBody),
@@ -34,7 +46,7 @@ const OpenBody = Schema.Struct({
 
 export interface EnquiryRoutesDeps {
   enquiryService: ReturnType<typeof createEnquiryService>;
-  /** Per-user budget of the enquiry writes: open, reply, add-to-budget. */
+  /** Per-user budget of the enquiry writes: open, move, reply, delete, add-to-budget. */
   limiter: RateLimiterBackend;
   /** Per-user budget of the inbox and the threads, apart from the writes'. */
   readLimiter: RateLimiterBackend;
@@ -59,6 +71,35 @@ const notFound = (set: { status?: number | string }) =>
   Effect.sync(() => {
     set.status = 404;
     return { error: "enquiry_not_found" };
+  });
+
+const badBody = (set: { status?: number | string }) =>
+  Effect.sync(() => {
+    set.status = 400;
+    return { error: "Missing or invalid fields" };
+  });
+
+const refusalBody = ({ reason, nextAt }: EnquiryRefused) => {
+  const { error, scope, limit } = REFUSED_AS[reason];
+  const until = nextAt.toString();
+  return limit === null ? { error, scope, nextAt: until } : { error, limit, scope, nextAt: until };
+};
+
+const mayNotOpenYet = (
+  set: { status?: number | string; headers: HTTPHeaders },
+  refused: EnquiryRefused,
+) =>
+  Effect.sync(() => {
+    if (REFUSED_AS[refused.reason].limit === null) {
+      set.status = 409;
+      return refusalBody(refused);
+    }
+    const seconds = Math.ceil(
+      (refused.nextAt.epochMilliseconds - Temporal.Now.instant().epochMilliseconds) / 1000,
+    );
+    set.status = 429;
+    set.headers["retry-after"] = String(Math.max(1, seconds));
+    return refusalBody(refused);
   });
 
 const listingNotFound = (set: { status?: number | string }) =>
@@ -89,38 +130,67 @@ const loadEnquiryInWedding = (
  *  - READS (`GET /enquiries`, one page at a time; `GET /enquiries/:id/messages`) use
  *    `weddingMember()` — owner OR any co-host (editor AND viewer) — behind a
  *    per-user limiter of their own.
- *  - WRITES (`POST /enquiries`, reply, add-to-budget) use `weddingEditor()`
+ *  - WRITES (`POST /enquiries`, move, reply, delete, add-to-budget) use `weddingEditor()`
  *    (owner or editor; a viewer co-host gets 403 `read_only_role`) behind a
  *    per-user limiter (spam control §96).
  *  - The composer's read of a listing
  *    (`POST /directory/:directoryVendorId/reach`), which may ask billing, is
- *    an editor's too, behind a per-user limiter of its own.
+ *    an editor's too, behind a per-user limiter of its own. `mustWait` holds
+ *    the refusal a new enquiry to the listing would get now, or null, whether
+ *    or not one is stored. A thread asks with the body `{ "for": "thread" }`,
+ *    since it uses `sharing.enquired` alone: when no answer from billing could
+ *    move its enquiry, billing is not asked and `listing` answers as while
+ *    billing cannot say. Any other `for` is a 400. `sharing.enquired` is
+ *    `sender_left` for an email enquiry whose sender has no seat that reads
+ *    enquiries, whatever billing says.
  *
- * Every group then requires the wedding to be on Crimson, like the vendor CRM
- * and directory routes beside them: a wedding below it gets 402
- * `payment_required`. The order is auth (401) → role (403) → tier (402) →
- * limiter (429), so a wedding below Crimson never sends a vendor email, opens a
- * chat or spends the limiter's budget. The role gates read the tier in the
- * query they already run, so the tier gate costs none of its own.
+ * Every plan has these routes but one. `POST /enquiries/:id/add-to-budget`
+ * needs Crimson, as the couple's vendor list does, and answers a wedding below
+ * it 402 `payment_required`. It has a group of its own for that gate and spends
+ * the `limiter` of the other writes. The order is auth (401) → role (403) →
+ * tier (402), there alone → limiter (429), so a 402 spends none of the budget.
+ * The role gate reads the tier in the query it already runs, so the tier gate
+ * costs none of its own.
+ *
+ * On every plan a wedding opens at most `ENQUIRIES_PER_DAY` new enquiries in any
+ * 24 hours, and at most one new enquiry to a listing in that time. What a
+ * person sends from a wedding they made and still have a seat on is also held to
+ * `SENDER_ENQUIRIES_PER_DAY`, and to one to a listing, across all such weddings.
+ * Past any of these, `POST /enquiries` answers as `EnquiryRefused` below,
+ * with nothing written or sent.
  *
  * Every handler that takes an `:id` re-loads the enquiry scoped to the gated
  * `weddingId` and answers 404 on a mismatch (cross-tenant hidden). Service
  * tagged errors map: EnquiryNotFound→404, EnquiryAwaitingVendor→409
  * `awaiting_vendor`, ConversationEnded→409 `conversation_ended`,
- * ZapUnavailable→503 `vendor_chat_unavailable`, EmailNotDisclosed→409
+ * ZapUnavailable→503 `vendor_chat_unavailable`, MoveUndecided→503
+ * `move_undecided`, EmailNotDisclosed→409
  * `replies_by_email`, AlreadyEnquired→409 `already_enquired`,
  * EventDetailsChanged→409 `event_details_changed`, AreaNamesPlace→400
- * `area_names_place`, NamesConsentOutdated→422 `event_names_consent_outdated`.
+ * `area_names_place`, NamesConsentOutdated→422 `event_names_consent_outdated`,
+ * EnquiryRefused→429 `enquiry_limit` with `limit`, or 409 `enquired_recently`,
+ * each with its `scope`, `wedding` or `sender`, and the ISO instant `nextAt`
+ * from which the same send opens.
  *
  * A message is at most `MAX_MESSAGE_LENGTH` characters, which is all Zap takes;
  * a longer one is a 400, and a body past `MAX_ENQUIRY_BODY_BYTES` a 413:
- * nothing is written or sent.
+ * nothing is written or sent. A send's `category` is one of the service
+ * categories, held by the listing or not, since a couple may file a vendor under
+ * another; anything else is a 400.
  *
  * A send answers 201 with `created`: false when the wedding had already
  * written to this vendor, so the message in the request went nowhere. An
- * enquiry Zap does not take is kept, and answers 201 like any other. A thread
- * answers `{ messages, ended }`; a co-host new to the chat joins it with their
- * first reply.
+ * enquiry Zap does not take is kept, and answers 201 like any other. The
+ * stored enquiry is looked for once more before a new one is refused, so a send
+ * that another one overtook answers with that enquiry.
+ * `POST /enquiries/:id/move` moves an enquiry that went by email to a thread
+ * once its vendor takes threads. It takes no message, opens no enquiry, and
+ * answers 201 with `{ enquiry, outcome }`, a `MoveOutcome`; the 503 above has
+ * written nothing and may be tried again. `DELETE /enquiries/:id` answers
+ * `{ ok: true }` and removes the enquiry with everything sent in it; the
+ * vendor, its budget lines and the record that holds the next enquiry back
+ * stay. A thread answers `{ messages, ended }`; a co-host new to the chat joins
+ * it with their first reply.
  */
 export const createOrganiserEnquiriesRoutes = (
   db: Db,
@@ -134,7 +204,6 @@ export const createOrganiserEnquiriesRoutes = (
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingMember(db))
-        .use(weddingTier(db, "crimson"))
         .use(rateLimitMiddlewareByUser(readLimiter))
         .get("/enquiries", ({ weddingId, query, set }) => {
           if (!weddingId) return internalSync(set);
@@ -170,57 +239,76 @@ export const createOrganiserEnquiriesRoutes = (
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingEditor(db))
-        .use(weddingTier(db, "crimson"))
         .use(rateLimitMiddlewareByUser(reachLimiter))
-        .post("/directory/:directoryVendorId/reach", manualParse, ({ weddingId, params, set }) => {
-          if (!weddingId) return internalSync(set);
-          return runCire(
-            Effect.gen(function* () {
-              const [listing, stored] = yield* Effect.all(
-                [
-                  directoryService.getListingReach(params.directoryVendorId),
-                  enquiryService.storedEnquiry(weddingId, params.directoryVendorId),
-                ],
-                { concurrency: 2 },
-              );
-              if (!listing || (listing.listed !== "live" && !stored)) {
-                return yield* listingNotFound(set);
-              }
-              const [gate, offer] = yield* Effect.all(
-                [
-                  enquiryService.gateFor(listing),
-                  stored
-                    ? Effect.succeed({ events: [], guestCountEstimate: null })
-                    : offerDetails(weddingId),
-                ],
-                { concurrency: 2 },
-              );
-              yield* Effect.annotateCurrentSpan("gate", gate);
-              const byEmail = routesByEmail(gate);
-              const canReceive = !byEmail || Boolean(listing.email);
-              return {
-                listing: {
-                  id: listing.id,
-                  repliesByEmail: byEmail && canReceive,
-                  canReceive,
-                },
-                sharing: {
-                  enquired: stored ? enquiryService.secondSend(stored, listing, gate) : null,
-                  ...offer,
-                },
-              };
-            }).pipe(
-              Effect.withSpan("cire.directory.enquiryRouting"),
-              Effect.provideService(DbService, db),
-              Effect.catchDefect(() => internal(set)),
-            ),
-          );
-        }),
+        .post(
+          "/directory/:directoryVendorId/reach",
+          manualParse,
+          async ({ weddingId, osnProfileId, params, request, set }) => {
+            if (!weddingId || !osnProfileId) return internalSync(set);
+            const raw = await readBoundedJson(request, MAX_ENQUIRY_BODY_BYTES);
+            if (raw === null) return tooLarge(set);
+            return runCire(
+              Effect.gen(function* () {
+                const body = yield* Schema.decodeUnknownEffect(ReachBody)(raw.value);
+                const [listing, stored, refused] = yield* Effect.all(
+                  [
+                    directoryService.getListingReach(params.directoryVendorId),
+                    enquiryService.storedEnquiry(weddingId, params.directoryVendorId),
+                    enquiryRefusal(
+                      {
+                        weddingId,
+                        directoryVendorId: params.directoryVendorId,
+                        createdBy: osnProfileId,
+                      },
+                      Temporal.Now.instant(),
+                    ),
+                  ],
+                  { concurrency: 3 },
+                );
+                if (!listing || (listing.listed !== "live" && !stored)) {
+                  return yield* listingNotFound(set);
+                }
+                const settled =
+                  body?.for === "thread" && stored && !enquiryService.couldMove(stored, listing);
+                const [gate, offer] = yield* Effect.all(
+                  [
+                    settled
+                      ? Effect.succeed("unavailable" as const)
+                      : enquiryService.gateFor(listing),
+                    stored
+                      ? Effect.succeed({ events: [], guestCountEstimate: null })
+                      : offerDetails(weddingId),
+                  ],
+                  { concurrency: 2 },
+                );
+                yield* Effect.annotateCurrentSpan("gate", settled ? "not_asked" : gate);
+                const byEmail = routesByEmail(gate);
+                const canReceive = !byEmail || Boolean(listing.email);
+                return {
+                  listing: {
+                    id: listing.id,
+                    repliesByEmail: byEmail && canReceive,
+                    canReceive,
+                  },
+                  mustWait: refused && refusalBody(refused),
+                  sharing: {
+                    enquired: stored ? enquiryService.secondSend(stored, listing, gate) : null,
+                    ...offer,
+                  },
+                };
+              }).pipe(
+                Effect.withSpan("cire.directory.enquiryRouting"),
+                Effect.provideService(DbService, db),
+                Effect.catchTag("SchemaError", () => badBody(set)),
+                Effect.catchDefect(() => internal(set)),
+              ),
+            );
+          },
+        ),
     )
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingEditor(db))
-        .use(weddingTier(db, "crimson"))
         .use(rateLimitMiddlewareByUser(limiter))
         .post("/enquiries", manualParse, async ({ weddingId, osnProfileId, request, set }) => {
           if (!weddingId || !osnProfileId) return internalSync(set);
@@ -230,21 +318,11 @@ export const createOrganiserEnquiriesRoutes = (
             Effect.gen(function* () {
               const body = yield* Schema.decodeUnknownEffect(OpenBody)(raw.value);
               const db_ = yield* DbService;
-              const [[dv], [wedding], stored] = yield* Effect.all(
+              const [[dv], [wedding], found, refused] = yield* Effect.all(
                 [
                   dbQuery(() =>
                     db_
-                      .select({
-                        id: directoryVendors.id,
-                        ownerOrgId: directoryVendors.ownerOrgId,
-                        reviewOrgId: directoryVendors.reviewOrgId,
-                        email: directoryVendors.email,
-                        name: directoryVendors.name,
-                        phone: directoryVendors.phone,
-                        claimedByProfileId: directoryVendors.claimedByProfileId,
-                        leadForwardEmail: directoryVendors.leadForwardEmail,
-                        listed: directoryVendors.listed,
-                      })
+                      .select(directoryVendorColumns)
                       .from(directoryVendors)
                       .where(eq(directoryVendors.id, body.directoryVendorId))
                       .all(),
@@ -257,10 +335,25 @@ export const createOrganiserEnquiriesRoutes = (
                       .all(),
                   ),
                   enquiryService.storedEnquiry(weddingId, body.directoryVendorId),
+                  enquiryRefusal(
+                    {
+                      weddingId,
+                      directoryVendorId: body.directoryVendorId,
+                      createdBy: osnProfileId,
+                    },
+                    Temporal.Now.instant(),
+                  ),
                 ],
-                { concurrency: 3 },
+                { concurrency: 4 },
               );
-              const dvRow = (dv as DirectoryVendorRow | undefined) ?? null;
+              const dvRow = dv ?? null;
+              const live = dvRow?.listed === "live";
+              const stored =
+                found ??
+                (refused && live
+                  ? yield* enquiryService.storedEnquiry(weddingId, body.directoryVendorId)
+                  : undefined);
+              if (refused && live && !stored) return yield* refuseEnquiry(refused);
               const details = yield* enquiryService.checkDetails({
                 weddingId,
                 listing: dvRow,
@@ -268,10 +361,6 @@ export const createOrganiserEnquiriesRoutes = (
                 chosen: body.details,
                 nameConsentVersion: body.nameConsentVersion,
               });
-              const claim =
-                dvRow?.listed === "live"
-                  ? yield* directoryService.issueClaimForListing(dvRow)
-                  : null;
               const { created, ...enquiry } = yield* enquiryService.open({
                 weddingId,
                 weddingName:
@@ -284,21 +373,20 @@ export const createOrganiserEnquiriesRoutes = (
                 createdBy: osnProfileId,
                 listing: dvRow,
                 stored: stored ?? null,
-                claimUrl: claim?.claimUrl ?? "",
+                claimLink: directoryService
+                  .issueClaimForListing(dvRow)
+                  .pipe(Effect.map((claim) => claim?.claimUrl ?? "")),
                 repliesByEmailShown: body.repliesByEmailShown === true,
               });
               set.status = 201;
               return { enquiry, created };
             }).pipe(
+              Effect.withSpan("cire.enquiries.send"),
               Effect.provideService(DbService, db),
-              Effect.catchTag("SchemaError", () =>
-                Effect.sync(() => {
-                  set.status = 400;
-                  return { error: "Missing or invalid fields" };
-                }),
-              ),
+              Effect.catchTag("SchemaError", () => badBody(set)),
               Effect.catchTags({
                 EnquiryNotFound: () => notFound(set),
+                EnquiryRefused: (refusal) => mayNotOpenYet(set, refusal),
                 AlreadyEnquired: () =>
                   Effect.sync(() => {
                     set.status = 409;
@@ -344,6 +432,39 @@ export const createOrganiserEnquiriesRoutes = (
             ),
           );
         })
+        .post("/enquiries/:id/move", manualParse, ({ weddingId, osnProfileId, params, set }) => {
+          if (!weddingId || !osnProfileId) return internalSync(set);
+          return runCire(
+            enquiryService.move({ weddingId, enquiryId: params.id, askedBy: osnProfileId }).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  set.status = 201;
+                }),
+              ),
+              Effect.provideService(DbService, db),
+              Effect.catchTags({
+                EnquiryNotFound: () => notFound(set),
+                MoveUndecided: () =>
+                  Effect.sync(() => {
+                    set.status = 503;
+                    return { error: "move_undecided" };
+                  }),
+              }),
+              Effect.catchDefect(() => internal(set)),
+            ),
+          );
+        })
+        .delete("/enquiries/:id", ({ weddingId, params, set }) => {
+          if (!weddingId) return internalSync(set);
+          return runCire(
+            enquiryService.remove(weddingId, params.id).pipe(
+              Effect.as({ ok: true }),
+              Effect.provideService(DbService, db),
+              Effect.catchTag("EnquiryNotFound", () => notFound(set)),
+              Effect.catchDefect(() => internal(set)),
+            ),
+          );
+        })
         .post(
           "/enquiries/:id/messages",
           manualParse,
@@ -370,12 +491,7 @@ export const createOrganiserEnquiriesRoutes = (
                 return { message };
               }).pipe(
                 Effect.provideService(DbService, db),
-                Effect.catchTag("SchemaError", () =>
-                  Effect.sync(() => {
-                    set.status = 400;
-                    return { error: "Missing or invalid fields" };
-                  }),
-                ),
+                Effect.catchTag("SchemaError", () => badBody(set)),
                 Effect.catchTags({
                   EnquiryNotFound: () => notFound(set),
                   EnquiryAwaitingVendor: () =>
@@ -398,7 +514,13 @@ export const createOrganiserEnquiriesRoutes = (
               ),
             );
           },
-        )
+        ),
+    )
+    .group("/weddings/:weddingId", (group) =>
+      group
+        .use(weddingEditor(db))
+        .use(weddingTier(db, "crimson"))
+        .use(rateLimitMiddlewareByUser(limiter))
         .post("/enquiries/:id/add-to-budget", ({ weddingId, params, set }) => {
           if (!weddingId) return internalSync(set);
           return runCire(

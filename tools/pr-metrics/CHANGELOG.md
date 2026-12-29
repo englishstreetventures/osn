@@ -1,5 +1,11 @@
 # @tools/pr-metrics
 
+## 0.9.12
+
+### Patch Changes
+
+- a5df90f: The session-metrics collector reads sessions from worktrees beside the bare repository, `<name>/` next to `<name>.git`, removed ones too, and counts a record by its branch name only when it was made in this repository.
+
 ## 0.9.11
 
 ### Patch Changes

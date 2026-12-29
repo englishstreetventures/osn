@@ -18,8 +18,13 @@ import {
   type WeddingSettings,
 } from "../../src/lib/settings-store";
 import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
-import { chipLook } from "../test-support/chip-look";
 import { NO_BUDGET } from "../test-support/vendor-budget-server";
+import {
+  openAddVendor,
+  openVendor,
+  sendNewVendor,
+  vendorDetails,
+} from "../test-support/vendor-page";
 
 const authFetch = vi.fn();
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -99,33 +104,6 @@ describe("VendorsView", () => {
     expect(screen.queryByText("No vendors yet")).not.toBeInTheDocument();
   });
 
-  it("renders vendors grouped by status", async () => {
-    setCachedVendors("wed_1", [
-      vendor({ id: "a", name: "Florist Co", status: "researching" }),
-      vendor({ id: "b", name: "Photo Studio", status: "booked", category: "photography" }),
-    ]);
-    render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} canManage={true} />);
-    expect(await screen.findByText("Florist Co")).toBeInTheDocument();
-    expect(screen.getByText("Photo Studio")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Researching" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Booked" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Contacted" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
-  });
-
-  it("tags each vendor with its category's name, in sentence case", async () => {
-    setCachedVendors("wed_1", [
-      vendor({ id: "a", name: "Florist Co", status: "researching" }),
-      vendor({ id: "b", name: "Photo Studio", status: "booked", category: "photography" }),
-    ]);
-    render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} canManage={true} />);
-    const tagOf = async (name: string, word: string) =>
-      chipLook(within((await screen.findByText(name)).closest("li")!).getByText(word));
-    const tag = { tone: "neutral", variant: "filled", treatment: "tag" };
-    expect(await tagOf("Florist Co", "Florals")).toEqual(tag);
-    expect(await tagOf("Photo Studio", "Photography")).toEqual(tag);
-  });
-
   it("hides the add-vendor form for a viewer (read-only)", async () => {
     setCachedVendors("wed_1", [vendor({ id: "a", name: "Caterer" })]);
     render(() => (
@@ -141,14 +119,39 @@ describe("VendorsView", () => {
       <VendorsView weddingId="wed_1" currency="AUD" canEdit={false} canManage={false} />
     ));
     await screen.findByText("Band");
+    openVendor("Band");
+    expect(vendorDetails()).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /list in directory/i })).not.toBeInTheDocument();
   });
 
-  it("editor sees add form and 'list in directory' action", async () => {
+  it("addresses mail to a vendor's whole email, whatever they wrote there", async () => {
+    const written = "hello@bloom.example?bcc=else@bloom.example&body=Hi";
+    setCachedVendors("wed_1", [
+      vendor({ id: "a", name: "Bower", email: "hello+wed@bower.example" }),
+      vendor({ id: "b", name: "Bloom", email: written }),
+    ]);
+    render(() => (
+      <VendorsView weddingId="wed_1" currency="AUD" canEdit={false} canManage={false} />
+    ));
+    await screen.findByText("Bower");
+    const mailTo = (email: string) =>
+      new URL(screen.getByRole<HTMLAnchorElement>("link", { name: email }).href);
+    openVendor("Bower");
+    expect(decodeURIComponent(mailTo("hello+wed@bower.example").pathname)).toBe(
+      "hello+wed@bower.example",
+    );
+    openVendor("Bloom");
+    expect(mailTo(written).search).toBe("");
+    expect(decodeURIComponent(mailTo(written).pathname)).toBe(written);
+  });
+
+  it("offers an editor the add form and 'List in directory'", async () => {
     setCachedVendors("wed_1", [vendor({ id: "a", name: "Venue Hall" })]);
     render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} canManage={true} />);
     await screen.findByText("Venue Hall");
+    openVendor("Venue Hall");
     expect(screen.getByRole("button", { name: /add vendor/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /list.*directory/i })).toBeInTheDocument();
   });
@@ -158,7 +161,8 @@ describe("VendorsView", () => {
     setCachedVendors("wed_1", [vendor({ id: "a", name: "Band" })]);
     authFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
     render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} canManage={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Delete Band" }));
+    openVendor("Band");
+    fireEvent.click(screen.getByRole("button", { name: "Delete Band" }));
     expect(freshDirectoryPage("wed_1")).not.toBeNull();
     toast.dismiss(toasts()[0]!.id);
     await waitFor(() => expect(freshDirectoryPage("wed_1")).toBeNull());
@@ -181,9 +185,8 @@ describe("VendorsView", () => {
       ),
     );
     render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} canManage={true} />);
-    const nameInput = await screen.findByPlaceholderText(/florist, photographer/i);
-    fireEvent.input(nameInput, { target: { value: "DJ Beats" } });
-    fireEvent.click(screen.getByRole("button", { name: /add vendor/i }));
+    fireEvent.input(openAddVendor(), { target: { value: "DJ Beats" } });
+    sendNewVendor();
     await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
     const [url, init] = authFetch.mock.calls[0]!;
     expect(String(url)).toMatch(/\/vendors$/);
@@ -195,6 +198,7 @@ describe("VendorsView", () => {
     setCachedVendors("wed_1", [vendor({ id: "a", name: "Cake Shop", email: "cake@example.com" })]);
     render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} canManage={true} />);
     await screen.findByText("Cake Shop");
+    openVendor("Cake Shop");
     fireEvent.click(screen.getByRole("button", { name: /list.*directory/i }));
     expect(screen.getByRole("button", { name: /list \+ invite/i })).toBeInTheDocument();
     expect(screen.getByText(/vendor email.*claim invite/i)).toBeInTheDocument();
@@ -209,6 +213,7 @@ describe("VendorsView", () => {
     );
     render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} canManage={true} />);
     await screen.findByText("Photo Studio");
+    openVendor("Photo Studio");
     fireEvent.click(screen.getByRole("button", { name: /list.*directory/i }));
     fireEvent.input(screen.getByLabelText(/vendor email.*claim invite/i), {
       target: { value: "studio@example.com" },
@@ -243,10 +248,10 @@ describe("VendorsView", () => {
       render(() => (
         <VendorsView weddingId="wed_1" currency={currency} canEdit={true} canManage={true} />
       ));
-      fireEvent.input(await screen.findByLabelText("Vendor name"), { target: { value: "Band" } });
+      fireEvent.input(openAddVendor(), { target: { value: "Band" } });
       return screen.getByLabelText<HTMLInputElement>(/^quote/i);
     };
-    const add = () => fireEvent.click(screen.getByRole("button", { name: /add vendor/i }));
+    const add = sendNewVendor;
 
     it.each([
       { currency: "JPY", typed: "50000", minor: 50_000, shown: /^(¥|JPY\s)50,000$/ },
@@ -261,7 +266,7 @@ describe("VendorsView", () => {
         expect(quote).toHaveAttribute("step", "any");
         fireEvent.input(quote, { target: { value: typed } });
         add();
-        expect(await screen.findByText(shown)).toBeInTheDocument();
+        await waitFor(() => expect(within(vendorDetails()).getByText(shown)).toBeInTheDocument());
         expect(added()).toEqual([minor]);
       },
     );
@@ -280,7 +285,7 @@ describe("VendorsView", () => {
     it("says a negative amount must be positive, and sends nothing", async () => {
       answerWith("AUD");
       fireEvent.input(await open("AUD"), { target: { value: "-5" } });
-      fireEvent.submit(screen.getByRole("button", { name: /add vendor/i }).closest("form")!);
+      fireEvent.submit(screen.getByLabelText("Vendor name").closest("form")!);
       expect(await screen.findByText("Quote must be a positive amount.")).toBeInTheDocument();
       expect(authFetch).not.toHaveBeenCalled();
     });
@@ -321,7 +326,7 @@ describe("VendorsView", () => {
       setCachedVendors("wed_1", []);
       const [currency, setCurrency] = createSignal("AUD");
       render(() => <VendorsView weddingId="wed_1" currency={currency()} canEdit={true} />);
-      fireEvent.input(await screen.findByLabelText("Vendor name"), { target: { value: "Band" } });
+      fireEvent.input(openAddVendor(), { target: { value: "Band" } });
       const quote = screen.getByLabelText(/^quote/i);
       expect(quote).toHaveAccessibleName(/AUD/);
       fireEvent.input(quote, { target: { value: "50" } });
@@ -358,9 +363,7 @@ describe("VendorsView", () => {
       const answerSettings = holdSettings();
       const quote = await open("AUD");
       const name = screen.getByLabelText("Vendor name");
-      const email = screen.getByLabelText(/^email/i);
       fireEvent.input(quote, { target: { value: "500" } });
-      fireEvent.input(email, { target: { value: "a@band.test" } });
       add();
       await screen.findByRole("button", { name: "Adding…" });
       fireEvent.input(name, { target: { value: "Second band" } });
@@ -368,14 +371,11 @@ describe("VendorsView", () => {
       answerSettings(new Response(JSON.stringify({ wedding: settings("AUD") })));
       expect(await screen.findByText("Band")).toBeInTheDocument();
       const [, init] = authFetch.mock.calls.find(([, sent]) => sent?.method === "POST")!;
-      expect(JSON.parse(init.body)).toMatchObject({
-        name: "Band",
-        email: "a@band.test",
-        quotedMinor: 50_000,
-      });
+      expect(JSON.parse(init.body)).toMatchObject({ name: "Band", quotedMinor: 50_000 });
       expect(name).toHaveValue("Second band");
       expect(quote).toHaveValue(750);
-      expect(email).toHaveValue("");
+      expect(screen.getByLabelText("Vendor name")).toHaveValue("Second band");
+      expect(screen.getByLabelText(/^quote/i)).toHaveValue(750);
     });
 
     it("sends no quote when the currency it read was dropped, and keeps the fields", async () => {
@@ -404,7 +404,7 @@ describe("VendorsView", () => {
       fireEvent.input(await open("AUD"), { target: { value: "500" } });
       add();
       await waitFor(() => expect(redirectToLogin).toHaveBeenCalled());
-      await screen.findByRole("button", { name: "Add vendor" });
+      await screen.findByRole("button", { name: "Add to your vendors" });
       expect(added()).toEqual([]);
       expect(screen.queryByText(/couldn't check your wedding's currency/i)).not.toBeInTheDocument();
     });
@@ -418,29 +418,24 @@ describe("VendorsView", () => {
       fireEvent.click(button);
       answerSettings(new Response(JSON.stringify({ wedding: settings("AUD") })));
       expect(await screen.findByText("Band")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Add vendor" })).not.toHaveAttribute(
-        "aria-disabled",
-      );
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(added()).toEqual([50_000]);
     });
 
-    it("empties every field and takes back its refusal once the vendor is added", async () => {
+    it("opens the vendor it added, and is empty the next time it is opened", async () => {
       setFreshSettings("wed_1", settings("JPY"));
       answerWith("JPY");
       const quote = await open("JPY");
-      const contact = screen.getByLabelText(/^contact/i);
-      fireEvent.input(contact, { target: { value: "Jo" } });
       fireEvent.input(quote, { target: { value: "0.4" } });
       add();
       expect(await screen.findByText(/are not allowed/)).toBeInTheDocument();
       fireEvent.input(quote, { target: { value: "400" } });
       add();
-      expect(await screen.findByText("Band")).toBeInTheDocument();
+      await waitFor(() => expect(vendorDetails()).toBeInTheDocument());
+      expect(screen.getByRole("button", { name: "Band" })).toHaveAttribute("aria-expanded", "true");
+      expect(openAddVendor()).toHaveValue("");
+      expect(screen.getByLabelText(/^quote/i)).toHaveValue(null);
       expect(screen.queryByText(/are not allowed/)).not.toBeInTheDocument();
-      expect(screen.getByLabelText("Vendor name")).toHaveValue("");
-      expect(contact).toHaveValue("");
-      expect(quote).toHaveValue(null);
     });
 
     it("sends no quote when it cannot check an old currency, and keeps the fields", async () => {

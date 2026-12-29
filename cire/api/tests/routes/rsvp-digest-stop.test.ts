@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, hostRsvpNotices, weddingHosts } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { and, eq, sql } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -20,7 +21,7 @@ const STRANGER = "usr_stranger";
 function build(options: { secret?: string | null; maxRequests?: number } = {}) {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   for (const [osnProfileId, role] of [
     [EDITOR, "editor"],
     [VIEWER, "viewer"],

@@ -12,7 +12,7 @@ import {
   readBindingCookie,
 } from "../../lib/oidc-binding-cookie";
 import { metricOidcAuthorize, metricOidcConsentGranted, metricOidcToken } from "../../metrics";
-import type { AuthorizeSession, OidcErrorCode } from "../../services/auth";
+import { authorizeNeeds, type AuthorizeSession, type OidcErrorCode } from "../../services/auth";
 import { revokeReachesCire } from "../../services/cire-organiser-revoke";
 import type { AuthRouteContext } from "./context";
 import {
@@ -320,6 +320,9 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
             pendingDeletion: t.Boolean(),
             profiles: t.Array(publicProfile),
             linkedProfileIds: t.Array(t.String()),
+            mainProfileId: t.Union([t.String(), t.Null()]),
+            chooseProfile: t.Boolean(),
+            readyProfileIds: t.Array(t.String()),
           }),
           400: oidcErrorResponse,
           404: oidcErrorResponse,
@@ -373,6 +376,8 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
           const pendingDeletion = account?.state === "pending_deletion";
           const linked =
             account?.state === "live" ? account.profiles.filter((p) => p.enabled !== null) : [];
+          const mainProfile = profiles.find(({ id }) => id === listed?.mainProfileId);
+          const needs = authorizeNeeds(parked, client, account);
 
           return {
             client: {
@@ -387,6 +392,9 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
             pendingDeletion,
             profiles,
             linkedProfileIds: linked.map((p) => p.profileId),
+            mainProfileId: mainProfile?.id ?? null,
+            chooseProfile: needs.chooseProfile,
+            readyProfileIds: [...needs.readyProfileIds],
           };
         } catch (e) {
           const { status, body } = handleError(e);
@@ -402,6 +410,7 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
           requestId: t.String({ pattern: "^oar_[a-f0-9]{12}$" }),
           profileId: t.String(),
           approved: t.Boolean(),
+          consentShown: t.Optional(t.Boolean()),
         }),
         response: {
           200: t.Object({ redirectTo: t.String() }),
@@ -439,6 +448,7 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
               accountId: session.accountId,
               profileId: body.profileId,
               approved: body.approved,
+              consentShown: body.consentShown,
               authTime: session.authTime,
               bindingSecret: readBindingCookie(headers.cookie, body.requestId, cookieConfig),
             }),

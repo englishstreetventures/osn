@@ -1,4 +1,7 @@
 import { weddingFaqs, weddingInviteCustomisations, weddings } from "@cire/db";
+import { countryName } from "@cire/places";
+import type { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -30,6 +33,7 @@ const tierName = (tier: string): string => {
 export const WEDDING_SETTINGS_COLUMNS = {
   displayName: weddings.displayName,
   slug: weddings.slug,
+  country: weddings.country,
   weddingMonth: weddings.weddingMonth,
   guestCountEstimate: weddings.guestCountEstimate,
   currency: weddings.currency,
@@ -45,6 +49,7 @@ export const WEDDING_SETTINGS_COLUMNS = {
 export interface WeddingSettingsRow {
   readonly displayName: string;
   readonly slug: string;
+  readonly country: string | null;
   readonly weddingMonth: string | null;
   readonly guestCountEstimate: number | null;
   readonly currency: string;
@@ -53,7 +58,7 @@ export interface WeddingSettingsRow {
   readonly rsvpDeadlineTimezone: string | null;
   readonly codeStyle: string;
   readonly tier: string;
-  readonly createdAt: Date;
+  readonly createdAt: Temporal.Instant;
 }
 
 /** `wedding.csv` from the wedding's row; the header alone when there is none. */
@@ -62,6 +67,7 @@ export function weddingCsvOf(row: WeddingSettingsRow | undefined): string {
   return serialiseCsv(FIELD_HEADER, [
     ["Name", row.displayName],
     ["Invite address", row.slug],
+    ["Where you are based", row.country === null ? "" : countryName(row.country)],
     ["Wedding month", row.weddingMonth ?? ""],
     [
       "Guests expected",
@@ -78,7 +84,7 @@ export function weddingCsvOf(row: WeddingSettingsRow | undefined): string {
     ["RSVP time zone", row.rsvpDeadlineTimezone ?? ""],
     ["Household codes", row.codeStyle === "simple" ? "Simple" : "Secure"],
     ["Plan", tierName(row.tier)],
-    ["Created", row.createdAt.toISOString()],
+    ["Created", epochMillisecondsToIso(row.createdAt.epochMilliseconds)],
   ]);
 }
 

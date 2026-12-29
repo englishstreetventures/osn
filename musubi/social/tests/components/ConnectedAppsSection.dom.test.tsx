@@ -1,7 +1,7 @@
 import { OsnApiError, type OidcConnection, type PublicProfile } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
 import type { JSX } from "@solidjs/web";
-import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal, Errored } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -62,6 +62,7 @@ const profile = (id: string, handle: string): PublicProfile => ({
 
 const PULSE = app("client_1", "Pulse", "usr_1");
 const PROFILES = [profile("usr_1", "alice"), profile("usr_2", "alice_work")];
+const ONE = () => PROFILES.slice(0, 1);
 
 const newSession = () => ({ accessToken: "tkn", idToken: null, expiresAt: 0, scopes: [] });
 
@@ -77,11 +78,46 @@ function SignedIn(props: {
     session: Object.assign(() => session, { state: "ready", latest: session }),
     profiles: props.profiles ?? (() => PROFILES),
     profilesError: props.profilesError ?? (() => undefined),
+    mainProfileId: () => "usr_1",
   };
   return (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the section reads
     <AuthContext value={value as any}>{props.children}</AuthContext>
   );
+}
+
+const NO_APPS = "No apps yet.";
+const UNLISTED = "Another of your profiles";
+const EMPTY = /haven't connected any apps/;
+const FAILED = () => new OsnApiError(PLANTED, 500, "internal_error");
+
+const groups = () =>
+  screen.queryAllByRole("heading", { level: 3 }).map((heading) => {
+    const group = heading.closest("section")!;
+    expect(group.getAttribute("aria-labelledby")).toBe(heading.id);
+    const apps = [...group.querySelectorAll("[data-app]")].map(
+      (row) => row.querySelector("p")!.textContent,
+    );
+    const none = within(group).queryByText(NO_APPS) ? [NO_APPS] : [];
+    return [heading.textContent.trim()].concat(none, apps);
+  });
+const names = () =>
+  screen.queryAllByRole("button").map((button) => button.getAttribute("aria-label"));
+const headingOf = (name: string) =>
+  screen.getAllByRole("heading", { level: 3 }).find((h) => h.textContent.trim() === name)!;
+
+function lands(left: OidcConnection[]) {
+  list.revokes = Promise.resolve();
+  list.revoke.mockImplementationOnce(() => {
+    list.apps = left;
+  });
+}
+
+async function revoke(name: string) {
+  const button = await screen.findByRole("button", { name });
+  button.focus();
+  fireEvent.click(button);
+  await waitFor(() => expect(button.isConnected).toBe(false));
 }
 
 beforeEach(() => {
@@ -99,7 +135,7 @@ afterEach(() => {
 describe("<ConnectedAppsSection /> — a refused revoke", () => {
   it("names what failed in the copy map's words, without the server's text", async () => {
     render(() => (
-      <SignedIn>
+      <SignedIn profiles={ONE}>
         <ConnectedAppsSection />
       </SignedIn>
     ));
@@ -155,7 +191,7 @@ describe("<ConnectedAppsSection /> — an app the read in flight removes", () =>
   it("Revoke waits for the read and sends nothing for an app that has gone", async () => {
     const session = newSession();
     const first = render(() => (
-      <SignedIn session={session}>
+      <SignedIn session={session} profiles={ONE}>
         <ConnectedAppsSection />
       </SignedIn>
     ));
@@ -167,7 +203,7 @@ describe("<ConnectedAppsSection /> — an app the read in flight removes", () =>
       answer = resolve;
     });
     render(() => (
-      <SignedIn session={session}>
+      <SignedIn session={session} profiles={ONE}>
         <ConnectedAppsSection />
       </SignedIn>
     ));
@@ -179,86 +215,106 @@ describe("<ConnectedAppsSection /> — an app the read in flight removes", () =>
   });
 });
 
-describe("<ConnectedAppsSection /> — one app for two profiles", () => {
-  const TWICE = [app("client_2", "Kite", "usr_1"), app("client_2", "Kite", "usr_2"), PULSE];
+describe("<ConnectedAppsSection /> — whose each app is", () => {
   const ACCESS = "Access: identity, profile";
-  const UNKNOWN = "Another of your profiles";
   const metaLines = () =>
     [...document.querySelectorAll<HTMLElement>("[data-app]")].map((row) =>
       [...row.querySelectorAll(".text-meta")].map((line) => line.textContent),
     );
-  const names = () =>
-    screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"));
 
-  it("says whose each row is, and nothing on the app listed once", async () => {
-    list.apps = TWICE;
+  it("puts an app the second profile has on under it, and none under the main one", async () => {
+    list.apps = [app("client_1", "Pulse", "usr_2")];
     render(() => (
       <SignedIn>
         <ConnectedAppsSection />
       </SignedIn>
     ));
     await screen.findByText("Pulse");
-    expect(metaLines()).toEqual([["@alice", ACCESS], ["@alice_work", ACCESS], [ACCESS]]);
+    expect(groups()).toEqual([
+      ["@alice Main profile", NO_APPS],
+      ["@alice_work", "Pulse"],
+    ]);
+    expect(metaLines()).toEqual([[ACCESS]]);
+    expect(names()).toEqual(["Revoke Pulse for @alice_work"]);
   });
 
-  it.each([
-    [
-      "the list lacks one of them",
-      () => PROFILES.slice(0, 1),
-      () => undefined,
-      ["@alice", UNKNOWN],
-    ],
-    [
-      "the list of profiles failed to load",
-      () => null,
-      () => new OsnApiError(PLANTED, 500, "internal_error"),
-      [UNKNOWN, UNKNOWN],
-    ],
-  ])("says the row is another profile's when %s", async (_, profiles, profilesError, whose) => {
-    list.apps = TWICE;
+  it("draws an account's one profile's rows with no head", async () => {
     render(() => (
-      <SignedIn profiles={profiles} profilesError={profilesError}>
+      <SignedIn profiles={ONE}>
         <ConnectedAppsSection />
       </SignedIn>
     ));
     await screen.findByText("Pulse");
-    expect(metaLines()).toEqual([...whose.map((line) => [line, ACCESS]), [ACCESS]]);
+    expect(groups()).toEqual([]);
+    expect(names()).toEqual(["Revoke Pulse"]);
   });
 
-  it("leaves the handle's line empty while the profiles load, then fills it", async () => {
-    list.apps = TWICE;
-    const [listed, setListed] = createSignal<PublicProfile[] | null>(null);
+  it("draws the empty note alone when no profile has an app on", async () => {
+    list.apps = [];
     render(() => (
+      <SignedIn>
+        <ConnectedAppsSection />
+      </SignedIn>
+    ));
+    await screen.findByText(EMPTY);
+    expect(groups()).toEqual([]);
+    expect(screen.queryByText(NO_APPS)).toBeNull();
+  });
+
+  it("puts an app of a profile the list lacks in a last group, still revocable", async () => {
+    list.apps = [app("client_2", "Kite", "usr_gone"), PULSE];
+    list.revokes = new Promise(() => {});
+    render(() => (
+      <SignedIn>
+        <ConnectedAppsSection />
+      </SignedIn>
+    ));
+    await screen.findByText("Pulse");
+    expect(groups()).toEqual([
+      ["@alice Main profile", "Pulse"],
+      ["@alice_work", NO_APPS],
+      [UNLISTED, "Kite"],
+    ]);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Revoke Kite for another of your profiles" }),
+    );
+    await waitFor(() =>
+      expect(list.revoke.mock.calls).toEqual([[{ clientId: "client_2", profileId: "usr_gone" }]]),
+    );
+  });
+
+  it.each([
+    ["two profiles' apps under one head", "usr_2", [["Your profiles", "Pulse", "Kite"]]],
+    ["one profile's apps with no head", "usr_1", []],
+  ])("draws, when the profiles failed to load, %s", async (_, second, drawn) => {
+    list.apps = [PULSE, app("client_2", "Kite", second)];
+    render(() => (
+      <SignedIn profiles={() => null} profilesError={FAILED}>
+        <ConnectedAppsSection />
+      </SignedIn>
+    ));
+    await screen.findByText("Pulse");
+    expect(groups()).toEqual(drawn);
+    const whose = drawn.length > 0 ? " for another of your profiles" : "";
+    expect(names()).toEqual([`Revoke Pulse${whose}`, `Revoke Kite${whose}`]);
+  });
+
+  it("holds the rows back while the profiles load", async () => {
+    const [listed, setListed] = createSignal<PublicProfile[] | null>(null);
+    const { container } = render(() => (
       <SignedIn profiles={listed}>
         <ConnectedAppsSection />
       </SignedIn>
     ));
-    await screen.findByText("Pulse");
-    expect(metaLines()).toEqual([["\u00a0", ACCESS], ["\u00a0", ACCESS], [ACCESS]]);
+    await waitFor(() => expect(container.querySelector('[aria-hidden="true"]')).not.toBeNull());
+    await Promise.resolve();
+    expect(screen.queryByText("Pulse")).toBeNull();
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
 
     setListed(PROFILES);
-    await screen.findByText("@alice_work");
-    expect(metaLines()).toEqual([["@alice", ACCESS], ["@alice_work", ACCESS], [ACCESS]]);
-  });
-
-  it("names each Revoke by its app, and by its profile where the app has two rows", async () => {
-    list.apps = [...TWICE, app("client_2", "Kite", "usr_gone"), app("client_3", null, "usr_1")];
-    render(() => (
-      <SignedIn>
-        <ConnectedAppsSection />
-      </SignedIn>
-    ));
     await screen.findByText("Pulse");
-    expect(names()).toEqual([
-      "Revoke Kite for @alice",
-      "Revoke Kite for @alice_work",
-      "Revoke Pulse",
-      "Revoke Kite for another of your profiles",
-      "Revoke Unknown app",
-    ]);
-    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(
-      names().map(() => "Revoke"),
-    );
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(groups()).toHaveLength(2);
   });
 
   it("names what each app can see in plain words, and a scope it does not know by its own name", async () => {
@@ -268,7 +324,7 @@ describe("<ConnectedAppsSection /> — one app for two profiles", () => {
       app("client_3", "Loom", "usr_1", ""),
     ];
     render(() => (
-      <SignedIn>
+      <SignedIn profiles={ONE}>
         <ConnectedAppsSection />
       </SignedIn>
     ));
@@ -278,6 +334,119 @@ describe("<ConnectedAppsSection /> — one app for two profiles", () => {
       ["Access: identity, toString"],
       ["Access: —"],
     ]);
+  });
+});
+
+describe("<ConnectedAppsSection /> — where focus goes once an app is revoked", () => {
+  const KITE = app("client_2", "Kite", "usr_1");
+  const KITE_WORK = app("client_2", "Kite", "usr_2");
+
+  it("goes to the profile's heading, and the app's other row stays", async () => {
+    list.apps = [KITE, KITE_WORK];
+    lands([KITE]);
+    render(() => (
+      <SignedIn>
+        <ConnectedAppsSection />
+      </SignedIn>
+    ));
+    await revoke("Revoke Kite for @alice_work");
+
+    expect(list.revoke.mock.calls).toEqual([[{ clientId: "client_2", profileId: "usr_2" }]]);
+    expect(groups()).toEqual([
+      ["@alice Main profile", "Kite"],
+      ["@alice_work", NO_APPS],
+    ]);
+    await waitFor(() => expect(document.activeElement).toBe(headingOf("@alice_work")));
+  });
+
+  it.each([
+    ["the only app of several profiles", () => PROFILES, "Revoke Pulse for @alice"],
+    ["the only app of an account with one", ONE, "Revoke Pulse"],
+  ])("goes to the empty note after %s", async (_, profiles, name) => {
+    lands([]);
+    render(() => (
+      <SignedIn profiles={profiles}>
+        <ConnectedAppsSection />
+      </SignedIn>
+    ));
+    await revoke(name);
+    await waitFor(() => {
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement!.textContent).toMatch(EMPTY);
+    });
+    expect(screen.queryAllByRole("heading")).toEqual([]);
+  });
+
+  it.each([
+    [
+      "the last app of a profile the list lacks",
+      () => PROFILES,
+      app("client_3", "Loom", "usr_gone"),
+      "Revoke Loom for another of your profiles",
+    ],
+    ["one app of an account with one profile", ONE, KITE, "Revoke Kite"],
+  ])("goes to the list itself after %s", async (_, profiles, gone, name) => {
+    list.apps = [PULSE, gone];
+    lands([PULSE]);
+    render(() => (
+      <SignedIn profiles={profiles}>
+        <ConnectedAppsSection />
+      </SignedIn>
+    ));
+    await revoke(name);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("group", { name: "Connected apps" })),
+    );
+    expect(within(document.activeElement as HTMLElement).getByText("Pulse")).toBeDefined();
+  });
+
+  it("stays where the person moved it while the revoke was out", async () => {
+    list.apps = [PULSE, KITE];
+    let land!: () => void;
+    list.revokes = new Promise<void>((resolve) => {
+      land = resolve;
+    });
+    render(() => (
+      <SignedIn>
+        <ConnectedAppsSection />
+      </SignedIn>
+    ));
+    const kite = await screen.findByRole("button", { name: "Revoke Kite for @alice" });
+    kite.focus();
+    fireEvent.click(kite);
+    await waitFor(() => expect(list.revoke).toHaveBeenCalled());
+    const pulse = screen.getByRole("button", { name: "Revoke Pulse for @alice" });
+    pulse.focus();
+    list.apps = [PULSE];
+    land();
+    await waitFor(() => expect(kite.isConnected).toBe(false));
+    fireEvent.click(pulse);
+    await waitFor(() => expect(list.revoke).toHaveBeenCalledTimes(2));
+    expect(document.activeElement).toBe(pulse);
+  });
+});
+
+describe("<ConnectedAppsSection /> — one app for two profiles", () => {
+  const TWICE = [app("client_2", "Kite", "usr_1"), app("client_2", "Kite", "usr_2"), PULSE];
+
+  it("names each Revoke by its app and its profile", async () => {
+    list.apps = [...TWICE, app("client_2", "Kite", "usr_gone"), app("client_3", null, "usr_1")];
+    render(() => (
+      <SignedIn>
+        <ConnectedAppsSection />
+      </SignedIn>
+    ));
+    await screen.findByText("Pulse");
+    expect(names()).toEqual([
+      "Revoke Kite for @alice",
+      "Revoke Pulse for @alice",
+      "Revoke Unknown app for @alice",
+      "Revoke Kite for @alice_work",
+      "Revoke Kite for another of your profiles",
+    ]);
+    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(
+      names().map(() => "Revoke"),
+    );
   });
 
   it("Revoke names the row's own profile, and only that row is busy", async () => {
@@ -295,13 +464,13 @@ describe("<ConnectedAppsSection /> — one app for two profiles", () => {
     expect(list.revoke.mock.calls).toEqual([[{ clientId: "client_2", profileId: "usr_2" }]]);
     expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual([
       "Revoke",
-      "Revoking…",
       "Revoke",
+      "Revoking…",
     ]);
     expect(names()).toEqual([
       "Revoke Kite for @alice",
+      "Revoke Pulse for @alice",
       "Revoking Kite for @alice_work…",
-      "Revoke Pulse",
     ]);
   });
 

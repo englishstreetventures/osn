@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { PLANS } from "../../src/lib/plans";
+import hosts from "../../src/pages/privacy/hosts.astro?raw";
+import terms from "../../src/pages/terms.astro?raw";
 
 const TIERS_SOURCE = readFileSync(
   join(import.meta.dirname, "../../../api/src/services/tiers.ts"),
@@ -61,5 +63,49 @@ describe("the published plans", () => {
     for (const other of PLANS.filter((plan) => plan.id !== "crimson")) {
       expect(other.inclusions.some((line) => /envelope/i.test(line))).toBe(false);
     }
+  });
+
+  it("list the vendor directory and enquiries on the free plan, and the couple's own vendors on Crimson", () => {
+    expect(
+      PLANS.map((plan) => [plan.id, plan.inclusions.filter((line) => /vendor|enquir/i.test(line))]),
+    ).toEqual([
+      ["ivory", ["Vendor directory, and enquiries to vendors"]],
+      ["gold", []],
+      ["crimson", ["Your vendors in one place", "Vendor quotes in your budget"]],
+    ]);
+  });
+});
+
+describe("the limit on new enquiries", () => {
+  it.each([
+    ["the terms", terms],
+    ["the hosts' notice", hosts],
+  ])("is the one cire-api holds a wedding to, in %s", (_name, page) => {
+    const source = readFileSync(
+      join(import.meta.dirname, "../../../api/src/services/enquiry-limit.ts"),
+      "utf8",
+    );
+    const limit = source.match(/export const ENQUIRIES_PER_DAY = (\d+);/)?.[1];
+    const hours = source.match(/const WINDOW = \{ hours: (\d+) \}/)?.[1];
+    if (!limit || !hours)
+      throw new Error("enquiry-limit.ts no longer declares the limit as read here");
+    expect(page.replace(/\s+/g, " ")).toContain(`up to ${limit} new enquiries in ${hours} hours`);
+  });
+
+  it.each([
+    ["the terms", terms],
+    ["the hosts' notice", hosts],
+  ])("is the one cire-api holds a person's own weddings to, in %s", (_name, page) => {
+    const source = readFileSync(
+      join(import.meta.dirname, "../../../api/src/services/enquiry-limit.ts"),
+      "utf8",
+    );
+    const limit = source.match(/export const SENDER_ENQUIRIES_PER_DAY = (\d+);/)?.[1];
+    const hours = source.match(/const WINDOW = \{ hours: (\d+) \}/)?.[1];
+    if (!limit || !hours)
+      throw new Error("enquiry-limit.ts no longer declares the sender's limit as read here");
+    expect(page.replace(/\s+/g, " ")).toContain(
+      `up to ${limit} new enquiries in ${hours} hours across`,
+    );
   });
 });

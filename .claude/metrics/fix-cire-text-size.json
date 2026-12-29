@@ -1,0 +1,179 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "fix/cire-text-size",
+    "base_sha": "082c13e90b5239bb800b744d8af21be33ed4433c",
+    "head_sha": "538898c6bb8ab8608cc3376c883110ee923f1bec",
+    "generated_at": "2026-12-24T16:39:04.034Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": null,
+    "type": null,
+    "labels": []
+  },
+  "complexity": {
+    "declared": null,
+    "method": "none",
+    "issues": 0
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-24T05:27:59.056Z",
+    "last_ts": "2026-12-24T16:37:23.333Z",
+    "span_seconds": 40164,
+    "active_seconds": 13182,
+    "compactions": 4
+  },
+  "spend": {
+    "usd_equivalent": 40.24665179999996,
+    "tokens": {
+      "input": 798,
+      "output": 474542,
+      "thinking": 139860,
+      "cache_write_5m": 3084189,
+      "cache_write_1h": 0,
+      "cache_read": 76658374
+    },
+    "by_model": {
+      "claude-opus-5-6": {
+        "tokens": {
+          "input": 798,
+          "output": 474542,
+          "thinking": 139860,
+          "cache_write_5m": 3084189,
+          "cache_write_1h": 0,
+          "cache_read": 76658374
+        },
+        "usd_equivalent": 40.24665179999996,
+        "messages": 362
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 798,
+          "output": 474542,
+          "thinking": 139860,
+          "cache_write_5m": 3084189,
+          "cache_write_1h": 0,
+          "cache_read": 76658374
+        },
+        "usd_equivalent": 40.24665179999996,
+        "messages": 362
+      }
+    },
+    "effort": {
+      "high": 334,
+      "xhigh": 28
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 1,
+      "test": 28,
+      "docs": 10,
+      "config": 0,
+      "source": 107
+    },
+    "loc": {
+      "generated": {
+        "added": 10,
+        "deleted": 0
+      },
+      "test": {
+        "added": 1099,
+        "deleted": 50
+      },
+      "docs": {
+        "added": 189,
+        "deleted": 32
+      },
+      "config": {
+        "added": 0,
+        "deleted": 0
+      },
+      "source": {
+        "added": 674,
+        "deleted": 316
+      }
+    },
+    "packages": [
+      "cire/host",
+      "cire/invites",
+      "cire/landing",
+      "cire/ui",
+      "cire/vendor",
+      "tools/e2e"
+    ],
+    "touches_migration": false,
+    "commits": 9
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 526,
+      "Read": 149,
+      "Skill": 13,
+      "TaskStop": 7,
+      "SubagentHandback": 6,
+      "ToolSearch": 5,
+      "WebFetch": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 0
+    },
+    "skills": {
+      "design-system": 2,
+      "new-feat": 1,
+      "write-wiki": 2,
+      "review-security": 1,
+      "review-design": 1,
+      "review-performance": 1,
+      "review-tests": 1,
+      "emil-design-eng": 1,
+      "apple-design": 1,
+      "find-animation-opportunities": 1,
+      "web-design-guidelines": 1
+    },
+    "subagents": {},
+    "requests": {
+      "main": 0,
+      "subagent": 362,
+      "with_tools": 362,
+      "with_one_tool": 156,
+      "context_median": 222067,
+      "context_p90": 326924
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 8,
+    "located": 0,
+    "acted_on": 0,
+    "paired": 0,
+    "acted_on_paired": 0,
+    "control_changed": 0,
+    "acted_on_by_test": 0,
+    "acted_on_paired_by_test": 0
+  }
+}

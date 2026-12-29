@@ -295,7 +295,7 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
   return (
     <section
       data-gift-registry
-      class="px-6 py-12 md:px-8 md:py-16"
+      class="px-6 py-12 max-[20rem]:px-4 md:px-8 md:py-16"
       style={{
         ...props.themeVars,
         "background-color": "var(--invite-section-bg)",

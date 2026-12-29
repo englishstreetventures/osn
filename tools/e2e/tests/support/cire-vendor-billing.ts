@@ -186,18 +186,35 @@ export async function vendorBillingSteps(flow: Flow, page: Page): Promise<void> 
     const read = page.waitForResponse(
       (r) => r.request().method() === "GET" && /\/enquiries\/[^/]+\/messages$/.test(r.url()),
     );
+    const askedToMove = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url() === reachUrl(EMAIL_WEDDING.weddingId),
+    );
     await row.click();
     const status = (await read).status();
+    const reach = (await (await askedToMove).json()) as { sharing: { enquired: string | null } };
     await expect(page.getByText(message).first()).toBeVisible();
     await expect(
       page.getByText(
         `Sent to ${listing.name} by email with your email address; they reply to you there.`,
       ),
     ).toBeVisible();
-    return { status, replyBox: await page.getByPlaceholder(/write a reply/i).count() };
+    await page.evaluate(
+      () => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))),
+    );
+    return {
+      status,
+      enquired: reach.sharing.enquired,
+      replyBox: await page.getByPlaceholder(/write a reply/i).count(),
+      offers: await page.getByRole("button", { name: "Move to a conversation" }).count(),
+    };
   });
   flow.check("the thread reads its message", 200, thread.status);
   flow.check("an email enquiry offers no reply box", 0, thread.replyBox);
+  flow.check(
+    "nor a move to a conversation while its vendor replies by email",
+    "stands 0",
+    `${thread.enquired} ${thread.offers}`,
+  );
 
   const told = await flow.step(
     `open ${listing.name}'s composer from a second wedding while it does not subscribe`,
@@ -300,9 +317,52 @@ export async function vendorBillingSteps(flow: Flow, page: Page): Promise<void> 
   );
   flow.check("and no reply-to", "", notice?.replyTo ?? "none");
 
+  const mailBefore = (await lumenMail()).length;
+  const moved = await flow.step(
+    "the first enquiry can move now that its vendor subscribes, and does",
+    async () => {
+      await page.goto(`${ORIGINS.cireHost}/#/w/${EMAIL_WEDDING.weddingId}/vendors/enquiries`);
+      const row = page.getByRole("button", { name: new RegExp(`^${listing.name}`) });
+      await expect(row).toBeVisible();
+      const askedToMove = page.waitForResponse(
+        (r) => r.request().method() === "POST" && r.url() === reachUrl(EMAIL_WEDDING.weddingId),
+      );
+      await row.click();
+      const reach = (await (await askedToMove).json()) as { sharing: { enquired: string | null } };
+      const answered = page.waitForResponse(
+        (r) => r.request().method() === "POST" && /\/enquiries\/[^/]+\/move$/.test(r.url()),
+      );
+      await page.getByRole("button", { name: "Move to a conversation" }).click();
+      const response = await answered;
+      const { outcome } = (await response.json()) as { outcome?: string };
+      await expect(page.getByPlaceholder(/write a reply/i)).toBeVisible();
+      await expect(page.getByText("Your enquiry is now a conversation in Cire")).toBeVisible();
+      await expect(page.getByText(message)).toHaveCount(1);
+      await shoot(page, "cire-registry-money", "enquiry-moved.png");
+      return {
+        enquired: reach.sharing.enquired,
+        answer: `${response.status()} ${outcome ?? "none"}`,
+        undelivered: await page.getByText(/not delivered yet/i).count(),
+      };
+    },
+  );
+  flow.check("cire-api says the enquiry can move", "can_move", moved.enquired ?? "none");
+  flow.check("and moves it", "201 moved", moved.answer);
+  flow.check("the page calls no message undelivered", 0, moved.undelivered);
+  const movedRow = storedEnquiry(EMAIL_WEDDING.weddingId);
   flow.check(
-    "billing was asked about the listing's organisation seven times",
-    7,
+    "it is stored as a thread with a chat and nothing held",
+    "thread true none",
+    `${movedRow?.routing} ${Boolean(movedRow?.chat)} ${movedRow?.body ?? "none"}`,
+  );
+  const movedChat = (await chats()).find((c) => c.messages.some((m) => m.body === message));
+  flow.check("the Zap stand-in opened a second chat", chatsAtStart + 2, (await chats()).length);
+  flow.check("holding the first message alone", 1, movedChat?.messages.length ?? 0);
+  flow.check("the vendor gets no further email", mailBefore, (await lumenMail()).length);
+
+  flow.check(
+    "billing was asked about the listing's organisation ten times",
+    10,
     (await lumenChecks()).length,
   );
 }

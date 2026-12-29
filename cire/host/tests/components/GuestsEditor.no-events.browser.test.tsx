@@ -188,10 +188,10 @@ describe("a guest invited to no event, among 300 households", () => {
     ["none", GUESTS_300],
     ["300", guests300],
   ] as const)("the bar's controls never meet its sub-tabs, with %s counted", async (what, rows) => {
-    await page.viewport(1280, 800);
+    await page.viewport(1439, 900);
     render({ module: "guests", sub: "edit" }, { ...FULL, guests: rows });
     await loaded("edit");
-    for (const rem of [62, 61, 56, 52, 51, 45, 40, 39, 36, 20, 19]) {
+    for (const rem of [68, 67, 61, 57, 56, 50, 45, 40, 39, 36, 20, 19]) {
       for (const px of [rem * 16 + 1, rem * 16 - 1]) {
         await panelTo(px);
         await whenStill();
@@ -199,11 +199,28 @@ describe("a guest invited to no event, among 300 households", () => {
       }
     }
     for (const width of [1024, 900, 672, 390, 375, 360, 320]) {
-      document.querySelector<HTMLElement>("main")!.style.removeProperty("--page-max");
+      document.querySelector<HTMLElement>("main")!.style.removeProperty("--shell-measure");
       await page.viewport(width, 800);
       await whenStill();
       expectClear(`bar, ${what}, window ${width}`);
       expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
     }
   });
+
+  for (const [sub, rows] of [
+    ["edit", guests300],
+    ["rsvps", GUESTS_300],
+  ] as const) {
+    it(`the bar's controls stay clear of its sub-tabs as they step up: ${sub}`, async () => {
+      for (const width of [1440, 1839, 1840, 2479, 2480]) {
+        await page.viewport(width, 900);
+        const shown = render({ module: "guests", sub }, { ...FULL, guests: rows });
+        await loaded(sub);
+        await whenStill();
+        expect(rect(document.querySelector("[data-rail]")!).width).toBeGreaterThan(200);
+        expectClear(`${sub} bar, window ${width}`);
+        shown.unmount();
+      }
+    });
+  }
 });

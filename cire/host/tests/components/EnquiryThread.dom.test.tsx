@@ -33,6 +33,7 @@ const enquiry = (o: Partial<EnquiryListItem> = {}): EnquiryListItem => ({
   emailed: false,
   emailFailed: false,
   emailedUnclaimed: false,
+  senderLeft: false,
   ...o,
 });
 
@@ -60,6 +61,7 @@ const base = {
   canEdit: true,
   onBack: vi.fn(),
   onSend: vi.fn().mockResolvedValue(undefined),
+  onDelete: vi.fn(),
   inBudget: null,
   choice: null,
   busy: false,
@@ -261,6 +263,86 @@ describe("EnquiryThread", () => {
       expect(box()).toBeInTheDocument();
       expect(line()).not.toBeInTheDocument();
     });
+  });
+
+  describe("a first message emailed to a vendor whose conversation has not opened", () => {
+    const EMAILED = "We've emailed your message to Blue Roses.";
+    const kept = [msg({ id: "pending", body: "Are you free in March?" })];
+    const moved = enquiry({ zapChatId: null, quotedMinor: null, emailed: true });
+    const line = () => screen.queryByText(/We've emailed/);
+    const box = () => screen.queryByPlaceholderText(/write a reply/i);
+
+    it("says the vendor has it by email and when the couple can write again, in place of the reply box", () => {
+      render(() => <EnquiryThread {...base} enquiry={moved} messages={kept} />);
+      expect(line()?.textContent).toBe(
+        `${EMAILED} You can write again here once the conversation opens, usually within a day.`,
+      );
+      expect(screen.queryByText(/hasn't reached/)).not.toBeInTheDocument();
+      expect(box()).not.toBeInTheDocument();
+      expect(
+        screen.getByText("Are you free in March?").closest("[data-message-id]"),
+      ).not.toHaveTextContent(/not delivered yet/);
+    });
+
+    it("tells a co-host who can only look that it was emailed, and nothing about writing", () => {
+      render(() => <EnquiryThread {...base} enquiry={moved} messages={kept} canEdit={false} />);
+      expect(line()?.textContent).toBe(EMAILED);
+    });
+
+    it("gives way to the reply box once the conversation opens", () => {
+      render(() => (
+        <EnquiryThread
+          {...base}
+          enquiry={{ ...moved, zapChatId: "chat_1" }}
+          messages={[msg({ id: "msg_1" })]}
+        />
+      ));
+      expect(box()).toBeInTheDocument();
+      expect(line()).not.toBeInTheDocument();
+    });
+  });
+
+  describe("a waiting enquiry whose sender may not read enquiries", () => {
+    const ADVICE =
+      "The person who wrote this enquiry can't read this wedding's enquiries any more. To talk to this vendor in Cire, delete it and send a new one.";
+    const kept = [msg({ id: "pending", body: "Are you free in March?" })];
+    const waits = (o: Partial<EnquiryListItem> = {}, canEdit = true) =>
+      render(() => (
+        <EnquiryThread
+          {...base}
+          enquiry={enquiry({ zapChatId: null, quotedMinor: null, senderLeft: true, ...o })}
+          messages={kept}
+          canEdit={canEdit}
+        />
+      ));
+
+    it.each([
+      ["an email that went", { emailed: true }, "We've emailed your message to Blue Roses."],
+      [
+        "an email to a vendor who has not joined",
+        { emailedUnclaimed: true },
+        "We've emailed your message to Blue Roses.",
+      ],
+      ["nothing sent", {}, "Your message hasn't reached Blue Roses yet."],
+    ])("says what to do in place of when it opens, after %s", (_label, sent, words) => {
+      waits(sent);
+      expect(screen.getByText(`${words} ${ADVICE}`)).toBeInTheDocument();
+      expect(screen.queryByText(/within a day|once they join|once it has/)).toBeNull();
+      expect(screen.queryByPlaceholderText(/write a reply/i)).toBeNull();
+    });
+
+    it("tells a co-host who can only look what happened, and nothing to do", () => {
+      waits({ emailed: true }, false);
+      expect(screen.getByText("We've emailed your message to Blue Roses.")).toBeInTheDocument();
+    });
+
+    it.each([true, false])(
+      "promises no reply in Cire for an email that went without an address, can edit: %s",
+      (canEdit) => {
+        waits({ routing: "email", emailed: true, emailCarriesAddress: false }, canEdit);
+        expect(screen.getByText("Sent to Blue Roses by email.")).toBeInTheDocument();
+      },
+    );
   });
 
   describe("an enquiry sent by email", () => {

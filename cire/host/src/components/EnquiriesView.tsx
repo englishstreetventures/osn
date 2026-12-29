@@ -7,11 +7,23 @@ import { createEffect, createMemo, createSignal, flush, onSettled, Show, untrack
 import { isAuthExpired, redirectToLogin } from "../lib/api";
 import { budgetAccessor, type BudgetItemRow, ensureBudget } from "../lib/budget-store";
 import { addLine, budgetWriter, linkLine } from "../lib/budget-writes";
+import { createDeleteRefusal, isGone } from "../lib/delete-refusal";
+import { hideEnquiry, isEnquiryDeleted, showEnquiry } from "../lib/deleted-enquiries";
+import {
+  invalidateDirectoryPage,
+  markDirectoryEnquiryGone,
+  markDirectoryEnquiryKept,
+  markDirectoryEnquiryLeaving,
+} from "../lib/directory-store";
 import {
   endedConversation,
+  EnquiryApiError,
   enquiryErrorMessage,
+  enquiryIsGone,
+  enquiryUrl,
   fetchEnquiries,
   fetchMessages,
+  movedWords,
   postEnquiryToBudget,
   replyEnquiry,
 } from "../lib/enquiries-api";
@@ -21,11 +33,17 @@ import {
   ensureEnquiriesLoaded,
   type EnquiryListItem,
   type EnquiryMessage,
+  invalidateEnquiries,
   loadMoreEnquiries,
   upsertCachedEnquiry,
 } from "../lib/enquiries-store";
+import { createEnquiryMove } from "../lib/enquiry-move";
 import { createLinePanel, type LineAction } from "../lib/line-panel";
+import { haptic } from "../lib/touch-feedback";
+import { deleteWithUndo } from "../lib/undo-delete";
 import { inBudgetText, linesByVendor, linkableLines, saidOfAdd } from "../lib/vendor-budget";
+import { enquiryKey, noteEnquiryDelete, readVendors } from "../lib/vendor-writes";
+import { invalidateVendors } from "../lib/vendors-store";
 import { needsSignIn } from "../lib/wedding-read";
 import { isWeddingClosed } from "../lib/wedding-scope";
 import EnquiryInbox from "./EnquiryInbox";
@@ -37,6 +55,8 @@ interface EnquiriesViewProps {
   /** The wedding's currency; `null` until it is read. */
   currency: string | null;
   canEdit: boolean;
+  /** The plan has no vendor list, so no budget to read a quote into. */
+  listLocked?: boolean;
 }
 
 export default function EnquiriesView(props: EnquiriesViewProps) {
@@ -50,12 +70,12 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     );
     if (!landed && !isWeddingClosed(weddingId)) await readInbox(weddingId);
   };
-  onSettled(() => {
+  const loadInbox = () =>
     readInbox(props.weddingId).catch((err: unknown) => {
       if (isAuthExpired(err)) redirectToLogin();
       else setReadFailed(true);
     });
-  });
+  onSettled(() => void loadInbox());
 
   const read = createMemo(enquiriesAccessor(props.weddingId));
   const enquiries = () => read() ?? [];
@@ -102,6 +122,8 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
       };
     } catch (error) {
       if (isAuthExpired(error)) redirectToLogin();
+      const row = enquiries().find((e) => e.id === id);
+      if (enquiryIsGone(error) && row) return enquiryGone(row);
       next = { enquiryId: id, error };
     }
     if (mine !== readSeq) return;
@@ -128,8 +150,9 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
   };
 
   const handleSend = async (message: string, key: string) => {
-    const id = selectedId();
-    if (!id) return;
+    const row = selectedEnquiry();
+    if (!row) return;
+    const { id } = row;
     let sent: EnquiryMessage;
     try {
       sent = await replyEnquiry(authFetch, props.weddingId, id, message, key);
@@ -139,6 +162,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
         setMessages({ enquiryId: id, items: [], ended: { justNow: true } });
         setMessagesLoading(false);
       }
+      if (enquiryIsGone(err)) enquiryGone(row);
       throw err;
     }
     const current = selectedEnquiry();
@@ -158,13 +182,19 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
   const budget = createMemo(readBudget);
   const linesOf = createMemo(() => linesByVendor(budget()));
   const inBudget = (enquiry: EnquiryListItem) =>
-    props.currency === null ? null : inBudgetText(linesOf()(enquiry.vendorId), props.currency);
+    props.listLocked || props.currency === null
+      ? null
+      : inBudgetText(linesOf()(enquiry.vendorId), props.currency);
   const writer = untrack(() => budgetWriter(props.weddingId, authFetch));
-  onSettled(() => {
-    ensureBudget(props.weddingId, authFetch).catch((err) => {
-      if (needsSignIn(err)) redirectToLogin();
-    });
-  });
+  createEffect(
+    () => !props.listLocked,
+    (listOpen) => {
+      if (!listOpen) return;
+      ensureBudget(props.weddingId, authFetch).catch((err) => {
+        if (needsSignIn(err)) redirectToLogin();
+      });
+    },
+  );
   const addButton = () => document.querySelector<HTMLElement>("[data-add-to-budget]");
   const choice = createLinePanel(addButton);
 
@@ -246,10 +276,121 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     await addNewLine(enquiry, "add");
   };
 
+  let inbox: HTMLDivElement | undefined;
+  const inThread = (selector: string) =>
+    document.querySelector<HTMLElement>(`[data-enquiry-thread] ${selector}`);
+  const focusIfLost = (find: () => HTMLElement | null) => {
+    flush();
+    if (document.activeElement === document.body) find()?.focus();
+  };
+  const enquiryGone = (enquiry: EnquiryListItem) => {
+    if (isEnquiryDeleted(enquiry.id)) return;
+    haptic("reject");
+    toast.error(`Your enquiry with ${enquiry.vendorName} is no longer in this wedding.`);
+    markDirectoryEnquiryGone(props.weddingId, enquiry.directoryVendorId);
+    invalidateVendors(props.weddingId);
+    if (!props.listLocked) readVendors(props.weddingId, authFetch);
+    invalidateEnquiries(props.weddingId);
+    void loadInbox();
+    if (selectedId() !== enquiry.id) return;
+    open(null);
+    focusIfLost(() => inbox ?? null);
+  };
+
+  const [deleteRefused, setDeleteRefused] = createSignal<string | null>(null);
+  const refuseDelete = createDeleteRefusal(setDeleteRefused);
+  const deleteEnquiry = (enquiry: EnquiryListItem, click: MouseEvent) => {
+    const { weddingId } = props;
+    const { id, directoryVendorId, vendorName } = enquiry;
+    const keep = () => {
+      showEnquiry(id);
+      markDirectoryEnquiryKept(weddingId, directoryVendorId);
+    };
+    setDeleteRefused(null);
+    noteEnquiryDelete(weddingId, enquiry);
+    deleteWithUndo(
+      {
+        key: enquiryKey(id),
+        message: `Deleted your enquiry with “${vendorName}” and what you shared with it. The vendor keeps any email they already got.`,
+        undoName: `Undo deleting your enquiry with “${vendorName}”`,
+        restored: `Restored your enquiry with “${vendorName}”`,
+        hide: () => {
+          hideEnquiry(id);
+          markDirectoryEnquiryLeaving(weddingId, directoryVendorId);
+          open(null);
+          focusIfLost(() => inbox ?? null);
+        },
+        restore: () => {
+          keep();
+          if (untrack(read) === null) void loadInbox();
+        },
+        commit: async ({ keepalive }) => {
+          try {
+            const res = await authFetch(enquiryUrl(weddingId, id), {
+              method: "DELETE",
+              keepalive,
+            });
+            if (res.status === 401) return redirectToLogin();
+            if (!isGone(res)) throw new Error(`delete ${res.status}`);
+            markDirectoryEnquiryGone(weddingId, directoryVendorId);
+          } catch (err) {
+            if (isAuthExpired(err)) return redirectToLogin();
+            keep();
+            const refused = `Couldn't delete your enquiry with “${vendorName}”.`;
+            refuseDelete(refused, `${refused} It is back in Enquiries.`);
+            invalidateDirectoryPage(weddingId);
+            invalidateEnquiries(weddingId);
+            void loadInbox();
+          }
+        },
+      },
+      click,
+    );
+  };
+
+  const enquiryMove = untrack(() =>
+    createEnquiryMove({
+      weddingId: props.weddingId,
+      authFetch,
+      enquiry: () => (props.canEdit ? selectedEnquiry() : null),
+      onMoved: (from, now) => {
+        upsertCachedEnquiry(props.weddingId, { ...from, ...now });
+        if (isEnquiryDeleted(from.id)) return;
+        haptic("commit");
+        toast.success(movedWords(now));
+        if (selectedId() !== from.id) return;
+        void readThread(from.id);
+        focusIfLost(() => inThread("textarea") ?? inThread("button"));
+      },
+      onUnchanged: (enquiry) => {
+        if (isEnquiryDeleted(enquiry.id)) return;
+        haptic("reject");
+        if (selectedId() === enquiry.id) focusIfLost(() => inThread("[data-enquiry-move]"));
+      },
+      onGone: enquiryGone,
+      onFailed: (error, enquiry) => {
+        const signedOut = error instanceof EnquiryApiError && error.status === 401;
+        if (signedOut || isAuthExpired(error)) return redirectToLogin();
+        if (isEnquiryDeleted(enquiry.id)) return;
+        haptic("reject");
+        toast.error(enquiryErrorMessage(error));
+      },
+    }),
+  );
+
   return (
     <div class="@container/enquiries flex flex-col gap-4">
+      <Show when={deleteRefused()}>
+        <Notice tone="danger" alert>
+          {deleteRefused()}
+        </Notice>
+      </Show>
       <div class="flex flex-col gap-4 @3xl/enquiries:grid @3xl/enquiries:grid-cols-[minmax(20rem,28rem)_minmax(0,1fr)] @3xl/enquiries:items-start">
-        <div class={{ "@max-3xl/enquiries:hidden": selectedId() !== null }}>
+        <div
+          ref={inbox}
+          tabindex="-1"
+          class={["rounded-ui-sm", { "@max-3xl/enquiries:hidden": selectedId() !== null }]}
+        >
           <Show
             when={read() !== null}
             fallback={
@@ -264,6 +405,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
               items={enquiries()}
               currency={props.currency}
               canEdit={props.canEdit}
+              listLocked={props.listLocked}
               selectedId={selectedId()}
               onOpen={open}
               hasMore={hasMore()}
@@ -295,11 +437,14 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
               currency={props.currency}
               canEdit={props.canEdit}
               onBack={() => open(null)}
+              onDelete={(click) => deleteEnquiry(selectedEnquiry()!, click)}
               onSend={handleSend}
               ended={endedFor(enquiryId)}
               inBudget={inBudget(selectedEnquiry()!)}
               choice={
-                choice.isOpen(enquiryId) && inBudget(selectedEnquiry()!) === null
+                !props.listLocked &&
+                choice.isOpen(enquiryId) &&
+                inBudget(selectedEnquiry()!) === null
                   ? linkableLines(budget(), selectedEnquiry()!.category)
                   : null
               }
@@ -310,6 +455,9 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
               onLinkLine={(line) => void linkToLine(selectedEnquiry()!, line)}
               onNewLine={() => void addNewLine(selectedEnquiry()!, "choose")}
               onCancelChoice={choice.close}
+              listLocked={props.listLocked}
+              move={enquiryMove.state(enquiryId)}
+              onMove={() => void enquiryMove.move(selectedEnquiry()!)}
             />
           )}
         </Show>

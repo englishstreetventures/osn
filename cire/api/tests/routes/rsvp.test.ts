@@ -39,7 +39,6 @@ import { CIRE_METRICS } from "../../src/metrics";
 import { MAX_RSVP_BYTES } from "../../src/schemas/rsvp";
 import { hostCodeService } from "../../src/services/host-code";
 import { appRequest, beforeStatement, eff, recordStatements, setTier } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 import { countedStream, streamedInit } from "../test-helpers/streamed-body";
@@ -300,8 +299,8 @@ describe("POST /api/rsvp", () => {
               familyId: ada!.familyId,
               firstName: "NoInvite",
               lastName: "Testfamily",
-              createdAt: new Date(),
-              updatedAt: new Date(),
+              createdAt: Temporal.Now.instant(),
+              updatedAt: Temporal.Now.instant(),
             })
             .run();
         });
@@ -785,7 +784,11 @@ describe("POST /api/rsvp — RSVP deadline", () => {
   const setDeadline = (date: string | null, timezone: string | null) =>
     Effect.sync(() => {
       db.update(weddings)
-        .set({ rsvpDeadline: date, rsvpDeadlineTimezone: timezone, updatedAt: new Date() })
+        .set({
+          rsvpDeadline: date,
+          rsvpDeadlineTimezone: timezone,
+          updatedAt: Temporal.Now.instant(),
+        })
         .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
         .run();
     });
@@ -894,8 +897,8 @@ describe("POST /api/rsvp — RSVP deadline", () => {
             id: BOOTSTRAP_WEDDING_ID,
             slug: "cire-wedding",
             displayName: "Cire Wedding",
-            createdAt: new Date(),
-            updatedAt: new Date(),
+            createdAt: Temporal.Now.instant(),
+            updatedAt: Temporal.Now.instant(),
           });
           db.run(sql`PRAGMA foreign_keys = ON`);
         }
@@ -1264,7 +1267,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     const qDb = createDb(":memory:");
     seedDb(qDb);
     setTier(qDb, BOOTSTRAP_WEDDING_ID, tier);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const question = (
       id: string,
       eventId: string,
@@ -1278,8 +1281,8 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
       scope,
       prompt: id,
       rev: 1,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     });
     qDb
       .insert(rsvpQuestions)
@@ -1293,15 +1296,15 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     qDb
       .insert(rsvpQuestionOptions)
       .values([
-        { id: BEEF, questionId: MEAL, label: "Beef", sortOrder: 0, createdAt: instantOf(now) },
-        { id: FISH, questionId: MEAL, label: "Fish", sortOrder: 1, createdAt: instantOf(now) },
+        { id: BEEF, questionId: MEAL, label: "Beef", sortOrder: 0, createdAt: now },
+        { id: FISH, questionId: MEAL, label: "Fish", sortOrder: 1, createdAt: now },
         {
           id: GONE,
           questionId: MEAL,
           label: "Lamb",
           sortOrder: 2,
-          retiredAt: instantOf(now),
-          createdAt: instantOf(now),
+          retiredAt: now,
+          createdAt: now,
         },
       ])
       .run();
@@ -1839,7 +1842,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     const bus = { questionId: BUS, rev: 1, boolValue: false };
     const saved = await send({ ...body, answers: [meal(bo.id), meal(cleo.id, FISH), song, bus] });
     expect(saved.status).toBe(200);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     qDb
       .insert(guestEvents)
       .values({ guestId: ada.id, eventId: RECEPTION_ID })
@@ -1853,7 +1856,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
         guestId: ada.id,
         optionId: BEEF,
         answeredBy: "guest",
-        updatedAt: instantOf(now),
+        updatedAt: now,
       })
       .run();
     qDb
@@ -1864,7 +1867,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
         familyId: ada.familyId,
         boolValue: true,
         answeredBy: "household",
-        updatedAt: instantOf(now),
+        updatedAt: now,
       })
       .run();
 
@@ -2011,7 +2014,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     dietaryConsentVersion: plusOne
       ? ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version
       : ORGANISER_RSVP_ATTESTATION.version,
-    dietaryConsentAt: instantOf(new Date("2026-12-01T10:00:00Z")),
+    dietaryConsentAt: Temporal.Instant.from("2026-12-01T10:00:00Z"),
   });
   const ticks = { dietary: "Halal", dietaryConsent: true };
   const samTicks = {
@@ -2245,7 +2248,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
 
   it("400s too_many_answers when a save's answers cannot commit in one D1 batch, writing nothing, and takes one that just fits", async () => {
     const { qDb, bo, send, stored } = await setUp();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const eventIds = Array.from({ length: 50 }, (_, i) => `evt_many_${i}`);
     for (const [i, id] of eventIds.entries()) {
       qDb
@@ -2273,8 +2276,8 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
           scope: "person",
           prompt: "Coming by bus?",
           rev: 1,
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         })
         .run();
     }
@@ -2302,7 +2305,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
   type StoredStatus = "attending" | "declined" | "maybe";
   const covering = {
     dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
-    dietaryConsentAt: instantOf(new Date("2026-12-01T10:00:00Z")),
+    dietaryConsentAt: Temporal.Instant.from("2026-12-01T10:00:00Z"),
     consentSource: "guest",
   } as const;
   const coveringSam = {
@@ -2616,7 +2619,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     const ids = Array.from({ length: 47 }, (_, i) => `guest_many_${i}`);
     const noes = ids.map((id) => reply(id, "declined", {}));
     const samNo = reply(samId, "declined", { dietaryAttestedName: "Sam" });
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const invited = { familyId: bo.familyId, lastName: "Many", createdAt: now, updatedAt: now };
     qDb
       .insert(guests)
@@ -2830,7 +2833,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     const { qDb, bo, cleo, send, recordOf } = await setUp();
     storeReply(qDb, bo.id, "declined", {
       dietaryConsentVersion: "organiser-2026-10-01",
-      dietaryConsentAt: instantOf(new Date()),
+      dietaryConsentAt: Temporal.Now.instant(),
       consentSource: "organiser_attested",
     });
     storeReply(qDb, cleo.id, "attending");

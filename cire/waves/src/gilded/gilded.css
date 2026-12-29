@@ -3,9 +3,10 @@
  * The frame arrives (or leaves) through a View Transition. The old picture of
  * the page is dropped and the new one shows at once, so the page under the
  * frame is the live page throughout; only the frame's own picture is held for
- * the run and cut by `--cire-gilded-mask`, a feathered circle the script moves
- * on the wave's front each frame. The overlay canvas is named too, so its gold
- * draws live above the held picture.
+ * the run and cut by `--cire-gilded-mask`, which the script moves on the wave's
+ * front each frame, with a feathered edge. The overlay canvas is named too, so its
+ * gold draws live above the held picture. A wave from behind its source names the
+ * source as well: its picture lies over the gold, and `--cire-gilded-face` fades it.
  *
  * Scoped to `:root.cire-gilded`, which the script sets only while its own
  * transition runs, so no other View Transition on the page (the portal's
@@ -36,8 +37,8 @@
   /* motion-literal: an opacity hold, not a motion; it keeps the picture alive for the wave's hand-over, a duration the script writes */
   animation: cire-gilded-hold var(--cire-gilded-dur, 1s) linear both;
   mix-blend-mode: normal;
-  -webkit-mask-image: var(--cire-gilded-mask);
-  mask-image: var(--cire-gilded-mask);
+  -webkit-mask: var(--cire-gilded-mask);
+  mask: var(--cire-gilded-mask);
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
 }
@@ -47,6 +48,20 @@
 }
 
 :root.cire-gilded::view-transition-new(cire-gilded-fx) {
+  /* motion-literal: an opacity hold, as above */
+  animation: cire-gilded-hold var(--cire-gilded-dur, 1s) linear both;
+  mix-blend-mode: normal;
+}
+
+:root.cire-gilded::view-transition-group(cire-gilded-source) {
+  z-index: 1;
+}
+
+:root.cire-gilded::view-transition-image-pair(cire-gilded-source) {
+  opacity: var(--cire-gilded-face, 1);
+}
+
+:root.cire-gilded::view-transition-old(cire-gilded-source) {
   /* motion-literal: an opacity hold, as above */
   animation: cire-gilded-hold var(--cire-gilded-dur, 1s) linear both;
   mix-blend-mode: normal;

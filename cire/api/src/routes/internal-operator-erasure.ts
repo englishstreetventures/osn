@@ -5,6 +5,7 @@ import {
   missingDeletionRecordStore,
 } from "@shared/db-utils/deletion-records";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { Effect, Option, Schema } from "effect";
 import { Elysia, type HTTPHeaders } from "elysia";
 
@@ -201,7 +202,7 @@ export const createInternalOperatorErasureRoutes = (
           const erasure = {
             v: 1,
             kind: "cire_data_erased",
-            at: Date.now(),
+            at: Temporal.Now.instant().epochMilliseconds,
             accountId,
             profileIds,
             deleteEverything: body.deleteEverything === true,

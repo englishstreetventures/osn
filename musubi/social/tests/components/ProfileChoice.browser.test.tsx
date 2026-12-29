@@ -50,6 +50,9 @@ function context(linkedProfileIds: string[]) {
     pendingDeletion: false,
     profiles: [ada, work],
     linkedProfileIds,
+    mainProfileId: ada.id,
+    chooseProfile: true,
+    readyProfileIds: linkedProfileIds,
   };
 }
 
@@ -100,6 +103,19 @@ function resolved(value: string): string {
   return colour;
 }
 
+function painted(element: Element): string {
+  const behind: Element[] = [];
+  for (let at: Element | null = element; at; at = at.parentElement) behind.unshift(at);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const pen = canvas.getContext("2d", { willReadFrequently: true })!;
+  for (const layer of behind) {
+    pen.fillStyle = getComputedStyle(layer).backgroundColor;
+    pen.fillRect(0, 0, 1, 1);
+  }
+  return [...pen.getImageData(0, 0, 1, 1).data].slice(0, 3).join(" ");
+}
+
 async function settled() {
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   await Promise.all(
@@ -121,9 +137,11 @@ afterEach(() => {
 });
 
 describe.each([
-  ["the account screen", "&reason=select_account", ["usr_ada"], "Signed in as", ["usr_ada"]],
-  ["the picker", "", [], "Choose a profile", []],
-])("ProfileChoice on %s", (where, search, linked, heading, start) => {
+  ["the chooser with the app on for one", "&reason=select_account", ["usr_ada"], ["usr_ada"]],
+  ["the chooser with the app off", "", [], []],
+])("ProfileChoice on %s", (where, search, linked, start) => {
+  const heading = "Choose a profile";
+
   it("is a radio per profile, checked by the choice, moved by a press anywhere in its row or an arrow key", async () => {
     contexts.current = context(linked);
     openAt(search);
@@ -162,6 +180,88 @@ describe.each([
   });
 });
 
+describe("a row under the pointer", () => {
+  it.each(["light", "dark"])(
+    "washes at half the muted step, and leaves the avatar's circle showing, in %s",
+    async (theme) => {
+      document.documentElement.classList.toggle("dark", theme === "dark");
+      contexts.current = context([]);
+      openAt("");
+      await screen.findByRole("heading", { name: "Choose a profile" });
+      const row = frameOf(radios()[0]!);
+      const circle = row.querySelector(".size-9 span")!;
+      expect(getComputedStyle(circle).backgroundColor).toBe(resolved("var(--color-muted)"));
+      const atRest = painted(row);
+      await userEvent.hover(row);
+      await settled();
+
+      expect(getComputedStyle(row).backgroundColor).toBe(
+        resolved("color-mix(in oklab, var(--color-muted) 50%, transparent)"),
+      );
+      expect(painted(row)).not.toBe(atRest);
+      expect(painted(row)).not.toBe(painted(circle));
+      await page.screenshot({ path: `${SHOTS}/row-under-pointer-${theme}.png` });
+    },
+  );
+});
+
+describe("the main profile's row", () => {
+  const handle = "a".repeat(30);
+  const mark = () => screen.getByText("Main profile");
+
+  function expectMarkWhole(row: HTMLElement) {
+    const words = mark();
+    expect(words.scrollWidth).toBeLessThanOrEqual(words.clientWidth);
+    expect(words.getClientRects()).toHaveLength(1);
+    expect(words.getBoundingClientRect().right).toBeLessThanOrEqual(
+      row.getBoundingClientRect().right - 1 - 12,
+    );
+    const shortened = screen.getByText(`@${handle}`);
+    expect(shortened.getBoundingClientRect().right).toBeLessThanOrEqual(
+      words.getBoundingClientRect().left - 8,
+    );
+    expect(shortened.getBoundingClientRect().width).toBeGreaterThan(36);
+    expect(document.documentElement.scrollWidth).toBe(window.innerWidth);
+  }
+
+  it("ends its radio's name with the mark, and no other row has one", async () => {
+    contexts.current = context([]);
+    openAt("");
+    expect(
+      await screen.findByRole("radio", { name: "Ada Lovelace @ada Main profile" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "@ada_work" })).toBeTruthy();
+  });
+
+  it("stands as tall as the others with a 30-character handle at 320px, there and on consent", async () => {
+    await page.viewport(320, 700);
+    contexts.current = { ...context([]), profiles: [{ ...ada, handle }, work] };
+    openAt("");
+    await screen.findByRole("heading", { name: "Choose a profile" });
+    await settled();
+    const rows = radios().map(frameOf);
+    expect(rows.map((row) => row.getBoundingClientRect().height)).toEqual([58, 58]);
+    expectMarkWhole(rows[0]!);
+    for (const theme of ["light", "dark"]) {
+      document.documentElement.classList.toggle("dark", theme === "dark");
+      await settled();
+      await page.screenshot({ path: `${SHOTS}/long-handle-chooser-320-${theme}.png` });
+    }
+
+    await userEvent.click(rows[0]!);
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    const change = await screen.findByRole("button", { name: "Change" });
+    await settled();
+    expectMarkWhole(change.parentElement!);
+    expect(mark().getBoundingClientRect().right).toBeLessThan(change.getBoundingClientRect().left);
+    for (const theme of ["light", "dark"]) {
+      document.documentElement.classList.toggle("dark", theme === "dark");
+      await settled();
+      await page.screenshot({ path: `${SHOTS}/long-handle-consent-320-${theme}.png` });
+    }
+  });
+});
+
 describe("a profile's row with a 64-character name and no space", () => {
   const long = { ...work, id: "usr_long", handle: "long_handle", displayName: "W".repeat(64) };
 
@@ -177,14 +277,14 @@ describe("a profile's row with a 64-character name and no space", () => {
     expect(document.documentElement.scrollWidth).toBe(PHONE.width);
   }
 
-  it("ends the name in an ellipsis on the picker's row and consent's, at 390px", async () => {
+  it("ends the name in an ellipsis on the chooser's row and consent's, at 390px", async () => {
     await page.viewport(PHONE.width, PHONE.height);
     contexts.current = { ...context([]), profiles: [ada, long] };
     openAt("");
     await screen.findByRole("heading", { name: "Choose a profile" });
     await settled();
     endsInEllipsis(frameOf(radios()[1]!));
-    await page.screenshot({ path: `${SHOTS}/long-name-picker-390.png` });
+    await page.screenshot({ path: `${SHOTS}/long-name-chooser-390.png` });
 
     await userEvent.click(frameOf(radios()[1]!));
     await waitFor(() => expect(checked()).toEqual(["usr_long"]));

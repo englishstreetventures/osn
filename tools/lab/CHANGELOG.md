@@ -1,5 +1,96 @@
 # @tools/lab
 
+## 0.4.59
+
+### Patch Changes
+
+- Updated dependencies [e6d806f]
+  - @osn/auth-ui@7.8.29
+  - @shared/ui@0.31.7
+  - @cire/ui@0.17.2
+
+## 0.4.58
+
+### Patch Changes
+
+- Updated dependencies [26a64c5]
+  - @shared/ui@0.31.6
+  - @cire/ui@0.17.1
+  - @osn/auth-ui@7.8.28
+
+## 0.4.57
+
+### Patch Changes
+
+- Updated dependencies [c0655ac]
+- Updated dependencies [c0655ac]
+  - @cire/ui@0.17.0
+  - @shared/ui@0.31.5
+  - @osn/auth-ui@7.8.27
+
+## 0.4.56
+
+### Patch Changes
+
+- Updated dependencies [7de8190]
+  - @osn/client@5.7.1
+  - @osn/auth-ui@7.8.26
+  - @cire/ui@0.16.1
+
+## 0.4.55
+
+### Patch Changes
+
+- 951d5ec: A story for `Combobox` with `chosenOnly`.
+- Updated dependencies [951d5ec]
+  - @cire/ui@0.16.0
+
+## 0.4.54
+
+### Patch Changes
+
+- c9d6fcc: `@cire/ui/combobox` is a field that picks one row from a list that narrows as you type, with rows of 44px on a phone, and `@cire/ui/plans` holds each Cire plan's name, guest limit and what it adds, with no price.
+- Updated dependencies [c9d6fcc]
+  - @cire/ui@0.15.0
+
+## 0.4.53
+
+### Patch Changes
+
+- Updated dependencies [a0d8ccf]
+  - @osn/client@5.7.0
+  - @osn/auth-ui@7.8.25
+
+## 0.4.52
+
+### Patch Changes
+
+- 5adb35c: The `cire/ui/Button` stories gain `Locked`: every variant locked beside unlocked, each labelled.
+- Updated dependencies [5adb35c]
+  - @cire/ui@0.14.4
+
+## 0.4.51
+
+### Patch Changes
+
+- Updated dependencies [17bd64c]
+  - @cire/ui@0.14.3
+
+## 0.4.50
+
+### Patch Changes
+
+- 5735858: `SegmentedTabs` takes `dense`, which narrows each choice so that five icons fit where four did.
+- Updated dependencies [5735858]
+  - @cire/ui@0.14.2
+
+## 0.4.49
+
+### Patch Changes
+
+- Updated dependencies [9a59724]
+  - @cire/ui@0.14.1
+
 ## 0.4.48
 
 ### Patch Changes

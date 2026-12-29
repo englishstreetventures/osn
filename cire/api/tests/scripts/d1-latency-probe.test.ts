@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
+import { Temporal } from "@shared/temporal";
+
 import { CI_USER_AGENT } from "../../../../scripts/smoke-check";
 import {
   checkProbeResponse,
@@ -447,7 +449,7 @@ describe("coloFromRay", () => {
 describe("renderReport", () => {
   const run: ProbeRun = {
     url: "https://api.dev.example.com/api/claim/session",
-    startedAt: new Date("2026-09-25T10:00:00Z"),
+    startedAt: Temporal.Instant.from("2026-09-25T10:00:00Z").epochMilliseconds,
     windowSeconds: 160,
     region: "eastus",
     colos: { IAD: 98, EWR: 2 },

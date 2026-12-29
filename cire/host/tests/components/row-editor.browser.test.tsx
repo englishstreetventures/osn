@@ -9,7 +9,10 @@ const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 
 import VendorsView from "../../src/components/VendorsView";
+import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
 import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
+import { NO_BUDGET } from "../test-support/vendor-budget-server";
+import { openVendor } from "../test-support/vendor-page";
 
 const SHOTS = "../../../../e2e-artifacts/cire-host/row-editor";
 const LONG = "Unbrokenvendornamethatrunsonandonwithoutasinglespaceinitatall";
@@ -31,6 +34,7 @@ const VENDOR: VendorRow = {
   updatedAt: 1,
 };
 beforeEach(() => {
+  __resetBudgetCache();
   __resetVendorsCache();
   authFetch.mockReset();
   authFetch.mockImplementation(() => new Promise<Response>(() => {}));
@@ -43,6 +47,7 @@ afterEach(() => {
 });
 
 const mountVendors = (vendors: VendorRow[], width?: string) => {
+  setCachedBudget("wed_1", NO_BUDGET);
   setCachedVendors("wed_1", vendors);
   render(() => (
     <>
@@ -52,6 +57,7 @@ const mountVendors = (vendors: VendorRow[], width?: string) => {
       <Toaster position="bottom-right" topLayer />
     </>
   ));
+  openVendor(vendors.at(-1)!.name);
 };
 const openForm = async () => {
   await userEvent.click(screen.getAllByRole("button", { name: /^Edit / })[0]!);
@@ -74,7 +80,7 @@ const rootGutter = () => {
 const layOutAt = (width: number, height: number) => page.viewport(width + rootGutter(), height);
 const sideways = () => document.documentElement.scrollWidth - document.documentElement.clientWidth;
 const pastTheRow = (form: HTMLElement) => {
-  const row = form.closest("li")!;
+  const row = form.closest("section")!;
   const edge = row.getBoundingClientRect().right;
   return [...row.querySelectorAll("*")]
     .filter((el) => el.getBoundingClientRect().right > edge)
@@ -102,18 +108,18 @@ describe("a row being edited", () => {
 });
 
 describe("a vendor's form in a narrow pane of a wide window", () => {
-  it("fills the row with a Category that stands alone on it", async () => {
+  it("fills the row with a Service that stands alone on it", async () => {
     await layOutAt(1280, 1500);
     mountVendors([VENDOR], "340px");
     const form = await openForm();
     const box = (label: string) => within(form).getByLabelText(label).getBoundingClientRect();
-    expect(box("Category").top).toBeGreaterThan(box("Vendor name").top);
-    expect(box("Category").width).toBeCloseTo(box("Vendor name").width, 0);
+    expect(box("Service").top).toBeGreaterThan(box("Vendor name").top);
+    expect(box("Service").width).toBeCloseTo(box("Vendor name").width, 0);
   });
 });
 
 describe("a deleted vendor's toast", () => {
-  it("takes a keyboard press of ✕ to Undo, and Undo back to the vendor's ✕", async () => {
+  it("takes a keyboard press of Delete to Undo, and Undo back to the vendor's name", async () => {
     mountVendors([VENDOR]);
     screen.getByRole("button", { name: `Delete ${VENDOR.name}` }).focus();
     await userEvent.keyboard("{Enter}");
@@ -124,9 +130,7 @@ describe("a deleted vendor's toast", () => {
     );
     await userEvent.keyboard("{Enter}");
     await waitFor(() =>
-      expect(document.activeElement).toBe(
-        screen.getByRole("button", { name: `Delete ${VENDOR.name}` }),
-      ),
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: VENDOR.name })),
     );
   });
 

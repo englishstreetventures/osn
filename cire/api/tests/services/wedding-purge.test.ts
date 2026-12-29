@@ -6,6 +6,7 @@ import {
   weddings,
   weddingUpgradePurchases,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -37,18 +38,18 @@ import {
   fullWeddingStatements,
   WEDDING_CHILD_TABLES,
 } from "../test-helpers/full-wedding";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 
-const NOW = new Date("2026-10-01T04:00:00.000Z");
+const NOW = Temporal.Instant.from("2026-10-01T04:00:00.000Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
-const daysAgo = (days: number) => new Date(NOW.getTime() - days * DAY_MS);
+const daysAgo = (days: number) =>
+  Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - days * DAY_MS);
 
 function makeDb(): TestDb {
   return createDb(":memory:");
 }
 
-function seedWedding(db: TestDb, id: string, deletedAt: Date | null) {
+function seedWedding(db: TestDb, id: string, deletedAt: Temporal.Instant | null) {
   for (const statement of fullWeddingStatements(id, { deletedAt, now: daysAgo(30) })) {
     db.run(statement);
   }
@@ -133,13 +134,15 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
       const db = makeDb();
       seedWedding(db, "wed_gift", daysAgo(8));
       seedWedding(db, "wed_upg", daysAgo(8));
-      const recent = new Date(NOW.getTime() - (PURGE_PENDING_HOLD_S - 3600) * 1000);
+      const recent = Temporal.Instant.fromEpochMilliseconds(
+        NOW.epochMilliseconds - (PURGE_PENDING_HOLD_S - 3600) * 1000,
+      );
       db.update(registryContributions)
-        .set({ status: "pending", createdAt: instantOf(recent) })
+        .set({ status: "pending", createdAt: recent })
         .where(eq(registryContributions.weddingId, "wed_gift"))
         .run();
       db.update(weddingUpgradePurchases)
-        .set({ status: "pending", createdAt: instantOf(recent) })
+        .set({ status: "pending", createdAt: recent })
         .where(eq(weddingUpgradePurchases.weddingId, "wed_upg"))
         .run();
       const heldBefore = await counterValue(CIRE_METRICS.weddingPurged, { result: "held" });
@@ -150,7 +153,7 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
         heldBefore + 2,
       );
 
-      const later = new Date(NOW.getTime() + 2 * 3600 * 1000);
+      const later = Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + 2 * 3600 * 1000);
       expect((await purge(db, {}, later)).purged).toBe(2);
     });
 
@@ -158,7 +161,7 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
       const db = makeDb();
       seedWedding(db, "wed_disputed", daysAgo(60));
       db.update(registryContributions)
-        .set({ status: "disputed", createdAt: instantOf(daysAgo(90)) })
+        .set({ status: "disputed", createdAt: daysAgo(90) })
         .where(eq(registryContributions.weddingId, "wed_disputed"))
         .run();
       expect((await purge(db)).held).toBe(1);
@@ -172,14 +175,14 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
         .update(weddingUpgradePurchases)
         .set({
           status: "refunding",
-          createdAt: instantOf(daysAgo(2)),
+          createdAt: daysAgo(2),
           paymentIntentId: "pi_owed",
           paymentHolder: "billing_worker",
         })
         .where(eq(weddingUpgradePurchases.weddingId, "wed_owed"))
         .returning({ id: weddingUpgradePurchases.id, product: weddingUpgradePurchases.entitlement })
         .all();
-      const s = Math.floor(daysAgo(2).getTime() / 1000);
+      const s = Math.floor(daysAgo(2).epochMilliseconds / 1000);
       db.run(
         sql.raw(
           `INSERT INTO platform_refunds (id, purchase_id, entitlement, payment_intent_id, amount_minor, currency, reason, status, refund_id, owners_notified_at, created_at, updated_at, billing_shape) VALUES ('rfd_owed', '${purchase!.id}', '${purchase!.product}', 'pi_owed', 4900, 'AUD', 'wedding_not_live', 'refunding', NULL, NULL, ${s}, ${s}, 'billing_worker')`,
@@ -206,14 +209,14 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
         seedWedding(db, weddingId, daysAgo(60));
         const [purchase] = db
           .update(weddingUpgradePurchases)
-          .set({ status, createdAt: instantOf(daysAgo(40)), paymentIntentId: `pi_${weddingId}` })
+          .set({ status, createdAt: daysAgo(40), paymentIntentId: `pi_${weddingId}` })
           .where(eq(weddingUpgradePurchases.weddingId, weddingId))
           .returning({
             id: weddingUpgradePurchases.id,
             product: weddingUpgradePurchases.entitlement,
           })
           .all();
-        const s = Math.floor(daysAgo(40).getTime() / 1000);
+        const s = Math.floor(daysAgo(40).epochMilliseconds / 1000);
         db.run(
           sql.raw(
             `INSERT INTO platform_refunds (id, purchase_id, entitlement, payment_intent_id, amount_minor, currency, reason, status, refund_id, owners_notified_at, created_at, updated_at) VALUES ('rfd_${weddingId}', '${purchase!.id}', '${purchase!.product}', 'pi_${weddingId}', 4900, 'AUD', 'wedding_not_live', '${status}', NULL, NULL, ${s}, ${s})`,
@@ -238,12 +241,12 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
       const db = makeDb();
       seedWedding(db, "wed_change", daysAgo(8));
       db.update(weddings)
-        .set({ changeClaim: "tok", changeClaimedAt: NOW.getTime() - 1_000 })
+        .set({ changeClaim: "tok", changeClaimedAt: NOW.epochMilliseconds - 1_000 })
         .where(eq(weddings.id, "wed_change"))
         .run();
       expect((await purge(db)).held).toBe(1);
       db.update(weddings)
-        .set({ changeClaimedAt: NOW.getTime() - CLAIM_TTL_MS - 1_000 })
+        .set({ changeClaimedAt: NOW.epochMilliseconds - CLAIM_TTL_MS - 1_000 })
         .where(eq(weddings.id, "wed_change"))
         .run();
       expect((await purge(db)).purged).toBe(1);
@@ -432,7 +435,7 @@ describe("handing a purged wedding's Standard account back", () => {
     over: { type?: "express" | "standard"; released?: boolean; at?: number } = {},
   ) =>
     db.run(
-      sql`INSERT INTO registry_retired_accounts (id, wedding_id, stripe_account_id, stripe_account_type, retired_at, reason, released_at) VALUES (${`rra_${crypto.randomUUID()}`}, ${weddingId}, ${accountId}, ${over.type ?? "standard"}, ${over.at ?? Math.floor(NOW.getTime() / 1000) - 86_400}, 'replaced', ${over.released ? Math.floor(NOW.getTime() / 1000) : null})`,
+      sql`INSERT INTO registry_retired_accounts (id, wedding_id, stripe_account_id, stripe_account_type, retired_at, reason, released_at) VALUES (${`rra_${crypto.randomUUID()}`}, ${weddingId}, ${accountId}, ${over.type ?? "standard"}, ${over.at ?? Math.floor(NOW.epochMilliseconds / 1000) - 86_400}, 'replaced', ${over.released ? Math.floor(NOW.epochMilliseconds / 1000) : null})`,
     );
 
   it("keeps an account another wedding retired and still holds", async () => {
@@ -497,7 +500,7 @@ describe("handing a purged wedding's Standard account back", () => {
   it("hands back two accounts a purge, oldest retire first, and logs the rest for a hand fix", async () => {
     const db = makeDb();
     seedWedding(db, "wed_gone", daysAgo(9));
-    const day = Math.floor(NOW.getTime() / 1000) - 86_400;
+    const day = Math.floor(NOW.epochMilliseconds / 1000) - 86_400;
     retiredOn(db, "wed_gone", "acct_first", { at: day - 300 });
     retiredOn(db, "wed_gone", "acct_second", { at: day - 200 });
     retiredOn(db, "wed_gone", "acct_second", { at: day - 150 });
@@ -514,7 +517,7 @@ describe("handing a purged wedding's Standard account back", () => {
   it("logs every retired Standard account it does not hand back, however many", async () => {
     const db = makeDb();
     seedWedding(db, "wed_gone", daysAgo(9));
-    const day = Math.floor(NOW.getTime() / 1000) - 86_400;
+    const day = Math.floor(NOW.epochMilliseconds / 1000) - 86_400;
     const ids = Array.from({ length: 12 }, (_, i) => `acct_many_${String(i).padStart(2, "0")}`);
     ids.forEach((id, i) => retiredOn(db, "wed_gone", id, { at: day - 1_000 + i }));
     const { handedBack, stripe } = recordingStripe();
@@ -652,8 +655,8 @@ describe("maintenanceSweeps.purgeDeletedWeddings — a deleted wedding with no o
 });
 
 describe("maintenanceSweeps.purgeDeletedWeddings — after a restore", () => {
-  const SINCE_MS = daysAgo(3).getTime();
-  const UNTIL_MS = daysAgo(2).getTime();
+  const SINCE_MS = daysAgo(3).epochMilliseconds;
+  const UNTIL_MS = daysAgo(2).epochMilliseconds;
   const HELD_LINE = "wedding purge held after a restore";
   const HELD_LOG = (held: number) => new RegExp(`WARN[^\\n]*${HELD_LINE}\\s\\{"held":${held}\\}`);
 
@@ -665,7 +668,7 @@ describe("maintenanceSweeps.purgeDeletedWeddings — after a restore", () => {
       .from(weddingReplayHolds)
       .where(eq(weddingReplayHolds.weddingId, id))
       .all()[0]!.key;
-  const setDeletedAt = (db: TestDb, id: string, at: Date | null) =>
+  const setDeletedAt = (db: TestDb, id: string, at: Temporal.Instant | null) =>
     db.update(weddings).set({ deletedAt: at }).where(eq(weddings.id, id)).run();
   const ownerless = (db: TestDb, id: string) =>
     db.run(sql.raw(`DELETE FROM wedding_hosts WHERE wedding_id = '${id}' AND role = 'owner'`));
@@ -691,7 +694,7 @@ describe("maintenanceSweeps.purgeDeletedWeddings — after a restore", () => {
     seedWedding(db, "wed_fresh", daysAgo(8));
     await runOn(db, holdWedding("wed_held", SINCE_MS));
     await runOn(db, holdWedding("wed_fresh", SINCE_MS));
-    const placed = (id: string, at: Date) =>
+    const placed = (id: string, at: Temporal.Instant) =>
       db
         .update(weddingReplayHolds)
         .set({ placedAt: at })
@@ -708,10 +711,18 @@ describe("maintenanceSweeps.purgeDeletedWeddings — after a restore", () => {
     };
 
     placed("wed_fresh", daysAgo(1));
-    placed("wed_held", new Date(NOW.getTime() - REPLAY_HOLD_OVERDUE_S * 1_000));
+    placed(
+      "wed_held",
+      Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - REPLAY_HOLD_OVERDUE_S * 1_000),
+    );
     expect(await levelOf(2)).toBe("WARN");
 
-    placed("wed_held", new Date(NOW.getTime() - (REPLAY_HOLD_OVERDUE_S + 1) * 1_000));
+    placed(
+      "wed_held",
+      Temporal.Instant.fromEpochMilliseconds(
+        NOW.epochMilliseconds - (REPLAY_HOLD_OVERDUE_S + 1) * 1_000,
+      ),
+    );
     expect(await levelOf(2)).toBe("ERROR");
 
     await runOn(db, releaseWeddingHolds([keyOf(db, "wed_held")]));
@@ -727,7 +738,7 @@ describe("maintenanceSweeps.purgeDeletedWeddings — after a restore", () => {
     expect(await purge(db)).toEqual({ purged: 1, held: 0, errors: 0, backlog: 0, replayHeld: 1 });
     expect(exists(db, "wed_old")).toBe(false);
 
-    const [entry] = await runOn(db, readWeddingHolds(NOW.getTime()));
+    const [entry] = await runOn(db, readWeddingHolds(NOW.epochMilliseconds));
     expect(await runOn(db, releaseWeddingHolds([entry!.key]))).toBe(1);
     expect(await runOn(db, placeWeddingHolds(SINCE_MS, UNTIL_MS, false))).toBe(0);
     const logs = await captureLogs(async () => {
@@ -744,8 +755,8 @@ describe("maintenanceSweeps.purgeDeletedWeddings — after a restore", () => {
     await runOn(db, placeWeddingHolds(SINCE_MS, UNTIL_MS, false));
     await runOn(db, releaseWeddingHolds([keyOf(db, "wed_a")]));
 
-    const later = daysAgo(2).getTime();
-    expect(await runOn(db, placeWeddingHolds(later, daysAgo(1).getTime(), false))).toBe(1);
+    const later = daysAgo(2).epochMilliseconds;
+    expect(await runOn(db, placeWeddingHolds(later, daysAgo(1).epochMilliseconds, false))).toBe(1);
     expect(await purge(db)).toEqual({ purged: 1, held: 0, errors: 0, backlog: 0, replayHeld: 1 });
     expect(exists(db, "wed_a")).toBe(true);
     expect(exists(db, "wed_old")).toBe(false);
@@ -771,7 +782,7 @@ describe("maintenanceSweeps.purgeDeletedWeddings — after a restore", () => {
     await runOn(db, holdWedding("wed_held", SINCE_MS));
 
     setDeletedAt(db, "wed_back", null);
-    const entries = await runOn(db, readWeddingHolds(NOW.getTime()));
+    const entries = await runOn(db, readWeddingHolds(NOW.epochMilliseconds));
     expect(entries.map((entry) => entry.subject)).toEqual(["wed_held"]);
 
     setDeletedAt(db, "wed_back", daysAgo(1));

@@ -2,12 +2,13 @@ import { families, guests, sessions, weddings } from "@cire/db";
 import { generateToken, hashToken } from "@shared/crypto/tokens";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import { Temporal } from "@shared/temporal";
-import { and, eq, exists, gt, isNull, lte, notInArray } from "drizzle-orm";
+import { and, eq, exists, gt, isNull, lte, notInArray, sql } from "drizzle-orm";
 import { Effect, Data } from "effect";
 
 import { bound, commitBatchResults, DbService, dbQuery } from "../db";
 import { weddingIsLive } from "../db/live-wedding";
 import { metricSessionCreated, metricSessionSwept } from "../metrics";
+import { oneChunk, SWEEP_CHUNKS_PER_RUN, sweepInChunks } from "./chunked-sweep";
 
 export class SessionInvalid extends Data.TaggedError("SessionInvalid")<{
   reason: "missing" | "expired";
@@ -25,6 +26,11 @@ interface CreatedSession {
   expiresAt: Temporal.Instant;
 }
 
+interface OpenedSession extends CreatedSession {
+  /** The household member it starts with, or null. */
+  memberGuestId: string | null;
+}
+
 interface ValidatedSession {
   familyId: string;
   expiresAt: Temporal.Instant;
@@ -39,19 +45,31 @@ export const sessionService = {
    * and its wedding is live, so a sign-in that began with a code since replaced
    * mints nothing and fails {@link SessionInvalid} `missing`. `memberGuestId`
    * is the member it starts with — set only when the claim chose one for a
-   * one-member household.
+   * one-member household. The statement stores them only while they are in the
+   * household and no plus-one; otherwise the session starts with no member, as
+   * the answer says.
    */
   create(
     household: { readonly familyId: string; readonly publicId: string },
     ttlSeconds: number = DEFAULT_TTL_SECONDS,
     memberGuestId: string | null = null,
-  ): Effect.Effect<CreatedSession, SessionWriteError | SessionInvalid, DbService> {
+  ): Effect.Effect<OpenedSession, SessionWriteError | SessionInvalid, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const token = generateToken();
       const tokenHash = yield* hashToken(token);
       const now = Temporal.Now.instant();
       const expiresAt = now.add({ seconds: ttlSeconds });
+      const member = db
+        .select({ id: guests.id })
+        .from(guests)
+        .where(
+          and(
+            sql`${guests.id} = ${memberGuestId}`,
+            eq(guests.familyId, families.id),
+            isNull(guests.plusOneOfGuestId),
+          ),
+        );
       const minted = yield* Effect.tryPromise({
         try: () =>
           Promise.resolve(
@@ -65,7 +83,7 @@ export const sessionService = {
                     token: bound(tokenHash, sessions.token),
                     expiresAt: bound(expiresAt, sessions.expiresAt),
                     createdAt: bound(now, sessions.createdAt),
-                    memberGuestId: bound(memberGuestId, sessions.memberGuestId),
+                    memberGuestId: sql<string | null>`${member}`.as(sessions.memberGuestId.name),
                   })
                   .from(families)
                   .innerJoin(weddings, eq(weddings.id, families.weddingId))
@@ -78,7 +96,7 @@ export const sessionService = {
                     ),
                   ),
               )
-              .returning({ id: sessions.id })
+              .returning({ memberGuestId: sessions.memberGuestId })
               .all(),
           ),
         catch: (e) => new SessionWriteError({ op: "insert", reason: String(e) }),
@@ -89,11 +107,12 @@ export const sessionService = {
           ),
         ),
       );
-      if (minted.length === 0) {
+      const [opened] = minted;
+      if (opened === undefined) {
         return yield* Effect.fail(new SessionInvalid({ reason: "missing" }));
       }
       yield* Effect.sync(() => metricSessionCreated("ok"));
-      return { token, expiresAt };
+      return { token, expiresAt, memberGuestId: opened.memberGuestId };
     }).pipe(Effect.withSpan("cire.session.create"));
   },
 
@@ -218,27 +237,47 @@ export const sessionService = {
   },
 
   /**
-   * Set (or, with `null`, clear) the member the session behind `token` says it
-   * is. The caller has checked the member belongs to the session's household
-   * and is not a plus-one. Scoped to `familyId` as well as the token, so a
-   * session can only ever name a member of its own household.
+   * Set the member of the session behind `token`, which has none, or, with
+   * `null`, clear the one it has. Answers whether the session row was written.
+   * A member is not written over another, nor when they are not in the session's
+   * household or are a plus-one: the statement checks it, since the guest may
+   * have picked, or a change moved them, after the caller read the session.
    */
   setMember(
     token: string,
     familyId: string,
     memberGuestId: string | null,
-  ): Effect.Effect<void, SessionWriteError, DbService> {
+  ): Effect.Effect<boolean, SessionWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const tokenHash = yield* hashToken(token);
-      yield* Effect.tryPromise({
+      const open =
+        memberGuestId === null
+          ? undefined
+          : and(
+              isNull(sessions.memberGuestId),
+              exists(
+                db
+                  .select({ id: guests.id })
+                  .from(guests)
+                  .where(
+                    and(
+                      eq(guests.id, memberGuestId),
+                      eq(guests.familyId, familyId),
+                      isNull(guests.plusOneOfGuestId),
+                    ),
+                  ),
+              ),
+            );
+      const written = yield* Effect.tryPromise({
         try: () =>
           Promise.resolve(
             db
               .update(sessions)
               .set({ memberGuestId })
-              .where(and(eq(sessions.token, tokenHash), eq(sessions.familyId, familyId)))
-              .run(),
+              .where(and(eq(sessions.token, tokenHash), eq(sessions.familyId, familyId), open))
+              .returning({ id: sessions.id })
+              .all(),
           ),
         catch: (e) => new SessionWriteError({ op: "setMember", reason: String(e) }),
       }).pipe(
@@ -246,6 +285,7 @@ export const sessionService = {
           Effect.logError("session member write failed", { reason: err.reason }),
         ),
       );
+      return written.length > 0;
     }).pipe(Effect.withSpan("cire.session.setMember"));
   },
 
@@ -327,21 +367,31 @@ export const sessionService = {
    * deleted on the read path (`validate` only *reports* expiry); without this
    * the table grows unbounded. Run from the Worker's `scheduled`
    * cron handler. Boundary is inclusive so a row expiring exactly at `now` is
-   * swept. Returns the number of rows deleted.
+   * swept. Deletes in chunks, at most `maxChunks` a run
+   * ({@link sweepInChunks}). Returns the number of rows deleted.
    */
   sweepExpired(
     now: Temporal.Instant = Temporal.Now.instant(),
+    maxChunks: number = SWEEP_CHUNKS_PER_RUN,
   ): Effect.Effect<number, SessionWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const result = yield* Effect.tryPromise({
-        try: () => Promise.resolve(db.delete(sessions).where(lte(sessions.expiresAt, now)).run()),
+      const expired = lte(sessions.expiresAt, now);
+      const deleteChunk = Effect.tryPromise({
+        try: () =>
+          Promise.resolve(
+            db
+              .delete(sessions)
+              .where(oneChunk(db, sessions, expired))
+              .run(),
+          ),
         catch: (e) => new SessionWriteError({ op: "sweep", reason: String(e) }),
       }).pipe(
+        Effect.map(rowsChanged),
+        Effect.tap((gone) => Effect.sync(() => metricSessionSwept("ok", gone))),
         Effect.tapError((err) => Effect.logError("session sweep failed", { reason: err.reason })),
       );
-      const deleted = rowsChanged(result);
-      yield* Effect.sync(() => metricSessionSwept("ok", deleted));
+      const deleted = yield* sweepInChunks("guest_sessions", maxChunks, deleteChunk);
       yield* Effect.logInfo("session sweep complete", { deleted });
       return deleted;
     }).pipe(

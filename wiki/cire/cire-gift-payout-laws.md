@@ -6,7 +6,7 @@ related:
   - "[[account-deletion-laws]]"
   - "[[cire-auth]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-02
+last-reviewed: 2026-12-25
 ---
 
 # Gift payout laws
@@ -77,7 +77,7 @@ Each trace draws its next event against the model's state. Half start with a sec
 ## What the proofs and the test do not show
 
 - **Races inside one call.** Each event is atomic in the model, so no proof here covers a step landing inside another call, and the agreement test stages none. For the money-gifts save, the code holds `gifts_on_only_when_ready` there too: `updateSettings` reads whether money may be turned on, and its upsert's own `WHERE` repeats every condition of that read — an account named, its holder in an owner seat, Stripe taking charges, the settlement currency the wedding's. An erasure of the holder (its seat batch or its record batch), a detach, a retire or an `account.updated` turning charges off between the read and the write leaves the switch off, and the save answers with the reason the row then gives (`payout_holder_absent` or `stripe_not_ready`). The route tests in [`registry.test.ts`](../../cire/api/tests/routes/registry.test.ts) ("when the account or its holder changes between the save's read and its write") stage the erasure's two batches, the detach, the charges change, and the account id cleared with the charges flag left on, a row no writer leaves but which the save refuses all the same. A refused write whose cause is undone before the save's second read answers `settings_changed`, with the settings as they stand.
-- **D1.** The test runs on bun:sqlite, which runs a batch one statement at a time; D1's batch is one transaction. The retire's two statements landing together is covered by `cire/api/tests/db/d1-integration.test.ts`.
+- **D1.** The test runs on bun:sqlite, where a batch is one local transaction ([[d1-limits]]), not on D1's `batch()`. The retire's two statements landing together is covered by `cire/api/tests/db/d1-integration.test.ts`.
 - **Which checker said so, and the compiler.** As for the deletion sets ([[account-deletion-laws#What the proofs and the tests do not show]]): `ALL PROOFS CHECK` comes from Bend's own checker, and CI's `Bend proofs` job also rechecks every set, this one included, with the BendTT kernel (`bend PROOF.bend --verdict`); `model.mjs` comes from Bend's compiler, which the agreement test runs.
 - **Not modelled:** the payout account's currency (every account here settles in the wedding's); the attach's insert arm, which runs only at generation 0 with no account; a detach whose Stripe time is before the row's connection, which its guard spares; the hosts people limit; several weddings sharing one account (`adoptStripeAccount`'s rules across weddings); who is emailed, and what an editor or a viewer is told; the gift events' matching by the gift's own account; the purge.
 - **"Remove my Cire data"** (the erasure's `host` scope) and **an operator's erasure of a payout account's holder** (its `all_but_payout` scope, [[dsar#Erasing a payout account's holder by email]]) are not modelled: `Erase` is the account erasure alone, so `holder_erasure_closes_gifts` says nothing of them, and the second leaves money gifts open on a wedding whose holder's seat it keeps. Both keep the holder's owner seat only on a live wedding with another owner (`payoutHeldSeat`), so they can take the holder's seat on a deleted wedding, or delete a wedding whose only owner is the holder; the two holder laws exempt every erasure for that reason.

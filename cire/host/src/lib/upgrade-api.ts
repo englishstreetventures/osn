@@ -1,6 +1,7 @@
 import { apiUrl, weddingPath } from "./api";
 import type { Module } from "./dashboard-route";
 import { isPaidTier, isTier, type PaidTier, type Tier } from "./tiers";
+import { forgetSetupCheckout, rememberSetupCheckout } from "./upgrade-return";
 
 type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -93,22 +94,27 @@ export async function fetchCatalogue(authFetch: AuthFetch, weddingId: string): P
 /**
  * Start a purchase. Resolves to the Stripe page to send the organiser to.
  *
- * `module` is where Stripe sends the organiser back to; the API checks it
- * against the portal's module list and lands anything else on Overview.
+ * `from` is where Stripe sends the organiser back to, a module or the wedding's
+ * setup; the API checks it against its own list and lands anything else on
+ * Overview. A checkout begun in setup is also remembered in this tab, since
+ * Stripe may answer with one that is open already and comes back elsewhere.
  */
 export async function startUpgrade(
   authFetch: AuthFetch,
   weddingId: string,
   tier: PaidTier,
-  module?: Module,
+  from?: Module | "setup",
 ): Promise<{ purchaseId: string; url: string; reused: boolean }> {
   const res = await authFetch(apiUrl(`${base(weddingId)}/session`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(module === undefined ? { tier } : { tier, module }),
+    body: JSON.stringify({ tier, module: from }),
   });
   await ensureOk(res);
-  return (await res.json()) as { purchaseId: string; url: string; reused: boolean };
+  const started = (await res.json()) as { purchaseId: string; url: string; reused: boolean };
+  if (from === "setup") rememberSetupCheckout(weddingId);
+  else forgetSetupCheckout();
+  return started;
 }
 
 /** Where a purchase has got to. `null` when this wedding has no such purchase. */

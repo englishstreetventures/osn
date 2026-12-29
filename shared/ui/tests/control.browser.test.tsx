@@ -423,19 +423,20 @@ describe("faces", () => {
   });
 });
 
+const CIRE_RAMPS = [
+  {
+    theme: "dark",
+    ground: "oklch(16.9% 0.025 142)",
+    secondary: "oklch(94.4% 0.014 85 / 0.68)",
+  },
+  { theme: "light", ground: "oklch(90.2% 0.02 85)", secondary: "oklch(41% 0.03 140)" },
+];
+
 describe("the select's chevron", () => {
   it("reads at 3:1 on the ground fill in both of cire's ramps", () => {
-    const ramps = [
-      {
-        theme: "dark",
-        ground: "oklch(16.9% 0.025 142)",
-        secondary: "oklch(94.4% 0.014 85 / 0.68)",
-      },
-      { theme: "light", ground: "oklch(90.2% 0.02 85)", secondary: "oklch(41% 0.03 140)" },
-    ];
     render(() => (
       <>
-        {ramps.map((r) => (
+        {CIRE_RAMPS.map((r) => (
           <div
             style={{
               "--ui-ground": r.ground,
@@ -450,7 +451,7 @@ describe("the select's chevron", () => {
         ))}
       </>
     ));
-    for (const r of ramps) {
+    for (const r of CIRE_RAMPS) {
       const select = screen.getByRole("combobox", { name: r.theme });
       const chevron = select.parentElement!.querySelector("svg")!;
       const fill = paint([r.ground, getComputedStyle(select).backgroundColor]);
@@ -460,6 +461,49 @@ describe("the select's chevron", () => {
         getComputedStyle(chevron).color,
       ]);
       expect([r.theme, contrast(stroke, fill) >= 3]).toEqual([r.theme, true]);
+    }
+  });
+
+  it("takes the select's own system colour in a forced-colours theme, on both of cire's ramps", async () => {
+    await emulateMedia({ forcedColors: "active" });
+    render(() => (
+      <>
+        {CIRE_RAMPS.map((r) => (
+          <div
+            style={{
+              "--ui-ground": r.ground,
+              "--ui-ink-secondary": r.secondary,
+              background: r.ground,
+            }}
+          >
+            <Select size="form" aria-label={r.theme}>
+              <option>Catering</option>
+            </Select>
+            <Select size="form" aria-label={`${r.theme}, disabled`} disabled>
+              <option>Catering</option>
+            </Select>
+          </div>
+        ))}
+      </>
+    ));
+    expect(matchMedia("(forced-colors: active)").matches).toBe(true);
+    for (const { theme } of CIRE_RAMPS) {
+      const enabled = screen.getByRole("combobox", { name: theme });
+      const disabled = screen.getByRole("combobox", { name: `${theme}, disabled` });
+      for (const select of [enabled, disabled]) {
+        const chevron = select.nextElementSibling!;
+        const name = select.getAttribute("aria-label");
+        expect([name, getComputedStyle(chevron).color]).toEqual([
+          name,
+          getComputedStyle(select).color,
+        ]);
+      }
+      const fill = paint([getComputedStyle(enabled).backgroundColor]);
+      const stroke = paint([
+        getComputedStyle(enabled).backgroundColor,
+        getComputedStyle(enabled.nextElementSibling!).color,
+      ]);
+      expect([theme, contrast(stroke, fill) >= 3]).toEqual([theme, true]);
     }
   });
 });

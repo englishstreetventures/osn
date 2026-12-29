@@ -1,5 +1,104 @@
 # @cire/invites
 
+## 0.45.15
+
+### Patch Changes
+
+- Updated dependencies [e6d806f]
+  - @shared/ui@0.31.7
+  - @cire/ui@0.17.2
+
+## 0.45.14
+
+### Patch Changes
+
+- Updated dependencies [26a64c5]
+  - @shared/ui@0.31.6
+  - @cire/ui@0.17.1
+
+## 0.45.13
+
+### Patch Changes
+
+- c0655ac: - **`Modal`**: a dialog opened again as its last close finishes stays open, and that close calls neither `onClose` nor `afterClose`.
+  - **`AvailabilityMark`**: in a box too narrow for its disc and its word side by side, the word stands under the disc, whole.
+- Updated dependencies [c0655ac]
+- Updated dependencies [c0655ac]
+  - @cire/ui@0.17.0
+  - @shared/ui@0.31.5
+
+## 0.45.12
+
+### Patch Changes
+
+- 7de8190: Signing in to one of our own apps through Musubi goes straight to the app when there is no profile to choose. The passkey, the sign-up or "Keep my account" is the last thing to press. The app's name stays on screen until it opens. Other companies' apps still show "Allow". The Privacy Notice and the terms say which apps ask, what our own receive and what turning one off does. Once a person refuses an app, nothing is approved without a new press.
+- Updated dependencies [7de8190]
+  - @shared/rp-auth@0.3.6
+  - @cire/ui@0.16.1
+
+## 0.45.11
+
+### Patch Changes
+
+- Updated dependencies [951d5ec]
+  - @cire/ui@0.16.0
+
+## 0.45.10
+
+### Patch Changes
+
+- Updated dependencies [c9d6fcc]
+  - @cire/ui@0.15.0
+
+## 0.45.9
+
+### Patch Changes
+
+- Updated dependencies [5adb35c]
+  - @cire/ui@0.14.4
+
+## 0.45.8
+
+### Patch Changes
+
+- Updated dependencies [17bd64c]
+  - @cire/ui@0.14.3
+
+## 0.45.7
+
+### Patch Changes
+
+- Updated dependencies [5735858]
+  - @cire/ui@0.14.2
+
+## 0.45.6
+
+### Patch Changes
+
+- a50f0f8: The event sheet's browser tests hold the slide or the released swipe still while
+  the next tap, drag or key press goes in, so each one lands while the panels are
+  moving, however slow the machine. The sheet itself is unchanged.
+- a50f0f8: Add the `unit-hydrate` test project: it renders an island with the server
+  compile, starts it on that HTML with the client compile and Astro's own Solid
+  client, and checks that a returning household's title turns to the welcome in
+  every frame. It runs in the package's `test` script.
+- a50f0f8: Move jsdom from 30.0.1 to 31.0.1. The crop tests in `@cire/invites` now compare
+  the parsed ratio and percentages instead of the engine's spelling of them, so
+  they read the same in jsdom and in Chrome.
+- a50f0f8: The invite header's browser tests wait for two frames at the top of the page
+  after each test. Chromium sends no `scroll` event when a page that emptied
+  returns to the offset it was last drawn at before two frames have passed, so
+  a scroll test could fail the next one. The scroll cue itself is unchanged.
+
+## 0.45.5
+
+### Patch Changes
+
+- 9a59724: Every cire page takes its text size from the browser's own setting, and its layouts follow: at up to twice the default size, on a screen 320 px wide or more, buttons and fields stay on the screen and names stay readable. On a phone with enlarged text the host portal's top bar keeps the wedding's name, Preview and the account menu, and Search is in the More menu. The invite editor's save bar stands on the phone's tab bar, so its explanation is in view. The marketing page's journey tabs wrap onto a new row.
+- Updated dependencies [9a59724]
+  - @cire/theme@0.3.20
+  - @cire/ui@0.14.1
+
 ## 0.45.4
 
 ### Patch Changes

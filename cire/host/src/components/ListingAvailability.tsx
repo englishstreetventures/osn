@@ -111,14 +111,16 @@ export default function ListingAvailability(props: {
                 <Button
                   variant="tile"
                   size="sm"
-                  class="w-full justify-between text-left"
+                  class="w-full justify-between text-left max-[20rem]:flex-col max-[20rem]:items-start"
                   onClick={() => show(event().day)}
                 >
                   <span class="flex min-w-0 flex-col gap-0.5">
-                    <span class="text-ui-sm truncate">{event().eventName}</span>
+                    <span class="text-ui-sm truncate max-[20rem]:wrap-anywhere max-[20rem]:whitespace-normal">
+                      {event().eventName}
+                    </span>
                     <span class="text-text-muted font-normal">{formatDay(event().day)}</span>
                   </span>
-                  <AvailabilityMark status={event().status} />
+                  <AvailabilityMark status={event().status} class="max-[20rem]:-mr-2" />
                   <span class="sr-only">, show in the calendar</span>
                 </Button>
               </li>

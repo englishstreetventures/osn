@@ -2,10 +2,10 @@ import { describe, it, expect } from "bun:test";
 
 import * as schema from "@cire/db";
 import { families, guestAccountLinks, guests, weddingHosts } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 
 import { createDb, seedBootstrapWedding } from "../../src/db/setup";
-import { instantOf } from "../test-helpers/instant";
 
 function makeDb() {
   const db = createDb();
@@ -13,7 +13,7 @@ function makeDb() {
   return db;
 }
 
-const now = new Date();
+const now = Temporal.Now.instant();
 const insertFamily = (
   db: ReturnType<typeof makeDb>,
   id: string,
@@ -97,10 +97,10 @@ describe("families schema", () => {
     const [active] = db.select().from(families).all();
     expect(active?.deactivatedAt).toBeNull();
 
-    const when = new Date(1_700_000_000_000);
+    const when = Temporal.Instant.fromEpochMilliseconds(1_700_000_000_000);
     db.update(families).set({ deactivatedAt: when }).where(eq(families.id, "fam-1")).run();
     const [deactivated] = db.select().from(families).all();
-    expect(deactivated?.deactivatedAt?.getTime()).toBe(when.getTime());
+    expect(deactivated?.deactivatedAt?.epochMilliseconds).toBe(when.epochMilliseconds);
   });
 });
 
@@ -305,8 +305,8 @@ describe("guest_account_links schema", () => {
         weddingId: "wed_bootstrap",
         osnAccountId: "acc_1",
         osnProfileId: "usr_1",
-        linkedAt: instantOf(now),
-        updatedAt: instantOf(now),
+        linkedAt: now,
+        updatedAt: now,
         ...overrides,
       })
       .run();
@@ -357,7 +357,7 @@ describe("unlock_codes constraints", () => {
     tier: "gold" as const,
     maxRedemptions: 1,
     createdBy: "script:ops",
-    createdAt: instantOf(now),
+    createdAt: now,
     ...fields,
   });
 
@@ -411,8 +411,8 @@ describe("upgrade payment records", () => {
     weddingId: "wed_bootstrap",
     entitlement: "gold" as const,
     createdByOsnProfileId: "usr_owner",
-    createdAt: instantOf(now),
-    updatedAt: instantOf(now),
+    createdAt: now,
+    updatedAt: now,
   });
 
   it("records a purchase written without a payment holder as the billing Worker's", () => {
@@ -431,8 +431,8 @@ describe("upgrade payment records", () => {
         entitlement: "gold",
         reason: "no_tier",
         status: "refunding",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     const [row] = db.select().from(schema.platformRefunds).all();

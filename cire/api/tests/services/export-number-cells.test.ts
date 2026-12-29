@@ -10,6 +10,7 @@ import {
   vendors,
   weddings,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -23,13 +24,11 @@ import { planningExportService } from "../../src/services/planning-export";
 import { registryExportService } from "../../src/services/registry-export";
 import { WEDDING_SETTINGS_COLUMNS, weddingCsvOf } from "../../src/services/settings-export";
 import { vendorExportService } from "../../src/services/vendor-export";
-import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const W = "w1";
-const now = new Date("2026-10-01T00:00:00Z");
+const now = Temporal.Instant.from("2026-10-01T00:00:00Z");
 const stamps = { createdAt: now, updatedAt: now };
-const instants = { createdAt: instantOf(now), updatedAt: instantOf(now) };
 
 function build(): TestDb {
   const db = createDb(":memory:");
@@ -76,11 +75,11 @@ describe("a stored number below zero prints as a number, beside text that keeps 
         primaryCurrency: "AUD",
         fxRate: "-0.0102",
         message: "-1+1",
-        ...instants,
+        ...stamps,
       })
       .run();
     db.insert(registryItems)
-      .values({ id: "ritem_1", weddingId: W, title: "=Pan", ...instants })
+      .values({ id: "ritem_1", weddingId: W, title: "=Pan", ...stamps })
       .run();
     db.insert(registryClaims)
       .values({
@@ -90,8 +89,8 @@ describe("a stored number below zero prints as a number, beside text that keeps 
         familyId: "fam_1",
         quantity: 2,
         status: "purchased",
-        createdAt: instantOf(new Date("2026-10-02T00:00:00Z")),
-        updatedAt: instantOf(now),
+        createdAt: Temporal.Instant.from("2026-10-02T00:00:00Z"),
+        updatedAt: now,
       })
       .run();
 
@@ -135,11 +134,11 @@ describe("a stored number below zero prints as a number, beside text that keeps 
         amountMinor: 100,
         currency: "AUD",
         message: "-5",
-        ...instants,
+        ...stamps,
       })
       .run();
     db.insert(registryItems)
-      .values({ id: "ritem_1", weddingId: W, title: "-6", description: "-7", ...instants })
+      .values({ id: "ritem_1", weddingId: W, title: "-6", description: "-7", ...stamps })
       .run();
     db.insert(vendors)
       .values({
@@ -149,11 +148,11 @@ describe("a stored number below zero prints as a number, beside text that keeps 
         category: "florist",
         phone: "-9",
         notes: "-10.5",
-        ...instants,
+        ...stamps,
       })
       .run();
     db.insert(budgetItems)
-      .values({ id: "bi_1", weddingId: W, category: "florist", name: "-11", ...instants })
+      .values({ id: "bi_1", weddingId: W, category: "florist", name: "-11", ...stamps })
       .run();
     db.insert(payments)
       .values({
@@ -161,7 +160,7 @@ describe("a stored number below zero prints as a number, beside text that keeps 
         budgetItemId: "bi_1",
         label: "-12",
         amountMinor: 100,
-        createdAt: instantOf(now),
+        createdAt: now,
       })
       .run();
 
@@ -192,7 +191,7 @@ describe("a stored number below zero prints as a number, beside text that keeps 
         amountMinor: 100,
         currency: "AUD",
         fxRate: "=1+1",
-        ...instants,
+        ...stamps,
       })
       .run();
     expect(pick(await run(db, giftExportService.giftsCsv(W)), ["Exchange Rate"])).toEqual([
@@ -202,7 +201,7 @@ describe("a stored number below zero prints as a number, beside text that keeps 
 
   it("in the budget file, for a line and its payment", async () => {
     const db = build();
-    const line = { weddingId: W, category: "florist", ...instants };
+    const line = { weddingId: W, category: "florist", ...stamps };
     db.insert(budgetItems)
       .values([
         {
@@ -224,7 +223,7 @@ describe("a stored number below zero prints as a number, beside text that keeps 
         budgetItemId: "bi_1",
         label: "-Refund",
         amountMinor: -5_000,
-        createdAt: instantOf(now),
+        createdAt: now,
       })
       .run();
     const csv = await run(db, planningExportService.budgetCsv(W));
@@ -247,7 +246,7 @@ describe("a stored number below zero prints as a number, beside text that keeps 
         category: "florist",
         quotedMinor: -1_250,
         phone: "+61400000000",
-        ...instants,
+        ...stamps,
       })
       .run();
     db.insert(registryItems)
@@ -257,7 +256,7 @@ describe("a stored number below zero prints as a number, beside text that keeps 
         title: "-Pan",
         priceMinor: -1_250,
         targetMinor: -500,
-        ...instants,
+        ...stamps,
       })
       .run();
     db.update(weddings)
@@ -289,10 +288,10 @@ describe("an amount nobody entered", () => {
   it("prints an empty cell in the vendors, gift list and settings files", async () => {
     const db = build();
     db.insert(vendors)
-      .values({ id: "ven_1", weddingId: W, name: "Bloom", category: "florist", ...instants })
+      .values({ id: "ven_1", weddingId: W, name: "Bloom", category: "florist", ...stamps })
       .run();
     db.insert(registryItems)
-      .values({ id: "ritem_1", weddingId: W, title: "Pan", ...instants })
+      .values({ id: "ritem_1", weddingId: W, title: "Pan", ...stamps })
       .run();
 
     expect(pick(await run(db, vendorExportService.vendorsCsv(W)), ["Vendor", "Quoted"])).toEqual([

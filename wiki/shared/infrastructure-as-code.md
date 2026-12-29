@@ -17,7 +17,7 @@ related:
   - "[[database-environments]]"
   - "[[osn-and-musubi]]"
   - "[[ai-worker]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-28
 ---
 
 # Infrastructure as code (Alchemy)
@@ -58,6 +58,8 @@ The credentials a run carries choose the account, and no stack checks which acco
 A token can reach more than one account: one created with "All accounts" by a member of both reaches production from the `dev` Environment, which has no reviewer. A token also holds zone grants apart from its accounts, so a grant on another account's zone need not show in its account list. So before Alchemy runs, `bun run --cwd shared/infra token:check -- --tier <dev|production>` ([`scripts/check-token-reach.ts`](../../shared/infra/scripts/check-token-reach.ts)) lists the accounts `CLOUDFLARE_API_TOKEN` reaches (`GET /accounts`) and stops the run unless it is exactly the one `CLOUDFLARE_ACCOUNT_ID` names. With `--tier dev` it needs `DEV_DOMAIN` too, reads every page of the zones the token can act on (`GET /zones`), and refuses a zone of another account, a production zone or a name under one, and a token that cannot act on the `DEV_DOMAIN` zone; the last also refuses an account id that names production. It exits 1 on any of those, 2 when an argument or variable is missing or a listing fails, and prints no account id. Every CI job that runs Alchemy runs it first: the two tier steps of `alchemy-state.yml` (`--tier dev` with `DEV_DOMAIN`, and `--tier production`), each stack job of `deploy.yml` before its first step that holds the dev token (W12 in `shared/infra/tests/workflow-secrets.test.ts`), and `production-release.yml`'s `alchemy-plan` and stack jobs (`--tier production`) before any step that holds the production token. No stack and no package script runs it, so a run by hand runs it first ([[#How a stack run starts]]).
 
 ## The building blocks
+
+`@shared/infra` has two entries that matter to a stack. The root (`@shared/infra`) loads Alchemy's whole Cloudflare provider, so only `alchemy.run.ts` and the tests that load it, evaluate a stack or bundle a Worker import it. `@shared/infra/no-alchemy` ([`no-alchemy.ts`](../../shared/infra/src/no-alchemy.ts)) holds what a stack's declaration needs and loads neither Alchemy nor Elysia, which `tests/no-alchemy.test.ts` checks; a stack's `src/`, its `plan-guard` and `read-live` scripts and the tests of those import from it. Everything it exports is in the root too.
 
 Every builder takes each setting where Alchemy's default differs from today's Wrangler config as a required input, so a stack cannot inherit a default by leaving a field out. Each `*Props()` function is pure and tested; the wrapper of the same name without `Props` declares the Alchemy resource with its removal policy.
 
@@ -507,7 +509,7 @@ Rehearse it on the dev account before production's store holds secrets (englishs
 `apiWorkerProps()`, and so `apiWorker()`, throws `ProductionObservabilityError` for a production stage whose input:
 
 - sets `redactQueryString: false`, for any Worker;
-- turns native traces on, for any Worker but the guest site's (`GUEST_WORKER`, cire-invites). Production request paths carry ids and slugs, which no setting redacts; the owner accepted the wedding slug in the guest Worker's traced paths;
+- turns native traces on, for any Worker but the guest site's (`GUEST_WORKER`, cire-invites). Production request paths carry ids and slugs, which no setting redacts; the owner accepted the wedding slug in the guest Worker's traced paths. The runtime's own database spans carry D1's error text as it stands;
 - turns invocation logs on for cire-api or cire-invites (`WEDDING_PATH_WORKERS`), whose request paths name weddings and couples.
 
 These are the rules `scripts/check-trace-redaction.ts` holds the committed Wrangler configs to, in the `script-tests` job of `ci.yml` (`checkApiWorker`, `checkGuestWorker`); each stack's parity test holds its production declaration to those configs. The cire stack gives cire-invites one observability value on every tier, `GUEST_OBSERVABILITY` in `cire/infra/src/declaration.ts`: every request traced, query strings redacted, invocation logs off. PO1 in `cire/infra/tests/parity.test.ts` holds it equal to the block `cire/invites/wrangler.jsonc` deploys to production and checks `apiWorkerProps()` accepts it there. Workers Issues (`issues: true`) is not in that file; P3 checks it against live.

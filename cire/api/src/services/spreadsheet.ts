@@ -1,4 +1,5 @@
 import { parseGuestEmail } from "@cire/guest-email";
+import { countryCalled } from "@cire/places";
 import { Effect, Data, Option, Schema, type Types } from "effect";
 
 import { unguardCsvCell } from "../lib/csv";
@@ -16,9 +17,11 @@ import {
   GUEST_ID_HEADER,
   GUEST_EMAIL_HEADER,
   GUEST_EMAIL_RECORD_HEADER,
+  GUEST_EXTERNAL_ID_HEADER,
   GUEST_NICKNAME_HEADER,
   GUEST_SHEET_FIXED_HEADERS,
   GUEST_SOURCE_HEADER,
+  WITHJOY_SHEET_HEADERS,
 } from "../lib/sheet-headers";
 import { bucketParseReason, metricImportParseRejected } from "../metrics";
 import {
@@ -27,12 +30,15 @@ import {
   MAX_EVENTS,
   MAX_ROWS,
   MAX_RUN_OF_SHOW_ITEMS,
+  isCityName,
 } from "../schemas/import";
 import type {
   DesiredFamily,
   DesiredGuest,
+  EventPlace,
   ParsedEvent,
   Provenance,
+  RowAnswer,
   RunOfShowItem,
 } from "../schemas/import";
 import {
@@ -83,11 +89,17 @@ export type MalformedSpreadsheetReason =
   | "Run of Show lines need a label after the time"
   | "Run of Show labels must be at most 200 characters"
   | "Run of Show holds at most 40 items"
+  | "City needs a Country beside it"
+  | "City must be one line of at most 120 characters, none of them hidden"
+  | "Country needs a City beside it"
+  | "Country must be a country's name or two-letter code"
   | "Children must be Adults only, Children welcome or blank"
   | "Plus-Ones must be By invitation, Welcome or blank"
   | "Family Name is required"
   | "Guest First Name is required"
-  | "Guest Email is not a valid email address";
+  | "Guest Email is not a valid email address"
+  | "ID must be different on every row"
+  | "RSVP must end in Accept or Decline, or be blank";
 
 /**
  * Which uploaded sheet a parse error came from. Stamped by the parser itself
@@ -145,7 +157,8 @@ export type SpreadsheetParseError =
   | MissingRequiredColumn
   | UnmatchedEventColumn;
 
-function withSheet(sheet: SheetKind) {
+/** Stamps a parse error with the sheet it came from, keeping everything else. */
+export function withSheet(sheet: SheetKind) {
   return (e: SpreadsheetParseError): SpreadsheetParseError => {
     switch (e._tag) {
       case "MalformedSpreadsheet":
@@ -393,6 +406,8 @@ function sheetText(
 }
 
 interface DetailColumns {
+  readonly city: number;
+  readonly country: number;
   readonly runOfShow: number;
   readonly gettingThere: number;
   readonly children: number;
@@ -402,7 +417,7 @@ interface DetailColumns {
 
 type SheetDetails = Pick<
   ParsedEvent,
-  "runOfShow" | "gettingThere" | "childrenPolicy" | "plusOnePolicy" | "guestPolicyNote"
+  "place" | "runOfShow" | "gettingThere" | "childrenPolicy" | "plusOnePolicy" | "guestPolicyNote"
 >;
 
 interface DetailRefusal {
@@ -416,12 +431,43 @@ const RUN_OF_SHOW_REASON = {
   long: "Run of Show labels must be at most 200 characters",
 } as const satisfies Record<string, MalformedSpreadsheetReason>;
 
+type SheetOrigin = "upload" | "stored" | "snapshot";
+
+function sheetPlace(
+  cityCell: string,
+  countryCell: string,
+  cols: Pick<DetailColumns, "city" | "country">,
+): EventPlace | DetailRefusal | null {
+  const city = nullableString(cityCell);
+  const country = nullableString(countryCell);
+  if (city === null && country === null) return null;
+  if (country === null) return { reason: "City needs a Country beside it", column: cols.city };
+  if (city === null) return { reason: "Country needs a City beside it", column: cols.country };
+  if (!isCityName(city)) {
+    return {
+      reason: "City must be one line of at most 120 characters, none of them hidden",
+      column: cols.city,
+    };
+  }
+  const code = countryCalled(country);
+  return code === null
+    ? { reason: "Country must be a country's name or two-letter code", column: cols.country }
+    : { city, country: code };
+}
+
 function sheetDetails(
   row: readonly string[],
   cols: DetailColumns,
-  snapshot: boolean,
+  origin: SheetOrigin,
 ): { readonly ok: true; readonly value: SheetDetails } | ({ readonly ok: false } & DetailRefusal) {
+  const snapshot = origin === "snapshot";
   const out: Types.Mutable<SheetDetails> = {};
+  if (cols.city !== -1 && cols.country !== -1) {
+    const place = sheetPlace(row[cols.city] ?? "", row[cols.country] ?? "", cols);
+    if (place === null || !("reason" in place)) out.place = place;
+    else if (origin === "upload") return { ok: false, ...place };
+    else if (snapshot) out.place = null;
+  }
   if (cols.runOfShow !== -1) {
     const items: RunOfShowItem[] = [];
     for (const line of (row[cols.runOfShow] ?? "").split(/\r\n|\r|\n/)) {
@@ -489,11 +535,19 @@ interface ParseEventsOptions {
    *    all, and on a value with no offset (a before-image written before
    *    snapshots kept offsets) it is refused, since there is no instant to
    *    restore;
-   *  - a URL that is not http(s) reads as blank.
+   *  - a URL that is not http(s) reads as blank, and so do a City and Country
+   *    that are not a good pair.
    *
    * Event Name stays required, and `MAX_EVENTS` still applies.
    */
   readonly snapshot?: boolean;
+  /**
+   * The sheet is an upload stored earlier, which its host can no longer mend.
+   * A City and Country that are not a good pair, and not two blanks, say
+   * nothing about the event's place instead of refusing the sheet. An apply and
+   * a revert that replays an earlier upload pass it.
+   */
+  readonly stored?: boolean;
   /**
    * Read a sheet that holds a header and no rows as an empty schedule. An
    * upload holding one is refused, since applying it would delete every event.
@@ -508,6 +562,7 @@ export function parseEventsCsv(
   options: ParseEventsOptions = {},
 ): Effect.Effect<ParsedEvent[], SpreadsheetParseError> {
   const snapshot = options.snapshot === true;
+  const origin: SheetOrigin = snapshot ? "snapshot" : options.stored ? "stored" : "upload";
   return Effect.gen(function* () {
     const result: CsvParseResult = snapshot
       ? { ok: true, rows: parseCsv(content) }
@@ -556,6 +611,8 @@ export function parseEventsCsv(
     const idxMaps = indexOf("Maps URL");
     const idxEventId = indexOf(EVENT_ID_HEADER);
     const detailColumns: DetailColumns = {
+      city: indexOf("City"),
+      country: indexOf("Country"),
       runOfShow: indexOf("Run of Show"),
       gettingThere: indexOf("Getting There"),
       children: indexOf("Children"),
@@ -588,7 +645,7 @@ export function parseEventsCsv(
           }),
         );
       }
-      const details = sheetDetails(row, detailColumns, snapshot);
+      const details = sheetDetails(row, detailColumns, origin);
       if (!details.ok) {
         return yield* Effect.fail(
           new MalformedSpreadsheet({
@@ -759,9 +816,32 @@ interface ParseGuestsOptions {
    * for an earlier upload it replays.
    */
   readonly allowNoRows?: boolean;
+  /**
+   * The sheet is a WithJoy file as `translateWithJoy` wrote it. The server
+   * alone says so, never the sheet: its last three columns are
+   * {@link WITHJOY_SHEET_HEADERS} by position, every column between them and
+   * the four fixed ones is an event, and households are grouped by `Family ID`,
+   * so two of one name stay two. Every cap and the formula scan apply as they
+   * do to an upload.
+   */
+  readonly withJoy?: boolean;
 }
 
 const decodeEmailRecord = Schema.decodeUnknownOption(Schema.fromJsonString(EmailRecord));
+
+const PERSON_CELL_RE = /^(same|new) (.*)$/s;
+const PLACE_CELL_RE = /^(keep|move) (.*)$/s;
+
+function readAnswer(personCell: string, placeCell: string): RowAnswer | undefined {
+  const person = PERSON_CELL_RE.exec(personCell);
+  const place = PLACE_CELL_RE.exec(placeCell);
+  const about = person?.[2] ?? place?.[2];
+  if (about === undefined) return undefined;
+  const answer: Types.Mutable<RowAnswer> = { about };
+  if (person) answer.person = person[1] === "same" ? "same" : "new";
+  if (place) answer.place = place[1] === "move" ? "move" : "keep";
+  return answer;
+}
 
 export function parseGuestsCsv(
   content: string,
@@ -769,6 +849,7 @@ export function parseGuestsCsv(
   options: ParseGuestsOptions = {},
 ): Effect.Effect<DesiredFamily[], SpreadsheetParseError> {
   const snapshot = options.snapshot === true;
+  const withJoy = options.withJoy === true;
   return Effect.gen(function* () {
     const result: CsvParseResult = snapshot
       ? { ok: true, rows: parseCsv(content) }
@@ -798,6 +879,14 @@ export function parseGuestsCsv(
         return yield* Effect.fail(new MissingRequiredColumn({ column: required }));
       }
     }
+    const idxWithJoy = withJoy ? header.length - WITHJOY_SHEET_HEADERS.length : -1;
+    if (withJoy) {
+      for (const [i, label] of WITHJOY_SHEET_HEADERS.entries()) {
+        if (headerNorm[idxWithJoy + i] !== normaliseName(label)) {
+          return yield* Effect.fail(new MissingRequiredColumn({ column: label }));
+        }
+      }
+    }
 
     const idxFamilyId = indexOf("Family ID");
     const idxFamilyName = indexOf("Family Name");
@@ -809,8 +898,8 @@ export function parseGuestsCsv(
       return yield* Effect.fail(new MalformedSpreadsheet({ reason: "no rows in guests sheet" }));
     }
 
-    const idxNickname = indexOf(GUEST_NICKNAME_HEADER);
-    const idxEmail = indexOf(GUEST_EMAIL_HEADER);
+    const idxNickname = withJoy ? -1 : indexOf(GUEST_NICKNAME_HEADER);
+    const idxEmail = withJoy ? -1 : indexOf(GUEST_EMAIL_HEADER);
     const fixedCols = new Set([
       idxFamilyId,
       idxFamilyName,
@@ -822,7 +911,9 @@ export function parseGuestsCsv(
 
     const eventByNorm = new Map(events.map((e) => [normaliseName(e.name), e.name]));
 
-    const fidelityCols = new Set<number>();
+    const fidelityCols = new Set<number>(
+      withJoy ? WITHJOY_SHEET_HEADERS.map((_, i) => idxWithJoy + i) : [],
+    );
     const chosenFidelityIndex = (label: string): number => {
       const norm = normaliseName(label);
       const indices: number[] = [];
@@ -835,11 +926,12 @@ export function parseGuestsCsv(
       }
       return indices[0]!;
     };
-    const idxGuestId = chosenFidelityIndex(GUEST_ID_HEADER);
-    const idxFamilyCode = chosenFidelityIndex(FAMILY_CODE_HEADER);
+    const idxGuestId = withJoy ? -1 : chosenFidelityIndex(GUEST_ID_HEADER);
+    const idxFamilyCode = withJoy ? -1 : chosenFidelityIndex(FAMILY_CODE_HEADER);
     const idxFamilySource = snapshot ? chosenFidelityIndex(FAMILY_SOURCE_HEADER) : -1;
     const idxGuestSource = snapshot ? chosenFidelityIndex(GUEST_SOURCE_HEADER) : -1;
     const idxEmailRecord = snapshot ? chosenFidelityIndex(GUEST_EMAIL_RECORD_HEADER) : -1;
+    const idxExternalId = snapshot ? chosenFidelityIndex(GUEST_EXTERNAL_ID_HEADER) : -1;
     const fidelityLabels = snapshot
       ? [
           GUEST_ID_HEADER,
@@ -847,8 +939,11 @@ export function parseGuestsCsv(
           FAMILY_SOURCE_HEADER,
           GUEST_SOURCE_HEADER,
           GUEST_EMAIL_RECORD_HEADER,
+          GUEST_EXTERNAL_ID_HEADER,
         ]
-      : [GUEST_ID_HEADER, FAMILY_CODE_HEADER];
+      : withJoy
+        ? []
+        : [GUEST_ID_HEADER, FAMILY_CODE_HEADER];
     for (const label of fidelityLabels) {
       const norm = normaliseName(label);
       const indices: number[] = [];
@@ -935,6 +1030,7 @@ export function parseGuestsCsv(
       const familyId = honourFamilyId
         ? (nullableString(row[idxFamilyId] ?? "") ?? undefined)
         : undefined;
+      const sheetHousehold = nullableString(row[idxFamilyId] ?? "") ?? undefined;
       const publicId =
         idxFamilyCode === -1 ? undefined : (nullableString(row[idxFamilyCode] ?? "") ?? undefined);
 
@@ -956,8 +1052,8 @@ export function parseGuestsCsv(
         );
       }
 
-      const key =
-        snapshot && familyId !== undefined ? `id:${familyId}` : `name:${normaliseName(familyName)}`;
+      const groupId = snapshot ? familyId : withJoy ? sheetHousehold : undefined;
+      const key = groupId !== undefined ? `id:${groupId}` : `name:${normaliseName(familyName)}`;
       let family = familyByKey.get(key);
       if (!family) {
         const created: Types.Mutable<DesiredFamily> = {
@@ -986,6 +1082,15 @@ export function parseGuestsCsv(
       if (email !== undefined) guest.email = email;
       const emailRecord = recordAt(idxEmailRecord, row);
       if (emailRecord !== undefined) guest.emailRecord = emailRecord;
+      const externalId = nullableString(row[withJoy ? idxWithJoy : idxExternalId] ?? "");
+      if (externalId !== null) guest.externalId = externalId;
+      if (withJoy) {
+        guest.sheetRow = r + 1;
+        const answer = readAnswer(row[idxWithJoy + 1] ?? "", row[idxWithJoy + 2] ?? "");
+        if (answer !== undefined) guest.answer = answer;
+      } else if (!snapshot && sheetHousehold !== undefined) {
+        guest.sheetHousehold = sheetHousehold;
+      }
       (family.guests as DesiredGuest[]).push(guest);
     }
 

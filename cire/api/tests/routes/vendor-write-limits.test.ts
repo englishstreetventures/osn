@@ -10,13 +10,13 @@ import {
   weddingHosts,
 } from "@cire/db";
 import { makeLogEmailLive } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
 import { createDirectoryService } from "../../src/services/directory";
 import { appRequest, beforeStatement, jsonBody, setTier } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
 
 const VENDORS = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/vendors`;
@@ -29,7 +29,7 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 beforeEach(() => {
-  setSystemTime(new Date());
+  setSystemTime(Temporal.Now.instant().epochMilliseconds);
 });
 afterEach(() => {
   setSystemTime();
@@ -39,7 +39,7 @@ function setup() {
   const db = createDb(":memory:");
   seedDb(db);
   setTier(db, BOOTSTRAP_WEDDING_ID, "crimson");
-  const now = new Date();
+  const now = Temporal.Now.instant();
   const seat = () => {
     const profile = `usr_${crypto.randomUUID()}`;
     db.insert(weddingHosts)
@@ -62,8 +62,8 @@ function setup() {
         directoryVendorId,
         name: `Vendor ${id}`,
         category: "florals",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     return id;

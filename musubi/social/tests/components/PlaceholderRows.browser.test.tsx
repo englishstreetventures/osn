@@ -101,6 +101,9 @@ const auth = {
     loading: { get: () => false },
     error: { get: () => undefined },
   }),
+  profiles: () => [{ ...person("ada"), id: "prof_ada" }],
+  profilesError: () => undefined,
+  mainProfileId: () => "prof_ada",
 };
 
 let history: MemoryHistory;
@@ -243,6 +246,7 @@ const DATA_PAGES: {
         clientId: `cli_${name}`,
         clientName: `App ${name}`,
         logoUrl: null,
+        profileId: "prof_ada",
         scope: "openid profile",
         manageDataUrl: name === "carol" ? "https://carol.example/remove-data" : null,
       })),

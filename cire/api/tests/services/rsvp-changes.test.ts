@@ -68,9 +68,29 @@ async function ok<A, E>(db: TestDb, effect: Effect.Effect<A, E, DbService>): Pro
   return exit.value;
 }
 
+function seedMates(
+  db: TestDb,
+  { id, familyId }: { id: string; familyId: string },
+  count: number,
+): string[] {
+  const at = Temporal.Now.instant();
+  const mates = Array.from({ length: count }, (_, i) => `${id}-${i}`);
+  db.insert(guests)
+    .values(
+      mates.map((mate) => ({
+        id: mate,
+        familyId,
+        firstName: "Mate",
+        createdAt: at,
+        updatedAt: at,
+      })),
+    )
+    .run();
+  return mates;
+}
+
 async function record(
   db: TestDb,
-  familyId: string,
   changes: {
     guestId: string;
     eventId: string | null;
@@ -78,11 +98,7 @@ async function record(
   }[],
   at = Temporal.Now.instant(),
 ) {
-  const statement = buildRecordStatement(
-    db,
-    { weddingId: BOOTSTRAP_WEDDING_ID, familyId, changes },
-    at,
-  );
+  const statement = buildRecordStatement(db, { weddingId: BOOTSTRAP_WEDDING_ID, changes }, at);
   if (statement) await commitBatch(db, [statement]);
 }
 
@@ -97,7 +113,6 @@ async function recordHostStatus(
       db,
       {
         weddingId: BOOTSTRAP_WEDDING_ID,
-        familyId: who.familyId,
         guestId: who.id,
         eventId,
         osnProfileId: RECORDER,
@@ -152,11 +167,11 @@ describe("classifyRsvpChanges", () => {
 
 describe("buildRecordStatement", () => {
   it("returns nothing to run for no changes", () => {
-    const { db, ada } = fixture();
+    const { db } = fixture();
     expect(
       buildRecordStatement(
         db,
-        { weddingId: BOOTSTRAP_WEDDING_ID, familyId: ada.familyId, changes: [] },
+        { weddingId: BOOTSTRAP_WEDDING_ID, changes: [] },
         Temporal.Now.instant(),
       ),
     ).toBeNull();
@@ -169,7 +184,6 @@ describe("buildRecordStatement", () => {
       db,
       {
         weddingId: BOOTSTRAP_WEDDING_ID,
-        familyId: ada.familyId,
         changes: [
           { guestId: ada.id, eventId: HINDU, kind: "reply_new" },
           { guestId: ada.id, eventId: null, kind: "plus_one_added" },
@@ -207,6 +221,16 @@ describe("buildRecordStatement", () => {
     ]);
   });
 
+  it("writes no row for a guest who is gone, and the rest of the set", async () => {
+    const { db, ada } = fixture();
+    await record(db, [
+      { guestId: "g_gone", eventId: HINDU, kind: "reply_new" },
+      { guestId: ada.id, eventId: HINDU, kind: "reply_new" },
+    ]);
+    const rows = db.select().from(rsvpChanges).all();
+    expect(rows.map((r) => r.guestId)).toEqual([ada.id]);
+  });
+
   it("binds the whole change set as one parameter, so 200 rows stay under D1's cap", () => {
     const { db, ada } = fixture();
     const changes = Array.from({ length: 200 }, (_, i) => ({
@@ -216,7 +240,7 @@ describe("buildRecordStatement", () => {
     }));
     const statement = buildRecordStatement(
       db,
-      { weddingId: BOOTSTRAP_WEDDING_ID, familyId: ada.familyId, changes },
+      { weddingId: BOOTSTRAP_WEDDING_ID, changes },
       Temporal.Now.instant(),
     ) as unknown as { toSQL(): { params: unknown[] } };
     expect(statement.toSQL().params.length).toBeLessThan(10);
@@ -342,13 +366,13 @@ describe("summarisePairs", () => {
 describe("rsvpChangeService.feed", () => {
   it("shows only changes past this organiser's own marker", async () => {
     const { db, ada, bo } = fixture();
-    await record(db, ada.familyId, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
+    await record(db, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
     const first = await ok(db, rsvpChangeService.feed(BOOTSTRAP_WEDDING_ID, OWNER));
     expect(first.households).toBe(1);
 
     const table = await ok(db, rsvpChangeService.unseenRows(BOOTSTRAP_WEDDING_ID, OWNER));
     await ok(db, rsvpChangeService.markSeen(BOOTSTRAP_WEDDING_ID, OWNER, table.markSeq));
-    await record(db, bo.familyId, [{ guestId: bo.id, eventId: RECEPTION, kind: "reply_edited" }]);
+    await record(db, [{ guestId: bo.id, eventId: RECEPTION, kind: "reply_edited" }]);
 
     const owner = await ok(db, rsvpChangeService.feed(BOOTSTRAP_WEDDING_ID, OWNER));
     expect(owner.items.map((i) => i.familyId)).toEqual([bo.familyId]);
@@ -362,7 +386,7 @@ describe("rsvpChangeService.feed", () => {
 
   it("names the household from its current row", async () => {
     const { db, ada } = fixture();
-    await record(db, ada.familyId, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
+    await record(db, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
     const [family] = db
       .select({ familyName: families.familyName })
       .from(families)
@@ -374,7 +398,7 @@ describe("rsvpChangeService.feed", () => {
 
   it("never shows another wedding's changes", async () => {
     const { db, ada } = fixture();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id: "wed_elsewhere",
       slug: "elsewhere",
@@ -383,7 +407,7 @@ describe("rsvpChangeService.feed", () => {
       updatedAt: now,
       owners: [OWNER],
     });
-    await record(db, ada.familyId, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
+    await record(db, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
     const feed = await ok(db, rsvpChangeService.feed("wed_elsewhere", OWNER));
     expect(feed.households).toBe(0);
     expect(await ok(db, rsvpChangeService.unseenRows("wed_elsewhere", OWNER))).toEqual({
@@ -405,7 +429,7 @@ describe("rsvpChangeService.feed", () => {
       rows: [],
     });
 
-    await record(db, bo.familyId, [{ guestId: bo.id, eventId: RECEPTION, kind: "reply_edited" }]);
+    await record(db, [{ guestId: bo.id, eventId: RECEPTION, kind: "reply_edited" }]);
     await recordHostStatus(db, ada, RECEPTION);
     const feed = await ok(db, rsvpChangeService.feed(BOOTSTRAP_WEDDING_ID, OWNER));
     expect(feed.households).toBe(1);
@@ -422,9 +446,9 @@ describe("rsvpChangeService.feed", () => {
 
   it("badges household changes on either side of organiser saves", async () => {
     const { db, ada, bo } = fixture();
-    await record(db, bo.familyId, [{ guestId: bo.id, eventId: HINDU, kind: "reply_new" }]);
+    await record(db, [{ guestId: bo.id, eventId: HINDU, kind: "reply_new" }]);
     for (let i = 0; i < 3; i++) await recordHostStatus(db, ada, HINDU);
-    await record(db, ada.familyId, [{ guestId: ada.id, eventId: RECEPTION, kind: "reply_new" }]);
+    await record(db, [{ guestId: ada.id, eventId: RECEPTION, kind: "reply_new" }]);
     const feed = await ok(db, rsvpChangeService.feed(BOOTSTRAP_WEDDING_ID, OWNER));
     expect(feed.households).toBe(2);
     expect(feed.truncated).toBe(false);
@@ -479,7 +503,7 @@ describe("rsvpChangeService.feed", () => {
 describe("rsvpChangeService.markSeen", () => {
   it("clamps to the newest household change, past any later status save", async () => {
     const { db, ada } = fixture();
-    await record(db, ada.familyId, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
+    await record(db, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
     await recordHostStatus(db, ada, RECEPTION);
     const [household] = db
       .select({ seq: rsvpChanges.seq })
@@ -493,19 +517,19 @@ describe("rsvpChangeService.markSeen", () => {
 
   it("never moves the marker past the wedding's newest change", async () => {
     const { db, ada } = fixture();
-    await record(db, ada.familyId, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
+    await record(db, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
     const [newest] = db.select({ seq: rsvpChanges.seq }).from(rsvpChanges).all();
     const seen = await ok(db, rsvpChangeService.markSeen(BOOTSTRAP_WEDDING_ID, OWNER, 1_000_000));
     expect(seen).toBe(newest!.seq);
 
-    await record(db, ada.familyId, [{ guestId: ada.id, eventId: RECEPTION, kind: "reply_new" }]);
+    await record(db, [{ guestId: ada.id, eventId: RECEPTION, kind: "reply_new" }]);
     const table = await ok(db, rsvpChangeService.unseenRows(BOOTSTRAP_WEDDING_ID, OWNER));
     expect(table.rows).toEqual([{ guestId: ada.id, eventId: RECEPTION }]);
   });
 
   it("never moves the marker backwards", async () => {
     const { db, ada } = fixture();
-    await record(db, ada.familyId, [
+    await record(db, [
       { guestId: ada.id, eventId: HINDU, kind: "reply_new" },
       { guestId: ada.id, eventId: RECEPTION, kind: "reply_new" },
     ]);
@@ -543,7 +567,7 @@ describe("rsvpChangeService.setDigest", () => {
     const { db, ada } = fixture();
     seatEditor(db);
     await ok(db, rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, EDITOR, false));
-    await record(db, ada.familyId, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
+    await record(db, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
     const [newest] = db.select({ seq: rsvpChanges.seq }).from(rsvpChanges).all();
     await ok(db, rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, EDITOR, true));
     expect(notices(db, EDITOR)?.digestSeq).toBe(newest!.seq);
@@ -552,7 +576,7 @@ describe("rsvpChangeService.setDigest", () => {
   it("leaves a digest that was already on where it was", async () => {
     const { db, ada } = fixture();
     seatEditor(db);
-    await record(db, ada.familyId, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
+    await record(db, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
     await ok(db, rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, EDITOR, true));
     expect(notices(db, EDITOR)?.digestSeq).toBe(0);
   });
@@ -605,13 +629,8 @@ describe("rsvpChangeService.sweepExpired", () => {
     const now = Temporal.Instant.from("2026-09-27T04:00:00Z");
     const old = now.subtract({ milliseconds: RSVP_CHANGE_RETENTION_MS + 1000 });
     const fresh = now.subtract({ milliseconds: RSVP_CHANGE_RETENTION_MS - 60_000 });
-    await record(db, ada.familyId, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }], old);
-    await record(
-      db,
-      ada.familyId,
-      [{ guestId: ada.id, eventId: RECEPTION, kind: "reply_new" }],
-      fresh,
-    );
+    await record(db, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }], old);
+    await record(db, [{ guestId: ada.id, eventId: RECEPTION, kind: "reply_new" }], fresh);
     const deleted = await ok(db, rsvpChangeService.sweepExpired(now));
     expect(deleted).toBe(1);
     expect(db.select({ eventId: rsvpChanges.eventId }).from(rsvpChanges).all()).toEqual([
@@ -626,7 +645,7 @@ describe("rsvpChangeService.sweepExpired", () => {
     const fresh = now.subtract({ milliseconds: RSVP_CHANGE_RETENTION_MS - 60_000 });
     await recordHostStatus(db, ada, HINDU, old);
     await recordHostStatus(db, ada, RECEPTION, fresh);
-    await record(db, ada.familyId, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }], old);
+    await record(db, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }], old);
     expect(await ok(db, rsvpChangeService.sweepExpired(now))).toBe(2);
     expect(
       db.select({ eventId: rsvpChanges.eventId, kind: rsvpChanges.kind }).from(rsvpChanges).all(),
@@ -637,8 +656,8 @@ describe("rsvpChangeService.sweepExpired", () => {
 describe("rsvp_changes cascade", () => {
   it("goes with its household", async () => {
     const { db, ada, bo } = fixture();
-    await record(db, ada.familyId, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
-    await record(db, bo.familyId, [{ guestId: bo.id, eventId: HINDU, kind: "reply_new" }]);
+    await record(db, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
+    await record(db, [{ guestId: bo.id, eventId: HINDU, kind: "reply_new" }]);
     await recordHostStatus(db, ada, RECEPTION);
     db.delete(families).where(eq(families.id, ada.familyId)).run();
     expect(db.select({ familyId: rsvpChanges.familyId }).from(rsvpChanges).all()).toEqual([
@@ -688,7 +707,6 @@ describe("typed failures", () => {
     const old = now.subtract({ milliseconds: RSVP_CHANGE_RETENTION_MS + 1000 });
     await record(
       db,
-      ada.familyId,
       [
         { guestId: ada.id, eventId: HINDU, kind: "reply_new" },
         { guestId: ada.id, eventId: RECEPTION, kind: "reply_new" },
@@ -711,29 +729,30 @@ describe("markSeen on a wedding with no changes", () => {
 describe("the feed's limits", () => {
   it("calls exactly the scan limit whole, and one more row a floor", async () => {
     const { db, ada } = fixture();
+    const mates = seedMates(db, ada, 10);
     const changes = Array.from({ length: UNSEEN_SCAN_LIMIT }, (_, i) => ({
-      guestId: `${ada.id}-${i % 10}`,
+      guestId: mates[i % 10]!,
       eventId: HINDU,
       kind: "reply_edited" as const,
     }));
-    await record(db, ada.familyId, changes);
+    await record(db, changes);
     const full = await ok(db, rsvpChangeService.feed(BOOTSTRAP_WEDDING_ID, OWNER));
     expect(full).toMatchObject({ households: 1, truncated: false });
 
-    await record(db, ada.familyId, [{ guestId: ada.id, eventId: RECEPTION, kind: "reply_new" }]);
+    await record(db, [{ guestId: ada.id, eventId: RECEPTION, kind: "reply_new" }]);
     const over = await ok(db, rsvpChangeService.feed(BOOTSTRAP_WEDDING_ID, OWNER));
     expect(over).toMatchObject({ households: 1, truncated: true });
   });
 
   it("badges the oldest pairs first, and marks seen only what it badged", async () => {
     const { db, ada, bo } = fixture();
-    await record(db, bo.familyId, [{ guestId: bo.id, eventId: HINDU, kind: "reply_new" }]);
-    const flood = Array.from({ length: UNSEEN_PAIR_LIMIT + 100 }, (_, i) => ({
-      guestId: `${ada.id}-${i}`,
+    await record(db, [{ guestId: bo.id, eventId: HINDU, kind: "reply_new" }]);
+    const flood = seedMates(db, ada, UNSEEN_PAIR_LIMIT + 100).map((guestId) => ({
+      guestId,
       eventId: HINDU,
       kind: "reply_new" as const,
     }));
-    await record(db, ada.familyId, flood);
+    await record(db, flood);
 
     const first = await ok(db, rsvpChangeService.unseenRows(BOOTSTRAP_WEDDING_ID, OWNER));
     expect(first.rows).toHaveLength(UNSEEN_PAIR_LIMIT);
@@ -753,13 +772,13 @@ describe("the feed's limits", () => {
 
   it("does not let one household's repeated edits crowd another out of the card", async () => {
     const { db, ada, bo } = fixture();
-    await record(db, bo.familyId, [{ guestId: bo.id, eventId: HINDU, kind: "reply_new" }]);
+    await record(db, [{ guestId: bo.id, eventId: HINDU, kind: "reply_new" }]);
+    const mates = seedMates(db, ada, 50);
     for (let i = 0; i < 20; i++) {
       await record(
         db,
-        ada.familyId,
-        Array.from({ length: 50 }, (_, j) => ({
-          guestId: `${ada.id}-${j}`,
+        mates.map((guestId) => ({
+          guestId,
           eventId: HINDU,
           kind: "reply_edited" as const,
         })),
@@ -774,7 +793,7 @@ describe("the feed's limits", () => {
 
   it("names only the five households with the newest change, and counts them all", async () => {
     const { db } = fixture();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     for (let i = 0; i < FEED_ITEM_LIMIT + 2; i++) {
       db.insert(families)
         .values({
@@ -786,7 +805,8 @@ describe("the feed's limits", () => {
           updatedAt: now,
         })
         .run();
-      await record(db, `fam_n${i}`, [{ guestId: `g_n${i}`, eventId: HINDU, kind: "reply_new" }]);
+      const [guestId] = seedMates(db, { id: `g_n${i}`, familyId: `fam_n${i}` }, 1);
+      await record(db, [{ guestId: guestId!, eventId: HINDU, kind: "reply_new" }]);
     }
     const feed = await ok(db, rsvpChangeService.feed(BOOTSTRAP_WEDDING_ID, OWNER));
     expect(feed.households).toBe(FEED_ITEM_LIMIT + 2);
@@ -801,18 +821,18 @@ describe("the feed's limits", () => {
 
   it("marks seen only the window it read when one pair fills it", async () => {
     const { db, ada, bo } = fixture();
+    const mates = seedMates(db, ada, 10);
     for (let round = 0; round < Math.ceil((UNSEEN_SCAN_LIMIT + 10) / 200); round++) {
       await record(
         db,
-        ada.familyId,
         Array.from({ length: 200 }, (_, i) => ({
-          guestId: `${ada.id}-${i % 10}`,
+          guestId: mates[i % 10]!,
           eventId: HINDU,
           kind: "reply_edited" as const,
         })),
       );
     }
-    await record(db, bo.familyId, [{ guestId: bo.id, eventId: HINDU, kind: "reply_new" }]);
+    await record(db, [{ guestId: bo.id, eventId: HINDU, kind: "reply_new" }]);
     const [boRow] = db
       .select({ seq: rsvpChanges.seq })
       .from(rsvpChanges)
@@ -836,7 +856,7 @@ describe("the feed's limits", () => {
   it("dates each household's latest change from the stored time", async () => {
     const { db, ada } = fixture();
     const at = Temporal.Instant.from("2026-09-20T10:00:00Z");
-    await record(db, ada.familyId, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }], at);
+    await record(db, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }], at);
     const feed = await ok(db, rsvpChangeService.feed(BOOTSTRAP_WEDDING_ID, OWNER));
     expect(feed.items[0]!.at).toBe("2026-09-20T10:00:00.000Z");
   });

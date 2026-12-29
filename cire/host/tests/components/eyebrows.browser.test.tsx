@@ -20,7 +20,6 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 
 import Eyebrow from "@cire/ui/eyebrow";
 
-import CreateWeddingForm from "../../src/components/CreateWeddingForm";
 import EnquireDialog from "../../src/components/EnquireDialog";
 import ImageCropModal from "../../src/components/ImageCropModal";
 import RemintPanel from "../../src/components/RemintPanel";
@@ -41,6 +40,16 @@ function useFallbackFonts() {
   const root = document.documentElement;
   root.style.setProperty("--font-ui", 'system-ui, -apple-system, "Segoe UI", sans-serif');
   root.style.setProperty("--font-flair", '"Iowan Old Style", Palatino, Georgia, serif');
+}
+
+function expectMutedEyebrow(label: Element) {
+  const { container } = render(() => <Eyebrow tone="muted">Probe</Eyebrow>);
+  const look = (el: Element) => {
+    const style = getComputedStyle(el);
+    return [style.fontSize, style.letterSpacing, style.textTransform, style.color];
+  };
+  expect(look(label)).toEqual(look(container.firstElementChild!));
+  container.remove();
 }
 
 const urls: string[] = [];
@@ -102,18 +111,6 @@ describe("a view's heading stands without an eyebrow", () => {
     expect(eyebrowOver(heading)).toBe("");
   });
 
-  it("on the new-wedding form", async () => {
-    useFallbackFonts();
-    render(() => (
-      <main class="page-frame @container/page py-8">
-        <CreateWeddingForm onCreated={() => {}} />
-      </main>
-    ));
-    const heading = screen.getByRole("heading", { name: "Start a new celebration" });
-    expect(eyebrowOver(heading)).toBe("");
-    await pictureEach("create-wedding");
-  });
-
   it("in the enquiry dialog", async () => {
     useFallbackFonts();
     authFetch.mockResolvedValue(
@@ -150,8 +147,9 @@ describe("a view's heading stands without an eyebrow", () => {
         onClose={() => {}}
       />
     ));
-    const heading = await screen.findByRole("heading", { name: "Choose what guests see" });
+    const heading = await screen.findByRole("heading", { name: "Frame the image" });
     expect(eyebrowOver(heading)).toBe("");
+    expectMutedEyebrow(screen.getByText("Shape"));
     await pictureEach("crop-dialog");
   });
 
@@ -188,7 +186,7 @@ describe("a view's heading stands without an eyebrow", () => {
             },
           ]}
           onSelect={() => {}}
-          onCreated={() => {}}
+          onPlan={() => {}}
         />
       </main>
     ));
@@ -197,15 +195,7 @@ describe("a view's heading stands without an eyebrow", () => {
       ["", "amara-sam"],
       ["", "amara-sam-2"],
     ]);
-    const { container } = render(() => <Eyebrow tone="muted">Probe</Eyebrow>);
-    const look = (el: Element) => {
-      const style = getComputedStyle(el);
-      return [style.fontSize, style.letterSpacing, style.textTransform, style.color];
-    };
-    expect(look(screen.getByRole("heading", { name: "Recently deleted" }))).toEqual(
-      look(container.firstElementChild!),
-    );
-    container.remove();
+    expectMutedEyebrow(screen.getByRole("heading", { name: "Recently deleted" }));
     await pictureEach("wedding-list");
   });
 });

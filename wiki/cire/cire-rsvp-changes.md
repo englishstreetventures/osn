@@ -13,7 +13,7 @@ related:
   - "[[cire-rsvp-table]]"
   - "[[cire-rsvp-questions]]"
   - "[[backup-dr]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-29
 ---
 # RSVP changes
 
@@ -79,13 +79,13 @@ An organiser's **status save** is a `PUT …/guests/:guestId/rsvps/:eventId` tha
 `rsvp_changes`: `seq INTEGER PRIMARY KEY AUTOINCREMENT`, `wedding_id` and `family_id` (both cascade), `guest_id`, `event_id` (both plain text, no foreign key), `kind`, `created_at`, `actor_guest_id` (the household member, migration 0075) and `actor_osn_profile_id` (the organiser, migration 0084) — opaque ids with no foreign key, at most one of them set.
 
 - `seq` is the cursor every reader keeps. It is **AUTOINCREMENT** so a number is never reused after the newest rows are cascaded away — a reused number would sit at or below a cursor and read as seen. The DDL lockstep test cannot see AUTOINCREMENT (it reads `PRAGMA table_info`), so `cire/api/tests/db/rsvp-changes-seq.test.ts` pins it on the migration and the test DDL.
-- `guest_id` has no foreign key on purpose: a removed guest's change stays under their household until the row ages out, and `plus_one_removed` names a row that is gone by design.
+- `guest_id` has no foreign key on purpose: a removed guest's change stays under their household until the row ages out.
 - Indexes:
   - `rsvp_changes_wedding_actor_idx`, `(wedding_id, actor_osn_profile_id)` — every index entry ends in the rowid, so `wedding_id = ? AND actor_osn_profile_id IS NULL AND seq > ?` is a range over the wedding's household rows alone, in either direction. Both feed reads are pinned by an `EXPLAIN QUERY PLAN` test to touch `rsvp_changes` once, through this range, without stepping over an organiser's row. The wedding's newest household `seq` is one probe of it, and its prefix serves the wedding cascade.
   - `rsvp_changes_household_created_at_idx`, `(created_at) WHERE actor_osn_profile_id IS NULL` — the digest's look-back, over the household's rows only.
   - `(created_at)` over every row, for the 90-day purge; `(family_id)` for the cascade.
   - A household's change row writes four index entries and an organiser's three.
-- The whole change set is **one** `INSERT … SELECT … FROM json_each(?)` statement with one bound parameter, so a 200-pair RSVP stays under D1's 100-parameter cap ([[d1-limits]]).
+- The whole change set is **one** `INSERT … SELECT … FROM json_each(?)` statement with one bound parameter, so a 200-pair RSVP stays under D1's 100-parameter cap ([[d1-limits]]). It reads `family_id` from the guest's own row as it runs, so a change is logged under the household they are in then, and a guest who is gone gets no row.
 
 `host_rsvp_notices`: primary key `(wedding_id, osn_profile_id)`; `seen_seq` (the feed cursor), `digest_seq` (the last change mailed), `digest_enabled` (default on), `updated_at`. No row reads as "nothing seen, digest on". Every write that makes a row reads the seat in the same statement, so none is made for someone whose seat has gone, and none moves `updated_at` back: a replay of a digest stop reads a later time as a digest turned on again. Removing a co-host deletes their row in the same batch as the seat.
 

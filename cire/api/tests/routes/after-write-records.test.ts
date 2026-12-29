@@ -16,6 +16,7 @@ import {
 } from "@shared/db-utils/deletion-records";
 import { createStaticFlags } from "@shared/feature-flags";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -68,7 +69,7 @@ function build(deletionRecords: DeletionRecordStore) {
         osnProfileId,
         addedByOsnProfileId: OWNER,
         role,
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
   }
@@ -203,9 +204,9 @@ describe("the record a stopped RSVP digest leaves outside the database", () => {
     const records = memoryDeletionRecordStore();
     const { db, app } = build(records);
     const request = await off(EDITOR);
-    const committed = Date.now() + 5_000;
+    const committed = Temporal.Now.instant().epochMilliseconds + 5_000;
     beforeStatement(db, /^insert into "host_rsvp_notices"/i, () => {
-      setSystemTime(new Date(committed));
+      setSystemTime(committed);
     });
 
     expect((await app.fetch(request)).status).toBe(200);
@@ -297,9 +298,9 @@ describe("the record a guest's unlink leaves outside the database", () => {
       kind: "guest_unlinked",
       result: "ok",
     });
-    const committed = Date.now() + 5_000;
+    const committed = Temporal.Now.instant().epochMilliseconds + 5_000;
     beforeStatement(db, /^delete from "guest_account_links"/i, () => {
-      setSystemTime(new Date(committed));
+      setSystemTime(committed);
     });
 
     const res = await app.fetch(request());

@@ -158,6 +158,34 @@ function malformedDetail(body: ImportErrorBody): string {
         `${body.reason.startsWith("Pinterest") ? "Pinterest URL" : "Maps URL"} must be a full link starting with https:// — paste the whole address out of your browser's address bar. Leave the cell blank if you don't have one.`,
       );
 
+    case "City needs a Country beside it":
+    case "Country needs a City beside it":
+      return at(body, `${body.reason}. Fill in both, or leave both blank.`);
+
+    case "City must be one line of at most 120 characters, none of them hidden":
+      return at(
+        body,
+        "City must be one line of at most 120 characters. If yours is, it holds a character you can't see: type the name again instead of pasting it.",
+      );
+
+    case "Country must be a country's name or two-letter code":
+      return at(
+        body,
+        "Country must be a country's name, like India or United Kingdom, or its two-letter code, like IN. Leave City and Country both blank for an event with no city.",
+      );
+
+    case "ID must be different on every row":
+      return at(
+        body,
+        "this ID is on an earlier row too. WithJoy's ID column gives each guest an ID of their own, so one of the two rows was probably copied. Clear the ID on the copied row, then upload the file again.",
+      );
+
+    case "RSVP must end in Accept or Decline, or be blank":
+      return at(
+        body,
+        "Cire can't read this reply. A cell in WithJoy's RSVP columns ends in Accept or Decline, or is blank for a guest who hasn't replied. Correct the cell, then upload the file again.",
+      );
+
     default:
       return at(body, body.reason ?? "that sheet couldn't be read.");
   }
@@ -202,6 +230,9 @@ export function formatImportError(status: number, body: ImportErrorBody): string
   }
   if (body.reason === "preview_expired") {
     return "This preview has expired. Press Preview to upload your sheet again.";
+  }
+  if (body.reason === "answers_missing") {
+    return "Cire has a question about a guest in this file. Press Preview, answer it, then apply.";
   }
   if (status === 409 && body.error?.startsWith("State changed")) {
     return "Someone else changed this wedding while you were previewing. Press Preview again to see a fresh diff before applying.";

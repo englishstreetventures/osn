@@ -34,7 +34,7 @@ import type {
   DressSwatch,
   EventQuestion,
 } from "../schemas/claim";
-import type { ChildrenPolicy, PlusOnePolicy, RunOfShowItem } from "../schemas/import";
+import type { ChildrenPolicy, EventPlace, PlusOnePolicy, RunOfShowItem } from "../schemas/import";
 import { decodeCrop, type ImageCrop } from "../schemas/invite";
 import { type LinkFacts, linkStateFor, readLinkFacts } from "./account-link";
 import {
@@ -165,6 +165,11 @@ export interface AccountLinkGate {
    * fresh claim passes null.
    */
   memberGuestId?: string | null;
+  /**
+   * False where the session took no member just now: the payload names nobody
+   * then, a household of one included.
+   */
+  chooseOnlyMember?: boolean;
   /** Resolves a profile to its account, to compare a sign-in with a link. */
   resolveAccountId?: OsnAccountResolver;
   /** Hosts a profile picture may load from. */
@@ -241,7 +246,7 @@ function buildClaimResponse(
         }
         let state = linkState;
         let member = gate?.memberGuestId ?? null;
-        if (member === null) {
+        if (member === null && gate?.chooseOnlyMember !== false) {
           member = singleChoosableMember(invite.members);
           if (member !== null && facts !== null) {
             state = yield* linkStateFor(facts, {
@@ -367,7 +372,13 @@ function buildInvite(family: FamilyRow): Effect.Effect<
             })
             .from(rsvps)
             .innerJoin(guests, eq(rsvps.guestId, guests.id))
-            .leftJoin(submitter, eq(submitter.id, rsvps.submittedByGuestId))
+            .leftJoin(
+              submitter,
+              and(
+                eq(submitter.id, rsvps.submittedByGuestId),
+                eq(submitter.familyId, guests.familyId),
+              ),
+            )
             .where(eq(guests.familyId, family.id))
             .all(),
         ),
@@ -561,7 +572,7 @@ export const claimService = {
       if (family.deactivatedAt !== null) return yield* Effect.fail(new InvalidCredentials());
 
       if (family.kind === "guest" && family.firstOpenedAt === null) {
-        const openedAt = new Date();
+        const openedAt = Temporal.Now.instant();
         yield* Effect.tryPromise(() =>
           Promise.resolve(
             db
@@ -574,10 +585,13 @@ export const claimService = {
                   isNull(families.firstOpenedAt),
                 ),
               )
-              .run(),
+              .returning({ id: families.id })
+              .all(),
           ),
         ).pipe(
-          Effect.tap(() => Effect.sync(() => metricInviteOpened("ok"))),
+          Effect.tap((opened) =>
+            opened.length > 0 ? Effect.sync(() => metricInviteOpened("ok")) : Effect.void,
+          ),
           Effect.catch(() =>
             Effect.sync(() => metricInviteOpened("error")).pipe(
               Effect.andThen(
@@ -657,6 +671,7 @@ export const claimService = {
       timezone: string;
       venueName: string | null;
       address: string | null;
+      place: EventPlace | null;
       description: string;
       runOfShow: readonly RunOfShowItem[];
       gettingThere: string | null;
@@ -695,6 +710,10 @@ export const claimService = {
           timezone: row.timezone,
           venueName: row.venueName,
           address: row.address,
+          place:
+            row.city !== null && row.country !== null
+              ? { city: row.city, country: row.country }
+              : null,
           description: row.description,
           runOfShow: runOfShowFrom(row.runOfShow),
           gettingThere: row.gettingThere,
@@ -760,9 +779,9 @@ export const claimService = {
         events: (JSON.parse(row.events) as string[]).toSorted(),
         plusOneAllowed: row.plusOneAllowed,
         plusOneOf: row.plusOneOf,
-        codeSharedAt: row.codeSharedAt === null ? null : row.codeSharedAt.getTime(),
-        firstOpenedAt: row.firstOpenedAt === null ? null : row.firstOpenedAt.getTime(),
-        deactivatedAt: row.deactivatedAt === null ? null : row.deactivatedAt.getTime(),
+        codeSharedAt: row.codeSharedAt === null ? null : row.codeSharedAt.epochMilliseconds,
+        firstOpenedAt: row.firstOpenedAt === null ? null : row.firstOpenedAt.epochMilliseconds,
+        deactivatedAt: row.deactivatedAt === null ? null : row.deactivatedAt.epochMilliseconds,
         email: row.email,
         emailSource: row.email === null ? null : row.emailSource,
         emailOptedOut: (row.mailStops & ADDRESS_STOP.optedOut) !== 0,
@@ -806,9 +825,9 @@ export const claimService = {
         publicId: row.publicId,
         familyName: row.familyName,
         guestCount: row.guestCount,
-        codeSharedAt: row.codeSharedAt === null ? null : row.codeSharedAt.getTime(),
-        firstOpenedAt: row.firstOpenedAt === null ? null : row.firstOpenedAt.getTime(),
-        deactivatedAt: row.deactivatedAt === null ? null : row.deactivatedAt.getTime(),
+        codeSharedAt: row.codeSharedAt === null ? null : row.codeSharedAt.epochMilliseconds,
+        firstOpenedAt: row.firstOpenedAt === null ? null : row.firstOpenedAt.epochMilliseconds,
+        deactivatedAt: row.deactivatedAt === null ? null : row.deactivatedAt.epochMilliseconds,
       }));
     }).pipe(Effect.withSpan("cire.claim.getAllHouseholds"));
   },

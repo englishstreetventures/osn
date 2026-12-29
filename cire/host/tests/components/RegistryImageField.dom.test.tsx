@@ -104,6 +104,22 @@ describe("RegistryImageField — the chooser", () => {
 });
 
 describe("RegistryImageField — the upload path", () => {
+  it("says a picture is being saved in a live region that is there before and after", async () => {
+    let answer!: (r: unknown) => void;
+    authFetch.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    setup();
+    const region = screen.getByRole("status");
+    expect(region).toBeEmptyDOMElement();
+
+    fireEvent.click(screen.getByRole("button", { name: "Upload a photo" }));
+    selectFile(new File(["x"], "pan.jpg", { type: "image/jpeg" }));
+
+    await waitFor(() => expect(region).toHaveTextContent("Saving that picture…"));
+    answer(await res(200, { imageKey: "assets/wed_1/registry-abc", imageUrl: "/x" }));
+    await waitFor(() => expect(region).toBeEmptyDOMElement());
+    expect(region).toBeInTheDocument();
+  });
+
   it("posts the file and keeps the key the server answered with", async () => {
     authFetch.mockImplementation(() =>
       res(200, { imageKey: "assets/wed_1/registry-abc", imageUrl: "/x" }),
@@ -221,9 +237,11 @@ describe("RegistryImageField — the link path", () => {
     setup();
     await findPictures();
 
-    expect(await screen.findByRole("status")).toHaveTextContent(/Looking for pictures/);
+    const region = await screen.findByText(/Looking for pictures/);
+    expect(region).toHaveAttribute("role", "status");
     settle!(await res(200, preview(["https://shop.example/a.jpg"])));
-    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    await waitFor(() => expect(region).toBeEmptyDOMElement());
+    expect(region).toBeInTheDocument();
   });
 
   it("treats a page with no pictures as a normal answer and offers the upload path", async () => {

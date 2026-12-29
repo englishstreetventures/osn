@@ -28,6 +28,7 @@ import {
   vendorsAccessor,
 } from "../../src/lib/vendors-store";
 import { NO_BUDGET } from "../test-support/vendor-budget-server";
+import { openVendor } from "../test-support/vendor-page";
 
 const authFetch = vi.fn();
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -60,6 +61,7 @@ const enquiry = (id: string, vendorId: string): EnquiryListItem => ({
   emailed: false,
   emailFailed: false,
   emailedUnclaimed: false,
+  senderLeft: false,
   status: "open",
   createdBy: "p_1",
   quotedMinor: null,
@@ -81,8 +83,6 @@ const LISTING: BrowseListing = {
   priceMaxMinor: null,
   website: null,
   instagram: null,
-  email: null,
-  phone: null,
   inWedding: true,
 };
 
@@ -92,8 +92,10 @@ const deletes = () => authFetch.mock.calls.filter(([, init]) => init?.method ===
 const listed = () => vendorsAccessor("wed_1")()?.map((v) => v.id);
 const inbox = () => enquiriesAccessor("wed_1")()?.map((e) => e.id);
 const messages = () => toasts().map((t) => t.message);
-const press = (name: string) =>
+const press = (name: string) => {
+  openVendor(name);
   fireEvent.click(screen.getByRole("button", { name: `Delete ${name}` }), { detail: 1 });
+};
 const undo = () =>
   toasts()
     .find((t) => String(t.message).startsWith("Deleted"))!
@@ -160,7 +162,7 @@ describe("deleting a vendor", () => {
   });
 
   it("names the enquiry it knows of", () => {
-    setCachedEnquiries("wed_1", [enquiry("enq_a", "a")]);
+    setCachedEnquiries("wed_1", [enquiry("enq_a", "a"), enquiry("enq_z", "z")]);
     press("Bower");
     expect(messages()).toEqual(["Deleted “Bower” and its enquiry"]);
   });
@@ -209,13 +211,15 @@ describe("deleting a vendor", () => {
   });
 
   it("brings an open edit back with the row, its words kept", async () => {
+    openVendor("Bower");
     fireEvent.click(screen.getByRole("button", { name: "Edit Bower" }));
     const phone = () =>
       within(screen.getByRole("form", { name: "Edit Bower" })).getByLabelText(/^phone/i);
     fireEvent.input(phone(), { target: { value: "0400 999 999" } });
     press("Bower");
     undo();
-    await screen.findByText("Bower");
+    await screen.findByRole("button", { name: "Bower" });
+    openVendor("Bower");
     expect(phone()).toHaveValue("0400 999 999");
   });
 

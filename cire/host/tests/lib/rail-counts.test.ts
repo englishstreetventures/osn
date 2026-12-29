@@ -5,6 +5,7 @@ import type { RsvpEvent } from "../../src/lib/rsvps-store";
 import type { TaskRow } from "../../src/lib/tasks-store";
 import type { Tier } from "../../src/lib/tiers";
 import type { VendorRow } from "../../src/lib/vendors-store";
+import { NO_BUDGET, vendorRow } from "../test-support/vendor-budget-server";
 
 const NOW = new Date(2026, 9, 1, 9, 0, 0).getTime();
 
@@ -34,7 +35,8 @@ const task = (
   dueAt,
 });
 
-const vendor = (status: VendorRow["status"]): Pick<VendorRow, "status"> => ({ status });
+const vendor = (status: VendorRow["status"], category = "florals"): VendorRow =>
+  vendorRow({ id: `ven_${category}_${status}`, status, category });
 
 describe("guestsCount", () => {
   it("sums replies and invitations across events, as Overview's meter does", () => {
@@ -82,22 +84,30 @@ describe("checklistCount", () => {
 });
 
 describe("vendorsCount", () => {
-  it("counts vendors being researched, contacted or quoted, not booked or declined", () => {
+  it("counts services with nobody booked, however many vendors each has", () => {
     expect(
-      vendorsCount([
-        vendor("researching"),
-        vendor("contacted"),
-        vendor("quoted"),
-        vendor("booked"),
-        vendor("declined"),
-      ]),
-    ).toEqual({ shown: "3 to book", spoken: "3 vendors to book" });
+      vendorsCount(
+        [
+          vendor("researching", "photography"),
+          vendor("quoted", "photography"),
+          vendor("contacted", "florals"),
+          vendor("declined", "cake"),
+          vendor("booked", "venue"),
+          vendor("quoted", "venue"),
+        ],
+        NO_BUDGET,
+      ),
+    ).toEqual({ shown: "3 to book", spoken: "3 services to book" });
   });
 
-  it("names one vendor, and shows nothing at zero", () => {
-    expect(vendorsCount([vendor("quoted")])?.spoken).toBe("1 vendor to book");
-    expect(vendorsCount([vendor("booked")])).toBeNull();
-    expect(vendorsCount(null)).toBeNull();
+  it("names one service, and shows nothing at zero", () => {
+    expect(vendorsCount([vendor("quoted")], NO_BUDGET)?.spoken).toBe("1 service to book");
+    expect(vendorsCount([vendor("booked")], NO_BUDGET)).toBeNull();
+  });
+
+  it("shows nothing before the vendors and the budget are read", () => {
+    expect(vendorsCount(null, NO_BUDGET)).toBeNull();
+    expect(vendorsCount([vendor("quoted")], null)).toBeNull();
   });
 });
 
@@ -106,6 +116,7 @@ describe("railCounts", () => {
     replies: [event(2, 1)],
     tasks: [task("open", day(1))],
     vendors: [vendor("quoted")],
+    budget: NO_BUDGET,
     now: NOW,
   };
 

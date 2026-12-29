@@ -153,7 +153,7 @@ describe("diffAgainstDb — plus-ones", () => {
 
   it("counts plus-ones toward the guest cap in the preview", async () => {
     const { db, run } = setUp();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values({
         id: "fam_fill",

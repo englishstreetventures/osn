@@ -8,6 +8,7 @@ import {
   guests,
   runOfShowItems,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -82,10 +83,10 @@ describe("tableExportService.guestsCsv", () => {
           ),
         );
         const fam = famRows[0]!;
-        const sent = new Date("2026-06-01T00:00:00Z");
-        const opened = new Date("2026-06-02T00:00:00Z");
+        const sent = Temporal.Instant.from("2026-06-01T00:00:00Z");
+        const opened = Temporal.Instant.from("2026-06-02T00:00:00Z");
         db.update(families)
-          .set({ codeSharedAt: sent, firstOpenedAt: opened, deactivatedAt: new Date() })
+          .set({ codeSharedAt: sent, firstOpenedAt: opened, deactivatedAt: Temporal.Now.instant() })
           .where(eq(families.id, fam.id))
           .run();
 
@@ -103,7 +104,7 @@ describe("tableExportService.guestsCsv", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(families)
           .values({
             id: "fam_host",
@@ -146,7 +147,7 @@ describe("tableExportService.guestsCsv", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(families)
           .values({
             id: "fam_solo",
@@ -181,7 +182,7 @@ describe("tableExportService.guestsCsv", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         insertWedding(db, {
           id: "wed_empty",
           slug: "empty-wedding",
@@ -252,7 +253,7 @@ describe("tableExportService.eventsCsv", () => {
         const rows = lines(csv);
         expect(rows).toHaveLength(6);
         expect(rows[0]).toBe(
-          "Event Name,Slug,Starts At,Ends At,Timezone,Venue,Address,Description,Dress Code,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note,Invited Guests",
+          "Event Name,Slug,Starts At,Ends At,Timezone,Venue,Address,City,Country,Description,Dress Code,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note,Invited Guests",
         );
         const names = rows.slice(1).map((r) => r.split(",")[0]!);
         expect(names).toEqual([
@@ -448,7 +449,7 @@ describe("tableExportService.eventsCsv", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         insertWedding(db, {
           id: "wed_empty",
           slug: "empty-wedding",
@@ -460,7 +461,7 @@ describe("tableExportService.eventsCsv", () => {
 
         const csv = yield* tableExportService.eventsCsv("wed_empty");
         expect(lines(csv)).toEqual([
-          "Event Name,Slug,Starts At,Ends At,Timezone,Venue,Address,Description,Dress Code,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note,Invited Guests",
+          "Event Name,Slug,Starts At,Ends At,Timezone,Venue,Address,City,Country,Description,Dress Code,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note,Invited Guests",
         ]);
       }),
     ),
@@ -495,7 +496,7 @@ describe("tableExportService.eventsCsv — plus-ones", () => {
 });
 
 function plantInvitedHost(db: Db, eventId: string) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(families)
     .values({
       id: "fam_host_invited",

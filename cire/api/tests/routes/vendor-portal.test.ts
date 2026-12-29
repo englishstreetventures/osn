@@ -21,7 +21,6 @@ import type {
   OsnProfileOrgsResolver,
 } from "../../src/services/osn-bridge";
 import { appRequest, recordStatements } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -83,7 +82,7 @@ function buildAppWithDb() {
 }
 
 async function seedClaimable(db: ReturnType<typeof createDb>) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   const id = `dv_${crypto.randomUUID()}`;
   db.insert(directoryVendors)
     .values({
@@ -91,8 +90,8 @@ async function seedClaimable(db: ReturnType<typeof createDb>) {
       ownerOrgId: null,
       name: "Claimable",
       listed: "draft",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   const claim = await Effect.runPromise(
@@ -340,7 +339,7 @@ describe("vendor portal routes", () => {
       expect(text).not.toContain("owner@claimable.test");
       expect(text).not.toContain(token);
       const [claim] = db.select().from(vendorClaims).all();
-      const sevenDays = Date.now() + 7 * 24 * 60 * 60 * 1000;
+      const sevenDays = Temporal.Now.instant().epochMilliseconds + 7 * 24 * 60 * 60 * 1000;
       expect(Math.abs(claim!.expiresAt.epochMilliseconds - sevenDays)).toBeLessThan(60_000);
     });
   });

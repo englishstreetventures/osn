@@ -1,5 +1,175 @@
 # @cire/host
 
+## 0.99.1
+
+### Patch Changes
+
+- Updated dependencies [e6d806f]
+  - @shared/ui@0.31.7
+  - @cire/ui@0.17.2
+
+## 0.99.0
+
+### Minor Changes
+
+- 56d021d: The guests import takes WithJoy's import template or its "Export All Guests" file as it is. The preview says what the file holds and which columns stay behind, asks which event everyone is invited to, and asks about each guest it cannot be sure of. A later export updates the same guests and undoes nothing set in Cire. Contact details, replies, tags and answers in the file are never stored.
+
+  A guest can move to another household and keep their reply, answers, seat, address, plus-one and linked account, through such a file or a revert. A move, or a guest's removal, ends the invite sessions that chose them and those in the household they leave that chose nobody. A before-image holds each guest's ID in WithJoy. A revert finds a household by its id or invite code and a guest by their id, never by name, and a guest it brings back keeps that id.
+
+  A Cire guests sheet with two households of one name keeps them apart. The change history counts guests who move.
+
+## 0.98.1
+
+### Patch Changes
+
+- Updated dependencies [26a64c5]
+  - @shared/ui@0.31.6
+  - @cire/ui@0.17.1
+
+## 0.98.0
+
+### Minor Changes
+
+- c0655ac: Every plan can browse the vendor directory and write to vendors. The couple's own vendor list, with its quotes and its links to the budget, stays part of Crimson.
+
+  - **API**: the directory, a listing's calendar and the enquiry routes need no plan. `POST …/directory/:id/add`, the vendor list's own routes and `POST …/enquiries/:id/add-to-budget` still answer 402 below Crimson. A directory listing says whether the wedding has written to it (`enquired`). A directory page holds no email or phone: `GET …/directory/:id/contact` answers them for one listing. Its `total` is null after the first page.
+  - **`DELETE …/enquiries/:id`** deletes an enquiry on every plan, for an owner or editor. The vendor, its budget lines and the record of the send stay. The daily run checks for a delete just before each email, chat and first message it sends.
+  - **Limits**: a wedding opens at most 20 new enquiries in any 24 hours (429 `enquiry_limit`) and one to a listing in that time (409 `enquired_recently`), each with `nextAt`. A listing gets at most one email about a wedding in 24 hours, the daily run's included. What a person sends from a wedding they made and still have a seat on is also held to 40 new enquiries in 24 hours, and to one enquiry and one email to a listing in that time, across all such weddings. Each refusal says which it is in `scope`: `wedding` or `sender`. The new `vendor_enquiry_sends` table holds the times, and these limits never refuse an enquiry already stored. `POST …/directory/:id/reach` says in `mustWait` what a new enquiry would be refused with, and takes `{ "for": "thread" }` from a thread, which asks billing nothing when no answer could move its enquiry.
+  - **An unclaimed listing gets one email** for an enquiry: at its address, or at its forwarding address when it has none. An enquiry's category must be one of the service categories.
+  - **`POST …/enquiries/:id/move`** moves an enquiry that went by email to a conversation in Cire once its vendor takes them there. It answers `outcome`: `moved`, `by_email` or `sender_left`, or 503 `move_undecided` when nobody can say yet.
+  - **A chat opens in the name of whoever sent the enquiry** only while they have a profile and a seat on the wedding that may read enquiries, so not a helper's. The vendor's `willEmail` says so too. For an enquiry whose sender has no such seat, `reach` answers `enquired: "sender_left"`, the couple's inbox carries `senderLeft`, and the thread says to delete it and send a new one.
+  - **The daily run's caps** come from `ENQUIRY_HANDOFFS_PER_RUN` and `ENQUIRY_OWED_EMAILS_PER_RUN`: 20 and 10 on production, 10 and 5 where they are not set. A run that fills one logs what is left, takes up to five enquiries whose sender has no seat beside its cap, and starts at most five vendor emails a second.
+  - **Host portal**: Vendors opens on every plan, on Browse below Crimson, where My vendors says what the plan adds. A listing says "Enquired" and links to the enquiry. A refused enquiry says whether the wedding's limit or the sender's holds it and when the next can go, and keeps the message. An email enquiry's thread offers the move to a conversation, and says why when nothing changed. An owner or editor deletes an enquiry from its thread, with Undo. An opened listing asks for its email and phone. The enquiry dialog says as it opens when a new enquiry must wait, announces each answer in a notice of its own, and at large text on a narrow screen an event's name wraps whole over its mark. While a delete of that vendor or its enquiry waits for Undo, Send first checks that the vendor can take a new enquiry and that the couple has read how it replies. The enquiries list and the page's panel show the focus ring.
+  - **Marketing site**: the plans, the terms, the refund policy and the hosts' and vendors' notices say what each plan opens, the limits, and how long a couple's copy of a vendor's details stays.
+  - **E2E**: `cire-vendor-every-plan` follows a couple on the free plan from the directory to a vendor's reply, a deleted enquiry and the day's limit, and `cire-registry-money` moves an emailed enquiry to a conversation.
+
+### Patch Changes
+
+- Updated dependencies [c0655ac]
+- Updated dependencies [c0655ac]
+  - @cire/ui@0.17.0
+  - @shared/ui@0.31.5
+
+## 0.97.1
+
+### Patch Changes
+
+- Updated dependencies [7de8190]
+  - @shared/rp-auth@0.3.6
+  - @cire/ui@0.16.1
+
+## 0.97.0
+
+### Minor Changes
+
+- 951d5ec: A Cire event can hold the city it is in and that city's country (`place` on each event, `City` and `Country` in the events sheet and the event exports), both or neither. The host finds the city by typing in the event's form, from a list the portal serves itself; a new event takes the city's time zone, and a saved one keeps its own. Guests are not sent either.
+
+  `@cire/places` gains the country names both the API and the portal read, and a list of towns with its search. `@cire/ui`'s `Combobox` gains `chosenOnly`, which takes only a value the caller's `meantBy` names. It also tells `onChange` how the value changed, and draws no panel when it has no row and `empty` is blank.
+
+### Patch Changes
+
+- Updated dependencies [951d5ec]
+  - @cire/places@0.2.0
+  - @cire/ui@0.16.0
+
+## 0.96.0
+
+### Minor Changes
+
+- 30e5a16: My vendors lists the wedding's services, those still to book above the booked ones, with the vendors of each service side by side: quote, status, how far the quote is from the budget's estimate, and notes. A vendor's name opens their details, beside the lists on a wide screen and under them on a phone. Booking a vendor updates the budget, and a booked venue ticks its checklist task; one message names what changed, with one Undo for all of it. The menu counts services still to book. The other checklist tasks are the couple's to tick.
+
+### Patch Changes
+
+- 30e5a16: With enlarged text on a phone, a row on the Budget, the Checklist or My vendors drops its amount or button under the name, so the name is not broken into letters. A vendor's budget lines and an enquiry's quote show cents only where there are some, as the Budget does.
+
+## 0.95.0
+
+### Minor Changes
+
+- 94067f2: The host portal uses the whole window. The sidebar stands on the window's edge and the page in its middle, up to 116rem wide, and Seating as wide as the window. The tab strips, the buttons beside them, the sidebar and the top bar grow a step at 90, 115 and 155rem. On windows under about 1208px the sidebar starts as icons, and the toggle still opens it. A phone held sideways gets the icon sidebar in place of the bar at the foot, and its top bar scrolls away. On a small screen the Overview opens with a one-line strip, so what is late shows before any scroll, and nothing crosses the fold of a phone unfolded like a book. The invite builder's cards, its picture field and its household picker fit a 320px window.
+
+## 0.94.0
+
+### Minor Changes
+
+- c9d6fcc: In the Cire host portal, Settings, Profile shows the country the couple are based in and offers the currency from a list; a month that has passed is no longer on offer, and the co-hosts page speaks of Musubi handles and connections. Its handle search says how many people it found, and its rows are 44px tall on a phone.
+- c9d6fcc: Planning a new Cire wedding now goes through setup, one question to a page, while its invitation is made on a desk beside the questions: the names, the partner, the country, the month, the size and budget, and the plan. Each page saves, "Finish later" keeps the place, a plan paid for comes back to setup, and a wave of gold ends it at the dashboard. When a wedding's plan changes while its Overview is open, the cards it opens read their data then, and no longer say that they couldn't load.
+
+### Patch Changes
+
+- c9d6fcc: The Cire host portal opens with two script files in place of 117, every way into setup starts reading its code early, and the dashboard is drawn beneath setup's last page only once that page has arrived.
+- c9d6fcc: An owner who buys a Cire plan in setup comes back from Stripe to setup, whether they paid or cancelled: `POST …/upgrade/session` takes `"setup"` as `module`.
+- c9d6fcc: Two owners can set up one Cire wedding at once: a budget is saved with the currency it was typed in, saves of the settings go one at a time, a late answer undoes nothing, and a couple whose first press got no answer goes on with the wedding only where they are its one host. Setup and Settings say what a change of country does to the currency, and a refused co-host is explained in plain words.
+- Updated dependencies [c9d6fcc]
+- Updated dependencies [c9d6fcc]
+- Updated dependencies [c9d6fcc]
+- Updated dependencies [c9d6fcc]
+  - @cire/waves@0.3.0
+  - @cire/ui@0.15.0
+  - @cire/places@0.1.0
+
+## 0.93.3
+
+### Patch Changes
+
+- 1387ec8: In the crop editor, the crop box takes the keyboard focus, by Tab or by a click on it: arrow keys move it, Shift with an arrow resizes it in the chosen shape, and plus and minus zoom the image under it. It stops on the image's edges and stays in sight over a zoomed image. Its focus ring shows over any photo, a line above the image names the keys, and a screen reader hears where the box stands after each move. In a contrast theme the photo around the box stays in sight.
+
+## 0.93.2
+
+### Patch Changes
+
+- Updated dependencies [5adb35c]
+  - @cire/ui@0.14.4
+
+## 0.93.1
+
+### Patch Changes
+
+- Updated dependencies [17bd64c]
+  - @cire/ui@0.14.3
+
+## 0.93.0
+
+### Minor Changes
+
+- 5735858: Guests gets an Answers page: how many guests chose each dish, who must choose again and who has not chosen, then every other question's answers, one event at a time. An editor opens a waiting guest's reply in place, and an owner downloads the answers, the catering list and the meal totals from one menu.
+
+### Patch Changes
+
+- Updated dependencies [5735858]
+  - @cire/ui@0.14.2
+
+## 0.92.5
+
+### Patch Changes
+
+- 8809077: A starter task no longer gets a due date that has already passed when the couple choose their wedding month, add a first event or move the wedding. It is left with no date, and gets one if the wedding later moves far enough away. A task that was already overdue keeps its date until the wedding moves. Adding tasks from the starter checklist first checks that the wedding has not moved since the dialog opened, and shows the new dates to check when it has. A task somebody else removed in the meantime is not added back, and the keyboard stays on Add throughout.
+
+## 0.92.4
+
+### Patch Changes
+
+- 8c0e817: An image upload in the invite builder updates the page from the upload's answer, and reloads the invite when that answer is not a customisation.
+
+  While a picture uploads, its picker, crop and remove buttons wait, and a line says it is saving. When changes are saved at the same time, the builder reads the invite again after they have all answered, and the page can be edited and saved while it reads. If that read fails, the next change reads the invite again.
+
+  The lines that say a picture is being saved or looked for, in the invite builder and on the gift list, are status regions that stay in place while they are silent.
+
+## 0.92.3
+
+### Patch Changes
+
+- 326933b: The closing section's preview holds its box while the image loads. The crop editor's heading reads "Frame the image" and names the dialog. Its text says how to move, resize and zoom, and what the invite does with the frame: the hero keeps its middle in view, with more around it or its edges trimmed on other screens, and a shared link's preview can show the whole photo; the story and event images show the frame and may trim its top or bottom; the closing image shows all of it. It also says that anyone who opens the image itself still sees all of it. The editor shows the image whole and centred when it opens, in a short window too, and again when a phone turns or a window changes size, with the box over the same part of the image. Save stores only the part of the box that is on the image, and asks the host to move the box when none of it is.
+
+## 0.92.2
+
+### Patch Changes
+
+- 9a59724: Every cire page takes its text size from the browser's own setting, and its layouts follow: at up to twice the default size, on a screen 320 px wide or more, buttons and fields stay on the screen and names stay readable. On a phone with enlarged text the host portal's top bar keeps the wedding's name, Preview and the account menu, and Search is in the More menu. The invite editor's save bar stands on the phone's tab bar, so its explanation is in view. The marketing page's journey tabs wrap onto a new row.
+- Updated dependencies [9a59724]
+  - @cire/theme@0.3.20
+  - @cire/ui@0.14.1
+
 ## 0.92.1
 
 ### Patch Changes

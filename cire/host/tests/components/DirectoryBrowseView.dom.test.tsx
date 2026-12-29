@@ -35,8 +35,6 @@ const listing = (over = {}) => ({
   priceMaxMinor: null,
   website: null,
   instagram: null,
-  email: "a@x.com",
-  phone: null,
   inWedding: false,
   ...over,
 });
@@ -283,6 +281,21 @@ describe("DirectoryBrowseView", () => {
       screen.getByRole("button", { name: "Load more vendors, showing 1 of 25" }),
     ).toBeInTheDocument();
     expect(authFetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps the first page's count when a later page comes without one", async () => {
+    authFetch.mockResolvedValueOnce(json({ listings: [listing()], total: 25 }));
+    authFetch.mockResolvedValueOnce(
+      json({ listings: [listing({ id: "LB", name: "Bloom Florals" })], total: null }),
+    );
+    render(() => <DirectoryBrowseView weddingId="w1" canEdit={true} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Load more vendors, showing 1 of 25" }),
+    );
+    expect(await screen.findByText("Bloom Florals")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Load more vendors, showing 2 of 25" }),
+    ).toBeEnabled();
   });
 
   it("reads again on the next opening once a directory read is refused", async () => {

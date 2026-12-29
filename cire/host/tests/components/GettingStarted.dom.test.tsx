@@ -110,6 +110,28 @@ describe("GettingStarted", () => {
     );
   }
 
+  it.each([200, 500])(
+    "is marked busy, and says nothing, until its reads settle: %s",
+    async (status) => {
+      mockSnapshot({ events: [], guests: [], invite: EMPTY_INVITE });
+      let answer!: (res: Response) => void;
+      const reading = new Promise<Response>((resolve) => {
+        answer = resolve;
+      });
+      const rest = authFetchMock.getMockImplementation()!;
+      authFetchMock.mockImplementation((url: string) =>
+        url.endsWith("/invite") ? reading : rest(url),
+      );
+      const { container } = render(() => <GettingStarted weddingId="wed_1" onJump={() => {}} />);
+      const busy = container.querySelector<HTMLElement>('[aria-busy="true"]');
+      expect(busy?.hidden).toBe(true);
+      expect(container.textContent).toBe("");
+      answer(json(EMPTY_INVITE, status));
+      await waitFor(() => expect(container.textContent).not.toBe(""));
+      expect(container.querySelector("[aria-busy]")).toBeNull();
+    },
+  );
+
   it("sends a signed-out organiser to sign in, and caches no invite", async () => {
     refuseInvite(401);
     const { container } = render(() => <GettingStarted weddingId="wed_1" onJump={() => {}} />);

@@ -214,7 +214,8 @@ export const CIRE_REPLAY_BUDGET_FLOOR = Math.max(
  *   statement charged to the live call that ends them.
  * - `refused`: a wedding's delete or restore, or a guest's removal, the
  *   restored rows refuse.
- * - `raced`: the wedding's row changed between the replay's read and write.
+ * - `raced`: the wedding's row changed between the replay's read and write, or
+ *   its deletion time is no moment.
  * - `household_missing`: a household whose code was replaced that its wedding
  *   does not have on the restored rows, which may hold the same people, and
  *   the old code, under another id.
@@ -647,7 +648,7 @@ const dryAccount = (accountId: string, plan: AccountPlan, untilMs: number) =>
 const liveAccount = (accountId: string, plan: AccountPlan, step: SubjectStep) =>
   Effect.gen(function* () {
     const db = yield* DbService;
-    const placedAt = new Date(yield* Clock.currentTimeMillis);
+    const placedAt = Temporal.Instant.fromEpochMilliseconds(yield* Clock.currentTimeMillis);
     const statements: Array<BatchItem<"sqlite">> = [];
     const add = <A>(stage: ReplayStage<A>) => {
       const from = statements.length;
@@ -813,7 +814,8 @@ const weddingQuery = <A>(query: () => A | Promise<A>) =>
     catch: () => new CireReplayDbError({ step: "wedding" }),
   });
 
-const atSeconds = (s: number | null): Date | null => (s === null ? null : new Date(s * 1_000));
+const atSeconds = (s: number | null): Temporal.Instant | null =>
+  s === null ? null : epochSecondsToInstant(s);
 
 const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) =>
   Effect.gen(function* () {
@@ -823,7 +825,10 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
     const db = yield* DbService;
     const [row] = yield* weddingQuery(() =>
       db
-        .select({ deletedAt: weddings.deletedAt })
+        .select({
+          deletedAt: weddings.deletedAt,
+          stored: sql<number | null>`${weddings.deletedAt}`.mapWith(Number),
+        })
         .from(weddings)
         .where(eq(weddings.id, weddingId))
         .all(),
@@ -835,9 +840,11 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
       return { spent: charge, stoppedAt: null };
     }
     const start: WeddingState = {
-      deletedAtS: row.deletedAt === null ? null : sec(row.deletedAt.getTime()),
+      deletedAtS: row.deletedAt === null ? null : sec(row.deletedAt.epochMilliseconds),
       deletedBy: null,
     };
+
+    const unreadable = row.stored !== start.deletedAtS;
 
     const judged: Array<{ readonly refused: boolean; readonly moves: boolean }> = [];
     let end = start;
@@ -847,10 +854,10 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
       judged.push({ refused, moves: next !== from });
       end = next;
     }
-    const changed = step.dryRun || end.deletedAtS !== start.deletedAtS;
-    let raced = false;
+    const changed = !unreadable && (step.dryRun || end.deletedAtS !== start.deletedAtS);
+    let raced = unreadable;
     if (!step.dryRun) {
-      const placedAt = new Date(yield* Clock.currentTimeMillis);
+      const placedAt = Temporal.Instant.fromEpochMilliseconds(yield* Clock.currentTimeMillis);
       const update = changed
         ? [
             db
@@ -861,7 +868,7 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
                   eq(weddings.id, weddingId),
                   start.deletedAtS === null
                     ? isNull(weddings.deletedAt)
-                    : eq(weddings.deletedAt, new Date(start.deletedAtS * 1_000)),
+                    : eq(weddings.deletedAt, epochSecondsToInstant(start.deletedAtS)),
                 ),
               )
               .returning({ id: weddings.id }),
@@ -873,14 +880,14 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
           holdWeddingsStatement(db, [weddingId], step.sinceMs, placedAt),
         ]),
       );
-      raced = changed && (results[0] as ReadonlyArray<unknown>).length === 0;
+      raced = unreadable || (changed && (results[0] as ReadonlyArray<unknown>).length === 0);
       yield* countPlaced(rowsChanged(results.at(-1)));
     }
 
     subject.records.forEach(({ key, record }, index) => {
       const { refused, moves } = judged[index]!;
       step.record(
-        refused
+        refused && !unreadable
           ? operatorCase(key, record.kind, "refused", "refused")
           : raced
             ? operatorCase(key, record.kind, "needs_operator", "raced")
@@ -907,7 +914,7 @@ const applyGuest = (subject: ReplaySubject<GuestRecord>, step: SubjectStep) =>
     const guestId = idOf(subject.id);
     const newest = subject.records[subject.records.length - 1]!.record;
     const db = yield* DbService;
-    const keepFrom = new Date(secondAfter(newest.at).epochMilliseconds);
+    const keepFrom = secondAfter(newest.at);
     let refused: boolean;
     let changed: boolean;
     if (step.dryRun) {
@@ -926,21 +933,16 @@ const applyGuest = (subject: ReplaySubject<GuestRecord>, step: SubjectStep) =>
         row?.email != null &&
         row.source === "guest" &&
         row.consentAt !== null &&
-        row.consentAt >= keepFrom;
+        Temporal.Instant.compare(row.consentAt, keepFrom) >= 0;
       refused = row === undefined || givenLater;
       changed = row !== undefined && row.email !== null && !givenLater;
     } else {
-      const now = new Date(newest.at);
-      const suppressedAt = Temporal.Instant.fromEpochMilliseconds(newest.at);
+      const now = Temporal.Instant.fromEpochMilliseconds(newest.at);
       const restored = restoredAddress(keepFrom);
       const [, , cleared, standing] = yield* guestQuery(() =>
         commitBatchResults(db, [
           leaveUnsubscribesStatement(db, { weddingId: newest.weddingId, guestId }, restored),
-          suppressCurrentStatement(
-            db,
-            { weddingId: newest.weddingId, guestId, now: suppressedAt },
-            restored,
-          ),
+          suppressCurrentStatement(db, { weddingId: newest.weddingId, guestId, now }, restored),
           db
             .update(guests)
             .set({ ...NO_ADDRESS, updatedAt: now })
@@ -1253,8 +1255,8 @@ const applyCodes = (subject: ReplaySubject<CodeRecord>, step: SubjectStep) =>
             household.id,
             {
               ...rest,
-              changedAtS: codeChangedAt === null ? null : sec(codeChangedAt.getTime()),
-              createdAtS: sec(createdAt.getTime()),
+              changedAtS: codeChangedAt === null ? null : sec(codeChangedAt.epochMilliseconds),
+              createdAtS: sec(createdAt.epochMilliseconds),
             },
           ],
         ];

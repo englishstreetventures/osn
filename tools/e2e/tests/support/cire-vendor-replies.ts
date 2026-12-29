@@ -17,8 +17,10 @@ const VENDOR_ENQUIRIES = `${ORIGINS.cireVendor}/#/enquiries`;
 const VENDOR_LISTING = `${ORIGINS.cireVendor}/#/orgs/${VENDOR_ORG.id}`;
 const ORG_URL = `${ORIGINS.cireApi}/api/vendor/orgs/${VENDOR_ORG.id}`;
 const LISTING_URL = `${ORG_URL}/listing`;
-const FROM_THE_READERS_SIDE = "the reader's side";
-const FROM_THE_OTHER_SIDE = "the other side";
+/** Where {@link messageOnPage} finds a message the reader's own side wrote. */
+export const FROM_THE_READERS_SIDE = "the reader's side";
+/** And one the other side wrote. */
+export const FROM_THE_OTHER_SIDE = "the other side";
 
 const coupleEnquiries = (wedding: string): string =>
   `${ORIGINS.cireHost}/#/w/${wedding}/vendors/enquiries`;
@@ -56,7 +58,11 @@ const messagesOf = (chat: StandInChat | undefined): string =>
     .map(({ senderProfileId, side, body }) => `${senderProfileId} ${side}: ${body}`)
     .join(" | ") ?? "none";
 
-async function messageOnPage(page: Page, body: string): Promise<{ side: string; writer: string }> {
+/** Which side of a thread's page holds `body`, and the name it is read under. */
+export async function messageOnPage(
+  page: Page,
+  body: string,
+): Promise<{ side: string; writer: string }> {
   const message = page.locator("[data-message-id]").filter({ hasText: body });
   await expect(message).toBeVisible();
   return message.evaluate(
@@ -86,7 +92,11 @@ export const keyOf = (sent: unknown): string =>
     ? "under a key"
     : "with no key";
 
-async function replyAsVendor(page: Page, body: string): Promise<string> {
+/**
+ * Answers the enquiry open in the vendor portal with `body`: cire-api's status,
+ * and whether the reply went under a message key.
+ */
+export async function replyAsVendor(page: Page, body: string): Promise<string> {
   const box = page.getByRole("textbox", { name: "Reply", exact: true });
   await box.fill(body);
   const answered = page.waitForResponse(

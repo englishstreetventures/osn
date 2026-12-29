@@ -121,7 +121,8 @@ export default function OrgView(props: {
           onChange={props.onPane}
           label={props.org.name}
           semantics="current"
-          class="shrink-0"
+          scroll
+          class="flex"
         />
       </div>
 

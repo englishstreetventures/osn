@@ -3,69 +3,56 @@ import { cardClass } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, For, onSettled, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 
 import { isAuthExpired, redirectToLogin } from "../lib/api";
-import { clearNamePrefill, readNamePrefill } from "../lib/name-prefill";
 import { restoreUntilLabel, restoreWedding } from "../lib/wedding-lifecycle";
-import CreateWeddingForm, {
-  type DeletedWeddingSummary,
-  MAX_DISPLAY_NAME,
-  type WeddingSummary,
-} from "./CreateWeddingForm";
-import WeddingTile, { CreateAffordance } from "./WeddingTile";
+import type { DeletedWeddingSummary, WeddingSummary } from "../lib/wedding-summary";
+import { warmSetup } from "./setup/load-setup";
+import { warmSetupIn } from "./setup/setup-host";
+import WeddingTile, { PlanAffordance } from "./WeddingTile";
 
 const DELETED_ROW_CLASS = `${cardClass({ padding: "sm", fill: "none" })} flex-row flex-wrap items-center justify-between`;
 
 /**
  * Landing view for the organiser portal: lists every wedding the signed-in
- * organiser hosts and lets them open one or create a new one. Selecting a
+ * organiser hosts and lets them open one or plan a new one. Selecting a
  * wedding is client-side island state (the parent renders the dashboard for the
  * chosen id) — no page navigation, so the auth context survives.
- *
- * A couple arriving from the marketing site's closing field come as
- * `/?name=<their names>`: the create form opens with the names in its field,
- * and the parameter leaves the address at once (`lib/name-prefill`).
  */
 export default function WeddingList(props: {
   weddings: WeddingSummary[];
   /** The organiser's own deleted weddings that can still be restored. */
   deleted?: DeletedWeddingSummary[];
   onSelect: (wedding: WeddingSummary) => void;
-  onCreated: (wedding: WeddingSummary) => void;
+  /** Open setup at its first page, for a wedding not made yet. */
+  onPlan: () => void;
   /** A restore went through. */
   onRestored?: (weddingId: string) => void;
   /** The wedding can no longer be restored; drop it from the list. */
   onRestoreExpired?: (weddingId: string) => void;
 }) {
-  const arrivedWith = readNamePrefill(window.location.search, MAX_DISPLAY_NAME);
-  const [prefill, setPrefill] = createSignal(arrivedWith);
-  const [creating, setCreating] = createSignal(arrivedWith !== null);
-
-  onSettled(() => {
-    if (arrivedWith === null) return;
-    history.replaceState(history.state, "", clearNamePrefill(new URL(window.location.href)));
-  });
-
   const isEmpty = () => props.weddings.length === 0;
-
-  function closeForm() {
-    setPrefill(null);
-    setCreating(false);
-  }
-
-  function handleCreated(wedding: WeddingSummary) {
-    closeForm();
-    props.onCreated(wedding);
-  }
 
   return (
     <div class="flex flex-col gap-8">
       <Show when={isEmpty()}>
-        <p class="border-border bg-surface/30 text-text-muted text-ui-base rounded-sm border p-6">
-          You don&apos;t host any weddings yet. Create your first one to start adding guests,
-          events, and the invite.
-        </p>
+        <div class="border-border bg-surface/30 flex flex-col items-start gap-4 rounded-sm border p-6">
+          <p class="text-text-muted text-ui-base">
+            You don&apos;t host any weddings yet. Plan your first one to start adding guests,
+            events, and the invite.
+          </p>
+          <Button
+            variant="primary"
+            type="button"
+            data-plan-wedding
+            onClick={() => props.onPlan()}
+            onPointerEnter={warmSetup}
+            onFocus={warmSetup}
+          >
+            Plan your wedding
+          </Button>
+        </div>
       </Show>
 
       <Show when={!isEmpty()}>
@@ -74,16 +61,18 @@ export default function WeddingList(props: {
             <For each={props.weddings}>
               {(wedding) => (
                 <li class="flex">
-                  <WeddingTile wedding={wedding} onSelect={() => props.onSelect(wedding)} />
+                  <WeddingTile
+                    wedding={wedding}
+                    onSelect={() => props.onSelect(wedding)}
+                    onNear={() => warmSetupIn([wedding])}
+                  />
                 </li>
               )}
             </For>
           </ul>
-          <Show when={!creating()}>
-            <div class="flex">
-              <CreateAffordance onClick={() => setCreating(true)} />
-            </div>
-          </Show>
+          <div class="flex">
+            <PlanAffordance onClick={() => props.onPlan()} onNear={warmSetup} />
+          </div>
         </div>
       </Show>
 
@@ -92,14 +81,6 @@ export default function WeddingList(props: {
           deleted={props.deleted ?? []}
           onRestored={(id) => props.onRestored?.(id)}
           onRestoreExpired={(id) => props.onRestoreExpired?.(id)}
-        />
-      </Show>
-
-      <Show when={creating() || isEmpty()}>
-        <CreateWeddingForm
-          onCreated={handleCreated}
-          onCancel={isEmpty() ? undefined : closeForm}
-          initialName={prefill() ?? undefined}
         />
       </Show>
     </div>

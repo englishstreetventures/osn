@@ -253,6 +253,22 @@ passed, an engagement party included. `weddingCountdown`
 The eyebrow over the block is "Countdown" when a count stands under it, and
 "Wedding month" over the rest.
 
+**In a small panel the briefing is one line.** Under 56rem of panel, and on a
+phone held sideways, a strip takes the briefing card's place, so what is late
+stands on the first screen (§5, The Overview in a small window). It says the
+same facts as sentences: "135 days to Ceremony", "Ceremony is tomorrow",
+"Ceremony is today", "Wedding month: June 2027", "No wedding month yet" with an
+owner's "Set the month" link, or "Couldn't load your wedding month. Refresh to
+try again." Its figures are the working face at `text-ui-lg`, light, in
+`--gold-ink`; the words `text-ui-sm`, `--text-muted`; "160 of 240 replied" is
+`text-ui-xs` and opens the replies. The bar stands beside it where 48px is left
+for one, and never on a phone held sideways. An event's name is the one thing that
+is cut short: the count, "tomorrow" and the replies always show whole. From 28rem
+of strip a hairline parts the facts, and none starts a line. The name asks for
+12rem there; where the rest does not fit beside that, the replies take a second
+line, except on a phone held sideways that has those 28rem, where the name gives
+way and the strip stays one line (`Overview.window.browser.test.tsx`).
+
 **An event's name reads from its own side.** A couple writes it, so it takes
 `dir="auto"` wherever the Overview or the rail's card draws it: a name in Arabic
 or Hebrew then loses its end to an ellipsis, not its first words, and keeps its
@@ -401,7 +417,7 @@ role is. Two sets of names carry it:
 | `sm`      | `rounded-sm`                      | 6px                | the small steps, below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `hair`    | `rounded-hair`                    | 2px                | colour swatch dots, an inline code mark, the run sheet's event diamond, the reader's own mention, the import guide's sample table                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | (none)    | `rounded-[4px]`, outline only     | 4px                | a hollow row's bars and glyphs, in `SkeletonOutline` (§Hollow rows, below): a step of its own, for a bar of letters, never a role                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `pill`    | `rounded-full`, `rounded-ui-pill` | a pill or a circle | every `Chip` — status words, outlined badges (the top bar's and a co-host's role, a locked rail row's plan, "Connected", "New" on an unsaved event or household, a seated guest's reply, an invite section's state), tags (a vendor's or a gift's category) and the run sheet's flags; `Button`'s `chip` variant; `Meter`'s track; and the round marks — avatars, status circles, the dotted circle of a task nobody holds, switches                                                                                                                              |
+| `pill`    | `rounded-full`, `rounded-ui-pill` | a pill or a circle | every `Chip` — status words, outlined badges (the top bar's and a co-host's role, a locked rail row's plan, "Connected", "New" on an unsaved event or household, a seated guest's reply, an invite section's state), "Enquired" on a listing the couple has written to, tags (a vendor's or a gift's category) and the run sheet's flags; `Button`'s `chip` variant; `Meter`'s track; and the round marks — avatars, status circles, the dotted circle of a task nobody holds, switches                                                                           |
 
 **The small steps.** A box keeps a small corner where a soft one would make it
 read as something else: a 14px checkbox looks like a mistake. (A checkbox or
@@ -415,7 +431,7 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   inside the centred `Modal`, the RSVP reply editor in its table cell or phone
   row, the colour area in its popover, a step card inside the import guide, a
   `Disclosure` set inside another box (`nested`);
-- a compact row (`px-3 py-2`) of text and glyphs — a registry item, a seat, a vendor, an FAQ entry, a couple's question
+- a compact row (`px-3 py-2`) of text and glyphs — a registry item, a seat, an FAQ entry, a couple's question
   (`py-3`, §The couple's questions) — and the run sheet's
   bands and rows, whose coming-up wash is a table highlight;
 - a menu row's or a nav row's highlight — the command palette, every portal
@@ -478,11 +494,12 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   household bars, the hairlines and every ground stay as they are, and still.
   The 4px corner is a step of its own, not a radius role: it belongs to a bar
   of letters, about 11–16px tall, and to nothing else.
-  Four views draw their first load with them: the RSVP replies (the legend and three replies, as
+  Five views draw their first load with them: the RSVP replies (the legend and three replies, as
   the table or the stacked list), the households (the head strip and three
-  households; on a phone the count line over them; at 1280px the count line
-  in the view bar too), the couple's questions (two rows, with the grip and the
-  actions of a page that may change them) and the overview (the briefing, the
+  households, with the count line over them, or in the view bar from a 61rem
+  panel), the couple's questions (two rows, with the grip and the
+  actions of a page that may change them), their answers (the meal, two dishes
+  and one name) and the overview (the briefing, the
   agenda and the cards beside it). Each renders its own markup from typed samples kept beside the view
   — never shown, since every word in an outline is transparent (the owner's
   call on #1955) — so the outline takes the loaded rows' layout at every
@@ -493,10 +510,13 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   **The whole portal draws hollow too** while the session and the weddings are
   read (`PortalOutline`): the rail's rows (`RailSample`) beside
   the Overview's own sample or, for another module, three card `Skeleton`s; the
-  wedding list is one tile and the dashed one; Security and "Your Cire data"
-  are the three blocks alone. A visually hidden status names the wait. The
+  wedding list is one tile and the dashed one; Security, "Your Cire data"
+  and setup's pages are the three blocks alone. A visually hidden status names
+  the wait. The
   rail's counts, plan pills and wedding card are not known yet and are left
-  out, the card's room held. Nor are the seat and the plan, so two addresses
+  out, the card's room held. The Overview's cards beside What's next wait for the
+  plan, which decides how many there are and so where each stands: they are drawn
+  hollow once the weddings answer. Nor is the seat known, so two addresses
   draw a page that does not come: a helper's, whose rail holds the run sheet
   alone, and a module the plan locks, which lands on the Overview.
   `tests/components/OrganiserApp.outline.browser.test.tsx` holds the panel,
@@ -506,9 +526,9 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   the short loading into a skeleton view as well"). `PanelLoading` stands for a
   module's panel while its chunk is fetched, and for a view that can draw
   nothing before its first read: the run sheet, Seating's event list, the
-  invite builder, Browse and Enquiries. It draws the three card `Skeleton`s the
-  portal's outline draws, whatever the module, so one takes the other's place
-  without changing shape. A visually hidden `<output>` says what is loading,
+  invite builder, Browse, Enquiries and setup's saved answers. It draws the
+  three card `Skeleton`s the portal's outline draws, whatever the module, so one
+  takes the other's place without changing shape. A visually hidden `<output>` says what is loading,
   and beside it, never around it, the box of blocks carries `aria-busy` and
   holds 20rem, so the panel does not fall and rise again. Seating's chart draws a bar for the count line and card
   blocks in the chart's own two columns; the starter checklist's preview draws
@@ -520,7 +540,8 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   two of the weddings in "Your Cire data", three
   rows of the change history, a month in a vendor's calendar, the event field
   in the time editor, one question in the reply form, the notes field, the vendor field on a budget line, the
-  price in the upgrade dialog and the line that names who money gifts go to.
+  price in the upgrade dialog, the line that names who money gifts go to and
+  the two paid plans on setup's plan page.
   A task's details draw two people's names the same way. The
   Overview's three cards are hollow the same way under one status between them
   (§3). A new wait takes `HollowWait`'s shape.
@@ -618,7 +639,8 @@ heights, chosen by what the field does (the owner's choice):
   size; so does a button stacked under the fields rather than beside them. The
   Budget's Add item is the same 34px beside its list's heading, and so are the
   Checklist's Starter checklist and Add task, which wrap as one.
-- **A filter is 28px** — `FilterSearch` or `FilterSelect`
+- **A filter is 28px, and grows with its bar on a wide window** (§5, The bars, a
+  size up on a wide window) — `FilterSearch` or `FilterSelect`
   (`src/components/FilterField.tsx`), the shared `sm` field, 28px of its own —
   so the 14px corner is half its height and rounds its ends: the guest-list
   and RSVP search boxes, the RSVP sort select, the vendor directory's
@@ -635,7 +657,8 @@ heights, chosen by what the field does (the owner's choice):
   choice, englishstreetventures/osn#2930). Under the pointer and with focus its edge turns to
   `--border-strong`, on `--dur-fast`, and the focus ring is the field's own
   (the owner's choice). The strips and the reply
-  key beside them are 28px too. A bar's action is the same
+  key beside them are 28px too, and in a bar all of them take the steps in §5.
+  A bar's action is the same
   height: `Button`'s `sm` is 28px in the portals (`--pill-sm-height`), so
   Add household, Clear filters, Print, Download seating CSV and the seating
   plan actions (Use this plan, Duplicate, New plan, Rename, Delete plan) need
@@ -669,10 +692,13 @@ box's 13px and 2px corner (a radio round), so ticking moves nothing; disabled,
 it fades to 0.4. Only the edge fades, on `--dur-fast`. Why: the browser's white
 unchecked box stood out from every ground, and the browser's blue fill makes a
 ticked one look like a form (the owner's choice). So no checkbox or radio carries
-an `accent-*` class: every ticked box is the browser's blue.
+an `accent-*` class: every ticked box is the browser's blue. The one exception is
+the radio on setup's plan cards, gold for a reason of its own (§7, The plan
+cards).
 
-Every checkbox and radio but the code-style and remint radio cards is
-`@shared/ui`'s `Checkbox` or `RadioGroup` with `box="native"`, which draws this
+Every checkbox and radio but five sets of radios — the code-style and remint
+cards, and setup's plan cards, month tiles and "We haven’t decided", each a bare
+native input in a block pressed to choose (§7) — is `@shared/ui`'s `Checkbox` or `RadioGroup` with `box="native"`, which draws this
 box (by default the parts draw pulse's own). Its label is body ink — a consent
 statement too, which reads more easily than the secondary ink did — at
 `text-ui-sm`, or `text-ui-base` where the row is a form's own line (the
@@ -713,9 +739,11 @@ drawn from one set of looks, so a bar of strips, filters and actions reads as
 one row:
 
 - **Heights.** 28px for a bar's pills — a strip, a filter, `Button`'s `sm`
-  (`--pill-sm-height`) and an icon button (`icon`); 34px beside a form field
-  (`Button`'s `form`); 36px in the top bar; 38px for a free-standing `md`
-  action. A call site writes no height class on a `Button`.
+  (`--pill-sm-height`) and an icon button (`icon`), up to 40px in the page's own
+  bars on a wide window (§5, The bars, a size up on a wide window); 34px beside a
+  form field (`Button`'s `form`); 36px in the top bar, 40px from 155rem; 38px for
+  a free-standing `md` action. A call site writes no height class on a `Button`,
+  but an icon button in the view bar takes `size-(--strip-h)` to match its strip.
 - **Ground.** Every pill but the filled `primary` sits on the glass track's
   ground, the surface at 30% (`--pill-ground`): `cta`, `outline`, `quiet`,
   `bar`, `quietDanger`, `dashed`, `danger`, `choice`, `glass`, `FileInput`'s
@@ -727,8 +755,8 @@ one row:
   strip's are. A swatch whose own fill is what is chosen — a section's tone, a
   registry picture — keeps `choice`'s gold edge and ring, which the glass
   would hide.
-- **A bar's icon button** is `bar` at `icon`: a 28px circle on the ground in
-  a hairline. Under the pointer the ground lifts to the surface at 60% and
+- **A bar's icon button** is `bar` at `icon`: a 28px circle, with the steps in
+  §5, on the ground in a hairline. Under the pointer the ground lifts to the surface at 60% and
   the ink turns the body ink, with a gold edge; while what it opens is open it
   stands on the raised surface in the body ink and its hairline, whatever the
   pointer does (the owner's choice). It is an icon button that
@@ -745,7 +773,9 @@ one row:
   (`DownloadButton`, `src/components/CsvExportButton.tsx`): `outline` at
   `sm`, the 28px pill, led by the `download` glyph at 14px, stroke 1.75, and
   its words, "Download <what> CSV" — events, guests, RSVPs, gifts, seating,
-  run sheet.
+  run sheet. The Answers page's is one "Download" that opens a menu
+  (`AnswersDownloads`), each of its three files named in its row (the owner's
+  choice); while one is on its way the button says "Exporting…".
   Every one is an owner's but the run sheet's, which everyone who can read the
   run sheet may take, holding what they see on it (the owner's choice).
   The owner chose the icon with its words for every download, and the guest
@@ -784,7 +814,10 @@ one row:
   (14px), a design or an envelope card (16px, both `invite/picker-card.ts`) — is marked as `choice` marks an answer, at
   its own corner: a `--gold-mark` edge and a 2px ring at 60%, no wash; under the
   pointer an unchosen one goes halfway (`src/lib/chosen-block.ts`). A
-  code-style card is a whole `<label>`, so it goes halfway anywhere over it.
+  code-style card is a whole `<label>`, so it goes halfway anywhere over it, and
+  so does a plan card in setup, whose label covers it (§7, The plan cards).
+  A month's tile in setup takes `--gold-ink` for both, since it lies on the
+  light of its month and not on the page (§7, The month).
   A design or an envelope card holds its radio beside padding and, on a
   design, a "Preview live" link, none of which chooses: it goes halfway only
   while the pointer is on a radio a press would choose, never on a locked one
@@ -800,7 +833,7 @@ one row:
   and the account circle.
 - **The empty slot** in the wedding list is `dashed` drawn as a tile: the
   14px field corner, in the grid's next cell at a wedding tile's size (every
-  row the tallest tile's height), a plus over "Create a wedding" in the
+  row the tallest tile's height), a plus over "Plan another wedding" in the
   secondary ink, readable gold with the edge under the pointer.
 
 `@cire/ui`'s `tests/portal-pills.browser.test.tsx` measures each with the
@@ -1040,8 +1073,90 @@ The View Transition rules are scoped to `:root.cire-gilded`, which the wave sets
 only while its own transition runs, so the theme cross-fade below never meets
 them.
 
-Every duration but the preview waves' is scaled by `--motion-scale`, so a
-reference behaviour can be slowed to 0.1× and judged frame by frame. Nothing in the app itself writes it.
+**Setup's motion: named exceptions, in setup alone.** Making the invitation is
+played once for each wedding, so setup (§7, Setup) takes its time where the rest
+of the portal does not. Everything here is scoped to `[data-setup]`, lives in
+`src/components/setup/`, and goes on no other screen. A control in setup still
+runs on the ladder: its hovers on `--dur-fast`, the choice of a plan or a month on
+`--dur-base`.
+
+| What moves                                                                                                          | Time                                                                                                                                                                                             | Curve                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| The card, the envelope, the seal, the stamp and the desk, from one page's place to the next (`--sc-move`)           | 620ms                                                                                                                                                                                            | `--ease-glide`                                                                         |
+| The page's ground, as a month changes its light (`--sc-light`)                                                      | 900ms                                                                                                                                                                                            | `--ease-out`                                                                           |
+| The dye on the cloth, one laid over the last                                                                        | 760ms                                                                                                                                                                                            | `--ease-out`                                                                           |
+| The shade of the leaves: one tree into another, and the sun's place                                                 | 900ms, 1.1s                                                                                                                                                                                      | `cubic-bezier(0.42, 0, 0.58, 1)`, so two pictures always add up to one; `--ease-glide` |
+| What falls on the cloth, 140ms after the choice comes to rest: a petal drifts down, a sprig is laid                 | 1.05s each, 55ms apart; 760ms each, 120ms apart                                                                                                                                                  | `cubic-bezier(0.22, 0.8, 0.3, 1)`                                                      |
+| A letter of the names: the ink darkens, and its wet edge dries                                                      | 320ms, 760ms                                                                                                                                                                                     | `--ease-out`                                                                           |
+| The month set on the card                                                                                           | 500ms                                                                                                                                                                                            | `--ease-out`                                                                           |
+| The stamp coming down, 260ms late when its page has just opened, and the old one leaving                            | 460ms, 260ms                                                                                                                                                                                     | `--ease-spring`, `--ease-out`                                                          |
+| An envelope landing on its pile, 9ms after the one before it, each pile 24ms after the last, and 260ms late at most | 380ms                                                                                                                                                                                            | `--ease-out`                                                                           |
+| One question giving way to the next                                                                                 | a copy of the old one fades off in 170ms; the new one's heading, fields and foot fade in on `--dur-slow` and rise 6px in 1.2 times that, 20ms, 70ms and 120ms late                               | `cubic-bezier(0.42, 0, 0.58, 1)`, `--ease-out`                                         |
+| The dark opening, on the names page of a wedding not made yet and nowhere else                                      | 1.5s: the dark lifts in 520ms, the light opens from the card, and the names are inked from 860ms. It waits for the fonts for half a second at most, and any key, press or typing ends it at once | `--ease-out`                                                                           |
+
+**The last press.** The button that finishes setup shuts the envelope while the
+save is out, seals it, and leaves the dashboard by a wave.
+
+1. The card goes in, in 380ms on `--ease-in-out`, and the stamp crosses to the
+   envelope. The flap folds over from 190ms to 530ms, with the seal held above it.
+   The whole takes 540ms.
+2. The seal falls in 105ms and has settled by 300ms; the desk gives under it. A
+   phone's `commit` tick comes at 105ms. There is no sound.
+3. The wave leaves from behind the button. With a quick save that is about 850ms
+   after the press; it waits up to 1.5s for its code and for the Overview to be
+   drawn beneath. The dashboard takes the page over 1.67s later.
+
+A refused save opens the envelope again: the flap is up before the card rises
+(`data-reopened`, 1.2s), and the page says what was wrong. A save with no answer
+after 15s counts as refused. A refusal on the plan page stays until the next
+press, even when the page has changed under it.
+
+From the press until the save is refused or setup has gone, nothing else is
+taken. "Back" and "Finish later" are `aria-disabled` at 40% and keep their focus,
+no field changes by typing, pasting, arrow keys or a list, and the plan page does
+not change; Tab still moves the focus. "Finish later" goes to the dashboard at
+once, with no wave.
+
+**Setup's wave and the preview's.** Both are Gilded, in the same colours, and
+break the same four rules. Setup's leaves from behind its button (`fromBehind`),
+as one slow fold of cloth running out over a bed: the owner's choice, 2026-12-24
+("it should feel like when you dust your blanket … and it ripples across", "the
+one main ripple is enough", "it can be slower as well to emphasise the reveal",
+englishstreetventures/osn#1306). Setup does not ask for Distortion.
+
+|                                  | The invite preview's                                   | Setup's                                                                                                                                                                                                                          |
+| -------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Whole run                        | 2.47s                                                  | 2.92s                                                                                                                                                                                                                            |
+| Before it leaves, 0.42s          | the gold gathers in a circle round the source, over it | the gold gathers round the button's outline, the same all the way round, drawing in from 8.4px, as strong and reaching 30% as far. The button stays whole above it. Near an edge of the window it fades, so that no edge cuts it |
+| The front                        | a bright band with a rim and a hairline                | a soft gradient with no rim and no hairline: lit from the upper left on one flank, shaded on the other, 4.9% of the way to the farthest corner broad as it leaves and 13% later                                                  |
+| Its pace                         | `cubic-bezier(0.22, 1, 0.36, 1)` over 1.9s             | `cubic-bezier(0.12, 0.42, 0.52, 1)` over 2.9s                                                                                                                                                                                    |
+| The page beneath is all in sight | 0.43s after the front leaves                           | 1.25s after the front leaves                                                                                                                                                                                                     |
+| Dust                             | 64 points, 1.9s                                        | 104 points, 2.5s                                                                                                                                                                                                                 |
+| The button                       | under the gold                                         | above it, and gone 0.11s after the front leaves                                                                                                                                                                                  |
+
+_Measured 2026-12-24 — `durationOf` and `handoverAt` in
+`cire/waves/src/gilded/wave.ts`, for a 1280×800, a 1440×900 and a 390×844 frame
+with the source near the foot_
+
+One fold only, with none following it: the light on any place rises and falls
+once. The pace is `CLOTH` in `cire/waves/src/gilded/behind.ts`, and the cloth is an
+entry of its own, `@cire/waves/cloth`, which setup alone loads. Setup makes the wave's canvas and shader
+ready on its last page, while the page is idle; each kind of wave compiles only
+its own. Where the shader fails, the wave runs without gold.
+
+**Less motion in setup.** Under `prefers-reduced-motion: reduce` nothing travels.
+The scene as it was fades off the scene as it is in 240ms, the cloth and the
+leaves cross in 260ms, the dark lifts in 320ms, the envelope is shut with no wait
+for it, and the wave is its own fade on `--dur-slow`. These fades run from script,
+so each asks `matchMedia` itself.
+
+`Setup.scene.browser.test.tsx` and `Setup.finish.browser.test.tsx` hold the order,
+the refusals and the reduced-motion forms; `cire/waves`' `wave.test.ts` and
+`gilded.browser.test.ts` hold the waves.
+
+Every duration is scaled by `--motion-scale`, so a reference behaviour can be
+slowed to 0.1× and judged frame by frame, but for the waves' and the beats of
+setup's scene that are timed to one press, one letter or the opening. Nothing in the app itself writes it.
 
 `prefers-reduced-motion: reduce` is a global kill switch in `@layer base`, not a
 per-component branch. It sets `transition-duration` and `animation-duration` with
@@ -1052,7 +1167,8 @@ own fade, on its usual times, with no rise or sink, the owner's choice on #2804
 (2026-12-15). A view
 transition is the exception: the switch reaches none of its pseudo-elements, so
 the script that starts one checks `matchMedia` itself (the theme cross-fade and
-the seating switch, below, and the Gilded wave above).
+the seating switch, below, and the Gilded wave above). So does a script that
+fades by `Element.animate`, as setup's scene does.
 
 Two hooks carry the design law of §1, both from `@cire/ui` and shared with the
 vendor portal:
@@ -1302,9 +1418,9 @@ holds fields. Where the portal draws it: a budget item's details under its row,
 its price per head, the budget's add form and its later payments, a message's
 time on a phone (§7, `MessageThread`), the name offered for a gift from its link
 (§7), the form that edits a vendor (§7, Changing a row in place), a row's details
-under it on the Budget and the Checklist, a later month's tasks, a
+under it on the Budget, the Checklist and My vendors, a later month's tasks, a
 vendor's budget panel, the question an enquiry asks about an older budget line
-and the tasks a booking may finish (§7, A vendor's budget), and the form that
+(§7, A vendor's budget), and the form that
 lists a vendor in the directory or sends its invite again (§7, A vendor's
 invite). A closed `Reveal` still takes the `gap` of the flex column it is in, so
 space above a panel goes inside it as padding, never as a gap beside it.
@@ -1391,8 +1507,9 @@ the row at once. A drag that catches a settling row picks it up where it is.
 ([drag-and-drop](../../wiki/shared/drag-and-drop.md) §A dropped row settles
 into its slot).
 
-**A one-click delete can be taken back.** A task's, a gift's
-or a vendor's ✕, and Delete item in a budget item's details, takes the row off at once, since it holds live controls, and
+**A one-click delete can be taken back.** A gift's ✕, Delete in the details of a budget
+item, a task or a vendor, and Delete enquiry in an enquiry's thread, takes the row off at once,
+since it holds live controls, and
 raises a `@shared/toast` toast that offers Undo for five seconds (`lib/undo-delete.ts`,
 the owner's choice of a toast over an in-place strip, englishstreetventures/osn#2164).
 The toast's own clock is the window, so it pauses while the pointer or focus
@@ -1403,8 +1520,10 @@ row opens. Each Undo is named after its
 row for a screen reader ("Undo deleting “Book the venue”"), and is drawn like
 every portal action: its label as written, on a pill (§7 Labels). Nothing is
 sent until the toast has gone (adding a vendor whose line is being deleted to
-the budget takes that toast down and sends at once, as does an enquiry or an add
-from Browse to a vendor being deleted), so Undo puts back the very
+the budget takes that toast down and sends at once, as does an add from Browse
+to a vendor being deleted, and an enquiry to a vendor who is being deleted or
+whose enquiry is; an enquiry the API would refuse leaves the toast and its Undo
+where they are), so Undo puts back the very
 row, where it stood
 unless the list was reordered while the toast was up (then it can land one
 place later, after the row it ties with), and a second toast says so in its
@@ -1423,8 +1542,9 @@ rather than a ✕; a question comes back to its own place even when the others
 were put in another order meanwhile. The row Undo puts back fades in where it stood (`row-return`: opacity
 alone, so the box a drag measures does not move, on `--dur-slow` and
 `--ease-out`). A task the organiser adds on the checklist fades in the same
-way where it lands, the owner's choice of 2026-11-17 (#2373); a row read from the server,
-another session's included, and one whose new date moves it to another group
+way where it lands, the owner's choice of 2026-11-17 (#2373), and so does a
+vendor added in My vendors; a row read from the server, another session's
+included, and one that moves to another group, by a new date or a booking,
 arrive at once. Under reduced motion the global switch
 makes all of it immediate. `tests/lib/undo-delete.browser.test.tsx` and the
 three `*.undo.browser.test.tsx` files hold it, with
@@ -1528,11 +1648,18 @@ ring inside its edge (`focus-visible:-outline-offset-2`), since the window would
 the RSVP meta line that holds most of them clips what passes its box: on a
 14px icon or a word with no padding the ring covers the badge's outer 2px,
 which the owner kept (2026-12-15, englishstreetventures/osn#2803). A
-`TipNote` draws its ring the same way. A colour hover on anything that takes focus takes
-`transition-ui-colors`, which names `color`, `background-color`, `border-color`
-and `text-decoration-color` and is defined in each cire app's stylesheet, never
-`transition-colors`: that one also fades `outline-color`, so the ring would
-arrive over the hover's duration.
+`TipNote` draws its ring the same way. The crop editor's box can sit over any
+photo and fill its stage, which clips, so its ring is drawn inside the box
+between two 1px bands of `--bg`: whatever the photo, the ring reads against its
+own bands, 8.48:1 in the dark theme and 5.61:1 in the light. In a contrast theme
+the ring is `CanvasText` and the bands `Canvas`, and the crop stage keeps its
+own colours (`forced-color-adjust: none`), because the theme would paint the
+shade round the box solid over the photo. A press on the stage gives the box the
+focus without the ring, which comes with the first key. A colour hover on anything
+that takes focus takes `transition-ui-colors`, which names `color`,
+`background-color`, `border-color` and `text-decoration-color` and is defined in
+each cire app's stylesheet, never `transition-colors`: that one also fades
+`outline-color`, so the ring would arrive over the hover's duration.
 
 ---
 
@@ -1542,16 +1669,19 @@ The portal has two jobs to do with width, and they want different tools.
 
 **Container queries** decide _shape_ — rail or sheet, one column or two, agenda
 above the stats or beside them. Named containers: `@container/frame`, `/page`,
-`/shell`, `/panel`, `/builder`, `/card`, `/enquiries`, `/run-sheet`. There are **no viewport
-media queries in the shell**. Each surface measures the box it was actually
-given, so a 600px-wide panel behaves like a phone even on a 2560px monitor.
+`/shell`, `/panel`, `/list`, `/builder`, `/card`, `/enquiries`, `/run-sheet`,
+and the Overview's `/brief`, `/replies` and `/agenda`. Each surface measures the
+box it was actually given, so a 600px-wide panel behaves like a phone even on a
+2560px monitor. The shell asks the window two things: its height, which no
+container can tell (A phone held sideways, below), and, for enlarged text,
+whether it is narrower than 20rem (The narrow frame, below).
 
 **Intrinsic values** decide _scale_, through two utilities:
 
-- `page-frame` — the page's own width. Gutters grow with the frame's inline size;
-  the measure runs to `--page-max` (default 100rem). The top bar and everything
-  under it both wear it, so the bar's hairline reads as a margin line rather than
-  a floating divider.
+- `page-frame` — the window's width inside a gutter of 1.25 to 1.75rem, which
+  grows with the frame's inline size. The top bar and everything under it both
+  wear it, so the logo and the sidebar stand on the window's left edge.
+  `--page-max` narrows it for the sign-in card.
 - `auto-grid` — as many whole columns of at least `--auto-grid-min` as fit, then
   equal shares of the remainder. Two invariants are load-bearing and documented at
   the utility: **no `col-span-*` on a child**, and **the track minimum must stay a
@@ -1572,6 +1702,82 @@ is open stands under its row and what rests stands above the list. Two rules:
 The widths, and how a half-filled form crosses from one place to the other, are
 in [cire-host-portal-layout](../../wiki/cire/cire-host-portal-layout.md) §A list
 with a side column.
+
+**The sidebar stands on the window's edge, and the page in its middle** (the
+owner's choice, englishstreetventures/osn#3125: "the capped content should sit
+mostly in the middle"). The page is at most 116rem wide, which a guest table can
+still be read across in one sweep. On a wider window what is left over falls
+either side of it, never all on one side, and the sidebar never moves off the
+edge. Seating has no cap: a floor plan uses any width. The wedding list, Security
+and the notices above the shell take the same 116rem in the same place.
+
+**The bars, a size up on a wide window** (the owner's choice, same issue: "things
+like nav in terms of glass tracks could definitely scale up a little on bigger
+screens"). Three steps of the frame, for the bars alone:
+
+|                                   | under 90rem | 90rem  | 115rem | 155rem |
+| --------------------------------- | ----------- | ------ | ------ | ------ |
+| A strip, field or button in a bar | 28px        | 32px   | 36px   | 40px   |
+| Its words                         | 0.72rem     | 0.78   | 0.84   | 0.9    |
+| A bar's search box or select      | 0.82rem     | 0.82   | 0.88   | 0.94   |
+| The top bar, hairline included    | 65px        | 65px   | 69px   | 73px   |
+| The open sidebar                  | 224px       | 224px  | 240px  | 256px  |
+| The collapsed sidebar             | 42px        | 42px   | 43px   | 44px   |
+| Its rows' words                   | 0.82rem     | 0.82   | 0.88   | 0.94   |
+
+Cards, tables and forms keep one size. They are read up close and hold more as
+the page widens; only the bars stand far from the eye on a wide screen, and a
+28px strip in a 3440px window is a thin line to aim at. A strip inside a view
+keeps 28px, since it stands beside form fields that do not grow. A search box or
+select in a bar keeps round ends: its corner is half its height at every step.
+The role badge in the top bar keeps 0.72rem, since nobody presses it and the name
+beside it does not grow. The box round the sidebar's toggle is a strip, 0.5rem
+above and below it, and the hairline, as the view bar's is, so at the top of the
+page, over a bar of one row, the two hairlines are one line at every step.
+
+**The Overview in a small window** (the owner: "the overview shouldn't take the
+entire viewport"). Under 56rem of panel the briefing is a strip of two lines at
+most, about 80px, the agenda and the module cards draw closer (14px sides, 10px above and
+below), and three late items show before any scroll on a folded phone. Under
+30rem of panel, and on a phone held sideways, "Later" folds to a button, "4 more
+later", when a more urgent group stands above it; pressing it shows the rows and
+moves focus to the first. The module cards stand two across where each gets 9rem,
+one under another where it does not, and an odd last one takes the whole row.
+
+A card with a padding of its own (`cardClass`) cannot draw closer, so the agenda
+and the side cards are `cardBoxClass` with the Overview's own padding on it. The
+module cards are the exception: each is one button and needs `cardClass`'s
+`interactive` hover, so they set their padding over the card's.
+
+**The Overview's columns.** The briefing, what is next, the module cards and the
+side cards keep that order at every width, for the eye down a column and for the
+Tab key (the owner's call): Checklist, Vendors and Budget stand above Attending by
+event.
+
+| Panel                   | Columns                                                                       |
+| ----------------------- | ----------------------------------------------------------------------------- |
+| Under 30rem             | one, in that order                                                            |
+| 30rem to 48rem          | the strip over both; what is next on the left, the rest on the right          |
+| 48rem to 56rem          | the strip, the module cards and the side cards; what is next on the right     |
+| 56rem to 92rem          | the briefing and what is next; the rest on the right, as one stack            |
+| 92rem and up            | the briefing over what is next and the module cards; the side cards beside it |
+| A phone held sideways   | as 30rem to 48rem, the left column 1.3 times the right                        |
+
+A plan with no module cards leaves them no row and no column: from 92rem what is
+next takes the width they would have.
+
+Up to 56rem the gap between the columns holds the middle of the window, so nothing
+crosses the fold of a phone unfolded like a book. A phone held upright and
+unfolded has its fold across the page, where the strip runs over both columns, and
+a phone held sideways has none.
+
+**A phone held sideways** (the owner: "for sideways phone yes allow the layout to
+check screen height"): landscape, under 448px high, 30 to 64rem wide. The sidebar
+is icons beside the page with no toggle, card or plan; there is no bar at the
+foot, which would take 64px of 368; and the top bar is 48px and scrolls away. The
+width bounds matter as much as the height: a page zoomed to 400% is short too,
+and keeps the bar at the foot, and a low window on a desktop keeps its sidebar
+and its stuck bars.
 
 **The page's width does not move.** In a browser that keeps a scrollbar gutter
 (all of the support floor but Safari before 18.2), the root keeps a classic
@@ -1625,6 +1831,64 @@ heads are 14pt, over events at 13pt, and the line under its name closes up to
   media.
 - **The run sheet** is a table a day, below (§The run sheet on paper).
 
+### The narrow frame: enlarged text on a phone
+
+The type, the spacing and the containers are in rem, and the root is the
+browser's own text size, so a reader who enlarges text gets fewer rems across
+the same screen. **One step covers it: a frame narrower than 20rem.** No phone
+meets it at the default 16px (a 320px screen is 20rem exactly, a 390px one
+24.4rem). A 390px screen is under it from 20px text, and a 320px one from
+anything above 16px. Inside it nothing a host reads or presses may leave the
+screen, be cut to a letter or two, or lie under something else. The rules:
+
+- **How it is asked.** Inside the frame, `@max-[20rem]/frame:`. Where a part
+  has no frame above it, because it is portalled to `<body>` (a dialog, a menu,
+  a save bar) or comes from `@cire/ui`, the same step asks the window:
+  `max-[20rem]:`. That is the one viewport width the shell asks for, and the two
+  agree, since the frame is the window's width. Script asks `isNarrowFrame()`
+  (`src/lib/root-font.ts`).
+- **A row wraps; a word does not get cut.** A row of controls takes
+  `flex-wrap`, a button's label wraps inside a button that grows
+  (`@cire/ui`'s `Button`), a field is never wider than its column, and a name
+  that ends in "…" at the default size takes a second line. A least width in
+  rem is capped by its box: `min-w-56 max-[20rem]:min-w-[min(100%,14rem)]`.
+- **Gutters close** to half a rem (`page-frame`), and a card's padding to 1rem.
+  A dialog keeps `Modal`'s own padding. The one exception is a listing's dialog
+  in Browse, whose blocks reach half a rem into that padding
+  (`max-[20rem]:-mx-2`), because a day's mark and the calendar's seven columns
+  need the width; the composer it opens keeps the padding whole.
+- **A toast's action takes its own line**, so the message has the row beside its
+  mark and the name of what was deleted breaks between words.
+- **"Applies immediately" is a `tag` chip under 12rem** (`InstantBadge`): in
+  small caps its second word is wider than the card.
+- **The top bar keeps Preview and gives up Search** (the owner's choice,
+  2026-12-24) while a wedding is open; the More menu then starts with a Search
+  row that opens the same palette. The divider goes too, and under 12rem (a
+  320px screen at 32px text) the wordmark: the switcher beside it lists "All
+  weddings". What they free is the wedding's name, on up to two lines at
+  `text-ui-sm`, and three in a frame under 14rem. **At least eight letters of it show**, on a 390 or 320px screen
+  at up to 32px text, and a name as long as "Rosa & Viktor" shows whole.
+- **A tall bar scrolls with the page.** The view bar, a household's bar and the
+  invite builder's save bar are `static` here: stuck, they would hold most of the
+  screen. A layer that does not stick covers nothing, so it writes `0px` for
+  its height (`--bar-h`, `--save-bar-h`; `sticks()` in
+  `src/lib/scroll-to-results.ts`). The two editors' save bars stay fixed, take
+  40% of the screen at most and scroll inside themselves, Save first.
+- **A reply's guest has the row's first line alone**, on a phone: the status
+  and Edit stand under the name.
+- **A planning row's end drops under its name** (`PickRow`): an amount, a date or
+  Book takes the next line, at the right, once the name would have under 10rem.
+  A shut fold keeps its name and count, and leaves out the names inside.
+- **A guessed row height scales with the root** (`scaledGuess`), so a long list's
+  scrollbar is near true before its rows are measured.
+- **The tab bar's words shrink before they are cut**, to 5% of the screen's width
+  at most, and each tab is at least as wide as its word.
+
+`TopBar.text-size`, `ModuleShell.text-size`, `ViewBar.text-size`,
+`invite/SectionCard.text-size`, `VendorsView.bench` and `InviteBuilder.save-bar`
+(`tests/components/*.browser.test.tsx`) hold these in Chromium at 390 and
+320px, with the browser's text at 16, 20, 24 and 32px.
+
 ### The rail's sections and footer
 
 The rail groups its modules, and ends on a footer. Each choice, and what it
@@ -1663,7 +1927,8 @@ was weighed against:
   `proseLinkClass`'s `accent` tone: `--gold-ink`, underlined at rest, so the
   underline and not only its colour tells it from the plan's words beside it
   (WCAG 1.4.1). It is named "Upgrade to the Gold plan" (or Crimson); it opens
-  the same `UpgradeDialog` a locked row's card opens, for the next plan up,
+  the same `UpgradeDialog` a locked row's card opens, for the next plan up —
+  Gold by the rows it opens, Crimson by what it adds, since it opens no row —
   and Stripe brings the host back to the module that was open. A co-host sees
   the plan's name alone, and a locked row's card gives a co-host its
   explanation with no "Upgrade to <Tier>" button, on the rail and in the
@@ -1674,9 +1939,12 @@ was weighed against:
   fact, and the one action on it is its own button. The footer holds no
   avatar, name or role: the top bar shows the role and the account menu
   (englishstreetventures/osn#2943).
-- **The rail is never taller than the window, and its footer stays in view.**
+- **The rail is never taller than the window, its footer stays in view, and so
+  does the open row.** A window too low for every row scrolls the list only as
+  far as the open module's row needs to stand clear of the band.
   The rail is as tall as what it holds and sticks under the top bar, up to the
-  window less the bar and 1.5rem above and below
+  window less the bar and 1.5rem above and below, 0.75rem on a phone unfolded
+  sideways (`low`), and on one held sideways 0.5rem above
   (`max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))]`, on the small
   viewport height as the invite builder's sticky preview is). Where the groups
   do not fit, as on a 1366×657 or 1280×600 laptop window, they scroll inside
@@ -1771,6 +2039,10 @@ weighed against:
   `rail-card-arrive`. With the reads still out, or nothing to show, the room
   empties and keeps its height. Either way no row moves, open or collapsed: a
   host reaches for a row as the page changes.
+- **Where the rail is icons in a low window, the card gives its room up**:
+  landscape, under 640px high and 64rem wide, an unfolded phone. The room is 8px
+  there and the tile is gone, since it would cost two modules their place on
+  screen for a date the Overview shows.
 - **It scrolls with the rows**, inside the rail's scrolling box and above the
   box the sliding pill is measured in. Fixed above the rows it would take
   three of ten from a 657px window for good; in the box it goes with the first
@@ -1838,10 +2110,11 @@ A row's right edge says what the row holds before it is opened
 against:
 
 - **A locked row names its plan.** On the expanded rail a pill at the row's
-  right says which plan opens it: "Gold", or "Crimson" on Vendors
-  (`TIER_LABEL`). It is a badge, so it is `@shared/ui`'s `Chip` in small caps,
+  right says which plan opens it, "Gold" on all five (`TIER_LABEL`). Vendors
+  is no locked row on any plan; what Crimson adds is inside it (§Vendors on a
+  plan without the list). It is a badge, so it is `@shared/ui`'s `Chip` in small caps,
   outlined, `neutral` (§3, the badges, and §7 `Chip`): gold stays the mark of
-  the open module, and six gold pills on an Ivory rail would outshout it. Its
+  the open module, and five gold pills on an Ivory rail would outshout it. Its
   word is not in the row's name, which already says "— locked. Included with
   Gold."; the dwell card and the upgrade behave as before. The pill would make
   the row 1.6px taller than its label's line, so it sits in `-my-0.5` and
@@ -1858,12 +2131,13 @@ against:
   Overview's RSVP meter), once anyone is invited, "0/120" included (the
   owner's choice, englishstreetventures/osn#2941);
   Checklist the open tasks due within 14 days, overdue ones included
-  ("6 due"); Vendors the ones not booked or declined ("3 to book"). Checklist
-  and Vendors show nothing at zero; a locked row never shows a count. The
+  ("6 due"); Vendors the services still to book ("3 to book"), on Crimson
+  alone, the plan with a list to count. Checklist and Vendors show nothing at
+  zero; a locked row never shows a count. The
   count stays muted on the open row: the gold-ink name is the mark, the count
   a fact. The name truncates before the count does.
 - **The count is in the row's name**: "Guests, 84 of 120 replied",
-  "Checklist, 6 tasks due within 14 days", "Vendors, 3 vendors to book", an
+  "Checklist, 6 tasks due within 14 days", "Vendors, 3 services to book", an
   `aria-label` that starts with the word on screen (WCAG 2.5.3), in both rail
   states. The drawn count is `aria-hidden`.
 - **Collapsed, a dot.** A counted row shows a 6px `--text` dot on its icon's
@@ -1888,7 +2162,8 @@ Each choice, and what it was weighed against:
 
 - **An icon rail, not a hidden or off-canvas one.** Collapsed, the rail is
   2.625rem: the row's own `px-3` around the 1.125rem icon, so no icon moves as
-  it narrows (§1). The active row keeps its icon, pill and bar, and locked rows
+  it narrows (§1). Both grow with the bars (§5).
+  The active row keeps its icon, pill and bar, and locked rows
   stay dimmer than the rest, so the organiser still sees where they are and
   still reaches any module in one click. A rail hidden outright makes every
   move two clicks and drops the "you are here" mark; an off-canvas menu at
@@ -1957,9 +2232,13 @@ Each choice, and what it was weighed against:
   it again, so there is no dwell: a click, Enter or Space opens the card, a
   second click on the same row closes it, and Escape closes it and puts focus
   back on the row. No tooltip shows while any card is open.
+- **Under 72rem of shell it starts collapsed** (the owner's choice,
+  englishstreetventures/osn#3125), a window of about 1208px. An open rail there
+  leaves the page too narrow for its second column. The toggle still opens it,
+  and the browser remembers.
 - **Motion.** On a press, the rail's `width` transitions over `--dur-base`
   with `--ease-in-out`, something moving between two places. Only on a press:
-  the expanded width also steps at `@5xl/shell` (a resize, zoom, a scrollbar
+  the width also steps with the window (a resize, zoom, a scrollbar
   arriving in a browser without `scrollbar-gutter`), and that lands at once,
   as everything else in the shell does, so the transition is on the rail only
   while a press's slide runs. The labels, the groups' heads and the plan's
@@ -1977,9 +2256,11 @@ Each choice, and what it was weighed against:
   _Measured 2026-10-28 — `VITE_RAIL_SLIDE_BENCH=1 bunx --bun vitest run --project browser tests/components/ModuleSidebar.collapse.browser.test.tsx -t "frame by frame" --reporter=verbose` in `cire/host`, headless Chromium on a 120Hz Mac, two runs_
 
 - **Remembered per browser.** `localStorage` key `cire.host.rail`, value
-  `collapsed` (`src/lib/rail-preference.ts`); expanding removes the key. It is
-  read as the sidebar is created, so a collapsed page paints collapsed and never
-  slides on load, and every storage failure reads as expanded. Per browser, not
+  `collapsed` or `expanded` (`src/lib/rail-preference.ts`). A press that gives
+  what the window's width gives anyway removes the key, so pressing twice hands
+  the rail back to the width. It is read as the sidebar is created and the width
+  is read before the first paint, so a collapsed page paints collapsed and never
+  slides on load, and every storage failure reads as no choice. Per browser, not
   per wedding: the choice is about the screen.
 - **The phone ignores it.** Below `@2xl/shell` the bottom bar and its menu
   stand in for the rail and show every label; the toggle lives inside the rail,
@@ -1989,8 +2270,8 @@ Each choice, and what it was weighed against:
   know whether the rail or the bottom bar is showing.
 - **The rail sticks under the top bar**, at
   `top-[calc(var(--chrome-h)+var(--rail-air))]`: the bar's height and hairline
-  (`--chrome-h`), plus 1.5rem of air (`--rail-air`, set on the rail, which
-  its height cap below the window reads too). A smaller offset slides the
+  (`--chrome-h`), plus 1.5rem of air, or less in a low window (`--rail-air`,
+  set on the rail, which its height cap below the window reads too). A smaller offset slides the
   rail's first rows under the bar once the page scrolls.
 
 `ModuleSidebar.collapse.browser.test.tsx` checks the places, the icon and
@@ -2002,7 +2283,8 @@ sticking below the real top bar.
 ### The bar at the foot, on a phone
 
 Below `@2xl/shell` the rail gives way to a bar fixed to the foot of the screen,
-where a thumb rests, and a menu that rises from it. A helper's bar holds the one
+where a thumb rests, and a menu that rises from it. A phone held sideways has the
+icon rail instead. A helper's bar holds the one
 tab a helper may open and no More (§7, The run sheet). Each choice, and what it
 was weighed against:
 
@@ -2068,7 +2350,8 @@ was weighed against:
   height plus the safe-area inset under it (0 otherwise). The inset is 0
   today: `index.astro`'s viewport meta has no `viewport-fit=cover`, so the
   browser keeps the page clear of the home indicator itself. The Guests and Events
-  editors' save bars, the invite builder's narrow preview and the toasts sit at
+  editors' save bars, the invite builder's save bar (the owner's choice,
+  2026-12-24) and narrow preview, and the toasts sit at
   `bottom: var(--foot-h)`; the shell pads its own foot by the same amount, so a
   view's last row scrolls clear of it.
 - **Sentence case.** The bar's words show as written, as the rail's rows and
@@ -2142,19 +2425,20 @@ specificity, so a caller's plain utility — `w-full`, `self-start`, a `rounded-
 | `EnquiryDetails`, `EnquiryDetailsBox`                           | What a couple chose to send with an enquiry, the same in the composer, in both threads and, as words, in the email: a `dl` with a muted `Eyebrow` for each label in the first column and its values in body ink at the base step in the second, wrapping anywhere. It draws nothing for a detail left out, and nothing at all when there are none. `EnquiryDetailsBox` sets it in the sunk box (`cardBoxClass({ fill: "well", nested })`, `px-4 py-3`), at 16px on a page and the nested 6px inside a sheet or a dialog, under a gold `Eyebrow` `h3`, with room for a line beneath (§An enquiry thread).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `MessageThread`                                                 | An enquiry thread, the same in both portals: the messages oldest first in segments, each opened by a centred time line, and the reply box under them (§An enquiry thread). Your words on a 20% gold wash, theirs on half the surface inside a hairline, both at the 16px corner, `px-4 py-2.5`, the base step in full ink, 3/4 of the column wide.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `Note`                                                          | Cire's standing note: `Notice`'s `accent` tone led by a ✦, drawn as `Notice`'s circled icons are (inline, `aria-hidden`, in the tone's readable gold, sized from the text step) with "Note" read in its place; `sm` unless a size is asked for. **Placed only where the owner asks for one** (englishstreetventures/osn#1868: "I'll let you know when to use a cire note"); a standing note anywhere else is `Notice`'s unmarked `accent`. Not on the marketing site, whose readable gold is its metal gold, and not inside the invite preview, which re-declares the couple's palette below the root; `tests/styles/notice-contrast.browser.test.tsx` holds it and every `Notice` tone at 4.5:1 on the page, the card's three fills, the raised surface and the run sheet's coming-up row.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `SegmentedTabs`, `GLASS_FILL`                                   | Every segmented control in the portals: one 28px glass track (`h-7`, the surface at 30% inside a 1px hairline, 2px padding) holding 22px choices, and one frosted highlight — the raised surface at 55% under the accent at 14%, a lit inner edge (`--glass-edge`, white 10% dark and 70% light), an outer ring (`--glass-ring`: the hairline at 0.5px in dark; in light `--gold-ink` at 80% and 1px, the owner's choice on #2371 ("C: gold-ink at 80%"), which sets the glass 3.81:1 apart from its track on the page and a little more on a card, where the pale glass under a gold word could not differ from a pale track by more than about 1.2:1 — englishstreetventures/osn#2356, `tests/styles/glass-contrast.browser.test.tsx`), `--inner-lip` and `--elev-1` — that glides to the chosen one on `--dur-slow`, its place on `--ease-glide` and its size on `--ease-out` so it never grows past the choice (`createSlidingPill`, §4; the move is the owner's choice, #2164), and jumps for a reader who turned motion down. Labels in sentence case at normal tracking, `text-ui-xs`, idle in the secondary ink, chosen in the readable gold at medium weight (the cue that is not colour, the owner's choice on #1845); under the pointer an unchosen one goes halfway. A hover's colours move on `--dur-fast` with `--ease-out`, a choice being made on `--dur-base` with `--ease-in-out` (§4, One motion rule). A choice may lead with its icon, carry a count or a "New" after its word, and go icon-only below its call site's width, its label then its name and its `data-tip` — the whole strip, or one choice beside others that keep their words. Three meanings: `tabs` (a tablist, manual activation: the arrows, Home and End move focus and Enter or Space chooses), `radio` (a radiogroup with one tab stop, the checked radio, whose arrows move and choose, wrapping, and whose choice the call site may refuse) and `current` (buttons, `aria-current="page"`). `scroll` lets a strip scroll sideways inside 4px of room for the ring, revealing a choice without moving the page. Where the portal draws it: a module's views (`ModuleShell`), the Edit modes (`EditWorkspace`), the events of the RSVPs and Questions pages (`EventStrip`, `scroll`), the RSVP page's reply filter (`radio`, `scroll`, §Chips), the invite builder's sections under Content, and the vendor portal's two views. `GLASS_FILL` (`@cire/ui/lib/glass`) is the glass without its place, for a lone glass pill: the invite builder's place on a phone, and the round chevron beside it, which wears the same ring in light because the two are one button.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `SegmentedTabs`, `GLASS_FILL`                                   | Every segmented control in the portals: one 28px glass track (`h-7`; in a bar, the steps in §5; the surface at 30% inside a 1px hairline, 2px padding) holding 22px choices, and one frosted highlight — the raised surface at 55% under the accent at 14%, a lit inner edge (`--glass-edge`, white 10% dark and 70% light), an outer ring (`--glass-ring`: the hairline at 0.5px in dark; in light `--gold-ink` at 80% and 1px, the owner's choice on #2371 ("C: gold-ink at 80%"), which sets the glass 3.81:1 apart from its track on the page and a little more on a card, where the pale glass under a gold word could not differ from a pale track by more than about 1.2:1 — englishstreetventures/osn#2356, `tests/styles/glass-contrast.browser.test.tsx`), `--inner-lip` and `--elev-1` — that glides to the chosen one on `--dur-slow`, its place on `--ease-glide` and its size on `--ease-out` so it never grows past the choice (`createSlidingPill`, §4; the move is the owner's choice, #2164), and jumps for a reader who turned motion down. Labels in sentence case at normal tracking, `text-ui-xs`, idle in the secondary ink, chosen in the readable gold at medium weight (the cue that is not colour, the owner's choice on #1845); under the pointer an unchosen one goes halfway. A hover's colours move on `--dur-fast` with `--ease-out`, a choice being made on `--dur-base` with `--ease-in-out` (§4, One motion rule). A choice may lead with its icon, carry a count or a "New" after its word, and go icon-only below its call site's width, its label then its name and its `data-tip` — the whole strip, or one choice beside others that keep their words. Three meanings: `tabs` (a tablist, manual activation: the arrows, Home and End move focus and Enter or Space chooses), `radio` (a radiogroup with one tab stop, the checked radio, whose arrows move and choose, wrapping, and whose choice the call site may refuse) and `current` (buttons, `aria-current="page"`). `scroll` lets a strip scroll sideways inside 4px of room for the ring, revealing a choice without moving the page. Where the portal draws it: a module's views (`ModuleShell`), the Edit modes (`EditWorkspace`), the events of the RSVPs, Questions and Answers pages (`EventStrip`, `scroll`), the RSVP page's reply filter (`radio`, `scroll`, §Chips), the invite builder's sections under Content, and the vendor portal's two views. `GLASS_FILL` (`@cire/ui/lib/glass`) is the glass without its place, for a lone glass pill: the invite builder's place on a phone, and the round chevron beside it, which wears the same ring in light because the two are one button.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `Wordmark`, `WordmarkPlaceholder`                               | The top bar's way home: the brand's monogram, and beside it from a 42rem frame up the "CIRE / WEDDINGS" lettering. Below that width, where the bar drops to 56px, the monogram stands alone. A button named by its label alone ("Cire — all weddings"). Both drawings are `--ui-ink`, at rest and under the pointer: the monogram 40px high, the lettering 24px, 5px apart as the brand sheet spaces them, in a 6px box that takes the surface at 60% under the pointer. The lettering is 0.6 of the monogram's height where the brand sheet has 0.5, since at half "WEDDINGS" stands 5px tall. The box is 44px high, so its ring stays inside the phone's 56px bar. `Button`'s own ring; the box pulls 4px left and none right, so the ring clears the divider by 4px. Only the wash fades, on `--dur-fast`. `WordmarkPlaceholder` is the same box and drawings with nothing to press, which `index.astro`'s boot bar renders to HTML, so the island's swap moves nothing. The artwork is outlines, never a font, in `cire/ui/src/brand/`: traced stand-ins, which its README says how to replace.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `SignInCard`, `SignInPanel`, `signInCardClass`                  | The login page, the same on both portals but for the portal's name: "Cire · Host portal" over a roman "Sign in", and the opaque `xl` card with its top edge lit by `--inner-lip`, at a 30rem measure set at the top of the page so the header never moves while the island fills the card. The panel: copy at the small step, one large pill, a danger `Notice` for a declined, failed or unavailable sign-in; after the press "Connecting to musubi…" at full strength, a second press ignored and announced, and the button back after a back-forward restore or ten seconds. It resumes on `?returnTo` only when it is a same-origin path. The card, the measure, the type, the label and the pending state are the owner's choices.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `RequireAuth`, `SessionOutage`                                  | What stands in for a portal until its session is known, the same on both portals but for the frame and what waits in it: "Checking session…" in the vendor portal and `PortalOutline` here (§4, Hollow rows) while it asks, and `SessionOutage` when the session could not be read. That is never a trip to sign-in, since the person may well be signed in. It is one `Notice` at `md` and the prose measure: a line saying why, ending in "Try again", a `NoticeAction`, one press from the sentence it answers. No connection and a server fault are `danger`; a rate limit is `warn`, "Too many tries for now. Wait a minute, then try again." While it checks, the notice and its words stay and the action reads "Checking…" at full strength; a second press does nothing. **Nothing moves**: the action holds the width of "Checking…" at rest, so the longer word never drops to the next line, and it keeps its focus. A check that fails draws the words afresh in the same live region, so the same failure twice is read out twice. It arrives at once, as every `Notice` does. **This portal never says it is loading** (the owner's rule): `PortalOutline` draws the page the address names hollow, unseen for the first 300ms of a load (`late-in`, `@cire/ui/late-in.css`), and goes on until the weddings answer too, on one clock. An outage is never held back. Each portal passes its own `<main>` (`page-frame py-10` here, `py-16` in the vendor portal) and its own redirect. `@cire/ui` `tests/session-outage.browser.test.tsx` holds the action's place at 43 widths, every word at 4.5:1 and the focus ring at 3:1; `tests/components/session-outage.browser.test.tsx` draws each reason in the portal at 320 and 1280px, light and dark, at rest, hovered, focused and checking, in `e2e-artifacts/cire-session-outage/host/`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `PersonAvatar`, `avatarTriggerClass`                            | A person's photo, drawn only from an https URL with no `Referer`, with a page-wide set of URLs that failed. `blank`, a face in a stack or a list: the empty avatar (§Who holds a task), with `ring` for the stack's 2px band in the page's colour outside the circle. `initial`, an account's circle: a hairline with no fill of its own, photo or letter, the letter as §3 sets it. `avatarTriggerClass` is the 36px button the account menu opens from: the portals' pill ground (`--pill-ground`) and `Button`'s ring; the avatar's edge turns `--gold-dim` under its pointer. The fill is the trigger's because the guest site's account card lays no ground under a gold word.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `Chip`                                                          | A state in a pill, in one of five tones — `neutral`, `success`, `pending`, `accent`, `danger`. Two variants: **`filled`**, a light tint (8% of the tone, 10% for `danger`, the surface at 60% for `neutral`) so a word clears 4.5:1 on the light ramp, and **`outline`**, a 1px border at 40% of the tone (the hairline for `neutral`) with no ground, at the filled chip's height (the owner's choice). Two treatments: **`caps`**, a status word in small caps at `tracking-ui-wider`, and **`tag`**, a label as written — sentence case, normal tracking, `px-2`. Every chip is a pill. An outline or a tag may lead with a dot or an icon, 6px from its word. It takes an `id`, `aria-describedby`, `data-*` and `role="status"` and nothing else: no handler, no `title` (a chip that needs explaining sits in `Tooltip`), nothing that hides its word. A `danger` chip with no `variant` is outlined, the owner's look for an ended state; filled, it reads 4.94:1 on the light page. `tests/styles/chip-contrast.browser.test.tsx` holds every tone and variant at 4.5:1 on the page and a card, and the flags' tones on the run sheet's coming-up row, in both themes. An enquiry's status wears the vendor portal's tones — open `pending`, quoted `accent`, closed `neutral` — so an enquiry reads alike from both ends. Where the portal draws it: outlined small caps for a badge — the top bar's role (in a `Tooltip`), the module rail's plan on a locked row (`neutral`), a co-host's role (filled for the owner, outlined for the rest, in a `TipNote`), "Connected", "New" on an unsaved event or household, an invite section's state (`role="status"`, with a dot) and "Applies immediately", a seated guest's reply (Declined and Invite withdrawn `danger`, Maybe `accent`, No reply `neutral`); tags for a vendor's or a gift's category, "Cash fund" and a gift's status (one that has ended — "No longer coming", "Refunded", "Payment disputed", "Didn't go through" — outlined in `danger`); the run sheet's flags (§The run sheet).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `Chip`                                                          | A state in a pill, in one of five tones — `neutral`, `success`, `pending`, `accent`, `danger`. Two variants: **`filled`**, a light tint (8% of the tone, 10% for `danger`, the surface at 60% for `neutral`) so a word clears 4.5:1 on the light ramp, and **`outline`**, a 1px border at 40% of the tone (the hairline for `neutral`) with no ground, at the filled chip's height (the owner's choice). Two treatments: **`caps`**, a status word in small caps at `tracking-ui-wider`, and **`tag`**, a label as written — sentence case, normal tracking, `px-2`. Every chip is a pill. An outline or a tag may lead with a dot or an icon, 6px from its word. It takes an `id`, `aria-describedby`, `data-*` and `role="status"` and nothing else: no handler, no `title` (a chip that needs explaining sits in `Tooltip`), nothing that hides its word. A `danger` chip with no `variant` is outlined, the owner's look for an ended state; filled, it reads 4.94:1 on the light page. `tests/styles/chip-contrast.browser.test.tsx` holds every tone and variant at 4.5:1 on the page and a card, and the flags' tones on the run sheet's coming-up row, in both themes. An enquiry's status wears the vendor portal's tones — open `pending`, quoted `accent`, closed `neutral` — so an enquiry reads alike from both ends. Where the portal draws it: outlined small caps for a badge — the top bar's role (in a `Tooltip`), the module rail's plan on a locked row (`neutral`), a co-host's role (filled for the owner, outlined for the rest, in a `TipNote`), "Connected", "New" on an unsaved event or household, an invite section's state (`role="status"`, with a dot) and "Applies immediately", a seated guest's reply (Declined and Invite withdrawn `danger`, Maybe `accent`, No reply `neutral`), a change's status in the change history (Applied `accent`, Preview only and Reverted `neutral`); filled small caps in `neutral` for "Enquired" on a listing in Browse; tags for a vendor's or a gift's category, "Cash fund" and a gift's status (one that has ended — "No longer coming", "Refunded", "Payment disputed", "Didn't go through" — outlined in `danger`); the run sheet's flags (§The run sheet).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `Notice`                                                        | Five tones at three sizes. `danger`, `warn` and `success` each lead with a circled icon of a different shape — a cross, an exclamation mark, a tick — in the tone's ink, sized from the text step and held to the first line, plus a hidden word ("Error", "Warning", "Success"); the owner chose the icons over text glyphs (englishstreetventures/osn#1835). `info` is unmarked, because nothing has happened; so is `accent`, the gold standing note (`Note` is the same note led by a ✦) — its border at 40% of the gold, a 5% tint, readable gold ink (`--gold-ink`). **`md`**, the default, is the box at the 6px step (`p-4`, `text-ui-base`); **`sm`** the same box compact (`px-3 py-2`, `text-ui-sm`), for a note beside a control or in a sidebar; **`inline`** no box at all — the icon, the word and the text at `text-ui-sm` in the tone's ink — for the error line under a field. A box takes `fill="none"` to keep its border and ink and drop its tint, so the words sit on the ground beneath; the inline line has no box and takes no `fill`. Every size is a `<div>`, so a notice never sits inside a `<p>` or a `<label>`, and an inline line about a field is named by the field's `aria-describedby`. It takes an `id`, `aria-describedby`, `data-*` and a layout `class` and nothing else, so no call site can hide its words or pass it a handler. `alert` opts into `role="alert"` and is for a note that appeared **in answer to something** — a standing note that was on screen before the host arrived has nothing to interrupt anyone about.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `EmptyState`                                                    | A title, an optional line of prose, and the one thing to do about it, in a dashed box at the 6px step.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `Combobox`                                                      | One choice from a list that narrows as you type: the shared field, over the accent menu (§7, A city; The country, and the currency). Rows are 44px on a phone or under a coarse pointer, and in a contrast theme the lit row has an outline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `Field`, `Fieldset`, `Input`, `Select`, `Textarea`              | A small-caps label, the control, a hint and the errors, wired together by id. The controls take the 14px field corner. An `Input` and a `Select` are 36px at `md` and 28px at `sm`; the shared control also has `form` and `form-compact` at 34px and `touch` for a guest's field, and a `Select` draws its own chevron, 12px in on a wide box and 10px on a narrow one. A form field is `form` or `form-compact`, 34px; a filter is `sm`, 28px (§4, One form-field height).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `Meter`, `meterPct`                                             | A thin bar. Scaled by transform rather than resized — see the file. `meterPct` clamps at both ends and reads a zero or missing maximum as empty, not as a division by zero.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `Stat`                                                          | A figure, then what it is, then an optional hint. Its figure is the working face, light, tabular (a figure is never Cormorant, §3), at `md` (`text-ui-xl`) or `lg` (`text-ui-2xl`). The overview's briefing draws its two figures with it at `lg`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `Table`, `Th`, `Td`                                             | Every table in the portal as one set of parts, in a hairline frame at the 6px step. By default the wrapper scrolls so the page never does, and it is a named, focusable `<section>` so the columns past the right edge are reachable without a mouse; `label` is required. `scroll="page"` clips instead and lets the page scroll, for a table whose head row sticks under the stuck stack (§A table that scrolls with the page). `frame="none"` drops the border for a table inside something that draws its edge. `Th` and `Td` take `pin` for a head row or first column held in view; `Th srOnly` keeps a head for assistive technology under a visible copy.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `DropdownMenu` (`variant="accent"`)                             | Every portal menu: the account menu, the wedding switcher, a guest's seat menu, the narrow household list's one menu (`DropdownMenuHandle`), the invite builder's phone menu and an enquiry message's info (`@cire/ui`'s `MessageThread`). The panel on `--surface-raised` at the 10px corner, `p-1.5`, `--elev-2`, popping open from the corner facing its trigger at `--dur-fast` with no exit; rows `px-3 py-2 text-ui-sm` at the 6px corner in full ink, the highlighted one a 10% gold wash with readable gold; a 2px inset keyboard ring (inset because a scrolling panel clips one drawn outside); a group's label an eyebrow in the secondary ink (gold marks state only); a chosen radio or a checked row a trailing check in readable gold; the haptics row the shared `Switch`'s track and thumb (`indicator="switch"`); a link row a real `<a>` (`as="a"`) that adds `noopener noreferrer` to a new tab; the account menu ends on the build's version ("Version 0123456", or "Version local"), a line, not a row, in the secondary ink at the `xs` step, under a rule. A trigger with a look of its own — the avatar, the wedding's name, a seat's "Seat" or "Move", the phone's place pill — is a plain button the trigger draws through `render`, since the trigger takes layout classes only. The guest site's `LinkMenu` draws no house menu and takes its panel and 44px rows from `MENU_TOUCH`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `DropdownMenu` (`variant="accent"`)                             | Every portal menu: the account menu, the wedding switcher, a guest's seat menu, the narrow household list's one menu (`DropdownMenuHandle`), the Answers page's downloads, the invite builder's phone menu and an enquiry message's info (`@cire/ui`'s `MessageThread`). The panel on `--surface-raised` at the 10px corner, `p-1.5`, `--elev-2`, popping open from the corner facing its trigger at `--dur-fast` with no exit; rows `px-3 py-2 text-ui-sm` at the 6px corner in full ink, the highlighted one a 10% gold wash with readable gold; a 2px inset keyboard ring (inset because a scrolling panel clips one drawn outside); a group's label an eyebrow in the secondary ink (gold marks state only); a chosen radio or a checked row a trailing check in readable gold; the haptics row the shared `Switch`'s track and thumb (`indicator="switch"`); a link row a real `<a>` (`as="a"`) that adds `noopener noreferrer` to a new tab; the account menu ends on the build's version ("Version 0123456", or "Version local"), a line, not a row, in the secondary ink at the `xs` step, under a rule. A trigger with a look of its own — the avatar, the wedding's name, a seat's "Seat" or "Move", the phone's place pill — is a plain button the trigger draws through `render`, since the trigger takes layout classes only. The guest site's `LinkMenu` draws no house menu and takes its panel and 44px rows from `MENU_TOUCH`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `Popover` (`variant="accent"`)                                  | Every portal popover: the date and colour pickers, a task's time popover and the notes field's `@` list, the rail's locked-module card, the RSVP table's reply key, the guest editor's cut-short event name, an RSVP's dietary picker and a seating chair's menu (§Seat guests). The panel on `--surface-raised` at the 10px corner inside a hairline, on `--elev-2`, in the text of where it is written (the two panels that read at the `sm` step, the event name and the dietary picker, set `text-ui-sm wrap-break-word` themselves); `p-3` (`padding="loose"`), or flush (`padding="none"`) for a task's time popover, which pads its own sections. Each brings its own motion: `motion="menu-pop"`, `motion="droplet-popover"` on a task's time, or none (`motion=""`) for the `@` list, which opens on a keystroke. A trigger or a title with a look of its own is a small local component the part draws through `render`, since the part takes layout classes only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 **Labels.** A button's or a link's label is written in sentence case in the
@@ -2180,8 +2464,9 @@ call site's on it; §4 says when a setting is one.
 **Checkboxes and radios** are `@shared/ui`'s `Checkbox` and `RadioGroup` with
 `box="native"` (§4): native inputs inside their labels, named by the label or
 by `aria-label`, with `disabled`, the `aria-*` wiring and a JSX label on the
-input. The code-style and remint radio cards stay bare native inputs, a block
-pressed to choose, drawn by the same base rule.
+input. The code-style and remint radio cards, and setup's plan cards, month tiles
+and "We haven’t decided" (§7, Setup), stay bare native inputs, a block pressed to
+choose, drawn by the same base rule.
 
 **The colour picker and the command palette** are this package's own parts on
 UI SDK (`@ui-sdk/solid`), a pilot recorded in `wiki/decisions/ui-sdk-pilot.md`.
@@ -2197,6 +2482,43 @@ red back to red. UI SDK's own track paints each hue at the chosen saturation and
 brightness, so for a grey or near-black swatch it is one flat band and the
 thumb shows no hue; the full spectrum says which hue the thumb sits on at any
 colour. The square's thumb sits on the chosen colour's exact point.
+
+### Vendors on a plan without the list
+
+Vendors is open on every plan. Below Crimson it opens on Browse, from the rail,
+the phone's menu and the command palette alike, and its three views are the same
+three tabs, so an address means one place whatever the plan.
+
+- **"My vendors" shows the rail's locked card, standing in the page**
+  (`LockedVendorList`): a `Card` at `md` padding, no wider than `max-w-md`, at
+  the panel's top left, never a dialog and never a blurred copy of the list. The
+  words are the dwell card's own parts (`LockWords`): the accent `Eyebrow`
+  "Included with Crimson", the title in the display face, one sentence in
+  `--text-muted`, and for an owner a `quiet` `sm` "Upgrade to Crimson" that
+  opens `UpgradeDialog`. The title is an `h3` here, since the page's outline
+  reads it. A co-host sees "An owner can upgrade this wedding." in the button's
+  place. The tab loads none of the list's code, and asks for no settings of its
+  own. When the plan rises or falls and takes away what held the focus, the
+  panel takes it (`keepFocusThrough`) and shows the ring, and focus that was
+  elsewhere stays there. An open composer goes with the list.
+- **Browse offers Enquire where it offers "Add to wedding" on Crimson**
+  (`ListingEnquiry`), as the card's one `primary` button, `sm` on the card and
+  `md` in the listing's dialog. A listing the wedding has written to shows a
+  `neutral` `Chip`, "Enquired", and a `link`, "See your enquiry", to Enquiries;
+  the module's heading, "Vendors", takes the focus. The chip is neutral because
+  the listing does not know whether the enquiry is open, quoted or closed. A
+  listing that is on the stored list but was never written to still offers
+  Enquire. A co-host who can only look sees "Enquired" and the link, and no
+  Enquire.
+- **A quote in a thread shows its figure and no "Add to budget"**, and nothing
+  about the budget is read or said.
+
+`vendor-tiers.browser.test.tsx` measures the words' contrast, the places and the
+focus, and shoots the card, Browse, the listing's dialog with its contact
+details loading, there and failed, a send that must wait, each answer of the
+move, a thread whose sender may not read enquiries, and an enquiry's delete with
+its toast, at 390px and 1280px in both themes. At 320px with 32px text it checks
+that each shows its words and controls whole.
 
 ### An enquiry thread
 
@@ -2303,14 +2625,58 @@ choice):
   [cire-vendor-billing](../../wiki/cire/cire-vendor-billing.md) §What the
   couple sees; they hold the vendor's name, so they wrap anywhere, as the
   thread header's name does.
+- **An email enquiry can move to a conversation** once its vendor takes
+  enquiries in Cire. A second `info` `Notice` at `sm`, under the first
+  (`EnquiryMove`), says "Rosewood Barn now takes enquiries in Cire." and ends in
+  one `primary` `sm` button, "Move to a conversation", its `action`, on a line
+  of its own as the co-host limit's upgrade is. While it stands, the note above
+  keeps to what was sent and drops its advice on how the vendor answers. It is
+  on every plan, for an owner or editor, on an open enquiry. The button reads
+  "Moving…" while the move is out and stays focusable (`aria-disabled`). After
+  it, a toast says the enquiry is now a conversation and the reply box takes the
+  focus the button held. Where the conversation is still to open, the toast says
+  "Your enquiry moves to a conversation in Cire, usually within a day" and the
+  waiting note below stands in the box's place. Or the same notice says why
+  nothing changed, as an `alert` only as the answer lands on the open thread,
+  takes the focus itself and has no button. There are two reasons: "Nothing
+  changed: this enquiry is still an email.", and, where whoever wrote the
+  enquiry has left the wedding or is a helper, "Nothing changed: the person who
+  wrote this enquiry can't read this wedding's enquiries any more. To talk to
+  this vendor in Cire, delete it and send a new one." Where the API says so as
+  the thread opens, that second reason stands from the start, from "The person
+  who wrote this enquiry", with no button and never as an `alert`. When nobody
+  can say yet, the offer stays as it was, the button keeps the focus, and a
+  toast says "We couldn't move your enquiry just now. Please try again shortly."
+  An enquiry the wedding no longer has, as a move, a reply or the opening of its
+  thread may find, closes, a toast says so, focus goes to the list, which shows
+  the ring, and Browse offers Enquire on its listing again.
+- **An enquiry is deleted from its thread**, on every plan, by an owner or
+  editor. "Delete enquiry" ends the thread's header row: borderless, muted at
+  rest and in the danger ink under the pointer, as a question's Delete is, and
+  named "Delete enquiry with Rosewood Barn". It goes by the one-click delete's
+  rules (§4): the thread closes, the row leaves the list, and the toast says
+  "Deleted your enquiry with “Rosewood Barn” and what you shared with it. The
+  vendor keeps any email they already got." Focus goes to the list, or to
+  Undo from the keyboard; Undo brings the row back to the list with the focus on
+  it, and leaves the thread closed. A delete the API refuses brings it back too,
+  and a `danger` notice over the list says so, or a toast once the view has been
+  left. The vendor stays in My vendors, and Browse offers Enquire on the listing
+  again. In the narrow frame Back and Delete enquiry share the header's first
+  line, and the vendor's name has the next one whole.
 - **A first message still waiting for its vendor** has an `info` `Notice` at
   `sm` in place of the reply box, never `alert`: "Your message hasn't reached
-  Rosewood Barn yet. You can write again once it has." Where the message went
-  by email to a listing nobody has claimed (`emailedUnclaimed`), it reads
-  "We've emailed your message to Rosewood Barn. You can write again here once
-  they join Cire." instead, and the message is not called undelivered. A
-  co-host who can only look sees the first sentence alone. The box is back once
-  the conversation opens. When a send finds out that the vendor is still to get the first
+  Rosewood Barn yet. You can write again once it has." Where the message went by
+  email to a listing nobody has claimed (`emailedUnclaimed`), it reads "We've
+  emailed your message to Rosewood Barn. You can write again here once they join
+  Cire." instead. Where the message went by email and its conversation is still
+  to open, as after a move, the second sentence is "You can write again here
+  once the conversation opens, usually within a day." Neither message is called
+  undelivered. Where whoever wrote the enquiry has left the wedding or is a
+  helper, no conversation can open, so the second sentence gives way to "The
+  person who wrote this enquiry can't read this wedding's enquiries any more. To
+  talk to this vendor in Cire, delete it and send a new one." A co-host who can
+  only look sees the first sentence alone. The box is back once the conversation
+  opens. When a send finds out that the vendor is still to get the first
   message, the same notice is an `alert` under the box, with no toast, and the
   box keeps the words.
 - **A conversation that has ended** has no messages, no reply box and no "No
@@ -2319,16 +2685,42 @@ choice):
   When a send finds out that it has ended, that notice is an `alert` with no
   toast beside it, and it takes the focus the box held.
 - **The composer says how a vendor replies before the couple sends.**
-  `EnquireDialog` draws at most one `Notice` at `sm`, `info`, directly above
-  Send and Cancel: the read that decides it answers after the dialog opens, and
+  `EnquireDialog` draws at most one standing `Notice` about it, at `sm`, `info`,
+  above Send and Cancel, and under it one more for what a send finds out. The
+  read that decides it answers after the dialog opens, and
   a line there moves only the buttons, never the box being typed in. "This
   vendor replies by email and will receive your email address." names the
-  vendor as "This vendor", since the title names it; the box names the notice
-  in its `aria-describedby`. After a refused send the same notice takes `alert`
-  and no toast repeats it: a vendor that now replies by email and events that
-  changed add "Send again to go ahead.", and an enquiry a co-host sent first
-  points to Enquiries and keeps the couple's words in the box. A vendor that
-  can't take an enquiry turns off the box and Send, and the notice says why.
+  vendor as "This vendor", since the title names it; the box names
+  each notice shown in its `aria-describedby`. What a send finds out is an `alert`, with no toast
+  beside it, and always a new element, because a notice whose words change in
+  place may not be read out. A vendor that now replies by email puts the email
+  line there with "Send again to go ahead.", and an enquiry a co-host sent first
+  puts a line there that points to Enquiries and keeps the couple's words in the
+  box. Events that changed, and an offer to choose the details, have a `Notice`
+  of their own under the email line, which stays as it was. So does a send that
+  must wait, there only while the refusal stands. It says why and when the next
+  can go, on the reader's own clock and rounded up to the minute: "This wedding
+  has sent 20 enquiries in the last 24 hours. You can send the next one today at
+  4:20 pm.", "It's too soon to write to this vendor again. You can send your
+  enquiry tomorrow at 9:05 am." A limit that holds across the weddings the
+  sender made and still has a seat on says so: "Your weddings have sent 40
+  enquiries in the last 24 hours. You can send the next one today at 4:20 pm.",
+  "Another of your weddings wrote to this vendor in the last 24 hours. You can
+  send this enquiry today at 4:20 pm." It is `info`: nothing broke. Under all
+  three, the words stay in the box, Send stays on and holds the focus, and the
+  dialog scrolls so that the notice and Send both show. A vendor that can't take an
+  enquiry turns off the box and Send, and the notice says why. While a delete of
+  this vendor or its enquiry waits on its toast, Send finds out about a wait,
+  the vendor's email replies and a vendor that can't take an enquiry before the
+  delete goes, and says each in these places, with Undo still there.
+- **A wait is said as the composer opens**, where the API already knows of one:
+  the same words in an `info` `Notice` directly under the message box, never an
+  `alert`. It stands there and not above Send because on a phone Send is below
+  the fold, and the couple should know before they write. It comes in the same
+  read as the details, so nothing moves twice, and the box stays where it was.
+  Send stays on, since the time may pass while they write. A send refused after
+  that takes this notice away and says the words above Send instead, once. An
+  enquiry that is already stored is never held back by a wait, and shows none.
 - **A vendor the couple has already written to takes no details.** Where
   nothing would change, the box and Send are off and the notice points to
   Enquiries. Where Send can move an emailed enquiry into a conversation, both
@@ -2747,15 +3139,15 @@ the run sheet. The decisions they settle:
 ### Changing a row in place
 
 `RowEditor.tsx` is the form that changes a vendor's details, for an owner or
-editor. It opens under the row, inside the row's own box:
+editor. It opens inside the vendor's open details, under their buttons:
 
-- **What opens it.** The row's "Edit" link, before its others. Pressing it again
-  closes the form without saving.
+- **What opens it.** "Edit", the first of those buttons. Pressing it again closes
+  the form without saving.
 - **The form is set in by a hairline** (`ROW_FORM_CLASS`, the gift editor's too)
-  and takes `form-compact` fields, wrapping as the add bar's do. On a phone each
-  field fills the row, or shares it with one other. Category fills its row in a
+  and takes `form-compact` fields, wrapping as they need. On a phone each
+  field fills the row, or shares it with one other. Service fills its row in a
   narrow pane (`@lg/panel`), whatever the window's width. Fields line up on their
-  labels, here and in the add bar, since Notes grows with its text.
+  labels, since Notes grows with its text.
 - **It grows open through `Reveal`**, on `--dur-base`, and closes at once (§4).
   Opening leaves the focus on the control that opened it, so no phone keyboard
   jumps up. Save and Cancel hand the focus back to that control.
@@ -2773,10 +3165,12 @@ editor. It opens under the row, inside the row's own box:
   (`lib/row-edits.ts`).
 - **Nothing is filled in.** An empty field opens empty, with no example in it: a
   grey "Jane Smith" would read as the vendor's own contact. The add form keeps
-  its examples. A quote waits, disabled, until
+  one, on its name, and it is a name: "Bower & Bloom". A quote waits, disabled, until
   the wedding's currency is known; the other fields do not.
-- **A vendor's notes sit under the row**, `text-ui-sm` in `--text-muted`, whole
-  and with their line breaks.
+- **A vendor's notes stand in their details**, `text-ui-base` in `--text-muted`,
+  whole and with their line breaks, after the word "Notes": they are the couple's
+  words, beside a quote that is the vendor's. A tile shows their first three
+  lines.
 - **Deleting a vendor says what goes with it.** With an enquiry in the inbox
   already read: "Deleted “Bower & Bloom” and its enquiry". Otherwise the portal
   cannot tell, and says so: "Deleted “Bower & Bloom”. Any enquiry with them goes
@@ -2846,15 +3240,78 @@ what is due next, and where it goes
 
 `BudgetView.bench.browser.test.tsx` holds the widths, the move and the bar.
 
+### The Vendors page
+
+My vendors answers what is still to book, and who with
+([cire-vendors](../../wiki/cire/cire-vendors.md) §In the portal). It copies the
+Budget: a list, a side column, and one vendor open at a time.
+
+- **It is headed by the count**, "2 of 7 services booked", with Find vendors
+  (`outline`, as every link drawn as a pill) and Add vendor (the page's one gold
+  button) beside it. A viewer gets neither.
+- **Still to book stands above Booked**, and beside it from 92rem of panel, each a
+  card of services. A service names
+  itself beside its vendors where the list is 32rem or wider and above them where
+  it is not, with what it holds under the name: "3 quotes, A$3,000 to A$4,800", "No
+  quotes yet" or "Nobody yet". Services with a quote come first, then those with a
+  candidate, then those with nobody.
+- **A candidate is a tile**: name, quote in the middle type step, how far that is
+  from the couple's estimate, three lines of notes under the word "Notes", and
+  Book. Tiles stand side by
+  side, cheapest first, and share the row's width; under 11rem each they wrap.
+  Hairlines part them. A vendor with no quote has "Add quote" in Book's place and
+  no figure, never a dash or a zero.
+- **Book is `outline` and Add quote `quiet`**, on a tile and in the column, so the page keeps one gold button
+  however many vendors are on it. The tile is one press, through its name's
+  button, and Book stands above that press.
+- **A service with nobody** says what the budget sets aside for it, with Find one
+  and Add your own.
+- **Nobody is left out.** Declined vendors, and the others of a booked service,
+  fold behind "Declined" or "Others" with their names in one line and a count
+  (`Fold.tsx`). A shut fold turns its chevron to the side and opens through
+  `Reveal`.
+- **A booked vendor is a row**: "A$1,000 of A$4,800 paid" under the name, or "Not
+  in your budget yet", and the next payment at the end, its date in `--error` once
+  it is late.
+- **Details** run quote and status, contact, notes, budget items, then the
+  buttons, 28px and `quiet`, with Delete `quietDanger`: Edit, Budget, the invite,
+  Enquire, Delete. Each form
+  opens under the buttons. Under a tile, the details repeat the vendor's name in
+  Cormorant when the service has more than one candidate, since the row above
+  holds several.
+- **An open tile is marked by the tint alone**, as the Budget's open row is.
+- **Coming up** is what the column rests on: the next four payments to vendors,
+  then those asked for a quote who have not sent one. It is not drawn where there
+  is no column, since each row there says the same. A late payment has its date in
+  `--error` and no tinted ground: the list is not split into late and later, as
+  Payments due is.
+- **An open vendor stays put** where there is no column. One booked or declined
+  while open keeps their place until they are closed, so nothing typed is lost;
+  the words and counts change at once. Closing opens the fold they now belong in
+  and hands focus to their name.
+- **Add vendor opens in the details' place** and asks for a name, a service and a
+  quote. The rest is asked in the details, which open on the new vendor.
+- **Booking says what it did, once.** "Booked Rosewood Hall. Added to your budget
+  at A$9,000, and ticked “Visit and book your venues”." with Undo, in the undo
+  toast a delete raises (§4). While it is out the button says "Booking…" and a second press does
+  nothing. Pressed from the keyboard, focus goes to Undo; with a pointer, to the
+  vendor's name. A refusal says which lists did not change: "Couldn't book Luna
+  Photo. Nothing changed in your vendors, budget or checklist."
+
+`VendorsView.bench.browser.test.tsx` holds the page at 320, 390, 768, 1024, 1280
+and 1800px in both ramps with the longest names and amounts, the move between
+lists, right to left and forced colours; its pictures go to
+`e2e-artifacts/cire-host/vendors/`.
+
 ### A vendor's invite
 
-A vendor's row has one `link` button for the directory, in one place between
+A vendor's details have one button for the directory, in one place between
 Budget and Enquire, and what it says follows the listing:
 
 - **No listing:** "List in directory", with the vendor's name after it for a
   screen reader ("List in directory: Bower & Bloom").
 - **Listed, and nobody has claimed it:** "Send invite again".
-- **Any other listing:** no button. The row does not say why.
+- **Any other listing:** no button. The details do not say why.
 
 Both open the same panel through `Reveal`, set in by the row form's hairline: the
 address, which is required, then the gold button and Cancel beside it, 34px. To
@@ -2869,7 +3326,7 @@ you change the address, the link sent to the old one stops working."
   is `warn`. When the day's invites are used up and the address was changed, the
   notice adds "The link sent to the old address has stopped working.", and the
   panel opens on the new address from then on. When no answer came, it says the
-  invite may have gone. The button follows the row: once the vendor is listed,
+  invite may have gone. The button follows the listing: once the vendor is listed,
   by this send, a co-host or another view, it turns to "Send invite", so one
   press sends the invite alone.
 - **What went right** takes the form's place: one line that names the address,
@@ -2882,10 +3339,10 @@ you change the address, the link sent to the old one stops working."
 - **While a send is out** the button says "Sending…" (or "Listing…") and a second
   press does nothing, in a panel closed and opened again too, or after leaving My
   vendors and coming back.
-- **Closing hands the focus back** to the button that opened it, or to the row's
-  Edit when that button has gone.
+- **Closing hands the focus back** to the button that opened it, or to Edit when
+  that button has gone.
 
-`vendor-invite.browser.test.tsx` holds every state inside its row at 320, 390 and
+`vendor-invite.browser.test.tsx` holds every state inside its service at 320, 390 and
 1280px in both ramps; its pictures go to `e2e-artifacts/cire-host/vendor-invite/`.
 
 ### A vendor's budget
@@ -2894,25 +3351,25 @@ A budget line and a vendor can be linked from either side
 ([cire-budget](../../wiki/cire/cire-budget.md) §A line's vendor). Each side says
 what the other holds, in the same figures:
 
-- **On the vendor's row**, one line of `text-ui-sm` in `--text-muted` for each
-  budget line: "In the budget: Flowers · quote $4,800.00 · $1,000.00 paid of
-  $3,000.00". A vendor with none says nothing.
+- **In the vendor's details**, one line of `text-ui-sm` in `--text-muted` for each
+  budget line: "In the budget: Flowers · quote $4,800 · $1,000 paid of
+  $3,000". A vendor with none says nothing.
 - **On the budget item**, the vendor's name leads the line under the item's own,
   and its details hold the choice of vendor. Someone who cannot change it reads
   "With Bower & Bloom" there.
-- **Two quotes that differ are both said**: "Their quote is $5,000.00. This
-  line's is $4,200.00." and a `link` button, "Use $5,000.00". The figure is on
+- **Two quotes that differ are both said**: "Their quote is $5,000. This
+  line's is $4,200." and a `link` button, "Use $5,000". The figure is on
   the button, because the press overwrites the line's own. Several lines are
   compared by their total, once, with no button: on the Budget, in the details of
   the first of them. It is a fact and not a fault, so it takes no colour and no `Notice`.
-- **The row's Budget button** opens a panel set in by a hairline
+- **The details' Budget button** opens a panel set in by a hairline
   (`ROW_FORM_CLASS`), through `Reveal`.
 - **The panel offers the shortest honest thing.** With no line this vendor could
   have, "Add to budget" is there at once. With an unlinked line in their
   category, a `Select` asks which line is theirs and starts on "Choose…"; "A new
   line" is one of its answers. A further line needs a name, and its hint says "It
   starts with no quote." Lines and vendors of the same category come first,
-  under the category's name, and none is ever chosen for the couple. Save with
+  under the category's name, and this panel never chooses one for the couple. Save with
   nothing changed sends nothing. Its Save is `outline` where "Add to budget"
   stands above it, since a panel has one primary button, and `primary`
   otherwise.
@@ -2920,18 +3377,13 @@ what the other holds, in the same figures:
   describes the `Select` for a screen reader. A refusal is a `danger` `Notice`
   above Save while that panel is open, and a toast once it is not.
 - **An add or a link closes the panel** and hands focus to the button that opened
-  it; an add also says "Added to budget at $4,800.00" in a toast. On the vendor's
-  row, Unlink keeps the panel open, with focus on the "Budget line" select, since
+  it; an add also says "Added to budget at $4,800" in a toast. On the
+  vendor, Unlink keeps the panel open, with focus on the "Budget line" select, since
   linking another is the likely next press. On the budget item, a saved choice
   stays in the field, its Save goes, and focus moves to the field.
-- **In an enquiry**, Add to budget gives way to "In your budget at $4,800.00",
+- **In an enquiry**, Add to budget gives way to "In your budget at $4,800",
   which takes the focus. When it has to ask about an older line the question
   stands in the button's place, with focus on its select.
-- **Booking a vendor asks about the checklist.** Under the row, "Booked. Tick a
-  task on your checklist if this finishes it." and a native checkbox for each
-  open task, none ticked. A ticked task stays in the list, so it can be unticked,
-  and "Not now" becomes "Done". An `sr-only` status line says the offer is there,
-  since focus stays on the status select.
 - **A budget that cannot be read** is a `warn` `Notice` above the vendors, and no
   row claims to have no line.
 
@@ -3313,6 +3765,7 @@ wedding's month in Settings › Profile.
   shown. "Not decided" empties the year.
 - **The years** run from this one to ten ahead. A stored year outside them is on
   offer in its place.
+- **A month that has passed is not offered**, unless it is the one saved.
 - **Read-only it is one `readOnly` `Input`**, "June 2027" or "Not decided", with
   no hint.
 - **The hint** is `text-ui-sm`, `--text-muted`, under the pair.
@@ -3321,6 +3774,253 @@ wedding's month in Settings › Profile.
 `MonthField.dom.test.tsx` holds the answers and the names;
 `SettingsPanel.month.browser.test.tsx` the line and the heights at 390px and
 1280px, the keyboard, and the read-only and saving states, with pictures.
+
+### A city: `CityField`
+
+A town found by typing (`CityField.tsx`), and the country it brings: an event's,
+under Address in its drawer. It is the shared `Combobox` with `chosenOnly`, the
+`Notice` of a list that did not load, and in an event's form (`EventCityField.tsx`)
+one line about its clock.
+
+- **A row names the town, its region and its country**, "Richmond, Victoria,
+  Australia". Once chosen, the field shows the town and the country alone. Two
+  rows that would read the same add their zone's name.
+- **The hint** is "The nearest town will do. City names from GeoNames.", and stays:
+  the list's licence asks for the credit.
+- **The list says what it needs.** "Type the first letters of a town." with too few
+  letters, "No town of that name. Try the nearest one." for none, and nothing about
+  loading.
+- **Text that means no town is refused, and stays**: "Choose the town from the list,
+  or clear the field.", with the focus in the field, when the form's Done is pressed.
+  Over a list that did not load it is "Try again, or clear the field." Typing clears
+  either.
+- **A list that did not load** is an inline `danger` `Notice` under the hint, "Could
+  not load the list of towns.", with a "Try again" that puts the focus back in the
+  field. The list draws no panel then, so the sentence shows once and nothing covers
+  the action.
+- **A line says which clock the event is on**, `text-ui-xs` in `--text-muted` under
+  the hint, in a polite live region. A town moves a new event's: "This event is now in
+  India time (GMT+5:30), set under Timezone." A saved event keeps its own: "This event
+  stays in Sydney time (GMT+11). Change it under Timezone.", and nothing is said when
+  the town's clock shows the same hour. A zone is named in words, "France time", and
+  one that is always on GMT is "GMT" alone.
+- **Escape after the field is emptied puts back the city and the clock with it.**
+- **Nothing moves** but the list, which opens as every menu does.
+
+`CityField.browser.test.tsx` and `EventsEditor.city.browser.test.tsx` hold the
+answers, the focus and the words, with pictures at 390px and 1280px in both ramps.
+
+### Setup: one question to a page
+
+A new wedding is set up in six pages: the names, the partner, the country, the
+month, the size and budget, and the plan (`src/components/setup/`). Beside the
+question, the invitation is made on a linen desk from the answers. What each page
+saves, its address and how it ends are in
+[cire-organiser](../../wiki/cire/cire-organiser.md); this section is the look.
+Its motion is §4, Setup's motion.
+
+#### The window
+
+- **It covers the whole window**, over the dashboard, as one scroller
+  (`[data-setup]`, z-40), and is drawn into `<body>`: inside the page's own
+  container, some browsers pin a fixed box to that container and not to the
+  window. What it covers is `inert`.
+- **While it shows, `<html>` carries `data-setup-open`.** The page beneath does not
+  scroll, the root gives up its scrollbar gutter (§5) so the picture reaches the
+  window's edge, and the phone's tab bar is hidden. All three come back as it
+  goes.
+- **The ground takes the month's colour.** Once the desk is lit, the page is half
+  `--bg` and half `--air`, a pale tint of the month's cloth, in both themes. The
+  fields have no fill, so they turn with it. The foot, where it is stuck, is
+  painted in it.
+- **The bar** holds the wordmark, "Back", and "Finish later" at its end; on the
+  names page "Not now" stands alone. The wordmark is not a link here. It draws
+  no rule and no fill, for the picture runs under it, on a quiet patch of
+  the ground behind its words. Its two buttons are `bare` and take the full ink,
+  `--text`, from `scene.css`: a named exception to a variant's own ink, since the picture
+  runs under them. Their height is `Button`'s own and the touch
+  sizes' (below), with none set here. The bar never leaves the window.
+- **From a 56rem frame up** the picture has the left of the window and the question
+  the right, centred in the height. **Under it** the picture is the bar and
+  a band beneath it, 30% of the window's height between 8.5rem and 17rem, across
+  the top, and it stays there while the page scrolls beneath. The width is
+  written once, in `scene.css`, which says the layout in `--layout`; script asks
+  for it there (`setup/layout.ts`).
+
+**In a short window the picture gives way first.** `follow-keyboard.ts` watches
+the height in sight, a phone's keyboard taken off:
+
+| In sight                                 | What changes                                                                                        |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| under 500px, in a frame under 56rem wide | `data-tight`: the picture is a strip behind the bar, 22% of the height between 4.75rem and 7rem     |
+| 320px or less, at any width              | `data-low`: the foot scrolls with the page, for one stuck in sight would leave the question no room |
+
+Both go by the height alone. A picture that changed with the focus would move a
+button from under the press that took the focus.
+
+**The page queries the viewport in five places**, where the rest of the shell
+queries its container (§5): the pointer and the 40rem width for touch sizes
+(below), a hover, less motion, a contrast theme, and a height of 43rem or less,
+where a desk's foot sticks. Each asks about the device or the window and not about a box.
+
+#### The step, the question and the foot
+
+- **The step line** stands over the question in the muted ink at `text-ui-sm`, with
+  tabular numerals: "Step 3 of 6". The total waits for the catalogue, since the
+  plan page is there only when plans are for sale; until then it says "Step 3".
+- **The question** is the page's one `<h1>`, in the display face at `text-ui-xl`.
+  It takes the focus as the page is drawn and shows no ring, being nothing to
+  press. Its description is the step line.
+- **A page is 30rem wide**, the plan page 60rem.
+- **The foot** holds the way on, `primary`, and beside it "Skip for now", `subtle`,
+  on the pages that may be skipped. Under them come a line about the payment and
+  what was wrong with the last press. In a narrow window it is stuck to the
+  window's foot and clears a phone's home indicator; on the plan page it draws a
+  hairline there, since the cards run under it. At a desk it stands under the
+  fields, and sticks on the plan page and in a window 43rem tall or less.
+- **What has been answered** is a list named "Your wedding so far": under the
+  picture at a desk, beside the step on a phone. What the picture shows already
+  is there for a screen reader only. On a phone that is all but a co-owner's
+  line: the guests, the budget and the plan are read out and not printed.
+- **Touch sizes.** In a window 40rem wide or less, or with a coarse pointer, a
+  field is 46px, a button at least 44px, and a field's type 16px, under which iOS
+  zooms the page. These are setup's alone; the portal's other fields keep §4's
+  34px. A row in the country's list or under the partner's handle is at least
+  44px there too, wherever the field stands. Only the link inside a refusal's
+  words keeps its own height.
+
+#### The scene
+
+The invitation being made (`setup/scene/`). It is a picture: hidden from assistive
+technology, holding nothing that takes focus, and saying nothing that is not
+also in words on the page. Nothing waits for its files; one that does not arrive
+leaves the plain cloth.
+
+- **One drawing at any size.** Every length in it is in `--u`, a hundredth of the
+  card's width.
+- **What is on the desk.** The names are inked on the card as they are typed. The
+  seal is blank until the partner page is behind, and then carries their
+  initials. The country is a stamp. The month is set under the names, with the
+  time to go. Guests are envelopes: one each up to ten, then fewer as the number
+  climbs. The plan is the envelope's paper and its lining.
+- **The month lights it.** Each month has a cloth dyed for its season, a sun, a
+  tree whose shade falls across the desk, and most have something fallen on
+  the cloth. The month pointed at shows before the one chosen. With a
+  country and no month, it is the month it is now; with neither, the cloth is
+  plain linen.
+- **Seasons are the country's own** (`calendar.ts`): one row of twelve letters for
+  each kind of year. A capital is a season somebody has checked the name of,
+  so the page says "Winter in Australia". A small letter only colours the desk,
+  and the page names no season. Checking a country's names means moving it to a
+  row of capitals.
+- **Its own colours.** The paper, the wax, the cloths and the shade are literal
+  colours, as the paper sheet's are (§5): they are things, not parts of the
+  interface. Each has a light and a dark form, which a contrast theme keeps, as
+  it keeps a photograph's; there the picture's edges run out into the system's
+  own ground.
+- **Contrast.** Every word over the picture is held at 4.5:1 in both themes, in the
+  light of every month a test opens. The foil "&" between the names is the one
+  exception, at 3.2 to 3.7 on the card: it is ornament, 3:1 its floor, and the
+  owner kept the gold.
+- **The pictures** are 253 files, 1.5 MB together. A month's are fetched when
+  its light first shows, and of what falls on the cloth only the pieces this
+  width shows; none is in the portal's first load. Nobody edits one by hand:
+  [`scripts/setup-scene`](scripts/setup-scene/README.md) draws them.
+
+_Measured 2026-12-24 — `ls` and `stat` over `src/components/setup/scene/pictures`_
+
+#### The month: `LightPicker`
+
+Setup asks for the month with twelve tiles; Settings asks with two lists
+(`MonthField`, above). The two offer the same months.
+
+- **Six tiles across**, 3.25rem tall, 8px apart, at the 14px field corner, each in
+  its month's light where the couple live. Each is a radio in a label, so the
+  arrow keys move through them and the desk follows.
+- **The chosen tile** has a `--gold-ink` edge and a 2px ring of it. In a contrast
+  theme it is a 3px outline in the system's highlight.
+- **Pointing at a tile lights the desk** after 110ms, and leaving the tiles gives
+  the chosen month back after 60ms, for a mouse only.
+- **A month that has passed** keeps its place with a dashed edge and no light, is
+  disabled, and says so in its name and its `title`. The one saved stays open.
+- **"We haven’t decided"** is a wide pill-ground row under them, and is what stands
+  chosen until a month is.
+- **The year** is a list on the legend's own line, from this year to ten ahead. It
+  opens on this year until July and on the next from August.
+- **One line under them** says the season and the time to go, or that the month can
+  wait. It is announced.
+
+#### The country, and the currency: `Combobox`, `CurrencySelect`
+
+`Combobox` (`@cire/ui/combobox`) is one choice from a list that narrows as
+you type: a form field over the portals' menu, the likeliest row first and lit.
+Two fields use it: the city (§7, A city) and the country
+(`CountryField`), found by its name or another name for it, with its currency's code
+at the row's end for the eye alone.
+
+- **Text that names no country is refused, and stays.** The field turns to its
+  error, "Choose a country from the list.", keeps the text and takes the focus,
+  and nothing is sent. Typing clears the error; leaving the field does not, or
+  the button would move under the press that left it. Text that can mean only
+  one country is taken.
+- **Clearing the text clears the choice.** Escape closes the list and puts the last
+  choice back.
+- **The line under it keeps its height** (`[data-country-line]`), so no choice moves
+  the button: three lines, four in a page under 20rem and two from 32rem. A
+  guess whose currency cannot be shown takes five, or three from 32rem.
+- **A guess says it is one**: "We guessed from your device’s time zone, so change it
+  if it is wrong."
+
+The currency is a plain `Select`, by name, the couple's own first under "Where you
+are based". A name too long for the box ends in an ellipsis, clear of the arrow.
+
+**In Settings › Profile** the two stand beside each other and neither changes the
+other. An owner changes both. Everyone else sees them as `readOnly` `Input`s, and an
+owner sees the same two boxes until the lists arrive, so nothing moves.
+
+#### The plan cards
+
+One card a plan, in the order Ivory, Gold, Crimson. Only plans with a price are
+drawn; those whose prices are being read are drawn hollow (§4).
+
+- **A press anywhere on a card chooses it.** It is a block pressed to choose (§4):
+  a `Card` at the `wash` fill, a `--gold-mark` edge and ring on the chosen one, a halfway
+  edge under the pointer. The name's label covers the card, and the radio lies
+  above it.
+- **The radio is gold.** Its `accent-color` is `--gold-mark`, 4.6:1 or better on its
+  card in light and 6.4:1 in dark, in every month's light. It is the only box in
+  the portal that is not the browser's blue (§4): the card round it is already
+  marked in that gold, and a blue dot inside it would be a second mark.
+- **The ring for the keyboard is the card's**, 4px off, since the card is what a
+  press takes.
+- **On a card**: the name in the display face, the price, "paid once" where there is
+  one, how many guests, and under a hairline what it adds. When the couple expect
+  more guests than it holds, a `warn` line says so.
+- **Three shapes, by the cards' own box** (`setup-plans`): one above another; from
+  28rem still so, with what a plan adds beside its price; and from 38rem three
+  across, sharing their rows, so prices and lists stand level.
+- **No plan is recommended**, by a badge or otherwise. Ivory is chosen at first.
+
+_Measured 2026-12-24 — `Setup.contrast.browser.test.tsx`, the chosen plan's radio
+over the card and the page, for every row of years, month and theme_
+
+#### The way back in
+
+**"Setup is not finished."** and the link "Finish setting up" (`FinishSetupLink`)
+stand over every module of the dashboard, for an owner, until setup is finished.
+The words are muted at `text-ui-sm`, the link an `outline` at `sm`, 16px apart, the
+link under the words where both do not fit.
+
+#### What holds it
+
+`Setup.browser.test.tsx` holds the layout, the cards and the touch sizes;
+`Setup.pictures.browser.test.tsx` that nothing is cut off, and with
+`VITE_SETUP_PICTURES=1` it draws every page;
+`Setup.contrast.browser.test.tsx` the words and the radio;
+`Setup.scene.browser.test.tsx` and `Setup.scene-loading.browser.test.tsx` the desk;
+`Setup.finish.browser.test.tsx` the last press; `MonthPage.dom.test.tsx` the months
+offered; `scene/seasons.test.ts` the season table. `@cire/ui`'s
+`combobox.browser.test.tsx` holds the field.
 
 ### An optional field, and an empty list
 
@@ -3387,10 +4087,48 @@ inside a row, so neither takes `Reveal` (§4). A row settles after a drag and fa
 both as §4 has them; a question that is added, retired or restored changes
 place at once, and a toast says so.
 
+### The couple's answers
+
+Guests → Answers (`AnswersView.tsx`) reads one event at a time: the meal first,
+because a caterer's count is what most couples come for, then the other
+questions in the order guests are asked them.
+
+- **A question** is its prompt as an `h3` in the display face at `md`, with a
+  muted line under it: "Meal choice · 73 coming", "12 people", "4 households".
+- **A choice** is a `Disclosure` on the page, so at the 16px corner (§4): its
+  words, and its count muted at the right in tabular figures. Opened, it lists
+  who chose it. A choice nobody made is the same box with no chevron, its words
+  on the same line as the others'.
+- **A person** is their name on one line, cut short where it runs out, and under
+  it one muted `text-ui-xs` line with the household and, under "Choose again",
+  the dish they had.
+- **Who the meal waits on is never folded.** "Choose again" (their dish is off
+  the menu) and "No choice yet" are plain lists under the dishes, each with its
+  count and a sentence. For an editor each line ends in "Edit reply", a
+  borderless word, which opens the reply's form under that line.
+- **The page knows only a name**, so the form is drawn hollow on a sample yes
+  (`ReplyFormSample`) while the reply is read. A read that fails is a `warn`
+  `Notice` with "Try again" and "Cancel".
+- **Sixty names, then "Show all 70".** The person whose form is open is drawn
+  wherever they stand in the list.
+- **Search narrows names, never counts**, and opens each choice holding a match
+  once the typing pauses. A choice with no match says "Nobody here matches."
+  While a search is on, the page's opening line says "Counts are for everyone."
+  and how many it found, so nothing below it moves.
+- **Downloads are one `Download` menu**, an icon alone on a phone. Each item says
+  what it holds and, where the file is cut, at how many rows.
+- **Retired questions** follow a rule and "No longer asked", in the questions'
+  own heading, with each prompt a step down.
+- **Below Gold** a notice says guests are not asked, and gives an owner "Upgrade
+  to Gold", as on Questions.
+
+Nothing new moves here: a `Disclosure` opens as it does elsewhere (§4), and the
+form opens at once in its place, as the reply form does in the table.
+
 ### The form a reply is recorded in
 
-`RecordReplyForm.tsx`, under the guest's row in the RSVP table or inside their
-block on a phone. Its parts come in the order a host asks them on the phone:
+`RecordReplyForm.tsx`, under the guest's row in the RSVP table, inside their
+block on a phone, or under their line on the Answers page. Its parts come in the order a host asks them on the phone:
 status, dietary requirements, the guest's questions, the household's under a
 muted eyebrow, and then the one box for consent beside the button that saves.
 
@@ -3495,7 +4233,8 @@ goes in visible text instead. Never a `title`: Chrome would hand a screen reader
 second time. `wiki/shared/component-library.md` §`Tooltip` has the rest.
 
 Where a badge repeats once per household or row inside the module shell — a
-household's Opened, Sent or Deactivated, a co-host's role — it is a `TipNote`
+household's Opened, Sent or Deactivated, a co-host's role, a change whose
+restore point is gone — it is a `TipNote`
 (`ActionTip.tsx`) instead, which shows the shell's one panel rather than a
 panel of its own. It takes `Tooltip`'s label classes (`tooltipLabelClass`, from
 `@shared/ui/ui/tooltip-classes`) and
@@ -3589,14 +4328,28 @@ above, and a chip here would read as one more category.
 over its day ("Sun, 14 Feb 2027"), with the mark at the end. Three events at
 most, then "and 2 more". An event on a day with no mark takes no line, and a
 vendor who has marked none of the couple's days shows nothing: silence means
-the vendor hasn't said, never that it is free.
+the vendor hasn't said, never that it is free. In the narrow frame (§The narrow
+frame) every mark takes a line of its own under the day, whatever room is left
+beside it, here and in the opened listing, so the marks stand in one column at
+every text size. A word too wide to stand beside its disc goes under it, whole. A
+long name wraps.
+
+**How to reach the vendor** (`ListingContact`) stands over the listing's button:
+its email over its phone. A page of the directory holds neither, so the listing
+asks for them as it opens, once while the page is fresh, and draws them hollow
+until they come (`HollowWait`). The block holds two lines from the start,
+whatever the answer, so the button and the days under it do not move. A read
+that failed says "This vendor's contact details didn't load." in an inline
+`danger` notice with "Try again", which hands the block the focus it held. A
+vendor who gave neither gets "This vendor hasn't given an email or phone
+number."
 
 **In the opened listing** an Availability section holds the same lines for
 every marked event, then the vendor's calendar. Each line is a `sm` `tile`
 button that turns the calendar to its month and brings it into
 view. From 42rem of the dialog's own width the section sits beside the
 listing's details, 26rem wide, in a dialog up to 56rem; under that it follows
-them, after "Add to wedding". The calendar opens on the month of the first
+them, after "Add to wedding" or Enquire. The calendar opens on the month of the first
 event to come, marked or not, else on this month. It is a lazy chunk
 (`ListingAvailability`) fetched once the directory has listings, and it reads
 the vendor's days as the listing opens. A failed read says so with "Try again",
@@ -3639,12 +4392,16 @@ portal) is a month with weeks from Sunday, as `DatePicker`'s are:
 - Nothing moves. A month turns at once, since a reader turns several in a row,
   and a hover's colours take `--dur-fast`.
 
+`tests/components/vendor-tiers.browser.test.tsx` measures the marks' lines in the
+narrow frame, on the card and in the opened listing, at 390px with 20px text, at
+320px with 20px and 32px text and at 280px with 16px.
 `tests/components/DirectoryBrowseView.browser.test.tsx` draws the cards, the
 opened listing and an unmarked vendor in Chromium at 390 and 1280px, light and
 dark, measures every day's number and every mark's word at 4.5:1 and an event
 day's edge at 3:1, and writes each picture to
 `e2e-artifacts/cire-availability/host/`. It also holds a long email to its
-column at 768px, and the dialog still when the calendar arrives.
+column at 768px, and the dialog still when the calendar arrives and when the
+contact details do.
 
 ### The floor plan
 
@@ -4075,8 +4832,8 @@ muted `Eyebrow` (`as="h3"`), the ink of the card's own "Design" legend.
 
 ### A tab strip inside a view
 
-A view that shows one of several things at a time — the events of the RSVP and
-Questions pages (`EventStrip`), the invite builder's sections under Content —
+A view that shows one of several things at a time — the events of the RSVPs,
+Questions and Answers pages (`EventStrip`), the invite builder's sections under Content —
 picks it from a glass strip
 (`SegmentedTabs`, `tabs`) with the keys of the module's views: the arrows,
 Home and End move focus and Enter or Space chooses, because a panel that draws
@@ -4136,7 +4893,8 @@ message alone.
 A long view keeps what it is about on screen while its rows scroll by. Under
 the top bar, layers hold at the top of the window, each one's top at the foot
 of the one above. On a laptop the whole stack, top bar included, is at most
-220px; on a phone, 200px (both asserted in `GuestsStack.browser.test.tsx`).
+220px; on a phone, 200px (both asserted in `GuestsStack.browser.test.tsx`). From
+155rem of frame the bars are a size up and it is 222px.
 
 | Layer                              | `top`                   | z   | Ground                                                |
 | ---------------------------------- | ----------------------- | --- | ----------------------------------------------------- |
@@ -4154,11 +4912,12 @@ vendor's bar takes the same ground, held by its `TopBar.browser.test.tsx`.
 
 Every offset is a sum of heights the page already knows, never a guess:
 
-- `--chrome-h` — the top bar with its hairline: `calc(3.5rem + 1px)`, and
-  `calc(4rem + 1px)` under `@container frame (min-width: 42rem)`, the bar's own
-  breakpoint. It lives on `.chrome-scope` — a `display: contents` wrapper round
+- `--chrome-h` — how much of the top bar stays stuck, its hairline included:
+  all of it (`--top-bar-h`, 3.5rem and 1px, 4rem and 1px from 42rem of frame, and
+  the steps in §5), or `0px` on a phone held sideways, where the bar scrolls
+  away. It lives on `.chrome-scope` — a `display: contents` wrapper round
   the top bar and `<main>`, and the boot bar — so it follows the frame, not the
-  viewport. The top bar takes its height from it.
+  viewport. The top bar takes its height from `--top-bar-h`.
 - `--bar-h` — measured: `ModuleShell` writes the view bar's height on the shell
   from a `ResizeObserver` and removes it with the bar, so every use carries a
   `0px` fallback and a layer holds at the top bar's foot before the first
@@ -4174,15 +4933,15 @@ as its `scroll-margin-top`, so the browser never leaves focus under a layer. A
 switch adds a rem: its focusable input sits inside its label, below the
 track's top edge.
 
-The same holds at the foot. The invite builder's save bar sticks to the bottom
-of the window and the events and guests editors' unsaved-changes bar is fixed
-there, so each writes its measured height as `--save-bar-h` on a box round
+The same holds at the foot. The invite builder's save bar sticks to the foot
+of the window, on the phone's tab bar where there is one, and the events and
+guests editors' unsaved-changes bar is fixed there, so each writes its measured height as `--save-bar-h` on a box round
 its rows: the builder's form, and each editor's list, which the bar names
-because it is portalled to `<body>` (`trackSaveBarHeight`,
+because it is portalled to `<body>` (`saveBarHeight`,
 `src/lib/save-bar.ts`). A `ResizeObserver` rewrites it when an error row joins
 the bar or the line wraps, and it goes with the bar. A control that takes focus
 in the builder's section cards or an editor's list carries
-`scroll-margin-bottom: calc(var(--save-bar-h, 0px) + 0.5rem)`
+`scroll-margin-bottom: calc(var(--foot-h, 0px) + var(--save-bar-h, 0px) + 0.5rem)`
 (`CLEAR_OF_SAVE_BAR`): a browser counts a control behind the bar as in view,
 and without the margin Tab would leave focus under it. The bars' own buttons,
 the builder's tab row, the drawers, the editors' preview modals and the
@@ -4193,7 +4952,9 @@ hold it.
 A stuck layer is the same box stuck or not: nothing in it changes size when it
 sticks, because Safari has no scroll anchoring to hide the jump. A shadow on
 `@container scroll-state(stuck: top)` would be an enhancement only; none is
-drawn.
+drawn. In a frame under 42rem, and on a phone held sideways, the view bar keeps
+4px above its strip when it is stuck, room for a focus ring under the top bar or
+the edge of the glass; the page gives the same 4px back, so nothing moves at rest.
 
 **The view bar.** One compact bar per module that has sub-tabs (Events,
 Vendors, Registry, Guests, Seating, Invite, Settings), at the top of the panel
@@ -4201,8 +4962,11 @@ and outside its animated frame. A `role="region"` named "<Module>
 controls" — one landmark, outside the module's tab panel, whose sub-tabs still
 control it. First row: the sub-tabs, icon and label, then whatever the open
 view lends the row (`<ViewBar slot="end">`); a second row draws only when a
-view fills it (`slot="row2"`). Below a 36rem panel the sub-tabs show their
-icons alone, their label each one's name and tooltip. The bar's height moves
+view fills it (`slot="row2"`). Below a 36rem panel, and below 50rem on Guests,
+whose five are 462px wide, the sub-tabs show their icons alone, their label each
+one's name and tooltip. Guests' five icons have 8px at each side, where the other
+bars' have 12px, so they take the 158px four take; in a frame under 17rem, a phone
+with its text at twice the size, they have 4px. The bar's height moves
 with the panel's, through `createAutoSize` on its own frame, so a change of
 view that adds or drops a row never jumps; a view that loads holds its rows'
 height with a placeholder the size of each (§4, Skeletons), so the bar is the
@@ -4213,22 +4977,28 @@ with one view has no bar.
 owner's download in the first row; the slim search, the reply filter and the
 reply key in the second; on a phone the search, the sort select, the key and
 the download in the second and the reply filter in a third.
-Households: the count and the search in the first row; below a 55rem panel the
+Households: the count and the search in the first row; below a 61rem panel the
 count stands over the list, whole, and the search has the bar to itself. Edit:
 the count of guests with no event, when there are any and the panel is at least
-61rem; Add household, an icon alone below 39rem; a divider; and the mode switch,
-icons alone below 51rem on Guests and 36rem on Events, whose bar holds nothing
-else. Those are the narrowest panels the words fit in beside the four sub-tabs:
+67rem; Add household, an icon alone below 39rem; a divider; and the mode switch,
+icons alone below 56rem on Guests and 36rem on Events, whose bar holds nothing
+else. Those are the narrowest panels the words fit in beside the five sub-tabs:
 nothing in the bar may meet them, whatever the count. Below 19rem (a 320px
 window) the icons do not fit beside the sub-tabs' either, and take the second
 row. `GuestsEditor.no-events.browser.test.tsx` checks each side of each width.
-A fifth sub-tab, or a longer word, sets every one of them again. The count and Add
+A sixth sub-tab, or a longer word, sets every one of them again. The count and Add
 household come first in the document as on screen, so Tab meets them where the
 eye does. The count is leftmost, so nothing else moves when it goes; choosing
 Spreadsheet import takes both away, and the right-aligned switch stays where it
 was rather than sliding over by their width.
 Questions: a divider and the event strip, in the first row, its tabs the events'
 names alone, with no count.
+Answers: the same divider and strip, and an owner's Download menu in the first
+row; the search and the choice of question in the second. Below 36rem the menu is
+an icon beside the search, and the choice of question has a third row.
+The strip keeps at least 8rem beside the five sub-tabs on all three pages, from a
+390px phone up. A narrower phone leaves it what is left, 150px at 375px and 95px
+at 320px, and it scrolls. `AnswersView.browser.test.tsx` checks each width.
 "Showing n of m" and the tallies stay in the panel, under the bar.
 Measured with the third phone row, the phone RSVP stack is 185px of its 200.
 
@@ -4292,7 +5062,7 @@ ink, never `aria-invalid`, and Save stays open. The guest's first tick box is
 described by it, and the mark goes with the first tick.
 
 The count says how many there are and goes to the next: a `quiet` `sm` button
-in the bar from 61rem, holding the mark's circle and "12 with no event"; below
+in the bar from 67rem, holding the mark's circle and "12 with no event"; below
 that a sentence under the editor's heading with a "Show next" button beside it,
 since a bare number in the bar next to Add household's plus reads as a stepper.
 Each press takes focus to the first tick box of the next such guest in list
@@ -4333,7 +5103,67 @@ Delete, the last, is the one the preview is for. The table never scrolls
 sideways to show it: in a box under 26rem each record type is a line of its own
 instead ("guests: 1 added, 0 changed, 5 deleted"), its name in `--text` and the
 counts in `--text-muted`. The box is measured, not the panel, since the editors
-draw the preview in a dialog, and one variant is drawn at a time.
+draw the preview in a dialog, and one variant is drawn at a time. Guests who
+move to another household have a line of their own under the counts, in both
+layouts, in `--text-muted` at `text-ui-sm` ("2 guests move to another
+household."), drawn only when someone moves.
+
+### A WithJoy file's preview
+
+The import's preview of a WithJoy file opens with a report above the counts
+(`WithJoyReport.tsx`): what the file holds, the picker for its main event, its
+other events, the questions, what to know, and the columns that stay behind. It
+is drawn on the preview's own box with no box of its own, each part headed by an
+`Eyebrow`, and prose kept to `max-w-prose`. A file may ask about fifty guests,
+on a phone, so:
+
+- **One question is one row between hairlines**: a sentence in the body ink with
+  the guest's name at medium weight, then its two answers as native radios, side
+  by side where they fit, 44px tall on a phone. What the questions have in
+  common — "Same guest, or someone new?" and what someone new goes without — is
+  said once, over the list. Each radio group is named by its own sentence and
+  that question, and the answer that costs something is described by the cost.
+- **Questions are grouped by why Cire asks**: another name, the same name,
+  another household. Three or more of the last two can be answered at once from
+  a small pill beside the heading, its target 44px tall on a phone as the
+  answers' are.
+- **A question the keyboard reaches is shown whole.** The focus lands on an
+  answer, and a sentence can name ten people, so the row scrolls to stand
+  between the view bar and the foot bar.
+- **Who a guest is starts with no answer; where they go starts on Keep.**
+- **The open count stays in view.** The report ends in a bar that sticks to the
+  foot of the window, on the phone's tab bar, while the report is on screen: the
+  builder's save bar at `py-3`, with a hairline above and below. It says how
+  many questions are open and, after a pick, that the counts are from before
+  it, and holds "Next open question" and Update preview. "Next open question"
+  brings the next one to the middle of the window with the focus in it, going on
+  from the question the focus was last in and round to the first, as the guest
+  editor's "Show next" does. Below `md`, where the two pills' targets grow to
+  44px, the bar's rows stand 16px apart, so stacked targets do not meet. It
+  arrives and goes at once: it answers a press, and it may stand in the page's
+  flow, where rising would slide it over the counts. That is the builder's choice
+  for now, which the owner has not ruled on; the editors' bars rise (§4). It
+  writes `--save-bar-h` as the other bars do (§The stuck stack), and in a frame
+  under 20rem it is `static`.
+- **Apply names the first thing it waits for**: the open questions, then the
+  update, then the ticks. With nothing to wait for and no main event picked, the
+  same place says what applying now goes without: "No main event picked, so new
+  guests aren't invited to one yet." Apply stays open. The picker's hint says the
+  same while nothing is picked, and so does the line that stands in for the
+  picker when the schedule is empty.
+- **Guests who leave are a `warn` `Notice`**, the one block of the report with a
+  ground, since their replies go with them.
+- **A couple's own words wrap anywhere and read from their own side**
+  (`dir="auto"` on each name). A column is the import guide's outlined code mark
+  (`ImportColumn`).
+
+An update keeps the old preview on screen, `aria-busy`, its answers held still,
+and then puts the focus on the report's heading; a failed one puts it on
+Preview. `ImportPanel.withjoy.dom.test.tsx` holds the states, and
+`ImportPanel.withjoy.browser.test.tsx` the words inside the box at 390 and
+1280px and every question clear of the bar and the view bar as Tab and "Next
+open question" reach it, the bar's words at 4.5:1 over black and white, and its
+targets apart.
 
 ### A table that scrolls with the page
 

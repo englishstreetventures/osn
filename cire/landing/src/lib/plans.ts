@@ -1,5 +1,8 @@
+import { type Plan as SharedPlan, PLANS as SHARED_PLANS } from "@cire/ui/plans";
+
 /**
- * The plans the pricing section publishes: the offer as the owner set it.
+ * A plan as the pricing section publishes it: what it is, from `@cire/ui/plans`,
+ * and its price, the offer as the owner set it.
  *
  * What a wedding pays is the price of its product in the billing Worker
  * (`cire/billing/src/products.ts`). The amounts here are the published offer,
@@ -8,62 +11,16 @@
  * list of tiers are compared: `tests/lib/plans.test.ts` holds them to
  * `TIERS` and `TIER_GUEST_CAP` in `cire/api/src/services/tiers.ts`.
  */
-
-export interface Plan {
-  /** The tier id cire-api stores on the wedding. */
-  readonly id: "ivory" | "gold" | "crimson";
-  readonly name: string;
+export interface Plan extends SharedPlan {
   /** Australian dollars, paid once for the wedding; 0 is free. */
   readonly price: number;
-  /** The most guests the tier lets a wedding hold. */
-  readonly guestCap: number;
-  readonly description: string;
-  readonly inclusions: readonly string[];
 }
 
-export const PLANS: readonly Plan[] = [
-  {
-    id: "ivory",
-    name: "Ivory",
-    price: 0,
-    guestCap: 100,
-    description: "The invitation, and every reply to it.",
-    inclusions: [
-      "Classic, Gala and Atelier frames",
-      "Events, guest list and replies",
-      "Guest import and household codes",
-      "Co-hosts to plan with you",
-    ],
-  },
-  {
-    id: "gold",
-    name: "Gold",
-    price: 79,
-    guestCap: 500,
-    description: "For planning the day around it.",
-    inclusions: [
-      "Everything in Ivory",
-      "Seating chart",
-      "Run sheet for the day",
-      "Budget and checklist",
-      "Gift registry and gift log",
-    ],
-  },
-  {
-    id: "crimson",
-    name: "Crimson",
-    price: 149,
-    guestCap: 1000,
-    description: "For the whole wedding team.",
-    inclusions: [
-      "Everything in Gold",
-      "An envelope for your invitation",
-      "Your vendors in one place",
-      "Browse the vendor directory",
-      "Send enquiries to vendors",
-    ],
-  },
-];
+const PRICE = { ivory: 0, gold: 79, crimson: 149 } as const satisfies Record<Plan["id"], number>;
+
+export const PLANS: readonly Plan[] = SHARED_PLANS.map((plan) =>
+  Object.assign({ price: PRICE[plan.id] }, plan),
+);
 
 /** What a wedding already on Gold pays to move to Crimson, in Australian dollars. */
 export const GOLD_TO_CRIMSON_PRICE = 70;

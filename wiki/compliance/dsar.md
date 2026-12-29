@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-29
 ---
 
 # DSAR Runbook
@@ -387,6 +387,14 @@ owners, each with an `owner` seat. Two consequences:
   offers the first, and the portal's record form the second, for an answer the
   couple can see. The last answer of a reply with no dietary needs takes its
   consent records with it.
+
+  Cire also supplies the guest's ID in the service their file came from
+  (WithJoy's `ID` column), which no screen shows: `guests.external_id` on their
+  row, and the sheets in `cire-sheets` that name them, in the `WithJoy ID`
+  column of a translated WithJoy file and the `Guest External ID` column of a
+  before-image. The archive holds the translated file of an applied or reverted
+  change, and no before-image. Deleting the guest deletes the ID on their row;
+  the sheets go with the `imports` rows that name them ([[retention]]).
 - **Plus-ones (migration 0066).** A plus-one's `guests` row — their name, their
   replies and the link to the guest who brought them
   (`plus_one_of_guest_id`) — holds data another guest supplied, and the
@@ -656,9 +664,10 @@ deletion takes from Cire — every other seat, the notice rows, organiser
 sessions, guest account links, Stripe OAuth states, budget rows, and every
 column that names one of the profiles — but each owner seat whose profile holds
 a live wedding's payout account beside another owner. That seat keeps its RSVP
-notice row and the wedding's record of who holds the account
-(`registry_settings.stripe_connected_by_osn_profile_id`), so money gifts there
-stay open. The person need not sign in. On production the owner runs every step
+notice row, who gave it (`wedding_hosts.added_by_osn_profile_id`, cleared only on
+the seats the person gave others) and the wedding's record of who holds the
+account (`registry_settings.stripe_connected_by_osn_profile_id`), so money gifts
+there stay open. The person need not sign in. On production the owner runs every step
 below under their own Cloudflare login; an agent never does. Run each command
 from the repository root, starting it with a space so fish keeps it out of the
 shell's history: the lookup carries the person's address in hex, and the call

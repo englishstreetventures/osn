@@ -217,6 +217,7 @@ function desk() {
     seed,
     api,
     dir: (name: string) => join(bare, name),
+    outside: (name: string) => join(root, "osn", name),
     setDown: (value: boolean) => void (down = value),
     app,
     onMain,
@@ -227,9 +228,8 @@ function desk() {
       scriptSha = sha;
       writeGh();
     },
-    worktree(name: string): string {
-      const path = join(bare, name);
-      git(bare, "worktree", "add", "-q", path, "-b", `feat/${name}`, "main");
+    worktree(name: string, path = join(bare, name), branch = name): string {
+      git(bare, "worktree", "add", "-q", path, "-b", `feat/${branch}`, "main");
       writeFileSync(join(path, `${name}.txt`), "work\n");
       git(path, "add", "-A");
       git(path, "commit", "-q", "-m", name);
@@ -376,6 +376,35 @@ describe("worktrees", () => {
       readFileSync(join(d.app, "worktree-archive-2026-12-23/one/NEW-FEAT.md"), "utf8"),
     ).toContain("notes for one");
   });
+
+  test("one beside the bare folder goes the same way, and keeps its notes apart from a namesake's", () => {
+    const d = desk();
+    d.pull(1, "one", d.worktree("one"));
+    d.pull(2, "two", d.worktree("one", d.outside("one"), "two"));
+    d.tick();
+
+    expect(existsSync(d.dir("one"))).toBe(false);
+    expect(existsSync(d.outside("one"))).toBe(false);
+    expect(d.branch("two")).toBe(false);
+    for (const folder of ["one", "one-2"])
+      expect(existsSync(join(d.app, "worktree-archive-2026-12-23", folder, "NEW-FEAT.md"))).toBe(
+        true,
+      );
+  });
+
+  for (const [toolCall, stays] of [
+    ["cd ~/.work/osn/one && ls", true],
+    ["cd ../one && ls", true],
+    ["git -C ../../osn/one status", true],
+    ["cd ~/.work/osn/one-two && ls", false],
+  ] as const)
+    test(`"${toolCall}" ${stays ? "holds" : "does not hold"} the worktree beside the bare folder`, () => {
+      const d = desk();
+      d.pull(1, "one", d.worktree("one", d.outside("one")));
+      d.session({ idleFor: HOUR, toolCall });
+      d.tick();
+      expect(existsSync(d.outside("one"))).toBe(stays);
+    });
 
   test("a merge older than the desk's first pass is found by its branch", () => {
     const d = desk();
@@ -1042,12 +1071,23 @@ describe("waking", () => {
       .log("claude")
       .split("\n")
       .filter((line) => /^\S+ (stop|--bg)/.test(line));
+  const offered = (d: Desk): readonly unknown[] =>
+    JSON.parse(
+      readFileSync(join(d.home, "Library/Application Support/osn-merge-desk/board.json"), "utf8"),
+    ).mail;
+  const hearNothing = (d: Desk) => {
+    d.tick();
+    d.tick(2 * MINUTE);
+    expect(woken(d)).toEqual([]);
+    expect(offered(d)).toHaveLength(1);
+    d.tick(4 * MINUTE);
+  };
 
   test("a live idle opener is stopped and resumed once, in its own account", () => {
     const d = desk();
     d.pull(1, "one", d.worktree("one"));
     const id = d.session({ opened: 1, idleFor: HOUR, account: ".claude-two" });
-    d.tick();
+    hearNothing(d);
     d.tick(2 * MINUTE);
     const calls = woken(d);
     expect(calls).toHaveLength(2);
@@ -1060,7 +1100,7 @@ describe("waking", () => {
   test("an opener is not woken in main/ while a file there is not what GitHub holds", () => {
     const d = desk();
     d.pull(1, "one", d.worktree("one"));
-    d.session({ opened: 1, idleFor: HOUR });
+    d.session({ opened: 1, idleFor: HOUR, live: false });
     const extra = join(d.dir("main"), "scripts/extra.sh");
     mkdirSync(dirname(extra), { recursive: true });
     writeFileSync(extra, "");
@@ -1111,6 +1151,7 @@ describe("waking", () => {
       d.session(options);
       d.tick();
       expect(woken(d)).toHaveLength(0);
+      expect(offered(d)).toHaveLength(options.watched ? 1 : 0);
     });
 
   test("a session with two merges at once hears of both, once", () => {
@@ -1134,9 +1175,13 @@ describe("waking", () => {
     d.pull(1, "one", d.worktree("one"));
     const id = d.session({ opened: 1, idleFor: HOUR, status: "busy" });
     d.tick();
+    expect(offered(d)).toEqual([]);
     const path = join(d.home, ".claude/sessions", `${id}.json`);
     writeFileSync(path, readFileSync(path, "utf8").replace('"busy"', '"idle"'));
     d.tick(2 * MINUTE);
+    expect(offered(d)).toHaveLength(1);
+    d.tick(4 * MINUTE);
+    d.tick(6 * MINUTE);
     expect(woken(d)).toHaveLength(2);
   });
 
@@ -1145,7 +1190,7 @@ describe("waking", () => {
     d.pull(1, "one", d.worktree("one"));
     d.session({ opened: 1, idleFor: HOUR });
     writeFileSync(join(d.stubs, "refuse-resume"), "");
-    d.tick();
+    hearNothing(d);
     d.tick(2 * MINUTE);
     expect(woken(d)).toHaveLength(2);
     expect(d.list()).toContain("claude --resume");
@@ -1171,13 +1216,14 @@ describe("waking", () => {
       d.tick();
       expect(d.log("gh")).toContain("PATCH");
       expect(woken(d)).toHaveLength(0);
+      expect(offered(d)).toHaveLength(name === "watched" ? 1 : 0);
     });
 
   test("a session that could not be stopped is listed and never resumed", () => {
     const d = one();
     d.session({ opened: 1, idleFor: HOUR });
     writeFileSync(join(d.stubs, "refuse-stop"), "");
-    d.tick();
+    hearNothing(d);
     expect(woken(d)).toHaveLength(1);
     expect(d.list()).toContain("claude --resume");
   });
@@ -1185,7 +1231,7 @@ describe("waking", () => {
   test("the wake is on record before it is sent, and holds nothing the author wrote", () => {
     const d = one({ body: "AUTHORTEXT" });
     d.session({ opened: 1, idleFor: HOUR });
-    d.tick();
+    hearNothing(d);
     const state = JSON.parse(readFileSync(join(d.stubs, "state-at-wake.json"), "utf8"));
     expect(state.pending[0].wake).toBe(true);
     expect(d.log("claude")).not.toContain("AUTHORTEXT");
@@ -1199,6 +1245,7 @@ describe("waking", () => {
     d.edit(d.sessionFile(id), (o) => void (o.unwatched = true));
     d.tick(25 * HOUR);
     expect(woken(d)).toHaveLength(0);
+    expect(offered(d)).toEqual([]);
   });
 
   test("a merge first seen a day late wakes nobody", () => {

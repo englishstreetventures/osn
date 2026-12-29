@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { origin, PRODUCTION_HOSTS, stageHosts } from "@shared/infra";
+import { origin, PRODUCTION_HOSTS, stageHosts } from "@shared/infra/no-alchemy";
 import { beforeAll, describe, expect, test } from "vitest";
 
 import { listMigrations, migrationStatements } from "../../../scripts/migration-files";

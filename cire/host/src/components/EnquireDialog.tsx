@@ -6,17 +6,23 @@ import { Field } from "@shared/ui/ui/field";
 import { Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { createEffect, createMemo, createSignal, createUniqueId, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, flush, Show } from "solid-js";
 
 import { redirectToLogin } from "../lib/api";
+import { isEnquiryDeleted } from "../lib/deleted-enquiries";
 import { isVendorDeleted } from "../lib/deleted-vendors";
+import { markDirectoryListingEnquired } from "../lib/directory-store";
 import {
   enquiryErrorMessage,
   EnquiryApiError,
   type EnquiryReach,
   type EnquirySharing,
   fetchEnquiryReach,
+  movedWords,
   openEnquiry,
+  stillWaits,
+  waitToSend,
+  waitWords,
 } from "../lib/enquiries-api";
 import { invalidateEnquiries, upsertCachedEnquiry } from "../lib/enquiries-store";
 import {
@@ -28,16 +34,29 @@ import {
   previewDetails,
 } from "../lib/enquiry-draft";
 import { haptic } from "../lib/touch-feedback";
-import { leavingVendor, readVendors, settleVendorDelete } from "../lib/vendor-writes";
+import {
+  type LeavingRows,
+  leavingRows,
+  readVendors,
+  settleListingDeletes,
+} from "../lib/vendor-writes";
 import { invalidateVendors, vendorsAccessor } from "../lib/vendors-store";
 import EnquireDetails from "./EnquireDetails";
 
-type Reach = EnquiryReach & { leaving?: string | null };
+type Reach = EnquiryReach & { leaving?: LeavingRows | null };
 
 const NOTHING_SENT = "Nothing was sent: you've already enquired with this vendor.";
 
-const enquiryIsLeaving = (read: Reach | null): boolean =>
-  !!read?.sharing?.enquired && !!read.leaving && isVendorDeleted(read.leaving);
+const enquiryIsLeaving = (read: Reach | null): boolean => {
+  if (!read?.sharing?.enquired || !read.leaving) return false;
+  const { vendorId, enquiryId } = read.leaving;
+  return (
+    (vendorId !== null && isVendorDeleted(vendorId)) ||
+    (enquiryId !== null && isEnquiryDeleted(enquiryId))
+  );
+};
+const waitOf = (read: Reach | null): string | null =>
+  read?.mustWait && stillWaits(read.mustWait) ? waitWords(read.mustWait) : null;
 const toldBy = (read: Reach | null) => (enquiryIsLeaving(read) ? undefined : read?.sharing);
 
 interface EnquireDialogProps {
@@ -46,46 +65,58 @@ interface EnquireDialogProps {
   directoryVendorId: string;
   category: string;
   vendorName: string;
+  /** The plan has no vendor list, so nothing here reads one. */
+  listLocked?: boolean;
   /** The wedding has this vendor: the enquiry was sent, or an earlier one was found. */
   onInWedding?: (directoryVendorId: string) => void;
   onClose: () => void;
 }
+
+const BY_EMAIL_LINE = "This vendor replies by email and will receive your email address.";
+const SEND_AGAIN = "Send again to go ahead.";
+const CHECK_FIRST = {
+  events: `Your events changed. Check what this vendor will get. ${SEND_AGAIN}`,
+  unread: "Your events changed, and we couldn't read them again. Press Send to try once more.",
+  details: `You can now choose what this vendor will get. ${SEND_AGAIN}`,
+} as const;
 
 export default function EnquireDialog(props: EnquireDialogProps) {
   const { authFetch } = useAuth();
   const [message, setMessage] = createSignal("");
   const [sending, setSending] = createSignal(false);
   const [reach, setReach] = createSignal<Reach | null>(null);
-  const [refusedForEmail, setRefusedForEmail] = createSignal(false);
+  const [emailIsNews, setEmailIsNews] = createSignal(false);
   const [draft, setDraft] = createSignal<DetailsDraft>(EMPTY_DRAFT);
-  const [checkFirst, setCheckFirst] = createSignal<"events" | "unread" | "details" | null>(null);
+  const [checkFirst, setCheckFirst] = createSignal<keyof typeof CHECK_FIRST | null>(null);
   const [foundSent, setFoundSent] = createSignal(false);
+  const [foundShut, setFoundShut] = createSignal(false);
   const [areaRefused, setAreaRefused] = createSignal(false);
+  const [refusedUntil, setRefusedUntil] = createSignal<string | null>(null);
   let areaBox: HTMLInputElement | undefined;
   let cancelButton: HTMLButtonElement | undefined;
+  let sendButton: HTMLButtonElement | undefined;
   let visit = { open: false };
   createEffect(
     () => [props.open, props.weddingId, props.directoryVendorId] as const,
     ([open, weddingId, directoryVendorId]) => {
       setReach(null);
-      setRefusedForEmail(false);
+      setEmailIsNews(false);
       setDraft(EMPTY_DRAFT);
       setCheckFirst(null);
       setFoundSent(false);
+      setFoundShut(false);
       setAreaRefused(false);
+      setRefusedUntil(null);
       setSending(false);
       const here = { open };
       visit = here;
       if (!open) return;
       const controller = new AbortController();
       const load = async () => {
-        const leaving = leavingVendor(weddingId, directoryVendorId);
-        const answer = await fetchEnquiryReach(
-          authFetch,
-          weddingId,
-          directoryVendorId,
-          controller.signal,
-        );
+        const leaving = leavingRows(weddingId, directoryVendorId);
+        const answer = await fetchEnquiryReach(authFetch, weddingId, directoryVendorId, {
+          signal: controller.signal,
+        });
         if (here.open) setReach({ ...answer, leaving });
       };
       void load();
@@ -95,15 +126,21 @@ export default function EnquireDialog(props: EnquireDialogProps) {
       };
     },
   );
-  const repliesByEmail = () => refusedForEmail() || reach()?.repliesByEmail === true;
+  const repliesByEmail = () => emailIsNews() || reach()?.repliesByEmail === true;
   const canReceive = () => reach()?.canReceive !== false;
   const told = () => toldBy(reach());
-  const enquired = () => told()?.enquired ?? (foundSent() ? "stands" : null);
+  const enquired = () => {
+    const stored = told()?.enquired ?? (foundSent() ? "stands" : null);
+    return stored === "sender_left" ? "stands" : stored;
+  };
   const canWrite = () => enquired() !== "stands" && (enquired() !== null || canReceive());
   const sharing = () => (enquired() === null && canReceive() ? told() : undefined);
   const noticeId = createUniqueId();
+  const checkId = createUniqueId();
+  const waitId = createUniqueId();
+  const refusalId = createUniqueId();
 
-  const notice = (): string | null => {
+  const vendorLine = (): string | null => {
     if (enquired() === "stands") {
       return "You've already enquired with this vendor. Find it under Enquiries.";
     }
@@ -113,20 +150,19 @@ export default function EnquireDialog(props: EnquireDialogProps) {
     if (!canReceive()) {
       return "This vendor can't take enquiries yet: their listing has no email address.";
     }
-    if (checkFirst() === "unread") {
-      return "Your events changed, and we couldn't read them again. Press Send to try once more.";
-    }
-    const lines: string[] = [];
-    if (checkFirst() === "events") {
-      lines.push("Your events changed. Check what this vendor will get.");
-    }
-    if (checkFirst() === "details") lines.push("You can now choose what this vendor will get.");
-    if (repliesByEmail()) {
-      lines.push("This vendor replies by email and will receive your email address.");
-    }
-    if (checkFirst() || refusedForEmail()) lines.push("Send again to go ahead.");
-    return lines.length > 0 ? lines.join(" ") : null;
+    if (!repliesByEmail()) return null;
+    return emailIsNews() && checkFirst() === null
+      ? `${BY_EMAIL_LINE} ${SEND_AGAIN}`
+      : BY_EMAIL_LINE;
   };
+  const takesNothingNew = () => enquired() !== null || !canReceive();
+  const check = () => {
+    const why = takesNothingNew() ? null : checkFirst();
+    return why && CHECK_FIRST[why];
+  };
+  const refusal = () => (takesNothingNew() ? null : refusedUntil());
+  const standingWait = () =>
+    takesNothingNew() || refusedUntil() !== null ? null : waitOf(reach());
 
   const changeDraft = (next: Partial<DetailsDraft>) => {
     if (next.area !== undefined && next.area !== draft().area) setAreaRefused(false);
@@ -166,12 +202,17 @@ export default function EnquireDialog(props: EnquireDialogProps) {
       setDraft((kept) => keepsNames(now, kept));
       return now;
     };
+    const stopFor = (why: keyof typeof CHECK_FIRST) => {
+      setCheckFirst(why);
+      if (!repliesByEmailShown && repliesByEmail()) setEmailIsNews(true);
+    };
     const vendorIsIn = () => {
       const listed = vendorsAccessor(weddingId)()?.some(
         (vendor) => vendor.directoryVendorId === directoryVendorId,
       );
       if (!listed) invalidateVendors(weddingId);
-      readVendors(weddingId, authFetch);
+      if (!props.listLocked) readVendors(weddingId, authFetch);
+      markDirectoryListingEnquired(weddingId, directoryVendorId);
       onInWedding?.(directoryVendorId);
     };
     const sayFound = () => {
@@ -192,13 +233,41 @@ export default function EnquireDialog(props: EnquireDialogProps) {
 
     setSending(true);
     setCheckFirst(null);
+    setRefusedUntil(null);
+    if (emailIsNews()) {
+      setReach((now) => Object.assign({ canReceive: true }, now, { repliesByEmail: true }));
+      setEmailIsNews(false);
+    }
     try {
-      await settleVendorDelete(weddingId, directoryVendorId);
+      if (leavingRows(weddingId, directoryVendorId)) {
+        if (!moving) {
+          const now = await fetchEnquiryReach(authFetch, weddingId, directoryVendorId);
+          const wait = waitOf(now.mustWait === undefined ? atPress : now);
+          if (wait !== null) {
+            haptic("reject");
+            if (here.open) setRefusedUntil(wait);
+            else toast.error(wait);
+            return;
+          }
+          if (!now.canReceive) {
+            if (!here.open) throw new EnquiryApiError("vendor_cannot_receive", 409);
+            haptic("reject");
+            setReach({ ...now, leaving: leavingRows(weddingId, directoryVendorId) });
+            setFoundShut(true);
+            if (document.activeElement === document.body) cancelButton?.focus();
+            return;
+          }
+          if (now.repliesByEmail && !repliesByEmailShown) {
+            throw new EnquiryApiError("replies_by_email", 409);
+          }
+        }
+        await settleListingDeletes(weddingId, directoryVendorId);
+      }
       const read = () => (here.open ? reach() : atPress);
       if (enquiryIsLeaving(read()) && here.open) {
         const now = await readAgain();
         if (now && (now.events.length > 0 || now.guestCountEstimate !== null)) {
-          setCheckFirst("details");
+          stopFor("details");
           return;
         }
       }
@@ -222,10 +291,10 @@ export default function EnquireDialog(props: EnquireDialogProps) {
       upsertCachedEnquiry(weddingId, item);
       if (moving && item.routing === "email") {
         haptic("reject");
-        toast.error("Nothing was sent: this vendor still replies by email.");
+        toast.error("Nothing was sent: your enquiry is still an email.");
       } else {
         haptic("commit");
-        toast.success(moving ? "Your enquiry is now a conversation in Cire" : "Enquiry sent");
+        toast.success(moving ? movedWords(item) : "Enquiry sent");
       }
       if (!here.open) return;
       setMessage("");
@@ -241,18 +310,29 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         if (!here.open) {
           toast.error(enquiryErrorMessage(err));
         } else if (code === "replies_by_email") {
-          setRefusedForEmail(true);
+          setEmailIsNews(true);
         } else if (code === "event_details_changed") {
-          setCheckFirst((await readAgain()) ? "events" : "unread");
+          stopFor((await readAgain()) ? "events" : "unread");
         } else if (code === "area_names_place") {
           setAreaRefused(true);
           areaBox?.focus();
+        } else if (waitToSend(err) !== null) {
+          if (moving) await readAgain();
+          if (takesNothingNew()) toast.error(enquiryErrorMessage(err));
+          else setRefusedUntil(waitToSend(err));
         } else {
           toast.error(enquiryErrorMessage(err));
         }
       }
     } finally {
-      if (here.open) setSending(false);
+      if (here.open) {
+        setSending(false);
+        flush();
+        if (check() || refusal() !== null) {
+          if (document.activeElement === document.body) sendButton?.focus();
+          sendButton?.scrollIntoView({ block: "nearest" });
+        }
+      }
     }
   };
 
@@ -276,7 +356,13 @@ export default function EnquireDialog(props: EnquireDialogProps) {
           <Textarea
             {...field}
             aria-describedby={
-              [notice() ? noticeId : undefined, field["aria-describedby"]]
+              [
+                standingWait() ? waitId : undefined,
+                vendorLine() ? noticeId : undefined,
+                check() ? checkId : undefined,
+                refusal() ? refusalId : undefined,
+                field["aria-describedby"],
+              ]
                 .filter(Boolean)
                 .join(" ") || undefined
             }
@@ -289,6 +375,14 @@ export default function EnquireDialog(props: EnquireDialogProps) {
           />
         )}
       </Field>
+
+      <Show when={standingWait()}>
+        {(line) => (
+          <Notice tone="info" size="sm" id={waitId}>
+            {line()}
+          </Notice>
+        )}
+      </Show>
 
       <Show when={sharing()}>
         {(offered) => (
@@ -313,23 +407,48 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         )}
       </Show>
 
-      <Show when={notice()}>
+      <Show when={vendorLine()} keyed>
         {(line) => (
           <Notice
             tone="info"
             size="sm"
             id={noticeId}
-            alert={refusedForEmail() || checkFirst() !== null || foundSent()}
+            alert={
+              emailIsNews() ||
+              foundSent() ||
+              (foundShut() && enquired() === null) ||
+              (checkFirst() !== null && takesNothingNew())
+            }
           >
+            {line}
+          </Notice>
+        )}
+      </Show>
+
+      <Show when={check()}>
+        {(line) => (
+          <Notice tone="info" size="sm" id={checkId} alert>
             {line()}
           </Notice>
         )}
       </Show>
 
-      <div class="flex items-center gap-3">
+      <Show when={refusal()}>
+        {(line) => (
+          <Notice tone="info" size="sm" id={refusalId} alert>
+            {line()}
+          </Notice>
+        )}
+      </Show>
+
+      <div class="flex items-center gap-3 max-[20rem]:flex-wrap">
         <Button
           variant="primary"
           size="sm"
+          class="scroll-mb-6"
+          ref={(el: HTMLButtonElement) => {
+            sendButton = el;
+          }}
           disabled={
             sending() ||
             message().trim() === "" ||

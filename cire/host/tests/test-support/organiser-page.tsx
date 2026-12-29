@@ -2,10 +2,12 @@ import { render } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import type { Mock } from "vitest";
 
-import type { WeddingSummary } from "../../src/components/CreateWeddingForm";
 import ModuleShell from "../../src/components/ModuleShell";
+import { PAGE_MAIN } from "../../src/components/shell-layout";
 import TopBar from "../../src/components/TopBar";
 import type { Module } from "../../src/lib/dashboard-route";
+import type { Tier } from "../../src/lib/tiers";
+import type { WeddingSummary } from "../../src/lib/wedding-summary";
 import { isReplyPath, replyReadOf, type RsvpList } from "./reply-read";
 import { NO_BUDGET } from "./vendor-budget-server";
 
@@ -38,6 +40,8 @@ export interface PageRoutes {
   events?: Body;
   /** `GET …/rsvp-questions`, and the answer to every write under it. */
   questions?: Body;
+  /** `GET …/rsvp-answers`. */
+  answers?: Body;
   /** `GET …/settings`, which the rail's wedding card and the Overview read. */
   settings?: Body;
   households?: Body;
@@ -51,6 +55,8 @@ export interface PageRoutes {
   tasks?: Body;
   /** `GET …/vendors`, which the shell reads for the rail's count on Crimson. */
   vendors?: Body;
+  /** `GET …/budget`. Left out, a budget that holds nothing. */
+  budget?: Body;
 }
 
 const json = (body: unknown) =>
@@ -78,6 +84,9 @@ export function routeFetch(authFetch: Mock, routes: PageRoutes): void {
     }
     if (path.endsWith("/guests")) return answer(routes.guests ?? []);
     if (path.includes("/rsvp-questions")) return answer(routes.questions ?? { questions: [] });
+    if (path.endsWith("/rsvp-answers")) {
+      return answer(routes.answers ?? { answers: [], complete: true, meal: null });
+    }
     if (path.endsWith("/events")) return answer(routes.events ?? []);
     if (path.endsWith("/settings")) return answer(routes.settings ?? {});
     if (path.endsWith("/households")) return answer(routes.households ?? []);
@@ -85,7 +94,7 @@ export function routeFetch(authFetch: Mock, routes: PageRoutes): void {
     if (path.endsWith("/changes/head")) return json({ revision: routes.head ?? "rev_1" });
     if (path.endsWith("/tasks")) return answer(routes.tasks ?? { tasks: [] });
     if (path.endsWith("/vendors")) return answer(routes.vendors ?? { vendors: [] });
-    if (path.endsWith("/budget")) return json(NO_BUDGET);
+    if (path.endsWith("/budget")) return answer(routes.budget ?? NO_BUDGET);
     return json({});
   });
 }
@@ -95,8 +104,12 @@ export interface PageOptions {
   sub: string;
   canEdit?: boolean;
   canManage?: boolean;
+  /** The wedding's plan; Crimson, which locks no module, when left out. */
+  tier?: Tier;
   pageEvent?: string;
   onPageEvent?: (eventId: string) => void;
+  /** Opens the search palette, from the top bar and the phone's More menu. */
+  onSearch?: () => void;
 }
 
 const WEDDING: WeddingSummary = {
@@ -127,12 +140,14 @@ export interface OrganiserPage {
   sub: () => string;
   setModule: (module: Module) => void;
   setSub: (sub: string) => void;
+  setTier: (tier: Tier) => void;
 }
 
 /** Draw the page. Returns the route, its setters and the unmount. */
 export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
   const [module, setModule] = createSignal<Module>(opts.module);
   const [sub, setSub] = createSignal(opts.sub);
+  const [tier, setTier] = createSignal<Tier>(opts.tier ?? "crimson");
   const [pageEvent, setPageEvent] = createSignal(opts.pageEvent);
   const wedding: WeddingSummary =
     opts.canManage === false ? { ...WEDDING, role: "editor" } : WEDDING;
@@ -149,9 +164,9 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
           onSecurity={() => {}}
           onRemoveData={() => {}}
           onSignOut={() => {}}
-          onOpenPalette={() => {}}
+          onOpenPalette={() => opts.onSearch?.()}
         />
-        <main class="page-frame @container/page flex flex-col gap-8 py-8 @2xl/frame:py-10">
+        <main class={PAGE_MAIN}>
           <ModuleShell
             weddingId="wed_1"
             weddingName="Rosa & Viktor"
@@ -166,12 +181,13 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
               setSub(nextSub ?? "");
             }}
             onSub={setSub}
+            onSearch={() => opts.onSearch?.()}
             pageEvent={pageEvent()}
             onPageEvent={(id) => {
               setPageEvent(id);
               opts.onPageEvent?.(id);
             }}
-            tier="crimson"
+            tier={tier()}
             entitlements={[]}
             guestCap={1000}
           />
@@ -186,5 +202,6 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
     sub,
     setModule: (next) => setModule(next),
     setSub: (next) => setSub(next),
+    setTier: (next) => setTier(next),
   };
 }

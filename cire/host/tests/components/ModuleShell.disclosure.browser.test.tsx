@@ -27,6 +27,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { renderOrganiserPage } from "../test-support/organiser-page";
+import { NO_BUDGET } from "../test-support/vendor-budget-server";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const json = (body: unknown) =>
@@ -243,6 +244,7 @@ describe("Arrange tables in the real module panel", () => {
       authFetch.mockImplementation(async (input: unknown) => {
         const path = String(input).split("?")[0]!;
         if (path.includes("/seating")) return json(CHART);
+        if (path.endsWith("/budget")) return json(NO_BUDGET);
         if (path.endsWith("/events")) return json([EVENT]);
         if (path.endsWith("/changes/head")) return json({ revision: "rev_1" });
         return json({});

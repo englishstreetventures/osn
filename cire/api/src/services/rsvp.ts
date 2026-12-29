@@ -10,7 +10,7 @@ import {
   type DietaryPreset,
 } from "@cire/dietary";
 import { Temporal } from "@shared/temporal";
-import { eq, type GetColumnData, sql, type SQL } from "drizzle-orm";
+import { and, eq, type GetColumnData, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { alias, type AnySQLiteColumn, unionAll } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
@@ -506,6 +506,12 @@ function toRsvpRecord(row: RsvpRow): RsvpRecord {
   };
 }
 
+const senderInHousehold = (submitter: {
+  id: AnySQLiteColumn;
+  familyId: AnySQLiteColumn;
+}): SQL | undefined =>
+  and(eq(submitter.id, rsvps.submittedByGuestId), eq(submitter.familyId, guests.familyId));
+
 function buildFamilyRsvpsQuery(db: Db, familyId: string) {
   const submitter = alias(guests, "submitter");
   return db
@@ -524,7 +530,7 @@ function buildFamilyRsvpsQuery(db: Db, familyId: string) {
     })
     .from(rsvps)
     .innerJoin(guests, eq(rsvps.guestId, guests.id))
-    .leftJoin(submitter, eq(submitter.id, rsvps.submittedByGuestId))
+    .leftJoin(submitter, senderInHousehold(submitter))
     .where(eq(guests.familyId, familyId));
 }
 
@@ -558,7 +564,7 @@ function buildFamilyRepliesAndAnswers(db: Db, familyId: string) {
     })
     .from(rsvps)
     .innerJoin(guests, eq(rsvps.guestId, guests.id))
-    .leftJoin(submitter, eq(submitter.id, rsvps.submittedByGuestId))
+    .leftJoin(submitter, senderInHousehold(submitter))
     .where(eq(guests.familyId, familyId));
   const answers = db
     .select({
@@ -725,7 +731,6 @@ export const rsvpService = {
         db,
         {
           weddingId: input.weddingId,
-          familyId: input.familyId,
           guestId: input.guestId,
           eventId: input.eventId,
           osnProfileId: input.recordedByOsnProfileId,
@@ -849,11 +854,9 @@ export const rsvpService = {
    * {@link PlusOneChanged}. Only a rename landing between two batches of one
    * save, one of more than 49 statements, can still refuse a later batch after
    * earlier ones committed, leaving the change row unwritten, the ceiling's
-   * trade above. bun:sqlite
-   * runs the statements one at a time with no transaction, so there the
-   * refusal undoes nothing already written. The same holds for a tick refused
-   * with {@link ConsentOutdated} and a reply refused with {@link ReplyChanged},
-   * which the caller checks on its own read first.
+   * trade above. A refused batch leaves nothing of itself written. The same
+   * holds for a tick refused with {@link ConsentOutdated} and a reply refused
+   * with {@link ReplyChanged}, which the caller checks on its own read first.
    *
    * `answers`, when given, also commit in that first batch, as one group: their
    * clears, the attested-name leads, the replies of `answers.pairs` that the
@@ -932,7 +935,7 @@ export const rsvpService = {
         (a, b) => Number(a.attestedName === undefined) - Number(b.attestedName === undefined),
       );
       for (const reply of namedFirst) groups.push([rsvpUpsert(db, reply, now)]);
-      const record = changeLog ? buildRecordStatement(db, { ...changeLog, familyId }, now) : null;
+      const record = changeLog ? buildRecordStatement(db, changeLog, now) : null;
       if (record) groups.push([record]);
 
       const rows = yield* commitOrRefuse(() =>

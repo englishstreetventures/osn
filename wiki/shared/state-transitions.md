@@ -14,7 +14,7 @@ related:
   - "[[review-findings]]"
   - "[[testing-patterns]]"
   - "[[cire-development]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # State transitions
@@ -99,7 +99,7 @@ That line, in `shared/billing/src/storage/sqlite.ts`, keeps the first time a sub
 
 ### Several statements: one batch, or guarded steps
 
-Statements that must land together go in one atomic `db.batch([...])`, through `commitBatch` (`@shared/db-utils`) where the code runs on both drivers. The cire import lifecycle does this: the status flip to `applied` or `reverted` rides in the final batch with the claim statement, guarded on the state it leaves (`eq(imports.status, "preview")` in `cire/api/src/routes/organiser-changes.ts`, `eq(imports.status, "applied")` in `cire/api/src/services/revert.ts`), so the data and the row reading `applied` commit together.
+Statements that must land together go in one atomic `db.batch([...])`, through `commitBatch` (`@shared/db-utils`, or cire's own in `cire/api/src/db/index.ts`) where the code runs on both drivers. On bun:sqlite cire's runs the batch as one transaction, and the shared one runs the statements one at a time with none. The cire import lifecycle does this: the status flip to `applied` or `reverted` rides in the final batch with the claim statement, guarded on the state it leaves (`eq(imports.status, "preview")` in `cire/api/src/routes/organiser-changes.ts`, `eq(imports.status, "applied")` in `cire/api/src/services/revert.ts`), so the data and the row reading `applied` commit together.
 
 When the statements cannot share a batch, guard each one on the state it moves its rows out of. A retry after a failure between them then finishes the transition, and a second run matches nothing.
 
@@ -150,7 +150,7 @@ Load the row, then refuse in this order: not found or not visible to this caller
 
 A happy-path test and a refusal of a row that was already in the wrong state before the call both pass with the guard deleted. A guard's test arranges the race it exists for:
 
-- **The row changes underneath.** Read the row, change it with a direct update, call the writer with the stale copy, assert the stored row. For a writer that does its own read, land the competing write between its read and its statement: `beforeStatement` in `cire/api/tests/test-helpers.ts` runs a write just before the next statement matching a pattern, and `cire/api/tests/routes/vendor-directory.test.ts` uses it for a unique-index race. Outside cire, `Effect.all([a, b], { concurrency: "unbounded" })` on `bun:sqlite` yields at every `await`, so both requests read before either writes.
+- **The row changes underneath.** Read the row, change it with a direct update, call the writer with the stale copy, assert the stored row. For a writer that does its own read, land the competing write between its read and its statement: `beforeStatement` in `cire/api/tests/test-helpers.ts` runs a write just before the next statement matching a pattern, or before the whole batch that holds it, and `cire/api/tests/routes/vendor-directory.test.ts` uses it for a unique-index race. Outside cire, `Effect.all([a, b], { concurrency: "unbounded" })` on `bun:sqlite` yields at every `await`, so both requests read before either writes.
 - **A repeat.** Seed the first-time column with an old value, repeat the write, assert the old value stayed. Two writes in one test with no seeding usually land in the same second, and pass without the guard.
 - **The value set.** Insert a value outside the set through the driver, past the service, and assert the database refuses it.
 

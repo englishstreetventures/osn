@@ -12,7 +12,7 @@ function DateTrigger(props: SafeProps<"button">) {
     <button
       type="button"
       {...props}
-      class={`${CONTROL_HEIGHT.form} ${controlClass("form", "flex items-center justify-between gap-2 text-left")}`}
+      class={`${CONTROL_HEIGHT.form} ${controlClass("form", "flex items-center justify-between gap-2 text-left")} max-[20rem]:h-auto max-[20rem]:min-h-8.5 max-[20rem]:py-1`}
     />
   );
 }
@@ -235,7 +235,7 @@ export default function DatePicker(props: {
           variant="accent"
           padding="loose"
           container={root.closest("dialog")}
-          class="flex w-64 flex-col gap-3"
+          class="flex w-64 max-w-[calc(100vw-16px)] flex-col gap-3 max-[20rem]:gap-1"
         >
           <div class="flex items-center justify-between gap-2">
             <Button
@@ -286,13 +286,13 @@ export default function DatePicker(props: {
             onKeyDown={onGridKeyDown}
           >
             {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>` */}
-            <div role="row" class="grid grid-cols-7 gap-1">
+            <div role="row" class="grid grid-cols-7 gap-1 max-[20rem]:gap-x-0">
               <For each={WEEKDAYS}>
                 {(wd) => (
                   <span
                     // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>`
                     role="columnheader"
-                    class="font-body text-text-muted text-ui-xs tracking-ui-wider flex h-6 items-center justify-center uppercase"
+                    class="font-body text-text-muted text-ui-xs tracking-ui-wider flex h-6 items-center justify-center uppercase max-[20rem]:tracking-normal"
                   >
                     {wd}
                   </span>
@@ -303,7 +303,7 @@ export default function DatePicker(props: {
             <For each={Array.from({ length: 6 }, (_, w) => w)}>
               {(week) => (
                 // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>`
-                <div role="row" class="grid grid-cols-7 gap-1">
+                <div role="row" class="grid grid-cols-7 gap-1 max-[20rem]:gap-x-0">
                   <For each={monthGrid(cursor()).slice(week * 7, week * 7 + 7)}>
                     {(day) => {
                       const iso = toIso(day);
@@ -326,7 +326,7 @@ export default function DatePicker(props: {
                           tabindex={isFocused() ? 0 : -1}
                           onClick={() => commit(day)}
                           class={[
-                            "text-ui-sm transition-ui-colors flex h-8 w-8 items-center justify-center rounded-sm tabular-nums duration-(--dur-fast) ease-(--ease-out)",
+                            "text-ui-sm transition-ui-colors flex h-8 w-8 items-center justify-center rounded-sm tabular-nums duration-(--dur-fast) ease-(--ease-out) max-[20rem]:h-[min(2rem,12vw)] max-[20rem]:w-full max-[20rem]:text-[min(var(--text-ui-sm),7vw)]",
                             {
                               "bg-gold text-on-gold border-gold-mark border font-medium":
                                 isSelected(),

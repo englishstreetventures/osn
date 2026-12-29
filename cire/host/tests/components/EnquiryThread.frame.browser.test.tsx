@@ -19,6 +19,7 @@ const enquiry: EnquiryListItem = {
   emailed: false,
   emailFailed: false,
   emailedUnclaimed: false,
+  senderLeft: false,
   status: "open",
   createdBy: "p_organiser",
   quotedMinor: null,
@@ -69,6 +70,7 @@ function Framed(props: {
           currency="AUD"
           canEdit
           onBack={() => {}}
+          onDelete={() => {}}
           onSend={vi.fn().mockResolvedValue(undefined)}
           inBudget={null}
           choice={props.asked ? { alike: [], other: [] } : null}

@@ -66,7 +66,8 @@ type CheckoutEntry = "locked row" | "footer";
 
 const checkoutWaiters = new WeakMap<Page, (sessionId: string) => void>();
 
-async function routeCheckout(page: Page): Promise<void> {
+/** Stands in for Stripe's purchase page in `page`; {@link nextCheckout} hears each one opened. */
+export async function routeCheckout(page: Page): Promise<void> {
   if (checkoutWaiters.has(page)) return;
   checkoutWaiters.set(page, () => {});
   await page.route(`${STRIPE_CHECKOUT_HOST}/**`, async (route) => {
@@ -78,7 +79,8 @@ async function routeCheckout(page: Page): Promise<void> {
   });
 }
 
-const nextCheckout = (page: Page): Promise<string> =>
+/** Answers the id of the next purchase page `page` opens. Call it before the press that opens it. */
+export const nextCheckout = (page: Page): Promise<string> =>
   new Promise<string>((resolveSession) => checkoutWaiters.set(page, resolveSession));
 
 interface Opened {

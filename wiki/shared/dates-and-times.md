@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[testing-patterns]]"
   - "[[monorepo-structure]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Dates and times
@@ -99,6 +99,7 @@ An event's start and end, a task's time and an RSVP deadline are stored as text:
 | `restoreEventOffset(text, zone)`                                                                                     | the same for a time read back from a before-image, which keeps the offset it was stored with if the zone was on it                                                                                                            |
 | `formatInstantInZone(at, zone)`                                                                                      | a moment as stored text, on the zone's clock                                                                                                                                                                                  |
 | `countedDay(text)`, `isCalendarDay(text)`, `utcDay(at)` in [calendar-day.ts](../../cire/api/src/lib/calendar-day.ts) | a `YYYY-MM-DD` day counted on past its month's end as SQLite's `date()` counts it, whether the calendar has that day, and the UTC day of a moment                                                                             |
+| `furthestDay(at)` in the same file                                                                                   | the day at UTC+14, `YYYY-MM-DD`, the latest day any place is on: a date on or after it has passed for nobody                                                                                                                  |
 
 **A wall clock in an hour the clocks repeat is the first pass, and one in an hour they skip moves past the gap**, in every zone: Temporal's `compatible`. The host portal's editor gives the same answer without Temporal (`zoneOffset` in [timezones.ts](../../cire/host/src/lib/timezones.ts)), so change the two together.
 
@@ -106,11 +107,7 @@ An event's start and end, a task's time and an RSVP deadline are stored as text:
 
 **Check a zone name with `canonicalTimeZone`** (in [rsvp-deadline.ts](../../cire/api/src/lib/rsvp-deadline.ts)), or `isKnownTimeZone` where one is checked per row, never with `Intl` alone. A name must resolve in both `Intl` and `Temporal`, and workerd's two lists differ. Bun's `Intl` refuses the names workerd's `Temporal` refuses, so only a test in `cire/api/tests/workerd/` sees the difference.
 
-**A time column is an `instant`** in these tables:
-
-- **Registry, gifts, payouts, upgrades and unlock codes:** `registry_settings`, `registry_stripe_oauth_states`, `registry_retired_accounts`, `registry_items`, `registry_claims`, `registry_contributions`, `wedding_upgrade_purchases`, `platform_sales`, `platform_refunds`, `wedding_entitlements`, `unlock_codes` and `unlock_code_redemptions`.
-- **Seating, RSVPs, questions, tasks, budget and FAQs:** `seating_plans`, `seating_tables`, `seating_assignments`, `seating_features`, `rsvps`, `rsvp_changes`, `host_rsvp_notices`, `rsvp_questions`, `rsvp_question_options`, `rsvp_answers`, `rsvp_household_answers`, `wedding_faqs`, `tasks`, `task_assignees`, `task_template_dismissals`, `budget_items` and `payments`.
-- **Vendors, sessions, account links and guest email:** `directory_vendors`, `vendors`, `vendor_enquiries`, `vendor_claims`, `sessions`, `organiser_sessions`, `guest_account_links`, `email_suppressions`, `guest_comms_log` and `email_confirmation_asks`.
+**Every whole-second time column in `cire/db` is an `instant`.** The few columns that count milliseconds, such as `imports.uploaded_at` and `weddings.change_claimed_at`, are plain integers.
 
 The type is a `customType` in [cire/db/src/instant.ts](../../cire/db/src/instant.ts) that holds an `Instant` and stores whole epoch **seconds**, floored, as `integer(…, { mode: "timestamp" })` does, so a column moves to it with no migration.
 
@@ -123,9 +120,13 @@ The type is a `customType` in [cire/db/src/instant.ts](../../cire/db/src/instant
 - **No bare `Instant` goes into a response or a CSV.** `Instant.toJSON` drops a `.000` that a `Date` prints. Send `epochMilliseconds`, or text from `epochMillisecondsToIso` in `@shared/temporal/iso`, as the RSVP feed's `at` does.
 - **Compare two Instants by `epochMilliseconds`.** `a > b` on the objects throws a `TypeError`, and the type check lets it through.
 - **Compare times in a test with `toEqual`.** `toMatchObject` treats any two Instants as equal, as it does any two `Date`s.
-- **A test whose clock is still a `Date`** passes it to one of these columns through `instantOf` in `cire/api/tests/test-helpers/instant.ts`. A helper that casts its rows (`as never`) hides a `Date` from the type check; the write then throws, since `toEpochSeconds` refuses what is no Instant.
+- **A helper that casts its rows (`as never`) hides a `Date` from the type check.** The write then throws, since `toEpochSeconds` refuses what is no Instant.
 
-Every other table still holds a `Date`, and so do the services and routes that read them; `oxlintrc.json` lists those paths ([[#Lint]]).
+**Count calendar years as `yearsFrom` does** in [retention.ts](../../cire/api/src/services/retention.ts). `add({ years: 3 })` turns 29 February into 28 February, a day before the anniversary the privacy notices promise, so the retention sweep takes the start of the next day.
+
+**An HTTP date comes from `httpDate(at)`** in [http-date.ts](../../cire/api/src/lib/http-date.ts): Temporal has no `toUTCString`.
+
+**`cire/api/scripts/d1-latency-probe.ts` imports `@shared/temporal`'s files by path**, not by name. Its workflow installs one other package and runs it with `--no-install` ([[d1-read-replication]]).
 
 ## Formatting
 
@@ -308,7 +309,7 @@ Three rules hold this, all at `error` ([[house-lint-rules]]):
 | `house/no-date`                                     | `new Date(…)`, `Date(…)`, `Date.now`, `Date.parse`, `Date.UTC`, also through `globalThis`, `window` and `self`, destructured (`const { now } = Date`), or passed to `Reflect.construct` or `Reflect.apply` | every path not on the off-list                                                                                                                                                                   |
 | `house/fake-temporal-with-date`                     | a `toFake` list holding `"Date"` without `"Temporal"`                                                                                                                                                      | everywhere                                                                                                                                                                                       |
 
-The off-list is one `overrides` entry in `oxlintrc.json` that turns `house/no-date` off for every path still calling `Date`: each package not yet moved, the paths of `cire/api` not yet moved, `cire/db/tests/`, `scripts/` and `.claude/mods/branch-gates/`. A path leaves the list when its code moves to Temporal; none joins it, so a new package gets the rule from its first commit. The entry straight after it turns the rule back on, file by file, for code that has moved inside a folder still on the list: add a file there once its last `Date` call goes. It must stay second, since the last match wins, and `no-date.test.ts` fails if it moves or names a file that does not exist. `house/fake-temporal-with-date` holds everywhere, moved or not: a test of an unmoved package still runs shared code that reads `Temporal.Now`. The `Date` type, `instanceof Date` and a `Date`'s own methods stay allowed: a value from a library is still a `Date`.
+The off-list is one `overrides` entry in `oxlintrc.json` that turns `house/no-date` off for every path still calling `Date`: each package not yet moved, `scripts/` and `.claude/mods/branch-gates/`. A path leaves the list when its code moves to Temporal; none joins it, so a new package gets the rule from its first commit. `house/fake-temporal-with-date` holds everywhere, moved or not: a test of an unmoved package still runs shared code that reads `Temporal.Now`. The `Date` type, `instanceof Date` and a `Date`'s own methods stay allowed: a value from a library is still a `Date`.
 
 **A library that takes a `Date`.** Where a moved path must hand a library a real `Date` — a drizzle column in `mode: "timestamp"`, Alchemy's `prettyLine({ date })` — that one line carries this directive, and no other form:
 
@@ -317,6 +318,8 @@ The off-list is one `overrides` entry in `oxlintrc.json` that turns `house/no-da
 const now = new Date();
 ```
 
-A `Date` a library hands back and code reads only for its time is typed `Pick<Date, "getTime">`, so a stand-in needs no `Date`: `DeletionRecordBucket.head` in `@shared/db-utils` answers R2's `uploaded` that way, and its memory bucket answers `{ getTime: () => ms }`.
+A `Date` a library hands back and code reads only for its time is typed `Pick<Date, "getTime">`, so a stand-in needs no `Date`: `DeletionRecordBucket.head` in `@shared/db-utils` answers R2's `uploaded` that way, and its memory bucket answers `{ getTime: () => ms }`. `ReconcilableBucket` in cire-api does the same.
+
+A test that shows a column refusing a `Date` takes one from a file's stat, through `realDate()` in `cire/api/tests/test-helpers/library-dates.ts`, so it needs no directive.
 
 `.astro` files are outside oxlint (`ignorePatterns`), so no rule sees a `Date` call in one; none has one today.

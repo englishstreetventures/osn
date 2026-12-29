@@ -10,13 +10,21 @@ import { Notice } from "@shared/ui/ui/notice";
 import { createSignal, Show } from "solid-js";
 
 import type { BudgetItemRow } from "../lib/budget-store";
-import { awaitingVendor, CONVERSATION_ENDED, endedConversation } from "../lib/enquiries-api";
+import {
+  awaitingVendor,
+  CONVERSATION_ENDED,
+  endedConversation,
+  enquiryIsGone,
+} from "../lib/enquiries-api";
 import type { EnquiryListItem, EnquiryMessage } from "../lib/enquiries-store";
+import type { EnquiryMoveState } from "../lib/enquiry-move";
 import type { LineAction } from "../lib/line-panel";
 import { formatMinor } from "../lib/money";
+import { TEXT_BUTTON } from "../lib/question-look";
 import { categoryLabel } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
 import { type LinkableLines, OLDER_LINE_WORDS } from "../lib/vendor-budget";
+import EnquiryMove, { SENDER_LEFT_ADVICE } from "./EnquiryMove";
 import { LineChoice } from "./VendorBudget";
 
 interface EnquiryThreadProps {
@@ -31,6 +39,7 @@ interface EnquiryThreadProps {
   currency: string | null;
   canEdit: boolean;
   onBack: () => void;
+  onDelete: (click: MouseEvent) => void;
   onSend: (message: string, key: string) => Promise<void>;
   /** What the budget has for this vendor, in words; `null` when it has nothing. */
   inBudget: string | null;
@@ -47,13 +56,21 @@ interface EnquiryThreadProps {
   onLinkLine: (line: BudgetItemRow) => void;
   onNewLine: () => void;
   onCancelChoice: () => void;
+  /** The plan has no vendor list, so a quote has no way to the budget. */
+  listLocked?: boolean;
+  /** Where the enquiry stands with its move to a conversation, if anywhere. */
+  move?: EnquiryMoveState | null;
+  onMove?: () => void;
 }
 
-function emailNote(enquiry: EnquiryListItem, ownProfileId: string): string {
+function emailNote(enquiry: EnquiryListItem, ownProfileId: string, moveAdvises: boolean): string {
   const vendor = enquiry.vendorName;
-  if (enquiry.emailFailed) return `We couldn't email ${vendor}. Try contacting them another way.`;
+  if (enquiry.emailFailed) {
+    return `We couldn't email ${vendor}.${moveAdvises ? "" : " Try contacting them another way."}`;
+  }
   if (!enquiry.emailed) return `Sending to ${vendor} by email.`;
   if (!enquiry.emailCarriesAddress) {
+    if (moveAdvises || enquiry.senderLeft) return `Sent to ${vendor} by email.`;
     return `Sent to ${vendor} by email. They can reply once they subscribe to Cire Vendor Pro.`;
   }
   return enquiry.createdBy === ownProfileId
@@ -63,23 +80,31 @@ function emailNote(enquiry: EnquiryListItem, ownProfileId: string): string {
 
 export default function EnquiryThread(props: EnquiryThreadProps) {
   const byEmail = () => props.enquiry.routing === "email";
+  const move = () => (props.canEdit && byEmail() ? (props.move ?? null) : null);
+  const moveAdvises = () => {
+    const state = move();
+    return typeof state === "object" ? state?.kept === "sender_left" : state !== null;
+  };
   const waiting = () =>
     !byEmail() &&
     !props.ended &&
     props.enquiry.zapChatId === null &&
     props.messages.every((m) => m.id === "pending");
+  const wentByEmail = () => props.enquiry.emailedUnclaimed || props.enquiry.emailed;
   const [refusedAsWaiting, setRefusedAsWaiting] = createSignal(false);
   const waitingNote = () => {
-    const { vendorName, emailedUnclaimed } = props.enquiry;
-    const [waits, writeAgain] = emailedUnclaimed
+    const { vendorName, emailedUnclaimed, senderLeft } = props.enquiry;
+    const [waits, writeAgain] = wentByEmail()
       ? [
           `We've emailed your message to ${vendorName}.`,
-          "You can write again here once they join Cire.",
+          emailedUnclaimed
+            ? "You can write again here once they join Cire."
+            : "You can write again here once the conversation opens, usually within a day.",
         ]
       : [`Your message hasn't reached ${vendorName} yet.`, "You can write again once it has."];
-    return props.canEdit ? `${waits} ${writeAgain}` : waits;
+    if (!props.canEdit) return waits;
+    return `${waits} ${senderLeft ? SENDER_LEFT_ADVICE : writeAgain}`;
   };
-  const wentByEmail = () => props.enquiry.emailedUnclaimed || (byEmail() && props.enquiry.emailed);
   const messages = () =>
     props.messages.map((m): MessageThreadItem => ({
       id: m.id,
@@ -96,6 +121,7 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
     try {
       await props.onSend(text, key);
     } catch (err) {
+      if (enquiryIsGone(err)) throw err;
       haptic("reject");
       if (awaitingVendor(err)) setRefusedAsWaiting(true);
       else if (!endedConversation(err)) {
@@ -107,21 +133,32 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
   }
 
   return (
-    <div class="flex flex-col gap-4">
-      <div class="flex items-center gap-3">
+    <div class="flex flex-col gap-4" data-enquiry-thread>
+      <div class="flex items-center gap-3 max-[20rem]:flex-wrap max-[20rem]:justify-between">
         <Button variant="link" type="button" onClick={props.onBack} aria-label="Back">
           ← Back
         </Button>
-        <div class="flex flex-1 flex-wrap items-center gap-2">
+        <div class="flex flex-1 flex-wrap items-center gap-2 max-[20rem]:order-last max-[20rem]:basis-full">
           <span class="text-text text-ui-base min-w-0 font-medium wrap-anywhere">
             {props.enquiry.vendorName}
           </span>
           <Chip treatment="tag">{categoryLabel(props.enquiry.category)}</Chip>
         </div>
+        <Show when={props.canEdit}>
+          <Button
+            variant="bareDanger"
+            type="button"
+            class={TEXT_BUTTON}
+            aria-label={`Delete enquiry with ${props.enquiry.vendorName}`}
+            onClick={(click) => props.onDelete(click)}
+          >
+            Delete enquiry
+          </Button>
+        </Show>
       </div>
 
       <Notice tone="info">
-        Enquiries aren't end-to-end encrypted. cire can read these messages to keep the marketplace
+        Enquiries aren't end-to-end encrypted. Cire can read these messages to keep the marketplace
         safe — please don't share passwords or card details.
       </Notice>
 
@@ -135,12 +172,12 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
               Quote
             </Eyebrow>
             <span class="text-text text-ui-base flex-1 font-medium">
-              {formatMinor(props.enquiry.quotedMinor!, props.currency!)}
+              {formatMinor(props.enquiry.quotedMinor!, props.currency!, { wholeUnits: "exact" })}
             </span>
             <Show
               when={props.inBudget}
               fallback={
-                <Show when={props.canEdit && props.choice === null}>
+                <Show when={props.canEdit && !props.listLocked && props.choice === null}>
                   <Button
                     variant="primary"
                     size="sm"
@@ -202,8 +239,20 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
 
       <Show when={byEmail()}>
         <Notice tone={props.enquiry.emailFailed ? "warn" : "info"} size="sm">
-          <span class="wrap-anywhere">{emailNote(props.enquiry, props.ownProfileId)}</span>
+          <span class="wrap-anywhere">
+            {emailNote(props.enquiry, props.ownProfileId, moveAdvises())}
+          </span>
         </Notice>
+      </Show>
+
+      <Show when={move()}>
+        {(state) => (
+          <EnquiryMove
+            vendorName={props.enquiry.vendorName}
+            state={state()}
+            onMove={() => props.onMove?.()}
+          />
+        )}
       </Show>
     </div>
   );

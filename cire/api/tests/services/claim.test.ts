@@ -33,6 +33,7 @@ import type { Db } from "../../src/db";
 import { DbService } from "../../src/db";
 import type { TestDb } from "../../src/db/setup";
 import { createDb, seedDb } from "../../src/db/setup";
+import { CIRE_METRICS } from "../../src/metrics";
 import {
   type AccountLinkGate,
   claimService,
@@ -44,13 +45,14 @@ import { hostCodeService } from "../../src/services/host-code";
 import { type RsvpInput, rsvpService } from "../../src/services/rsvp";
 import { TestDbLayer } from "../db/test-layer";
 import {
+  beforeStatement,
   boundParameterCount,
   effWith,
   failStatements,
   recordStatements,
   setTier,
 } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
+import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { allowPlusOne, eventIdsOf, guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
@@ -68,7 +70,7 @@ function firstOpenedAt(db: Db, publicId: string): Effect.Effect<number | null> {
     );
     const row = rows[0];
     if (!row) throw new Error(`no family ${publicId}`);
-    return row.firstOpenedAt === null ? null : row.firstOpenedAt.getTime();
+    return row.firstOpenedAt === null ? null : row.firstOpenedAt.epochMilliseconds;
   });
 }
 
@@ -162,7 +164,7 @@ describe("claimService.lookup", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         const adaRows = yield* Effect.promise(() =>
           Promise.resolve(
             db.select({ id: guests.id }).from(guests).where(eq(guests.firstName, "Ada")).all(),
@@ -184,9 +186,9 @@ describe("claimService.lookup", () => {
                   dietary: "",
                   dietaryPresets: "halal",
                   consentSource: "guest",
-                  dietaryConsentAt: instantOf(now),
+                  dietaryConsentAt: now,
                   dietaryConsentVersion: version,
-                  createdAt: instantOf(now),
+                  createdAt: now,
                 })
                 .run(),
             ),
@@ -284,7 +286,7 @@ describe("an event's run of show, notes and policy in the claim and the events r
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         insertWedding(db, {
           id: "wed_other",
           slug: "other-wedding",
@@ -480,7 +482,7 @@ describe("claimService.getAllGuests", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.run(sql`PRAGMA foreign_keys = OFF`);
         db.insert(guests)
           .values({
@@ -536,12 +538,59 @@ describe("claimService.lookup — first-open recording", () => {
     ),
   );
 
+  const opensCounted = Effect.promise(() =>
+    counterValue(CIRE_METRICS.inviteOpened, { result: "ok" }),
+  );
+
+  it(
+    "counts the first open once, and a second claim not at all",
+    withDb(
+      Effect.gen(function* () {
+        const counted = yield* opensCounted;
+        yield* claimService.lookup("TESTONE-IVY-AA11");
+        yield* claimService.lookup("TESTONE-IVY-AA11");
+        expect(yield* opensCounted).toBe(counted + 1);
+      }),
+    ),
+  );
+
+  it(
+    "keeps an open recorded between the read and the write, and does not count its own",
+    withDb(
+      Effect.gen(function* () {
+        const db = yield* DbService;
+        const earlier = Temporal.Instant.from("2026-02-03T04:05:06Z");
+        const counted = yield* opensCounted;
+        beforeStatement(db as TestDb, /^update "families"/i, () => {
+          db.update(families)
+            .set({ firstOpenedAt: earlier })
+            .where(eq(families.publicId, "TESTONE-IVY-AA11"))
+            .run();
+        });
+
+        yield* claimService.lookup("TESTONE-IVY-AA11");
+
+        const [row] = yield* Effect.promise(() =>
+          Promise.resolve(
+            db
+              .select({ firstOpenedAt: families.firstOpenedAt })
+              .from(families)
+              .where(eq(families.publicId, "TESTONE-IVY-AA11"))
+              .all(),
+          ),
+        );
+        expect(row).toEqual({ firstOpenedAt: earlier });
+        expect(yield* opensCounted).toBe(counted);
+      }),
+    ),
+  );
+
   it(
     "does NOT record an open for a host-preview claim (kind === 'host')",
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(families)
           .values({
             id: "fam_host",
@@ -567,7 +616,11 @@ describe("claimService.lookup — first-open recording", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         db.update(weddings)
-          .set({ rsvpDeadline: "2020-01-01", rsvpDeadlineTimezone: "UTC", updatedAt: new Date() })
+          .set({
+            rsvpDeadline: "2020-01-01",
+            rsvpDeadlineTimezone: "UTC",
+            updatedAt: Temporal.Now.instant(),
+          })
           .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
           .run();
 
@@ -584,7 +637,11 @@ describe("claimService.lookup — first-open recording", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         db.update(weddings)
-          .set({ rsvpDeadline: "2999-09-01", rsvpDeadlineTimezone: null, updatedAt: new Date() })
+          .set({
+            rsvpDeadline: "2999-09-01",
+            rsvpDeadlineTimezone: null,
+            updatedAt: Temporal.Now.instant(),
+          })
           .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
           .run();
 
@@ -701,7 +758,7 @@ describe("claimService.restore", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(families)
           .values({
             id: "fam_host_restore",
@@ -737,7 +794,10 @@ describe("claimService.restore", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const id = yield* familyIdFor(db, "TESTFOR-JOY-DD44");
-        db.update(families).set({ deactivatedAt: new Date() }).where(eq(families.id, id)).run();
+        db.update(families)
+          .set({ deactivatedAt: Temporal.Now.instant() })
+          .where(eq(families.id, id))
+          .run();
 
         const err = yield* Effect.flip(claimService.restore(id));
         expect(err).toBeInstanceOf(InvalidCredentials);
@@ -771,7 +831,7 @@ describe("claim payload account-link state", () => {
         .from(guests)
         .where(and(eq(guests.familyId, family!.id), eq(guests.firstName, "Bo")))
         .all();
-      const now = new Date();
+      const now = Temporal.Now.instant();
       await db
         .insert(guestAccountLinks)
         .values({
@@ -781,8 +841,8 @@ describe("claim payload account-link state", () => {
           weddingId: family!.weddingId,
           osnAccountId: "acc_secret",
           osnProfileId: "usr_bo",
-          linkedAt: instantOf(now),
-          updatedAt: instantOf(now),
+          linkedAt: now,
+          updatedAt: now,
         })
         .run();
       return bo!.id;
@@ -1128,11 +1188,11 @@ describe("what the claim payload hides of the couple's questions and the answers
     setTier(db, BOOTSTRAP_WEDDING_ID, tier);
     const bo = guestNamed(db, "Bo");
     const ada = guestNamed(db, "Ada");
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const question = {
       weddingId: BOOTSTRAP_WEDDING_ID,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     };
     const meal = { ...question, kind: "meal", scope: "person", prompt: "Dinner?" } as const;
     db.insert(rsvpQuestions)
@@ -1151,12 +1211,12 @@ describe("what the claim payload hides of the couple's questions and the answers
         { ...meal, id: "rq_other_event", eventId: KITCHEN_TEA_ID },
       ])
       .run();
-    const option = { questionId: "rq_meal", createdAt: instantOf(now) };
+    const option = { questionId: "rq_meal", createdAt: now };
     db.insert(rsvpQuestionOptions)
       .values([
         { ...option, id: "rqo_fish", label: "Fish", sortOrder: 1 },
         { ...option, id: "rqo_beef", label: "Beef", sortOrder: 0 },
-        { ...option, id: "rqo_lamb", label: "Lamb", sortOrder: 2, retiredAt: instantOf(now) },
+        { ...option, id: "rqo_lamb", label: "Lamb", sortOrder: 2, retiredAt: now },
       ])
       .run();
     const reply = {
@@ -1164,11 +1224,11 @@ describe("what the claim payload hides of the couple's questions and the answers
       status: "attending",
       dietary: "",
       dietaryPresets: "",
-      dietaryConsentAt: instantOf(now),
+      dietaryConsentAt: now,
       dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
-      createdAt: instantOf(now),
+      createdAt: now,
     } as const;
-    const answer = { eventId: RECEPTION_ID, updatedAt: instantOf(now) } as const;
+    const answer = { eventId: RECEPTION_ID, updatedAt: now } as const;
     for (const guest of [bo, ada]) {
       db.insert(rsvps)
         .values({ ...reply, id: `rsvp_${guest.id}`, guestId: guest.id })

@@ -37,7 +37,7 @@ export function readNamePrefill(search: string, maxLength: number): string | nul
  *
  * Required, not tidiness: `OrganiserApp` rebuilds the URL as
  * `pathname + search + hash` on every hash write, so a name left in the query
- * would fill the form again on every reload and every later wedding.
+ * would fill setup's first page again for every later wedding.
  */
 export function clearNamePrefill(url: URL): string {
   const next = new URL(url.href);

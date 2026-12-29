@@ -3,6 +3,7 @@ import { dlopen } from "bun:ffi";
 import {
   closeSync,
   constants as fsConstants,
+  fstatSync,
   ftruncateSync,
   futimesSync,
   lstatSync,
@@ -14,16 +15,18 @@ import {
   unlinkSync,
   writeSync,
 } from "node:fs";
-import { constants } from "node:os";
+import { constants, homedir } from "node:os";
 import { join } from "node:path";
 
-const { O_CREAT, O_EXCL, O_NOFOLLOW, O_RDWR } = fsConstants;
+const { O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK, O_RDONLY, O_RDWR } = fsConstants;
 const LOCK_EX_NB = 2 | 4;
 const LOCK_UN = 8;
 const POLL_MS = Number(Bun.env.OSN_HEAVY_POLL_MS) || 1000;
 const PAUSED_MS = Math.max(30 * POLL_MS, 3000);
 const OLD_DRAFT_MS = 60_000;
 const LONGEST_COMMAND = 240;
+const OLD_BOARD_MS = 15 * 60_000;
+const BOARD = join(homedir(), "Library/Application Support/osn-merge-desk/board.json");
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 const TICKET = /^\d{15}-\d+\.ticket$/;
 const DRAFT = /^\d{15}-\d+\.draft$/;
@@ -62,6 +65,8 @@ interface Entry {
   readonly command: string;
   readonly cwd: string;
   readonly since: number;
+  readonly session: string;
+  readonly ranks: boolean;
 }
 
 const say = (line: string) => void process.stderr.write(`heavy: ${line}\n`);
@@ -103,6 +108,8 @@ const entryFor = (command: readonly string[], pid: number): Entry => ({
   command: plain(withoutSecrets(command)),
   cwd: process.cwd(),
   since: Date.now(),
+  session: plain(Bun.env.CLAUDE_CODE_SESSION_ID ?? ""),
+  ranks: true,
 });
 
 function record(fd: number, entry: Entry): void {
@@ -119,18 +126,80 @@ interface StoredEntry {
   readonly command?: unknown;
   readonly cwd?: unknown;
   readonly since?: unknown;
+  readonly session?: unknown;
+  readonly ranks?: unknown;
+}
+
+function readRecord(path: string): string {
+  const fd = openSync(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error("not a file");
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function readEntry(path: string): Entry | null {
   try {
-    const value: StoredEntry = JSON.parse(readFileSync(path, "utf8"));
+    const value: StoredEntry = JSON.parse(readRecord(path));
     const pid = Number(value.pid);
     const since = Number(value.since);
     if (!Number.isInteger(pid) || pid < 2 || !Number.isFinite(since)) return null;
-    return { pid, since, command: plain(String(value.command)), cwd: plain(String(value.cwd)) };
+    return {
+      pid,
+      since,
+      command: plain(String(value.command)),
+      cwd: plain(String(value.cwd)),
+      session: plain(String(value.session ?? "")),
+      ranks: value.ranks === true,
+    };
   } catch {
     return null;
   }
+}
+
+interface First {
+  readonly sessions: readonly string[];
+  readonly folders: readonly string[];
+}
+
+const listOf = (value: unknown) =>
+  Array.isArray(value)
+    ? value.filter((one): one is string => typeof one === "string" && one !== "")
+    : [];
+
+function whoGoesFirst(): First {
+  const nobody = { sessions: [], folders: [] };
+  try {
+    const board: { lastOk?: unknown; first?: { sessions?: unknown; folders?: unknown } } =
+      JSON.parse(readFileSync(BOARD, "utf8"));
+    if (Date.now() - Number(board.lastOk ?? 0) > OLD_BOARD_MS) return nobody;
+    return { sessions: listOf(board.first?.sessions), folders: listOf(board.first?.folders) };
+  } catch {
+    return nobody;
+  }
+}
+
+const ROUTINE = 2;
+
+function rankOf(entry: Entry | null, first: First): number {
+  if (!entry?.ranks) return ROUTINE;
+  if (first.sessions.includes(entry.session)) return 0;
+  const isInside = first.folders.some((path) => `${entry.cwd}/`.startsWith(`${path}/`));
+  return isInside ? 1 : ROUTINE;
+}
+
+const tickets = new Map<string, Entry>();
+
+function ranker(folder: string): (name: string) => number {
+  const first = whoGoesFirst();
+  if (first.sessions.length + first.folders.length === 0) return () => ROUTINE;
+  return (name) => {
+    const known = tickets.get(name) ?? readEntry(join(folder, name));
+    if (known) tickets.set(name, known);
+    return rankOf(known, first);
+  };
 }
 
 function show(entry: Entry | null): string {
@@ -216,8 +285,12 @@ class Ticket {
       if (DRAFT.test(name) && isOlderThan(path, OLD_DRAFT_MS)) remove(path);
     }
     let count = 0;
+    const rank = ranker(this.folder);
+    const own = rank(this.name);
     for (const name of ticketsIn(this.folder)) {
-      if (name === this.name) break;
+      if (name === this.name) continue;
+      const theirs = rank(name);
+      if (theirs > own || (theirs === own && name > this.name)) continue;
       const path = join(this.folder, name);
       if (isHeld(path, () => remove(path)) && !isOlderThan(path, PAUSED_MS)) count += 1;
     }
@@ -346,6 +419,7 @@ class Run {
       ? (Bun.which("taskpolicy") ?? Bun.which("/usr/sbin/taskpolicy"))
       : null;
     const prefix = taskpolicy === null ? [] : [taskpolicy, "-c", "utility"];
+    if (turn !== null) record(turn, entryFor(this.command, process.pid));
     const child = Bun.spawn([...prefix, ...this.command], {
       env: { ...Bun.env, OSN_HEAVY_TURN: "1" },
       stdio: ["inherit", "inherit", "inherit", ...(turn === null ? [] : [turn])],
@@ -359,15 +433,20 @@ class Run {
 function status(): number {
   const folder = queueFolder();
   const turn = join(folder, "turn");
+  const rank = ranker(folder);
   const waiting =
     inodeAt(folder) === undefined
       ? []
       : ticketsIn(folder)
-          .map((name) => join(folder, name))
-          .filter((path) => isHeld(path))
-          .map((path, at) => `  ${at + 1}. ${show(readEntry(path))}\n`);
-  const running = isHeld(turn) ? show(readEntry(turn)) : "nothing, the turn is free";
-  process.stdout.write(`running: ${running}\nwaiting: ${waiting.length}\n${waiting.join("")}`);
+          .filter((name) => isHeld(join(folder, name)))
+          .map((name) => ({ name, rank: rank(name) }))
+          .toSorted((a, b) => a.rank - b.rank)
+          .map(({ name, rank: at }, n) => {
+            const why = ["fixes a red main, goes first: ", "has the merge turn, goes first: "][at];
+            return `  ${n + 1}. ${why ?? ""}${show(readEntry(join(folder, name)))}\n`;
+          });
+  const running = isHeld(turn) ? show(readEntry(turn)) : "free";
+  process.stdout.write(`turn: ${running}\nwaiting: ${waiting.length}\n${waiting.join("")}`);
   return 0;
 }
 

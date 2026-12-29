@@ -921,6 +921,48 @@ describe("POST /authorize/decision", () => {
     expect(res.headers.get("set-cookie")).toContain("Max-Age=0");
   });
 
+  it("sends a refusal to the app and spends the request when no consent screen was shown", async () => {
+    const h = setup();
+    h.seedClient();
+    const sessionCookie = await signIn(h, "unseen@example.com", "unseen_user");
+    const { requestId, profileId, cookie } = await parkRequest(h, sessionCookie);
+    const decide = () =>
+      h.app.handle(
+        new Request("http://localhost/authorize/decision", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", cookie },
+          body: JSON.stringify({ requestId, profileId, approved: false, consentShown: false }),
+        }),
+      );
+
+    const res = await decide();
+    expect(res.status).toBe(200);
+    const { redirectTo } = (await res.json()) as { redirectTo: string };
+    expect(new URL(redirectTo).searchParams.get("error")).toBe("access_denied");
+    const again = await decide();
+    expect(again.status).toBe(400);
+    expect(((await again.json()) as { error: string }).error).toBe("invalid_request");
+  });
+
+  it("answers invalid_client when the app is disabled before an answer with no consent screen", async () => {
+    const h = setup();
+    h.seedClient();
+    const sessionCookie = await signIn(h, "gone@example.com", "gone_user");
+    const { requestId, profileId, cookie } = await parkRequest(h, sessionCookie);
+    h.sqlite.run("UPDATE oauth_clients SET disabled_at = 1 WHERE client_id = 'cid_rp'");
+
+    const res = await h.app.handle(
+      new Request("http://localhost/authorize/decision", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", cookie },
+        body: JSON.stringify({ requestId, profileId, approved: true, consentShown: false }),
+      }),
+    );
+
+    expect(res.status).toBe(401);
+    expect(((await res.json()) as { error: string }).error).toBe("invalid_client");
+  });
+
   it("retires the request id, so a replayed decision cannot mint a second code", async () => {
     const h = setup();
     h.seedClient();
@@ -2386,6 +2428,7 @@ describe("approving an app that has a record already", () => {
     sessionCookie: string,
     params: Record<string, string>,
     profileId?: string,
+    consentShown?: boolean,
   ): Promise<Response> {
     const { requestId, binding } = await startAuthorize(h, sessionCookie, params);
     const cookie = `${sessionCookie}; ${binding}`;
@@ -2403,6 +2446,7 @@ describe("approving an app that has a record already", () => {
           requestId,
           profileId: profileId ?? profiles[0]!.id,
           approved: true,
+          ...(consentShown !== undefined && { consentShown }),
         }),
       }),
     );
@@ -2421,6 +2465,8 @@ describe("approving an app that has a record already", () => {
       // eslint-disable-next-line no-await-in-loop -- one approval after the other
       expect((await approve(h, cookie, params, profileId)).status).toBe(200);
     }
+
+    expect((await approve(h, cookie, params, main, false)).status).toBe(200);
 
     expect(counted.mock.calls).toEqual([["third_party"], ["third_party"]]);
     counted.mockRestore();

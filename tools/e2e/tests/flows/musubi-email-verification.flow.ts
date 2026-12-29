@@ -1,4 +1,4 @@
-import { DB_FILES, ORIGINS, PEOPLE } from "../../src/config";
+import { DB_FILES, ORIGINS, PEOPLE, PULSE_OIDC } from "../../src/config";
 import {
   addVirtualAuthenticator,
   cookieNamed,
@@ -10,6 +10,7 @@ import {
   test,
   throughEmailVerificationApi,
 } from "../support/fixtures";
+import { AUTHORIZE_TITLES } from "../support/musubi-surfaces";
 
 const hedy = PEOPLE.musubiVerified;
 const joan = PEOPLE.musubiVerifiedControl;
@@ -24,18 +25,30 @@ test("musubi-email-verification", async ({ page, context, browser, flow }) => {
     PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);
   });
 
-  await flow.step("open Musubi", async () => {
-    await page.goto(ORIGINS.musubi);
-    await expect(page.getByRole("button", { name: "Create account" }).first()).toBeVisible();
+  const landing = `${PULSE_OIDC.redirectUri}?*`;
+  await page.route(landing, (route) => route.fulfill({ contentType: "text/html", body: "" }));
+  await flow.step("Pulse sends a new person over to make an account", async () => {
+    const request = new URLSearchParams({
+      client_id: PULSE_OIDC.clientId,
+      redirect_uri: PULSE_OIDC.redirectUri,
+      response_type: "code",
+      scope: "openid profile",
+      state: "e2e-sign-up",
+      prompt: "create",
+      code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+      code_challenge_method: "S256",
+    });
+    await page.goto(`${ORIGINS.osnApi}/authorize?${request}`);
+    await expect(page).toHaveTitle(AUTHORIZE_TITLES.signUp);
   });
 
   await flow.step("control: a sign-up whose token field stays empty", async () => {
-    await page.getByRole("button", { name: "Create account" }).first().click();
     await expect(page.locator(TOKEN_FIELD)).toBeAttached();
     await page.getByLabel("Email").fill(joan.email);
     await page.getByLabel("Handle").fill(joan.handle);
     await page.getByLabel("Date of birth").fill("1990-01-01");
-    await page.getByRole("button", { name: "Send verification link" }).click();
+    await expect(page.getByRole("button", { name: "Send verification link" })).toBeEnabled();
+    await page.getByRole("button", { name: "Send verification link" }).press("Enter");
     await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
   });
   const control = await linkFor(joan.email);
@@ -69,7 +82,8 @@ test("musubi-email-verification", async ({ page, context, browser, flow }) => {
     await page.locator(TOKEN_FIELD).evaluate((el, value) => {
       (el as HTMLInputElement).value = value;
     }, token);
-    await page.getByRole("button", { name: "Send verification link" }).click();
+    await expect(page.getByRole("button", { name: "Send verification link" })).toBeEnabled();
+    await page.getByRole("button", { name: "Send verification link" }).press("Enter");
     await expect(page.getByRole("button", { name: "Add a passkey" })).toBeVisible();
   });
 
@@ -101,10 +115,25 @@ test("musubi-email-verification", async ({ page, context, browser, flow }) => {
     queryOne(DB_FILES.osn, "SELECT email FROM accounts WHERE email = ?", hedy.email) !== undefined,
   );
 
-  await flow.step("register: enroll passkey", async () => {
-    await page.getByRole("button", { name: "Add a passkey" }).click();
-    await expect(page.getByRole("button", { name: `@${hedy.handle}` })).toBeVisible();
-  });
+  const landed = await flow.step(
+    "register: the passkey, and nothing more, opens Pulse",
+    async () => {
+      await page.getByRole("button", { name: "Add a passkey" }).click();
+      await page.waitForURL(landing);
+      return new URL(page.url()).searchParams;
+    },
+  );
+  flow.check("Pulse is sent a code", true, landed.has("code"));
+  flow.check(
+    "Pulse is on for the new profile",
+    hedy.handle,
+    queryOne<{ handle: string }>(
+      DB_FILES.osnEvt,
+      `SELECT users.handle FROM profile_apps JOIN users ON users.id = profile_apps.profile_id
+       WHERE profile_apps.app = 'pulse' AND profile_apps.disabled_at IS NULL AND users.handle = ?`,
+      hedy.handle,
+    )?.handle ?? "",
+  );
   flow.check("authenticator holds one passkey", 1, (await authenticator.credentials()).length);
   flow.check("no sign-up link was mailed", 0, await signUpLinksTo(hedy.email));
 

@@ -48,15 +48,18 @@ export interface OwnerChangedInput {
   readonly newRole?: HostRole;
   /** Who created the subject's seat, and when — what decides whether the
    *  subject is mailed. */
-  readonly subjectSeat?: { readonly addedByOsnProfileId: string; readonly createdAt: Date };
+  readonly subjectSeat?: {
+    readonly addedByOsnProfileId: string;
+    readonly createdAt: Temporal.Instant;
+  };
   /** Defaults to now; a test passes a fixed clock. */
-  readonly now?: Date;
+  readonly now?: Temporal.Instant;
 }
 
 interface DeleteStartedInput {
   readonly weddingId: string;
   readonly actorOsnProfileId: string;
-  readonly restoreUntil: Date;
+  readonly restoreUntil: Temporal.Instant;
   readonly restoreDays: number;
 }
 
@@ -75,7 +78,7 @@ export interface PayoutRetiredInput {
   /** The seated holder whose account another owner replaced, on a replace; else null. */
   readonly holderOsnProfileId: string | null;
   /** Defaults to now; a test passes a fixed clock. */
-  readonly now?: Date;
+  readonly now?: Temporal.Instant;
 }
 
 function mailsSubject(input: OwnerChangedInput): boolean {
@@ -83,8 +86,8 @@ function mailsSubject(input: OwnerChangedInput): boolean {
   if (input.actorOsnProfileId === input.subjectOsnProfileId) return true;
   const seat = input.subjectSeat;
   if (!seat || seat.addedByOsnProfileId !== input.actorOsnProfileId) return true;
-  const now = input.now ?? new Date();
-  return now.getTime() - seat.createdAt.getTime() >= FRESH_SEAT_MS;
+  const now = input.now ?? Temporal.Now.instant();
+  return now.epochMilliseconds - seat.createdAt.epochMilliseconds >= FRESH_SEAT_MS;
 }
 
 interface Recipient<A extends string = Audience> {
@@ -112,8 +115,8 @@ const RESTORE_FORMAT = new Intl.DateTimeFormat("en-GB", {
 });
 
 /** e.g. "9 October 2026 at 14:05 UTC". */
-export function formatRestoreUntil(at: Date): string {
-  return `${RESTORE_FORMAT.format(at)} UTC`;
+export function formatRestoreUntil(at: Temporal.Instant): string {
+  return `${RESTORE_FORMAT.format(at.epochMilliseconds)} UTC`;
 }
 
 function weddingOwners(
@@ -144,7 +147,7 @@ function weddingOwners(
 interface OwnerSeat {
   readonly osnProfileId: string;
   readonly addedByOsnProfileId: string;
-  readonly createdAt: Date;
+  readonly createdAt: Temporal.Instant;
 }
 
 function weddingOwnerSeats(
@@ -190,10 +193,10 @@ function weddingOwnerSeats(
 export function createOwnerNotices(deps: OwnerNoticeDeps) {
   const perDay = deps.emailsPerDay ?? OWNER_NOTICE_EMAILS_PER_DAY;
 
-  const spend = (keys: readonly string[], wanted: number, now: Date) =>
+  const spend = (keys: readonly string[], wanted: number, now: Temporal.Instant) =>
     Effect.gen(function* () {
       const db = yield* DbService;
-      const day = noticeBudgetDay(Temporal.Instant.fromEpochMilliseconds(now.getTime()));
+      const day = noticeBudgetDay(now);
       const results = yield* Effect.tryPromise(() =>
         commitBatchResults(db, [
           db.delete(ownerNoticeBudget).where(lt(ownerNoticeBudget.day, day)),
@@ -249,7 +252,7 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
     kind: OwnerNoticeKind,
     weddingId: string,
     actorOsnProfileId: string,
-    now: Date,
+    now: Temporal.Instant,
     build: () => Effect.Effect<
       { recipients: Recipient<A>[]; named: string[]; render: RenderFor<A> } | "already_sent" | null,
       never,
@@ -348,7 +351,7 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
 
   return {
     ownerChanged(input: OwnerChangedInput): Effect.Effect<void, never, DbService> {
-      const now = input.now ?? new Date();
+      const now = input.now ?? Temporal.Now.instant();
       return deliverVoid("owner_change", input.weddingId, input.actorOsnProfileId, now, () =>
         Effect.gen(function* () {
           const wedding = yield* weddingOwners(input.weddingId);
@@ -392,28 +395,33 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
       readonly weddingId: string;
       readonly leaverOsnProfileId: string;
     }): Effect.Effect<void, never, DbService> {
-      return deliverVoid("owner_left", input.weddingId, input.leaverOsnProfileId, new Date(), () =>
-        Effect.gen(function* () {
-          const wedding = yield* weddingOwners(input.weddingId);
-          if (!wedding) return null;
-          const recipients: Recipient[] = wedding.owners
-            .filter((id) => id !== input.leaverOsnProfileId)
-            .map((osnProfileId) => ({ osnProfileId, audience: "owner" as const }));
-          const render: RenderFor = (_recipient, to, displays) => ({
-            template: "wedding-owner-change",
-            to,
-            data: {
-              weddingName: wedding.name,
-              actorName: nameOf(displays, input.leaverOsnProfileId),
-              subjectName: nameOf(displays, input.leaverOsnProfileId),
-              change: "removed",
-              audience: "owner",
-              self: true,
-              portalUrl: deps.portalUrl,
-            },
-          });
-          return { recipients, named: [input.leaverOsnProfileId], render };
-        }),
+      return deliverVoid(
+        "owner_left",
+        input.weddingId,
+        input.leaverOsnProfileId,
+        Temporal.Now.instant(),
+        () =>
+          Effect.gen(function* () {
+            const wedding = yield* weddingOwners(input.weddingId);
+            if (!wedding) return null;
+            const recipients: Recipient[] = wedding.owners
+              .filter((id) => id !== input.leaverOsnProfileId)
+              .map((osnProfileId) => ({ osnProfileId, audience: "owner" as const }));
+            const render: RenderFor = (_recipient, to, displays) => ({
+              template: "wedding-owner-change",
+              to,
+              data: {
+                weddingName: wedding.name,
+                actorName: nameOf(displays, input.leaverOsnProfileId),
+                subjectName: nameOf(displays, input.leaverOsnProfileId),
+                change: "removed",
+                audience: "owner",
+                self: true,
+                portalUrl: deps.portalUrl,
+              },
+            });
+            return { recipients, named: [input.leaverOsnProfileId], render };
+          }),
       );
     },
 
@@ -422,7 +430,7 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
         "delete_started",
         input.weddingId,
         input.actorOsnProfileId,
-        new Date(),
+        Temporal.Now.instant(),
         () =>
           Effect.gen(function* () {
             const wedding = yield* weddingOwners(input.weddingId);
@@ -452,7 +460,7 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
     },
 
     payoutRetired(input: PayoutRetiredInput): Effect.Effect<void, never, DbService> {
-      const now = input.now ?? new Date();
+      const now = input.now ?? Temporal.Now.instant();
       return deliverVoid("payout_retired", input.weddingId, input.actorOsnProfileId, now, () =>
         Effect.gen(function* () {
           const wedding = yield* weddingOwnerSeats(input.weddingId);
@@ -461,7 +469,7 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
           const holder = input.holderOsnProfileId;
           const freshlySeated = (seat: OwnerSeat) =>
             seat.addedByOsnProfileId === input.actorOsnProfileId &&
-            now.getTime() - seat.createdAt.getTime() < FRESH_SEAT_MS;
+            now.epochMilliseconds - seat.createdAt.epochMilliseconds < FRESH_SEAT_MS;
           const mailed = wedding.seats.filter(
             (seat) =>
               seat.osnProfileId !== input.actorOsnProfileId &&
@@ -549,33 +557,38 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
           Effect.suspend(() => input.markers.digest(input.weddingId, owner)).pipe(
             Effect.catchCause(() => Effect.succeed(null)),
           );
-        const delivery = yield* deliverTracked(kind, input.weddingId, "", new Date(), () =>
-          Effect.gen(function* () {
-            const wedding = yield* weddingOwners(input.weddingId);
-            if (!wedding) return null;
-            const erased = new Set(input.erasedProfileIds);
-            const owners = wedding.owners.filter((id) => !erased.has(id));
-            const untold: string[] = [];
-            for (const owner of owners) {
-              const digest = yield* digestOf(owner);
-              if (digest === null || !told.has(digest)) untold.push(owner);
-            }
-            if (owners.length > 0 && untold.length === 0) return "already_sent" as const;
-            const recipients: Recipient<"owner">[] = untold.map((osnProfileId) => ({
-              osnProfileId,
-              audience: "owner" as const,
-            }));
-            const data = {
-              weddingName: wedding.name,
-              moneyGiftsUrl: `${deps.portalUrl}/#/w/${encodeURIComponent(input.weddingId)}/registry/settings`,
-            };
-            const render: RenderFor<"owner"> = (_recipient, to) => ({
-              template: "registry-payout-holder-erased",
-              to,
-              data,
-            });
-            return { recipients, named: [], render };
-          }),
+        const delivery = yield* deliverTracked(
+          kind,
+          input.weddingId,
+          "",
+          Temporal.Now.instant(),
+          () =>
+            Effect.gen(function* () {
+              const wedding = yield* weddingOwners(input.weddingId);
+              if (!wedding) return null;
+              const erased = new Set(input.erasedProfileIds);
+              const owners = wedding.owners.filter((id) => !erased.has(id));
+              const untold: string[] = [];
+              for (const owner of owners) {
+                const digest = yield* digestOf(owner);
+                if (digest === null || !told.has(digest)) untold.push(owner);
+              }
+              if (owners.length > 0 && untold.length === 0) return "already_sent" as const;
+              const recipients: Recipient<"owner">[] = untold.map((osnProfileId) => ({
+                osnProfileId,
+                audience: "owner" as const,
+              }));
+              const data = {
+                weddingName: wedding.name,
+                moneyGiftsUrl: `${deps.portalUrl}/#/w/${encodeURIComponent(input.weddingId)}/registry/settings`,
+              };
+              const render: RenderFor<"owner"> = (_recipient, to) => ({
+                template: "registry-payout-holder-erased",
+                to,
+                data,
+              });
+              return { recipients, named: [], render };
+            }),
         );
         if (delivery.sentTo.length === 0) return;
         const again = first === "unread" ? yield* readMark : null;
@@ -586,7 +599,12 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
         }
         yield* markerCall(
           "write",
-          input.markers.mark({ v: 1, ...markId, at: Date.now(), told: [...next].toSorted() }),
+          input.markers.mark({
+            v: 1,
+            ...markId,
+            at: Temporal.Now.instant().epochMilliseconds,
+            told: [...next].toSorted(),
+          }),
           undefined,
         );
       }).pipe(
@@ -599,7 +617,7 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
     },
 
     refundIssued(input: RefundNotice): Effect.Effect<RefundNoticeResult, never, DbService> {
-      return deliverTracked("upgrade_refund", input.weddingId, "", new Date(), () =>
+      return deliverTracked("upgrade_refund", input.weddingId, "", Temporal.Now.instant(), () =>
         Effect.gen(function* () {
           const wedding = yield* weddingOwners(input.weddingId);
           if (!wedding) return null;

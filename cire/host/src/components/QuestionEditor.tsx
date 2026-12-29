@@ -200,7 +200,7 @@ export default function QuestionEditor(props: QuestionEditorProps) {
                         if (e.target === e.currentTarget) returned(choiceKey(option().id));
                       }}
                     >
-                      <div class="min-w-40 flex-1">
+                      <div class="min-w-40 flex-1 max-[20rem]:min-w-[min(100%,10rem)]">
                         <Show
                           when={canReword(option())}
                           fallback={

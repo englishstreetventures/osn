@@ -257,7 +257,7 @@ describe("EnquireDialog details", () => {
 
   it.each([
     ["thread", /conversation in Cire/, success],
-    ["email", /still replies by email/, failure],
+    ["email", /^Nothing was sent: your enquiry is still an email\.$/, failure],
   ] as const)(
     "a send that moves an old enquiry says what came of it: %s",
     async (routing, words, toast) => {
@@ -293,6 +293,7 @@ describe("EnquiryThread details", () => {
     emailed: false,
     emailFailed: false,
     emailedUnclaimed: false,
+    senderLeft: false,
   };
   const thread = (over: Partial<EnquiryListItem>) =>
     render(() => (
@@ -307,6 +308,7 @@ describe("EnquiryThread details", () => {
         canEdit
         onBack={() => {}}
         onSend={async () => {}}
+        onDelete={() => {}}
         {...NOT_IN_BUDGET}
       />
     ));
@@ -463,37 +465,100 @@ describe("EnquireDialog details, in words and state", () => {
     );
   });
 
+  const BY_EMAIL = "This vendor replies by email and will receive your email address.";
+  const CHANGED = "Your events changed. Check what this vendor will get. Send again to go ahead.";
+  const UNREAD =
+    "Your events changed, and we couldn't read them again. Press Send to try once more.";
+  const alerts = () => screen.queryAllByRole("alert").map((el) => el.textContent);
+
   it.each([
-    [
-      "replies_by_email",
-      false,
-      "This vendor replies by email and will receive your email address. Send again to go ahead.",
-    ],
-    [
-      "event_details_changed",
-      false,
-      "Your events changed. Check what this vendor will get. Send again to go ahead.",
-    ],
-    [
-      "event_details_changed",
-      true,
-      "Your events changed. Check what this vendor will get. This vendor replies by email and will receive your email address. Send again to go ahead.",
-    ],
+    ["replies_by_email", `${BY_EMAIL} Send again to go ahead.`],
+    ["event_details_changed", CHANGED],
+  ])("after %s, says so once and in the dialog", async (error, words) => {
+    sends = [json({ error }, 409)];
+    open();
+    await area();
+    send();
+    await notice(words);
+    expect(alerts()).toEqual([words]);
+    expect(failure).not.toHaveBeenCalled();
+    expect(haptic.mock.calls).toEqual([["reject"]]);
+    expect(await screen.findByRole("button", { name: "Send" })).toBeEnabled();
+  });
+
+  it.each([
+    ["changed", reachOf(SHARING, { repliesByEmail: true }), CHANGED],
+    ["changed and cannot be read again", {}, UNREAD],
   ])(
-    "after %s, by email %s, says so once and in the dialog",
-    async (error, repliesByEmail, words) => {
-      reaches = [reachOf(SHARING, { repliesByEmail })];
-      sends = [json({ error }, 409)];
+    "says that the events %s in an alert of its own, and leaves the email line as it was",
+    async (_label, again, words) => {
+      reaches = [reachOf(SHARING, { repliesByEmail: true }), again];
+      sends = [json({ error: "event_details_changed" }, 409)];
       open();
-      await area();
+      const standing = await notice(BY_EMAIL);
       send();
       await notice(words);
-      expect(screen.getByRole("alert")).toHaveTextContent(words);
-      expect(failure).not.toHaveBeenCalled();
-      expect(haptic.mock.calls).toEqual([["reject"]]);
-      expect(await screen.findByRole("button", { name: "Send" })).toBeEnabled();
+      expect(alerts()).toEqual([words]);
+      expect(standing.isConnected).toBe(true);
+      expect(standing.textContent).toBe(BY_EMAIL);
+      expect(message()).toHaveAccessibleDescription(`${BY_EMAIL} ${words}`);
     },
   );
+
+  it("says it again when the events change twice", async () => {
+    reaches = [reachOf(SHARING, { repliesByEmail: true })];
+    sends = [
+      json({ error: "event_details_changed" }, 409),
+      json({ error: "event_details_changed" }, 409),
+    ];
+    open();
+    await notice(BY_EMAIL);
+    send();
+    const first = await screen.findByRole("alert");
+    send();
+    await waitFor(() => expect(first.isConnected).toBe(false));
+    expect(await screen.findByRole("alert")).toHaveTextContent(CHANGED);
+  });
+
+  it("announces the email line too when the read after a change is the first to say it", async () => {
+    reaches = [reachOf(SHARING), reachOf(SHARING, { repliesByEmail: true })];
+    sends = [json({ error: "event_details_changed" }, 409)];
+    open();
+    await area();
+    send();
+    await notice(CHANGED);
+    expect(alerts()).toEqual([BY_EMAIL, CHANGED]);
+  });
+
+  it("asks for one more send once when the events change after the vendor turned to email", async () => {
+    reaches = [reachOf(SHARING), reachOf(SHARING, { repliesByEmail: true })];
+    sends = [
+      json({ error: "replies_by_email" }, 409),
+      json({ error: "event_details_changed" }, 409),
+    ];
+    open();
+    await area();
+    send();
+    await notice(`${BY_EMAIL} Send again to go ahead.`);
+    send();
+    await notice(CHANGED);
+    expect(alerts()).toEqual([CHANGED]);
+    expect(await notice(BY_EMAIL)).toBeInTheDocument();
+    expect(screen.getAllByText(/Send again/)).toHaveLength(1);
+  });
+
+  it("announces a co-host's enquiry in a new alert when the email line was on screen", async () => {
+    reaches = [
+      reachOf(SHARING, { repliesByEmail: true }),
+      reachOf({ ...SHARING, enquired: "stands" }, { repliesByEmail: true }),
+    ];
+    sends = [json({ error: "already_enquired" }, 409)];
+    open();
+    const standing = await notice(BY_EMAIL);
+    send();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/already enquired/i);
+    expect(standing.isConnected).toBe(false);
+  });
 
   it("moves to the refused area, and holds its reason while another field is typed in", async () => {
     sends = [json({ error: "area_names_place" }, 400)];

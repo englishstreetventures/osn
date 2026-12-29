@@ -854,7 +854,7 @@ export default function RegistryView(props: RegistryViewProps) {
               </RadioGroup>
             </div>
             <Show when={newKind() === "group_gift"}>
-              <Field label="Group gift" class="min-w-48 flex-1">
+              <Field label="Group gift" class="min-w-48 flex-1 max-[20rem]:min-w-[min(100%,12rem)]">
                 {(field) => (
                   <Input
                     size="form"
@@ -945,7 +945,7 @@ export default function RegistryView(props: RegistryViewProps) {
                 </Show>
               }
             >
-              <Field label="Fund" class="min-w-48 flex-1">
+              <Field label="Fund" class="min-w-48 flex-1 max-[20rem]:min-w-[min(100%,12rem)]">
                 {(field) => (
                   <Input
                     size="form"
@@ -1055,7 +1055,7 @@ export default function RegistryView(props: RegistryViewProps) {
                                 <Show when={props.canEdit}>
                                   <ReorderControls sortable={sortable} item={sortableItem} />
                                 </Show>
-                                <span class="text-text text-ui-base min-w-40 flex-1 font-medium">
+                                <span class="text-text text-ui-base min-w-40 flex-1 font-medium max-[20rem]:min-w-[min(100%,10rem)]">
                                   {item.title}
                                 </span>
                                 <Show when={item.category}>
@@ -1104,7 +1104,7 @@ export default function RegistryView(props: RegistryViewProps) {
                                 </Show>
 
                                 <Show when={props.canEdit}>
-                                  <div class="flex items-center gap-2">
+                                  <div class="flex items-center gap-2 max-[20rem]:flex-wrap">
                                     <Button
                                       variant="link"
                                       type="button"
@@ -1219,7 +1219,10 @@ export default function RegistryView(props: RegistryViewProps) {
                                       )}
                                     </Field>
                                   </Show>
-                                  <Field label="Description" class="min-w-56 flex-1">
+                                  <Field
+                                    label="Description"
+                                    class="min-w-56 flex-1 max-[20rem]:min-w-[min(100%,14rem)]"
+                                  >
                                     {(field) => (
                                       <Textarea
                                         {...field}
@@ -1239,7 +1242,7 @@ export default function RegistryView(props: RegistryViewProps) {
                                       previews={previews}
                                     />
                                   </div>
-                                  <div class="flex items-end gap-2">
+                                  <div class="flex items-end gap-2 max-[20rem]:flex-wrap">
                                     <Button type="submit" variant="primary" size="sm">
                                       Save
                                     </Button>
@@ -1428,7 +1431,7 @@ export default function RegistryView(props: RegistryViewProps) {
                 return (
                   <li class="border-border bg-surface/10 flex flex-col gap-1 rounded-sm border px-3 py-2">
                     <div class="flex flex-wrap items-center gap-3">
-                      <span class="text-text text-ui-base min-w-40 flex-1 font-medium">
+                      <span class="text-text text-ui-base min-w-40 flex-1 font-medium max-[20rem]:min-w-[min(100%,10rem)]">
                         {giftFrom(gift)}
                       </span>
                       <span class="text-text-muted text-ui-sm">

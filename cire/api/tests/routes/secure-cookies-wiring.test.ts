@@ -10,6 +10,7 @@ import {
 import { createStaticFlags } from "@shared/feature-flags";
 import { createRateLimiter } from "@shared/rate-limit";
 import type { HubNamespace } from "@shared/realtime/server";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -21,7 +22,6 @@ import { createRealtimeRoute } from "../../src/routes/realtime";
 import { createAssetsStub } from "../../src/services/invite-assets";
 import { StripeError, type StripeClient } from "../../src/services/stripe";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
 import { allowPlusOne, eventIdsOf, guestNamed } from "../test-helpers/plus-one";
@@ -337,7 +337,7 @@ describe("Cire HTTPS strict __Host- cookie wiring across routes", () => {
     const db = createDb(":memory:");
     seedDb(db);
     setTier(db, BOOTSTRAP_WEDDING_ID, "gold");
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(registrySettings)
       .values({
         weddingId: BOOTSTRAP_WEDDING_ID,
@@ -347,8 +347,8 @@ describe("Cire HTTPS strict __Host- cookie wiring across routes", () => {
         stripeConnectedByOsnProfileId: DEV_OWNER_PROFILE_ID,
         stripeChargesEnabled: true,
         stripeDefaultCurrency: "AUD",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(registryItems)
@@ -359,8 +359,8 @@ describe("Cire HTTPS strict __Host- cookie wiring across routes", () => {
           title: "Cast Iron Pan",
           quantityWanted: 1,
           sortOrder: 0,
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         },
         {
           id: "reg_https_fund",
@@ -370,8 +370,8 @@ describe("Cire HTTPS strict __Host- cookie wiring across routes", () => {
           targetMinor: 100_000,
           quantityWanted: 1,
           sortOrder: 1,
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         },
       ])
       .run();

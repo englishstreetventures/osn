@@ -49,7 +49,7 @@ export default function FloorPanel(props: {
               <Show
                 when={guest}
                 fallback={
-                  <span class="font-body text-text-muted text-ui-sm min-w-32 flex-1">
+                  <span class="font-body text-text-muted text-ui-sm min-w-32 flex-1 max-[20rem]:min-w-[min(100%,8rem)]">
                     Empty chair
                   </span>
                 }

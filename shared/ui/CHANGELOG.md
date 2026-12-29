@@ -1,5 +1,24 @@
 # @shared/ui
 
+## 0.31.7
+
+### Patch Changes
+
+- e6d806f: While Musubi signs someone in to one of our own apps, the page draws the moving orb above the app's name and says "Signing you in…", then "Taking you back…". Other companies' apps, and every other wait on the page, keep the words they had. `@shared/ui` and `@osn/auth-ui` change only what they say about where the orb goes.
+
+## 0.31.6
+
+### Patch Changes
+
+- 26a64c5: The `Select` chevron takes the system colour in a forced-colours theme: `CanvasText`, or `GrayText` when disabled. It was nearly invisible on a dark-themed page under a light contrast theme.
+
+## 0.31.5
+
+### Patch Changes
+
+- c0655ac: - **`Modal`**: a dialog opened again as its last close finishes stays open, and that close calls neither `onClose` nor `afterClose`.
+  - **`AvailabilityMark`**: in a box too narrow for its disc and its word side by side, the word stands under the disc, whole.
+
 ## 0.31.4
 
 ### Patch Changes

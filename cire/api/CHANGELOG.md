@@ -1,5 +1,124 @@
 # @cire/api
 
+## 0.99.0
+
+### Minor Changes
+
+- 56d021d: The guests import takes WithJoy's import template or its "Export All Guests" file as it is. The preview says what the file holds and which columns stay behind, asks which event everyone is invited to, and asks about each guest it cannot be sure of. A later export updates the same guests and undoes nothing set in Cire. Contact details, replies, tags and answers in the file are never stored.
+
+  A guest can move to another household and keep their reply, answers, seat, address, plus-one and linked account, through such a file or a revert. A move, or a guest's removal, ends the invite sessions that chose them and those in the household they leave that chose nobody. A before-image holds each guest's ID in WithJoy. A revert finds a household by its id or invite code and a guest by their id, never by name, and a guest it brings back keeps that id.
+
+  A Cire guests sheet with two households of one name keeps them apart. The change history counts guests who move.
+
+## 0.98.0
+
+### Minor Changes
+
+- c0655ac: Every plan can browse the vendor directory and write to vendors. The couple's own vendor list, with its quotes and its links to the budget, stays part of Crimson.
+
+  - **API**: the directory, a listing's calendar and the enquiry routes need no plan. `POST …/directory/:id/add`, the vendor list's own routes and `POST …/enquiries/:id/add-to-budget` still answer 402 below Crimson. A directory listing says whether the wedding has written to it (`enquired`). A directory page holds no email or phone: `GET …/directory/:id/contact` answers them for one listing. Its `total` is null after the first page.
+  - **`DELETE …/enquiries/:id`** deletes an enquiry on every plan, for an owner or editor. The vendor, its budget lines and the record of the send stay. The daily run checks for a delete just before each email, chat and first message it sends.
+  - **Limits**: a wedding opens at most 20 new enquiries in any 24 hours (429 `enquiry_limit`) and one to a listing in that time (409 `enquired_recently`), each with `nextAt`. A listing gets at most one email about a wedding in 24 hours, the daily run's included. What a person sends from a wedding they made and still have a seat on is also held to 40 new enquiries in 24 hours, and to one enquiry and one email to a listing in that time, across all such weddings. Each refusal says which it is in `scope`: `wedding` or `sender`. The new `vendor_enquiry_sends` table holds the times, and these limits never refuse an enquiry already stored. `POST …/directory/:id/reach` says in `mustWait` what a new enquiry would be refused with, and takes `{ "for": "thread" }` from a thread, which asks billing nothing when no answer could move its enquiry.
+  - **An unclaimed listing gets one email** for an enquiry: at its address, or at its forwarding address when it has none. An enquiry's category must be one of the service categories.
+  - **`POST …/enquiries/:id/move`** moves an enquiry that went by email to a conversation in Cire once its vendor takes them there. It answers `outcome`: `moved`, `by_email` or `sender_left`, or 503 `move_undecided` when nobody can say yet.
+  - **A chat opens in the name of whoever sent the enquiry** only while they have a profile and a seat on the wedding that may read enquiries, so not a helper's. The vendor's `willEmail` says so too. For an enquiry whose sender has no such seat, `reach` answers `enquired: "sender_left"`, the couple's inbox carries `senderLeft`, and the thread says to delete it and send a new one.
+  - **The daily run's caps** come from `ENQUIRY_HANDOFFS_PER_RUN` and `ENQUIRY_OWED_EMAILS_PER_RUN`: 20 and 10 on production, 10 and 5 where they are not set. A run that fills one logs what is left, takes up to five enquiries whose sender has no seat beside its cap, and starts at most five vendor emails a second.
+  - **Host portal**: Vendors opens on every plan, on Browse below Crimson, where My vendors says what the plan adds. A listing says "Enquired" and links to the enquiry. A refused enquiry says whether the wedding's limit or the sender's holds it and when the next can go, and keeps the message. An email enquiry's thread offers the move to a conversation, and says why when nothing changed. An owner or editor deletes an enquiry from its thread, with Undo. An opened listing asks for its email and phone. The enquiry dialog says as it opens when a new enquiry must wait, announces each answer in a notice of its own, and at large text on a narrow screen an event's name wraps whole over its mark. While a delete of that vendor or its enquiry waits for Undo, Send first checks that the vendor can take a new enquiry and that the couple has read how it replies. The enquiries list and the page's panel show the focus ring.
+  - **Marketing site**: the plans, the terms, the refund policy and the hosts' and vendors' notices say what each plan opens, the limits, and how long a couple's copy of a vendor's details stays.
+  - **E2E**: `cire-vendor-every-plan` follows a couple on the free plan from the directory to a vendor's reply, a deleted enquiry and the day's limit, and `cire-registry-money` moves an emailed enquiry to a conversation.
+
+### Patch Changes
+
+- Updated dependencies [c0655ac]
+  - @cire/db@0.61.0
+
+## 0.97.1
+
+### Patch Changes
+
+- Updated dependencies [7de8190]
+  - @shared/osn-auth-client@0.10.8
+
+## 0.97.0
+
+### Minor Changes
+
+- 951d5ec: A Cire event can hold the city it is in and that city's country (`place` on each event, `City` and `Country` in the events sheet and the event exports), both or neither. The host finds the city by typing in the event's form, from a list the portal serves itself; a new event takes the city's time zone, and a saved one keeps its own. Guests are not sent either.
+
+  `@cire/places` gains the country names both the API and the portal read, and a list of towns with its search. `@cire/ui`'s `Combobox` gains `chosenOnly`, which takes only a value the caller's `meantBy` names. It also tells `onChange` how the value changed, and draws no panel when it has no row and `empty` is blank.
+
+### Patch Changes
+
+- Updated dependencies [951d5ec]
+  - @cire/places@0.2.0
+  - @cire/db@0.60.0
+
+## 0.96.0
+
+### Minor Changes
+
+- 30e5a16: `POST /vendors/:vendorId/book` books a vendor, writes their budget line and ticks the checklist's venue task in one batch, all or none, and answers a receipt. `POST /vendors/:vendorId/unbook` takes that receipt and puts all three back, leaving alone any part changed since, and the task while another vendor of the service is booked. Either answers 409 `booking_changed`, with nothing written, when what the page showed has changed.
+
+### Patch Changes
+
+- Updated dependencies [30e5a16]
+  - @cire/db@0.59.1
+
+## 0.95.0
+
+### Minor Changes
+
+- c9d6fcc: `PUT …/settings` on the Cire API takes `startingCurrency: { from, to }`, which moves a wedding's currency only while it still holds `from` and has no budget. It holds every rule about the country, currency, month and reply-by date to the row as it is written, takes a body of at most 4 KB, and 60 saves a minute from one person.
+- c9d6fcc: An owner who buys a Cire plan in setup comes back from Stripe to setup, whether they paid or cancelled: `POST …/upgrade/session` takes `"setup"` as `module`.
+- c9d6fcc: A Cire wedding can hold the country its couple are based in (`country` on `PUT …/settings`, an ISO 3166 code or null), checked with the currency against the one list in the new `@cire/places`, and `PUT …/settings` refuses a new month that is already over (`wedding_month_in_past`); a new wedding starts in setup at its partner page, with a country page before the month.
+
+### Patch Changes
+
+- c9d6fcc: The cached D1 and Worker tests run again when `@cire/places` changes, and a change to that package alone deploys the Cire API.
+- Updated dependencies [c9d6fcc]
+  - @cire/db@0.59.0
+  - @cire/places@0.1.0
+
+## 0.94.6
+
+### Patch Changes
+
+- e6fa56d: The daily sweeps of guest sessions, organiser sessions, vendor claims, stale import previews, RSVP changes and the realtime subscribe budget delete 500 rows a statement, with a cap a night for each tier and a warning when a sweep reaches it. The error line of a scheduled job that fails names the job. A D1 bind error names the types bound and no value, and an answer from D1 that is not JSON is left out of its error.
+
+## 0.94.5
+
+### Patch Changes
+
+- 8809077: A starter task no longer gets a due date that has already passed when the couple choose their wedding month, add a first event or move the wedding. It is left with no date, and gets one if the wedding later moves far enough away. A task that was already overdue keeps its date until the wedding moves. Adding tasks from the starter checklist first checks that the wedding has not moved since the dialog opened, and shows the new dates to check when it has. A task somebody else removed in the meantime is not added back, and the keyboard stays on Add throughout.
+
+## 0.94.4
+
+### Patch Changes
+
+- 8c0e817: A crop save writes the crop and `updatedAt` only. An invite image upload answers the whole customisation, as the other invite writes do.
+
+## 0.94.3
+
+### Patch Changes
+
+- 2bcbc84: On bun:sqlite (the local server and the fast tests) a batch now runs as one transaction, as it does on D1: no other request's write lands between its statements, and a statement that fails undoes the ones before it. D1 batches are unchanged.
+
+## 0.94.2
+
+### Patch Changes
+
+- 0bb1d1e: Hold every wedding, host, household, guest, event and invite time as an exact moment (`Temporal.Instant`), and move the last `Date` calls in `cire/api` and `cire/db` to Temporal. What a row stores does not change.
+- 0bb1d1e: Writes that decide from an earlier read now check again as they write: withdrawing an invite, an event's picture, a guest's address, wedding settings, creating a wedding, and the daily guest-data sweep.
+- Updated dependencies [0bb1d1e]
+  - @cire/db@0.58.1
+
+## 0.94.1
+
+### Patch Changes
+
+- Updated dependencies [9a59724]
+  - @cire/theme@0.3.20
+
 ## 0.94.0
 
 ### Minor Changes

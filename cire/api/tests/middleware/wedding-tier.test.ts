@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { weddingHosts } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { Elysia } from "elysia";
 
 import type { Db } from "../../src/db";
@@ -23,7 +24,7 @@ const HELPER = "usr_helper";
 
 function buildDb(tier: Tier) {
   const db = createDb(":memory:");
-  const now = new Date();
+  const now = Temporal.Now.instant();
   insertWedding(db, {
     id: WEDDING_ID,
     slug: "tier-wedding",
@@ -248,7 +249,7 @@ describe("the role gate's refusal wins over the tier gate's", () => {
 describe("the tier is the wedding's own", () => {
   it("is not lifted by another wedding on Crimson", async () => {
     const db = buildDb("ivory");
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id: "wed_paid",
       slug: "paid-wedding",
