@@ -198,7 +198,7 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   flow.check("the new row says what is left to raise", true, added.row.includes("$600.00 to go"));
 
   const edited = await flow.step("edit the new group gift's target", async () => {
-    const editor = page.getByTestId("registry-items");
+    const editor = page.getByRole("form", { name: "Edit Record player" });
     let patches = 0;
     const countPatch = (request: { method(): string; url(): string }) => {
       if (request.method() === "PATCH" && request.url().includes("/registry/items/")) patches += 1;
