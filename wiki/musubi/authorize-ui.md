@@ -126,9 +126,8 @@ keeps its place and its address stays off the request for the page.
 1. **Loading** — "Checking this request…" while the context loads. Once the
    page knows the request is one of our own apps', the app's logo and name stand
    above the words, here and on Redirecting. After a sign-in or a pressed Keep
-   on this page for one of them, the state is `signingIn`: the words are "Signing
-   you in…", with the orb above the name
-   ([[#One of our own apps with nothing to choose]]).
+   on this page for one of them, the words are "Signing you in…", with the orb
+   above the name ([[#One of our own apps with nothing to choose]]).
    404 ⇒ *Ended* state.
 2. **Load error** — a context read that fails without ending the request (a
    429, a dropped connection): "Could not load this request", the copy map's
@@ -335,14 +334,18 @@ between its two reads). The page does not answer by itself when:
 
 The orb and "Signing you in…" belong to that sign-in alone. They stay through the
 read that follows an answer osn-api refuses, so the name keeps its place, and the
-orb stays under "Taking you back…". They do not show for another company's app,
-once the person has refused the app, after Sign out on the deletion screen, or on
-the way back after Cancel, Allow or Continue. The page cannot know before its
-read lands that the chooser, the account screen or the deletion screen comes
-next, so they show for the length of that read too. The orb is asked for while
-the sign-in form is on screen, by the buttons there that take `busy`, Cancel
-among them ([[component-library#The orb chunk]]); its 64px box holds its room if it is late
-or never comes (`tests/pages/AuthorizeSplash*.browser.test.tsx`).
+orb stays while the words turn to "Taking you back…". They do not show for
+another company's app, once the person has refused the app, after Sign out on the
+deletion screen, or on the way back after Cancel, Allow or Continue, unless a
+fresh sign-in on the page repeats that Allow or Continue. Nor do they show where
+the page knows before its read that a question comes next: after a Keep when the
+app asked which account, or when a profile already chosen is waiting to be
+allowed. Otherwise it cannot know before the read lands that the chooser, the
+account screen or the deletion screen comes next, so they show for the length of
+that read too. The orb is asked for while the sign-in form is on screen, by the
+buttons there that take `busy`, Cancel among them
+([[component-library#The orb chunk]]); its 64px box holds its room if it is late
+or never comes (`tests/pages/AuthorizeSplash*.test.tsx`).
 
 The splash has no button, since no choice can be made while an answer is out. It
 holds for a slow answer too, which has no deadline of its own (below), and for one

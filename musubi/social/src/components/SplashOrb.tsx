@@ -2,9 +2,9 @@ import type { OrbProps } from "@shared/ui/ui/orb";
 import { type Component, createSignal, onSettled, Show } from "solid-js";
 
 /**
- * The 64px orb over an app's name on `/authorize`'s splash, 24px above it. The
- * orb is a chunk of its own; its room is held until it lands, and stays empty
- * if it never does.
+ * The 64px orb on `/authorize`'s splash, 24px above the app's logo, or its name
+ * where it has none. The orb is a chunk of its own; its room is held until it
+ * lands, and stays empty if it never does.
  */
 export function SplashOrb() {
   const [loaded, setLoaded] = createSignal<Component<OrbProps>>();

@@ -1560,10 +1560,8 @@ export async function authorizeSplashSurfaces(flow: Flow, page: Page, app: strin
     "4px",
     await computed(words, "margin-top"),
   );
-  await restoring(page, async () => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await authorizeShots(flow, page, "splash", orb);
-  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await authorizeShots(flow, page, "splash", orb);
   flow.check("authorize: the splash has no button", 0, await page.getByRole("button").count());
 }
 

@@ -36,9 +36,9 @@ export interface OrbProps {
  * A dotted sphere that moves while something is in progress.
  *
  * Decoration only: the canvas is `aria-hidden` and has no name, so put it
- * beside words, such as a control's label, that say so. Its ink is the
- * text colour it inherits, so it reads on whatever ground that text is set
- * for: the near dots take the colour, and the far ones fade toward white, or
+ * beside words, such as a control's label, that say what is happening. Its ink
+ * is the text colour it inherits, so it reads on whatever ground that text is
+ * set for: the near dots take the colour, and the far ones fade toward white, or
  * toward black when the colour is a light one. It moves for at most five
  * seconds, then holds a still frame; it holds that frame from the start under
  * `prefers-reduced-motion: reduce`, and stops drawing while it is off screen
