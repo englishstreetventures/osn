@@ -3,8 +3,8 @@ import { resolve } from "node:path";
 
 import type { JSHandle, Page } from "@playwright/test";
 
-import { CIRE_WINDOW_SIZES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
-import { expect, type Flow } from "./fixtures";
+import { CIRE_WINDOW_SIZES, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { expect, type Flow, queryOne } from "./fixtures";
 
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-window-sizes");
 const PORTAL = `${ORIGINS.cireHost}/#`;
@@ -273,6 +273,51 @@ const lateInView = (page: Page): Promise<string> =>
       .join("; ");
   }, CIRE_WINDOW_SIZES.lateTasks);
 
+const COLUMN = "Reply counts and details";
+
+const glance = (page: Page): Promise<string> =>
+  page.getByRole("complementary", { name: COLUMN }).evaluate((column) => {
+    const words = (el: Element) => (el as HTMLElement).innerText.replaceAll(/\s+/g, " ").trim();
+    const figures = [...column.querySelectorAll("dl > div")].map(
+      (row) => `${words(row.querySelector("dt")!)} ${words(row.querySelector("dd")!)}`,
+    );
+    const leftOut = /\S+ guests?'s? needs are not listed/.exec(words(column));
+    return [...figures, ...[...column.querySelectorAll("li")].map(words), leftOut?.[0]].join("; ");
+  });
+
+const replyField = (page: Page): Promise<string> =>
+  page.getByLabel("Anything else", { exact: true }).evaluate((el) => {
+    const field = el as HTMLTextAreaElement;
+    const box = field.getBoundingClientRect();
+    const bar = document.querySelector("[data-view-bar]")!.getBoundingClientRect();
+    const tabs = document.querySelector("nav[data-tab-bar]")?.getBoundingClientRect();
+    const foot = tabs && tabs.height > 0 ? tabs.top : innerHeight;
+    return [
+      `${field.value} at ${field.selectionStart}`,
+      document.activeElement === field ? "focused" : "not focused",
+      box.top >= bar.bottom - 1 && box.bottom <= foot + 1 ? "in view" : "out of view",
+      field.closest("[data-bench-side]") ? "beside the guests" : "in the guest's row",
+    ].join(", ");
+  });
+
+const householdsStand = (page: Page): Promise<string> =>
+  page.locator("[data-household-list]").evaluate((list) => {
+    const frame = list.getBoundingClientRect();
+    const middle = frame.left + frame.width / 2;
+    const tops: number[] = [];
+    return [...list.querySelectorAll("[data-household]")]
+      .map((household) => {
+        const box = household.getBoundingClientRect();
+        const top = Math.round(box.top);
+        if (!tops.includes(top)) tops.push(top);
+        const name = document.getElementById(household.getAttribute("aria-labelledby")!)!;
+        const side =
+          box.right <= middle + 1 ? "left" : box.left >= middle - 1 ? "right" : "across both";
+        return `${name.textContent} ${side} of row ${tops.indexOf(top) + 1}`;
+      })
+      .join("; ");
+  });
+
 const past = (page: Page): Promise<number> =>
   page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
@@ -280,7 +325,8 @@ const past = (page: Page): Promise<number> =>
  * The host portal at the sizes it is laid out for: where the sidebar and the
  * page stand, what the fold of an unfolded phone runs through, that a resize
  * keeps what is being typed, that the portal ends a view switch the browser
- * stops, and that no page is wider than its window. Every page is laid out with
+ * stops, what stands beside the guests on RSVPs, where Households goes two
+ * across, and that no page is wider than its window. Every page is laid out with
  * a scrollbar drawn over it, so a size here is the same on Linux, whose
  * scrollbar takes 15px, as on a phone or a Mac.
  */
@@ -416,24 +462,26 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
     await expect(page.getByRole("banner")).toContainText(CIRE_WINDOW_SIZES.weddingName);
     const overview = await acrossTheFold(page);
     await shoot("fold-overview-951x585");
-    const split = async (module: "events" | "checklist" | "budget") => {
-      await open(page, `${WEDDING}/${module}`);
+    const split = async (path: "events" | "checklist" | "budget" | "guests/rsvps") => {
+      await open(page, `${WEDDING}/${path}`);
       await expect(page.locator(".bench")).toBeVisible();
       await expect(page.getByRole("banner")).toContainText(CIRE_WINDOW_SIZES.weddingName);
       const crossing = await acrossTheFold(page);
-      await shoot(`fold-${module}-951x585`);
+      await shoot(`fold-${path.replace("/", "-")}-951x585`);
       return crossing;
     };
     const events = await split("events");
     const checklist = await split("checklist");
     const budget = await split("budget");
-    return { overview, events, checklist, budget };
+    const rsvps = await split("guests/rsvps");
+    return { overview, events, checklist, budget, rsvps };
   });
   const CLEAR = "nothing; cards on the left and right";
   flow.check("951x585: what crosses the fold on the Overview", CLEAR, folds.overview);
   flow.check("951x585: what crosses the fold on Events", CLEAR, folds.events);
   flow.check("951x585: what crosses the fold on the Checklist", CLEAR, folds.checklist);
   flow.check("951x585: what crosses the fold on Budget", CLEAR, folds.budget);
+  flow.check("951x585: what crosses the fold on RSVPs", CLEAR, folds.rsvps);
 
   const typed = await flow.step("window sizes: unfold and fold while typing", async () => {
     await resize(page, FOLDED);
@@ -462,6 +510,92 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
   flow.check("382 to 951, tab bar to sidebar: the name being typed", HELD, typed.sideways);
   flow.check("951 to 669, sidebar to tab bar: the name being typed", HELD, typed.upright);
   flow.check("669 back to 382: the name being typed", HELD, typed.folded);
+
+  const reply = await flow.step(
+    "window sizes: unfold and fold half way through a reply",
+    async () => {
+      await resize(page, FOLDED);
+      await open(page, `${WEDDING}/guests/rsvps`);
+      await page.getByRole("button", { name: "Edit reply for Ada Windowpane" }).click();
+      const field = page.getByLabel("Anything else", { exact: true });
+      await field.fill("No coriander");
+      await field.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(4, 4));
+      const column = page.getByRole("complementary", { name: COLUMN });
+      await resize(page, UNFOLDED);
+      await expect(column).toBeVisible();
+      const sideways = await replyField(page);
+      await shoot("reply-beside-951x585");
+      await resize(page, UNFOLDED_UPRIGHT);
+      await expect(column).toBeHidden();
+      const upright = await replyField(page);
+      await shoot("reply-in-row-669x867");
+      await resize(page, UNFOLDED);
+      await expect(column).toBeVisible();
+      await resize(page, FOLDED);
+      await expect(column).toBeHidden();
+      const folded = await replyField(page);
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      return { sideways, upright, folded };
+    },
+  );
+  const TYPED = "No coriander at 4, focused, in view";
+  flow.check("382 to 951: the reply being typed", `${TYPED}, beside the guests`, reply.sideways);
+  flow.check("951 to 669: the reply being typed", `${TYPED}, in the guest's row`, reply.upright);
+  flow.check("951 to 382: the reply being typed", `${TYPED}, in the guest's row`, reply.folded);
+
+  const counted = await flow.step("window sizes: save a reply beside the guests", async () => {
+    await resize(page, { width: 1440, height: 900 });
+    await open(page, `${WEDDING}/guests/rsvps`);
+    const tables = await page.getByRole("tabpanel").getByRole("table").count();
+    const before = await glance(page);
+    await shoot("rsvps-1440x900");
+    await page.getByRole("button", { name: "Edit reply for Cy Casement" }).click();
+    await page.getByLabel("Status", { exact: true }).selectOption("maybe");
+    await shoot("reply-beside-1440x900");
+    const save = page.getByRole("button", { name: "Save reply" });
+    await save.click();
+    await expect(save).toBeHidden();
+    const after = await glance(page);
+    const row = queryOne<{ status: string }>(
+      DB_FILES.cire,
+      "SELECT status FROM rsvps WHERE guest_id = 'gst_e2e_sizes_cy' AND event_id = 'evt_e2e_sizes_ceremony'",
+    );
+    return { tables, before, after, onFile: row?.status ?? "none" };
+  });
+  const DOT = `Dot Casement ${CIRE_WINDOW_SIZES.note}`;
+  const LEFT_OUT = "One guest's needs are not listed";
+  flow.check("1440x900: the guests stand in a table", 1, counted.tables);
+  flow.check(
+    "1440x900: the counts, what the caterer needs, the note, and the need no consent covers",
+    `Attending 3; Declined 1; Maybe 0; No reply 2; Vegetarian 1; No alcohol 1; Nuts 1; ${DOT}; ${LEFT_OUT}`,
+    counted.before,
+  );
+  flow.check(
+    "1440x900: they count a reply as it is saved",
+    `Attending 2; Declined 1; Maybe 1; No reply 2; Nuts 1; ${DOT}; ${LEFT_OUT}`,
+    counted.after,
+  );
+  flow.check("1440x900: the reply on file once it is saved", "maybe", counted.onFile);
+
+  const households = await flow.step("window sizes: Households two across", async () => {
+    await resize(page, { width: 1920, height: 1080 });
+    await open(page, `${WEDDING}/guests`);
+    const across = await householdsStand(page);
+    await shoot("households-1920x1080");
+    await resize(page, { width: 1440, height: 900 });
+    const down = await householdsStand(page);
+    return { across, down };
+  });
+  flow.check(
+    "1920x1080: Households, across and then down",
+    "Casement left of row 1; Dormer right of row 1; Windowpane left of row 2",
+    households.across,
+  );
+  flow.check(
+    "1440x900: Households, one across",
+    "Casement across both of row 1; Dormer across both of row 2; Windowpane across both of row 3",
+    households.down,
+  );
 
   const swept = await flow.step("window sizes: no page wider than its window", async () => {
     const wider: string[] = [];

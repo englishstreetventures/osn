@@ -1,5 +1,5 @@
 import { screen, within } from "@tools/solid-testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -58,7 +58,7 @@ import {
   bringReply,
   BY_GUEST,
   chooseStatus,
-  compactNow,
+  placeIn,
   EVENT,
   firstReplyReadAgain,
   flowEdges,
@@ -85,6 +85,8 @@ import { revealWhere } from "../test-support/reveal";
 
 useGuestsStack("replies-order", authFetch);
 
+const WITH_TABLE = [...SIZES, [1400, 800]] as const;
+
 describe("the replies draw near the screen", () => {
   beforeEach(() => {
     __resetRsvpsCache();
@@ -94,7 +96,7 @@ describe("the replies draw near the screen", () => {
     __resetRsvpsCache();
   });
 
-  for (const [width, height] of SIZES) {
+  for (const [width, height] of WITH_TABLE) {
     for (const order of ORDERS) {
       it(`at ${width}: records a first reply ${order.name}, the page still and focus on the guest`, async () => {
         await openRsvps(width, height);
@@ -155,9 +157,7 @@ describe("the replies draw near the screen", () => {
           (r) => r.guestId === guest.guestId,
         );
         const placed = await revealWhere((r) => r.getAttribute("data-row-key") === key, ROW);
-        const position = compactNow()
-          ? Number(placed.getAttribute("aria-posinset")) - 1
-          : Number(placed.getAttribute("aria-rowindex")) - 2;
+        const position = placeIn(placed);
         expectPass(
           `${label}: a sort made after the save files the guest by their reply`,
           position === want,
@@ -212,7 +212,7 @@ describe("the replies draw near the screen", () => {
     ] as const) {
       const key = `${EVENT.id}/${id}`;
       const placed = await revealWhere((r) => r.getAttribute("data-row-key") === key, ROW);
-      const position = Number(placed.getAttribute("aria-rowindex")) - 2;
+      const position = placeIn(placed);
       const want = fresh.findIndex((r) => r.guestId === id);
       expectPass(
         `rsvps save read, new guest: ${what} is where a fresh order puts them`,
@@ -241,7 +241,7 @@ describe("the replies draw near the screen", () => {
     const placed = await revealWhere((r) => r.getAttribute("data-row-key") === key, ROW);
     expect(placed.textContent).toContain("Declined");
     const want = mergeRows(after).findIndex((r) => r.guestId === guest.guestId);
-    const position = Number(placed.getAttribute("aria-rowindex")) - 2;
+    const position = placeIn(placed);
     expectPass(
       "rsvps fresh read: the guest files with the replies",
       position === want,
@@ -249,7 +249,7 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  for (const [width, height] of SIZES) {
+  for (const [width, height] of WITH_TABLE) {
     it(`at ${width}: brings a guest scrolled away back to the stack's foot in one move when its editor closes`, async () => {
       await openRsvps(width, height);
       const net = answerPuts();
@@ -286,18 +286,49 @@ describe("the replies draw near the screen", () => {
     });
   }
 
-  for (const [what, act, expected] of [
+  it("at 390, with text a little over its usual size: moves the page once as an editor far down closes", async () => {
+    document.documentElement.style.fontSize = "16.6px";
+    onTestFinished(() => {
+      document.documentElement.style.removeProperty("font-size");
+    });
+    await openRsvps(390, 844);
+    answerPuts();
+    for (const i of [80, 60, 95, 41, 120]) {
+      const row = await bringReply(i, 100);
+      replyButton(row).click();
+      const button = await vi.waitFor(() => screen.getByRole("button", { name: "Cancel" }));
+      button.focus({ preventScroll: true });
+      window.scrollBy(0, 3 * innerHeight);
+      await repliesStill();
+      await frames(1);
+      const trail = everyFrame(() => scrollY);
+      await userEvent.keyboard("{Enter}");
+      await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull());
+      await repliesStill();
+      const ys = trail();
+      expectPass(
+        `rsvps Cancel at 16.6px, guest ${i}: the page never goes back down`,
+        ys.slice(1).every((y, k) => y - ys[k]! <= 0.5),
+        ys.join(", "),
+      );
+    }
+  });
+
+  for (const [width, what, act, expected] of [
     [
+      1280,
       "a search",
       async () => userEvent.fill(searchbox(), "Haddad"),
       filterRows(ORDER, "Haddad", "all"),
     ],
     [
+      1280,
       "a reply filter",
       async () => userEvent.click(within(viewBar()).getByRole("radio", { name: /^Declined/ })),
       filterRows(ORDER, "", "declined"),
     ],
     [
+      1400,
       "a sort",
       async () =>
         userEvent.click(
@@ -306,8 +337,8 @@ describe("the replies draw near the screen", () => {
       sortRows(ORDER, { key: "guest", direction: "ascending" }),
     ],
   ] as const) {
-    it(`at 1280: lands ${what} made deep at the stack's foot, first match first`, async () => {
-      await openRsvps(1280, 800);
+    it(`at ${width}: lands ${what} made deep at the stack's foot, first match first`, async () => {
+      await openRsvps(width, 800);
       await bringReply(300, 40);
       await act();
       await repliesStill();
