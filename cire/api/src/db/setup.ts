@@ -3282,19 +3282,19 @@ function hasWedding(db: TestDb, id: string): boolean {
   );
 }
 
-/** A household {@link applyLocalMintedCodes} added, with a code that claims its invite. */
-export interface MintedCode {
+/** A guest household of a wedding {@link applyLocalMintedCodes} added, and its working code. */
+export interface MintedHouseholdCode {
   readonly code: string;
   readonly household: string;
-  readonly wedding: string;
+  /** The wedding's page on the guest site is `/<slug>`. */
+  readonly slug: string;
 }
 
 /**
  * The local dev server's reading of `CIRE_LOCAL_MINTED_CODES`: `"1"` adds two
  * weddings, one per code style, whose households get their codes from
- * `generateFamilyCode`, and answers every household whose code works; anything
- * else, unset included, leaves the seed as it is and answers none. The seed's
- * own codes are fixed, so tests can name them.
+ * `generateFamilyCode`, and returns the code of each guest household there that
+ * can claim; anything else, unset included, changes nothing and returns none.
  *
  * A wedding the database already holds is left alone, so its households keep
  * their codes when the server restarts on the same `CIRE_LOCAL_DB_PATH` file.
@@ -3302,7 +3302,7 @@ export interface MintedCode {
 export function applyLocalMintedCodes(
   db: TestDb,
   env: Readonly<Record<string, string | undefined>>,
-): readonly MintedCode[] {
+): readonly MintedHouseholdCode[] {
   if (env.CIRE_LOCAL_MINTED_CODES !== "1") return [];
   return MINTED_WEDDINGS.flatMap((wedding) => {
     if (!hasWedding(db, wedding.id)) seedMintedWedding(db, wedding);
@@ -3310,7 +3310,7 @@ export function applyLocalMintedCodes(
       .select({
         code: schema.families.publicId,
         household: schema.families.familyName,
-        wedding: schema.weddings.displayName,
+        slug: schema.weddings.slug,
       })
       .from(schema.families)
       .innerJoin(schema.weddings, eq(schema.weddings.id, schema.families.weddingId))
@@ -3328,14 +3328,15 @@ export function applyLocalMintedCodes(
 }
 
 /**
- * Everything the local dev server seeds as it starts, and the codes it minted.
- * The sample wedding and the E2E weddings go in once: a `CIRE_LOCAL_DB_PATH`
- * file that already holds the sample wedding keeps the rows it has.
+ * Seeds the local dev server's database, and returns what
+ * {@link applyLocalMintedCodes} does. A `CIRE_LOCAL_DB_PATH` file that already
+ * holds the sample wedding gets neither that nor the E2E weddings again; the
+ * RSVP deadline and the minted codes are read on every start.
  */
 export function seedLocalDb(
   db: TestDb,
   env: Readonly<Record<string, string | undefined>>,
-): readonly MintedCode[] {
+): readonly MintedHouseholdCode[] {
   if (!hasWedding(db, schema.BOOTSTRAP_WEDDING_ID)) {
     seedDb(db);
     applyE2eGiftList(db, env);

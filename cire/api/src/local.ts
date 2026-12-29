@@ -240,6 +240,8 @@ const server = Bun.serve({
   },
 });
 runCireSync(Effect.logInfo("cire-api dev server listening", { port: server.port }));
-for (const { code, household, wedding } of mintedCodes) {
-  runCireSync(Effect.logInfo(`dev: claim code ${code} (${household}, ${wedding})`));
+for (const { code, household, slug } of mintedCodes) {
+  const page = `${origins[0] ?? ""}/${slug}`;
+  // WARNING: a claim code goes in log text, past the redactor, only because this file never ships.
+  runCireSync(Effect.logInfo(`dev: claim code ${code} for ${household} at ${page}`));
 }

@@ -415,15 +415,19 @@ describe("applyLocalMintedCodes", () => {
     expect(codes.filter(({ code }) => next.has(code))).toEqual([]);
   });
 
-  it("gives each wedding the names the fixed seed skips", () => {
+  it("mints from the names the fixed seed skips: filler words, a long one, none in A to Z", () => {
     const { codes } = booted();
-    const byWedding = Map.groupBy(codes, ({ wedding }) => wedding);
-    expect(byWedding.size).toBe(2);
-    for (const households of byWedding.values()) {
-      const names = households.map(({ household }) => household);
-      expect(names.some((name) => /^the .* family$/i.test(name))).toBe(true);
-      expect(names.some((name) => name.replace(/[^a-z0-9]/gi, "").length > 25)).toBe(true);
-      expect(names.some((name) => normaliseSurname(name) === "FAMILY")).toBe(true);
+    const surnames = [
+      { household: "The Nguyen Family", surname: "NGUYEN" },
+      { household: "The O'Connell-Featherstonehaugh Family", surname: "OCONNELLFEATHERS" },
+      { household: "山田家", surname: "FAMILY" },
+    ];
+    for (const slug of ["minted-simple-codes", "minted-secure-codes"]) {
+      expect(
+        codes
+          .filter((minted) => minted.slug === slug)
+          .map(({ household, code }) => ({ household, surname: code.split("-")[0]! })),
+      ).toEqual(surnames);
     }
   });
 
@@ -484,30 +488,45 @@ describe("applyLocalMintedCodes", () => {
         .select({ profile: schema.weddingHosts.osnProfileId, role: schema.weddingHosts.role })
         .from(schema.weddingHosts)
         .all();
-    const three = (profile: string) =>
+    const sampleAndMintedOwnedBy = (profile: string) =>
       Array.from({ length: 3 }, () => ({ profile, role: "owner" as const }));
-    expect(owners()).toEqual(three(DEV_OWNER_PROFILE_ID));
+    expect(owners()).toEqual(sampleAndMintedOwnedBy(DEV_OWNER_PROFILE_ID));
 
     repointDevOwnerSeat(db, "usr_real");
-    expect(owners()).toEqual(three("usr_real"));
+    expect(owners()).toEqual(sampleAndMintedOwnedBy("usr_real"));
   });
 
   it("lists no code that has stopped working", () => {
     const { db, codes } = booted();
     const now = Temporal.Now.instant();
     const kept = codes[0]!;
-    const removed = codes.find((c) => c.wedding === kept.wedding && c !== kept)!;
+    const removed = codes.find((c) => c.slug === kept.slug && c !== kept)!;
     db.update(schema.families)
       .set({ deactivatedAt: now })
       .where(eq(schema.families.publicId, removed.code))
       .run();
-    const other = codes.find((c) => c.wedding !== kept.wedding)!;
+    const other = codes.find((c) => c.slug !== kept.slug)!;
     db.update(schema.weddings)
       .set({ deletedAt: now })
-      .where(eq(schema.weddings.displayName, other.wedding))
+      .where(eq(schema.weddings.slug, other.slug))
       .run();
-    expect(seedLocalDb(db, ON)).toEqual(
-      codes.filter((c) => c.wedding === kept.wedding && c !== removed),
-    );
+    expect(seedLocalDb(db, ON)).toEqual(codes.filter((c) => c.slug === kept.slug && c !== removed));
+  });
+
+  it("lists no code of a minted wedding's preview household", () => {
+    const { db, codes } = booted();
+    const now = Temporal.Now.instant();
+    db.insert(schema.families)
+      .values({
+        id: "fam_minted_simple_host",
+        weddingId: "wed_minted_simple",
+        publicId: "HOST-FERN-AA11BB",
+        familyName: "Host preview",
+        kind: "host",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    expect(seedLocalDb(db, ON)).toEqual(codes);
   });
 });
