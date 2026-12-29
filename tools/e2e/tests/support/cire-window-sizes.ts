@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
-import type { Page } from "@playwright/test";
+import type { JSHandle, Page } from "@playwright/test";
 
 import { CIRE_WINDOW_SIZES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { expect, type Flow } from "./fixtures";
@@ -9,6 +9,7 @@ import { expect, type Flow } from "./fixtures";
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-window-sizes");
 const PORTAL = `${ORIGINS.cireHost}/#`;
 const WEDDING = `/w/${CIRE_WINDOW_SIZES.weddingId}`;
+const FLOOR = `${WEDDING}/seating/floor`;
 
 /** A phone unfolded like a book, its fold down the middle of the window. */
 export const UNFOLDED = { width: 951, height: 585 } as const;
@@ -67,7 +68,7 @@ const PAGES = [
   `${WEDDING}/guests/questions`,
   `${WEDDING}/guests/answers`,
   `${WEDDING}/seating`,
-  `${WEDDING}/seating/floor`,
+  FLOOR,
   `${WEDDING}/invite`,
   `${WEDDING}/invite/content`,
   `${WEDDING}/invite/style`,
@@ -94,8 +95,22 @@ function landed(page: Page, path: string) {
   if (path === "/weddings") return page.getByText("Open dashboard").first();
   const [module = "overview", sub] = path.replace(WEDDING, "").split("/").filter(Boolean);
   const tab = sub ? `[aria-labelledby="subtab-${module}-${sub}"]` : "";
-  return page.locator(`#subpanel-${module}${tab}`);
+  const panel = page.locator(`#subpanel-${module}${tab}`);
+  if (path !== FLOOR) return panel;
+  const listForm = page.getByRole("button", { name: "Add table", exact: true });
+  return panel.filter({ hasNot: listForm });
 }
+
+// WARNING: keep this under four seconds, when Chromium ends a stopped view transition itself: a page the portal leaves stopped has to fail here.
+const SWITCH_ENDS_WITHIN = 3_000;
+
+const switchEnded = (page: Page, path: string): Promise<void> =>
+  expect
+    .poll(() => page.evaluate(() => document.activeViewTransition === null), {
+      message: `${path}: its view transition is still running`,
+      timeout: SWITCH_ENDS_WITHIN,
+    })
+    .toBe(true);
 
 async function open(page: Page, path: string): Promise<void> {
   await page.goto(`${PORTAL}${path}`);
@@ -107,9 +122,39 @@ async function open(page: Page, path: string): Promise<void> {
     page.locator('main[aria-busy="true"], main [aria-busy="true"], main [data-skeleton-outline]'),
     `${path}: still loading`,
   ).toHaveCount(0, { timeout: 60_000 });
+  await switchEnded(page, path);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await settled(page);
 }
+
+// WARNING: a pending update is how the browser itself stops a page; it draws nothing until a skip, or for four seconds.
+const stopNextSwitch = (page: Page): Promise<JSHandle<{ starts: number }>> =>
+  page.evaluateHandle(() => {
+    const real = document.startViewTransition.bind(document);
+    const seen = { starts: 0 };
+    document.startViewTransition = (update) => {
+      seen.starts += 1;
+      if (seen.starts > 1) return real(update);
+      const changed = Promise.withResolvers<void>();
+      const held = Promise.withResolvers<void>();
+      const transition = real(async () => {
+        if (typeof update === "function") await update();
+        changed.resolve();
+        await held.promise;
+      });
+      return {
+        updateCallbackDone: changed.promise,
+        ready: transition.ready,
+        finished: transition.finished,
+        types: transition.types,
+        skipTransition() {
+          transition.skipTransition();
+          held.resolve();
+        },
+      } as ViewTransition;
+    };
+    return seen;
+  });
 
 async function resize(page: Page, size: { width: number; height: number }): Promise<void> {
   await page.setViewportSize({ width: size.width, height: size.height });
@@ -201,7 +246,8 @@ const past = (page: Page): Promise<number> =>
 /**
  * The host portal at the sizes it is laid out for: where the sidebar and the
  * page stand, what the fold of an unfolded phone runs through, that a resize
- * keeps what is being typed, and that no page is wider than its window. Every
+ * keeps what is being typed, that the portal ends a view switch the browser
+ * stops, and that no page is wider than its window. Every
  * page is laid out with a scrollbar drawn over it, so a size here is the same
  * on Linux, whose scrollbar takes 15px, as on a phone or a Mac.
  */
@@ -262,6 +308,37 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
   flow.check("3440x1440: Seating fills the window", "sidebar 28 256, page 316 3096", wide.seating);
   flow.check("3440x1440: the wedding list stands where a page does", "792 1856", wide.list);
   flow.check("3440x1440: Security stands where a page does", "792 1856", wide.security);
+
+  const stopped = await flow.step(
+    "window sizes: a window folded while Seating's switch to Floor is stopped",
+    async () => {
+      await resize(page, ULTRAWIDE);
+      await open(page, `${WEDDING}/seating`);
+      const before = (await stands(page)).split(",")[0]!;
+      const seen = await stopNextSwitch(page);
+      await page.goto(`${PORTAL}${FLOOR}`);
+      await expect(landed(page, FLOOR)).toBeVisible();
+      await page.setViewportSize(FOLDED);
+      await switchEnded(page, FLOOR);
+      await expect(page.locator("html[data-tab-bar]")).toBeAttached();
+      const after = (await stands(page)).split(",")[0]!;
+      await shoot("floor-stopped-then-folded-382x580");
+      return {
+        starts: await seen.evaluate(({ starts }) => starts),
+        sides: `${before}, then ${after}`,
+      };
+    },
+  );
+  flow.check(
+    "Seating's switch to Floor by its address: view transitions started",
+    1,
+    stopped.starts,
+  );
+  flow.check(
+    "3440 to 382 while the switch to Floor is stopped: the sidebar goes",
+    "sidebar 28 256, then no sidebar",
+    stopped.sides,
+  );
 
   const folds = await flow.step("window sizes: what crosses an unfolded phone's fold", async () => {
     await resize(page, UNFOLDED);

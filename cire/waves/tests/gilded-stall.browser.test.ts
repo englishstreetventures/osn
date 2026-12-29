@@ -13,18 +13,18 @@ let free: () => void;
 
 // WARNING: a pending update is how the browser itself stops a page; it draws nothing until a skip, or for four seconds.
 function stopTheNextWave() {
-  const held = Promise.withResolvers<void>();
-  const changed = Promise.withResolvers<void>();
-  free = held.resolve;
+  const held = new Promise<void>((done) => (free = done));
+  let changed = () => {};
+  const landed = new Promise<void>((done) => (changed = done));
   const real = document.startViewTransition.bind(document);
   vi.spyOn(document, "startViewTransition").mockImplementationOnce((update) =>
     real(async () => {
       await (update as () => void)();
-      changed.resolve();
-      await held.promise;
+      changed();
+      await held;
     }),
   );
-  return changed.promise;
+  return landed;
 }
 
 const flip = (revealed: boolean) =>

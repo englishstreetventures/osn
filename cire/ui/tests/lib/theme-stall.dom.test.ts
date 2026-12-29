@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { STALL_MS } from "../../src/lib/view-transition";
+import { deferred } from "../test-support/deferred";
 
 const turn = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -25,7 +26,7 @@ afterEach(() => {
 });
 
 it("S6: a theme fade that stalls is skipped, and presses reach the page again", async () => {
-  const finished = Promise.withResolvers<void>();
+  const finished = deferred<void>();
   const skipTransition = vi.fn(() => finished.resolve());
   Object.defineProperty(document, "startViewTransition", {
     configurable: true,

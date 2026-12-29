@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { endIfStalled, STALL_MS } from "../../src/lib/view-transition";
+import { deferred } from "../test-support/deferred";
 
 function fakeTransition() {
-  const change = Promise.withResolvers<void>();
-  const ready = Promise.withResolvers<void>();
-  const finished = Promise.withResolvers<void>();
+  const change = deferred<void>();
+  const ready = deferred<void>();
+  const finished = deferred<void>();
   const skip = vi.fn();
   const transition = {
     updateCallbackDone: change.promise,

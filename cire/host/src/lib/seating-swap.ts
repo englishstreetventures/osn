@@ -1,3 +1,5 @@
+import { endIfStalled } from "@cire/ui/lib/view-transition";
+
 /** The class on `<html>` while the seating module swaps List and Floor. */
 export const SEATING_SWAP_CLASS = "cire-seating-swap";
 
@@ -32,6 +34,6 @@ export function swapSeatingView(update: () => void): void {
     if (running === 0) root.classList.remove(SEATING_SWAP_CLASS);
   };
   const transition = document.startViewTransition(update);
-  transition.ready.catch(() => {});
   transition.finished.then(release, release);
+  endIfStalled(transition);
 }

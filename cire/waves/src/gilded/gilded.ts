@@ -436,7 +436,9 @@ export class GildedWave {
     };
     this.run = run;
     const vt = document.startViewTransition(() => {
-      if (!run.ended) this.show(to);
+      if (run.ended) return;
+      this.show(to);
+      if (!run.held) run.deadline = window.setTimeout(() => this.end(run), STALL_MS);
     });
     run.vt = vt;
     run.ready = vt.ready.then(
@@ -449,6 +451,7 @@ export class GildedWave {
   }
 
   private start(run: Run, running: boolean) {
+    clearTimeout(run.deadline);
     if (!running) {
       this.end(run);
       return;

@@ -2,6 +2,7 @@ import { STALL_MS } from "@cire/ui/lib/view-transition";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { SEATING_SWAP_CLASS, swapSeatingView } from "../../src/lib/seating-swap";
+import { deferred } from "../test-support/deferred";
 
 const turn = () => new Promise((resolve) => setImmediate(resolve));
 const swapping = () => document.documentElement.classList.contains(SEATING_SWAP_CLASS);
@@ -20,7 +21,7 @@ afterEach(() => {
 });
 
 it("V7: a switch that stalls is skipped, and its class goes with it", async () => {
-  const finished = Promise.withResolvers<void>();
+  const finished = deferred<void>();
   const skipTransition = vi.fn(() => finished.resolve());
   Object.defineProperty(document, "startViewTransition", {
     configurable: true,

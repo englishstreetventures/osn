@@ -1070,7 +1070,9 @@ motion, whatever starts it, and reduced motion is the way to the fade.
 
 The View Transition rules are scoped to `:root.cire-gilded`, which the wave sets
 only while its own transition runs, so the theme cross-fade below never meets
-them.
+them. A wave that has changed the frame and shows no frame of its own half a
+second later (`STALL_MS` in `src/gilded/gilded.ts`) ends on the frame asked for,
+for the reason the theme fade does below.
 
 **Setup's motion: named exceptions, in setup alone.** Making the invitation is
 played once for each wedding, so setup (§7, Setup) takes its time where the rest
@@ -1576,9 +1578,17 @@ captured root takes no press either
 takes every press until it ends).
 
 A second choice mid-fade, which only the keyboard can make, or a change of
-viewport size, such as a phone turned, skips the running fade. The skipped
-fade still applies its choice, the last choice lands, and the script handles
-the skipped fade's rejected `ready`, so nothing is logged.
+viewport size once the fade is on screen, such as a phone turned, skips the
+running fade. The skipped fade still applies its choice, the last choice lands,
+and the script handles the skipped fade's rejected `ready`, so nothing is
+logged.
+
+A change of viewport size just before the fade, or before its first frame, can
+leave Chromium drawing nothing until it gives up, four seconds later. The script
+skips a fade that shows no frame half a second after the theme changed
+(`endIfStalled` in `@cire/ui/lib/view-transition`), so the new theme shows
+without its fade and the page takes presses again. The time runs from the change,
+so a slow change is never cut short.
 
 Under reduced motion, and in a browser without `startViewTransition`, the
 theme changes at once: the rules sit inside
@@ -1590,7 +1600,8 @@ menu through a press mid-fade and frees the pointer after it, lands two quick
 choices and a choice cut short by a resize with no rejection, and changes the
 theme at once under reduced motion and with no `startViewTransition`;
 `tests/components/CommandPalette.browser.test.tsx` checks that the palette's
-theme row starts no fade. `cire/vendor`'s `tests/styles/tokens.node.test.ts` fails
+theme row starts no fade; `cire/ui`'s `tests/lib/theme-stall.dom.test.ts` skips a
+fade that stalls. `cire/vendor`'s `tests/styles/tokens.node.test.ts` fails
 if the two portals' rules differ, or if the guest or marketing site carries
 them.
 
@@ -1620,7 +1631,10 @@ loads (`components/seating/seating-swap.css`), so the theme cross-fade and the
 Gilded wave never meet them, and their rules never meet the switch's. The
 floor's chunk is loaded before the switch starts, so the new picture is the
 room, never the loading row; a switch asked for while one runs skips it, and
-the view asked for last is the one that lands. A press made during the switch
+the view asked for last is the one that lands. Back, Forward and a changed
+address switch the view the same way as a press on its tab, in one transition. A
+switch that shows no frame half a second after its change is skipped, as a theme
+fade is (above), and the new view shows at once. A press made during the switch
 lands on `<html>` and does nothing; the host presses again once it ends.
 Under reduced motion, and where the browser has no `startViewTransition`, the
 switch lands at once: the timing sits inside `no-preference`, and the script
@@ -1631,7 +1645,8 @@ the Not seated column sliding while the event picker holds, the column beside
 it moving the same distance, the bars' live
 picture on top, the room in the new picture, two quick switches, reduced motion
 and a browser with no `startViewTransition`; `tests/lib/seating-swap.dom.test.ts`
-holds the class to the switch's life.
+holds the class to the switch's life, and `tests/lib/seating-swap-stall.dom.test.ts`
+skips a switch that stalls.
 
 **Focus.** One ring for the whole dashboard: 2px solid `--focus`, 2px offset,
 never animated, never removed — the shell is keyboard-driven. It deliberately

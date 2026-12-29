@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 
 import { endIfStalled, STALL_MS } from "../../src/lib/view-transition";
+import { deferred } from "../test-support/deferred";
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -10,8 +11,8 @@ afterEach(() => box.remove());
 
 // WARNING: a pending update is how the browser itself stops a page; it draws nothing until a skip, or for four seconds.
 function stalled(update: () => void) {
-  const held = Promise.withResolvers<void>();
-  const changed = Promise.withResolvers<void>();
+  const held = deferred<void>();
+  const changed = deferred<void>();
   const real = document.startViewTransition(async () => {
     update();
     changed.resolve();

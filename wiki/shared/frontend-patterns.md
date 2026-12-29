@@ -1146,11 +1146,12 @@ popup opens, so the hold has to be in place first: `@cire/ui`'s
 open a popup, and it acts only while a fade runs (`cire/ui/src/lib/theme.ts`). The `click` that follows still reaches `<html>`, so a popover
 that closes on a `click` outside it still closes.
 
-A second `startViewTransition`, or a change of viewport size, skips a running
-transition. The skipped one still runs its update, and its `ready` rejects
-(`AbortError` or `InvalidStateError`). Give `ready` a handler
-(`transition.ready.catch(() => {})`), or each skip surfaces as an unhandled
-rejection, which fails a Vitest run.
+A second `startViewTransition`, or a change of viewport size once the
+transition's first frame is on screen, skips a running transition. The skipped
+one still runs its update, and its `ready` rejects (`AbortError` or
+`InvalidStateError`). Give `ready` a handler, or each skip surfaces as an
+unhandled rejection, which fails a Vitest run; `endIfStalled`
+([[#A resize can stop a view transition before its first frame]]) gives it one.
 
 `@cire/ui`'s `lib/theme` does all of this for the portals' theme cross-fade
 (`cire/host/DESIGN.md` §4). In `cire/host`,
@@ -1159,6 +1160,29 @@ lands on `<html>` with `pointer-events: none` on `::view-transition`, that the
 open menu survives a press mid-fade and the `click` still reaches `<html>`, that
 the listener goes when the fade ends, and that two quick choices or a resize
 mid-fade raise no rejection.
+
+### A resize can stop a view transition before its first frame
+
+Between a view transition's update and its first frame, the browser draws
+nothing. A change of viewport size that lands just before the transition, or in
+that gap, can leave Chromium there until it gives up, four seconds later
+(`TimeoutError: Transition was aborted because of timeout in DOM update`). The
+page has changed and does not show it: no frame is drawn, no `ResizeObserver`
+fires and no press lands. Timers still run, so script can end it.
+
+*Measured 2026-12-29 — a bare page at 3440px, Chromium headless shell 1248 on macOS with its GPU process at background priority: 3 of 44 transitions stopped with a resize just before, 5 of 40 with one just after, 0 of 52 with none*
+
+Pass every same-document transition to `endIfStalled`
+(`@cire/ui/lib/view-transition`). It skips one that shows no frame half a second
+after its update, and counts from the update, so a slow update is never cut
+short. It handles `ready`, and leaves an update that throws to be reported.
+`@cire/waves` does not depend on `@cire/ui`, so its Gilded wave keeps the same
+bound itself (`STALL_MS` in `cire/waves/src/gilded/gilded.ts`).
+
+To stop a page the same way in a test, hold the update callback: return a
+promise that stays pending. The page is then stopped by the browser itself, and
+draws again on `skipTransition()`
+(`cire/ui/tests/lib/view-transition.browser.test.ts`).
 
 ### A named part paints over the page's bars while a view transition runs
 
