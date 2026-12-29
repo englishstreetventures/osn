@@ -381,11 +381,10 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # 2026-12-29): the report with its questions, the picks the import panel holds, guests who move in the counts and the
 # history, and the words for three refusals, nearly all in the lazy import chunk. It adds no dependency. The increase is
 # against the threshold above; main was not built again. The threshold is the measured total.
-# cire/host is then raised by 216 B (englishstreetventures/osn#3195, 2026-12-29). That branch adds 209 B of it: the timer
-# that ends a view transition the browser stops, the seating view's one switch for each navigation, and its check for a
-# swipe the browser has animated. Its base, main at cea782961, measured 816477 B on this machine. The threshold is the
-# measured total.
-cire/host      static  816686   # measured 816686
+# cire/host is then raised by 373 B for an enquiry's messages drawn hollow while they are read
+# (englishstreetventures/osn#3126, 2026-12-29). That branch adds 344 B of it and no dependency. Its base, main at
+# cea782961c, measured 816499 B on this machine. The threshold is the measured total.
+cire/host      static  816843   # measured 816843
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -445,10 +444,10 @@ cire/host      static  816686   # measured 816686
 # cire/vendor is then raised by 342 B (englishstreetventures/osn#1306, 2026-12-26). That branch adds 189 B of it: the
 # classes of @cire/ui's Combobox, which its stylesheet scans and it does not draw. Its base, main at 271a8332c, measured
 # 219265 B on this machine. The threshold is the measured total.
-# cire/vendor is then raised by 304 B (englishstreetventures/osn#3195, 2026-12-29). That branch adds 64 B of it: the same
-# timer, in the theme fade it shares with cire/host. Its base, main at 97e864acac, measured 219694 B on this machine. The
-# threshold is the measured total.
-cire/vendor    static  219758   # measured 219758
+# cire/vendor is then raised by 2106 B (englishstreetventures/osn#3126, 2026-12-29). That branch adds 1871 B of it: the
+# hollow messages, with SkeletonOutline's script and classes, which this portal did not draw before. It adds no
+# dependency. Its base, main at cea782961c, measured 219689 B on this machine. The threshold is the measured total.
+cire/vendor    static  221560   # measured 221560
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.

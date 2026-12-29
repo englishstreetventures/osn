@@ -348,7 +348,7 @@ press **Upgrade to Gold**, and pay with a Stripe test card (`4242 4242 4242 4242
 future expiry and CVC). You should land back in the portal with a toast naming
 Gold, and the wedding's Gold modules open. Then buy Crimson from the card
 on Vendors › My vendors, or from the rail footer's Upgrade: the dialog should
-read **Upgrade from Gold** at 70.00. Its rows read
+read **Upgrade from Gold** at 50.00. Its rows read
 `billing_shape = 'billing_worker'`; the Worker's purchase change settled them
 ([[cire-upgrades#Settling a purchase the billing Worker holds]]).
 

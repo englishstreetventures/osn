@@ -1,5 +1,6 @@
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
+import LateIn from "@cire/ui/late-in";
 import Skeleton from "@cire/ui/skeleton";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
@@ -9,7 +10,6 @@ import { createSignal, flush, For, Show, untrack } from "solid-js";
 import type { BudgetFigures as Figures } from "../lib/budget-figures";
 import { formatMinor, moneyField, readMoney } from "../lib/money";
 import { createRefusals } from "../lib/refusals";
-import LateIn from "./LateIn";
 
 const PARTS = [
   { key: "paid", label: "Paid", note: "gone from your account", look: "split-paid" },
