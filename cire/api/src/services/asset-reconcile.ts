@@ -70,7 +70,7 @@ function loadReferencedKeys(): Effect.Effect<ReferencedKeys, never, DbService> {
         SELECT ${registryItems.imageKey}${otherSlots} FROM ${registryItems}
         WHERE ${registryItems.imageKey} IS NOT NULL
         UNION ALL
-        SELECT ${directoryVendorPhotos.imageKey}, ${directoryVendorPhotos.cardKey}${slotsPastPhotoKeys}
+        SELECT ${directoryVendorPhotos.imageKey}, ${directoryVendorPhotos.cardImageKey}${slotsPastPhotoKeys}
         FROM ${directoryVendorPhotos}`),
     );
 

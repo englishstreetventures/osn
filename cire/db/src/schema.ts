@@ -541,7 +541,7 @@ export const directoryVendorCategories = sqliteTable(
 
 /**
  * A photo on a listing, kept as two pictures: `imageKey` names the 1,600-pixel
- * one and `cardKey` the 800-pixel one. The first by position is the cover.
+ * one and `cardImageKey` the 800-pixel one. The first by position is the cover.
  */
 export const directoryVendorPhotos = sqliteTable(
   "directory_vendor_photos",
@@ -551,7 +551,7 @@ export const directoryVendorPhotos = sqliteTable(
       .notNull()
       .references(() => directoryVendors.id, { onDelete: "cascade" }),
     imageKey: text("image_key").notNull().unique(),
-    cardKey: text("card_image_key").notNull().unique(),
+    cardImageKey: text("card_image_key").notNull().unique(),
     altText: text("alt_text").notNull().default(""),
     position: integer("position").notNull(),
     createdAt: instant("created_at").notNull(),
