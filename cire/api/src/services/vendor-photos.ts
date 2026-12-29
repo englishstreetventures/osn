@@ -30,18 +30,23 @@ export class PhotosChanged extends Data.TaggedError("PhotosChanged") {}
 /** The bytes are not a JPEG, PNG or WebP picture. 415-class. */
 export class UnsupportedImageType extends Data.TaggedError("UnsupportedImageType") {}
 
-/** The picture is over the byte limit, or is too large for Cloudflare Images to transform. 413-class. */
+/** The picture is over the byte limit, or has more pixels than Cloudflare Images takes. 413-class. */
 export class ImageTooLarge extends Data.TaggedError("ImageTooLarge") {}
 
 /** This month's transformations are spent: the organisation's, every vendor's or the account's. 429-class. */
 export class PhotoBudgetSpent extends Data.TaggedError("PhotoBudgetSpent") {}
 
 /**
- * The photo could not be made or stored, through no fault of the file.
- * 503-class. `code` is the Images binding's own, when it gave one.
+ * The photo could not be made or stored, for a reason not known to be the
+ * file's fault. 503-class. `code` is the Images binding's own, when it gave one.
  */
 export class PhotoUnavailable extends Data.TaggedError("PhotoUnavailable")<{
-  readonly reason: "no_binding" | "transform_failed" | "not_a_still_webp" | "store_failed";
+  readonly reason:
+    | "no_binding"
+    | "transform_failed"
+    | "transform_gave_up"
+    | "not_a_still_webp"
+    | "store_failed";
   readonly code?: number | undefined;
 }> {}
 
@@ -198,24 +203,32 @@ type PictureRefused = UnsupportedImageType | ImageTooLarge | PhotoBudgetSpent | 
 
 interface TransformRefusal {
   readonly refused: PictureRefused;
-  readonly fileAtFault: boolean;
+  readonly fileMayBeAtFault: boolean;
 }
 
 function transformRefusal(cause: unknown): TransformRefusal {
   switch (imagesRefusal(cause)) {
     case "not_a_picture":
-      return { refused: new UnsupportedImageType(), fileAtFault: true };
-    case "too_large":
-      return { refused: new ImageTooLarge(), fileAtFault: true };
+      return { refused: new UnsupportedImageType(), fileMayBeAtFault: true };
+    case "too_many_pixels":
+      return { refused: new ImageTooLarge(), fileMayBeAtFault: true };
+    case "gave_up":
+      return {
+        refused: new PhotoUnavailable({
+          reason: "transform_gave_up",
+          code: imagesErrorCode(cause) ?? undefined,
+        }),
+        fileMayBeAtFault: true,
+      };
     case "allowance_spent":
-      return { refused: new PhotoBudgetSpent(), fileAtFault: false };
+      return { refused: new PhotoBudgetSpent(), fileMayBeAtFault: false };
     case null:
       return {
         refused: new PhotoUnavailable({
           reason: "transform_failed",
           code: imagesErrorCode(cause) ?? undefined,
         }),
-        fileAtFault: false,
+        fileMayBeAtFault: false,
       };
   }
 }
@@ -229,8 +242,8 @@ function makePictures(
   const make = (variant: ImageVariant, unmade: number) =>
     transformAsset(images, original, variant, "image/webp", undefined, true).pipe(
       Effect.catchTag("ImageTransformError", (error) => {
-        const { refused, fileAtFault } = transformRefusal(error.cause);
-        const unspent = fileAtFault ? unmade - 1 : unmade;
+        const { refused, fileMayBeAtFault } = transformRefusal(error.cause);
+        const unspent = fileMayBeAtFault ? unmade - 1 : unmade;
         return Effect.andThen(
           unspent > 0 ? giveBack(period, orgId, unspent) : Effect.void,
           Effect.fail(refused),
@@ -328,8 +341,9 @@ export interface AddPhotoDeps {
  * as both sizes.
  *
  * The two transformations are charged to the month before they are made. One
- * that fails through no fault of the file is given back; one that was made is
- * not, whatever fails after it.
+ * that fails is given back unless the file is at fault or may be: a file made
+ * to time out, sent again and again, still runs into the organisation's share.
+ * One that was made is not given back, whatever fails after it.
  *
  * Stored pictures are deleted when the second cannot be stored, or when the
  * insert answers that it stored no row. When the insert answers an error the

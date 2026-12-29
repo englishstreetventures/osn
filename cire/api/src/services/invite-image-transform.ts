@@ -164,15 +164,15 @@ class ImageTransformError extends Data.TaggedError("ImageTransformError")<{
   readonly cause?: unknown;
 }> {}
 
-type ImagesRefusal = "not_a_picture" | "too_large" | "allowance_spent";
+type ImagesRefusal = "not_a_picture" | "too_many_pixels" | "gave_up" | "allowance_spent";
 
 const REFUSALS: ReadonlyMap<number, ImagesRefusal> = new Map([
   [9412, "not_a_picture"],
   [9520, "not_a_picture"],
   [9523, "not_a_picture"],
-  [9413, "too_large"],
-  [9522, "too_large"],
-  [9529, "too_large"],
+  [9413, "too_many_pixels"],
+  [9522, "gave_up"],
+  [9529, "gave_up"],
   [9422, "allowance_spent"],
 ]);
 
@@ -190,8 +190,10 @@ export function imagesErrorCode(cause: unknown): number | null {
  *
  *  - `not_a_picture`: no image (9412), a format it does not support (9520), or
  *    one that is not valid (9523).
- *  - `too_large`: over 100 megapixels (9413), or over the processing limit
- *    (9522) or time (9529), which very large dimensions cause.
+ *  - `too_many_pixels`: over 100 megapixels (9413).
+ *  - `gave_up`: over the processing limit (9522) or out of time (9529). A file
+ *    with very large dimensions can cause it, and so can Cloudflare's own side,
+ *    so it says nothing certain of the file.
  *  - `allowance_spent`: the account's transformations are used up (9422).
  */
 export function imagesRefusal(cause: unknown): ImagesRefusal | null {
