@@ -6,7 +6,8 @@ import { commands } from "vitest/browser";
 
 import "../../src/styles/global.css";
 import { glyphMiddle, shadowsOf } from "../../../ui/tests/test-support/mark-shape";
-import { Ban, Eye, Minus, Send } from "../../src/components/icons";
+import { Ban, Minus } from "../../src/components/icons";
+import { OpenedGlyph, SentGlyph } from "../../src/components/invite-glyphs";
 import { StatusDot, StatusMark, type MarkTone } from "../../src/components/StatusMark";
 import { backdrop } from "../test-support/painted";
 
@@ -61,8 +62,8 @@ describe("a reply circle", () => {
     const off: object[] = [];
     const marks = [
       ...FILLED.map((tone) => ({ name: tone, tone, glyph: undefined })),
-      { name: "sent", tone: "maybe", glyph: Send },
-      { name: "opened", tone: "yes", glyph: Eye },
+      { name: "sent", tone: "maybe", glyph: SentGlyph },
+      { name: "opened", tone: "yes", glyph: OpenedGlyph },
       { name: "no event", tone: "maybe", glyph: Minus },
       { name: "deactivated", tone: "no", glyph: Ban },
     ] as const;

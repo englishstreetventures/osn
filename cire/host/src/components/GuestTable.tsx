@@ -72,7 +72,8 @@ import { WINDOW_ROW, WindowedRows } from "../lib/windowed-rows";
 import { IconButton, TipNote } from "./ActionTip";
 import { CsvExportButton } from "./CsvExportButton";
 import { FilterSearch } from "./FilterField";
-import { Ban, Copy, Ellipsis, Eye, RotateCcw, Send, UserCheck, UserX } from "./icons";
+import { Ban, Copy, Ellipsis, RotateCcw, UserCheck, UserX } from "./icons";
+import { OpenedGlyph, SentGlyph } from "./invite-glyphs";
 import type { InviteCustomisation } from "./invite/model";
 import SectionIntro from "./SectionIntro";
 import { StatusMark } from "./StatusMark";
@@ -740,7 +741,7 @@ export default function GuestTable(props: GuestTableProps) {
           fallback={
             <Show when={isShared(family)}>
               <TipNote text="You copied this household's invite message">
-                <StatusMark tone="maybe" glyph={Send} label="Sent" />
+                <StatusMark tone="maybe" glyph={SentGlyph} label="Sent" />
               </TipNote>
             </Show>
           }
@@ -750,7 +751,7 @@ export default function GuestTable(props: GuestTableProps) {
               family.firstOpenedAt!,
             )}`}
           >
-            <StatusMark tone="yes" glyph={Eye} label="Opened" />
+            <StatusMark tone="yes" glyph={OpenedGlyph} label="Opened" />
           </TipNote>
         </Show>
       </Show>

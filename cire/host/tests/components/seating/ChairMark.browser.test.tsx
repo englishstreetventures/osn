@@ -60,5 +60,15 @@ describe("a chair on the floor", () => {
       expect(ring).toBe(edge);
       expect(contrastRatio(ring, floor)!).toBeGreaterThanOrEqual(WCAG_UI_MIN);
     });
+
+    it(`rings a Declined and a withdrawn chair in the edge of the Declined circle, in ${theme}`, () => {
+      document.documentElement.dataset.theme = theme;
+      for (const state of ["declined", "withdrawn"] as const) {
+        const { floor, ring, edge } = chairBesideCircle(state, "no");
+        expect([state, ring]).toEqual([state, edge]);
+        expect([state, contrastRatio(ring, floor)! >= WCAG_UI_MIN]).toEqual([state, true]);
+        cleanup();
+      }
+    });
   }
 });
