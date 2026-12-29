@@ -84,18 +84,22 @@ const PAGES = [
 ] as const;
 
 // WARNING: wait on a ResizeObserver, not on requestAnimationFrame: the suite clock makes that a timer, which runs whether or not the browser has drawn the page at its new size.
-const settled = (page: Page) =>
-  page.evaluate(() => {
-    const drawn = () =>
+const drawn = (page: Page) =>
+  page.evaluate(
+    () =>
       new Promise<void>((done) => {
         const watch = new ResizeObserver(() => {
           watch.disconnect();
-          setTimeout(done, 0);
+          done();
         });
         watch.observe(document.documentElement);
-      });
-    return drawn().then(drawn);
-  });
+      }),
+  );
+
+async function settled(page: Page): Promise<void> {
+  await drawn(page);
+  await drawn(page);
+}
 
 // WARNING: a `goto` that changes only the hash returns with the last page still up; wait for this mark.
 function landed(page: Page, path: string) {
