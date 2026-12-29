@@ -931,6 +931,18 @@ and leave the markup to the browser tests and the flows.
 five changed components, first with those mutators and the literal ones left
 out, then with each of the three let back in.*
 
+**The dry run is Vitest on Node, in worker threads.** The package's `test:run`
+under Bun can pass where it stops, and it stops at the first failure. Setting
+`TZ` inside a test does nothing in a worker thread, so a test that needs its own
+zone is `it.runIf(isMainThread)`, from `node:worker_threads`; the lines it holds
+then report as survivors. Node and Bun also write some dates differently: the
+short June is "June" in one and "Jun" in the other, so a test of a short month
+uses May. Before waiting for a turn, run the suite the same way, in the package:
+
+```bash
+TZ=Australia/Sydney node node_modules/vitest/vitest.mjs run --project 'unit*' --pool threads
+```
+
 Run a long one in the background: the agent shell's foreground limit is ten
 minutes, and an interrupted run only wastes the time already spent. The report
 is printed as it finishes and written to `reports/mutation/mutation.html` in
