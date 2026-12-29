@@ -119,6 +119,9 @@ const account = process.env.CLAUDE_CONFIG_DIR;
 const at = new Date(Number(process.env.MERGE_DESK_NOW)).toISOString();
 const write = (path, value) => writeFileSync(path, JSON.stringify(value));
 if (args[0] === "stop") {
+  if (how.stopFails) process.exit(1);
+  if (how.dies) process.kill(process.ppid, "SIGKILL");
+  if (how.onStop) writeFileSync(how.onStop, "{}");
   const path = account + "/jobs/" + args[1] + "/state.json";
   write(path, { ...JSON.parse(readFileSync(path, "utf8")), state: "stopped", updatedAt: at });
   rmSync(account + "/sessions/" + args[1] + ".json", { force: true });
@@ -214,6 +217,7 @@ interface SessionOptions {
   readonly transcript?: boolean;
   readonly account?: string;
   readonly needs?: string;
+  readonly name?: string;
 }
 
 interface Result {
@@ -275,6 +279,7 @@ export async function desk() {
   const transcriptOf = (id: string) => join(home, ".claude/projects/p", `${id}-sid.jsonl`);
 
   const self = {
+    now: () => NOW + clock,
     home,
     transcriptOf,
     app,
@@ -362,6 +367,7 @@ export async function desk() {
           linkScanPath: o.transcript ? transcriptOf(id) : "",
           inFlight: { tasks },
           ...(o.needs ? { needs: o.needs } : {}),
+          ...(o.name ? { name: o.name } : {}),
           ...(o.selfWake ? { selfWake: true } : {}),
           children: o.id
             ? []
@@ -464,8 +470,15 @@ export async function desk() {
       git(bare, "worktree", "add", "-q", "-b", branch, path, "main");
       return path;
     },
-    claude: (how: { fails?: boolean; silent?: boolean } = {}) =>
-      writeFileSync(join(stubs, "claude.json"), JSON.stringify({ pid: process.pid, ...how })),
+    claude: (
+      how: {
+        fails?: boolean;
+        silent?: boolean;
+        stopFails?: boolean;
+        dies?: boolean;
+        onStop?: string;
+      } = {},
+    ) => writeFileSync(join(stubs, "claude.json"), JSON.stringify({ pid: process.pid, ...how })),
     starts: (): Start[] => lines("starts.log").map((line) => JSON.parse(line)),
     over(
       id: string,

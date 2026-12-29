@@ -136,6 +136,7 @@ else if (path.endsWith("/pulls")) {
   const ref = q.get("head")?.split(":")[1];
   out(Object.values(fix.pulls).filter((p) => ref && p.headRefName === ref && p.state === "OPEN").map((p) => ({ number: p.number, head: { sha: p.headRefOid } })));
 }
+else if (fix.lostIssue && path.endsWith("/issues/" + fix.lostIssue)) die("HTTP 410");
 else if ((m = /issues\\/(\\d+)$/.exec(path))) out(fix.issues.find((i) => i.number === Number(m[1])) ?? { state: "open" });
 else die("HTTP 404 " + path);
 `;
@@ -889,6 +890,15 @@ describe.concurrent("a second session for main", () => {
     d.session({ ...second, idleFor: 0 });
     await d.tick(61 * MINUTE);
     expect(d.fixes()).toHaveLength(3);
+  });
+
+  test("T26 with every account at its limit none starts, and the list says so", async () => {
+    const d = await desk();
+    await redMain(d);
+    d.session({ id: "fix4", opened: 0, outcome: "blocked", needs: LIMIT, idleFor: 0 });
+    await d.tick(12 * MINUTE);
+    expect(d.fixes()).toHaveLength(1);
+    expect(await d.list()).toContain("every account is at its usage limit");
   });
 
   test("T26 four sessions a day, however often main breaks", async () => {
@@ -1915,6 +1925,35 @@ describe.concurrent("flakes", () => {
       await d.tick(65 * MINUTE);
       expect(d.fixes()).toHaveLength(1);
     });
+
+  test("T29 a flaky test held a day by a limit, or by the test queue, is listed", async () => {
+    const d = await twice();
+    d.session({ id: "fix4", opened: 0, outcome: "blocked", needs: LIMIT, idleFor: 0 });
+    await d.tick(12 * MINUTE);
+    expect(d.fixes()).toHaveLength(1);
+    d.session({ id: "fix4", opened: 0, outcome: "blocked", needs: LIMIT, idleFor: -25 * HOUR });
+    await d.tick(25 * HOUR);
+    expect(d.fixes()).toHaveLength(1);
+    expect(await d.list()).toMatch(/#900 waits .*limit/);
+    ticketAt(d, 4 * HOUR);
+    await d.tick(4 * HOUR);
+    expect(d.fixes()).toHaveLength(1);
+    expect(await d.list()).toMatch(/#900 waits .*test queue/);
+  });
+
+  test("T28 an issue GitHub will not show holds back no other fix", async () => {
+    const d = await twice();
+    d.session({ id: "fix4", opened: 0, outcome: "failed", idleFor: 0 });
+    const state = d.state();
+    const [fix] = state.red.flakeFixes;
+    fix.due.issue = 666;
+    state.red.due = [{ run: 1, pull: 0, issue: 901, at: NOW + d.now() }];
+    writeFileSync(join(d.app, "state.json"), JSON.stringify(state));
+    d.change((stub) => (stub.lostIssue = 666));
+    await d.tick(65 * MINUTE);
+    expect(d.fixes()).toHaveLength(2);
+    expect(d.fixes()[1]?.args.at(-1)).toContain("#901");
+  });
 
   test("T29 none starts while a test run waits", async () => {
     const d = await desk();

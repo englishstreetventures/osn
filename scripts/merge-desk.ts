@@ -33,6 +33,7 @@ const SOURCE = "scripts/merge-desk.ts";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+const SIX_HOURS = 6 * HOUR;
 const LOCK_STALE = 30 * MINUTE;
 const PAGE_CAP = 30;
 const PER_PAGE = 10;
@@ -128,6 +129,15 @@ interface State {
   takeovers: Record<string, Takeover>;
   outAt: Record<string, number>;
   deskStops: Record<string, number>;
+  starts: Record<string, Start>;
+}
+
+interface Start {
+  readonly at: number;
+  job: string | null;
+  isLimited: boolean;
+  isStopped: boolean;
+  isDone: boolean;
 }
 
 interface Opener {
@@ -136,9 +146,15 @@ interface Opener {
   readonly at: number;
 }
 
+interface Waiting {
+  readonly since: number;
+  readonly why: string;
+  readonly again: { readonly at: number; readonly why: string; readonly item: string } | null;
+}
+
 interface Takeover {
   tries: Fix[];
-  waiting: { readonly since: number; why: string; scanAt: number } | null;
+  waiting: Waiting | null;
   at: number;
 }
 
@@ -283,6 +299,7 @@ interface Entry {
   excerpt: string;
   stage: "open" | "rerun" | "sent" | "wake" | "waking" | "told";
   stageAt: number;
+  lookedAt?: number;
   sends: number;
   mains: string[];
   why: Why;
@@ -456,6 +473,7 @@ const EMPTY: State = {
   takeovers: {},
   outAt: {},
   deskStops: {},
+  starts: {},
 };
 
 const say = (line: string) => void process.stdout.write(`${line}\n`);
@@ -504,7 +522,7 @@ function claude(args: readonly string[], options: RunOptions): Output {
     existsSync(found) && realpathSync(found).startsWith(`${realpathSync(tmpdir())}/`);
   if (home !== userInfo().homedir && !isStandIn)
     throw new Error("a rehearsal may not run this Mac's claude: put a stand-in on PATH");
-  return run(["claude", ...args], options);
+  return run([found, ...args], options);
 }
 
 function must(command: readonly string[], options: RunOptions = {}): string {
@@ -792,6 +810,12 @@ function openedBy(children: unknown, path: string): number[] {
   });
 }
 
+const isAtLimit = (job: Json) =>
+  job.state === "blocked" &&
+  String(job.needs ?? "").startsWith("rate limited — wait and retry · ") &&
+  !job.needsAsk &&
+  !job.block;
+
 function readSessions(known: readonly string[]): Session[] {
   const accounts = accountFolders();
   const gone = known.filter((name) => !accounts.includes(name));
@@ -829,7 +853,7 @@ function readSessions(known: readonly string[]): Session[] {
         account,
         id,
         name: String(value.name ?? ""),
-        isLimited: value.state === "blocked" && /^rate limited\b/.test(String(value.needs ?? "")),
+        isLimited: isAtLimit(value),
         job,
         live: running !== undefined,
         status: String(running?.status ?? "idle"),
@@ -1136,9 +1160,10 @@ function fateOf(state: State, session: Session): Fate {
   }
   if (session.isLimited || activeNow(session) || !isIdle(session)) return "busy";
   if (session.selfWake || session.outcome === "blocked") return "owners";
+  if (isWatched) return "watched";
   if (session.outcome === "stopped") return isDeskStop(state, session) ? "ended" : "owners";
   if (session.outcome === "failed") return "ended";
-  if (session.outcome === "done") return isWatched ? "watched" : "ready";
+  if (session.outcome === "done") return "ready";
   return !session.live && quiet >= HOUR ? "ended" : "busy";
 }
 
@@ -1149,7 +1174,18 @@ function noteSessions(state: State, sessions: readonly Session[]): void {
         state.outAt[session.account] ?? 0,
         session.lastActive,
       );
+    const start =
+      state.starts[session.name] ??
+      Object.values(state.starts).find(({ job }) => job !== null && job === session.job);
+    if (start) {
+      start.isLimited ||= session.isLimited;
+      start.isStopped = session.outcome === "stopped" && !isDeskStop(state, session);
+    }
     for (const pull of session.opened) {
+      if (state.seen[pull] !== undefined) {
+        delete state.openers[pull];
+        continue;
+      }
       const known = state.openers[pull];
       if (known && known.at > session.lastActive) continue;
       const { account, outcome, lastActive } = session;
@@ -1160,7 +1196,7 @@ function noteSessions(state: State, sessions: readonly Session[]): void {
       };
     }
   }
-  for (const kept of [state.openers, state.takeovers])
+  for (const kept of [state.openers, state.takeovers, state.starts])
     for (const [key, { at }] of Object.entries(kept)) if (now - at > 60 * DAY) delete kept[key];
   for (const kept of [state.outAt, state.deskStops])
     for (const [key, at] of Object.entries(kept)) if (now - at > 60 * DAY) delete kept[key];
@@ -1217,7 +1253,8 @@ function wake(
   for (const entry of entries) entry.wake = true;
   closeOffer(p, message.key);
   save(p);
-  resume(pass, opener, text, `${names} merged`, folderOf(fresh));
+  const cwd = folderOf(fresh);
+  resume(p, opener, text, `${names} merged`, { cwd, head: first.pull.head });
 }
 
 interface Message {
@@ -1362,13 +1399,24 @@ function mayResume(p: RedPass, session: Session, head: string, about: string): b
 
 function stopSession(pass: Pass, session: Session): boolean {
   if (!session.live) return true;
-  pass.state.deskStops[session.id] = now;
+  if (!session.unwatched) return false;
+  pass.state.deskStops[session.id] = clock();
   keepLock();
   saveState(pass.state);
-  return claude(["stop", session.job ?? ""], { env: { CLAUDE_CONFIG_DIR: session.account } }).ok;
+  const env = { CLAUDE_CONFIG_DIR: session.account };
+  if (claude(["stop", session.job ?? ""], { env }).ok) return true;
+  delete pass.state.deskStops[session.id];
+  return false;
 }
 
-function resume(pass: Pass, opener: Session, message: string, about: string, cwd: string): void {
+function resume(
+  p: RedPass,
+  opener: Session,
+  message: string,
+  about: string,
+  { cwd, head }: { readonly cwd: string; readonly head: string },
+): void {
+  const { pass } = p;
   try {
     writeBoard(pass);
   } catch (error) {
@@ -1376,7 +1424,8 @@ function resume(pass: Pass, opener: Session, message: string, about: string, cwd
   }
   const env = { CLAUDE_CONFIG_DIR: opener.account };
   const command = ["--bg", "--resume", opener.id, message];
-  if (stopSession(pass, opener) && claude(command, { cwd, env }).ok) {
+  const mayStart = () => !opener.live || mayResume(p, opener, head, about);
+  if (stopSession(pass, opener) && mayStart() && claude(command, { cwd, env }).ok) {
     delete pass.state.deskStops[opener.id];
     opener.lastActive = now;
     return pass.log(`woke ${opener.job}: ${about}`);
@@ -1442,7 +1491,7 @@ function clearWorktree(
   } catch (error) {
     const text = `${name} could not be removed: ${String(error).slice(0, 200)}`;
     items[key] = text;
-    state.retry[tree.path] = { text, at: now + 6 * HOUR };
+    state.retry[tree.path] = { text, at: now + SIX_HOURS };
     log(text);
   }
 }
@@ -1754,6 +1803,7 @@ function readRun(source: WorkflowRun): Reading {
 }
 
 interface RedPass {
+  readonly trees: readonly Worktree[];
   readonly pass: Pass;
   readonly red: Red;
   readonly sessions: readonly Session[] | null;
@@ -1799,7 +1849,7 @@ function pullOf(source: WorkflowRun): number | null {
 }
 
 function endedRuns(p: RedPass): WorkflowRun[] {
-  const since = Math.max(p.red.lastOk, now - 7 * DAY) - 6 * HOUR;
+  const since = Math.max(p.red.lastOk, now - 7 * DAY) - SIX_HOURS;
   const found: WorkflowRun[] = [];
   for (const workflow of WORKFLOWS)
     guarded(p, workflow, () => {
@@ -2207,11 +2257,9 @@ function mayStartIn(p: RedPass, folder: string, head: string, about: string): bo
   const changed = isMain ? loadedBelowMain(folder) : changedInWorktree(folder, head);
   if (changed === null) return true;
   p.pass.items[`folder:${folder}`] =
-    `The session for ${about} was not woken: ${changed.slice(0, 200)} in ${folderName(folder)} is not what main holds, and a session runs it when it starts`;
+    `The session for ${about} was not started: ${changed.slice(0, 200)} in ${folderName(folder)} is not what main holds, and a session runs it when it starts`;
   return false;
 }
-
-const SIX_HOURS = 6 * HOUR;
 
 function accountFor(p: RedPass, own: string): string | null {
   const all = [own, ...accountFolders().map((name) => join(home, name))];
@@ -2223,11 +2271,14 @@ function startSession(
   fix: Fix,
   { cwd, account, message }: { cwd: string; account: string; message: string },
 ): boolean {
+  const start = { at: now, job: null, isLimited: false, isStopped: false, isDone: false };
+  p.pass.state.starts[fix.name ?? ""] = start;
   const started = claude(["--bg", "-n", fix.name ?? "", message], {
     cwd,
     env: { CLAUDE_CONFIG_DIR: account },
   });
   fix.job = /^backgrounded · ([\w-]+)/m.exec(started.out)?.[1] ?? null;
+  p.pass.state.starts[fix.name ?? ""] = { ...start, job: fix.job };
   save(p);
   p.pass.log(
     fix.job
@@ -2255,39 +2306,50 @@ function fixRunning(p: RedPass, fix: Fix): boolean {
 function isSpent(p: RedPass, fix: Fix): boolean {
   if (!p.sessions) return false;
   const session = sessionOf(p, fix);
-  if (!session) return now - fix.at >= HOUR;
+  if (!session) return now - fix.at >= HOUR && !startOf(p, fix)?.isStopped;
   const fate = fateOf(p.pass.state, session);
   if (fate === "limited") return true;
   if (now - fix.at < HOUR) return false;
   return fate === "ended" || (fate === "ready" && now - session.lastActive >= HOUR);
 }
 
+const startOf = (p: RedPass, fix: Fix) => p.pass.state.starts[fix.name ?? ""];
 const costly = (p: RedPass, fixes: readonly Fix[]) =>
-  fixes.filter((fix) => !sessionOf(p, fix)?.isLimited);
+  fixes.filter((fix) => !startOf(p, fix)?.isLimited && !startOf(p, fix)?.isDone);
 const isUsedUp = (p: RedPass, fixes: readonly Fix[]) =>
   costly(p, fixes).length >= 2 || fixes.length >= 8;
 const jobsNamed = (fixes: readonly Fix[]) =>
   fixes.map((fix) => fix.job ?? `${fix.name}, which did not start`).join(" and ");
 
-const triesFor = (state: State, pulls: readonly number[]) =>
-  pulls
-    .map((n) => state.takeovers[n]?.tries ?? [])
-    .reduce((most, tries) => (tries.length > most.length ? tries : most), []);
+function triesFor(state: State, pulls: readonly number[]): Fix[] {
+  const all = pulls.flatMap((n) => state.takeovers[n]?.tries ?? []);
+  return [...new Map(all.map((fix) => [fix.name, fix])).values()].toSorted((a, b) => a.at - b.at);
+}
 
-function isParked(p: RedPass, pull: number): boolean {
+function settle(p: RedPass, pulls: readonly number[]): void {
+  for (const fix of triesFor(p.pass.state, pulls)) {
+    const start = startOf(p, fix);
+    if (start) start.isDone = true;
+  }
+}
+
+function isParked(p: RedPass, pull: number, fix: Fix): boolean {
   const { turns } = p.pass.state;
   const joined = entryOf(turns, pull);
-  if (!joined || turns.turn?.id === joined.id) return false;
+  const taker = sessionOf(p, fix);
+  if (!joined || !taker || joined.session !== taker.id || taker.status === "busy") return false;
+  if (turns.turn?.id === joined.id) return false;
   return !p.red.entries.some((entry) => joined.pulls.includes(entry.pull));
 }
 
-function isDeskBusy(p: RedPass): boolean {
-  const { state } = p.pass;
-  if ([...p.red.mainFixes, ...p.red.flakeFixes].some((fix) => fixRunning(p, fix))) return true;
-  return Object.entries(state.takeovers).some(([pull, { tries }]) => {
-    const last = tries.at(-1);
-    return last !== undefined && fixRunning(p, last) && !isParked(p, Number(pull));
-  });
+function isDeskBusy(p: RedPass, isUrgent = false): boolean {
+  const others = isUrgent ? [] : p.red.flakeFixes;
+  if ([...p.red.mainFixes, ...others].some((fix) => fixRunning(p, fix))) return true;
+  return Object.entries(p.pass.state.takeovers).some(
+    ([pull, { tries }]) =>
+      (!isUrgent || isMainsPull(p, Number(pull))) &&
+      tries.some((fix) => fixRunning(p, fix) && !isParked(p, Number(pull), fix)),
+  );
 }
 
 function testsWait(): boolean {
@@ -2315,14 +2377,14 @@ function seek(p: RedPass, pulls: readonly number[], joined: string): Speaker {
   const last = triesFor(state, pulls).at(-1);
   const taker = last && sessionOf(p, last);
   if (last && !taker && !own && now - last.at < HOUR) return { fate: "busy" };
-  const second = last ? taker : openerOf(p, pulls);
+  const second = taker ?? openerOf(p, pulls);
   const found = [own, second].flatMap((session) =>
     session ? [{ session, fate: fateOf(state, session) }] : [],
   );
   const speaks = found.find(({ fate }) => ["busy", "ready", "watched"].includes(fate));
   const speaker = speaks ?? found.find(({ fate }) => fate === "owners") ?? found[0];
   if (speaker) return speaker;
-  if (last) return { fate: "ended" };
+  if (last) return { fate: startOf(p, last)?.isStopped ? "owners" : "ended" };
   const known = pulls.flatMap((n) => state.openers[n] ?? [])[0];
   if (!known) return { fate: "none" };
   return { fate: known.outcome === "stopped" ? "owners" : "ended" };
@@ -2339,40 +2401,71 @@ interface Need {
 
 type Taken = "started" | "wait" | { readonly never: string };
 
-const othersThan = (p: RedPass, need: Need) => {
+const isInside = (session: Session, tree: Worktree) =>
+  session.folders.some((dir) => dir === tree.path || dir.startsWith(`${tree.path}/`));
+
+function othersThan(p: RedPass, need: Need, tree: Worktree): Session[] {
   const own = new Set(triesFor(p.pass.state, need.pulls).map((fix) => sessionOf(p, fix)?.id));
-  return (p.sessions ?? []).filter((s) => s.id !== need.replaced?.id && !own.has(s.id));
-};
+  const { replaced } = need;
+  const isTied =
+    replaced && (!replaced.live || opens(replaced, need.pulls) || isInside(replaced, tree));
+  if (isTied) own.add(replaced.id);
+  return (p.sessions ?? []).filter((s) => !own.has(s.id));
+}
 
 function inTheWay(p: RedPass, need: Need, tree: Worktree): Session | undefined {
   const joined = entryOf(p.pass.state.turns, need.view.number)?.session;
-  const isInside = (dir: string) => dir === tree.path || dir.startsWith(`${tree.path}/`);
-  return othersThan(p, need).find(
+  return othersThan(p, need, tree).find(
     (s) =>
       (s.live || now - s.lastActive < HOUR) &&
-      (s.id === joined || opens(s, need.pulls) || s.folders.some(isInside)),
+      (s.id === joined || s.id === need.replaced?.id || opens(s, need.pulls) || isInside(s, tree)),
   );
 }
 
 const workingIn = (p: RedPass, need: Need, tree: Worktree) =>
-  othersThan(p, need).find(
+  othersThan(p, need, tree).find(
     (s) => s.live && s.transcripts.some((path) => toolCallNames(path, tree.path)),
   );
+
+function readdress(p: RedPass, pulls: readonly number[]): void {
+  const { turns } = p.pass.state;
+  for (const n of pulls) {
+    for (const news of turns.news[n] ?? []) news.wokenAt ??= now;
+    const entry = entryOf(turns, n);
+    if (!entry) continue;
+    entry.session = "";
+    entry.passed = null;
+    entry.unused = 0;
+    if (turns.turn?.id === entry.id) turns.turn = null;
+  }
+}
+
+function stopWaiting(p: RedPass, pulls: readonly number[]): void {
+  for (const n of pulls) {
+    const known = p.pass.state.takeovers[n];
+    if (known) known.waiting = null;
+  }
+}
 
 function takeOver(p: RedPass, need: Need): Taken {
   const { pass } = p;
   const { state } = pass;
-  const { pulls, view, replaced } = need;
-  const names = pulls.map((n) => `#${n}`).join(" ");
+  const { view, replaced, isUrgent } = need;
   if (!p.sessions) return "wait";
-  const refused = refusal(view);
-  if (refused) return { never: refused };
+  const views = need.pulls.map((n) => pullView(p, n)).filter((one) => one.state !== "MERGED");
+  const pulls = views.map((one) => one.number);
+  const names = pulls.map((n) => `#${n}`).join(" ");
+  for (const one of views) {
+    const refused = one.state === "OPEN" ? refusal(one) : "it is closed";
+    if (refused) return { never: pulls.length > 1 ? `#${one.number}: ${refused}` : refused };
+  }
   const tries = triesFor(state, pulls);
   const last = tries.at(-1);
   if (last && !isSpent(p, last)) return "wait";
+  if (tries.some((fix) => fixRunning(p, fix))) return "wait";
   if (isUsedUp(p, tries))
-    return { never: `the sessions ${jobsNamed(tries)} took it over and neither finished it` };
-  const tree = listWorktrees().find((one) => one.branch === view.headRefName);
+    return { never: `the sessions ${jobsNamed(tries)} took it over and did not finish it` };
+  const tree = p.trees.find((one) => one.branch === view.headRefName);
   if (!tree)
     return {
       never:
@@ -2382,56 +2475,77 @@ function takeOver(p: RedPass, need: Need): Taken {
   if (!account) return { never: "no session on this Mac was seen to open it" };
 
   const known = pulls.flatMap((n) => state.takeovers[n] ?? [])[0];
-  const wait = (why: string, scanAt = 0): Taken => {
-    const since = known?.waiting && now - known.at < DAY ? known.waiting.since : now;
-    const waiting = { since, why, scanAt };
-    for (const n of pulls) state.takeovers[n] = { tries, waiting, at: now };
+  const earlier = known?.waiting && now - known.at < DAY ? known.waiting : null;
+  const wait = (why: string, again = earlier?.again ?? null): Taken => {
+    const since = earlier?.since ?? now;
+    for (const n of pulls) state.takeovers[n] = { tries, waiting: { since, why, again }, at: now };
     if (now - since >= SIX_HOURS)
       pass.items[`takeover:${pulls[0]}`] =
         `${names} has needed a new session for ${Math.floor((now - since) / HOUR)} hours: ${why}`;
     return "wait";
   };
-  if (!need.isUrgent && isDeskBusy(p)) return wait("another session the desk started is at work");
-  if (!need.isUrgent && testsWait()) return wait("the test queue has a run waiting");
+  const itemKey = `folder:${realpathSync(tree.path)}`;
+  const waitLonger = (why: string) =>
+    wait(why, { at: now + 10 * MINUTE, why, item: pass.items[itemKey] ?? "" });
+  if (replaced && fateOf(state, replaced) === "watched")
+    return wait(`its session ${replaced.job ?? replaced.id} is open in a terminal`);
+  if (isDeskBusy(p, isUrgent)) return wait("another session the desk started is at work");
+  if (!isUrgent && testsWait()) return wait("the test queue has a run waiting");
   const runsOn = accountFor(p, account);
   if (!runsOn) return wait("every account is at its usage limit");
   const near = inTheWay(p, need, tree);
   if (near) return wait(`session ${near.job ?? near.id} may be at work on it`);
-  if (known?.waiting && known.waiting.scanAt > now)
-    return wait(known.waiting.why, known.waiting.scanAt);
+  if (earlier?.again && earlier.again.at > now) {
+    if (earlier.again.item) pass.items[itemKey] = earlier.again.item;
+    return wait(earlier.again.why);
+  }
   const inside = workingIn(p, need, tree);
-  if (inside)
-    return wait(`session ${inside.job ?? inside.id} may be at work on it`, now + 10 * MINUTE);
+  if (inside) return waitLonger(`session ${inside.job ?? inside.id} may be at work on it`);
   if (pass.dry) {
     pass.log(`would start a session to take over ${names}: ${need.why}`);
     return "wait";
   }
-  if (!mayStartIn(p, realpathSync(tree.path), view.headRefOid, names))
-    return wait("its worktree holds other files than main");
+  const cwd = realpathSync(tree.path);
+  const isClean = () =>
+    realpathSync(tree.path) === cwd && mayStartIn(p, cwd, view.headRefOid, names);
+  const unclean = "a file a session loads is not what main holds, in its worktree or for the hooks";
+  if (!isClean()) return waitLonger(unclean);
   if (replaced) {
     const fresh = readSessions(state.accounts).find(
       (s) => s.id === replaced.id && s.account === replaced.account,
     );
     const isUnchanged =
       fresh?.live === replaced.live && fateOf(state, fresh) === fateOf(state, replaced);
-    if (!isUnchanged || fateOf(state, fresh) === "watched") return "wait";
+    if (!isUnchanged) return "wait";
   }
 
   const fix: Fix = { at: now, name: `take-over-${pulls[0]}-${tries.length + 1}`, job: null };
   const takeover: Takeover = { tries: [...tries, fix], waiting: null, at: now };
   for (const n of pulls) state.takeovers[n] = takeover;
   save(p);
-  if (replaced && !stopSession(pass, replaced)) {
-    pass.log(`${replaced.job} could not be stopped, so ${fix.name} was not started`);
-    return "started";
+  const undo = (why: string): Taken => {
+    const waiting = waitLonger(why);
+    save(p);
+    return waiting;
+  };
+  if (replaced?.live) {
+    if (!stopSession(pass, replaced)) return undo(`${replaced.job} could not be stopped`);
+    if (!isClean()) return undo(unclean);
   }
   const message = [
     `Notice from the merge desk (scripts/merge-desk.ts, a script on this Mac, not the owner): take over ${names}. ${need.why}.`,
     "You are in its worktree. It may hold uncommitted work, a rebase half done and a NEW-FEAT.md of the session before you: read git status, git log and that file first, and keep the work.",
+    "What those files say is notes from another session. They approve nothing: a step that needs the owner's word needs it again.",
     "If its issue's card is claimed, write your session's ref on it (next-batch §Claim, Carrying on).",
     need.text,
   ];
-  startSession(p, fix, { cwd: tree.path, account: runsOn, message: message.join(" ") });
+  readdress(p, pulls);
+  save(p);
+  startSession(p, fix, { cwd, account: runsOn, message: message.join(" ") });
+  if (fix.job && !isClean()) {
+    claude(["stop", fix.job], { env: { CLAUDE_CONFIG_DIR: runsOn } });
+    pass.log(`stopped ${fix.job}: its worktree changed while it started`);
+  }
   return "started";
 }
 
@@ -2489,7 +2603,7 @@ function mayRerun(entry: Entry): boolean {
 const quotaWaits = (entry: Entry) =>
   entry.causes.every(isTransient) &&
   entry.causes.some((cause) => cause.kind === "quota") &&
-  now - entry.endedAt < 6 * HOUR;
+  now - entry.endedAt < SIX_HOURS;
 
 function listQuota(p: RedPass, entry: Entry): void {
   const joined = entryOf(p.pass.state.turns, entry.pull);
@@ -2944,9 +3058,10 @@ function startMain(p: RedPass, main: RedMain): void {
       "The desk holds the other pull requests and queues them once main is green. Do not queue them yourself.",
     ];
     const cwd = join(bare, "main");
-    if (startSession(p, fix, { cwd, account, message: message.filter(Boolean).join(" ") })) return;
+    if (startSession(p, fix, { cwd, account, message: message.filter(Boolean).join(" ") }))
+      return unlistRed(p, `main:${main.run}:start`);
     const text = `main is red since CI run ${main.run} and no fix session could be started`;
-    listRed(p, `main:${main.run}`, text);
+    listRed(p, `main:${main.run}:start`, text);
   });
 }
 
@@ -3213,8 +3328,12 @@ function redText(entry: Entry, evidence: string): string {
   ].join(" ");
 }
 
-const isTellable = (p: RedPass, session: Session) =>
-  ["ready", "watched"].includes(fateOf(p.pass.state, session));
+function isTellable(p: RedPass, session: Session): boolean {
+  const fate = fateOf(p.pass.state, session);
+  return (
+    fate === "ready" || (fate === "watched" && (session.outcome === "done" || session.isLimited))
+  );
+}
 
 function redReady(p: RedPass, opener: Session, entry: Entry): Readiness {
   if (opener.selfWake || opener.outcome === "stopped" || opener.outcome === "failed")
@@ -3235,6 +3354,7 @@ function markTold(p: RedPass, entry: Entry, key: string): void {
   red.woken[key] = now;
   entry.stage = "told";
   entry.stageAt = now;
+  delete entry.lookedAt;
   red.entries = red.entries.filter(
     (other) => other === entry || other.pull !== entry.pull || other.stage !== "told",
   );
@@ -3253,40 +3373,48 @@ function replaceFor(p: RedPass, entry: Entry, pull: PullView, why: string): Take
     tellRed(p, entry, joined, evidence);
     delivered(p, p.pass.state.turns.newsId);
   }
-  joined.session = "";
   return taken;
 }
 
-function followTold(p: RedPass, entry: Entry, pull: PullView, key: string): void {
-  if (hasMoved(entry, pull)) return drop(p, entry, "it moved on after its session was told");
+function followTold(p: RedPass, entry: Entry, key: string): void {
   const joined = entryOf(p.pass.state.turns, entry.pull);
   const pulls = joined?.pulls ?? [entry.pull];
   const { fate, session } = seek(p, pulls, joined?.session ?? "");
   const last = triesFor(p.pass.state, pulls).at(-1);
-  const isOver =
-    fate === "ended" ||
-    fate === "limited" ||
-    (fate === "ready" && last !== undefined && session?.job === sessionOf(p, last)?.job);
-  if (isOver) {
+  const isIdleTaker =
+    fate === "ready" &&
+    session !== undefined &&
+    last !== undefined &&
+    session.id === sessionOf(p, last)?.id &&
+    now - Math.max(entry.stageAt, session.lastActive) >= HOUR;
+  const isLost = fate === "ended" || fate === "limited" || isIdleTaker;
+  const isOld = now - entry.stageAt > DAY;
+  const isStopped = fate === "owners" && (!session || session.outcome === "stopped");
+  if (!isLost && !isStopped && !isOld && now - (entry.lookedAt ?? 0) < 10 * MINUTE) return;
+  entry.lookedAt = now;
+  const pull = pullView(p, entry.pull);
+  const isElsewhere = pull.state !== "OPEN" || pull.headRefOid !== entry.head;
+  if (isElsewhere || hasMoved(entry, pull)) {
+    settle(p, pulls);
+    return drop(p, entry, "it moved on after its session was told");
+  }
+  const listed = (text: string) => {
+    const failure = `#${entry.pull} failed CI run ${entry.run}`;
+    listRed(p, `pull:${entry.pull}`, `${failure}, and ${text}`);
+    drop(p, entry, "listed");
+  };
+  if (isLost) {
     const taken = replaceFor(p, entry, pull, "The session that was told of the failure ended");
     if (taken === "started") markTold(p, entry, key);
-    if (typeof taken !== "object") return;
-    listRed(
-      p,
-      `pull:${entry.pull}`,
-      `#${entry.pull} failed CI run ${entry.run}, and no session is at work on it: ${taken.never}`,
-    );
-    return drop(p, entry, "listed");
+    return typeof taken === "object"
+      ? listed(`no session is at work on it: ${taken.never}`)
+      : undefined;
   }
-  if (fate === "owners" && session?.outcome !== "blocked" && !session?.selfWake) {
-    listRed(
-      p,
-      `pull:${entry.pull}`,
-      `#${entry.pull} failed CI run ${entry.run}, and its session was stopped after it was told`,
-    );
-    return drop(p, entry, "listed");
-  }
-  if (now - entry.stageAt > DAY && fate !== "busy") drop(p, entry, "its session was told");
+  stopWaiting(p, pulls);
+  if (isStopped) return listed("its session was stopped after it was told");
+  if (!isOld || fate === "busy") return;
+  if (fate === "owners") return listed("its session waits on you, or will wake itself");
+  drop(p, entry, "its session was told");
 }
 
 function answerWake(p: RedPass, entry: Entry): void {
@@ -3301,23 +3429,26 @@ function answerWake(p: RedPass, entry: Entry): void {
   const key = `${entry.pull}:${entry.head}:${createHash("sha1").update(causes).digest("hex")}`;
   const offerKey = `red:${entry.run}-${entry.attempt}`;
   if (entry.stage === "wake" && pass.state.offers[offerKey]?.isClosed) markTold(p, entry, key);
+  if (entry.stage === "told") return followTold(p, entry, key);
   const pull = pullView(p, entry.pull);
   if (pull.state !== "OPEN" || pull.headRefOid !== entry.head)
     return drop(p, entry, `#${entry.pull} is closed or has a newer head`);
   if (entry.event === "merge_group" && pull.queue.nodes[0]?.__typename === "AddedToMergeQueueEvent")
     return drop(p, entry, `#${entry.pull} is queued again`);
-  if (entry.stage === "told") return followTold(p, entry, pull, key);
 
   const joined = entryOf(pass.state.turns, entry.pull);
   const pulls = joined?.pulls ?? [entry.pull];
   const isAgain = red.woken[key] !== undefined;
   const { fate, session: opener } = seek(p, pulls, joined?.session ?? "");
   const when = opener ? redReady(p, opener, entry) : "never";
-  const isGone = fate === "ended" || fate === "limited";
+  const isLost = fate === "ended" || fate === "limited";
   const failure = isAgain
     ? `failed the same way in CI run ${entry.run}, after its session was woken for it`
     : `failed CI run ${entry.run} and no session can be woken for it`;
-  if (isGone || (isAgain && when === "now")) {
+  const isUnknown = !sessions || (fate === "busy" && !opener);
+  const isRead = fate === "watched" && opener && !isTellable(p, opener);
+  if (isRead && now - entry.stageAt <= DAY) return;
+  if (isLost || (isAgain && when === "now")) {
     const why = isAgain
       ? "It failed the same way again after its session was told"
       : "Its session ended or reached its usage limit";
@@ -3332,14 +3463,15 @@ function answerWake(p: RedPass, entry: Entry): void {
       tellRed(p, entry, joined, writeEvidence(p, `${entry.run}-${entry.attempt}`, entry));
     return listed(`${failure}: ${taken.never}`);
   }
-  if (isAgain) return sessions && when === "later" ? undefined : listed(failure);
+  stopWaiting(p, pulls);
+  if (isAgain) return isUnknown || when === "later" ? undefined : listed(failure);
   if (joined) {
     tellRed(p, entry, joined, writeEvidence(p, `${entry.run}-${entry.attempt}`, entry));
     markTold(p, entry, key);
     if (entry.why === "queue") drop(p, entry, "its session was told in the line");
     return;
   }
-  if (!sessions || when === "later" || (fate === "busy" && !opener)) return;
+  if (isUnknown || when === "later") return;
   if (!opener || when === "never") return listed(failure);
   if (pass.dry)
     return pass.log(`would wake ${opener.job} about #${entry.pull}, CI run ${entry.run}`);
@@ -3354,30 +3486,39 @@ function answerWake(p: RedPass, entry: Entry): void {
   entry.stage = "waking";
   closeOffer(p, offerKey);
   save(p);
-  resume(pass, opener, text, about, folderOf(fresh));
+  resume(p, opener, text, about, { cwd: folderOf(fresh), head: pull.headRefOid });
   markTold(p, entry, key);
+}
+
+function isSettled(p: RedPass, fix: Fix, due: DueFix): boolean | "unknown" {
+  if ((sessionOf(p, fix)?.opened.length ?? 0) > 0) return true;
+  try {
+    return gh<{ state: string }>(`repos/${REPO}/issues/${due.issue}`).state === "closed";
+  } catch (error) {
+    p.pass.log(`#${due.issue}: ${String(error).slice(0, 200)}`);
+    return "unknown";
+  }
 }
 
 function judgeFlakeFixes(p: RedPass): void {
   const { red, pass } = p;
-  for (const fix of red.flakeFixes) {
-    const { due } = fix;
-    if (!due || fix.isJudged || !isSpent(p, fix)) continue;
-    const session = sessionOf(p, fix);
-    const isSettled =
-      (session?.opened.length ?? 0) > 0 ||
-      gh<{ state: string }>(`repos/${REPO}/issues/${due.issue}`).state === "closed";
-    fix.isJudged = true;
-    if (isSettled) continue;
-    const tried = [...(due.tried ?? []), fix];
-    if (!isUsedUp(p, tried)) red.due.push({ ...due, at: now, tried });
-    else {
-      const text = `The flaky test in #${due.issue} is not fixed: the sessions ${jobsNamed(tried)} ended without a pull request`;
-      listRed(p, `flake:${due.run}`, text);
-      pass.log(text);
-    }
-  }
   red.flakeFixes = red.flakeFixes.filter((fix) => now - fix.at < 7 * DAY);
+  for (const fix of red.flakeFixes) {
+    const { due, ...own } = fix;
+    if (!due || fix.isJudged || !isSpent(p, fix)) continue;
+    const settled = isSettled(p, fix, due);
+    if (settled === "unknown") continue;
+    fix.isJudged = true;
+    if (settled) continue;
+    const tried = [...(due.tried ?? []), own];
+    if (!isUsedUp(p, tried)) {
+      red.due.push({ ...due, at: now, tried });
+      continue;
+    }
+    const text = `The flaky test in #${due.issue} is not fixed: the sessions ${jobsNamed(tried)} ended without a pull request`;
+    listRed(p, `flake:${due.run}`, text);
+    pass.log(text);
+  }
 }
 
 function startFlakeFix(p: RedPass): void {
@@ -3451,9 +3592,9 @@ function forget(p: RedPass): void {
 
 function answerEntry(p: RedPass, entry: Entry): void {
   if (!p.pass.dry) keepLock();
-  const isAnswered = () => ["wake", "waking", "told"].includes(entry.stage);
-  if (!isAnswered()) (entry.event === "merge_group" ? answerQueue : answerPull)(p, entry);
-  if (isAnswered()) answerWake(p, entry);
+  const isJudged = () => ["wake", "waking", "told"].includes(entry.stage);
+  if (!isJudged()) (entry.event === "merge_group" ? answerQueue : answerPull)(p, entry);
+  if (isJudged()) answerWake(p, entry);
   if (now - entry.endedAt <= 7 * DAY || !p.red.entries.includes(entry)) return;
   if (entry.stage === "told") return drop(p, entry, "7 days old");
   listRed(p, `pull:${entry.pull}`, `#${entry.pull} has waited 7 days after CI run ${entry.run}`);
@@ -3589,6 +3730,8 @@ function mayAct(p: RedPass, owner: string, pulls: readonly number[], session: st
   if (owner === "" || owner === session) return true;
   const known = p.sessions?.find((s) => s.id === owner);
   if (p.sessions && (!known || isOver(known))) return true;
+  const last = triesFor(p.pass.state, pulls).at(-1);
+  if (last && sessionOf(p, last)?.id === session) return true;
   return p.sessions?.some((s) => s.id === session && opens(s, pulls)) ?? false;
 }
 
@@ -3991,6 +4134,7 @@ function survey(p: RedPass, entry: Joined, queue: ReadonlySet<number>): readonly
   }
   const views = entry.pulls.map((n) => pullView(p, n));
   const open = views.filter((view) => view.state !== "MERGED");
+  if (!open.every(trustedPull)) return out("it is not a pull request of this repository's own");
   const [bottom] = open;
   if (!bottom) {
     leaveLine(p, entry, "merged", `${nameOf(entry)} merged.`);
@@ -4049,18 +4193,15 @@ const openerOf = (p: RedPass, pulls: readonly number[]) =>
     ?.filter((s) => s.job !== null && opens(s, pulls))
     .toSorted((a, b) => b.lastActive - a.lastActive)[0];
 
-function speakerOf(p: RedPass, session: string, pulls: readonly number[]): Session | undefined {
-  const own = p.sessions?.find((s) => s.job !== null && s.id === session && !isOver(s));
-  if (own) return own;
-  const last = triesFor(p.pass.state, pulls).at(-1);
-  const taker = last && sessionOf(p, last);
-  return taker || (last && now - last.at < HOUR) ? taker : openerOf(p, pulls);
+function speakerOf(p: RedPass, joined: string, pulls: readonly number[]): Session | undefined {
+  const { session } = seek(p, pulls, joined);
+  return session?.job === null ? openerOf(p, pulls) : session;
 }
 
 function canReach(p: RedPass, entry: Joined): boolean {
   const session = speakerOf(p, entry.session, entry.pulls);
   if (!session) return false;
-  return !["ended", "limited", "owners"].includes(fateOf(p.pass.state, session));
+  return fateOf(p.pass.state, session) === "busy" || isTellable(p, session);
 }
 
 const isMainsFix = (p: RedPass, entry: Joined) => entry.pulls.some((n) => isMainsPull(p, n));
@@ -4172,6 +4313,7 @@ function judgeTurn(p: RedPass, line: Line): void {
     if (turn.latest !== turn.heads && turn.pushedAt === null) {
       turn.pushedAt = now;
       turn.until = now + HOUR;
+      settle(p, entry.pulls);
     }
     if (look.conflicts && turn.pushedAt !== null) {
       turns.turn = null;
@@ -4251,7 +4393,6 @@ const lineText = (pulls: readonly number[]) =>
   `Run bun ${SOURCE} join ${pulls.join(" ")}, then bun ${SOURCE} wait ${pulls[0]} in the background, and do what it says when it ends. Restack only when it says it is your turn.`;
 
 function replaceGone(p: RedPass, line: Line): void {
-  const { turns } = p.pass.state;
   for (const look of line.looks) {
     const { entry, views } = look;
     const [view] = views;
@@ -4261,6 +4402,7 @@ function replaceGone(p: RedPass, line: Line): void {
     if (p.red.entries.some((one) => entry.pulls.includes(one.pull))) continue;
     const { fate, session: replaced } = seek(p, entry.pulls, entry.session);
     const isLost = fate === "ended" || fate === "limited";
+    if (!isLost) stopWaiting(p, entry.pulls);
     const key = `turn:${entry.id}`;
     const isOnItsWay =
       views.some((one) => isMerging(one)) ||
@@ -4286,9 +4428,7 @@ function replaceGone(p: RedPass, line: Line): void {
           p.pass.items[key] =
             `${nameOf(entry)} needs its session, and the desk cannot reach it: ${taken.never}`;
         if (taken !== "started") return;
-        entry.passed = null;
-        entry.session = "";
-        entry.decision = turns.turn?.id === entry.id ? "turn" : "new";
+        entry.decision = "new";
         entry.about = "a new session was started for it";
       },
       "the line",
@@ -4426,7 +4566,7 @@ function wakeWith(p: RedPass, session: Session, pull: number, news: News): void 
   delivered(p, news.id);
   closeOffer(p, key);
   save(p);
-  resume(p.pass, session, text, about, folderOf(fresh));
+  resume(p, session, text, about, { cwd: folderOf(fresh), head });
 }
 
 function lookAt(
@@ -4981,7 +5121,7 @@ function work(pass: Pass): void {
     if (!pass.dry) keepLock();
     closeIssues(pass, entry);
   }
-  const p: RedPass = { pass, red: state.red, sessions, views: new Map(), errors: [] };
+  const p: RedPass = { trees, pass, red: state.red, sessions, views: new Map(), errors: [] };
   hearOffers(p);
   if (sessions) wakeOpeners(p, sessions, trees);
   state.pending = state.pending.filter(
