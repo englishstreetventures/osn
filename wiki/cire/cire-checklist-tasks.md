@@ -12,7 +12,7 @@ related:
   - "[[d1-limits]]"
   - "[[toast]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 # Checklist / Tasks
 
@@ -21,8 +21,8 @@ freeform list of tasks per wedding, which the portal sorts by due date: what is
 overdue, the next 30 days, what has no date, then a closed line per later month
 ([[#The page]]). A task has a due date, or a lead-time **bucket** (12 months
 out to day-of) that says roughly when. A couple can also seed the list from the
-**starter checklist**, whose due dates follow the wedding's month and events
-([[#Starter checklist]]), and hand any task to as many people seated on the
+**starter list**, whose due dates follow the wedding's month and events
+([[#Starter list]]), and hand any task to as many people seated on the
 wedding as they like ([[#Assignees]]).
 
 ## `tasks` table
@@ -260,7 +260,9 @@ to read on the run sheet ([[cire-run-sheet]]).
 **Tasks by month.** While nothing is open the side column lists this month, the
 wedding's, and each month that holds a task or an event (`ChecklistRun.tsx`,
 `monthsAhead`). What a press does follows from where the month's tasks stand
-(`placeOfMonth` in `checklist-groups.ts`):
+(`placeOfMonth` in `checklist-groups.ts`). A month that opens and closes leads
+with the arrow the list's own lines have (`FoldArrow` in `Fold.tsx`), which turns
+as it opens; no other month has one:
 
 | The month's tasks | A press |
 |---|---|
@@ -482,7 +484,7 @@ wedding id and the action, before the route answers 500.
 ### In the portal
 
 Each row of `ChecklistView.tsx` shows who holds the task as an overlapping stack
-of faces (`TaskHolders.tsx`): the reader's own seat first when they hold it, then
+of faces (`TaskHolders.tsx`, drawn by `FaceStack.tsx`): the reader's own seat first when they hold it, then
 everyone in the order they were put on it — three faces, then a "+N" bubble for
 the rest. A face is the person's OSN photo, or the empty avatar — a person's
 outline in the page's colour on a disc of faint ink, never initials — when they
@@ -513,8 +515,9 @@ the filter uses: a list box of everyone on the wedding (`aria-selected`), the
 reader first and marked "(you)", then the order `GET /hosts` lists them. A press
 puts them on the task or takes them off at once, and the list stays open for the
 next. The picker stays usable while writes are out; its button says `aria-busy`
-instead. From eight people up it has a search field, which matches a name or a
-handle.
+instead. From eight people up it has a search field, which matches the words on
+a row: a name, and a handle where the row shows one (a helper's, or one of two
+people whose names read the same).
 
 The rows are keyed by task id, and everything on one reads the live task by id.
 A change to a task, by anyone, therefore keeps its row, its picker and an open
@@ -555,7 +558,7 @@ and checks their row went with the seat while the task stayed
 chooses the wedding's envelope in the invite builder
 ([[cire-invite-builder#Organiser UI]]).
 
-## Starter checklist
+## Starter list
 
 A short, neutral list of planning tasks a couple can seed their checklist from,
 each due a fixed number of days before the wedding's **anchor**: its first event

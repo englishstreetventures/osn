@@ -69,7 +69,7 @@ Created:
 
 - `cire/host/src/components/PeoplePicker.tsx`: the button and the list of people
 - `cire/host/src/components/RowEnter.tsx`: the shared animation of a line that is added
-- `cire/host/src/components/FieldErrors.tsx`: copied unchanged from `feat/cire-host-events-one-page-by-date`
+- `cire/host/src/components/FaceStack.tsx`: the overlapping faces and the "+N", for `TaskHolders` and `PeoplePicker`
 
 Changed, under `cire/host/src/`:
 
@@ -79,7 +79,7 @@ Changed, under `cire/host/src/`:
 
 `Bench.tsx` also changes on `feat/cire-host-form-columns`, in `createPick`, `SidePanel` and `SideColumn`. Touch only `PickRow` and `ServiceGroup`.
 
-Docs: `cire/host/DESIGN.md` (§4 the undo row's paragraph; §7 The Checklist, The Budget, Who holds a task, A task's time; the lines that name the starter's button, its skeleton and `readDate`'s fields), `wiki/cire/cire-checklist-tasks.md` (§The page, §In the portal, §Starter checklist), `wiki/cire/cire-budget.md` (§The page, §End to end), `wiki/cire/cire-registry.md` if it describes the address date, `wiki/cire/cire-host-portal-layout.md:806`, `wiki/conventions/browser-tests.md:1144-1150`, `wiki/shared/component-library.md:2351`. Search again for each name removed; this list is where the search landed today.
+Docs: `cire/host/DESIGN.md` (§4 the undo row's paragraph; §7 The Checklist, The Budget, Who holds a task, A task's time; the lines that name the starter's button, its skeleton and `readDate`'s fields), `wiki/cire/cire-checklist-tasks.md` (§The page, §In the portal, §Starter list), `wiki/cire/cire-budget.md` (§The page, §End to end), `wiki/cire/cire-registry.md` if it describes the address date, `wiki/cire/cire-host-portal-layout.md:806`, `wiki/conventions/browser-tests.md:1144-1150`, `wiki/shared/component-library.md:2351`. Search again for each name removed; this list is where the search landed today.
 
 ## Not covered by the spec
 
@@ -134,9 +134,9 @@ Phase 6 uses it for the people on a run sheet line, so nothing in it names a tas
 
 ### Task 2: one date picker
 
-**Files:** `DatePicker.tsx`, `FieldErrors.tsx`, `ChecklistTask.tsx`, `BudgetLine.tsx`, `RegistrySettingsView.tsx`, `RunTimeEditor.tsx`, `due-dates.ts`
+**Files:** `DatePicker.tsx`, `ChecklistTask.tsx`, `BudgetLine.tsx`, `RegistrySettingsView.tsx`, `RunTimeEditor.tsx`, `due-dates.ts`
 
-**Consumes from #3207:** `errors?: readonly string[]` on `DatePicker`, with its `aria-describedby`, `data-invalid` and `FieldErrors`. Write those lines exactly as that branch has them, so the two merge as one change. If #3207 is on `main` by now, use what is there. Do not bring over `opensOn` or `required`: nothing here reads them.
+**Shares with #3207:** the prop names `errors?: readonly string[]` and `hint` on `DatePicker`, which that branch's callers pass. `Field` from `@shared/ui/ui/field` draws the label, the hint and the errors, and hands the button its `id`, `aria-describedby` and `aria-invalid`; #3207's `FieldErrors.tsx` is not copied, and whichever branch merges second keeps `Field`. The "Who" picker in `ChecklistTask` stands in a `Field` too. Do not bring over `opensOn` or `required`: nothing here reads them.
 
 **Produces:** `words?: "long" | "short"` on `DatePicker`, `"long"` when left out. Short draws "30 Dec 2026" on the button; the accessible name always says the long form.
 
