@@ -4,6 +4,16 @@ import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../../src/styles/global.css";
+import {
+  around,
+  discCentre,
+  distance,
+  outlineCentre,
+  type Pixels,
+  type Rgb,
+  rgbOver,
+  shot,
+} from "../../../../ui/tests/test-support/mark-shape";
 
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -187,66 +197,7 @@ async function pick(name: string) {
   await screen.findByRole("heading", { name });
 }
 
-type Rgb = readonly [number, number, number];
-const distance = (a: Rgb, b: Rgb) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-
-function rgbOf(color: string): Rgb {
-  const ctx = document.createElement("canvas").getContext("2d")!;
-  ctx.fillStyle = color;
-  ctx.fillRect(0, 0, 1, 1);
-  const d = ctx.getImageData(0, 0, 1, 1).data;
-  return [d[0]!, d[1]!, d[2]!];
-}
-
-async function shot(element?: Element) {
-  const taken: unknown = await page.screenshot({ element, save: false, base64: true });
-  const image = new Image();
-  image.src = `data:image/png;base64,${typeof taken === "string" ? taken : (taken as { base64: string }).base64}`;
-  await image.decode();
-  const canvas = document.createElement("canvas");
-  canvas.width = image.width;
-  canvas.height = image.height;
-  const ctx = canvas.getContext("2d")!;
-  ctx.drawImage(image, 0, 0);
-  const data = ctx.getImageData(0, 0, image.width, image.height).data;
-  const at = (x: number, y: number): Rgb => {
-    const i = (y * image.width + x) * 4;
-    return [data[i]!, data[i + 1]!, data[i + 2]!];
-  };
-  return { width: image.width, height: image.height, at };
-}
-
-type Pixels = Awaited<ReturnType<typeof shot>>;
-
-function crossing(values: number[], fromEnd: boolean): number {
-  const order = fromEnd ? values.map((_, i) => values.length - 1 - i) : values.map((_, i) => i);
-  for (let k = 1; k < order.length; k += 1) {
-    const a = values[order[k - 1]!]!;
-    const b = values[order[k]!]!;
-    if (a < 0.5 && b >= 0.5) {
-      const t = (0.5 - a) / (b - a);
-      const at = order[k - 1]! + (fromEnd ? -t : t);
-      return at + 0.5;
-    }
-  }
-  return Number.NaN;
-}
-
-function discCentre(img: Pixels, ground: Rgb, fill: Rgb): { x: number; y: number } {
-  const weight = (rgb: Rgb) => Math.min(1, distance(rgb, ground) / distance(fill, ground));
-  const mids = (count: number, line: (k: number) => number[]) => {
-    const found: number[] = [];
-    for (let k = Math.round(count / 3); k < Math.round((2 * count) / 3); k += 1) {
-      const values = line(k);
-      found.push((crossing(values, false) + crossing(values, true)) / 2);
-    }
-    return found.reduce((a, b) => a + b, 0) / found.length;
-  };
-  return {
-    x: mids(img.height, (j) => Array.from({ length: img.width }, (_, i) => weight(img.at(i, j)))),
-    y: mids(img.width, (i) => Array.from({ length: img.height }, (_, j) => weight(img.at(i, j)))),
-  };
-}
+const rgbOf = (colour: string) => rgbOver(colour, "black");
 
 const cssColour = (el: Element, property: "fill" | "stroke" | "color") =>
   over(getComputedStyle(el)[property], "rgb(255, 255, 255)");
@@ -719,8 +670,6 @@ describe("the floor plan in Chromium", () => {
     const off: object[] = [];
     const ground = rgbOf(getComputedStyle(floorSvg().querySelector("[data-room]")!).fill);
     const floorShot = await shot(floorSvg());
-    const svgBox = floorSvg().getBoundingClientRect();
-    const origin = { x: Math.floor(svgBox.left), y: Math.floor(svgBox.top) };
     for (const mark of floorSvg().querySelectorAll<SVGGElement>("[data-chair]")) {
       const glyph = mark.querySelector<SVGGElement>("[data-glyph]");
       if (!glyph) continue;
@@ -734,26 +683,13 @@ describe("the floor plan in Chromium", () => {
       const circle = mark.querySelector("circle")!;
       const fill = rgbOf(getComputedStyle(circle).fill);
       const box = circle.getBoundingClientRect();
-      const x0 = Math.floor(box.left) - origin.x - 2;
-      const y0 = Math.floor(box.top) - origin.y - 2;
-      const img: Pixels = {
-        width: Math.ceil(box.right) - Math.floor(box.left) + 4,
-        height: Math.ceil(box.bottom) - Math.floor(box.top) + 4,
-        at: (x, y) => floorShot.at(x0 + x, y0 + y),
-      };
+      const img = around(floorShot, floorSvg(), circle);
       const middle = discCentre(img, ground, fill);
-      const inner = (box.width / 2) * 0.8;
-      let ink = { sum: 0, x: 0, y: 0 };
-      for (let j = 0; j < img.height; j += 1) {
-        for (let i = 0; i < img.width; i += 1) {
-          if (Math.hypot(i + 0.5 - middle.x, j + 0.5 - middle.y) > inner) continue;
-          const d = distance(img.at(i, j), fill);
-          if (d <= 30) continue;
-          ink = { sum: ink.sum + d, x: ink.x + d * (i + 0.5), y: ink.y + d * (j + 0.5) };
-        }
-      }
-      const dx = Math.round((ink.x / ink.sum - middle.x) * 100) / 100;
-      const dy = Math.round((ink.y / ink.sum - middle.y) * 100) / 100;
+      const ink = rgbOf(getComputedStyle(glyph).color);
+      const reach = (box.width / 2) * 0.8;
+      const drawn = outlineCentre(img, { fill, ink, middle, reach });
+      const dx = Math.round((drawn.x - middle.x) * 100) / 100;
+      const dy = Math.round((drawn.y - middle.y) * 100) / 100;
       if (!(Math.abs(dx) <= 0.3 && Math.abs(dy) <= 0.3))
         off.push({ chair: mark.dataset.chair, dx, dy });
     }

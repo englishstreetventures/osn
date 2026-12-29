@@ -60,7 +60,7 @@ export const tableExportService = {
    * the same ordering as the RSVP export.
    *
    * The `Events` column lists the event NAMES the guest is invited to (in
-   * chronological event order); the timestamp columns are ISO-8601 UTC or
+   * date order); the timestamp columns are ISO-8601 UTC or
    * blank, matching the dashboard's Sent / Opened badges; `Code Status` is
    * `Active` or `Deactivated` (a withdrawn invite); `Plus-one Of` names the
    * guest who brought a plus-one, appended last so an organiser's saved
@@ -183,7 +183,7 @@ export const tableExportService = {
   },
 
   /**
-   * Event-list CSV: one row per event in chronological order (same comparator
+   * Event-list CSV: one row per event in date order (same comparator
    * as the RSVP export's columns), with the details the dashboard shows plus an
    * `Invited Guests` count (host families excluded — the same population the
    * RSVP view counts). URLs pass the same http(s)-only guard as the dashboard;

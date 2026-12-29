@@ -420,15 +420,15 @@ scroll. The row is the calendar's legend too, so each pill carries its disc:
 | Pick      | Disc                       | Couples read |
 | --------- | -------------------------- | ------------ |
 | Available | gold, a tick               | Available    |
-| Tentative | gold tint, a question mark | Tentative    |
+| Tentative | bronze, a question mark    | Tentative    |
 | Booked    | red, a bookmark            | Unavailable  |
 | Blocked   | a ring, a bar              | Unavailable  |
 | Clear     | an empty ring              | nothing      |
 
 Booked and Blocked differ by shape before colour: a job taken is a filled disc,
 a day off a ring. A blocked day's wash is neutral, the secondary ink at 10%.
-The bookmark is drawn 0.6 units low in its 24-unit box, so its ink, heavy at the
-top, sits in the middle of the disc, as host §Status marks asks.
+Each filled disc has the thin edge of the host's reply circles, and each glyph's
+outline sits in the middle of its disc (host §Status marks).
 The calendar is host §7's (A vendor's days) with three differences:
 
 - A day can be pressed, and takes a gold edge under the pointer. A day not

@@ -251,7 +251,7 @@ function allGroups(): TimeZoneGroup[] {
  *
  * A BLANK current value is not handled here, deliberately: there is no zone to
  * list, and inventing one would be the same lie in the other direction. The
- * caller renders an explicit empty option instead — see `EventsEditor`.
+ * caller renders an explicit empty option instead — see `EventForm`.
  */
 export function timeZoneGroups(current?: string | null): TimeZoneGroup[] {
   const ordered = allGroups();

@@ -14,6 +14,7 @@ import { Data, Effect } from "effect";
 
 import { DbService, dbQuery } from "../db";
 import { eventDay, startsOnARealDay } from "../lib/event-day";
+import { startOrder } from "../lib/event-order";
 import { metricEnquiryDetail } from "../metrics";
 import type { EnquiryDetailsBody } from "../schemas/enquiry-details";
 import { MAX_EVENTS } from "../schemas/import";
@@ -64,7 +65,7 @@ const readEvents = (weddingId: string) =>
         })
         .from(events)
         .where(eq(events.weddingId, weddingId))
-        .orderBy(asc(eventDay), asc(events.sortOrder), asc(events.id))
+        .orderBy(asc(eventDay), ...startOrder)
         .limit(MAX_EVENTS)
         .all(),
     );

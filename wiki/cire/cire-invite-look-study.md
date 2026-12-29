@@ -9,7 +9,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-landing]]"
   - "[[frontend-patterns]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-24
 ---
 
 # Cire invite look: competitor study and open questions
@@ -54,8 +54,8 @@ card as it rises, live in the organiser's preview.
 
 | Area | Cire today | Gap |
 |---|---|---|
-| Envelope surfaces | Drawn into 2D canvases in [`paint.ts`](../../cire/envelope/src/scene/paint.ts): ivory fill, a seeded 128-texel grain tile, a hatched liner in the couple's palette. Laid on flat planes in Three.js ([[cire-envelope#Look]]) | Reads as graphics, not paper. No depth, no fibre, no light on the surface |
-| Seal | A placeholder: crimson disc with a "C" die, built in [`seal/index.ts`](../../cire/envelope/src/seal/index.ts). A designed seal is #1918; tier artwork is #1303 | Looks like a stand-in |
+| Envelope surfaces | Drawn into 2D canvases in [`paint.ts`](../../cire/envelope/src/scene/paint.ts): a seeded tile of ivory cotton with a normal map for its fibres, and a foil-hatched liner in the couple's palette. Laid on sheets that fold and bend, under one light with shadows ([[cire-envelope#Look]]) | Drawn by code, not photographed: no lace, no embossing |
+| Seal | A placeholder: domed crimson wax with a "C" die, built in [`seal/index.ts`](../../cire/envelope/src/seal/index.ts). A designed seal is #1918; tier artwork is #1303 | Looks like a stand-in |
 | Who sees it | Only where the HTML-in-Canvas API exists. Today that is Chrome, through an origin trial that runs to Chrome 160 ([[cire-envelope#Who sees it]]) | No iPhone guest sees the envelope. Android in-app browsers are untested |
 | Personalisation | The card is the couple's live hero, drawn into the scene, and the break differs on each visit | Ours is ahead here; nothing to close |
 | Guest site and portal | Our own design system, one `DESIGN.md` per surface | Their pages look cleaner. Audited side by side under question 5 |
@@ -68,7 +68,7 @@ WebGPU. What it lacks is the API that copies the live hero into the scene.
 | # | Question | Issue | Answer |
 |---|---|---|---|
 | 1 | What do guests see where HTML-in-Canvas is missing: a still card drawn into the same scene, a pre-rendered video, or nothing? Which Android in-app browsers (WhatsApp, Instagram) load the origin trial? | #2309 | Open |
-| 2 | Which AI image and video models give us photographic paper, liner, lace and wax, and how do they enter the scene: textures with normal maps, a 3D seal model, or video? | #2310 | Open |
+| 2 | Which AI image and video models give us photographic paper, liner, lace and wax, and how do they enter the scene: textures with normal maps, a 3D seal model, or video? | #2310 | Open. Paper, liner and wax drawn by code, with normal maps and real light, are in the scene |
 | 3 | Can an App Clip open a cire invite from a link in WhatsApp or Messages, which app would it ship inside, and is it worth the cost? | #2311 | Open |
 | 4 | When a guest has the Pulse iOS app, should it show the invite natively (RealityKit envelope) or in a web view? | #2312 | Open |
 | 5 | Where do the guest site and the organiser portal look less clean than theirs, item by item? | #2313 | Organiser portal: [[#Findings: organiser portal]]. Guest site: [[#Findings: guest site]] |

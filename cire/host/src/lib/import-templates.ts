@@ -92,9 +92,9 @@ function toCsv(rows: readonly (readonly string[])[]): string {
  * Start/End are wall-clock times — `YYYY-MM-DDTHH:MM`, NO UTC offset. The
  * Timezone column says which clock they are on, and the offset the stored
  * timestamp ends up carrying is derived from that zone (DST and all) by
- * `cire/api/src/lib/event-time.ts`. This is the same thing the events editor's
- * drawer asks for — a date, a time, a zone — so a sheet and the editor describe
- * an event identically. Asking for the offset as well only ever created a way
+ * `cire/api/src/lib/event-time.ts`. An event's form on the Events page
+ * asks for the same thing — a date, a time, a zone — so a sheet and the form
+ * describe an event identically. Asking for the offset as well only ever created a way
  * for the two to disagree: "+10:00" is right for Sydney in July and wrong for
  * Sydney in November, and nothing could catch it.
  */

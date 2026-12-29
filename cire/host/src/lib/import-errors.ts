@@ -148,7 +148,7 @@ function malformedDetail(body: ImportErrorBody): string {
     case "Timezone must be an IANA timezone name":
       return at(
         body,
-        `Timezone must be an IANA zone name like Australia/Sydney, Asia/Kolkata or Europe/London — Region/City, matching the list the events editor offers. Abbreviations ("AEST"), country names and raw offsets ("+11:00") aren't zones: an offset can't know about daylight saving, so it would be an hour out for half the year.`,
+        `Timezone must be an IANA zone name like Australia/Sydney, Asia/Kolkata or Europe/London — Region/City, as in the Time zone list of an event on the Events page. Abbreviations ("AEST"), country names and raw offsets ("+11:00") aren't zones: an offset can't know about daylight saving, so it would be an hour out for half the year.`,
       );
 
     case "Pinterest URL must be an http(s) URL":

@@ -434,9 +434,7 @@ describe("diff: warning when removing a guest with non-default RSVP", () => {
       diffAgainstDb(ev, fam, BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(sharedLayer)),
     );
 
-    expect(plan.warnings.length).toBeGreaterThan(0);
-    const warning = plan.warnings[0]!;
-    expect(warning).toContain("Bo");
+    const warning = plan.warnings.find((line) => line.includes("Bo"));
     expect(warning).toContain("attending");
     expect(warning).toContain("vegan");
     expect(warning).not.toContain("Sampleton");

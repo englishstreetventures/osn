@@ -1,5 +1,29 @@
 # @cire/host
 
+## 0.101.1
+
+### Patch Changes
+
+- Updated dependencies [9e00f84]
+  - @cire/envelope@0.2.0
+
+## 0.101.0
+
+### Minor Changes
+
+- 03bae99: Reply circles: Maybe, Sent and Tentative are a bronze that reads at a glance, and every filled circle has the same thin edge. The tick and the question mark sit in the middle of their circles. Sent and Opened are a closed and an open envelope. On the seating chart the Maybe, Declined and withdrawn chairs have a ring that shows on both floors, and a Tentative day on a vendor's calendar has a bronze tint.
+
+### Patch Changes
+
+- Updated dependencies [03bae99]
+  - @cire/ui@0.18.0
+
+## 0.100.0
+
+### Minor Changes
+
+- 817674b: Events is one page. The events stand in date order, by day, and each opens in place, beside the list or under its card. Save stores an event at once and asks first only when something would be lost; Delete always asks and lists what goes. An event's city is chosen in the same form and shown on its card, after the address. The List and Edit tabs, the drawer and sorting events by hand are gone, and the spreadsheet import is behind a button on the page. The change history names the events a change touched, and a message stands above the unsaved-changes bar instead of over it. Leaving during a save still tells you how it ended: a refusal after that comes as a message on the page you are on. Reverting a change says how many later changes go with it and how many an earlier revert had undone come back. A change that a later revert undid says so, and the history counts households. Every delete says where the event can be brought back from. In a contrast theme the open row of the Budget, the Checklist, My vendors and Events has an edge. Leaving the guests editor with changes asks about the guest list.
+
 ## 0.99.3
 
 ### Patch Changes

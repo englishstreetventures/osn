@@ -6,6 +6,7 @@ import { Effect } from "effect";
 import { DbService, dbQuery } from "../db";
 import { availabilityWindow } from "../lib/availability-window";
 import { eventDay, startsOnARealDay } from "../lib/event-day";
+import { startOrder } from "../lib/event-order";
 
 /** What a couple is told of a day; a vendor's booked and blocked days both read as unavailable. */
 export type CoupleAvailabilityStatus = "available" | "tentative" | "unavailable";
@@ -67,7 +68,7 @@ export function eventAvailability(
             eq(vendorAvailability.date, eventDay),
           ),
         )
-        .orderBy(asc(eventDay), asc(events.sortOrder), asc(events.id))
+        .orderBy(asc(eventDay), ...startOrder)
         .all(),
     );
     for (const { listingId, ...answer } of rows) {
@@ -117,7 +118,7 @@ export function coupleCalendar(
             .select({ eventId: events.id, eventName: events.name, day: eventDay })
             .from(events)
             .where(upcomingEventsOf(weddingId, first))
-            .orderBy(asc(eventDay), asc(events.sortOrder), asc(events.id))
+            .orderBy(asc(eventDay), ...startOrder)
             .all(),
         ),
       ],

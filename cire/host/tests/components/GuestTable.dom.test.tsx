@@ -119,6 +119,22 @@ describe("GuestTable", () => {
     });
   }
 
+  it("lists a guest's events in the order they are sent, which is by date", async () => {
+    authFetchMock
+      .mockResolvedValueOnce(json([{ ...GUESTS[0]!, events: ["evt_2", "evt_3", "evt_1"] }]))
+      .mockResolvedValueOnce(
+        json([
+          { id: "evt_1", name: "Ceremony", slug: "ceremony", sortOrder: 0 },
+          { id: "evt_2", name: "Welcome dinner", slug: "welcome-dinner", sortOrder: 2 },
+          { id: "evt_3", name: "Haldi", slug: "haldi", sortOrder: 1 },
+        ]),
+      )
+      .mockResolvedValueOnce(json({ inviteMessage: null }));
+    render(() => <GuestTable weddingId="wed_a" weddingName="N & S" weddingSlug="n-s" canManage />);
+    const last = await screen.findByText(/Ceremony/);
+    expect(last.closest("p")!.textContent).toBe("Welcome dinner·Haldi·Ceremony");
+  });
+
   it("says of each address that is held back why, and of a guest without one that an unsubscribe took it", async () => {
     const guest = (firstName: string, more: object) => ({
       ...GUESTS[0]!,
