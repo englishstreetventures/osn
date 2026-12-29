@@ -204,4 +204,29 @@ describe("Overview budget widget", () => {
     expect(next.textContent).toMatch(/· due \d{1,2} [A-Z][a-z]{2,3}$/);
     expect(next.textContent).not.toMatch(/\d{4}-\d{2}/);
   });
+
+  it("draws a payment due on a day its month does not have, counted on", async () => {
+    setCachedBudget(
+      "wed_1",
+      snap({
+        budgetTotalMinor: 4_500_000,
+        payments: [
+          {
+            id: "p1",
+            budgetItemId: "b1",
+            label: "Balance",
+            amountMinor: 250_000,
+            dueAt: "2026-02-30",
+            paidAt: null,
+            createdAt: 1,
+          },
+        ],
+      }),
+    );
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={() => {}} />);
+    const next = await screen.findByText(/Next: Balance/);
+    expect(next.textContent).toMatch(/· due 2 Mar$/);
+    const agendaRow = screen.getByText("Balance").closest("button")!;
+    expect(agendaRow.querySelector("time")!.textContent).toMatch(/^2 Mar$/);
+  });
 });

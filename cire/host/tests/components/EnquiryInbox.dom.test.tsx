@@ -58,6 +58,17 @@ describe("EnquiryInbox", () => {
     expect(onOpen).toHaveBeenCalledWith("enq_1");
   });
 
+  it.each([Number.NaN, undefined])("draws a row with no date for a last message at %s", (at) => {
+    const undated = item({ lastMessageAt: at as number });
+    render(() => (
+      <EnquiryInbox items={[undated]} canEdit={true} currency="AUD" onOpen={() => {}} />
+    ));
+    const row = screen.getByText("Blue Roses").closest("button")!;
+    const today = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format();
+    expect(row.textContent).not.toContain(today);
+    expect(row.textContent).not.toContain("Invalid");
+  });
+
   it("marks the open enquiry with aria-current", () => {
     render(() => (
       <EnquiryInbox

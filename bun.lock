@@ -153,6 +153,7 @@
         "@shared/realtime": "workspace:*",
         "@shared/rp-auth": "workspace:*",
         "@shared/sortable": "workspace:*",
+        "@shared/temporal": "workspace:*",
         "@shared/toast": "workspace:*",
         "@shared/ui": "workspace:*",
         "@solidjs/web": "^2.0.5",

@@ -85,6 +85,11 @@ describe("zoneOffset", () => {
     expect(zoneOffset("Australia/Sydney", "1895-02-01", "12:00")).toBe("+10:00");
   });
 
+  it("counts a day past its month's end on, as the server does", () => {
+    expect(zoneOffset("Australia/Sydney", "2027-02-30", "15:00")).toBe("+11:00");
+    expect(zoneOffset("Asia/Kolkata", "2027-02-30", "15:00")).toBe("+05:30");
+  });
+
   it("reads the hours either side of a change on their own offset", () => {
     expect(zoneOffset("America/New_York", "2027-03-14", "01:59")).toBe("-05:00");
     expect(zoneOffset("America/New_York", "2027-03-14", "03:00")).toBe("-04:00");

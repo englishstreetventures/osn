@@ -677,6 +677,16 @@ describe("GuestTable", () => {
     expect(screen.queryByText("Opened")).toBeNull();
   });
 
+  it("does not call an invite opened when the answer leaves its time out", async () => {
+    authFetchMock
+      .mockResolvedValueOnce(json([GUESTS[0], { ...GUESTS[1], firstOpenedAt: undefined }]))
+      .mockResolvedValueOnce(json(EVENTS))
+      .mockResolvedValueOnce(json({ inviteMessage: null }));
+    render(() => <GuestTable weddingId="wed_a" weddingName="N & S" weddingSlug="n-s" canManage />);
+    expect(await screen.findByText("Sent")).toBeTruthy();
+    expect(screen.queryByText("Opened")).toBeNull();
+  });
+
   it("shows an Opened badge (precedence over Sent) when a guest has opened the invite", async () => {
     withClipboard();
     const opened = [GUESTS[0], { ...GUESTS[1], firstOpenedAt: 1_700_000_500_000 }];
