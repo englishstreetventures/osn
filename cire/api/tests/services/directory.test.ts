@@ -281,6 +281,7 @@ describe("directoryService.upsertListingForOrg", () => {
         "listed",
         "awaitingConfirmation",
         "categories",
+        "photos",
         "createdAt",
         "updatedAt",
       ].toSorted(),
