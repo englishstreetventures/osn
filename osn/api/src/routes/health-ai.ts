@@ -5,9 +5,10 @@ import {
   type ClientIpOptions,
   type RateLimiterBackend,
 } from "@shared/rate-limit";
-import { Duration, Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { Elysia } from "elysia";
 
+import { askAi, type AiCallFailure } from "../lib/ask-ai";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 
 /** The part of the Musubi AI Worker's `AiAccount` this probe asks. */
@@ -19,21 +20,12 @@ const HEALTH_TIMEOUT_MS = 5_000;
 
 const HealthAnswer = Schema.Struct({ ok: Schema.Boolean });
 
-type Unhealthy = "not_bound" | "threw" | "timed_out" | "refused" | "answer_outside_contract";
+type Unhealthy = AiCallFailure | "not_bound" | "refused";
 
 const checkHealth = (ai: AiHealthProbe | null): Effect.Effect<void, Unhealthy> =>
   ai === null
     ? Effect.fail("not_bound")
-    : Effect.tryPromise({ try: () => ai.health(), catch: () => "threw" as const }).pipe(
-        Effect.timeoutOrElse({
-          duration: Duration.millis(HEALTH_TIMEOUT_MS),
-          orElse: () => Effect.fail("timed_out" as const),
-        }),
-        Effect.flatMap((raw) =>
-          Schema.decodeUnknownEffect(HealthAnswer)(raw).pipe(
-            Effect.mapError(() => "answer_outside_contract" as const),
-          ),
-        ),
+    : askAi(() => ai.health(), HealthAnswer, HEALTH_TIMEOUT_MS).pipe(
         Effect.flatMap(({ ok }) => (ok ? Effect.void : Effect.fail("refused" as const))),
       );
 

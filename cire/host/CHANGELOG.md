@@ -1,5 +1,28 @@
 # @cire/host
 
+## 0.100.0
+
+### Minor Changes
+
+- 817674b: Events is one page. The events stand in date order, by day, and each opens in place, beside the list or under its card. Save stores an event at once and asks first only when something would be lost; Delete always asks and lists what goes. An event's city is chosen in the same form and shown on its card, after the address. The List and Edit tabs, the drawer and sorting events by hand are gone, and the spreadsheet import is behind a button on the page. The change history names the events a change touched, and a message stands above the unsaved-changes bar instead of over it. Leaving during a save still tells you how it ended: a refusal after that comes as a message on the page you are on. Reverting a change says how many later changes go with it and how many an earlier revert had undone come back. A change that a later revert undid says so, and the history counts households. Every delete says where the event can be brought back from. In a contrast theme the open row of the Budget, the Checklist, My vendors and Events has an edge. Leaving the guests editor with changes asks about the guest list.
+
+## 0.99.3
+
+### Patch Changes
+
+- 4374bb1: The upgrade dialog says above its payment button that an upgrade is one payment and no subscription, and Gold's description names the run sheet.
+
+## 0.99.2
+
+### Patch Changes
+
+- d2bee53: An enquiry's messages on their way are drawn as hollow message bubbles in both portals, unseen for the first 300ms, in place of the words "Loading messages…". A screen reader still finds the status. An empty thread read again keeps "No messages yet" on screen, and the vendor portal takes a failed read's alert down while it reads again. `@cire/ui` gains `LateIn`, `late-in.css` and `lib/one-wait`, which the host portal held.
+
+  A vendor with no conversation to reply in reads "No messages yet" once, not twice. The quote note's guidance sits under its box, where a phone does not cut it. The host's "Pick an enquiry" panel is the shared `EmptyState`.
+
+- Updated dependencies [d2bee53]
+  - @cire/ui@0.17.3
+
 ## 0.99.1
 
 ### Patch Changes

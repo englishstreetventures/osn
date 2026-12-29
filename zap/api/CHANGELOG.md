@@ -1,5 +1,12 @@
 # @zap/api
 
+## 0.17.2
+
+### Patch Changes
+
+- @shared/crypto@0.20.8
+  - @shared/osn-auth-client@0.10.9
+
 ## 0.17.1
 
 ### Patch Changes

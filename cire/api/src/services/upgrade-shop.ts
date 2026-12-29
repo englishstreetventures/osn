@@ -61,12 +61,13 @@ export const START_BUDGET = "20 seconds";
 export const UPGRADE_COPY = {
   gold: {
     title: "Gold",
-    blurb: "Your budget, checklist, gift registry and seating chart, for up to 500 guests.",
+    blurb:
+      "Your budget, checklist, run sheet, gift registry and seating chart, for up to 500 guests.",
   },
   crimson: {
     title: "Crimson",
     blurb:
-      "Everything in Gold, plus your own vendor list and an envelope for your invitation, for up to 1,000 guests.",
+      "Everything in Gold, plus one place to plan with everyone involved and message your vendors, and an envelope for your invitation, for up to 1,000 guests.",
   },
 } satisfies Record<PaidTier, { title: string; blurb: string }>;
 

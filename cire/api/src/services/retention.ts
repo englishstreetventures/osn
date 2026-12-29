@@ -236,7 +236,7 @@ export interface GuestDataBound {
   reason: "unreadable-date" | "no-events";
   /** {@link creationBoundAt}, as an ISO instant. */
   from: string;
-  /** The names of the events whose date cannot be read, in the editor's order,
+  /** The names of the events whose date cannot be read, by `sort_order`,
    *  at most three; empty for a wedding with no events. */
   events: string[];
   /** How many events cannot be dated. */
@@ -294,10 +294,10 @@ function stillDue(ids: readonly string[], now: Temporal.Instant) {
 export const retentionService = {
   /**
    * The events each of `weddingIds` holds whose date the sweep cannot read
-   * (not {@link eventDated}): their names in the editor's order (`sort_order`,
-   * then id), at most {@link MAX_NAMED_UNDATED_EVENTS}, and how many there are.
-   * One statement, or none for no weddings. A wedding absent from the map has
-   * no such event. Names are a host's free text, so nothing here logs them.
+   * (not {@link eventDated}): their names by `sort_order` then id, at
+   * most {@link MAX_NAMED_UNDATED_EVENTS}, and how many there are. One
+   * statement, or none for no weddings. A wedding absent from the map has no
+   * such event. Names are a host's free text, so nothing here logs them.
    */
   undatedEventNames(
     weddingIds: readonly string[],

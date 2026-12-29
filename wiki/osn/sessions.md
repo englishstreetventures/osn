@@ -11,7 +11,7 @@ related:
   - "[[coordination-store]]"
   - "[[social]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-29
 ---
 
 # Session introspection + revocation
@@ -434,7 +434,7 @@ erasure (by account) and a detected reuse (by account and family).
   never passes for "not rotated" and never makes a revocation up.
 - **Sweep.** `runRotatedSessionSweep` deletes expired records in chunks of 500,
   at most the tier's chunk count a run — `OSN_ROTATED_SESSION_SWEEP_MAX_CHUNKS`,
-  100 on staging and production, 10 where unset (dev) — so a backlog drains over
+  100 on staging and production, 8 where unset (dev) — so a backlog drains over
   several runs, and a run that ends on a full chunk logs the warning
   `auth.session.rotated_sweep ended on a full chunk`. It waits 75 ms
   between two chunks (`ROTATED_SESSION_SWEEP_PAUSE`), never after the last,

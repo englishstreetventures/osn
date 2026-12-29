@@ -1,5 +1,12 @@
 # @pulse/infra
 
+## 0.2.15
+
+### Patch Changes
+
+- Updated dependencies [55103a1]
+  - @shared/infra@0.20.7
+
 ## 0.2.14
 
 ### Patch Changes

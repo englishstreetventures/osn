@@ -3005,7 +3005,12 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
     [
       "the account is erased",
       () =>
-        accountErasureService.erase({ accountId: "acc_ada", profileIds: ["usr_ada"], now: NOW }),
+        accountErasureService.erase({
+          accountId: "acc_ada",
+          profileIds: ["usr_ada"],
+          now: NOW,
+          aiExpected: false,
+        }),
     ],
   ];
 

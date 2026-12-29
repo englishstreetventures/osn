@@ -150,7 +150,11 @@ export async function importFromWithJoy(flow: Flow, page: Page, weddingId: strin
     page.waitForResponse((r) => r.url() === `${changes}/${op}` && r.request().method() === "POST");
   const openImport = async (kind: "events" | "guests") => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/${kind}/edit`);
-    await page.getByRole("radio", { name: /Spreadsheet import/ }).click({ timeout: 60_000 });
+    const spreadsheet =
+      kind === "events"
+        ? page.getByRole("button", { name: "Spreadsheet", exact: true })
+        : page.getByRole("radio", { name: /Spreadsheet import/ });
+    await spreadsheet.click({ timeout: 60_000 });
     await expect(page.getByLabel(`${kind}.csv`)).toBeVisible();
   };
   const preview = async (kind: "events" | "guests", csv: string) => {

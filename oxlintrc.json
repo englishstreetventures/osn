@@ -396,7 +396,6 @@
           "cire/host/tests/components/ChecklistView.undo.browser.test.tsx": 3,
           "cire/host/tests/components/DirectoryBrowseView.dom.test.tsx": 2,
           "cire/host/tests/components/EnquiriesView.dom.test.tsx": 1,
-          "cire/host/tests/components/EventsEditor.slice.dom.test.tsx": 1,
           "cire/host/tests/components/GettingStarted.dom.test.tsx": 1,
           "cire/host/tests/components/GuestTable.compact.browser.test.tsx": 1,
           "cire/host/tests/components/GuestTable.plus-one.dom.test.tsx": 2,

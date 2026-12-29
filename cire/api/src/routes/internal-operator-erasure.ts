@@ -82,6 +82,8 @@ export interface OperatorErasureRouteOptions {
   readonly deletionRecords?: DeletionRecordStore;
   /** The realtime hub's signals, to close the person's sockets on each wedding they left. */
   readonly signals?: WeddingSignals;
+  /** Whether the Musubi AI Worker is expected here (`aiExpected`), so each seat that goes is queued for it. */
+  readonly aiExpected: boolean;
 }
 
 type SetStatus = { status?: number | string; headers: HTTPHeaders };
@@ -135,6 +137,7 @@ export const createInternalOperatorErasureRoutes = (
     organiserOrigin,
     deletionRecords,
     signals,
+    aiExpected,
   }: OperatorErasureRouteOptions,
 ) => {
   const records = instrumentDeletionRecords(deletionRecords ?? missingDeletionRecordStore());
@@ -223,6 +226,7 @@ export const createInternalOperatorErasureRoutes = (
                 profileIds,
                 scope: "all_but_payout",
                 answeredDeletes: answeredDeletes(body.choices, body.deleteEverything),
+                aiExpected,
               },
               progress,
             )

@@ -45,7 +45,7 @@ afterEach(() => {
 function harness(...clients: readonly Client[]) {
   const auth = createAuthService(config);
   const oidc = createOidcModule(createAuthContext(config), createProfilesModule());
-  const profiles = createProfileService(auth);
+  const profiles = createProfileService(auth, { aiExpected: false });
   const { db, sqlite, email } = createTestLayerWithSqlite();
   const queries = holdQueries(db);
   const layer = Layer.merge(Layer.succeed(Db, { db: queries.db }), email.layer);

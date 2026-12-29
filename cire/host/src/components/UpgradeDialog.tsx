@@ -177,6 +177,10 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
           </Notice>
         </Show>
 
+        <Show when={entry() !== null && !held()}>
+          <p class="text-text text-ui-sm">One payment for this wedding. No subscription.</p>
+        </Show>
+
         <div class="flex items-center gap-3 max-[20rem]:flex-wrap">
           <Button
             variant="primary"
