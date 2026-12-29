@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.3.68
+
+### Patch Changes
+
+- e6d806f: While Musubi signs someone in to one of our own apps, the page draws the moving orb above the app's name and says "Signing you in…", then "Taking you back…". Other companies' apps, and every other wait on the page, keep the words they had. `@shared/ui` and `@osn/auth-ui` change only what they say about where the orb goes.
+
 ## 0.3.67
 
 ### Patch Changes
