@@ -5092,6 +5092,49 @@ instead ("guests: 1 added, 0 changed, 5 deleted"), its name in `--text` and the
 counts in `--text-muted`. The box is measured, not the panel, since the editors
 draw the preview in a dialog, and one variant is drawn at a time.
 
+### A WithJoy file's preview
+
+The import's preview of a WithJoy file opens with a report above the counts
+(`WithJoyReport.tsx`): what the file holds, the picker for its main event, its
+other events, the questions, what to know, and the columns that stay behind. It
+is drawn on the preview's own box with no box of its own, each part headed by an
+`Eyebrow`, and prose kept to `max-w-prose`. A file may ask about fifty guests,
+on a phone, so:
+
+- **One question is one row between hairlines**: a sentence in the body ink with
+  the guest's name at medium weight, then its two answers as native radios, side
+  by side where they fit, 44px tall on a phone. What the questions have in
+  common — "Same guest, or someone new?" and what someone new goes without — is
+  said once, over the list. Each radio group is named by its own sentence and
+  that question, and the answer that costs something is described by the cost.
+- **Questions are grouped by why Cire asks**: another name, the same name,
+  another household. Three or more of the last two can be answered at once from
+  a small pill beside the heading.
+- **Who a guest is starts with no answer; where they go starts on Keep.**
+- **The open count stays in view.** The report ends in a bar that sticks to the
+  foot of the window, on the phone's tab bar, while the report is on screen: the
+  builder's save bar at `py-3`, with a hairline above and below. It says how
+  many questions are open and, after a pick, that the counts are from before
+  it, and holds "Next open question", which brings the next one to the middle of
+  the window with the focus in it, and Update preview. It arrives and goes at
+  once: it answers a press, and it may stand in the page's flow, where rising
+  would slide it over the counts. It writes `--save-bar-h` as the other bars do
+  (§The stuck stack), and in a frame under 20rem it is `static`.
+- **Apply names the first thing it waits for**: the open questions, then the
+  update, then the ticks.
+- **Guests who leave are a `warn` `Notice`**, the one block of the report with a
+  ground, since their replies go with them.
+- **A couple's own words wrap anywhere and read from their own side**
+  (`dir="auto"` on each name). A column is the import guide's outlined code mark
+  (`ImportColumn`).
+
+An update keeps the old preview on screen, `aria-busy`, its answers held still,
+and then puts the focus on the report's heading; a failed one puts it on
+Preview. `ImportPanel.withjoy.dom.test.tsx` holds the states, and
+`ImportPanel.withjoy.browser.test.tsx` the words inside the box at 390 and
+1280px and every question clear of the bar and the view bar as Tab and "Next
+open question" reach it.
+
 ### A table that scrolls with the page
 
 A long table whose head row must stay on screen — the RSVP table, each

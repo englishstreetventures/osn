@@ -103,6 +103,9 @@ const noButton = (name: string) => expect(screen.queryByRole("button", { name })
 const group = (name: RegExp) => screen.getByRole("radiogroup", { name });
 const answer = (set: HTMLElement, name: string | RegExp) =>
   within(set).getByRole("radio", { name }) as HTMLInputElement;
+// WARNING: happy-dom reports no `inline` display for a span, so a name read here has a space after each one.
+const spoken = (name: string) =>
+  new RegExp(`^${name.replace(/[?.]/g, "\\$&").replace(/(?=\\\.|,)/g, " ?")}$`);
 const mainEvent = () =>
   screen.getByRole("combobox", {
     name: "Which event is everyone in this file invited to?",
@@ -160,7 +163,7 @@ describe("ImportPanel, a WithJoy file's preview", () => {
     await previewed(report({ identity: [JANE], regrouped: [BEN] }));
 
     expect(reportHeading()!.textContent).toBe("From WithJoy: 86 guests in 41 households");
-    const counts = screen.getByRole("table", { name: "Diff counts" });
+    const counts = screen.getByRole("region", { name: "Diff counts" });
     expect(
       reportHeading()!.compareDocumentPosition(counts) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -310,8 +313,8 @@ describe("ImportPanel, a WithJoy file's preview", () => {
     authFetchMock.mockResolvedValueOnce(previewOf(report({ mainEvent: "Ceremony" }), ticked));
     fireEvent.click(button("Update preview"));
     await waitFor(() => noButton("Update preview"));
-    const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
-    expect(boxes.map((box) => box.checked)).toEqual([false, false]);
+    const boxes = () => screen.getAllByRole("checkbox") as HTMLInputElement[];
+    await waitFor(() => expect(boxes().map((box) => box.checked)).toEqual([false, false]));
     expect(describedBy(button("Apply import"))).toBe("Tick both boxes above first.");
   });
 
@@ -351,7 +354,9 @@ describe("ImportPanel, the questions of a WithJoy file", () => {
   it("asks about a guest with another name in Cire, and says what someone new goes without", async () => {
     await previewed(report({ identity: [JANE] }));
     const jane = screen.getByRole("radiogroup", {
-      name: "This file has Jane Smith where Cire has John Smith. Same guest, or someone new?",
+      name: spoken(
+        "This file has Jane Smith where Cire has John Smith. Same guest, or someone new?",
+      ),
     });
     expect(describedBy(answer(jane, "Someone new"))).toBe(
       "Someone new doesn't get the reply or the invite of the guest in Cire.",
@@ -360,7 +365,8 @@ describe("ImportPanel, the questions of a WithJoy file", () => {
   });
 
   it("asks about a guest of the same name, and answers three or more of those at once", async () => {
-    const three = [5, 6, 7].map((row) => ({ ...SAME_NAME, row, about: `gst_${row} hh_${row}` }));
+    const askedOf = (row: number) => ({ ...SAME_NAME, row, about: `gst_${row} hh_${row}` });
+    const three = [5, 6, 7].map(askedOf);
     await previewed(report({ identity: [JANE, ...three.with(2, { ...three[2]!, fileWith: [] })] }));
     const name =
       "Omar Diaz is with Lena Diaz in this file, and with Iris Diaz in Cire. Same guest, or someone new?";
@@ -393,7 +399,7 @@ describe("ImportPanel, the questions of a WithJoy file", () => {
       "A guest who moves keeps the reply and the seat, but needs the new household's invite code. The old code still opens the old household until you give that household a new one.",
     );
     const dan = group(/^Dan Roe/);
-    answer(dan, "Keep with Kai Roe, Mia Roe and others");
+    answer(dan, spoken("Keep with Kai Roe, Mia Roe and others"));
     answer(dan, "Move to a household of one: Eli Fox is still with Carla Silva");
 
     await pick(button("Move all"));

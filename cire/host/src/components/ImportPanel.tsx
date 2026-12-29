@@ -8,7 +8,7 @@ import { useAuth } from "@shared/rp-auth/solid";
 import { Field } from "@shared/ui/ui/field";
 import { Notice } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, createUniqueId, Show, For, onSettled } from "solid-js";
+import { createEffect, createSignal, createUniqueId, flush, Show, For, onSettled } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { isChangeInProgress, isHeadMoved } from "../lib/change-revision";
@@ -41,7 +41,16 @@ import {
   PlanCounts,
 } from "./ChangePreview";
 import EmailAttestationCheck from "./EmailAttestationCheck";
+import Col from "./ImportColumn";
 import SectionIntro from "./SectionIntro";
+import WithJoyReport, {
+  NO_PICKS,
+  openQuestions,
+  picksBody,
+  picksDiffer,
+  picksOf,
+  type WithJoyFile,
+} from "./WithJoyReport";
 
 const DIFF_PREVIEW_CLASS = `${cardClass({ padding: "sm", fill: "well" })} gap-4`;
 
@@ -55,6 +64,7 @@ interface ImportPlan {
   guestCreates: { id: string; firstName: string; lastName: string }[];
   guestUpdates: { id: string; lastName: string }[];
   guestRemoves: { id: string; firstName: string }[];
+  guestMoves?: { id: string }[];
   eventLinkCreates: unknown[];
   eventLinkRemoves: unknown[];
   warnings: string[];
@@ -77,6 +87,7 @@ interface PreviewResponse {
   emailAttestations?: number;
   clears?: RemovalCounts | null;
   invitationRemoves?: number;
+  withJoy?: WithJoyFile;
 }
 
 interface ApplyResponse {
@@ -192,10 +203,69 @@ export default function ImportPanel(props: {
   });
   const needsDeletionCheck = () => Boolean(preview()?.clears);
   const needsAttestation = () => (preview()?.emailAttestations ?? 0) > 0;
+  const [picks, setPicks] = createSignal(NO_PICKS);
+  const [updating, setUpdating] = createSignal(false);
+  let sheet = "";
+  let previewButton: HTMLButtonElement | undefined;
+  let reportHeading: HTMLElement | undefined;
   const waitingId = createUniqueId();
   const ticksMissing = () =>
     Number(needsAttestation() && !attested()) +
     Number(needsDeletionCheck() && !deletionConfirmed());
+  const waitsFor = (): string | null => {
+    const report = preview()?.withJoy;
+    const open = report ? openQuestions(report, picks()) : 0;
+    if (open === 1) return "Answer the open question above first.";
+    if (open > 1) return `Answer the ${open} open questions above first.`;
+    if (report && picksDiffer(report, picks())) return "Update the preview above first.";
+    if (ticksMissing() > 1) return "Tick both boxes above first.";
+    return ticksMissing() === 1 ? "Tick the box above first." : null;
+  };
+
+  async function requestPreview() {
+    const asked = file();
+    const res = await authFetch(importUrl("preview"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ [copy().bodyKey]: sheet, ...picksBody(picks()) }),
+    });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as ImportErrorBody;
+      throw new Error(formatImportError(res.status, body));
+    }
+    const next = (await res.json()) as PreviewResponse;
+    if (file() !== asked) return;
+    setRemoveLinked(false);
+    setPicks(next.withJoy ? picksOf(next.withJoy) : NO_PICKS);
+    setPreview(next);
+    haptic("commit");
+  }
+
+  function takeFocus(from: () => HTMLElement | undefined) {
+    flush();
+    const held = document.activeElement;
+    if (held === null || held === document.body) from()?.focus();
+  }
+
+  async function updatePreview() {
+    if (busy()) return;
+    setError(null);
+    setUpdating(true);
+    setBusy(true);
+    try {
+      await requestPreview();
+      takeFocus(() => reportHeading);
+    } catch (err) {
+      if (isAuthExpired(err)) return redirectToLogin();
+      haptic("reject");
+      setPreview(null);
+      setError(err instanceof Error ? err.message : "Preview failed.");
+      takeFocus(() => previewButton);
+    } finally {
+      setUpdating(false);
+      setBusy(false);
+    }
+  }
 
   async function handlePreview(e: Event) {
     e.preventDefault();
@@ -216,19 +286,8 @@ export default function ImportPanel(props: {
 
     setBusy(true);
     try {
-      const csv = await readFile(chosen);
-      const res = await authFetch(importUrl("preview"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ [copy().bodyKey]: csv }),
-      });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as ImportErrorBody;
-        throw new Error(formatImportError(res.status, body));
-      }
-      setRemoveLinked(false);
-      setPreview((await res.json()) as PreviewResponse);
-      haptic("commit");
+      sheet = await readFile(chosen);
+      await requestPreview();
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
       haptic("reject");
@@ -295,6 +354,7 @@ export default function ImportPanel(props: {
   function reset() {
     haptic("dismiss");
     setPreview(null);
+    setPicks(NO_PICKS);
     setApplied(null);
     setError(null);
   }
@@ -302,6 +362,7 @@ export default function ImportPanel(props: {
   function selectFile(next: File | null) {
     setFile(next);
     setPreview(null);
+    setPicks(NO_PICKS);
     setApplied(null);
     if (next === null && fileInput) fileInput.value = "";
   }
@@ -387,6 +448,7 @@ export default function ImportPanel(props: {
 
         <div class="flex flex-wrap items-center gap-3">
           <Button
+            ref={(el: HTMLButtonElement) => (previewButton = el)}
             type="submit"
             variant="outline"
             disabled={file() === null}
@@ -410,13 +472,26 @@ export default function ImportPanel(props: {
 
       <Show when={preview()}>
         {(p) => (
-          <div class={DIFF_PREVIEW_CLASS}>
+          <div class={DIFF_PREVIEW_CLASS} aria-busy={updating() ? "true" : undefined}>
             <h3 class="font-display text-gold-ink text-ui-md">Diff preview</h3>
             <Show when={p().scope !== undefined && p().scope !== props.kind}>
               <Notice tone="danger" alert>
                 This change covers more than your {copy().noun} — the server reports a scope of “
                 {p().scope}”. Check the counts below before applying; nothing is saved until you do.
               </Notice>
+            </Show>
+            <Show when={p().withJoy}>
+              {(report) => (
+                <WithJoyReport
+                  report={report()}
+                  picks={picks()}
+                  onPick={setPicks}
+                  onUpdate={() => void updatePreview()}
+                  busy={busy()}
+                  updating={updating()}
+                  headingRef={(heading) => (reportHeading = heading)}
+                />
+              )}
             </Show>
             <PlanCounts plan={p().plan} invitationRemoves={p().invitationRemoves} />
             <Show when={p().plan.linkedTasks?.length}>
@@ -454,17 +529,15 @@ export default function ImportPanel(props: {
               <Button
                 variant="primary"
                 onClick={handleApply}
-                disabled={ticksMissing() > 0}
+                disabled={waitsFor() !== null}
                 aria-disabled={busy() ? "true" : undefined}
-                aria-describedby={ticksMissing() > 0 ? waitingId : undefined}
+                aria-describedby={waitsFor() !== null ? waitingId : undefined}
               >
-                {busy() ? "Applying…" : "Apply import"}
+                {busy() && !updating() ? "Applying…" : "Apply import"}
               </Button>
-              <Show when={ticksMissing() > 0}>
+              <Show when={waitsFor()}>
                 <p id={waitingId} class="font-body text-text-muted text-ui-sm">
-                  {ticksMissing() > 1
-                    ? "Tick both boxes above first."
-                    : "Tick the box above first."}
+                  {waitsFor()}
                 </p>
               </Show>
             </div>
@@ -491,26 +564,6 @@ export default function ImportPanel(props: {
 
       <ChangeHistory weddingId={props.weddingId} />
     </div>
-  );
-}
-
-function Col(props: { children: string; required?: boolean }) {
-  return (
-    <code
-      class={[
-        "text-ui-xs rounded-hair font-ui-mono border px-1.5 py-0.5",
-        {
-          "text-gold-ink bg-gold/12 border-gold/45": props.required === true,
-          "text-text-muted bg-bg/60 border-border": props.required !== true,
-        },
-      ]}
-    >
-      {props.children}
-      <Show when={props.required === true}>
-        <span aria-hidden="true">*</span>
-        <span class="sr-only"> (mandatory)</span>
-      </Show>
-    </code>
   );
 }
 
@@ -814,6 +867,10 @@ function CsvFormatHelp(props: { kind: ImportKind }) {
               <p class="text-text-muted text-ui-sm">
                 In the guests template, rename the <Col>{GUEST_TEMPLATE_EXAMPLE_EVENTS[0]}</Col> /{" "}
                 <Col>{GUEST_TEMPLATE_EXAMPLE_EVENTS[1]}</Col> columns to your real event names.
+              </p>
+              <p class="text-text-muted text-ui-sm">
+                <strong class="text-text">Coming from WithJoy?</strong> Upload WithJoy's template or
+                its “Export All Guests” file as it is.
               </p>
             </Show>
           </StepCard>
