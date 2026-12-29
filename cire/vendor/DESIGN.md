@@ -237,9 +237,9 @@ table.
 **Used here and not in the host portal:**
 
 | Part               | Where                           | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| --------- | -------------------------- | ------------ |
 | `Chip`, `ChipTone` | `shared/ui/src/ui/chip.tsx`     | A pill naming a state — a listing that is live or a draft, an enquiry open, quoted or closed. The tones are ramp tokens, never the raw Tailwind palette, so the chip moves when the theme flips. Its word is a badge, so it stays in small caps. Filled, its tint is 8% of the tone, so the word clears 4.5:1 on the light ramp; the host portal draws its badges, tags and run-sheet flags with the same part, outlined where a badge sits beside text (host `DESIGN.md` §7).                                                                                                 |
-| `Loading`          | `cire/ui/src/loading.tsx`       | `<p role="status">` with a pulse, for a wait whose words say what is being waited for: "Confirming your subscription…" after Checkout and "Checking invite…" on the claim page. Content on its way is `HollowWait` instead, with no visible words (below). `status`, not `alert`: something starting to load is not urgent. Its words are a status line, so they stay in small caps.                                                                                                                                                                                           |
+| `Loading`          | `cire/ui/src/loading.tsx`       | `<p role="status">` with a pulse, for a wait whose words say what is being waited for: "Confirming your subscription…" after Checkout and "Checking invite…" on the claim page. Content on its way is `HollowWait` instead, with no visible words (below). `status`, not `alert`: something starting to load is not urgent. Its words are a status line, so they stay in small caps. |
 | `NoticeAction`     | `shared/ui/src/ui/notice.tsx`   | The button a notice's line ends with: the billing view's "Check again" while Stripe confirms a subscription, its "Try again" when the read fails and "Refresh" after the Stripe portal, the listing view's "Open billing", and the "Try again" of the claim page and of `SessionOutage`, which the host portal draws too. Those two are one part, `RetryAction` (`cire/ui/src/session-outage.tsx`): it reads "Checking…" while it runs, keeps focus and takes no second press. One press from the sentence that says why, without a second button row under a one-line notice. |
 | `Checkbox`         | `shared/ui/src/ui/checkbox.tsx` | A native checkbox and its word as one clickable row, for the service-category grid. It takes its word as `label` and `box="native"`, so its box is the browser's own, as every cire box is (host §4, Checkboxes and radios).                                                                                                                                                                                                                                                                                                                                                   |
 
@@ -419,7 +419,7 @@ stands, then what the vendor can do about it. The chip's tone and word per
 state (`CHIP` in `BillingPanel.tsx`):
 
 | State                                    | Tone      | Word        |
-| ---------------------------------------- | --------- | ----------- |
+| --------- | -------------------------- | ------------ |
 | No subscription                          | `neutral` | free        |
 | Trial                                    | `accent`  | trial       |
 | Subscribed, or given Vendor Pro by Cire  | `success` | vendor pro  |
@@ -473,13 +473,13 @@ The statuses are a wrapping row of `glass` `Button`s, `aria-pressed`, in a
 discs do not fit a phone's width, and a strip would hide the last behind a
 scroll. The row is the calendar's legend too, so each pill carries its disc:
 
-| Pick      | Disc                    | Couples read |
-| --------- | ----------------------- | ------------ |
-| Available | gold, a tick            | Available    |
-| Tentative | bronze, a question mark | Tentative    |
-| Booked    | red, a bookmark         | Unavailable  |
-| Blocked   | a ring, a bar           | Unavailable  |
-| Clear     | an empty ring           | nothing      |
+| Pick      | Disc                       | Couples read |
+| --------- | -------------------------- | ------------ |
+| Available | gold, a tick               | Available    |
+| Tentative | bronze, a question mark    | Tentative    |
+| Booked    | red, a bookmark            | Unavailable  |
+| Blocked   | a ring, a bar              | Unavailable  |
+| Clear     | an empty ring              | nothing      |
 
 Booked and Blocked differ by shape before colour: a job taken is a filled disc,
 a day off a ring. A blocked day's wash is neutral, the secondary ink at 10%.
