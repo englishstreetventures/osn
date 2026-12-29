@@ -317,6 +317,15 @@ function overSeats(weddingId: string, condition: (seats: SQL, owners: SQL) => SQ
   return sql`(SELECT ${condition(sql`count(*)`, OWNER_SEATS)} FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${weddingId})`;
 }
 
+/**
+ * How many people a wedding holds towards its plan's people limit, as a scalar
+ * SQL subquery for a select list: every seat below owner, plus every owner
+ * beyond the first {@link EXEMPT_OWNER_SEATS}. Keyed by the bound `weddingId`.
+ */
+export function peopleCountSql(weddingId: string): SQL<number> {
+  return sql<number>`${overSeats(weddingId, peopleFrom)}`.mapWith(Number);
+}
+
 const roomForOnePerson = (weddingId: string, seats: SQL, owners: SQL): SQL =>
   sql`${peopleFrom(seats, owners)} < ${peopleLimitSql(weddingId)}`;
 

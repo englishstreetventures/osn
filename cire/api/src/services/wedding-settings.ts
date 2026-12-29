@@ -11,7 +11,11 @@ import { hasMonthPassed } from "../lib/wedding-month";
 import { metricWeddingSettingsSaved } from "../metrics";
 import type { UpdateSettingsBody } from "../schemas/settings";
 import { showsNothing } from "../schemas/wedding-name";
+import type { CodeStyle } from "./family-code";
+import { peopleCountSql } from "./hosts";
 import { reanchorTemplateDueDates } from "./tasks";
+import { normaliseTier, PLAN_LIMITS, realGuestCountSql } from "./tiers";
+import type { Tier } from "./tiers";
 
 /** The wedding profile as the Settings surface reads/writes it. Superset of
  *  `WeddingSummary` (the list shape) — everything an organiser edits here.
@@ -37,7 +41,20 @@ type WeddingProfile = {
   /** IANA zone `rsvpDeadline`'s day is measured in; null ⇒ UTC at read time.
    *  Always null when `rsvpDeadline` is (see `update`). */
   rsvpDeadlineTimezone: string | null;
+  /** The length the household codes are made in. Only a re-mint changes it. */
+  codeStyle: CodeStyle;
 };
+
+/** The wedding's plan, what is used of it, and the limits of every plan. */
+interface PlanUse {
+  tier: Tier;
+  /** Real guests: the host-preview household never counts. */
+  guests: number;
+  /** Everyone who counts towards the people limit, which leaves out the first
+   *  two owners. */
+  people: number;
+  limits: Record<Tier, { guests: number; people: number }>;
+}
 
 export class WeddingNotFound extends Data.TaggedError("WeddingNotFound")<{
   readonly weddingId: string;
@@ -87,6 +104,7 @@ const PROFILE_COLUMNS = {
   budgetTotalMinor: weddings.budgetTotalMinor,
   rsvpDeadline: weddings.rsvpDeadline,
   rsvpDeadlineTimezone: weddings.rsvpDeadlineTimezone,
+  codeStyle: weddings.codeStyle,
 };
 
 type SettingsSaveError =
@@ -208,6 +226,38 @@ export const weddingSettingsService = {
       if (!row) return yield* new WeddingNotFound({ weddingId });
       return withLegacyDate(row);
     }).pipe(Effect.withSpan("cire.wedding_settings.get"));
+  },
+
+  /**
+   * {@link weddingSettingsService.get} with the wedding's plan beside it: the
+   * tier, how many guests and people the wedding holds, and every tier's
+   * limits. One statement, so the counts and the tier are of the same moment.
+   */
+  getWithPlan(
+    weddingId: string,
+  ): Effect.Effect<{ wedding: WeddingProfile; plan: PlanUse }, WeddingNotFound, DbService> {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const [row] = yield* dbQuery(() =>
+        db
+          .select({
+            ...PROFILE_COLUMNS,
+            tier: weddings.tier,
+            guests: realGuestCountSql(weddingId),
+            people: peopleCountSql(weddingId),
+          })
+          .from(weddings)
+          .where(eq(weddings.id, weddingId))
+          .limit(1)
+          .all(),
+      );
+      if (!row) return yield* new WeddingNotFound({ weddingId });
+      const { tier, guests, people, ...profile } = row;
+      return {
+        wedding: withLegacyDate(profile),
+        plan: { tier: normaliseTier(tier), guests, people, limits: PLAN_LIMITS },
+      };
+    }).pipe(Effect.withSpan("cire.wedding_settings.getWithPlan"));
   },
 
   /**
