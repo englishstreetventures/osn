@@ -1,5 +1,15 @@
 # @tools/local-billing
 
+## 0.4.22
+
+### Patch Changes
+
+- Updated dependencies [55103a1]
+- Updated dependencies [55103a1]
+  - @cire/infra@0.11.0
+  - @shared/infra@0.20.7
+  - @cire/billing@0.3.0
+
 ## 0.4.21
 
 ### Patch Changes

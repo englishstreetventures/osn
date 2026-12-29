@@ -1,5 +1,19 @@
 # @tools/local-ai
 
+## 0.2.0
+
+### Minor Changes
+
+- 55103a1: cire-api is bound to the Musubi AI Worker on dev. It can run a feature through it, ends what a host lends a wedding when their seat goes, and has a purged wedding forgotten, from a queue it sends until the Worker answers: 200 rows a call and at most 1,000 a daily run. `CireAi.endAccess` ends up to 200 loans and forgets up to 200 weddings in one call, in place of `endLoans` and `forgetGroup`. An operator's route, on dev and local alone, sends one probe. A host's removal of their Cire data takes at most 6 owner seats a call, always whole weddings, and answers `not_finished` until the rest are gone. An account's erasure takes at most two owned weddings a call where the Worker is expected, and three elsewhere.
+- 55103a1: `bun run dev:osn` and `bun run dev:cire` start a local Musubi AI Worker on `https://ai.musubi.localhost`, with a stand-in for the model, and `dev-env` names it to osn-api and cire-api in `AI_HTTP_URL`. `bun run --cwd tools/local-ai start` runs it alone, on port 8791.
+
+### Patch Changes
+
+- Updated dependencies [55103a1]
+- Updated dependencies [55103a1]
+  - @musubi/ai@0.2.0
+  - @musubi/infra@0.13.0
+
 ## 0.1.2
 
 ### Patch Changes

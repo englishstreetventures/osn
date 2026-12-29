@@ -1,5 +1,14 @@
 # @tools/e2e
 
+## 0.3.70
+
+### Patch Changes
+
+- Updated dependencies [55103a1]
+- Updated dependencies [55103a1]
+  - @shared/dev-urls@0.5.0
+  - @osn/db@0.37.0
+
 ## 0.3.69
 
 ### Patch Changes
