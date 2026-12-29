@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Guards with a threshold
@@ -250,7 +250,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | shared 239550 B; largest frame 14412 B | shared 239150 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
-| cire/host | static | 826209 B | 826209 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, an enquiry to a vendor being deleted, the agent tools, the Questions page with the form a host records a reply in, the import's preview, the Checklist by due date, text that follows the browser's own size, and the crop editor's text and the fit that follows its frame's size, then the Answers page, then 20 B for `SegmentedTabs`' scrolling strip, then setting a wedding up, then the portal filling the window, then My vendors by service, then the city on each event, then vendors on every plan, then a WithJoy file's preview, then the people picker — see below, and the budgets file for what came between)* |
+| cire/host | static | 826118 B | 826118 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, an enquiry to a vendor being deleted, the agent tools, the Questions page with the form a host records a reply in, the import's preview, the Checklist by due date, text that follows the browser's own size, and the crop editor's text and the fit that follows its frame's size, then the Answers page, then 20 B for `SegmentedTabs`' scrolling strip, then setting a wedding up, then the portal filling the window, then My vendors by service, then the city on each event, then vendors on every plan, then a WithJoy file's preview, then the people picker — see below, and the budgets file for what came between)* |
 | cire/vendor | static | 219454 B | 219454 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency, the sign-out request that outlives its page and the details a couple sends with an enquiry, then text that follows the browser's own size, then 74 B for the dense choice of `SegmentedTabs`, then 11 B for its scrolling strip — see below, and the budgets file for what came between)* |
 | cire/landing | static | 75500 B | 75500 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes, the brand's marks, `main`'s own changes since, the enquiry details' classes and text that follows the browser's own size — see below, and the budgets file for what came between)* |
 | musubi/landing | static | 35328 B | 35328 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
@@ -1408,20 +1408,20 @@ total is its own guard's, and the chunks' first figures are the section above's.
 ### `cire/host` raised for the people picker
 
 The Checklist and Budget changes ([[cire-checklist-tasks]], [[cire-budget]],
-englishstreetventures/osn#3218) add 9732 B to `cire/host`, from 816477 B on `main` to
-826209 B across 58 files. No dependency comes with them. The Checklist and the Budget are
+englishstreetventures/osn#3218) add 9641 B to `cire/host`, from 816477 B on `main` to
+826118 B across 58 files. No dependency comes with them. The Checklist and the Budget are
 in the portal's first load, so nearly all of it is there:
 
 | Chunk | Loaded with | `main` | With the picker |
 |---|---|---:|---:|
-| `portal` | every signed-in page | 309211 B | 319184 B |
-| `preference-keys.css` | every signed-in page | 39132 B | 39608 B |
+| `portal` | every signed-in page | 309211 B | 319061 B |
+| `preference-keys.css` | every signed-in page | 39132 B | 39620 B |
 | `field-context` | what draws a field | 453 B | no chunk of its own |
 
 Most of it is UI SDK's `Select`, which nothing in the portal used before: it draws the
 people picker, with its search field and its list of several people.
 
-*Measured 2026-12-29 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd cire/host
+*Measured 2026-12-30 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd cire/host
 build`, which ends with the guard's own total line, on
 `feat/cire-checklist-budget-clarity`; the same build with `cire/host/src` as `main` has it
 at `d8f640239b`; bun 1.5.0, Node 24, macOS; each chunk by `gzip -9`.*
