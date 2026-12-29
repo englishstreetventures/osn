@@ -103,13 +103,14 @@
 
   /* Reply marks: a filled circle and a glyph (DESIGN.md §Status marks).
      Attending is solid gold with `--on-gold` on it; Declined a deep muted red
-     with a light glyph, never a red border; Maybe a gold tint. Each glyph
-     clears 4.5:1 on its circle. No reply is a ring in `--text-faint`. */
+     with a light glyph, never a red border; Maybe a bronze darker than
+     Attending's gold, so it reads as large. Each glyph clears 4.5:1 on its
+     circle. No reply is a ring in `--text-faint`. */
   --status-yes: oklch(68.2% 0.078 77);
   --status-no: oklch(42% 0.1 22);
   --status-no-ink: oklch(95% 0.015 22);
-  --status-maybe: oklch(40% 0.05 80);
-  --status-maybe-ink: oklch(88% 0.06 82);
+  --status-maybe: oklch(59% 0.09 58);
+  --status-maybe-ink: oklch(15% 0.03 50);
 
   /* The focus ring is its own token rather than an alias of gold: gold is
      unreadable on the light ground and a focus indicator has a 3:1 floor. */
@@ -188,8 +189,8 @@
     --status-yes: oklch(77% 0.066 83);
     --status-no: oklch(47% 0.14 24);
     --status-no-ink: oklch(97% 0.01 24);
-    --status-maybe: oklch(84% 0.045 84);
-    --status-maybe-ink: oklch(38% 0.055 76);
+    --status-maybe: oklch(70% 0.095 60);
+    --status-maybe-ink: oklch(20% 0.04 50);
 
     --focus: oklch(45% 0.062 74);
 
@@ -242,8 +243,8 @@
   --status-yes: oklch(77% 0.066 83);
   --status-no: oklch(47% 0.14 24);
   --status-no-ink: oklch(97% 0.01 24);
-  --status-maybe: oklch(84% 0.045 84);
-  --status-maybe-ink: oklch(38% 0.055 76);
+  --status-maybe: oklch(70% 0.095 60);
+  --status-maybe-ink: oklch(20% 0.04 50);
 
   --focus: oklch(45% 0.062 74);
 

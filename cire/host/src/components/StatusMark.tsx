@@ -1,8 +1,8 @@
+import { MARK_EDGE, QUESTION_PATH, TICK_PATH } from "@cire/ui/lib/status-mark";
 import { Dynamic, type JSX } from "@solidjs/web";
 import { type Component, Show } from "solid-js";
 
-import { QUESTION_GLYPH } from "../lib/reply-glyph-paths";
-import { Check, X } from "./icons";
+import { X } from "./icons";
 
 /**
  * A state at a glance: a filled circle with a glyph, then a word in tiny caps
@@ -16,8 +16,11 @@ import { Check, X } from "./icons";
  * |---|---|---|---|
  * | `yes` | solid `--status-yes` (gold) | `--on-gold` | `--gold-ink` |
  * | `no` | deep muted red `--status-no` | `--status-no-ink` | `--error` |
- * | `maybe` | gold tint `--status-maybe` | `--status-maybe-ink` | `--text-muted` |
+ * | `maybe` | bronze `--status-maybe` | `--status-maybe-ink` | `--text-muted` |
  * | `none` | a ring in `--text-faint`, empty | — | `--text-muted` |
+ *
+ * The three filled circles share one thin edge, each its fill mixed with the ink
+ * (`MARK_EDGE`), and each glyph's outline sits in the middle of its circle.
  *
  * Every glyph clears 4.5:1 on its circle and every word 4.5:1 on the page, in
  * both themes (`GuestsMarks.browser.test.tsx`).
@@ -32,9 +35,9 @@ export type MarkTone = "yes" | "no" | "maybe" | "none";
 type Glyph = Component<{ class?: string; strokeWidth?: number; "aria-hidden"?: "true" }>;
 
 const DOT = {
-  yes: "bg-status-yes text-on-gold",
-  no: "bg-status-no text-status-no-ink",
-  maybe: "bg-status-maybe text-status-maybe-ink",
+  yes: `bg-status-yes text-on-gold [--mark:var(--status-yes)] ${MARK_EDGE}`,
+  no: `bg-status-no text-status-no-ink [--mark:var(--status-no)] ${MARK_EDGE}`,
+  maybe: `bg-status-maybe text-status-maybe-ink [--mark:var(--status-maybe)] ${MARK_EDGE}`,
   none: "border-text-faint border-2",
 } satisfies Readonly<Record<MarkTone, string>>;
 
@@ -45,28 +48,28 @@ const WORD = {
   none: "text-text-muted",
 } satisfies Readonly<Record<MarkTone, string>>;
 
-const QuestionGlyph: Glyph = (props) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    stroke-width={props.strokeWidth ?? 2}
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden={props["aria-hidden"]}
-    class={props.class}
-  >
-    {QUESTION_GLYPH.map(([, attrs]) => (
-      <path d={String(attrs.d)} />
-    ))}
-  </svg>
-);
+const glyphOf =
+  (path: string): Glyph =>
+  (props) => (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width={props.strokeWidth ?? 2}
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden={props["aria-hidden"]}
+      class={props.class}
+    >
+      <path d={path} />
+    </svg>
+  );
 
 const REPLY_GLYPH = {
-  yes: Check,
+  yes: glyphOf(TICK_PATH),
   no: X,
-  maybe: QuestionGlyph,
+  maybe: glyphOf(QUESTION_PATH),
   none: undefined,
 } satisfies Readonly<Record<MarkTone, Glyph | undefined>>;
 
