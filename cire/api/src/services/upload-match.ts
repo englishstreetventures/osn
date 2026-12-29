@@ -586,6 +586,8 @@ function findPlusOnes(
   cire: StoredWedding,
   whereabouts: (inviter: Row) => string | null,
 ): People {
+  const plusOnes = new Set<Person>();
+  if (cire.guests.every((g) => g.plusOneOf === null)) return plusOnes;
   const inviters = rowsByGuest(matching);
   const seats = new Map<string, number>();
   for (const g of cire.guests) {
@@ -596,7 +598,6 @@ function findPlusOnes(
     const seat = `${at}\n${name.key}`;
     seats.set(seat, (seats.get(seat) ?? 0) + 1);
   }
-  const plusOnes = new Set<Person>();
   const people = matching.parties.flat().toReversed();
   for (const person of [
     ...people.filter(({ id }) => id === null),
@@ -642,8 +643,11 @@ function partyPlaces(
     }
     return counts;
   });
-  const onlyTheirs = (party: number, home: number): boolean =>
-    certainAt[party]!.has(home) && [...(staying.get(home) ?? [])].every((p) => p === party);
+  const onlyTheirs = (party: number, home: number): boolean => {
+    const there = staying.get(home);
+    if (!certainAt[party]!.has(home)) return false;
+    return there === undefined || (there.size === 1 && there.has(party));
+  };
 
   const places = own.map((home, party) => (home !== null && onlyTheirs(party, home) ? home : null));
   const taken = new Set(places.filter((home) => home !== null));
@@ -776,10 +780,12 @@ export function settleGuests(
   }
 
   const newcomers = people.filter((p) => p.row === null && !plusOnes.has(p));
-  const startsApart = (p: Person): boolean =>
-    places[p.party] === null &&
-    !arrivals[p.party]!.some((mate) => mate.row !== null) &&
-    matching.parties[p.party]!.some((mate) => mate.row !== null && !mate.open);
+  const startsApart = matching.parties.map(
+    (party, at) =>
+      places[at] === null &&
+      arrivals[at]!.every((mate) => mate.row === null) &&
+      party.some((mate) => mate.row !== null && !mate.open),
+  );
   const names = (of: readonly Person[]) => listed(of.map(personName));
   return {
     families: settled,
@@ -817,7 +823,7 @@ export function settleGuests(
           .filter((row) => !keeps(row))
           .map(rowName),
       ),
-      apart: names(newcomers.filter(startsApart)),
+      apart: names(newcomers.filter((p) => startsApart[p.party])),
       plusOnes: names([...plusOnes]),
       emptied: listed(emptied),
     },
@@ -886,13 +892,20 @@ type Invitations = ReadonlyMap<string, readonly { readonly id: string; readonly 
 function invitationsOf(cire: StoredWedding, kept: SettleOptions["events"]): Invitations {
   const ids = new Set(kept.map((event) => event.id));
   const names = new Set(kept.map((event) => normaliseName(event.name)));
+  const eventsById = new Map(cire.invitations.map((i) => [i.eventId, i.eventName]));
+  const staying = new Map(
+    [...eventsById].flatMap(([id, eventName]) => {
+      const name = normaliseName(eventName);
+      return ids.has(id) || names.has(name) ? [[id, { id, name }] as const] : [];
+    }),
+  );
   const byGuest = new Map<string, { readonly id: string; readonly name: string }[]>();
-  for (const { guestId, eventId, eventName } of cire.invitations) {
-    const name = normaliseName(eventName);
-    if (!ids.has(eventId) && !names.has(name)) continue;
+  for (const { guestId, eventId } of cire.invitations) {
+    const event = staying.get(eventId);
+    if (event === undefined) continue;
     const list = byGuest.get(guestId);
-    if (list) list.push({ id: eventId, name });
-    else byGuest.set(guestId, [{ id: eventId, name }]);
+    if (list) list.push(event);
+    else byGuest.set(guestId, [event]);
   }
   return byGuest;
 }
@@ -1026,11 +1039,22 @@ interface Shared {
 function mostShared(
   part: Part,
   heldBy: ReadonlyMap<string, readonly SameNamed[]>,
+  holds: (home: SameNamed, holders: readonly SameNamed[]) => boolean,
   named: (name: Name) => Name,
 ): Shared {
   const shared = new Map<SameNamed, number>();
+  const common: (readonly SameNamed[])[] = [];
   for (const token of tokensOf(part.members.map(named))) {
-    for (const home of heldBy.get(token) ?? []) shared.set(home, (shared.get(home) ?? 0) + 1);
+    const holders = heldBy.get(token) ?? [];
+    if (holders.length > MAX_HOLDERS) common.push(holders);
+    else for (const home of holders) shared.set(home, (shared.get(home) ?? 0) + 1);
+  }
+  if (shared.size === 0) {
+    const [fewest] = common.toSorted((a, b) => a.length - b.length);
+    return { part, count: fewest === undefined ? 0 : 1, homes: fewest ?? [] };
+  }
+  for (const [home, rare] of shared) {
+    shared.set(home, rare + common.filter((holders) => holds(home, holders)).length);
   }
   const count = Math.max(0, ...shared.values());
   const homes = [...shared].filter(([, n]) => n === count).map(([home]) => home);
@@ -1061,6 +1085,13 @@ function chooseHomes(parts: readonly Part[], homes: readonly SameNamed[]): void 
   );
   for (const part of without()) choose(part, alike.get(signature(part.members))?.shift());
 
+  const passed = new Map<readonly SameNamed[], number>();
+  const firstFree = (among: readonly SameNamed[]): SameNamed | undefined => {
+    let at = passed.get(among) ?? 0;
+    while (at < among.length && taken.has(among[at]!)) at += 1;
+    passed.set(among, at);
+    return among[at] ?? among[0];
+  };
   const chooseMostShared = (open: readonly SameNamed[], named: (name: Name) => Name): void => {
     const rowsNamed = new Map(open.map((home) => [{ rows: home.rows.map(named) }, home]));
     const heldBy = new Map(
@@ -1069,12 +1100,16 @@ function chooseHomes(parts: readonly Part[], homes: readonly SameNamed[]): void 
         holders.map((holder) => rowsNamed.get(holder)!),
       ]),
     );
+    const members = new Map<readonly SameNamed[], ReadonlySet<SameNamed>>();
+    const holds = (home: SameNamed, holders: readonly SameNamed[]): boolean => {
+      const set = members.get(holders) ?? new Set(holders);
+      members.set(holders, set);
+      return set.has(home);
+    };
     const best = without()
-      .map((part) => mostShared(part, heldBy, named))
+      .map((part) => mostShared(part, heldBy, holds, named))
       .toSorted((a, b) => b.count - a.count);
-    for (const { part, homes: tied } of best) {
-      choose(part, tied.find((home) => !taken.has(home)) ?? tied[0]);
-    }
+    for (const { part, homes: tied } of best) choose(part, firstFree(tied));
   };
   chooseMostShared(homes, (name) => name);
   chooseMostShared(

@@ -1065,6 +1065,42 @@ describe.skipIf(UNDER_MUTATION)("settleGuests at the size of a full sheet", () =
     },
   );
 
+  it("S11: one party of new guests beside a stored one: the time grows with the party", () => {
+    const file = (n: number): File => [
+      [party(["Ann Roe", ...Array.from({ length: n }, (_, i) => `New${i} Roe`)], 2)],
+      stored([[row("g0", "H0", "Ann Roe", { externalId: "1" })]]),
+    ];
+    expect(growthOf(file)).toBeLessThan(32);
+  });
+
+  it("S11: a Cire sheet's households of one name and one guest's name: the time grows with them", async () => {
+    const time = async (n: number) => {
+      const db = wedding(
+        Object.fromEntries(Array.from({ length: n }, (_, i) => [`H${i}`, ["Guest Smith"]])),
+        Object.fromEntries(Array.from({ length: n }, (_, i) => [`H${i}`, "Guest"])),
+      );
+      const sheet = {
+        familyName: "Guest",
+        guests: Array.from({ length: n }, (_, i) => ({
+          firstName: "Guest",
+          lastName: "",
+          nickname: null,
+          eventNames: [],
+          sheetHousehold: `${i}`,
+        })),
+      };
+      let best = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < 3; i += 1) {
+        const start = process.cpuUsage().user;
+        await run(db, splitSameName([sheet], W));
+        best = Math.min(best, process.cpuUsage().user - start);
+      }
+      return best;
+    };
+    await time(300);
+    expect((await time(2400)) / (await time(300))).toBeLessThan(32);
+  });
+
   it("S11: a household of 5,000 and a party of 5,000 of one name", () => {
     const names = Array.from({ length: 5000 }, () => "John Smith");
     const cire = stored([names.slice(1).map((name, i) => row(`g${i}`, "H0", name))]);
@@ -1222,6 +1258,37 @@ describe("splitSameName", () => {
     ]);
     await uploadSheet(db, csv);
     expect(rooms(db)).toEqual({ H1: ["John Smith", "Mary Smith"], "new Smith": ["+Zoe Smith"] });
+  });
+
+  it("S12: where many households share a name, a part goes by its rarer one, else to the oldest left", async () => {
+    const homes = Array.from({ length: 60 }, (_, i) => `H${i}`);
+    const db = wedding(
+      Object.fromEntries(
+        homes.map((home, i) => [home, ["John Smith", `Own${i} Smith`, "Kim Smith"]]),
+      ),
+      Object.fromEntries(homes.map((home) => [home, "Smith"])),
+    );
+    const parts = [["John Smith"], ["John Smith", "Own7 Smith"], ["John Smith"], ["John Smith"]];
+    const [first, second, third, fourth] = await run(
+      db,
+      splitSameName(
+        [
+          {
+            familyName: "Smith",
+            guests: parts.flatMap((names, i) =>
+              party(names, 2).guests.map((guest) => ({ ...guest, sheetHousehold: `${i}` })),
+            ),
+          },
+        ],
+        W,
+      ),
+    );
+    expect([first, second, third, fourth].map((family) => family?.id)).toEqual([
+      "H0",
+      "H7",
+      "H1",
+      "H2",
+    ]);
   });
 
   it("S12: a Guest ID says which of two like households a part is", async () => {
