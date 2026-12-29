@@ -8,6 +8,7 @@ import type { Context } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
+import { PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
 import { parseSessionToken } from "../lib/cookie";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
@@ -47,6 +48,16 @@ import { sessionService } from "../services/session";
 import { tierService } from "../services/tiers";
 
 const manualParse = { parse: () => ({}) };
+
+const MAX_INVITE_BODY_BYTES = 64 * 1024;
+
+const PAGE_OUT_OF_DATE = {
+  error: "This page is out of date. Reload it, then crop the photo again.",
+};
+const IMAGE_CHANGED = {
+  error: "The photo changed while it was being cropped, so nothing was saved.",
+  reason: "image_changed",
+};
 
 type SlotAccess = "public" | "gated";
 
@@ -112,13 +123,19 @@ function publicInvite(db: Db, slug: string, set: Context["set"]) {
  * `GET /api/invite/:slug` serves to anyone.
  *
  * A body that is not JSON, or fails `InviteResolveBody`, cannot name a wedding,
- * so it gets the unknown-slug answer — never a 500 or an error log line.
+ * so it gets the unknown-slug answer — never a 500 or an error log line. One over
+ * 64 KB gets a 413, as every JSON body in this file does.
  */
 export const createInviteResolveRoutes = (db: Db) =>
   new Elysia({ prefix: "/api/invite" }).post("/resolve", manualParse, async ({ request, set }) => {
-    const raw: unknown = await request.json().catch(() => null);
+    const raw = await readBoundedJson(request, MAX_INVITE_BODY_BYTES);
+    if (raw === null) {
+      set.headers["cache-control"] = "no-store";
+      set.status = 413;
+      return PAYLOAD_TOO_LARGE;
+    }
     return runCire(
-      Schema.decodeUnknownEffect(InviteResolveBody)(raw).pipe(
+      Schema.decodeUnknownEffect(InviteResolveBody)(raw.value).pipe(
         Effect.flatMap(({ slug }) => publicInvite(db, slug, set)),
         Effect.catchTag("SchemaError", () =>
           Effect.sync(() => {
@@ -444,10 +461,14 @@ export const createInviteOrganiserRoutes = (
             set.status = 500;
             return { error: "Internal error" };
           }
-          const raw: unknown = await request.json().catch(() => null);
+          const raw = await readBoundedJson(request, MAX_INVITE_BODY_BYTES);
+          if (raw === null) {
+            set.status = 413;
+            return PAYLOAD_TOO_LARGE;
+          }
           return runCire(
             Effect.gen(function* () {
-              const body = yield* Schema.decodeUnknownEffect(InviteTextBody)(raw);
+              const body = yield* Schema.decodeUnknownEffect(InviteTextBody)(raw.value);
               return yield* inviteService.upsertText(weddingId, weddingSlug, body);
             }).pipe(
               Effect.provideService(DbService, db),
@@ -472,10 +493,14 @@ export const createInviteOrganiserRoutes = (
             set.status = 500;
             return { error: "Internal error" };
           }
-          const raw: unknown = await request.json().catch(() => null);
+          const raw = await readBoundedJson(request, MAX_INVITE_BODY_BYTES);
+          if (raw === null) {
+            set.status = 413;
+            return PAYLOAD_TOO_LARGE;
+          }
           return runCire(
             Effect.gen(function* () {
-              const body = yield* Schema.decodeUnknownEffect(InviteThemeBody)(raw);
+              const body = yield* Schema.decodeUnknownEffect(InviteThemeBody)(raw.value);
               return yield* inviteService.upsertTheme(weddingId, weddingSlug, body);
             }).pipe(
               Effect.provideService(DbService, db),
@@ -503,10 +528,14 @@ export const createInviteOrganiserRoutes = (
               set.status = 500;
               return { error: "Internal error" };
             }
-            const raw: unknown = await request.json().catch(() => null);
+            const raw = await readBoundedJson(request, MAX_INVITE_BODY_BYTES);
+            if (raw === null) {
+              set.status = 413;
+              return PAYLOAD_TOO_LARGE;
+            }
             return runCire(
               Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(InviteFrameBody)(raw);
+                const body = yield* Schema.decodeUnknownEffect(InviteFrameBody)(raw.value);
                 const frame = frames.find((f) => f.id === body.frameId);
                 if (!frame) {
                   set.status = 422;
@@ -547,10 +576,14 @@ export const createInviteOrganiserRoutes = (
               set.status = 500;
               return { error: "Internal error" };
             }
-            const raw: unknown = await request.json().catch(() => null);
+            const raw = await readBoundedJson(request, MAX_INVITE_BODY_BYTES);
+            if (raw === null) {
+              set.status = 413;
+              return PAYLOAD_TOO_LARGE;
+            }
             return runCire(
               Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(InviteEnvelopeBody)(raw);
+                const body = yield* Schema.decodeUnknownEffect(InviteEnvelopeBody)(raw.value);
                 if (body.envelopeId === null) {
                   return yield* inviteService.setEnvelope(weddingId, weddingSlug, null);
                 }
@@ -592,10 +625,14 @@ export const createInviteOrganiserRoutes = (
               set.status = 500;
               return { error: "Internal error" };
             }
-            const raw: unknown = await request.json().catch(() => null);
+            const raw = await readBoundedJson(request, MAX_INVITE_BODY_BYTES);
+            if (raw === null) {
+              set.status = 413;
+              return PAYLOAD_TOO_LARGE;
+            }
             return runCire(
               Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(InviteVisibilityBody)(raw);
+                const body = yield* Schema.decodeUnknownEffect(InviteVisibilityBody)(raw.value);
                 return yield* inviteService.setVisibility(weddingId, weddingSlug, body);
               }).pipe(
                 Effect.provideService(DbService, db),
@@ -728,14 +765,22 @@ export const createInviteOrganiserRoutes = (
               return { error: "Unknown image slot" };
             }
             const slot = params.slot;
-            const raw: unknown = await request.json().catch(() => null);
+            const raw = await readBoundedJson(request, MAX_INVITE_BODY_BYTES);
+            if (raw === null) {
+              set.status = 413;
+              return PAYLOAD_TOO_LARGE;
+            }
             return runCire(
               Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(ImageCropBody)(raw);
+                const body = yield* Schema.decodeUnknownEffect(ImageCropBody)(raw.value);
                 const screen = body.screen ?? "desktop";
                 if (screen === "mobile" && slot !== "hero") {
                   set.status = 400;
                   return { error: "Only the hero image has a phone crop" };
+                }
+                if (body.imageVersion === undefined) {
+                  set.status = 400;
+                  return PAGE_OUT_OF_DATE;
                 }
                 return yield* inviteService.setCrop(
                   weddingId,
@@ -743,9 +788,16 @@ export const createInviteOrganiserRoutes = (
                   slot,
                   body.crop,
                   screen,
+                  body.imageVersion,
                 );
               }).pipe(
                 Effect.provideService(DbService, db),
+                Effect.catchTag("InviteImageChanged", () =>
+                  Effect.sync(() => {
+                    set.status = 409;
+                    return IMAGE_CHANGED;
+                  }),
+                ),
                 Effect.catchTag("SchemaError", () =>
                   Effect.sync(() => {
                     set.status = 400;
@@ -871,24 +923,44 @@ export const createInviteOrganiserRoutes = (
         .put(
           "/events/:eventId/image/crop",
           manualParse,
-          async ({ request, params, weddingId, set }) => {
-            if (!weddingId) {
+          async ({ request, params, weddingId, weddingSlug, set }) => {
+            if (!weddingId || !weddingSlug) {
               set.status = 500;
               return { error: "Internal error" };
             }
             const eventId = params.eventId;
-            const raw: unknown = await request.json().catch(() => null);
+            const raw = await readBoundedJson(request, MAX_INVITE_BODY_BYTES);
+            if (raw === null) {
+              set.status = 413;
+              return PAYLOAD_TOO_LARGE;
+            }
             return runCire(
               Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(ImageCropBody)(raw);
+                const body = yield* Schema.decodeUnknownEffect(ImageCropBody)(raw.value);
                 if (body.screen === "mobile") {
                   set.status = 400;
                   return { error: "Only the hero image has a phone crop" };
                 }
-                yield* eventImageService.setCrop(weddingId, eventId, body.crop);
+                if (body.imageVersion === undefined) {
+                  set.status = 400;
+                  return PAGE_OUT_OF_DATE;
+                }
+                yield* eventImageService.setCrop(
+                  weddingId,
+                  weddingSlug,
+                  eventId,
+                  body.crop,
+                  body.imageVersion,
+                );
                 return { eventId, crop: body.crop };
               }).pipe(
                 Effect.provideService(DbService, db),
+                Effect.catchTag("EventImageChanged", ({ imageUrl, imageCrop }) =>
+                  Effect.sync(() => {
+                    set.status = 409;
+                    return { ...IMAGE_CHANGED, imageUrl, imageCrop };
+                  }),
+                ),
                 Effect.catchTag("SchemaError", () =>
                   Effect.sync(() => {
                     set.status = 400;

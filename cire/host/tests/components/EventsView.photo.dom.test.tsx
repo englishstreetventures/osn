@@ -33,7 +33,7 @@ import {
 import { CEREMONY, createEventServer, RECEPTION } from "../test-support/event-server";
 
 const CROP = { x: 0.1, y: 0.2, w: 0.5, h: 0.4 };
-const PHOTO = { ...CEREMONY, imageUrl: "/api/photos/evt_1" };
+const PHOTO = { ...CEREMONY, imageUrl: "/api/photos/evt_1?v=a1" };
 
 const cardPhoto = () => cardOf("Ceremony").querySelector("img")!;
 

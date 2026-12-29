@@ -19,6 +19,7 @@ import { eq } from "drizzle-orm";
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
+import { versionFromKey } from "../../src/services/event-image";
 import { createAssetsStub } from "../../src/services/invite-assets";
 import { VARIANT_BLUR } from "../../src/services/invite-image-transform";
 import type {
@@ -30,6 +31,7 @@ import { appRequest, beforeStatement, jsonBody, recordStatements, setTier } from
 import type { RecordedStatement } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { fullWeddingCode, fullWeddingStatements } from "../test-helpers/full-wedding";
+import { imageVersionAt } from "../test-helpers/image-version";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -133,6 +135,15 @@ async function authHeaders(profileId: string): Promise<Record<string, string>> {
 }
 
 const orgBase = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/invite`;
+
+async function cropBody(
+  app: ReturnType<typeof buildApp>["app"],
+  imagePath: string,
+  body: Record<string, unknown>,
+): Promise<string> {
+  const imageVersion = await imageVersionAt(app, imagePath, await authHeaders(BOOTSTRAP_OWNER));
+  return JSON.stringify({ ...body, imageVersion });
+}
 
 const WAX_SEAL = ENVELOPES[0].id;
 
@@ -781,7 +792,7 @@ describe("invite image upload + serve + remove", () => {
     const put = await appRequest(app, `${orgBase}/image/footer/crop`, {
       method: "PUT",
       headers: { "Content-Type": "application/json", ...headers },
-      body: JSON.stringify({ crop }),
+      body: await cropBody(app, `${orgBase}/image/footer`, { crop }),
     });
     expect(put.status).toBe(200);
 
@@ -802,9 +813,13 @@ describe("invite image upload + serve + remove", () => {
     const res = await appRequest(app, `${orgBase}/image/footer/crop`, {
       method: "PUT",
       headers: { "Content-Type": "application/json", ...headers },
-      body: JSON.stringify({ crop: { x: 0, y: 0, w: 1, h: 1 }, screen: "mobile" }),
+      body: await cropBody(app, `${orgBase}/image/footer`, {
+        crop: { x: 0, y: 0, w: 1, h: 1 },
+        screen: "mobile",
+      }),
     });
     expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Only the hero image has a phone crop" });
   });
 
   it("reports a null footer image for an uncustomised wedding", async () => {
@@ -1515,11 +1530,20 @@ describe("event image upload + serve + remove", () => {
 
     it("404s a crop", async () => {
       const { app, db } = buildApp();
+      const up = await appRequest(app, orgEventImagePath(EVENT_ID), {
+        method: "POST",
+        headers: await authHeaders(BOOTSTRAP_OWNER),
+        body: PNG,
+      });
+      expect(up.status).toBe(200);
+      const body = await cropBody(app, orgEventImagePath(EVENT_ID), {
+        crop: { x: 0, y: 0, w: 0.5, h: 0.5 },
+      });
       removeEventBeforeWrite(db);
       const res = await appRequest(app, `${orgEventImagePath(EVENT_ID)}/crop`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
-        body: JSON.stringify({ crop: { x: 0, y: 0, w: 0.5, h: 0.5 } }),
+        body,
       });
       expect(res.status).toBe(404);
     });
@@ -2367,6 +2391,15 @@ describe("image crop", () => {
     `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/events/${encodeURIComponent(eventId)}/image`;
   const VALID_CROP = { x: 0.1, y: 0.2, w: 0.5, h: 0.4 };
 
+  async function uploadEvent(app: ReturnType<typeof buildApp>["app"]) {
+    const up = await appRequest(app, orgEventImagePath(EVENT_ID), {
+      method: "POST",
+      headers: await authHeaders(BOOTSTRAP_OWNER),
+      body: PNG,
+    });
+    expect(up.status).toBe(200);
+  }
+
   describe("wedding-slot crop (hero / story)", () => {
     it("rejects an out-of-range crop with 400 and never persists it", async () => {
       const { app } = buildApp();
@@ -2375,9 +2408,12 @@ describe("image crop", () => {
       const bad = await appRequest(app, `${orgBase}/image/hero/crop`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
-        body: JSON.stringify({ crop: { x: 0.8, y: 0, w: 0.5, h: 0.5 } }),
+        body: await cropBody(app, `${orgBase}/image/hero`, {
+          crop: { x: 0.8, y: 0, w: 0.5, h: 0.5 },
+        }),
       });
       expect(bad.status).toBe(400);
+      expect(await bad.json()).toEqual({ error: "Invalid crop rectangle" });
 
       const pub = await appRequest(app, `/api/invite/${SLUG}`);
       const body = (await pub.json()) as { hero: { imageCrop: unknown } };
@@ -2390,12 +2426,12 @@ describe("image crop", () => {
       await appRequest(app, `${orgBase}/image/hero/crop`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
-        body: JSON.stringify({ crop: VALID_CROP }),
+        body: await cropBody(app, `${orgBase}/image/hero`, { crop: VALID_CROP }),
       });
       const reset = await appRequest(app, `${orgBase}/image/hero/crop`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
-        body: JSON.stringify({ crop: null }),
+        body: await cropBody(app, `${orgBase}/image/hero`, { crop: null }),
       });
       expect(reset.status).toBe(200);
       const pub = await appRequest(app, `/api/invite/${SLUG}`);
@@ -2413,7 +2449,7 @@ describe("image crop", () => {
       await appRequest(app, `${orgBase}/image/hero/crop`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
-        body: JSON.stringify({ crop: VALID_CROP }),
+        body: await cropBody(app, `${orgBase}/image/hero`, { crop: VALID_CROP }),
       });
 
       const after = await appRequest(app, `/api/invite/${SLUG}`);
@@ -2460,7 +2496,7 @@ describe("image crop", () => {
               "Content-Type": "application/json",
               ...(await authHeaders(BOOTSTRAP_OWNER)),
             },
-            body: JSON.stringify(body),
+            body: await cropBody(app, `${orgBase}/image/hero`, body),
           });
           expect(res.status).toBe(200);
         }
@@ -2477,11 +2513,12 @@ describe("image crop", () => {
     it("re-uploading an image clears the previous crop", async () => {
       const { app } = buildApp();
       await uploadHero(app);
-      await appRequest(app, `${orgBase}/image/hero/crop`, {
+      const saved = await appRequest(app, `${orgBase}/image/hero/crop`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
-        body: JSON.stringify({ crop: VALID_CROP }),
+        body: await cropBody(app, `${orgBase}/image/hero`, { crop: VALID_CROP }),
       });
+      expect(saved.status).toBe(200);
       await uploadHero(app);
       const pub = await appRequest(app, `/api/invite/${SLUG}`);
       const body = (await pub.json()) as { hero: { imageCrop: unknown } };
@@ -2516,7 +2553,7 @@ describe("image crop", () => {
       return appRequest(app, `${orgBase}/image/${slot}/crop`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
-        body: JSON.stringify(body),
+        body: await cropBody(app, `${orgBase}/image/${slot}`, body),
       });
     }
 
@@ -2549,8 +2586,8 @@ describe("image crop", () => {
     it("crop: null with screen: 'mobile' resets only the phone rectangle", async () => {
       const { app } = buildApp();
       await uploadHero(app);
-      await putCrop(app, { crop: VALID_CROP });
-      await putCrop(app, { crop: MOBILE_CROP, screen: "mobile" });
+      expect((await putCrop(app, { crop: VALID_CROP })).status).toBe(200);
+      expect((await putCrop(app, { crop: MOBILE_CROP, screen: "mobile" })).status).toBe(200);
 
       expect((await putCrop(app, { crop: null, screen: "mobile" })).status).toBe(200);
       const pub = (await (await appRequest(app, `/api/invite/${SLUG}`)).json()) as HeroCrops;
@@ -2560,19 +2597,25 @@ describe("image crop", () => {
 
     it("rejects a phone crop on the story slot with 400 (hero-only)", async () => {
       const { app } = buildApp();
-      await uploadHero(app);
+      await uploadSlot(app, "story");
       const bad = await putCrop(app, { crop: VALID_CROP, screen: "mobile" }, "story");
       expect(bad.status).toBe(400);
+      expect(await bad.json()).toEqual({ error: "Only the hero image has a phone crop" });
     });
 
     it("rejects a phone crop on the event crop route with 400 (hero-only)", async () => {
       const { app } = buildApp();
+      await uploadEvent(app);
       const bad = await appRequest(app, `${orgEventImagePath(EVENT_ID)}/crop`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
-        body: JSON.stringify({ crop: VALID_CROP, screen: "mobile" }),
+        body: await cropBody(app, orgEventImagePath(EVENT_ID), {
+          crop: VALID_CROP,
+          screen: "mobile",
+        }),
       });
       expect(bad.status).toBe(400);
+      expect(await bad.json()).toEqual({ error: "Only the hero image has a phone crop" });
     });
 
     it("rejects an unknown screen value with 400", async () => {
@@ -2580,6 +2623,7 @@ describe("image crop", () => {
       await uploadHero(app);
       const bad = await putCrop(app, { crop: VALID_CROP, screen: "tablet" });
       expect(bad.status).toBe(400);
+      expect(await bad.json()).toEqual({ error: "Invalid crop rectangle" });
     });
 
     it("rejects an out-of-range phone rectangle with 400 and never persists it", async () => {
@@ -2587,6 +2631,7 @@ describe("image crop", () => {
       await uploadHero(app);
       const bad = await putCrop(app, { crop: { x: 0.8, y: 0, w: 0.5, h: 0.5 }, screen: "mobile" });
       expect(bad.status).toBe(400);
+      expect(await bad.json()).toEqual({ error: "Invalid crop rectangle" });
       const pub = (await (await appRequest(app, `/api/invite/${SLUG}`)).json()) as HeroCrops;
       expect(pub.hero.imageCropMobile).toBeNull();
     });
@@ -2594,8 +2639,8 @@ describe("image crop", () => {
     it("removing the hero image clears BOTH rectangles (no stale phone crop on re-upload)", async () => {
       const { app } = buildApp();
       await uploadHero(app);
-      await putCrop(app, { crop: VALID_CROP });
-      await putCrop(app, { crop: MOBILE_CROP, screen: "mobile" });
+      expect((await putCrop(app, { crop: VALID_CROP })).status).toBe(200);
+      expect((await putCrop(app, { crop: MOBILE_CROP, screen: "mobile" })).status).toBe(200);
 
       const del = await appRequest(app, `${orgBase}/image/hero`, {
         method: "DELETE",
@@ -2612,8 +2657,8 @@ describe("image crop", () => {
     it("re-uploading the hero clears BOTH rectangles", async () => {
       const { app } = buildApp();
       await uploadHero(app);
-      await putCrop(app, { crop: VALID_CROP });
-      await putCrop(app, { crop: MOBILE_CROP, screen: "mobile" });
+      expect((await putCrop(app, { crop: VALID_CROP })).status).toBe(200);
+      expect((await putCrop(app, { crop: MOBILE_CROP, screen: "mobile" })).status).toBe(200);
       await uploadHero(app);
       const pub = (await (await appRequest(app, `/api/invite/${SLUG}`)).json()) as HeroCrops;
       expect(pub.hero.imageCrop).toBeNull();
@@ -2635,15 +2680,6 @@ describe("image crop", () => {
   });
 
   describe("event crop", () => {
-    async function uploadEvent(app: ReturnType<typeof buildApp>["app"]) {
-      const up = await appRequest(app, orgEventImagePath(EVENT_ID), {
-        method: "POST",
-        headers: await authHeaders(BOOTSTRAP_OWNER),
-        body: PNG,
-      });
-      expect(up.status).toBe(200);
-    }
-
     it("saves a crop and surfaces it on /events + on the guest claim", async () => {
       const { app } = buildApp();
       await uploadEvent(app);
@@ -2651,7 +2687,7 @@ describe("image crop", () => {
       const put = await appRequest(app, `${orgEventImagePath(EVENT_ID)}/crop`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
-        body: JSON.stringify({ crop: VALID_CROP }),
+        body: await cropBody(app, orgEventImagePath(EVENT_ID), { crop: VALID_CROP }),
       });
       expect(put.status).toBe(200);
 
@@ -2673,13 +2709,17 @@ describe("image crop", () => {
       const bad = await appRequest(app, `${orgEventImagePath(EVENT_ID)}/crop`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
-        body: JSON.stringify({ crop: { x: 0, y: 0, w: 0, h: 0 } }),
+        body: await cropBody(app, orgEventImagePath(EVENT_ID), {
+          crop: { x: 0, y: 0, w: 0, h: 0 },
+        }),
       });
       expect(bad.status).toBe(400);
+      expect(await bad.json()).toEqual({ error: "Invalid crop rectangle" });
     });
 
     it("404s saving a crop for an event in ANOTHER wedding (ownership scoping)", async () => {
       const { app, db } = buildApp();
+      const OTHER_KEY = "assets/wed_other/event-deadbeef";
       insertWedding(db, {
         id: "wed_other",
         slug: "other-wedding",
@@ -2697,7 +2737,7 @@ describe("image crop", () => {
           startAt: "2026-01-01T00:00:00Z",
           endAt: "2026-01-01T01:00:00Z",
           timezone: "UTC",
-          eventImageKey: "assets/wed_other/event-deadbeef",
+          eventImageKey: OTHER_KEY,
         })
         .run();
 
@@ -2707,7 +2747,7 @@ describe("image crop", () => {
         {
           method: "PUT",
           headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
-          body: JSON.stringify({ crop: VALID_CROP }),
+          body: JSON.stringify({ crop: VALID_CROP, imageVersion: versionFromKey(OTHER_KEY) }),
         },
       );
       expect(res.status).toBe(404);
@@ -2716,11 +2756,12 @@ describe("image crop", () => {
     it("clears the event crop on re-upload", async () => {
       const { app } = buildApp();
       await uploadEvent(app);
-      await appRequest(app, `${orgEventImagePath(EVENT_ID)}/crop`, {
+      const saved = await appRequest(app, `${orgEventImagePath(EVENT_ID)}/crop`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
-        body: JSON.stringify({ crop: VALID_CROP }),
+        body: await cropBody(app, orgEventImagePath(EVENT_ID), { crop: VALID_CROP }),
       });
+      expect(saved.status).toBe(200);
       await uploadEvent(app);
       const eventsRes = await appRequest(
         app,
@@ -2738,7 +2779,7 @@ describe("image crop", () => {
       const put = await appRequest(app, `${orgEventImagePath(EVENT_ID)}/crop`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...headers },
-        body: JSON.stringify({ crop: VALID_CROP }),
+        body: await cropBody(app, orgEventImagePath(EVENT_ID), { crop: VALID_CROP }),
       });
       expect(put.status).toBe(200);
       const stored = () =>
@@ -3711,6 +3752,11 @@ describe("invite writes answer from the row they wrote", () => {
     const crop = { x: 0.1, y: 0.2, w: 0.5, h: 0.4 };
     const answer = (await expectAnswerFromWrite(built, "PUT", `${orgBase}/image/hero/crop`, {
       crop,
+      imageVersion: await imageVersionAt(
+        built.app,
+        `${orgBase}/image/hero`,
+        await authHeaders(BOOTSTRAP_OWNER),
+      ),
     })) as { hero: { imageCrop: unknown } };
     expect(answer.hero.imageCrop).toEqual(crop);
   });

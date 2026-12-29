@@ -553,7 +553,7 @@ function EventsList(props: EventsViewProps & { fromSheet: boolean; onSheet: () =
             opensOn={dayOn(rows()?.[0]?.startAt ?? "")}
             photo={photo()}
             onPhoto={choosePhoto}
-            onSaveCrop={(crop) => editor!.saveCrop(event().id!, crop)}
+            onSaveCrop={(src, crop) => editor!.saveCrop(event().id!, src, crop)}
             pane={pick.pane()}
             busy={doing()}
             problem={editor!.problem()}

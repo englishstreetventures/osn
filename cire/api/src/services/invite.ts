@@ -28,7 +28,7 @@ import {
   type InviteVisibilityBody,
   slotRequiresSession,
 } from "../schemas/invite";
-import { versionFromKey } from "./event-image";
+import { isDrawnOn, versionFromKey } from "./event-image";
 import { deleteAsset, storeAsset } from "./invite-assets";
 import type { AssetR2Error, AssetsR2Service } from "./invite-assets";
 import { holdsPremiumTemplatesSql, mayUsePremiumTemplates, normaliseTier } from "./tiers";
@@ -36,6 +36,8 @@ import { holdsPremiumTemplatesSql, mayUsePremiumTemplates, normaliseTier } from 
 class WeddingNotFound extends Data.TaggedError("WeddingNotFound")<{
   readonly slug?: string;
 }> {}
+
+class InviteImageChanged extends Data.TaggedError("InviteImageChanged") {}
 
 /**
  * Per-section theme as the invite renders it. Every field is nullable; `null`
@@ -228,7 +230,7 @@ function organiserImagePath(wedding: WeddingRef, slot: InviteImageSlot, version:
 }
 
 function heroVersionFromKey(key: string, heroBlur: number | null): string {
-  return versionFromKey(`${key}#blur=${heroBlur ?? HERO_BLUR_DEFAULT}`);
+  return `${versionFromKey(key)}-${heroBlur ?? HERO_BLUR_DEFAULT}`;
 }
 
 type CustomisationInsert = typeof weddingInviteCustomisations.$inferInsert;
@@ -651,18 +653,20 @@ export const inviteService = {
    * SLOT's own key rather than the row's `updatedAt`/`imagesUpdatedAt`, so a
    * copy/colour save never bumps it (the key is unchanged), and bumping one
    * slot never busts another slot's cache (each slot's version comes from its
-   * own column). `imageKeyFromRow` does the picking. The version is null when there is no key — either the wedding has
-   * no customisation row yet (LEFT JOIN miss) or that slot has no image — so
-   * the route 404s before it ever builds a cache key.
+   * own column). `imageKeyFromRow` does the picking. The version is null when
+   * there is no key — either the wedding has no customisation row yet (LEFT JOIN
+   * miss) or that slot has no image — so the route 404s before it ever builds a
+   * cache key.
    *
    * `heroBlur` is the per-wedding override of the hero backdrop's server-side
    * blur (migration 0018). It is resolved here alongside the key so the serve
    * route can apply it to the `hero-bg` transform WITHOUT a client query param
    * (preserving the no-arbitrary-cache-minting invariant) and fold it into the
    * cache key. A LEFT JOIN miss coalesces to the today's-look default. It is
-   * ALSO folded into the hero slot's version (`heroVersionFromKey`), because a
-   * blur-only save changes the bytes we serve without changing the R2 key and
-   * the response is `immutable` for a year — see that function.
+   * ALSO part of the hero slot's version (`heroVersionFromKey`, the photo's
+   * version, a dash and the blur), because a blur-only save changes the bytes we
+   * serve without changing the R2 key and the response is `immutable` for a
+   * year — see that function.
    */
   imageKeyForSlug(
     slug: string,
@@ -1009,14 +1013,18 @@ export const inviteService = {
    * Save (or clear, with `crop: null`) the crop rectangle for a wedding-level
    * image slot. The rectangle has already passed the bounds validation at the
    * route boundary (`ImageCropBody`), so by the time it reaches here it is safe
-   * to JSON-encode and persist. Writes the crop column and `updatedAt` only. A
-   * crop is applied in CSS and changes no stored image bytes, so the image's
-   * `?v=` and transform cache key stay the same.
+   * to JSON-encode and persist. `imageVersion` names the photo the crop was drawn
+   * on: when the slot holds another one, or none, the crop is refused
+   * (`InviteImageChanged`) and nothing is written. The write has that photo's key
+   * in its WHERE, so an upload that lands after the read is refused too. Writes
+   * the crop column and `updatedAt` only. A crop is applied in CSS and changes no
+   * stored image bytes, so the image's `?v=` and transform cache key stay the
+   * same.
    *
    * `screen` picks which rectangle a hero save targets (migration 0046):
-   * `desktop` (the default — every pre-0046 caller) writes `heroImageCrop`,
-   * `mobile` writes `heroImageCropMobile`. The route has already rejected
-   * `mobile` for the story slot, so the story mapping ignores it.
+   * `desktop` writes `heroImageCrop`, `mobile` writes `heroImageCropMobile`. The
+   * route has already rejected `mobile` for the other slots, whose mappings
+   * ignore it.
    *
    * Answers with the customisation as written.
    */
@@ -1025,28 +1033,37 @@ export const inviteService = {
     slug: string,
     slot: InviteImageSlot,
     crop: ImageCrop | null,
-    screen: CropScreen = "desktop",
-  ): Effect.Effect<InviteCustomisation, never, DbService> {
+    screen: CropScreen,
+    imageVersion: string,
+  ): Effect.Effect<InviteCustomisation, InviteImageChanged, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const cols = SLOT_COLUMNS[slot];
       const cropColumn = screen === "mobile" ? (cols.cropMobile ?? cols.crop) : cols.crop;
       const write: SlotWrite = {};
       write[cropColumn] = crop ? JSON.stringify(crop) : null;
-      const now = Temporal.Now.instant();
-      const rows = yield* dbQuery(() =>
-        db
-          .insert(weddingInviteCustomisations)
-          .values({ weddingId, ...write, updatedAt: now })
-          .onConflictDoUpdate({
-            target: weddingInviteCustomisations.weddingId,
-            set: { ...write, updatedAt: now },
-          })
-          .returning()
-          .all(),
+      const keyColumn = weddingInviteCustomisations[cols.key];
+      const ownRow = eq(weddingInviteCustomisations.weddingId, weddingId);
+      const [stored] = yield* dbQuery(() =>
+        db.select({ key: keyColumn }).from(weddingInviteCustomisations).where(ownRow).all(),
       );
-      yield* Effect.logInfo("invite image crop saved", { weddingId });
-      return fromWritten(slug, rows);
+      const key = stored?.key ?? null;
+      if (isDrawnOn(key, imageVersion)) {
+        const rows = yield* dbQuery(() =>
+          db
+            .update(weddingInviteCustomisations)
+            .set({ ...write, updatedAt: Temporal.Now.instant() })
+            .where(and(ownRow, eq(keyColumn, key)))
+            .returning()
+            .all(),
+        );
+        if (rows.length > 0) {
+          yield* Effect.logInfo("invite image crop saved", { weddingId });
+          return fromWritten(slug, rows);
+        }
+      }
+      yield* Effect.logInfo("invite image crop refused: the image changed", { weddingId });
+      return yield* Effect.fail(new InviteImageChanged());
     }).pipe(Effect.withSpan("cire.invite.setCrop"));
   },
 };

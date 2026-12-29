@@ -1,8 +1,14 @@
 import Button from "@cire/ui/button";
 import FileInput from "@cire/ui/file-input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createEffect, createSignal, lazy, Loading, Show } from "solid-js";
+import { createEffect, lazy, Loading, Show } from "solid-js";
 
+import {
+  createCropSession,
+  type CropOutcome,
+  PHOTO_CHANGED,
+  showPhotoChanged,
+} from "../../lib/crop-save";
 import {
   CROP_ASPECT,
   cropAspectRatio,
@@ -11,7 +17,17 @@ import {
   type ImageCrop,
 } from "../../lib/image-crop";
 import { inviteImageSrc } from "../../lib/invite-image";
+import { STOPS_CLEAR_OF_SAVE_BAR } from "../../lib/save-bar";
 import { InstantBadge } from "./fields";
+
+type SaveCrop = (url: string, crop: ImageCrop | null) => Promise<CropOutcome>;
+
+interface CroppedPhoto {
+  url: string;
+  crop: ImageCrop | null;
+  slot: CropSlot;
+  save: SaveCrop;
+}
 
 const ImageCropModal = lazy(() => import("../ImageCropModal"));
 
@@ -29,10 +45,14 @@ export default function ImageField(props: {
   busy?: boolean;
   onSelect: (file: File) => void;
   onRemove: () => void;
-  onSaveCrop: (crop: ImageCrop | null) => Promise<void>;
-  onSaveCropMobile?: (crop: ImageCrop | null) => Promise<void>;
+  /** `url` is the picture the crop was drawn on. */
+  onSaveCrop: SaveCrop;
+  onSaveCropMobile?: SaveCrop;
 }) {
-  const [cropping, setCropping] = createSignal<"desktop" | "mobile" | null>(null);
+  const cropping = createCropSession<CroppedPhoto>();
+  const startCrop = (slot: CropSlot, crop: ImageCrop | null, save: SaveCrop) => {
+    if (props.url) cropping.start({ url: props.url, crop, slot, save });
+  };
   const hasMobileCrop = () => props.onSaveCropMobile !== undefined;
   const absoluteUrl = (): string | null => (props.url ? inviteImageSrc(props.url) : null);
   const cropStyle = () => {
@@ -45,6 +65,7 @@ export default function ImageField(props: {
   };
 
   let picker: HTMLInputElement | undefined;
+  let words: HTMLElement | undefined;
   let pickerHadFocus = false;
   createEffect(
     () => props.busy === true,
@@ -120,6 +141,7 @@ export default function ImageField(props: {
             const file = e.currentTarget.files?.[0];
             if (file) {
               pickerHadFocus = document.activeElement === e.currentTarget;
+              cropping.clearChanged();
               props.onSelect(file);
             }
             e.currentTarget.value = "";
@@ -130,7 +152,7 @@ export default function ImageField(props: {
             variant="outline"
             size="form"
             disabled={props.busy}
-            onClick={() => setCropping("desktop")}
+            onClick={() => startCrop(props.slot, props.crop, props.onSaveCrop)}
           >
             Crop
           </Button>
@@ -139,7 +161,9 @@ export default function ImageField(props: {
               variant="outline"
               size="form"
               disabled={props.busy}
-              onClick={() => setCropping("mobile")}
+              onClick={() =>
+                startCrop("hero-mobile", props.cropMobile ?? null, props.onSaveCropMobile!)
+              }
             >
               Phone crop
             </Button>
@@ -148,7 +172,10 @@ export default function ImageField(props: {
             variant="danger"
             size="form"
             disabled={props.busy}
-            onClick={() => props.onRemove()}
+            onClick={() => {
+              cropping.clearChanged();
+              props.onRemove();
+            }}
           >
             Remove
           </Button>
@@ -159,9 +186,16 @@ export default function ImageField(props: {
         {props.busy ? "Saving that picture…" : ""}
       </p>
       <Show when={props.error}>
-        <Notice tone="danger" alert>
+        <Notice tone="danger" size="sm" alert>
           {props.error}
         </Notice>
+      </Show>
+      <Show when={cropping.changed()}>
+        <div ref={(el) => (words = el)} class={STOPS_CLEAR_OF_SAVE_BAR}>
+          <Notice tone="warn" size="sm" alert>
+            {PHOTO_CHANGED}
+          </Notice>
+        </div>
       </Show>
       <Show when={hasMobileCrop()}>
         <p class="font-body text-text-muted text-ui-xs">
@@ -169,30 +203,23 @@ export default function ImageField(props: {
           people in it stay in view on small screens.
         </p>
       </Show>
-      <Show when={cropping() === "desktop" && absoluteUrl()}>
-        {(url) => (
+      <Show when={cropping.open()} keyed>
+        {(photo) => (
           <Loading>
             <ImageCropModal
-              imageUrl={url()}
-              slot={props.slot}
-              initialCrop={props.crop}
-              onSave={props.onSaveCrop}
-              onReset={() => props.onSaveCrop(null)}
-              onClose={() => setCropping(null)}
-            />
-          </Loading>
-        )}
-      </Show>
-      <Show when={cropping() === "mobile" && absoluteUrl()}>
-        {(url) => (
-          <Loading>
-            <ImageCropModal
-              imageUrl={url()}
-              slot="hero-mobile"
-              initialCrop={props.cropMobile ?? null}
-              onSave={(c) => props.onSaveCropMobile!(c)}
-              onReset={() => props.onSaveCropMobile!(null)}
-              onClose={() => setCropping(null)}
+              imageUrl={inviteImageSrc(photo.url)}
+              slot={photo.slot}
+              initialCrop={photo.crop}
+              onSave={(crop) => cropping.watch(photo.save(photo.url, crop))}
+              onReset={() => cropping.watch(photo.save(photo.url, null))}
+              onClose={() => {
+                if (!cropping.close()) return;
+                showPhotoChanged({
+                  picker,
+                  words: () => words,
+                  hasPhoto: () => props.url !== null,
+                });
+              }}
             />
           </Loading>
         )}

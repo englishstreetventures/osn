@@ -6,6 +6,7 @@ import { Cropper } from "cropperjs";
 import type { CropperImage, CropperSelection } from "cropperjs";
 import { createSignal, createUniqueId, flush, For, onCleanup, onSettled, Show } from "solid-js";
 
+import type { CropOutcome } from "../lib/crop-save";
 import {
   ASPECT_PRESETS,
   type AspectPresetId,
@@ -92,10 +93,10 @@ export interface ImageCropModalProps {
   slot: CropSlot;
   /** The currently-saved crop, shown as the initial box. Null ⇒ start full-frame. */
   initialCrop: ImageCrop | null;
-  /** Persist a crop rectangle. Resolves to keep the modal open on failure. */
-  onSave: (crop: ImageCrop) => Promise<void>;
-  /** Reset to the full image (clears the stored crop). */
-  onReset: () => Promise<void>;
+  /** Persist a crop rectangle. The modal closes on either outcome and stays open on a throw. */
+  onSave: (crop: ImageCrop) => Promise<CropOutcome>;
+  /** Reset to the full image (clears the stored crop). Closes and stays open as `onSave` does. */
+  onReset: () => Promise<CropOutcome>;
   onClose: () => void;
 }
 
@@ -492,6 +493,11 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     applyAspectRatio(presetAspectRatio(id, props.slot));
   }
 
+  function closeOn(outcome: CropOutcome) {
+    haptic(outcome === "saved" ? "commit" : "reject");
+    setOpen(false);
+  }
+
   async function handleSave() {
     const img = cropperImage();
     if (!img) return;
@@ -509,9 +515,7 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     const crop: ImageCrop = { ...part, natW, natH };
     setBusy(true);
     try {
-      await props.onSave(crop);
-      haptic("commit");
-      setOpen(false);
+      closeOn(await props.onSave(crop));
     } catch {
       haptic("reject");
       setError("Could not save the crop. Please try again.");
@@ -524,9 +528,7 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     setError(null);
     setBusy(true);
     try {
-      await props.onReset();
-      haptic("commit");
-      setOpen(false);
+      closeOn(await props.onReset());
     } catch {
       haptic("reject");
       setError("Could not reset the crop. Please try again.");

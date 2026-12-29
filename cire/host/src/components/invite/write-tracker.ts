@@ -2,7 +2,8 @@
  * Runs the invite builder's writes, and reads the invite again after writes
  * whose answers cannot be trusted to hold the newest row: two were out at the
  * same time, so the last answer to arrive may lack the other's change, or an
- * answer was not a customisation.
+ * answer was not a customisation, as when a crop is refused because its photo
+ * changed.
  *
  * The read goes out once no write is. Until one lands, the page is unsettled,
  * and every write that finishes with no other out asks for a read: so a write
