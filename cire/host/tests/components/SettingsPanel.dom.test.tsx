@@ -827,7 +827,7 @@ describe("SettingsPanel", () => {
       expect(screen.queryByRole("button", { name: "Have a code?" })).toBeNull();
     });
 
-    it("is not offered to a co-host", async () => {
+    it("shows a co-host the plan and no code", async () => {
       authFetchMock.mockResolvedValueOnce(json({ wedding: PROFILE }));
       render(() => (
         <SettingsPanel
@@ -839,7 +839,7 @@ describe("SettingsPanel", () => {
         />
       ));
       await screen.findByDisplayValue("Aisha & Ben");
-      expect(screen.queryByText(/this wedding is on/i)).toBeNull();
+      expect(screen.getByText(/this wedding is on Ivory/i)).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Have a code?" })).toBeNull();
     });
 

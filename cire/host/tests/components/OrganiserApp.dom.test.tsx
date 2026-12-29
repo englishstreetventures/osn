@@ -100,6 +100,7 @@ vi.mock("../../src/components/ModuleShell", async () => {
       onWeddingUpdated?: (patch: { displayName: string; slug: string }) => void;
       onWeddingDeleted?: (restoreUntil: string) => void;
       onTierRaised?: (tier: "gold" | "crimson") => void;
+      onTierOutdated?: () => void;
       onLeftWedding?: () => void;
       onOwnRoleChanged?: (role: "owner" | "editor" | "viewer" | "helper") => void;
     }) => {
@@ -148,6 +149,7 @@ vi.mock("../../src/components/ModuleShell", async () => {
             delete-wedding
           </button>
           <button onClick={() => props.onTierRaised?.("gold")}>redeem-code</button>
+          <button onClick={() => props.onTierOutdated?.()}>tier-outdated</button>
           <button onClick={() => props.onLeftWedding?.()}>leave</button>
           <button onClick={() => props.onOwnRoleChanged?.("editor")}>step-down</button>
         </div>
@@ -1591,6 +1593,31 @@ describe("OrganiserApp Dashboard", () => {
 
     expect(hasCachedCatalogue("wed_a")).toBe(false);
   });
+
+  it.each(["gold", "ivory"])(
+    "follows the list to %s, up or down, once Settings says the tier is out of date",
+    async (now) => {
+      history.replaceState(null, "", "#/w/wed_a");
+      const before = now === "gold" ? "ivory" : "gold";
+      let tier = before;
+      authFetchMock.mockImplementation(async () =>
+        listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob", tier }]),
+      );
+      render(() => <OrganiserApp />);
+      await waitFor(() => expect(shell().getAttribute("data-tier")).toBe(before));
+      const mount = shell().getAttribute("data-mount");
+      setCatalogue("wed_a", { tier: "ivory", upgrades: [] });
+      tier = now;
+
+      fireEvent.click(screen.getByText("tier-outdated"));
+
+      await waitFor(() => expect(shell().getAttribute("data-tier")).toBe(now));
+      expect(listCalls()).toBe(2);
+      expect(hasCachedCatalogue("wed_a")).toBe(false);
+      expect(shell().getAttribute("data-mount")).toBe(mount);
+      expect(toastSuccess).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps the raised tier when the list cannot be read again", async () => {
     history.replaceState(null, "", "#/w/wed_a");

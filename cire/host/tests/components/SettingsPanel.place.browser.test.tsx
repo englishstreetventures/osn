@@ -45,7 +45,7 @@ async function openSettings(canManage = true) {
   routeFetch(authFetch, {});
   const routed = authFetch.getMockImplementation()!;
   authFetch.mockImplementation(async (input: unknown, init?: RequestInit) =>
-    String(input).endsWith("/settings")
+    String(input).split("?")[0]!.endsWith("/settings")
       ? new Response(JSON.stringify({ wedding: PROFILE }), {
           headers: { "Content-Type": "application/json" },
         })
