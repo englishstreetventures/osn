@@ -245,6 +245,7 @@ export function createVendorPortalRoutes(
               priceMinMinor: body.priceMinMinor ?? null,
               priceMaxMinor: body.priceMaxMinor ?? null,
               categories: [...body.categories],
+              packages: body.packages,
             });
             return { listing };
           }).pipe(

@@ -1,8 +1,8 @@
-import { VENDOR_AVAILABILITY_STATUSES, VENDOR_STATUSES } from "@cire/db";
+import { PACKAGE_PRICE_KINDS, VENDOR_AVAILABILITY_STATUSES, VENDOR_STATUSES } from "@cire/db";
 import { Schema } from "effect";
 
 import { SERVICE_CATEGORIES } from "../lib/service-categories";
-import { CalendarDate } from "./settings";
+import { CalendarDate, Currency } from "./settings";
 
 /** One of the service categories, by its key. */
 export const CategoryKey = Schema.Literals(SERVICE_CATEGORIES.map((c) => c.key));
@@ -95,7 +95,26 @@ export const SeedListingBody = Schema.Struct({
 /** Organiser sends a listed vendor's claim invite again. */
 export const InviteAgainBody = Schema.Struct({ email: Email });
 
-/** Vendor create/update of their own listing (one per org). */
+/** The most packages one listing holds. */
+export const MAX_LISTING_PACKAGES = 6;
+
+const ListingPackage = Schema.Struct({
+  name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+  description: Schema.Union([Schema.String.check(Schema.isMaxLength(1000)), Schema.Null]),
+  price: Schema.Union([
+    Schema.Struct({
+      amountMinor: Minor,
+      currency: Currency,
+      kind: Schema.Literals(PACKAGE_PRICE_KINDS),
+    }),
+    Schema.Null,
+  ]),
+});
+
+/**
+ * Vendor create/update of their own listing (one per org). `packages` replaces
+ * every package of the listing, in the order given; without it they stay.
+ */
 export const UpsertListingBody = Schema.Struct({
   name: NonEmpty,
   categories: Schema.Array(CategoryKey).check(Schema.isMinLength(1)),
@@ -108,6 +127,9 @@ export const UpsertListingBody = Schema.Struct({
   priceBand: PriceBand,
   priceMinMinor: OptMinor,
   priceMaxMinor: OptMinor,
+  packages: Schema.optional(
+    Schema.Array(ListingPackage).check(Schema.isMaxLength(MAX_LISTING_PACKAGES)),
+  ),
 });
 
 /** The most photos one listing holds. */
