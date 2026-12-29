@@ -16,7 +16,7 @@ related:
   - "[[social-graph]]"
   - "[[account-deletion]]"
   - "[[backup-dr]]"
-last-reviewed: 2026-12-28
+last-reviewed: 2026-12-29
 ---
 
 # Cire auth model
@@ -121,7 +121,7 @@ Two things about that check are worth keeping straight:
   └─▶ GET /api/auth/oidc/start?return_to=…[&prompt=…]   cire-api (cire/api/src/routes/auth-oidc.ts)
         │  mints state + nonce + PKCE verifier (S256), stashes them with return_to
         │  in a 10-min HttpOnly tx cookie; return_to checked against the CORS allowlist
-        └─▶ 302 → {OSN_ISSUER_URL}/authorize      passkey ceremony + consent on musubi.social
+        └─▶ 302 to {OSN_ISSUER_URL}/authorize     passkey ceremony on musubi.social, no consent screen
               └─▶ 302 → /api/auth/oidc/callback   the ONE registered redirect URI
                     ├─▶ state match               constant-time, against the tx cookie
                     ├─▶ POST /oidc/token          client_secret_post + code_verifier
@@ -651,7 +651,7 @@ Either refusal is a question, not a wall: the same request with `confirmedGuestI
 
    Two guests with one first name are told apart by last name, then nickname. If the switch fails the box keeps its question and links nobody; if the link fails after the switch, it asks the first question about the new member. One request runs at a time: the pressed button keeps focus and the others are `aria-disabled`. Focus moves to a new question, and to the box's heading when the buttons go (linked, unlinked, sign-in expired); "Not you?" moves it to "Who are you?".
 
-3. **Every sign-in from the box sends `prompt=select_account`** (`startSignIn(..., { prompt: "select_account" })`). `GET /api/auth/oidc/start` forwards only `create` and `select_account`; musubi's authorize page then always shows the signed-in account with "Use another account", so a shared browser never re-grants silently as its last user.
+3. **Every sign-in from the box sends `prompt=select_account`** (`startSignIn(..., { prompt: "select_account" })`). `GET /api/auth/oidc/start` forwards only `create` and `select_account`; someone signed in to musubi is then always shown the account with "Use another account", and someone signed out picks one by signing in, so a shared browser never re-grants silently as its last user.
 4. **"Not you?" ends both sign-ins.** It sends `DELETE /api/claim/member` and `POST /api/auth/signout` together and returns the panel to "Who are you?" only when both answer 2xx. If either fails the panel keeps the member and asks the guest to try again, since a reload would otherwise restore the last person. The guest box and the organiser portal share one cire musubi sign-in per browser, so this signs an organiser out of the portal on that browser too; they sign in again with a passkey.
 5. A 409 `already_linked` does not say who is linked to whom, so the box asks `POST /api/claim/member` for the same member and shows what comes back: the member's link, or that this account is linked to someone else on the invitation. It asks the same way when a 201 names another guest than the one on the page, whom another tab chose meanwhile. A 409 `member_required` sends the panel back to "Who are you?". **Only the linked account can unlink a seat**: `DELETE /api/account/link/:guestId` needs the seat to be the session's member (else 403 `not_your_seat`) and, when a link exists, this browser's sign-in to match it (else 403 `not_linked_account`) — otherwise anyone holding the household code could unlink a member and relink the seat to their own account, and `submitted_via_link` would vouch for the wrong person. Signed out, the box offers "Sign in to manage". The unlink clears `submitted_via_link` on the replies that seat sent, in the same batch as the link's delete. Both statements name the account of the link the check matched, so a link another account writes after the check stays, with its marks. Idempotent: a seat with no link answers 200 and writes nothing. An unlink that removed a link writes one `guest_unlinked` record to `cire-deletion-records`, after the answer where the Worker can wait for it, so a restore of `cire-db` cannot bring the link back once the replay has run ([[backup-dr#Deletion records outside the databases]]); one that cannot be written is logged, and the unlink stands. While linking is off for the household (the enforcing flag read, as the link POST makes) the household can neither see nor manage its links: every unlink but the linked account's own, signed in with the profile it linked, answers 403 `not_your_seat`, whether the seat is linked or not, and osn-api is never asked.
 6. Household sign-out ("Not the {name} family? Sign out") ends this sign-in too, except in host preview, where the same session is the organiser's portal sign-in.

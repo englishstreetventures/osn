@@ -53,10 +53,10 @@ const CONTROLS: Record<string, { tab: Tab; find: () => Promise<HTMLElement> }> =
 };
 
 const KNOWN_SENTENCES: { words: RegExp; action: string }[] = [
-  { words: /withdrawing it in Settings under Connected apps/, action: "disconnect an app" },
+  { words: /Turning an app off in Settings under Connected apps/, action: "disconnect an app" },
   { words: /you can do yourself in Settings — /, action: "the list" },
   {
-    words: /withdraw it at any time in Settings under Connected apps/,
+    words: /turn any app off at any time in Settings under Connected apps/,
     action: "disconnect an app",
   },
   { words: /You can delete your account at any time from Settings/, action: "delete your account" },

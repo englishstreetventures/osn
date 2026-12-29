@@ -823,7 +823,18 @@ its three motions that are not a colour or opacity change.
   same bordered row with no radio, since one is not a choice. Continue on
   either answers the app at once where nothing needs saying first, busy as
   "Continuing…" with the radios and the other actions disabled, and leads to
-  consent where something does, and always after Change. On consent, the
+  consent where something does, and always after Change. A sign-in
+  here, or a press of Keep my account, needs no press after it for one of our
+  own apps with no profile to choose. The page holds a splash instead, with
+  no button however long it takes: the app's logo and name as the client card
+  draws them, and 4px under them "Checking this request…", then "Taking you
+  back…" (the owner's choice, 2026-12-29: "it doesn't need to be a button right,
+  it can simply be some variance of a splash screen"). An answer that could not
+  be sent shows the account screen or the chooser with its failure. One osn-api
+  refuses shows what the refusal asks for: consent, a fresh sign-in, the deletion
+  screen or the ended card. An account found kept elsewhere, or kept for an app that asked which
+  account, shows the account screen or the chooser first
+  (`tests/pages/AuthorizeOwnApps.dom.test.tsx`). On consent, the
   chosen profile's row carries Change (`secondary`, `sm`, `max-md:h-10`) when
   there are several, and Allow is offered only while that row is on screen.
   Where Continue led to consent, its actions take a mouse or a finger once
@@ -1414,7 +1425,8 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   added or removed, or a new set of recovery codes, that panel draws its
   placeholder (the passkey list as many rows as it last held) until the read
   lands. A state whose words are the content stays
-  words: `/authorize`'s "Checking this request…" and "Taking you back…",
+  words: `/authorize`'s "Checking this request…" and "Taking you back…" (under
+  the app's name for one of our own apps, §Layout),
   search's "Searching…", and a busy button's label (§Busy buttons).
 - **A page seen before draws no placeholder.** Connections (each tab),
   Discover, Organisations, an organisation's page, and Settings' Connected

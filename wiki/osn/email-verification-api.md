@@ -7,7 +7,7 @@ related:
   - "[[email-links]]"
   - "[[account-recovery-factors]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-29
 ---
 
 # Email Verification API status
@@ -93,7 +93,7 @@ The flag is **`OSN_EMAIL_VERIFICATION_API`**, an osn-api variable, **off** unles
 
 **What leaves our network.** See [[subprocessors#Outbound lookups (not processors)]]. The resolver learns the address's domain and the issuer's host names; the issuer's hosts get plain GETs of their public metadata and keys. Neither ever gets the address's local part or the token.
 
-**Tests.** The refusals: [`email-verification-token.test.ts`](../../osn/api/tests/services/auth/email-verification-token.test.ts) and [`email-verification-begin.test.ts`](../../osn/api/tests/routes/email-verification-begin.test.ts); the same store calls for a free, taken or held address in `begin-op-sequence.test.ts`. End to end, the E2E flow `musubi-email-verification` signs up through Musubi against the stack's second osn-api, which has the flag on and reaches an issuer stand-in (`tools/e2e/src/issuer.ts`) through `OSN_EMAIL_VERIFICATION_EMULATOR_URL`. That variable is honoured only when `OSN_ENV` is exactly `local` and it names a loopback origin; any other tier refuses to boot with it, and the production deploy refuses to run while a Worker secret of that name exists.
+**Tests.** The refusals: [`email-verification-token.test.ts`](../../osn/api/tests/services/auth/email-verification-token.test.ts) and [`email-verification-begin.test.ts`](../../osn/api/tests/routes/email-verification-begin.test.ts); the same store calls for a free, taken or held address in `begin-op-sequence.test.ts`. End to end, the E2E flow `musubi-email-verification` starts at Pulse's `prompt=create` request, signs up on Musubi's `/authorize` against the stack's second osn-api and lands back at Pulse with a code. That osn-api has the flag on and reaches an issuer stand-in (`tools/e2e/src/issuer.ts`) through `OSN_EMAIL_VERIFICATION_EMULATOR_URL`. That variable is honoured only when `OSN_ENV` is exactly `local` and it names a loopback origin; any other tier refuses to boot with it, and the production deploy refuses to run while a Worker secret of that name exists.
 
 ## Testing on the dev tier
 

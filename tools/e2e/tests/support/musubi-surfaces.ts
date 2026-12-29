@@ -1529,6 +1529,24 @@ export async function authorizeVerifiedSurfaces(
 }
 
 /**
+ * The splash `/authorize` holds while it answers one of our own apps by
+ * itself: `app` as the page's heading, the words 4px under it and no button.
+ * The flow holds the decision while this runs.
+ */
+export async function authorizeSplashSurfaces(flow: Flow, page: Page, app: string): Promise<void> {
+  const words = page.getByText("Checking this request…", { exact: true });
+  await expect(page.getByRole("heading", { level: 1, name: app, exact: true })).toBeVisible();
+  await expect(words).toBeVisible();
+  flow.check(
+    "authorize: the splash's words stand 4px under the app's name",
+    "4px",
+    await computed(words, "margin-top"),
+  );
+  await authorizeShots(flow, page, "splash", words);
+  flow.check("authorize: the splash has no button", 0, await page.getByRole("button").count());
+}
+
+/**
  * `/authorize`'s consent screen for a third-party client: "Third-party app" an
  * outlined `Chip` tag — pill corner, hairline edge — whose word keeps 500 at
  * 12px, and each scope row a `Card` on the card's fill in both themes.

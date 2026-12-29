@@ -17,14 +17,14 @@ vi.mock("../../src/lib/authorize", () => ({ authorizeClient: mocks }));
 vi.mock("../../src/components/AuthorizeDeletionWindow", () => ({
   AuthorizeDeletionWindow: (props: {
     app: { name: string; back: () => Promise<void> };
-    onKept: () => void;
+    onKept: (pressed: boolean) => void;
     onSignedOut: () => void;
   }) => (
     <div data-testid="deletion-window" data-app={props.app.name}>
       <button type="button" onClick={() => void props.app.back().catch(() => undefined)}>
         island back
       </button>
-      <button type="button" onClick={() => props.onKept()}>
+      <button type="button" onClick={() => props.onKept(true)}>
         island kept
       </button>
       <button type="button" onClick={() => props.onSignedOut()}>

@@ -171,6 +171,8 @@ export function AuthorizePage() {
   });
   const [holdingRecovery, setHoldingRecovery] = createSignal(false, { ownedWrite: true });
   const [keptHere, setKeptHere] = createSignal(false);
+  const [answering, setAnswering] = createSignal(false);
+  let declinePressed = false;
   const [fatal, setFatal] = createSignal<Ending | null>(null);
   const [notice, setNotice] = createSignal<PageNotice | null>(null);
   const [consentIsNew, setConsentIsNew] = createSignal(false);
@@ -239,11 +241,19 @@ export function AuthorizePage() {
 
   const asksAccount = () => reason() === "select_account" && !accountConfirmed() && !signedInHere();
 
+  const ownAppProfileId = createMemo((): string | null => {
+    const now = ctx();
+    if (!now?.signedIn || now.pendingDeletion || !now.client.firstParty) return null;
+    if (now.chooseProfile || chosenId() !== null || !(signedInHere() || keptHere())) return null;
+    const id = onlyKnownId() ?? (profiles().length === 1 ? profiles()[0]!.id : null);
+    return id !== null && now.readyProfileIds.includes(id) ? id : null;
+  });
+
   const screen = createMemo((): Screen => {
     if (redirecting()) return "redirecting";
     if (ending()) return "dead";
     if (loadError()) return "error";
-    if (context.loading() || !ctx()) return "loading";
+    if (context.loading() || answering() || !ctx()) return "loading";
     const fresh = reason() === "login" || reason() === "create";
     if (!ctx()!.signedIn || reauth() || switching() || (fresh && !signedInHere())) {
       return "signedOut";
@@ -251,7 +261,13 @@ export function AuthorizePage() {
     if (ctx()!.pendingDeletion) return "deletion";
     if (mustChoose()) return "chooser";
     if (profiles().length === 1 && (resumed() === "account" || asksAccount())) return "account";
+    if (ownAppProfileId() !== null) return profiles().length === 1 ? "account" : "chooser";
     return "consent";
+  });
+
+  const ownApp = createMemo(() => {
+    const client = ctx()?.client;
+    return client?.firstParty ? client : null;
   });
 
   const shownHalf = () => panelShown() ?? panelMode();
@@ -342,6 +358,7 @@ export function AuthorizePage() {
   async function approve(answer: Answer) {
     const id = requestId();
     if (!id || submitting()) return;
+    declinePressed = false;
     const consentShown = answer.from === "consent";
     setDeciding(consentShown ? "allow" : "continue");
     setNotice(null);
@@ -390,6 +407,14 @@ export function AuthorizePage() {
     }
   }
 
+  async function answerOwnApp() {
+    const profileId = ownAppProfileId();
+    const asks = mustChoose() || asksAccount() || (tickedId() ?? profileId) !== profileId;
+    if (profileId !== null && !asks && !declinePressed) {
+      await approve({ profileId, from: profiles().length === 1 ? "account" : "chooser" });
+    }
+  }
+
   function allow() {
     const profileId = selectedId();
     if (profileId) void approve({ profileId, from: "consent" });
@@ -398,6 +423,7 @@ export function AuthorizePage() {
   async function decline(): Promise<void> {
     const id = requestId();
     if (!id) return;
+    declinePressed = true;
     try {
       const { redirectTo } = await authorizeClient.decline(id);
       writeStoredWait(null);
@@ -437,21 +463,23 @@ export function AuthorizePage() {
     setHeld(null);
     if (answer?.from === "consent") setChosenId(answer.profileId);
     else if (answer) setResumed(answer.from);
+    if (!answer || ownApp()) setAnswering(true);
     const isSame = await reread(answer === null);
-    if (!isSame || (answer && !listed(answer.profileId))) {
-      startAfresh();
-      return;
-    }
-    if (answer) await approve(answer);
+    if (!isSame || (answer && !listed(answer.profileId))) startAfresh();
+    else if (answer && !declinePressed) await approve(answer);
+    if (!answer) await answerOwnApp();
+    setAnswering(false);
   }
 
-  async function afterKeep() {
+  async function afterKeep(pressed: boolean) {
+    if (switching() || reauth()) return;
     setKeptHere(true);
     setNotice(null);
-    await reread();
-    if (ctx()?.pendingDeletion) {
-      setFatal(ENDINGS.stillPending);
-    }
+    if (pressed) setAnswering(true);
+    const isSame = await reread();
+    if (ctx()?.pendingDeletion) setFatal(ENDINGS.stillPending);
+    if (pressed && isSame) await answerOwnApp();
+    setAnswering(false);
   }
 
   function afterDeletionSignOut() {
@@ -472,6 +500,7 @@ export function AuthorizePage() {
   }
 
   function switchAccount() {
+    declinePressed = false;
     setNotice(null);
     setSwitching(true);
   }
@@ -487,8 +516,10 @@ export function AuthorizePage() {
         {announcement()}
       </output>
       <Switch>
-        <Match when={screen() === "loading"}>
-          <p class="text-muted-foreground text-body text-center">Checking this request…</p>
+        <Match when={screen() === "loading" || screen() === "redirecting"}>
+          <Splash app={ownApp()}>
+            {screen() === "loading" ? "Checking this request…" : "Taking you back…"}
+          </Splash>
         </Match>
 
         <Match when={screen() === "dead"}>
@@ -544,10 +575,6 @@ export function AuthorizePage() {
           </Card>
         </Match>
 
-        <Match when={screen() === "redirecting"}>
-          <p class="text-muted-foreground text-body text-center">Taking you back…</p>
-        </Match>
-
         <Match when={screen() === "signedOut"}>
           <ClientCard context={ctx()} />
           <div class="mt-6 flex flex-col gap-4">
@@ -593,7 +620,7 @@ export function AuthorizePage() {
           <div class="mt-6">
             <DeletionScreen
               app={{ name: clientName() ?? "the app", back: decline }}
-              onKept={() => void afterKeep()}
+              onKept={(pressed) => void afterKeep(pressed)}
               onSignedOut={afterDeletionSignOut}
             />
           </div>
@@ -796,7 +823,7 @@ function CancelButton(props: { deciding: Deciding | null; onClick: () => void })
 
 function DeletionScreen(props: {
   app: { name: string; back: () => Promise<void> };
-  onKept: () => void;
+  onKept: (pressed: boolean) => void;
   onSignedOut: () => void;
 }) {
   const [state, setState] = createSignal<"loading" | "ready" | "failed">("loading");
@@ -896,11 +923,10 @@ function PickSays(props: { known: number }) {
   );
 }
 
-function ClientCard(props: { context: AuthorizeContext | undefined }) {
-  const client = () => props.context?.client;
+function ClientName(props: { name: string | undefined; logoUrl: string | null | undefined }) {
   return (
-    <div class="flex flex-col items-center text-center">
-      <Show when={safeAvatarUrl(client()?.logoUrl)}>
+    <>
+      <Show when={safeAvatarUrl(props.logoUrl)}>
         {(url) => (
           <img
             src={url()}
@@ -911,8 +937,31 @@ function ClientCard(props: { context: AuthorizeContext | undefined }) {
         )}
       </Show>
       <h1 class="text-foreground text-display font-medium wrap-anywhere" translate="no">
-        {client()?.name}
+        {props.name}
       </h1>
+    </>
+  );
+}
+
+function Splash(props: {
+  app: { name: string; logoUrl: string | null } | null;
+  children: JSX.Element;
+}) {
+  return (
+    <div class="flex flex-col items-center text-center">
+      <Show when={props.app}>
+        {(app) => <ClientName name={app().name} logoUrl={app().logoUrl} />}
+      </Show>
+      <p class={clsx("text-muted-foreground text-body", props.app && "mt-1")}>{props.children}</p>
+    </div>
+  );
+}
+
+function ClientCard(props: { context: AuthorizeContext | undefined }) {
+  const client = () => props.context?.client;
+  return (
+    <div class="flex flex-col items-center text-center">
+      <ClientName name={client()?.name} logoUrl={client()?.logoUrl} />
       <p class="text-muted-foreground text-body mt-1">wants to use your {PRODUCT_NAME} account</p>
       <Show
         when={client()?.firstParty}
