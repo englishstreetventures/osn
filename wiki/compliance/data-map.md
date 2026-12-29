@@ -13,7 +13,7 @@ related:
   - "[[backup-dr]]"
   - "[[cire-billing]]"
   - "[[ai-worker]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Data Map (Article 30 Records of Processing)
@@ -154,8 +154,8 @@ administration.
 | Field | Purpose | Lawful basis | Retention | Recipients | System page |
 |---|---|---|---|---|---|
 | `families.family_name` | Guest household label on the invite + organiser guest table | Art. 6(1)(f) — legit interest in wedding administration (organiser-controlled) | Tied to wedding lifecycle — no automated purge yet | `@cire/api` + the wedding owner (organiser) | [[cire-auth]] |
-| `families.public_id` (claim CODE, e.g. `SHARMA-IVY-QM42`) | **Credential** — exchanged at `POST /api/claim` for a guest session; not a public identifier | Art. 6(1)(b) — contract (the access mechanism for the guest's RSVP) | Tied to wedding lifecycle | `@cire/api` + the wedding's owners **and every co-host, viewers included** — the code is shown on the dashboard and returned by the organiser roster reads `/guests`, `/households` and `/rsvps`, and to owners alone by the exports `/guests.csv` and `/export/guests.csv?fidelity=full` (the dashboard RSVP view — `rsvp-export.ts` selects `families.public_id` as `familyCode` for every replied and unresponded guest; the portal does not print it, but it holds it in memory and, since 2026-08-15, the RSVP search matches on it). Treated as a secret elsewhere: redacted in logs, and every response carrying it is `Cache-Control: no-store` | [[cire-auth]] |
-| `families.public_id` where `kind = 'host'` (host preview CODE, `HOST-*`) | **Credential** — organiser-provisioned code that opens the guest invite to see every event ("Preview invite"). Synthetic host family carries no real guest personal data (one placeholder member "Wedding Host"); preview-only: cannot RSVP, and reads the gift list but writes nothing to it (no claim, release or money gift) | Art. 6(1)(f) — wedding administration (organiser self-service preview) | Tied to wedding lifecycle | `@cire/api` only (treated as a secret — redacted via the `publicId`/`public_id` deny-list) | [[cire-auth]] |
+| `families.public_id` (claim CODE, e.g. `SHARMA-IVY-QM42`) | **Credential** — exchanged at `POST /api/claim` for a guest session; not a public identifier | Art. 6(1)(b) — contract (the access mechanism for the guest's RSVP) | Tied to wedding lifecycle | `@cire/api`, and the wedding's team by role. **Every owner, editor and viewer** receives it from `GET /api/organiser/weddings/:weddingId/guests`, `…/households` and `…/rsvps` (`publicId`, or `familyCode` on `…/rsvps`): the guest list shows it, and the dashboard RSVP view does not print it but holds it in memory, where its search matches on it. **Every owner and editor** also receives a `publicId` on each household that `POST …/changes/preview` would create: the one the uploaded sheet carries, or one made for the preview, which apply does not keep. **Owners alone** receive it from `GET …/rsvps.csv` (`Family Code`, the first column), `GET …/guests.csv`, `GET …/export/guests.csv?fidelity=full`, `POST …/archive` (its `guests.csv`, `households.csv` and `rsvps.csv`) and `POST …/families/:familyId/regenerate-code` (the household's new code). **A helper** receives none. Treated as a secret elsewhere: redacted in logs, and the roster reads, the downloads and the archive are sent `Cache-Control: no-store` | [[cire-auth]] |
+| `families.public_id` where `kind = 'host'` (host preview CODE, `HOST-*`) | **Credential** — organiser-provisioned code that opens the guest invite to see every event ("Preview invite"). Synthetic host family carries no real guest personal data (one placeholder member "Wedding Host"); preview-only: cannot RSVP, and reads the gift list but writes nothing to it (no claim, release or money gift) | Art. 6(1)(f) — wedding administration (organiser self-service preview) | Tied to wedding lifecycle | `@cire/api`, and every owner, editor and viewer of the wedding: `POST /api/organiser/weddings/:weddingId/preview-code` returns it, and the organiser portal opens the guest invite with it in the link (treated as a secret — redacted via the `publicId`/`public_id` deny-list) | [[cire-auth]] |
 | `guests.first_name`, `last_name` | Per-guest identity on the invite + RSVP attribution | Art. 6(1)(f) — wedding administration (organiser-controlled) | Tied to wedding lifecycle | `@cire/api` + wedding owner | [[cire-auth]] |
 | A **plus-one's** `guests` row — `first_name`, `last_name`, and `guests.plus_one_of_guest_id` (the guest who brought them; migration 0066) | The plus-one's identity on the invite and in the RSVP table. **Supplied by another guest**: the household types the name, and the plus-one never holds the claim code or sees the invite | Art. 6(1)(f) — wedding administration (organiser-controlled), as for every guest name. Art. 14 applies — the data is not obtained from the plus-one — so the invite's plus-one prompt asks the household to pass on the privacy notice, which has a section for a person a guest brings (source, basis, rights without a code). An organiser recording a plus-one's dietary answer by phone or on paper is asked the same in the organiser portal, under the plus-one attestation, with a link to cireweddings.com/privacy, which leads to that notice | Tied to wedding lifecycle — the guest-data sweep `sweepExpiredGuestData` deletes it with the household; deleted with the guest who brought them (`ON DELETE CASCADE`); the household can remove it until the RSVP deadline, the organiser at any time by turning permission off with the remove flag; a household rename clears the plus-one's dietary answers and consent record | `@cire/api` + wedding owner/co-hosts (guest list, RSVP view, CSVs) + the household's own session (claim payload) | [[cire-plus-ones]], [[dpia/cire-guest-data]] |
 | `guests.external_id` | The guest's ID in the service their file came from (WithJoy's `ID` column), so a later file from it updates the same guest. An opaque value: Cire looks nothing up with it. Set by a guests upload and put back by a revert; no read, export or preview returns the column. The owner's archive of the wedding holds it only inside the translated sheet of an applied or reverted change | Art. 6(1)(f) — wedding administration (organiser-controlled), as the guest's name | Same as the guest row; it is also in the translated sheet and the before-image that hold the guest, except the before-image of a change to the events alone, in R2 `cire-sheets` (row below) | `@cire/api` | [[cire-guest-event-editor#5.1 Files from other services]] |
@@ -423,6 +423,40 @@ nothing links the call to anyone after that.
 | Cloudflare native Workers traces — production `cire-invites` (every guest request), and on dev every API Worker and `cire-invites`; the dev static sites keep traces off. Per request: the URL and path, the user agent and its parsed browser, OS and device type, country, city and timezone derived from the visitor's IP, their network (ASN), `Accept-Language`; per outbound fetch: the URL and the response status. No body, cookie or client IP. Production redacts query strings, so a path slug is the only wedding detail kept — an existing `/<slug>` link names the couple; `/cire/invite?slug=…` links keep it in the redacted query. On dev, osn-api, cire-api and cire-invites redact query strings too, since dev sign-in, the OIDC callback, digest stop links and the guest claim each take a secret or a code in one; zap-api keeps them. Dev holds synthetic cire data ([[dev-environment]]), but testers' own dev accounts mean dev traces hold their request paths | Debugging and performance of deployed Workers | Art. 6(1)(f) | 7 d (Cloudflare) | Cloudflare | [[shared/observability/tracing]] |
 | Metric samples (low cardinality) — none exported from any runtime today (englishstreetventures/osn#501) | Dashboards | Art. 6(1)(f) | 30 d (Grafana free tier metrics retention) once exported | Grafana Labs, once exported | [[shared/observability/metrics]] |
 | Frontend Faro events | UX + error monitoring | Art. 6(1)(f) — must remain non-PII; otherwise consent required | 14 d | Grafana Labs | [[shared/observability/overview]] |
+
+## Dev tier
+
+The dev tier ([[dev-environment]]) runs in its own Cloudflare account. Its
+databases and upload buckets **hold real people's personal data**: testers' own
+accounts, and whatever they type or upload, which can include details of people
+who never use dev. The seeds are invented: the sample wedding, cire's OIDC
+client and cire-api's ARC key. Dev runs the code and schemas of the sections
+above, ahead of production, so each field has the purpose given there.
+
+**Lawful basis:** Art. 6(1)(f), our legitimate interest in running each change
+on a deployed stack before it reaches production. Dietary answers, which are
+special-category data, rest on the same Art. 9(2)(a) consent record as on
+production.
+
+**Recipients:** Cloudflare, which holds every store below
+([[subprocessors]]); the maintainers, and the coding agents they run, which may
+read a dev database ([AGENTS.md](../../AGENTS.md), Production data); and any
+provider the table names. [[retention#Dev tier]] gives how long each store
+keeps its rows.
+
+| Store | Personal data | Also received by | How long it stays |
+|---|---|---|---|
+| `osn-db-dev` (D1, `osn-api-dev`) | Testers' accounts and profiles (email, handle, display name, avatar), passkeys, authenticator-app and recovery credentials, sessions and security events (hashed IP, coarse browser label), connections, blocks, organisations and which apps are on | Resend: the address and content of each email `osn-api-dev` sends | Cleared once a year, with notice to testers first |
+| `cire-db-dev` (D1, `cire-api-dev`) | Organiser and vendor sign-ins (profile id, email, handle, display name, picture), wedding seats and vendor listings with their contacts; for the weddings testers make, households and claim codes, guests' names and email addresses, replies and dietary needs, and messages and gift notes | Stripe, in test mode, for a gift or an upgrade purchase. `cire-api-dev` holds no `RESEND_API_KEY`, so it mails nobody | No period set |
+| `zap-db-dev` (D1, `zap-api-dev`) | Chats, members and messages under profile ids, and the ids of erased accounts. Zap has no client, so rows come from calls to the API | — | No period set |
+| `billing-db-dev` (D1, `billing-api-cire-dev`) | The tables of the Billing section: an organisation's customer reference (personal data for a sole trader), plans, wedding upgrade purchases and Stripe ids | Stripe, in test mode | No period set |
+| `musubi-ai-db-dev` (D1, `musubi-ai-dev`) | Wallets, funds, permissions and calls under profile and group ids; no prompt or answer | Anthropic receives what a call sends the model, none of which the database keeps | No period set |
+| `cire-assets-dev` (R2) | Invite images a tester uploads, which can be photographs of people | — | No period set |
+| `cire-sheets-dev` (R2) | Guest lists a tester uploads or edits: names, email addresses and claim codes | — | No period set |
+
+The dev deletion-record buckets hold ids and hashes, and testers upload nothing
+to them; [[#Cross-cutting]] covers them. [[retention]] covers dev's Workers
+logs, traces and D1 Time Travel history.
 
 ## Cross-cutting
 
