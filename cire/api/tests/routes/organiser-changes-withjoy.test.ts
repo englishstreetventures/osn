@@ -216,6 +216,31 @@ describe("a WithJoy file through preview and apply", () => {
     }
   });
 
+  it("R1: Keep and the choice to remove hand-added guests both reach the plan", async () => {
+    const { db, upload, preview, people } = setup();
+    await upload({ eventsCsv: EVENTS_CSV });
+    await upload({ guestsCsv: FIRST, mainEvent: "Ceremony" });
+    db.update(guests).set({ source: "manual" }).where(eq(guests.firstName, "Zoe")).run();
+    const body = { guestsCsv: SECOND, mainEvent: "Ceremony" };
+    const open = (await preview(body)).withJoy!;
+    expect(open.leaving.items).toEqual([]);
+    const answers = [
+      ...answersTo({ ...open, regrouped: [] }, { person: "same" }),
+      ...answersTo({ ...open, identity: [] }, { place: "keep" }),
+    ];
+    const { withJoy: report } = await upload({ ...body, answers, removeManual: true });
+    expect(report).toMatchObject({
+      regrouped: [{ guest: "Ben Lee", answer: "keep" }],
+      leaving: { items: ["Zoe Fox"] },
+    });
+    expect(people().map((g) => `${g.name}: ${g.household}`)).toEqual([
+      "Ana Lee: Lee",
+      "Ben Lee: Lee",
+      "Jane Roe: Roe",
+      "Kim Ash: Ash",
+    ]);
+  });
+
   it("R1: the file and an events sheet sent together are read against that sheet's events", async () => {
     const { upload, invited } = setup();
     const { withJoy } = await upload({

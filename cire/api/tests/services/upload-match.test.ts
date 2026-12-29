@@ -680,6 +680,259 @@ describe("settleWithJoy", () => {
       expect(rooms(moves)).toEqual(after);
     }
   });
+
+  it("S1: the other of two rows with one ID is not matched by its name either", async () => {
+    const db = wedding({ H1: ["Jane Silva#1"], H2: ["Jane Silva#1", "Kim Roe#2"] });
+    const { who } = await upload(db, [["Jane Silva#1"], ["Jane Silva", "Kim Roe#2"]]);
+    expect(who).toMatchObject({ identity: [], leaving: { items: ["Jane Silva"] } });
+    expect(rooms(db)).toEqual({ H1: ["Jane Silva#1"], H2: ["Kim Roe#2", "+Jane Silva"] });
+  });
+
+  it("S1: a guest is not asked about once there is no room to say who they are not", () => {
+    for (const [ruledOut, ask] of [
+      ["d".repeat(99), true],
+      ["d".repeat(100), false],
+    ] as const) {
+      const about = `g${"1".repeat(49)} h${"1".repeat(48)}`;
+      const [id = "", home = ""] = about.split(" ");
+      const cire = {
+        households: ["H0", home].map((h) => ({ id: h, familyName: h, source: "import" as const })),
+        guests: [row(ruledOut, "H0", "John Smith"), row(id, home, "John Smith")],
+        invitations: [],
+      };
+      const [john] = party(["John Smith"], 2).guests;
+      const guest = { ...john!, answer: { about: `${ruledOut} H0`, person: "new" as const } };
+      const { who, unanswered } = settleGuests([{ familyName: "File", guests: [guest] }], cire, {
+        removeManual: false,
+        events: [],
+      });
+      expect(unanswered).toBe(ask ? 1 : 0);
+      expect(who.identity[0]!.about).toBe(ask ? `${about} ${ruledOut}` : `${ruledOut} H0`);
+    }
+  });
+
+  it("S2: guests of one name pair off around the one the couple ruled out", async () => {
+    const lone = wedding({ H1: ["John Smith"], H2: ["John Smith"] });
+    const file = withJoyFile(
+      [
+        ["John Smith", "Mary Smith"],
+        ["John Smith", "Kim Smith"],
+      ],
+      { template: true },
+    );
+    const ruledOut = new Map([[2, { about: "John_Smith@H1 H1", person: "new" as const }]]);
+    const settle = (db: TestDb, content: string, answers: ReadonlyMap<number, RowAnswer>) =>
+      settleFile(db, content, { template: true }, answers);
+    expect((await settle(lone, file, new Map())).who.identity.map((q) => q.about)).toEqual([
+      "John_Smith@H1 H1",
+      "John_Smith@H2 H2",
+    ]);
+    expect((await settle(lone, file, ruledOut)).who.identity.map((q) => [q.row, q.about])).toEqual([
+      [2, "John_Smith@H2 H2 John_Smith@H1"],
+      [4, "John_Smith@H1 H1"],
+    ]);
+
+    const couple = ["John Smith", "Mary Smith"];
+    const twins = wedding({ H1: couple, H2: couple });
+    const second = new Map([[4, { about: "John_Smith@H2 H2", person: "new" as const }]]);
+    const { settled, who } = await settle(
+      twins,
+      withJoyFile([couple, couple], { template: true }),
+      second,
+    );
+    expect(who.leaving.items).toEqual([]);
+    expect(settled.map((f) => [f.id, f.guests.map((g) => g.sheetRow)])).toEqual([
+      ["H1", [4, 5]],
+      ["H2", [2, 3]],
+    ]);
+  });
+
+  it("S2: a hand-added guest with no last name, alone, is asked about, and each household once", async () => {
+    const db = wedding({ H1: ["Priya*"], H2: ["Priya*"] });
+    const { who } = await preview(db, [["Priya"], ["Priya"]], { template: true });
+    expect(who.identity.map((q) => q.about)).toEqual(["Priya@H1 H1", "Priya@H2 H2"]);
+  });
+
+  it("S3: company is told by the rarer name where many households share the others", async () => {
+    const couple = ["John Smith", "Mary Smith"];
+    const many = Array.from({ length: 60 }, (_, i) => [`H${i}`, couple] as const);
+    const db = wedding({ ...Object.fromEntries(many), Own: [...couple, "Ann Roe"] });
+    const { who, plan } = await preview(db, [[...couple, "Ann Roe", "Kit Roe"]], {
+      template: true,
+    });
+    expect(who).toMatchObject({ identity: [], regrouped: [], leaving: { more: 70 } });
+    expect(plan.guestCreates.map((g) => g.familyId)).toEqual(["Own"]);
+  });
+
+  it("S3: two first names alone are no company, and one full name beside them is", async () => {
+    const strangers = await preview(
+      wedding({ H1: ["Priya", "Arun", "Dan Roe"] }),
+      [["Priya", "Arun", "Cy Lee"]],
+      { template: true },
+    );
+    expect(strangers.who.leaving.items).toEqual(["Priya", "Arun", "Dan Roe"]);
+    const known = await preview(
+      wedding({ H1: ["Priya", "Ana Lee", "Dan Roe"] }),
+      [["Priya", "Ana Lee", "Cy Lee", "Eli Lee"]],
+      { template: true },
+    );
+    expect(known.who).toMatchObject({ identity: [], leaving: { items: ["Dan Roe"] } });
+  });
+
+  it("S5: two IDs are two people, one missing ID is not, and only the last one each side is asked about", async () => {
+    for (const [stored, jo, stays] of [
+      ["Jo Kim#2", "Jo Park", true],
+      ["Jo Kim*", "Jo Park#9", true],
+      ["Jo Kim#2", "Jo Park#9", false],
+    ] as const) {
+      const db = wedding({ H1: ["Ana Lee#1", stored] });
+      const { plan } = await preview(db, [["Ana Lee#1", jo]]);
+      expect(plan.guestCreates).toHaveLength(stays ? 0 : 1);
+    }
+    for (const [stored, file, questions] of [
+      [["Bo Kim"], ["Dee Roe"], ["Dee Roe is Bo Kim"]],
+      [["Bo Kim#2"], ["Dee Roe#3"], []],
+      [["Bo Kim", "Cy Kim"], ["Dee Roe"], []],
+      [["Bo Kim"], ["Dee Roe", "Eli Roe"], []],
+    ] as const) {
+      const db = wedding({ H1: ["Ana Lee#1", ...stored] });
+      expect(asked((await preview(db, [["Ana Lee#1", ...file]])).who)).toEqual([...questions]);
+    }
+  });
+
+  it("S5: a plus-one is one guest of the file, the one without an ID, and goes with who invited them", async () => {
+    const withBob = (stored: Rooms, inviter: string) => {
+      const db = wedding(stored);
+      seedPlusOne(db, inviter, { firstName: "Bob", lastName: "Ray" });
+      return db;
+    };
+    const two = withBob({ H1: ["Ana Lee#1"] }, "Ana_Lee@H1");
+    const once = await upload(two, [["Ana Lee#1", "Bob Ray", "Bob Ray#8"]]);
+    expect(once.who.plusOnes).toEqual({ items: ["Bob Ray"], more: 0 });
+    expect(rooms(two)).toEqual({ H1: ["Ana Lee#1", "+Bob Ray#8"] });
+
+    const last = withBob({ H1: ["Ana Lee#1"] }, "Ana_Lee@H1");
+    await upload(last, [["Ana Lee#1", "Bob Ray#8", "Bob Ray#9"]]);
+    expect(rooms(last)).toEqual({ H1: ["Ana Lee#1", "+Bob Ray#8"] });
+
+    const moves = withBob({ H1: ["Ana Lee#1"], H2: ["Ben Lee#2"] }, "Ben_Lee@H2");
+    const moved = await upload(moves, [["Ana Lee#1", "Ben Lee#2", "Bob Ray#8"]], {
+      answers: { "Ben Lee": "move" },
+    });
+    expect(moved.who.plusOnes.items).toEqual(["Bob Ray"]);
+    expect(rooms(moves)).toEqual({ H1: ["Ana Lee#1", "Ben Lee#2@H2"], H2: [] });
+
+    const beside = withBob({ H1: ["Ana Lee#1"], H2: ["Bob Ray"] }, "Ana_Lee@H1");
+    const file = [
+      ["Ana Lee#1", "Bob Ray"],
+      ["Bob Ray", "Cy Fox"],
+    ];
+    expect((await preview(beside, file)).who.identity.map((q) => q.row)).toEqual([4]);
+    const leftOver = await preview(beside, [["Ana Lee#1", "Bob Ray"]]);
+    expect(leftOver.who.identity.map((q) => q.about)).toEqual(["Bob_Ray@H2 H2"]);
+  });
+
+  it("S6: where their party's own household is shared, a new guest joins the one with most of only their party", async () => {
+    const shared = ["Ana Lee#1", "Abe Lee#2", "Ada Lee#3", "Carla Roe#7"];
+    const family = ["Ana Lee#1", "Abe Lee#2", "Ada Lee#3", "Ben Lee#4", "Cy Lee#5"];
+    for (const [stored, more, home] of [
+      [{ H1: shared, H2: ["Ben Lee#4"], H3: ["Cy Lee#5"] }, [], "H2"],
+      [{ H1: shared, H2: ["Ben Lee#4"], H3: ["Cy Lee#5", "Di Lee#6"] }, ["Di Lee#6"], "H3"],
+    ] as const) {
+      const db = wedding(stored);
+      const { who } = await upload(db, [[...family, ...more, "New Lee#9"], ["Carla Roe#7"]]);
+      expect(who.apart.items).toEqual([]);
+      expect(rooms(db)[home]!.at(-1)).toBe("+New Lee#9");
+    }
+  });
+
+  it("S6: a new guest beside one who moves is not apart, and a question names five at most", async () => {
+    const db = wedding({ H1: ["Ana Lee#1", "Carla Roe#3"], H2: ["Ben Lee#2", "Dan Fox#4"] });
+    const file = [["Ana Lee#1", "Ben Lee#2", "Eve Lee#5"], ["Carla Roe#3"], ["Dan Fox#4"]];
+    const { who } = await upload(db, file, { answers: { "Ben Lee": "move" } });
+    expect(who.apart.items).toEqual([]);
+    expect(rooms(db)["new Lee"]).toEqual(["Ben Lee#2@H2", "+Eve Lee#5"]);
+
+    const crowd = (name: string, from: number) =>
+      Array.from({ length: 7 }, (_, i) => `${name} N${i}#${from + i}`);
+    const [ann, bob, cat] = [crowd("Ann", 10), crowd("Bob", 20), crowd("Cat", 30)];
+    for (const [parties, joins, inTheWay] of [
+      [[[...ann, "Zoe Fox#1"], bob], 5, 0],
+      [[[...ann, "Zoe Fox#1"], bob, cat], 0, 5],
+    ] as const) {
+      const [q] = (
+        await preview(
+          wedding({ H1: parties.length === 2 ? ann : [...ann, ...cat], H2: [...bob, "Zoe Fox#1"] }),
+          parties,
+        )
+      ).who.regrouped.filter((r) => r.guest === "Zoe Fox");
+      expect(q!.with).toHaveLength(5);
+      expect(q!.fileWith).toHaveLength(5);
+      expect(q!.joins).toHaveLength(joins);
+      expect(q!.inTheWay).toHaveLength(inTheWay);
+    }
+  });
+
+  it("S7: an invitation stays for an event the upload keeps, by its ID or its name, and goes with one it drops", () => {
+    const cire: StoredWedding = {
+      ...stored([[row("g1", "H0", "Ana Lee"), row("g2", "H0", "Ben Lee", { source: "manual" })]]),
+      invitations: ["g1", "g2"].flatMap((guestId) =>
+        [
+          ["kept", "Old name"],
+          ["again", "Party"],
+          ["gone", "Brunch"],
+        ].map(([eventId, eventName]) => ({ guestId, eventId: eventId!, eventName: eventName! })),
+      ),
+    };
+    const { families: settled } = settleGuests([party(["Ana Lee"], 2)], cire, {
+      removeManual: false,
+      events: [
+        { id: "kept", name: "New name" },
+        { id: "made", name: "party" },
+      ],
+    });
+    expect(settled[0]!.guests.map((g) => g.eventIds)).toEqual([
+      ["kept", "again"],
+      ["kept", "again"],
+    ]);
+  });
+
+  it("S8: nobody is called added before a first file has given anyone an ID", async () => {
+    const { who } = await preview(wedding({ H1: ["Ana Lee", "Ben Lee"] }), [
+      ["Ana Lee#1", "Ben Lee#2", "Cy Lee#3"],
+    ]);
+    expect(who).toMatchObject({ identity: [], added: { items: [], more: 0 } });
+  });
+
+  it("S10: those who move keep the file's order after those who stay, and the same answers hold after it", async () => {
+    const db = wedding({ H1: ["Ana Lee"], H2: ["Ben Lee"], H3: ["Cy Lee"] });
+    const content = withJoyFile([["Ana Lee", "Ben Lee", "Cy Lee"]], { template: true });
+    const answers = new Map(
+      ["Ana_Lee@H1 H1", "Ben_Lee@H2 H2", "Cy_Lee@H3 H3"].map((about, i) => [
+        i + 2,
+        { about, person: "same" as const, ...(i === 0 ? {} : { place: "move" as const }) },
+      ]),
+    );
+    const { plan, unanswered } = await settleFile(db, content, { template: true }, answers);
+    expect(unanswered).toBe(0);
+    await run(db, applyImport("chg", plan, W));
+    const after = { H1: ["Ana Lee", "Ben Lee@H2", "Cy Lee@H3"], H2: [], H3: [] };
+    expect(rooms(db)).toEqual(after);
+    const again = await settleFile(db, content, { template: true }, answers);
+    expect(again.unanswered).toBe(0);
+    expect(changes(again.plan)).toEqual({});
+  });
+
+  it("S10: Keep says nothing of who the guest is", async () => {
+    const db = wedding({ H1: ["Ana Lee", "Ben Lee"], H2: ["Dan Fox", "Eve Fox"] });
+    const kept = await upload(db, [["Ana Lee", "Ben Lee", "Dan Fox", "Eve Fox"]], {
+      template: true,
+      answers: { "Dan Fox": "keep", "Eve Fox": "keep" },
+    });
+    expect(kept.who.identity).toEqual([]);
+    expect(regrouped(kept.who)).toEqual(["Dan Fox", "Eve Fox"]);
+    expect(changes(kept.plan)).toEqual({});
+  });
 });
 
 interface Side {
@@ -716,7 +969,9 @@ const party = (names: readonly string[], firstRow: number): DesiredFamily => ({
   }),
 });
 
-describe("settleGuests at the size of a full sheet", () => {
+const UNDER_MUTATION = process.env.CIRE_MUTATION_RUN === "1";
+
+describe.skipIf(UNDER_MUTATION)("settleGuests at the size of a full sheet", () => {
   const shapes: Record<string, (i: number, side: "file" | "cire") => readonly string[]> = {
     "one guest to a household": () => ["John Smith"],
     "two of one name to a household": () => ["John Smith", "John Smith"],
@@ -902,6 +1157,36 @@ describe("splitSameName", () => {
       H2: ["John Smith", "Ann Smith", "+Cy Smith"],
       H3: ["Cy Lee"],
     });
+  });
+
+  it("S12: a new Smith does not take the place of one the sheet leaves out", async () => {
+    const db = twoSmiths();
+    const csv = edited(await download(db, "import"), (sheet) => [
+      ...sheet.slice(0, 2),
+      ["third", "Smith", "Zoe", "Smith", ...sheet[0]!.slice(4).map(() => "")],
+    ]);
+    await uploadSheet(db, csv);
+    expect(rooms(db)).toEqual({ H1: ["John Smith", "Mary Smith"], "new Smith": ["+Zoe Smith"] });
+  });
+
+  it("S12: a Guest ID says which of two like households a part is", async () => {
+    const db = wedding({ H1: ["John Smith"], H2: ["John Smith"] }, SMITHS);
+    db.update(guests).set({ nickname: "Jack" }).where(eq(guests.familyId, "H2")).run();
+    const csv = await download(db, "full");
+    const idAt = parseCsv(csv)[0]!.indexOf("Guest ID");
+    expect(
+      changes(
+        await uploadSheet(
+          db,
+          edited(csv, (sheet) => sheet.toReversed()),
+        ),
+      ),
+    ).toEqual({});
+    const blank = edited(csv, ([first = [], second = []]) => [
+      second.map((cell, i) => (i === idAt ? "" : cell)),
+      first,
+    ]);
+    expect(changes(await uploadSheet(db, blank))).toEqual({});
   });
 });
 
@@ -1224,7 +1509,7 @@ function checkRules(
 }
 
 const BATCHES = 12;
-const CASES = 1000;
+const CASES = UNDER_MUTATION ? 200 : 1000;
 
 describe("S13: every small case, answered every way", () => {
   const seen = { asked: 0, moved: 0, kept: 0, newPeople: 0, plusOnes: 0, apart: 0, leaves: 0 };
