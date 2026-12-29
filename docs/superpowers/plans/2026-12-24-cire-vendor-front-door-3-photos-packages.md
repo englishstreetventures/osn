@@ -43,7 +43,7 @@ Rules of this repository every task obeys: no code comments but TSDoc on exports
 
 ## Decided
 
-Each is this plan's, taken while the owner is away, unless it names the owner.
+Each is this plan's, unless it names the owner. The owner settled 8 and 9 (a deleted listing's conversations are read only), 17 (two resized copies, never the vendor's file) and 18 (1,000 transformations a month, 72 for one organisation) on 29 December 2026.
 
 1. A photo is stored the moment it is added, and its order, alt text and removal save at once. Packages are part of the form and save with "Save listing". An upload cannot wait in a form, and one button saves everything typed.
 2. Photos need a saved listing. Before the first save the portal says so.
@@ -224,7 +224,7 @@ export const MONTHLY_PHOTO_TRANSFORMS = 1_000;      // two a photo, every organi
 export const MONTHLY_ORG_PHOTO_TRANSFORMS = 72;
 export interface ListingPhotoDto { id: string; altText: string }
 
-photosOf(listingId): Effect<ListingPhotoDto[], never, DbService>                 // by position, then id
+photosColumn                                                                    // a column of a statement on directory_vendors; by position, then id
 addPhoto(orgId, bytes, deps): Effect<ListingPhotoDto[], ListingNotFound | ListingAwaitingConfirmation | PhotoLimitReached | UnsupportedImageType | PhotoBudgetSpent | PhotoUnavailable, DbService | AssetsR2Service>
 describePhoto(orgId, photoId, altText): Effect<ListingPhotoDto[], ListingNotFound | ListingAwaitingConfirmation | PhotoNotFound, DbService>
 orderPhotos(orgId, photoIds): Effect<ListingPhotoDto[], ListingNotFound | ListingAwaitingConfirmation | PhotosChanged, DbService>
@@ -317,7 +317,7 @@ export interface PackageDto {
 
 **Files:** `services/directory.ts` (`browse`, `getLiveContact` becomes `getLiveDetails`), `routes/vendor-directory.ts`, `services/vendors.ts`; new test `cire/api/tests/routes/vendor-directory-photos.test.ts`.
 
-**Consumes:** `ListingPhotoDto`, `PackageDto`, `photosOf`.
+**Consumes:** `ListingPhotoDto`, `PackageDto`, `photosColumn`, `packagesColumn`.
 
 **Produces**
 
