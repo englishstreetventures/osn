@@ -41,7 +41,7 @@ type WeddingProfile = {
   /** IANA zone `rsvpDeadline`'s day is measured in; null ⇒ UTC at read time.
    *  Always null when `rsvpDeadline` is (see `update`). */
   rsvpDeadlineTimezone: string | null;
-  /** The length the household codes are made in. Only a re-mint changes it. */
+  /** The style new household codes are made in. */
   codeStyle: CodeStyle;
 };
 

@@ -10,6 +10,7 @@ import type { TestDb } from "../../src/db/setup";
 import type { Tier } from "../../src/services/tiers";
 import { appRequest, failStatements, recordStatements, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { seedPlusOne } from "../test-helpers/plus-one";
@@ -174,6 +175,28 @@ describe("GET …/settings?include=plan", () => {
     }
   });
 
+  it("answers a live session cookie, and refuses a dead one", async () => {
+    const { app, db } = buildPlanApp();
+    const token = await seedOrganiserSession(db, OWNER);
+    const get = (session: string) =>
+      appRequest(app, PLAN_PATH, { headers: { cookie: `cire_org_session=${session}` } });
+    const live = await get(token);
+    expect(live.status).toBe(200);
+    expect(await live.json()).toMatchObject({ plan: { tier: "ivory", guests: 3, people: 3 } });
+    expect((await get("not-a-live-session-token")).status).toBe(401);
+  });
+
+  it("reads a stored tier it does not know as Ivory", async () => {
+    const { app, db } = buildPlanApp();
+    setTier(db, W, "platinum" as Tier);
+    expect(await planOf(app, OWNER)).toEqual({
+      tier: "ivory",
+      guests: 3,
+      people: 3,
+      limits: LIMITS,
+    });
+  });
+
   it("leaves another wedding's guests and seats out of both counts", async () => {
     const { app, db } = buildPlanApp();
     addHousehold(db, "fam_other", OTHER, 4);
@@ -228,6 +251,27 @@ describe("GET …/settings?include=plan", () => {
     expect((await res?.json()) as unknown).toEqual({ error: "Internal error" });
     expect(logs).toContain("settings read failed");
     expect(logs).toContain(W);
+  });
+});
+
+describe("a settings request that fails", () => {
+  it.each([
+    ["the plan", "GET", "?include=plan", "settings read failed", '"read":"plan"'],
+    ["the profile", "GET", "", "settings read failed", '"read":"profile"'],
+    ["a save", "PUT", "", "settings save failed", `{"weddingId":"${W}"}`],
+  ])("logs which one failed, and which wedding: %s", async (_what, method, query, line, field) => {
+    const { app, db } = buildPlanApp();
+    failStatements(db, (sql) => /^select .*"budget_total_minor"/i.test(sql));
+    let res: Response | undefined;
+    const logs = await captureLogs(async () => {
+      const body = method === "PUT" ? { displayName: "Renamed" } : undefined;
+      res = await req(app, method, settingsOf(W, query), OWNER, body);
+    });
+    expect(res?.status).toBe(500);
+    expect((await res?.json()) as unknown).toEqual({ error: "Internal error" });
+    expect(logs.split(line)).toHaveLength(2);
+    expect(logs).toContain(field);
+    expect(logs).toContain(`"weddingId":"${W}"`);
   });
 });
 

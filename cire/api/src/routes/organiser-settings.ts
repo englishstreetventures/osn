@@ -20,6 +20,17 @@ const manualParse = { parse: () => ({}) };
 
 const MAX_SETTINGS_BYTES = 4 * 1024;
 
+const settingsDefect = (
+  set: { status?: number | string },
+  line: "settings read failed" | "settings save failed",
+  fields: { weddingId: string; read?: "profile" | "plan" },
+) =>
+  Effect.gen(function* () {
+    yield* Effect.logError(line, fields);
+    set.status = 500;
+    return { error: "Internal error" };
+  });
+
 /**
  * Wedding-profile Settings routes (platform Phase 0), mounted under
  * /api/organiser/weddings/:weddingId. Siblings by authorisation level,
@@ -58,12 +69,13 @@ export const createOrganiserSettingsRoutes = (
           set.status = 500;
           return { error: "Internal error" };
         }
-        const read =
-          query.include === "plan"
+        const read = query.include === "plan" ? "plan" : "profile";
+        const settings =
+          read === "plan"
             ? weddingSettingsService.getWithPlan(weddingId)
             : weddingSettingsService.get(weddingId).pipe(Effect.map((wedding) => ({ wedding })));
         return runCire(
-          read.pipe(
+          settings.pipe(
             Effect.provideService(DbService, db),
             Effect.catchTag("WeddingNotFound", () =>
               Effect.sync(() => {
@@ -72,14 +84,7 @@ export const createOrganiserSettingsRoutes = (
               }),
             ),
             Effect.catchDefect(() =>
-              Effect.logError("settings read failed", { weddingId }).pipe(
-                Effect.andThen(
-                  Effect.sync(() => {
-                    set.status = 500;
-                    return { error: "Internal error" };
-                  }),
-                ),
-              ),
+              settingsDefect(set, "settings read failed", { read, weddingId }),
             ),
           ),
         );
@@ -181,10 +186,7 @@ export const createOrganiserSettingsRoutes = (
                     }),
                 }),
                 Effect.catchDefect(() =>
-                  Effect.sync(() => {
-                    set.status = 500;
-                    return { error: "Internal error" };
-                  }),
+                  settingsDefect(set, "settings save failed", { weddingId }),
                 ),
               ),
             );

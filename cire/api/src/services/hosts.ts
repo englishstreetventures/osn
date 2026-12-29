@@ -323,7 +323,7 @@ function overSeats(weddingId: string, condition: (seats: SQL, owners: SQL) => SQ
  * beyond the first {@link EXEMPT_OWNER_SEATS}. Keyed by the bound `weddingId`.
  */
 export function peopleCountSql(weddingId: string): SQL<number> {
-  return sql<number>`${overSeats(weddingId, peopleFrom)}`.mapWith(Number);
+  return overSeats(weddingId, peopleFrom).mapWith(Number);
 }
 
 const roomForOnePerson = (weddingId: string, seats: SQL, owners: SQL): SQL =>
