@@ -1,5 +1,12 @@
 # @cire/invites
 
+## 0.45.20
+
+### Patch Changes
+
+- Updated dependencies [c209887]
+  - @cire/ui@0.18.2
+
 ## 0.45.19
 
 ### Patch Changes
