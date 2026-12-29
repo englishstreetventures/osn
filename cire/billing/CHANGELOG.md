@@ -1,5 +1,18 @@
 # @cire/billing
 
+## 0.3.0
+
+### Minor Changes
+
+- 4374bb1: Gold costs A$99 and moving from Gold to Crimson costs A$50; Crimson stays A$149. The two changed prices take new lookup keys, `gold_v2` and `crimson_from_gold_v2`, so the plan sync has to run before a Worker with this version can sell them.
+
+## 0.2.11
+
+### Patch Changes
+
+- @shared/billing@0.7.6
+  - @shared/billing-worker@0.5.6
+
 ## 0.2.10
 
 ### Patch Changes

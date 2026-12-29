@@ -115,7 +115,7 @@ describe.each([
   ["dark", DARK],
   ["light", LIGHT],
 ] as const)("%s ramp — an open row of a list", (_name, tokens) => {
-  it.each(["text", "text-muted"] as const)(
+  it.each(["text", "text-muted", "error", "gold-ink"] as const)(
     "--%s on --brand-wash over a card clears 4.5:1",
     (ink) => {
       const card = over(tokens.get("surface")!, 0.3, tokens.get("bg")!);
@@ -123,6 +123,16 @@ describe.each([
       expect(contrastOklch(tokens.get(ink)!, over(wash, wash.a, card))).toBeGreaterThanOrEqual(4.5);
     },
   );
+});
+
+describe.each([
+  ["dark", DARK],
+  ["light", LIGHT],
+] as const)("%s ramp — a menu's lit row", (_name, tokens) => {
+  it("--text-muted on 10% --gold over --surface-raised clears 4.5:1", () => {
+    const lit = over(tokens.get("gold")!, 0.1, tokens.get("surface-raised")!);
+    expect(contrastOklch(tokens.get("text-muted")!, lit)).toBeGreaterThanOrEqual(4.5);
+  });
 });
 
 describe("ramp shape", () => {

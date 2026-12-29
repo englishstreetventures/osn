@@ -29,12 +29,14 @@ import {
   selectOsnLimiters,
 } from "./lib/native-rate-limiters";
 import { createOriginGuard } from "./lib/origin-guard";
+import type { RunSecret } from "./lib/run-secret";
 import {
   createTotpKeyRing,
   generateEphemeralTotpEncryptionKey,
   importTotpEncryptionKey,
 } from "./lib/totp-secret-crypto";
-import type { AiHealthProbe } from "./routes/health-ai";
+import type { AiAccountBinding } from "./services/ai-account";
+import { aiExpected } from "./services/ai-forgets";
 import type { AuthConfig } from "./services/auth";
 import { appStepUpReturnConfig } from "./services/auth/app-step-up";
 import { clientAppOrigins } from "./services/auth/client-links";
@@ -114,6 +116,7 @@ export type EnvVars = {
   readonly CIRE_ORGANISER_ORIGIN?: string;
   readonly OSN_DELETION_ABSENT_APPS?: string;
   readonly OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS?: string;
+  readonly AI_EXPECTED?: string;
 };
 
 const isNonLocal = (env: EnvVars): boolean => !!env.OSN_ENV && env.OSN_ENV !== "local";
@@ -370,8 +373,10 @@ export interface BuildParts {
    * nothing is forgotten and every queued forget waits.
    */
   billing?: OrganisationBillingBinding | null;
-  /** The Musubi AI Worker: the `AI` service binding on Workers. Absent ⇒ `GET /health/ai` answers 503. */
-  ai?: AiHealthProbe | null;
+  /** The Musubi AI Worker: the `AI` service binding on Workers, the local one `AI_HTTP_URL` names on the Bun entry. Absent ⇒ `GET /health/ai` answers 503. */
+  ai?: AiAccountBinding | null;
+  /** The bearer of `POST /internal/ai/wallet`, read for each request on Workers. Absent ⇒ the route answers 501. */
+  aiOperatorSecret?: RunSecret;
 }
 
 /**
@@ -485,6 +490,7 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     emailVerification: emailVerificationConfig(env),
     appStepUpReturn,
     clientAppOrigins: clientAppOrigins(env.CIRE_OIDC_CLIENT_ID, appStepUpReturn),
+    cireOidcClientId: env.CIRE_OIDC_CLIENT_ID?.trim() || undefined,
     supportedAlgorithmIDs: parseWebAuthnSupportedAlgorithmIds(
       env.OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS,
     ),
@@ -566,6 +572,8 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     healthProbe: stores.healthProbe,
     healthProbeLimiter: minuteLimiters.healthProbeLimiter,
     ai: parts.ai ?? null,
+    aiOperator: { tier: env.OSN_ENV, secret: parts.aiOperatorSecret ?? null },
+    aiExpected: aiExpected({ AI: parts.ai, AI_EXPECTED: env.AI_EXPECTED }),
     clientIpConfig,
     internalServiceSecret: env.INTERNAL_SERVICE_SECRET,
     changeNoticeSecret: env.OSN_CHANGE_NOTICE_SECRET,

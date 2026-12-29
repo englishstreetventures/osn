@@ -94,6 +94,7 @@ import {
   renderTotpDisabled,
   renderTotpEnrolled,
 } from "./security";
+import { singleLine } from "./single-line";
 import { renderUpgradeRefund, type UpgradeRefundData } from "./upgrade-refund";
 import { renderVendorClaimInvite, type VendorClaimInviteData } from "./vendor-claim";
 import {
@@ -249,14 +250,19 @@ export interface RenderedEmail {
 }
 
 /**
- * Dispatches to the correct renderer. The `data` type is narrowed by the
- * `template` discriminant — the body of each branch sees a concrete
- * `EmailTemplateData<T>`.
+ * Renders a template. Its subject goes through {@link singleLine}, whatever the
+ * data holds, so a renderer cleans no subject of its own. Every transport takes
+ * its subject from here.
  */
 export function renderTemplate<T extends EmailTemplate>(
   template: T,
   data: EmailTemplateData<T>,
 ): RenderedEmail {
+  const rendered = dispatch(template, data);
+  return { ...rendered, subject: singleLine(rendered.subject) };
+}
+
+function dispatch<T extends EmailTemplate>(template: T, data: EmailTemplateData<T>): RenderedEmail {
   switch (template) {
     case "account-data-link":
       return renderAccountDataLink(data as EmailTemplateData<"account-data-link">);

@@ -1,8 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { guests } from "@cire/db";
 import { rowsChanged } from "@shared/db-utils";
-import { eq } from "drizzle-orm";
 
 import type { Db } from "../../src/db/index";
 import {
@@ -11,7 +9,6 @@ import {
   commitGroupedBatchResults,
   MAX_STATEMENTS_PER_BATCH,
 } from "../../src/db/index";
-import { createDb, seedDb } from "../../src/db/setup";
 
 type Stmt = { n: number };
 
@@ -107,17 +104,5 @@ describe("commitBatchResults", () => {
     } as unknown as Db;
     expect(await commitBatchResults(db, [])).toEqual([]);
     expect(seen).toEqual([]);
-  });
-
-  it("on bun:sqlite, runs the statements in order and returns each one's result", async () => {
-    const db = createDb(":memory:");
-    seedDb(db);
-    const [bo] = db.select({ id: guests.id }).from(guests).where(eq(guests.firstName, "Bo")).all();
-    const results = await commitBatchResults(db, [
-      db.update(guests).set({ nickname: "B" }).where(eq(guests.id, bo!.id)),
-      db.select({ nickname: guests.nickname }).from(guests).where(eq(guests.id, bo!.id)),
-    ]);
-    expect(rowsChanged(results[0])).toBe(1);
-    expect(results[1]).toEqual([{ nickname: "B" }]);
   });
 });

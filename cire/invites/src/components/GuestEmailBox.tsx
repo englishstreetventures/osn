@@ -320,7 +320,7 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
   return (
     <section
       ref={section}
-      class={`border-gold/30 border px-5 py-6 text-left ${props.class ?? ""}`}
+      class={`border-gold/30 border px-5 py-6 text-left max-[20rem]:px-3 ${props.class ?? ""}`}
       aria-labelledby={headingId}
     >
       <h3

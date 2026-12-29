@@ -12,9 +12,11 @@ import {
   replaceAbsentHolderSteps,
 } from "../support/cire-payout-account";
 import { vendorAvailabilitySteps } from "../support/cire-vendor-availability";
-import { vendorBillingSteps } from "../support/cire-vendor-billing";
+import { chats, vendorBillingSteps } from "../support/cire-vendor-billing";
 import { budgetFigures, budgetSide, vendorBudgetSteps } from "../support/cire-vendor-budget";
 import { vendorQuoteSteps } from "../support/cire-vendor-quote";
+import { vendorListingSteps, waitingEnquirySteps } from "../support/cire-vendor-replies";
+import { UNFOLDED } from "../support/cire-window-sizes";
 import {
   expect,
   onSuiteClock,
@@ -743,11 +745,13 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   const planning = await flow.newPage(page.context());
   await budgetSteps(flow, planning);
   await enquirySteps(flow, planning);
+  await waitingEnquirySteps(flow, planning);
   await vendorBudgetSteps(flow, planning);
   await vendorBillingSteps(flow, planning);
   await vendorAvailabilitySteps(flow, planning);
   await vendorQuoteSteps(flow, planning);
   await enquiryDetailsSteps(flow, planning);
+  await vendorListingSteps(flow, planning);
   await giveToANewFund(flow, planning, browser);
   await replaceAbsentHolderSteps(flow, page.context(), lastStripeCall);
 
@@ -848,6 +852,8 @@ function budgetPayments(wedding: string): string {
   );
   return row?.lines ?? "";
 }
+
+const BESIDE = "past the middle, inside the window";
 
 const columnAt = (side: Locator): Promise<string> =>
   side.evaluate((el) => {
@@ -964,7 +970,11 @@ async function budgetSteps(flow: Flow, page: Page): Promise<void> {
     await side.getByLabel("Notes", { exact: true }).fill("Keys from the ranger");
     await shoot(page, "cire-registry-money", "host-budget-wide.png");
     await page.setViewportSize(LAPTOP);
-    const column = await columnAt(side);
+    await expect.poll(() => columnAt(side)).toBe(`wide panel, ${BESIDE}`);
+    const laptop = await columnAt(side);
+    await page.setViewportSize(UNFOLDED);
+    await expect.poll(() => columnAt(side)).toBe(`narrow panel, ${BESIDE}`);
+    const unfolded = await columnAt(side);
     await page.setViewportSize(PHONE);
     const under = line.getByLabel("Notes", { exact: true });
     await expect(under).toHaveValue("Keys from the ranger");
@@ -978,12 +988,17 @@ async function budgetSteps(flow: Flow, page: Page): Promise<void> {
       (r) => r.request().method() === "PATCH" && r.url().startsWith(`${BUDGET_API}/items/`),
     );
     await beside.blur();
-    return { before, column, status: (await saved).status() };
+    return { before, laptop, unfolded, status: (await saved).status() };
   });
   flow.check(
-    "in a small laptop's window the details start past the middle of the page",
-    "narrow panel, past the middle, inside the window",
-    typed.column,
+    "in a small laptop's window the details stand beside a wide list",
+    `wide panel, ${BESIDE}`,
+    typed.laptop,
+  );
+  flow.check(
+    "on an unfolded phone the details start past its fold",
+    `narrow panel, ${BESIDE}`,
+    typed.unfolded,
   );
   flow.check("resizing alone saves nothing", "", typed.before);
   flow.check("cire-api saves the note once the field is left", 200, typed.status);
@@ -1067,7 +1082,7 @@ async function enquirySteps(flow: Flow, page: Page): Promise<void> {
     return status;
   });
   flow.check("cire-api opens the enquiry", 201, sent);
-  const waiting = queryOne<{
+  const opened = queryOne<{
     status: string;
     chat: string | null;
     body: string | null;
@@ -1083,15 +1098,21 @@ async function enquirySteps(flow: Flow, page: Page): Promise<void> {
     open.listingId,
   );
   flow.check(
-    "the enquiry waits on the listing, from the dev profile",
-    `open none ${CIRE_ORGANISER.profileId}`,
-    `${waiting?.status} ${waiting?.chat ?? "none"} ${waiting?.by}`,
+    "the enquiry is open, from the dev profile",
+    `open ${CIRE_ORGANISER.profileId}`,
+    `${opened?.status} ${opened?.by}`,
   );
-  flow.check("its first message is held for the vendor", message, waiting?.body ?? "none");
+  const chat = (await chats()).find(({ id }) => id === opened?.chat);
+  flow.check(
+    "its chat holds the couple's sender alone, and their message",
+    `${CIRE_ORGANISER.profileId}: ${message}`,
+    `${chat?.memberProfileIds.join(" ")}: ${chat?.messages.map(({ body }) => body).join(" | ")}`,
+  );
+  flow.check("nothing is held back from the vendor", "none", opened?.body ?? "none");
   flow.check(
     "the vendor joins the wedding's own list",
     `${open.name} ${open.category}`,
-    waiting?.vendor ?? "none",
+    opened?.vendor ?? "none",
   );
   const claims = queryOne<{ n: number }>(
     DB_FILES.cire,
@@ -1112,11 +1133,11 @@ async function enquirySteps(flow: Flow, page: Page): Promise<void> {
       await inboxRow(open.name).click();
       const status = (await read).status();
       await expect(page.getByText(message).first()).toBeVisible();
-      await expect(page.getByText(/not delivered yet/i).first()).toBeVisible();
-      return status;
+      return { status, undelivered: await page.getByText(/not delivered yet/i).count() };
     },
   );
-  flow.check("the thread reads its held message", 200, thread);
+  flow.check("the thread reads its message", 200, thread.status);
+  flow.check("and says it has reached the vendor", 0, thread.undelivered);
 
   const quote = await flow.step(`open ${quoted.name}'s quoted enquiry`, async () => {
     await page.getByRole("button", { name: "Back", exact: true }).click();
@@ -1130,7 +1151,7 @@ async function enquirySteps(flow: Flow, page: Page): Promise<void> {
     await expect(page.getByText(SEEDED_CHAT.message)).toBeVisible();
     const add = page.getByRole("button", { name: "Add to budget" });
     await expect(add).toBeVisible();
-    const card = add.locator("..").getByText("$4,800.00", { exact: true });
+    const card = add.locator("..").getByText("$4,800", { exact: true });
     return { status, card: await card.count() };
   });
   flow.check("its messages come from the vendor chat", 200, quote.status);
@@ -1144,8 +1165,8 @@ async function enquirySteps(flow: Flow, page: Page): Promise<void> {
     );
     await page.getByRole("button", { name: "Add to budget" }).click();
     const status = (await answered).status();
-    await expect(page.getByText("Added to budget at $4,800.00")).toBeVisible();
-    await expect(page.getByText("In your budget at $4,800.00")).toBeVisible();
+    await expect(page.getByText("Added to budget at $4,800")).toBeVisible();
+    await expect(page.getByText("In your budget at $4,800")).toBeVisible();
     return status;
   });
   flow.check("cire-api adds the quote to the budget", 201, budgeted);

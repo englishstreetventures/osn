@@ -9,17 +9,22 @@ export const EVENT_REQUIRED_HEADERS = ["Event Name", "Start", "Timezone"] as con
  * Optional event columns, exact labels the parser looks up. `End` may be blank
  * (or omitted) for an open-ended event, and like `Start` is a local wall-clock
  * time read against the row's `Timezone`; `Location` is the venue's name, shown
- * above the `Address`; `Description` is the event's About text. `Run of Show`
+ * above the `Address`; `City` is the nearest town and `Country` its country, by
+ * name or two-letter code, and a row has both or neither; `Description` is the
+ * event's About text. `Run of Show`
  * holds one `HH:MM name` line per item, the time on a 24-hour clock in the
  * event's zone; `Children` is "Adults only" or "Children welcome" and
  * `Plus-Ones` "By invitation" or "Welcome", blank meaning not stated. A sheet
  * that leaves out `Location`, `Description` or any column from `Run of Show`
- * on keeps what is stored for it.
+ * on keeps what is stored for it, and one with only one of `City` and `Country`
+ * keeps the stored pair.
  */
 export const EVENT_OPTIONAL_HEADERS = [
   "End",
   "Location",
   "Address",
+  "City",
+  "Country",
   "Description",
   "Dress Code Description",
   "Dress Code Palette",
@@ -79,17 +84,17 @@ function toCsv(rows: readonly (readonly string[])[]): string {
 /**
  * Events starter CSV: header row + two illustrative rows showing the LOCAL
  * Start (and optional End — the second row leaves it blank for an open-ended
- * event), an IANA Timezone, a venue name, a quoted multi-part Address, a
- * description, the `Name:#hex|Name:#hex` dress-code palette format the parser
+ * event), an IANA Timezone, a venue name, a quoted multi-part Address, a city
+ * and its country, a description, the `Name:#hex|Name:#hex` dress-code palette format the parser
  * splits on, a run of show (one `HH:MM name` line per item), getting-there
  * notes, and a guest policy's presets and note.
  *
  * Start/End are wall-clock times — `YYYY-MM-DDTHH:MM`, NO UTC offset. The
  * Timezone column says which clock they are on, and the offset the stored
  * timestamp ends up carrying is derived from that zone (DST and all) by
- * `cire/api/src/lib/event-time.ts`. This is the same thing the events editor's
- * drawer asks for — a date, a time, a zone — so a sheet and the editor describe
- * an event identically. Asking for the offset as well only ever created a way
+ * `cire/api/src/lib/event-time.ts`. An event's form on the Events page
+ * asks for the same thing — a date, a time, a zone — so a sheet and the form
+ * describe an event identically. Asking for the offset as well only ever created a way
  * for the two to disagree: "+10:00" is right for Sydney in July and wrong for
  * Sydney in November, and nothing could catch it.
  */
@@ -103,6 +108,8 @@ export function buildEventsTemplateCsv(): string {
       "2026-11-14T16:00",
       "St Mary's Cathedral",
       "St Marys Rd, Sydney NSW 2000, Australia",
+      "Sydney",
+      "Australia",
       "The service begins at 3 pm sharp. Please be seated by 2:45.",
       "Formal — suits and cocktail dresses",
       "Blush:#f4c2c2|Sage:#b2ac88",
@@ -121,6 +128,8 @@ export function buildEventsTemplateCsv(): string {
       "",
       "The Grounds of Alexandria",
       "7A/2 Huntley St, Alexandria NSW 2015, Australia",
+      "Sydney",
+      "Australia",
       "Dinner, speeches and dancing until late.",
       "Black tie",
       "Midnight:#191970|Gold:#d4af37",

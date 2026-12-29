@@ -11,7 +11,7 @@ related:
   - "[[cire-registry]]"
   - "[[cire-entitlements]]"
   - "[[toast]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-28
 ---
 # Budget
 
@@ -81,7 +81,7 @@ row is locked below Gold, and Overview neither reads `/budget` nor shows the
 Budget card — see [[cire-entitlements]].
 
 ### Member read (any role)
-- `GET /api/organiser/weddings/:weddingId/budget` — fetch full snapshot: all items + payments, category rollups (sum per category + total), budgetTotalMinor cap, the wedding's `events` (`{ id, name }` by `sort_order`, for the per-head picker) and `rsvpsClosed`. Each item carries `unitPriceMinor`, `eventIds` and `headcount` (see [[#Per-head lines]])
+- `GET /api/organiser/weddings/:weddingId/budget` — fetch full snapshot: all items + payments, category rollups (sum per category + total), budgetTotalMinor cap, the wedding's `events` (`{ id, name }` in date order, [[cire-guest-event-editor#8.1 One order everywhere]], for the per-head picker) and `rsvpsClosed`. Each item carries `unitPriceMinor`, `eventIds` and `headcount` (see [[#Per-head lines]])
 
 ### Editor writes (owner or `editor` role)
 - `POST .../budget/items` — create item (auto-increment sortOrder). Optional `perHead: { unitPriceMinor, eventIds? }` makes it per head
@@ -104,7 +104,7 @@ Budget card — see [[cire-entitlements]].
 
 - One row per line, in the portal's order (category in `SERVICE_CATEGORIES` order, then `sortOrder`), each followed by its payments (oldest first, ties by id). A **Kind** column says `Budget line` or `Payment`; a payment row repeats its line's category and item.
 - Columns: Kind, Category, Item, Vendor (the linked vendor's name, at any tier), Estimate, Quoted, Actual, Price Per Guest, Guests, Payment, Amount, Due, Paid At, Currency, Notes. Category prints its label; money prints as a bare decimal in the wedding's currency (`minorToDecimal`); **Guests** is the headcount a per-head line priced.
-- Every cell goes through `serialiseCsv`, so a `=`, `+`, `-` or `@` (or a full-width form of one) that starts a cell, or starts any `;`, tab or line-break segment of it (a dash list in Notes, say), gets a `'` before it.
+- Money is a number cell (`numberCell` in `cire/api/src/lib/csv.ts`): a plain decimal prints as it is, a negative one included. Every text cell goes through `serialiseCsv`'s formula guard, so a `=`, `+`, `-` or `@` (or a full-width form of one) that starts a cell, or starts any `;`, tab or line-break segment of it (a dash list in Notes, say), gets a `'` before it.
 - Capped at `MAX_PLANNING_EXPORT_ROWS` (1,000) rows, payments included; a longer budget is cut and logs a warning. The cut happens in D1, not the Worker: `exportSnapshot` orders lines by category position (`displayRank` in `cire/api/src/lib/display-rank.ts`) and reads at most one line and one payment past the ceiling, so the Worker never receives a row it will not print. The comment on the constant gives the CPU reasoning.
 - `GET …/module-rows` answers `{ budgetLines, tasks, gifts, seats }`, counted in one statement, for the locked Budget, Checklist, Registry and Seating cards and the Settings list, which offer a download only when there is something in it.
 
@@ -138,7 +138,7 @@ Both sides rank the three amounts the same way. The portal then counts a line at
 | Agreed | What is still to pay on lines whose price is agreed |
 | Estimated | What is still to pay on every other line |
 
-A price is **agreed** when the line has a final price, or has a quote and its vendor is booked. A quote alone is an estimate until then, and so is the couple's own figure, whoever the line is with. So booking a vendor in My vendors moves their quote from estimated to agreed with no write to the budget. Marking a payment paid moves its amount to paid and changes neither the sum nor what is left.
+A price is **agreed** when the line has a final price, or has a quote and its vendor is booked. A quote alone is an estimate until then, and so is the couple's own figure, whoever the line is with. So booking a vendor in My vendors moves their quote from estimated to agreed; what the booking writes to the line is in [[cire-vendors#Booking a vendor]]. Marking a payment paid moves its amount to paid and changes neither the sum nor what is left.
 
 Whether a vendor is booked comes from the vendor list, so the figures wait for that list where a quoted line has a vendor. If it cannot be read, every quote counts as estimated and the card says so. Below Crimson the list is never read, and a quote stays an estimate until the line has a final price.
 
@@ -177,7 +177,7 @@ A line with a `unit_price_minor` is priced per guest. The couple enters the pric
 
 ## A line's vendor
 
-A line can be with one of the wedding's vendors, and a vendor can have several lines: a deposit now and an extra later are two lines. `budget_items.vendor_id` holds the link, and nothing else does. The vendor's quote stays in `vendors.quoted_minor`; the line's quote, actual and payments stay on the line. Neither write copies into the other after the line is made.
+A line can be with one of the wedding's vendors, and a vendor can have several lines: a deposit now and an extra later are two lines. `budget_items.vendor_id` holds the link, and nothing else does. The vendor's quote stays in `vendors.quoted_minor`; the line's quote, actual and payments stay on the line. After the line is made, only a booking copies the vendor's quote on to it.
 
 **Only a vendor of the same wedding.** Each write checks it inside the statement that writes. Another wedding's vendor gets the same 404 `vendor_not_found` as one that does not exist, and another wedding's line the same 404 `budget_item_not_found`.
 
@@ -189,13 +189,13 @@ A line can be with one of the wedding's vendors, and a vendor can have several l
 
 **Linking an existing line** (`budgetService.linkVendor`). The body names the vendor to link (`vendorId`, `null` to unlink) and the one the page showed (`from`). A line that somebody has linked to a third vendor meanwhile is left alone: 409 `line_has_another_vendor`. A line linked to nobody, or already to the vendor asked for, takes the link, so a repeat succeeds.
 
-**Nothing is linked by a match.** The migration links no line, and the portal picks no line and no vendor by name or category: it lists those of the same category first and waits for a choice. When the wedding has an unlinked line in the vendor's category, Add to budget asks whether that line is theirs before it makes another.
+**Only a booking links by a match.** It takes the one free line in the vendor's service, except in Other ([[cire-vendors#Booking a vendor]]). The migration links no line, and in the Budget panel and an enquiry the portal picks no line and no vendor by name or category: it lists those of the same category first and waits for a choice. When the wedding has an unlinked line in the vendor's category, Add to budget asks whether that line is theirs before it makes another.
 
-**When the two quotes differ**, both views say both figures. With one line, an owner or editor also gets a button that writes the vendor's quote on to the line. With several, the vendor's quote stands against the lines' total, said once, and there is no button. No quote changes without a press.
+**When the two quotes differ**, both views say both figures. With one line, an owner or editor also gets a button that writes the vendor's quote on to the line. With several, the vendor's quote stands against the lines' total, said once, and there is no button. No quote changes without a press, on that button or on Book.
 
 **Deleting the vendor** sets `vendor_id` to NULL. The line, its figures and its payments stay.
 
-**Tiers.** Vendors belong to Crimson, so both link writes sit behind `weddingTier(db, "crimson")`. On Gold the line and its figures are all there; the Budget view reads no vendor list, names no vendor and shows no link control. The link stays in the database and shows again on Crimson.
+**Tiers.** The couple's vendor list belongs to Crimson, so both link writes sit behind `weddingTier(db, "crimson")`. On Gold the line and its figures are all there; the Budget view reads no vendor list, names no vendor and shows no link control. The link stays in the database and shows again on Crimson.
 
 **Deploy order.** The portal can deploy before the API, so it shows link controls only when the snapshot carries `vendorLinks: true`.
 
@@ -220,6 +220,7 @@ Every amount is an integer in minor units of `weddings.currency`, and a minor un
 - **Display** — the Budget page, the Overview's budget card and the agenda's payment rows format through `formatMinor`. The Budget page leaves out the decimals of a whole amount.
 - **Vendor quotes** — the forms that add and edit a vendor in My vendors parse a quote the same way, through `quote-entry.ts`, and the vendor list, the enquiry list and the enquiry's quote card print quotes in full. Their currency comes from the wedding's settings (`settings-store.ts`), never from the budget snapshot. The quote field's label names the currency. Until the settings are read the field is disabled and no figure is drawn, and a failed read says so above the list. A vendor saved with a new quote reads the settings again first when the copy is over a minute old, and is not sent if the read fails or the currency is not the one the quote was typed in. An edit that leaves the quote alone skips the check and does not send it.
 - **The vendor portal** has its own `parseMinor` and `formatMinor` in `cire/vendor/src/lib/money.ts`, which reads the exponent from `Intl` too. How a quote names its currency is in [[cire#Vendor enquiries (S4)]].
+- **Where the currency comes from.** A new wedding holds AUD until setup's country page gives it the couple's own ([[cire-organiser#Setup]]). An owner changes it on setup's size page or in Settings › Profile, from the list in `@cire/places`; cire-api refuses a currency off that list (`unknown_currency`) unless the wedding already holds it.
 - **Changing currency rescales nothing.** A settings change writes the new code and leaves every stored amount as it was, so the same integers are read in the new unit.
 - **Changing currency waits for money gifts.** While money gifts are on and the couple's Stripe account pays out in anything but the new currency, the change answers 409 `currency_locked_by_cash_gifts`: every gift is charged in the wedding's currency. See [[cire-registry#One currency, held three ways]].
 
@@ -237,7 +238,7 @@ An amount or a note saves as its field is left. The vendor has its own Save, bec
 
 ## The total
 
-The owner sets the wedding's one budget total on the Budget page, not in Settings. `PUT .../budget/total` sits behind `weddingOwner()`; an editor sees the total and no control for it.
+The owner sets the wedding's one budget total on the Budget page, or on setup's size page before that ([[cire-organiser#Setup]]), not in Settings. `PUT .../budget/total` sits behind `weddingOwner()`; an editor sees the total and no control for it.
 
 ## End to end
 
@@ -253,10 +254,11 @@ On a Crimson wedding it adds a vendor's quote from an enquiry with Add to
 budget, and finds the line in the module at the quoted figure. There
 [`cire-vendor-budget.ts`](../../tools/e2e/tests/support/cire-vendor-budget.ts)
 sends the same add again and counts one line, reads the line's payment in My
-vendors, changes the vendor's quote and takes it, books the vendor and ticks a
-checklist task, and finds the quote moved from estimated to agreed. Then it
-deletes the vendor and finds the line and its payment still there with no
-vendor. On a wedding in yen the
+vendors, changes the vendor's quote, books the vendor at it and takes the
+booking back, takes the new quote by hand, books them again, and finds the quote
+moved from estimated to agreed. It adds a venue and books it, which makes a line
+and ticks a checklist task, and one Undo takes back both. Then it deletes the
+first vendor and finds the line and its payment still there with no vendor. On a wedding in yen the
 vendor portal sends a quote of 50,000, the host portal prints it, and a vendor
 added by hand takes one of 30,000 with the Budget never opened; the flow reads
 `vendor_enquiries` and `vendors` for both.

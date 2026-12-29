@@ -23,8 +23,9 @@ export interface PurgeStopOptions {
 /**
  * Whether `sweep/stop` stands in the deletion-record bucket, as the purge reads
  * it: stopped where the bucket fails or does not answer within the timeout,
- * and on a deployed tier with no bucket bound. Guest-comms sends and the daily
- * RSVP digest read it too.
+ * and on a deployed tier with no bucket bound. The daily Musubi AI drain, the
+ * two routes that take a host's seat, guest-comms sends and the daily RSVP
+ * digest read it too.
  */
 export const restoreStopState = (options: PurgeStopOptions): Effect.Effect<SweepStopState> =>
   options.bucket === undefined && options.deployed
@@ -32,30 +33,35 @@ export const restoreStopState = (options: PurgeStopOptions): Effect.Effect<Sweep
     : sweepStopState(options.bucket, options.nowMs, options.timeoutMs);
 
 /**
- * Run `purge` unless the stop stands, or the bucket fails or does not answer
- * within the timeout. A stopped purge does not run, and one line says why, with
+ * Whether a sweep may run: not while the stop stands, nor when the bucket
+ * fails or does not answer within the timeout. Then one line says why, with
  * counts only:
  *
  *  - `deletion sweeps stopped` with `age_days`: a warning, an error once the
  *    stop is a day old, the runbook's limit;
- *  - `deletion sweep stop unreadable; the wedding purge waits`: an error, when
+ *  - `deletion sweep stop unreadable; the sweep waits`: an error, when
  *    the bucket could not say.
  *
- * A running purge logs nothing here.
+ * A sweep that may run logs nothing here. The daily Musubi AI drain asks
+ * before each of its passes.
  */
-export const purgeUnlessStopped = <E, R>(
-  purge: Effect.Effect<void, E, R>,
-  options: PurgeStopOptions,
-): Effect.Effect<void, E, R> => {
-  return restoreStopState(options).pipe(
+export const sweepMayRun = (options: PurgeStopOptions): Effect.Effect<boolean> =>
+  restoreStopState(options).pipe(
     Effect.flatMap((stop) =>
       !stop.stopped
-        ? purge
-        : stop.ageDays === null
-          ? Effect.logError("deletion sweep stop unreadable; the wedding purge waits")
-          : stop.ageDays >= 1
-            ? Effect.logError("deletion sweeps stopped", { age_days: stop.ageDays })
-            : Effect.logWarning("deletion sweeps stopped", { age_days: stop.ageDays }),
+        ? Effect.succeed(true)
+        : (stop.ageDays === null
+            ? Effect.logError("deletion sweep stop unreadable; the sweep waits")
+            : stop.ageDays >= 1
+              ? Effect.logError("deletion sweeps stopped", { age_days: stop.ageDays })
+              : Effect.logWarning("deletion sweeps stopped", { age_days: stop.ageDays })
+          ).pipe(Effect.as(false)),
     ),
   );
-};
+
+/** Run `sweep`, the wedding purge, where {@link sweepMayRun} answers true. */
+export const sweepUnlessStopped = <E, R>(
+  sweep: Effect.Effect<void, E, R>,
+  options: PurgeStopOptions,
+): Effect.Effect<void, E, R> =>
+  sweepMayRun(options).pipe(Effect.flatMap((may) => (may ? sweep : Effect.void)));

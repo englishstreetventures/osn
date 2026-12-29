@@ -17,6 +17,8 @@ const item = (o: Partial<EnquiryListItem> = {}): EnquiryListItem => ({
   emailCarriesAddress: false,
   emailed: false,
   emailFailed: false,
+  emailedUnclaimed: false,
+  senderLeft: false,
   status: "quoted",
   createdBy: "p",
   quotedMinor: 250000,
@@ -51,7 +53,7 @@ describe("EnquiryInbox", () => {
       variant: "filled",
       treatment: "tag",
     });
-    expect(screen.getByText(/\$2,500\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/\$2,500(?!\.)/)).toBeInTheDocument();
     fireEvent.click(screen.getByText("Blue Roses"));
     expect(onOpen).toHaveBeenCalledWith("enq_1");
   });

@@ -13,7 +13,7 @@ related:
   - "[[component-lab]]"
   - "[[cire-seating]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-28
 ---
 
 # Drag and drop — `@shared/sortable`, and the keyboard path it owns
@@ -39,8 +39,8 @@ deferred the question.
 sensor and nothing else: no keyboard sensor, no announcements. Grepping its
 bundle for `keydown`/`keyboard`/`ArrowUp` returns zero hits. So every list that
 wanted dragging had to hand-write the whole keyboard and screen-reader story —
-about 120 lines of subtle, silent-when-wrong logic. `EventsEditor` did. Three
-other lists did not, and said so in code: `RegistryView.tsx` carried the comment
+about 120 lines of subtle, silent-when-wrong logic. One list did. Three
+others did not, and said so in code: `RegistryView.tsx` carried the comment
 _"solid-dnd ships no keyboard sensor and no announcements, so adopting it here
 would mean re-supplying the whole keyboard path by hand."_
 
@@ -92,8 +92,8 @@ const sortable = createSortable(props.row.key);
 ### One difference from solid-dnd: accessors, not store properties
 
 `transform`, `isActiveDraggable` and the provider's `active` and `dragging` are
-**accessors** — call them. solid-dnd exposed store properties, so the migration needed three
-call-site changes in `EventsEditor`. Getting this wrong is silent: passing
+**accessors** — call them. solid-dnd exposed store properties, so code carried over from it needs
+the call added. Getting this wrong is silent: passing
 `sortable.transform` uncalled hands `maybeTransformStyle` a truthy function and
 paints `translate3d(undefinedpx, undefinedpx, 0)`, so the row simply never moves
 under the pointer while every drop-semantics test stays green. `tsc` catches it;
@@ -133,9 +133,9 @@ Every item registers with the `SortableProvider` it sits under, identified by a
 item's group, so N lists on a page are N independent sortables and one
 `DragDropProvider` can wrap them all.
 
-A **list** is deliberately not cross-container: `ChecklistView` reorders _within_ a
-bucket and sends `{timeframeBucket, orderedIds}`. Dragging a task from "3 months out" to "1 month out"
-would be a re-bucketing — a semantic change — not a re-order. A package test
+A **list** is deliberately not cross-container: `QuestionsView` reorders _within_ an
+event and sends that event's ids. Dragging a question from the ceremony to the dinner
+would ask other guests — a semantic change — not a re-order. A package test
 pins that an item can never land in a sibling list. Moving an item between
 containers on purpose is the other primitive, below.
 
@@ -183,7 +183,7 @@ can fail; the lab's **DropZones** story is where the feel is checked.
 ## Accessibility — this is the part to not break
 
 `createSortableList` (`@shared/sortable/list`) owns the whole keyboard and
-screen-reader path. It used to live in `EventsEditor`. Five obligations, none
+screen-reader path. Five obligations, none
 optional, each with a failure mode that is silent rather than obvious — which is
 exactly why they belong in a package:
 
@@ -231,9 +231,9 @@ handing the gesture over.
 **The 24 px minimum target is not automatic and is not the consumer's padding.**
 WCAG 2.2 SC 2.5.8 puts a 24×24 CSS-pixel floor under the grip, and a glyph in a
 borderless button does not reach it on its own: with `leading-none` the box is
-the glyph's line box and nothing more, measured at **22.3 × 18.8 px** on cire's
-events grip. `@cire/ui`'s `size="icon"` carries the floor for its own borderless
-variants (`min-h-6 min-w-6`), and `cire/host/tests/components/EventsEditor.grip.browser.test.tsx`
+the glyph's line box and nothing more, measured at **22.3 × 18.8 px** on a grip
+in cire's portal. `@cire/ui`'s `size="icon"` carries the floor for its own borderless
+variants (`min-h-6 min-w-6`), and `cire/host/tests/components/RunOfShowField.grip.browser.test.tsx`
 holds it — a floor rather than a fixed size, so a call site that wants a larger
 target still wins. A consumer on a different button layer owes the same floor,
 and owes a measurement of it: the number comes from font metrics and the border,
@@ -369,7 +369,7 @@ happy-dom does no layout — every `getBoundingClientRect()` is zeroes, so
 `closestCenter` sees every row's centre at (0,0) and picks a collision
 arbitrarily. **The stub must also add each row's own `translate3d` offset**, the
 way a real browser's rect does: the first cut ignored transforms, which made the
-whole stride-pollution class above structurally invisible to the fast tier. `EventsEditor.reorder.dom.test.tsx` and the package's own tests work
+whole stride-pollution class above structurally invisible to the fast tier. The package's own tests work
 around this by stubbing `Element.prototype.getBoundingClientRect` to return
 stacked rects derived from each row's _current_ DOM position (so they stay
 correct after a reorder), then dispatching `pointerdown` → `pointermove` × 2 →
@@ -396,7 +396,7 @@ which benches exactly those three plus the multi-container isolation. See
 
 The shift-aside is why that bench exists. It shipped broken: `transform` returned
 `null` for every non-dragged row, so the rows between the dragged one and its
-target never opened a gap and `EventsEditor`'s "animate the OTHER rows shifting
+target never opened a gap and a list's "animate the OTHER rows shifting
 aside" styling animated nothing — with every drop-semantics test green. The
 displacement is now computed from the `SortableProvider`'s `ids` and a stride
 **measured** from the first adjacent pair of rows (the gap lives in the
@@ -412,9 +412,10 @@ Current adopters, all in `@cire/host`:
   `seating/plans/:planId/tables/reorder` (the event's own
   `seating/events/:eventId/tables/reorder` for a chart that names no plan).
   See [[cire-seating]].
-- **Schedule → Edit** (`EventsEditor`) — see `[[cire-guest-event-editor]]` E7.
+- **An event's run of show** (`RunOfShowField`) — the items of one event, in its
+  form on the Events page. The events themselves are not sorted by hand
+  ([[cire-guest-event-editor#8.1 One order everywhere]]).
 - **Gift list** (`RegistryView`) — one flat list of up to 500 rows, via `registry/items/reorder`.
-- **Checklist** (`ChecklistView`) — one list per lead-time bucket, via `tasks/reorder`.
 - **Invite FAQ** (`invite/FaqEditor`) — one list of up to 30 questions, via
   `PUT invite/faqs/order`. It saves moves together: a move shows at once, and one
   request with the whole order follows a short pause after the last move, since

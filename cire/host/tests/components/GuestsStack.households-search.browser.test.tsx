@@ -67,10 +67,10 @@ useGuestsStack("households-search", authFetch);
 
 describe("the count of guests and households", () => {
   it("is drawn whole, clear of the sub-tabs, at every width of the panel", async () => {
-    await page.viewport(1280, 800);
+    await page.viewport(1439, 900);
     render({ module: "guests", sub: "list" });
     await loaded("list");
-    for (const rem of [56, 55, 48, 47, 41]) {
+    for (const rem of [62, 61, 50, 48, 47, 41]) {
       for (const px of [rem * 16 + 1, rem * 16 - 1]) {
         await panelTo(px);
         await whenStill();
@@ -80,7 +80,7 @@ describe("the count of guests and households", () => {
         const next = [...viewBar().querySelectorAll("p, input")].map((el) => rect(el).left);
         expectPass(
           `count, panel ${px}: whole, and in the bar only where it fits`,
-          count.scrollWidth <= count.clientWidth && inBar === px >= 55 * 16,
+          count.scrollWidth <= count.clientWidth && inBar === px >= 61 * 16,
           `${count.scrollWidth} in ${count.clientWidth}`,
         );
         expectPass(
@@ -304,17 +304,17 @@ describe("a long list draws near the screen", () => {
     ["above", Math.ceil],
   ] as const) {
     it(`keeps household 120 first under the stack as the panel crosses each line, from a fraction of a pixel ${side} the foot`, async () => {
-      await page.viewport(1280, 800);
+      await page.viewport(1440, 900);
       render({ module: "guests", sub: "list" });
       await loaded("list");
       const start = await bringHousehold(120, 0);
       window.scrollTo(0, toWhole(scrollY + rect(start).top - rowLine(start)));
       await whenStill();
       for (const [target, layout] of [
-        [55 * 16 - 1, "with its count above"],
+        [61 * 16 - 1, "with its count above"],
         [47 * 16 - 1, "narrow"],
         [48 * 16 + 1, "wide"],
-        [56 * 16 + 1, "with its count in the bar"],
+        [62 * 16 + 1, "with its count in the bar"],
       ] as const) {
         const stop = everyFrame(() => {
           const now = household(120);

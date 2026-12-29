@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import type { Page } from "@playwright/test";
+import { unzipSync } from "fflate";
 
 import {
   CIRE_BOUND,
@@ -12,6 +13,15 @@ import {
   ORIGINS,
   SCREENSHOT_DIR,
 } from "../../src/config";
+import {
+  deleteEvent,
+  eventButton,
+  eventForm,
+  eventsListed,
+  openEvent,
+  pickDate,
+  saveEvent,
+} from "../support/cire-events";
 import { eyebrowOver } from "../support/cire-eyebrows";
 import { invitePreviewFeedback } from "../support/cire-feedback";
 import {
@@ -24,6 +34,8 @@ import {
   writeRow,
 } from "../support/fixtures";
 
+const { added } = CIRE_EVENT_EDIT;
+const PORTAL_WEDDING = `${ORIGINS.cireHost}/#/w/${CIRE_EVENT_EDIT.weddingId}`;
 const WEDDING_API = `${ORIGINS.cireApi}/api/organiser/weddings/${CIRE_EVENT_EDIT.weddingId}`;
 const CLAIM_URL = `${ORIGINS.cireApi}/api/claim`;
 
@@ -42,6 +54,7 @@ function shot(page: Page, name: string) {
   return page.screenshot({
     path: resolve(SCREENSHOT_DIR, `cire-event-details--${name}.png`),
     animations: "disabled",
+    style: "astro-dev-toolbar { display: none !important; }",
   });
 }
 
@@ -63,6 +76,8 @@ const joined = (items: readonly { time: string; label: string }[]) =>
 const [SPEECHES, TEA, GAMES] = CIRE_EVENT_EDIT.runOfShow;
 const ORGANISER_ORDER = joined([TEA, SPEECHES, GAMES]);
 const STORED_POLICY = `adults_only / welcome / ${CIRE_EVENT_EDIT.policyNote}`;
+const STORED_CITY = `${CIRE_EVENT_EDIT.city.name} / ${CIRE_EVENT_EDIT.city.country}`;
+const CITY_CELLS = `,${CIRE_EVENT_EDIT.city.name},Australia,`;
 const SWATCH_HEX = "#C9A54B";
 const SWATCH_NAME = "Gilt";
 
@@ -76,10 +91,19 @@ test("cire-event-details", async ({ page, context, flow }) => {
     }
   });
 
-  const kitchenTea = page
-    .getByRole("listitem")
-    .filter({ has: page.getByText(CIRE_EVENT_EDIT.event, { exact: true }) })
-    .filter({ has: page.getByRole("button", { name: "Edit", exact: true }) });
+  const kitchenTea = eventButton(page, CIRE_EVENT_EDIT.event);
+  const SIZES = [
+    ["1280", DESKTOP],
+    ["390", PHONE],
+  ] as const;
+  const shootAt = async (name: string, settle: () => Promise<unknown> = async () => {}) => {
+    for (const [label, size] of SIZES) {
+      await page.setViewportSize(size);
+      await settle();
+      await shot(page, `${name}-${label}`);
+    }
+    await page.setViewportSize(DESKTOP);
+  };
 
   await flow.step("sign in to the portal", async () => {
     const login = `${ORIGINS.cireHost}/login/?${new URLSearchParams({
@@ -95,78 +119,109 @@ test("cire-event-details", async ({ page, context, flow }) => {
     );
     await probe;
 
-    const head = responseTo(page, "GET", `${WEDDING_API}/changes/head`);
+    const reads: string[] = [];
+    page.on("request", (request) => {
+      const url = request.url();
+      if (request.method() !== "GET" || !url.startsWith(WEDDING_API)) return;
+      const path = url.slice(WEDDING_API.length);
+      if (path === "/events" || path === "/changes/head") reads.push(path);
+    });
     const rows = responseTo(page, "GET", `${WEDDING_API}/events`);
     await page.getByRole("button", { name: "Continue with musubi" }).click();
-    expect((await head).status(), "head read").toBe(200);
     expect((await rows).status(), "events read").toBe(200);
     await expect(kitchenTea).toBeVisible();
+    flow.check(
+      "the events are read once, and name the change they were read at",
+      "/events | true",
+      `${reads.join(" ")} | ${/^[\w-]+$/.test((await rows).headers()["change-revision"] ?? "")}`,
+    );
   });
 
+  const heading = page.getByRole("heading", { name: /^\d+ events over \d+ days$/ });
   flow.check(
-    "the events editor: no eyebrow over its heading",
-    "",
-    await eyebrowOver(page.getByRole("heading", { name: "Edit your events" })),
+    "an old link to the Edit tab opens the Events page, headed by its count",
+    "5 events over 5 days",
+    (await heading.textContent()) ?? "",
+  );
+  flow.check("the Events page: no eyebrow over its heading", "", await eyebrowOver(heading));
+  flow.check(
+    "the events stand in date order",
+    CIRE_EVENT_EDIT.seeded.join(" | "),
+    await eventsListed(page),
   );
   flow.check("Musubi /authorize page not shown", 0, authorizePages.length);
   const session = await cookieNamed(context, ORIGINS.cireApi, "cire_org_session");
   flow.check("cire_org_session set by cire-api", true, session !== undefined);
   flow.check("cire_org_session is HttpOnly", true, session?.httpOnly ?? false);
 
-  const drawer = page.getByRole("dialog", { name: "Edit event" });
-  const drawerRunOfShow = async () => {
+  const form = eventForm(page);
+  const formRunOfShow = async () => {
     const items: { time: string; label: string }[] = [];
-    for (let i = 1; await drawer.getByLabel(`Item ${i}`, { exact: true }).count(); i += 1) {
+    for (let i = 1; await form.getByLabel(`Item ${i}`, { exact: true }).count(); i += 1) {
       items.push({
-        time: await drawer.getByLabel(`Time of item ${i}`, { exact: true }).inputValue(),
-        label: await drawer.getByLabel(`Item ${i}`, { exact: true }).inputValue(),
+        time: await form.getByLabel(`Time of item ${i}`, { exact: true }).inputValue(),
+        label: await form.getByLabel(`Item ${i}`, { exact: true }).inputValue(),
       });
     }
     return joined(items);
   };
 
   await flow.step("give the Kitchen Tea a venue name and a description", async () => {
-    await kitchenTea.getByRole("button", { name: "Edit", exact: true }).click();
-    await expect(drawer).toBeVisible();
-    await drawer.getByLabel("Venue name").fill(CIRE_EVENT_EDIT.venueName);
-    const description = drawer.getByLabel("Description", { exact: true });
+    await openEvent(page, CIRE_EVENT_EDIT.event);
+    await form.getByLabel("Venue", { exact: true }).fill(CIRE_EVENT_EDIT.venueName);
+    const description = form.getByLabel("Description", { exact: true });
     await description.fill(CIRE_EVENT_EDIT.description);
-    await description.scrollIntoViewIfNeeded();
-    await shot(page, "drawer");
   });
 
-  const drawerOrder = await flow.step(
+  const cityField = form.getByRole("combobox", { name: "City (optional)" });
+  const zoneField = form.getByLabel("Time zone");
+  const pickCity = async ({ typed, option }: { typed: string; option: string }, name: string) => {
+    await cityField.fill(typed);
+    await expect(page.getByRole("option", { name: option, exact: true })).toBeVisible();
+    await shot(page, name);
+    await cityField.press("Enter");
+    return { shown: await cityField.inputValue(), zone: await zoneField.inputValue() };
+  };
+
+  const cityPicked = await flow.step("pick a city for it from the list", async () => {
+    const zoneBefore = await zoneField.inputValue();
+    return { ...(await pickCity(CIRE_EVENT_EDIT.city, "form-city-list")), zoneBefore };
+  });
+  flow.check("the field shows the picked city", CIRE_EVENT_EDIT.city.shown, cityPicked.shown);
+  flow.check("a saved event keeps its zone", cityPicked.zoneBefore, cityPicked.zone);
+
+  const formOrder = await flow.step(
     "give it a run of show, moving one item up with the keyboard",
     async () => {
-      const add = drawer.getByRole("button", { name: "Add item" });
+      const add = form.getByRole("button", { name: "Add item" });
       const seeded: string[] = [];
       for (const [i, item] of CIRE_EVENT_EDIT.runOfShow.entries()) {
         await add.click();
-        const time = drawer.getByLabel(`Time of item ${i + 1}`, { exact: true });
+        const time = form.getByLabel(`Time of item ${i + 1}`, { exact: true });
         seeded.push(await time.inputValue());
         await time.fill(item.time);
-        await drawer.getByLabel(`Item ${i + 1}`, { exact: true }).fill(item.label);
+        await form.getByLabel(`Item ${i + 1}`, { exact: true }).fill(item.label);
       }
-      await drawer.getByRole("button", { name: new RegExp(`^Reorder ${TEA.label},`) }).focus();
+      await form.getByRole("button", { name: new RegExp(`^Reorder ${TEA.label},`) }).focus();
       await page.keyboard.press("ArrowUp");
-      await expect(drawer.getByLabel("Item 1", { exact: true })).toHaveValue(TEA.label);
-      return { order: await drawerRunOfShow(), seeded: seeded.join(" | ") };
+      await expect(form.getByLabel("Item 1", { exact: true })).toHaveValue(TEA.label);
+      return { order: await formRunOfShow(), seeded: seeded.join(" | ") };
     },
   );
   flow.check(
     "a new item opens at the time of the item before it, the first empty",
     ` | ${SPEECHES.time} | ${TEA.time}`,
-    drawerOrder.seeded,
+    formOrder.seeded,
   );
   flow.check(
-    "the drawer holds the run of show in the organiser's order",
+    "the form holds the run of show in the organiser's order",
     ORGANISER_ORDER,
-    drawerOrder.order,
+    formOrder.order,
   );
 
-  const seededSwatches = await drawer.getByRole("button", { name: /^Remove swatch \d+$/ }).count();
+  const seededSwatches = await form.getByRole("button", { name: /^Remove swatch \d+$/ }).count();
   const swatch = seededSwatches + 1;
-  const swatchTrigger = drawer.getByRole("button", { name: `Swatch ${swatch} colour colour` });
+  const swatchTrigger = form.getByRole("button", { name: `Swatch ${swatch} colour` });
   const hexField = page.getByLabel("Hex", { exact: true });
   const pickerPanel = hexField.locator("xpath=ancestor::*[@role='dialog'][1]");
   const swatchTriggerText = async () =>
@@ -175,8 +230,8 @@ test("cire-event-details", async ({ page, context, flow }) => {
   const pickerOpened = await flow.step(
     "add a dress-code swatch, name it, and open its colour picker",
     async () => {
-      await drawer.getByRole("button", { name: "Add swatch" }).click();
-      const name = drawer.getByLabel(`Swatch ${swatch} name`, { exact: true });
+      await form.getByRole("button", { name: "Add swatch" }).click();
+      const name = form.getByLabel(`Swatch ${swatch} name`, { exact: true });
       await name.pressSequentially(SWATCH_NAME);
       const typedName = await name.inputValue();
       await swatchTrigger.click();
@@ -194,7 +249,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
   flow.check("the Kitchen Tea's seeded dress-code swatches", 4, seededSwatches);
   flow.check("a new swatch's name takes every letter typed", SWATCH_NAME, pickerOpened.typedName);
   flow.check(
-    "the open picker sits over the event drawer, so a press lands on it",
+    "the open picker sits over the event's form, so a press lands on it",
     true,
     pickerOpened.onTop,
   );
@@ -208,13 +263,13 @@ test("cire-event-details", async ({ page, context, flow }) => {
       });
       const start = await read();
       await page
-        .getByRole("slider", { name: `Swatch ${swatch} colour saturation and brightness` })
+        .getByRole("slider", { name: `Swatch ${swatch} saturation and brightness` })
         .focus();
       await page.keyboard.press("ArrowUp");
       const once = await read();
       await page.keyboard.press("ArrowUp");
       const twice = await read();
-      await page.getByRole("slider", { name: `Swatch ${swatch} colour hue` }).focus();
+      await page.getByRole("slider", { name: `Swatch ${swatch} hue` }).focus();
       await page.keyboard.press("ArrowRight");
       const hued = await read();
       const reads = [start, once, twice, hued];
@@ -243,9 +298,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
     return {
       trigger: await swatchTriggerText(),
       focusOnTrigger: await swatchTrigger.evaluate((el) => el === document.activeElement),
-      drawerOpen:
-        (await drawer.isVisible()) &&
-        (await drawer.evaluate((el) => !el.hasAttribute("data-closing"))),
+      formOpen: await form.isVisible(),
     };
   });
   flow.check("a typed hex reaches the swatch's trigger", SWATCH_HEX, typedHex.trigger);
@@ -254,7 +307,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
     true,
     typedHex.focusOnTrigger,
   );
-  flow.check("Escape closes the picker and leaves the drawer open", true, typedHex.drawerOpen);
+  flow.check("Escape closes the picker and leaves the form open", true, typedHex.formOpen);
 
   const partialHex = await flow.step(
     "leave a half-typed hex by pressing the picker's panel, and keep the swatch",
@@ -285,53 +338,26 @@ test("cire-event-details", async ({ page, context, flow }) => {
   flow.check("a half-typed hex never reaches the trigger", SWATCH_HEX, partialHex.trigger);
 
   await flow.step("give it getting-there notes and a guest policy", async () => {
-    await drawer.getByLabel("Getting there (optional)").fill(CIRE_EVENT_EDIT.gettingThere);
-    await drawer
+    await form.getByLabel("Getting there (optional)").fill(CIRE_EVENT_EDIT.gettingThere);
+    await form
       .getByLabel("Children", { exact: true })
       .selectOption({ label: CIRE_EVENT_EDIT.children });
-    await drawer
+    await form
       .getByLabel("Plus-ones", { exact: true })
       .selectOption({ label: CIRE_EVENT_EDIT.plusOnes });
-    await drawer.getByLabel("Note", { exact: true }).fill(CIRE_EVENT_EDIT.policyNote);
-    for (const [label, size] of [
-      ["1280", DESKTOP],
-      ["390", PHONE],
-    ] as const) {
-      await page.setViewportSize(size);
-      await drawer.getByLabel("Event name").scrollIntoViewIfNeeded();
-      await shot(page, `drawer-${label}-top`);
-      await drawer.getByTestId("run-of-show").scrollIntoViewIfNeeded();
-      await shot(page, `drawer-${label}-run-of-show`);
-      await drawer.getByLabel("Note", { exact: true }).scrollIntoViewIfNeeded();
-      await shot(page, `drawer-${label}-guest-policy`);
-    }
-    await page.setViewportSize(DESKTOP);
-    await drawer.getByRole("button", { name: "Done" }).click();
-    await expect(drawer).toBeHidden();
+    await form.getByLabel("Note", { exact: true }).fill(CIRE_EVENT_EDIT.policyNote);
+    await shootAt("form-top", () =>
+      form.getByLabel("Name", { exact: true }).scrollIntoViewIfNeeded(),
+    );
+    await shootAt("form-run-of-show", () =>
+      form.getByTestId("run-of-show").scrollIntoViewIfNeeded(),
+    );
+    await shootAt("form-guest-policy", () =>
+      form.getByLabel("Note", { exact: true }).scrollIntoViewIfNeeded(),
+    );
   });
 
-  const saveScheduleOf = async (api: string) => {
-    const preview = responseTo(page, "POST", `${api}/changes/preview`);
-    await page.getByRole("button", { name: "Save changes" }).click();
-    const previewed = await preview;
-    expect(previewed.status(), "preview").toBe(200);
-    const { warnings, changeId } = (await previewed.json()) as {
-      warnings: string[];
-      changeId: string;
-    };
-
-    const apply = responseTo(page, "POST", `${api}/changes/apply`);
-    const reload = responseTo(page, "GET", `${api}/events`);
-    await page
-      .getByRole("dialog", { name: "Review changes before applying" })
-      .getByRole("button", { name: "Confirm & save" })
-      .click();
-    const status = (await apply).status();
-    await reload;
-    await expect(page.getByRole("button", { name: "Save changes" })).toBeHidden();
-    return { status, warnings, changeId };
-  };
-  const saveSchedule = () => saveScheduleOf(WEDDING_API);
+  const lossDialogs = page.getByRole("dialog", { name: /^(Save|Delete) .*\?$/ });
 
   const kitchenTeaRow = () =>
     queryOne<{
@@ -344,15 +370,18 @@ test("cire-event-details", async ({ page, context, flow }) => {
       children_policy: string | null;
       plus_one_policy: string | null;
       guest_policy_note: string | null;
+      city: string | null;
+      country: string | null;
       updated_at: number;
     }>(
       DB_FILES.cire,
-      "SELECT description, venue_name, address, dress_code_description, dress_code_palette, getting_there, children_policy, plus_one_policy, guest_policy_note, updated_at FROM events WHERE wedding_id = ? AND name = ?",
+      "SELECT description, venue_name, address, dress_code_description, dress_code_palette, getting_there, children_policy, plus_one_policy, guest_policy_note, city, country, updated_at FROM events WHERE wedding_id = ? AND name = ?",
       CIRE_EVENT_EDIT.weddingId,
       CIRE_EVENT_EDIT.event,
     );
   const policyOf = (r: ReturnType<typeof kitchenTeaRow>) =>
     `${r?.children_policy} / ${r?.plus_one_policy} / ${r?.guest_policy_note}`;
+  const cityOf = (r: ReturnType<typeof kitchenTeaRow>) => `${r?.city} / ${r?.country}`;
   const storedRunOfShow = () =>
     queryOne<{ items: string | null }>(
       DB_FILES.cire,
@@ -363,9 +392,20 @@ test("cire-event-details", async ({ page, context, flow }) => {
 
   const seededDressCode = kitchenTeaRow()?.dress_code_description ?? "missing";
 
-  const applied = await flow.step("save the schedule", saveSchedule);
+  const applied = await flow.step("save the Kitchen Tea", () =>
+    saveEvent(page, WEDDING_API, CIRE_EVENT_EDIT.event),
+  );
   flow.check("change applied", 200, applied.status);
+  flow.check("the preview says nothing is lost", false, applied.loses);
   flow.check("the preview warned of nothing", 0, applied.warnings.length);
+  flow.check(
+    "the event's card shows the city after the address",
+    `${CIRE_EVENT_EDIT.address} · ${CIRE_EVENT_EDIT.city.shown}`,
+    (await kitchenTea
+      .locator("xpath=ancestor::*[@data-event][1]")
+      .getByText(CIRE_EVENT_EDIT.address)
+      .textContent()) ?? "",
+  );
 
   const row = kitchenTeaRow();
   flow.check(
@@ -383,67 +423,125 @@ test("cire-event-details", async ({ page, context, flow }) => {
     row?.getting_there ?? "missing",
   );
   flow.check("events row guest policy", STORED_POLICY, policyOf(row));
+  flow.check("events row city and country", STORED_CITY, cityOf(row));
+  flow.check(
+    "the wedding's other events have no city",
+    0,
+    queryOne<{ n: number }>(
+      DB_FILES.cire,
+      "SELECT count(*) AS n FROM events WHERE wedding_id = ? AND name <> ? AND (city IS NOT NULL OR country IS NOT NULL)",
+      CIRE_EVENT_EDIT.weddingId,
+      CIRE_EVENT_EDIT.event,
+    )?.n ?? -1,
+  );
   flow.check(
     "run_of_show_items rows, in the organiser's order",
     ORGANISER_ORDER,
     storedRunOfShow(),
   );
 
-  const readBack = await flow.step("reload the editor and open the Kitchen Tea again", async () => {
+  const addedRow = () =>
+    queryOne<{
+      id: string;
+      start_at: string;
+      address: string | null;
+      dress_code_description: string | null;
+      last_sorted: number;
+    }>(
+      DB_FILES.cire,
+      "SELECT id, start_at, address, dress_code_description, sort_order = (SELECT max(sort_order) FROM events WHERE wedding_id = e.wedding_id) AS last_sorted FROM events e WHERE wedding_id = ? AND name = ?",
+      CIRE_EVENT_EDIT.weddingId,
+      added.name,
+    );
+  const addedFirst = [added.name, ...CIRE_EVENT_EDIT.seeded].join(" | ");
+  const adding = await flow.step("add an event the day before the first one", async () => {
+    await page.getByRole("button", { name: "Add event" }).click();
+    await form.getByLabel("Name", { exact: true }).fill(added.name);
+    await pickDate(page, added.day);
+    await form.getByLabel("Time zone").selectOption(added.zone);
+    await form.getByLabel("Starts").fill(added.time);
+    await form.getByLabel("Dress code", { exact: true }).fill(added.dressCode);
+    const saved = await saveEvent(page, WEDDING_API, added.name);
+    const listed = await eventsListed(page);
+    await heading.scrollIntoViewIfNeeded();
+    await shot(page, "events-list-1280");
+    return { ...saved, listed, heading: (await heading.textContent()) ?? "" };
+  });
+  flow.check("the new event applied", 200, adding.status);
+  flow.check("the page counts it", "6 events over 6 days", adding.heading);
+  flow.check(
+    "an event added with an earlier date comes first on the page",
+    addedFirst,
+    adding.listed,
+  );
+  flow.check("its row starts at the time typed", added.startAt, addedRow()?.start_at ?? "missing");
+  flow.check(
+    "its row is sorted last, so its date alone puts it first",
+    1,
+    addedRow()?.last_sorted ?? 0,
+  );
+
+  const readBack = await flow.step("reload the page and open the Kitchen Tea again", async () => {
     const rows = responseTo(page, "GET", `${WEDDING_API}/events`);
     await page.reload();
     expect((await rows).status(), "events read").toBe(200);
-    await kitchenTea.getByRole("button", { name: "Edit", exact: true }).click();
-    await expect(drawer).toBeVisible();
+    await openEvent(page, CIRE_EVENT_EDIT.event);
     const selected = (label: string) =>
-      drawer
+      form
         .getByLabel(label, { exact: true })
         .evaluate((el: HTMLSelectElement) => el.selectedOptions[0]?.label ?? "");
     const values = {
-      venueName: await drawer.getByLabel("Venue name").inputValue(),
-      description: await drawer.getByLabel("Description", { exact: true }).inputValue(),
-      runOfShow: await drawerRunOfShow(),
-      gettingThere: await drawer.getByLabel("Getting there (optional)").inputValue(),
+      venueName: await form.getByLabel("Venue", { exact: true }).inputValue(),
+      city: await cityField.inputValue(),
+      description: await form.getByLabel("Description", { exact: true }).inputValue(),
+      runOfShow: await formRunOfShow(),
+      gettingThere: await form.getByLabel("Getting there (optional)").inputValue(),
       swatch: await swatchTriggerText(),
-      policy: `${await selected("Children")} / ${await selected("Plus-ones")} / ${await drawer
+      policy: `${await selected("Children")} / ${await selected("Plus-ones")} / ${await form
         .getByLabel("Note", { exact: true })
         .inputValue()}`,
     };
-    await drawer.getByLabel("Dress code description").fill(CIRE_EVENT_EDIT.dressCode);
-    await drawer.getByRole("button", { name: `Remove ${GAMES.label}` }).click();
-    await drawer.getByLabel("Getting there (optional)").fill(CIRE_EVENT_EDIT.gettingThereChanged);
-    await drawer.getByLabel("Children", { exact: true }).selectOption({ label: "Not stated" });
-    await drawer.getByLabel("Note", { exact: true }).fill("");
-    await drawer.getByRole("button", { name: "Done" }).click();
-    await expect(drawer).toBeHidden();
+    await form.getByLabel("Dress code", { exact: true }).fill(CIRE_EVENT_EDIT.dressCode);
+    await form.getByRole("button", { name: `Remove ${GAMES.label}` }).click();
+    await form.getByLabel("Getting there (optional)").fill(CIRE_EVENT_EDIT.gettingThereChanged);
+    await form.getByLabel("Children", { exact: true }).selectOption({ label: "Not stated" });
+    await form.getByLabel("Note", { exact: true }).fill("");
     return values;
   });
-  flow.check("the drawer reads the venue name back", CIRE_EVENT_EDIT.venueName, readBack.venueName);
+  flow.check("the form reads the venue name back", CIRE_EVENT_EDIT.venueName, readBack.venueName);
+  flow.check("the form reads the city back", CIRE_EVENT_EDIT.city.shown, readBack.city);
   flow.check(
-    "the drawer reads the description back",
+    "the form reads the description back",
     CIRE_EVENT_EDIT.description,
     readBack.description,
   );
-  flow.check("the drawer reads the run of show back", ORGANISER_ORDER, readBack.runOfShow);
+  flow.check("the form reads the run of show back", ORGANISER_ORDER, readBack.runOfShow);
   flow.check(
-    "the drawer reads the getting-there notes back",
+    "the form reads the getting-there notes back",
     CIRE_EVENT_EDIT.gettingThere,
     readBack.gettingThere,
   );
-  flow.check("the drawer reads the picked swatch colour back", SWATCH_HEX, readBack.swatch);
+  flow.check("the form reads the picked swatch colour back", SWATCH_HEX, readBack.swatch);
   flow.check(
-    "the drawer reads the guest policy back",
+    "the form reads the guest policy back",
     `${CIRE_EVENT_EDIT.children} / ${CIRE_EVENT_EDIT.plusOnes} / ${CIRE_EVENT_EDIT.policyNote}`,
     readBack.policy,
   );
 
-  const resaved = await flow.step("save a change to another field", saveSchedule);
+  const resaved = await flow.step("save it, which clears two details, so it asks", async () => {
+    let asked = "";
+    const saved = await saveEvent(page, WEDDING_API, CIRE_EVENT_EDIT.event, async (dialog) => {
+      asked = (await dialog.getByRole("listitem").allTextContents()).join(" | ");
+    });
+    return { ...saved, asked };
+  });
   flow.check("second change applied", 200, resaved.status);
   flow.check(
     "the second preview names what the save clears",
     `Event "${CIRE_EVENT_EDIT.event}" would lose its children policy and guest policy note.`,
     resaved.warnings.join(" | "),
   );
+  flow.check("and the page asks about just that", resaved.warnings.join(" | "), resaved.asked);
 
   const kept = kitchenTeaRow();
   flow.check(
@@ -461,6 +559,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
     CIRE_EVENT_EDIT.description,
     kept?.description ?? "missing",
   );
+  flow.check("events row keeps the city", STORED_CITY, cityOf(kept));
   flow.check(
     "the second save's getting-there notes",
     CIRE_EVENT_EDIT.gettingThereChanged,
@@ -477,21 +576,112 @@ test("cire-event-details", async ({ page, context, flow }) => {
     policyOf(kept),
   );
 
-  const reverted = await flow.step("revert the second change", () =>
-    page.evaluate(
-      async ({ url, changeId }) => {
-        const response = await fetch(url, {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ changeId }),
-        });
-        return response.status;
-      },
-      { url: `${WEDDING_API}/changes/revert`, changeId: resaved.changeId },
+  const discarded = await flow.step("add an event, give it a city, and discard it", async () => {
+    await page.getByRole("button", { name: "Add event" }).click();
+    await form.getByRole("button", { name: "Date, no date set" }).click();
+    const { month } = CIRE_EVENT_EDIT.newEventCity;
+    const grid = page.getByRole("grid", { name: new RegExp(`^${month}`) });
+    for (let pressed = 0; pressed < 12 && !(await grid.isVisible()); pressed += 1) {
+      await page.getByRole("button", { name: "Next month" }).click();
+    }
+    await grid.getByRole("gridcell", { name: `15 ${month}` }).click();
+    const picked = await pickCity(CIRE_EVENT_EDIT.newEventCity, "form-new-event-city");
+    const moved = form.getByText("This event is now in");
+    const line = (await moved.textContent()) ?? "";
+    await moved.scrollIntoViewIfNeeded();
+    await shot(page, "form-new-event-zone");
+    page.once("dialog", (dialog) => void dialog.accept());
+    await form.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(form).toHaveCount(0);
+    return { ...picked, line };
+  });
+  flow.check("the new event shows its city", CIRE_EVENT_EDIT.newEventCity.shown, discarded.shown);
+  flow.check(
+    "a new event takes its city's zone",
+    CIRE_EVENT_EDIT.newEventCity.zone,
+    discarded.zone,
+  );
+  flow.check(
+    "the form says the clock moved",
+    `This event is now in ${CIRE_EVENT_EDIT.newEventCity.clock}, set under Time zone.`,
+    discarded.line,
+  );
+
+  const unknownCountry = await flow.step(
+    "preview a sheet with a country nobody knows, behind Spreadsheet",
+    async () => {
+      await page.getByRole("button", { name: "Spreadsheet", exact: true }).click();
+      await page.getByLabel("events.csv").setInputFiles({
+        name: "events.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from(
+          [
+            "Event Name,Start,Timezone,City,Country",
+            `${CIRE_EVENT_EDIT.event},2026-11-20T16:00,Australia/Sydney,${CIRE_EVENT_EDIT.city.name},Atlantis`,
+          ].join("\n"),
+        ),
+      });
+      const preview = responseTo(page, "POST", `${WEDDING_API}/changes/preview`);
+      await page.getByRole("button", { name: "Preview", exact: true }).click();
+      const alert = page.getByRole("alert").filter({ hasText: "row 2" });
+      const status = (await preview).status();
+      await alert.scrollIntoViewIfNeeded();
+      await shot(page, "import-unknown-country");
+      return { status, says: (await alert.innerText()).replace(/\s+/g, " ").trim() };
+    },
+  );
+  flow.check("a sheet with an unknown country is refused", 422, unknownCountry.status);
+  flow.check(
+    "the refusal says where the country is, and how to write one",
+    true,
+    unknownCountry.says.endsWith(
+      "In your events sheet, row 2, column 5 — Country must be a country's name, like India or United Kingdom, or its two-letter code, like IN. Leave City and Country both blank for an event with no city.",
     ),
   );
-  flow.check("revert applied", 200, reverted);
+
+  const historyRows = page
+    .getByRole("group")
+    .filter({ has: page.getByText("Change history", { exact: true }) })
+    .getByRole("listitem");
+  const history = await flow.step("open the change history under it", async () => {
+    const listed = responseTo(page, "GET", `${WEDDING_API}/changes/list`);
+    await page.getByText("Change history", { exact: true }).click();
+    expect((await listed).status(), "history read").toBe(200);
+    await expect(historyRows.first().getByRole("button", { name: "Revert" })).toBeVisible();
+    await historyRows.last().scrollIntoViewIfNeeded();
+    await shot(page, "change-history");
+    const words = await historyRows.locator(":scope > div > span:nth-child(3)").allTextContents();
+    return {
+      rows: words.map((text) => text.replace(/\s+/g, " ").trim()).join(" | "),
+      revertable: await historyRows.getByRole("button", { name: "Revert" }).count(),
+    };
+  });
+  flow.check(
+    "each save is a row in the history, newest first, named by its event",
+    `${CIRE_EVENT_EDIT.event} updated | ${added.name} added | ${CIRE_EVENT_EDIT.event} updated`,
+    history.rows,
+  );
+  flow.check("each of them can be reverted", 3, history.revertable);
+
+  const reverted = await flow.step("revert the second change from the history", async () => {
+    let asked = "";
+    page.once("dialog", (dialog) => {
+      asked = dialog.message();
+      void dialog.accept();
+    });
+    const answer = responseTo(page, "POST", `${WEDDING_API}/changes/revert`);
+    await historyRows.first().getByRole("button", { name: "Revert" }).click();
+    const response = await answer;
+    await expect(kitchenTea).toBeVisible();
+    return {
+      asked: asked.includes("Revert this change?") && !asked.includes("This also undoes"),
+      status: response.status(),
+      changeId: (response.request().postDataJSON() as { changeId: string }).changeId,
+    };
+  });
+  flow.check("the revert asks, with no later change to undo", true, reverted.asked);
+  flow.check("the first row is the second save", true, reverted.changeId === resaved.changeId);
+  flow.check("revert applied", 200, reverted.status);
   const restored = kitchenTeaRow();
   flow.check("the revert restores the run of show", ORGANISER_ORDER, storedRunOfShow());
   flow.check(
@@ -506,28 +696,43 @@ test("cire-event-details", async ({ page, context, flow }) => {
     restored?.dress_code_description ?? "missing",
   );
 
-  const roundTrip = await flow.step("download the events sheet and upload it again", () =>
-    page.evaluate(async (api) => {
-      const post = (path: string, body: object) =>
-        fetch(`${api}${path}`, {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-      const download = await fetch(`${api}/export/events.csv`, { credentials: "include" });
-      const eventsCsv = await download.text();
-      const preview = await post("/changes/preview", { eventsCsv });
-      const previewed = (await preview.json()) as { changeId: string; warnings: string[] };
-      const apply = await post("/changes/apply", { changeId: previewed.changeId });
-      return {
-        download: download.status,
-        eventsCsv,
-        preview: preview.status,
-        warnings: previewed.warnings.length,
-        apply: apply.status,
-      };
-    }, WEDDING_API),
+  const roundTrip = await flow.step(
+    "a co-host uploads the events sheet with one cell changed, while a form is open",
+    async () => {
+      await openEvent(page, added.name);
+      await form.getByLabel("Address", { exact: true }).fill(added.address);
+      return page.evaluate(
+        async ({ api, from, to }) => {
+          const post = (path: string, body: object) =>
+            fetch(`${api}${path}`, {
+              method: "POST",
+              credentials: "include",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body),
+            });
+          const download = await fetch(`${api}/export/events.csv`, { credentials: "include" });
+          const eventsCsv = await download.text();
+          const preview = await post("/changes/preview", {
+            eventsCsv: eventsCsv.replace(from, to),
+          });
+          const previewed = (await preview.json()) as {
+            changeId: string;
+            warnings: string[];
+            eventsChanged: number;
+          };
+          const apply = await post("/changes/apply", { changeId: previewed.changeId });
+          return {
+            download: download.status,
+            eventsCsv,
+            preview: preview.status,
+            warnings: previewed.warnings.length,
+            changed: previewed.eventsChanged,
+            apply: apply.status,
+          };
+        },
+        { api: WEDDING_API, from: added.dressCode, to: added.dressCodeElsewhere },
+      );
+    },
   );
   flow.check("events sheet downloaded", 200, roundTrip.download);
   flow.check(
@@ -544,8 +749,10 @@ test("cire-event-details", async ({ page, context, flow }) => {
       `,${CIRE_EVENT_EDIT.children},${CIRE_EVENT_EDIT.plusOnes},${CIRE_EVENT_EDIT.policyNote}`,
     ),
   );
+  flow.check("the sheet's city and country cells", true, roundTrip.eventsCsv.includes(CITY_CELLS));
   flow.check("the re-upload previews", 200, roundTrip.preview);
   flow.check("the re-upload warns of nothing", 0, roundTrip.warnings);
+  flow.check("the re-upload changes one event, the one the co-host edited", 1, roundTrip.changed);
   flow.check("the re-upload applies", 200, roundTrip.apply);
   const afterRoundTrip = kitchenTeaRow();
   flow.check("the round trip keeps the run of show", ORGANISER_ORDER, storedRunOfShow());
@@ -555,51 +762,90 @@ test("cire-event-details", async ({ page, context, flow }) => {
     afterRoundTrip?.getting_there ?? "missing",
   );
   flow.check("the round trip keeps the guest policy", STORED_POLICY, policyOf(afterRoundTrip));
+  flow.check("the round trip keeps the city", STORED_CITY, cityOf(afterRoundTrip));
 
-  const listed = await flow.step("read the Kitchen Tea in the events list", async () => {
-    await page.goto(`${ORIGINS.cireHost}/#/w/${CIRE_EVENT_EDIT.weddingId}/events/list`);
-    const rows = responseTo(page, "GET", `${WEDDING_API}/events`);
-    await page.reload();
-    expect((await rows).status(), "events read").toBe(200);
-    const card = page
-      .getByRole("listitem")
-      .filter({ has: page.getByText(CIRE_EVENT_EDIT.event, { exact: true }) });
-    const detail = (term: string) =>
-      card.locator("dt").filter({ hasText: term }).locator("xpath=following-sibling::dd[1]");
-    await expect(detail("Run of show")).toBeVisible();
-    const eyebrow = await eyebrowOver(
-      card.getByRole("heading", { name: CIRE_EVENT_EDIT.event, exact: true }),
+  const wedding = await flow.step("download the wedding, as Settings, Export does", async () => {
+    const { status, zip } = await page.evaluate(async (api) => {
+      const response = await fetch(`${api}/archive`, { method: "POST", credentials: "include" });
+      return { status: response.status, zip: [...new Uint8Array(await response.arrayBuffer())] };
+    }, WEDDING_API);
+    const events = Object.entries(unzipSync(Uint8Array.from(zip))).find(([name]) =>
+      name.endsWith("/events.csv"),
     );
-    await expect(
-      page
-        .getByRole("tabpanel", { name: "List" })
-        .getByRole("heading", { name: "Events", exact: true, level: 2 }),
-      "the view keeps a heading, unseen",
-    ).toHaveCount(1);
-    await detail("Run of show").scrollIntoViewIfNeeded();
-    await shot(page, "events-list-1280");
+    return { status, events: new TextDecoder().decode(events?.[1]) };
+  });
+  flow.check("the wedding's download answers", 200, wedding.status);
+  flow.check(
+    "its events.csv carries the city and country",
+    true,
+    wedding.events.includes(CITY_CELLS),
+  );
+
+  const refused = await flow.step("save the open form after the co-host's change", async () => {
+    const preview = responseTo(page, "POST", `${WEDDING_API}/changes/preview`);
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    const response = await preview;
+    const alert = form.getByRole("alert");
+    const reload = form.getByRole("button", { name: "Reload and keep my edits" });
+    await expect(reload).toBeVisible();
+    await shootAt("refused-save", () => reload.scrollIntoViewIfNeeded());
     return {
-      runOfShow: (await detail("Run of show").textContent()) ?? "",
-      policy: (await detail("Guest policy").textContent()) ?? "",
-      gettingThere: (await detail("Getting there").textContent()) ?? "",
-      eyebrow,
+      status: response.status(),
+      reason: ((await response.json()) as { reason?: string }).reason ?? "none",
+      says: (await alert.locator("p").allTextContents()).join(" "),
+      typed: await form.getByLabel("Address", { exact: true }).inputValue(),
     };
   });
-  flow.check("the events list: no eyebrow over the event's heading", "", listed.eyebrow);
+  flow.check("a co-host's change is not overwritten: the save is refused", 409, refused.status);
+  flow.check("the save is refused as stale", "stale_draft", refused.reason);
   flow.check(
-    "the events list shows the run of show in the order guests read it",
-    "4:00 pm  Tea is poured\n4:45 pm  Garden games\n5:15 pm  Speeches",
-    listed.runOfShow,
+    "the page says why",
+    "Someone else changed the events since you opened this one.",
+    refused.says,
   );
+  flow.check("the refused save keeps the typed address in the form", added.address, refused.typed);
   flow.check(
-    "the events list shows the guest policy, presets then the note",
-    `Adults only\nPlus-ones welcome\n${CIRE_EVENT_EDIT.policyNote}`,
-    listed.policy,
+    "events row: the co-host's dress code, and no address yet",
+    `${added.dressCodeElsewhere} / null`,
+    `${addedRow()?.dress_code_description} / ${addedRow()?.address}`,
   );
+
+  const keeping = await flow.step("reload, keep the edits, and save again", async () => {
+    await form.getByRole("button", { name: "Reload and keep my edits" }).click();
+    await expect(form.getByRole("alert")).toHaveCount(0);
+    await expect(form.getByRole("button", { name: "Save", exact: true })).toBeFocused();
+    const held = {
+      typed: await form.getByLabel("Address", { exact: true }).inputValue(),
+      theirs: await form.getByLabel("Dress code", { exact: true }).inputValue(),
+    };
+    return { ...held, ...(await saveEvent(page, WEDDING_API, added.name)) };
+  });
+  flow.check("the reload keeps the typed address", added.address, keeping.typed);
   flow.check(
-    "the events list shows the getting-there notes",
-    CIRE_EVENT_EDIT.gettingThere,
-    listed.gettingThere,
+    "the reload brings the co-host's dress code",
+    added.dressCodeElsewhere,
+    keeping.theirs,
+  );
+  flow.check("the next save applied", 200, keeping.status);
+  flow.check(
+    "events row: both the co-host's dress code and the typed address",
+    `${added.dressCodeElsewhere} / ${added.address}`,
+    `${addedRow()?.dress_code_description} / ${addedRow()?.address}`,
+  );
+
+  const movedVenue = await flow.step("change the Kitchen Tea's address and save", async () => {
+    await openEvent(page, CIRE_EVENT_EDIT.event);
+    await form.getByLabel("Address", { exact: true }).fill(CIRE_EVENT_EDIT.movedAddress);
+    const saved = await saveEvent(page, WEDDING_API, CIRE_EVENT_EDIT.event);
+    return { ...saved, dialogs: await lossDialogs.count() };
+  });
+  flow.check("the address applied", 200, movedVenue.status);
+  flow.check("the address saved with no dialog", 0, movedVenue.dialogs);
+  flow.check("the address loses nothing", false, movedVenue.loses);
+  flow.check(
+    "events row holds the new address",
+    CIRE_EVENT_EDIT.movedAddress,
+    kitchenTeaRow()?.address ?? "missing",
   );
 
   const eli = queryOne<{ id: string }>(
@@ -624,6 +870,37 @@ test("cire-event-details", async ({ page, context, flow }) => {
   );
   flow.check("Eli allowed a plus-one", 200, allowed);
 
+  const replyRow = (eventId: string) =>
+    queryOne<{ invited: number; status: string | null }>(
+      DB_FILES.cire,
+      "SELECT (SELECT count(*) FROM guest_events WHERE event_id = ?) AS invited, (SELECT status FROM rsvps WHERE event_id = ? AND guest_id = ?) AS status",
+      eventId,
+      eventId,
+      eli?.id ?? "missing",
+    );
+  const addedId = addedRow()?.id ?? "missing";
+  const replied = await flow.step("invite Eli to the added event, and record a reply", async () => {
+    writeRow(
+      DB_FILES.cire,
+      "INSERT INTO guest_events (guest_id, event_id) VALUES (?, ?)",
+      eli?.id ?? "missing",
+      addedId,
+    );
+    return page.evaluate(
+      async (url) => {
+        const response = await fetch(url, {
+          method: "PUT",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "attending" }),
+        });
+        return response.status;
+      },
+      `${WEDDING_API}/guests/${encodeURIComponent(eli?.id ?? "missing")}/rsvps/${encodeURIComponent(addedId)}`,
+    );
+  });
+  flow.check("Eli's reply recorded", 200, replied);
+
   const LEGACY_API = `${ORIGINS.cireApi}/api/organiser/weddings/${CIRE_LEGACY_EVENT.weddingId}`;
   const legacyRowOf = (id: string) =>
     queryOne<{
@@ -640,40 +917,24 @@ test("cire-event-details", async ({ page, context, flow }) => {
   const heldFields = (r: ReturnType<typeof legacyRowOf>) =>
     `${JSON.stringify(r?.name)} / ${r?.start_at} / ${r?.end_at} / ${r?.timezone}`;
   const STORED = CIRE_LEGACY_EVENT.stored;
-  const legacyCard = page
-    .getByRole("listitem")
-    .filter({ has: page.getByText("Untitled event", { exact: true }) })
-    .filter({ has: page.getByRole("button", { name: "Edit", exact: true }) });
-  const otherCard = page
-    .getByRole("listitem")
-    .filter({ has: page.getByText(CIRE_LEGACY_EVENT.otherName, { exact: true }) })
-    .filter({ has: page.getByRole("button", { name: "Edit", exact: true }) });
-
-  const legacyListed = await flow.step(
-    "open the events editor of a wedding with an event saved before the checks",
-    async () => {
-      await page.goto(`${ORIGINS.cireHost}/#/w/${CIRE_LEGACY_EVENT.weddingId}/events/edit`);
-      const rows = responseTo(page, "GET", `${LEGACY_API}/events`);
-      await page.reload();
-      expect((await rows).status(), "events read").toBe(200);
-      await expect(legacyCard).toBeVisible();
-      await shot(page, "legacy-event-row");
-      return (await legacyCard.textContent()) ?? "";
-    },
-  );
+  const LEGACY_NAME = "Untitled event";
+  await flow.step("open a wedding with an event saved before the checks", async () => {
+    await page.goto(`${ORIGINS.cireHost}/#/w/${CIRE_LEGACY_EVENT.weddingId}/events/list`);
+    const rows = responseTo(page, "GET", `${LEGACY_API}/events`);
+    await page.reload();
+    expect((await rows).status(), "events read").toBe(200);
+    await expect(eventButton(page, LEGACY_NAME)).toBeVisible();
+  });
   flow.check(
-    "the row says its saved details need fixing",
-    true,
-    legacyListed.includes("Saved details need fixing — open it to see them."),
+    "an old link to the List tab opens the Events page, the unnamed event on it",
+    `${LEGACY_NAME} | ${CIRE_LEGACY_EVENT.otherName}`,
+    await eventsListed(page),
   );
 
   const aroundIt = await flow.step("save an edit to the other event around it", async () => {
-    await otherCard.getByRole("button", { name: "Edit", exact: true }).click();
-    await expect(drawer).toBeVisible();
-    await drawer.getByLabel("Address").fill(CIRE_LEGACY_EVENT.address);
-    await drawer.getByRole("button", { name: "Done" }).click();
-    await expect(drawer).toBeHidden();
-    return saveScheduleOf(LEGACY_API);
+    await openEvent(page, CIRE_LEGACY_EVENT.otherName);
+    await form.getByLabel("Address", { exact: true }).fill(CIRE_LEGACY_EVENT.address);
+    return saveEvent(page, LEGACY_API, CIRE_LEGACY_EVENT.otherName);
   });
   flow.check("the save around it applied", 200, aroundIt.status);
   flow.check(
@@ -688,36 +949,40 @@ test("cire-event-details", async ({ page, context, flow }) => {
   );
 
   const fixing = await flow.step("open the legacy event and fix it", async () => {
-    await legacyCard.getByRole("button", { name: "Edit", exact: true }).click();
-    await expect(drawer).toBeVisible();
-    const warning = drawer
+    await openEvent(page, LEGACY_NAME);
+    const warning = form
       .getByText("These saved details need fixing. Your other changes still save.")
       .locator("xpath=..");
     await expect(warning).toBeVisible();
-    await shot(page, "legacy-event-drawer");
+    await shot(page, "legacy-event-form");
     const toFix = (await warning.locator("p").allTextContents()).join(" ");
 
-    await drawer.getByLabel("Start time").fill(CIRE_LEGACY_EVENT.fixedStartTime);
-    const save = page.getByRole("button", { name: "Save changes" });
-    await expect(save).toBeDisabled();
-    const waited = await drawer
-      .getByText("Choose a timezone from the list.", { exact: true })
-      .count();
+    await form.getByLabel("Starts").fill(CIRE_LEGACY_EVENT.fixedStartTime);
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(form.getByText("Choose a timezone from the list.", { exact: true })).toHaveCount(
+      1,
+    );
+    const waited = heldFields(legacyRowOf(CIRE_LEGACY_EVENT.legacyId));
 
-    await drawer.getByLabel("Timezone").selectOption(CIRE_LEGACY_EVENT.fixedZone);
-    await drawer.getByLabel("Event name").fill(CIRE_LEGACY_EVENT.fixedName);
+    await form.getByLabel("Time zone").selectOption(CIRE_LEGACY_EVENT.fixedZone);
+    await form.getByLabel("Name", { exact: true }).fill(CIRE_LEGACY_EVENT.fixedName);
     await expect(warning).toBeHidden();
-    await expect(save).toBeEnabled();
-    await drawer.getByRole("button", { name: "Done" }).click();
-    await expect(drawer).toBeHidden();
-    return { toFix, waited, ...(await saveScheduleOf(LEGACY_API)) };
+    return {
+      toFix,
+      waited,
+      ...(await saveEvent(page, LEGACY_API, CIRE_LEGACY_EVENT.fixedName)),
+    };
   });
   flow.check(
-    "the drawer lists each saved value to fix",
+    "the form lists each saved value to fix",
     "These saved details need fixing. Your other changes still save. Event name is required. Re-enter the start time. Re-enter the end time. Choose a timezone from the list.",
     fixing.toFix,
   );
-  flow.check("a time edited on that zone waits for a zone", 1, fixing.waited);
+  flow.check(
+    "a time edited on that zone waits for a zone: Save stores nothing",
+    `${JSON.stringify(STORED.name)} / ${STORED.start_at} / ${STORED.end_at} / ${STORED.timezone}`,
+    fixing.waited,
+  );
   flow.check("the fix applied", 200, fixing.status);
   flow.check(
     "the fixed event holds a name, its zone, and both times stamped from it",
@@ -794,21 +1059,14 @@ test("cire-event-details", async ({ page, context, flow }) => {
       CIRE_BOUND.ceremonyId,
     );
   const fixed = await flow.step("set the Ceremony's time from the banner", async () => {
-    const rows = responseTo(page, "GET", `${LIST_API}/${CIRE_BOUND.weddingId}/events`);
+    const head = responseTo(page, "GET", `${LIST_API}/${CIRE_BOUND.weddingId}/changes/head`);
     await banner.getByRole("button", { name: "Edit events" }).click();
-    await expect(page).toHaveURL(`${ORIGINS.cireHost}/#/w/${CIRE_BOUND.weddingId}/events/edit`);
-    expect((await rows).status(), "events read").toBe(200);
-    const ceremony = page
-      .getByRole("listitem")
-      .filter({ has: page.getByText(CIRE_BOUND.ceremony, { exact: true }) })
-      .filter({ has: page.getByRole("button", { name: "Edit", exact: true }) });
-    await ceremony.getByRole("button", { name: "Edit", exact: true }).click();
-    await expect(drawer).toBeVisible();
-    await drawer.getByLabel("Start time").fill(CIRE_BOUND.startTime);
-    await drawer.getByRole("button", { name: "Done" }).click();
-    await expect(drawer).toBeHidden();
+    await expect(page).toHaveURL(`${ORIGINS.cireHost}/#/w/${CIRE_BOUND.weddingId}/events`);
+    expect((await head).status(), "head read").toBe(200);
+    await openEvent(page, CIRE_BOUND.ceremony);
+    await form.getByLabel("Starts").fill(CIRE_BOUND.startTime);
     const list = responseTo(page, "GET", LIST_API);
-    const saved = await saveScheduleOf(`${LIST_API}/${CIRE_BOUND.weddingId}`);
+    const saved = await saveEvent(page, `${LIST_API}/${CIRE_BOUND.weddingId}`, CIRE_BOUND.ceremony);
     expect((await list).status(), "list read").toBe(200);
     await expect(banner).toBeHidden();
     return saved;
@@ -825,7 +1083,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
     async () => {
       await page.goto(`${ORIGINS.cireHost}/#/w/${CIRE_BOUND.emptyWeddingId}/overview`);
       await expect(banner).toBeVisible();
-      await expect(page.getByText("Schedule saved")).toBeHidden();
       await shootBanner("bound-no-events");
       return {
         ...(await bannerWords()),
@@ -913,14 +1170,19 @@ test("cire-event-details", async ({ page, context, flow }) => {
       `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_EVENT_EDIT.slug}&code=${encodeURIComponent(minted.publicId)}&envelope=1`,
     );
     const response = await claim;
-    const body = (await response.json()) as { events: ClaimedEvent[] };
+    const text = await response.text();
+    const body = JSON.parse(text) as { events: ClaimedEvent[] };
     await expect(page.getByText("Preview mode. Every event is shown")).toBeVisible();
     return {
       status: response.status(),
+      order: body.events.map((e) => e.name).join(" | "),
+      namesCity: text.includes(CIRE_EVENT_EDIT.city.name),
       event: body.events.find((e) => e.name === CIRE_EVENT_EDIT.event),
     };
   });
   flow.check("claim with the preview code", 200, claimed.status);
+  flow.check("the preview's claim returns the events in date order", addedFirst, claimed.order);
+  flow.check("the claim does not send the city", false, claimed.namesCity);
   flow.check(
     "claim response carries the venue name",
     CIRE_EVENT_EDIT.venueName,
@@ -972,14 +1234,18 @@ test("cire-event-details", async ({ page, context, flow }) => {
   const where = await flow.step("open the Kitchen Tea's details", async () => {
     await openKitchenTea();
     const name = details.getByText(CIRE_EVENT_EDIT.venueName, { exact: true });
-    const address = details.getByText(CIRE_EVENT_EDIT.address, { exact: true });
+    const address = details.getByText(CIRE_EVENT_EDIT.movedAddress, { exact: true });
     await expect(name).toBeVisible();
     await expect(address).toBeVisible();
     await shot(page, "sheet");
     const nameBox = (await name.boundingBox())!;
     const addressBox = (await address.boundingBox())!;
-    return { nameAbove: nameBox.y + nameBox.height <= addressBox.y };
+    return {
+      nameAbove: nameBox.y + nameBox.height <= addressBox.y,
+      namesCity: (await page.content()).includes(CIRE_EVENT_EDIT.city.name),
+    };
   });
+  flow.check("the guest's page does not hold the city", false, where.namesCity);
   flow.check("the venue name sits above the address", true, where.nameAbove);
 
   const layout = await flow.step("read the sheet's blocks, in order", async () => {
@@ -1068,7 +1334,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
   });
   flow.check(
     "calendar LOCATION is the venue name, then the address",
-    `LOCATION:${icsText(`${CIRE_EVENT_EDIT.venueName}, ${CIRE_EVENT_EDIT.address}`)}`,
+    `LOCATION:${icsText(`${CIRE_EVENT_EDIT.venueName}, ${CIRE_EVENT_EDIT.movedAddress}`)}`,
     ics.find((line) => line.startsWith("LOCATION:")) ?? "missing",
   );
   flow.check(
@@ -1111,9 +1377,19 @@ test("cire-event-details", async ({ page, context, flow }) => {
     await expect(policy).toContainText("Plus-ones welcome");
     await policy.scrollIntoViewIfNeeded();
     await shot(page, "sheet-allowed-household");
-    return { status, plusOnePolicy, policy: (await policy.textContent()) ?? "" };
+    return {
+      status,
+      order: body.events.map((e) => e.name).join(" | "),
+      plusOnePolicy,
+      policy: (await policy.textContent()) ?? "",
+    };
   });
   flow.check("claim with Eli's code", 200, eliSheet.status);
+  flow.check(
+    "a guest's claim returns the added event first, by its date",
+    addedFirst,
+    eliSheet.order,
+  );
   flow.check(
     "the claim sends welcome to a household that may bring a plus-one",
     "welcome",
@@ -1124,4 +1400,48 @@ test("cire-event-details", async ({ page, context, flow }) => {
     true,
     eliSheet.policy.includes("Plus-ones welcome"),
   );
+
+  const stillThere = () =>
+    `${addedRow() ? "event" : "no event"}, ${replyRow(addedId)?.status ?? "no reply"}`;
+  const cancelled = await flow.step("ask to delete the added event, then cancel", async () => {
+    await page.goto("about:blank");
+    await page.goto(`${PORTAL_WEDDING}/events`);
+    await openEvent(page, added.name);
+    const APPLY = `POST cire-api /api/organiser/weddings/${CIRE_EVENT_EDIT.weddingId}/changes/apply`;
+    const appliesBefore = flow.count(APPLY);
+    const preview = responseTo(page, "POST", `${WEDDING_API}/changes/preview`);
+    await form.getByRole("button", { name: "Delete", exact: true }).click();
+    const status = (await preview).status();
+    await expect(lossDialogs).toBeVisible();
+    await shootAt("delete-dialog");
+    const read = {
+      status,
+      title: (await lossDialogs.getByRole("heading").textContent()) ?? "",
+      goes: (await lossDialogs.getByRole("listitem").allTextContents()).join(" | "),
+      held: stillThere(),
+    };
+    await lossDialogs.getByRole("button", { name: "Cancel" }).click();
+    await expect(lossDialogs).toHaveCount(0);
+    await expect(form.getByRole("button", { name: "Delete", exact: true })).toBeVisible();
+    return { ...read, after: stillThere(), applies: flow.count(APPLY) - appliesBefore };
+  });
+  flow.check("a delete is previewed first", 200, cancelled.status);
+  flow.check("the page asks before it deletes", `Delete ${added.name}?`, cancelled.title);
+  flow.check(
+    "the question names the invitation and the reply that go",
+    "1 invitation | 1 reply",
+    cancelled.goes,
+  );
+  flow.check("nothing goes while it asks", "event, attending", cancelled.held);
+  flow.check("nor once cancelled", "event, attending", cancelled.after);
+  flow.check("a cancelled delete sends no apply", 0, cancelled.applies);
+
+  const deleted = await flow.step("delete the added event", async () => {
+    const stored = await deleteEvent(page, WEDDING_API, added.name);
+    return { ...stored, listed: await eventsListed(page) };
+  });
+  flow.check("the delete applied", 200, deleted.status);
+  flow.check("the page lists the events left", CIRE_EVENT_EDIT.seeded.join(" | "), deleted.listed);
+  flow.check("the event and its reply are gone", "no event, no reply", stillThere());
+  flow.check("and its invitation", 0, replyRow(addedId)?.invited ?? -1);
 });

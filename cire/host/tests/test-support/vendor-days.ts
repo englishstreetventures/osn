@@ -10,8 +10,6 @@ export const LISTING = {
   priceMaxMinor: null,
   website: null,
   instagram: null,
-  email: "a@x.com",
-  phone: null,
   inWedding: false,
 };
 

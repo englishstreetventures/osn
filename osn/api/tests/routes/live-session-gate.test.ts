@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import {
   accounts,
   oauthClients,
-  oauthConsents,
+  profileApps,
   passkeys,
   recoveryCodes,
   securityEvents,
@@ -22,6 +22,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { now, toEpochSeconds, duration } from "../../src/lib/clock";
 import type { LiveSessionGateEndpoint } from "../../src/metrics";
+import { NO_AI } from "../../src/services/ai-forgets";
 import { NO_DELETION_APPS } from "../../src/services/deletion-apps";
 import { settledHandle } from "../helpers/background";
 import { registerWithPasskey } from "../helpers/passkey-row";
@@ -124,6 +125,7 @@ function makeApp(overrides: Partial<AuthConfig> = {}) {
   const exporter = createAccountExportRoutes(
     merged,
     cookieConfig,
+    NO_AI,
     layer,
     undefined,
     undefined,
@@ -1434,15 +1436,18 @@ const GATED: readonly GatedCall[] = [
         body: { name: "Gate test", redirect_uris: ["https://app.example.com/cb"] },
       });
       const { client } = (await created.json()) as { client: { clientId: string } };
-      await h.db.insert(oauthConsents).values({
-        id: "ocs_" + "b".repeat(12),
-        accountId: profile.accountId,
-        clientId: client.clientId,
+      await h.db.insert(profileApps).values({
+        id: "pap_" + "b".repeat(12),
         profileId: profile.id,
+        app: client.clientId,
         scope: "openid",
-        grantedAt: toEpochSeconds(now()),
+        enabledAt: toEpochSeconds(now()),
       });
-      return { method: "DELETE", path: `/oidc/connections/${client.clientId}`, ok: 200 };
+      return {
+        method: "DELETE",
+        path: `/oidc/connections/${client.clientId}?profileId=${profile.id}`,
+        ok: 200,
+      };
     },
   },
   {

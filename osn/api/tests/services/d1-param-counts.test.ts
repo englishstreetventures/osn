@@ -15,6 +15,7 @@ import { now as clockNow, toDbDate, fromEpochSeconds } from "../../src/lib/clock
 import { lookupProfileEmails } from "../../src/services/account-emails";
 import * as accountErasure from "../../src/services/account-erasure";
 import { exportLines } from "../../src/services/account-export";
+import { NO_AI } from "../../src/services/ai-forgets";
 import { createAuthService } from "../../src/services/auth";
 import { createGraphService } from "../../src/services/graph";
 import {
@@ -206,6 +207,7 @@ describe("account erasure and export", () => {
           );
           captured.length = 0;
           const result = yield* accountErasure.runHardDeleteSweep({
+            aiExpected: false,
             now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
           });
           expect(result.purged).toBe(1);
@@ -256,6 +258,8 @@ describe("account erasure and export", () => {
         for await (const line of exportLines({
           db,
           accountId,
+          ai: NO_AI,
+          run: Effect.runPromise,
           downstreams: [],
           fetchStream: async () => new Response(""),
         })) {

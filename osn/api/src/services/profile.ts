@@ -33,6 +33,7 @@ import { bound } from "../lib/bound";
 import { now, toDbDate } from "../lib/clock";
 import { handleArms } from "../lib/handle-hold";
 import { withProfileCrud } from "../metrics";
+import { queueProfileForgets } from "./ai-forgets";
 import type { AuthService, PublicProfile } from "./auth";
 import { DELETED_HANDLE_PREFIX } from "./auth/constants";
 import { normaliseDisplayName } from "./display-name";
@@ -62,13 +63,6 @@ export type ProfileDeleteOutcome = "deleted" | "unknown";
 /** What a profile delete that reached its write answers for the apps to be told. */
 export interface ProfileDeleteWritten {
   readonly outcome: ProfileDeleteOutcome;
-  /**
-   * The client ids of the consents that named the profile: those the write
-   * deleted or, when the write failed, those a read before it found.
-   */
-  readonly consentsOf: readonly string[];
-  /** The account's other profiles, read before the write. */
-  readonly otherProfileIds: readonly string[];
 }
 
 function genId(prefix: string): string {
@@ -108,7 +102,8 @@ const RESERVED_HANDLES = new Set([
   "dev_bootstrap_org",
 ]);
 
-const liveAccount = (db: DbService["db"], accountId: string) =>
+/** That `accountId` names an account that is there, not tombstoned, and has no deletion pending. */
+export const liveAccount = (db: DbService["db"], accountId: string) =>
   and(
     eq(accounts.id, accountId),
     isNull(accounts.deletedAt),
@@ -122,7 +117,13 @@ const liveAccount = (db: DbService["db"], accountId: string) =>
 
 const profilesHeld = sql<number>`(SELECT COUNT(*) FROM ${users} WHERE ${users.accountId} = ${accounts.id})`;
 
-export function createProfileService(authService: AuthService) {
+/** What this tier's profile service does beyond the database. */
+export interface ProfileServiceOptions {
+  /** Whether the Musubi AI Worker is expected here (`aiExpected`), so a deleted profile is queued for it. */
+  readonly aiExpected: boolean;
+}
+
+export function createProfileService(authService: AuthService, options: ProfileServiceOptions) {
   const createProfile = (
     accountId: string,
     handle: string,
@@ -236,7 +237,7 @@ export function createProfileService(authService: AuthService) {
     Effect.gen(function* () {
       const { db } = yield* Db;
 
-      const [profile, ownedOrgs, others, consents] = yield* Effect.all(
+      const [profile, ownedOrgs, others] = yield* Effect.all(
         [
           authService.findProfileById(targetProfileId),
           Effect.tryPromise({
@@ -253,20 +254,8 @@ export function createProfileService(authService: AuthService) {
               db
                 .select({ id: users.id })
                 .from(users)
-                .where(and(eq(users.accountId, accountId), ne(users.id, targetProfileId))),
-            catch: (cause) => new DatabaseError({ cause }),
-          }),
-          Effect.tryPromise({
-            try: () =>
-              db
-                .select({ clientId: oauthConsents.clientId })
-                .from(oauthConsents)
-                .where(
-                  and(
-                    eq(oauthConsents.accountId, accountId),
-                    eq(oauthConsents.profileId, targetProfileId),
-                  ),
-                ),
+                .where(and(eq(users.accountId, accountId), ne(users.id, targetProfileId)))
+                .limit(1),
             catch: (cause) => new DatabaseError({ cause }),
           }),
         ],
@@ -292,10 +281,6 @@ export function createProfileService(authService: AuthService) {
         return yield* Effect.fail(new AuthError({ message: "Cannot delete the last profile" }));
       }
 
-      const clientIdsOf = (rows: readonly { readonly clientId: string }[]) =>
-        rows.map(({ clientId }) => clientId);
-      const otherProfileIds = others.map(({ id }) => id);
-
       const other = alias(users, "other");
       const otherProfileRemains = exists(
         db
@@ -311,6 +296,7 @@ export function createProfileService(authService: AuthService) {
       );
       const current = alias(users, "current_default");
       const oldest = alias(users, "oldest");
+      const going = and(eq(users.id, targetProfileId), otherProfileRemains, ownsNone);
       const statements = {
         connections: db
           .delete(connections)
@@ -348,8 +334,7 @@ export function createProfileService(authService: AuthService) {
               otherProfileRemains,
               ownsNone,
             ),
-          )
-          .returning({ clientId: oauthConsents.clientId }),
+          ),
         codes: db
           .delete(oauthAuthorizationCodes)
           .where(
@@ -360,9 +345,8 @@ export function createProfileService(authService: AuthService) {
               ownsNone,
             ),
           ),
-        profile: db
-          .delete(users)
-          .where(and(eq(users.id, targetProfileId), otherProfileRemains, ownsNone)),
+        queueAiForget: queueProfileForgets(db, options.aiExpected ? going : sql`0`, now()),
+        profile: db.delete(users).where(going),
         newDefault: db
           .update(users)
           .set({ isDefault: true, updatedAt: toDbDate(now()) })
@@ -397,7 +381,7 @@ export function createProfileService(authService: AuthService) {
           )
           .limit(1),
       };
-      const { outcome: after, consents: deletedConsents } = yield* Effect.tryPromise({
+      const { outcome: after } = yield* Effect.tryPromise({
         try: () => commitNamedBatch(db, statements),
         catch: (cause) => new DatabaseError({ cause }),
       }).pipe(
@@ -411,13 +395,7 @@ export function createProfileService(authService: AuthService) {
             return rows.length === 0;
           }).pipe(
             Effect.catch(() => Effect.succeed(false)),
-            Effect.flatMap((gone) =>
-              onWritten({
-                outcome: gone ? "deleted" : "unknown",
-                consentsOf: clientIdsOf(consents),
-                otherProfileIds,
-              }),
-            ),
+            Effect.flatMap((gone) => onWritten({ outcome: gone ? "deleted" : "unknown" })),
           ),
         ),
       );
@@ -441,11 +419,7 @@ export function createProfileService(authService: AuthService) {
         }
         return yield* Effect.fail(new AuthError({ message: "Cannot delete the last profile" }));
       }
-      yield* onWritten({
-        outcome: "deleted",
-        consentsOf: clientIdsOf(deletedConsents),
-        otherProfileIds,
-      });
+      yield* onWritten({ outcome: "deleted" });
       return { defaultProfileId: first.id };
     }).pipe(withProfileCrud("delete"));
 

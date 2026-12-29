@@ -6,6 +6,7 @@ import {
   missingDeletionRecordStore,
 } from "@shared/db-utils/deletion-records";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { Effect, Schema } from "effect";
 import { Elysia } from "elysia";
 
@@ -94,7 +95,7 @@ function wireAction(action: OpenAction) {
 const soleOwned = (profileIds: ReadonlyArray<string>, organiserOrigin: string) =>
   accountErasureService.preview({
     profileIds,
-    deletesAt: Math.floor(Date.now() / 1000),
+    deletesAt: Math.floor(Temporal.Now.instant().epochMilliseconds / 1000),
     organiserOrigin,
   });
 
@@ -133,6 +134,8 @@ export interface OrganiserAccountRouteOptions {
   readonly secureCookies: boolean;
   /** Where each removal is recorded before it runs; absent, every removal answers 503. */
   readonly deletionRecords?: DeletionRecordStore;
+  /** Whether the Musubi AI Worker is expected here (`aiExpected`), so each seat that goes is queued for it. */
+  readonly aiExpected: boolean;
 }
 
 export const createOrganiserAccountRoutes = (
@@ -140,7 +143,7 @@ export const createOrganiserAccountRoutes = (
   osnAuthOptions: OsnAuthOptions,
   options: OrganiserAccountRouteOptions,
 ) => {
-  const { bridge, organiserOrigin, secureCookies } = options;
+  const { bridge, organiserOrigin, secureCookies, aiExpected } = options;
   const origin = organiserOrigin.replace(/\/+$/, "");
   const returnTo = `${origin}/#/remove-data`;
   const records = instrumentDeletionRecords(
@@ -333,7 +336,7 @@ export const createOrganiserAccountRoutes = (
           const removal = {
             v: 1,
             kind: "organiser_data_removed",
-            at: Date.now(),
+            at: Temporal.Now.instant().epochMilliseconds,
             accountId,
             profileIds,
             deleteEverything: body.deleteEverything === true,
@@ -355,6 +358,7 @@ export const createOrganiserAccountRoutes = (
                 profileIds,
                 scope: "host",
                 answeredDeletes: answeredDeletes(body.choices, body.deleteEverything),
+                aiExpected,
               },
               progress,
             )
@@ -516,7 +520,7 @@ export const createOrganiserAccountRoutes = (
             const removal = {
               v: 1,
               kind: "guest_links_removed",
-              at: Date.now(),
+              at: Temporal.Now.instant().epochMilliseconds,
               accountId,
               profileIds,
             } as const satisfies DeletionRecord;
@@ -532,7 +536,7 @@ export const createOrganiserAccountRoutes = (
               yield* settleDeletionRecord(records, recorded, null);
               return guestCounted("none", removed);
             }
-            const settled = { ...removal, doneAt: Date.now() };
+            const settled = { ...removal, doneAt: Temporal.Now.instant().epochMilliseconds };
             yield* Effect.promise(() =>
               afterWrite(
                 request,

@@ -73,7 +73,7 @@ const heldIt = (data: RegistryPayoutRetiredData): boolean =>
 
 export function renderRegistryPayoutRetired(data: RegistryPayoutRetiredData): RenderedEmail {
   const wedding = oneLine(data.weddingName);
-  const subject = oneLine(`Money gifts on ${wedding} need a new Stripe account`);
+  const subject = `Money gifts on ${wedding} need a new Stripe account`;
   const lead = leadOf(data, wedding);
   const next =
     data.audience === "named"

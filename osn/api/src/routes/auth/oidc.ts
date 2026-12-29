@@ -12,7 +12,7 @@ import {
   readBindingCookie,
 } from "../../lib/oidc-binding-cookie";
 import { metricOidcAuthorize, metricOidcConsentGranted, metricOidcToken } from "../../metrics";
-import type { AuthorizeSession, OidcErrorCode } from "../../services/auth";
+import { authorizeNeeds, type AuthorizeSession, type OidcErrorCode } from "../../services/auth";
 import { revokeReachesCire } from "../../services/cire-organiser-revoke";
 import type { AuthRouteContext } from "./context";
 import {
@@ -25,6 +25,7 @@ import {
 const AUTHORIZE_RESULTS = new Set<string>([
   "login_required",
   "consent_required",
+  "account_selection_required",
   "access_denied",
   "invalid_request",
   "invalid_client",
@@ -318,7 +319,10 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
             signedIn: t.Boolean(),
             pendingDeletion: t.Boolean(),
             profiles: t.Array(publicProfile),
-            linkedProfileId: t.Union([t.String(), t.Null()]),
+            linkedProfileIds: t.Array(t.String()),
+            mainProfileId: t.Union([t.String(), t.Null()]),
+            chooseProfile: t.Boolean(),
+            readyProfileIds: t.Array(t.String()),
           }),
           400: oidcErrorResponse,
           404: oidcErrorResponse,
@@ -359,15 +363,21 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
 
           const session = await resolveSession(headers.cookie);
           const accountId = session?.accountId ?? null;
-          const [profiles, account] =
+          const [listed, account] =
             accountId === null
-              ? [[], null]
+              ? [null, null]
               : await Promise.all([
-                  run(auth.listAccountProfiles(accountId)).then((r) => r.profiles),
-                  run(auth.findAuthorizingAccount(accountId, client.clientId)),
+                  run(auth.listAccountProfiles(accountId)),
+                  run(auth.findAuthorizingAccount(accountId, client)),
                 ]);
+          const profiles = (listed?.profiles ?? []).filter(
+            ({ id }) => !auth.isMainProfileOnly(client) || id === listed?.mainProfileId,
+          );
           const pendingDeletion = account?.state === "pending_deletion";
-          const consent = account?.state === "live" ? account.consent : null;
+          const linked =
+            account?.state === "live" ? account.profiles.filter((p) => p.enabled !== null) : [];
+          const mainProfile = profiles.find(({ id }) => id === listed?.mainProfileId);
+          const needs = authorizeNeeds(parked, client, account);
 
           return {
             client: {
@@ -381,7 +391,10 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
             signedIn: accountId !== null,
             pendingDeletion,
             profiles,
-            linkedProfileId: consent?.profileId ?? null,
+            linkedProfileIds: linked.map((p) => p.profileId),
+            mainProfileId: mainProfile?.id ?? null,
+            chooseProfile: needs.chooseProfile,
+            readyProfileIds: [...needs.readyProfileIds],
           };
         } catch (e) {
           const { status, body } = handleError(e);
@@ -397,6 +410,7 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
           requestId: t.String({ pattern: "^oar_[a-f0-9]{12}$" }),
           profileId: t.String(),
           approved: t.Boolean(),
+          consentShown: t.Optional(t.Boolean()),
         }),
         response: {
           200: t.Object({ redirectTo: t.String() }),
@@ -434,6 +448,7 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
               accountId: session.accountId,
               profileId: body.profileId,
               approved: body.approved,
+              consentShown: body.consentShown,
               authTime: session.authTime,
               bindingSecret: readBindingCookie(headers.cookie, body.requestId, cookieConfig),
             }),
@@ -647,7 +662,7 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
             set.status = 401;
             return { error: "unauthorized" };
           }
-          const connections = await run(auth.listOidcConsents(profile.accountId));
+          const connections = await run(auth.listProfileApps(profile.accountId));
           return { connections };
         } catch (e) {
           const { status, body: errBody } = handleError(e);
@@ -660,6 +675,14 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
       "/oidc/connections/:clientId",
       {
         params: t.Object({ clientId: t.String({ minLength: 1, maxLength: 128 }) }),
+        query: t.Object({
+          profileId: t.String({
+            minLength: 1,
+            maxLength: 64,
+            description:
+              "The profile to turn the app off for: `profileId` of the listed connection",
+          }),
+        }),
         response: {
           200: t.Object({ success: t.Boolean() }),
           400: oidcErrorResponse,
@@ -671,7 +694,7 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
         },
         detail: { operationId: "revokeOidcConnection", security: [{ bearerAuth: [] }] },
       },
-      async ({ params, headers, set, server, request }) => {
+      async ({ params, query, headers, set, server, request }) => {
         set.headers["cache-control"] = "no-store";
 
         const rlErr = await rateLimit(
@@ -707,7 +730,7 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
           }
           const { revoked } = await run(
             auth
-              .revokeOidcConsent(profile.accountId, params.clientId)
+              .disableApp(profile.accountId, params.clientId, query.profileId)
               .pipe(
                 Effect.tap(({ revoked: live }) =>
                   live && revokeReachesCire(cireOrganiserRevoke, params.clientId)

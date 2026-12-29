@@ -1,25 +1,51 @@
-import { events, weddings } from "@cire/db";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { events, imports, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
+import { and, asc, eq, exists, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Cause, Data, Effect, Option, Schema } from "effect";
 
 import { DbService, dbQuery } from "../db";
 import type { Db } from "../db";
 import { weddingIsLive } from "../db/live-wedding";
-import { ChangeScope, DesiredState } from "../schemas/import";
+import {
+  ChangeScope,
+  DesiredState,
+  MAX_ABOUT_LENGTH,
+  MAX_CELL_LENGTH,
+  MAX_ROWS,
+} from "../schemas/import";
 import type { ImportPlan, ParsedEvent, ParsedFamily, Provenance } from "../schemas/import";
 import { decodePalette, safeHttpUrl } from "./claim";
 import { tidyEditorEvent } from "./guest-event-validation";
 import { RECONCILE_GRACE_MS } from "./r2-reconcile";
-import { parseEventsCsv, parseGuestsCsv } from "./spreadsheet";
+import { parseEventsCsv } from "./spreadsheet";
 import type { SpreadsheetParseError } from "./spreadsheet";
+import { settleUpload, type WithJoyReport } from "./upload-match";
+import { translateWithJoy } from "./withjoy";
 
 const CSV_SLOTS = ["eventsCsv", "guestsCsv"] as const;
+
+const FileAnswer = Schema.Struct({
+  row: Schema.Number.check(
+    Schema.isInt(),
+    Schema.makeFilter((row) => (row > 1 ? undefined : "row 1 is the header")),
+  ),
+  about: Schema.String.check(Schema.isMaxLength(MAX_ABOUT_LENGTH)),
+  person: Schema.optional(Schema.Literals(["same", "new"])),
+  place: Schema.optional(Schema.Literals(["keep", "move"])),
+});
 
 const CsvChangeBody = Schema.Struct({
   eventsCsv: Schema.optional(Schema.String),
   guestsCsv: Schema.optional(Schema.String),
   removeManual: Schema.optional(Schema.Boolean),
+  mainEvent: Schema.optional(
+    Schema.String.check(
+      Schema.isMaxLength(MAX_CELL_LENGTH),
+      Schema.makeFilter((name) => (name.trim().length > 0 ? undefined : "a blank event name")),
+    ),
+  ),
+  answers: Schema.optional(Schema.Array(FileAnswer).check(Schema.isMaxLength(MAX_ROWS))),
 }).check(
   Schema.makeFilter((body) =>
     CSV_SLOTS.some((slot) => body[slot] !== undefined)
@@ -77,16 +103,21 @@ interface DecodedChange {
   readonly matchByName: boolean;
   /**
    * The CSV texts to persist when the change came in as a spreadsheet upload,
-   * so the change row keeps the uploaded sheets (legacy revert + apply re-diff).
+   * so the change row keeps the uploaded sheets for apply's re-diff.
    * A sheet the organiser did not upload is `null` — the row stores `""` in that
-   * slot and {@link DecodedChange.scope} is what tells apply/revert to skip it.
-   * The whole field is `null` for a DesiredState-JSON editor save — the
-   * before-image (E3) is the revert source for those.
+   * slot and {@link DecodedChange.scope} is what tells apply to skip it.
+   * The whole field is `null` for a DesiredState-JSON editor save.
    */
   readonly uploadedCsv: {
     readonly eventsCsv: string | null;
     readonly guestsCsv: string | null;
   } | null;
+  /**
+   * What the preview tells the couple of a WithJoy file; null for any other
+   * change. {@link DecodedChange.uploadedCsv} then holds its translation, never
+   * the file.
+   */
+  readonly withJoy: WithJoyReport | null;
   /** `'import'` (spreadsheet) or `'editor'` (draft-save) — the change kind (E3). */
   readonly kind: "import" | "editor";
   /**
@@ -115,6 +146,13 @@ export function createSourceFor(kind: "import" | "editor"): Provenance {
 }
 
 /**
+ * The header `GET /events` answers the wedding's change revision in, the value
+ * `GET /changes/head` answers as `revision`. The portal is on another origin,
+ * so the app's CORS policy exposes it.
+ */
+export const CHANGE_REVISION_HEADER = "Change-Revision";
+
+/**
  * The wedding's CURRENT events, in the parser's shape.
  *
  * A guests-only upload still needs the event list: the guest sheet's attendance
@@ -140,9 +178,9 @@ export function createSourceFor(kind: "import" | "editor"): Provenance {
  * The projection below is the full `ParsedEvent` shape rather than the two fields
  * today's consumers touch, so the value stays an honest desired-state event and a
  * future reader of `desiredState.events` isn't handed a half-built record. The
- * run of show, getting-there notes and guest policy are left out: absent says
- * nothing about them, a guests-scoped change emits no event op to write them,
- * and the run of show would cost a second read.
+ * place, run of show, getting-there notes and guest policy are left out: absent
+ * says nothing about them, a guests-scoped change emits no event op to write
+ * them, and the run of show would cost a second read.
  */
 export function currentEventsAsParsed(
   weddingId: string,
@@ -189,16 +227,35 @@ export function currentEventsAsParsed(
   }).pipe(Effect.withSpan("cire.changes.currentEventsAsParsed"));
 }
 
+/** The most text one change may carry, as sent and as stored, in bytes. */
+export const MAX_CHANGE_BYTES = 1024 * 1024;
+
+/** The size of these texts together, in bytes of UTF-8. */
+export function textBytes(...texts: readonly string[]): number {
+  const encoder = new TextEncoder();
+  return texts.reduce((total, text) => total + encoder.encode(text).length, 0);
+}
+
+/** A change's text is longer than {@link MAX_CHANGE_BYTES}. */
+export class ChangeTooLarge extends Data.TaggedError("ChangeTooLarge") {}
+
 /**
- * Decode either request shape into a normalised {@link DecodedChange}. The CSV
+ * Decode either request shape into a normalised {@link DecodedChange}. Sheets
+ * past {@link MAX_CHANGE_BYTES} are refused before either is parsed. The CSV
  * shape runs the same parser the import always has (`parseEventsCsv` /
  * `parseGuestsCsv`), so both front doors produce an identical DesiredState the
- * one pipeline consumes.
+ * one pipeline consumes. A guests sheet from WithJoy is translated first, and
+ * the households of either are settled against the wedding's
+ * ({@link settleUpload}), as apply does again from the stored sheet.
  */
 export function decodeChangeBody(
   raw: unknown,
   weddingId: string,
-): Effect.Effect<DecodedChange, SpreadsheetParseError | Schema.SchemaError, DbService> {
+): Effect.Effect<
+  DecodedChange,
+  SpreadsheetParseError | Schema.SchemaError | ChangeTooLarge,
+  DbService
+> {
   return Effect.gen(function* () {
     const body = yield* Schema.decodeUnknownEffect(ChangeBody)(
       yield* Schema.decodeUnknownEffect(ExclusiveFrontDoor)(raw),
@@ -214,10 +271,15 @@ export function decodeChangeBody(
         baseRevision: body.baseRevision,
         matchByName: false,
         uploadedCsv: null,
+        withJoy: null,
         kind: "editor",
         scope: body.scope ?? "both",
         createSource: createSourceFor("editor"),
       } satisfies DecodedChange;
+    }
+
+    if (textBytes(body.eventsCsv ?? "", body.guestsCsv ?? "") > MAX_CHANGE_BYTES) {
+      return yield* new ChangeTooLarge();
     }
 
     const scope: ChangeScope =
@@ -227,8 +289,22 @@ export function decodeChangeBody(
       body.eventsCsv === undefined
         ? yield* currentEventsAsParsed(weddingId)
         : yield* parseEventsCsv(body.eventsCsv);
-    const families =
-      body.guestsCsv === undefined ? [] : yield* parseGuestsCsv(body.guestsCsv, desiredEvents);
+    const translated =
+      body.guestsCsv === undefined
+        ? null
+        : yield* translateWithJoy(body.guestsCsv, desiredEvents, {
+            mainEvent: body.mainEvent ?? null,
+            answers: new Map(body.answers?.map(({ row, ...answer }) => [row, answer])),
+          });
+    const guestsCsv = translated?.csv ?? body.guestsCsv;
+    const { families, who } =
+      guestsCsv === undefined
+        ? { families: [], who: null }
+        : yield* settleUpload(guestsCsv, weddingId, {
+            withJoy: translated !== null,
+            removeManual: body.removeManual ?? false,
+            events: desiredEvents,
+          });
 
     return {
       desiredState: {
@@ -238,12 +314,24 @@ export function decodeChangeBody(
       removeManual: body.removeManual ?? false,
       baseRevision: null,
       matchByName: true,
-      uploadedCsv: { eventsCsv: body.eventsCsv ?? null, guestsCsv: body.guestsCsv ?? null },
+      uploadedCsv: { eventsCsv: body.eventsCsv ?? null, guestsCsv: guestsCsv ?? null },
+      withJoy: translated && who ? { ...translated.report, ...who } : null,
       kind: "import",
       scope,
       createSource: createSourceFor("import"),
     } satisfies DecodedChange;
   });
+}
+
+const WithJoySummary = Schema.fromJsonString(Schema.Struct({ sheet: Schema.Literal("withjoy") }));
+
+/**
+ * Whether a change's stored guests sheet is the translation of a WithJoy file.
+ * The server writes the mark at preview, from the file's headers; a summary
+ * without it is a Cire sheet's.
+ */
+export function holdsWithJoySheet(summary: string): boolean {
+  return Option.isSome(Schema.decodeUnknownOption(WithJoySummary)(summary));
 }
 
 /**
@@ -309,6 +397,22 @@ export function refuseUnlessMoved<E>(
   }).pipe(Effect.withSpan("cire.changes.refuseUnlessMoved"));
 }
 
+/**
+ * An apply does not carry the removals its change needs confirmed. `missing`:
+ * the request confirmed none. `changed`: the change now removes `removals`,
+ * and the request confirmed other counts.
+ */
+export class RemovalsUnconfirmed extends Data.TaggedError("RemovalsUnconfirmed")<{
+  readonly reason: "missing" | "changed";
+  readonly kind: "import" | "editor";
+  readonly removals: RemovalCounts;
+}> {}
+
+/** An apply of a WithJoy file whose questions of who a guest is are not all answered. */
+export class AnswersMissing extends Data.TaggedError("AnswersMissing")<{
+  readonly unanswered: number;
+}> {}
+
 function counterOf(revision: string): number | null {
   return /^(0|[1-9]\d*)$/.test(revision) ? Number(revision) : null;
 }
@@ -370,7 +474,7 @@ export function claimChanges(
     if (rev === null) return yield* Effect.fail(new ChangeConflict({ reason: "moved" }));
     const db = yield* DbService;
     const token = crypto.randomUUID();
-    const now = Date.now();
+    const now = Temporal.Now.instant().epochMilliseconds;
     const taken = yield* dbQuery(() =>
       db
         .update(weddings)
@@ -423,16 +527,28 @@ export function claimChanges(
 
 /**
  * The statement that ends a claim with its change committed: it moves the
- * head one on and frees the wedding. It rides in the change's FINAL batch. If
- * the claim is no longer this token's, it writes NULL into the NOT NULL
- * `change_rev`, which fails the statement and so, on D1, rolls back the whole
- * batch it rides in, status flip included.
+ * head one on and frees the wedding. It rides in the change's FINAL batch, and
+ * `change` is the change's own row and the status it must still have there:
+ * `preview` for an apply, `applied` for a revert. If the claim is no longer
+ * this token's, or that row is gone or has another status, it writes NULL into
+ * the NOT NULL `change_rev`, which fails the statement and so, on D1, rolls
+ * back the whole batch it rides in, status flip included.
  */
-export function commitClaimStatement(db: Db, claim: ChangeClaim): BatchItem<"sqlite"> {
+export function commitClaimStatement(
+  db: Db,
+  claim: ChangeClaim,
+  change: { readonly id: string; readonly status: "preview" | "applied" },
+): BatchItem<"sqlite"> {
+  const rowIsThere = exists(
+    db
+      .select({ one: sql`1` })
+      .from(imports)
+      .where(and(eq(imports.id, change.id), eq(imports.status, change.status))),
+  );
   return db
     .update(weddings)
     .set({
-      changeRev: sql`CASE WHEN ${weddings.changeClaim} = ${claim.token} THEN ${weddings.changeRev} + 1 ELSE NULL END`,
+      changeRev: sql`CASE WHEN ${weddings.changeClaim} = ${claim.token} AND ${rowIsThere} THEN ${weddings.changeRev} + 1 ELSE NULL END`,
       changeClaim: null,
       changeClaimedAt: null,
     })
@@ -496,11 +612,12 @@ export function underClaim<A, E, R>(
 }
 
 /**
- * How many rows an editor save removes from each half of the wedding it leaves
- * EMPTY. Both counts are 0 for a half the save still populates, does not
- * manage, or that was already empty.
+ * The removals an apply must confirm, by half. For an editor save, how many
+ * rows it removes from each half of the wedding it leaves EMPTY: 0 for a half
+ * the save still populates, does not manage, or that was already empty. For an
+ * upload, how many events and households it removes.
  */
-export interface ClearedHalves {
+export interface RemovalCounts {
   readonly events: number;
   readonly households: number;
 }
@@ -518,11 +635,31 @@ export function clearedHalves(
   desired: DesiredState,
   plan: Pick<ImportPlan, "eventRemoves" | "familyRemoves">,
   scope: ChangeScope,
-): ClearedHalves | null {
+): RemovalCounts | null {
   const eventsRemoved =
     scope !== "guests" && desired.events.length === 0 ? plan.eventRemoves.length : 0;
   const householdsRemoved =
     scope !== "events" && desired.families.length === 0 ? plan.familyRemoves.length : 0;
+  return eventsRemoved > 0 || householdsRemoved > 0
+    ? { events: eventsRemoved, households: householdsRemoved }
+    : null;
+}
+
+/**
+ * What the preview returns as `clears` and apply holds `confirmClears` to:
+ * an editor save's {@link clearedHalves}, or the events and households an
+ * upload deletes, whether or not any are left. `null` when there is nothing to
+ * confirm.
+ */
+export function removalsToConfirm(
+  kind: "import" | "editor",
+  desired: DesiredState,
+  plan: Pick<ImportPlan, "eventRemoves" | "familyRemoves">,
+  scope: ChangeScope,
+): RemovalCounts | null {
+  if (kind === "editor") return clearedHalves(desired, plan, scope);
+  const eventsRemoved = plan.eventRemoves.length;
+  const householdsRemoved = plan.familyRemoves.length;
   return eventsRemoved > 0 || householdsRemoved > 0
     ? { events: eventsRemoved, households: householdsRemoved }
     : null;

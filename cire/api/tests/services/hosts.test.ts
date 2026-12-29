@@ -27,7 +27,6 @@ import type {
 import { registryService } from "../../src/services/registry";
 import { TIER_PEOPLE_LIMIT, TIERS } from "../../src/services/tiers";
 import { failLikeD1, recordStatements, setTier } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const STORED_ROLES = Object.keys(STORED_HOST_ROLES) as StoredHostRole[];
@@ -38,7 +37,9 @@ const WEDDING_ID = "wed_test";
 
 function buildDb() {
   const db = createDb(":memory:");
-  const seated = new Date(Date.now() - 60_000);
+  const seated = Temporal.Instant.fromEpochMilliseconds(
+    Temporal.Now.instant().epochMilliseconds - 60_000,
+  );
   insertWedding(db, {
     id: WEDDING_ID,
     slug: "test-wedding",
@@ -60,7 +61,7 @@ function seat(db: TestDb, osnProfileId: string, role: StoredHostRole) {
       osnProfileId,
       addedByOsnProfileId: OWNER,
       role,
-      createdAt: new Date(),
+      createdAt: Temporal.Now.instant(),
     })
     .run();
 }
@@ -548,12 +549,16 @@ describe("the people limit", () => {
           weddingId: WEDDING_ID,
           osnProfileId: `usr_v_${i}`,
           withPeopleLimit: true,
+          aiExpected: false,
         }),
       );
       expect(after?.used).toBe(9 - i);
     }
     expect((await refusedAdd(db, ALICE))._tag).toBe("PeopleLimitReached");
-    await run(db, hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: "usr_v_4" }));
+    await run(
+      db,
+      hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: "usr_v_4", aiExpected: false }),
+    );
     expect((await addAs(db, ALICE, "viewer")).peopleLimit).toEqual({
       used: 6,
       limit: 6,
@@ -621,7 +626,7 @@ describe("the people limit", () => {
 
   it("reads its own wedding's tier and seats, not a neighbour's", async () => {
     const db = buildDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id: "wed_rich",
       slug: "rich",
@@ -655,7 +660,10 @@ describe("the people limit", () => {
     const db = buildDb();
     seat(db, ALICE, "viewer");
     const statements = recordStatements(db);
-    const left = await run(db, hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: ALICE }));
+    const left = await run(
+      db,
+      hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: ALICE, aiExpected: false }),
+    );
     expect(left.peopleLimit).toBeNull();
     expect(statements.some((s) => s.sql.includes("total("))).toBe(false);
   });
@@ -664,7 +672,7 @@ describe("the people limit", () => {
 describe("hostsService.list", () => {
   it("lists the wedding's hosts oldest-first and scopes to the wedding", async () => {
     const db = buildDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id: "wed_other",
       slug: "other",
@@ -728,7 +736,7 @@ describe("hostsService.list", () => {
 
   it("reports the true total when a legacy wedding sits above the list ceiling", async () => {
     const db = buildDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     for (let i = 0; i < 205; i += 1) {
       db.insert(weddingHosts)
         .values({
@@ -737,7 +745,7 @@ describe("hostsService.list", () => {
           osnProfileId: `usr_legacy_${i}`,
           addedByOsnProfileId: OWNER,
           role: "editor",
-          createdAt: new Date(now.getTime() + i),
+          createdAt: Temporal.Instant.fromEpochMilliseconds(now.epochMilliseconds + i),
         })
         .run();
     }
@@ -759,15 +767,21 @@ describe("hostsService.remove", () => {
         role: "editor",
       }),
     );
-    await run(db, hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: ALICE }));
+    await run(
+      db,
+      hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: ALICE, aiExpected: false }),
+    );
     expect(roleOf(db, ALICE)).toBeUndefined();
     expect(db.select().from(weddingHosts).all()).toHaveLength(1);
-    await run(db, hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: ALICE }));
+    await run(
+      db,
+      hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: ALICE, aiExpected: false }),
+    );
   });
 
   it("does not remove a host from a different wedding (cross-tenant guard)", async () => {
     const db = buildDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id: "wed_b",
       slug: "b",
@@ -785,7 +799,10 @@ describe("hostsService.remove", () => {
         createdAt: now,
       })
       .run();
-    await run(db, hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: ALICE }));
+    await run(
+      db,
+      hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: ALICE, aiExpected: false }),
+    );
     expect(
       db
         .select()
@@ -815,7 +832,7 @@ describe("hostsService.setRole", () => {
 
   it("does not retarget another wedding's seat (cross-tenant guard)", async () => {
     const db = buildDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id: "wed_b",
       slug: "b2",
@@ -856,7 +873,8 @@ describe("hostsService.setRole", () => {
 });
 
 describe("the payout account's holder, in the hosts writes", () => {
-  const removeAlice = () => hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: ALICE });
+  const removeAlice = () =>
+    hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: ALICE, aiExpected: false });
   const aliceStepsDown = () =>
     hostsService.setRole({
       weddingId: WEDDING_ID,
@@ -866,14 +884,14 @@ describe("the payout account's holder, in the hosts writes", () => {
     });
 
   function holds(db: TestDb, holder: string) {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(registrySettings)
       .values({
         weddingId: WEDDING_ID,
         stripeAccountId: "acct_alice",
         stripeConnectedByOsnProfileId: holder,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }
@@ -1012,7 +1030,7 @@ describe("hostsService.authorize", () => {
         weddingId: WEDDING_ID,
         osnProfileId: ALICE,
         addedByOsnProfileId: OWNER,
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const result = await run(db, hostsService.authorize(WEDDING_ID, ALICE));
@@ -1104,7 +1122,10 @@ describe("hostsService.authorizeWithRsvpDigest", () => {
   it("returns null for an unknown or deleted wedding", async () => {
     const db = buildDb();
     expect(await run(db, hostsService.authorizeWithRsvpDigest("wed_nope", OWNER))).toBeNull();
-    db.update(weddings).set({ deletedAt: new Date() }).where(eq(weddings.id, WEDDING_ID)).run();
+    db.update(weddings)
+      .set({ deletedAt: Temporal.Now.instant() })
+      .where(eq(weddings.id, WEDDING_ID))
+      .run();
     expect(await run(db, hostsService.authorizeWithRsvpDigest(WEDDING_ID, OWNER))).toBeNull();
   });
 });
@@ -1286,7 +1307,10 @@ describe("equal owners", () => {
       const db = buildDb();
       seat(db, BEN, "owner");
       addNotice(db, BEN);
-      await run(db, hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: BEN }));
+      await run(
+        db,
+        hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: BEN, aiExpected: false }),
+      );
       expect(roleOf(db, BEN)).toBeUndefined();
       expect(noticeOf(db, BEN)).toHaveLength(0);
       expect(roleOf(db, OWNER)).toBe("owner");
@@ -1295,7 +1319,10 @@ describe("equal owners", () => {
     it("lets one of two owners leave", async () => {
       const db = buildDb();
       seat(db, BEN, "owner");
-      await run(db, hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: OWNER }));
+      await run(
+        db,
+        hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: OWNER, aiExpected: false }),
+      );
       expect(roleOf(db, OWNER)).toBeUndefined();
       expect(roleOf(db, BEN)).toBe("owner");
     });
@@ -1305,7 +1332,9 @@ describe("equal owners", () => {
       addNotice(db, OWNER);
       const err = await run(
         db,
-        hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: OWNER }).pipe(Effect.flip),
+        hostsService
+          .remove({ weddingId: WEDDING_ID, osnProfileId: OWNER, aiExpected: false })
+          .pipe(Effect.flip),
       );
       expect(err._tag).toBe("LastOwner");
       expect(roleOf(db, OWNER)).toBe("owner");
@@ -1316,10 +1345,15 @@ describe("equal owners", () => {
     it("refuses the second of two owners removing each other in turn", async () => {
       const db = buildDb();
       seat(db, BEN, "owner");
-      await run(db, hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: BEN }));
+      await run(
+        db,
+        hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: BEN, aiExpected: false }),
+      );
       const err = await run(
         db,
-        hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: OWNER }).pipe(Effect.flip),
+        hostsService
+          .remove({ weddingId: WEDDING_ID, osnProfileId: OWNER, aiExpected: false })
+          .pipe(Effect.flip),
       );
       expect(err._tag).toBe("LastOwner");
       expect(roleOf(db, OWNER)).toBe("owner");
@@ -1358,10 +1392,16 @@ describe("the prior role a write reports", () => {
     const db = buildDb();
     seat(db, ALICE, "owner");
     expect(
-      await run(db, hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: ALICE })),
+      await run(
+        db,
+        hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: ALICE, aiExpected: false }),
+      ),
     ).toMatchObject({ removed: { role: "owner", addedByOsnProfileId: OWNER } });
     expect(
-      await run(db, hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: ALICE })),
+      await run(
+        db,
+        hostsService.remove({ weddingId: WEDDING_ID, osnProfileId: ALICE, aiExpected: false }),
+      ),
     ).toEqual({ removed: null, peopleLimit: null });
   });
 });

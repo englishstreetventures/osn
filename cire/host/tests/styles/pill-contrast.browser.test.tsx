@@ -40,6 +40,11 @@ const GROUNDS = {
       <div class="flex flex-wrap gap-2">{pills}</div>
     </div>
   ),
+  well: (pills: JSX.Element) => (
+    <div class={cardClass({ fill: "well" })}>
+      <div class="flex flex-wrap gap-2">{pills}</div>
+    </div>
+  ),
 } as const;
 
 const still = document.createElement("style");
@@ -114,6 +119,37 @@ describe("a grounded pill's word in this portal's palette", () => {
         }
         await userEvent.unhover(screen.getByRole("button", { name: CASES.at(-1)!.name }));
         expect(short).toEqual([]);
+      });
+    }
+  }
+});
+
+describe("the pills an open row of a list holds", () => {
+  for (const theme of THEMES) {
+    for (const variant of ["outline", "quiet"] as const) {
+      it(`${variant} reads at ${WCAG_TEXT_MIN}:1, at rest, under the pointer and in focus, ${theme}`, async () => {
+        document.documentElement.dataset.theme = theme;
+        render(() => (
+          <div class={cardClass()}>
+            <div class="bg-brand-wash p-4">
+              <Button variant={variant} size="sm">
+                Book
+              </Button>
+            </div>
+          </div>
+        ));
+        const pill = screen.getByRole("button", { name: "Book" });
+        await userEvent.unhover(pill);
+        const rest = ratioOf(pill);
+        await userEvent.hover(pill);
+        const hover = ratioOf(pill);
+        await userEvent.unhover(pill);
+        await userEvent.keyboard("{Tab}");
+        expect(document.activeElement).toBe(pill);
+        const under = backdropOf(pill.parentElement!);
+        const ring = contrastRatio(composite([under, getComputedStyle(pill).outlineColor]), under)!;
+        expect([rest, hover, ratioOf(pill)].filter((ratio) => ratio < WCAG_TEXT_MIN)).toEqual([]);
+        expect(ring).toBeGreaterThanOrEqual(3);
       });
     }
   }

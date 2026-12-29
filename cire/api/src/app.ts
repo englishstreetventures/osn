@@ -19,6 +19,7 @@ import type { AnyElysia } from "elysia";
 import type { Db } from "./db";
 import type { EffectD1Db } from "./db/effect-handle";
 import type { AccountLinking } from "./lib/account-linking";
+import { type AiConfig, NO_AI } from "./lib/ai-worker";
 import { deriveDigestStopKey } from "./lib/digest-stop";
 import { guestLinkKeysFor } from "./lib/guest-comms-links";
 import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
@@ -27,6 +28,7 @@ import { createOwnerNotices } from "./lib/owner-notice-email";
 import type { OwnerNoticeMarkerStore } from "./lib/owner-notice-markers";
 import { rsvpBasisKeyFor } from "./lib/rsvp-basis";
 import type { RunSecret } from "./lib/run-secret";
+import { DEFAULT_VENDOR_PORTAL_ORIGIN } from "./lib/web-origin";
 import type { OsnAuthOptions } from "./middleware/osn-auth";
 import { runCireSync } from "./observability";
 import { createAccountLinkPostRoute, createAccountLinkRoutes } from "./routes/account-link";
@@ -42,6 +44,7 @@ import { createCspReportRoutes } from "./routes/csp-report";
 import { createGuestCommsLinkRoutes } from "./routes/guest-comms-links";
 import { createInternalAccountDeletionRoutes } from "./routes/internal-account-deletion";
 import { createInternalAccountExportRoutes } from "./routes/internal-account-export";
+import { type AiProbeConfig, createInternalAiProbeRoutes } from "./routes/internal-ai-probe";
 import { createInternalDeletionReplayRoutes } from "./routes/internal-deletion-replay";
 import { createInternalOperatorErasureRoutes } from "./routes/internal-operator-erasure";
 import { createInternalRevokeRoutes } from "./routes/internal-revoke";
@@ -125,8 +128,9 @@ import { createVendorPortalRoutes } from "./routes/vendor-portal";
 import { createVendorReadRoutes, createVendorWriteRoutes } from "./routes/vendors";
 import { createWeddingArchiveRoutes } from "./routes/wedding-archive";
 import { type BillingBinding, createBillingClient } from "./services/billing";
+import { CHANGE_REVISION_HEADER } from "./services/changes";
 import { createDirectoryService } from "./services/directory";
-import { createEnquiryService } from "./services/enquiries";
+import { createEnquiryService, type EmailOutcome, emailOutcomeOf } from "./services/enquiries";
 import type { AssetsBucket } from "./services/invite-assets";
 import type { ImagesBindingLike } from "./services/invite-image-transform";
 import type { LinkPreviewOptions } from "./services/link-preview";
@@ -183,6 +187,7 @@ const defaultDirectoryLimiter = createRateLimiter({ maxRequests: 60, windowMs: 6
 const defaultVendorWriteLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultVendorListingLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultEnquiryLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
+const defaultEnquiryReadLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultEnquiryReachLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultRegistryPreviewLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultRegistryImageLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
@@ -201,6 +206,7 @@ const defaultOidcSessionLimiter = createRateLimiter({ maxRequests: 60, windowMs:
 const defaultInternalRevokeLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultOperatorErasureLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultDeletionReplayLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
+const defaultAiProbeLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultDigestStopLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultGuestCommsLinkLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 
@@ -300,6 +306,8 @@ export interface AppOptions {
   seatingPlanLimiter?: RateLimiterBackend;
   /** Override the seating layout, room-feature and table create + delete rate limiter (useful for testing). */
   seatingLayoutLimiter?: RateLimiterBackend;
+  /** Override the wedding-settings write rate limiter (useful for testing). */
+  settingsWriteLimiter?: RateLimiterBackend;
   /** Override the RSVP question write rate limiter (useful for testing). */
   rsvpQuestionLimiter?: RateLimiterBackend;
   /** Override the RSVP questions and answers read rate limiter (useful for testing). */
@@ -344,6 +352,14 @@ export interface AppOptions {
   deletionReplaySecret?: RunSecret;
   /** Override the deletion replay's rate limiter (useful for testing). */
   deletionReplayLimiter?: RateLimiterBackend;
+  /**
+   * Where `POST /internal/ai/probe` is served, and the bearer it takes: built
+   * from `OSN_ENV` and `CIRE_AI_PROBE_SECRET`, which an operator puts on dev
+   * for one run and deletes after. Absent, the route answers 404.
+   */
+  aiProbe?: AiProbeConfig;
+  /** Override the Musubi AI probe's rate limiter (useful for testing). */
+  aiProbeLimiter?: RateLimiterBackend;
   /**
    * Where the email to a wedding's remaining owners, when an account erasure
    * takes their payout account's holder, is marked with each owner told, so a
@@ -547,9 +563,10 @@ export interface AppOptions {
   /**
    * Zap c2b chat client for the couple-side enquiry routes.
    * KEY-OPTIONAL: `null`/omitted ⇒ the ZAP_API_URL/ARC config is absent and the
-   * enquiry routes still mount, but open/reply against a claimed listing answer
-   * 503 (`ZapUnavailable`). Built once per isolate in `index.ts` via
-   * `createZapChatClientFromEnv`; tests inject an in-memory fake.
+   * enquiry routes still mount: a new enquiry waits for the daily run, and a
+   * thread's read, reply and quote answer 503 (`ZapUnavailable`). Built once
+   * per isolate in `index.ts` via `createZapChatClientFromEnv`; tests inject an
+   * in-memory fake.
    */
   enquiryZapClient?: ZapChatClient | null;
   /**
@@ -562,6 +579,8 @@ export interface AppOptions {
   enquiryEmailLayer?: Layer.Layer<EmailService>;
   /** Override the couple-side enquiry write rate limiter (useful for testing). */
   enquiryLimiter?: RateLimiterBackend;
+  /** Override the rate limiter of both portals' enquiry reads (useful for testing). */
+  enquiryReadLimiter?: RateLimiterBackend;
   /** Override the enquiry composer's listing-read rate limiter (useful for testing). */
   enquiryReachLimiter?: RateLimiterBackend;
   /** Override the registry link-preview rate limiter (useful for testing). */
@@ -665,6 +684,18 @@ export interface AppOptions {
    * billing unavailable.
    */
   billingBinding?: BillingBinding;
+  /**
+   * The `AI` service binding to the Musubi AI Worker, and whether this tier
+   * runs that Worker (`aiExpected` of `lib/ai-worker.ts`). Absent, as on
+   * production, no seat or wedding that goes is queued for it.
+   */
+  ai?: AiConfig;
+  /**
+   * A deployed tier (`isDeployedTier` of `worker-app.ts`). There a missing
+   * `deletionRecordBucket` reads as a restore's stop that stands, so a removed
+   * host's loans wait for the cron.
+   */
+  deployedTier?: boolean;
   /** `VENDOR_BILLING_CHECKOUT_ENABLED`: mount the vendor billing routes (with a binding). */
   vendorBillingCheckoutEnabled?: boolean;
   /** `VENDOR_BILLING_ENFORCED`: route each enquiry by whether its vendor holds `vendor_pro`. */
@@ -714,7 +745,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   const {
     webOrigin = "http://localhost:4321",
     organiserOrigin = DEFAULT_ORGANISER_ORIGIN,
-    vendorPortalOrigin = "https://vendor.cireweddings.com",
+    vendorPortalOrigin = DEFAULT_VENDOR_PORTAL_ORIGIN,
     allowedOrigins,
     claimLimiter = defaultClaimLimiter,
     claimSessionLimiter = defaultClaimSessionLimiter,
@@ -738,6 +769,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     runSheetReadLimiter = defaultRunSheetReadLimiter,
     seatingPlanLimiter = defaultSeatingPlanLimiter,
     seatingLayoutLimiter = defaultSeatingLayoutLimiter,
+    settingsWriteLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 }),
     rsvpQuestionLimiter = defaultRsvpQuestionLimiter,
     rsvpQuestionReadLimiter = defaultRsvpQuestionReadLimiter,
     handleSearchLimiter = defaultHandleSearchLimiter,
@@ -747,6 +779,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     vendorWriteLimiter = defaultVendorWriteLimiter,
     vendorListingLimiter = defaultVendorListingLimiter,
     billingBinding,
+    ai = NO_AI,
+    deployedTier = false,
     vendorBillingCheckoutEnabled = false,
     vendorBillingEnforced = false,
     vendorBillingInrEnabled = false,
@@ -756,6 +790,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     deletionRecordBucket = null,
     deletionReplaySecret = null,
     deletionReplayLimiter = defaultDeletionReplayLimiter,
+    aiProbe = { tier: undefined, secret: null },
+    aiProbeLimiter = defaultAiProbeLimiter,
     ownerNoticeMarkers,
     assets,
     images,
@@ -788,6 +824,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     enquiryZapClient = null,
     enquiryEmailLayer: enquiryEmailLayerOption,
     enquiryLimiter = defaultEnquiryLimiter,
+    enquiryReadLimiter = defaultEnquiryReadLimiter,
     enquiryReachLimiter = defaultEnquiryReachLimiter,
     registryPreviewLimiter = defaultRegistryPreviewLimiter,
     registryImageLimiter = defaultRegistryImageLimiter,
@@ -858,7 +895,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   const vendorDirectoryService =
     directoryServiceOption ?? createDirectoryService({ vendorPortalOrigin });
   const vendorEmailLayer = emailLayerOption ?? makeLogEmailLive().layer;
-  const vendorOrgMembership = orgMembership ?? (() => Promise.resolve(null));
+  const resolveOrgRole = orgMembership ?? (() => Promise.resolve(null));
   const vendorProfileOrgs = profileOrgs ?? (() => Promise.resolve([]));
 
   const osnAuthOptions = organiserAuthOptions(db, options);
@@ -867,28 +904,33 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   const billingClient = billingBinding ? createBillingClient(billingBinding, osnIssuerUrl) : null;
 
   const enquiryEmailLayer = enquiryEmailLayerOption ?? vendorEmailLayer;
-  const enquirySendEmail = (msg: SendEmailInput): Effect.Effect<boolean, never, never> =>
+  const enquirySendEmail = (msg: SendEmailInput): Effect.Effect<EmailOutcome> =>
     EmailService.pipe(
       Effect.flatMap((email) => email.send(msg)),
-      Effect.as(true),
+      Effect.as<EmailOutcome>("taken"),
       Effect.provide(enquiryEmailLayer),
       Effect.catch((error) =>
         Effect.logWarning("[enquiries] email send failed — swallowing", {
           template: msg.template,
           reason: error.reason,
-        }).pipe(Effect.as(false)),
+        }).pipe(Effect.as(emailOutcomeOf(error))),
       ),
       Effect.catchDefect((cause) =>
         Effect.logWarning("[enquiries] email send defected — swallowing", {
           template: msg.template,
           reason: String(cause),
-        }).pipe(Effect.as(false)),
+        }).pipe(Effect.as<EmailOutcome>("unknown")),
       ),
     );
+  const cachedDisplays =
+    resolveOsnProfileDisplays && cacheProfileDisplayResolver(resolveOsnProfileDisplays);
   const enquiryService = createEnquiryService({
     zap: enquiryZapClient,
     sendEmail: enquirySendEmail,
-    threadBaseUrl: `${organiserOrigin.replace(/\/+$/, "")}/vendors/enquiries`,
+    vendorPortalOrigin,
+    organiserOrigin,
+    resolveDisplays: cachedDisplays,
+    resolveSenders: resolveOsnProfileDisplays,
     gate: { billing: billingClient, enforced: vendorBillingEnforced },
     organiserEmail: organiserEmailLookup,
   });
@@ -903,9 +945,6 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
           emailsPerDay: ownerNoticeEmailsPerDay,
         })
       : undefined;
-
-  const runSheetDisplays =
-    resolveOsnProfileDisplays && cacheProfileDisplayResolver(resolveOsnProfileDisplays);
 
   const accountLinking: AccountLinking = {
     flags,
@@ -927,6 +966,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         origin: (request) => corsOriginSet.has(request.headers.get("origin") ?? ""),
         methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allowedHeaders: ["Content-Type", "Authorization"],
+        exposeHeaders: [CHANGE_REVISION_HEADER, "Retry-After"],
         credentials: true,
       }),
     )
@@ -973,6 +1013,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         organiserOrigin,
         deletionRecords,
         signals: weddingSignals,
+        aiExpected: ai.expected,
       }),
     )
     .use(
@@ -980,6 +1021,14 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         secret: deletionReplaySecret,
         bucket: deletionRecordBucket,
         limiter: deletionReplayLimiter,
+        aiExpected: ai.expected,
+      }),
+    )
+    .use(
+      createInternalAiProbeRoutes({
+        ...aiProbe,
+        binding: ai.binding,
+        limiter: aiProbeLimiter,
       }),
     )
     .use(
@@ -989,6 +1038,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         ownerNotices,
         deletionRecords,
         ownerNoticeMarkers,
+        aiExpected: ai.expected,
       }),
     )
     .use(
@@ -1111,6 +1161,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         db,
         osnAuthOptions,
         hostLimiter,
+        { ...ai, stop: { bucket: deletionRecordBucket ?? undefined, deployed: deployedTier } },
         resolveOsnProfileByHandle,
         osnBlockCheck,
         ownerNotices,
@@ -1126,7 +1177,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       ),
     )
     .use(createOrganiserChangeRoutes(db, r2, osnAuthOptions, weddingSignals))
-    .use(createOrganiserSettingsRoutes(db, osnAuthOptions, weddingSignals))
+    .use(createOrganiserSettingsRoutes(db, osnAuthOptions, settingsWriteLimiter, weddingSignals))
     .use(
       createOrganiserRsvpRoutes(
         db,
@@ -1147,7 +1198,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         db,
         osnAuthOptions,
         { read: runSheetReadLimiter, export: exportLimiter },
-        runSheetDisplays,
+        cachedDisplays,
       ),
     )
     .use(createBudgetReadRoutes(db, osnAuthOptions))
@@ -1208,6 +1259,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         emailLayer: vendorEmailLayer,
         limiter: vendorWriteLimiter,
         inviteLimiter: vendorListingLimiter,
+        signals: weddingSignals,
       }),
     )
     .use(createVendorDirectoryReadRoutes(db, osnAuthOptions, directoryLimiter))
@@ -1216,6 +1268,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       createOrganiserEnquiriesRoutes(db, osnAuthOptions, {
         enquiryService,
         limiter: enquiryLimiter,
+        readLimiter: enquiryReadLimiter,
         reachLimiter: enquiryReachLimiter,
         directoryService: vendorDirectoryService,
       }),
@@ -1247,7 +1300,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         db,
         {
           directoryService: vendorDirectoryService,
-          orgMembership: vendorOrgMembership,
+          orgMembership: resolveOrgRole,
           profileOrgs: vendorProfileOrgs,
         },
         osnAuthOptions,
@@ -1258,7 +1311,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       vendorBillingCheckoutEnabled && billingClient
         ? createVendorBillingRoutes(osnAuthOptions, {
             billing: billingClient,
-            orgMembership: vendorOrgMembership,
+            orgMembership: resolveOrgRole,
             vendorPortalOrigin,
             inrEnabled: vendorBillingInrEnabled,
             enforced: vendorBillingEnforced,
@@ -1269,9 +1322,10 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     .use(
       createVendorEnquiriesRoutes(db, osnAuthOptions, {
         enquiryService,
-        orgMembership: vendorOrgMembership,
+        orgMembership: resolveOrgRole,
         profileOrgs: vendorProfileOrgs,
         limiter: enquiryLimiter,
+        readLimiter: enquiryReadLimiter,
       }),
     )
     .use(createSeatingRoutes(db, osnAuthOptions, seatingPlanLimiter, seatingLayoutLimiter))
@@ -1311,6 +1365,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         organiserOrigin,
         secureCookies,
         deletionRecords,
+        aiExpected: ai.expected,
       }),
     )
     .use(createUnlockCodeRoutes(db, osnAuthOptions, unlockCodeLimiter))

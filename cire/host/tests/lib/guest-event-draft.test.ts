@@ -342,74 +342,20 @@ describe("createGuestEventDraft — event editing (E6)", () => {
     expect(stillInvited).toBe(false);
   });
 
-  it("removing an event keeps every other attendance and closes the gap in the order", () => {
+  it("removing an event keeps every other attendance and the other events' numbers", () => {
     const store = loaded();
     const attendance = () =>
       store.toWire().families.flatMap((f) => f.guests.map((g) => g.eventNames));
     const first = store.draft.events[0]!;
+    const numbers = store
+      .toWire()
+      .events.slice(1)
+      .map((e) => e.sortOrder);
     const kept = attendance().map((names) => names.filter((n) => n !== first.name));
     expect(kept.flat().length).toBeGreaterThan(0);
     store.removeEvent(first.key);
-    const wire = store.toWire();
-    expect(wire.events.map((e) => e.sortOrder)).toEqual(wire.events.map((_, i) => i));
+    expect(store.toWire().events.map((e) => e.sortOrder)).toEqual(numbers);
     expect(attendance()).toEqual(kept);
-  });
-
-  it("reorders events and rewrites sortOrder to the new index", () => {
-    const store = loaded();
-    store.reorderEvents(1, 0);
-    const wire = store.toWire();
-    const reception = wire.events.find((e) => e.name === "Reception")!;
-    const ceremony = wire.events.find((e) => e.name === "Ceremony")!;
-    expect(reception.sortOrder).toBe(0);
-    expect(ceremony.sortOrder).toBe(1);
-    expect(store.draft.events.map((e) => e.name)).toEqual(["Reception", "Ceremony"]);
-  });
-
-  it("splices rather than swaps when moving across the middle of the list", () => {
-    const store = loaded();
-    const key = store.addEvent();
-    store.updateEvent(key, {
-      name: "Brunch",
-      startAt: "2026-11-15T10:00:00+11:00",
-      timezone: "Australia/Sydney",
-    });
-    expect(store.draft.events.map((e) => e.name)).toEqual(["Ceremony", "Reception", "Brunch"]);
-
-    store.reorderEvents(0, 2);
-
-    expect(store.draft.events.map((e) => e.name)).toEqual(["Reception", "Brunch", "Ceremony"]);
-    expect(store.toWire().events.map((e) => [e.name, e.sortOrder])).toEqual([
-      ["Reception", 0],
-      ["Brunch", 1],
-      ["Ceremony", 2],
-    ]);
-  });
-
-  it("undo reverts a reorder including its sortOrder renumbering", () => {
-    const store = loaded();
-    store.reorderEvents(1, 0);
-    expect(store.draft.events.map((e) => e.name)).toEqual(["Reception", "Ceremony"]);
-
-    store.undo();
-
-    expect(store.draft.events.map((e) => e.name)).toEqual(["Ceremony", "Reception"]);
-    expect(store.toWire().events.map((e) => [e.name, e.sortOrder])).toEqual([
-      ["Ceremony", 0],
-      ["Reception", 1],
-    ]);
-    expect(store.dirty()).toBe(false);
-  });
-
-  it("ignores a reorder that is a no-op or out of bounds", () => {
-    const store = loaded();
-    const before = store.draft.events.map((e) => e.name);
-    store.reorderEvents(0, 0);
-    store.reorderEvents(0, 5);
-    store.reorderEvents(-1, 1);
-    expect(store.draft.events.map((e) => e.name)).toEqual(before);
-    expect(store.dirty()).toBe(false);
-    expect(store.canUndo()).toBe(false);
   });
 
   it("undo reverts an event edit", () => {
@@ -429,7 +375,7 @@ describe("an event's description and venue name", () => {
     store.updateEvent(key, { description: "x".repeat(10_001), venueName: "y".repeat(10_001) });
     const messages = validateDraft(store.draft).map((e) => e.message);
     expect(messages).toContain("Description is too long.");
-    expect(messages).toContain("Venue name is too long.");
+    expect(messages).toContain("Venue is too long.");
 
     store.updateEvent(key, { description: "x".repeat(10_000), venueName: "y".repeat(10_000) });
     expect(validateDraft(store.draft)).toEqual([]);
@@ -484,7 +430,7 @@ describe("an event's description and venue name", () => {
     const messages = validateDraft(store.draft).map((e) => e.message);
     expect(messages).toContain("Pinterest link is too long.");
     expect(messages).toContain("Maps link is too long.");
-    expect(messages).toContain("A palette swatch name is too long.");
+    expect(messages).toContain("A dress code colour's name is too long.");
 
     store.updateEvent(key, {
       pinterestUrl: long(10_000),
@@ -1153,6 +1099,8 @@ describe("replayDraft — keeping unsaved edits across a reload", () => {
       description: "",
       venueName: null,
       address: null,
+      place: null,
+      cityZone: null,
       runOfShow: [],
       gettingThere: null,
       childrenPolicy: null,
@@ -1350,7 +1298,7 @@ describe("replayDraft — keeping unsaved edits across a reload", () => {
     expect(notes[0]).toMatch(/“Sharma” gained guests elsewhere/);
   });
 
-  it("replays a reorder as the order of shared events, with events added elsewhere last", () => {
+  it("keeps the fresh order and numbers, whatever order the draft held", () => {
     const base = baseline();
     const current = structuredClone(base);
     current.events.reverse();
@@ -1360,8 +1308,8 @@ describe("replayDraft — keeping unsaved edits across a reload", () => {
 
     const { draft } = replayDraft(base, current, fresh);
     expect(draft.events.map((e) => [e.name, e.sortOrder])).toEqual([
-      ["B", 0],
-      ["A", 1],
+      ["A", 0],
+      ["B", 1],
       ["C", 2],
     ]);
   });
@@ -1379,7 +1327,7 @@ describe("replayDraft — keeping unsaved edits across a reload", () => {
 
     const { draft } = replayDraft(base, current, fresh);
     expect(draft.events.map((e) => [e.name, e.sortOrder])).toEqual([
-      ["C", 0],
+      ["C", 2],
       ["B", 1],
     ]);
   });
@@ -1421,6 +1369,8 @@ describe("replayDraft — edge branches", () => {
       description: "",
       venueName: null,
       address: null,
+      place: null,
+      cityZone: null,
       runOfShow: [],
       gettingThere: null,
       childrenPolicy: null,
@@ -1495,17 +1445,17 @@ describe("replayDraft — edge branches", () => {
     expect(notes).toEqual(["“Ben” was removed elsewhere, so your changes to them were not kept."]);
   });
 
-  it("places an added event where the organiser put it when they also reordered", () => {
+  it("puts an added event last, numbered one past the highest", () => {
     const b = base();
     const cur = structuredClone(b);
     cur.events = [evt("n1", null, "New", 0), cur.events[1]!, cur.events[0]!];
     const f = fresh(b);
     f.events.push(evt("xe9", "evt_c", "Theirs", 2));
     expect(replayDraft(b, cur, f).draft.events.map((e) => [e.name, e.sortOrder])).toEqual([
-      ["New", 0],
+      ["A", 0],
       ["B", 1],
-      ["A", 2],
-      ["Theirs", 3],
+      ["Theirs", 2],
+      ["New", 3],
     ]);
   });
 });

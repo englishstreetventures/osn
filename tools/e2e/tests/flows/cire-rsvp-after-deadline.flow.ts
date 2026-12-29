@@ -5,6 +5,7 @@ import {
   DB_FILES,
   ORIGINS,
 } from "../../src/config";
+import { rsvpSaid } from "../support/cire-rsvp-form";
 import {
   expect,
   GIFT_LIST_MODULES,
@@ -69,7 +70,7 @@ test("cire-rsvp-after-deadline", async ({ page, context, flow }) => {
     await catholic.getByRole("button", { name: "Respond" }).click();
     await page.getByRole("button", { name: "Attending", exact: true }).first().click();
     await page.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
+    await rsvpSaid(page, "Catholic Ceremony");
     await expect(catholic.getByRole("button", { name: "RSVP given" })).toBeVisible();
   });
 

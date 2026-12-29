@@ -1,4 +1,5 @@
 import { events, families, guests, guestEvents } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Effect, Data } from "effect";
@@ -48,7 +49,7 @@ export const hostCodeService = {
   ): Effect.Effect<{ publicId: string; slug: string }, HostCodeError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const now = new Date();
+      const now = Temporal.Now.instant();
 
       const write = <A>(op: string, run: () => A | Promise<A>) =>
         Effect.tryPromise({

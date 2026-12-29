@@ -19,7 +19,6 @@ export const chatMembers = sqliteTable(
   },
   (t) => [
     unique("chat_members_pair_idx").on(t.chatId, t.profileId),
-    index("chat_members_chat_idx").on(t.chatId),
     index("chat_members_profile_idx").on(t.profileId),
   ],
 );

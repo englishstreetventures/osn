@@ -1,5 +1,11 @@
 # @shared/color
 
+## 0.3.12
+
+### Patch Changes
+
+- 8bdc74e: Move the OKLCH round-trip tests from `@cire/theme` to `@shared/color`, which holds the code they test.
+
 ## 0.3.11
 
 ### Patch Changes

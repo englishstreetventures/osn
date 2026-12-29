@@ -12,6 +12,12 @@ export function formatMonth(month: string): string {
   );
 }
 
+/** The month it is now where the reader is (`YYYY-MM`). */
+export function thisMonth(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
 /** The wedding's month (`YYYY-MM`), or null while it is not decided. An API
  *  from before the month answers a date alone, whose month it is. */
 export function monthOf(
@@ -27,6 +33,26 @@ export function monthOf(
 export function legacyDate(month: string | null, givenDate: string | null): string | null {
   if (month === null) return null;
   return givenDate?.slice(0, 7) === month ? givenDate : `${month}-01`;
+}
+
+/**
+ * The day a wedding's tasks count from (`YYYY-MM-DD`), as cire-api works it out
+ * (`weddingAnchorDay` in its `services/tasks.ts`). With a month it is the first
+ * event day in or after it, or else the month's 1st; with none, the first event
+ * day of all; `null` with neither. An event's day is the one it falls on where
+ * it is held, and a start that is no real day is passed over.
+ */
+export function weddingAnchorDay(
+  profile: Pick<WeddingSettings, "weddingMonth" | "weddingDate">,
+  events: readonly { startAt: string }[],
+): string | null {
+  const month = monthOf(profile);
+  const from = month === null ? "" : `${month}-01`;
+  const days = events
+    .map(({ startAt }) => startAt.slice(0, 10))
+    .filter((day) => daysUntil(day, 0) !== null && day >= from)
+    .toSorted();
+  return days[0] ?? (from || null);
 }
 
 /** The event a countdown counts to, and its day (`YYYY-MM-DD`). */

@@ -27,6 +27,8 @@ import {
 } from "./guest-validation";
 import type { OrganiserGuestRow } from "./guests-store";
 import type { OrganiserHouseholdRow } from "./households-store";
+import type { EventPlace } from "./place-names";
+import { isolated, shortName } from "./short-name";
 import { browserTimeZone, isKnownTimeZone } from "./timezones";
 
 let keySeq = 0;
@@ -55,6 +57,11 @@ export interface DraftEvent {
   /** The venue's name, shown above the address; null when it has none. */
   venueName: string | null;
   address: string | null;
+  /** The town and country chosen for it; null when there is none. */
+  place: EventPlace | null;
+  /** The zone a city gave an event not saved yet (`placePatch`), so clearing
+   *  the city can take it back. Client-only; never sent. */
+  cityZone: string | null;
   /** The run of show in the organiser's order; the guest reads it in time order. */
   runOfShow: DraftRunOfShowItem[];
   /** Parking, transport and accessibility notes; null when there are none. */
@@ -73,7 +80,7 @@ export interface DraftEvent {
 /** The event fields the drawer form edits (everything on {@link DraftEvent}
  *  except the client `key`, the server `id`, and `sortOrder` — those are managed
  *  by the store, not typed into the form). */
-type EventPatch = Partial<
+export type EventPatch = Partial<
   Pick<
     DraftEvent,
     | "name"
@@ -83,6 +90,8 @@ type EventPatch = Partial<
     | "description"
     | "venueName"
     | "address"
+    | "place"
+    | "cityZone"
     | "runOfShow"
     | "gettingThere"
     | "childrenPolicy"
@@ -175,6 +184,7 @@ interface WireEvent {
    *  stored value. */
   description?: string;
   venueName?: string | null;
+  place?: EventPlace | null;
   runOfShow?: { time: string; label: string }[];
   gettingThere?: string | null;
   childrenPolicy?: ChildrenPolicy | null;
@@ -196,36 +206,47 @@ function readsEventDetails(events: readonly EventRow[]): boolean {
   return events.every((e) => "runOfShow" in e);
 }
 
+function readsEventPlaces(events: readonly EventRow[]): boolean {
+  return events.every((e) => "place" in e);
+}
+
+const eventKeysById = (events: readonly DraftEvent[]): Map<string | null, string> =>
+  new Map(events.map((e) => [e.id, e.key]));
+
+const nextSortOrder = (events: readonly DraftEvent[]): number =>
+  events.reduce((highest, e) => Math.max(highest, e.sortOrder), -1) + 1;
+
 function buildDraft(
   events: EventRow[],
   guests: OrganiserGuestRow[],
   households: OrganiserHouseholdRow[] = [],
+  keptKeys: ReadonlyMap<string | null, string> = new Map(),
 ): DraftState {
-  const draftEvents: DraftEvent[] = events
-    .toSorted((a, b) => a.sortOrder - b.sortOrder)
-    .map((e) => ({
-      key: nextKey(),
-      id: e.id,
-      name: e.name,
-      startAt: e.startAt,
-      endAt: e.endAt,
-      timezone: e.timezone,
-      description: e.description,
-      venueName: e.venueName ?? null,
-      address: e.address,
-      runOfShow: (e.runOfShow ?? []).map((item) => runOfShowItem(item.time, item.label)),
-      gettingThere: e.gettingThere ?? null,
-      childrenPolicy: e.childrenPolicy ?? null,
-      plusOnePolicy: e.plusOnePolicy ?? null,
-      guestPolicyNote: e.guestPolicyNote ?? null,
-      dressCodeDescription: e.dressCodeDescription,
-      dressCodePalette: (e.dressCodePalette ?? []).map((s) => ({ name: s.name, color: s.color })),
-      pinterestUrl: e.pinterestUrl,
-      mapsUrl: e.mapsUrl,
-      sortOrder: e.sortOrder,
-    }));
+  const draftEvents: DraftEvent[] = events.map((e) => ({
+    key: keptKeys.get(e.id) ?? nextKey(),
+    id: e.id,
+    name: e.name,
+    startAt: e.startAt,
+    endAt: e.endAt,
+    timezone: e.timezone,
+    description: e.description,
+    venueName: e.venueName ?? null,
+    address: e.address,
+    place: e.place ? { city: e.place.city, country: e.place.country } : null,
+    cityZone: null,
+    runOfShow: (e.runOfShow ?? []).map((item) => runOfShowItem(item.time, item.label)),
+    gettingThere: e.gettingThere ?? null,
+    childrenPolicy: e.childrenPolicy ?? null,
+    plusOnePolicy: e.plusOnePolicy ?? null,
+    guestPolicyNote: e.guestPolicyNote ?? null,
+    dressCodeDescription: e.dressCodeDescription,
+    dressCodePalette: (e.dressCodePalette ?? []).map((s) => ({ name: s.name, color: s.color })),
+    pinterestUrl: e.pinterestUrl,
+    mapsUrl: e.mapsUrl,
+    sortOrder: e.sortOrder,
+  }));
 
-  const eventKeyById = new Map(draftEvents.filter((e) => e.id).map((e) => [e.id!, e.key]));
+  const eventKeyById = eventKeysById(draftEvents);
 
   const byFamily = new Map<string, DraftFamily>();
   for (const g of guests) {
@@ -289,12 +310,15 @@ function trimmedOrNull(value: string | null): string | null {
  *
  * `eventDetails` says whether the API reads an event's run of show, notes and
  * guest policy ({@link readsEventDetails}). When it does not, they are left out
- * too, so nothing is sent that would be dropped unstored.
+ * too, so nothing is sent that would be dropped unstored. `eventPlaces` says
+ * the same of an event's city ({@link readsEventPlaces}). A wedding with no
+ * events yet has nothing to tell by, and sends them all.
  */
 export function toDesiredState(
   draft: DraftState,
   scope: "events" | "guests" | "both" = "both",
   eventDetails = true,
+  eventPlaces = true,
 ): DesiredStateWire {
   const eventNameByKey = new Map(draft.events.map((e) => [e.key, e.name]));
 
@@ -316,6 +340,7 @@ export function toDesiredState(
       wire.description = e.description;
       wire.venueName = e.venueName;
     }
+    if (scope !== "guests" && eventPlaces) wire.place = e.place;
     if (scope !== "guests" && eventDetails) {
       wire.runOfShow = e.runOfShow.map((item) => ({ time: item.time, label: item.label.trim() }));
       wire.gettingThere = trimmedOrNull(e.gettingThere);
@@ -379,6 +404,7 @@ const EVENT_FIELDS = [
   "description",
   "venueName",
   "address",
+  "place",
   "runOfShow",
   "gettingThere",
   "childrenPolicy",
@@ -395,7 +421,7 @@ const GUEST_FIELDS = ["firstName", "lastName", "nickname", "email"] as const;
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a, (k, v: unknown) => (k === "key" ? undefined : v)) ===
   JSON.stringify(b, (k, v: unknown) => (k === "key" ? undefined : v));
-const quoted = (name: string) => `“${name.trim() || "Untitled"}”`;
+const quoted = (name: string) => `“${isolated(shortName(name)) || "Untitled"}”`;
 
 /** What {@link replayDraft} made of the organiser's edits. */
 interface ReplayResult {
@@ -417,8 +443,8 @@ interface ReplayResult {
  *  - a row they removed is removed; a row they added is added, and stays new;
  *  - attendance is replayed as ticks and unticks against the baseline, so a
  *    co-host's own ticks on the same guest survive;
- *  - event order is replayed only when the organiser reordered, as the order
- *    of the events both lists hold; events added elsewhere go last.
+ *  - events keep the fresh rows' order and numbers; the ones the organiser
+ *    added go last, numbered one past the highest.
  *
  * `notes` names each edit that no longer applies (its row was deleted
  * elsewhere), each new row whose name was also added elsewhere (it may be a
@@ -474,26 +500,12 @@ export function replayDraft(
     }
   }
 
-  const baseOrder = baseline.events.filter((e) => e.id && curEventById.has(e.id)).map((e) => e.id);
-  const curOrder = current.events.filter((e) => e.id && baseEventById.has(e.id)).map((e) => e.id);
-  let ordered: DraftEvent[];
-  if (!same(baseOrder, curOrder)) {
-    const position = new Map(current.events.map((e, i) => [e.key, i]));
-    const resultToCurrent = new Map([...eventKeyMap].map(([c, r]) => [r, c]));
-    const placed = [...keptEvents, ...addedEvents].filter((e) => resultToCurrent.has(e.key));
-    placed.sort(
-      (a, b) =>
-        position.get(resultToCurrent.get(a.key)!)! - position.get(resultToCurrent.get(b.key)!)!,
-    );
-    ordered = [...placed, ...keptEvents.filter((e) => !resultToCurrent.has(e.key))];
-  } else {
-    ordered = [...keptEvents, ...addedEvents];
+  for (const evt of addedEvents) {
+    evt.sortOrder = nextSortOrder(keptEvents);
+    keptEvents.push(evt);
   }
-  ordered.forEach((e, i) => {
-    e.sortOrder = i;
-  });
-  out.events = ordered;
-  const resultEventKeys = new Set(ordered.map((e) => e.key));
+  out.events = keptEvents;
+  const resultEventKeys = new Set(keptEvents.map((e) => e.key));
   const eventNameByCurrentKey = new Map(current.events.map((e) => [e.key, e.name]));
 
   const mapKeys = (keys: readonly string[], guestName: string): string[] => {
@@ -620,14 +632,22 @@ function withoutKeys(value: DraftFamily | DraftGuest): string {
   return JSON.stringify(value, (k, v: unknown) => (k === "key" ? undefined : v));
 }
 
+/** A field of the event form, by its name on {@link DraftEvent}. */
+export type EventField = (typeof EVENT_FIELDS)[number];
+
 export interface FieldError {
-  /** Draft key of the offending row (family or guest). */
+  /** Draft key of the offending row (event, family or guest). */
   key: string;
   message: string;
-  /** For a run-of-show item's own error, that item's draft key and the field
-   *  it is about: the drawer shows it under that field, not above the form. */
+  /** What an event's error is about, always given for one: the event's field,
+   *  or the part of a run-of-show item that `item` names. A household's or a
+   *  guest's error carries none. */
+  field?: EventField | "time" | "label";
+  /** The draft key of the run-of-show item an error is about; absent for an
+   *  error on the event itself. */
   item?: string;
-  field?: "time" | "label";
+  /** Which swatch of the dress code's colours an error is about, from 0. */
+  swatch?: number;
   /** An error on a name, Start, End or timezone the save would send as it is
    *  stored. The API takes such a value as stored, so it is shown and never
    *  keeps Save shut ({@link validateDraft}). */
@@ -651,8 +671,11 @@ export interface FieldError {
  *   - http(s)-only Pinterest / Maps URLs;
  *   - each palette swatch a non-blank name + a colour on the theme allow-list;
  *   - name/field length bounds;
- *   - no two events share a name (case/space-insensitive) — the fallback match
- *     key.
+ *   - no two events share a name (case/space-insensitive): a guests save links
+ *     attendance by it. The event whose name the draft changed has the error,
+ *     whichever comes first in the list; of two that both came that way, or
+ *     were both changed, the second. It is never `stored`, so it holds a
+ *     guests save too.
  *   End < Start (when both present) is a WARNING server-side (sheet leniency),
  *   NOT a hard error — surfaced via {@link draftWarnings}, not here.
  *  Guests —
@@ -673,15 +696,27 @@ export function validateDraft(draft: DraftState, baseline?: DraftState): FieldEr
     (baseline?.events ?? []).filter((e) => e.id !== null).map((e) => [e.id!, e]),
   );
 
-  const seenEventName = new Map<string, string>();
-  for (const evt of draft.events) {
+  const isKept = (evt: DraftEvent, field: EventField) => {
     const loaded = evt.id === null ? undefined : loadedById.get(evt.id);
-    const kept = (field: "name" | "startAt" | "endAt" | "timezone") =>
-      loaded !== undefined && evt[field] === loaded[field];
+    return loaded !== undefined && evt[field] === loaded[field];
+  };
+
+  const nameHolder = new Map<string, DraftEvent>();
+  for (const evt of draft.events) {
+    const norm = normaliseName(evt.name);
+    const holder = nameHolder.get(norm);
+    if (!holder || (!isKept(holder, "name") && isKept(evt, "name"))) nameHolder.set(norm, evt);
+  }
+
+  for (const evt of draft.events) {
+    const kept = (field: EventField) => isKept(evt, field);
+    const wrong = (field: EventField, message: string) =>
+      errors.push({ key: evt.key, field, message });
     const setsTime = !kept("startAt") || (!kept("endAt") && evt.endAt !== "");
     const held = (field: "name" | "startAt" | "endAt" | "timezone", message: string) =>
       errors.push({
         key: evt.key,
+        field,
         message,
         ...(kept(field) && !(field === "timezone" && setsTime) && { stored: true as const }),
       });
@@ -690,13 +725,10 @@ export function validateDraft(draft: DraftState, baseline?: DraftState): FieldEr
       held("name", "Event name is required.");
     } else {
       if (tooLong(evt.name)) {
-        errors.push({ key: evt.key, message: "Event name is too long." });
+        wrong("name", "Event name is too long.");
       }
-      const norm = normaliseName(evt.name);
-      if (seenEventName.has(norm)) {
-        errors.push({ key: evt.key, message: "Another event already has this name." });
-      } else {
-        seenEventName.set(norm, evt.key);
+      if (nameHolder.get(normaliseName(evt.name))!.key !== evt.key) {
+        wrong("name", "Another event already has this name.");
       }
     }
 
@@ -720,49 +752,44 @@ export function validateDraft(draft: DraftState, baseline?: DraftState): FieldEr
     if (isBlankName(evt.timezone)) {
       held("timezone", "Timezone is required.");
     } else if (tooLong(evt.timezone)) {
-      errors.push({ key: evt.key, message: "Timezone is too long." });
+      wrong("timezone", "Time zone is too long.");
     } else if (!isKnownTimeZone(evt.timezone)) {
       held("timezone", "Choose a timezone from the list.");
     }
 
     if (evt.venueName && tooLong(evt.venueName)) {
-      errors.push({ key: evt.key, message: "Venue name is too long." });
+      wrong("venueName", "Venue is too long.");
     }
     if (evt.address && tooLong(evt.address)) {
-      errors.push({ key: evt.key, message: "Address is too long." });
+      wrong("address", "Address is too long.");
     }
     if (tooLong(evt.description)) {
-      errors.push({ key: evt.key, message: "Description is too long." });
+      wrong("description", "Description is too long.");
     }
     if (evt.dressCodeDescription && tooLong(evt.dressCodeDescription)) {
-      errors.push({ key: evt.key, message: "Dress code description is too long." });
+      wrong("dressCodeDescription", "Dress code is too long.");
     }
     if (evt.pinterestUrl && !isHttpUrl(evt.pinterestUrl)) {
-      errors.push({ key: evt.key, message: "Pinterest link must be an http(s) URL." });
+      wrong("pinterestUrl", "Pinterest link must be an http(s) URL.");
     } else if (evt.pinterestUrl && tooLong(evt.pinterestUrl)) {
-      errors.push({ key: evt.key, message: "Pinterest link is too long." });
+      wrong("pinterestUrl", "Pinterest link is too long.");
     }
     if (evt.mapsUrl && !isHttpUrl(evt.mapsUrl)) {
-      errors.push({ key: evt.key, message: "Maps link must be an http(s) URL." });
+      wrong("mapsUrl", "Maps link must be an http(s) URL.");
     } else if (evt.mapsUrl && tooLong(evt.mapsUrl)) {
-      errors.push({ key: evt.key, message: "Maps link is too long." });
+      wrong("mapsUrl", "Maps link is too long.");
     }
-    for (const swatch of evt.dressCodePalette) {
-      if (isBlankName(swatch.name)) {
-        errors.push({ key: evt.key, message: "A palette swatch needs a name." });
-      } else if (tooLong(swatch.name)) {
-        errors.push({ key: evt.key, message: "A palette swatch name is too long." });
-      }
-      if (!isPaletteColorSafe(swatch.color)) {
-        errors.push({ key: evt.key, message: "A palette colour isn't an allowed colour value." });
-      }
+    for (const [i, swatch] of evt.dressCodePalette.entries()) {
+      const at = (message: string) =>
+        errors.push({ key: evt.key, field: "dressCodePalette", swatch: i, message });
+      if (isBlankName(swatch.name)) at("A dress code colour needs a name.");
+      else if (tooLong(swatch.name)) at("A dress code colour's name is too long.");
+      if (!isPaletteColorSafe(swatch.color))
+        at("A dress code colour isn't an allowed colour value.");
     }
 
     if (evt.runOfShow.length > MAX_RUN_OF_SHOW_ITEMS) {
-      errors.push({
-        key: evt.key,
-        message: `A run of show holds at most ${MAX_RUN_OF_SHOW_ITEMS} items.`,
-      });
+      wrong("runOfShow", `A run of show holds at most ${MAX_RUN_OF_SHOW_ITEMS} items.`);
     }
     for (const [i, item] of evt.runOfShow.entries()) {
       const at = (field: "time" | "label", message: string) =>
@@ -774,10 +801,10 @@ export function validateDraft(draft: DraftState, baseline?: DraftState): FieldEr
       }
     }
     if (evt.gettingThere && tooLong(evt.gettingThere.trim())) {
-      errors.push({ key: evt.key, message: "Getting-there notes are too long." });
+      wrong("gettingThere", "Getting-there notes are too long.");
     }
     if (evt.guestPolicyNote && tooLong(evt.guestPolicyNote.trim())) {
-      errors.push({ key: evt.key, message: "The guest policy note is too long." });
+      wrong("guestPolicyNote", "The guest policy note is too long.");
     }
   }
 
@@ -866,8 +893,9 @@ interface GuestEventDraft {
   /** Re-seed from rows loaded after someone else's change, keeping the
    *  organiser's unsaved edits on top ({@link replayDraft}). The fresh rows
    *  become the baseline and `baseRevision` the new head, so the draft stays
-   *  dirty and its next save is not refused as stale. Returns the notes on
-   *  edits that could not be kept or need a second look. */
+   *  dirty and its next save is not refused as stale. An event keeps the key it
+   *  had, so a form open on one stays on it. Returns the notes on edits that
+   *  could not be kept or need a second look. */
   rebase: (
     events: EventRow[],
     guests: OrganiserGuestRow[],
@@ -883,12 +911,12 @@ interface GuestEventDraft {
   /** Whether the API the draft was loaded from reads an event's run of show,
    *  notes and guest policy ({@link readsEventDetails}). */
   readonly eventDetails: () => boolean;
+  /** Whether that API reads an event's city ({@link readsEventPlaces}). */
+  readonly eventPlaces: () => boolean;
 
   addEvent: () => string;
   updateEvent: (key: string, patch: EventPatch) => void;
   removeEvent: (key: string) => void;
-  /** Move the event at index `from` to index `to`, rewriting every sortOrder. */
-  reorderEvents: (from: number, to: number) => void;
 
   addFamily: () => string;
   renameFamily: (key: string, name: string) => void;
@@ -911,6 +939,9 @@ interface GuestEventDraft {
   /** Serialise the current draft to the DesiredState wire payload for a save
    *  of `scope` (see {@link toDesiredState}). */
   toWire: (scope?: "events" | "guests" | "both") => DesiredStateWire;
+  /** The wire payload of an events save that deletes one event, and leaves the
+   *  draft as it is: a delete can still be cancelled after its preview. */
+  wireWithout: (key: string) => DesiredStateWire;
 }
 
 function snapshot(draft: DraftState): DraftState {
@@ -932,8 +963,14 @@ const fingerprint = (d: DraftState) => JSON.stringify(toDesiredState(d));
  * caller feeds it server rows via {@link GuestEventDraft.load}, or as it makes
  * it: a draft seeded from rows already held starts loaded, with nothing
  * written while its editor is set up. All state is local — no fetches here.
+ * With `undo: false` it keeps no copy of itself before each edit, for an editor
+ * that offers no undo.
  */
-export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft {
+export function createGuestEventDraft(
+  seed?: DraftSeed | null,
+  options: { undo?: boolean } = {},
+): GuestEventDraft {
+  const keepsUndo = options.undo ?? true;
   const first: DraftState = seed
     ? buildDraft(seed.events, seed.guests, seed.households)
     : { events: [], families: [] };
@@ -943,6 +980,7 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
   const [eventDetails, setEventDetails] = createSignal(
     seed ? readsEventDetails(seed.events) : true,
   );
+  const [eventPlaces, setEventPlaces] = createSignal(seed ? readsEventPlaces(seed.events) : true);
   const [baseline, setBaseline] = createSignal<string>(seed ? fingerprint(first) : "");
   const [baselineDraft, setBaselineDraft] = createSignal<DraftState>(first);
   const [undoStack, setUndoStack] = createSignal<DraftState[]>([]);
@@ -956,6 +994,7 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
   const canUndo = () => undoStack().length > 0;
 
   function checkpoint() {
+    if (!keepsUndo) return;
     setUndoStack((prev) => {
       const next = [...prev, snapshot(draft)];
       return next.length > UNDO_LIMIT ? next.slice(next.length - UNDO_LIMIT) : next;
@@ -970,6 +1009,7 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
   ) {
     const built = buildDraft(events, guests, households);
     setEventDetails(readsEventDetails(events));
+    setEventPlaces(readsEventPlaces(events));
     setDraft(reconcile(built, "key"));
     setBaseline(fingerprint(built));
     setBaselineDraft(structuredClone(built));
@@ -984,8 +1024,9 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
     households: OrganiserHouseholdRow[],
     revision: string,
   ): string[] {
-    const fresh = buildDraft(events, guests, households);
+    const fresh = buildDraft(events, guests, households, eventKeysById(baselineDraft().events));
     setEventDetails(readsEventDetails(events));
+    setEventPlaces(readsEventPlaces(events));
     const { draft: replayed, notes } = replayDraft(baselineDraft(), storeSnapshot(draft), fresh);
     setDraft(reconcile(replayed, "key"));
     setBaseline(fingerprint(fresh));
@@ -1005,6 +1046,7 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
     setUndoStack([]);
     setBaseRevision(null);
     setEventDetails(true);
+    setEventPlaces(true);
   }
 
   function eventIndex(key: string) {
@@ -1025,6 +1067,8 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
         description: "",
         venueName: null,
         address: null,
+        place: null,
+        cityZone: null,
         runOfShow: [],
         gettingThere: null,
         childrenPolicy: null,
@@ -1034,7 +1078,7 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
         dressCodePalette: [],
         pinterestUrl: null,
         mapsUrl: null,
-        sortOrder: d.events.length,
+        sortOrder: nextSortOrder(d.events),
       });
     });
     return key;
@@ -1063,22 +1107,6 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
           if (g.eventKeys.includes(key)) g.eventKeys = g.eventKeys.filter((k) => k !== key);
         }
       }
-      d.events.forEach((e, i) => {
-        e.sortOrder = i;
-      });
-    });
-  }
-
-  function reorderEvents(from: number, to: number) {
-    const count = draft.events.length;
-    if (from === to || from < 0 || from >= count || to < 0 || to >= count) return;
-    checkpoint();
-    setDraft((d) => {
-      const [moved] = d.events.splice(from, 1);
-      d.events.splice(to, 0, moved!);
-      d.events.forEach((e, i) => {
-        e.sortOrder = i;
-      });
     });
   }
 
@@ -1184,7 +1212,7 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
   }
 
   function discard() {
-    if (undoStack().length === 0 && !dirty()) return;
+    if (keepsUndo && undoStack().length === 0 && !dirty()) return;
     setDraft(reconcile(structuredClone(baselineDraft()), "key"));
     setUndoStack([]);
   }
@@ -1210,7 +1238,6 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
     addEvent,
     updateEvent,
     removeEvent,
-    reorderEvents,
     addFamily,
     renameFamily,
     removeFamily,
@@ -1222,6 +1249,14 @@ export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft 
     discard,
     commit,
     eventDetails,
-    toWire: (scope) => toDesiredState(draft, scope, eventDetails()),
+    eventPlaces,
+    toWire: (scope) => toDesiredState(draft, scope, eventDetails(), eventPlaces()),
+    wireWithout: (key) =>
+      toDesiredState(
+        { events: draft.events.filter((e) => e.key !== key), families: draft.families },
+        "events",
+        eventDetails(),
+        eventPlaces(),
+      ),
   };
 }

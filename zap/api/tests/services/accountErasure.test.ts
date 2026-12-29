@@ -6,6 +6,7 @@ import { Effect, Fiber, Layer } from "effect";
 import { describe, expect } from "vitest";
 
 import { DELETED_SENDER, purgeAccount } from "../../src/services/accountErasure";
+import { sendC2bMessage } from "../../src/services/messages";
 import {
   createCapturingTestLayer,
   createTestDb,
@@ -47,6 +48,25 @@ describe("zap account erasure", () => {
       const after = yield* rows;
       expect(after).toEqual({ chats: [], members: [], messages: [] });
       expect(result).toEqual({ alreadyProcessed: false, kept: [] });
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("erases two people whose messages in one chat were sent under the same key", () =>
+    Effect.gen(function* () {
+      const chat = yield* seedC2bChat({ type: "group", createdByProfileId: ME });
+      for (const profileId of [ME, ALSO_ME, THEM]) yield* seedMember(chat.id, profileId);
+      for (const profileId of [ME, ALSO_ME]) {
+        yield* sendC2bMessage(chat.id, profileId, { body: "Hello", key: "same" });
+      }
+
+      yield* purgeAccount("acc_me", [ME]);
+      yield* purgeAccount("acc_me_too", [ALSO_ME]);
+
+      const after = yield* rows;
+      expect(after.messages.map((m) => [m.senderProfileId, m.body, m.clientKey])).toEqual([
+        [DELETED_SENDER, null, null],
+        [DELETED_SENDER, null, null],
+      ]);
     }).pipe(Effect.provide(createTestLayer())),
   );
 

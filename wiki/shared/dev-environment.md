@@ -11,7 +11,7 @@ related:
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
   - "[[ai-worker]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-29
 ---
 
 # Dev environment (cire + OSN identity)
@@ -59,7 +59,7 @@ its value. Each run's summary prints every host under **Dev hosts**.
 | Cire marketing | `cire.<D>` | `cire-landing-dev` (cire) | `cireweddings.com` (apex) |
 | OSN identity API | `id.musubi.<D>` | `osn-api-dev` (musubi) | `id.musubi.social` |
 | Cire's billing Worker, Stripe's webhook only ([[cire-billing]]) | `billing.cire.<D>` | `billing-api-cire-dev` (cire) | `billing.cireweddings.com` |
-| Musubi AI ([[ai-worker]]) | none: osn-api binds it | `musubi-ai-dev` (musubi) | none |
+| Musubi AI ([[ai-worker]]) | none: osn-api and cire-api bind it | `musubi-ai-dev` (musubi) | none |
 | OSN social / consent | `musubi.<D>` | `osn-social-dev` (musubi) | `musubi.social` |
 | Musubi marketing | `www.musubi.<D>` | `musubi-landing-dev` (musubi) | `www.musubi.social` |
 | Zap API | `zap.cire.<D>` | `zap-api-dev` (zap) | `zap.cireweddings.com` |
@@ -116,7 +116,7 @@ enrol once on the dev musubi social host and that key does nothing on
 ### What dev does *not* do
 
 - **No mail to anyone but us.** `ZAP_API_URL` is unset on `cire-api-dev`, so the
-  enquiry chat bridge is off and vendor-enquiry delivery fails closed.
+  enquiry chat bridge is off: an enquiry is stored and waits, and no chat opens.
 - **No live feature flags.** `GROWTHBOOK_CLIENT_KEY` unset ⇒ every flag serves
   its coded default with zero network.
 - **No Turnstile verification.** `TURNSTILE_SECRET_KEY` is unset on
@@ -130,7 +130,8 @@ osn-api.
 ### What dev turns on that production does not
 
 - **The Musubi AI Worker.** `musubi-ai-dev` and its database exist on dev alone, with
-  AI off (`AI_ENABLED` is `"false"`) until someone follows [[ai-worker#Turning it on]].
+  AI on (`AI_ENABLED` is `"true"`). Without `MUSUBI_AI_ANTHROPIC_KEY` every call is
+  refused as off ([[ai-worker#Turning it on]]).
 - **Passkey-less sign-in.** `DEV_LOGIN_SECRET` and `DEV_LOGIN_RETURN_ORIGINS`
   mount `GET /dev/login` on `osn-api-dev`; production refuses it
   ([[#Passkey-less sign-in on local and dev]]).
@@ -953,7 +954,7 @@ the checks already ask.
    sign-up live, so "Resend link" sends another once the cause is fixed.
 4. Sign in on `https://host.cire.<D>` through the OIDC redirect. Proves the
    seeded `oauth_clients` row, the pairwise salt and the redirect URI agree. A
-   consent row in `osn-db-dev` with no `organiser_sessions` row in `cire-db-dev`
+   `profile_apps` row for `cire` in `osn-db-dev` with no `organiser_sessions` row in `cire-db-dev`
    means the token came back but cire refused it — look at
    `CIRE_OIDC_CLIENT_SECRET` and the pairwise salt.
 5. Open one wedding's checklist on `https://host.cire.<D>` in two tabs and tick
@@ -1030,7 +1031,8 @@ production, and nothing here should ever grow one.
   landing and pulse landing serve no `index.html` for an unknown path, as the
   production cire landing Worker does too; musubi social and the cire organiser and vendor portals have a
   single-page fallback ([[infrastructure-as-code#Sites]]).
-- **A rollback restores code only.** No rollback undoes a D1 migration
+- **A rollback restores the Worker version (code and static assets), not data.** No
+  rollback undoes a D1 migration
   ([[production-deploy]] §4), and a half-applied migration has no scripted
   recovery yet (§2).
 - **Free-tier caps are per account.** Dev draws on its own account's 100K Workers

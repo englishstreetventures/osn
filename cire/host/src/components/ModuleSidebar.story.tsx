@@ -2,6 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { createSignal } from "solid-js";
 
 import type { Module } from "../lib/dashboard-route";
+import { vendorListOpen } from "../lib/module-nav";
 import type { RailCard } from "../lib/rail-card";
 import type { RailCounts } from "../lib/rail-counts";
 import { TIER_LABEL, type Tier, TIERS } from "../lib/tiers";
@@ -46,8 +47,11 @@ import ModuleSidebar from "./ModuleSidebar";
 export const meta = { title: "cire/host/ModuleSidebar", layout: "padded" as const };
 
 const RAIL_IN_LAB = `
+  .lab-shell { --rail-text: 0.82rem; --rail-row-py: 0.5rem; --strip-h: 1.75rem; }
+  .lab-shell > div { --rail-w: 14rem; }
+  .lab-shell > div:has([data-collapsed]) { --rail-w: 2.625rem; }
   .lab-shell [data-rail] { display: flex; }
-  .lab-shell [data-rail] + span { display: none; }
+  .lab-shell [data-rail] ~ span { display: none; }
 `;
 
 function Shell(props: { width: string; wide?: boolean; children: JSX.Element }) {
@@ -68,8 +72,8 @@ function Guidance(props: { children: JSX.Element }) {
 }
 
 interface Args {
-  /** The wedding's plan tier. Gold unlocks Checklist, Budget and Registry;
-   *  Crimson unlocks Vendors as well. */
+  /** The wedding's plan tier. Gold unlocks every locked row; Vendors is open on
+   *  each plan, and Crimson gives it a list to count. */
   tier: Tier;
 }
 
@@ -78,8 +82,11 @@ const controls = { tier: { kind: "select", options: TIERS } } as const;
 const COUNTS: RailCounts = {
   guests: { shown: "84/120", spoken: "84 of 120 replied" },
   checklist: { shown: "6 due", spoken: "6 tasks due within 14 days" },
-  vendors: { shown: "3 to book", spoken: "3 vendors to book" },
+  vendors: { shown: "3 to book", spoken: "3 services to book" },
 };
+
+const countsOn = (tier: Tier): RailCounts =>
+  vendorListOpen(tier) ? COUNTS : { guests: COUNTS.guests, checklist: COUNTS.checklist };
 
 const CARD: RailCard = {
   countdown: { kind: "event", days: 142, name: "Ceremony", date: "2027-03-20" },
@@ -92,7 +99,7 @@ const SET_MONTH = { href: "#set-a-month", onOpen: () => {} };
 
 /**
  * The wide surface. Every gated row starts locked, which is what a wedding on
- * Ivory, the free tier, sees.
+ * Ivory, the free tier, sees. Vendors is not one of them: every plan opens it.
  *
  * Rest a pointer on a locked row for three seconds, or click it, or tab to it
  * and press Enter. Each opens the same card, which names the tier that
@@ -124,7 +131,7 @@ export const Rail = {
             canManage={false}
             active={active()}
             tier={args.tier}
-            counts={COUNTS}
+            counts={countsOn(args.tier)}
             card={CARD}
             onSelect={setActive}
           />
@@ -138,10 +145,10 @@ export const Rail = {
 };
 
 /**
- * Every plan at once, expanded. A locked row names the plan that opens it in a
- * small pill at its right (Gold, or Crimson for Vendors); an open Guests,
- * Checklist or Vendors row shows its count there instead. A locked row never
- * shows a count. Collapse any rail with its toggle: the pills go, and a
+ * Every plan at once, expanded. A locked row names the plan that opens it,
+ * Gold, in a small pill at its right; an open Guests or Checklist row shows its
+ * count there instead, and Vendors its count on Crimson, the plan with a list to
+ * count. A locked row never shows a count. Collapse any rail with its toggle: the pills go, and a
  * counted row keeps a dot on its icon, its count in its tooltip.
  */
 export const Tiers = {
@@ -164,7 +171,7 @@ export const Tiers = {
                   canManage
                   active={active()}
                   tier={tier}
-                  counts={COUNTS}
+                  counts={countsOn(tier)}
                   onSelect={setActive}
                 />
               </Shell>
@@ -229,7 +236,7 @@ export const WeddingCard = {
                   canManage={state.owner ?? false}
                   active={active()}
                   tier="gold"
-                  counts={COUNTS}
+                  counts={countsOn("gold")}
                   card={state.card}
                   welcome={{ name: "Priya Raman", now: Date.now() }}
                   setMonthLink={state.owner ? SET_MONTH : undefined}
@@ -254,17 +261,17 @@ export const WeddingCard = {
  * portalled — an in-flow one would be clipped by the row's own container.
  */
 export const Sheet = {
-  args: { tier: "gold" } satisfies Args,
+  args: { tier: "ivory" } satisfies Args,
   controls,
   render: (args: Args) => {
     const [active, setActive] = createSignal<Module>("overview");
     return (
       <div class="flex flex-col gap-5">
         <Guidance>
-          Open Modules, then tap the locked Vendors row. On Gold, Registry beside it is open for
-          contrast — one navigates and closes the sheet, the other offers Crimson and leaves it
-          open. Stories are not framed, so the sheet's fixed panel lands over the lab's own chrome —
-          use <strong>open</strong> for the clean view.
+          Open Modules, then tap the locked Registry tile. On Ivory, Guests beside it is open for
+          contrast — one navigates and closes the sheet, the other offers Gold and leaves it open.
+          Stories are not framed, so the sheet's fixed panel lands over the lab's own chrome — use{" "}
+          <strong>open</strong> for the clean view.
         </Guidance>
         <Shell width="22rem">
           <ModuleSidebar

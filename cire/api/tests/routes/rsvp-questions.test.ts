@@ -35,7 +35,6 @@ import { CIRE_METRICS } from "../../src/metrics";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -61,7 +60,7 @@ beforeAll(async () => {
 function buildDb(tier: "ivory" | "gold" | "crimson"): TestDb {
   const db = createDb(":memory:");
   seedBootstrapWedding(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   for (const [id, osnProfileId, role] of [
     ["whost_editor", EDITOR, "editor"],
     ["whost_viewer", VIEWER, "viewer"],
@@ -217,7 +216,7 @@ function seedQuestions(
   count: number,
   opts: { retired: boolean; prefix: string },
 ) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   for (let i = 0; i < count; i += 1) {
     db.insert(rsvpQuestions)
       .values({
@@ -228,16 +227,16 @@ function seedQuestions(
         scope: "person",
         prompt: `Seeded ${i}`,
         sortOrder: 100 + i,
-        retiredAt: opts.retired ? instantOf(now) : null,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        retiredAt: opts.retired ? now : null,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }
 }
 
 function seedOptions(db: TestDb, questionId: string, count: number, prefix: string) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   for (let i = 0; i < count; i += 1) {
     db.insert(rsvpQuestionOptions)
       .values({
@@ -245,8 +244,8 @@ function seedOptions(db: TestDb, questionId: string, count: number, prefix: stri
         questionId,
         label: `Retired ${i}`,
         sortOrder: 100 + i,
-        retiredAt: instantOf(now),
-        createdAt: instantOf(now),
+        retiredAt: now,
+        createdAt: now,
       })
       .run();
   }
@@ -832,7 +831,10 @@ describe("rsvp questions — answered wording", () => {
         [n, 0],
       ]);
     }
-    db.update(families).set({ deactivatedAt: new Date() }).where(eq(families.id, "fam_a")).run();
+    db.update(families)
+      .set({ deactivatedAt: Temporal.Now.instant() })
+      .where(eq(families.id, "fam_a"))
+      .run();
     expect(await shown()).toEqual([
       [0, 0],
       [0, 0],
@@ -931,12 +933,10 @@ describe("rsvp questions — order and retirement", () => {
         ),
       );
     await retire();
-    const retiredAt = new Date("2026-06-01T00:00:00Z");
-    db.update(rsvpQuestions)
-      .set({ retiredAt: instantOf(retiredAt) })
-      .run();
+    const retiredAt = Temporal.Instant.from("2026-06-01T00:00:00Z");
+    db.update(rsvpQuestions).set({ retiredAt: retiredAt }).run();
     db.update(rsvpQuestionOptions)
-      .set({ retiredAt: instantOf(retiredAt) })
+      .set({ retiredAt: retiredAt })
       .where(eq(rsvpQuestionOptions.id, lamb))
       .run();
     const before = { stored: snapshot(db), retirements: await retirements() };

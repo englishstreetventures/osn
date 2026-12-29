@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 
 import { createDb, seedDb } from "../../src/db/setup";
 
@@ -8,7 +9,7 @@ describe("registry_settings.stripe_account_type", () => {
   const seeded = () => {
     const db = createDb(":memory:");
     seedDb(db);
-    const now = Math.floor(Date.now() / 1000);
+    const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     return { client: db.$client, now };
   };
 

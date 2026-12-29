@@ -2,6 +2,7 @@ import Button, { proseLinkClass } from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
 import Loading from "@cire/ui/loading";
+import { LEGAL_ENTITY } from "@shared/legal";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { EmptyState } from "@shared/ui/ui/empty-state";
@@ -128,6 +129,7 @@ function offersEverything(plan: RemovalPlan): boolean {
 const textClass = "font-body text-text text-ui-sm leading-ui-normal";
 const hintClass = "font-body text-text-muted text-ui-sm leading-ui-normal";
 const nameClass = "font-display text-text text-ui-md leading-ui-tight font-light wrap-anywhere";
+const wrapsClass = "max-w-full whitespace-normal";
 const sectionClass = "font-display text-text text-ui-md leading-ui-tight font-light";
 const LIVE_ROW = `${cardClass({ padding: "sm" })} gap-2`;
 const GONE_ROW = `${cardClass({ padding: "sm", fill: "none" })} gap-2`;
@@ -148,8 +150,14 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 export interface RemoveCireDataProps {
   /** The code Musubi sent the person back with, read from the address on load. */
   code?: string;
-  /** Whether the signed-in profile can open this wedding's dashboard. */
-  canOpen: (weddingId: string) => boolean;
+  /**
+   * Whether the signed-in profile can open this wedding's dashboard; undefined
+   * while the list that says so has not loaded. Only `false` means another
+   * profile of the account holds the seat.
+   */
+  canOpen: (weddingId: string) => boolean | undefined;
+  /** Reads that list again. Given only while its last read failed. */
+  onRetryList?: () => Promise<void>;
   /**
    * Whether it can open this wedding's Money gifts: the registry comes with
    * Gold, and below it the dashboard opens the overview instead. `canOpen`
@@ -192,6 +200,11 @@ export interface RemoveCireDataProps {
  * with such a wedding listed is refused here and the row marked. Before then
  * the list holds one profile, and another profile of the same account may be
  * that other owner, so step one only says so.
+ *
+ * A wedding another profile holds cannot be opened from here, so its row says
+ * to write to us, and why, before the data is removed. A row is called that
+ * only once the list behind `canOpen` has loaded without it: when that list
+ * failed, the screen says so over the rows and offers it again.
  */
 export default function RemoveCireData(props: RemoveCireDataProps) {
   const { authFetch } = useAuth();
@@ -549,6 +562,23 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     props.onCancel();
   }
 
+  const listFailed = () =>
+    props.onRetryList !== undefined &&
+    (soleRows().length > 0 || ownRows().length > 0 || heldRows().length > 0);
+  const [retrying, setRetrying] = createSignal(false);
+  const [retries, setRetries] = createSignal(1);
+
+  async function retryList() {
+    if (retrying()) return;
+    setRetrying(true);
+    await props.onRetryList?.();
+    if (disposed) return;
+    setRetrying(false);
+    setRetries((n) => n + 1);
+    flush();
+    if (!listFailed()) document.getElementById(ids.weddings)?.focus();
+  }
+
   const linkTo = (weddingId: string, place: RemovalPlace): InAppLink => ({
     href: serializeRoute(
       place === "money"
@@ -558,7 +588,7 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     onOpen: () => props.onOpen(weddingId, place),
   });
   const moneyLinkFor = (weddingId: string): InAppLink | null =>
-    props.canOpen(weddingId) && (props.canOpenMoney ?? props.canOpen)(weddingId)
+    props.canOpen(weddingId) === true && (props.canOpenMoney ?? props.canOpen)(weddingId) === true
       ? linkTo(weddingId, "money")
       : null;
 
@@ -664,6 +694,7 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
                 fallback={
                   <Button
                     variant="primary"
+                    class={wrapsClass}
                     aria-label={
                       guestPhase() === "leaving"
                         ? undefined
@@ -678,6 +709,7 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
               >
                 <Button
                   variant="danger"
+                  class={wrapsClass}
                   aria-disabled={busy() || phase().kind === "loading" ? "true" : undefined}
                   onClick={() => void removeGuest()}
                 >
@@ -763,7 +795,7 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
         <Match when={plan()}>
           <section aria-labelledby={ids.weddings} inert={busy()} class="flex flex-col gap-4">
             <div class="flex flex-col gap-1">
-              <h3 id={ids.weddings} class={sectionClass}>
+              <h3 id={ids.weddings} tabindex={-1} class={sectionClass}>
                 Your weddings
               </h3>
               <p class={`${hintClass} max-w-prose`}>
@@ -786,6 +818,26 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
                 />
               }
             >
+              <Show when={listFailed()}>
+                <div class="flex flex-col items-start gap-3">
+                  <Show when={retries()} keyed>
+                    {(_attempt) => (
+                      <Notice tone="danger" size="sm" alert class="max-w-prose">
+                        Cire couldn't check which of these weddings you can open, so their links are
+                        missing. Try again.
+                      </Notice>
+                    )}
+                  </Show>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-disabled={retrying() ? "true" : undefined}
+                    onClick={() => void retryList()}
+                  >
+                    {retrying() ? "Checking…" : "Try again"}
+                  </Button>
+                </div>
+              </Show>
               <Show when={showEverything() || soleRows().length > 0}>
                 <Group label="Deleted with your data" count={many() ? null : soleRows().length}>
                   <Show when={showEverything()}>
@@ -834,6 +886,7 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
                           <KeepLinks
                             wedding={wedding}
                             canOpen={props.canOpen(wedding.weddingId)}
+                            listFailed={listFailed()}
                             linkTo={linkTo}
                           />
                           <Checkbox
@@ -851,7 +904,10 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
                             note={
                               <Show when={marked()}>
                                 <Notice tone="danger" size="inline">
-                                  Tick this to go on, or add another owner first.
+                                  Tick this to go on, or{" "}
+                                  {props.canOpen(wedding.weddingId) === false
+                                    ? "write to us first."
+                                    : "add another owner first."}
                                 </Notice>
                               </Show>
                             }
@@ -876,6 +932,7 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
                         <KeepLinks
                           wedding={wedding}
                           canOpen={props.canOpen(wedding.weddingId)}
+                          listFailed={listFailed()}
                           linkTo={linkTo}
                         />
                         <Show when={wedding.payoutHolder}>
@@ -977,6 +1034,7 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
                 fallback={
                   <Button
                     variant="primary"
+                    class={wrapsClass}
                     aria-disabled={busy() || phase().kind === "loading" ? "true" : undefined}
                     onClick={() => void toMusubi()}
                   >
@@ -986,6 +1044,7 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
               >
                 <Button
                   variant="danger"
+                  class={wrapsClass}
                   aria-disabled={busy() || phase().kind === "loading" ? "true" : undefined}
                   onClick={() => void remove()}
                 >
@@ -1026,45 +1085,68 @@ function WeddingName(props: { wedding: RemovalWedding }) {
   return <p class={nameClass}>{props.wedding.name}</p>;
 }
 
+function WriteToUsPhrase() {
+  return (
+    <>
+      write to us at{" "}
+      <a href={`mailto:${LEGAL_ENTITY.supportEmail}`} class={`${proseLinkClass()} wrap-anywhere`}>
+        {LEGAL_ENTITY.supportEmail}
+      </a>
+    </>
+  );
+}
+
 function KeepLinks(props: {
   wedding: RemovalWedding;
-  canOpen: boolean;
+  canOpen: boolean | undefined;
+  listFailed: boolean;
   linkTo: (weddingId: string, place: RemovalPlace) => InAppLink;
 }) {
   const download = () => props.linkTo(props.wedding.weddingId, "export");
   const owners = () => props.linkTo(props.wedding.weddingId, "hosts");
   return (
     <Show
-      when={props.canOpen}
+      when={props.canOpen !== false}
       fallback={
         <p class={hintClass}>
-          Another profile of your Musubi account holds this seat. To download it or add another
-          owner, sign in to Cire with that profile.
+          Another of your Musubi profiles owns this wedding, and Cire opens with your main profile
+          alone. To download it or add another owner, <WriteToUsPhrase /> before you remove your
+          data, and we'll move it to your main profile.
         </p>
       }
     >
-      <p class={hintClass}>
-        <a href={download().href} class={proseLinkClass()} onClick={followInApp(download())}>
-          Download wedding
-        </a>{" "}
-        to keep a copy.{" "}
-        <a href={owners().href} class={proseLinkClass()} onClick={followInApp(owners())}>
-          Add another owner
-        </a>{" "}
-        to keep it on Cire.
-      </p>
+      <Show when={props.canOpen === true || !props.listFailed}>
+        <p class={hintClass}>
+          <a href={download().href} class={proseLinkClass()} onClick={followInApp(download())}>
+            Download wedding
+          </a>{" "}
+          to keep a copy.{" "}
+          <a href={owners().href} class={proseLinkClass()} onClick={followInApp(owners())}>
+            Add another owner
+          </a>{" "}
+          to keep it on Cire.
+        </p>
+      </Show>
     </Show>
   );
 }
 
-function HeldAccount(props: { canOpen: boolean; money: InAppLink | null; marked: boolean }) {
+function HeldAccount(props: {
+  canOpen: boolean | undefined;
+  money: InAppLink | null;
+  marked: boolean;
+}) {
   return (
     <>
       <p class={hintClass} data-held-note tabindex={props.money ? undefined : -1}>
         You connected the Stripe account money gifts are paid into.{" "}
         <Show
-          when={props.canOpen}
-          fallback="To hand it over, sign in to Cire with the profile that holds this seat."
+          when={props.canOpen !== false}
+          fallback={
+            <>
+              To hand it over, <WriteToUsPhrase /> before you remove your data.
+            </>
+          }
         >
           Hand money gifts to another owner or disconnect it in{" "}
           <Show when={props.money} fallback="Money gifts">

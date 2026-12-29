@@ -45,7 +45,7 @@ it("an app linked to a profile deleted before its code is written gets one for t
     Effect.runPromise(eff.pipe(Effect.provide(Layer.succeed(Db, { db: held.db }))));
   const config = await makeTestAuthConfig();
   const oidc = createOidcModule(createAuthContext(config), createProfilesModule());
-  const profiles = createProfileService(createAuthService(config));
+  const profiles = createProfileService(createAuthService(config), { aiExpected: false });
 
   const [accountId, main, second] = ["acc_000000000001", "usr_000000000001", "usr_000000000002"];
   const at = (seconds: number) => toDbDate(fromEpochSeconds(seconds));
@@ -78,7 +78,7 @@ it("an app linked to a profile deleted before its code is written gets one for t
     isFirstParty: true,
     createdAt: 0,
   });
-  await run(oidc.recordConsent(accountId!, "cid_linked", second!, "openid"));
+  await run(oidc.enableApp({ appKey: "cid_linked" }, second!, "openid"));
   const validated = await run(
     oidc.validateAuthorizeRequest({
       clientId: "cid_linked",
@@ -112,5 +112,5 @@ it("an app linked to a profile deleted before its code is written gets one for t
       (row) => row.profile_id,
     );
   expect(await named("oauth_authorization_codes")).toEqual([main!]);
-  expect(await named("oauth_consents")).toEqual([main!]);
+  expect(await named("profile_apps")).toEqual([main!]);
 });

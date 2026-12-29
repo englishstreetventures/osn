@@ -2,6 +2,7 @@ import { afterEach, describe, it, expect, setSystemTime } from "bun:test";
 
 import { events, guestAccountLinks, guests, rsvps } from "@cire/db";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -332,8 +333,8 @@ describe("POST /internal/revoke-organiser-sessions", () => {
     });
 
     it("ends nothing when it comes again, and ends a sign-in made since under another id", async () => {
-      const start = Date.now();
-      const at = (second: number) => setSystemTime(new Date(start + second * 1000));
+      const start = Temporal.Now.instant().epochMilliseconds;
+      const at = (second: number) => setSystemTime(start + second * 1000);
       const db = freshDb();
       const before = await seedOrganiserSession(db, "usr_target");
       const app = createApp(db, { internalRevokeSecret: SECRET });

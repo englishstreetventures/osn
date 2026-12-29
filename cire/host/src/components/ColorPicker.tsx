@@ -80,6 +80,10 @@ export default function ColorPicker(props: {
   fallback?: string;
   /** Optional one-line description of the role, under the label. */
   hint?: string;
+  /** The label names the picker without being drawn, beside a field that says what it is. */
+  labelHidden?: boolean;
+  /** The colour can be changed but not taken away. */
+  required?: boolean;
 }) {
   const initial = untrack(() => resolveHex(props.value, props.fallback));
   const [hex, setHex] = createSignal(initial);
@@ -138,7 +142,14 @@ export default function ColorPicker(props: {
 
   return (
     <div ref={root} class="flex flex-col items-start gap-1.5">
-      <span id={labelId} class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">
+      <span
+        id={labelId}
+        class={
+          props.labelHidden
+            ? "sr-only"
+            : "font-body text-text-muted text-ui-xs tracking-ui-wider uppercase"
+        }
+      >
         {props.label}
       </span>
       <Show when={props.hint}>
@@ -225,7 +236,7 @@ export default function ColorPicker(props: {
               </Show>
             </div>
 
-            <Show when={props.value}>
+            <Show when={props.value && !props.required}>
               <Button
                 variant="subtle"
                 size="sm"
@@ -239,7 +250,7 @@ export default function ColorPicker(props: {
           </PopoverContent>
         </Popover>
 
-        <Show when={props.value}>
+        <Show when={props.value && !props.required}>
           <Button variant="subtle" size="sm" type="button" onClick={() => props.onChange(null)}>
             Use default
           </Button>

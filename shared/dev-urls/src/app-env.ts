@@ -7,6 +7,12 @@ const portlessHttps = (url: string): boolean => {
   return protocol === "https:" && hostname.endsWith(".localhost");
 };
 
+// WARNING: cire-api and osn-api refuse any other origin in AI_HTTP_URL and do not start.
+const localAiUrl = (urls: Urls): Record<string, string> => {
+  const url = urls["@tools/local-ai"];
+  return portlessHttps(url) ? { AI_HTTP_URL: url } : {};
+};
+
 // WARNING: cire-api and osn-api refuse any other origin in BILLING_HTTP_URL and do not start.
 const localBillingUrl = (urls: Urls): Record<string, string> => {
   const url = urls["@tools/local-billing"];
@@ -50,6 +56,7 @@ export const DEV_ENV = {
       ZAP_API_URL: urls["@zap/api"],
       CIRE_API_URL: urls["@cire/api"],
       ...localBillingUrl(urls),
+      ...localAiUrl(urls),
     };
   },
   "@cire/api": (urls: Urls, self: DevAppId, env: DevEnv) => ({
@@ -59,6 +66,7 @@ export const DEV_ENV = {
     CIRE_API_ORIGIN: urls["@cire/api"],
     ZAP_API_URL: urls["@zap/api"],
     ...localBillingUrl(urls),
+    ...localAiUrl(urls),
     ...weddingUpgrades(urls),
   }),
   "@pulse/api": (urls: Urls, _self: DevAppId, _env: DevEnv) => ({
@@ -114,6 +122,7 @@ export const DEV_ENV = {
     BILLING_PURCHASE_RETURN_ORIGINS: urls["@cire/host"],
     ...billingEventsUrl(urls),
   }),
+  "@tools/local-ai": () => ({}),
   "@tools/lab": () => ({}),
   "@tools/metrics": () => ({}),
 } satisfies Record<DevAppId, (urls: Urls, self: DevAppId, env: DevEnv) => Record<string, string>>;

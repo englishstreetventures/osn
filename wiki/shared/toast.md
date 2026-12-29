@@ -13,7 +13,8 @@ related:
   - "[[cire-upgrades]]"
   - "[[cire-checklist-tasks]]"
   - "[[cire-budget]]"
-last-reviewed: 2026-12-24
+  - "[[rsvp-dwell-and-saved-announcement]]"
+last-reviewed: 2026-12-25
 ---
 # Toasts — `@shared/toast` and the `--toast-*` contract
 
@@ -50,7 +51,7 @@ toast.success("Saved", {
   id: "save",              // stable identity — re-raising UPDATES in place
   dismissible: true,       // adds a close button
   action: { label: "Undo", onClick: undo, ariaLabel: "Undo deleting “Venue”" },
-  politeness: "polite",    // overrides the per-tone default
+  politeness: "polite",    // overrides the per-tone default; "off" silences it
 });
 
 toast.dismiss(id?);        // animate out; no id dismisses everything
@@ -252,7 +253,11 @@ CSS sink.
 - **Errors interrupt, confirmations wait.** `role="alert"` +
   `aria-live="assertive"` for `error`; `role="status"` + `polite` otherwise. The
   thing the user just did did not happen — that is worth interrupting for; a
-  confirmation is not. Override per call with `politeness`.
+  confirmation is not. Override per call with `politeness`. `"off"` paints the
+  toast and announces nothing, for a message the page says aloud somewhere
+  else: cire's RSVP save toast ([[rsvp-dwell-and-saved-announcement]]). It is
+  for any tone but `error`, which keeps `role="alert"` whatever `politeness`
+  says.
 - **The dwell pauses** on hover and on focus-within, so a toast can't expire
   mid-sentence.
 - **Motion is opt-out at the source**, not only via an app's global clamp:
@@ -311,9 +316,10 @@ both.
 > Only a descendant of the dialog escapes that, and a container mounted once at
 > the page root cannot be one.
 >
-> So a toast raised over a modal has to be a confirmation the dialog **itself**
-> also states, never the only place something is said. Cire's RSVP sheet flips
-> its own button to "Saved" for exactly this reason.
+> So a toast raised over a modal has to be a confirmation stated somewhere else
+> too, never the only place something is said. Cire's RSVP sheet flips its own
+> button to "Saved", and the page says the save aloud once the sheet has closed
+> ([[rsvp-dwell-and-saved-announcement]]).
 >
 > It also suspends the `TOAST < CONSENT` bound below, which is a statement about
 > `z-index` and stops applying in the top layer. The two do not overlap in these
@@ -357,7 +363,7 @@ and in the browser tier a mock missing a named export fails the whole suite
 at import, not at use.
 
 **The DOM contract, which is easy to break.**
-`cire/invites/tests/designs/InvitePage.browser.test.tsx` finds a toast with
+`cire/invites/tests/frames/InvitePage.browser.test.tsx` finds a toast with
 `[...document.querySelectorAll("div")].find(d => d.textContent === message)` and
 then walks parents until `position: fixed`. So the message must live in an
 element whose `textContent` is **exactly** the message — that is

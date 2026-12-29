@@ -1,10 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   EnquiryApiError,
   enquiryErrorMessage,
   fetchEnquiries,
   fetchMessages,
+  moveEnquiry,
   openEnquiry,
   postEnquiryToBudget,
   replyEnquiry,
@@ -25,6 +26,8 @@ describe("fetchEnquiries", () => {
         emailCarriesAddress: false,
         emailed: false,
         emailFailed: false,
+        emailedUnclaimed: false,
+        senderLeft: false,
         status: "open" as const,
         createdBy: "p_1",
         quotedMinor: null,
@@ -57,13 +60,33 @@ describe("fetchEnquiries", () => {
 });
 
 describe("fetchMessages", () => {
-  it("GETs the correct URL and returns body.messages", async () => {
-    const messages = [{ id: "msg_1", senderProfileId: "p_1", body: "hi", createdAt: 1 }];
-    const authFetch = vi.fn().mockResolvedValue(jsonRes({ messages }));
+  it("GETs the correct URL and returns the thread", async () => {
+    const thread = {
+      messages: [
+        {
+          id: "msg_1",
+          side: "vendor",
+          mine: false,
+          senderName: "Priya Raman",
+          body: "hi",
+          createdAt: 1,
+        },
+      ],
+      ended: false,
+    };
+    const authFetch = vi.fn().mockResolvedValue(jsonRes(thread));
     const result = await fetchMessages(authFetch, "wed_1", "enq_1");
-    expect(result).toEqual(messages);
+    expect(result).toEqual(thread);
     const [url] = authFetch.mock.calls[0]!;
     expect(String(url)).toMatch(/\/weddings\/wed_1\/enquiries\/enq_1\/messages$/);
+  });
+
+  it("says when the conversation has ended", async () => {
+    const authFetch = vi.fn().mockResolvedValue(jsonRes({ messages: [], ended: true }));
+    expect(await fetchMessages(authFetch, "wed_1", "enq_1")).toEqual({
+      messages: [],
+      ended: true,
+    });
   });
 
   it("throws EnquiryApiError with code vendor_chat_unavailable on 503", async () => {
@@ -90,6 +113,8 @@ describe("openEnquiry", () => {
             emailCarriesAddress: false,
             emailed: false,
             emailFailed: false,
+            emailedUnclaimed: false,
+            senderLeft: false,
             status: "open",
             createdBy: "p",
             quotedMinor: null,
@@ -137,27 +162,34 @@ describe("openEnquiry", () => {
 });
 
 describe("replyEnquiry", () => {
-  it("POSTs message and returns body.message", async () => {
-    const message = { id: "msg_2", senderProfileId: "p_1", body: "hello", createdAt: 2 };
+  it("POSTs the message under its key and returns body.message", async () => {
+    const message = {
+      id: "msg_2",
+      side: "couple",
+      mine: true,
+      senderName: null,
+      body: "hello",
+      createdAt: 2,
+    };
     const authFetch = vi.fn().mockResolvedValue(jsonRes({ message }, 201));
-    const result = await replyEnquiry(authFetch, "wed_1", "enq_1", "hello");
+    const result = await replyEnquiry(authFetch, "wed_1", "enq_1", "hello", "key_1");
     expect(result).toEqual(message);
     const [url, init] = authFetch.mock.calls[0]!;
     expect(String(url)).toMatch(/\/weddings\/wed_1\/enquiries\/enq_1\/messages$/);
     expect(init!.method).toBe("POST");
-    expect(JSON.parse(init!.body as string)).toEqual({ message: "hello" });
+    expect(JSON.parse(init!.body as string)).toEqual({ message: "hello", key: "key_1" });
   });
 
-  it("maps 409 awaiting_vendor to a typed error + friendly copy", async () => {
+  it("maps 409 awaiting_vendor to a typed error", async () => {
     const authFetch = vi.fn().mockResolvedValue(jsonRes({ error: "awaiting_vendor" }, 409));
-    await expect(replyEnquiry(authFetch, "wed_1", "enq_9", "hi")).rejects.toMatchObject({
+    await expect(replyEnquiry(authFetch, "wed_1", "enq_9", "hi", "key_1")).rejects.toMatchObject({
       code: "awaiting_vendor",
     });
   });
 
   it("maps 503 vendor_chat_unavailable to a typed error", async () => {
     const authFetch = vi.fn().mockResolvedValue(jsonRes({ error: "vendor_chat_unavailable" }, 503));
-    await expect(replyEnquiry(authFetch, "wed_1", "enq_9", "hi")).rejects.toMatchObject({
+    await expect(replyEnquiry(authFetch, "wed_1", "enq_9", "hi", "key_1")).rejects.toMatchObject({
       code: "vendor_chat_unavailable",
     });
   });
@@ -174,11 +206,127 @@ describe("postEnquiryToBudget", () => {
   });
 });
 
+describe("moveEnquiry", () => {
+  const enquiry = { id: "enq_1", routing: "thread", zapChatId: "chat_1" };
+
+  it("asks for the move with no message, and returns the enquiry and what came of it", async () => {
+    const answer = { enquiry, outcome: "moved" };
+    const authFetch = vi.fn().mockResolvedValue(jsonRes(answer, 201));
+    expect(await moveEnquiry(authFetch, "wed_1", "enq_1")).toEqual(answer);
+    const [url, init] = authFetch.mock.calls[0]!;
+    expect(String(url)).toMatch(/\/weddings\/wed_1\/enquiries\/enq_1\/move$/);
+    expect(init).toEqual({ method: "POST" });
+  });
+
+  it("rejects with the API's code when the wedding has no such enquiry", async () => {
+    const authFetch = vi.fn().mockResolvedValue(jsonRes({ error: "enquiry_not_found" }, 404));
+    await expect(moveEnquiry(authFetch, "wed_1", "enq_1")).rejects.toMatchObject({
+      code: "enquiry_not_found",
+      status: 404,
+    });
+  });
+});
+
+describe("a send refused until later", () => {
+  const input = {
+    directoryVendorId: "dv_1",
+    category: "florals",
+    message: "Hello",
+    vendorName: "Blue Roses",
+    repliesByEmailShown: false,
+  };
+  const refusal = async (body: object, status: number) => {
+    const authFetch = vi.fn().mockResolvedValue(jsonRes(body, status));
+    return openEnquiry(authFetch, "wed_1", input).catch((err: unknown) => err);
+  };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 25, 9, 0, 0));
+  });
+  afterEach(() => vi.useRealTimers());
+  const at = (day: number, hour: number, minute: number) =>
+    new Date(2026, 11, day, hour, minute).toISOString();
+
+  it.each([
+    [
+      { error: "enquiry_limit", limit: 20, nextAt: at(25, 16, 20) },
+      429,
+      "This wedding has sent 20 enquiries in the last 24 hours. You can send the next one today at 4:20 pm.",
+    ],
+    [
+      { error: "enquired_recently", nextAt: at(26, 9, 5) },
+      409,
+      "It's too soon to write to this vendor again. You can send your enquiry tomorrow at 9:05 am.",
+    ],
+    [
+      { error: "enquiry_limit", limit: 20 },
+      429,
+      "This wedding has sent 20 enquiries in the last 24 hours.",
+    ],
+    [
+      { error: "enquiry_limit", limit: 5, nextAt: at(26, 9, 5) },
+      429,
+      "This wedding has sent 5 enquiries in the last 24 hours. You can send the next one tomorrow at 9:05 am.",
+    ],
+    [{ error: "enquired_recently" }, 409, "It's too soon to write to this vendor again."],
+    [
+      { error: "enquiry_limit", limit: 20, scope: "wedding", nextAt: at(25, 16, 20) },
+      429,
+      "This wedding has sent 20 enquiries in the last 24 hours. You can send the next one today at 4:20 pm.",
+    ],
+    [
+      { error: "enquired_recently", scope: "wedding", nextAt: at(26, 9, 5) },
+      409,
+      "It's too soon to write to this vendor again. You can send your enquiry tomorrow at 9:05 am.",
+    ],
+    [
+      { error: "enquiry_limit", limit: 40, scope: "sender", nextAt: at(25, 16, 20) },
+      429,
+      "Your weddings have sent 40 enquiries in the last 24 hours. You can send the next one today at 4:20 pm.",
+    ],
+    [
+      { error: "enquiry_limit", scope: "sender" },
+      429,
+      "Your weddings have sent 40 enquiries in the last 24 hours.",
+    ],
+    [
+      { error: "enquired_recently", scope: "sender", nextAt: at(25, 16, 20) },
+      409,
+      "Another of your weddings wrote to this vendor in the last 24 hours. You can send this enquiry today at 4:20 pm.",
+    ],
+    [
+      { error: "enquired_recently", scope: "sender" },
+      409,
+      "Another of your weddings wrote to this vendor in the last 24 hours.",
+    ],
+    [
+      { error: "enquired_recently", scope: "planet" },
+      409,
+      "It's too soon to write to this vendor again.",
+    ],
+    [
+      { error: "enquired_recently", nextAt: 1_798_000_000 },
+      409,
+      "It's too soon to write to this vendor again.",
+    ],
+  ])("says so, and when the next can go: %o", async (body, status, words) => {
+    expect(enquiryErrorMessage(await refusal(body, status))).toBe(words);
+  });
+
+  it("carries the instant the API gave", async () => {
+    const nextAt = at(25, 16, 20);
+    expect(await refusal({ error: "enquiry_limit", limit: 20, nextAt }, 429)).toMatchObject({
+      code: "enquiry_limit",
+      nextAt,
+    });
+    expect(await refusal({ error: "enquiry_limit" }, 429)).toMatchObject({ nextAt: null });
+  });
+});
+
 describe("enquiryErrorMessage", () => {
-  it("returns awaiting_vendor copy for that code", () => {
-    const err = new EnquiryApiError("awaiting_vendor", 409);
-    expect(enquiryErrorMessage(err)).toBe(
-      "This vendor hasn't joined yet — they'll get your first message when they claim their listing.",
+  it("asks to try again when nobody can say yet whether an enquiry moves", () => {
+    expect(enquiryErrorMessage(new EnquiryApiError("move_undecided", 503))).toBe(
+      "We couldn't move your enquiry just now. Please try again shortly.",
     );
   });
 

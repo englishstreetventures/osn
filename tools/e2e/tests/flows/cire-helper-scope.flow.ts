@@ -5,6 +5,8 @@ import type { Locator, Page, Route } from "@playwright/test";
 import { unzipSync } from "fflate";
 
 import { CIRE_ORGANISER, CLOCK_T0, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { openTask, taskRow } from "../support/cire-checklist";
+import { deleteEvent, openEvent, saveEvent } from "../support/cire-events";
 import {
   cookieNamed,
   declineCireHostSignIn,
@@ -15,6 +17,7 @@ import {
   writeRow,
   type Flow,
 } from "../support/fixtures";
+import { AUTHORIZE_TITLES, authorizeShots } from "../support/musubi-surfaces";
 
 test.use({ turnstile: true });
 
@@ -110,40 +113,6 @@ const mentionsIn = async (row: Locator): Promise<string> =>
         marks.map((mark) => `${mark.getAttribute("data-mention")}: ${mark.textContent}`),
       )
   ).join(" | ");
-
-const eventRow = (page: Page, name: string) =>
-  page
-    .getByRole("listitem")
-    .filter({ has: page.getByText(name, { exact: true }) })
-    .filter({ has: page.getByRole("button", { name: "Edit", exact: true }) });
-
-async function saveSchedule(
-  page: Page,
-  choose: (dialog: Locator) => Promise<void> = async () => {},
-): Promise<{ status: number; linked: string }> {
-  const api = weddingApi(RS.weddingId);
-  const preview = responseTo(page, "POST", `${api}/changes/preview`);
-  await page.getByRole("button", { name: "Save changes" }).click();
-  const previewed = await preview;
-  expect(previewed.status(), "preview").toBe(200);
-  const { plan } = (await previewed.json()) as { plan: { linkedTasks?: { title: string }[] } };
-  const dialog = page.getByRole("dialog", { name: "Review changes before applying" });
-  await expect(dialog).toBeVisible();
-  await choose(dialog);
-  const apply = responseTo(page, "POST", `${api}/changes/apply`);
-  const reload = responseTo(page, "GET", `${api}/events`);
-  await dialog.getByRole("button", { name: "Confirm & save" }).click();
-  const status = (await apply).status();
-  await reload;
-  await expect(page.getByRole("button", { name: "Save changes" })).toBeHidden();
-  return { status, linked: (plan.linkedTasks ?? []).map((t) => t.title).join(", ") || "none" };
-}
-
-async function deleteEvent(page: Page, name: string): Promise<void> {
-  page.once("dialog", (confirm) => void confirm.accept());
-  await eventRow(page, name).getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(eventRow(page, name)).toHaveCount(0);
-}
 
 function shot(page: Page, name: string) {
   return page.screenshot({
@@ -475,17 +444,11 @@ test("cire-helper-scope", async ({ page, flow }) => {
     file.rows,
   );
 
-  const moved = await flow.step("move the Ceremony to 11:30 in the Events editor", async () => {
-    await page.goto(`${ORIGINS.cireHost}/#/w/${RS.weddingId}/events/edit`);
-    await eventRow(page, RS.events.ceremony.name)
-      .getByRole("button", { name: "Edit", exact: true })
-      .click();
-    const drawer = page.getByRole("dialog", { name: "Edit event" });
-    await expect(drawer).toBeVisible();
-    await drawer.getByLabel("Start time").fill(RS.events.ceremony.movedStart);
-    await drawer.getByRole("button", { name: "Done" }).click();
-    await expect(drawer).toBeHidden();
-    return saveSchedule(page);
+  const moved = await flow.step("move the Ceremony to 11:30 on the Events page", async () => {
+    await page.goto(`${ORIGINS.cireHost}/#/w/${RS.weddingId}/events`);
+    const form = await openEvent(page, RS.events.ceremony.name);
+    await form.getByLabel("Starts").fill(RS.events.ceremony.movedStart);
+    return saveEvent(page, weddingApi(RS.weddingId), RS.events.ceremony.name);
   });
   flow.check("Ceremony moved", 200, moved.status);
   flow.check("moving an event lists no linked task", "none", moved.linked);
@@ -515,15 +478,20 @@ test("cire-helper-scope", async ({ page, flow }) => {
   );
   flow.check("and at 10:50 it is no longer coming up at 10:05", false, afterMove.greetComingUp);
 
-  const kept = await flow.step("remove the Reception, keeping its task", async () => {
-    await page.goto(`${ORIGINS.cireHost}/#/w/${RS.weddingId}/events/edit`);
-    await deleteEvent(page, RS.events.reception.name);
+  const alsoRemove = (dialog: Locator) =>
+    dialog.getByRole("checkbox", { name: "Also remove this task from the checklist" });
+  const kept = await flow.step("delete the Reception, keeping its task", async () => {
+    await page.goto(`${ORIGINS.cireHost}/#/w/${RS.weddingId}/events`);
+    await openEvent(page, RS.events.reception.name);
     let ticked = true;
-    const saved = await saveSchedule(page, async (dialog) => {
-      ticked = await dialog
-        .getByRole("checkbox", { name: "Also remove this task from the checklist" })
-        .isChecked();
-    });
+    const saved = await deleteEvent(
+      page,
+      weddingApi(RS.weddingId),
+      RS.events.reception.name,
+      async (dialog) => {
+        ticked = await alsoRemove(dialog).isChecked();
+      },
+    );
     return { ...saved, ticked };
   });
   flow.check("Reception removed", 200, kept.status);
@@ -545,14 +513,12 @@ test("cire-helper-scope", async ({ page, flow }) => {
     (cakeRow?.event_removed_at ?? null) !== null,
   );
 
-  const removed = await flow.step("remove the Brunch with its task", async () => {
-    await freshPortal(page, `#/w/${RS.weddingId}/events/edit`);
-    await deleteEvent(page, RS.events.brunch.name);
-    return saveSchedule(page, async (dialog) => {
-      await dialog
-        .getByRole("checkbox", { name: "Also remove this task from the checklist" })
-        .check();
-    });
+  const removed = await flow.step("delete the Brunch with its task", async () => {
+    await freshPortal(page, `#/w/${RS.weddingId}/events`);
+    await openEvent(page, RS.events.brunch.name);
+    return deleteEvent(page, weddingApi(RS.weddingId), RS.events.brunch.name, (dialog) =>
+      alsoRemove(dialog).check(),
+    );
   });
   flow.check("Brunch removed", 200, removed.status);
   flow.check(
@@ -591,9 +557,8 @@ test("cire-helper-scope", async ({ page, flow }) => {
 
   const mentioned = await flow.step("mention two people in the rings' notes", async () => {
     await freshPortal(page, `#/w/${RS.weddingId}/checklist`);
-    await page.getByRole("button", { name: `Add notes to ${RS.tasks.rings.title}` }).click();
-    const editor = page.getByRole("dialog", { name: "Task notes" });
-    const field = editor.getByRole("textbox", { name: "Notes" });
+    const details = await openTask(page, RS.tasks.rings.title);
+    const field = details.getByRole("textbox", { name: "Notes" });
     await field.pressSequentially("@");
     const people = page.getByRole("listbox", { name: "Co-hosts" });
     const offered = await people.getByRole("option").count();
@@ -609,12 +574,9 @@ test("cire-helper-scope", async ({ page, flow }) => {
       "PATCH",
       `${weddingApi(RS.weddingId)}/tasks/${RS.tasks.rings.id}`,
     );
-    await editor.getByRole("button", { name: "Save" }).click();
+    await field.blur();
     const status = (await saved).status();
-    await expect(editor).toBeHidden();
-    const row = page
-      .getByRole("listitem")
-      .filter({ has: page.getByRole("checkbox", { name: RS.tasks.rings.title }) });
+    const row = taskRow(page, RS.tasks.rings.title);
     await expect(row.locator("[data-mention]")).toHaveCount(2);
     const onChecklist = await mentionsIn(row);
     await shot(page, "mentions-checklist");
@@ -910,9 +872,10 @@ test("cire-helper-scope", async ({ page, flow }) => {
   );
   flow.check("after a sign-out: Musubi offers another account", 1, asked.another);
 
-  await flow.step("go on as the same account", async () => {
+  flow.check("authorize account: names its tab", AUTHORIZE_TITLES.account, await page.title());
+  await authorizeShots(flow, page, "account", signedInAs);
+  await flow.step("go on as the same account, with no consent screen", async () => {
     await page.getByRole("button", { name: "Continue", exact: true }).click();
-    await page.getByRole("button", { name: "Allow", exact: true }).click();
     await expect(page).toHaveURL(`${ORIGINS.cireHost}/#/weddings`);
   });
   flow.check("both of that sign-in's legs went from the decline address", 5, legs.sent());

@@ -85,8 +85,14 @@ an already-loaded face or a system stack, so no choice adds a font download.
   once.
 - **Weights.** Cormorant loads 300, 400, 600 and 700; Lato 300, 400 and 700. A
   boxed label's medium weight draws Lato's 400.
-- **The root is 16px, and 17px from 1024px.** The type is in rem, so the one
-  step lifts it all at a desk.
+- **The root is the browser's text size, and 106.25% of it from 1024px**: 16px,
+  then 17px, unless the guest has chosen another size. The type is in rem, so
+  the one step lifts it all at a desk, and a guest's own size lifts it
+  everywhere.
+- **A heading never outgrows the screen.** Each heading's curve is capped at 15%
+  of the screen's width before the couple's own scale
+  (`min(clamp(…), 15vw)`), which no phone reaches at the default size, so a
+  word stays on its line when the text is enlarged.
 - **Shared components take the contract steps**, `--ui-text-xs` (0.72rem) to
   `--ui-text-2xl` (2.5rem), the same seven as the portals.
 - **The couple's typography options** — heading size, weight and style, body
@@ -135,6 +141,22 @@ when they pressed. A long one scrolls inside a box of at most 6rem, or 12% of
 the screen, and never pushes Save out of reach. What the bar covers, it must
 not hide from the keyboard: a control that takes focus stops clear of it
 (`wiki/cire/cire-invite-designs.md` §The event sheet).
+
+**A window narrower than 20rem is a phone with its text enlarged** (390px from
+20px text, 320px from anything above 16px; no phone at the default size). There:
+
+- the event sheet's two bars scroll with their content, because stuck they would
+  leave no room for the form. In the top one "See details" takes a line of its
+  own, so the event's name has the row beside the close button. Cancel, Save and a
+  refusal above them end the form;
+- a bar that does not stick writes `0px` for its height, so focus leaves no gap
+  for it (`src/components/track-height.ts`);
+- section gutters close from 1.5rem to 1rem, a card's to 1rem, and a box inside a
+  card's or the money panel's to 0.75rem or less, so words break between
+  words.
+
+`AnimatedModal.browser.test.tsx` and
+`gift-registry/GiftRegistryPage.browser.test.tsx` hold these in Chromium.
 
 ---
 

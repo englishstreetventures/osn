@@ -14,6 +14,7 @@ import {
   makeConsentRecord,
 } from "../../../src/lib/consent/record";
 import { consentPreferencesOpen, consentRecord } from "../../../src/lib/consent/store";
+import { browserCloses } from "../../test-support/browser-close";
 import { resetConsentForTest, seedConsentForTest } from "../../test-support/consent";
 import { onSecureOriginWithJar } from "../../test-support/secure-origin";
 
@@ -156,7 +157,7 @@ describe("ConsentBanner as a dialog (every invite page)", () => {
   it("comes straight back if the browser closes it anyway, and records nothing", () => {
     const { container } = render(() => <ConsentBanner />);
     const first = prompt()!;
-    fireEvent(first, new Event("close"));
+    browserCloses(first);
 
     const second = prompt();
     expect(second).not.toBeNull();
@@ -167,7 +168,7 @@ describe("ConsentBanner as a dialog (every invite page)", () => {
 
   it("comes back when the preferences dialog is dismissed without saving", () => {
     fireEvent.click(buttonOf(mount(), "Choose"));
-    fireEvent(dialog()!, new Event("close"));
+    browserCloses(dialog()!);
 
     expect(consentPreferencesOpen()).toBe(false);
     expect(prompt()).not.toBeNull();
@@ -361,7 +362,7 @@ describe("ConsentPreferences dialog", () => {
     const panel = dialog()!;
     fireEvent.click(switchOf(panel, "Pinterest moodboards"));
 
-    panel.dispatchEvent(new Event("close"));
+    browserCloses(panel);
 
     expect(consentPreferencesOpen()).toBe(false);
     expect(readConsentFromDocument()).toBeNull();

@@ -15,8 +15,8 @@ export function slugPreview(name: string): string {
 }
 
 /**
- * The organiser portal, with the names as `?name=` when there are any. The
- * portal opens its create form with them; it never submits on its own.
+ * The organiser portal, with the names as `?name=` when there are any. Setup's
+ * names page opens with them filled in; it never submits on its own.
  */
 export function claimHref(organiserUrl: string, name: string): string {
   const trimmed = name.trim();

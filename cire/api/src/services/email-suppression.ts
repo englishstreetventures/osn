@@ -23,9 +23,6 @@ import { Effect } from "effect";
 
 import { bound, type Db, DbService, dbQuery, outerColumn } from "../db";
 
-// oxlint-disable-next-line house/no-date -- drizzle takes a Date
-const toDate = (at: Temporal.Instant): Date => new Date(at.epochMilliseconds);
-
 type Reason = typeof emailSuppressions.$inferSelect.reason;
 
 const REMOVED_OWN = "guest_removed_own" satisfies Reason;
@@ -494,7 +491,7 @@ interface Unsubscribe {
  * later choice. An address the hosts gave is taken whenever they gave it: no
  * column dates it.
  */
-export const restoredAddress = (keepFrom: Date): SQL =>
+export const restoredAddress = (keepFrom: Temporal.Instant): SQL =>
   or(
     isNull(guests.emailSource),
     ne(guests.emailSource, "guest"),
@@ -562,7 +559,7 @@ export function unsubscribeStatements(
   const held = and(
     inArray(mailboxKeyOf(guests.emailHash), jsonEachIn([...mailboxes])),
     ofWedding,
-    replay === undefined ? undefined : restoredAddress(toDate(replay.keepFrom)),
+    replay === undefined ? undefined : restoredAddress(replay.keepFrom),
   );
   const linksOfWedding = and(
     eq(guestAccountLinks.weddingId, weddingId),
@@ -660,7 +657,7 @@ export function unsubscribeStatements(
         noSeatRow(UNSUBSCRIBED, shownByAddress),
         db
           .update(guests)
-          .set({ ...NO_ADDRESS, updatedAt: toDate(now) })
+          .set({ ...NO_ADDRESS, updatedAt: now })
           .where(held),
         stop(keptSpelling),
       ],
@@ -773,12 +770,23 @@ export function confirmAddressStatement(
     );
 }
 
+/** Whether the seat `guestId` holds the address `emailHash` when the statement runs. */
+export const seatHolds = ({
+  guestId,
+  emailHash,
+}: {
+  readonly guestId: string;
+  readonly emailHash: string;
+}): SQL =>
+  sql`exists (select 1 from ${guests} where ${outerColumn(guests.id)} = ${guestId} and ${outerColumn(guests.emailHash)} = ${emailHash})`;
+
 /**
  * Undo the opt-outs of an address that `guestId` has just given again, in the
  * batch that stores it: the one that seat made, and one that binds the wedding
  * whose own guest has been deleted, since nobody else is left to undo it.
  * Another guest's opt-out stays theirs to undo, and an unsubscribe stays until
- * the mailbox confirms ({@link confirmAddressStatement}).
+ * the mailbox confirms ({@link confirmAddressStatement}). Nothing is undone
+ * unless the seat holds the address by then ({@link seatHolds}).
  */
 export function undoOptOutStatement(
   db: Db,
@@ -795,6 +803,7 @@ export function undoOptOutStatement(
           eq(emailSuppressions.guestId, row.guestId),
           and(isNull(emailSuppressions.guestId), not(isSeatOnly)),
         ),
+        seatHolds(row),
       ),
     );
 }
@@ -852,11 +861,14 @@ const LISTED = sql.identifier("listed");
  * The suppression list for `hashes`. One read, bounded by the hashes asked
  * about (they ride as one bound parameter) and the seats that have a row for each,
  * none for an empty list: a range on the index for each key, so a removal whose
- * row holds a whole `hashGuestEmail` is found too.
+ * row holds a whole `hashGuestEmail` is found too. A row that names one of the
+ * guests `leaving`, whom the caller is about to delete, answers for every seat, as
+ * it does once it names nobody.
  */
 export function suppressedAmong(
   weddingId: string,
   hashes: readonly string[],
+  leaving: ReadonlySet<string> = new Set(),
 ): Effect.Effect<Suppressions, never, DbService> {
   return Effect.gen(function* () {
     if (hashes.length === 0) return NOTHING_SUPPRESSED;
@@ -880,7 +892,11 @@ export function suppressedAmong(
         )
         .all(),
     );
-    const list = new Set(rows.map((r) => `${r.why}\n${r.hash}\n${r.seat ?? ""}`));
+    const list = new Set(
+      rows.map(
+        (r) => `${r.why}\n${r.hash}\n${r.seat === null || leaving.has(r.seat) ? "" : r.seat}`,
+      ),
+    );
     const listed = (why: Suppression, key: string, guestId: string) =>
       list.has(`${why}\n${key}\n`) || list.has(`${why}\n${key}\n${guestId}`);
     const answer: Suppressions = {

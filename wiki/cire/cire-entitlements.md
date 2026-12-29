@@ -18,7 +18,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 # Plan tiers — what a wedding has paid for
 
@@ -36,9 +36,9 @@ everything a lower one does.
 
 | Tier | Price | Opens | Guest cap | People limit |
 |---|---|---|---|---|
-| `ivory` | free | The invite and its design, events, the guest list, RSVPs, import, settings, co-hosts | 100 | 6 |
+| `ivory` | free | The invite and its design, events, the guest list, RSVPs, import, settings, co-hosts, the vendor directory and enquiries to vendors | 100 | 6 |
 | `gold` | paid | Everything in Ivory, plus the budget, the checklist, the run sheet, the gift registry, the seating chart and the couple's own RSVP questions | 500 | 15 |
-| `crimson` | paid | Everything in Gold, plus vendors (the CRM, the directory and enquiries) and every premium invite design | 1,000 | 40 |
+| `crimson` | paid | Everything in Gold, plus the couple's own vendor list (the CRM), a vendor or its quote in the budget, and an envelope for the invitation | 1,000 | 40 |
 
 `cire/api/src/services/tiers.ts` is the authority (`TIERS`, `tierAtLeast`,
 `TIER_GUEST_CAP`, `TIER_PEOPLE_LIMIT`). `cire/host/src/lib/tiers.ts` mirrors the list and the
@@ -88,8 +88,8 @@ that one-off capability. Primary key `(wedding_id, entitlement)`; `source` is
 purchase.
 
 **The only key the API reads is `premium_templates`.** A wedding below Crimson
-may hold it as a one-off; Crimson includes every premium design and every
-envelope anyway. The rule, "Crimson, or the row", is one function,
+may hold it as a one-off; Crimson includes every envelope anyway. The rule,
+"Crimson, or the row", is one function,
 `mayUsePremiumTemplates(tier, holdsRow)` in `cire/api/src/services/tiers.ts`,
 and every check below decides through it:
 
@@ -165,8 +165,8 @@ already validated it) degrades to the 402 rather than throwing.
 | Gold | `routes/rsvp-questions.ts` | 1 | Every write to an RSVP question or option; the reads are open at any tier ([[cire-rsvp-questions]]) |
 | Crimson | `routes/budget.ts` | 1 | Linking a budget line to a vendor ([[cire-budget#A line's vendor]]) |
 | Crimson | `routes/vendors.ts` | 3 | The vendor CRM ([[cire-vendors]]), putting a vendor in the budget, and listing a vendor in the directory or sending its invite again |
-| Crimson | `routes/vendor-directory.ts` | 2 | Directory browse and add |
-| Crimson | `routes/organiser-enquiries.ts` | 3 | The couple's side of enquiries |
+| Crimson | `routes/vendor-directory.ts` | 1 | Adding a listing to the vendor list. The directory and a listing's calendar are open at any tier ([[cire-vendors#Directory browse (organiser, S3)]]) |
+| Crimson | `routes/organiser-enquiries.ts` | 1 | Putting an enquiry's quote in the budget (`add-to-budget`). Every other enquiry route is open at any tier, and a daily limit holds the new ones ([[cire-vendors#How many enquiries a wedding may send]]) |
 
 `cire/api/tests/routes/tier-gate-pairing.test.ts` parses every file under
 `cire/api/src/` and fails when a `weddingTier(` mount is not directly behind a
@@ -378,8 +378,29 @@ wedding with `tier: "ivory"`, `entitlements: []`, `guestCap: 100`.
 ## The portal
 
 `isModuleLocked(id, tier)` (`cire/host/src/lib/module-nav.ts`) is the one
-predicate every surface uses: each `MODULE_NAV` entry with a `lock` names its
-`tier` — Checklist, Run sheet, Budget, Registry and Seating `gold`, Vendors `crimson`.
+predicate every surface uses for a whole module: each `MODULE_NAV` entry with a
+`lock` names its `tier`, and all five are `gold`: Checklist, Run sheet, Budget,
+Registry and Seating. No module is locked to Crimson.
+
+Vendors opens on every plan, and one part of it locks: the couple's own list,
+"My vendors". `VENDOR_LIST_LOCK` beside `MODULE_NAV` names that part's tier,
+`vendorListOpen(tier)` asks about it, and `vendorsOpensOn(tier)` picks the view
+Vendors opens on: My vendors on Crimson, Browse below it. Below Crimson:
+
+- **My vendors** shows a card in place of the list (`LockedVendorList.tsx`):
+  "Included with Crimson", what the list does, and, for an owner, **Upgrade to
+  Crimson**; a co-host reads that an owner can upgrade. The tab loads none of
+  the list's code and asks for no settings of its own.
+- **Browse and Enquiries work.** A listing offers Enquire and no Add to
+  wedding; once the wedding has written to it, it says "Enquired" and links to
+  the enquiry (`ListingEnquiry.tsx`). A quote in an enquiry shows without Add
+  to budget. An owner or editor can delete an enquiry
+  ([[cire-vendors#Deleting an enquiry]]).
+- **No view asks for what the plan refuses.** The rail's vendor count, the
+  Overview's Vendors card, the Budget's vendor names and the enquiry's budget
+  line all come from routes behind the tier gate, so none is drawn or read.
+
+On every surface:
 
 - **`tierOf(summary)`** (`cire/host/src/lib/tiers.ts`) reads the list's `tier`.
   With no `tier` at all the list came from an API that predates tiers, and the
@@ -390,7 +411,7 @@ predicate every surface uses: each `MODULE_NAV` entry with a `lock` names its
   hash lands on a real view, and a locked module's panel never mounts.
 - **The rail and the sheet** keep a locked row visible but dimmed, its icon
   faded; on the expanded rail a pill at its right names the plan that opens it
-  ("Gold", "Crimson"), and a phone's tile carries a lock. Its accessible
+  ("Gold"), and a phone's tile carries a lock. Its accessible
   name and its card name the tier that includes it ("Included with Gold");
   the card's **Upgrade to Gold** button opens the purchase dialog
   ([[cire-upgrades]]), and a press on the row (Enter included) moves focus
@@ -401,10 +422,18 @@ predicate every surface uses: each `MODULE_NAV` entry with a `lock` names its
   could not be read. `LOCKED_EXPORTS` in `cire/host/src/lib/locked-exports.ts`
   maps each module to its file. Settings lists the same downloads for an owner
   in one place (`LockedModuleDownloads.tsx`). See [[cire-host-portal-layout]].
+- **Setup's plan page** draws a card for Ivory and one for each plan the catalogue
+  sells, from the names, limits and lists in `@cire/ui/plans` and the catalogue's
+  prices. With nothing for sale setup has no plan page. It buys through the same
+  checkout ([[cire-upgrades#The portal]]).
 - **Guests → Questions** is not a locked module: below Gold it opens, shows the
   questions read only and offers an owner the upgrade
   ([[cire-rsvp-questions#The page that writes them]]).
-- **Overview** shows no card for a locked module and makes no read for it:
+- **The Guests Answers page** is not a locked module either: below Gold it still shows
+  and downloads what guests answered, with the same offer to an owner, and
+  offers no "Edit reply" ([[cire-rsvp-questions#The page that shows them]]).
+- **Overview** shows no card for a locked module, nor one for vendors where
+  the vendor list is locked, and makes no read for them:
   `/tasks`, `/budget` and `/vendors` answer 402 below their tier, and a refused
   tasks read would reject the whole snapshot and blank the guest and event
   counts with it. `cire/host/tests/components/Overview.dom.test.tsx` answers those
@@ -548,9 +577,8 @@ Of two weddings racing for a code's last use, the second batch runs after the
 first, finds no use left, and writes nothing. The CHECK
 `redeemed_count <= max_redemptions` would fail any batch that overspent, and
 the whole batch with it. With the owner gate's own read, a redemption costs two
-D1 round trips. On bun:sqlite (tests and `local.ts`) the four statements run one
-at a time outside a transaction, so the atomicity holds on D1 only;
-`d1-integration.test.ts` stages the race.
+D1 round trips. On bun:sqlite (tests and `local.ts`) the four statements run in
+one transaction too ([[d1-limits]]); `d1-integration.test.ts` stages the race.
 
 **An open checkout holds a code back.** A checkout opened before a code was
 redeemed and paid after it would take money for a tier the wedding already
@@ -641,5 +669,5 @@ abuse; the people-limit checks ride the existing `cire.host.add` and
 - [[cire-auth]] — the role gates the tier gate sits behind
 - [[cire-host-portal-layout]] — the locked nav row and its popover
 - [[cire-budget]], [[cire-checklist-tasks]], [[cire-registry]], [[cire-seating]] — the Gold modules
-- [[cire-vendors]] — the Crimson module
+- [[cire-vendors]] — the directory and enquiries, on every tier, and the vendor list, on Crimson
 - [[cire-plus-ones]] — the cap check inside a plus-one insert

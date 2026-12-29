@@ -3,7 +3,9 @@ import { CONTROL_HEIGHT, controlClass } from "@shared/ui/ui/control";
 import { Input } from "@shared/ui/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
 import type { SafeProps } from "@shared/ui/ui/props";
-import { createSignal, createUniqueId, For, Show } from "solid-js";
+import { createSignal, createUniqueId, For, Show, untrack } from "solid-js";
+
+import FieldErrors from "./FieldErrors";
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] as const;
 
@@ -12,7 +14,7 @@ function DateTrigger(props: SafeProps<"button">) {
     <button
       type="button"
       {...props}
-      class={`${CONTROL_HEIGHT.form} ${controlClass("form", "flex items-center justify-between gap-2 text-left")}`}
+      class={`${CONTROL_HEIGHT.form} ${controlClass("form", "flex items-center justify-between gap-2 text-left")} data-invalid:border-error max-[20rem]:h-auto max-[20rem]:min-h-8.5 max-[20rem]:py-1`}
     />
   );
 }
@@ -73,10 +75,20 @@ export default function DatePicker(props: {
   readOnly?: boolean;
   /** Disable the trigger while a save is in flight (mirrors SettingsPanel). */
   disabled?: boolean;
+  /** What is wrong with the date, drawn under it and read with it. */
+  errors?: readonly string[];
+  /** The day whose month the calendar opens on while no date is set; today without it. */
+  opensOn?: string | null;
+  /** The date can be changed but not taken away. */
+  required?: boolean;
 }) {
+  const errorId = createUniqueId();
+  const hasErrors = () => (props.errors?.length ?? 0) > 0;
   const selected = () => parseIso(props.value);
 
-  const [cursor, setCursor] = createSignal(selected() ?? startOfDay(new Date()));
+  const anchorDay = () => selected() ?? parseIso(props.opensOn ?? null) ?? startOfDay(new Date());
+
+  const [cursor, setCursor] = createSignal(untrack(anchorDay));
   const [open, setOpen] = createSignal(false);
   const [focusedIso, setFocusedIso] = createSignal<string | null>(null);
   let gridRef: HTMLDivElement | undefined;
@@ -84,7 +96,7 @@ export default function DatePicker(props: {
 
   const onOpenChange = (next: boolean) => {
     if (next) {
-      const anchor = selected() ?? startOfDay(new Date());
+      const anchor = anchorDay();
       setCursor(anchor);
       setFocusedIso(toIso(anchor));
       queueMicrotask(() => {
@@ -203,6 +215,8 @@ export default function DatePicker(props: {
       <Popover open={open()} onOpenChange={onOpenChange}>
         <PopoverTrigger
           aria-label={`${props.label}${selected() ? `: ${formatLong(selected()!)}` : ", no date set"}`}
+          aria-describedby={hasErrors() ? errorId : undefined}
+          data-invalid={hasErrors() ? "" : undefined}
           disabled={props.disabled}
           render={(attrs) => <DateTrigger {...attrs} />}
         >
@@ -235,7 +249,7 @@ export default function DatePicker(props: {
           variant="accent"
           padding="loose"
           container={root.closest("dialog")}
-          class="flex w-64 flex-col gap-3"
+          class="flex w-64 max-w-[calc(100vw-16px)] flex-col gap-3 max-[20rem]:gap-1"
         >
           <div class="flex items-center justify-between gap-2">
             <Button
@@ -286,13 +300,13 @@ export default function DatePicker(props: {
             onKeyDown={onGridKeyDown}
           >
             {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>` */}
-            <div role="row" class="grid grid-cols-7 gap-1">
+            <div role="row" class="grid grid-cols-7 gap-1 max-[20rem]:gap-x-0">
               <For each={WEEKDAYS}>
                 {(wd) => (
                   <span
                     // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>`
                     role="columnheader"
-                    class="font-body text-text-muted text-ui-xs tracking-ui-wider flex h-6 items-center justify-center uppercase"
+                    class="font-body text-text-muted text-ui-xs tracking-ui-wider flex h-6 items-center justify-center uppercase max-[20rem]:tracking-normal"
                   >
                     {wd}
                   </span>
@@ -303,7 +317,7 @@ export default function DatePicker(props: {
             <For each={Array.from({ length: 6 }, (_, w) => w)}>
               {(week) => (
                 // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>`
-                <div role="row" class="grid grid-cols-7 gap-1">
+                <div role="row" class="grid grid-cols-7 gap-1 max-[20rem]:gap-x-0">
                   <For each={monthGrid(cursor()).slice(week * 7, week * 7 + 7)}>
                     {(day) => {
                       const iso = toIso(day);
@@ -326,7 +340,7 @@ export default function DatePicker(props: {
                           tabindex={isFocused() ? 0 : -1}
                           onClick={() => commit(day)}
                           class={[
-                            "text-ui-sm transition-ui-colors flex h-8 w-8 items-center justify-center rounded-sm tabular-nums duration-(--dur-fast) ease-(--ease-out)",
+                            "text-ui-sm transition-ui-colors flex h-8 w-8 items-center justify-center rounded-sm tabular-nums duration-(--dur-fast) ease-(--ease-out) max-[20rem]:h-[min(2rem,12vw)] max-[20rem]:w-full max-[20rem]:text-[min(var(--text-ui-sm),7vw)]",
                             {
                               "bg-gold text-on-gold border-gold-mark border font-medium":
                                 isSelected(),
@@ -356,7 +370,7 @@ export default function DatePicker(props: {
             >
               Today
             </Button>
-            <Show when={selected()}>
+            <Show when={selected() && !props.required}>
               <Button
                 variant="subtle"
                 size="sm"
@@ -372,6 +386,7 @@ export default function DatePicker(props: {
           </div>
         </PopoverContent>
       </Popover>
+      <FieldErrors id={errorId} words={props.errors} />
     </div>
   );
 }

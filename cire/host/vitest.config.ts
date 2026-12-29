@@ -29,8 +29,10 @@ const executablePath = process.env.VITEST_BROWSER_EXECUTABLE_PATH;
  */
 export const READS_REPO = [
   "tests/components/invite/faq-lockstep.contract.test.ts",
+  "tests/components/setup/setup-pages.contract.test.ts",
   "tests/lib/agent-tools.contract.test.ts",
   "tests/lib/agent-tools.household-code.contract.test.ts",
+  "tests/lib/csv-row-caps.contract.test.ts",
   "tests/lib/locked-exports.contract.test.ts",
   "tests/lib/seating-limits.contract.node.test.ts",
   "tests/lib/tiers.contract.test.ts",

@@ -722,13 +722,16 @@ describe("a membership write holds only while what it checked still holds", () =
       return Effect.gen(function* () {
         const { alice, organisation } = yield* setupOrgWithOwner;
         const bob = yield* registerProfile("bob@example.com", "bob");
-        const heir = yield* createProfileService(auth).createProfile(bob.accountId, "bobtwo");
+        const heir = yield* createProfileService(auth, { aiExpected: false }).createProfile(
+          bob.accountId,
+          "bobtwo",
+        );
         yield* joinOrg(org, organisation.id, alice.id, heir.id, "admin");
         yield* inheritedNow(organisation.id);
         const deleted = yield* across(
           h,
           /^delete from "connections"/,
-          createProfileService(auth).deleteProfile(bob.accountId, heir.id),
+          createProfileService(auth, { aiExpected: false }).deleteProfile(bob.accountId, heir.id),
           declineById(organisation.id, alice.id),
         );
         expect(deleted).toBe(

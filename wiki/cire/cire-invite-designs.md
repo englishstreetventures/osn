@@ -14,7 +14,7 @@ related:
   - "[[cire-rsvp-deadline]]"
   - "[[component-library]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 # Cire invite frame selector
 
@@ -385,12 +385,14 @@ claim payload"). In `@cire/invites`, `tests/components/invite-progress.test.ts`,
 `tests/components/LoginSection.test.tsx` ("returning household"), both packs'
 `InvitePage.test.tsx` (a first-time guest's greeting survives their first
 reply), `tests/components/returning-household.test.ts` and its `.ssr` twin,
-`tests/components/HeroFallbackTitle.test.tsx`, both packs'
+`tests/components/HeroFallbackTitle.test.tsx`, each pack's
 `InviteHeader.test.tsx`, and `tests/frames/InviteHeader.ssr.test.tsx` (the
-server sends both strings, the welcome-back one hidden). In real Chromium,
+server sends both strings, the welcome-back one hidden), with
+`tests/frames/InviteHeader.hydrate.test.tsx` starting each pack's hero on that
+HTML and finding the welcome-back title shown. In real Chromium,
 `InviteHeader.browser.test.tsx` checks that turning to the welcome-back title
 records no layout shift and moves neither the title block nor the subtitle, in
-both packs at 320x568 and 1440x900, and that the welcome-back title still stops
+every pack at 320x568 and 1440x900, and that the welcome-back title still stops
 above the scroll cue at 320px and at both test widths.
 
 ## The hero scroll cue
@@ -517,6 +519,9 @@ event and the panel to open on.
   pointer. It is the scrollport's first child and `sticky` at its top, so
   the panel passes beneath it rather than past it. It is no part of either
   panel: a swipe never moves it, and a touch on it starts none.
+  In a window narrower than 20rem, a phone with its text enlarged, the bar and
+  the form's action bar scroll with the panel, and the badge takes a line of
+  its own under the title and the close button.
   - **Its look.** Full-bleed across the sheet and at least 3.75rem tall
     (`min-h-15`, with `py-2` keeping a wrapped title's lines off its edges),
     with the title on the content's 24px edge, the cross 8px in from the
@@ -837,11 +842,12 @@ trip in each pack, ending with focus on Event details).
 - **A stray click after a caught tap** is cancelled by time (300ms) and place, never by `pointerId`: Safari sends `click` as a plain `MouseEvent` with no `pointerId` (`EventSheet.tsx`).
 - **The rail's pointer handlers are bound on the element.** Solid delegates pointer events to `document`, where every pointer move on the page would run its dispatcher.
 - **The badge and rail refs are named functions**, not arrows in JSX. Solid drops a component `ref` written as any other expression, and the mutation run's instrumenter wraps every arrow.
-- **The panel's width cap is in px** (`AnimatedModal`). The invite steps its root font size to 17px at 1024px, so a rem-based `max-w-*` would draw the panel 6.25% wider.
+- **The panel's width cap is in px** (`AnimatedModal`). The invite steps its root font size up by 6.25% at 1024px (17px at a browser's default text size), so a rem-based `max-w-*` would draw the panel 6.25% wider.
 - **`handleSubmit` alone decides whether a save may run** (`RsvpPanel.tsx`). It refuses while a save is in flight and while the saved state holds, because `form.requestSubmit()` or a dispatched `submit` reaches it whatever the button's state, and a second POST would orphan the first `AbortController`.
 - **Save is `Button`'s `cta`**, so it looks and presses as the site's other form saves do. It dims to 40% while a save is in flight and while a member has yet to be chosen. "Saved" is the one locked `cta` at full strength, by a class at the call site (the lint rule against restyling a `Button` is off on that line, with the reason): it is a confirmation to read for its dwell.
 - **On success, `enterSavedState` registers the dwell timer before `onSubmitted` hands rows to the parent**, in the same batch. A parent that unmounts the sheet then cleans the timer up, instead of leaving it to call `onClose` on a disposed sheet.
-- **The dwell** (`rsvp-saved.ts`): `SAVED_DWELL_MS` is a budget counted from the click. `SAVED_DWELL_MIN_MS` is a floor sized so a screen reader finishes the spoken `role="status"` confirmation; do not lower it. A NaN or negative elapsed time is guarded, since `setTimeout` fires a NaN delay at once.
+- **The dwell** (`rsvp-saved.ts`): `SAVED_DWELL_MS` is a budget counted from the click. `SAVED_DWELL_MIN_MS` is a floor sized by the "Saved" label. A NaN or negative elapsed time is guarded, since `setTimeout` fires a NaN delay at once.
+- **A save is said aloud once, by the page, after the sheet closes** (`createRsvpSavedStatus.ts`, held by `RsvpSavedStatus.tsx`). Each frame's `InvitePage` mounts the live region at its root, beside the `<Toaster>`, and never conditionally. The sheet is modal, so nothing outside it can be announced while it is up: the page holds the words until no sheet is open. The toast is raised with `politeness: "off"`, so the save is not said twice ([[rsvp-dwell-and-saved-announcement]]).
 - **A focused control is locked with `aria-disabled` or `readonly`, never `disabled`.** Disabling a focused control drops focus to `<body>`, outside the `aria-modal` dialog, with no keyboard way back. While a save is in flight the form's fields are `readonly` and its radios, pills and box keep their look and refuse a change. Cancel / Close stays enabled once RSVPs close, because the deadline's focus rescue lands on it.
 - **The Respond button's celebration plays with the sheet's close**, so the guest sees it as the button is uncovered. It plays only for the save that makes the household's reply complete; the toast plays on every save.
 - **The consent box opens ticked only when every person it names has a stored, current record.** Its ticked state is one signal, never `given() || alreadyCovers()`: with that form a pre-ticked box cannot be unticked, and the request would carry a consent the guest withdrew (GDPR Art. 7(3)). The signal goes false when somebody without a current record joins the people named, and nothing but the guest sets it true again ([[cire-rsvp-questions#The one tick]]).
@@ -1032,9 +1038,10 @@ differs. On the guest site each corner paints:
   worst preset and tone, garden on its ground. A placeholder is the muted ink
   taken 15% toward the scheme's ink, because the well alone takes the muted ink
   under 4.5:1 on garden; `@shared/ui`'s `tests/control.browser.test.tsx`
-  holds it at 4.5:1 on four palettes. A field is 46px with 16px type
-  on a phone, so iOS does not zoom, and 44px from 640px; heights are rem, so on
-  the 17px desk root it is 46.75px, never under the 44px floor. Every control
+  holds it at 4.5:1 on four palettes. At a browser's default text size a field is 46px
+  with 16px type on a phone, so iOS does not zoom, and 44px from 640px; heights
+  are rem, so on the 17px desk root it is 46.75px, never under the 44px floor,
+  and a larger text size makes it taller. Every control
   a guest presses in the RSVP sheet stands at that one height too: the answer
   pair, its Cancel and its Save (`min-h-11`, 2.75rem; the owner's choice).
   Respond stays the event card's one filled gold control;

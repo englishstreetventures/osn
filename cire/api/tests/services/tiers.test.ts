@@ -35,7 +35,7 @@ const run = <A, E>(db: TestDb, eff: Effect.Effect<A, E, DbService>) =>
   Effect.runPromise(eff.pipe(Effect.provideService(DbService, db)) as Effect.Effect<A, E, never>);
 
 function seedWedding(db: TestDb, id = "wed_test", tier: Tier = "ivory") {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   insertWedding(db, {
     id,
     slug: `${id}-slug`,
@@ -434,7 +434,7 @@ describe("tierService.assertGuestCapacity", () => {
   it("reads the tier and counts the guests in one statement", async () => {
     const db = createDb();
     const w = seedWedding(db);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values([
         {
@@ -522,7 +522,7 @@ describe("tierService.assertGuestCapacity", () => {
 describe("roomForOneMoreGuest", () => {
   let households = 0;
   function seedGuests(db: TestDb, w: string, count: number, kind: "guest" | "host" = "guest") {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const familyId = `fam_${w}_${kind}_${++households}`;
     db.insert(families)
       .values({

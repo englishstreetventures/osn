@@ -1,3 +1,5 @@
+import type { SQLQueryBindings } from "bun:sqlite";
+
 import { it } from "@effect/vitest";
 import { Effect, Result } from "effect";
 import { describe, expect } from "vitest";
@@ -9,7 +11,14 @@ import {
   sendC2bMessage,
   listC2bMessages,
 } from "../../src/services/messages";
-import { createTestLayer, seedChat, seedC2bMessage, seedMember, seedMessage } from "../helpers/db";
+import {
+  createCapturingTestLayer,
+  createTestLayer,
+  seedChat,
+  seedC2bMessage,
+  seedMember,
+  seedMessage,
+} from "../helpers/db";
 
 describe("messages service", () => {
   it.effect("sendMessage stores an encrypted message", () =>
@@ -292,6 +301,52 @@ describe("messages service", () => {
       }
     }).pipe(Effect.provide(createTestLayer())),
   );
+
+  it.effect("listC2bMessages tells an empty chat from a missing one", () =>
+    Effect.gen(function* () {
+      const chat = yield* provisionC2bChat({
+        memberProfileIds: ["usr_a", "usr_b"],
+        createdByProfileId: "usr_a",
+      });
+      expect(yield* listC2bMessages(chat.id)).toEqual([]);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("listC2bMessages names the chat's fault before the cursor's", () =>
+    Effect.gen(function* () {
+      const c2c = yield* seedChat({ type: "group" });
+      const missing = yield* Effect.flip(listC2bMessages("chat_none", { before: "msg_none" }));
+      const wrong = yield* Effect.flip(listC2bMessages(c2c.id, { before: "msg_none" }));
+      expect([missing._tag, wrong._tag]).toEqual(["ChatNotFound", "NotC2bChat"]);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("listC2bMessages reads the chat and its page in one statement, in index order", () => {
+    const { layer, captured, sqlite } = createCapturingTestLayer();
+    return Effect.gen(function* () {
+      const chat = yield* provisionC2bChat({
+        memberProfileIds: ["usr_a", "usr_b"],
+        createdByProfileId: "usr_a",
+      });
+      for (const body of ["m1", "m2", "m3"]) {
+        yield* seedC2bMessage(chat.id, "usr_b", body, new Date(1_756_500_000_000));
+      }
+      captured.length = 0;
+      const page = yield* listC2bMessages(chat.id, { limit: 2 });
+      expect(page.map((m) => m.senderSide)).toEqual(["business", "business"]);
+      expect(captured).toHaveLength(1);
+      const plan = sqlite
+        .query<{ detail: string }, SQLQueryBindings[]>(`EXPLAIN QUERY PLAN ${captured[0]!.sql}`)
+        .all(...(captured[0]!.params as SQLQueryBindings[]))
+        .map((step) => step.detail);
+      expect(plan).toEqual([
+        expect.stringMatching(/^SEARCH chats USING INDEX sqlite_autoindex_chats_1 \(id=\?\)$/),
+        expect.stringMatching(
+          /^SEARCH messages USING INDEX messages_chat_created_idx \(chat_id=\?\) LEFT-JOIN$/,
+        ),
+      ]);
+    }).pipe(Effect.provide(layer));
+  });
 
   it.effect("listC2bMessages rejects an unknown before cursor", () =>
     Effect.gen(function* () {

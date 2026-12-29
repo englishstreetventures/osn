@@ -4,6 +4,7 @@ import Reveal from "@cire/ui/reveal";
 import type { JSX } from "@solidjs/web";
 import {
   type Accessor,
+  children,
   createEffect,
   createSignal,
   flush,
@@ -75,8 +76,13 @@ export interface PickState {
   resting: HTMLElement;
   /** Open a row, or close it if it is the open one. */
   toggle: (id: string, click: MouseEvent) => void;
-  /** Open a row that a write has just made, and take focus to it. */
-  show: (id: string) => void;
+  /**
+   * Open a row, and take focus to it: to the control `target` names, which the
+   * form marks with `data-pick-field` on it or on a box round it, else to the
+   * heading, else to the row. `saved` is for the show that follows a write:
+   * what was open has been stored, so `mayLeave` is not asked.
+   */
+  show: (id: string, target?: string, options?: { saved?: boolean }) => void;
   /** Close what is open, and hand focus to its row. */
   close: () => void;
   /** Close what is open because its row has gone. Answers whether focus was in it. */
@@ -88,15 +94,32 @@ const rowButton = (id: string) =>
 
 const pickHeading = () => document.querySelector<HTMLElement>("[data-pick-heading]");
 
+const CONTROL = "button, input, select, textarea, a[href]";
+
+function namedField(form: HTMLElement, target: string): HTMLElement | null {
+  const marked = form.querySelector<HTMLElement>(`[data-pick-field="${CSS.escape(target)}"]`);
+  return marked?.matches(CONTROL) ? marked : (marked?.querySelector<HTMLElement>(CONTROL) ?? null);
+}
+
 /**
  * The state behind a {@link Bench}: one open row, and the two elements that move
  * between its places. Call it as the page is set up.
+ *
+ * `leaving` is told which row is about to close, before it does, where the row
+ * has to be in the list afterwards: focus goes back to it, or its details stood
+ * under it. A page that keeps rows folded away opens the fold it is in.
+ *
+ * `mayLeave` is asked before the open row is left: by a close, by a switch to
+ * another row, and by a `show` of another row. An answer of false changes
+ * nothing, and moves no focus. `drop` never asks, since its row has gone.
  *
  * Crossing from one layout to the other blurs the field in hand first, with its
  * `change` held back, so half an amount is never sent. Focus and the cursor are
  * put back after, and the `change` is sent when the field is really left.
  */
-export function createPick(): PickState {
+export function createPick(
+  options: { leaving?: (id: string) => void; mayLeave?: (from: string) => boolean } = {},
+): PickState {
   const roomy = createPane();
   const details = createHolder();
   const resting = createHolder();
@@ -121,8 +144,12 @@ export function createPick(): PickState {
     flush();
   };
 
+  const refused = (from: string | null) => from !== null && options.mayLeave?.(from) === false;
+
   const close = () => {
     const from = untrack(id);
+    if (refused(from)) return;
+    if (from !== null) options.leaving?.(from);
     open(null);
     if (from !== null) rowButton(from)?.focus({ preventScroll: true });
   };
@@ -133,13 +160,19 @@ export function createPick(): PickState {
     details,
     resting,
     toggle: (next, click) => {
-      if (untrack(id) === next) return close();
+      const from = untrack(id);
+      if (from === next) return close();
+      if (refused(from)) return;
+      if (from !== null && !untrack(pane)) options.leaving?.(from);
       open(next);
       if (click.detail === 0) pickHeading()?.focus();
     },
-    show: (next) => {
+    show: (next, target, how) => {
+      const from = untrack(id);
+      if (from !== next && how?.saved !== true && refused(from)) return;
       open(next);
-      (pickHeading() ?? rowButton(next))?.focus();
+      const field = target === undefined ? null : namedField(details, target);
+      (field ?? pickHeading() ?? rowButton(next))?.focus();
     },
     close,
     drop: () => {
@@ -177,7 +210,7 @@ export function SidePanel(props: {
             data-pick-heading={props.onClose ? "" : undefined}
             tabindex="-1"
             dir="auto"
-            class="font-display text-text text-ui-lg leading-ui-tight rounded-ui-sm text-left font-light"
+            class="font-display text-text text-ui-lg leading-ui-tight rounded-ui-sm text-left font-light wrap-anywhere"
           >
             {props.title}
           </h3>
@@ -195,8 +228,6 @@ export function SidePanel(props: {
     </div>
   );
 }
-
-const CONTROL = "button, input, select, textarea, a[href]";
 
 function SideColumn(props: { label: string; children: JSX.Element }) {
   let side!: HTMLElement;
@@ -241,7 +272,9 @@ export function Bench(props: {
   return (
     <div class="bench" data-pane={props.pick.pane() ? "" : undefined}>
       <Show when={!props.pick.pane()}>
-        <Held holder={props.pick.resting} />
+        <div data-bench-above>
+          <Held holder={props.pick.resting} />
+        </div>
       </Show>
       <div class="min-w-0">{props.children}</div>
       <Show when={props.pick.pane()}>
@@ -257,6 +290,43 @@ export function Bench(props: {
   );
 }
 
+/** The heading over a card of rows, with a quiet word or a count at its end. */
+export function ListHead(props: { late?: boolean; end?: JSX.Element; children: JSX.Element }) {
+  const end = children(() => props.end);
+  return (
+    <div class="mb-2 flex items-baseline justify-between gap-3 px-1">
+      <h3
+        tabindex="-1"
+        class={["text-ui-md rounded-ui-sm font-medium", props.late ? "text-error" : "text-text"]}
+      >
+        {props.children}
+      </h3>
+      <Show when={end()}>
+        <span class="text-text-muted text-ui-sm">{end()}</span>
+      </Show>
+    </div>
+  );
+}
+
+/**
+ * A service in a card of them: its name, with a quiet line under it, above its
+ * rows on a narrow list and beside them on a wide one.
+ */
+export function ServiceGroup(props: { name: string; note?: JSX.Element; children: JSX.Element }) {
+  const note = children(() => props.note);
+  return (
+    <section class="bench-group border-border/60 border-t first:border-t-0">
+      <div class="px-4 pt-3 pb-1 @lg/list:py-3">
+        <h4 class="text-text text-ui-sm leading-ui-snug font-medium">{props.name}</h4>
+        <Show when={note()}>
+          <p class="text-text-muted text-ui-sm leading-ui-snug">{note()}</p>
+        </Show>
+      </div>
+      <div class="min-w-0">{props.children}</div>
+    </section>
+  );
+}
+
 /**
  * A row that opens. The whole row is the press, through its name's button; what
  * it opens stands under it when there is no side column.
@@ -265,6 +335,10 @@ export function PickRow(props: {
   id: string;
   pick: PickState;
   name: string;
+  /** The name is crossed out: what the row stands for is done. */
+  struck?: boolean;
+  /** A control before the name, such as a checkbox. */
+  lead?: JSX.Element;
   /** The row's name in `undo-delete`, for a row that can be deleted. */
   undoKey?: string;
   /** A line under the name. */
@@ -273,6 +347,8 @@ export function PickRow(props: {
 }) {
   const open = () => props.pick.id() === props.id;
   const returning = () => props.undoKey !== undefined && isReturning(props.undoKey);
+  const lead = children(() => props.lead);
+  const meta = children(() => props.meta);
   return (
     <li
       class={["border-border/60 border-t first:border-t-0", { "row-return": returning() }]}
@@ -282,11 +358,16 @@ export function PickRow(props: {
     >
       <div
         class={[
-          "transition-ui-colors relative flex min-h-13 items-center gap-3 px-4 py-2.5 duration-(--dur-fast)",
-          open() ? "bg-brand-wash" : "hover:bg-surface/60",
+          "transition-ui-colors relative flex min-h-13 items-center gap-3 px-4 py-2.5 duration-(--dur-fast) max-[20rem]:flex-wrap max-[20rem]:[&>:last-child]:ml-auto",
+          open() ? "bg-brand-wash open-mark" : "hover:bg-surface/60",
         ]}
       >
-        <div class="min-w-0 flex-1">
+        <Show when={lead()}>
+          <span class="relative z-1 -my-2.5 -mr-3 -ml-4 flex self-stretch [&_label]:grow [&_label]:items-center [&_label]:pr-3 [&_label]:pl-4">
+            {lead()}
+          </span>
+        </Show>
+        <div class="min-w-0 flex-1 max-[20rem]:basis-40">
           <button
             type="button"
             data-pick={props.id}
@@ -294,12 +375,15 @@ export function PickRow(props: {
             aria-expanded={open() ? "true" : "false"}
             dir="auto"
             onClick={(e) => props.pick.toggle(props.id, e)}
-            class="text-text text-ui-base leading-ui-snug focus-visible:after:outline-focus cursor-pointer text-left wrap-anywhere outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2"
+            class={[
+              "text-ui-base leading-ui-snug focus-visible:after:outline-focus cursor-pointer text-left wrap-anywhere outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2",
+              props.struck ? "text-text-muted line-through" : "text-text",
+            ]}
           >
             {props.name}
           </button>
-          <Show when={props.meta}>
-            <p class="text-text-muted text-ui-sm leading-ui-snug wrap-anywhere">{props.meta}</p>
+          <Show when={meta()}>
+            <p class="text-text-muted text-ui-sm leading-ui-snug wrap-anywhere">{meta()}</p>
           </Show>
         </div>
         {props.end}

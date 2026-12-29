@@ -11,6 +11,7 @@ packages:
   - "@cire/db"
   - "@cire/build-tools"
   - "@cire/dietary"
+  - "@cire/places"
   - "@cire/theme"
 related:
   - "[[cire]]"
@@ -23,7 +24,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-28
 ---
 
 # Cire development guide
@@ -300,13 +301,15 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
   beside their source. `cire/api/src/services/import.ts` pairs with
   `cire/api/tests/services/import.test.ts`, and test-only support code sits
   there too (`cire/api/tests/test-helpers/`, `cire/host/tests/test-support/`).
-  Cire's Miniflare-backed D1 tier is `cire/api/tests/db/d1-integration.test.ts`
-  and `migrate-wrapper.test.ts`, and the Worker entry and guest email send tests
-  under `cire/api/tests/workerd/`, run on their own with
-  `bun run --cwd cire/api test:d1`. The package's ordinary `test` script leaves
-  out the first and the `workerd` folder with `--path-ignore-patterns`, as the
-  other packages leave out theirs, but workerd still boots there for the
-  index, D1 session, query error and R2 reconcile tests.
+  Cire's Miniflare-backed D1 tier is the files `test:d1` names under
+  `cire/api/tests/db/`, among them `d1-integration.test.ts`,
+  `d1-event-order.test.ts` and `migrate-wrapper.test.ts`, and the Worker entry
+  and guest email send tests under `cire/api/tests/workerd/`, run on their own
+  with `bun run --cwd cire/api test:d1`. The package's ordinary `test` script
+  leaves out the slow ones and the `workerd` folder with
+  `--path-ignore-patterns`, as the other packages leave out theirs, but workerd
+  still boots there for the index, D1 session, query error and R2 reconcile
+  tests.
 - **Exercising the upgrade checkout locally** needs no Stripe account: `bun run
   dev` starts the local billing Worker, which sells the upgrades through local
   Stripe and posts each purchase change to cire-api's Bun server
@@ -324,6 +327,10 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
   the browser and cannot see one. It
   runs in `bun run --cwd cire/invites test` beside `unit`. Why it matters:
   [[frontend-patterns#Server-rendered islands]].
+- **`*.hydrate.test.tsx` starts an island on the HTML the server compile
+  rendered** (`@cire/invites` only, its `unit-hydrate` project, jsdom). Use it
+  for a value the browser knows and the server does not. It runs in the same
+  command. How it is built: [[testing-patterns#Test environments]].
 - **`*.browser.test.tsx` runs in real Chromium**, not jsdom, for anything needing
   computed CSS, layout, paint or stacking order, sticky behaviour, or media
   emulation. Opt-in, with its own CI step. `@cire/host` has a browser tier too
@@ -339,9 +346,9 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
 
 ## Type-check configs
 
-Four cire packages check their shipped source under a narrower config than their
+Five cire packages check their shipped source under a narrower config than their
 tests, so the compiler rejects what the runtime lacks. Each package's `typecheck`
-script runs both configs with `bun check` (`@cire/invites` checks its source
+script runs every config it has with `bun check` (`@cire/invites` checks its source
 through `scripts/astro-typecheck.ts`), and the test config sits at `tests/tsconfig.json` so
 the editor finds it for test files (see [[testing-patterns#Rules]]).
 
@@ -350,6 +357,7 @@ the editor finds it for test files (see [[testing-patterns#Rules]]).
 | `@cire/api` | The Worker: Workers types and `node` types (the `node:` modules `nodejs_compat` serves), never Bun's; `lib` ES2023 plus `ES2024.Collection` and `ESNext.TypedArrays`. Leaves out `src/local.ts`, `src/db/setup.ts` and `src/db/local-d1.ts`, which only run under Bun. `declaration` off ([[#Declaration output is off]]) | Swaps `node` for `bun-types`; includes the tests, `src/local.ts`, `src/db/setup.ts` and `src/aot-globals.d.ts`; inherits `declaration` off |
 | `@cire/invites` | `lib` ES2022 + DOM, set in the file rather than inherited, which the browser floor in the root `.browserslistrc` implements (see [[frontend-patterns#Supported browsers]]) | `lib` ES2023, for `toSorted` and `toReversed` in tests; also includes `scripts/`, whose scripts (such as `scripts/favicon.ts` and `scripts/link-preview.ts`, `bun run link-preview`) are run by hand under Bun, never in the Worker |
 | `@cire/dietary`, `@cire/theme` | `lib` ES2022 and no ambient types, the guest site's floor (see [[#The guest site's packages]]) | `lib` ES2023 and `bun-types`, for `bun:test`, `node:fs` and `toSorted` in tests |
+| `@cire/places` | `lib` ES2022 and no ambient types, the floor in the root `.browserslistrc`; the guest site does not import it | `lib` ES2023 and `bun-types`, for `bun:test` and `toSorted` in tests; `scripts/tsconfig.json` gives `make-cities.ts`, run by hand under Bun, the same |
 
 No config adds `ESNext`, `ESNext.Date`, `ESNext.Intl` or `ESNext.Temporal` to `lib`: `Temporal` and its types come from `@shared/temporal`, and with no global type a `Temporal` used without the import fails type-check ([[dates-and-times#Types]]).
 
@@ -502,7 +510,8 @@ worktree's own portless host), and the client id and secret from
 path when `OSN_JWKS_URL` is unset. Either way the local OSN database needs an
 `oauth_clients` row for that client whose redirect URI is exactly
 `<CIRE_API_ORIGIN>/api/auth/oidc/callback` and whose `client_secret_hash` is the
-secret's SHA-256; only the E2E suite seeds one (`tools/e2e/src/seed.ts`), and
+secret's SHA-256, with `app` set to `cire` by the statement that inserts it
+([[oidc-provider#Data]]); only the E2E suite seeds one (`tools/e2e/src/seed.ts`), and
 its stack sets every value, against its own osn-api
 ([[testing-patterns#The end-to-end suite]]). With any of it missing,
 `/api/auth/oidc/*` sends the browser back to `/login` with

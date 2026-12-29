@@ -30,7 +30,7 @@ import {
   type SiteSurface,
   type SiteWorkerInput,
   type StageHosts,
-} from "@shared/infra";
+} from "@shared/infra/no-alchemy";
 
 import { AI_WORKER_COMPATIBILITY } from "./ai-worker";
 
@@ -466,6 +466,7 @@ export function musubiDeclaration(input: {
         OSN_EMAIL_FROM: notAHost("Musubi (dev) <dev@musubi.social>"),
         CIRE_OIDC_CLIENT_ID: "cid_cire",
         ...deletionAppVars(hosts),
+        AI_EXPECTED: "true",
       },
       bindings: {
         DB: { kind: "d1" },
@@ -516,7 +517,7 @@ export function musubiDeclaration(input: {
       previewUrls: false,
       vars: {
         OSN_ENV: "dev",
-        AI_ENABLED: "false",
+        AI_ENABLED: stage === "dev" ? "true" : "false",
         AI_DAILY_CAP: "5000000",
         AI_FREE_DAILY_CAP: "1000000",
         AI_FREE_OWNER_CAP: "200000",

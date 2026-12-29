@@ -23,6 +23,7 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 vi.mock("../../src/components/GettingStarted", () => ({ default: () => <div /> }));
 
 import ModuleShell from "../../src/components/ModuleShell";
+import { PAGE_MAIN } from "../../src/components/shell-layout";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { defaultSub, type Module } from "../../src/lib/dashboard-route";
 import { __resetEventsCache } from "../../src/lib/events-store";
@@ -97,9 +98,17 @@ function answer({
     if (path.endsWith("/settings")) {
       await hold;
       return json({
-        wedding: { id: "wed_1", slug: "r-and-v", displayName: "R & V", weddingMonth: month },
+        wedding: {
+          id: "wed_1",
+          slug: "r-and-v",
+          displayName: "R & V",
+          weddingMonth: month,
+          country: null,
+          currency: "AUD",
+        },
       });
     }
+    if (path.endsWith("/changes/head")) return json({ revision: "rev-1" });
     if (path.endsWith("/events")) {
       if (days === null) return json([]);
       const start = dayOf(days);
@@ -142,9 +151,9 @@ function mount(wedding: Wedding = {}) {
     <div class="@container/frame">
       <div class="chrome-scope contents">
         <header class="border-border bg-bg/95 sticky top-0 z-30 border-b">
-          <div class="page-frame h-[calc(var(--chrome-h)-1px)]" />
+          <div class="page-frame h-[calc(var(--top-bar-h)-1px)]" />
         </header>
-        <main class="page-frame @container/page flex flex-col gap-8 py-8 @2xl/frame:py-10">
+        <main class={PAGE_MAIN}>
           <ModuleShell
             weddingId="wed_1"
             weddingName="R & V"
@@ -423,6 +432,7 @@ describe("the rail's wedding card", () => {
     ["the longest month", { days: null, month: "2099-09" }],
   ] as const) {
     it(`cuts nothing but an event's name on the narrow rail, with the largest counts: ${state}`, async () => {
+      localStorage.setItem(RAIL_PREFERENCE_KEY, "expanded");
       await page.viewport(1000, 800);
       mount({ ...wedding, replies: { invited: 5000, responded: 4999 } });
       const el = await drawn();
@@ -453,15 +463,17 @@ describe("the rail's wedding card", () => {
     return panel;
   };
 
-  it("draws the toggle's rule level with the rule under the sub-tabs", async () => {
-    await page.viewport(1280, 800);
-    mount();
-    await drawn();
-    await still();
-    const underToggle = box(document.querySelector("[data-rail] > div")!).bottom;
-    const underTabs = box(document.querySelector("[data-view-bar]")!).bottom;
-    expect(Math.abs(underToggle - underTabs)).toBeLessThan(0.5);
-  });
+  for (const width of [1280, 1440, 1920, 2560]) {
+    it(`draws the toggle's rule level with the rule under the sub-tabs, ${width}px`, async () => {
+      await page.viewport(width, 800);
+      mount({ module: "guests" });
+      await drawn();
+      await still();
+      const underToggle = box(document.querySelector("[data-rail] > div")!).bottom;
+      const underTabs = box(document.querySelector("[data-view-bar]")!).bottom;
+      expect(Math.abs(underToggle - underTabs)).toBeLessThan(0.5);
+    });
+  }
 
   it("gives a cut name whole, with its day, beside the card and clear of the toggle", async () => {
     await page.viewport(1280, 800);
@@ -584,9 +596,9 @@ describe("the rail's wedding card", () => {
       await expect.poll(() => box(rail()).width).toBe(state === "open" ? COLLAPSED : 224);
     });
 
-    it(`holds the pointer on its tooltip, with both tabs free beside it, ${state}`, async () => {
+    it(`holds the pointer on its tooltip, with every tab free beside it, ${state}`, async () => {
       await page.viewport(1280, 800);
-      mount({ name: LONG_NAME });
+      mount({ name: LONG_NAME, module: "guests" });
       await drawn();
       await still();
       if (state === "collapsed") await collapse();
@@ -598,7 +610,13 @@ describe("the rail's wedding card", () => {
       expect(tip()).toBe(panel);
       expect(panel.matches(":hover")).toBe(true);
       const tabs = screen.getAllByRole("tab");
-      expect(tabs.map((tab) => tab.textContent)).toEqual(["List", "Edit"]);
+      expect(tabs.map((tab) => tab.textContent)).toEqual([
+        "Households",
+        "Edit",
+        "RSVPs",
+        "Questions",
+        "Answers",
+      ]);
       for (const tab of tabs) {
         const { left, top, right, bottom } = box(tab);
         const { x: across, y: down } = centre(tab);
@@ -630,7 +648,7 @@ describe("the rail's wedding card", () => {
           ["replies", { invited: 120, responded: 84 }],
           ["no-replies", { invited: 0, responded: 0 }],
         ] as const) {
-          mount({ name: LONG_NAME, replies });
+          mount({ name: LONG_NAME, module: "guests", replies });
           await drawn();
           await still();
           if (state === "collapsed") await collapse();
@@ -658,7 +676,7 @@ describe("the rail's wedding card", () => {
 
     it(`keeps its tooltip under the tabs with the rail scrolled, ${state}`, async () => {
       await page.viewport(1280, 600);
-      mount({ name: LONG_NAME });
+      mount({ name: LONG_NAME, module: "guests" });
       await drawn();
       await still();
       if (state === "collapsed") await collapse();
@@ -800,6 +818,7 @@ describe("the rail's wedding card", () => {
     ] as const) {
       it(`greets the host over the date on the Overview: ${name}, ${theme}`, async () => {
         document.documentElement.dataset.theme = theme;
+        localStorage.setItem(RAIL_PREFERENCE_KEY, "expanded");
         await page.viewport(1000, 800);
         mount({ module: "overview", host });
         const el = await drawn();

@@ -12,7 +12,7 @@ vi.mock("@shared/toast", () => ({
 }));
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic: () => {} }));
 
-import ModuleSidebar from "../../src/components/ModuleSidebar";
+import ModuleSidebar, { BESIDE_RAIL } from "../../src/components/ModuleSidebar";
 import { __resetModuleRowsStore } from "../../src/lib/module-rows-store";
 import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 import { __resetUpgradeStore } from "../../src/lib/upgrade-store";
@@ -53,14 +53,16 @@ afterEach(() => {
 function mountAt(width: number, opts: { canManage?: boolean } = {}) {
   return render(() => (
     <div class="@container/shell" style={{ width: `${width}px` }}>
-      <ModuleSidebar
-        weddingId="wed_test"
-        weddingSlug="our-day"
-        canManage={opts.canManage ?? true}
-        active="overview"
-        tier="ivory"
-        onSelect={() => {}}
-      />
+      <div class={BESIDE_RAIL}>
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="our-day"
+          canManage={opts.canManage ?? true}
+          active="overview"
+          tier="ivory"
+          onSelect={() => {}}
+        />
+      </div>
     </div>
   ));
 }
@@ -154,7 +156,7 @@ describe("on the rail", () => {
     expect(focused()).toBe(download);
 
     await userEvent.tab();
-    expect(focused()).toBe(lockedRow(container, "Vendors"));
+    expect(focused()).toBe(within(rail(container)).getByRole("button", { name: "Vendors" }));
   });
 
   it("moves a co-host's focus onto a card with no upgrade, and Escape gives it back to the row", async () => {
@@ -413,12 +415,12 @@ describe("on the rail", () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
     uncapRail(container);
-    const foot = lockedRow(container, "Vendors").getBoundingClientRect().bottom;
+    const foot = lockedRow(container, "Seating").getBoundingClientRect().bottom;
     await page.viewport(1280, Math.ceil(foot) + 48);
-    const row = lockedRow(container, "Vendors");
+    const row = lockedRow(container, "Seating");
     row.focus();
     await userEvent.keyboard("{Enter}");
-    const upgrade = await screen.findByRole("button", { name: "Upgrade to Crimson" });
+    const upgrade = await screen.findByRole("button", { name: "Upgrade to Gold" });
     await expect.poll(focused).toBe(upgrade);
     const card = cardOf(upgrade);
     await Promise.all(card.getAnimations().map((a) => a.finished));
@@ -450,11 +452,11 @@ describe("on the rail", () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
     uncapRail(container);
-    const at = await measure(container, "Vendors");
+    const at = await measure(container, "Seating");
     const height = Math.ceil(at.top + at.height + 4);
     expect(height).toBeLessThan(at.top + at.bottom);
 
-    const { row, card } = await openAt(container, "Vendors", height);
+    const { row, card } = await openAt(container, "Seating", height);
     expect(card.bottom).toBeCloseTo(row.bottom, 0);
   });
 
@@ -475,12 +477,12 @@ describe("on the rail", () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
     uncapRail(container);
-    const at = await measure(container, "Vendors");
+    const at = await measure(container, "Seating");
     const height = Math.round((at.top + at.height + 8 + at.top + at.bottom) / 2);
     expect(at.top + at.height + 8).toBeLessThan(height);
     expect(height).toBeLessThan(at.top + at.bottom);
 
-    const { row, card } = await openAt(container, "Vendors", height);
+    const { row, card } = await openAt(container, "Seating", height);
     expect(card.top).toBeCloseTo(row.top, 0);
   });
 

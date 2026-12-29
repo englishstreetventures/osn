@@ -32,7 +32,13 @@ const WEDDING = {
   tier: "crimson",
   guestCap: 1000,
 };
-const EVENT = { id: "e_rec", slug: "reception", name: "Reception", sortOrder: 0, startAt: null };
+const EVENT = {
+  id: "e_rec",
+  slug: "reception",
+  name: "Reception",
+  sortOrder: 0,
+  startAt: "2098-06-20T17:00:00+10:00",
+};
 const at = (path: string) => `#/w/wed_1${path}`;
 const SIZES = [
   ["desktop", 1280, 900],

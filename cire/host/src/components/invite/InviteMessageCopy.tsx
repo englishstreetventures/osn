@@ -157,6 +157,7 @@ export default function InviteMessageCopy(props: InviteMessageCopyProps) {
         </label>
         <Select
           size="form"
+          class="grid-cols-1"
           id={pickerId}
           value={chosenId()}
           aria-describedby={pickerNote() ? pickerNoteId : undefined}

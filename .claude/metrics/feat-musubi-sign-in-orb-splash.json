@@ -1,0 +1,186 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/musubi-sign-in-orb-splash",
+    "base_sha": "d8f640239b30d847daf06303d84304526c8bf156",
+    "head_sha": "9228b1884a3dc966648409ee21debfb74a7bd715",
+    "generated_at": "2026-12-29T08:36:32.972Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 3214,
+    "type": null,
+    "labels": [
+      "complexity:3",
+      "product:musubi"
+    ]
+  },
+  "complexity": {
+    "declared": 3,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-29T07:58:22.121Z",
+    "last_ts": "2026-12-29T08:36:23.304Z",
+    "span_seconds": 2281,
+    "active_seconds": 2281,
+    "compactions": 1
+  },
+  "spend": {
+    "usd_equivalent": 18.6287274,
+    "tokens": {
+      "input": 261,
+      "output": 226429,
+      "thinking": 87678,
+      "cache_write_5m": 901212,
+      "cache_write_1h": 610007,
+      "cache_read": 23564937
+    },
+    "by_model": {
+      "claude-opus-5-6": {
+        "tokens": {
+          "input": 261,
+          "output": 226429,
+          "thinking": 87678,
+          "cache_write_5m": 901212,
+          "cache_write_1h": 610007,
+          "cache_read": 23564937
+        },
+        "usd_equivalent": 18.6287274,
+        "messages": 131
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 157,
+          "output": 110263,
+          "thinking": 37216,
+          "cache_write_5m": 0,
+          "cache_write_1h": 610007,
+          "cache_read": 18109433
+        },
+        "usd_equivalent": 10.7078306,
+        "messages": 80
+      },
+      "subagent": {
+        "tokens": {
+          "input": 104,
+          "output": 116166,
+          "thinking": 50462,
+          "cache_write_5m": 901212,
+          "cache_write_1h": 0,
+          "cache_read": 5455504
+        },
+        "usd_equivalent": 7.9208967999999995,
+        "messages": 51
+      }
+    },
+    "effort": {
+      "xhigh": 91,
+      "high": 40
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 1,
+      "test": 8,
+      "docs": 6,
+      "config": 0,
+      "source": 4
+    },
+    "loc": {
+      "generated": {
+        "added": 8,
+        "deleted": 0
+      },
+      "test": {
+        "added": 521,
+        "deleted": 12
+      },
+      "docs": {
+        "added": 79,
+        "deleted": 40
+      },
+      "config": {
+        "added": 0,
+        "deleted": 0
+      },
+      "source": {
+        "added": 66,
+        "deleted": 19
+      }
+    },
+    "packages": [
+      "musubi/social",
+      "osn/auth-ui",
+      "shared/ui",
+      "tools/e2e"
+    ],
+    "touches_migration": false,
+    "commits": 5
+  },
+  "interaction": {
+    "user_turns": 2,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": 420346,
+    "sessions_with_observed_edit": 1,
+    "tool_calls": {
+      "Bash": 218,
+      "Read": 16,
+      "Skill": 12,
+      "Agent": 5,
+      "SubagentHandback": 5,
+      "ToolSearch": 1,
+      "ListAgents": 1,
+      "EnterWorktree": 1,
+      "Write": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 1
+    },
+    "skills": {
+      "new-feat": 1,
+      "design-system": 1,
+      "stress-plan": 1,
+      "write-wiki": 1,
+      "prep-pr": 1,
+      "review-performance": 1,
+      "review-design": 1,
+      "review-security": 1,
+      "review-tests": 1,
+      "review-docs": 1,
+      "write-pr": 1,
+      "retro": 1
+    },
+    "subagents": {
+      "attacker": 1,
+      "reviewer": 4
+    },
+    "requests": {
+      "main": 80,
+      "subagent": 51,
+      "with_tools": 127,
+      "with_one_tool": 57,
+      "context_median": 188449,
+      "context_p90": 296329
+    }
+  },
+  "review": {
+    "reports": 2,
+    "findings": 6,
+    "located": 6,
+    "acted_on": 3,
+    "paired": 6,
+    "acted_on_paired": 3,
+    "control_changed": 0,
+    "acted_on_by_test": 0,
+    "acted_on_paired_by_test": 0
+  }
+}

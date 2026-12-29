@@ -35,7 +35,7 @@ import type { SQL } from "drizzle-orm";
 import { Cause, Clock, Data, Effect } from "effect";
 
 import { commitBatchResults, DbService, outerColumn } from "../db";
-import { epochSeconds, RESTORE_WINDOW_S } from "../db/live-wedding";
+import { RESTORE_WINDOW_S } from "../db/live-wedding";
 import {
   metricRegistryStripeHandBack,
   metricStalePreviewsSwept,
@@ -44,6 +44,8 @@ import {
   metricWeddingPurged,
 } from "../metrics";
 import { INVITE_IMAGE_SLOTS } from "../schemas/invite";
+import { queueGroupEnding } from "./ai-endings";
+import { oneChunk, SWEEP_CHUNKS_PER_RUN, sweepInChunks } from "./chunked-sweep";
 import { replayHoldStands } from "./deletion-replay-holds";
 import { SLOT_COLUMNS } from "./invite";
 import type { DeletableBucket } from "./r2-cleanup";
@@ -181,10 +183,17 @@ function purgeOne(
   cutoffS: number,
   reapTo: { sheets?: DeletableBucket; assets?: DeletableBucket },
   stripe: PurgeStripe,
+  { aiExpected }: PurgeOptions,
 ): Effect.Effect<"ok" | "held", MaintenanceSweepError, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
     const weddingId = candidate.id;
+    const weddingGoes = and(
+      eq(weddings.id, weddingId),
+      pastRestoreWindow(cutoffS),
+      not(purgeHeld(weddingId, nowS, nowMs)),
+      not(replayHeld(weddingId)),
+    );
     const results = yield* Effect.tryPromise({
       try: () =>
         commitBatchResults(db, [
@@ -231,22 +240,13 @@ function purgeOne(
               min(registryRetiredAccounts.retiredAt),
               registryRetiredAccounts.stripeAccountId,
             ),
-          db
-            .delete(weddings)
-            .where(
-              and(
-                eq(weddings.id, weddingId),
-                pastRestoreWindow(cutoffS),
-                not(purgeHeld(weddingId, nowS, nowMs)),
-                not(replayHeld(weddingId)),
-              ),
-            )
-            .returning({ id: weddings.id }),
+          ...(aiExpected ? [queueGroupEnding(db, weddingGoes, nowMs)] : []),
+          db.delete(weddings).where(weddingGoes).returning({ id: weddings.id }),
         ]),
       catch: (e) => new MaintenanceSweepError({ op: "purge_deleted_weddings", reason: String(e) }),
     });
 
-    const [deleted] = results[6] as readonly { id: string }[];
+    const [deleted] = results.at(-1) as readonly { id: string }[];
     if (!deleted) return "held" as const;
 
     const sheetKeys = keysOf(results[0] as readonly KeyRow[]);
@@ -277,6 +277,12 @@ function purgeOne(
     });
     return "ok" as const;
   }).pipe(Effect.withSpan("cire.wedding.purge"));
+}
+
+/** What the purge does beyond the wedding's own rows and files. */
+export interface PurgeOptions {
+  /** Whether the Musubi AI Worker is expected here (`aiExpected`), so each wedding that goes is queued for it. */
+  readonly aiExpected: boolean;
 }
 
 /** How the purge hands a Standard account back; absent where OAuth is not configured. */
@@ -342,7 +348,8 @@ export const RETIRED_HAND_BACK_AFTER_S = 120 * 24 * 60 * 60;
  * at most two Stripe calls and six D1 statements (its re-check, the release
  * batch, the read for a late connect and that connect's clear), the run one
  * read more, and a control read and call once a run: 20 queries and 7 calls
- * at the cap, alone on the sweep's own cron trigger.
+ * at the cap. The Musubi AI endings (`services/ai-endings.ts`) share its cron
+ * trigger and add at most 15 statements, 15 calls to the Worker and 5 R2 reads.
  */
 export const HAND_BACKS_PER_RUN = 3;
 
@@ -369,23 +376,34 @@ const unreachable = (error: StripeError): boolean =>
   error.status === 403 && error.code === "account_invalid";
 
 export const maintenanceSweeps = {
-  /** Delete every vendor-claim token past its expiry. Returns rows deleted. */
+  /**
+   * Delete vendor-claim tokens past their expiry in chunks, at most `maxChunks`
+   * a run ({@link sweepInChunks}). Returns rows deleted.
+   */
   sweepExpiredVendorClaims(
     now: Temporal.Instant = Temporal.Now.instant(),
+    maxChunks: number = SWEEP_CHUNKS_PER_RUN,
   ): Effect.Effect<number, MaintenanceSweepError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const result = yield* Effect.tryPromise({
+      const expired = lte(vendorClaims.expiresAt, now);
+      const deleteChunk = Effect.tryPromise({
         try: () =>
-          Promise.resolve(db.delete(vendorClaims).where(lte(vendorClaims.expiresAt, now)).run()),
+          Promise.resolve(
+            db
+              .delete(vendorClaims)
+              .where(oneChunk(db, vendorClaims, expired))
+              .run(),
+          ),
         catch: (e) => new MaintenanceSweepError({ op: "vendor_claims", reason: String(e) }),
       }).pipe(
+        Effect.map(rowsChanged),
+        Effect.tap((gone) => Effect.sync(() => metricVendorClaimsSwept("ok", gone))),
         Effect.tapError((err) =>
           Effect.logError("vendor-claim sweep failed", { reason: err.reason }),
         ),
       );
-      const deleted = rowsChanged(result);
-      yield* Effect.sync(() => metricVendorClaimsSwept("ok", deleted));
+      const deleted = yield* sweepInChunks("vendor_claims", maxChunks, deleteChunk);
       yield* Effect.logInfo("vendor-claim sweep complete", { deleted });
       return deleted;
     }).pipe(
@@ -431,58 +449,52 @@ export const maintenanceSweeps = {
   },
 
   /**
-   * Delete `preview` change rows older than the staleness window and reap the
-   * uploaded-sheet R2 objects they reference. Returns rows deleted.
+   * Delete `preview` change rows older than the staleness window in chunks, at
+   * most `maxChunks` a run ({@link sweepInChunks}), and reap the uploaded-sheet
+   * R2 objects they reference. Each chunk's delete returns the keys of the rows
+   * it took, and they are reaped before the next chunk, so the sheets reaped
+   * are those of the rows deleted: a change applied meanwhile keeps its own,
+   * and a later chunk's failure strands none. Returns rows deleted.
    */
   sweepStalePreviews(
-    now: Date = new Date(),
+    now: Temporal.Instant = Temporal.Now.instant(),
     buckets: { sheets?: DeletableBucket } = {},
+    maxChunks: number = SWEEP_CHUNKS_PER_RUN,
   ): Effect.Effect<number, MaintenanceSweepError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const cutoff = now.getTime() - PREVIEW_STALE_AFTER_MS;
+      const cutoff = now.epochMilliseconds - PREVIEW_STALE_AFTER_MS;
 
-      const stale = yield* Effect.tryPromise({
-        try: () =>
-          Promise.resolve(
-            db
-              .select({
-                id: imports.id,
-                eventsKey: imports.eventsR2Key,
-                guestsKey: imports.guestsR2Key,
-              })
-              .from(imports)
-              .where(and(eq(imports.status, "preview"), lt(imports.uploadedAt, cutoff)))
-              .all(),
-          ),
-        catch: (e) => new MaintenanceSweepError({ op: "stale_previews", reason: String(e) }),
-      });
-      if (stale.length === 0) {
-        yield* Effect.sync(() => metricStalePreviewsSwept("ok", 0));
-        return 0;
-      }
-      const sheetKeys = stale.flatMap((r) => [r.eventsKey, r.guestsKey]);
+      const stale = and(eq(imports.status, "preview"), lt(imports.uploadedAt, cutoff));
 
-      const result = yield* Effect.tryPromise({
+      const deleteChunk = Effect.tryPromise({
         try: () =>
           Promise.resolve(
             db
               .delete(imports)
-              .where(and(eq(imports.status, "preview"), lt(imports.uploadedAt, cutoff)))
-              .run(),
+              .where(oneChunk(db, imports, stale))
+              .returning({ eventsKey: imports.eventsR2Key, guestsKey: imports.guestsR2Key })
+              .all(),
           ),
         catch: (e) => new MaintenanceSweepError({ op: "stale_previews", reason: String(e) }),
       }).pipe(
         Effect.tapError((err) =>
           Effect.logError("stale-preview sweep failed", { reason: err.reason }),
         ),
+        Effect.tap((gone) => Effect.sync(() => metricStalePreviewsSwept("ok", gone.length))),
+        Effect.tap((gone) =>
+          gone.length === 0
+            ? Effect.void
+            : reapR2Objects(
+                buckets.sheets,
+                "sheets",
+                gone.flatMap((row) => [row.eventsKey, row.guestsKey]),
+              ),
+        ),
+        Effect.map((gone) => gone.length),
       );
-      const deleted = rowsChanged(result);
-      yield* Effect.sync(() => metricStalePreviewsSwept("ok", deleted));
+      const deleted = yield* sweepInChunks("stale_previews", maxChunks, deleteChunk);
       yield* Effect.logInfo("stale-preview sweep complete", { deleted });
-
-      yield* reapR2Objects(buckets.sheets, "sheets", sheetKeys);
-
       return deleted;
     }).pipe(
       Effect.tapError(() => Effect.sync(() => metricStalePreviewsSwept("error"))),
@@ -513,14 +525,15 @@ export const maintenanceSweeps = {
    * A failure on one wedding is logged and counted, and the run goes on.
    */
   purgeDeletedWeddings(
-    now: Date = new Date(),
+    now: Temporal.Instant = Temporal.Now.instant(),
     buckets: { sheets?: DeletableBucket; assets?: DeletableBucket } = {},
     stripe: PurgeStripe = {},
+    options: PurgeOptions,
   ): Effect.Effect<PurgeRunResult, MaintenanceSweepError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const nowS = epochSeconds(now);
-      const nowMs = now.getTime();
+      const nowS = toEpochSeconds(now);
+      const nowMs = now.epochMilliseconds;
       const cutoffS = nowS - RESTORE_WINDOW_S;
       const pastWindow = pastRestoreWindow(cutoffS);
       const heldHere = purgeHeld(outerColumn(weddings.id), nowS, nowMs);
@@ -602,7 +615,15 @@ export const maintenanceSweeps = {
       let purged = 0;
       let errors = 0;
       for (const candidate of candidates) {
-        const outcome = yield* purgeOne(candidate, nowS, nowMs, cutoffS, buckets, stripe).pipe(
+        const outcome = yield* purgeOne(
+          candidate,
+          nowS,
+          nowMs,
+          cutoffS,
+          buckets,
+          stripe,
+          options,
+        ).pipe(
           Effect.catch((err) =>
             Effect.logError("wedding purge failed", {
               weddingId: candidate.id,

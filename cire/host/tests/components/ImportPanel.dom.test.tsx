@@ -679,7 +679,7 @@ describe("ImportPanel — surfacing import failures", () => {
     fireEvent.click(screen.getByRole("button", { name: /apply import/i }));
     await waitFor(() => expect(document.body.textContent).toMatch(/applied/i));
     expect(document.body.textContent).toContain("chg_1");
-    expect(document.body.textContent).toContain("families: +2 / ~1 / -0");
+    expect(document.body.textContent).toContain("households: +2 / ~1 / -0");
     expect(document.body.textContent).not.toContain("undefined");
 
     expect(invalidateEventsMock).toHaveBeenCalledWith("wed_a");
@@ -740,7 +740,7 @@ describe("ImportPanel — surfacing import failures", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /apply import/i }));
     await waitFor(() => expect(document.body.textContent).toMatch(/applied/i));
-    expect(document.body.textContent).toContain("families: +1 / ~0 / -0");
+    expect(document.body.textContent).toContain("households: +1 / ~0 / -0");
   });
 
   it("bounces an expired token on PREVIEW to login rather than rendering it (T-S1)", async () => {
@@ -812,7 +812,7 @@ describe("ImportPanel — download templates", () => {
     await waitFor(() => expect(createdBlobs.length).toBeGreaterThan(0));
     const text = await blobText(createdBlobs[0]!);
     expect(text.split("\r\n")[0]).toBe(
-      "Event Name,Start,Timezone,End,Location,Address,Description,Dress Code Description,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note",
+      "Event Name,Start,Timezone,End,Location,Address,City,Country,Description,Dress Code Description,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note",
     );
     expect(createdBlobs[0]!.type).toContain("text/csv");
   });
@@ -842,7 +842,7 @@ describe("ImportPanel — download current data (round-trip export)", () => {
       new Response(csv, { status: 200, headers: { "Content-Type": "text/csv" } }),
     );
     render(() => <ImportPanel weddingId="wed_a" kind="events" canManage />);
-    fireEvent.click(screen.getByRole("button", { name: /download current events/i }));
+    fireEvent.click(screen.getByRole("button", { name: /download events to edit/i }));
 
     await waitFor(() => expect(createdBlobs.length).toBeGreaterThan(0));
     expect(authFetchMock).toHaveBeenCalledWith(
@@ -866,7 +866,7 @@ describe("ImportPanel — download current data (round-trip export)", () => {
   it("redirects to login on a 401 export instead of surfacing an error", async () => {
     authFetchMock.mockResolvedValueOnce(new Response("unauthorised", { status: 401 }));
     render(() => <ImportPanel weddingId="wed_a" kind="events" canManage />);
-    fireEvent.click(screen.getByRole("button", { name: /download current events/i }));
+    fireEvent.click(screen.getByRole("button", { name: /download events to edit/i }));
 
     await waitFor(() => expect(redirectToLoginMock).toHaveBeenCalled());
     expect(createdBlobs).toHaveLength(0);
@@ -876,7 +876,7 @@ describe("ImportPanel — download current data (round-trip export)", () => {
   it("surfaces a failed export inline instead of downloading", async () => {
     authFetchMock.mockResolvedValueOnce(new Response("nope", { status: 500 }));
     render(() => <ImportPanel weddingId="wed_a" kind="events" canManage />);
-    fireEvent.click(screen.getByRole("button", { name: /download current events/i }));
+    fireEvent.click(screen.getByRole("button", { name: /download events to edit/i }));
 
     await waitFor(() => expect(screen.getByText(/export failed \(500\)/i)).toBeTruthy());
     expect(createdBlobs).toHaveLength(0);
@@ -953,9 +953,7 @@ describe("ImportPanel — checklist tasks linked to an event the upload removes"
     expect((box as HTMLInputElement).checked).toBe(false);
     if (tick) fireEvent.click(box);
     fireEvent.click(screen.getByRole("button", { name: /apply import/i }));
-    await waitFor(() =>
-      expect(scheduleChangedMock).toHaveBeenCalledWith("wed_a", { reloading: true }),
-    );
+    await waitFor(() => expect(scheduleChangedMock).toHaveBeenCalledWith("wed_a"));
     const [, init] = authFetchMock.mock.calls[1] as [string, RequestInit];
     return JSON.parse(String(init.body)) as Record<string, unknown>;
   }

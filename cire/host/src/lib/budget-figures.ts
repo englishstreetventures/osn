@@ -7,6 +7,7 @@ import {
   paymentsByLine,
   paymentTotals,
 } from "./budget-store";
+import { SOON_DAYS } from "./due-dates";
 import { daysUntil } from "./event-day";
 
 /** Which figure a line's amount is, as its row says it. */
@@ -90,8 +91,6 @@ export function budgetFigures(
   return { ...sums, left: total === null ? null : total - sums.cost, lines };
 }
 
-const SOON_DAYS = 30;
-
 const DUE_GROUPS = [
   { key: "overdue", label: "Overdue" },
   { key: "soon", label: `Next ${SOON_DAYS} days` },
@@ -124,27 +123,4 @@ export function dueGroups(payments: readonly PaymentRow[], nowMs: number): DueGr
     const rows = dated.filter((row) => groupOf(row.days) === key).map((row) => row.payment);
     return { key, label, payments: rows, sum: paymentTotals(rows).total };
   }).filter((group) => group.payments.length > 0);
-}
-
-export interface DueWords {
-  late: boolean;
-  /** `null` where there is no date to say. */
-  text: string | null;
-}
-
-const DAY = { day: "numeric", month: "short", timeZone: "UTC" } as const;
-const thisYear = new Intl.DateTimeFormat("en-AU", DAY);
-const anotherYear = new Intl.DateTimeFormat("en-AU", { ...DAY, year: "numeric" });
-
-/** When a payment falls due, in the fewest words: "20 days late", "today", "30 Dec". */
-export function dueWords(dueAt: string | null, nowMs: number): DueWords {
-  const days = daysTo(dueAt, nowMs);
-  if (days === null) return { late: false, text: null };
-  if (days < 0) return { late: true, text: days === -1 ? "1 day late" : `${-days} days late` };
-  if (days === 0) return { late: false, text: "today" };
-  if (days === 1) return { late: false, text: "tomorrow" };
-  const now = new Date(nowMs);
-  const date = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() + days));
-  const words = date.getUTCFullYear() === now.getFullYear() ? thisYear : anotherYear;
-  return { late: false, text: words.format(date) };
 }

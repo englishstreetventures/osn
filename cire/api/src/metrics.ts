@@ -11,9 +11,11 @@ import {
   createHistogram,
   LATENCY_BUCKETS_SECONDS,
 } from "@shared/observability/metrics";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import type { ChecklistTemplateId } from "./lib/checklist-templates";
+import type { AiRefusal } from "./services/ai";
 import type { RunSheetScope, WeddingRole } from "./services/hosts";
 import type { ImageVariant, OutputFormat } from "./services/invite-image-transform";
 import type { PaidTier, Tier } from "./services/tiers";
@@ -36,6 +38,7 @@ export const CIRE_METRICS = {
   vendorClaimsSwept: "cire.vendor_claims.swept",
   vendorClaimReview: "cire.vendor_claim_review.events",
   vendorAvailabilitySaves: "cire.vendor_availability.saves",
+  vendorBookings: "cire.vendors.bookings",
   stalePreviewsSwept: "cire.imports.previews_swept",
   r2ObjectsSwept: "cire.r2.objects.swept",
   r2ReconcileBatchSize: "cire.r2.reconcile.batch.size",
@@ -64,6 +67,8 @@ export const CIRE_METRICS = {
   importRows: "cire.import.rows",
   importReverted: "cire.import.reverted",
   importParseRejected: "cire.import.parse.rejected",
+  importGuestSheetRead: "cire.import.guest_sheet.read",
+  guestMoved: "cire.guest.moved",
   inviteSaved: "cire.invite.saved",
   inviteAssetUploaded: "cire.invite.asset.uploaded",
   inviteAssetSize: "cire.invite.asset.size",
@@ -134,9 +139,12 @@ export const CIRE_METRICS = {
   deletionReplayRecords: "cire.deletion.replay.records",
   deletionReplayHolds: "cire.deletion.replay.holds",
   deletionReplayBearerRefusals: "cire.deletion.replay.bearer_refusals",
+  aiCalls: "cire.ai.calls",
+  aiEndings: "cire.ai.endings",
   billingCalls: "cire.billing.call.count",
   enquiryRouting: "cire.enquiry.routing.count",
   enquiryDisclosureRefused: "cire.enquiry.disclosure_refused.count",
+  enquiryRefused: "cire.enquiry.refused.count",
   enquiryDetails: "cire.enquiry.details.count",
 } as const;
 
@@ -444,7 +452,7 @@ type SessionSweptAttrs = { result: "ok" | "error" };
 
 type VendorClaimsSweptAttrs = { result: "ok" | "error" };
 
-/** What happened to a vendor claim held for operator review. */
+/** What happened to a vendor claim held for operator review, or to an enquiry the daily run delivers. */
 type VendorClaimReviewEvent =
   | "requested"
   | "handed_off"
@@ -455,6 +463,13 @@ type VendorClaimReviewAttrs = { event: VendorClaimReviewEvent };
 
 type VendorAvailabilitySaveOutcome = "ok" | "no_listing" | "awaiting_confirmation" | "error";
 type VendorAvailabilitySaveAttrs = { outcome: VendorAvailabilitySaveOutcome };
+
+/** `already`: they were booked, so nothing was written. `changed`: refused, as what was read had changed. */
+type VendorBookingAttrs = {
+  action: "book" | "unbook";
+  result: "ok" | "already" | "changed" | "not_found" | "error";
+  line: "made" | "linked" | "quoted" | "none";
+};
 
 type StalePreviewsSweptAttrs = { result: "ok" | "error" };
 /** `revoked`: none made, as the profile's sessions were revoked since the sign-in began. */
@@ -846,6 +861,13 @@ type D1SessionMissingAttrs = { entry: D1SessionEntry };
 type ImportSimpleAttrs = { result: "ok" | "error" };
 type ImportRowsAttrs = { entity: ImportEntity };
 type ImportParseRejectedAttrs = { reason: ParseRejectReason };
+/** Whose format an uploaded guests sheet is in, told by its headers. */
+export type GuestSheetFormat = "cire" | "withjoy_template" | "withjoy_export";
+type ImportGuestSheetReadAttrs = { format: GuestSheetFormat };
+/** What moves a guest to another household: a guests upload, or a revert. No
+ *  editor save moves one. */
+export type GuestMoveVia = "upload" | "revert";
+type GuestMovedAttrs = { via: GuestMoveVia };
 type InviteSimpleAttrs = { result: "ok" | "error" };
 /** Which organiser write touched the invite's FAQ list. Bounded, one per route. */
 type InviteFaqAction = "create" | "update" | "remove" | "reorder";
@@ -1016,7 +1038,7 @@ const vendorClaimsSwept = createCounter<VendorClaimsSweptAttrs>({
 const vendorClaimReview = createCounter<VendorClaimReviewAttrs>({
   name: CIRE_METRICS.vendorClaimReview,
   description:
-    "Vendor claims held for operator review — redeemed (requested), confirmed and handed to the vendor (handed_off), a hand-off that failed, or the daily operator reminder sent (operator_alerted) or failed",
+    "Vendor claims held for operator review: redeemed (requested), the daily operator reminder sent (operator_alerted) or failed. And waiting enquiries: delivered to the vendor by the daily run (handed_off), or not (handoff_error)",
   unit: "{claim}",
 });
 
@@ -1024,6 +1046,13 @@ const vendorAvailabilitySaves = createCounter<VendorAvailabilitySaveAttrs>({
   name: CIRE_METRICS.vendorAvailabilitySaves,
   description: "Saves of a vendor's availability calendar, by outcome",
   unit: "{save}",
+});
+
+const vendorBookings = createCounter<VendorBookingAttrs>({
+  name: CIRE_METRICS.vendorBookings,
+  description:
+    "Vendors booked, or a booking taken back, by outcome and by what the budget line had done to it",
+  unit: "{booking}",
 });
 
 const stalePreviewsSwept = createCounter<StalePreviewsSweptAttrs>({
@@ -1321,6 +1350,18 @@ const importParseRejected = createCounter<ImportParseRejectedAttrs>({
   name: CIRE_METRICS.importParseRejected,
   description: "Uploaded CSVs rejected by the parser, by bucketed reason",
   unit: "{rejection}",
+});
+
+const importGuestSheetRead = createCounter<ImportGuestSheetReadAttrs>({
+  name: CIRE_METRICS.importGuestSheetRead,
+  description: "Uploaded guests sheets, by the format their headers are in",
+  unit: "{sheet}",
+});
+
+const guestMoved = createCounter<GuestMovedAttrs>({
+  name: CIRE_METRICS.guestMoved,
+  description: "Guests moved to another household of their wedding, by what moved them",
+  unit: "{guest}",
 });
 
 const inviteSaved = createCounter<InviteSimpleAttrs>({
@@ -1680,6 +1721,8 @@ export const metricVendorClaimReview = (event: VendorClaimReviewEvent, count = 1
 export const metricVendorAvailabilitySave = (outcome: VendorAvailabilitySaveOutcome): void =>
   vendorAvailabilitySaves.inc({ outcome });
 
+export const metricVendorBooking = (attrs: VendorBookingAttrs): void => vendorBookings.inc(attrs);
+
 /** Same shape as `metricSessionSwept`, for expired vendor-claim tokens. */
 export const metricVendorClaimsSwept = (result: "ok" | "error", count = 1): void =>
   vendorClaimsSwept.add(count, { result });
@@ -1906,6 +1949,15 @@ export const metricImportReverted = (result: "ok" | "error"): void =>
 export const metricImportParseRejected = (reason: ParseRejectReason): void =>
   importParseRejected.inc({ reason });
 
+/** Count an uploaded guests sheet, whether or not the parser then refuses it. */
+export const metricGuestSheetRead = (format: GuestSheetFormat): void =>
+  importGuestSheetRead.inc({ format });
+
+/** Count the guests a change moved to another household. A plus-one who goes with
+ *  the guest who brings them is not counted. */
+export const metricGuestMoved = (via: GuestMoveVia, guests: number): void =>
+  guestMoved.add(guests, { via });
+
 /** Map a spreadsheet tagged-error `_tag` to the bounded rejection bucket. */
 export const bucketParseReason = (tag: string): ParseRejectReason => {
   switch (tag) {
@@ -1976,7 +2028,7 @@ export const metricFamilyDeactivated = (
 ): void => familyDeactivated.inc({ action, result });
 
 /** Record a FIRST guest open of an invite (the best-effort claim-path write).
- *  `ok` = the timestamp was recorded; `error` = the best-effort write failed
+ *  `ok` = this claim's write recorded the timestamp; `error` = the best-effort write failed
  *  (the claim itself still succeeded). Host-preview opens are never recorded. */
 export const metricInviteOpened = (result: InviteOpenedResult): void =>
   inviteOpened.inc({ result });
@@ -2138,10 +2190,18 @@ const measureSecondsHelper =
   (onDuration: (seconds: number, outcome: "ok" | "error") => void) =>
   <A, E, Ctx>(effect: Effect.Effect<A, E, Ctx>): Effect.Effect<A, E, Ctx> =>
     Effect.suspend(() => {
-      const start = Date.now();
+      const start = Temporal.Now.instant().epochMilliseconds;
       return effect.pipe(
-        Effect.tap(() => Effect.sync(() => onDuration((Date.now() - start) / 1_000, "ok"))),
-        Effect.tapError(() => Effect.sync(() => onDuration((Date.now() - start) / 1_000, "error"))),
+        Effect.tap(() =>
+          Effect.sync(() =>
+            onDuration((Temporal.Now.instant().epochMilliseconds - start) / 1_000, "ok"),
+          ),
+        ),
+        Effect.tapError(() =>
+          Effect.sync(() =>
+            onDuration((Temporal.Now.instant().epochMilliseconds - start) / 1_000, "error"),
+          ),
+        ),
       );
     });
 
@@ -2250,6 +2310,37 @@ const billingCalls = createCounter<{ method: BillingCallMethod; outcome: Billing
 export const metricBillingCall = (method: BillingCallMethod, outcome: BillingCallOutcome): void =>
   billingCalls.inc({ method, outcome });
 
+/** What cire-api asks the Musubi AI Worker. */
+export type AiCallMethod = "run" | "whoPays";
+/** `ok`, or why the call came to nothing (`AiRefusal` in `services/ai.ts`). */
+export type AiCallOutcome = "ok" | AiRefusal;
+
+const aiCalls = createCounter<{ method: AiCallMethod; outcome: AiCallOutcome }>({
+  name: CIRE_METRICS.aiCalls,
+  description: "Calls to the Musubi AI Worker, by method and outcome",
+  unit: "{call}",
+});
+
+export const metricAiCall = (method: AiCallMethod, outcome: AiCallOutcome): void =>
+  aiCalls.inc({ method, outcome });
+
+/** What a queued ending tells the Musubi AI Worker: one person's loans for a wedding, or the whole wedding. */
+export type AiEndingKind = "loans" | "group";
+/** `refused`: the Worker answered with a reason; `unavailable`: it said so, or is not bound; `failed`: no answer to read. */
+export type AiEndingOutcome = "ended" | "refused" | "unavailable" | "failed";
+
+const aiEndings = createCounter<{ kind: AiEndingKind; outcome: AiEndingOutcome }>({
+  name: CIRE_METRICS.aiEndings,
+  description: "Queued endings sent to the Musubi AI Worker, by kind and outcome",
+  unit: "{ending}",
+});
+
+export const metricAiEndings = (
+  kind: AiEndingKind,
+  outcome: AiEndingOutcome,
+  count: number,
+): void => aiEndings.add(count, { kind, outcome });
+
 /**
  * Where an enquiry went: `thread` (a conversation now), `buffered` (a thread
  * waiting for its vendor), `email` (the whole enquiry as an email), or
@@ -2276,6 +2367,23 @@ const enquiryDisclosureRefused = createCounter<Record<string, never>>({
 });
 
 export const metricEnquiryDisclosureRefused = (): void => enquiryDisclosureRefused.inc({});
+
+/**
+ * Why a new enquiry may not open yet: the wedding's daily limit, or a listing
+ * it wrote to in the last 24 hours; `sender_`, the same over the weddings its
+ * sender made.
+ */
+export type EnquiryRefusedReason = "limit" | "sender_limit" | "recent" | "sender_recent";
+
+const enquiryRefused = createCounter<{ reason: EnquiryRefusedReason }>({
+  name: CIRE_METRICS.enquiryRefused,
+  description:
+    "New enquiries refused by a daily limit or because the listing was just written to, for the wedding or for the weddings its sender made",
+  unit: "{enquiry}",
+});
+
+export const metricEnquiryRefused = (reason: EnquiryRefusedReason): void =>
+  enquiryRefused.inc({ reason });
 
 /** A kind of detail a couple sent with an enquiry: which, never what it said. */
 export type EnquiryDetailKind = "event" | "event_name" | "area" | "guests";

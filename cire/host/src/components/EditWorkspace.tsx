@@ -6,7 +6,6 @@ import { createSignal, createUniqueId, For, lazy, Loading, Show } from "solid-js
 import { haptic } from "../lib/touch-feedback";
 import { confirmNavigation } from "../lib/unsaved-guard";
 import { FileSpreadsheet, TableProperties } from "./icons";
-import type { ImportKind } from "./ImportPanel";
 import PanelLoading from "./PanelLoading";
 import {
   createCompact,
@@ -40,16 +39,14 @@ const MODES: {
   },
 ];
 
-const NARROW_BAR_REM = { guests: 51, events: 36 } as const satisfies Record<ImportKind, number>;
-const OWN_ROW_REM = { guests: 19, events: 0 } as const satisfies Record<ImportKind, number>;
+const NARROW_BAR_REM = 56;
+const OWN_ROW_REM = 19;
 
 /**
- * A module's Edit sub-tab: the same data, two ways in — the on-page editor, or a
- * CSV upload. They are the same job (this module's rows, previewed as a diff,
+ * The guest list's Edit sub-tab: the same rows, two ways in — the on-page
+ * editor, or a CSV upload. They are the same job (rows, previewed as a diff,
  * applied in one write), so they belong behind one choice rather than in two
- * different corners of the portal. Import used to sit above the guest list on the
- * Guests module's READ tab and carried BOTH sheets, which is how the events
- * import ended up somewhere an organiser editing the schedule would never look.
+ * different corners of the portal.
  *
  * The editor is the default: it needs no file, no template, and no format guide.
  *
@@ -64,7 +61,6 @@ const OWN_ROW_REM = { guests: 19, events: 0 } as const satisfies Record<ImportKi
  */
 export default function EditWorkspace(props: {
   weddingId: string;
-  kind: ImportKind;
   editor: () => JSX.Element;
   /** True for an owner: the import offers the current rows as a download. */
   canManage?: boolean;
@@ -74,11 +70,11 @@ export default function EditWorkspace(props: {
 }) {
   const [mode, setMode] = createSignal<EditMode>("editor");
   const { compact } = createCompact(
-    () => NARROW_BAR_REM[props.kind],
+    () => NARROW_BAR_REM,
     () => props.compact ?? false,
   );
   const { compact: ownRow } = createCompact(
-    () => OWN_ROW_REM[props.kind],
+    () => OWN_ROW_REM,
     () => false,
   );
   const baseId = createUniqueId();
@@ -108,7 +104,11 @@ export default function EditWorkspace(props: {
     <div class="flex flex-col gap-6">
       <ViewBar slot={ownRow() ? "row2" : "end"}>
         <span ref={setActionsMount} data-edit-actions class="contents [&>div]:contents" />
-        <span data-bar-divider aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
+        <span
+          data-bar-divider
+          aria-hidden="true"
+          class="bg-border h-5 w-px shrink-0 @max-[20rem]/frame:hidden"
+        />
         <SegmentedTabs
           items={MODES.map((m) => ({
             value: m.id,
@@ -150,7 +150,7 @@ export default function EditWorkspace(props: {
       </Show>
       <Show when={mode() === "import"}>
         <Loading fallback={<PanelLoading />}>
-          <ImportPanel weddingId={props.weddingId} kind={props.kind} canManage={props.canManage} />
+          <ImportPanel weddingId={props.weddingId} kind="guests" canManage={props.canManage} />
         </Loading>
       </Show>
     </div>

@@ -174,7 +174,7 @@ export function EventCard(props: EventCardProps) {
   );
 
   return (
-    <article class="border-border bg-surface-raised rounded-ui-lg border px-6 py-7">
+    <article class="border-border bg-surface-raised rounded-ui-lg border px-6 py-7 max-[20rem]:px-4">
       <div
         class="grid items-center gap-6 data-[has-image=true]:md:grid-cols-2 data-[has-image=true]:md:gap-10"
         data-has-image={imageUrl() ? "true" : "false"}
@@ -208,7 +208,7 @@ export function EventCard(props: EventCardProps) {
             <Show when={rsvpShown()}>
               <button
                 class={[
-                  "font-body text-ui-sm tracking-ui-normal bg-gold rounded-ui-control transition-ui-colors relative min-h-11 flex-1 overflow-clip border border-transparent px-5 py-3 font-medium underline-offset-4 duration-(--dur-base) ease-(--ease-out) hover:underline sm:flex-none sm:py-2.5",
+                  "font-body text-ui-sm tracking-ui-normal bg-gold rounded-ui-control transition-ui-colors relative min-h-11 flex-1 overflow-clip border border-transparent px-5 py-3 font-medium underline-offset-4 duration-(--dur-base) ease-(--ease-out) hover:underline max-[20rem]:px-3 sm:flex-none sm:py-2.5",
                   { "text-bg": confirmed(), "text-on-gold": !confirmed() },
                 ]}
                 onClick={() => props.onRespond(props.event)}
@@ -257,7 +257,7 @@ export function EventCard(props: EventCardProps) {
                   <img
                     src={url()}
                     srcset={buildSrcSet(url(), ["thumb", "card"])}
-                    sizes="(min-width: 768px) 480px, 100vw"
+                    sizes="(min-width: 48rem) 480px, 100vw"
                     alt={`${props.event.name} event`}
                     loading="lazy"
                     class={[

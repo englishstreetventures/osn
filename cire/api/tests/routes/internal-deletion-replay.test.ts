@@ -1,6 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
-import { families, guests, organiserSessions, weddingReplayHolds, weddings } from "@cire/db";
+import {
+  aiEndings,
+  families,
+  guests,
+  organiserSessions,
+  weddingReplayHolds,
+  weddings,
+} from "@cire/db";
 import {
   type DeletionRecord,
   type ErasureOutcome,
@@ -28,7 +35,6 @@ import { CIRE_METRICS } from "../../src/metrics";
 import { CIRE_REPLAY_RELEASE_MAX } from "../../src/services/deletion-replay";
 import { failStatements, jsonBody, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -44,10 +50,10 @@ const S = 1_000;
 const MIN = 60 * S;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
-const SINCE = Date.now() - 2 * HOUR;
+const SINCE = Temporal.Now.instant().epochMilliseconds - 2 * HOUR;
 const RESTORED_AT = SINCE + HOUR;
 const RUN = SINCE + 90 * MIN;
-const SEEDED = new Date(SINCE - 90 * DAY);
+const SEEDED = Temporal.Instant.fromEpochMilliseconds(SINCE - 90 * DAY);
 const at = (minutes: number): number => SINCE + minutes * MIN;
 
 const ACCOUNT = "acc_erased_seed7";
@@ -77,7 +83,12 @@ const SEEDED_IDS = [
   FAMILY,
 ];
 
-function wedding(db: TestDb, id: string, owners: readonly string[], deletedAt: Date | null = null) {
+function wedding(
+  db: TestDb,
+  id: string,
+  owners: readonly string[],
+  deletedAt: Temporal.Instant | null = null,
+) {
   insertWedding(db, {
     id,
     slug: `slug-${id}`,
@@ -96,8 +107,10 @@ function signedIn(db: TestDb, profile: string) {
       token: `tok_${profile}`,
       osnProfileId: profile,
       osnSub: "sub",
-      expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() + DAY),
-      createdAt: instantOf(SEEDED),
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds + DAY,
+      ),
+      createdAt: SEEDED,
     })
     .run();
 }
@@ -106,7 +119,7 @@ function seed(db: TestDb) {
   wedding(db, W_SOLE, [P]);
   wedding(db, W_SHARED, [P, Q]);
   wedding(db, W_LIVE, [Q]);
-  wedding(db, W_STOOD, [Q], new Date(SINCE - DAY));
+  wedding(db, W_STOOD, [Q], Temporal.Instant.fromEpochMilliseconds(SINCE - DAY));
   wedding(db, W_BYSTANDER, [BYSTANDER]);
   db.insert(families)
     .values({
@@ -493,7 +506,7 @@ describe("POST /internal/deletion-records/replay — refusals, in order", () => 
     const h = await setup({ bucket: null });
     for (const body of [
       replayBody(),
-      replayBody({ since: Date.now() + HOUR }),
+      replayBody({ since: Temporal.Now.instant().epochMilliseconds + HOUR }),
       replayBody({ cursor: "not-a-cursor" }),
       { release: ["a".repeat(32), "a".repeat(32)], dryRun: false },
     ]) {
@@ -505,7 +518,7 @@ describe("POST /internal/deletion-records/replay — refusals, in order", () => 
 
   it("answers 400 to a window out of bounds, a cursor that is not one, or a repeated key, reading nothing", async () => {
     const h = await setup({ noStop: true });
-    const now = Date.now();
+    const now = Temporal.Now.instant().epochMilliseconds;
     const cases: ReadonlyArray<readonly [Record<string, unknown>, string]> = [
       [replayBody({ since: now + HOUR, restoredAt: now + 2 * HOUR }), "bad_restore_point"],
       [replayBody({ since: now - REPLAY_MAX_AGE_MS - HOUR }), "bad_restore_point"],
@@ -696,6 +709,19 @@ describe("POST /internal/deletion-records/replay — answers", () => {
         guest_email_removed: { ...zero, unchanged: 1, refused: 1 },
       },
     });
+  });
+
+  it("queues the end of each seat's Musubi AI loans where the Worker is expected", async () => {
+    const h = await setup({ app: { ai: { binding: null, expected: true } } });
+    expect((await call(h, replayBody())).status).toBe(200);
+    const queued = h.db
+      .select({ weddingId: aiEndings.weddingId, profileId: aiEndings.profileId })
+      .from(aiEndings)
+      .all();
+    expect(queued.toSorted((a, b) => (a.weddingId < b.weddingId ? -1 : 1))).toEqual([
+      { weddingId: W_SHARED, profileId: P },
+      { weddingId: W_SOLE, profileId: P },
+    ]);
   });
 
   it("answers a dry run's counts and writes nothing", async () => {

@@ -32,6 +32,8 @@ export {
   type RenderedEmail,
 } from "./templates";
 
+export { singleLine } from "./templates/single-line";
+
 export {
   EMAIL_METRICS,
   metricEmailSendAttempt,

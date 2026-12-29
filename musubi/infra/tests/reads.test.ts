@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { stageHosts, tierSecrets } from "@shared/infra";
+import { stageHosts, tierSecrets } from "@shared/infra/no-alchemy";
 import { describe, expect, test } from "vitest";
 
 import { musubiDeclaration } from "../src/declaration";
@@ -12,6 +12,8 @@ const osnApiSource = fileURLToPath(new URL("../../../osn/api/src", import.meta.u
 const READ = /\benv\??\.([A-Z][A-Z0-9_]*)\b|\benv\[\s*["']([A-Z][A-Z0-9_]*)["']\s*\]/g;
 
 const UNSET_ON_DEV: Readonly<Record<string, string>> = {
+  AI_HTTP_URL:
+    "the local Musubi AI Worker's origin, read only by src/local.ts, the Bun dev server (lib/local-ai.ts); the Worker binds AI instead, and the inventory forbids it on dev",
   BILLING:
     "the billing Worker's BillingErasure entrypoint, which the cire stack declares; the musubi stack binds it across stacks once englishstreetventures/osn#2773 closes, and until then each cron pass leaves the billing forget queue waiting (services/organisation-billing.ts)",
   BILLING_HTTP_URL:
@@ -21,6 +23,8 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
   CLOUDFLARE_EMAIL_API_TOKEN: "the same Cloudflare Email Service fallback",
   NODE_ENV: "read only by src/local.ts, the Bun dev server",
   OSN_ACCESS_TOKEN_TTL: "defaults to 300 seconds (build-deps.ts); production sets none either",
+  OSN_AI_OPERATOR_SECRET:
+    "an operator puts it on dev for one run and deletes it after: unset, the wallet route answers 501 (routes/ai-operator.ts), and no deploy uploads it",
   OSN_BILLING_FORGET_MAX_PASSES:
     "dev is on Workers Free: unset, the cron makes one pass of the billing forget queue (services/organisation-billing.ts), inside the 50 D1 queries one cron run may make",
   OSN_CHANGE_NOTICE_SECRET:
@@ -40,7 +44,7 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
     "read only by src/local.ts, the Bun dev server, which listens on the address it names; the E2E suite sets it to loopback",
   OSN_REFRESH_TOKEN_TTL: "defaults to 30 days (build-deps.ts); production sets none either",
   OSN_ROTATED_SESSION_SWEEP_MAX_CHUNKS:
-    "dev is on Workers Free: unset, the sweep keeps its default of 10 chunks (services/auth/tokens.ts), inside the 50 D1 queries one cron run may make",
+    "dev is on Workers Free: unset, the sweep keeps its default of 8 chunks (services/auth/tokens.ts), inside the 50 D1 queries one cron run may make",
   OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS:
     "unset, passkeys offer @simplewebauthn/server's default algorithm list (build-deps.ts); production sets none either",
   PORT: "read only by src/local.ts, the Bun dev server",

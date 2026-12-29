@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { Effect, Schema } from "effect";
 
 import { isTimeframeBucket } from "../../src/lib/checklist-buckets";
-import { CreateTaskBody, ReorderTasksBody, UpdateTaskBody } from "../../src/schemas/tasks";
+import { CreateTaskBody, UpdateTaskBody } from "../../src/schemas/tasks";
 
 const decode = <A, I>(s: Schema.Codec<A, I>, v: unknown) =>
   Effect.runSync(Effect.result(Schema.decodeUnknownEffect(s)(v)));
@@ -33,13 +33,5 @@ describe("CreateTaskBody", () => {
 describe("UpdateTaskBody", () => {
   it("rejects an out-of-set status", () => {
     expect(decode(UpdateTaskBody, { status: "archived" })._tag).toBe("Failure");
-  });
-});
-
-describe("ReorderTasksBody", () => {
-  it("accepts a bucket + ordered ids", () => {
-    expect(decode(ReorderTasksBody, { timeframeBucket: "3m", orderedIds: ["a", "b"] })._tag).toBe(
-      "Success",
-    );
   });
 });

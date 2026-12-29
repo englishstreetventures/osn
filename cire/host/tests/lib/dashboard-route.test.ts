@@ -166,18 +166,20 @@ describe("dashboard-route", () => {
       }
 
       it("still resolves the module the rename produced", () => {
-        expect(parseRoute("#/w/wed_1/events/edit")).toEqual({
-          view: "weddings",
-          weddingId: "wed_1",
-          module: "events",
-          sub: "edit",
-        });
+        for (const sub of ["", "/edit", "/list"]) {
+          expect(parseRoute(`#/w/wed_1/events${sub}`)).toEqual({
+            view: "weddings",
+            weddingId: "wed_1",
+            module: "events",
+            sub: "index",
+          });
+        }
       });
     });
 
     describe("legacy pre-IA aliases (kept for one release)", () => {
       const cases: Array<[string, { module: string; sub: string }]> = [
-        ["events", { module: "events", sub: "list" }],
+        ["events", { module: "events", sub: "index" }],
         ["guests", { module: "guests", sub: "list" }],
         ["rsvps", { module: "guests", sub: "rsvps" }],
         ["invite", { module: "invite", sub: "template" }],
@@ -282,8 +284,7 @@ describe("dashboard-route", () => {
     const routes: DashboardRoute[] = [
       LIST_ROUTE,
       { view: "weddings", weddingId: "wed_1", module: "overview", sub: "index" },
-      { view: "weddings", weddingId: "wed_1", module: "events", sub: "list" },
-      { view: "weddings", weddingId: "wed_1", module: "events", sub: "edit" },
+      { view: "weddings", weddingId: "wed_1", module: "events", sub: "index" },
       { view: "weddings", weddingId: "wed_1", module: "guests", sub: "list" },
       { view: "weddings", weddingId: "wed_1", module: "guests", sub: "rsvps" },
       { view: "weddings", weddingId: "wed_1", module: "invite", sub: "template" },
@@ -434,13 +435,41 @@ describe("the RSVP page's event", () => {
     expect(parseRoute("#/w/wed_1/guests/rsvps")).toEqual(rsvps());
   });
 
-  it("names the Questions page's event the same way, dot segments and all", () => {
-    const route: DashboardRoute = { ...rsvps("evt_2"), sub: "questions" } as DashboardRoute;
-    expect(parseRoute("#/w/wed_1/guests/questions/evt_2")).toEqual(route);
-    expect(serializeRoute(route)).toBe("#/w/wed_1/guests/questions/evt_2");
-    expect(parseRoute("#/w/wed_1/guests/questions/%2E%2E")).toEqual({
-      ...rsvps(),
-      sub: "questions",
-    });
+  it.each(["questions", "answers"])("names the %s page's event the same way", (sub) => {
+    const route: DashboardRoute = { ...rsvps("evt_2"), sub } as DashboardRoute;
+    expect(parseRoute(`#/w/wed_1/guests/${sub}/evt_2`)).toEqual(route);
+    expect(serializeRoute(route)).toBe(`#/w/wed_1/guests/${sub}/evt_2`);
+    expect(parseRoute(`#/w/wed_1/guests/${sub}/%2E%2E`)).toEqual({ ...rsvps(), sub });
+  });
+});
+
+describe("setup's address", () => {
+  const LIST = { view: "weddings", weddingId: null, module: "overview", sub: "index" };
+  const OPEN = { view: "weddings", weddingId: "wed_1", module: "overview", sub: "index" };
+
+  it("reads a new wedding's as the list with setup at the names", () => {
+    expect(parseRoute("#/weddings/new")).toEqual({ ...LIST, setup: "names" });
+    expect(serializeRoute(parseRoute("#/weddings/new"))).toBe("#/weddings/new");
+  });
+
+  it.each(["names", "partner", "country", "month", "size", "plan"])(
+    "reads a wedding's %s page as its Overview with that page of setup",
+    (page) => {
+      const address = `#/w/wed_1/setup/${page}`;
+      expect(parseRoute(address)).toEqual({ ...OPEN, setup: page });
+      expect(serializeRoute(parseRoute(address))).toBe(address);
+    },
+  );
+
+  it.each(["#/w/wed_1/setup", "#/w/wed_1/setup/stationery"])(
+    "reads %s, which names no page, as the last one, so the page reached shows",
+    (address) => {
+      expect(parseRoute(address)).toEqual({ ...OPEN, setup: "plan" });
+    },
+  );
+
+  it("keeps an id that needs escaping, and refuses one of dots", () => {
+    expect(serializeRoute(parseRoute("#/w/we%2Fd/setup/size"))).toBe("#/w/we%2Fd/setup/size");
+    expect(parseRoute("#/w/../setup/size")).toEqual(LIST);
   });
 });

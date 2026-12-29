@@ -1,6 +1,8 @@
+import { Temporal } from "@shared/temporal";
 import { Data, Effect } from "effect";
 
 import { getWaitUntil } from "../lib/execution-ctx";
+import { httpDate } from "../lib/http-date";
 import { metricImageTransform } from "../metrics";
 import { fetchAsset, fetchAssetStream } from "./invite-assets";
 import type { AssetR2Error, AssetSlotLabel, AssetsR2Service, StoredAsset } from "./invite-assets";
@@ -290,7 +292,7 @@ function withCacheControl(response: Response, value: string): Response {
 function freshForClient(hit: Response, cacheControl: string, etag: string | undefined): Response {
   const response = withCacheControl(hit, cacheControl);
   response.headers.delete("Age");
-  response.headers.set("Date", new Date().toUTCString());
+  response.headers.set("Date", httpDate(Temporal.Now.instant()));
   if (etag) response.headers.set("ETag", etag);
   else response.headers.delete("ETag");
   return response;

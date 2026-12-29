@@ -25,7 +25,7 @@ export function renderRegistryPayoutHolderErased(
   data: RegistryPayoutHolderErasedData,
 ): RenderedEmail {
   const wedding = oneLine(data.weddingName);
-  const subject = oneLine(`Money gifts on ${wedding} need a new Stripe account`);
+  const subject = `Money gifts on ${wedding} need a new Stripe account`;
   const lead = `An owner of ${wedding} who connected its Stripe account for money gifts has deleted their Musubi account. Guests cannot give money until an owner connects a Stripe account.`;
   const next = `Use your own account to take gifts again, or leave money gifts off, in the organiser portal: Registry, then Settings, under Money gifts.`;
   const kept = `Gifts already given stay in the Stripe account they were paid into, and any refund or dispute on them is handled there.`;

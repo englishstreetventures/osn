@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { stageHosts, tierSecrets } from "@shared/infra";
+import { stageHosts, tierSecrets } from "@shared/infra/no-alchemy";
 import { describe, expect, test } from "vitest";
 
 import { cireDeclaration } from "../src/declaration";
@@ -12,8 +12,12 @@ const cireApiSource = fileURLToPath(new URL("../../api/src", import.meta.url));
 const READ = /\benv\??\.([A-Z][A-Z0-9_]*)\b|\benv\[\s*["']([A-Z][A-Z0-9_]*)["']\s*\]/g;
 
 const UNSET_ON_DEV: Readonly<Record<string, string>> = {
+  AI_HTTP_URL:
+    "read only by src/local.ts, the Bun dev server, for a local Musubi AI Worker (lib/local-ai.ts); the inventory forbids it on both tiers",
   BILLING_HTTP_URL:
     "read only by src/local.ts, the Bun dev server, for a local billing Worker; the inventory forbids it on both tiers",
+  CIRE_AI_PROBE_SECRET:
+    "an operator puts it on dev for one run and deletes it after: unset, the probe route answers 501 (routes/internal-ai-probe.ts), and no deploy uploads it",
   CIRE_DEV_OWNER_PROFILE_ID:
     "read only by src/local.ts, the Bun dev server; on dev the stack seeds the owner seat from it instead",
   CIRE_DELETION_REPLAY_SECRET:

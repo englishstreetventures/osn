@@ -18,6 +18,8 @@ const enquiry: EnquiryListItem = {
   emailCarriesAddress: false,
   emailed: false,
   emailFailed: false,
+  emailedUnclaimed: false,
+  senderLeft: false,
   status: "open",
   createdBy: "p_organiser",
   quotedMinor: null,
@@ -54,17 +56,21 @@ function Framed(props: {
           messages={[
             {
               id: "msg_1",
-              senderProfileId: "p_vendor",
+              side: "vendor",
+              mine: false,
+              senderName: "Priya Raman",
               body: "We have your date free.",
               createdAt: Date.UTC(2026, 9, 14, 9),
             },
           ]}
+          ended={null}
           loading={false}
           error={null}
           ownProfileId="p_organiser"
           currency="AUD"
           canEdit
           onBack={() => {}}
+          onDelete={() => {}}
           onSend={vi.fn().mockResolvedValue(undefined)}
           inBudget={null}
           choice={props.asked ? { alike: [], other: [] } : null}

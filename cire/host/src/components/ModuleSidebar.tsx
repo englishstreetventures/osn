@@ -11,7 +11,6 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@shared/ui/ui/popover";
-import type { SafeProps } from "@shared/ui/ui/props";
 import { Portal, type JSX } from "@solidjs/web";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/solid/tooltip";
 import {
@@ -45,7 +44,7 @@ import {
 import { createPointerDwell } from "../lib/pointer-dwell";
 import type { RailCard } from "../lib/rail-card";
 import { type RailCounts, repliesWords } from "../lib/rail-counts";
-import { readRailCollapsed, writeRailCollapsed } from "../lib/rail-preference";
+import { readRailChoice, type RailChoice, writeRailChoice } from "../lib/rail-preference";
 import { isPaidTier, type PaidTier, type Tier, TIER_LABEL, TIERS } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
 import { formatMonth } from "../lib/wedding-month";
@@ -57,8 +56,10 @@ import {
   Lock,
   PanelLeftClose,
   PanelLeftOpen,
+  Search,
 } from "./icons";
 import LockedExport from "./LockedExport";
+import { LockBlurb, LockTitle } from "./LockWords";
 import ModuleIcon from "./ModuleIcon";
 import UpgradeDialog from "./UpgradeDialog";
 
@@ -91,11 +92,18 @@ const tabIdle = "text-text-muted hover:text-text";
 const tabActive = "text-gold-ink font-semibold";
 
 const tabMark =
-  "grid h-7 w-12 place-items-center rounded-full transition-ui-colors duration-(--dur-fast) ease-(--ease-out)";
+  "grid h-7 w-full max-w-12 place-items-center rounded-full transition-ui-colors duration-(--dur-fast) ease-(--ease-out)";
+
+const tabWord =
+  "max-w-full truncate max-[20rem]:overflow-visible max-[20rem]:text-[min(var(--text-ui-xs),5vw)]";
 
 const menuTile =
   "font-body text-ui-xs tracking-ui-normal relative flex w-full flex-col items-center justify-center gap-2 " +
   "rounded-ui-field border px-2 py-4 text-center transition-ui-colors duration-(--dur-fast) ease-(--ease-out)";
+
+const menuRow =
+  "font-body text-ui-sm flex w-full items-center gap-3 rounded-ui-field border px-3 py-3 text-left " +
+  "transition-ui-colors duration-(--dur-fast) ease-(--ease-out)";
 
 const menuTileIdle = "border-border bg-surface-raised text-text hover:border-border-strong";
 
@@ -104,9 +112,16 @@ const menuTileActive = "border-gold-dim bg-gold/10 text-gold-ink font-semibold";
 const menuTileLocked = "border-border bg-transparent text-text-faint cursor-default";
 
 const railBox =
-  "hidden shrink-0 flex-col [--rail-air:1.5rem] @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+var(--rail-air))] @2xl/shell:flex @2xl/shell:max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))] @2xl/shell:self-start";
+  "hidden w-(--rail-w) shrink-0 flex-col me-(--rail-gap) [--rail-air:1.5rem] low:[--rail-air:0.75rem] " +
+  "@2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+var(--rail-air))] @2xl/shell:flex @2xl/shell:max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))] @2xl/shell:self-start " +
+  "short:sticky short:top-2 short:flex short:max-h-[calc(100svh-var(--top-bar-h)-1.25rem)] short:self-start";
 
-const railWidth = (collapsed: boolean) => (collapsed ? "w-10.5" : "w-52 @5xl/shell:w-56");
+const railToggleBox =
+  "border-border short:hidden mb-2 flex h-[calc(var(--strip-h)+1rem+1px)] shrink-0 items-center border-b";
+
+const railRowText = "py-(--rail-row-py) text-(length:--rail-text)";
+
+const SCROLL_FADE_PX = 24;
 
 interface NavGroup {
   section: ModuleSection;
@@ -130,8 +145,7 @@ const SHEET_GROUPS: readonly NavGroup[] = RAIL_GROUPS.map((group) =>
 
 /** The row a nav rail and the page beside it sit in, or the column they stack
  *  in once the rail has gone. Its parent is the `@container/shell`. */
-export const BESIDE_RAIL =
-  "flex flex-col gap-5 pb-(--foot-h) @2xl/shell:flex-row @2xl/shell:gap-8 @2xl/shell:pb-0 @5xl/shell:gap-10";
+export const BESIDE_RAIL = "beside-rail";
 
 interface UpgradeOffer {
   tier: PaidTier;
@@ -149,13 +163,18 @@ const lockOffer = (mod: ModuleDef): UpgradeOffer => ({
 
 const listFormat = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
 
+const PLAN_ADDS = {
+  gold: `Opens ${listFormat.format(
+    MODULE_NAV.filter((mod) => mod.lock?.tier === "gold").map((mod) => mod.label),
+  )}.`,
+  crimson: "Adds your own vendor list, linked to your budget, and an envelope for your invitation.",
+} satisfies Record<PaidTier, string>;
+
 const planOffer = (tier: PaidTier, from: Module): UpgradeOffer => ({
   tier,
   module: from,
   title: TIER_LABEL[tier],
-  blurb: `Opens ${listFormat.format(
-    MODULE_NAV.filter((mod) => mod.lock?.tier === tier).map((mod) => mod.label),
-  )}.`,
+  blurb: PLAN_ADDS[tier],
 });
 
 const nextTier = (tier: Tier): PaidTier | undefined => {
@@ -254,10 +273,10 @@ function RailTip(props: {
   );
 }
 
-function RailHeading(props: { label: string; collapsed: boolean; fade: boolean }) {
+function RailHeading(props: { label: string; words: string; divider: string }) {
   return (
     <div class="relative flex h-8 items-end px-3 pb-1.5">
-      <div class={props.collapsed ? "sr-only" : props.fade ? "rail-label" : ""}>
+      <div class={props.words}>
         <Eyebrow as="h2" tone="muted">
           {props.label}
         </Eyebrow>
@@ -265,7 +284,7 @@ function RailHeading(props: { label: string; collapsed: boolean; fade: boolean }
       <span
         aria-hidden="true"
         data-rail-divider=""
-        class={`bg-border absolute top-1/2 left-3 h-px w-4.5 ${props.collapsed ? "" : "hidden"}`}
+        class={`bg-border absolute top-1/2 left-3 h-px w-4.5 ${props.divider}`}
       />
     </div>
   );
@@ -347,14 +366,21 @@ interface RailWelcome {
   now: number;
 }
 
-function createToggled(collapsed: () => boolean) {
-  const first = untrack(collapsed);
-  return createMemo<boolean>((was) => was === true || collapsed() !== first);
+function createToggled(collapsed: () => boolean, pressed: () => boolean) {
+  const seen = createMemo<{ collapsed: boolean; toggled: boolean }>((was) => {
+    const now = collapsed();
+    const byPress = pressed();
+    if (was === undefined) return { collapsed: now, toggled: false };
+    if (was.collapsed === now) return was;
+    return { collapsed: now, toggled: byPress };
+  });
+  return () => seen().toggled;
 }
 
 function RailWeddingCard(props: {
   card: RailCard;
   collapsed: boolean;
+  pressed: boolean;
   tips: boolean;
   setMonthLink?: InAppLink;
   box: () => HTMLElement | undefined;
@@ -380,7 +406,10 @@ function RailWeddingCard(props: {
     [headline(), coming()?.name, coming()?.day, replied()].filter(Boolean).join(". ");
 
   const countId = createUniqueId();
-  const toggled = createToggled(() => props.collapsed);
+  const toggled = createToggled(
+    () => props.collapsed,
+    () => props.pressed,
+  );
 
   const Bar = (bar: { label: string }) => (
     <Meter
@@ -587,12 +616,16 @@ function RailWeddingCard(props: {
 function RailWelcomeCard(props: {
   welcome: RailWelcome;
   collapsed: boolean;
+  pressed: boolean;
   tips: boolean;
   box: () => HTMLElement | undefined;
 }) {
   const today = createMemo(() => todayWords(props.welcome.now));
   const name = () => props.welcome.name;
-  const toggled = createToggled(() => props.collapsed);
+  const toggled = createToggled(
+    () => props.collapsed,
+    () => props.pressed,
+  );
   return (
     <Show
       when={props.collapsed}
@@ -657,6 +690,7 @@ function RailCardBox(props: {
   welcome: RailWelcome | undefined;
   card: RailCard | null | undefined;
   collapsed: boolean;
+  pressed: boolean;
   tips: boolean;
   setMonthLink?: InAppLink;
 }) {
@@ -681,7 +715,7 @@ function RailCardBox(props: {
         ref={(el) => {
           boxEl = el;
         }}
-        class={`${cardBoxClass()} rail-card-arrive h-23`}
+        class={`${cardBoxClass()} rail-card-arrive h-23 ${props.collapsed ? "low:hidden" : ""}`}
       >
         <Show
           when={props.welcome}
@@ -692,6 +726,7 @@ function RailCardBox(props: {
                   <RailWeddingCard
                     card={card()}
                     collapsed={props.collapsed}
+                    pressed={props.pressed}
                     tips={props.tips}
                     setMonthLink={props.setMonthLink}
                     box={box}
@@ -706,6 +741,7 @@ function RailCardBox(props: {
               <RailWelcomeCard
                 welcome={welcome()}
                 collapsed={props.collapsed}
+                pressed={props.pressed}
                 tips={props.tips}
                 box={box}
               />
@@ -715,14 +751,6 @@ function RailCardBox(props: {
       </div>
     </Show>
   );
-}
-
-function LockTitle(props: SafeProps<"p">) {
-  return <p {...props} class="font-display text-text text-ui-md leading-ui-tight font-light" />;
-}
-
-function LockBlurb(props: SafeProps<"p">) {
-  return <p {...props} class="text-text-muted text-ui-sm leading-ui-snug" />;
 }
 
 function LockedRow(props: {
@@ -851,38 +879,68 @@ function LockedRow(props: {
   );
 }
 
+const SAMPLE_LOOK = {
+  collapsed: {
+    row: "",
+    label: "w-0 overflow-hidden whitespace-nowrap",
+    words: "sr-only",
+    divider: "",
+    room: "low:h-2",
+  },
+  expanded: {
+    row: "gap-3 short:gap-0",
+    label: "min-w-0 truncate short:w-0",
+    words: "short:sr-only",
+    divider: "hidden short:block",
+    room: "short:h-2",
+  },
+  auto: {
+    row: "gap-3 @max-6xl/shell:gap-0 short:gap-0",
+    label: "min-w-0 truncate @max-6xl/shell:w-0 short:w-0",
+    words: "@max-6xl/shell:sr-only short:sr-only",
+    divider: "hidden @max-6xl/shell:block short:block",
+    room: "@max-6xl/shell:low:h-2 short:h-2",
+  },
+} as const;
+
 /** The rail in its own rows with nothing to press, for `PortalOutline` to draw
  *  hollow before the wedding is known. Every wedding has these rows; its plan,
- *  its counts and its card are not known yet, and the card's room is held. */
+ *  its counts and its card are not known yet, and the card's room is held. With
+ *  no choice stored the window decides here as it does for the rail itself, by
+ *  a container query on the same width. */
 export function RailSample() {
-  const collapsed = readRailCollapsed();
-  const row = (icon: ModuleDef["icon"], label: string) => (
-    <div class={`${rowLayout} ${collapsed ? "" : "gap-3"} text-ui-sm px-3 py-2`}>
+  const choice = readRailChoice();
+  const look = SAMPLE_LOOK[choice ?? "auto"];
+  const row = (icon: ModuleDef["icon"], label: string, place = "") => (
+    <div class={`${rowLayout} ${railRowText} ${look.row} px-3 ${place}`}>
       <span class="relative flex shrink-0">
         <ModuleIcon icon={icon} />
       </span>
-      <span class={collapsed ? "w-0 overflow-hidden whitespace-nowrap" : "min-w-0 truncate"}>
-        {label}
-      </span>
+      <span class={look.label}>{label}</span>
     </div>
   );
   return (
-    <div data-rail-sample="" class={`${railBox} ${railWidth(collapsed)}`}>
-      <div class="border-border mb-2 shrink-0 border-b pb-2.5">
+    <div
+      data-rail-sample=""
+      data-collapsed={choice === "collapsed" ? "" : undefined}
+      data-rail-auto={choice === null ? "" : undefined}
+      class={railBox}
+    >
+      <div class={railToggleBox}>
         <div class="flex w-fit items-center px-3 py-2">
-          <ModuleIcon icon={collapsed ? PanelLeftOpen : PanelLeftClose} />
+          <ModuleIcon icon={choice === "collapsed" ? PanelLeftOpen : PanelLeftClose} />
         </div>
       </div>
       <div class="flex min-h-0 flex-col">
         <div class="-m-1 min-h-0 overflow-hidden p-1">
-          <div class="-m-1 h-27" />
+          <div class={`-m-1 h-27 ${look.room}`} />
           <div class="flex flex-col gap-0.5">
             <For each={RAIL_GROUPS}>
               {(group) => (
                 <>
                   <Show when={group.section.heading}>
                     {(heading) => (
-                      <RailHeading label={heading()} collapsed={collapsed} fade={false} />
+                      <RailHeading label={heading()} words={look.words} divider={look.divider} />
                     )}
                   </Show>
                   <For each={group.modules}>{(mod) => row(mod.icon, mod.label)}</For>
@@ -893,7 +951,7 @@ export function RailSample() {
         </div>
         <div class="border-border mt-2 shrink-0 border-t pt-2">
           <div class="flex flex-col gap-0.5">
-            {row(Gem, `${TIER_LABEL.ivory} plan`)}
+            {row(Gem, `${TIER_LABEL.ivory} plan`, "short:hidden")}
             <For each={FOOTER_MODULES}>{(mod) => row(mod.icon, mod.label)}</For>
           </div>
         </div>
@@ -932,9 +990,13 @@ export function RailSample() {
  * {@link LockedRow}.
  *
  * The rail collapses to its icons and back from a toggle at its top, and the
- * browser remembers the choice (`lib/rail-preference.ts`). Collapsed, every row
- * is still one click away and still marked when active; its label moves into
+ * browser remembers the choice (`lib/rail-preference.ts`). Until the host makes
+ * one, the rail is icons while the shell is under 72rem, where an open rail
+ * would cost the page its second column. Collapsed, every row is still one
+ * click away and still marked when active; its label moves into
  * {@link RailTip}. The sheet ignores the choice: a phone has no room to give.
+ * So does a phone held sideways (`short` in `global.css`): it always gets the
+ * icons, with no toggle, card or plan, and never the bar at the foot.
  *
  * A seat that may open only some modules passes them as `only`. Both surfaces
  * then hold those rows and nothing else: no group heads, wedding card, plan,
@@ -967,6 +1029,9 @@ export default function ModuleSidebar(props: {
   /** The modules this seat may open, when it may not open them all. */
   only?: readonly Module[];
   onSelect: (module: Module) => void;
+  /** Opens the search palette. Given, the phone's More menu starts with a
+   *  Search row in a window narrower than 20rem, where the top bar draws none. */
+  onSearch?: () => void;
 }) {
   const [settled, setSettled] = createSignal(false);
   onSettled(() => {
@@ -986,19 +1051,24 @@ export default function ModuleSidebar(props: {
   let upgradeOpener: HTMLElement | undefined;
   let sheetTrigger: HTMLButtonElement | undefined;
 
-  const [collapsed, setCollapsed] = createSignal(readRailCollapsed());
+  const [choice, setChoice] = createSignal<RailChoice>(readRailChoice());
+  const [cramped, setCramped] = createSignal(false);
+  const [short, setShort] = createSignal(false);
+  const collapsed = () => short() || (choice() === null ? cramped() : choice() === "collapsed");
   const [moved, setMoved] = createSignal(false);
   const [sliding, setSliding] = createSignal(false);
+  const [fitting, setFitting] = createSignal(false);
   const [cardOpen, setCardOpen] = createSignal(false);
   const railTips = () => collapsed() && !cardOpen();
   const navId = createUniqueId();
 
   const toggleRail = () => {
     const next = !collapsed();
+    const chosen = next === cramped() ? null : next ? "collapsed" : "expanded";
     setSliding(true);
-    setCollapsed(next);
+    setChoice(chosen);
     setMoved(true);
-    writeRailCollapsed(next);
+    writeRailChoice(chosen);
   };
 
   const slideEnded = () => setSliding(false);
@@ -1079,7 +1149,7 @@ export default function ModuleSidebar(props: {
         <Show when={!collapsed() && count()}>
           {(c) => (
             <span class={`ml-auto flex shrink-0 ${moved() ? "rail-label" : ""}`}>
-              <RailCount text={c().shown} arrive={settled() && !sliding()} />
+              <RailCount text={c().shown} arrive={settled() && !sliding() && !fitting()} />
             </span>
           )}
         </Show>
@@ -1094,7 +1164,7 @@ export default function ModuleSidebar(props: {
         </Show>
       </>
     );
-    const rowClass = () => `${rowBase} ${collapsed() ? "" : "gap-3"} relative px-3 py-2 text-ui-sm`;
+    const rowClass = () => `${rowBase} ${railRowText} ${collapsed() ? "" : "gap-3"} relative px-3`;
     return (
       <Show
         when={locked()}
@@ -1208,19 +1278,53 @@ export default function ModuleSidebar(props: {
 
   const planName = () => `${TIER_LABEL[props.tier]} plan`;
 
+  let scrollEl: HTMLDivElement | undefined;
+  createEffect(
+    () => [props.active, collapsed(), short()] as const,
+    () => {
+      const row = scrollEl?.querySelector('[aria-current="page"]');
+      if (!scrollEl || !row) return;
+      const box = scrollEl.getBoundingClientRect();
+      const at = row.getBoundingClientRect();
+      if (box.height === 0) return;
+      const below = at.bottom - (box.bottom - SCROLL_FADE_PX);
+      const above = at.top - box.top;
+      if (below > 0) scrollEl.scrollTop += below;
+      else if (above < 0) scrollEl.scrollTop += above;
+    },
+  );
+
   let narrowProbe: HTMLElement | undefined;
+  let crampedProbe: HTMLElement | undefined;
+  let shortProbe: HTMLElement | undefined;
+  const drawn = (el: HTMLElement | undefined) => (el?.offsetWidth ?? 0) > 0;
+  const fitWindow = () => {
+    const next = { cramped: drawn(crampedProbe), short: drawn(shortProbe) };
+    if (next.cramped === untrack(cramped) && next.short === untrack(short)) return;
+    setCramped(next.cramped);
+    setShort(next.short);
+    setMoved(false);
+  };
   onSettled(() => {
-    const el = narrowProbe;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => {
-      const box = entry?.contentRect;
+    fitWindow();
+    if (!narrowProbe || !crampedProbe || !shortProbe) return;
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      setFitting(true);
+      try {
+        fitWindow();
+        flush();
+      } finally {
+        setFitting(false);
+      }
+      const box = entries.find((entry) => entry.target === narrowProbe)?.contentRect;
       if (!box) return;
       const shown = box.width > 0 || box.height > 0;
       setNarrow(shown);
       setProbed(true);
       if (!shown) setSheetOpen(false);
     });
-    observer.observe(el);
+    for (const probe of [narrowProbe, crampedProbe, shortProbe]) observer.observe(probe);
     return () => observer.disconnect();
   });
 
@@ -1228,12 +1332,14 @@ export default function ModuleSidebar(props: {
     <>
       <div
         data-rail=""
+        data-collapsed={collapsed() ? "" : undefined}
+        data-sliding={sliding() ? "" : undefined}
         onTransitionEnd={slideEnded}
         class={`${railBox} ${
           sliding() ? "transition-[width] duration-(--dur-base) ease-(--ease-in-out)" : ""
-        } ${railWidth(collapsed())}`}
+        }`}
       >
-        <div class="border-border mb-2 shrink-0 border-b pb-2.5">
+        <div class={railToggleBox}>
           <RailTip
             enabled={!cardOpen()}
             label={collapsed() ? "Expand sidebar" : "Collapse sidebar"}
@@ -1252,18 +1358,22 @@ export default function ModuleSidebar(props: {
         </div>
         <nav id={navId} aria-label="Wedding modules" class="flex min-h-0 flex-col">
           <div
+            ref={scrollEl}
             data-rail-scroll=""
             class="scroll-edge-timeline -m-1 min-h-0 scroll-pt-1 scroll-pb-[calc(var(--ui-scroll-edge-size,1rem)+0.25rem)] [scrollbar-width:none] overflow-y-auto overscroll-contain p-1 [&::-webkit-scrollbar]:hidden"
           >
             <div
               data-rail-card-room=""
-              class={`-m-1 overflow-clip p-1 ${props.only ? "h-2" : "h-27"}`}
+              class={`-m-1 overflow-clip p-1 ${
+                props.only ? "h-2" : collapsed() ? "low:h-2 h-27" : "h-27"
+              }`}
             >
               <Show when={!props.only}>
                 <RailCardBox
                   welcome={welcome()}
                   card={card()}
                   collapsed={collapsed()}
+                  pressed={moved()}
                   tips={!cardOpen()}
                   setMonthLink={props.setMonthLink}
                 />
@@ -1276,7 +1386,11 @@ export default function ModuleSidebar(props: {
                   <>
                     <Show when={group.section?.heading}>
                       {(heading) => (
-                        <RailHeading label={heading()} collapsed={collapsed()} fade={moved()} />
+                        <RailHeading
+                          label={heading()}
+                          words={collapsed() ? "sr-only" : moved() ? "rail-label" : ""}
+                          divider={collapsed() ? "" : "hidden"}
+                        />
                       )}
                     </Show>
                     <For each={group.modules}>{(mod) => railRow(mod)}</For>
@@ -1297,7 +1411,7 @@ export default function ModuleSidebar(props: {
                 <RailTip enabled={railTips()} label={planName()}>
                   <TooltipTrigger
                     data-rail-plan=""
-                    class={`${rowLayout} ${collapsed() ? "" : "gap-3"} text-text-muted text-ui-sm cursor-default px-3 py-2`}
+                    class={`${rowLayout} ${railRowText} ${collapsed() ? "" : "gap-3"} text-text-muted short:hidden cursor-default px-3`}
                     render={(attrs) => <div {...unreferenced(attrs)} />}
                   >
                     <ModuleIcon icon={Gem} class={collapsed() ? "" : "opacity-80"} />
@@ -1340,7 +1454,17 @@ export default function ModuleSidebar(props: {
       <span
         ref={narrowProbe}
         aria-hidden="true"
-        class="pointer-events-none invisible absolute size-px @2xl/shell:hidden"
+        class="short:hidden pointer-events-none invisible absolute size-px @2xl/shell:hidden"
+      />
+      <span
+        ref={crampedProbe}
+        aria-hidden="true"
+        class="pointer-events-none invisible absolute size-px @6xl/shell:hidden"
+      />
+      <span
+        ref={shortProbe}
+        aria-hidden="true"
+        class="short:block pointer-events-none invisible absolute hidden size-px"
       />
       <Show when={narrow()}>
         <Portal>
@@ -1350,7 +1474,7 @@ export default function ModuleSidebar(props: {
             class="border-border bg-bg/95 fixed inset-x-0 bottom-0 z-30 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur-md"
           >
             <ul
-              class={`mx-auto grid h-(--tabbar-h) max-w-lg px-1 ${props.only ? "auto-cols-fr grid-flow-col" : "grid-cols-5"}`}
+              class={`mx-auto grid h-(--tabbar-h) max-w-lg px-1 ${props.only ? "auto-cols-fr grid-flow-col" : "grid-cols-[repeat(5,minmax(min-content,1fr))]"}`}
             >
               <For each={phoneTabs()}>
                 {(id) => {
@@ -1367,7 +1491,7 @@ export default function ModuleSidebar(props: {
                         <span class={`${tabMark} ${isActive() ? "bg-gold/10" : ""}`}>
                           <ModuleIcon icon={mod.icon} />
                         </span>
-                        <span class="max-w-full truncate">{mod.label}</span>
+                        <span class={tabWord}>{mod.label}</span>
                       </button>
                     </li>
                   );
@@ -1387,7 +1511,7 @@ export default function ModuleSidebar(props: {
                     <span class={`${tabMark} ${inMenu() ? "bg-gold/10" : ""}`}>
                       <ModuleIcon icon={inMenu() ? current().icon : LayoutGrid} />
                     </span>
-                    <span aria-hidden="true" class="max-w-full truncate">
+                    <span aria-hidden="true" class={tabWord}>
                       {moreWord()}
                     </span>
                   </button>
@@ -1405,6 +1529,21 @@ export default function ModuleSidebar(props: {
                           aria-label="All wedding modules"
                           class="flex flex-col gap-4 px-4 pt-3 pb-5"
                         >
+                          <Show when={props.onSearch}>
+                            {(search) => (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSheetOpen(false);
+                                  search()();
+                                }}
+                                class={`${menuRow} ${menuTileIdle} min-[20rem]:hidden`}
+                              >
+                                <ModuleIcon icon={Search} class="text-gold-dim" />
+                                Search
+                              </button>
+                            )}
+                          </Show>
                           <For each={SHEET_GROUPS}>
                             {(group) => {
                               const headId = createUniqueId();
@@ -1419,7 +1558,7 @@ export default function ModuleSidebar(props: {
                                   </Show>
                                   <ul
                                     aria-labelledby={group.section.heading ? headId : undefined}
-                                    class="grid grid-cols-4 gap-2"
+                                    class="grid grid-cols-4 gap-2 max-[20rem]:grid-cols-2"
                                   >
                                     <For each={group.modules}>{(mod) => sheetTile(mod)}</For>
                                   </ul>

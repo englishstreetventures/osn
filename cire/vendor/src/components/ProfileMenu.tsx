@@ -115,7 +115,10 @@ export default function ProfileMenu(props: {
         />
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent variant="accent" class="min-w-52">
+      <DropdownMenuContent
+        variant="accent"
+        class="max-h-[calc(100svh-4.5rem)] max-w-[calc(100vw-1rem)] min-w-[min(13rem,100vw-1rem)] overflow-y-auto"
+      >
         <div class="flex flex-col gap-0.5 px-3 pt-2 pb-2.5">
           <span class="font-body text-text text-ui-sm truncate">{name()}</span>
           <Show when={detail()}>

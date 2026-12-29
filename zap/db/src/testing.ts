@@ -84,6 +84,10 @@ function emitCreateTable(table: SQLiteTable): string {
     parts.push(`  FOREIGN KEY (${local}) REFERENCES "${foreignTableName}"(${foreignCols})`);
   }
 
+  for (const ck of cfg.checks) {
+    parts.push(`  CONSTRAINT "${ck.name}" CHECK(${DIALECT.sqlToQuery(ck.value).sql})`);
+  }
+
   return `CREATE TABLE "${cfg.name}" (\n${parts.join(",\n")}\n);`;
 }
 

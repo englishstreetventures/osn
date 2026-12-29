@@ -51,6 +51,7 @@ packages:
   - "@cire/waves"
   - "@cire/dietary"
   - "@cire/guest-email"
+  - "@cire/places"
   - "@cire/build-tools"
   - "@cire/infra"
   - "@cire/billing"
@@ -86,7 +87,7 @@ packages:
   - "@tools/oxlint-house"
   - "@tools/pr-metrics"
   - "@tools/stryker"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-29
 ---
 
 # Monorepo Structure
@@ -145,6 +146,7 @@ cire/
   envelope/            # @cire/envelope — the envelope opening: its catalog (`.`, no DOM, read by cire-api; every envelope premium), the head boot script (`./boot`) and the Three.js scene and wax seal (`./scene`)
   dietary/             # @cire/dietary — the dietary-requirement vocabulary (`.`) and what a couple can send with a vendor enquiry (`./enquiry-details`), shared by cire-api, cire's sites and @cire/ui; no dependencies
   guest-email/         # @cire/guest-email — the one rule for a guest's email address and its consent wordings, shared by cire-api, the portal and the invite; no dependencies
+  places/              # @cire/places — the countries a couple can be based in, by name, code and other names, and the currencies a wedding can use, each country with its own; `/cities`, the list of towns and its search, which only the portal reads; `/country-name`, a country's name alone, for the portal's first load; read by cire-api and the host portal; no dependencies
   build-tools/         # @cire/build-tools — build code for the Astro apps: the integration that points each build's `_headers` CSP at its own cire-api, and the Chrome origin-trial tokens the apps serve
   landing/             # @cire/landing — Astro + Solid marketing site for the apex (port 4323; prod cireweddings.com)
   billing/             # @cire/billing — Cire's billing Worker: the vendor plans, the catalogue and the entry that deploys @shared/billing-worker
@@ -180,7 +182,7 @@ shared/
 tools/                 # local-only developer tooling, never shipped
   e2e/                 # @tools/e2e — the end-to-end suite (`bun run test:e2e`)
   lab/                 # @tools/lab — component / three.js scratchpad (`bun run dev:lab`)
-  local-ai/            # @tools/local-ai — the Musubi AI Worker run in workerd against a stand-in for Anthropic, for its tests
+  local-ai/            # @tools/local-ai — the Musubi AI Worker run in workerd against a stand-in for Anthropic (`bun run dev:osn` or `dev:cire`, or alone: `bun run --cwd tools/local-ai start`), and its tests
   local-billing/       # @tools/local-billing — Cire's billing Worker run locally in workerd (`bun run dev:cire`, or alone: `bun run --cwd tools/local-billing start`)
   local-stripe/        # @tools/local-stripe — an in-process Stripe that answers the billing Worker's calls
   metrics/             # @tools/metrics — session-metrics dashboard over .claude/metrics

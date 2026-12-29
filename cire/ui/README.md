@@ -3,7 +3,7 @@
 cire's own component layer: the chrome `@shared/ui` should not carry, because it is
 this product's house style rather than anything a second product would want.
 
-Twenty-two components: `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`,
+Twenty-four components: `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Combobox`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`,
 `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover` and `Reveal`. Everything a cire surface needs that is not house style —
 `Field`, `Notice`, `EmptyState`, `Chip`, `Stat`, `Meter`, `Table`, `Modal`,
 `SafeProps` — is in `@shared/ui`, because none of it is cire-specific; it was
@@ -23,11 +23,15 @@ the footer's and the layout's render them with Astro's container API, in the
 `astro` test project (`vitest.astro.config.ts`, `tests/*.astro.test.ts`). Any
 change under `src/` redeploys all four cire frontends.
 
+`src/plans.ts` holds each plan's name, guest limit and what it adds, for the marketing
+site's price list and setup's plan cards in the host portal. It holds no price.
+
 `src/lib/` holds the helpers both portals use and neither renders:
 `createAutoSize` (a box animated between two content heights),
 `createPreferences` and `themeBootScript` (the theme and haptics switch, and
 the inline script that sets the theme before first paint, under each portal's
-own storage keys), and `createHaptics` (touch feedback by event name). The
+own storage keys), `createHaptics` (touch feedback by event name) and
+`createDraftKey` (the key a message is sent under, kept while its words are). The
 guest and marketing sites import none of them. `setThemePreference(next,
 { fade: true })` cross-fades the page through a view transition, which each
 portal's stylesheet times (`cire/host/DESIGN.md` §4); without `fade` the theme
@@ -41,6 +45,10 @@ marketing sites draw neither and leave both files out of their Tailwind scan.
 `wiki/shared/component-library.md` §cire's `AvailabilityCalendar` has the
 rules.
 
+`Combobox` is one choice from a list that narrows as you type, on UI SDK. It is
+large, so import it from a lazy chunk where the first load is watched.
+`wiki/shared/component-library.md` §cire's `Combobox` has the rules.
+
 Three names here are also `@shared/ui` parts: `Button`, `Card` and `Skeleton`.
 `Button` and `Card` are the house style above.
 
@@ -52,6 +60,15 @@ cire's own stand-ins, and pulses on `PULSE`, which follows `--motion-scale`.
 The two share the words `row` and `card` but not the default or the corner
 of a row; `wiki/shared/component-library.md` §`Skeleton` sets them side by
 side.
+
+`LateIn` keeps a placeholder unseen for the first 300ms of a wait, its room
+held, and `lib/one-wait` (`joinWait`) counts placeholders that follow each other
+as one wait. Its `late-in` utility is the one class here that is not a `ui-*`
+utility: it ships in `src/late-in.css`, and an app that draws `LateIn`, or
+`MessageThread`, which draws it, imports `@cire/ui/late-in.css` in its
+stylesheet. Without that import the placeholder shows at once. `joinWait` keeps its
+clock in the module, so both belong in a `client:only` island, never in a server
+render.
 
 `src/brand/` holds the brand's two SVG drawings, the monogram and its lettering,
 and its own README, with the steps for replacing them. `Wordmark` draws both in
@@ -83,11 +100,12 @@ gate.
 
 ## Adding an app
 
-An app needs two things, both of which it almost certainly already has:
+An app needs three things, two of which it almost certainly already has:
 
 ```css
 @import "tailwindcss";
 @import "@shared/design-tokens/tokens.css"; /* ships the `base:` variant */
+@import "@cire/ui/late-in.css"; /* only where it draws `LateIn` or `MessageThread` */
 @source "../../../ui/src"; /* relative to the app's global.css */
 ```
 

@@ -11,7 +11,7 @@ import { guestListChanged } from "../lib/guest-list-changed";
 import { invalidateGuests } from "../lib/guests-store";
 import { invalidateHouseholds } from "../lib/households-store";
 import { haptic } from "../lib/touch-feedback";
-import type { CodeStyle } from "./CreateWeddingForm";
+import type { CodeStyle } from "../lib/wedding-summary";
 import SectionIntro from "./SectionIntro";
 
 const PANEL_CLASS = `${cardClass({ padding: "lg" })} gap-5`;

@@ -14,7 +14,7 @@ import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
 import { createStaticFlags } from "@shared/feature-flags";
 import { createRateLimiter } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { createApp } from "../../src/app";
@@ -197,7 +197,7 @@ describe("POST /api/account/link", () => {
     expect(newToken).not.toBe(oldToken);
 
     const [rotated] = db.select().from(sessions).all();
-    const thirtyDays = Date.now() + 30 * 24 * 60 * 60 * 1000;
+    const thirtyDays = Temporal.Now.instant().epochMilliseconds + 30 * 24 * 60 * 60 * 1000;
     expect(Math.abs(rotated!.expiresAt.epochMilliseconds - thirtyDays)).toBeLessThan(60_000);
 
     const restore = (householdCookie: string) =>
@@ -263,7 +263,11 @@ describe("POST /api/account/link", () => {
     const guestId = guestIdByName(db, "Bo");
     beforeStatement(db, /^insert into "sessions"/, () => {
       db.update(sessions)
-        .set({ expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 1000) })
+        .set({
+          expiresAt: Temporal.Instant.fromEpochMilliseconds(
+            Temporal.Now.instant().epochMilliseconds - 1000,
+          ),
+        })
         .run();
     });
 
@@ -275,7 +279,7 @@ describe("POST /api/account/link", () => {
         .select()
         .from(sessions)
         .all()
-        .filter((r) => r.expiresAt.epochMilliseconds > Date.now()),
+        .filter((r) => r.expiresAt.epochMilliseconds > Temporal.Now.instant().epochMilliseconds),
     ).toEqual([]);
   });
 
@@ -369,7 +373,11 @@ describe("POST /api/account/link", () => {
       const org = await seedOrganiserSession(db, "usr_alice");
       beforeStatement(db, /^insert into "guest_account_links"/i, () => {
         db.update(organiserSessions)
-          .set({ expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 1000) })
+          .set({
+            expiresAt: Temporal.Instant.fromEpochMilliseconds(
+              Temporal.Now.instant().epochMilliseconds - 1000,
+            ),
+          })
           .run();
       });
       const res = await postLink(app, {
@@ -919,7 +927,52 @@ describe("DELETE /api/account/link/:guestId", () => {
     expect((await unlinks("error")) - before).toBe(1);
     expect(res.status).toBe(403);
     expect(await jsonBody(res)).toEqual({ error: "not_your_seat" });
+
+    const mate = db
+      .select({ id: guests.id })
+      .from(guests)
+      .innerJoin(families, eq(families.id, guests.familyId))
+      .where(and(eq(families.publicId, SAMPLETON), ne(guests.id, bo)))
+      .get()!.id;
+    const matesCookie = await claimCookie(app, SAMPLETON);
+    expect((await chooseMember(app, matesCookie, mate)).status).toBe(200);
+    const byMate = await del(app, `${matesCookie}; ${org}`, bo);
+    expect(byMate.status).toBe(403);
+    expect(await jsonBody(byMate)).toEqual({ error: "not_your_seat" });
     expect(db.select().from(guestAccountLinks).all()).toHaveLength(1);
+  });
+
+  it("unlinks the member who moves to another household between the check and the removal", async () => {
+    const { db, app } = buildApp();
+    const cookie = await claimCookie(app, SAMPLETON);
+    const bo = guestIdByName(db, "Bo");
+    const linked = await postLink(app, {
+      cookie,
+      bearer: await auth.sign("usr_alice"),
+      guestId: bo,
+    });
+    const both = `${rotatedCookie(linked, cookie)}; ${await orgCookie(db, "usr_alice")}`;
+    const event = db.select({ id: events.id }).from(events).get()!.id;
+    db.run(
+      sql`INSERT INTO rsvps (id, guest_id, event_id, status, created_at, submitted_by_guest_id, submitted_via_link) VALUES ('rsvp_bo', ${bo}, ${event}, 'attending', 0, ${bo}, 1)`,
+    );
+    const home = db.select().from(families).where(eq(families.publicId, TESTFAMILY)).get()!.id;
+    beforeStatement(db, /^update "rsvps" set "submitted_via_link"/i, () => {
+      db.update(guests).set({ familyId: home }).where(eq(guests.id, bo)).run();
+      db.update(guestAccountLinks)
+        .set({ familyId: home })
+        .where(eq(guestAccountLinks.guestId, bo))
+        .run();
+    });
+
+    const res = await del(app, both, bo);
+
+    expect(res.status).toBe(200);
+    expect(await jsonBody(res)).toEqual({ linked: false, guestId: bo });
+    expect(db.select().from(guestAccountLinks).all()).toEqual([]);
+    expect(db.select({ viaLink: rsvps.submittedViaLink }).from(rsvps).all()).toEqual([
+      { viaLink: false },
+    ]);
   });
 
   it("F43: a link another account writes between the check and the removal stays, with its mark", async () => {

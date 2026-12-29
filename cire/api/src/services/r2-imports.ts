@@ -19,6 +19,9 @@ export class R2Error extends Data.TaggedError("R2Error")<{
   readonly cause?: unknown;
 }> {}
 
+/** The `reason` of an {@link R2Error} for an object that is not in the bucket. */
+export const KEY_NOT_FOUND = "key not found";
+
 function eventsKey(importId: string): string {
   return `imports/${importId}/events.csv`;
 }
@@ -98,7 +101,7 @@ export function fetchUpload(key: string): Effect.Effect<string, R2Error, R2Servi
     });
 
     if (result === null) {
-      return yield* Effect.fail(new R2Error({ reason: "key not found", key }));
+      return yield* Effect.fail(new R2Error({ reason: KEY_NOT_FOUND, key }));
     }
     return result;
   });

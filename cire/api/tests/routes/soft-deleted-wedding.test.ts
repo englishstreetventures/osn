@@ -11,6 +11,7 @@ import {
 } from "@cire/db";
 import { memoryDeletionRecordStore } from "@shared/db-utils/deletion-records";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -126,7 +127,7 @@ type Fixture = {
 async function fixture(deleted: boolean): Promise<Fixture> {
   const db = createDb(":memory:");
   for (const statement of fullWeddingStatements(WID)) db.run(statement);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.update(directoryVendors)
     .set({ ownerOrgId: ORG, claimedByProfileId: VENDOR_PROFILE })
     .where(eq(directoryVendors.id, LISTING))
@@ -142,9 +143,12 @@ async function fixture(deleted: boolean): Promise<Fixture> {
       zapCalls.push("provision");
       return { chatId: "chat_new" };
     },
+    addC2bMember: async () => {
+      zapCalls.push("join");
+    },
     sendC2bMessage: async () => {
       zapCalls.push("send");
-      return { messageId: "msg_1", createdAt: Date.now() };
+      return { messageId: "msg_1", createdAt: Temporal.Now.instant().epochMilliseconds };
     },
     listC2bMessages: async () => {
       zapCalls.push("list");
@@ -416,7 +420,7 @@ const REQUESTS: Record<string, Row> = {
     request: (f) =>
       send(f, "POST", `/api/vendor/enquiries/${ENQUIRY}/quote`, {
         as: VENDOR_PROFILE,
-        body: { amountMinor: 120_000, currency: "AUD" },
+        body: { amountMinor: 120_000, currency: "AUD", seenMinor: null },
       }),
     live: status(201),
     deleted: status(404),
@@ -437,6 +441,8 @@ const NOT_WEDDING_SCOPED: Record<string, string> = {
     "an operator's erasure of an account's seats and attribution across weddings, deleted ones included, by profile, never by a wedding id it is given",
   "POST /internal/deletion-records/replay":
     "an operator's replay of the deletion records after a restore: reaches the weddings the records list, deleted ones included, by design, never a wedding id the body gives",
+  "POST /internal/ai/probe":
+    "an operator's test call to the Musubi AI Worker on dev: in a random group, never a wedding",
   "GET /api/rsvp-digest/stop":
     "a signed, seat-scoped digest preference; harmless on a deleted wedding and kept for a restore",
   "POST /api/rsvp-digest/stop":

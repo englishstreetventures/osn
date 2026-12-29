@@ -39,7 +39,7 @@ export default function GiftNameField(props: {
   };
 
   return (
-    <div class="relative flex min-w-60 flex-1 flex-col">
+    <div class="relative flex min-w-60 flex-1 flex-col max-[20rem]:min-w-[min(100%,15rem)]">
       <Field label={props.label}>
         {(field) => (
           <Input

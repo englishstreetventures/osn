@@ -9,7 +9,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[browser-tests]]"
   - "[[decisions/README]]"
-last-reviewed: 2026-09-18
+last-reviewed: 2026-12-25
 ---
 
 # The closing band follows the crop, and its height bound bounds the width
@@ -23,8 +23,8 @@ therefore moved off the `<section>` onto the note's own block — the band has t
 reach past it.
 
 **Above 1536px it stops growing** and settles onto the design pack's events
-column — `column-xl` (640px) in `classic`, `column-2xl` (960px) in `gala` —
-centred in both. See
+column — `column-xl` (640px) in `classic`, `column-2xl` (960px) in `gala` and
+`atelier` — centred in all three. See
 [[#The bleed stops at the events column]].
 
 Two choices sit underneath that, and both are choices against a treatment that
@@ -34,7 +34,7 @@ already exists elsewhere on the same page.
 
 | Option | What it is | Where it is used |
 |---|---|---|
-| Fixed box, crop as focal point | Pin a viewport-shaped box (`min-h-dvh`) and render the crop as a *cover* focal point — uniform scale, the crop region's centre at the box's centre, whatever falls outside gets cut | The hero backdrop (`designs/*/InviteHeader.tsx` → `heroCropBackgroundStyle`) |
+| Fixed box, crop as focal point | Pin a viewport-shaped box (`min-h-dvh`) and render the crop as a *cover* focal point — uniform scale, the crop region's centre at the box's centre, whatever falls outside gets cut | The hero backdrop (`frames/*/InviteHeader.tsx` → `heroCropBackgroundStyle`) |
 | **Box takes the crop's aspect** | The box adopts the crop's true pixel aspect and renders the framed region exactly (`cropBackgroundStyle`, the story photo's technique) | **What shipped here** |
 
 The hero's box is dictated by the screen it fills, so a crop there can only ever
@@ -59,9 +59,12 @@ and it is the wrong way.
 | `max-height: 85dvh` | Clip the box's height | Renders only the crop's **top strip**. The background layer is positioned at the crop's own offset and has no idea the box got shorter, so a top-anchored tall crop loses everything below the fold of the box — silently breaking the promise the whole cropped path exists to keep |
 | **`max-width: calc(85dvh × aspect)`** paired with `width: 100%` | `min(100%, max-height × aspect)`, centred | **What shipped.** An extreme portrait crop stops being edge-to-edge — it becomes a centred column at the widest size that fits a screen — but is still shown **whole and exact** |
 
-*Unverified — the source recorded the top-strip behaviour as "measured in
-Chromium", with no date and no script kept. Re-check it in the Chromium tier
-([[browser-tests]]) before relying on it.*
+*Measured 2026-12-25 — a throwaway test in the Chromium tier ([[browser-tests]]),
+`chromium_headless_shell-1248`, 1440×900, a 4∶5 picture red above and blue below
+as the background of a full-width 4∶5 box. With `max-height: 85dvh` the box is
+1440×765 over a picture drawn 1800px tall, so the top 42.5% shows and the foot of
+the box is red. With `max-width: calc(85dvh * 0.8)` it is 612×765, the whole
+picture shows and the foot is blue.*
 
 Losing the full bleed on a rare shape beats cutting the framing on it. The
 uncropped `<img>` path keeps its `max-h` + `object-cover`, which genuinely does
@@ -74,9 +77,10 @@ Two details of the shipped form are deliberate and easy to undo by accident:
   shape of the string it produces, so a `min()` written in its place would fail
   a test that is checking the contract rather than the arithmetic.
 
-  *Measured 2026-09-18 — jsdom 30 keeps `min()`: `el.style.setProperty("max-width",
-  "min(100%, calc(85dvh * 0.8))")` reads back as `min(100%, 68dvh)`. The parser
-  is no longer the reason.*
+  *Measured 2026-12-25 — jsdom 31.0.1 and Chromium 156 both keep `min()`:
+  `el.style.setProperty("max-width", "min(100%, calc(85dvh * 0.8))")` reads back
+  as `min(100%, 68dvh)`, and the shipped `calc(85dvh * 0.8)` as `calc(68dvh)`. So
+  the test tells the two apart, and the parser is not the reason for the form.*
 - `BAND_MAX_HEIGHT` is exported because the value appears **twice** — as a
   literal inside `BAND_IMG_CLASS` (Tailwind's scanner reads source text; a
   computed class emits no CSS at all) and inside the cropped path's width
@@ -86,18 +90,20 @@ Two details of the shipped form are deliberate and easy to undo by accident:
 ## The bleed stops at the events column
 
 Edge to edge was the whole point of the band, and above 1536px it stopped paying
-for itself: on a 2560px display the sign-off rendered **2560 × 765** while the
-event cards it closes sat in a 640px column, so the last thing a guest saw was
-several times the size of everything it was closing. Capped, the same band is
-**640 × 320** in `classic` and **960 × 480** in `gala`.
+for itself: on a 2560×900 window an uncapped sign-off is **2560 × 765** for an
+uncropped picture and **1530 × 765** for a 2∶1 crop, while `classic`'s event cards
+sit in a 640px column, so the last thing a guest sees is several times the size
+of everything it closes. Capped, the 2∶1 crop is **640 × 320** in `classic` and
+**960 × 480** in `gala` and `atelier`.
 
-*Measured 2026-09-18 — `InviteClosing` rendered at a 2560×900 viewport in the
-Chromium tier ([[browser-tests]]), with and without the cap.*
+*Measured 2026-12-25 — `InviteClosing` rendered at a 2560×900 viewport in the
+Chromium tier ([[browser-tests]]), with no `bandCap`, `column-xl` and
+`column-2xl`.*
 
 | | Below 1536px | 1536px and above |
 |---|---|---|
-| Width | the viewport, edge to edge | the pack's events-column token — `classic` `column-xl` (640px), `gala` `column-2xl` (960px) |
-| Alignment | edge to edge | centred, in **both** packs |
+| Width | the viewport, edge to edge | the pack's events-column token — `classic` `column-xl` (640px), `gala` and `atelier` `column-2xl` (960px) |
+| Alignment | edge to edge | centred, in every pack |
 | Band's own height bound | `max-width: calc(85dvh × aspect)`, unchanged | unchanged |
 
 Three details carry it, and each is load-bearing:

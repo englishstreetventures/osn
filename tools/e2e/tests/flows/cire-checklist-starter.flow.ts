@@ -12,6 +12,16 @@ import {
   REALTIME_KEEPALIVE,
   SCREENSHOT_DIR,
 } from "../../src/config";
+import {
+  closeTask,
+  openTask,
+  showTask,
+  taskDueDate,
+  taskRow,
+  timesListed,
+} from "../support/cire-checklist";
+import { deleteEvent, eventForm, openEvent, pickDate, saveEvent } from "../support/cire-events";
+import { SETUP_ARRIVAL, setUpWedding } from "../support/cire-setup";
 import { buyGold, refundGold } from "../support/cire-upgrade";
 import {
   expect,
@@ -154,7 +164,7 @@ const RAIL_ROWS = [
   "Checklist",
   "Run sheet",
   "Budget",
-  "Vendors — locked. Included with Crimson.",
+  "Vendors",
   "Guests",
   "Seating",
   "Invite",
@@ -244,38 +254,10 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       creates.push(request.url());
   };
   page.on("request", watchCreates);
-  await signInToCireHost(flow, page, { arriveAt: CLAIM_ARRIVAL });
-
-  const form = page.locator("form").filter({
-    has: page.getByRole("textbox", { name: "Wedding name" }),
-  });
-  const arrived = await flow.step("find the names in the create form", async () => {
-    const field = form.getByRole("textbox", { name: "Wedding name" });
-    await expect(field).toBeVisible();
-    mkdirSync(resolve(SCREENSHOT_DIR, "cire-checklist-starter"), { recursive: true });
-    const toolbar = await page.addStyleTag({
-      content: "astro-dev-toolbar { display: none !important; }",
-    });
-    await form.screenshot({
-      path: resolve(SCREENSHOT_DIR, "cire-checklist-starter", "portal-name-prefill.png"),
-      animations: "disabled",
-    });
-    await toolbar.evaluate((style) => style.parentNode?.removeChild(style));
-    return {
-      value: await field.inputValue(),
-      search: await page.evaluate(() => window.location.search),
-    };
-  });
-  flow.check("portal: the create form opens with the couple's names", "Amara & Sam", arrived.value);
-  flow.check("portal: the names leave the address once read", "", arrived.search);
-
-  await flow.step("cancel the create form", async () => {
-    await form.getByRole("button", { name: "Cancel" }).click();
-    await expect(page.getByRole("button", { name: /Create a wedding/ })).toBeVisible();
-    await expect(form).toHaveCount(0);
-  });
+  await signInToCireHost(flow, page, { arriveAt: CLAIM_ARRIVAL, landsAt: SETUP_ARRIVAL });
+  await setUpWedding(flow, page);
   page.off("request", watchCreates);
-  flow.check("portal: nothing asked cire-api to create a wedding", 0, creates.length);
+  flow.check("setup: cire-api was asked once to make a wedding", 1, creates.length);
 
   await flow.step("open the wedding's checklist", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/checklist`);
@@ -310,10 +292,10 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   });
   flow.check("starter applied", 200, applied);
 
-  await flow.step("see the first task on the checklist", async () => {
-    const row = page.getByRole("listitem").filter({ hasText: firstItem.title });
-    await expect(row).toContainText(`due ${firstItem.dueAt}`);
-  });
+  const firstShown = await flow.step("see the first task on the checklist", () =>
+    taskDueDate(page, firstItem.title, firstItem.dueAt),
+  );
+  flow.check("checklist: the first task shows its date", firstItem.dueAt, firstShown);
 
   const added = queryOne<{ n: number }>(
     DB_FILES.cire,
@@ -403,7 +385,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   const railWidth = async (): Promise<number> => Math.round((await nav.boundingBox())?.width ?? -1);
   const panelHeading = page.getByRole("heading", { level: 2, name: "Checklist", exact: true });
   const panelLeft = async (): Promise<number> => (await panelHeading.boundingBox())?.x ?? -1;
-  const vendors = nav.getByRole("button", { name: RAIL_ROWS[5], exact: true });
 
   const railLabels = page.locator("[data-rail-tip]");
   const railRow = (name: string) =>
@@ -484,49 +465,32 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("rail: still collapsed after a reload, in px", RAIL_COLLAPSED, reloaded.width);
   flow.check("rail: painted collapsed, with no slide on load", 0, reloaded.slides);
 
-  const card = await flow.step(
-    "open and close a locked module's card from the collapsed rail",
-    async () => {
-      const offer = page.getByRole("dialog", { name: "Vendors & directory" });
-      const upgrade = offer.getByRole("button", { name: "Upgrade to Crimson" });
-      await vendors.click();
-      await expect(upgrade).toBeFocused();
-      const eyebrow = (await offer.getByText(/^Included with /).textContent()) ?? "";
-      await vendors.click();
-      await expect(offer).toBeHidden();
-      const closedByClick = !(await offer.isVisible());
-      await vendors.press("Enter");
-      await expect(upgrade).toBeFocused();
-      await page.keyboard.press("Escape");
-      await expect(offer).toBeHidden();
-      await expect(vendors).toBeFocused();
-      return {
-        eyebrow,
-        closedByClick,
-        returned: await vendors.evaluate((row) => row === document.activeElement),
-      };
-    },
-  );
-  flow.check(
-    "rail: a press on a locked icon opens its card",
-    "Included with Crimson",
-    card.eyebrow,
-  );
-  flow.check("rail: a second click on the locked icon closes its card", true, card.closedByClick);
-  flow.check("rail: Escape hands focus back to the locked row", true, card.returned);
+  const expanded = await flow.step("expand the module rail", async () => {
+    await page.getByRole("button", { name: "Expand sidebar" }).click();
+    await expect(page.getByRole("button", { name: "Collapse sidebar" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await expect.poll(railWidth).toBe(RAIL_EXPANDED);
+    await expect(nav.getByText("Run sheet", { exact: true })).toBeVisible();
+    const labels = await labelsOnFocus("Overview");
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.getByRole("main").hover({ position: { x: 8, y: 8 } });
+    await expect(railLabels).toHaveCount(0);
+    return { width: await railWidth(), slides: await railSlides(page), labels };
+  });
+  flow.check("rail: expanded again, in px", RAIL_EXPANDED, expanded.width);
+  flow.check("rail: the press slides it open, the one slide since the reload", 1, expanded.slides);
+  flow.check("rail: expanded again, a focused row shows no label", 0, expanded.labels);
 
   const upgrade = await flow.step(
-    "press Upgrade on a Gold wedding, and see Crimson's step price",
+    "press the rail footer's Upgrade on a Gold wedding, and see Crimson's step price",
     async () => {
       const catalogue = page.waitForResponse(
         (res) =>
           res.url() === `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/upgrade/catalogue`,
       );
-      await vendors.click();
-      await page
-        .getByRole("dialog", { name: "Vendors & directory" })
-        .getByRole("button", { name: "Upgrade to Crimson" })
-        .click();
+      await nav.getByRole("button", { name: "Upgrade to the Crimson plan", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Upgrade: Crimson" });
       const price = dialog.locator("p", { hasText: "one-off" }).first();
       await expect(price).toBeVisible();
@@ -551,32 +515,16 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("upgrade: cire-api answers the catalogue", 200, upgrade.status);
   flow.check(
     "upgrade: a Gold wedding is offered Crimson at the step price",
-    "crimson 7000",
+    "crimson 5000",
     upgrade.offers,
   );
-  flow.check("upgrade: the dialog shows 70.00", true, upgrade.priceText.includes("70.00"));
+  flow.check("upgrade: the dialog shows 50.00", true, upgrade.priceText.includes("50.00"));
   flow.check("upgrade: never Crimson's full 149.00", false, upgrade.priceText.includes("149.00"));
   flow.check("upgrade: the dialog offers payment", true, upgrade.payEnabled);
 
-  const expanded = await flow.step("expand the module rail", async () => {
-    await page.getByRole("button", { name: "Expand sidebar" }).click();
-    await expect(page.getByRole("button", { name: "Collapse sidebar" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
-    await expect.poll(railWidth).toBe(RAIL_EXPANDED);
-    await expect(nav.getByText("Run sheet", { exact: true })).toBeVisible();
-    const labels = await labelsOnFocus("Overview");
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await page.getByRole("main").hover({ position: { x: 8, y: 8 } });
-    await expect(railLabels).toHaveCount(0);
-    return { width: await railWidth(), slides: await railSlides(page), labels };
-  });
-  flow.check("rail: expanded again, in px", RAIL_EXPANDED, expanded.width);
-  flow.check("rail: the press slides it open, the one slide since the reload", 1, expanded.slides);
-  flow.check("rail: expanded again, a focused row shows no label", 0, expanded.labels);
-
   const stuck = await flow.step("scroll the checklist under the top bar", async () => {
+    const tall = page.viewportSize() ?? { width: 1280, height: 720 };
+    await page.setViewportSize({ width: tall.width, height: 400 });
     const railTop = (await nav.boundingBox())?.y ?? 0;
     const want = Math.round(railTop) - 10;
     await page.evaluate((by) => window.scrollBy(0, by), want);
@@ -584,6 +532,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     const bar = await page.getByRole("banner").boundingBox();
     const rail = await nav.boundingBox();
     await page.evaluate(() => window.scrollTo(0, 0));
+    await page.setViewportSize(tall);
     return {
       far: scrolled >= want,
       below: bar !== null && rail !== null && rail.y >= bar.y + bar.height,
@@ -618,9 +567,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
         path: resolve(SCREENSHOT_DIR, "cire-checklist-starter", "phone-menu.png"),
         animations: "disabled",
       });
-      await menu.getByRole("button", { name: /^Vendors — locked/ }).click();
-      const offer = await page.getByText("Included with Crimson").first().isVisible();
-      await page.keyboard.press("Escape");
       await menu.getByRole("button", { name: "Checklist", exact: true }).click();
       await expect(menu).toBeHidden();
       await page.waitForURL(/\/checklist/);
@@ -649,7 +595,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
         atFoot: box !== null && Math.abs(box.y + box.height - 844) <= 1,
         guestsMarked,
         tiles,
-        offer,
         back: await more.isVisible(),
       };
     },
@@ -657,7 +602,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("phone: the bar sits at the foot of the screen", true, phone.atFoot);
   flow.check("phone: a tab press opens its module, marked current", "page", phone.guestsMarked);
   flow.check("phone: More lists every module and its close button", 12, phone.tiles);
-  flow.check("phone: a locked tile opens its offer", true, phone.offer);
   flow.check("phone: a tile press returns to the checklist, named on More", true, phone.back);
   flow.check("phone: the menu rises to rest at the screen's foot, in px", 844, phone.sheetFoot);
   flow.check("phone: closed by a drag, the menu gives focus back to More", true, phone.focusBack);
@@ -682,10 +626,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   const taskRows = (id: string): number =>
     queryOne<{ n: number }>(DB_FILES.cire, "SELECT count(*) AS n FROM tasks WHERE id = ?", id)?.n ??
     -1;
-  const rowOf = (title: string) =>
-    page
-      .getByRole("listitem")
-      .filter({ has: page.getByRole("checkbox", { name: title, exact: true }) });
+  const rowOf = (title: string) => taskRow(page, title);
   const taskUrl = (id: string): string =>
     `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/tasks/${encodeURIComponent(id)}`;
   const deletesSent: string[] = [];
@@ -698,8 +639,10 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   const leftWith = task(DELETED.leftWith);
 
   const undone = await flow.step("delete a task and take it back with Undo", async () => {
-    await rowOf(takenBack.title)
-      .getByRole("button", { name: `Delete ${takenBack.title}`, exact: true })
+    await (
+      await openTask(page, takenBack.title)
+    )
+      .getByRole("button", { name: "Delete task" })
       .click();
     await expect(rowOf(takenBack.title)).toHaveCount(0);
     await page.getByRole("button", { name: `Undo deleting “${takenBack.title}”` }).click();
@@ -711,9 +654,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("undo: the task is back on the checklist", 1, undone.onPage);
 
   const ranOut = await flow.step("delete a task and let its toast run out", async () => {
-    await rowOf(runOut.title)
-      .getByRole("button", { name: `Delete ${runOut.title}`, exact: true })
-      .click();
+    await (await openTask(page, runOut.title)).getByRole("button", { name: "Delete task" }).click();
     await expect(page.getByText(`Deleted “${runOut.title}”`)).toBeVisible();
     const during = taskRows(runOut.id);
     const answered = page.waitForResponse(
@@ -729,8 +670,10 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("toast gone: the task's row has left cire-api", 0, taskRows(runOut.id));
 
   const left = await flow.step("delete a task and leave the page at once", async () => {
-    await rowOf(leftWith.title)
-      .getByRole("button", { name: `Delete ${leftWith.title}`, exact: true })
+    await (
+      await openTask(page, leftWith.title)
+    )
+      .getByRole("button", { name: "Delete task" })
       .click();
     await expect(page.getByText(`Deleted “${leftWith.title}”`)).toBeVisible();
     const during = taskRows(leftWith.id);
@@ -743,10 +686,10 @@ test("cire-checklist-starter", async ({ page, flow }) => {
 
   const back = await flow.step("come back to the checklist", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/checklist`);
-    await expect(rowOf(takenBack.title)).toHaveCount(1);
+    await showTask(page, takenBack.title);
     return {
-      runOut: await rowOf(runOut.title).count(),
-      leftWith: await rowOf(leftWith.title).count(),
+      runOut: await timesListed(page, runOut.title),
+      leftWith: await timesListed(page, leftWith.title),
     };
   });
   page.off("request", watchDeletes);
@@ -767,26 +710,24 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     )?.held ?? "none";
   const seededDue = heldBy(takenBack.id).split(", ").at(-2) ?? "none";
   const newTitle = "Draft the guest list with Sam";
-  const saveTask = async (title: string, change: (editor: Locator) => Promise<void>) => {
-    await page.getByRole("button", { name: `Edit ${title}` }).click();
-    const editor = page.getByRole("form", { name: `Edit ${title}`, exact: true });
-    await change(editor);
+  const saveTask = async (title: string, change: (details: Locator) => Promise<void>) => {
+    const details = await openTask(page, title);
     const answered = page.waitForResponse(
       (res) => res.request().method() === "PATCH" && res.url() === taskUrl(takenBack.id),
     );
-    await editor.getByRole("button", { name: "Save", exact: true }).click();
-    const sent = JSON.stringify((await answered).request().postDataJSON());
-    await expect(editor).toHaveCount(0);
-    return sent;
+    await change(details);
+    return JSON.stringify((await answered).request().postDataJSON());
   };
   const retitled = await flow.step("change a starter task's title", () =>
-    saveTask(takenBack.title, async (editor) => {
-      await expect(editor.getByLabel(/^Due/)).toHaveValue(seededDue);
-      await editor.getByLabel("Task", { exact: true }).fill(newTitle);
+    saveTask(takenBack.title, async (details) => {
+      await expect(details.getByLabel("Due", { exact: true })).toHaveValue(seededDue);
+      const field = details.getByLabel("Task", { exact: true });
+      await field.fill(newTitle);
       await page.screenshot({
         path: resolve(SCREENSHOT_DIR, "cire-checklist-starter", "task-edit.png"),
         animations: "disabled",
       });
+      await field.press("Enter");
     }),
   );
   flow.check("edit: the new title is sent alone", JSON.stringify({ title: newTitle }), retitled);
@@ -796,8 +737,13 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     heldBy(takenBack.id),
   );
   const redated = await flow.step("change its due date", async () => {
-    const sent = await saveTask(newTitle, (editor) => editor.getByLabel(/^Due/).fill("2098-09-01"));
-    await expect(rowOf(newTitle).getByText("· due 2098-09-01")).toBeVisible();
+    const sent = await saveTask(newTitle, (details) =>
+      details.getByLabel("Due", { exact: true }).fill("2098-09-01"),
+    );
+    await expect(
+      page.getByTestId("tasks-2098-09").getByRole("checkbox", { name: newTitle, exact: true }),
+    ).toBeVisible();
+    await closeTask(page);
     return sent;
   });
   flow.check("edit: the new date is sent alone", '{"dueAt":"2098-09-01"}', redated);
@@ -856,7 +802,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   const HOUSEHOLDS: ViewContent = { selector: "td", text: cached.code };
   const GUEST_EDITOR: ViewContent = { selector: `[aria-label="Remove ${cached.ada}"]` };
   const RSVPS: ViewContent = { selector: `[aria-label="Edit reply for ${cached.ada} Alpha"]` };
-  const EVENTS_EDITOR: ViewContent = { selector: '[data-testid="event-list"]' };
+  const EVENTS: ViewContent = { selector: "[data-event]" };
   const starterDialog = page.getByRole("dialog", { name: "Starter checklist" });
   const cancelStarter = () =>
     flow.step("close the starter checklist", async () => {
@@ -962,46 +908,19 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   await logged("overview, between invite builder visits", "", OVERVIEW, toModule("Overview"));
   await logged("invite builder, second visit", "invite", INVITE, toModule("Invite"));
 
-  await flow.step("open the events list", async () => {
-    await toModule("Events")();
-    await expect(page.getByRole("tab", { name: "List", exact: true })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-  });
-  await logged("events editor, first visit", "", EVENTS_EDITOR, toTab("Edit"), {
+  await logged("events, first visit", "", EVENTS, toModule("Events"), {
     read: "changes/head",
     answered: responseTo("GET", "changes/head"),
   });
   const renamed = await flow.step(
     `rename the ${cached.reception} to ${cached.renamed}`,
     async () => {
-      const drawer = page.getByRole("dialog", { name: "Edit event" });
-      await page
-        .getByTestId("event-list")
-        .getByRole("listitem")
-        .filter({ has: page.getByText(cached.reception, { exact: true }) })
-        .getByRole("button", { name: "Edit", exact: true })
-        .click();
-      await drawer.getByLabel("Event name").fill(cached.renamed);
-      await drawer.getByRole("button", { name: "Done" }).click();
-      await expect(drawer).toBeHidden();
-      const preview = responseTo("POST", "changes/preview")();
-      await page.getByRole("button", { name: "Save changes" }).click();
-      expect((await preview).status(), "preview").toBe(200);
-      const apply = responseTo("POST", "changes/apply")();
-      const reload = responseTo("GET", "events")();
-      await page
-        .getByRole("dialog", { name: "Review changes before applying" })
-        .getByRole("button", { name: "Confirm & save" })
-        .click();
-      const status = (await apply).status();
-      await reload;
-      await expect(page.getByRole("button", { name: "Save changes" })).toBeHidden();
-      return status;
+      const form = await openEvent(page, cached.reception);
+      await form.getByLabel("Name", { exact: true }).fill(cached.renamed);
+      return saveEvent(page, `${ORIGINS.cireApi}${weddingApi.slice(0, -1)}`, cached.renamed);
     },
   );
-  flow.check("events editor: the rename is saved", 200, renamed);
+  flow.check("events: the rename is saved", 200, renamed.status);
   await logged(
     "overview, after the rename",
     "guests · rsvps · tasks",
@@ -1120,13 +1039,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     `${JSON.stringify(visits, null, 2)}\n`,
   );
 
-  const dueOf = async (expected: string): Promise<string> => {
-    const row = rowOf(firstItem.title);
-    await expect(row)
-      .toContainText(`due ${expected}`)
-      .catch(() => undefined);
-    return /due (\d{4}-\d{2}-\d{2})/.exec((await row.textContent()) ?? "")?.[1] ?? "none";
-  };
+  const dueOf = (expected: string) => taskDueDate(page, firstItem.title, expected);
   const shot = (name: string) =>
     page.screenshot({
       path: resolve(SCREENSHOT_DIR, "cire-checklist-starter", name),
@@ -1161,45 +1074,15 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   });
   flow.check("month: the first task is due a year before its 1st", MOVED.dueAt, monthDue);
 
-  const openEventsEditor = async () => {
-    await toModule("Events")();
-    await toTab("Edit")();
-    await expect(page.getByRole("heading", { name: "Edit your events" })).toBeVisible();
-  };
-  const review = page.getByRole("dialog", { name: "Review changes before applying" });
-  const previewSchedule = async (): Promise<void> => {
-    await expect(page.locator("[data-toast-id]")).toHaveCount(0);
-    const preview = responseTo("POST", "changes/preview", weddingUrl)();
-    await page.getByRole("button", { name: "Save changes" }).click();
-    expect((await preview).status(), "preview").toBe(200);
-    await expect(review).toBeVisible();
-  };
-  const applySchedule = async (): Promise<{ status: number; events: number }> => {
-    const apply = responseTo("POST", "changes/apply", weddingUrl)();
-    const reload = responseTo("GET", "events", weddingUrl)();
-    await review.getByRole("button", { name: "Confirm & save" }).click();
-    const status = (await apply).status();
-    const events = ((await (await reload).json()) as unknown[]).length;
-    await expect(review).toBeHidden();
-    await expect(page.getByRole("button", { name: "Save changes" })).toBeHidden();
-    return { status, events };
-  };
-
+  const scheduleApi = weddingUrl.slice(0, -1);
   const eventAdded = await flow.step(`add the ${ADDED_EVENT.name} in that month`, async () => {
-    await openEventsEditor();
-    await page.getByRole("button", { name: "Add event" }).first().click();
-    const drawer = page.getByRole("dialog", { name: "Edit event" });
-    await drawer.getByLabel("Event name").fill(ADDED_EVENT.name);
-    await drawer.getByRole("button", { name: /^Start date/ }).click();
-    await page
-      .getByRole("button", { name: "Next month" })
-      .click({ clickCount: ADDED_EVENT.monthsAhead });
-    await page.getByRole("gridcell", { name: ADDED_EVENT.day, exact: true }).click();
-    await drawer.getByLabel("Start time").fill(ADDED_EVENT.time);
-    await drawer.getByRole("button", { name: "Done" }).click();
-    await expect(drawer).toBeHidden();
-    await previewSchedule();
-    return applySchedule();
+    await toModule("Events")();
+    await page.getByRole("button", { name: "Add event" }).click();
+    const form = eventForm(page);
+    await form.getByLabel("Name", { exact: true }).fill(ADDED_EVENT.name);
+    await pickDate(page, ADDED_EVENT.day, ADDED_EVENT.monthsAhead);
+    await form.getByLabel("Starts").fill(ADDED_EVENT.time);
+    return saveEvent(page, scheduleApi, ADDED_EVENT.name);
   });
   flow.check("event: cire-api applied the new event", 200, eventAdded.status);
   flow.check("event: the wedding has one event", 1, eventAdded.events);
@@ -1228,30 +1111,21 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     /^Countdown\s*\d+\s*days to go\s*Garden Ceremony$/.test(counted),
   );
 
-  const eventRemoved = await flow.step(`remove the ${ADDED_EVENT.name}`, async () => {
-    await openEventsEditor();
-    let asked = "";
-    page.once("dialog", (dialog) => {
-      asked = dialog.message();
-      void dialog.accept();
+  const eventRemoved = await flow.step(`delete the ${ADDED_EVENT.name}`, async () => {
+    await toModule("Events")();
+    await openEvent(page, ADDED_EVENT.name);
+    let warned = "";
+    const deleted = await deleteEvent(page, scheduleApi, ADDED_EVENT.name, async (dialog) => {
+      warned = (await dialog.getByText(/^This takes /).textContent()) ?? "";
     });
-    await page
-      .getByTestId("event-list")
-      .getByRole("listitem")
-      .filter({ has: page.getByText(ADDED_EVENT.name, { exact: true }) })
-      .getByRole("button", { name: "Delete", exact: true })
-      .click();
     await expect(page.getByText("No events yet", { exact: true })).toBeVisible();
-    await previewSchedule();
-    const warned = await review.getByText(/^This removes every event \(1\)/).isVisible();
-    return { asked, warned, ...(await applySchedule()) };
+    return { ...deleted, warned };
   });
   flow.check(
-    "event removed: the editor asks first, by name",
-    true,
-    eventRemoved.asked.startsWith(`Delete "${ADDED_EVENT.name}"?`),
+    "event removed: the page asks first, and says it is the only one",
+    "This takes your only event off your invite, with its details and any questions you ask its guests.",
+    eventRemoved.warned,
   );
-  flow.check("event removed: the preview says every event goes", true, eventRemoved.warned);
   flow.check("event removed: cire-api applied it", 200, eventRemoved.status);
   flow.check("event removed: the wedding has no events", 0, eventRemoved.events);
   const backDue = await flow.step("see the first task back on the month", async () => {
@@ -1366,7 +1240,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     return { status, row: (await rowOf(LATE.picked.title).textContent()) ?? "" };
   });
   flow.check("late: cire-api added them", 200, lateApplied.status);
-  flow.check("late: its row says no due date", false, /due \d/.test(lateApplied.row));
+  flow.check("late: its row says it has no date", true, lateApplied.row.includes("No date"));
   flow.check("late: due_at is null", "null", String(lateRow(LATE.picked)?.due_at));
   flow.check(
     "late: nothing dates it later",
@@ -1402,13 +1276,20 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     await page.getByRole("button", { name: "Save settings" }).click();
     const status = (await saved).status();
     await toModule("Checklist")();
-    await expect(rowOf(LATE.ahead.title)).toContainText(
-      `due ${daysBefore(`${LATE.laterMonth}-01`, 90)}`,
+    const ahead = await taskDueDate(
+      page,
+      LATE.ahead.title,
+      daysBefore(`${LATE.laterMonth}-01`, 90),
     );
     await shot("late-start-moved.png");
-    return { status, row: (await rowOf(LATE.picked.title).textContent()) ?? "" };
+    return { status, ahead, row: (await rowOf(LATE.picked.title).textContent()) ?? "" };
   });
   flow.check("late: cire-api saved the later month", 200, lateMoved.status);
+  flow.check(
+    "late: the checklist shows the date that followed",
+    daysBefore(`${LATE.laterMonth}-01`, 90),
+    lateMoved.ahead,
+  );
   flow.check(
     "late: a task with a date followed the wedding",
     daysBefore(`${LATE.laterMonth}-01`, 90),
@@ -1419,7 +1300,138 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     "null",
     String(lateRow(LATE.picked)?.due_at),
   );
-  flow.check("late: its row still says no due date", false, /due \d/.test(lateMoved.row));
+  flow.check("late: its row still says it has no date", true, lateMoved.row.includes("No date"));
+
+  const undecidedId = "wed_e2e_undecided";
+  const undecidedUrl = `${ORIGINS.cireApi}/api/organiser/weddings/${undecidedId}/`;
+  const undecidedRows = (where: string, ...params: string[]) =>
+    queryOne<{ n: number }>(
+      DB_FILES.cire,
+      `SELECT count(*) AS n FROM tasks WHERE wedding_id = ? AND due_source = 'template' AND ${where}`,
+      undecidedId,
+      ...params,
+    )?.n ?? -1;
+  const undecided = await flow.step("add the starter to an undecided wedding", async () => {
+    const now = Math.floor(suiteNow() / 1000);
+    writeRow(
+      DB_FILES.cire,
+      "INSERT INTO weddings (id, slug, display_name, tier, tier_source, tier_granted_by, created_at, updated_at) VALUES (?, 'undecided-wedding', 'Undecided Wedding', 'gold', 'comp', 'script:e2e-seed', ?, ?)",
+      undecidedId,
+      now,
+      now,
+    );
+    writeRow(
+      DB_FILES.cire,
+      "INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES ('fam_e2e_undecided', ?, 'TESTUND-ASH-GG78', 'Hillside', ?, ?)",
+      undecidedId,
+      now,
+      now,
+    );
+    writeRow(
+      DB_FILES.cire,
+      "INSERT INTO guests (id, family_id, first_name, created_at, updated_at) VALUES ('gst_e2e_undecided', 'fam_e2e_undecided', 'Noor', ?, ?)",
+      now,
+      now,
+    );
+    writeRow(
+      DB_FILES.cire,
+      "INSERT INTO wedding_hosts (id, wedding_id, osn_profile_id, added_by_osn_profile_id, role, created_at) SELECT 'whost_e2e_undecided_owner', ?, osn_profile_id, added_by_osn_profile_id, role, created_at FROM wedding_hosts WHERE wedding_id = ? AND role = 'owner'",
+      undecidedId,
+      weddingId,
+    );
+    await page.goto("about:blank");
+    await page.goto(`${ORIGINS.cireHost}/#/w/${undecidedId}/checklist`);
+    await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
+    await page.getByRole("button", { name: "Preview the starter checklist" }).click();
+    const add = starterDialog.getByRole("button", { name: /^Add \d+ tasks$/ });
+    await expect(add).toHaveText(`Add ${offered} tasks`);
+    const addOnceMonthIs = async (month: string, says: string) => {
+      writeRow(
+        DB_FILES.cire,
+        "UPDATE weddings SET wedding_month = nullif(?, '') WHERE id = ?",
+        month,
+        undecidedId,
+      );
+      await add.click();
+      await expect(starterDialog.getByRole("alert")).toContainText(says);
+      return `${await add.textContent()}, ${undecidedRows("1 = 1")} rows`;
+    };
+    const chosen = await addOnceMonthIs(LATE.month, "so these dates are new");
+    await shot("moved-under-the-dialog.png");
+    const cleared = await addOnceMonthIs("", "so these tasks have no due dates");
+    const answered = responseTo("POST", "tasks/templates/starter", undecidedUrl)();
+    await add.click();
+    expect((await answered).status(), "starter").toBe(200);
+    await expect(starterDialog).toBeHidden();
+    return { chosen, cleared };
+  });
+  flow.check(
+    "undecided: a month chosen under the dialog draws its dates and adds nothing",
+    `Add ${offered - LATE.passed.length} tasks, 0 rows`,
+    undecided.chosen,
+  );
+  flow.check(
+    "undecided: that month removed again draws none and adds nothing",
+    `Add ${offered} tasks, 0 rows`,
+    undecided.cleared,
+  );
+  flow.check(
+    "undecided: every task is added with no date",
+    `${offered} of ${offered}`,
+    `${undecidedRows("due_at IS NULL")} of ${undecidedRows("1 = 1")}`,
+  );
+  const firstMonth = await flow.step("choose a month five months away", async () => {
+    await toModule("Settings")();
+    const field = page.getByRole("group", { name: "Wedding month" });
+    await field
+      .getByRole("combobox", { name: "Month", exact: true })
+      .selectOption(LATE.month.slice(5));
+    await field
+      .getByRole("combobox", { name: "Year", exact: true })
+      .selectOption(LATE.month.slice(0, 4));
+    const saved = responseTo("PUT", "settings", undecidedUrl)();
+    await page.getByRole("button", { name: "Save settings" }).click();
+    const status = (await saved).status();
+    await toModule("Checklist")();
+    const ahead = await taskDueDate(page, LATE.ahead.title, daysBefore(`${LATE.month}-01`, 90));
+    const row = (await (await showTask(page, LATE.picked.title)).textContent()) ?? "";
+    await shot("first-month-checklist.png");
+    return { status, ahead, row };
+  });
+  flow.check("first month: cire-api saved it", 200, firstMonth.status);
+  flow.check(
+    "first month: no task is due before today",
+    0,
+    undecidedRows("due_at < ?", CLOCK_T0_ISO.slice(0, 10)),
+  );
+  flow.check(
+    "first month: the tasks whose date had passed have none",
+    LATE.passed.length,
+    undecidedRows("due_at IS NULL"),
+  );
+  flow.check(
+    "first month: a task still ahead got its date",
+    1,
+    undecidedRows(
+      "template_item = ? AND due_at = ?",
+      LATE.ahead.key,
+      daysBefore(`${LATE.month}-01`, 90),
+    ),
+  );
+  flow.check(
+    "first month: the checklist shows that task's date",
+    daysBefore(`${LATE.month}-01`, 90),
+    firstMonth.ahead,
+  );
+  flow.check("first month: the row says it has no date", true, firstMonth.row.includes("No date"));
+  const firstMonthAgenda = await flow.step("read that wedding's Overview", async () => {
+    await toModule("Overview")();
+    const agenda = page.locator(".overview-agenda");
+    await expect(agenda).toContainText(LATE.ahead.title);
+    await shot("first-month-overview.png");
+    return (await agenda.textContent()) ?? "";
+  });
+  flow.check("first month: nothing is overdue", false, /overdue/i.test(firstMonthAgenda));
 
   const allowanceSpent: string[] = [];
   const watchAllowance = (request: Request): void => {

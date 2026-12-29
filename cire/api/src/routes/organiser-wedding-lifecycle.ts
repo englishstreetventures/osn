@@ -5,6 +5,7 @@ import {
   withDeletionRecord,
 } from "@shared/db-utils/deletion-records";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { Effect, Schema } from "effect";
 import { Elysia } from "elysia";
 
@@ -150,7 +151,7 @@ export const createOrganiserWeddingDeleteRoute = (
             return {
               deleted: true,
               weddingId: deleted.weddingId,
-              restoreUntil: deleted.restoreUntil.toISOString(),
+              restoreUntil: epochMillisecondsToIso(deleted.restoreUntil.epochMilliseconds),
             };
           }).pipe(
             Effect.provideService(DbService, db),

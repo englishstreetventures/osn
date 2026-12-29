@@ -27,7 +27,8 @@ export type ModalProps = Omit<ComponentProps<"dialog">, "open" | "onClose" | "ch
    * that is busy ignores the call and the dialog stays open. A close the caller
    * starts by setting `open` false calls it once the exit has finished. A close
    * the element makes by itself — a `form method="dialog"`, an outside
-   * `close()` — calls it at once. Unmounting an open `Modal` calls nothing.
+   * `close()` — calls it at once. Unmounting an open `Modal` calls nothing, and
+   * neither does a close that `open` going true again overtakes.
    */
   onClose: () => void;
   /**
@@ -44,9 +45,9 @@ export type ModalProps = Omit<ComponentProps<"dialog">, "open" | "onClose" | "ch
   /**
    * Called once the dialog has closed and its exit has finished, after any
    * `onClose` call, for every close whatever started it. Not called when an
-   * open `Modal` is unmounted. A caller that mounts `Modal` only while it is
-   * wanted keeps its own `open`, sets it false in `onClose`, and unmounts from
-   * here, so the exit plays first.
+   * open `Modal` is unmounted, or is open again by then. A caller that mounts
+   * `Modal` only while it is wanted keeps its own `open`, sets it false in
+   * `onClose`, and unmounts from here, so the exit plays first.
    */
   afterClose?: () => void;
   /** Whether clicking the backdrop closes it. Default `true`; turn it off for a dialog with unsaved input. */
@@ -376,6 +377,7 @@ export function Modal(props: ModalProps) {
     const handleClose = () => {
       const announcedAlready = quiet;
       quiet = false;
+      if (dialog.open) return;
       leave(dialog);
       if (disposed) return;
       if (!announcedAlready) props.onClose();

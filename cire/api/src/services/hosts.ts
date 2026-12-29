@@ -1,4 +1,5 @@
 import { hostRsvpNotices, weddingHosts, weddingInviteCustomisations, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import {
   and,
   asc,
@@ -17,6 +18,7 @@ import { Data, Effect } from "effect";
 import { commitBatchResults, DbService, dbQuery, driverErrorText, outerColumn } from "../db";
 import type { Db } from "../db";
 import { weddingIsLive } from "../db/live-wedding";
+import { queueLoanEndings } from "./ai-endings";
 import type { InviteImageKeys } from "./invite";
 import { holdsPayoutAccountSql } from "./payout-holder";
 import { EXEMPT_OWNER_SEATS, normaliseTier, peopleLimitOf, peopleLimitSql } from "./tiers";
@@ -167,7 +169,7 @@ interface WeddingHostRow {
   id: string;
   osnProfileId: string;
   role: WeddingRole;
-  createdAt: Date;
+  createdAt: Temporal.Instant;
   /**
    * Who created this seat. Surfaced (not just stored) because a wedding can
    * have several owners and any of them may seat someone: an owner looking at
@@ -189,7 +191,7 @@ interface WeddingHostRow {
 interface RemovedSeat {
   role: WeddingRole;
   addedByOsnProfileId: string;
-  createdAt: Date;
+  createdAt: Temporal.Instant;
 }
 
 /** A seat could not be added: the target already holds a seat on this wedding
@@ -378,6 +380,9 @@ type AuthorizeResult = {
   /** The caller's RSVP-change digest setting, from the same query. Set only by
    *  `authorizeWithRsvpDigest()`; every other lookup leaves it out. */
   rsvpDigestEnabled?: boolean;
+  /** The wedding's change revision, from the same query. Set only by
+   *  `authorizeWithChangeRev()`; every other lookup leaves it out. */
+  changeRev?: string;
 };
 
 function resolveSeat(row: {
@@ -476,7 +481,7 @@ export const hostsService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const id = `whost_${crypto.randomUUID()}`;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const room = overSeats(input.weddingId, (seats, owners) => {
         const personFits = roomForOnePerson(input.weddingId, seats, owners);
         const peopleRoom =
@@ -725,7 +730,7 @@ export const hostsService = {
       const [seat] = results[0] as readonly { role: string; holdsPayout: number }[];
       const [updated] = results[1] as readonly {
         id: string;
-        createdAt: Date;
+        createdAt: Temporal.Instant;
         addedByOsnProfileId: string;
         runSheetScope: string;
       }[];
@@ -875,11 +880,15 @@ export const hostsService = {
    * leaving, whose caller shows no count — the batch reads nothing more and
    * `peopleLimit` is `null`. A removal never adds anyone, so the people limit
    * has nothing to refuse here.
+   *
+   * With `aiExpected`, the batch also queues the end of what the person lends
+   * the wedding (`services/ai-endings.ts`), under the seat's own guards.
    */
   remove(input: {
     weddingId: string;
     osnProfileId: string;
     withPeopleLimit?: boolean;
+    aiExpected: boolean;
   }): Effect.Effect<
     { removed: RemovedSeat | null; peopleLimit: PeopleLimit | null },
     LastOwner | HoldsPayoutAccount | HostWriteError,
@@ -889,6 +898,10 @@ export const hostsService = {
       const db = yield* DbService;
       const holds = holdsPayoutAccount(input.weddingId, input.osnProfileId);
       const ownerSeatMayGo = sql`(${ownerSeatCount(input.weddingId)} > 1 AND NOT ${holds})`;
+      const seatGoes = and(
+        seatOf(input.weddingId, input.osnProfileId),
+        or(ne(weddingHosts.role, "owner"), ownerSeatMayGo),
+      );
       const results = yield* Effect.tryPromise({
         try: () =>
           commitBatchResults(db, [
@@ -910,19 +923,14 @@ export const hostsService = {
                 ),
               ),
             ),
-            db
-              .delete(weddingHosts)
-              .where(
-                and(
-                  seatOf(input.weddingId, input.osnProfileId),
-                  or(ne(weddingHosts.role, "owner"), ownerSeatMayGo),
-                ),
-              )
-              .returning({
-                role: weddingHosts.role,
-                addedByOsnProfileId: weddingHosts.addedByOsnProfileId,
-                createdAt: weddingHosts.createdAt,
-              }),
+            ...(input.aiExpected
+              ? [queueLoanEndings(db, seatGoes, Temporal.Now.instant().epochMilliseconds)]
+              : []),
+            db.delete(weddingHosts).where(seatGoes).returning({
+              role: weddingHosts.role,
+              addedByOsnProfileId: weddingHosts.addedByOsnProfileId,
+              createdAt: weddingHosts.createdAt,
+            }),
             db
               .select({
                 id: weddingHosts.id,
@@ -937,7 +945,8 @@ export const hostsService = {
       }).pipe(
         Effect.tapError((err) => Effect.logError("host delete failed", { reason: err.reason })),
       );
-      const [remaining] = results[2] as readonly { owners: number; holdsPayout: number }[];
+      const [taken, standing, usage] = results.slice(input.aiExpected ? 2 : 1);
+      const [remaining] = standing as readonly { owners: number; holdsPayout: number }[];
       if (remaining) {
         if (remaining.owners > 1 && remaining.holdsPayout === 1) {
           yield* logRefusal(
@@ -950,10 +959,10 @@ export const hostsService = {
         yield* logRefusal("host change refused: last owner", input.weddingId, "last_owner");
         return yield* Effect.fail(new LastOwner({ weddingId: input.weddingId }));
       }
-      const [removed] = results[1] as readonly {
+      const [removed] = taken as readonly {
         role: string;
         addedByOsnProfileId: string;
-        createdAt: Date;
+        createdAt: Temporal.Instant;
       }[];
       return {
         removed: removed
@@ -963,7 +972,7 @@ export const hostsService = {
               createdAt: removed.createdAt,
             }
           : null,
-        peopleLimit: input.withPeopleLimit ? readSeatUsage(results[3]).peopleLimit : null,
+        peopleLimit: input.withPeopleLimit ? readSeatUsage(usage).peopleLimit : null,
       };
     }).pipe(Effect.withSpan("cire.host.remove"));
   },
@@ -995,6 +1004,31 @@ export const hostsService = {
     osnProfileId: string,
   ): Effect.Effect<AuthorizeResult | null, never, DbService> {
     return authorizeCaller(weddingId, osnProfileId);
+  },
+
+  /**
+   * `authorize()` plus the wedding's change revision, from the wedding row the
+   * same single query reads: the head `GET /changes/head` answers. Only
+   * `weddingMember(db, { changeRev: true })` calls this, in front of the
+   * dashboard's reads.
+   */
+  authorizeWithChangeRev(
+    weddingId: string,
+    osnProfileId: string,
+  ): Effect.Effect<AuthorizeResult | null, never, DbService> {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const [row] = yield* dbQuery(() =>
+        db
+          .select({ ...seatColumns, changeRev: weddings.changeRev })
+          .from(weddings)
+          .leftJoin(weddingHosts, callerSeat(osnProfileId))
+          .where(and(eq(weddings.id, weddingId), weddingIsLive))
+          .all(),
+      );
+      if (!row) return null;
+      return { ...resolveSeat(row), changeRev: String(row.changeRev) };
+    }).pipe(Effect.withSpan("cire.host.authorizeWithChangeRev"));
   },
 
   /**

@@ -11,6 +11,7 @@ import {
   organisationMembers,
   organisations,
   passkeys,
+  profileApps,
   recoveryCodes,
   totpCredentials,
   users,
@@ -137,7 +138,7 @@ async function purge(accountId: string, choices?: ErasureChoices) {
   await run(requestErasure({ accountId, cancel: null, heldHandleDigest: digest, choices }));
   await everyAppDone(accountId);
   const [job] = await db.select().from(deletionJobs).where(eq(deletionJobs.accountId, accountId));
-  return run(hardDeleteAccount(job!, fromEpochSeconds(HARD_DELETE_AT)));
+  return run(hardDeleteAccount(job!, fromEpochSeconds(HARD_DELETE_AT), { aiExpected: false }));
 }
 
 async function orgState(orgId: string) {
@@ -205,7 +206,9 @@ describe("an account enrolled in an app, hard-deleted on D1", () => {
     await everyAppDone(accountId);
     const [job] = await db.select().from(deletionJobs).where(eq(deletionJobs.accountId, accountId));
 
-    const result = await run(hardDeleteAccount(job!, fromEpochSeconds(HARD_DELETE_AT)));
+    const result = await run(
+      hardDeleteAccount(job!, fromEpochSeconds(HARD_DELETE_AT), { aiExpected: false }),
+    );
 
     expect(result.deleted).toBe(true);
     expect(await accountGone(accountId)).toBe(true);
@@ -219,6 +222,36 @@ describe("an account enrolled in an app, hard-deleted on D1", () => {
     expect(holds).toHaveLength(1);
     expect(holds[0]!.accountId).toBeNull();
     expect(holds[0]!.releaseAt).toBe(HARD_DELETE_AT + 30 * 86_400);
+  });
+});
+
+describe("an account whose profiles have apps on, hard-deleted on D1", () => {
+  it("is deleted with each profile's apps, on and off, and no other account's", async () => {
+    const { accountId, profileId } = await person("appsmain");
+    const other = newId("usr_");
+    const at = toDbDate(clockNow());
+    await db.insert(users).values({
+      id: other,
+      accountId,
+      handle: "appsother",
+      isDefault: false,
+      createdAt: at,
+      updatedAt: at,
+    });
+    const stranger = await person("appsstranger");
+    await db.insert(profileApps).values([
+      { id: newId("pap_"), profileId, app: "cire", scope: "openid", enabledAt: 1 },
+      { id: newId("pap_"), profileId, app: "pulse", enabledAt: 1, disabledAt: 2 },
+      { id: newId("pap_"), profileId: other, app: "pulse", enabledAt: 1 },
+      { id: newId("pap_"), profileId: stranger.profileId, app: "pulse", enabledAt: 1 },
+    ]);
+
+    expect((await purge(accountId)).deleted).toBe(true);
+
+    expect(await accountGone(accountId)).toBe(true);
+    expect(await db.select({ profileId: profileApps.profileId }).from(profileApps)).toEqual([
+      { profileId: stranger.profileId },
+    ]);
   });
 });
 
@@ -411,7 +444,9 @@ describe("an account that owns organisations, hard-deleted on D1 with foreign ke
       .from(deletionJobs)
       .where(eq(deletionJobs.accountId, owner.accountId));
 
-    const result = await run(hardDeleteAccount(job!, fromEpochSeconds(HARD_DELETE_AT)));
+    const result = await run(
+      hardDeleteAccount(job!, fromEpochSeconds(HARD_DELETE_AT), { aiExpected: false }),
+    );
 
     expect(result.orgsDeleted).toBe(1);
     expect(await accountGone(owner.accountId)).toBe(true);
@@ -509,9 +544,10 @@ describe("the hard delete waits for every app, on D1", () => {
     ["cire alone still pending", "waitcire", 1_700_000_000, 1_700_000_001, null],
   ])("erases nothing while a job has %s", async (_label, handle, pulse, zap, cire) => {
     const { accountId, profileId, job } = await withMarks(handle, pulse, zap, cire);
-    expect((await run(hardDeleteAccount(job, fromEpochSeconds(HARD_DELETE_AT)))).deleted).toBe(
-      false,
-    );
+    expect(
+      (await run(hardDeleteAccount(job, fromEpochSeconds(HARD_DELETE_AT), { aiExpected: false })))
+        .deleted,
+    ).toBe(false);
     expect(await db.select().from(accounts).where(eq(accounts.id, accountId))).toHaveLength(1);
     expect(await db.select().from(users).where(eq(users.id, profileId))).toHaveLength(1);
   });
@@ -531,7 +567,9 @@ describe("the hard delete waits for every app, on D1", () => {
       const claimed = { ...job, purgeStartedAt: HARD_DELETE_AT - 60 };
       const outcome = await Effect.runPromise(
         Effect.result(
-          hardDeleteAccount(claimed, fromEpochSeconds(HARD_DELETE_AT)).pipe(Effect.provide(layer)),
+          hardDeleteAccount(claimed, fromEpochSeconds(HARD_DELETE_AT), { aiExpected: false }).pipe(
+            Effect.provide(layer),
+          ),
         ),
       );
       expect(outcome._tag).toBe("Failure");
@@ -545,9 +583,10 @@ describe("the hard delete waits for every app, on D1", () => {
 
   it("erases the account once every app's mark reads done", async () => {
     const { accountId, job } = await withMarks("bothdone", 1_700_000_000, 1_700_000_001);
-    expect((await run(hardDeleteAccount(job, fromEpochSeconds(HARD_DELETE_AT)))).deleted).toBe(
-      true,
-    );
+    expect(
+      (await run(hardDeleteAccount(job, fromEpochSeconds(HARD_DELETE_AT), { aiExpected: false })))
+        .deleted,
+    ).toBe(true);
     expect(await db.select().from(accounts).where(eq(accounts.id, accountId))).toHaveLength(0);
     expect(
       await db.select().from(deletionJobs).where(eq(deletionJobs.accountId, accountId)),
@@ -569,6 +608,7 @@ describe("the hard delete's notices, on D1", () => {
     const email = makeLogEmailLive();
     await Effect.runPromise(
       runHardDeleteSweep({
+        aiExpected: false,
         now: Temporal.Instant.fromEpochMilliseconds(HARD_DELETE_AT * 1_000),
         notices: { appUrl: "https://app.example.test", instanceName: "Acme" },
       }).pipe(Effect.provide(Layer.merge(layer, email.layer))),

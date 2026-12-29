@@ -2,6 +2,7 @@ import { render, cleanup, fireEvent, waitFor } from "@tools/solid-testing";
 import { describe, it, expect, vi, afterEach } from "vitest";
 
 import { AnimatedModal } from "../../src/components/AnimatedModal";
+import { browserCloses } from "../test-support/browser-close";
 
 function scrollerOf(panel: HTMLElement): HTMLElement {
   return panel.lastElementChild as HTMLElement;
@@ -83,7 +84,7 @@ describe("AnimatedModal", () => {
       </AnimatedModal>
     ));
 
-    getByRole("dialog").dispatchEvent(new Event("close"));
+    browserCloses(getByRole<HTMLDialogElement>("dialog"));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
@@ -149,8 +150,8 @@ describe("AnimatedModal", () => {
 
     expect(scroller.firstElementChild).toBe(bar);
     expect(bar.contains(title)).toBe(true);
-    expect(action.parentElement).toBe(bar);
-    expect(action.nextElementSibling).toBe(close);
+    expect(action.parentElement!.parentElement).toBe(bar);
+    expect(action.parentElement!.nextElementSibling).toBe(close);
     expect(title.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(bar.className.split(/\s+/)).toEqual(expect.arrayContaining(["sticky", "top-0", "z-10"]));
     expect(scroller.className).not.toMatch(/(^|\s)pt-(8|16)(\s|$)/);

@@ -11,7 +11,7 @@ afterEach(cleanup);
 function onFileButton(utility: string): string {
   const parts = utility.split(/:(?![^[]*\])/);
   const last = parts.pop()!;
-  const states = parts.slice(1);
+  const states = parts.filter((part) => part !== "base" && part !== "not-aria-disabled");
   const lead = states.includes("hover") ? ["base", "enabled", ...states] : ["base", ...states];
   return [...lead, "file", last].join(":");
 }

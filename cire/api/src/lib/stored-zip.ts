@@ -15,8 +15,8 @@ export class StoredZip {
     });
   }
 
-  /** Adds `bytes` as the entry `name`, last modified at `mtime`; answers the bytes the archive gained. */
-  add(name: string, bytes: Uint8Array, mtime: Date): Uint8Array[] {
+  /** Adds `bytes` as the entry `name`, last modified at `mtime` (epoch ms); answers the bytes the archive gained. */
+  add(name: string, bytes: Uint8Array, mtime: number): Uint8Array[] {
     const data =
       bytes.buffer instanceof ArrayBuffer
         ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
