@@ -1,7 +1,6 @@
 import { detailLine } from "@cire/dietary/enquiry-details";
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
-import Loading from "@cire/ui/loading";
 import { Chip, type ChipTone } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
@@ -11,6 +10,8 @@ import type { VendorEnquiryListItem } from "../lib/enquiries-store";
 import type { EnquiryInbox } from "../lib/enquiry-inbox";
 import { formatMinor } from "../lib/money";
 import { categoryLabel } from "../lib/service-categories";
+import HollowWait from "./HollowWait";
+
 function statusTone(status: VendorEnquiryListItem["status"]): ChipTone {
   switch (status) {
     case "open":
@@ -38,6 +39,91 @@ interface VendorEnquiryInboxProps {
 
 const ROW_CLASS = `${cardClass({ interactive: true, padding: "sm" })} w-full gap-1.5`;
 
+type EnquiryRowItem = Pick<
+  VendorEnquiryListItem,
+  "weddingName" | "status" | "details" | "category" | "quotedMinor" | "currency" | "lastMessageAt"
+>;
+
+function EnquiryRow(props: {
+  enquiry: EnquiryRowItem;
+  ref?: (el: HTMLButtonElement) => void;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-skeleton="text"
+      ref={props.ref}
+      onClick={() => props.onOpen()}
+      class={ROW_CLASS}
+    >
+      <div class="flex items-center justify-between gap-3 max-[20rem]:flex-wrap">
+        <span class="font-body text-text min-w-0 truncate font-medium max-[20rem]:wrap-anywhere max-[20rem]:whitespace-normal">
+          {props.enquiry.weddingName}
+        </span>
+        <Chip data-skeleton="block" tone={statusTone(props.enquiry.status)}>
+          {props.enquiry.status}
+        </Chip>
+      </div>
+
+      <Show when={props.enquiry.details}>
+        {(details) => (
+          <span class="font-body text-text-muted text-ui-sm line-clamp-6 wrap-anywhere">
+            {detailLine(details())}
+          </span>
+        )}
+      </Show>
+
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <Chip data-skeleton="block" treatment="tag">
+          {categoryLabel(props.enquiry.category)}
+        </Chip>
+        <Show when={props.enquiry.quotedMinor != null && props.enquiry.currency}>
+          <span class="font-body text-gold-ink text-ui-sm tabular-nums">
+            {formatMinor(props.enquiry.quotedMinor!, props.enquiry.currency!)}
+          </span>
+        </Show>
+        <time
+          datetime={new Date(props.enquiry.lastMessageAt).toISOString()}
+          class="font-body text-text-muted text-ui-xs ml-auto"
+        >
+          {shortDate(props.enquiry.lastMessageAt)}
+        </time>
+      </div>
+    </button>
+  );
+}
+
+const SAMPLE_NAMES = ["Amelia & James", "Priya & Tom", "Harbour Wedding"] as const;
+
+/** The inbox's rows on their way, drawn hollow. */
+export function InboxOutline() {
+  const sampleOf = (weddingName: string): EnquiryRowItem => ({
+    weddingName,
+    status: "open",
+    category: "venue",
+    quotedMinor: null,
+    currency: "AUD",
+    lastMessageAt: Date.now(),
+  });
+  return (
+    <ul class="flex list-none flex-col gap-2 p-0">
+      <For each={SAMPLE_NAMES}>
+        {(name) => (
+          <li>
+            <EnquiryRow enquiry={sampleOf(name)} onOpen={() => {}} />
+          </li>
+        )}
+      </For>
+    </ul>
+  );
+}
+
+/** What heads the inbox, whatever is in it. */
+export function InboxHeading() {
+  return <h2 class="font-display text-text text-ui-lg leading-ui-tight font-light">Your inbox</h2>;
+}
+
 export default function VendorEnquiryInbox(props: VendorEnquiryInboxProps) {
   onSettled(() => {
     void props.inbox.refresh();
@@ -58,12 +144,14 @@ export default function VendorEnquiryInbox(props: VendorEnquiryInboxProps) {
 
   return (
     <div class="flex flex-col gap-4">
-      <h2 class="font-display text-text text-ui-lg leading-ui-tight font-light">Your inbox</h2>
+      <InboxHeading />
 
       <output class="sr-only">{announcement()}</output>
 
       <Show when={rows() === null && !props.inbox.failed()}>
-        <Loading label="Loading enquiries…" />
+        <HollowWait says="Loading enquiries…">
+          <InboxOutline />
+        </HollowWait>
       </Show>
 
       <Show when={props.inbox.failed()}>
@@ -84,42 +172,11 @@ export default function VendorEnquiryInbox(props: VendorEnquiryInboxProps) {
           <For each={rows()}>
             {(item) => (
               <li>
-                <button
-                  type="button"
+                <EnquiryRow
+                  enquiry={item}
                   ref={(el) => rowButtons.set(item.id, el)}
-                  onClick={() => props.onOpen(item)}
-                  class={ROW_CLASS}
-                >
-                  <div class="flex items-center justify-between gap-3 max-[20rem]:flex-wrap">
-                    <span class="font-body text-text min-w-0 truncate font-medium max-[20rem]:wrap-anywhere max-[20rem]:whitespace-normal">
-                      {item.weddingName}
-                    </span>
-                    <Chip tone={statusTone(item.status)}>{item.status}</Chip>
-                  </div>
-
-                  <Show when={item.details}>
-                    {(details) => (
-                      <span class="font-body text-text-muted text-ui-sm line-clamp-6 wrap-anywhere">
-                        {detailLine(details())}
-                      </span>
-                    )}
-                  </Show>
-
-                  <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <Chip treatment="tag">{categoryLabel(item.category)}</Chip>
-                    <Show when={item.quotedMinor != null && item.currency}>
-                      <span class="font-body text-gold-ink text-ui-sm tabular-nums">
-                        {formatMinor(item.quotedMinor!, item.currency!)}
-                      </span>
-                    </Show>
-                    <time
-                      datetime={new Date(item.lastMessageAt).toISOString()}
-                      class="font-body text-text-muted text-ui-xs ml-auto"
-                    >
-                      {shortDate(item.lastMessageAt)}
-                    </time>
-                  </div>
-                </button>
+                  onOpen={() => props.onOpen(item)}
+                />
               </li>
             )}
           </For>

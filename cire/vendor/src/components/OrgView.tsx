@@ -1,4 +1,5 @@
 import Button from "@cire/ui/button";
+import Card from "@cire/ui/card";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import {
@@ -17,7 +18,9 @@ import { billingState } from "../lib/billing-store";
 import { needsDays, type OrgAvailability } from "../lib/org-availability";
 import type { OrgBilling } from "../lib/org-billing";
 import type { OrgSummary } from "../lib/vendor-store";
-import ListingEditor from "./ListingEditor";
+import HollowWait from "./HollowWait";
+import ListingEditor, { ListingFormOutline } from "./ListingEditor";
+import { PANE_HEADING, PaneBody } from "./pane-parts";
 
 /**
  * The billing view, in its own chunk: most visits open a listing, and the
@@ -39,6 +42,58 @@ const PANES: ReadonlyArray<{ value: OrgPane; label: string }> = [
   { value: "availability", label: "Availability" },
   { value: "billing", label: "Billing" },
 ];
+
+function OrgNav(props: {
+  name: string;
+  pane: OrgPane;
+  onPane: (next: OrgPane) => void;
+  onBack: () => void;
+}) {
+  return (
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <Button variant="quiet" size="sm" onClick={() => props.onBack()}>
+        ← All organisations
+      </Button>
+      <SegmentedTabs
+        items={PANES}
+        value={props.pane}
+        onChange={props.onPane}
+        label={props.name}
+        semantics="current"
+        scroll
+        class="flex"
+      />
+    </div>
+  );
+}
+
+function PaneWait(props: { name: string; says: string }) {
+  return (
+    <Card>
+      <h2 class={PANE_HEADING}>{props.name}</h2>
+      <HollowWait says={props.says}>
+        <PaneBody />
+      </HollowWait>
+    </Card>
+  );
+}
+
+const SAMPLE_NAME = "Rosewood Barn";
+
+/** An organisation on its way, before its name is known: the view the address names, drawn hollow. */
+export function OrgOutline(props: { pane: OrgPane }) {
+  return (
+    <div class="flex flex-col gap-4">
+      <OrgNav name={SAMPLE_NAME} pane={props.pane} onPane={() => {}} onBack={() => {}} />
+      <Card>
+        <h2 class={PANE_HEADING}>{SAMPLE_NAME}</h2>
+        <Show when={props.pane === "listing"} fallback={<PaneBody />}>
+          <ListingFormOutline />
+        </Show>
+      </Card>
+    </div>
+  );
+}
 
 function BillingBanner(props: { billing: OrgBilling; onOpen: () => void }) {
   const kind = createMemo(() => {
@@ -111,20 +166,7 @@ export default function OrgView(props: {
 
   return (
     <div class="flex flex-col gap-4">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <Button variant="quiet" size="sm" onClick={() => props.onBack()}>
-          ← All organisations
-        </Button>
-        <SegmentedTabs
-          items={PANES}
-          value={props.pane}
-          onChange={props.onPane}
-          label={props.org.name}
-          semantics="current"
-          scroll
-          class="flex"
-        />
-      </div>
+      <OrgNav name={props.org.name} pane={props.pane} onPane={props.onPane} onBack={props.onBack} />
 
       <Show when={listingSeen()}>
         <div class={`flex flex-col gap-4 ${arrive()}`} hidden={props.pane !== "listing"}>
@@ -155,7 +197,7 @@ export default function OrgView(props: {
 
       <Show when={calendarSeen()}>
         <div class={arrive()} hidden={props.pane !== "availability"}>
-          <Loading>
+          <Loading fallback={<PaneWait name={props.org.name} says="Loading calendar…" />}>
             <AvailabilityPanel
               orgName={props.org.name}
               availability={props.availability}
@@ -167,7 +209,7 @@ export default function OrgView(props: {
 
       <Show when={props.pane === "billing"}>
         <div class={arrive()}>
-          <Loading>
+          <Loading fallback={<PaneWait name={props.org.name} says="Loading billing…" />}>
             <BillingPanel orgId={props.org.id} orgName={props.org.name} billing={props.billing} />
           </Loading>
         </div>

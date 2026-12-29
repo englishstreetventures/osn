@@ -1,7 +1,6 @@
 import { buttonClass } from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
-import Loading from "@cire/ui/loading";
 import { useAuth } from "@shared/rp-auth/solid";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
@@ -10,6 +9,44 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { friendlyError } from "../lib/api";
 import { OSN_ACCOUNT_URL } from "../lib/osn";
 import { listMyOrgs, type OrgSummary } from "../lib/vendor-store";
+import HollowWait from "./HollowWait";
+
+type OrgTile = Pick<OrgSummary, "id" | "name" | "handle">;
+
+const SAMPLE_ORGS: OrgTile[] = [{ id: "sample", name: "Rosewood Barn", handle: "rosewood-barn" }];
+
+function OrgList<T extends OrgTile>(props: { orgs: readonly T[]; onPick: (org: T) => void }) {
+  return (
+    <div class="flex flex-col gap-3">
+      <Eyebrow as="h2">Your organisations</Eyebrow>
+      <ul class="auto-grid list-none p-0 [--auto-grid-min:20rem]">
+        <For each={props.orgs}>
+          {(org) => (
+            <li class="contents">
+              <button
+                type="button"
+                data-skeleton="text"
+                onClick={() => props.onPick(org)}
+                class={`${cardClass({ interactive: true })} gap-1`}
+              >
+                <span class="font-body text-text font-medium wrap-anywhere">{org.name}</span>
+                <span class="font-body text-text-muted text-ui-sm wrap-anywhere">
+                  {`@${org.handle}`}
+                </span>
+              </button>
+            </li>
+          )}
+        </For>
+      </ul>
+    </div>
+  );
+}
+
+/** The list on its way: one organisation, as most vendors have, drawn hollow. */
+export function OrgListOutline() {
+  return <OrgList orgs={SAMPLE_ORGS} onPick={() => {}} />;
+}
+
 interface OrgPickerProps {
   onPick: (org: OrgSummary) => void;
   /**
@@ -63,31 +100,13 @@ export default function OrgPicker(props: OrgPickerProps) {
       </Show>
 
       <Show when={orgs() === undefined}>
-        <Loading label="Loading your organisations…" />
+        <HollowWait says="Loading your organisations…">
+          <OrgListOutline />
+        </HollowWait>
       </Show>
 
       <Show when={(orgs() ?? []).length > 0}>
-        <div class="flex flex-col gap-3">
-          <Eyebrow as="h2">Your organisations</Eyebrow>
-          <ul class="auto-grid list-none p-0 [--auto-grid-min:20rem]">
-            <For each={orgs()}>
-              {(org) => (
-                <li class="contents">
-                  <button
-                    type="button"
-                    onClick={() => props.onPick(org)}
-                    class={`${cardClass({ interactive: true })} gap-1`}
-                  >
-                    <span class="font-body text-text font-medium wrap-anywhere">{org.name}</span>
-                    <span class="font-body text-text-muted text-ui-sm wrap-anywhere">
-                      @{org.handle}
-                    </span>
-                  </button>
-                </li>
-              )}
-            </For>
-          </ul>
-        </div>
+        <OrgList orgs={orgs() ?? []} onPick={(org) => props.onPick(org)} />
       </Show>
 
       <Show when={isEmpty()}>

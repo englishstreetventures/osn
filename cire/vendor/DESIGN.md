@@ -236,9 +236,27 @@ table.
 | Part               | Where                           | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `Chip`, `ChipTone` | `shared/ui/src/ui/chip.tsx`     | A pill naming a state — a listing that is live or a draft, an enquiry open, quoted or closed. The tones are ramp tokens, never the raw Tailwind palette, so the chip moves when the theme flips. Its word is a badge, so it stays in small caps. Filled, its tint is 8% of the tone, so the word clears 4.5:1 on the light ramp; the host portal draws its badges, tags and run-sheet flags with the same part, outlined where a badge sits beside text (host `DESIGN.md` §7).                                                                                                 |
-| `Loading`          | `cire/ui/src/loading.tsx`       | `<p role="status">` with a pulse, for a surface waiting on its data, but for an enquiry's messages, which `MessageThread` draws hollow. No surface can forget the role: a spinner nobody announces is a blank screen. `status`, not `alert`: something starting to load is not urgent. Its words are a status line, so they stay in small caps.                                                                                                                                                                                                                                                                                                |
+| `Loading`          | `cire/ui/src/loading.tsx`       | `<p role="status">` with a pulse, for a wait whose words say what is being waited for: "Confirming your subscription…" after Checkout and "Checking invite…" on the claim page. Content on its way is `HollowWait` instead, with no visible words (below). `status`, not `alert`: something starting to load is not urgent. Its words are a status line, so they stay in small caps. |
 | `NoticeAction`     | `shared/ui/src/ui/notice.tsx`   | The button a notice's line ends with: the billing view's "Check again" while Stripe confirms a subscription, its "Try again" when the read fails and "Refresh" after the Stripe portal, the listing view's "Open billing", and the "Try again" of the claim page and of `SessionOutage`, which the host portal draws too. Those two are one part, `RetryAction` (`cire/ui/src/session-outage.tsx`): it reads "Checking…" while it runs, keeps focus and takes no second press. One press from the sentence that says why, without a second button row under a one-line notice. |
 | `Checkbox`         | `shared/ui/src/ui/checkbox.tsx` | A native checkbox and its word as one clickable row, for the service-category grid. It takes its word as `label` and `box="native"`, so its box is the browser's own, as every cire box is (host §4, Checkboxes and radios).                                                                                                                                                                                                                                                                                                                                                   |
+
+**No wait for content shows words** (the owner's choice, 2026-12-30: "do the
+vendor portal's other loading words next"), as in the host portal (host §4,
+Hollow rows). `HollowWait` (`src/components/HollowWait.tsx`) draws the content's
+own markup hollow from a sample, unseen for the first 300ms, beside a status
+only a screen reader finds: one organisation in the list, three rows of the
+inbox, the listing's form, a month of the calendar, and the billing view of an
+organisation with no subscription, with its two plans. A view whose code is
+still on its way (`PaneBody`) is two lines and a block in its card, under the
+organisation's name. An address that names an organisation draws `OrgOutline`,
+the strip and the view it names, until the organisation is known.
+The page the address names is drawn the same way while the session is asked
+for, so "Checking session…" never shows; an outage is never held back.
+An enquiry's messages are drawn by `MessageThread` itself. Words stay for a
+button that has been pressed ("Saving…", "Loading…" on "Load more enquiries").
+`tests/components/waits.browser.test.tsx` holds each to 2px of what lands at
+390 and 1280px, checks that it is held, said once and out of reach, and writes
+each picture to `e2e-artifacts/cire-vendor/waits/`.
 
 `tests/components/session-outage.browser.test.tsx` draws the outage screen for
 each reason in Chromium at 320 and 1280px, light and dark, at rest, hovered,
