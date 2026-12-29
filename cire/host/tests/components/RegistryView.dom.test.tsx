@@ -1678,6 +1678,7 @@ describe("RegistryView — cash funds", () => {
       await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(3));
       expect(String(authFetch.mock.calls[2]![0])).toMatch(/\/registry$/);
       expect(await screen.findByText("Honeymoon")).toBeInTheDocument();
+      expect((screen.getByLabelText("Fund") as HTMLInputElement).value).toBe("");
       view.unmount();
     }
   });

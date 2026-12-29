@@ -130,7 +130,7 @@ export default function RegistryEditForm(props: {
     setSaving(false);
     if (refused) return refuse(refused.why ?? "Couldn't save that gift.");
     setStored(sent);
-    if (same(untrack(fields), sent)) props.onSaved();
+    if (same(untrack(fields), sent) && !untrack(picturing)) props.onSaved();
   };
 
   const lookUpForName = () => {
@@ -195,7 +195,7 @@ export default function RegistryEditForm(props: {
             />
           )}
         </Field>
-        <Field label="Link" class="w-56">
+        <Field label="Link" class="min-w-56 flex-1 max-[20rem]:min-w-[min(100%,14rem)]">
           {(control) => (
             <Input
               {...control}

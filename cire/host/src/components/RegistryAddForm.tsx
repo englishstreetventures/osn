@@ -1,12 +1,11 @@
 import Button from "@cire/ui/button";
-import Eyebrow from "@cire/ui/eyebrow";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
 import { Textarea } from "@shared/ui/ui/textarea";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, createUniqueId, Show, untrack } from "solid-js";
+import { createEffect, createSignal, Show, untrack } from "solid-js";
 
 import {
   type GiftKind,
@@ -67,7 +66,6 @@ export default function RegistryAddForm(props: {
   /** Whether anything is typed or chosen here that closing the page would lose. */
   onBegun: (begun: boolean) => void;
 }) {
-  const kindLegendId = createUniqueId();
   const [kind, setKind] = createSignal<GiftKind>("product");
   const [fields, setFields] = createSignal<Fields>(EMPTY);
   const [picturing, setPicturing] = createSignal(false);
@@ -193,10 +191,7 @@ export default function RegistryAddForm(props: {
       onSubmit={add}
       class="flex flex-row flex-wrap items-start gap-3"
     >
-      <div class="flex w-full flex-col gap-1">
-        <Eyebrow id={kindLegendId} tone="muted" class="mb-1">
-          Add
-        </Eyebrow>
+      <div class="w-full">
         <RadioGroup
           box="native"
           size="sm"
@@ -205,7 +200,7 @@ export default function RegistryAddForm(props: {
           onChange={(value) =>
             setKind(value === "cash_fund" || value === "group_gift" ? value : "product")
           }
-          aria-labelledby={kindLegendId}
+          aria-label="What to add"
         >
           <RadioGroupItem value="product" label="A gift to reserve" />
           <RadioGroupItem value="group_gift" label="A group gift" />
@@ -241,7 +236,10 @@ export default function RegistryAddForm(props: {
             />
           )}
         </Field>
-        <Field label={optionalLabel("Link")} class="w-56">
+        <Field
+          label={optionalLabel("Link")}
+          class="min-w-56 flex-1 max-[20rem]:min-w-[min(100%,14rem)]"
+        >
           {(control) => (
             <Input
               size="form"

@@ -131,6 +131,7 @@ describe("a list two across", () => {
     held.drop(ACROSS, DOWN);
     const event = onDragEnd.mock.calls[0]![0] as DragEvent;
     expect([event.draggable.id, event.droppable?.id]).toEqual(["a", "d"]);
+    expect(shifts("a")).toEqual({});
   });
 
   it("makes room by where a card caught on its way back is seen, not by its place", () => {

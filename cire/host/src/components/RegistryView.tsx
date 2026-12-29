@@ -424,12 +424,22 @@ export default function RegistryView(props: RegistryViewProps) {
     const id = pick.id();
     return id !== null && !itemById().has(id);
   });
-  createEffect(openGone, (gone) => {
-    if (gone) queueMicrotask(() => untrack(openGone) && pick.drop());
-  });
   const openItem = createMemo<RegistryItem | undefined>((was) => {
     const id = pick.id();
     return id === null ? undefined : (itemById().get(id) ?? was);
+  });
+  const dropGone = () => {
+    if (!openGone()) return;
+    const gone = openItem();
+    if (gone && hasEditWords && !isPendingDelete(giftKey(gone.id))) {
+      toast.error(
+        `“${gone.title}” is no longer on the gift list, so your changes to it were not saved.`,
+      );
+    }
+    pick.drop();
+  };
+  createEffect(openGone, (gone) => {
+    if (gone) queueMicrotask(() => untrack(dropGone));
   });
 
   const closeSaved = (id: string) => {
@@ -812,10 +822,13 @@ export default function RegistryView(props: RegistryViewProps) {
                                   ref={sortable.ref}
                                   style={maybeTransformStyle(sortable.transform())}
                                   class={[
-                                    "border-border bg-surface/10 relative flex flex-col gap-2 rounded-sm border px-3 py-2",
+                                    "relative flex flex-col gap-2 rounded-sm border px-3 py-2",
+                                    sortable.isActiveDraggable()
+                                      ? "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)"
+                                      : pick.pane() && pick.id() === id
+                                        ? "border-border bg-brand-wash"
+                                        : "border-border bg-surface/10",
                                     {
-                                      "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)":
-                                        sortable.isActiveDraggable(),
                                       "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
                                         dndState.dragging() && !sortable.isActiveDraggable(),
                                       "row-return": isReturning(giftKey(item().id)),
@@ -825,61 +838,67 @@ export default function RegistryView(props: RegistryViewProps) {
                                     if (e.target === e.currentTarget) returned(giftKey(item().id));
                                   }}
                                 >
-                                  <div class="flex flex-wrap items-center gap-3">
+                                  <div class="flex items-center gap-3 max-[20rem]:flex-wrap">
                                     <Show when={props.canEdit}>
                                       <ReorderControls sortable={sortable} item={sortableItem} />
                                     </Show>
-                                    <span class="text-text text-ui-base min-w-40 flex-1 font-medium max-[20rem]:min-w-[min(100%,10rem)]">
-                                      {item().title}
-                                    </span>
-                                    <Show when={item().category}>
-                                      <Chip treatment="tag">{item().category}</Chip>
-                                    </Show>
-                                    <Show when={item().priceMinor != null}>
-                                      <span class="text-text text-ui-sm">
-                                        {formatMinor(item().priceMinor!, currency())}
+                                    <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 max-[20rem]:basis-40">
+                                      <span
+                                        dir="auto"
+                                        class="text-text text-ui-base min-w-40 flex-1 text-left font-medium wrap-anywhere max-[20rem]:min-w-[min(100%,10rem)]"
+                                      >
+                                        {item().title}
                                       </span>
-                                    </Show>
-                                    <Show
-                                      when={item().kind === "cash_fund"}
-                                      fallback={
-                                        <span class="text-text-muted text-ui-sm">
-                                          {item().quantityClaimed} of {item().quantityWanted}{" "}
-                                          claimed
-                                          {stillWanted(item()) === 0 ? " · all taken" : ""}
+                                      <Show when={item().category}>
+                                        <Chip treatment="tag">{item().category}</Chip>
+                                      </Show>
+                                      <Show when={item().priceMinor != null}>
+                                        <span class="text-text text-ui-sm">
+                                          {formatMinor(item().priceMinor!, currency())}
                                         </span>
-                                      }
-                                    >
+                                      </Show>
                                       <Show
-                                        when={isGroupGift(item())}
+                                        when={item().kind === "cash_fund"}
                                         fallback={
-                                          <>
-                                            <Chip treatment="tag">Cash fund</Chip>
-                                            <Show when={item().targetMinor != null}>
-                                              <span class="text-text-muted text-ui-sm">
-                                                Goal {formatMinor(item().targetMinor!, currency())}
-                                              </span>
-                                            </Show>
-                                          </>
+                                          <span class="text-text-muted text-ui-sm">
+                                            {item().quantityClaimed} of {item().quantityWanted}{" "}
+                                            claimed
+                                            {stillWanted(item()) === 0 ? " · all taken" : ""}
+                                          </span>
                                         }
                                       >
-                                        <GroupGiftStatus
-                                          item={item()}
-                                          currency={currency()}
-                                          swept={swept()}
+                                        <Show
+                                          when={isGroupGift(item())}
+                                          fallback={
+                                            <>
+                                              <Chip treatment="tag">Cash fund</Chip>
+                                              <Show when={item().targetMinor != null}>
+                                                <span class="text-text-muted text-ui-sm">
+                                                  Goal{" "}
+                                                  {formatMinor(item().targetMinor!, currency())}
+                                                </span>
+                                              </Show>
+                                            </>
+                                          }
+                                        >
+                                          <GroupGiftStatus
+                                            item={item()}
+                                            currency={currency()}
+                                            swept={swept()}
+                                          />
+                                        </Show>
+                                      </Show>
+                                      <Show when={isHttpsUrl(item().externalUrl ?? "")}>
+                                        <LinkPill
+                                          href={item().externalUrl!}
+                                          hint={`to the shop page for ${item().title}`}
+                                          label="Link"
                                         />
                                       </Show>
-                                    </Show>
-                                    <Show when={isHttpsUrl(item().externalUrl ?? "")}>
-                                      <LinkPill
-                                        href={item().externalUrl!}
-                                        hint={`to the shop page for ${item().title}`}
-                                        label="Link"
-                                      />
-                                    </Show>
+                                    </div>
 
                                     <Show when={props.canEdit}>
-                                      <div class="flex items-center gap-2 max-[20rem]:flex-wrap">
+                                      <div class="ml-auto flex shrink-0 items-center gap-2 max-[20rem]:flex-wrap">
                                         <Button
                                           variant="link"
                                           type="button"
@@ -904,7 +923,12 @@ export default function RegistryView(props: RegistryViewProps) {
                                   </div>
 
                                   <Show when={item().description}>
-                                    <p class="text-text-muted text-ui-sm">{item().description}</p>
+                                    <p
+                                      dir="auto"
+                                      class="text-text-muted text-ui-sm text-left wrap-anywhere"
+                                    >
+                                      {item().description}
+                                    </p>
                                   </Show>
 
                                   <Show when={!pick.pane() && pick.id() === id}>
