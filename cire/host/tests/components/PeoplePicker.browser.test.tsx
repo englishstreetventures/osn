@@ -15,7 +15,9 @@ import { __resetHostsCache } from "../../src/lib/hosts-store";
 import { __resetSettingsCache } from "../../src/lib/settings-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { createChecklistServer, seat, taskRow, WEDDING } from "../test-support/checklist-server";
-import { settle } from "../test-support/picture-each";
+import { expectReadable } from "../test-support/painted";
+import { PanelShell } from "../test-support/panel-shell";
+import { pictureViewport, settle } from "../test-support/picture-each";
 
 const WIDTHS = [
   { name: "390", width: 390, height: 844 },
@@ -51,7 +53,7 @@ function drawAssign(choices: readonly PersonChoice[], held: string[] = []) {
     );
   });
   render(() => (
-    <div style={{ padding: "16px", width: "340px", "max-width": "100%" }}>
+    <div data-testid="row" style={{ width: "340px", "max-width": "100%" }}>
       <PeoplePicker
         label="Who"
         choices={choices}
@@ -86,6 +88,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  delete document.documentElement.dataset.theme;
   authFetch.mockReset();
   window.scrollTo(0, 0);
 });
@@ -197,7 +200,7 @@ for (const viewport of WIDTHS) {
       cleanup();
       const crowd = drawAssign([long, ...CROWD], ["max", ...CROWD.map((one) => one.value)]);
       const box = crowd.button().getBoundingClientRect();
-      const row = crowd.button().parentElement!.getBoundingClientRect();
+      const row = screen.getByTestId("row").getBoundingClientRect();
       expect(box.height).toBe(oneLine);
       expect(box.right).toBeLessThanOrEqual(row.right + 0.5);
       expect(crowd.button().scrollWidth).toBeLessThanOrEqual(crowd.button().clientWidth);
@@ -242,3 +245,44 @@ for (const viewport of WIDTHS) {
     });
   });
 }
+
+describe("the people picker on the Checklist, pictured", () => {
+  const cases = [390, 1280, 1920].flatMap((width) =>
+    (["light", "dark"] as const).flatMap((theme) =>
+      [3, 20].map((people) => [width, theme, people] as const),
+    ),
+  );
+
+  it.each(cases)("%ipx, %s, with %i people", async (width, theme, people) => {
+    await page.viewport(width, 900);
+    document.documentElement.dataset.theme = theme;
+    const names = CROWD.slice(0, people).map((choice) => choice.label);
+    const server = createChecklistServer([
+      taskRow({
+        dueAt: "2020-01-01",
+        assigneeHostIds: names.slice(0, 5).map((name) => `whost_${name.toLowerCase()}`),
+      }),
+    ]);
+    server.state.hosts = names.map((name) => seat(name));
+    server.state.viewerHostId = "whost_ana okafor";
+    authFetch.mockImplementation(server.authFetch);
+    render(() => (
+      <PanelShell width={() => Math.min(width, 1600)}>
+        <ChecklistView weddingId={WEDDING} canEdit />
+      </PanelShell>
+    ));
+    await userEvent.click(await screen.findByRole("button", { name: "Book the venue" }));
+    for (const label of ["Who", "Whose tasks"]) {
+      const button = await screen.findByRole("combobox", { name: new RegExp(`^${label}: `) });
+      await userEvent.click(button);
+      expectReadable(await list());
+      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+      await settle();
+      await pictureViewport(
+        `../../../../e2e-artifacts/cire-host/checklist/people-${label === "Who" ? "assign" : "filter"}-${people}-${width}-${theme}.png`,
+      );
+      await userEvent.keyboard("{Escape}");
+      await noList();
+    }
+  });
+});

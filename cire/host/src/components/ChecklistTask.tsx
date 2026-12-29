@@ -1,5 +1,5 @@
 import Button from "@cire/ui/button";
-import { Field, Fieldset } from "@shared/ui/ui/field";
+import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
@@ -27,6 +27,7 @@ import type { TaskRow } from "../lib/tasks-store";
 import HollowWait from "./HollowWait";
 import MentionText from "./MentionText";
 import NotesField from "./NotesField";
+import PeoplePicker from "./PeoplePicker";
 import RunTimeEditor, { runTimeWords } from "./RunTimeEditor";
 import type { Holder } from "./TaskHolders";
 
@@ -85,10 +86,16 @@ export default function ChecklistTask(props: ChecklistTaskProps) {
   };
   const shared = createMemo(() => sharedNames(props.seats ?? []));
   const aside = (seat: HostSeat) => {
-    if (seat.hostId === props.viewerHostId) return "you";
-    return seat.role === "helper" ? "helper" : null;
+    if (seat.hostId === props.viewerHostId) return "(you)";
+    return seat.role === "helper" ? "(helper)" : null;
   };
-  const isHeldBy = (hostId: string) => props.holders.some((holder) => holder.hostId === hostId);
+  const people = () =>
+    (props.seats ?? []).map((seat) => ({
+      value: seat.hostId,
+      label: seatName(seat),
+      aside: [tellingHandle(seat, shared()), aside(seat)].filter(Boolean).join(" ") || undefined,
+      seat,
+    }));
 
   return (
     <div class="flex flex-col gap-4">
@@ -120,52 +127,32 @@ export default function ChecklistTask(props: ChecklistTaskProps) {
           </Notice>
         }
       >
-        <Fieldset legend="Who" class="min-w-0">
+        <div class="flex min-w-0 flex-col items-start gap-1.5">
+          <span class={LABEL}>Who</span>
           <Show
             when={props.seats}
             fallback={
               <HollowWait says="Finding your co-hosts…">
-                <div class="flex flex-wrap gap-2">
-                  <For each={["Amelia", "James"]}>
-                    {(name) => (
-                      <Button variant="toggle" size="sm">
-                        {name}
-                      </Button>
-                    )}
-                  </For>
-                </div>
+                <PeoplePicker
+                  label="Who"
+                  choices={[]}
+                  values={[]}
+                  onToggle={() => {}}
+                  none="Nobody yet"
+                />
               </HollowWait>
             }
           >
-            {(seats) => (
-              <div class="flex flex-wrap gap-2" aria-busy={props.holdersBusy ? "true" : undefined}>
-                <For each={seats()} keyed={(seat) => seat.hostId}>
-                  {(seat) => (
-                    <Button
-                      variant="toggle"
-                      size="sm"
-                      class="h-auto min-h-(--pill-sm-height) max-w-full"
-                      aria-pressed={isHeldBy(seat().hostId) ? "true" : "false"}
-                      onClick={() => props.onToggleHolder(seat().hostId)}
-                    >
-                      <span
-                        class={`-my-0.5 flex min-w-0 gap-x-2 text-start ${tellingHandle(seat(), shared()) ? "flex-wrap" : ""}`}
-                      >
-                        <bdi class="truncate">{seatName(seat())}</bdi>
-                        <Show when={tellingHandle(seat(), shared())}>
-                          {(handle) => (
-                            <bdi class="wrap-anywhere whitespace-normal">{handle()}</bdi>
-                          )}
-                        </Show>
-                        <Show when={aside(seat())}>{(said) => <span>({said()})</span>}</Show>
-                      </span>
-                    </Button>
-                  )}
-                </For>
-              </div>
-            )}
+            <PeoplePicker
+              label="Who"
+              choices={people()}
+              values={props.holders.map((holder) => holder.hostId)}
+              onToggle={props.onToggleHolder}
+              none="Nobody yet"
+              busy={props.holdersBusy}
+            />
           </Show>
-        </Fieldset>
+        </div>
       </Show>
 
       <div class={DATES}>

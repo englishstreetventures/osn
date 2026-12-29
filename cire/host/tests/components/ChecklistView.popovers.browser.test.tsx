@@ -83,7 +83,7 @@ const timeDialog = () => screen.findByRole("dialog", { name: "Set task time" });
 async function openedTask(width?: string) {
   checklist(width);
   await userEvent.click(await screen.findByRole("button", { name: TITLE }));
-  await screen.findByRole("group", { name: "Who" });
+  await screen.findByRole("combobox", { name: /^Who: / });
   return timeTrigger();
 }
 

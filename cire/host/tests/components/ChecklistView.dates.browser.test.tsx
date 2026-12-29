@@ -22,6 +22,7 @@ import {
 } from "../test-support/checklist-server";
 import { backdrop, expectReadable, over } from "../test-support/painted";
 import { PanelShell } from "../test-support/panel-shell";
+import { pickerButton } from "../test-support/people-picker";
 
 let server: ReturnType<typeof createChecklistServer>;
 vi.mock("@shared/rp-auth/solid", () => ({
@@ -546,7 +547,7 @@ describe("the page at every width", () => {
       await show(width);
       await userEvent.click(month("June 2098"));
       await userEvent.click(row(LONG));
-      await waitFor(() => expect(screen.getByRole("button", { name: /^Unbroken/ })).toBeTruthy());
+      await waitFor(() => expect(pickerButton("Who")?.textContent).toContain("and Unbroken"));
       await twoFrames();
       await Promise.all(document.getAnimations().map((a) => a.finished));
       const panel = screen.getByTestId("panel");
@@ -554,7 +555,7 @@ describe("the page at every width", () => {
       const spill = [
         ...panel.querySelectorAll("li, input, select, textarea, button, h3, p, legend, aside"),
       ]
-        .filter((el) => el.checkVisibility() && !el.closest("[role=radiogroup], .sr-only"))
+        .filter((el) => el.checkVisibility() && !el.closest("[aria-hidden=true], .sr-only"))
         .filter((el) => {
           const box = el.getBoundingClientRect();
           return box.left < -1 || box.right > width + 1 || el.scrollWidth > el.clientWidth + 1;
@@ -580,16 +581,21 @@ describe("two people of one long name", () => {
     server.state.tasks[0]!.assigneeHostIds = ["whost_1"];
     await show(width);
     await userEvent.click(row("Book the band"));
-    const shown = handles.map((handle) =>
-      within(screen.getByRole("group", { name: "Who" })).findByText(`@${handle}`),
-    );
-    for (const handle of await Promise.all(shown)) {
-      expect(handle.scrollWidth).toBeLessThanOrEqual(handle.clientWidth);
-      const toggle = handle.closest("button")!;
-      expect(toggle.scrollWidth).toBeLessThanOrEqual(toggle.clientWidth + 1);
-      expect(toggle.getBoundingClientRect().right).toBeLessThanOrEqual(width);
-      expect(toggle.scrollHeight).toBeLessThanOrEqual(toggle.clientHeight + 1);
+    await waitFor(() => expect(pickerButton("Who")).toBeTruthy());
+    await userEvent.click(pickerButton("Who")!);
+    const people = await screen.findByRole("listbox");
+    for (const [i, handle] of handles.entries()) {
+      const option = within(people).getAllByRole("option")[i]!;
+      expect(option.textContent).toContain(`@${handle}`);
+      expect(option.scrollWidth).toBeLessThanOrEqual(option.clientWidth + 1);
+      expect(option.getBoundingClientRect().right).toBeLessThanOrEqual(width);
+      expect(option.scrollHeight).toBeLessThanOrEqual(option.clientHeight + 1);
     }
+    expectReadable(people);
+    await page.screenshot({
+      path: `../../../../e2e-artifacts/cire-host/checklist/one-name-people-${width}.png`,
+    });
+    await userEvent.keyboard("{Escape}");
     expectReadable(screen.getByTestId("panel"));
     const [starter, add] = ["Starter checklist", "Add task"].map((label) =>
       screen.getByRole("button", { name: label }).getBoundingClientRect(),
@@ -601,7 +607,8 @@ describe("two people of one long name", () => {
       path: `../../../../e2e-artifacts/cire-host/checklist/one-name-${width}.png`,
     });
 
-    await userEvent.click(screen.getByRole("radio", { name: new RegExp(handles[1]!) }));
+    await userEvent.click(pickerButton("Whose tasks")!);
+    await userEvent.click(await screen.findByRole("option", { name: new RegExp(handles[1]!) }));
     await userEvent.click(screen.getByRole("button", { name: "Add task", expanded: false }));
     const goesTo = await screen.findByText(/^Goes to/);
     expect(goesTo).toHaveTextContent(`Goes to ${name} @${handles[1]} (helper)`);
@@ -627,7 +634,7 @@ describe("the page, pictured", () => {
     server.state.viewerHostId = "whost_max";
     await show(width);
     if (state === "with a task open") await userEvent.click(row("Book the band"));
-    await waitFor(() => expect(screen.getByRole("radio", { name: /^Sam/ })).toBeTruthy());
+    await waitFor(() => expect(pickerButton("Whose tasks")).toBeTruthy());
     await userEvent.hover(screen.getByRole("heading", { name: "Overdue" }));
     await twoFrames();
     await Promise.all(document.getAnimations().map((a) => a.finished));

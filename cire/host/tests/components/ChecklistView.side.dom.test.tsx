@@ -18,6 +18,7 @@ import {
   WEDDING,
 } from "../test-support/checklist-server";
 import { PanelShell } from "../test-support/panel-shell";
+import { chosenIn, peopleIn, personIn } from "../test-support/people-picker";
 
 let server: ReturnType<typeof createChecklistServer>;
 vi.mock("@shared/rp-auth/solid", () => ({
@@ -121,13 +122,10 @@ const inList = (list: string) =>
     .getAllByRole("checkbox")
     .map((box) => box.getAttribute("aria-label"));
 const opened = (title: string) => row(title).getAttribute("aria-expanded");
-const whose = (name: string) => screen.getByRole("radio", { name: new RegExp(`^${name}, `) });
-const choices = () =>
-  screen.queryAllByRole("radio").map((radio) => radio.getAttribute("aria-label"));
-const who = (name: string) =>
-  within(screen.getByRole("group", { name: "Who" })).getByRole("button", {
-    name: new RegExp(`^${name}`),
-  });
+const whose = (name: string) => personIn("Whose tasks", name);
+const choices = () => peopleIn("Whose tasks").map((option) => option.getAttribute("aria-label"));
+const who = (name: string) => personIn("Who", name);
+const peopleRead = () => waitFor(() => expect(whose("Sam")).toBeTruthy());
 const left = (name: string) =>
   Number(
     /\d+/.exec(screen.getByRole("heading", { name, level: 3 }).parentElement!.textContent)![0],
@@ -310,7 +308,7 @@ describe("opening a task", () => {
 describe("whose tasks", () => {
   it("offers everyone, the reader, each person who holds a task and nobody, with what each has left", async () => {
     await show();
-    await screen.findByRole("radio", { name: /^Sam/ });
+    await peopleRead();
     expect(choices()).toEqual([
       "Everyone, 5 to do",
       "Mine, 1 to do",
@@ -327,7 +325,8 @@ describe("whose tasks", () => {
 
   it("leaves only the tasks a person holds", async () => {
     await show();
-    fireEvent.click(await screen.findByRole("radio", { name: /^Sam/ }));
+    await peopleRead();
+    fireEvent.click(whose("Sam"));
     expect(inList("late")).toEqual(["Book the band"]);
     expect(gone("Order the cake")).toBe(true);
     expect(screen.queryByTestId("tasks-undated")).toBeNull();
@@ -341,7 +340,7 @@ describe("whose tasks", () => {
 
   it("closes the open task when it is not theirs, and keeps it when it is", async () => {
     await show();
-    await screen.findByRole("radio", { name: /^Sam/ });
+    await peopleRead();
     tap(row("Book the band"));
     fireEvent.click(whose("Sam"));
     expect(opened("Book the band")).toBe("true");
@@ -352,14 +351,15 @@ describe("whose tasks", () => {
   it("keeps a task taken off the person until the choice changes, and never traps the reader", async () => {
     server.state.tasks[3]!.assigneeHostIds = [];
     await show({ width: NARROW });
-    fireEvent.click(await screen.findByRole("radio", { name: /^Sam/ }));
+    await peopleRead();
+    fireEvent.click(whose("Sam"));
     tap(row("Book the band"));
     press(who("Sam"));
     expect(who("Sam")).toHaveFocus();
-    expect(who("Sam")).toHaveAttribute("aria-pressed", "false");
+    expect(who("Sam")).toHaveAttribute("aria-selected", "false");
     press(row("Book the band"));
     expect(row("Book the band")).toHaveFocus();
-    expect(whose("Sam")).toHaveAttribute("aria-label", "Sam, 0 to do");
+    expect(chosenIn("Whose tasks")).toBe("Sam, 0 to do");
     fireEvent.click(whose("Everyone"));
     expect(inList("late")).toEqual(["Book the band"]);
     expect(choices()).toEqual([]);
@@ -367,11 +367,12 @@ describe("whose tasks", () => {
 
   it("keeps a task a co-host takes off the person until the choice changes", async () => {
     await show();
-    fireEvent.click(await screen.findByRole("radio", { name: /^Sam/ }));
+    await peopleRead();
+    fireEvent.click(whose("Sam"));
     tap(row("Book the band"));
     server.state.tasks[0]!.assigneeHostIds = [];
     signal();
-    await waitFor(() => expect(whose("Sam")).toHaveAttribute("aria-label", "Sam, 0 to do"));
+    await waitFor(() => expect(chosenIn("Whose tasks")).toBe("Sam, 0 to do"));
     expect(inList("late")).toEqual(["Book the band"]);
     expect(opened("Book the band")).toBe("true");
     fireEvent.click(whose("Mine"));
@@ -380,13 +381,14 @@ describe("whose tasks", () => {
 
   it("goes back to everyone when the person leaves the wedding", async () => {
     await show();
-    fireEvent.click(await screen.findByRole("radio", { name: /^Sam/ }));
+    await peopleRead();
+    fireEvent.click(whose("Sam"));
     server.state.hosts = [ROSA, JO];
     server.state.tasks[0]!.assigneeHostIds = [];
     const { setFreshHosts } = await import("../../src/lib/hosts-store");
     setFreshHosts(WEDDING, server.state.hosts);
     flush();
-    expect(whose("Everyone")).toHaveAttribute("aria-checked", "true");
+    expect(chosenIn("Whose tasks")).toMatch(/^Everyone/);
     expect(inList("soon")).toEqual(["Order the cake"]);
   });
 });
@@ -436,33 +438,34 @@ describe("adding a task", () => {
 
   it("puts the person filtered to on it", async () => {
     await show();
-    fireEvent.click(await screen.findByRole("radio", { name: /^Sam/ }));
+    await peopleRead();
+    fireEvent.click(whose("Sam"));
     openForm();
     type(form().getByLabelText<HTMLInputElement>("Task"), "Hire the marquee");
     submit();
     await waitFor(() =>
       expect(writes()).toEqual(["POST /tasks", `PUT /tasks/tsk_new_1/assignees/${SAM.hostId}`]),
     );
-    expect(whose("Sam")).toHaveAttribute("aria-label", "Sam, 2 to do");
+    expect(chosenIn("Whose tasks")).toBe("Sam, 2 to do");
     expect(opened("Hire the marquee")).toBe("true");
   });
 
   it("puts nobody on it under Nobody yet", async () => {
     await show();
-    fireEvent.click(await screen.findByRole("radio", { name: "Nobody yet, 3 to do" }));
+    await peopleRead();
+    fireEvent.click(whose("Nobody yet"));
     openForm();
     type(form().getByLabelText<HTMLInputElement>("Task"), "Hire the marquee");
     submit();
-    await waitFor(() =>
-      expect(whose("Nobody yet")).toHaveAttribute("aria-label", "Nobody yet, 4 to do"),
-    );
+    await waitFor(() => expect(chosenIn("Whose tasks")).toBe("Nobody yet, 4 to do"));
     await new Promise((done) => setTimeout(done, 0));
     expect(writes()).toEqual(["POST /tasks"]);
   });
 
   it("keeps the task open and listed when that person is refused", async () => {
     await show();
-    fireEvent.click(await screen.findByRole("radio", { name: /^Sam/ }));
+    await peopleRead();
+    fireEvent.click(whose("Sam"));
     server.answer((request) =>
       request.method === "PUT" ? Response.json({}, { status: 500 }) : undefined,
     );
@@ -470,7 +473,7 @@ describe("adding a task", () => {
     type(form().getByLabelText<HTMLInputElement>("Task"), "Hire the marquee");
     submit();
     await waitFor(() => expect(lastToast()?.message).toBe("Couldn't change who holds that task."));
-    await waitFor(() => expect(whose("Sam")).toHaveAttribute("aria-label", "Sam, 1 to do"));
+    await waitFor(() => expect(chosenIn("Whose tasks")).toBe("Sam, 1 to do"));
     expect(opened("Hire the marquee")).toBe("true");
   });
 
@@ -675,7 +678,7 @@ describe("a viewer", () => {
     await waitFor(() =>
       expect(side().getByText("Sam", { selector: "[data-mention]" })).toBeVisible(),
     );
-    expect(document.querySelectorAll("input, select, textarea")).toHaveLength(0);
+    expect(document.querySelectorAll("input, select, textarea:not([aria-hidden])")).toHaveLength(0);
     expect(screen.queryAllByRole("checkbox")).toEqual([]);
     expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual([
       "Book the band",

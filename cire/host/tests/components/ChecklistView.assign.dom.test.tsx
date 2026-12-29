@@ -37,6 +37,7 @@ import {
 } from "../../src/lib/tasks-store";
 import { taskRow } from "../test-support/checklist-server";
 import { authFetchMock, redirectSpy, resetOrganiserMocks, toastError } from "../test-support/mocks";
+import { chosenIn, peopleIn, personIn, pickerButton } from "../test-support/people-picker";
 
 const noAnimations = document.createElement("style");
 noAnimations.textContent = "* { animation-name: none; }";
@@ -146,22 +147,21 @@ const faces = (title: string) =>
 const more = (title: string) => rowOf(title).querySelector("[data-more]")?.textContent ?? null;
 const face = (title: string, hostId: string) =>
   rowOf(title).querySelector<HTMLElement>(`[data-holder="${hostId}"]`)!;
-const details = () => screen.queryByRole("group", { name: "Who" });
+const details = () => pickerButton("Who");
 
 async function openTask(title: string) {
   fireEvent.click(await screen.findByRole("button", { name: title }));
   await waitFor(() => expect(people().length).toBeGreaterThan(0));
 }
 
-const people = () => [...(details()?.querySelectorAll<HTMLElement>("[aria-pressed]") ?? [])];
-const person = (name: string) =>
-  within(details()!).getByRole("button", { name: new RegExp(`^${name}`) });
-const named = (button: HTMLElement) => button.querySelector("bdi")!.textContent;
+const people = () => peopleIn("Who");
+const person = (name: string) => personIn("Who", name);
+const named = (option: HTMLElement) => option.querySelector("bdi")!.textContent;
 const holding = () =>
   people()
-    .filter((button) => button.getAttribute("aria-pressed") === "true")
+    .filter((option) => option.getAttribute("aria-selected") === "true")
     .map(named);
-const settled = () => waitFor(() => expect(details()!.querySelector("[aria-busy]")).toBeNull());
+const settled = () => waitFor(() => expect(details()!.getAttribute("aria-busy")).toBeNull());
 
 afterEach(() => {
   cleanup();
@@ -540,8 +540,8 @@ describe("the people in a task's details", () => {
     await openTask("Book venue");
 
     expect(people().map(named)).toEqual(["@jo", "Sam Lee", "usr_anon"]);
-    expect(person("@jo")).toHaveAccessibleName("@jo (you)");
-    expect(person("Sam Lee")).toHaveAccessibleName("Sam Lee");
+    expect(person("@jo")).toHaveTextContent("@jo (you)");
+    expect(person("Sam Lee")).toHaveTextContent("Sam Lee");
   });
 
   it("tells two people of one name apart by their handles, and says who is a helper", async () => {
@@ -564,9 +564,8 @@ describe("the people in a task's details", () => {
       "KimPark@kim_2(helper)",
       "@jo(helper)",
     ]);
-    expect(screen.getByRole("radio", { name: "Kim Park @kim_2, 1 to do" })).toHaveTextContent(
-      "Kim Park @kim_2",
-    );
+    expect(chosenIn("Who")).toBe("Kim Park @kim_2 (helper)");
+    expect(personIn("Whose tasks", "Kim Park")).toHaveAccessibleName("Kim Park @kim_2, 1 to do");
   });
 
   it("gives a helper's handle whatever their name looks like", async () => {
@@ -589,7 +588,7 @@ describe("the people in a task's details", () => {
       "KimPark",
       "K\u0456mPark@kim_2(helper)",
     ]);
-    fireEvent.click(screen.getByRole("radio", { name: /^K\u0456m/ }));
+    fireEvent.click(personIn("Whose tasks", /^K\u0456m/));
     fireEvent.click(screen.getByRole("button", { name: "Add task", expanded: false }));
     expect(await screen.findByText(/^Goes to/)).toHaveTextContent(
       "Goes to K\u0456m Park @kim_2 (helper)",
@@ -608,8 +607,8 @@ describe("the people in a task's details", () => {
         }),
     });
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    const whose = (name: RegExp) => fireEvent.click(screen.getByRole("radio", { name }));
-    await screen.findByRole("radio", { name: /^@jo/ });
+    const whose = (name: RegExp) => fireEvent.click(personIn("Whose tasks", name));
+    await waitFor(() => expect(personIn("Whose tasks", /^@jo/)).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Add task", expanded: false }));
     const goesTo = () =>
       within(screen.getByRole("form", { name: "Add a task" })).queryByText(/^Goes to/)?.textContent;
@@ -753,7 +752,7 @@ describe("the people in a task's details", () => {
 
     fireEvent.click(taskButton("Book venue"));
     await waitFor(() => expect(reads).toBe(2));
-    expect(within(details()!).getByRole("status")).toHaveTextContent("Finding your co-hosts…");
+    expect(screen.getByText("Finding your co-hosts…")).toHaveRole("status");
     expect(screen.queryByText(/^Couldn't load your co-hosts/)).toBeNull();
     retry.answer(hostsAnswer([SAM, JO])());
     await waitFor(() => expect(people()).toHaveLength(2));
@@ -830,8 +829,8 @@ describe("people picked while a write is out", () => {
     const writes = await openWithHeldWrites();
 
     fireEvent.click(person("@jo"));
-    expect(details()!.querySelector("[aria-busy=true]")).not.toBeNull();
-    for (const button of people()) expect(button).toBeEnabled();
+    expect(details()).toHaveAttribute("aria-busy", "true");
+    for (const option of people()) expect(option).not.toHaveAttribute("aria-disabled", "true");
 
     writes.answer(0, stored(["whost_jo"]));
     await settled();

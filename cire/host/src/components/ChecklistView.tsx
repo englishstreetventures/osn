@@ -1,6 +1,5 @@
 import Button from "@cire/ui/button";
 import { cardBoxClass, cardClass } from "@cire/ui/card";
-import SegmentedTabs from "@cire/ui/segmented-tabs";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Checkbox } from "@shared/ui/ui/checkbox";
@@ -82,6 +81,7 @@ import ChecklistTask, { AddTask, type NewTask, TaskWords } from "./ChecklistTask
 import Fold from "./Fold";
 import { MentionWords } from "./MentionText";
 import PanelLoading from "./PanelLoading";
+import PeoplePicker, { type PersonChoice } from "./PeoplePicker";
 import { runTimeWords } from "./RunTimeEditor";
 import TaskHolders, { type Holder } from "./TaskHolders";
 
@@ -317,7 +317,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
     return counts;
   });
   const leftFor = (whose: string) => left().get(whose) ?? 0;
-  const choices = createMemo(() => {
+  const choices = createMemo<PersonChoice[]>(() => {
     const me = viewerHostId();
     const holding = new Set([...heldBy().values()].flat());
     if (holding.size === 0 && who() === EVERYONE) return [];
@@ -325,24 +325,18 @@ export default function ChecklistView(props: ChecklistViewProps) {
       ({ hostId }) => hostId !== me && (holding.has(hostId) || hostId === who()),
     );
     return [
-      { value: EVERYONE, label: "Everyone" },
-      ...(me === null ? [] : [{ value: me, label: "Mine" }]),
+      { value: EVERYONE, label: "Everyone", count: leftFor(EVERYONE) },
+      ...(me === null ? [] : [{ value: me, label: "Mine", seat: seatOf(me), count: leftFor(me) }]),
       ...people.map((seat) => ({
         value: seat.hostId,
-        label: shared().has(seat.hostId) ? fullName(seat) : seatName(seat),
+        label: seatName(seat),
+        aside: shared().has(seat.hostId) ? (tellingHandle(seat, shared()) ?? undefined) : undefined,
+        seat,
+        count: leftFor(seat.hostId),
       })),
-      { value: NOBODY, label: "Nobody yet" },
+      { value: NOBODY, label: "Nobody yet", count: leftFor(NOBODY) },
     ];
   });
-
-  const names = createMemo(() =>
-    choices().map((choice) => ({
-      value: choice.value,
-      label: choice.label,
-      name: `${choice.label}, ${leftFor(choice.value)} to do`,
-      after: () => <span class="font-ui-mono tabular-nums">{leftFor(choice.value)}</span>,
-    })),
-  );
 
   const [unfolded, setUnfolded] = createSignal<ReadonlySet<string>>(new Set());
   const setFold = (key: string, open: boolean) =>
@@ -759,14 +753,12 @@ export default function ChecklistView(props: ChecklistViewProps) {
           <div ref={(el) => (list = el)} class="flex flex-col gap-6 @3xl/panel:gap-8">
             <div class="flex flex-wrap items-center justify-end gap-x-2 gap-y-3 empty:hidden">
               <Show when={choices().length > 0}>
-                <div class="max-w-full min-w-0 grow">
-                  <SegmentedTabs
-                    semantics="radio"
-                    scroll
+                <div class="flex min-w-0 grow basis-40">
+                  <PeoplePicker
                     label="Whose tasks"
+                    choices={choices()}
                     value={who()}
                     onChange={chooseWho}
-                    items={names()}
                   />
                 </div>
               </Show>
