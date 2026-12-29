@@ -6,6 +6,7 @@ import { Effect, Layer } from "effect";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { now as clockNow, toEpochSeconds } from "../../src/lib/clock";
+import { NO_AI } from "../../src/services/ai-forgets";
 import { NO_DELETION_APPS } from "../../src/services/deletion-apps";
 
 vi.mock("@simplewebauthn/server", async (importOriginal) => {
@@ -119,6 +120,7 @@ function harness() {
   const exportApp = createAccountExportRoutes(
     config,
     COOKIE_CONFIG,
+    NO_AI,
     layer,
     Layer.empty,
     undefined,

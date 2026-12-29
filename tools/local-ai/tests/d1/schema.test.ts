@@ -1,6 +1,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 
 import * as accounts from "@musubi/ai/accounts";
+import { exportRows } from "@musubi/ai/export";
 import { createD1Db } from "@shared/db-utils";
 import { Effect } from "effect";
 
@@ -193,16 +194,18 @@ test("every statement finds its rows by an index, and none reads a whole table",
     expect(await runHere(s.ai, call, handle)).toEqual(answered("own"));
     expect(await runHere(s.ai, call, handle)).toMatchObject({ ok: false, error: "duplicate" });
     await made(accounts.usage(db, { wallet }));
+    const exported = { wallet, profiles: ["profile_a"] };
+    await made(exportRows(db, { ...exported, after: null }));
+    await made(exportRows(db, { ...exported, after: { at: 1, row: 1 } }));
     await made(accounts.tidy(db));
-    await made(accounts.endLoans(db, "cire", { group: "group_b" }));
-    await made(accounts.forgetGroup(db, "cire", { group: "group_a" }));
-    await made(accounts.forgetProfile(db, { profile: "profile_a" }));
-    await made(accounts.forgetWallet(db, { wallet }));
+    const loans = [{ group: "group_b", profile: "profile_a" }];
+    await made(accounts.endAccess(db, "cire", { loans, groups: ["group_a"] }));
+    await made(accounts.forget(db, { wallets: [wallet], profiles: ["profile_a"] }));
 
     const plans: Record<string, readonly string[]> = {};
     for (const sql of statements) plans[sql.replaceAll(/\s+/g, " ")] = await planOf(s, sql);
     s.note("the plan of each statement", plans);
-    const whole = new RegExp(`^SCAN ${TABLE}\\b`);
+    const whole = new RegExp(`^(?:SCAN ${TABLE}\\b|SEARCH ${TABLE} .*\\(product=\\?\\)$)`);
     expect(
       Object.entries(plans).filter(([, plan]) => plan.some((step) => whole.test(step))),
     ).toEqual([]);
@@ -220,4 +223,12 @@ test("every statement finds its rows by an index, and none reads a whole table",
     }
     const last = Object.entries(plans).find(([sql]) => sql.includes("ORDER BY c.created_at DESC"));
     expect(last?.[1].join("\n")).toContain("calls_fund_idx (fund_id=?)");
+    const page = Object.entries(plans).find(([sql]) => sql.includes("UNION SELECT"));
+    for (const arm of [
+      "calls_profile_idx (profile_id=? AND created_at>?)",
+      "calls_free_owner_idx (free_owner=? AND created_at>?)",
+      "calls_fund_idx (fund_id=? AND created_at>?)",
+    ]) {
+      expect(page?.[1].join("\n")).toContain(arm);
+    }
   }));

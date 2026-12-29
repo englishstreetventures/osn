@@ -33,6 +33,7 @@ import { bound } from "../lib/bound";
 import { now, toDbDate } from "../lib/clock";
 import { handleArms } from "../lib/handle-hold";
 import { withProfileCrud } from "../metrics";
+import { queueProfileForgets } from "./ai-forgets";
 import type { AuthService, PublicProfile } from "./auth";
 import { DELETED_HANDLE_PREFIX } from "./auth/constants";
 import { normaliseDisplayName } from "./display-name";
@@ -101,7 +102,8 @@ const RESERVED_HANDLES = new Set([
   "dev_bootstrap_org",
 ]);
 
-const liveAccount = (db: DbService["db"], accountId: string) =>
+/** That `accountId` names an account that is there, not tombstoned, and has no deletion pending. */
+export const liveAccount = (db: DbService["db"], accountId: string) =>
   and(
     eq(accounts.id, accountId),
     isNull(accounts.deletedAt),
@@ -115,7 +117,13 @@ const liveAccount = (db: DbService["db"], accountId: string) =>
 
 const profilesHeld = sql<number>`(SELECT COUNT(*) FROM ${users} WHERE ${users.accountId} = ${accounts.id})`;
 
-export function createProfileService(authService: AuthService) {
+/** What this tier's profile service does beyond the database. */
+export interface ProfileServiceOptions {
+  /** Whether the Musubi AI Worker is expected here (`aiExpected`), so a deleted profile is queued for it. */
+  readonly aiExpected: boolean;
+}
+
+export function createProfileService(authService: AuthService, options: ProfileServiceOptions) {
   const createProfile = (
     accountId: string,
     handle: string,
@@ -288,6 +296,7 @@ export function createProfileService(authService: AuthService) {
       );
       const current = alias(users, "current_default");
       const oldest = alias(users, "oldest");
+      const going = and(eq(users.id, targetProfileId), otherProfileRemains, ownsNone);
       const statements = {
         connections: db
           .delete(connections)
@@ -336,9 +345,8 @@ export function createProfileService(authService: AuthService) {
               ownsNone,
             ),
           ),
-        profile: db
-          .delete(users)
-          .where(and(eq(users.id, targetProfileId), otherProfileRemains, ownsNone)),
+        queueAiForget: queueProfileForgets(db, options.aiExpected ? going : sql`0`, now()),
+        profile: db.delete(users).where(going),
         newDefault: db
           .update(users)
           .set({ isDefault: true, updatedAt: toDbDate(now()) })

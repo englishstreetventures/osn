@@ -8,6 +8,7 @@ import {
   uniqueIndex,
   blob,
   check,
+  primaryKey,
 } from "drizzle-orm/sqlite-core";
 
 export const accounts = sqliteTable("accounts", {
@@ -631,6 +632,45 @@ export const organisationBillingForgets = sqliteTable(
     failedAt: integer("failed_at"),
   },
   (t) => [index("organisation_billing_forgets_order_idx").on(t.failedAt, t.queuedAt)],
+);
+
+/**
+ * The Musubi AI wallet of an account that has opened one: a random id, which
+ * the AI Worker holds a person's funds and permissions under, and which joins
+ * them to the account here alone. It goes with the account, by cascade, so
+ * code that does not know the table can still delete one.
+ */
+export const aiWallets = sqliteTable("ai_wallets", {
+  accountId: text("account_id")
+    .primaryKey()
+    .references(() => accounts.id, { onDelete: "cascade" }),
+  walletId: text("wallet_id").notNull().unique(),
+  /** Unix milliseconds. */
+  createdAt: integer("created_at").notNull(),
+});
+
+/**
+ * A wallet or a profile the Musubi AI Worker has still to forget. The
+ * statement that queues a row runs in the same batch as the one that deletes
+ * what it names, and before it. `osn/api`'s `services/ai-forgets.ts` sends
+ * each row whose wallet or profile no longer exists, and deletes it only when
+ * the Worker answers `ok: true`. No foreign key: the row outlives what it
+ * names.
+ */
+export const aiForgets = sqliteTable(
+  "ai_forgets",
+  {
+    kind: text("kind", { enum: ["wallet", "profile"] }).notNull(),
+    id: text("id").notNull(),
+    /** Unix milliseconds: when the deletion queued it. */
+    queuedAt: integer("queued_at").notNull(),
+    /** Unix milliseconds: the last call that did not answer `ok: true`. NULL until one fails. */
+    failedAt: integer("failed_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.kind, t.id] }),
+    check("ai_forgets_kind_ck", sql`kind IN ('wallet', 'profile')`),
+  ],
 );
 
 export type Organisation = typeof organisations.$inferSelect;

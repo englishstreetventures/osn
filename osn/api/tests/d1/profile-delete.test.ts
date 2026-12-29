@@ -46,7 +46,9 @@ beforeAll(async () => {
   const held = holdQueries(db);
   hold = held.hold;
   layer = Layer.succeed(Db, { db: held.db });
-  profiles = createProfileService(createAuthService(await makeTestAuthConfig()));
+  profiles = createProfileService(createAuthService(await makeTestAuthConfig()), {
+    aiExpected: false,
+  });
 });
 
 afterAll(async () => {

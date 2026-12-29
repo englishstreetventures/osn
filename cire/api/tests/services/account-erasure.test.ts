@@ -29,6 +29,7 @@ import {
   erasureProgress,
   MAX_LOWER_SEATS_PER_CALL,
   MAX_OWNED_WEDDINGS_PER_CALL,
+  MAX_OWNED_WEDDINGS_PER_CALL_WITH_AI,
 } from "../../src/services/account-erasure";
 import { beforeStatement, failStatements, recordStatements } from "../test-helpers";
 import { fullWeddingStatements } from "../test-helpers/full-wedding";
@@ -110,6 +111,7 @@ function erase(
       profileIds: opts.profileIds ?? [P],
       now: opts.now ?? NOW,
       ...(opts.scope ? { scope: opts.scope } : {}),
+      aiExpected: false,
     }),
   );
   return { result };
@@ -341,6 +343,7 @@ describe("accountErasureService.erase — weddings the person owns", () => {
         accountId: ACCOUNT,
         profileIds: [P, P2],
         now: NOW,
+        aiExpected: false,
       }),
     );
     expect(result).toEqual({ status: "not_finished" });
@@ -413,6 +416,94 @@ describe("accountErasureService.erase — weddings the person owns", () => {
     expect(statements.length).toBeLessThanOrEqual(50);
   });
 
+  it.each([
+    ["an account's erasure", undefined, 33],
+    ["an operator's erasure", "all_but_payout", 33],
+    ["a host's removal", "host", 29],
+  ] as const)(
+    "where the Musubi AI Worker is expected, %s takes two owned weddings a call, and a third in the next",
+    async (_label, scope, most) => {
+      const sent: number[] = [];
+      for (const owned of [MAX_OWNED_WEDDINGS_PER_CALL_WITH_AI, MAX_OWNED_WEDDINGS_PER_CALL]) {
+        const db = makeDb();
+        for (let i = 0; i < owned; i += 1) wedding(db, `w${i}`, [P, OTHER]);
+        const statements = recordStatements(db);
+        const statuses: string[] = [];
+        for (let call = 0; call < 2 && statuses.at(-1) !== "done"; call += 1) {
+          const before = statements.length;
+          // oxlint-disable-next-line no-await-in-loop -- the second call takes what the first left
+          const { result } = await run(
+            db,
+            accountErasureService.eraseWithOutcomes({
+              accountId: ACCOUNT,
+              profileIds: [P],
+              now: NOW,
+              ...(scope ? { scope } : {}),
+              aiExpected: true,
+            }),
+          );
+          statuses.push(result.status);
+          sent.push(statements.length - before);
+        }
+        expect(statuses).toEqual(owned === 2 ? ["done"] : ["not_finished", "done"]);
+        for (let i = 0; i < owned; i += 1) {
+          expect(seatsOf(db, `w${i}`)).toEqual([{ profile: OTHER, role: "owner" }]);
+        }
+      }
+      expect(Math.max(...sent)).toBe(most);
+    },
+  );
+
+  const ownerSeats = (counts: readonly number[]) => {
+    const db = makeDb();
+    const profiles = Array.from({ length: 7 }, (_, i) => `usr_many_${i}`);
+    counts.forEach((n, i) => wedding(db, `w${i}`, [...profiles.slice(0, n), OTHER]));
+    const erased = (scope?: "host") =>
+      run(
+        db,
+        accountErasureService.eraseWithOutcomes({
+          accountId: ACCOUNT,
+          profileIds: profiles,
+          now: NOW,
+          ...(scope ? { scope } : {}),
+          aiExpected: false,
+        }),
+      );
+    return { db, erased };
+  };
+
+  it.each([
+    [[5, 1], ["w0", "w1"], "done"],
+    [[5, 2], ["w0"], "not_finished"],
+    [[2, 2, 2], ["w0", "w1", "w2"], "done"],
+    [[2, 5, 1], ["w0"], "not_finished"],
+    [[6, 1], ["w0"], "not_finished"],
+    [[7, 1], ["w0"], "not_finished"],
+  ] as const)(
+    "a host's removal takes whole weddings, oldest first, up to six of the account's owner seats: %j",
+    async (counts, taken, status) => {
+      const { erased } = ownerSeats(counts);
+      const { result, owned } = await erased("host");
+      expect(owned.map((o) => o.weddingId)).toEqual([...taken]);
+      expect(owned.map((o) => o.leavers.length)).toEqual(counts.slice(0, taken.length));
+      expect(result.status).toBe(status);
+    },
+  );
+
+  it("counts the account's owner seats alone toward the six, not its seats below owner", async () => {
+    const { db, erased } = ownerSeats([4, 2]);
+    seat(db, "w0", "usr_many_4", "editor");
+    seat(db, "w0", "usr_many_5", "viewer");
+    expect((await erased("host")).result.status).toBe("done");
+  });
+
+  it("an account's erasure sends no notice a seat, so the six do not bound it", async () => {
+    const { erased } = ownerSeats([5, 5, 5]);
+    const { result, owned } = await erased();
+    expect(owned.map((o) => o.leavers.length)).toEqual([5, 5, 5]);
+    expect(result).toEqual({ status: "done", kept: [] });
+  });
+
   it("a host leaving cire at the cap makes 19 clean-up statements, with no held count", async () => {
     const db = makeDb();
     for (let i = 0; i < MAX_OWNED_WEDDINGS_PER_CALL; i += 1) wedding(db, `w${i}`, [P]);
@@ -424,6 +515,7 @@ describe("accountErasureService.erase — weddings the person owns", () => {
         profileIds: [P],
         now: NOW,
         scope: "host",
+        aiExpected: false,
       }),
     );
     expect(result.status).toBe("done");
@@ -440,7 +532,7 @@ describe("accountErasureService.erase — weddings the person owns", () => {
     const failing = failStatements(db, (statement) => pattern.test(statement));
     const exit = await Effect.runPromiseExit(
       accountErasureService
-        .erase({ accountId: ACCOUNT, profileIds: [P], now: NOW })
+        .erase({ accountId: ACCOUNT, profileIds: [P], now: NOW, aiExpected: false })
         .pipe(Effect.provideService(DbService, db)),
     );
     expect(exit._tag).toBe("Failure");
@@ -462,7 +554,7 @@ describe("accountErasureService.erase — weddings the person owns", () => {
       const failing = failStatements(db, (statement) => pattern.test(statement));
       const exit = await Effect.runPromiseExit(
         accountErasureService
-          .erase({ accountId: ACCOUNT, profileIds: [P], now: NOW })
+          .erase({ accountId: ACCOUNT, profileIds: [P], now: NOW, aiExpected: false })
           .pipe(Effect.provideService(DbService, db)),
       );
       expect(exit._tag).toBe("Failure");
@@ -597,6 +689,7 @@ describe("accountErasureService.erase — weddings the person owns", () => {
         accountId: ACCOUNT,
         profileIds: [P, P2],
         now: NOW,
+        aiExpected: false,
       }),
     );
     expect(owned.toSorted((a, b) => a.weddingId.localeCompare(b.weddingId))).toEqual([
@@ -943,6 +1036,7 @@ describe("accountErasureService.erase — deleted weddings the purge holds", () 
         profileIds: [P],
         now: NOW,
         scope: "host",
+        aiExpected: false,
       }),
     );
     expect(result).toEqual({ status: "done", kept: [] });
@@ -1217,6 +1311,7 @@ describe("accountErasureService.eraseWithOutcomes — a host leaving cire", () =
         profileIds: [P],
         now: NOW,
         scope: "host",
+        aiExpected: false,
       }),
     );
 
@@ -1239,7 +1334,12 @@ describe("accountErasureService.eraseWithOutcomes — a host leaving cire", () =
     wedding(db, "w_theirs", [OTHER]);
     const finished = await run(
       db,
-      accountErasureService.eraseWithOutcomes({ accountId: ACCOUNT, profileIds: [P], now: NOW }),
+      accountErasureService.eraseWithOutcomes({
+        accountId: ACCOUNT,
+        profileIds: [P],
+        now: NOW,
+        aiExpected: false,
+      }),
     );
     expect(finished.result).toEqual({ status: "done", kept: [] });
     expect(finished.owned.toSorted((a, b) => a.weddingId.localeCompare(b.weddingId))).toEqual([
@@ -1264,7 +1364,12 @@ describe("accountErasureService.eraseWithOutcomes — a host leaving cire", () =
     for (let i = 0; i <= MAX_OWNED_WEDDINGS_PER_CALL; i += 1) wedding(many, `w${i}`, [P]);
     const partial = await run(
       many,
-      accountErasureService.eraseWithOutcomes({ accountId: ACCOUNT, profileIds: [P], now: NOW }),
+      accountErasureService.eraseWithOutcomes({
+        accountId: ACCOUNT,
+        profileIds: [P],
+        now: NOW,
+        aiExpected: false,
+      }),
     );
     expect(partial.result).toEqual({ status: "not_finished" });
     expect(partial.owned).toHaveLength(MAX_OWNED_WEDDINGS_PER_CALL);
@@ -1312,6 +1417,7 @@ describe("accountErasureService.eraseWithOutcomes — a host who holds a payout 
         profileIds: [P],
         now: NOW,
         scope: "host",
+        aiExpected: false,
       }),
     );
 
@@ -1580,6 +1686,7 @@ describe("accountErasureService.erase — the remaining owners of a payout accou
         profileIds,
         now: NOW,
         onPayoutHolderLeft: hook,
+        aiExpected: false,
       }),
     );
 
@@ -1621,6 +1728,7 @@ describe("accountErasureService.erase — the remaining owners of a payout accou
       profileIds: [P],
       now: NOW,
       onPayoutHolderLeft: hook,
+      aiExpected: false,
     });
     const statements = recordStatements(db);
     await run(db, Effect.all([call, call], { concurrency: "unbounded" }));
@@ -1651,7 +1759,13 @@ describe("accountErasureService.erase — the remaining owners of a payout accou
     );
     const exit = await Effect.runPromiseExit(
       accountErasureService
-        .erase({ accountId: ACCOUNT, profileIds: [P], now: NOW, onPayoutHolderLeft: hook })
+        .erase({
+          accountId: ACCOUNT,
+          profileIds: [P],
+          now: NOW,
+          onPayoutHolderLeft: hook,
+          aiExpected: false,
+        })
         .pipe(Effect.provideService(DbService, db)),
     );
     expect(exit._tag).toBe("Failure");
@@ -1687,6 +1801,7 @@ describe("accountErasureService.erase — the remaining owners of a payout accou
         profileIds: [P, P2],
         now: NOW,
         onPayoutHolderLeft: hook,
+        aiExpected: false,
       }),
     );
     expect(owned).toEqual([
@@ -1710,7 +1825,13 @@ describe("accountErasureService.erase — the remaining owners of a payout accou
       const exit = await Effect.runPromiseExit(
         accountErasureService
           .eraseWithOutcomes(
-            { accountId: ACCOUNT, profileIds: [P], now: NOW, onPayoutHolderLeft: hook },
+            {
+              accountId: ACCOUNT,
+              profileIds: [P],
+              now: NOW,
+              onPayoutHolderLeft: hook,
+              aiExpected: false,
+            },
             progress,
           )
           .pipe(Effect.provideService(DbService, db)),
@@ -1765,6 +1886,62 @@ describe("accountErasureService.erase — the remaining owners of a payout accou
     expect(statements).toHaveLength(1 + 1 + 3 * MAX_OWNED_WEDDINGS_PER_CALL + 22 + 3 * 3);
     expect(statements.length).toBeLessThanOrEqual(50);
   });
+
+  it("where the Musubi AI Worker is expected, a call that mails each wedding's owners sends 39 of the 50, and the next takes the third wedding", async () => {
+    const db = makeDb();
+    for (let i = 0; i < 5; i += 1) {
+      wedding(db, `w${i}`, [P, P2, OTHER]);
+      holdsAccount(db, `w${i}`, P);
+    }
+    const { sent, hook } = notifier(db, [P, P2]);
+    const statements = recordStatements(db);
+    const calls: { status: string; sent: number; mailed: number }[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const before = { statements: statements.length, mail: sent.length };
+      // oxlint-disable-next-line no-await-in-loop -- each call takes what the last one left
+      const { status } = await run(
+        db,
+        accountErasureService.erase({
+          accountId: ACCOUNT,
+          profileIds: [P, P2],
+          now: NOW,
+          onPayoutHolderLeft: hook,
+          aiExpected: true,
+        }),
+      );
+      calls.push({
+        status,
+        sent: statements.length - before.statements,
+        mailed: sent.length - before.mail,
+      });
+    }
+    expect(calls).toEqual([
+      { status: "not_finished", sent: 16, mailed: 2 },
+      { status: "not_finished", sent: 16, mailed: 2 },
+      { status: "done", sent: 32, mailed: 1 },
+    ]);
+
+    const atCap = makeDb();
+    for (const id of ["w0", "w1"]) {
+      wedding(atCap, id, [P, OTHER]);
+      holdsAccount(atCap, id, P);
+    }
+    const capped = notifier(atCap);
+    const counted = recordStatements(atCap);
+    const answer = await run(
+      atCap,
+      accountErasureService.erase({
+        accountId: ACCOUNT,
+        profileIds: [P],
+        now: NOW,
+        onPayoutHolderLeft: capped.hook,
+        aiExpected: true,
+      }),
+    );
+    expect(answer).toEqual({ status: "done", kept: [] });
+    expect(capped.sent).toHaveLength(2);
+    expect(counted).toHaveLength(39);
+  });
 });
 
 describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a payout account's holder", () => {
@@ -1779,6 +1956,7 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
         profileIds,
         now: NOW,
         scope: "all_but_payout",
+        aiExpected: false,
       }),
     );
 
@@ -2113,6 +2291,7 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
         now: NOW,
         scope: "all_but_payout",
         answeredDeletes: new Set(),
+        aiExpected: false,
       }),
     );
     expect(unanswered.result).toEqual({ status: "not_finished" });
@@ -2131,6 +2310,7 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
         now: NOW,
         scope: "all_but_payout",
         answeredDeletes: new Set(["w1"]),
+        aiExpected: false,
       }),
     );
     expect(answered.result).toEqual({ status: "done", kept: [] });
@@ -2156,6 +2336,7 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
           now: NOW,
           scope,
           answeredDeletes: new Set(),
+          aiExpected: false,
         }),
       );
       expect(result.status).toBe("done");

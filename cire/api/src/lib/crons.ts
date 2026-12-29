@@ -14,11 +14,13 @@ import type { Temporal } from "@shared/temporal";
  * - {@link DAILY_CRON}: 04:00 UTC, every maintenance job but one, in one
  *   invocation (`src/index.ts` `scheduled`).
  * - {@link HAND_BACK_CRON}: 04:30 UTC, the retired Standard account hand-back
- *   alone (`maintenanceSweeps.handBackRetiredAccounts`), so its Stripe calls
- *   and queries spend an invocation of their own. Not declared: an earlier
- *   version declared it, and the code knows it while that trigger may still fire.
- * - {@link HOURLY_CRON}: the same at 04:30 UTC, and at any other hour the guest
- *   emails that wait (`services/saved-address-mail.ts`).
+ *   (`maintenanceSweeps.handBackRetiredAccounts`) and, where the Musubi AI
+ *   Worker is expected, the endings queued for it (`services/ai-endings.ts`),
+ *   so their calls and queries stay out of the daily invocation. Not declared:
+ *   an earlier version declared it, and the code knows it while that trigger may
+ *   still fire.
+ * - {@link HOURLY_CRON}: those two jobs at 04:30 UTC, and at any other hour the
+ *   guest emails that wait (`services/saved-address-mail.ts`).
  */
 export const DAILY_CRON = "0 4 * * *";
 export const HAND_BACK_CRON = "30 4 * * *";
