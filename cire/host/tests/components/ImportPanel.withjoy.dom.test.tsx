@@ -79,22 +79,28 @@ const previewOf = (withJoy: object, extra: object = {}) =>
     scope: "guests",
     warnings: [],
     clears: null,
-    plan: {
-      eventCreates: [],
-      eventUpdates: [],
-      eventRemoves: [],
-      familyCreates: [],
-      familyRemoves: [],
-      guestCreates: [],
-      guestUpdates: [],
-      guestRemoves: [],
-      eventLinkCreates: [],
-      eventLinkRemoves: [],
-      warnings: [],
-    },
+    ...planned({}),
     withJoy,
     ...extra,
   });
+
+const planned = (over: object) => ({
+  plan: {
+    eventCreates: [],
+    eventUpdates: [],
+    eventRemoves: [],
+    familyCreates: [],
+    familyRemoves: [],
+    guestCreates: [],
+    guestUpdates: [],
+    guestRemoves: [],
+    guestMoves: 0,
+    eventLinkCreates: [],
+    eventLinkRemoves: [],
+    warnings: [],
+    ...over,
+  },
+});
 
 const CSV = "First Name,Last Name,Name on Envelope,Party\nJane,Smith,,1";
 
@@ -112,9 +118,9 @@ const mainEvent = () =>
   }) as HTMLSelectElement;
 const reportHeading = () => screen.queryByRole("heading", { name: /^From WithJoy:/ });
 
-function choose(name = "guests.csv") {
+function choose(name = "guests.csv", text = CSV) {
   const input = document.querySelector('input[type="file"]') as HTMLInputElement;
-  const file = new File([CSV], name, { type: "text/csv" });
+  const file = new File([text], name, { type: "text/csv" });
   Object.defineProperty(input, "files", { value: [file], configurable: true });
   fireEvent.change(input);
 }
@@ -300,14 +306,16 @@ describe("ImportPanel, a WithJoy file's preview", () => {
     }
   });
 
-  it("asks for the events first when the wedding has none", async () => {
-    await previewed(report({ eventOptions: [] }));
+  it("asks for the events first when the wedding has none, and says what goes without them", async () => {
+    await previewed(report({ eventOptions: [] }), planned({ guestCreates: [{}] }));
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(
       screen.getByText(
-        "Your schedule has no events yet. Add them under Events, then upload this file again.",
+        "Your schedule has no events yet, so new guests are added without an invitation. Add your events under Events, then upload this file again.",
       ),
     ).toBeTruthy();
+    expect(button("Apply import").disabled).toBe(false);
+    expect(describedBy(button("Apply import"))).toBe("");
   });
 
   it("clears both ticks when the preview is updated", async () => {
@@ -357,6 +365,172 @@ describe("ImportPanel, a WithJoy file's preview", () => {
   });
 });
 
+describe("ImportPanel, what an import of a WithJoy file leaves to know", () => {
+  const PICK =
+    "WithJoy doesn't say who is invited, so Cire invites new guests to the one you pick.";
+  const UNPICKED = "No main event picked, so new guests aren't invited to one yet.";
+
+  it("says what applying with no main event does, and lets Apply go ahead", async () => {
+    await previewed(report(), planned({ guestCreates: [{}] }));
+    expect(describedBy(mainEvent())).toBe(
+      `${PICK} If you pick none, new guests are added without an invitation to a main event.`,
+    );
+    expect(button("Apply import").disabled).toBe(false);
+    expect(describedBy(button("Apply import"))).toBe(UNPICKED);
+
+    await pick(mainEvent(), "Ceremony");
+    expect(describedBy(mainEvent())).toBe(PICK);
+    expect(describedBy(button("Apply import"))).toBe("Update the preview above first.");
+  });
+
+  it.each([
+    ["the file adds nobody", report(), {}],
+    ["a main event is picked", report({ mainEvent: "Ceremony" }), { guestCreates: [{}] }],
+  ])("says nothing beside Apply when %s", async (_when, file, plan) => {
+    await previewed(file, planned(plan));
+    expect(button("Apply import").disabled).toBe(false);
+    expect(describedBy(button("Apply import"))).toBe("");
+  });
+
+  it("says how many guests move, and nothing when none do", async () => {
+    await previewed(report(), planned({ guestMoves: 2 }));
+    expect(screen.getByText("2 guests move to another household.")).toBeTruthy();
+    await pressPreview(previewOf(report(), planned({ guestMoves: 1 })));
+    await waitFor(() =>
+      expect(screen.getByText("1 guest moves to another household.")).toBeTruthy(),
+    );
+    await pressPreview(previewOf(report(), planned({ guestMoves: 0 })));
+    await waitFor(() => expect(reportHeading()).not.toBeNull());
+    expect(screen.queryByText(/to another household\.$/)).toBeNull();
+  });
+
+  it("counts the guests who moved once the import is applied", async () => {
+    await previewed(report(), planned({ guestMoves: 2 }));
+    authFetchMock.mockResolvedValueOnce(
+      Response.json({
+        summary: {
+          changeId: "chg_1",
+          eventsCreated: 0,
+          eventsUpdated: 0,
+          eventsRemoved: 0,
+          familiesCreated: 0,
+          familiesRemoved: 0,
+          guestsCreated: 0,
+          guestsUpdated: 0,
+          guestsRemoved: 0,
+        },
+      }),
+    );
+    fireEvent.click(button("Apply import"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/-0 \/ 2 moved$/));
+  });
+
+  it("sends the couple back to Preview when Apply finds a question with no answer", async () => {
+    await previewed(report({ mainEvent: "Ceremony", identity: [{ ...JANE, answer: "same" }] }));
+    authFetchMock.mockResolvedValueOnce(
+      Response.json(
+        {
+          error: "Say who each guest is — re-open the preview",
+          reason: "answers_missing",
+        },
+        { status: 422 },
+      ),
+    );
+    fireEvent.click(button("Apply import"));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Cire has a question about a guest in this file. Press Preview, answer it, then apply.",
+      ),
+    );
+    expect(reportHeading()).toBeNull();
+
+    await pressPreview(previewOf(report()));
+    expect(sent(2)).toMatchObject({
+      mainEvent: "Ceremony",
+      answers: [{ row: 2, about: JANE.about, person: "same" }],
+    });
+  });
+});
+
+describe("ImportPanel, when another file is chosen while the first is out", () => {
+  const idle = () =>
+    waitFor(() => expect(button("Preview").hasAttribute("aria-disabled")).toBe(false));
+  const refusal = () =>
+    Response.json(
+      { error: "Malformed spreadsheet", reason: "stop here", row: 4, column: 16, sheet: "guests" },
+      { status: 422 },
+    );
+  const nothingShown = () => {
+    expect(reportHeading()).toBeNull();
+    noButton("Apply import");
+    expect(screen.queryByRole("alert")).toBeNull();
+  };
+
+  it("drops the first file's preview", async () => {
+    render(() => <ImportPanel weddingId="wed_a" kind="guests" />);
+    choose();
+    const settle = held();
+    fireEvent.click(button("Preview"));
+    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(1));
+    choose("other.csv");
+    settle(previewOf(report()));
+    await idle();
+    nothingShown();
+  });
+
+  it("drops the first file's updated preview, and its picks", async () => {
+    await previewed(report());
+    await pick(mainEvent(), "Ceremony");
+    const settle = held();
+    fireEvent.click(button("Update preview"));
+    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
+    choose("other.csv");
+    settle(previewOf(report({ mainEvent: "Ceremony" })));
+    await idle();
+    nothingShown();
+    await pressPreview(previewOf(report()));
+    expect(sent(2)).toEqual({ guestsCsv: CSV });
+  });
+
+  it.each(["Preview", "Update preview"])(
+    "drops the first file's refusal, from %s",
+    async (pressed) => {
+      await previewed(report());
+      await pick(mainEvent(), "Ceremony");
+      const settle = held();
+      fireEvent.click(button(pressed));
+      await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
+      choose("other.csv");
+      settle(refusal());
+      await idle();
+      nothingShown();
+    },
+  );
+
+  it("sends nothing of a file still being read", async () => {
+    render(() => <ImportPanel weddingId="wed_a" kind="guests" />);
+    authFetchMock.mockImplementation(async () => previewOf(report()));
+    choose("a.csv", "OLD");
+    fireEvent.click(button("Preview"));
+    choose("b.csv", "NEW");
+    await idle();
+    nothingShown();
+    expect(authFetchMock).not.toHaveBeenCalled();
+    fireEvent.click(button("Preview"));
+    await waitFor(() => expect(reportHeading()).not.toBeNull());
+    expect(sent(0)).toEqual({ guestsCsv: "NEW" });
+  });
+
+  it("takes a refusal on screen away with the file it was about", async () => {
+    render(() => <ImportPanel weddingId="wed_a" kind="guests" />);
+    choose();
+    await pressPreview(refusal());
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("row 4"));
+    choose("other.csv");
+    await waitFor(() => nothingShown());
+  });
+});
+
 describe("ImportPanel, the questions of a WithJoy file", () => {
   it("asks about a guest with another name in Cire, and says what someone new goes without", async () => {
     await previewed(report({ identity: [JANE] }));
@@ -368,7 +542,7 @@ describe("ImportPanel, the questions of a WithJoy file", () => {
     expect(describedBy(answer(jane, "Someone new"))).toBe(
       "Someone new doesn't get the reply or the invite of the guest in Cire.",
     );
-    noButton("All the same guests");
+    noButton("Same guest for all");
   });
 
   it("asks about a guest of the same name, and answers three or more of those at once", async () => {
@@ -380,7 +554,7 @@ describe("ImportPanel, the questions of a WithJoy file", () => {
     expect(screen.getAllByRole("radiogroup", { name })).toHaveLength(2);
     group(/^Omar Diaz is in a household of one in this file, and with Iris Diaz in Cire\./);
 
-    await pick(button("All the same guests"));
+    await pick(button("Same guest for all"));
     for (const omar of screen.getAllByRole("radiogroup", { name: /^Omar Diaz/ })) {
       expect(answer(omar, "Same guest").checked).toBe(true);
     }
@@ -400,7 +574,7 @@ describe("ImportPanel, the questions of a WithJoy file", () => {
     const third = { ...BEN, row: 10, about: "gst_zoe hh_5", guest: "Zoe Lim" };
     await previewed(report({ regrouped: [BEN, alone, third] }));
     const ben = screen.getByRole("radiogroup", {
-      name: "Ben Lee is with Carla Silva in WithJoy, and with Ana Lee in Cire. Keep, or move?",
+      name: "Ben Lee is with Carla Silva in this file, and with Ana Lee in Cire. Keep, or move?",
     });
     expect(describedBy(answer(ben, "Move to Carla Silva"))).toBe(
       "A guest who moves keeps the reply and the seat, but needs the new household's invite code. The old code still opens the old household until you give that household a new one.",

@@ -5091,7 +5091,10 @@ Delete, the last, is the one the preview is for. The table never scrolls
 sideways to show it: in a box under 26rem each record type is a line of its own
 instead ("guests: 1 added, 0 changed, 5 deleted"), its name in `--text` and the
 counts in `--text-muted`. The box is measured, not the panel, since the editors
-draw the preview in a dialog, and one variant is drawn at a time.
+draw the preview in a dialog, and one variant is drawn at a time. Guests who
+move to another household have a line of their own under the counts, in both
+layouts, in `--text-muted` at `text-ui-sm` ("2 guests move to another
+household."), drawn only when someone moves.
 
 ### A WithJoy file's preview
 
@@ -5110,19 +5113,32 @@ on a phone, so:
   that question, and the answer that costs something is described by the cost.
 - **Questions are grouped by why Cire asks**: another name, the same name,
   another household. Three or more of the last two can be answered at once from
-  a small pill beside the heading.
+  a small pill beside the heading, its target 44px tall on a phone as the
+  answers' are.
+- **A question the keyboard reaches is shown whole.** The focus lands on an
+  answer, and a sentence can name ten people, so the row scrolls to stand
+  between the view bar and the foot bar.
 - **Who a guest is starts with no answer; where they go starts on Keep.**
 - **The open count stays in view.** The report ends in a bar that sticks to the
   foot of the window, on the phone's tab bar, while the report is on screen: the
   builder's save bar at `py-3`, with a hairline above and below. It says how
   many questions are open and, after a pick, that the counts are from before
-  it, and holds "Next open question", which brings the next one to the middle of
-  the window with the focus in it, and Update preview. It arrives and goes at
-  once: it answers a press, and it may stand in the page's flow, where rising
-  would slide it over the counts. It writes `--save-bar-h` as the other bars do
-  (§The stuck stack), and in a frame under 20rem it is `static`.
+  it, and holds "Next open question" and Update preview. "Next open question"
+  brings the next one to the middle of the window with the focus in it, going on
+  from the question the focus was last in and round to the first, as the guest
+  editor's "Show next" does. Below `md`, where the two pills' targets grow to
+  44px, the bar's rows stand 16px apart, so stacked targets do not meet. It
+  arrives and goes at once: it answers a press, and it may stand in the page's
+  flow, where rising would slide it over the counts. That is the builder's choice
+  for now, which the owner has not ruled on; the editors' bars rise (§4). It
+  writes `--save-bar-h` as the other bars do (§The stuck stack), and in a frame
+  under 20rem it is `static`.
 - **Apply names the first thing it waits for**: the open questions, then the
-  update, then the ticks.
+  update, then the ticks. With nothing to wait for and no main event picked, the
+  same place says what applying now goes without: "No main event picked, so new
+  guests aren't invited to one yet." Apply stays open. The picker's hint says the
+  same while nothing is picked, and so does the line that stands in for the
+  picker when the schedule is empty.
 - **Guests who leave are a `warn` `Notice`**, the one block of the report with a
   ground, since their replies go with them.
 - **A couple's own words wrap anywhere and read from their own side**
@@ -5134,7 +5150,8 @@ and then puts the focus on the report's heading; a failed one puts it on
 Preview. `ImportPanel.withjoy.dom.test.tsx` holds the states, and
 `ImportPanel.withjoy.browser.test.tsx` the words inside the box at 390 and
 1280px and every question clear of the bar and the view bar as Tab and "Next
-open question" reach it.
+open question" reach it, the bar's words at 4.5:1 over black and white, and its
+targets apart.
 
 ### A table that scrolls with the page
 

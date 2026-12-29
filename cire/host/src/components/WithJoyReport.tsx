@@ -5,7 +5,7 @@ import { Notice } from "@shared/ui/ui/notice";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
 import { Select } from "@shared/ui/ui/select";
 import type { JSX } from "@solidjs/web";
-import { createUniqueId, For, Show } from "solid-js";
+import { createMemo, createUniqueId, For, Show } from "solid-js";
 
 import { listOfNamesInParts } from "../lib/list-of-names";
 import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../lib/save-bar";
@@ -85,8 +85,11 @@ export interface WithJoyPicks {
 /** Nothing picked, as before a file's first preview. */
 export const NO_PICKS: WithJoyPicks = { mainEvent: null, answers: new Map() };
 
-const answerTo = (picks: WithJoyPicks, { row, about }: AskedOf): RowAnswer => {
-  const given = picks.answers.get(row);
+const answerTo = (
+  { answers }: Pick<WithJoyPicks, "answers">,
+  { row, about }: AskedOf,
+): RowAnswer => {
+  const given = answers.get(row);
   return given?.about === about ? given : { row, about };
 };
 
@@ -105,14 +108,14 @@ const answered = (
 /** The picks a preview was made with. An answer the server dropped is not among
  *  them, so its question is open again. */
 export function picksOf(report: WithJoyFile): WithJoyPicks {
-  let picks: WithJoyPicks = { mainEvent: report.mainEvent, answers: new Map() };
-  for (const question of report.identity) {
-    if (question.answer) picks = answered(picks, [question], { person: question.answer });
+  const answers = new Map<number, RowAnswer>();
+  for (const { row, about, answer } of report.identity) {
+    if (answer) answers.set(row, { row, about, person: answer });
   }
   for (const question of report.regrouped) {
-    picks = answered(picks, [question], { place: question.answer });
+    answers.set(question.row, { ...answerTo({ answers }, question), place: question.answer });
   }
-  return picks;
+  return { mainEvent: report.mainEvent, answers };
 }
 
 /** What `changes/preview` takes beside the file's text. */
@@ -146,14 +149,17 @@ const sameName = ({ now, was }: IdentityQuestion): boolean => {
 
 const ALL_AT_ONCE = 3;
 
-const LINE = "font-body text-text-muted text-ui-sm leading-ui-normal max-w-prose wrap-anywhere";
-const SAID = "font-body text-text text-ui-base leading-ui-snug max-w-prose wrap-anywhere";
+const MUTED_LINE =
+  "font-body text-text-muted text-ui-sm leading-ui-normal max-w-prose wrap-anywhere";
+const BODY_LINE = "font-body text-text text-ui-base leading-ui-snug max-w-prose wrap-anywhere";
 
-const CLEAR_OF_STUCK_STACK =
-  "[&_:is(button,select,[tabindex])]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)] [&_input]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+6rem)]";
+const CONTROLS_CLEAR_OF_STUCK_STACK =
+  "[&_:is(button,input,select,[tabindex])]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)]";
+const QUESTION_CLEAR_OF_BARS =
+  "scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)] scroll-mb-[calc(var(--foot-h,0px)+var(--save-bar-h,0px)+0.5rem)]";
 
 const FOOT_BAR =
-  "border-border bg-bg/90 sticky bottom-(--foot-h) z-10 -mx-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-y px-4 py-3 backdrop-blur @max-[20rem]/frame:static";
+  "border-border bg-bg/90 sticky bottom-(--foot-h) z-10 -mx-4 flex flex-wrap items-center gap-x-4 gap-y-2 max-md:gap-y-4 border-y px-4 py-3 backdrop-blur @max-[20rem]/frame:static";
 
 function Names(props: { of: readonly string[]; more?: number; strong?: boolean }) {
   const names = () => (props.more ? [...props.of, `${props.more} more`] : props.of);
@@ -192,7 +198,7 @@ function Group(props: { heading: string; action?: JSX.Element; children: JSX.Ele
   const headingId = createUniqueId();
   return (
     <section aria-labelledby={headingId} class="flex flex-col gap-3">
-      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 max-md:gap-y-2.5">
         <h5 id={headingId} class={eyebrowClass()}>
           {props.heading}
         </h5>
@@ -202,6 +208,11 @@ function Group(props: { heading: string; action?: JSX.Element; children: JSX.Ele
     </section>
   );
 }
+
+const showWhole = (question: Element, focused: EventTarget) => {
+  const byKeyboard = focused instanceof Element && focused.matches(":focus-visible");
+  if (byKeyboard) question.scrollIntoView({ block: "nearest" });
+};
 
 function Questions<Q extends AskedOf>(props: {
   heading: string;
@@ -216,13 +227,16 @@ function Questions<Q extends AskedOf>(props: {
   return (
     <Show when={props.each.length > 0}>
       <Group heading={props.heading} action={props.action}>
-        <p class={LINE}>
+        <p class={MUTED_LINE}>
           <span id={askId}>{props.ask}</span> <span id={costId}>{props.cost}</span>
         </p>
         <ul class="divide-border border-border divide-y border-y">
           <For each={props.each}>
             {(question) => (
-              <li class="flex flex-col gap-2 py-3">
+              <li
+                class={`flex flex-col gap-2 py-3 ${QUESTION_CLEAR_OF_BARS}`}
+                onFocusIn={(e) => showWhole(e.currentTarget, e.target)}
+              >
                 {props.children(question, { textId: createUniqueId(), askId, costId })}
               </li>
             )}
@@ -232,6 +246,9 @@ function Questions<Q extends AskedOf>(props: {
     </Show>
   );
 }
+
+const PICK_HINT =
+  "WithJoy doesn't say who is invited, so Cire invites new guests to the one you pick.";
 
 const IGNORED = {
   replies: "Replies. Guests answer on their Cire invite.",
@@ -249,16 +266,16 @@ function byEvent(guests: WithJoyFile["notInvited"]["items"]) {
   return [...events].map(([event, names]) => ({ event, names }));
 }
 
-function Told(props: { said: string; names: Listed<string>; then?: string }) {
+function NewsOfNames(props: { said: string; names: Listed<string>; then?: string }) {
   return (
     <Show when={props.names.items.length > 0}>
       <li class="flex flex-col gap-0.5">
-        <p class={LINE}>{props.said}</p>
-        <p class={SAID}>
+        <p class={MUTED_LINE}>{props.said}</p>
+        <p class={BODY_LINE}>
           <Names of={props.names.items} more={props.names.more} />
         </p>
         <Show when={props.then}>
-          <p class={LINE}>{props.then}</p>
+          <p class={MUTED_LINE}>{props.then}</p>
         </Show>
       </li>
     </Show>
@@ -292,8 +309,8 @@ export default function WithJoyReport(props: {
   const headingId = createUniqueId();
   const otherName = () => props.report.identity.filter((question) => !sameName(question));
   const ofOneName = () => props.report.identity.filter(sameName);
-  const open = () => openQuestions(props.report, props.picks);
-  const stale = () => picksDiffer(props.report, props.picks);
+  const open = createMemo(() => openQuestions(props.report, props.picks));
+  const stale = createMemo(() => picksDiffer(props.report, props.picks));
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const pick = (questions: readonly AskedOf[], change: Parameters<typeof answered>[2]) =>
     props.onPick((picks) => answered(picks, questions, change));
@@ -301,26 +318,30 @@ export default function WithJoyReport(props: {
   const pickEvent = (mainEvent: string | null) =>
     props.onPick((picks) => ({ ...picks, mainEvent }));
 
+  let reached: number | undefined;
   const nextOpen = (report: HTMLElement | null) => {
-    const waiting = [...(report?.querySelectorAll<HTMLElement>("[data-open-question]") ?? [])];
-    const from = document.activeElement?.closest("[data-question]");
-    const next =
-      waiting.find(
-        (question) =>
-          from && from.compareDocumentPosition(question) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ) ?? waiting[0];
+    const asked = [...(report?.querySelectorAll<HTMLElement>("[data-question]") ?? [])];
+    const from = asked.findIndex((question) => question.dataset.question === String(reached)) + 1;
+    const next = [...asked.slice(from), ...asked.slice(0, from)].find(
+      (question) => question.dataset.openQuestion !== undefined,
+    );
     next?.scrollIntoView({ block: "center" });
     next?.querySelector("input")?.focus({ preventScroll: true });
   };
 
-  const identity = (
+  const identityQuestion = (
     question: IdentityQuestion,
     ids: { textId: string; askId: string; costId: string },
   ) => {
     const person = () => answerTo(props.picks, question).person;
     return (
-      <div data-question data-open-question={person() ? undefined : ""} class="flex flex-col gap-2">
-        <p id={ids.textId} class={SAID}>
+      <div
+        data-question={question.row}
+        data-open-question={person() ? undefined : ""}
+        class="flex flex-col gap-2"
+        onFocusIn={() => (reached = question.row)}
+      >
+        <p id={ids.textId} class={BODY_LINE}>
           {sameName(question) ? (
             <>
               <Names of={[question.now]} strong /> is <Company of={question.fileWith} /> in this
@@ -368,7 +389,7 @@ export default function WithJoyReport(props: {
 
   return (
     <section aria-labelledby={headingId} class="flex flex-col gap-6">
-      <div class={`flex flex-col gap-6 ${CLEAR_OF_SAVE_BAR} ${CLEAR_OF_STUCK_STACK}`}>
+      <div class={`flex flex-col gap-6 ${CLEAR_OF_SAVE_BAR} ${CONTROLS_CLEAR_OF_STUCK_STACK}`}>
         <h4
           ref={props.headingRef}
           id={headingId}
@@ -382,14 +403,20 @@ export default function WithJoyReport(props: {
         <Show
           when={props.report.eventOptions.length > 0}
           fallback={
-            <p class={SAID}>
-              Your schedule has no events yet. Add them under Events, then upload this file again.
+            <p class={BODY_LINE}>
+              Your schedule has no events yet, so new guests are added without an invitation. Add
+              your events under Events, then upload this file again.
             </p>
           }
         >
           <Field
+            class="max-w-prose"
             label="Which event is everyone in this file invited to?"
-            hint="WithJoy doesn't say who is invited, so Cire invites new guests to the one you pick."
+            hint={
+              props.picks.mainEvent === null
+                ? `${PICK_HINT} If you pick none, new guests are added without an invitation to a main event.`
+                : PICK_HINT
+            }
           >
             {(field) => (
               <Select
@@ -419,7 +446,7 @@ export default function WithJoyReport(props: {
             <ul class="flex flex-col gap-2">
               <For each={props.report.sideEvents.items}>
                 {(event) => (
-                  <li class={LINE}>
+                  <li class={MUTED_LINE}>
                     <span dir="auto" class="text-text font-medium">
                       {event.name}
                     </span>
@@ -427,12 +454,11 @@ export default function WithJoyReport(props: {
                       " isn't in your schedule, so nobody is invited to it. Add it under Events, then upload this file again."
                     ) : (
                       <>
-                        : this file invites new guests who replied on WithJoy ({event.replied}{" "}
-                        replied).
+                        : this file invites new guests who answered on WithJoy, yes or no. Of
+                        everyone in the file, {event.replied} replied.
                         <Show when={event.noReply > 0}>
                           {" "}
-                          {event.noReply} did not reply, and the file doesn't say if they are
-                          invited.
+                          {event.noReply} did not, and the file doesn't say if they are invited.
                         </Show>
                       </>
                     )}
@@ -440,7 +466,7 @@ export default function WithJoyReport(props: {
                 )}
               </For>
               <Show when={props.report.sideEvents.more > 0}>
-                <li class={LINE}>
+                <li class={MUTED_LINE}>
                   And {count(props.report.sideEvents.more, "more event", "more events")}.
                 </li>
               </Show>
@@ -454,7 +480,7 @@ export default function WithJoyReport(props: {
           cost="Someone new doesn't get the reply or the invite of the guest in Cire."
           each={otherName()}
         >
-          {identity}
+          {identityQuestion}
         </Questions>
 
         <Questions
@@ -467,16 +493,17 @@ export default function WithJoyReport(props: {
               <Button
                 variant="outline"
                 size="sm"
+                class={TOUCH_TARGET}
                 type="button"
                 aria-disabled={props.busy ? "true" : undefined}
                 onClick={() => !props.busy && pick(ofOneName(), { person: "same" })}
               >
-                All the same guests
+                Same guest for all
               </Button>
             </Show>
           }
         >
-          {identity}
+          {identityQuestion}
         </Questions>
 
         <Questions
@@ -492,6 +519,7 @@ export default function WithJoyReport(props: {
                     <Button
                       variant="outline"
                       size="sm"
+                      class={TOUCH_TARGET}
                       type="button"
                       aria-disabled={props.busy ? "true" : undefined}
                       onClick={() => !props.busy && pick(props.report.regrouped, { place })}
@@ -506,9 +534,9 @@ export default function WithJoyReport(props: {
         >
           {(question, ids) => (
             <>
-              <p id={ids.textId} class={SAID}>
-                <Names of={[question.guest]} strong /> is <Company of={question.fileWith} /> in
-                WithJoy, and <Company of={question.with} /> in Cire.
+              <p id={ids.textId} class={BODY_LINE}>
+                <Names of={[question.guest]} strong /> is <Company of={question.fileWith} /> in this
+                file, and <Company of={question.with} /> in Cire.
               </p>
               <RadioGroup
                 box="native"
@@ -545,13 +573,13 @@ export default function WithJoyReport(props: {
             <ul class="flex flex-col gap-4">
               <Show when={props.report.notInvited.items.length > 0}>
                 <li class="flex flex-col gap-0.5">
-                  <p class={LINE}>
+                  <p class={MUTED_LINE}>
                     The file has these guests at events they aren't invited to in Cire. Tick them in
                     the guest list if they should be.
                   </p>
                   <For each={byEvent(props.report.notInvited.items)}>
                     {({ event, names }) => (
-                      <p class={SAID}>
+                      <p class={BODY_LINE}>
                         <span dir="auto" class="font-medium">
                           {event}
                         </span>
@@ -560,7 +588,7 @@ export default function WithJoyReport(props: {
                     )}
                   </For>
                   <Show when={props.report.notInvited.more > 0}>
-                    <p class={LINE}>
+                    <p class={MUTED_LINE}>
                       And {count(props.report.notInvited.more, "more guest", "more guests")}.
                     </p>
                   </Show>
@@ -570,27 +598,27 @@ export default function WithJoyReport(props: {
                 <li>
                   <Notice tone="warn" size="sm">
                     <p>Not in this file, so removed with their replies:</p>
-                    <p class={SAID}>
+                    <p class={BODY_LINE}>
                       <Names of={props.report.leaving.items} more={props.report.leaving.more} />
                     </p>
                   </Notice>
                 </li>
               </Show>
-              <Told
+              <NewsOfNames
                 said="New in this file, so added:"
                 names={props.report.added}
                 then="If you deleted someone from Cire on purpose, take them out of the file too."
               />
-              <Told
+              <NewsOfNames
                 said="In a new household, because their WithJoy household is shared with someone else in Cire:"
                 names={props.report.apart}
               />
-              <Told
+              <NewsOfNames
                 said="Already here as a plus-one, so not added again:"
                 names={props.report.plusOnes}
               />
               <Show when={props.report.unnamedRows.rows.length > 0}>
-                <li class={LINE}>
+                <li class={MUTED_LINE}>
                   {props.report.unnamedRows.rows.length + props.report.unnamedRows.more === 1
                     ? "Row "
                     : "Rows "}
@@ -603,7 +631,7 @@ export default function WithJoyReport(props: {
                     : " have no first name, so they are left out."}
                 </li>
               </Show>
-              <Told
+              <NewsOfNames
                 said="Nobody is left in these households. Each stays until you delete it:"
                 names={props.report.emptied}
               />
@@ -617,18 +645,20 @@ export default function WithJoyReport(props: {
               <For each={props.report.ignored}>
                 {(left) => (
                   <div class="flex flex-col gap-1.5">
-                    <dt class={LINE}>{IGNORED[left.why]}</dt>
+                    <dt class={MUTED_LINE}>{IGNORED[left.why]}</dt>
                     <dd>
                       <ul class="flex flex-wrap gap-1.5">
                         <For each={left.columns}>
                           {(column) => (
                             <li class="flex min-w-0 wrap-anywhere">
-                              <ImportColumn>{column}</ImportColumn>
+                              <ImportColumn>
+                                <span dir="auto">{column}</span>
+                              </ImportColumn>
                             </li>
                           )}
                         </For>
                         <Show when={left.more > 0}>
-                          <li class={LINE}>and {left.more} more</li>
+                          <li class={MUTED_LINE}>and {left.more} more</li>
                         </Show>
                       </ul>
                     </dd>
@@ -639,7 +669,9 @@ export default function WithJoyReport(props: {
           </Group>
         </Show>
 
-        <p class={LINE}>This file never takes an invitation away or changes a household's name.</p>
+        <p class={MUTED_LINE}>
+          This file never takes an invitation away or changes a household's name.
+        </p>
       </div>
 
       <div

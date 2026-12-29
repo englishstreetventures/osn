@@ -216,8 +216,8 @@ export async function importFromWithJoy(flow: Flow, page: Page, weddingId: strin
     await expect(heading).toHaveText("From WithJoy: 5 guests in 3 households");
     await expect(mainEvent).toHaveValue("");
     await expect(page.getByText("your guest list will be updated from this file")).toBeVisible();
-    await expect(said(`${SIDE}: this file invites new guests who replied`)).toContainText(
-      "(2 replied). 3 did not reply",
+    await expect(said(`${SIDE}: this file invites new guests who answered`)).toContainText(
+      "2 replied. 3 did not",
     );
     await expect(said(`${MISSING} isn't in your schedule`)).toBeVisible();
     await expect(page.getByRole("radiogroup", { name: /Same guest, or someone new/ })).toHaveCount(
@@ -274,7 +274,7 @@ export async function importFromWithJoy(flow: Flow, page: Page, weddingId: strin
     name: /^This file has Omari Smith where Cire has Omar Smith\. Same guest, or someone new\?$/,
   });
   const regrouped = page.getByRole("radiogroup", {
-    name: /^Priya Smith is with Lena Okafor in WithJoy, and with Omari? Smith in Cire\. Keep, or move\?$/,
+    name: /^Priya Smith is with Lena Okafor in this file, and with Omari? Smith in Cire\. Keep, or move\?$/,
   });
   const openCount = page.getByRole("status").filter({ hasText: "still open" });
   await flow.step("WithJoy: a second export asks about two guests, and Apply waits", async () => {

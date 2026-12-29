@@ -1,6 +1,7 @@
+import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cleanup, fireEvent, screen, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -30,9 +31,12 @@ vi.mock("@cire/invite-designs", () => ({
   DEFAULT_DESIGN_ID: "classic",
 }));
 
+import { setBrowserText } from "../test-support/browser-text";
+import { deferred } from "../test-support/deferred";
 import { useFallbackFonts } from "../test-support/fonts";
 import { whenStill } from "../test-support/guests-stack";
 import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
+import { expectReadable, over } from "../test-support/painted";
 
 const SHOTS = "../../../../e2e-artifacts/cire-host/withjoy-preview";
 const LONG = "Wolfeschlegelsteinhausen".repeat(3).slice(0, 64);
@@ -83,7 +87,7 @@ const sameName = (row: number, now: string, fileWith: string[], inCire: string[]
   with: inCire,
   answer: null as string | null,
 });
-const place = (row: number, guest: string, fileWith: string, inCire: string, extra = {}) => ({
+const placed = (row: number, guest: string, fileWith: string, inCire: string, extra = {}) => ({
   row,
   about: `gst_${row} hh_${row}`,
   guest,
@@ -109,9 +113,9 @@ const second = {
     sameName(26, "Noa Lim", ["Eli Lim"], ["Zoe Lim"]),
   ],
   regrouped: [
-    place(31, "Ben Lee", "Carla Silva", "Ana Lee"),
-    place(38, "Dan Fox", "Mia Fox", LONG, { joins: [], inTheWay: ["Eli Roe"] }),
-    place(44, "Ravi Shah", "Asha Shah", "Dev Shah"),
+    placed(31, "Ben Lee", "Carla Silva", "Ana Lee"),
+    placed(38, "Dan Fox", "Mia Fox", LONG, { joins: [], inTheWay: ["Eli Roe"] }),
+    placed(44, "Ravi Shah", "Asha Shah", "Dev Shah"),
   ],
   added: some("Cara Roe", "Tom Hale", "Uma Hale"),
   notInvited: some(
@@ -142,45 +146,118 @@ const manyColumns = {
   ],
 };
 
-const plan = (over: object = {}) => ({
-  eventCreates: [],
-  eventUpdates: [],
-  eventRemoves: [],
-  familyCreates: rows(4),
-  familyRemoves: [],
+const noMainEvent = { ...base, sideEvents: NONE };
+const noEvents = {
+  ...base,
+  eventOptions: [],
+  sideEvents: some({ name: "Rehearsal", matched: null, replied: 12, noReply: 74 }),
+};
+const guestMoves = {
+  ...second,
+  identity: [{ ...second.identity[0]!, answer: "same" }],
+  regrouped: [
+    placed(31, "Ben Lee", "Carla Silva", "Ana Lee", { answer: "move" }),
+    placed(44, "Ravi Shah", "Asha Shah", "Dev Shah", { answer: "move" }),
+  ],
+};
+const anyScript = {
+  ...second,
+  eventOptions: ["Ceremony", "حفل الزفاف", "婚礼", "קבלת פנים 🎉"],
+  identity: [
+    { ...sameName(4, "مريم الأحمد", ["يوسف الأحمد"], ["سارة"]), was: "منى الأحمد" },
+    { ...sameName(9, "王小明", ["李娜"], ["李娜"]), was: "王明" },
+    sameName(12, "נועה כהן", ["אורי כהן", "D"], ["يوسف الأحمد"]),
+    sameName(17, "J", ["🎉 Zoë"], []),
+  ],
+  regrouped: [
+    placed(31, "李娜", "يوسف الأحمد", "אורי כהן"),
+    placed(38, "🎉 Zoë", "J", "王小明", { joins: [], inTheWay: ["مريم الأحمد"] }),
+  ],
+  added: some("مريم الأحمد", "王小明", "J", "🎉 Zoë"),
+  notInvited: some({ guest: "נועה כהן", events: ["حفل الزفاف", "婚礼"] }),
+  leaving: some("أ", "王", "🎉"),
+  ignored: [{ why: "answers", columns: ["هل تحتاج إلى حافلة؟", "你喜欢什么歌？"], more: 0 }],
+};
+
+const firstPlan = {
+  familyCreates: rows(41),
+  guestCreates: rows(86),
+  eventLinkCreates: rows(12),
+};
+const uninvitedPlan = { ...firstPlan, eventLinkCreates: [] };
+const secondPlan = {
+  familyCreates: rows(1),
   guestCreates: rows(3),
   guestUpdates: rows(12),
   guestRemoves: rows(2),
   eventLinkCreates: rows(3),
+};
+
+const plan = (counts: object) => ({
+  eventCreates: [],
+  eventUpdates: [],
+  eventRemoves: [],
+  familyCreates: [],
+  familyRemoves: [],
+  guestCreates: [],
+  guestUpdates: [],
+  guestRemoves: [],
+  guestMoves: 0,
+  eventLinkCreates: [],
   eventLinkRemoves: [],
   warnings: [],
-  ...over,
+  ...counts,
 });
 
-async function preview(report: object, width: number, height = 844) {
+const change = (id: string, extra: object) => ({
+  id,
+  uploadedAt: Date.UTC(2027, 0, 8, 9, 30),
+  format: "csv",
+  status: "applied",
+  kind: "import",
+  appliedAt: null,
+  revertedAt: null,
+  revertable: true,
+  ...extra,
+});
+const HISTORY = [
+  change("chg_4", { summary: { guestMoves: 1, guestUpdates: 12, guestCreates: 3 } }),
+  change("chg_3", { status: "preview", summary: { familyCreates: 1, guestCreates: 2 } }),
+  change("chg_2", { status: "reverted", kind: "editor", summary: { familyUpdates: 1 } }),
+  change("chg_1", { revertable: false, summary: { guestCreates: 86, familyCreates: 41 } }),
+];
+
+let held: Promise<Response> | undefined;
+
+async function openImport(width: number, height: number) {
   useFallbackFonts();
   await page.viewport(width, height);
-  routeFetch(authFetch, {});
-  const others = authFetch.getMockImplementation()!;
-  authFetch.mockImplementation(async (url: unknown, init: unknown) =>
-    String(url).endsWith("/changes/preview")
-      ? Response.json({
-          changeId: "chg_1",
-          scope: "guests",
-          warnings: [],
-          clears: null,
-          plan: plan(),
-          withJoy: report,
-        })
-      : others(url, init),
-  );
   renderOrganiserPage({ module: "guests", sub: "edit" });
   fireEvent.click(await screen.findByRole("radio", { name: "Spreadsheet import" }));
-  const input = await vi.waitFor(() => {
+  return vi.waitFor(() => {
     const found = document.querySelector<HTMLInputElement>('input[type="file"]');
     if (!found) throw new Error("the import has not loaded");
     return found;
   });
+}
+
+async function preview(report: object, width: number, height = 844, counts: object = secondPlan) {
+  routeFetch(authFetch, {});
+  const others = authFetch.getMockImplementation()!;
+  authFetch.mockImplementation(async (url: unknown, init: unknown) =>
+    String(url).endsWith("/changes/preview")
+      ? (held ??
+        Response.json({
+          changeId: "chg_1",
+          scope: "guests",
+          warnings: [],
+          clears: null,
+          plan: plan(counts),
+          withJoy: report,
+        }))
+      : others(url, init),
+  );
+  const input = await openImport(width, height);
   const chosen = new DataTransfer();
   chosen.items.add(new File(["First Name"], "guests.csv", { type: "text/csv" }));
   input.files = chosen.files;
@@ -195,36 +272,61 @@ async function preview(report: object, width: number, height = 844) {
 const heading = () => screen.getByRole("heading", { name: /^From WithJoy/ });
 const bar = () => heading().closest("section")!.lastElementChild!;
 const at = (el: Element) => el.getBoundingClientRect();
+const next = () => screen.getByRole("button", { name: "Next open question" });
+const asked = () => [...document.querySelectorAll("[data-question]")];
+const inHand = () => asked().findIndex((question) => question.contains(document.activeElement));
+const viewBarFoot = () => at(document.querySelector("[data-view-bar]")!).bottom;
 
 async function shoot(name: string) {
+  const frame = document.createElement("div");
+  frame.style.cssText = "position:fixed;inset:0;pointer-events:none";
+  document.body.append(frame);
   for (const theme of ["light", "dark"] as const) {
     document.documentElement.dataset.theme = theme;
     // oxlint-disable-next-line no-await-in-loop -- one page, one theme at a time
     await whenStill();
     // oxlint-disable-next-line no-await-in-loop -- as above
-    await page.screenshot({ path: `${SHOTS}/${name}-${window.innerWidth}-${theme}.png` });
+    await page.screenshot({
+      path: `${SHOTS}/${name}-${window.innerWidth}-${theme}.png`,
+      element: frame,
+    });
   }
+  frame.remove();
   delete document.documentElement.dataset.theme;
 }
 
+const wholePage = () =>
+  page.viewport(window.innerWidth, Math.ceil(document.documentElement.scrollHeight));
+
+const answer = (group: RegExp, name: RegExp) =>
+  within(screen.getAllByRole("radiogroup", { name: group })[0]!)
+    .getByRole("radio", { name })
+    .click();
+
+async function answerOne() {
+  answer(/^This file has Jane Smith/, /^Same guest/);
+  await screen.findByRole("button", { name: "Update preview" });
+  await whenStill();
+}
+
 async function answerSome() {
-  const answer = (group: RegExp, name: RegExp) =>
-    within(screen.getAllByRole("radiogroup", { name: group })[0]!)
-      .getByRole("radio", { name })
-      .click();
   answer(/^This file has Jane Smith/, /^Same guest/);
   answer(/^This file has Jon Okafor/, /^Someone new/);
-  screen.getByRole("button", { name: "All the same guests" }).click();
+  screen.getByRole("button", { name: "Same guest for all" }).click();
   answer(/^Ben Lee is with/, /^Move to/);
   await screen.findByRole("button", { name: "Update preview" });
   await screen.findByText(/^The counts below are from before your changes/);
   await whenStill();
 }
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  held = undefined;
+  await setBrowserText(16);
+  await commands.emulateMedia({ forcedColors: "none" });
   authFetch.mockReset();
   document.documentElement.removeAttribute("style");
+  delete document.documentElement.dataset.theme;
 });
 
 describe("a WithJoy file's preview, laid out", () => {
@@ -251,15 +353,14 @@ describe("a WithJoy file's preview, laid out", () => {
       expect(at(bar()).bottom).toBeCloseTo(window.innerHeight - foot(), 0);
 
       const inReach = (el: Element) => {
-        const chrome = document.querySelector("[data-view-bar]")!;
-        expect(at(el).top).toBeGreaterThanOrEqual(at(chrome).bottom);
+        expect(at(el).top).toBeGreaterThanOrEqual(viewBarFoot());
         expect(at(el).bottom).toBeLessThanOrEqual(at(bar()).top);
       };
-      const asked = [...document.querySelectorAll("[data-question]")];
-      expect(asked).toHaveLength(second.identity.length);
-      for (const question of asked) {
-        screen.getByRole("button", { name: "Next open question" }).click();
-        expect(question.contains(document.activeElement)).toBe(true);
+      expect(asked()).toHaveLength(second.identity.length);
+      for (const [place, question] of asked().entries()) {
+        // oxlint-disable-next-line no-await-in-loop -- one press at a time
+        await userEvent.click(next());
+        expect(inHand()).toBe(place);
         inReach(question);
       }
 
@@ -278,15 +379,211 @@ describe("a WithJoy file's preview, laid out", () => {
     },
   );
 
+  it.each(["the pointer", "Enter"])(
+    "goes from one open question to the next and round, pressed with %s and answering none",
+    async (how) => {
+      await preview(second, 390);
+      const press = async () => {
+        if (how === "the pointer") return userEvent.click(next());
+        next().focus();
+        return userEvent.keyboard("{Enter}");
+      };
+      const went: number[] = [];
+      for (let presses = 0; presses < second.identity.length + 2; presses++) {
+        // oxlint-disable-next-line no-await-in-loop -- one press at a time
+        await press();
+        went.push(inHand());
+      }
+      expect(went).toEqual([0, 1, 2, 3, 4, 5, 0, 1]);
+    },
+  );
+
+  it("goes on from the question the couple is at, past the answered ones", async () => {
+    await preview(second, 390);
+    answer(/^This file has Jon Okafor/, /^Same guest/);
+    await userEvent.click(asked()[0]!.querySelector("input")!);
+    await userEvent.click(next());
+    expect(inHand()).toBe(2);
+  });
+
+  it.each([390, 360, 320])("keeps the bar's touch targets apart at %ipx", async (width) => {
+    await preview(second, width);
+    await answerOne();
+    const [first, last] = [next(), screen.getByRole("button", { name: "Update preview" })];
+    const target = (el: Element) => Number.parseFloat(getComputedStyle(el, "::after").height);
+    expect([target(first), target(last)]).toEqual([44, 44]);
+    const middle = (el: Element) => (at(el).top + at(el).bottom) / 2;
+    const apart = middle(last) - middle(first);
+    const sideBySide = apart === 0 && at(last).left >= at(first).right;
+    expect(sideBySide ? 44 : apart).toBeGreaterThanOrEqual(44);
+  });
+
+  it("gives the pills that answer a whole group a 44px target, clear of the first question", async () => {
+    await preview(second, 390);
+    const pills = ["Same guest for all", "Keep all", "Move all"].map((name) =>
+      screen.getByRole("button", { name }),
+    );
+    expect(pills.map((pill) => getComputedStyle(pill, "::after").height)).toEqual([
+      "44px",
+      "44px",
+      "44px",
+    ]);
+    const under = pills.map(
+      (pill) => at(pill).top - at(pill.closest("section")!.querySelector("h5")!).bottom,
+    );
+    expect(under.filter((gap) => gap >= 0 && gap < 10)).toEqual([]);
+  });
+
+  it.each(["light", "dark"] as const)(
+    "keeps the bar's words at 4.5:1 over black and over white, %s",
+    async (theme) => {
+      document.documentElement.dataset.theme = theme;
+      await preview(second, 390);
+      await answerOne();
+      await userEvent.hover(heading());
+      await whenStill();
+      const words = [
+        bar().querySelector("output")!,
+        next(),
+        screen.getByRole("button", { name: "Update preview" }),
+      ];
+      for (const content of ["rgb(0, 0, 0)", "rgb(255, 255, 255)"]) {
+        for (const word of words) {
+          const layers: string[] = [];
+          for (let node: Element = word; node !== bar().parentElement; node = node.parentElement!) {
+            layers.unshift(getComputedStyle(node).backgroundColor);
+          }
+          const ground = layers.reduce((under, layer) => over(layer, under), content);
+          const ratio = contrastRatio(over(getComputedStyle(word).color, ground), ground)!;
+          expect(ratio, `"${word.textContent}" over ${content}`).toBeGreaterThanOrEqual(
+            WCAG_TEXT_MIN,
+          );
+        }
+      }
+    },
+  );
+
+  it.each([
+    [390, 844],
+    [844, 390],
+  ])("leaves room to read between the two bars in a %i by %i window", async (width, height) => {
+    await preview(second, width, height);
+    await answerOne();
+    await userEvent.click(next());
+    const room = at(bar()).top - viewBarFoot();
+    expect(room).toBeGreaterThan(height / 3);
+  });
+
+  it("keeps a long question's first line clear of the view bar as Shift+Tab goes back to it", async () => {
+    const five = (of: string) => ["Ana", "Ben", "Cat", "Dan", "Eve"].map((n) => `${n} ${of}`);
+    const long = (row: number) =>
+      sameName(row, "Maximiliana Ro", five("Featherbed"), five("Marchbanks"));
+    await preview({ ...second, identity: [long(4), long(5), long(6)] }, 390);
+    const groups = asked().map((question) => question.querySelector("[role=radiogroup]")!);
+    groups[2]!.querySelector("input")!.focus();
+    for (const group of groups.slice(0, 2).toReversed()) {
+      // oxlint-disable-next-line no-await-in-loop -- one press of Tab at a time
+      while (!group.contains(document.activeElement)) await userEvent.tab({ shift: true });
+      expect(at(group.previousElementSibling!).top).toBeGreaterThanOrEqual(viewBarFoot());
+    }
+  });
+
+  it.each([
+    [390, 16, "sticky"],
+    [390, 20, "static"],
+    [390, 24, "static"],
+    [390, 32, "static"],
+    [320, 16, "sticky"],
+    [320, 32, "static"],
+  ])("fits a %ipx window at %ipx text, its bar %s", async (width, text, position) => {
+    await setBrowserText(text);
+    await preview(second, width);
+    await answerOne();
+    const reach = (bar().parentElement as HTMLElement).style.getPropertyValue("--save-bar-h");
+    expect(getComputedStyle(bar()).position).toBe(position);
+    expect(reach === "0px").toBe(position === "static");
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+  });
+
+  it.each([390, 1280])(
+    "shows the answers held still while an update is out, %ipx",
+    async (width) => {
+      await preview(second, width);
+      await answerOne();
+      const land = deferred<Response>();
+      held = land.promise;
+      screen.getByRole("button", { name: "Update preview" }).click();
+      await screen.findByRole("button", { name: "Updating…" });
+      const answers = [...document.querySelectorAll<HTMLInputElement>("input[type=radio]")];
+      expect(answers.filter((input) => !input.disabled && input.closest("section li"))).toEqual([]);
+      await shoot("updating");
+      land.resolve(Response.json({ error: "Not today" }, { status: 500 }));
+      await screen.findByRole("alert");
+    },
+  );
+
+  it.each([390, 1280])("keeps its edges in a contrast theme, %ipx", async (width) => {
+    await preview(second, width);
+    await answerOne();
+    await commands.emulateMedia({ forcedColors: "active" });
+    heading().focus();
+    await whenStill();
+    const edge = getComputedStyle(bar());
+    expect([edge.borderTopWidth, edge.borderBottomWidth]).toEqual(["1px", "1px"]);
+    await shoot("contrast-theme");
+  });
+
+  it.each([390, 1280])("shows the change history in counts that agree, %ipx", async (width) => {
+    routeFetch(authFetch, {});
+    const others = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (url: unknown, init: unknown) =>
+      String(url).includes("/changes/list")
+        ? Response.json({ imports: HISTORY, nextCursor: null })
+        : others(url, init),
+    );
+    await openImport(width, 844);
+    await userEvent.click(screen.getByText("Change history"));
+    const row = (await screen.findByText("+3 guests, 12 guests updated, 1 guest moved")).closest(
+      "ul",
+    )!;
+    await whenStill();
+    for (const theme of ["light", "dark"] as const) {
+      document.documentElement.dataset.theme = theme;
+      // oxlint-disable-next-line no-await-in-loop -- one page, one theme at a time
+      await whenStill();
+      expectReadable(row);
+    }
+    expect(row.children).toHaveLength(HISTORY.length);
+    await wholePage();
+    await shoot("change-history");
+  });
+
   const scenes = [
-    { name: "first-upload", report: base, act: async () => {} },
-    { name: "second-upload", report: second, act: async () => {} },
-    { name: "second-upload-answered", report: second, act: answerSome },
-    { name: "many-columns", report: manyColumns, act: async () => {} },
+    { name: "first-upload", report: base, counts: firstPlan, act: async () => {} },
+    { name: "no-main-event", report: noMainEvent, counts: uninvitedPlan, act: async () => {} },
+    { name: "no-events", report: noEvents, counts: uninvitedPlan, act: async () => {} },
+    { name: "second-upload", report: second, counts: secondPlan, act: async () => {} },
+    { name: "second-upload-answered", report: second, counts: secondPlan, act: answerSome },
+    {
+      name: "guests-who-move",
+      report: guestMoves,
+      counts: { ...secondPlan, guestMoves: 2 },
+      act: async () => {},
+    },
+    { name: "many-columns", report: manyColumns, counts: firstPlan, act: async () => {} },
+    { name: "any-script", report: anyScript, counts: secondPlan, act: async () => {} },
   ];
-  describe.each(scenes)("$name", ({ name, report, act }) => {
+  it.each([390, 1280])("in the window, %ipx", async (width) => {
+    await preview(second, width);
+    await answerOne();
+    await userEvent.click(next());
+    expect(inHand()).toBe(1);
+    await shoot("in-the-window");
+  });
+
+  describe.each(scenes)("$name", ({ name, report, counts, act }) => {
     it.each([390, 1280])("keeps every word on the page at %ipx", async (width) => {
-      await preview(report, width);
+      await preview(report, width, 844, counts);
       await act();
       const section = heading().closest("section")!;
       const box = at(section.parentElement!);
@@ -299,7 +596,7 @@ describe("a WithJoy file's preview, laid out", () => {
       );
       expect(outside.map((el) => el.textContent)).toEqual([]);
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
-      await page.viewport(width, Math.ceil(document.documentElement.scrollHeight));
+      await wholePage();
       await shoot(name);
     });
   });

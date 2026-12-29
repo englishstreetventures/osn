@@ -231,6 +231,9 @@ export function formatImportError(status: number, body: ImportErrorBody): string
   if (body.reason === "preview_expired") {
     return "This preview has expired. Press Preview to upload your sheet again.";
   }
+  if (body.reason === "answers_missing") {
+    return "Cire has a question about a guest in this file. Press Preview, answer it, then apply.";
+  }
   if (status === 409 && body.error?.startsWith("State changed")) {
     return "Someone else changed this wedding while you were previewing. Press Preview again to see a fresh diff before applying.";
   }
