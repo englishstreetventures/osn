@@ -330,10 +330,12 @@ function settingsGuestsInDb(): number {
   return row?.n ?? -1;
 }
 
-async function shootPlan(page: Page, plan: Locator, tier: "gold" | "crimson"): Promise<void> {
-  await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
+async function shootPlan(page: Page, codes: Locator, tier: "gold" | "crimson"): Promise<void> {
+  await page.addStyleTag({
+    content:
+      "astro-dev-toolbar { display: none !important; } section[aria-labelledby] { scroll-margin-top: 8rem; }",
+  });
   await page.mouse.move(0, 0);
-  await expect(page.locator(".ui-toast")).toHaveCount(0);
   for (const [width, height, device] of [
     [1280, 720, "desktop"],
     [390, 844, "phone"],
@@ -341,7 +343,7 @@ async function shootPlan(page: Page, plan: Locator, tier: "gold" | "crimson"): P
     await page.setViewportSize({ width, height });
     for (const scheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: scheme });
-      await plan.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await codes.evaluate((el) => el.scrollIntoView({ block: "start" }));
       await page.screenshot({
         path: resolve(
           SCREENSHOT_DIR,
@@ -390,16 +392,17 @@ async function settingsSteps(flow: Flow, page: Page): Promise<void> {
     const toCrimson = planSection.getByRole("button", { name: "Upgrade to Crimson" });
     await toCrimson.click();
     const dialog = page.getByRole("dialog", { name: "Upgrade: Crimson" });
-    await expect(dialog.getByText("one-off")).toBeVisible();
-    const pays = await dialog.getByRole("button", { name: "Continue to payment" }).isEnabled();
+    await expect(dialog.getByRole("button", { name: "Continue to payment" })).toBeEnabled();
+    const price =
+      (await dialog.locator("p", { hasText: "paid once" }).textContent())?.trim() ?? "none";
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeHidden();
     await expect(toCrimson).toBeFocused();
-    return { pays, offers: (await upgradeButtons.allTextContents()).join(", ") };
+    return { price, offers: (await upgradeButtons.allTextContents()).join(", ") };
   });
   flow.check("Settings offers the one plan above Gold", "Upgrade to Crimson", offer.offers);
-  flow.check("the offer can be paid for", true, offer.pays);
-  await flow.step("screenshots of the plan on Gold", () => shootPlan(page, planSection, "gold"));
+  flow.check("the offer names a price, paid once", true, /\d.*paid once$/.test(offer.price));
+  await flow.step("screenshots of the plan on Gold", () => shootPlan(page, codesSection, "gold"));
 
   const wrong = await flow.step("a code that names nothing is refused", async () => {
     await planSection.getByRole("button", { name: "Have a code?" }).click();
@@ -437,9 +440,14 @@ async function settingsSteps(flow: Flow, page: Page): Promise<void> {
   const raised = await flow.step("the Crimson code moves the wedding to Crimson", async () => {
     const status = await redeem(SETTINGS.codes.crimson.code);
     await expect(codeDialog).toBeHidden();
-    await expect(page.getByText("Code accepted. This wedding is now on Crimson.")).toBeVisible();
+    const toast = page.locator(".ui-toast", {
+      hasText: "Code accepted. This wedding is now on Crimson.",
+    });
+    await expect(toast).toBeVisible();
     await expect(planSection).toContainText("This wedding is on Crimson.");
     await expect(planSection.getByRole("button", { name: "Have a code?" })).toHaveCount(0);
+    await toast.getByRole("button", { name: "Dismiss notification" }).click();
+    await expect(toast).toHaveCount(0);
     return status;
   });
   flow.check("cire-api takes the Crimson code", 200, raised);
@@ -470,12 +478,14 @@ async function settingsSteps(flow: Flow, page: Page): Promise<void> {
   );
   flow.check("Crimson is offered no upgrade", 0, await upgradeButtons.count());
   await flow.step("screenshots of the plan on Crimson", () =>
-    shootPlan(page, planSection, "crimson"),
+    shootPlan(page, codesSection, "crimson"),
   );
 
   const remint = page.getByRole("button", { name: "Re-mint all codes" });
   await flow.step("open the wedding's codes from the style in Settings", async () => {
-    await expect(codesSection).toContainText("Secure. Longer codes that are harder to guess.");
+    await expect(codesSection).toContainText(
+      "Style for new codes: Secure. Longer codes that are harder to guess.",
+    );
     await codesSection.getByRole("link", { name: "Change the codes' style" }).click();
     await expect(page).toHaveURL(new RegExp(`#/w/${SETTINGS.weddingId}/invite/codes$`));
     await expect(remint).toBeEnabled({ timeout: 60_000 });
@@ -535,7 +545,9 @@ async function settingsSteps(flow: Flow, page: Page): Promise<void> {
   const deleteButton = confirmDelete.getByRole("button", { name: "Delete wedding", exact: true });
   const offered = await flow.step("open the danger zone and mistype the link name", async () => {
     await page.goto(SETTINGS_PAGE);
-    await expect(codesSection).toContainText("Simple. Shorter, friendlier codes");
+    await expect(codesSection).toContainText(
+      "Style for new codes: Simple. Shorter, friendlier codes",
+    );
     await page
       .getByRole("region", { name: "Delete this wedding" })
       .getByRole("button", { name: "Delete wedding…" })

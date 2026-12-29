@@ -199,8 +199,8 @@ test("cire-vendor-every-plan", async ({ page, context, browser, flow }) => {
     const catalogue = page.waitForResponse((r) => r.url() === `${WEDDING_API}/upgrade/catalogue`);
     await panel.getByRole("button", { name: "Upgrade to Crimson" }).click();
     const dialog = page.getByRole("dialog", { name: "Upgrade: Crimson" });
-    const price = dialog.locator("p", { hasText: "one-off" }).first();
-    await expect(price).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Continue to payment" })).toBeEnabled();
+    const price = dialog.locator("p", { hasText: "paid once" });
     const status = (await catalogue).status();
     const words = (await price.textContent()) ?? "";
     await dialog.getByRole("button", { name: "Cancel" }).click();
