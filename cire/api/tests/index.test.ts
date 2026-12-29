@@ -1276,7 +1276,7 @@ describe("D1 session routing at the entry points", () => {
       ),
     ];
     try {
-      const mail = { RESEND_API_KEY: "re_test", ...(await osnArc()) };
+      const mail = { ...ALL_EMAIL, ...(await osnArc()) };
       const logs = await captureLogs(async () => {
         await runCron(mail);
         await runCron(HAND_BACK_ENV, undefined, HAND_BACK_CRON);
