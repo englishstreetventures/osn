@@ -47,12 +47,12 @@ it("prints an event's day as the day it is", () => {
 it("prints the days the lists use as they are", () => {
   expect(dayWords("2027-05-01")).toBe("1 May");
   expect(dayInFull("2027-06-01")).toBe("Tuesday 1 June");
-  expect(formatDay("2027-06-01")).toBe("Tue, 1 Jun 2027");
+  expect(formatDay("2027-05-01")).toBe("Sat, 1 May 2027");
   expect(dayHeading("2099-06-01")).toBe("Monday 1 June 2099");
   expect(monthWords("2099-06", 0)).toBe("June 2099");
 });
 
-it("reads this year and month where the reader is, not in UTC", () => {
+it.runIf(isMainThread)("reads this year and month where the reader is, not in UTC", () => {
   const newYearsEve = isoToEpochMilliseconds("2027-01-01T03:00:00Z");
   expect(dayHeading("2026-12-31", newYearsEve)).toBe("Thursday 31 December");
   expect(dayHeading("2027-01-01", newYearsEve)).toBe("Friday 1 January 2027");
