@@ -1,5 +1,6 @@
 import { resetToasts, Toaster } from "@shared/toast";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
+import { Show } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
@@ -7,6 +8,7 @@ import "../../src/styles/global.css";
 
 import BudgetView from "../../src/components/BudgetView";
 import ChecklistView from "../../src/components/ChecklistView";
+import TopBar from "../../src/components/TopBar";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetHostsCache } from "../../src/lib/hosts-store";
@@ -490,5 +492,70 @@ describe("a line that leaves its list before it is whole", () => {
     const back = await awayAndBack();
     expect(back.className).not.toContain("row-open");
     expect(back.getAnimations()).toHaveLength(0);
+  });
+});
+
+describe("a line added while the page is scrolled, under the portal's top bar", () => {
+  const nothing = () => {};
+
+  async function underTheBar(where: "Budget" | "Checklist", width: number) {
+    if (where === "Budget") {
+      const server = createVendorBudgetServer();
+      server.state.items = [...VENUES, FLOWERS];
+      server.state.budgetTotalMinor = 4_000_000;
+      authFetch = server.authFetch;
+    } else {
+      authFetch = createChecklistServer(DATED()).authFetch;
+    }
+    await page.viewport(width, 844);
+    render(() => (
+      <div class="@container/frame">
+        <div class="chrome-scope contents">
+          <TopBar
+            session={null}
+            wedding={null}
+            weddings={[]}
+            sectionLabel={where}
+            onWedding={nothing}
+            onAll={nothing}
+            onSecurity={nothing}
+            onRemoveData={nothing}
+            onSignOut={nothing}
+            onOpenPalette={nothing}
+          />
+          <PanelShell>
+            <Show
+              when={where === "Budget"}
+              fallback={<ChecklistView weddingId={WEDDING} canEdit />}
+            >
+              <BudgetView weddingId={WEDDING} canEdit canManage />
+            </Show>
+          </PanelShell>
+        </div>
+      </div>
+    ));
+    await screen.findByRole("button", { name: where === "Budget" ? "Add item" : "Add task" });
+    await settle();
+    document.body.style.paddingBottom = "2000px";
+  }
+
+  it.each(PAGES)("is shown below the bar, on %s at %ipx", async (where, width) => {
+    await underTheBar(where, width);
+    const budget = where === "Budget";
+    const press = budget ? await fillItem("Marquee") : await fillTask("Choose the rings", 10);
+    const above = line(budget ? "chapel" : "cake");
+    window.scrollBy({ top: above.getBoundingClientRect().bottom - 12, behavior: "instant" });
+    expect(above.getBoundingClientRect().bottom).toBeCloseTo(12, 0);
+    press.click();
+    const name = budget ? "Marquee" : "Choose the rings";
+    const li = await firstFrameOf(name);
+    await settle();
+    const bar = document.querySelector("header")!.getBoundingClientRect();
+    expect(bar.top, "the bar has stuck").toBe(0);
+    expect(li.getBoundingClientRect().top).toBeGreaterThanOrEqual(bar.bottom);
+    const words = named(name)!.getBoundingClientRect();
+    expect(li.contains(document.elementFromPoint(words.x + 4, words.y + words.height / 2))).toBe(
+      true,
+    );
   });
 });
