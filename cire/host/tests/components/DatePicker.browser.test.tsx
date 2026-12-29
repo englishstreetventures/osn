@@ -9,6 +9,7 @@ import "../../src/styles/global.css";
 
 import DatePicker from "../../src/components/DatePicker";
 import { backdrop, expectReadable, over } from "../test-support/painted";
+import { settle } from "../test-support/picture-each";
 
 afterEach(async () => {
   cleanup();
@@ -423,6 +424,41 @@ describe("DatePicker, inside the event drawer", () => {
     expect(drawer.open).toBe(true);
     expect(onClose).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(trigger);
+  });
+});
+
+describe("DatePicker, inside the event drawer in a window too short for a month", () => {
+  afterEach(() => page.viewport(1280, 800));
+
+  it("scrolls inside the window, so Clear date is reached and pressed", async () => {
+    await page.viewport(1024, 360);
+    const changes: (string | null)[] = [];
+    inTheDrawer(
+      (next) => changes.push(next),
+      () => {},
+    );
+    const drawer = await openDrawer();
+    const trigger = screen.getByRole("button", { name: /^Start date/ });
+    trigger.scrollIntoView({ block: "center" });
+    const panel = await openCalendar(trigger);
+    await settle();
+    expect(panel.closest("dialog")).toBe(drawer);
+    const box = panel.getBoundingClientRect();
+    expect(box.top).toBeGreaterThanOrEqual(0);
+    expect(box.bottom).toBeLessThanOrEqual(360);
+    expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight);
+    const clear = screen.getByRole("button", { name: "Clear date" });
+    await userEvent.wheel(panel, { delta: { y: 600 } });
+    await waitFor(() =>
+      expect(clear.getBoundingClientRect().bottom).toBeLessThanOrEqual(box.bottom),
+    );
+    const at = clear.getBoundingClientRect();
+    expect(
+      clear.contains(document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2)),
+    ).toBe(true);
+    await userEvent.click(clear);
+    expect(changes).toEqual([null]);
+    expect(drawer.open).toBe(true);
   });
 });
 
