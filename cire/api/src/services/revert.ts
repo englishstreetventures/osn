@@ -20,6 +20,7 @@ import {
   claimChanges,
   commitClaimStatement,
   currentEventsAsParsed,
+  holdsWithJoySheet,
   underClaim,
 } from "./changes";
 import { normaliseName, nullableString } from "./guest-event-validation";
@@ -28,6 +29,7 @@ import { R2Service, fetchUpload, R2Error } from "./r2-imports";
 import { parseCsv, parseEventsCsv, parseGuestsCsv } from "./spreadsheet";
 import type { SheetKind, SpreadsheetParseError } from "./spreadsheet";
 import { CapacityExceeded } from "./tiers";
+import { splitSameName } from "./upload-match";
 
 export class NoPriorImport extends Data.TaggedError("NoPriorImport")<{
   readonly currentImportId: string;
@@ -107,6 +109,7 @@ function reconcileToSnapshot(
     const desiredFamilies = hasGuests
       ? yield* parseGuestsCsv(guestsCsv, desiredEvents, { allowNoRows: true }).pipe(
           Effect.mapError(parseFailed("guests")),
+          Effect.flatMap((parsed) => splitSameName(parsed, weddingId)),
         )
       : [];
 
@@ -317,6 +320,7 @@ function restoreBeforeImage(
         removeManual: RESTORE_MANAGES_MANUAL,
         warnings: false,
         emails: "restore",
+        restore: true,
       }).pipe(Effect.orDie);
       plan = {
         ...diffed,
@@ -354,9 +358,10 @@ function restoreBeforeImage(
         removeManual: RESTORE_MANAGES_MANUAL,
         warnings: false,
         emails: "restore",
+        restore: true,
       }).pipe(Effect.orDie);
     }
-    return yield* applyImport(changeId, plan, weddingId, finalize);
+    return yield* applyImport(changeId, plan, weddingId, finalize, { via: "revert" });
   });
 }
 
@@ -371,12 +376,19 @@ function restoreBeforeImage(
  * ({@link restoreBeforeImage}). This restores the pre-change state of those
  * halves REGARDLESS of what interleaved between changes (other imports, editor
  * saves) — it is not the "re-apply the previous import's sheets" heuristic.
- * Rows that still exist match by id, so a rename since is undone in place.
+ * Rows that still exist match by id, so a rename since is undone in place, and a
+ * guest who has gone to another household since goes back with their reply. A
+ * household whose row is gone is found by its invite code, never by its name,
+ * which another household may share; one found by neither is made again with that
+ * code. A guest whose row is gone is made again under the id the before-image has
+ * for them, unless a row holds it.
  *
  * LEGACY FALLBACK: a row with NO before-image (NULL keys — an import applied
  * before E3, or one whose before-image was pruned) keeps the old behaviour:
  * re-fetch the most-recent-earlier applied import's uploaded sheets and re-apply
- * them — only the sheet for the change's half when its scope names one.
+ * them — only the sheet for the change's half when its scope names one. A sheet
+ * that came from WithJoy is not re-applied: it says who the file held, not what
+ * the wedding looked like.
  *
  * Non-goals ([[guest-event-editor]] §4), true of BOTH paths and not claimed
  * otherwise: a revert does not restore cascade-deleted RSVPs, nor the
@@ -387,7 +399,8 @@ function restoreBeforeImage(
  * Failure modes:
  *  - `ChangeNotApplied` — the change is a `preview` or already `reverted`.
  *  - `NoPriorImport` — legacy path only: there is no earlier `applied` import,
- *    or it did not carry the sheet for the change's half.
+ *    it did not carry the sheet for the change's half, or that sheet came from
+ *    WithJoy.
  */
 export function revertImport(
   importId: string,
@@ -440,6 +453,7 @@ export function revertImport(
             id: imports.id,
             eventsR2Key: imports.eventsR2Key,
             guestsR2Key: imports.guestsR2Key,
+            summary: imports.summary,
           })
           .from(imports)
           .where(
@@ -455,7 +469,7 @@ export function revertImport(
           .limit(1)
           .all(),
       );
-      if (!prior) {
+      if (!prior || (scope !== "events" && holdsWithJoySheet(prior.summary))) {
         return yield* Effect.fail(new NoPriorImport({ currentImportId: importId }));
       }
 

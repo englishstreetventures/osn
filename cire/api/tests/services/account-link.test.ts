@@ -276,7 +276,7 @@ describe("accountLinkService.listByAccount", () => {
 });
 
 describe("accountLinkService.unlink", () => {
-  it("is idempotent and household-scoped", async () => {
+  it("is idempotent, and takes the link of that guest and that account alone", async () => {
     const db = fixture();
     await run(
       db,
@@ -288,20 +288,14 @@ describe("accountLinkService.unlink", () => {
         osnProfileId: "usr_1",
       }),
     );
-    await run(
-      db,
-      accountLinkService.unlink({ familyId: "fam_b", guestId: "gst_a1", osnAccountId: "acc_1" }),
-    );
+    const unlink = (guestId: string, osnAccountId: string) =>
+      run(db, accountLinkService.unlink({ guestId, osnAccountId }));
+    expect(await unlink("gst_a2", "acc_1")).toBeNull();
+    expect(await unlink("gst_a1", "acc_2")).toBeNull();
     expect(await linkedIds(db, "fam_a")).toEqual(["gst_a1"]);
 
-    await run(
-      db,
-      accountLinkService.unlink({ familyId: "fam_a", guestId: "gst_a1", osnAccountId: "acc_1" }),
-    );
-    await run(
-      db,
-      accountLinkService.unlink({ familyId: "fam_a", guestId: "gst_a1", osnAccountId: "acc_1" }),
-    );
+    expect(await unlink("gst_a1", "acc_1")).toEqual({ weddingId: "wed_a" });
+    expect(await unlink("gst_a1", "acc_1")).toBeNull();
     expect(await linkedIds(db, "fam_a")).toEqual([]);
   });
 
@@ -310,9 +304,7 @@ describe("accountLinkService.unlink", () => {
     db.run(sql`DROP TABLE guest_account_links`);
     const err = await run(
       db,
-      accountLinkService
-        .unlink({ familyId: "fam_a", guestId: "gst_a1", osnAccountId: "acc_1" })
-        .pipe(Effect.flip),
+      accountLinkService.unlink({ guestId: "gst_a1", osnAccountId: "acc_1" }).pipe(Effect.flip),
     );
     expect(err._tag).toBe("AccountLinkWriteError");
     expect((err as { op: string }).op).toBe("delete");
@@ -479,7 +471,6 @@ describe("accountLinkService: the signed-in mark goes with the link", () => {
     await run(
       db,
       accountLinkService.unlink({
-        familyId: "fam_wed_a",
         guestId: "gst_wed_a",
         osnAccountId: "acc_1",
       }),

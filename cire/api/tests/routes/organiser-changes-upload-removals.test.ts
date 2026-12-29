@@ -1,13 +1,15 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, events, families, weddings } from "@cire/db";
+import { BOOTSTRAP_WEDDING_ID, events, families, guests, sessions, weddings } from "@cire/db";
 import { eq } from "drizzle-orm";
+import { Effect } from "effect";
 
 import { buildEventsTemplateCsv } from "../../../host/src/lib/import-templates";
 import { createApp } from "../../src/app";
+import { DbService } from "../../src/db";
 import { createDb, seedBootstrapWedding } from "../../src/db/setup";
 import { createR2Stub } from "../../src/services/r2-imports";
-import { appRequest, beforeStatement } from "../test-helpers";
+import { appRequest, beforeStatement, mintSession } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -128,6 +130,46 @@ describe("an upload that deletes households", () => {
     expect(logs).toContain("change refused: clear not confirmed");
     expect(logs).toMatch(/changeKind\W+import/);
     expect(logs).not.toContain("Sampleton");
+  });
+});
+
+describe("the sessions of guests an upload removes", () => {
+  it("end with the guest, as do those with no member in the household they leave; the others stay", async () => {
+    const { db, post, preview } = await seeded();
+    const testfamily = db
+      .select()
+      .from(families)
+      .where(eq(families.familyName, "Testfamily"))
+      .get()!;
+    const both = [...GUEST_ROWS, "1,Testfamily,Di,Testfamily,yes,yes"].join("\n");
+    const added = await preview({ guestsCsv: both });
+    expect((await post("apply", { changeId: added.changeId })).status).toBe(200);
+    const idOf = (name: string) =>
+      db.select().from(guests).where(eq(guests.firstName, name)).get()!.id;
+    const [ada, di] = [idOf("Ada"), idOf("Di")];
+    const elsewhere = db.select().from(families).where(eq(families.familyName, "Rowe")).get()!;
+    const mint = (member: string | null, familyId = testfamily.id) =>
+      Effect.runPromise(
+        mintSession(familyId, 60, member).pipe(Effect.provideService(DbService, db)),
+      );
+    await mint(ada);
+    await mint(di);
+    await mint(null);
+    await mint(null, elsewhere.id);
+
+    const { changeId } = await preview({ guestsCsv: GUESTS_CSV });
+    expect((await post("apply", { changeId })).status).toBe(200);
+    expect(
+      db
+        .select()
+        .from(sessions)
+        .all()
+        .map((s) => [s.familyId, s.memberGuestId])
+        .toSorted((a, b) => Number(a[1] === null) - Number(b[1] === null)),
+    ).toEqual([
+      [testfamily.id, ada],
+      [elsewhere.id, null],
+    ]);
   });
 });
 

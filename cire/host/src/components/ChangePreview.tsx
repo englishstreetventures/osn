@@ -10,7 +10,7 @@ import { rootFontPx } from "../lib/root-font";
 import EmailAttestationCheck from "./EmailAttestationCheck";
 
 /** The reconcile plan shape returned by `changes/preview` (a structural subset —
- *  only the array LENGTHS are rendered, so the row payloads stay `unknown`). */
+ *  only the counts are rendered, so the row payloads stay `unknown`). */
 export interface ChangePlan {
   eventCreates: unknown[];
   eventUpdates: unknown[];
@@ -23,6 +23,9 @@ export interface ChangePlan {
   guestCreates: unknown[];
   guestUpdates: unknown[];
   guestRemoves: unknown[];
+  /** How many guests go to another household and keep their row. Absent reads
+   *  as 0. */
+  guestMoves?: number;
   eventLinkCreates: unknown[];
   eventLinkRemoves: unknown[];
   warnings: string[];
@@ -107,8 +110,9 @@ const COUNTS_TABLE_MIN_REM = 26;
  * The diff counts. Each record type shows its create / update / delete counts;
  * a household "update" is an id-matched rename, and invitations have no update
  * concept so that count reads 0. `invitationRemoves` joins the invitations the
- * plan itself deletes. A table, or one line for each record type where the box
- * it is drawn in is narrower than the table's four columns.
+ * plan itself deletes, and guests who move to another household have a line of
+ * their own under the counts. A table, or one line for each record type where
+ * the box it is drawn in is narrower than the table's four columns.
  */
 export function PlanCounts(props: { plan: ChangePlan; invitationRemoves?: number }) {
   let box: HTMLDivElement | undefined;
@@ -199,6 +203,15 @@ export function PlanCounts(props: { plan: ChangePlan; invitationRemoves?: number
             )}
           </For>
         </ul>
+      </Show>
+      <Show when={props.plan.guestMoves}>
+        {(moves) => (
+          <p class="font-body text-text-muted text-ui-sm mt-2">
+            {moves() === 1
+              ? "1 guest moves to another household."
+              : `${moves()} guests move to another household.`}
+          </p>
+        )}
       </Show>
     </div>
   );

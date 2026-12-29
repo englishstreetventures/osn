@@ -13,6 +13,7 @@ import {
   UnmatchedEventColumn,
   MalformedSpreadsheet,
 } from "../../src/services/spreadsheet";
+import { translateWithJoy } from "../../src/services/withjoy";
 
 const EVENTS_HEADER =
   "Event Name,Start,End,Timezone,Location,Address,Dress Code Description,Dress Code Palette,Pinterest URL,Maps URL";
@@ -1265,5 +1266,101 @@ describe("parseEventsCsv — run of show, getting there and guest policy", () =>
       childrenPolicy: null,
       plusOnePolicy: null,
     });
+  });
+});
+
+describe("parseGuestsCsv — { withJoy: true } (a translated WithJoy file)", () => {
+  const HEADER = "Family ID,Family Name,Guest First Name,Guest Last Name";
+
+  it("groups by Family ID and reads the last three columns by position, whatever the events are called", async () => {
+    const events = [{ name: "WithJoy ID" }, { name: "Guest Email" }, { name: "Guest ID" }];
+    const csv = [
+      `${HEADER},WithJoy ID,Guest Email,Guest ID,WithJoy ID,Person,Place`,
+      "wj-1,Smith,Ana,Smith,x,x,x,made-up-1,,",
+      "wj-2,Smith,Ben,Smith,,x,,,,",
+      "wj-1,Smith,Carla,,,,,made-up-3,,",
+    ].join("\n");
+    const base = { nickname: null, lastName: "Smith" };
+    expect(await Effect.runPromise(parseGuestsCsv(csv, events, { withJoy: true }))).toEqual([
+      {
+        familyName: "Smith",
+        guests: [
+          {
+            ...base,
+            firstName: "Ana",
+            eventNames: ["WithJoy ID", "Guest Email", "Guest ID"],
+            externalId: "made-up-1",
+            sheetRow: 2,
+          },
+          {
+            ...base,
+            firstName: "Carla",
+            lastName: "",
+            eventNames: [],
+            externalId: "made-up-3",
+            sheetRow: 4,
+          },
+        ],
+      },
+      {
+        familyName: "Smith",
+        guests: [{ ...base, firstName: "Ben", eventNames: ["Guest Email"], sheetRow: 3 }],
+      },
+    ]);
+  });
+
+  it("reads each answer back from the row it was given to", async () => {
+    const answers = new Map([
+      [2, { person: "same", about: "gst_1 fam_1" }],
+      [3, { place: "move", about: 'gst_2, "fam_2";=x' }],
+      [4, { person: "new", place: "keep", about: "gst_3" }],
+      [9, { person: "same", about: "gst_9" }],
+    ] as const);
+    const file = "First Name,Last Name,Party,Name on Envelope\nAna,,,\nBen,,,\nCarla,,,\nDan,,,";
+    const translated = await Effect.runPromise(
+      translateWithJoy(file, [], { mainEvent: null, answers }),
+    );
+    const families = await Effect.runPromise(
+      parseGuestsCsv(translated!.csv, [], { withJoy: true }),
+    );
+    expect(families.flatMap((f) => f.guests.map((g) => [g.sheetRow, g.answer]))).toEqual([
+      [2, answers.get(2)],
+      [3, answers.get(3)],
+      [4, answers.get(4)],
+      [5, undefined],
+    ]);
+  });
+
+  it("refuses a sheet that does not end in the three columns", async () => {
+    const csv = [`${HEADER},Ceremony,Reception,Brunch`, "wj-1,Smith,Ana,Smith,x,x,x"].join("\n");
+    const events = [{ name: "Ceremony" }, { name: "Reception" }, { name: "Brunch" }];
+    const error = await Effect.runPromise(
+      Effect.flip(parseGuestsCsv(csv, events, { withJoy: true })),
+    );
+    expect(error).toBeInstanceOf(MissingRequiredColumn);
+  });
+
+  it("gives an ordinary upload's guest its Family ID cell, and a before-image's none", async () => {
+    const csv = [HEADER, "1,Smith,Ana,Smith", "2,Smith,Ben,Smith", " ,Smith,Carla,Smith"].join(
+      "\n",
+    );
+    const guest = (firstName: string) => ({
+      firstName,
+      lastName: "Smith",
+      nickname: null,
+      eventNames: [],
+    });
+    expect(await Effect.runPromise(parseGuestsCsv(csv, []))).toEqual([
+      {
+        familyName: "Smith",
+        guests: [
+          { ...guest("Ana"), sheetHousehold: "1" },
+          { ...guest("Ben"), sheetHousehold: "2" },
+          guest("Carla"),
+        ],
+      },
+    ]);
+    const [restored] = await Effect.runPromise(parseGuestsCsv(csv, [], { snapshot: true }));
+    expect(restored!.guests[0]).toEqual(guest("Ana"));
   });
 });

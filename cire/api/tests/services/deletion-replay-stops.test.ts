@@ -235,7 +235,7 @@ describe("a guest's unlink, replayed on the restored rows", () => {
   const F = `fam_${W}`;
 
   const live = (db: TestDb, w = W) =>
-    accountLinkService.unlink({ familyId: `fam_${w}`, guestId: `gst_${w}`, osnAccountId: ACCOUNT });
+    accountLinkService.unlink({ guestId: `gst_${w}`, osnAccountId: ACCOUNT });
 
   it("removes the link and the reply's mark, and leaves the rows the live unlink left", async () => {
     const theirs = makeDb();

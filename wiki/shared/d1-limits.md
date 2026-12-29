@@ -23,7 +23,7 @@ packages:
   - "@pulse/api"
   - "@cire/api"
   - "@zap/api"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-29
 ---
 
 # D1 Limits
@@ -168,6 +168,9 @@ None of these raises a limit error. Each passes the `bun:sqlite` tests and goes 
 - **Drizzle writes a column bare inside a `sql` fragment.** In a correlated subquery a bare name binds to the subquery's own table first, with no error. Bind the outer value (the wedding id) as a parameter, or render the outer column with `outerColumn()`.
 - **A partial index needs literals.** SQLite uses one only when the query's `WHERE` visibly implies the index's own condition, so write that condition with literals, not bound values (`vendor_enquiries_buffered_idx`).
 - **D1 keeps no planner statistics.** Make an index lead with exactly the equalities the read uses. A full index on a mostly-`NULL` column looks like a near-unique lookup, so the planner took it for `IS NULL` and walked every tenant's rows; make such an index partial.
+- **Wrap a nested JSON list in `json()`.** In `json_object('events', (SELECT json_group_array(…) …))`, SQLite 3.54.1 returns the inner list as text, `"[1]"`, where 3.54.0 returns a list. `json((SELECT …))` is a list on both, as `account-erasure.ts` and `rsvp-answers.ts` write it.
+
+  *Measured 2026-12-29 — `select json_object('a', (select json_group_array(value) from json_each('[1]')))` in `node:sqlite` on Node 24.24.0 (3.54.1) and in `bun:sqlite` (3.54.0)*
 - **`RETURNING` fills row by row.** Inside `DELETE … RETURNING`, a subquery that reads the table being deleted from sees it half done.
 - **`bun:sqlite` enforces foreign keys only when asked.** `cire/api/src/db/setup.ts` turns them on, because D1 always enforces them, and gives a file-backed database a busy timeout, because other processes hold locks on it.
 

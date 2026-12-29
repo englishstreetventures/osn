@@ -110,16 +110,17 @@ export const createClaimRoutes = (
       return runCire(
         Effect.gen(function* () {
           const { publicId } = yield* Schema.decodeUnknownEffect(ClaimBody)(raw);
-          const result = yield* claimService.lookup(
-            publicId.trim().toUpperCase(),
-            accountLinkGate(accountLinking, request, null, secureCookies),
-          );
-          const member = result.member?.guestId ?? null;
-          const session: { token: string; expiresAt: Temporal.Instant } | undefined =
-            yield* sessionService
-              .create(result, SESSION_TTL_SECONDS, member)
-              .pipe(Effect.catchTag("SessionWriteError", () => Effect.succeed(undefined)));
-          if (session && member !== null) {
+          const gate = accountLinkGate(accountLinking, request, null, secureCookies);
+          const found = yield* claimService.lookup(publicId.trim().toUpperCase(), gate);
+          const member = found.member?.guestId ?? null;
+          const session = yield* sessionService
+            .create(found, SESSION_TTL_SECONDS, member)
+            .pipe(Effect.catchTag("SessionWriteError", () => Effect.succeed(undefined)));
+          const leftSince = session !== undefined && session.memberGuestId !== member;
+          const result = leftSince
+            ? yield* claimService.restore(found.familyId, { ...gate, chooseOnlyMember: false })
+            : found;
+          if (session !== undefined && session.memberGuestId !== null) {
             yield* Effect.sync(() => metricHouseholdMemberChosen("auto_single"));
           }
           if (session) {
@@ -276,25 +277,27 @@ export const createClaimSessionRoutes = (
         Effect.gen(function* () {
           const ownsWedding = yield* inviteService.sessionOwnsWedding(familyId, slug);
           if (!ownsWedding) return yield* Effect.fail(new SessionNotForWedding());
-          const result = yield* claimService.restore(
-            familyId,
-            accountLinkGate(accountLinking, request, memberGuestId, secureCookies),
-          );
+          const gate = accountLinkGate(accountLinking, request, memberGuestId, secureCookies);
+          const result = yield* claimService.restore(familyId, gate);
           const chosen = result.member?.guestId ?? null;
           const token = parseSessionToken(request.headers.get("cookie"), secureCookies);
-          if (memberGuestId === null && chosen !== null && token) {
-            const write = sessionService.setMember(token, familyId, chosen).pipe(
-              Effect.tap(() => Effect.sync(() => metricHouseholdMemberChosen("auto_single"))),
-              Effect.catchTag("SessionWriteError", () => Effect.void),
-            );
-            const waitUntil = getWaitUntil(request);
-            if (waitUntil) waitUntil(runCire(write.pipe(Effect.provideService(DbService, db))));
-            else yield* write;
+          if (memberGuestId !== null || chosen === null || !token) return result;
+          const written = yield* sessionService
+            .setMember(token, familyId, chosen)
+            .pipe(Effect.catchTag("SessionWriteError", () => Effect.succeed(false)));
+          if (written) {
+            yield* Effect.sync(() => metricHouseholdMemberChosen("auto_single"));
+            return result;
           }
-          return result;
+          const now = yield* sessionService.validate(token);
+          return yield* claimService.restore(familyId, {
+            ...gate,
+            memberGuestId: now.memberGuestId,
+            chooseOnlyMember: false,
+          });
         }).pipe(
           Effect.provideService(DbService, db),
-          Effect.catchTag("InvalidCredentials", () =>
+          Effect.catchTag(["InvalidCredentials", "SessionInvalid"], () =>
             Effect.sync(() => {
               set.status = 401;
               set.headers["set-cookie"] = clearSessionCookies({
