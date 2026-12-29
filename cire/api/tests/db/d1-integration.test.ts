@@ -6422,6 +6422,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
         eventId: EVENT_A,
         kind: "reply_new" as const,
       }));
+      await db.run(
+        sql`INSERT INTO guests (id, family_id, first_name, sort_order, created_at, updated_at) SELECT value ->> '$.guestId', ${FAMILY_ID}, 'Mate', 10 + key, unixepoch(), unixepoch() FROM json_each(${JSON.stringify(changes)})`,
+      );
       const { rsvps: rows } = await run(
         rsvpService.submitRsvpsAndList(
           [
@@ -6439,8 +6442,11 @@ describe("cire/api over real D1 (Miniflare)", () => {
         ),
       );
       expect(rows).toHaveLength(1);
-      const logged = await db.select({ seq: rsvpChanges.seq }).from(rsvpChanges);
-      expect(logged).toHaveLength(200);
+      const logged = await db
+        .select({ guestId: rsvpChanges.guestId, familyId: rsvpChanges.familyId })
+        .from(rsvpChanges)
+        .orderBy(asc(rsvpChanges.seq));
+      expect(logged).toEqual(changes.map(({ guestId }) => ({ guestId, familyId: FAMILY_ID })));
     },
     MF_TIMEOUT_MS,
   );
