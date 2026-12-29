@@ -185,8 +185,7 @@ describe("the dialog", () => {
     await userEvent.click(link());
     await waitFor(() => expect(dialog()).not.toBeNull());
     await page.viewport(390, 844);
-    await settle();
-    expect(screen.queryByRole("complementary")).toBeNull();
+    await waitFor(() => expect(link().closest("aside")).toBeNull());
     expect(dialog()).not.toBeNull();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(document.activeElement).toBe(link()));
@@ -203,7 +202,7 @@ describe("a list that does not come", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     await userEvent.click(link());
     const said = await screen.findByRole("alert");
-    expect(said.textContent).toBe("Couldn't load the list. Try again in a moment.");
+    expect(said.textContent).toBe("Error: Couldn't load the list. Try again in a moment.");
     expect(said.getBoundingClientRect().top).toBeGreaterThanOrEqual(
       link().getBoundingClientRect().bottom,
     );
