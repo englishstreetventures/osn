@@ -1670,7 +1670,7 @@ The portal has two jobs to do with width, and they want different tools.
 
 **Container queries** decide _shape_ — rail or sheet, one column or two, agenda
 above the stats or beside them. Named containers: `@container/frame`, `/page`,
-`/shell`, `/panel`, `/list`, `/side`, `/builder`, `/card`, `/enquiries`,
+`/shell`, `/panel`, `/list`, `/side`, `/form`, `/builder`, `/card`, `/enquiries`,
 `/run-sheet`, and the Overview's `/brief`, `/replies` and `/agenda`. Each surface measures the
 box it was actually given, so a 600px-wide panel behaves like a phone even on a
 2560px monitor. The shell asks the window two things: its height, which no
@@ -1736,16 +1736,28 @@ form waits behind "Add a gift" in the view bar and opens above the list, where
 Close puts it away and keeps what was typed. Both forms say what went wrong
 inside themselves, under the button that was pressed. Neither is printed.
 
+- **A gift's row** has its grip at the start and Edit and ✕ at the end, half-way down
+  it, at every width. The name comes first between them, and its kind, price, count
+  and link wrap under it where they do not fit beside it.
+- **Both forms open at once**, not through `Reveal` (§4). Folding a phone moves a
+  half-typed form from the column to its gift, and the page is scrolled to the field
+  in hand as soon as the form has landed, so it has to have its full height by then.
+
 **A page that is a form or a card** (`BenchPage`: Settings › Profile, Co-hosts
 and Export) takes the same column for what is read beside it, and opens nothing
 in it. Narrower, the column stands under the page, since the page is what the
 host came for. From 92rem the two share the panel nearly evenly: a form gains
 nothing past its measure.
 
+- **A card's heading** in the column is Cormorant at `text-ui-md` (`sideHeadingClass`),
+  as §3 has it. A part of the form, or of a card, is headed in the working face at
+  `text-ui-base`, medium.
 - **Profile** is read beside "What your guests see" (the names, the address, the
   reply date and the currency, from the form as it is typed), the wedding's
-  people, up to six with the rest counted, and, for an owner, the plan and then
-  the danger zone.
+  people, and, for an owner, the plan and then the danger zone. Six people are named,
+  owners first, and the rest counted; two who go by one name are told apart by their
+  handles. An owner's link under them says "Manage co-hosts", anyone else's "See
+  co-hosts".
 - **Co-hosts** is read beside "What each role can do", all four roles, for
   everyone.
 - **Export** is read beside "What's in it".
@@ -1795,10 +1807,9 @@ later", when a more urgent group stands above it; pressing it shows the rows and
 moves focus to the first. The module cards stand two across where each gets 9rem,
 one under another where it does not, and an odd last one takes the whole row.
 
-A card with a padding of its own (`cardClass`) cannot draw closer, so the agenda
-and the side cards are `cardBoxClass` with the Overview's own padding on it. The
-module cards are the exception: each is one button and needs `cardClass`'s
-`interactive` hover, so they set their padding over the card's.
+The agenda, the module cards and the side cards take `cardClass({ padding: "snug" })`
+(§7, `Card`): the `md` card, and 14px sides, 10px above and below and a 6px gap in
+a panel under 56rem. A phone held sideways whose panel is 56rem or wider gets `md`.
 
 **The Overview's columns.** The briefing, what is next, the module cards and the
 side cards keep that order at every width, for the eye down a column and for the

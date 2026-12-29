@@ -247,14 +247,14 @@ Gifts stand as many across as fit at 22rem each (`auto-grid`), so two from about
 - **The script decides, not the stylesheet.** `createPane` in `ViewBar.tsx` reads the panel's width in the reader's own rem and sets `data-pane`; the `bench` utility follows the attribute. A container query beside it would be a second reader of the same line, and the two part company for a reader with larger text.
 - **The middle of the window** is half the panel and half of `--rail-beside` ([[#The page beside the sidebar: `beside-rail`]]). The Overview finds it the same way.
 - **What is open is drawn once, and moves.** Details render through a `Portal` into an element that `Bench` puts under the row or in the column. Unfolding a phone or turning a tablet with a form half filled therefore loses nothing typed, ticked or chosen, and there is no second copy to keep in step. Moving an element blurs the field in hand, so `createSplit` holds its `change` back, puts focus and the cursor back after, and sends the `change` when the field is really left. `createPick` adds the open row to it; RSVPs, whose open row is its reply editor's, calls `createSplit` alone and says in `landed` where the page goes once the form has crossed.
-- **A gift's form that can no longer be used closes.** Removing the open gift closes its form, and Undo brings the gift back with its form closed. Losing the right to edit closes both forms, and a toast says what was not saved.
+- **A gift's form that can no longer be used closes.** Removing the open gift closes its form, and Undo brings the gift back with its form closed. Losing the right to edit closes both forms, and a toast says what was not saved. A gift someone else removed closes its form too, with a toast that names it when something in the form was not saved.
 - **The column sticks** under the bars and scrolls inside the screen (`bench-pane`). It clips at its edge, so it holds a card (`SidePanel`): a bare control there would lose part of its focus ring. Safari leaves a scroll box with no control in it out of the Tab order, so the column is a tab stop itself while it scrolls and holds none.
 
 ### A page that is a form
 
-`BenchPage`, in the same file, is for a page with no list: Settings › Profile, Co-hosts and Export. Its column is read beside the page and never holds anything opened from it, so neither part moves: both stand in one grid, the column beside the page from 48rem of panel and after it under that. A phone folded over a half-filled form therefore has nothing to lose. The shell keeps the field in hand on screen across the change, on every page (`keepFieldInView`, `lib/keep-field-in-view.ts`): it waits four frames for the bars and the crossing forms, then scrolls the shortest way, and leaves alone a field that was off screen before, and a page the host scrolls meanwhile. `data-pane="even"` marks it, and from 92rem the two share the panel nearly evenly.
+`BenchPage`, in the same file, is for a page with no list: Settings › Profile, Co-hosts and Export. Its column is read beside the page and never holds anything opened from it, so neither part moves: both stand in one grid, the column beside the page from 48rem of panel and after it under that. A phone folded over a half-filled form therefore has nothing to lose. The shell keeps the field in hand on screen across the change, on every page (`keepFieldInView`, `lib/keep-field-in-view.ts`): it waits four frames for the bars and the crossing forms, then scrolls the shortest way, and leaves alone a field that was off screen before, and a page the host scrolls meanwhile or that still glides from a scroll, since a phone's address bar folds away as one ends and changes the window's height. `data-pane="even"` marks it, and from 92rem the two share the panel nearly evenly.
 
-The three pages take their column's words from what the page already holds: `SettingsAside.tsx` reads the form's own signals for "What your guests see", the co-hosts store for the people, and the seats (`lib/fetch-seats.ts`) for their names.
+The three pages take their column's words from what the page already holds: `SettingsAside.tsx` reads the form's own signals for "What your guests see", and the seats (`lib/hosts-store.ts`, filled by `lib/fetch-seats.ts`) for the people, their names and roles, on opening and whenever a seat changes.
 
 ## Named containers
 
@@ -264,7 +264,8 @@ The three pages take their column's words from what the page already holds: `Set
 | `page` | `OrganiserApp`'s root | views outside the module shell |
 | `shell` | `ModuleShell`'s root, and a helper's `RunSheetSeat` | rail vs bottom bar, shell gap, rail width, whether an unset rail is open, the shell's foot padding |
 | `panel` | the module panel | per-module layout switches |
-| `side` | what RSVPs rests on (`RsvpGlance`), in its column or over the guests | the figures and the needs one or two across |
+| `side` | what RSVPs rests on (`RsvpGlance`), in its column or over the guests; the cards beside the Settings form (`SettingsAside`) | the figures and the needs, or the cards, one or two across; the step of the couple's names |
+| `form` | the card of the Settings form (`SettingsPanel`) | each part's heading over its fields or beside them |
 | `builder` | the invite-builder card | form-only vs form + preview pane |
 | `card` | an event card | the card's own details grid |
 | `enquiries` | the enquiries view | inbox-or-thread vs inbox-and-thread |
