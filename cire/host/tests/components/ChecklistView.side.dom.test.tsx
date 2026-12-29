@@ -260,7 +260,7 @@ describe("opening a task", () => {
     expect([opened("Order the cake"), opened("Book the band")]).toEqual(["false", "true"]);
     press(side().getByRole("button", { name: "Close" }));
     expect(row("Book the band")).toHaveFocus();
-    expect(side().getByRole("heading", { name: "The run to the wedding" })).toBeVisible();
+    expect(side().getByRole("heading", { name: "Tasks by month" })).toBeVisible();
   });
 
   it("shows it under its row where there is no side column", async () => {
@@ -346,7 +346,7 @@ describe("whose tasks", () => {
     fireEvent.click(whose("Sam"));
     expect(opened("Book the band")).toBe("true");
     fireEvent.click(whose("Mine"));
-    expect(side().getByRole("heading", { name: "The run to the wedding" })).toBeVisible();
+    expect(side().getByRole("heading", { name: "Tasks by month" })).toBeVisible();
   });
 
   it("keeps a task taken off the person until the choice changes, and never traps the reader", async () => {
@@ -596,7 +596,7 @@ describe("a task's fields", () => {
   });
 });
 
-describe("the run to the wedding", () => {
+describe("tasks by month", () => {
   const months = () =>
     side()
       .getAllByRole("listitem")
@@ -633,7 +633,7 @@ describe("the run to the wedding", () => {
 
   it("is not shown where there is no side column", async () => {
     await show({ width: NARROW });
-    expect(screen.queryByRole("heading", { name: "The run to the wedding" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Tasks by month" })).toBeNull();
   });
 });
 

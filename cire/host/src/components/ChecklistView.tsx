@@ -22,6 +22,7 @@ import {
   bandOf,
   checklistGroups,
   type HeldSpot,
+  isLine,
   isReadable,
   type MonthAhead,
   monthsAhead,
@@ -396,8 +397,10 @@ export default function ChecklistView(props: ChecklistViewProps) {
     return id === null ? null : placeOfTask(groups(), id);
   });
   const isUnfolded = (key: string) => unfolded().has(key) || (!pick.pane() && openPlace() === key);
+  const [doneAt, setDoneAt] = createSignal<string | null>(null);
   const toggleFold = (key: string) => {
     const open = !isUnfolded(key);
+    if (key === DONE) setDoneAt(null);
     if (!open && !pick.pane() && openPlace() === key) pick.drop();
     setFold(key, open);
   };
@@ -596,9 +599,35 @@ export default function ChecklistView(props: ChecklistViewProps) {
     target?.focus({ preventScroll: true });
     target?.scrollIntoView?.({ block: "center" });
   };
-  const goToMonth = (month: MonthAhead<EventRow>) => {
-    const place = placeOfMonth(month, groups());
-    if (place !== null) goTo(place);
+  const goToDone = (month: MonthAhead<EventRow>) => {
+    setDoneAt(month.key);
+    setFold(DONE, true);
+    flush();
+    const first = groups().done.find(({ id }) => month.tasks.some((task) => task.id === id));
+    const line = list.querySelector(`[data-testid="tasks-${DONE}"]`)?.closest("section");
+    for (const opening of line?.getAnimations?.({ subtree: true }) ?? []) opening.finish();
+    const target =
+      first && list.querySelector<HTMLElement>(`[data-pick="${CSS.escape(first.id)}"]`);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: "center" });
+  };
+  const placeOf = (month: MonthAhead<EventRow>) => placeOfMonth(month, groups());
+  const leads = (month: MonthAhead<EventRow>) => {
+    const place = placeOf(month);
+    if (place === null) return null;
+    return isLine(place) ? "toggle" : "go";
+  };
+  const isMonthOpen = (month: MonthAhead<EventRow>) => {
+    const place = placeOf(month);
+    if (place === DONE) return isUnfolded(DONE) && doneAt() === month.key;
+    return place !== null && isUnfolded(place);
+  };
+  const pressMonth = (month: MonthAhead<EventRow>) => {
+    const place = placeOf(month);
+    if (place === null) return;
+    if (isMonthOpen(month)) toggleFold(place);
+    else if (place === DONE) goToDone(month);
+    else goTo(place);
   };
 
   const row = (task: () => TaskRow) => {
@@ -727,8 +756,9 @@ export default function ChecklistView(props: ChecklistViewProps) {
               done={theirs().filter((t) => !isOpen(t)).length}
               total={theirs().length}
               nowMs={today()}
-              leads={(month) => placeOfMonth(month, groups()) !== null}
-              onLead={goToMonth}
+              leads={leads}
+              isOpen={isMonthOpen}
+              onLead={pressMonth}
             />
           </Portal>
         </Show>
