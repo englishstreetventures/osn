@@ -27,7 +27,7 @@ related:
   - "[[cire-guest-comms]]"
   - "[[account-deletion]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-29
 ---
 
 # Cire
