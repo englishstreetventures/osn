@@ -321,6 +321,7 @@ const noCounts = {
   guest_unlinked: zero,
   household_code_replaced: zero,
   household_codes_reminted: zero,
+  vendor_listing_deleted: zero,
 };
 
 const MALFORMED: ReadonlyArray<readonly [string, unknown]> = [

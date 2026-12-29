@@ -464,6 +464,7 @@ const NOT_WEDDING_SCOPED: Record<string, string> = {
   "GET /api/vendor/orgs": "a vendor's own orgs",
   "GET /api/vendor/orgs/:orgId/listing": "a vendor org's own listing",
   "PUT /api/vendor/orgs/:orgId/listing": "a vendor org's own listing",
+  "DELETE /api/vendor/orgs/:orgId/listing/:listingId": "a vendor org's own listing",
   "POST /api/vendor/orgs/:orgId/listing/photos": "a vendor org's own listing",
   "PUT /api/vendor/orgs/:orgId/listing/photos": "a vendor org's own listing",
   "PATCH /api/vendor/orgs/:orgId/listing/photos/:photoId": "a vendor org's own listing",
