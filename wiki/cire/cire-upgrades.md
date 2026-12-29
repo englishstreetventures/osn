@@ -551,7 +551,7 @@ people limit names and returning the owner to Settings
 ([[cire-entitlements#People limit]]). So does Guests → Questions below Gold,
 returning the owner to Guests ([[cire-rsvp-questions#The page that writes them]]),
 and Vendors › My vendors below Crimson, returning the owner to Vendors
-([[cire-entitlements#The portal]]). Settings → Profile keeps one mounted for all
+([[cire-entitlements#The portal]]). Settings › Profile keeps one mounted for all
 its offers, any plan above the wedding's, and returns the owner to Settings
 ([[cire-entitlements#The portal]]):
 

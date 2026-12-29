@@ -607,7 +607,7 @@ it is purged; `redeemed_count` keeps it spent.
 
 ### The portal
 
-Settings → Profile shows every role that has Settings the wedding's plan
+Settings › Profile shows every role that has Settings the wedding's plan
 (`WeddingPlan.tsx`): "This wedding is on Gold.", "62 of 500 guests" and "4 of 15
 people", and a line for each count that is over its limit. The numbers come from
 `GET …/settings?include=plan`, which any member may read. It answers `plan`
