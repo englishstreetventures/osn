@@ -152,7 +152,10 @@ export default function BudgetFigures(props: {
               {(part) => (
                 <div
                   data-part={part.key}
-                  class={`${part.look} split-gap absolute inset-0 transition-transform duration-(--dur-slow) ease-(--ease-in-out)`}
+                  class={[
+                    `${part.look} absolute inset-0 transition-transform duration-(--dur-slow) ease-(--ease-in-out)`,
+                    { "split-gap": endOf(part.key) < 1 },
+                  ]}
                   style={{ transform: `translateX(${(endOf(part.key) - 1) * 100}%)` }}
                 />
               )}

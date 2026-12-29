@@ -3244,7 +3244,8 @@ what is due next, and where it goes
   clean"), one gold getting less certain. Paid is `--gold-mark`; Agreed is 60%
   of it and Estimated 30%, each mixed in oklab into the bar's own
   `--surface-sunk` (`split-*` in `global.css`). A 2px gap in the track's colour
-  ends each part. On the track they hold 6.9, 2.8 and 1.5:1 in dark, and 4.2,
+  ends each part, but not one that ends the bar, so a spent budget's bar is
+  full. On the track they hold 6.9, 2.8 and 1.5:1 in dark, and 4.2,
   2.2 and 1.5:1 in light. Only Paid is held to 3:1, since the shades carry
   nothing alone: a swatch stands beside each word, inside a `--border-strong`
   edge at 3:1 on the card, and the figures say all the bar shows, which is

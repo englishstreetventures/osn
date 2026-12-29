@@ -381,11 +381,11 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # 2026-12-29): the report with its questions, the picks the import panel holds, guests who move in the counts and the
 # history, and the words for three refusals, nearly all in the lazy import chunk. It adds no dependency. The increase is
 # against the threshold above; main was not built again. The threshold is the measured total.
-# cire/host is then raised by 9716 B for the Checklist and Budget pages (englishstreetventures/osn#3218, 2026-12-29):
+# cire/host is then raised by 9739 B for the Checklist and Budget pages (englishstreetventures/osn#3218, 2026-12-29):
 # UI SDK's Select, which draws the people picker with its search field, then the picker itself, the months that open
 # in the Checklist and the row that opens a gap. It adds no dependency; the Select is new to the portal's first load.
 # main at d8f640239b, built the same way, measures 816477. The threshold is the measured total.
-cire/host      static  826186   # measured 826186
+cire/host      static  826209   # measured 826209
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

@@ -27,14 +27,14 @@ afterEach(async () => {
   await commands.emulateMedia({ forcedColors: "none" });
 });
 
-async function show(width: number, theme: "light" | "dark" = "light") {
+async function show(width: number, theme: "light" | "dark" = "light", total = 4_000_000) {
   document.documentElement.dataset.theme = theme;
   await page.viewport(width, 500);
   render(() => (
     <PanelShell>
       <BudgetFigures
         figures={FIGURES}
-        total={4_000_000}
+        total={total}
         currency="AUD"
         waiting={false}
         vendorsUnread={false}
@@ -114,3 +114,13 @@ it("tells the parts apart by pattern when the system picks the colours", async (
   expect(looks[2]).toContain("radial-gradient");
   await pictureViewport("../../../../e2e-artifacts/cire-host/budget/bar-forced-colours.png");
 });
+
+it.each([2_800_000, 2_000_000])(
+  "fills to its end against a total of %i, with no gap there",
+  async (total) => {
+    await show(1280, "light", total);
+    const right = (key: string) => Number.parseFloat(getComputedStyle(part(key)).borderRightWidth);
+    expect(right("estimated")).toBe(0);
+    expect(right("paid")).toBe(2);
+  },
+);
