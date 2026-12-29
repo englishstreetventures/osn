@@ -1492,9 +1492,10 @@ at rest at once. Under reduced motion the global switch puts it straight at
 rest: it may show its start until the engine ends the switch's 0.01ms
 transition, a frame or two and more on a loaded machine, then rest, on no
 frame partway. `tests/components/unsaved-bar.browser.test.tsx` reads the
-editor's bar frame by frame, and `ImportPanel.withjoy.browser.test.tsx` the preview's: drawn first below its place by no more than its
-height, rising over several frames and never sinking, at rest at the end, gone
-on the frame Discard runs, and under reduced motion on no frame partway, its
+editor's bar frame by frame, and `ImportPanel.withjoy.browser.test.tsx` the
+preview's: drawn first below its place by no more than its height, rising over
+several frames and never sinking, at rest at the end, gone on the frame Discard
+runs or the pick is taken back, and under reduced motion on no frame partway, its
 transition under a millisecond with its delay, and at rest by the first frame
 after the engine ends it.
 
@@ -1878,8 +1879,8 @@ screen, be cut to a letter or two, or lie under something else. The rules:
   screen. A layer that does not stick covers nothing, so it writes `0px` for
   its height (`--bar-h`, `--save-bar-h`; `sticks()` in
   `src/lib/scroll-to-results.ts`), and an event form's foot is in the page's
-  flow too, as it is on any window under 448px high (`shallow:`). The guests editor's save bar and the
-  bar of a WithJoy file's preview stay fixed, take 40% of the screen at most and
+  flow too, as it is on any window under 448px high (`shallow:`). The guests
+  editor's save bar and the bar of a WithJoy file's preview stay fixed, take 40% of the screen at most and
   scroll inside themselves, Save or Update preview first of the buttons.
 - **A reply's guest has the row's first line alone**, on a phone: the status
   and Edit stand under the name.
@@ -5103,8 +5104,7 @@ the bar or the line wraps, and it goes with the bar. A control that takes focus
 in the builder's section cards, the editor's list or the import panel carries
 `scroll-margin-bottom: calc(var(--foot-h, 0px) + var(--save-bar-h, 0px) + 0.5rem)`
 (`CLEAR_OF_SAVE_BAR`): a browser counts a control behind the bar as in view,
-and without the margin Tab would leave focus under it. The import panel's
-disclosure summaries carry the same margin. The bars' own buttons,
+and without the margin Tab would leave focus under it. The bars' own buttons,
 the builder's tab row, the drawers, the editors' preview modals and the
 builder's narrow preview (its Gilded frame covers the bar) carry no margin. The bottom offset is the measured bar, never a guess.
 `InviteBuilder.save-bar.browser.test.tsx`, `unsaved-bar.browser.test.tsx` and
@@ -5293,9 +5293,10 @@ on a phone, so:
 - **Who a guest is starts with no answer; where they go starts on Keep.**
 - **The open count stays in view.** While a question is open or a pick differs
   from the preview, a bar stands at the foot of the window, on the phone's tab
-  bar. It is the guests editor's save bar: `fixed` in a `Portal`, `--surface` at
-  95% under one hairline, `py-3`, its ends in line with the report's own text
-  (`save-bar-column`). It says how many questions are open and, after a pick,
+  bar. It is the guests editor's save bar (`FIXED_BAR`): `fixed` in a `Portal`,
+  `--surface` at 95% under one hairline, `py-3`, its ends in line with the
+  report's own text (`save-bar-column`). Its words are in `--text`, where the
+  editor's are muted: they count what the host still has to answer. It says how many questions are open and, after a pick,
   that the counts are from before it, and holds "Next open question" and Update
   preview. The words take the row beside the buttons where 12rem is left for
   them, and a row of their own where it is not; the buttons stay together. "Next
@@ -5309,9 +5310,10 @@ on a phone, so:
   does and goes at once (§4, The unsaved-changes bar). It stands over the page,
   so the page keeps room for it at its end for as long as a WithJoy preview is
   on screen, whether the bar shows or not: 9rem, 6rem from `md`, and 40% of the
-  screen under 20rem of window, which is the most the bar takes there. The room
-  is never less than the bar, whose tallest is 8.9rem at 20rem of window, 6.1rem
-  at 24rem and 3.9rem at 48rem. The import of a Cire sheet has no such bar and
+  screen under 20rem of window, which is the most the bar takes there. The bar's
+  tallest is 8.9rem at 20rem of window, 6.1rem at 24rem and 3.9rem at 48rem; one
+  made taller still, by a reader's own text spacing, gets its own height of room
+  instead. The import of a Cire sheet has no such bar and
   gets no room.
 - **A line that changes with a pick keeps the room of its longest words**
   (`holds-longest`): the line beside Apply, which stands empty when Apply is

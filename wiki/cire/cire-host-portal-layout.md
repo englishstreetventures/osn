@@ -414,7 +414,8 @@ sits on a descendant.
   the shell's container query hides decides whether it mounts. While it shows,
   `<html>` carries `data-tab-bar` and `--foot-h` is the bar's height plus the
   safe-area inset (0 today: the viewport meta has no `viewport-fit=cover`);
-  the editors' save bars, the invite builder's save bar and narrow preview, and
+  the guests editor's save bar, the bar of a WithJoy file's preview, an open
+  event's Save under its card, the invite builder's save bar and narrow preview, and
   the toasts stand at `bottom: var(--foot-h)`, and the shell pads its foot
   by the same. `cire/host/DESIGN.md` §5 The bar at the foot, on a phone holds
   the design.

@@ -12,11 +12,19 @@ import { sticks } from "./scroll-to-results";
  * not move the page.
  */
 export const CLEAR_OF_SAVE_BAR =
-  "[&_:is(button,input,select,textarea,a,[tabindex])]:scroll-mb-[calc(var(--foot-h,0px)+var(--save-bar-h,0px)+0.5rem)]";
+  "[&_:is(button,input,select,textarea,a,summary,[tabindex])]:scroll-mb-[calc(var(--foot-h,0px)+var(--save-bar-h,0px)+0.5rem)]";
 
 /** {@link CLEAR_OF_SAVE_BAR} for one element that is scrolled to and takes no focus. */
 export const STOPS_CLEAR_OF_SAVE_BAR =
   "scroll-mb-[calc(var(--foot-h,0px)+var(--save-bar-h,0px)+0.5rem)]";
+
+/**
+ * The box of a bar fixed to the foot of the window over the page: the guests
+ * editor's, and a WithJoy file's preview's. Drawn in a `Portal`, with what it
+ * holds in a `save-bar-column`.
+ */
+export const FIXED_BAR =
+  "border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur max-[20rem]:max-h-[40svh] max-[20rem]:overflow-y-auto max-[20rem]:overscroll-contain";
 
 /**
  * A ref for the save bar that writes its height as `--save-bar-h` on the box
@@ -33,8 +41,9 @@ export const STOPS_CLEAR_OF_SAVE_BAR =
  *
  * With `column`, a bar as wide as the window also learns how far in from each
  * edge that box stands (`--save-bar-start`, `--save-bar-end`), so it holds its
- * words and buttons over the rows they save (`save-bar-column` in
- * `global.css`). The box and the rail are watched for it: on some widths
+ * words and buttons over the rows they are about (`save-bar-column` in
+ * `global.css`). A bar that covers more than those rows takes two of these refs,
+ * one naming each box. The box and the rail are watched for it: on some widths
  * collapsing the rail moves the page without resizing it.
  */
 export function saveBarHeight(

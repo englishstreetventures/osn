@@ -2139,8 +2139,9 @@
 
 /* ── The unsaved-changes bar rising: bar-rise ───────────────────────────────
  * The guests editor's bar and the bar of a WithJoy file's preview, fixed to
- * the window's foot, rise from that edge by their own height when the first
- * edit or pick of a run mounts them, on `--dur-slow` (the owner's rung,
+ * the window's foot, rise from that edge by their own height when they mount —
+ * at the first edit or pick of a run, or with a preview that opens on a
+ * question — on `--dur-slow` (the owner's rung,
  * DESIGN.md §4). `@starting-style` gives the arrival its from-state; an engine
  * older than Chrome 117, Safari 17.5 or Firefox 129 drops it and the bar is at
  * rest at once. A bar leaves at once: it holds buttons, and one sliding away

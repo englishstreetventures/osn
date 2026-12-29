@@ -166,9 +166,8 @@ const KIND = {
 const WITHJOY_SCOPE_HINT =
   "Guests only — your guest list will be updated from this file. Your events won't be touched.";
 
-const SUMMARIES_CLEAR_OF_SAVE_BAR =
-  "[&_summary]:scroll-mb-[calc(var(--foot-h,0px)+var(--save-bar-h,0px)+0.5rem)]";
-const ROOM_FOR_THE_BAR = "pb-36 md:pb-24 max-[20rem]:pb-[40svh]";
+const ROOM_FOR_THE_BAR =
+  "pb-[max(9rem,var(--save-bar-h,0px))] md:pb-[max(6rem,var(--save-bar-h,0px))] max-[20rem]:pb-[40svh]";
 
 const answerFirst = (open: number) =>
   open === 1
@@ -457,7 +456,6 @@ export default function ImportPanel(props: {
       class={[
         "flex flex-col gap-6",
         CLEAR_OF_SAVE_BAR,
-        SUMMARIES_CLEAR_OF_SAVE_BAR,
         { [ROOM_FOR_THE_BAR]: Boolean(preview()?.withJoy) },
       ]}
     >
@@ -562,7 +560,7 @@ export default function ImportPanel(props: {
                   onUpdate={() => void updatePreview()}
                   busy={busy()}
                   updating={updating()}
-                  over={() => panel}
+                  coveredBox={() => panel}
                   headingRef={(heading) => (reportHeading = heading)}
                 />
               )}

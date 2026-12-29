@@ -8,7 +8,7 @@ import { type JSX, Portal } from "@solidjs/web";
 import { createMemo, createUniqueId, For, Show } from "solid-js";
 
 import { listOfNamesInParts } from "../lib/list-of-names";
-import { saveBarHeight } from "../lib/save-bar";
+import { FIXED_BAR, saveBarHeight } from "../lib/save-bar";
 import { TOUCH_TARGET } from "../lib/touch-target";
 import ImportColumn from "./ImportColumn";
 
@@ -304,7 +304,7 @@ export default function WithJoyReport(props: {
   /** The request that is out is an update of this report. */
   updating: boolean;
   /** The box round everything the bar can stand over, which learns its height. */
-  over: () => HTMLElement;
+  coveredBox: () => HTMLElement;
   /** The report's heading, which takes the focus when an update lands. */
   headingRef: (heading: HTMLElement) => void;
 }) {
@@ -688,16 +688,16 @@ export default function WithJoyReport(props: {
       <output class="sr-only">{news()}</output>
       <Show when={news() !== ""}>
         {(_shown) => {
-          const height = saveBarHeight(props.over);
-          const column = saveBarHeight(() => section, { column: true });
+          const tellPage = saveBarHeight(props.coveredBox);
+          const lineUp = saveBarHeight(() => section, { column: true });
           return (
             <Portal>
               <div
                 ref={(bar) => {
-                  height(bar);
-                  column(bar);
+                  tellPage(bar);
+                  lineUp(bar);
                 }}
-                class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur max-[20rem]:max-h-[40svh] max-[20rem]:overflow-y-auto max-[20rem]:overscroll-contain"
+                class={FIXED_BAR}
               >
                 <div class="save-bar-column flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
                   <p class="font-body text-text text-ui-sm leading-ui-snug min-w-0 flex-1 basis-48">
