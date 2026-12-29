@@ -1,5 +1,12 @@
 # @cire/host
 
+## 0.101.2
+
+### Patch Changes
+
+- Updated dependencies [7ea04fa]
+  - @shared/db-utils@0.16.4
+
 ## 0.101.1
 
 ### Patch Changes
