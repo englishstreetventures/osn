@@ -257,12 +257,12 @@ describe("the button as a filter", () => {
   ];
 
   it.each(STEPS)(
-    "is a pill of the bars' $height px in a $width px window, its face inside it",
+    "is a pill of the bars' $height px in a frame $width px wide, its face inside it",
     async ({ width, height, text }) => {
       await page.viewport(width, 800);
       const [value, setValue] = createSignal("ana");
       render(() => (
-        <div class="@container/frame">
+        <div class="@container/frame" style={{ width: `${width}px` }}>
           <div class="chrome-scope">
             <PeoplePicker
               label="Whose tasks"

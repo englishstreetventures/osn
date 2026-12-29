@@ -673,7 +673,7 @@
     &:last-child {
       animation:
         row-open var(--dur-slow) var(--ease-out),
-        row-open-line var(--dur-slow) linear;
+        row-open-line var(--dur-slow) var(--ease-out);
     }
   }
 }

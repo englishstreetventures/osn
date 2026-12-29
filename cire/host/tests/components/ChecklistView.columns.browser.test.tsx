@@ -342,6 +342,7 @@ it.each(
   document.documentElement.style.setProperty("--motion-scale", "1000");
   await userEvent.click(within(form).getByRole("button", { name: "Add task" }));
   await screen.findByRole("button", { name: LONG });
+  await screen.findByRole("combobox", { name: "Who: Nobody yet" });
   await nextFrame();
   const moving = later().parentElement!.getAnimations({ subtree: true });
   for (const run of moving) {

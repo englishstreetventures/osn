@@ -182,12 +182,14 @@ async function linesBetween(upper: Element, lower: Element, ruled: Element): Pro
   const screenful = document.createElement("div");
   screenful.style.cssText = "position:fixed;inset:0;pointer-events:none";
   document.body.append(screenful);
+  const { width, height } = screenful.getBoundingClientRect();
   const shot = await page.screenshot({ base64: true, element: screenful, save: false });
   screenful.remove();
   const image = new Image();
   image.src = `data:image/png;base64,${shot}`;
   await image.decode();
-  const scale = image.width / window.innerWidth;
+  const scale = devicePixelRatio;
+  expect([image.width, image.height]).toEqual([width * scale, height * scale]);
   const canvas = new OffscreenCanvas(image.width, image.height);
   const pen = canvas.getContext("2d")!;
   pen.drawImage(image, 0, 0);
