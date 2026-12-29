@@ -595,6 +595,83 @@ describe("a guest moved to another household", () => {
     expect(await sendersSeen()).toEqual(apart);
   });
 
+  describe.each([
+    [
+      "the guest",
+      (db: TestDb) =>
+        run(
+          db,
+          rsvpService.submitRsvpsAndList(
+            [
+              {
+                guestId: "g_Ben",
+                eventId: CEREMONY,
+                status: "declined",
+                dietary: "",
+                dietaryPresets: [],
+                dietaryConsent: false,
+                submittedByGuestId: "g_Ben",
+              },
+            ],
+            "fam_Smith",
+            {
+              weddingId: W,
+              changes: [{ guestId: "g_Ben", eventId: CEREMONY, kind: "reply_new" }],
+              actorGuestId: "g_Ben",
+            },
+          ),
+        ),
+    ],
+    [
+      "a host",
+      (db: TestDb) =>
+        run(
+          db,
+          rsvpService.recordStatus({
+            weddingId: W,
+            familyId: "fam_Smith",
+            guestId: "g_Ben",
+            eventId: CEREMONY,
+            status: "declined",
+            recordedByOsnProfileId: "usr_owner",
+            plusOne: false,
+          }),
+        ),
+    ],
+  ])("a reply saved by %s as the guest moves", (_, save) => {
+    const race = async (meanwhile: (db: TestDb) => void) => {
+      const db = wedding({ Smith: ["g_Ana", "g_Ben"], Lee: ["g_Cy"] });
+      beforeStatement(db, /^insert into "rsvps"/, () => meanwhile(db));
+      await save(db);
+      return {
+        saved: db.select({ guest: rsvps.guestId, status: rsvps.status }).from(rsvps).all(),
+        logged: db
+          .select({ guest: rsvpChanges.guestId, household: rsvpChanges.familyId })
+          .from(rsvpChanges)
+          .all(),
+      };
+    };
+    const moves = (db: TestDb) =>
+      db.update(guests).set({ familyId: "fam_Lee" }).where(eq(guests.id, "g_Ben")).run();
+    const inLee = {
+      saved: [{ guest: "g_Ben", status: "declined" as const }],
+      logged: [{ guest: "g_Ben", household: "fam_Lee" }],
+    };
+
+    it("is logged under the household they are in", async () => {
+      expect(await race(moves)).toEqual(inLee);
+    });
+
+    it("is kept when the household they left is gone", async () => {
+      expect(
+        await race((db) => {
+          moves(db);
+          db.delete(families).where(eq(families.id, "fam_Smith")).run();
+        }),
+      ).toEqual(inLee);
+    });
+  });
+
   describe("M10: the household's answers a move deletes are warned of, and no others", () => {
     const LOST =
       "This change deletes 1 answer to your RSVP questions. Reverting it does not bring them back.";

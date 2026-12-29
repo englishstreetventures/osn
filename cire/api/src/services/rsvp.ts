@@ -731,7 +731,6 @@ export const rsvpService = {
         db,
         {
           weddingId: input.weddingId,
-          familyId: input.familyId,
           guestId: input.guestId,
           eventId: input.eventId,
           osnProfileId: input.recordedByOsnProfileId,
@@ -936,7 +935,7 @@ export const rsvpService = {
         (a, b) => Number(a.attestedName === undefined) - Number(b.attestedName === undefined),
       );
       for (const reply of namedFirst) groups.push([rsvpUpsert(db, reply, now)]);
-      const record = changeLog ? buildRecordStatement(db, { ...changeLog, familyId }, now) : null;
+      const record = changeLog ? buildRecordStatement(db, changeLog, now) : null;
       if (record) groups.push([record]);
 
       const rows = yield* commitOrRefuse(() =>
