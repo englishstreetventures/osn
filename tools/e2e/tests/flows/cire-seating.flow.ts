@@ -641,7 +641,7 @@ async function revertSteps(
   const history = page
     .locator("details")
     .filter({ has: page.locator("summary", { hasText: "Change history" }) });
-  const addedRow = history.getByRole("listitem").filter({ hasText: "+1 guests, +1 families" });
+  const addedRow = history.getByRole("listitem").filter({ hasText: "+1 guest, +1 household" });
 
   const added = await flow.step(
     `a sheet with no address column adds the ${addedHousehold} household`,
