@@ -445,7 +445,7 @@ Current adopters, all in `@cire/host`:
   questions, at most six, via `PUT rsvp-questions/order`. Moves made while one
   is being saved go out together in the next request. See [[cire-rsvp-questions]].
 
-Seating's "Arrange tables", the gift list, the invite FAQ and Guests → Questions draw their grip and screen-reader move buttons through
+Seating's "Arrange tables", the gift list, the invite FAQ and the Questions tab of Guests draw their grip and screen-reader move buttons through
 `cire/host/src/components/ReorderControls.tsx`; `ReorderControls.browser.test.tsx`
 mounts it in a narrow flex row beside a greedy sibling and measures the 24 px
 floor.
