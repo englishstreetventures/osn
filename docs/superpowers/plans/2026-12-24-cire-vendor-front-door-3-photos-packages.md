@@ -65,6 +65,8 @@ Each is this plan's, unless it names the owner. The owner settled 8 and 9 (a del
 18. Photos may spend 1,000 transformations a month across every vendor, 500 photos, and 72 for one organisation, 36 photos: three full sets. The gift picker keeps its 2,500 and invitations 1,500. When either share is spent, adding a photo is refused until the month turns and nothing else changes. Both numbers are constants.
 19. No part of the vendor portal loads on demand for this. The owner has turned down splits that can fail in view, so the first-load budget goes up by what the screens weigh.
 20. A vendor row that an enquiry leaves behind when it loses the race with a delete stays, and reads "No longer on Cire", which is true.
+21. While a restore's stop is set, the daily run hands over and emails no enquiry, as it sends no RSVP digest: the replay may still have deletes to run. The rest of that sweep, which writes to operators and to nobody else, goes on.
+22. `email_unsure` covers every email that was tried and not accepted, an email the mail service refused and one the run claimed and never sent among them. It says less than Cire may know, and never too much.
 
 ## Files
 
@@ -396,7 +398,11 @@ closedAfter: "conversation" | "conversation_and_email" | "email_with_address" | 
 - the delete goes ahead when its record cannot be written, or a refused delete leaves a record;
 - the record holds anything but the kind, the time and the listing's id;
 - a replay leaves the listing on the restored rows, touches another listing, or counts a second run as applied;
-- `scripts/production-operator.ts` refuses the kind in a replay's answer (its own test lists the kinds).
+- `scripts/production-operator.ts` refuses the kind in a replay's answer (its own test lists the kinds);
+- an email accepted for one enquiry marks another as emailed;
+- `open` answers `open` for an enquiry the delete closed while its email or its hand-off failed;
+- a save refused because a listing was there says that a claim waits;
+- the daily run hands over or emails an enquiry while a restore's stop is set, or stops writing to operators then.
 
 **Existing tests that change:** the lists of every kind in `tests/routes/internal-deletion-replay.test.ts:310` and `scripts/tests/production-operator.test.ts:1990` gain the new one.
 
