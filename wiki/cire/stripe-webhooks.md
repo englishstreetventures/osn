@@ -161,7 +161,7 @@ the endpoint missing at Stripe, gifts are offered and each stays `pending`.
    | `checkout.session.async_payment_failed` | a delayed debit that bounced |
    | `checkout.session.expired` | guest opened checkout and walked away |
    | `charge.refunded` | marks a settled gift refunded |
-   | `charge.dispute.created` | a guest's bank pulled a gift back |
+   | `charge.dispute.created` | a guest's bank pulled a gift back, or asked about it (an inquiry) |
    | `charge.dispute.closed` | how the dispute went, in `status` |
 
    An account event names an account and never a wedding, and one account can

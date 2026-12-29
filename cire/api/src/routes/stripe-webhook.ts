@@ -73,7 +73,8 @@ interface DisputeObject {
 }
 
 function disputeVerdict(status: unknown): "won" | "lost" | null {
-  return status === "won" ? "won" : status === "lost" ? "lost" : null;
+  if (status === "won" || status === "warning_closed") return "won";
+  return status === "lost" ? "lost" : null;
 }
 
 function disputeOpenedAt(created: unknown, now: number): Temporal.Instant | null {

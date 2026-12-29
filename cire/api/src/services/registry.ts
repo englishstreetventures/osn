@@ -3268,9 +3268,12 @@ export const registryService = {
    * payment intent the settle path wrote is the link, and migration 0058 is the
    * index that keeps this read off a full scan.
    *
-   * ONLY A SUCCEEDED ROW MOVES: a refund of something never settled is either a
-   * replay or an event about a charge that is not a wedding gift at all, and
-   * neither should write.
+   * ONLY A SUCCEEDED OR DISPUTED ROW MOVES: a refund of something never settled
+   * is either a replay or an event about a charge that is not a wedding gift at
+   * all, and neither should write. A `disputed` gift can be refunded while its
+   * bank's inquiry is open, and the inquiry's close must not then call it
+   * received. A close that lands between the read and the write is caught by
+   * writing once more from `succeeded`.
    *
    * AND ONLY WHEN THERE IS EXACTLY ONE. The intent column is
    * indexed, not unique — 0058 argues why, and the argument holds: a UNIQUE
@@ -3281,7 +3284,7 @@ export const registryService = {
    *
    * PARTIAL AND FULL REFUNDS BOTH LAND HERE, and they part company only at the
    * status. A full refund moves the row to `refunded`, which is what takes it
-   * out of the settled total. A partial one leaves the status at `succeeded`,
+   * out of the settled total. A partial one leaves the status as it was,
    * because the couple did receive the rest — but it still records
    * `refunded_amount_minor`, so the row stops claiming the whole gift survived.
    * Routing both through one lookup is also what gives a partial refund the
@@ -3334,7 +3337,7 @@ export const registryService = {
       const row = rows[0];
       if (!row) return "unknown";
       if (!row.ownedAccountId) return "rejected";
-      if (row.status !== "succeeded") return "ignored";
+      if (row.status !== "succeeded" && row.status !== "disputed") return "ignored";
 
       const refunded = refundedAmountOf(input.refundedAmountMinor);
       const advances = refunded !== null && refunded > (row.refundedAmountMinor ?? 0);
@@ -3354,20 +3357,21 @@ export const registryService = {
       }
       if (input.fullyRefunded) patch.status = "refunded";
 
-      const written = yield* dbQuery(() =>
-        db
-          .update(registryContributions)
-          .set(patch)
-          .where(
-            and(
-              eq(registryContributions.id, row.id),
-              eq(registryContributions.status, "succeeded"),
-            ),
-          )
-          .returning({ id: registryContributions.id })
-          .all(),
-      );
-      if ((written as Array<{ id: string }>).length === 0) return "ignored";
+      const writeFrom = (from: RegistryContributionStatus) =>
+        dbQuery(() =>
+          db
+            .update(registryContributions)
+            .set(patch)
+            .where(
+              and(eq(registryContributions.id, row.id), eq(registryContributions.status, from)),
+            )
+            .returning({ id: registryContributions.id })
+            .all(),
+        );
+      let written = yield* writeFrom(row.status);
+      if (written.length === 0 && row.status === "disputed")
+        written = yield* writeFrom("succeeded");
+      if (written.length === 0) return "ignored";
       return input.fullyRefunded ? "refunded" : "partial";
     }).pipe(Effect.withSpan("cire.registry.refundContribution"));
   },
@@ -3384,9 +3388,12 @@ export const registryService = {
    *
    *  - `opened` moves a `succeeded` gift to `disputed`. The money is out of the
    *    couple's balance today, so a log still reading "Received" is telling them
-   *    something untrue about their own bank account.
+   *    something untrue about their own bank account. A bank's inquiry opens the
+   *    same way with no money moved; it holds the gift too, because cire may
+   *    hear of its becoming a full dispute only when that closes.
    *  - `won` moves it back to `succeeded`. The bank sided with the couple and
-   *    the money returns; a gift that survived a dispute is a gift.
+   *    the money returns; a gift that survived a dispute is a gift. An inquiry
+   *    that closed without becoming a dispute (`warning_closed`) is a `won`.
    *  - `lost` moves it to `refunded`, which is what it has become — the guest
    *    has their money and the couple does not.
    *

@@ -3,4 +3,4 @@
 "@cire/db": patch
 ---
 
-A gift whose dispute the couple won stays received when Stripe delivers the dispute's opening late or twice. The gift records when the newest dispute they won was opened, in `won_dispute_created_at`.
+A gift whose dispute the couple won stays received when Stripe delivers the dispute's opening late or twice. The gift records when the newest dispute they won was opened, in `won_dispute_created_at`. A gift held by a bank's inquiry is received again once the inquiry closes, and a refund made while a gift is held is recorded.

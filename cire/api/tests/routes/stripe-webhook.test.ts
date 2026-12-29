@@ -1122,6 +1122,135 @@ describe("charge.dispute — events that arrive out of order", () => {
   );
 });
 
+describe("charge.dispute — an inquiry before any dispute", () => {
+  const DAY = 86_400;
+  const INQUIRED = nowSeconds() - 90 * DAY;
+  const DISPUTED = nowSeconds() - 20 * DAY;
+
+  const inquiryOpened = () =>
+    dispute("charge.dispute.created", {
+      dispute: { status: "warning_needs_response", created: INQUIRED },
+    });
+  const inquiryClosed = () =>
+    dispute("charge.dispute.closed", { dispute: { status: "warning_closed", created: INQUIRED } });
+
+  async function settled() {
+    const { app, db, familyId } = buildApp();
+    await seedSettled(app, db, familyId);
+    const send = async (payload: string) =>
+      ((await jsonBody(await deliver(app, payload))) as { outcome: string }).outcome;
+    const status = async () => (await gifts(db))[0]?.status;
+    return { db, send, status };
+  }
+
+  it("gives the gift back when the inquiry closes", async () => {
+    const { send, status } = await settled();
+    expect(await send(inquiryOpened())).toBe("disputed");
+
+    expect(await send(inquiryClosed())).toBe("restored");
+
+    expect(await status()).toBe("succeeded");
+  });
+
+  it("keeps a received gift when the inquiry's opening arrives after its close", async () => {
+    const { send, status } = await settled();
+    expect(await send(inquiryClosed())).toBe("ignored");
+
+    expect(await send(inquiryOpened())).toBe("ignored");
+
+    expect(await status()).toBe("succeeded");
+  });
+
+  it.each([
+    ["lost", "refunded", "refunded"],
+    ["won", "restored", "succeeded"],
+  ] as const)(
+    "holds an inquiry that becomes a full dispute until it is %s",
+    async (verdict, outcome, ended) => {
+      const { send, status } = await settled();
+      await send(inquiryOpened());
+      expect(
+        await send(
+          dispute("charge.dispute.created", {
+            dispute: { status: "needs_response", created: INQUIRED },
+          }),
+        ),
+      ).toBe("ignored");
+      expect(await status()).toBe("disputed");
+
+      expect(
+        await send(
+          dispute("charge.dispute.closed", { dispute: { status: verdict, created: INQUIRED } }),
+        ),
+      ).toBe(outcome);
+      expect(await status()).toBe(ended);
+    },
+  );
+
+  it.each([
+    ["lost", "refunded"],
+    ["won", "succeeded"],
+  ] as const)(
+    "holds the gift for a full dispute opened after the inquiry closed, until it is %s",
+    async (verdict, ended) => {
+      const { send, status } = await settled();
+      await send(inquiryOpened());
+      await send(inquiryClosed());
+
+      expect(
+        await send(
+          dispute("charge.dispute.created", { dispute: { id: "dp_2", created: DISPUTED } }),
+        ),
+      ).toBe("disputed");
+      expect(await status()).toBe("disputed");
+
+      await send(
+        dispute("charge.dispute.closed", {
+          dispute: { id: "dp_2", status: verdict, created: DISPUTED },
+        }),
+      );
+      expect(await status()).toBe(ended);
+    },
+  );
+
+  it("refunds a gift the couple refund in full while the inquiry is open", async () => {
+    const { send, status } = await settled();
+    await send(inquiryOpened());
+
+    expect(await send(chargeRefunded())).toBe("refunded");
+    expect(await send(inquiryClosed())).toBe("ignored");
+
+    expect(await status()).toBe("refunded");
+  });
+
+  it("records a partial refund made while the inquiry is open, and keeps the gift held", async () => {
+    const { db, send, status } = await settled();
+    await send(inquiryOpened());
+
+    const partial = chargeRefunded({ charge: { refunded: false, amount_refunded: 2_000 } });
+    expect(await send(partial)).toBe("partial");
+
+    expect(await status()).toBe("disputed");
+    expect((await gifts(db))[0]?.refundedAmountMinor).toBe(2_000);
+  });
+
+  it("refunds a gift whose inquiry closes while its refund is being written", async () => {
+    const { db, send, status } = await settled();
+    await send(inquiryOpened());
+    beforeStatement(db, /^update "registry_contributions"/, () =>
+      db
+        .update(registryContributions)
+        .set({ status: "succeeded" })
+        .where(eq(registryContributions.id, CONTRIBUTION_ID))
+        .run(),
+    );
+
+    expect(await send(chargeRefunded())).toBe("refunded");
+
+    expect(await status()).toBe("refunded");
+  });
+});
+
 describe("the body is bounded as it arrives", () => {
   function streamOf(chunks: readonly Uint8Array[]) {
     return new ReadableStream<Uint8Array>({
