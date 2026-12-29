@@ -51,7 +51,7 @@ export function twelveHour(hhmm: string): string {
 let weekdays: Intl.DateTimeFormat | undefined;
 
 function shortDay(date: string): string {
-  const at = isoToEpochMilliseconds(`${date}T12:00:00Z`);
+  const at = isoToEpochMilliseconds(`${date}T00:00:00Z`);
   if (Number.isNaN(at)) return date;
   const [, month, day] = dayText(at).split("-").map(Number) as [number, number, number];
   weekdays ??= new Intl.DateTimeFormat("en-AU", { weekday: "short", timeZone: "UTC" });
@@ -92,7 +92,7 @@ export function zonedTime(iso: string, zone: string | null): ZonedTime | null {
 
 /** "Saturday 20 June", with the year when it is not this one. */
 export function dayHeading(date: string, now = epochMilliseconds()): string {
-  const at = isoToEpochMilliseconds(`${date}T12:00:00Z`);
+  const at = isoToEpochMilliseconds(`${date}T00:00:00Z`);
   if (Number.isNaN(at)) return date;
   return new Intl.DateTimeFormat("en-AU", {
     weekday: "long",

@@ -299,8 +299,8 @@ test("cire-checklist-by-date", async ({ page, context, flow }) => {
     const agenda = other.locator(".overview-agenda");
     await expect(agenda).toContainText(CEREMONY.name);
     const dates = await agenda.locator("li").evaluateAll((rows) =>
-      rows.map((row) => {
-        const time = row.querySelector("time");
+      rows.map((entry) => {
+        const time = entry.querySelector("time");
         return `${time?.previousElementSibling?.textContent?.trim()}: ${time?.textContent?.trim()}`;
       }),
     );
@@ -326,7 +326,7 @@ test("cire-checklist-by-date", async ({ page, context, flow }) => {
       .join(" | "),
     bare.dates
       .split(" | ")
-      .filter((row) => !row.startsWith(LATER.title))
+      .filter((entry) => !entry.startsWith(LATER.title))
       .toSorted()
       .join(" | "),
   );

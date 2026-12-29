@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, it, vi } from "vitest";
 import DatePicker from "../../src/components/DatePicker";
 import MonthField from "../../src/components/MonthField";
 import Overview from "../../src/components/Overview";
+import RegistryView from "../../src/components/RegistryView";
 import { MONTHS } from "../../src/components/setup/scene/months";
 import { setCachedBudget } from "../../src/lib/budget-store";
 import { monthWords } from "../../src/lib/checklist-groups";
@@ -12,7 +13,8 @@ import { formatEventDay } from "../../src/lib/event-day";
 import { dayInFull } from "../../src/lib/event-days";
 import { formatDay } from "../../src/lib/event-display";
 import { setCachedGuests } from "../../src/lib/guests-store";
-import { dayHeading } from "../../src/lib/run-sheet-display";
+import { type RegistrySnapshot, setCachedRegistry } from "../../src/lib/registry-store";
+import { dayHeading, zonedTime } from "../../src/lib/run-sheet-display";
 import { formatMonth } from "../../src/lib/wedding-month";
 
 vi.hoisted(() => vi.stubEnv("TZ", "America/Los_Angeles"));
@@ -45,6 +47,28 @@ it("prints the days the lists use as they are", () => {
   expect(formatDay("2027-06-01")).toBe("Tue, 1 Jun 2027");
   expect(dayHeading("2099-06-01")).toBe("Monday 1 June 2099");
   expect(monthWords("2099-06", 0)).toBe("June 2099");
+});
+
+it("names the day of a run time in a zone this runtime does not know", () => {
+  expect(zonedTime("2027-06-01T10:00:00+10:00", "AEST-ish")?.day).toBe("Tue 1 Jun");
+});
+
+it("names the days in the record of gifts as they are", async () => {
+  setCachedRegistry("wed_1", {
+    items: [],
+    gifts: [],
+    currency: "AUD",
+    giftSummary: {
+      sweptOn: "2026-06-01",
+      firstGiftOn: "2025-05-01",
+      lastGiftOn: "2025-07-01",
+      claims: { reserved: 1, purchased: 0 },
+      contributions: { count: 0, totals: [] },
+    },
+  } as unknown as RegistrySnapshot);
+  render(() => <RegistryView weddingId="wed_1" weddingSlug="wed-1" view="gifts" canEdit />);
+  const line = await screen.findByText(/Gifts arrived between/);
+  expect(line.textContent).toMatch(/May 1, 2025.*July 1, 2025|1 May 2025.*1 July 2025/);
 });
 
 it("names the twelve months in order", () => {
