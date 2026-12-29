@@ -73,6 +73,7 @@ describe("opened beside the shell's read of the events", () => {
     pressSave();
     await formGone();
     expect(server.previews()).toMatchObject([{ baseRevision: "rev_1" }]);
+    expect(pathsOf(server).slice(0, 2)).toEqual(["/events", "/changes/preview"]);
   });
 
   it("reads the head and the rows itself where that answer named no head", async () => {

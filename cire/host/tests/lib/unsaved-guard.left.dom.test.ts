@@ -50,6 +50,16 @@ describe("a form is told that its page is being left", () => {
     expect(left).not.toHaveBeenCalled();
   });
 
+  it("also after the form before it goes, which was drawn first", () => {
+    const before = registerUnsavedGuard(() => false);
+    const after = registerUnsavedGuard(() => true, undefined, undefined, left);
+    before();
+    expect(confirmNavigation()).toBe(true);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(left).toHaveBeenCalledTimes(1);
+    after();
+  });
+
   it("nor once it is unregistered", () => {
     unregister();
     expect(confirmNavigation()).toBe(true);

@@ -93,6 +93,26 @@ describe("where a change stands", () => {
   });
 });
 
+describe("a sheet stored some time after it was uploaded", () => {
+  const sheet = change("sheet", 10, { kind: "import", appliedAt: 30 });
+
+  it("goes with a revert of a change made while it waited", async () => {
+    const rows = await history([reverted("e1", 20, 40), sheet]);
+    expect(standings(rows)).toEqual(["Reverted", "Undone by a later revert"]);
+  });
+
+  it("is counted with a newer change as another one, not a later one", async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    const rows = await history([change("e2", 50), change("e1", 20), sheet]);
+    fireEvent.click(within(rows[1]!).getByRole("button", { name: "Revert" }));
+    vi.unstubAllGlobals();
+    expect(confirm).toHaveBeenCalledWith(
+      expect.stringContaining("This also undoes 2 other changes to your events."),
+    );
+  });
+});
+
 describe("the head of the history", () => {
   it("says once, in words anyone can read, which changes can be reverted", async () => {
     await history([change("new", 20), change("old", 10, { revertable: false })]);
