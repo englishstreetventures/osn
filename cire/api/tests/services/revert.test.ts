@@ -7,7 +7,6 @@ import {
   guestEvents,
   guests,
   imports,
-  rsvps,
   runOfShowItems,
 } from "@cire/db";
 import { Temporal } from "@shared/temporal";
