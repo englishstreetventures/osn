@@ -37,8 +37,9 @@ export const toPackageDto = (row: PackageRow): PackageDto => ({
 });
 
 /**
- * A listing's packages in their order, for the `RETURNING` of a write to
- * `directory_vendors`, so that the write answers them with no read of its own.
+ * A listing's packages in their order, as a column of a statement on
+ * `directory_vendors`: a write's `RETURNING`, or a select with the listing's
+ * other columns, answers them with no read of its own.
  */
 export const packagesColumn =
   sql`(select json_group_array(json_object('id', id, 'name', name, 'description', description, 'priceMinor', price_minor, 'currency', currency, 'priceKind', price_kind)) from (select ${outerColumn(directoryVendorPackages.id)}, ${outerColumn(directoryVendorPackages.name)}, ${outerColumn(directoryVendorPackages.description)}, ${outerColumn(directoryVendorPackages.priceMinor)}, ${outerColumn(directoryVendorPackages.currency)}, ${outerColumn(directoryVendorPackages.priceKind)} from ${directoryVendorPackages} where ${outerColumn(directoryVendorPackages.directoryVendorId)} = ${outerColumn(directoryVendors.id)} order by ${outerColumn(directoryVendorPackages.position)}))`

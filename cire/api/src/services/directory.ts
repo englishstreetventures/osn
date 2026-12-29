@@ -31,7 +31,7 @@ import { bound, commitBatchResults, DbService, dbQuery } from "../db";
 import { metricVendorClaimReview } from "../metrics";
 import { eventAvailability, type EventAvailabilityDto } from "./couple-availability";
 import { type PackageDto, packagesColumn, packagesOf, toPackageDto } from "./listing-packages";
-import { type ListingPhotoDto, photosColumn, photosOf } from "./listing-photos";
+import { coversOf, type ListingPhotoDto, photosColumn, photosOf } from "./listing-photos";
 import { invitable, linkedListing } from "./vendor-invitable";
 import { VendorNotInWedding } from "./vendors";
 
@@ -97,7 +97,6 @@ export interface DirectoryVendorRow {
   email: string | null;
   name: string;
   phone: string | null;
-  claimedByProfileId: string | null;
   leadForwardEmail: string | null;
   /** `live` when the directory shows it; a new enquiry goes to no other. */
   listed: string;
@@ -111,7 +110,6 @@ export const directoryVendorColumns = {
   email: directoryVendors.email,
   name: directoryVendors.name,
   phone: directoryVendors.phone,
-  claimedByProfileId: directoryVendors.claimedByProfileId,
   leadForwardEmail: directoryVendors.leadForwardEmail,
   listed: directoryVendors.listed,
 };
@@ -120,7 +118,6 @@ export const directoryVendorColumns = {
 export interface ListingReach {
   id: string;
   ownerOrgId: string | null;
-  claimedByProfileId: string | null;
   email: string | null;
   listed: string;
 }
@@ -198,6 +195,8 @@ export interface BrowseListingDto {
   enquired: boolean;
   /** The couple's coming events on days this vendor has marked; none when it has marked none of them. */
   availability: EventAvailabilityDto[];
+  /** The listing's first photo; null when it has none. */
+  cover: ListingPhotoDto | null;
 }
 
 /**
@@ -209,10 +208,14 @@ export interface BrowsePage {
   total: number | null;
 }
 
-/** How to reach a live listing outside Cire. */
-export interface ListingContact {
-  email: string | null;
-  phone: string | null;
+/** What a couple sees when it opens a live listing. */
+export interface ListingDetails {
+  /** How to reach the vendor outside Cire. */
+  contact: { email: string | null; phone: string | null };
+  /** In their order; the first is the cover. */
+  photos: ListingPhotoDto[];
+  /** In their order. */
+  packages: PackageDto[];
 }
 
 interface BrowseFilter {
@@ -970,9 +973,9 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
         }[];
 
         const ids = pageRows.map((r) => r.id);
-        const [catRows, availabilityById] =
+        const [catRows, availabilityById, coverById] =
           ids.length === 0
-            ? [[], new Map<string, EventAvailabilityDto[]>()]
+            ? [[], new Map<string, EventAvailabilityDto[]>(), new Map<string, ListingPhotoDto>()]
             : yield* Effect.all(
                 [
                   dbQuery(() =>
@@ -994,8 +997,9 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                       ),
                     ),
                   ),
+                  coversOf(ids),
                 ],
-                { concurrency: 2 },
+                { concurrency: 3 },
               );
         const catsById = new Map<string, string[]>();
         for (const r of catRows) {
@@ -1018,6 +1022,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
           inWedding: Boolean(r.inWedding),
           enquired: Boolean(r.enquired),
           availability: availabilityById.get(r.id) ?? [],
+          cover: coverById.get(r.id) ?? null,
         }));
 
         return { listings, total };
@@ -1065,18 +1070,25 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
       }).pipe(Effect.withSpan("cire.directory.getLiveListingById"));
     },
 
-    getLiveContact(id: string): Effect.Effect<ListingContact | null, never, DbService> {
+    getLiveDetails(id: string): Effect.Effect<ListingDetails | null, never, DbService> {
       return Effect.gen(function* () {
         const db = yield* DbService;
-        const [contact] = yield* dbQuery(() =>
+        const [found] = yield* dbQuery(() =>
           db
-            .select({ email: directoryVendors.email, phone: directoryVendors.phone })
+            .select({
+              email: directoryVendors.email,
+              phone: directoryVendors.phone,
+              photos: photosColumn,
+              packages: packagesColumn,
+            })
             .from(directoryVendors)
             .where(and(eq(directoryVendors.id, id), eq(directoryVendors.listed, "live")))
             .all(),
         );
-        return contact ?? null;
-      }).pipe(Effect.withSpan("cire.directory.getLiveContact"));
+        if (!found) return null;
+        const { photos, packages, ...contact } = found;
+        return { contact, photos, packages };
+      }).pipe(Effect.withSpan("cire.directory.getLiveDetails"));
     },
 
     getListingReach(id: string): Effect.Effect<ListingReach | null, never, DbService> {
@@ -1087,7 +1099,6 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
             .select({
               id: directoryVendors.id,
               ownerOrgId: directoryVendors.ownerOrgId,
-              claimedByProfileId: directoryVendors.claimedByProfileId,
               email: directoryVendors.email,
               listed: directoryVendors.listed,
             })

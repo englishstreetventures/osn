@@ -1,5 +1,5 @@
 import { directoryVendorPhotos, directoryVendors } from "@cire/db";
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -22,8 +22,9 @@ export const listingPhotos = (db: Db, listingId: string | SQL) =>
     .orderBy(asc(directoryVendorPhotos.position), asc(directoryVendorPhotos.id));
 
 /**
- * A listing's photos in their order, for the `RETURNING` of a write to
- * `directory_vendors`, so that the write answers them with no read of its own.
+ * A listing's photos in their order, as a column of a statement on
+ * `directory_vendors`: a write's `RETURNING`, or a select with the listing's
+ * other columns, answers them with no read of its own.
  */
 export const photosColumn =
   sql`(select json_group_array(json_object('id', id, 'altText', alt_text)) from (select ${outerColumn(directoryVendorPhotos.id)}, ${outerColumn(directoryVendorPhotos.altText)} from ${directoryVendorPhotos} where ${outerColumn(directoryVendorPhotos.directoryVendorId)} = ${outerColumn(directoryVendors.id)} order by ${outerColumn(directoryVendorPhotos.position)}, ${outerColumn(directoryVendorPhotos.id)}))`
@@ -35,5 +36,27 @@ export function photosOf(listingId: string): Effect.Effect<ListingPhotoDto[], ne
   return Effect.gen(function* () {
     const db = yield* DbService;
     return yield* dbQuery(() => listingPhotos(db, listingId).all());
+  });
+}
+
+/** The first photo of each of these listings, by listing id. One with no photo is not in it. */
+export function coversOf(
+  listingIds: readonly string[],
+): Effect.Effect<Map<string, ListingPhotoDto>, never, DbService> {
+  return Effect.gen(function* () {
+    const db = yield* DbService;
+    const firstPhotos = sql`(select (select ${outerColumn(directoryVendorPhotos.id)} from ${directoryVendorPhotos} where ${outerColumn(directoryVendorPhotos.directoryVendorId)} = page.value order by ${outerColumn(directoryVendorPhotos.position)}, ${outerColumn(directoryVendorPhotos.id)} limit 1) from json_each(${JSON.stringify(listingIds)}) as page)`;
+    const rows = yield* dbQuery(() =>
+      db
+        .select({
+          listingId: directoryVendorPhotos.directoryVendorId,
+          id: directoryVendorPhotos.id,
+          altText: directoryVendorPhotos.altText,
+        })
+        .from(directoryVendorPhotos)
+        .where(inArray(directoryVendorPhotos.id, firstPhotos))
+        .all(),
+    );
+    return new Map(rows.map(({ listingId, ...photo }) => [listingId, photo]));
   });
 }
