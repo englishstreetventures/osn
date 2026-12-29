@@ -619,7 +619,8 @@ heights, chosen by what the field does (the owner's choice):
   `controlClass("form", …)`, so its edge, fill and focus are a form field's, and
   so are the colour picker's and a task's time, both at `CONTROL_HEIGHT.form`.
   The date picker's height is one rule, 34px at least with 4px above and below
-  its words, so a long date that takes two lines grows it and is never cut.
+  its words, so a long date that takes two lines grows it and is never cut. With
+  no date set it says "Pick a date…" in the placeholder's ink, at full strength.
   Under forced colours, where `controlClass`'s ring, a box shadow, is dropped,
   the colour picker's and the time's draw a 2px outline, 2px off. The dietary picker's trigger is `Button`'s
   `field` at `form`, 34px. A
@@ -638,14 +639,16 @@ heights, chosen by what the field does (the owner's choice):
   borderless button (`link`, `subtle`, `bare`) draws no box and keeps its
   size; so does a button stacked under the fields rather than beside them. The
   Budget's Add item is the same 34px beside its list's heading, and so is the
-  Checklist's Add task beside its people picker.
+  Checklist's Add task.
 - **A filter is 28px, and grows with its bar on a wide window** (§5, The bars, a
   size up on a wide window) — `FilterSearch` or `FilterSelect`
   (`src/components/FilterField.tsx`), the shared `sm` field, 28px of its own —
   so the 14px corner is half its height and rounds its ends: the guest-list
   and RSVP search boxes, the RSVP sort select, the vendor directory's
   Category, Keyword and Location, and the seating chart's Event and Plan
-  selects (which chart, and which of its plans, to show). At rest a filter
+  selects (which chart, and which of its plans, to show). The Checklist's Whose
+  tasks is one too, drawn by `PeoplePicker` with the same edge and ground
+  (`FILTER_EDGE`) and the same steps (`--strip-h`). At rest a filter
   takes the glass track's look beside it, the hairline on the pill ground, so
   it is not the heaviest thing in its bar; what says "a field" at 3:1 (WCAG 1.4.11) is its glyph in the secondary
   ink — a 14px magnifier leading a search box (Location's too), a select's own
@@ -2766,8 +2769,9 @@ choice):
 ### Who holds a task: faces, not names
 
 A checklist row shows its holders as an overlapping stack of faces
-(`TaskHolders.tsx`, `@cire/ui`'s `PersonAvatar`). The decisions it settles, for any
-later stack of people:
+(`TaskHolders.tsx`, `@cire/ui`'s `PersonAvatar`). `FaceStack.tsx` draws the stack
+here and in the button that says who holds a task. The decisions it settles, for
+any later stack of people:
 
 - **Faces are 28px on a row and 32px in a list**, overlapping by 8px, each with
   a 2px ring in the page's colour standing in for the gap. Every layer is
@@ -2793,16 +2797,25 @@ later stack of people:
 The stack is not a control. People are chosen with `PeoplePicker.tsx`, one
 control for both jobs: whose tasks the page lists, and who holds a task.
 
-- **The button is a form field, 34px and one line.** It shows the faces of the
-  people chosen, 24px and overlapping, three and then "+N", and their names. A
-  long list of names is cut with an ellipsis; it never widens its row. "Mine"
-  shows the reader's own face; "Everyone" and "Nobody yet" have none.
+- **Who holds a task is a form field, 34px and one line**, labelled by `Field`.
+  It shows the faces of the people chosen, 24px and overlapping, three and then
+  "+N", and their names. A long list of names is cut with an ellipsis; it never
+  widens its row. "Nobody yet" has no face. A press on its label opens the list
+  and a second one closes it, as a date's label does its calendar.
+- **Whose tasks is a filter, a 28px pill with the bars' steps** (§4, One
+  form-field height; §5, The bars, a size up on a wide window): one 20px face,
+  the name and the count of open tasks. "Mine" shows the reader's own face;
+  "Everyone" and "Nobody yet" have none. On a phone its target runs 9px past it
+  above and below, 46px in all, short of what stands under it.
 - **Its menu is the portal's** (`menuPanelClass("accent")`) on UI SDK's
   `Select`: a 28px face, the name, the count of open tasks where it filters,
   and a check on who is chosen. A row is 40px with a mouse and 44px on touch.
-  Everyone on the wedding is listed, the reader first and marked "(you)". A
-  helper shows their handle and "(helper)", and two people whose names read the
-  same show their handles. In the menu a long name wraps, so it is read whole.
+  Where it says who holds a task, everyone on the wedding is listed, the reader
+  first and marked "(you)", and a helper shows their handle and "(helper)". The
+  filter lists Everyone, the reader as "Mine", each other person who holds a
+  task, and Nobody yet, and marks no helper. In both, two people whose names
+  read the same show their handles. In the menu a long name wraps, so it is read
+  whole.
 - **From eight people the menu opens on a search field**, "Find a person". No
   match says "Nobody by that name".
 - **A filter closes as it is chosen. Who holds a task stays open**, so several

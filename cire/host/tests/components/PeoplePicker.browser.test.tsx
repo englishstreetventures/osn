@@ -9,6 +9,7 @@ const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 
 import ChecklistView from "../../src/components/ChecklistView";
+import { FilterSelect } from "../../src/components/FilterField";
 import PeoplePicker, { type PersonChoice } from "../../src/components/PeoplePicker";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetHostsCache } from "../../src/lib/hosts-store";
@@ -245,6 +246,102 @@ for (const viewport of WIDTHS) {
     });
   });
 }
+
+describe("the button as a filter", () => {
+  const STEPS = [
+    { width: 390, height: 28, text: 0.82 },
+    { width: 1280, height: 28, text: 0.82 },
+    { width: 1440, height: 32, text: 0.82 },
+    { width: 1840, height: 36, text: 0.88 },
+    { width: 2480, height: 40, text: 0.94 },
+  ];
+
+  it.each(STEPS)(
+    "is a pill of the bars' $height px in a $width px window, its face inside it",
+    async ({ width, height, text }) => {
+      await page.viewport(width, 800);
+      const [value, setValue] = createSignal("ana");
+      render(() => (
+        <div class="@container/frame">
+          <div class="chrome-scope">
+            <PeoplePicker
+              label="Whose tasks"
+              choices={[EVERYONE, { ...ANA, count: 1 }]}
+              value={value()}
+              onChange={setValue}
+            />
+            <FilterSelect aria-label="Sort" />
+          </div>
+        </div>
+      ));
+      const button = screen.getByRole("combobox", { name: /^Whose tasks: / });
+      const box = button.getBoundingClientRect();
+      const drawn = getComputedStyle(button);
+      expect(box.height).toBe(height);
+      expect(Number.parseFloat(drawn.borderTopLeftRadius)).toBe(height / 2);
+      expect(Number.parseFloat(drawn.fontSize)).toBeCloseTo(text * 16, 1);
+      const beside = getComputedStyle(screen.getByRole("combobox", { name: "Sort" }));
+      expect([drawn.borderTopColor, drawn.backgroundColor]).toEqual([
+        beside.borderTopColor,
+        beside.backgroundColor,
+      ]);
+      const face = button.querySelector("[data-blank-avatar]")!.getBoundingClientRect();
+      expect([face.width, face.height]).toEqual([20, 20]);
+      expect(face.top - box.top).toBeGreaterThanOrEqual(4);
+      expect(box.bottom - face.bottom).toBeGreaterThanOrEqual(4);
+    },
+  );
+
+  it("takes a thumb 8px above and below it on a phone, short of the button under it", async () => {
+    await page.viewport(390, 844);
+    render(() => (
+      <div style={{ padding: "40px 0" }}>
+        <PeoplePicker label="Whose tasks" choices={[EVERYONE]} value="all" onChange={() => {}} />
+      </div>
+    ));
+    const button = screen.getByRole("combobox", { name: /^Whose tasks: / });
+    const box = button.getBoundingClientRect();
+    const hit = (y: number) => document.elementFromPoint(box.left + box.width / 2, y);
+    expect([hit(box.top - 8), hit(box.bottom + 8)]).toEqual([button, button]);
+    expect(hit(box.bottom + 11)).not.toBe(button);
+  });
+
+  it.each(
+    [390, 1280].flatMap((width) =>
+      (["light", "dark"] as const).flatMap((theme) =>
+        (["Everyone", "Mine"] as const).map((whose) => [width, theme, whose] as const),
+      ),
+    ),
+  )("is pictured beside Add task, %ipx, %s, on %s", async (width, theme, whose) => {
+    await page.viewport(width, 500);
+    document.documentElement.dataset.theme = theme;
+    const server = createChecklistServer([
+      taskRow({ dueAt: "2020-01-01", assigneeHostIds: ["whost_ana"] }),
+    ]);
+    server.state.hosts = [seat("Ana"), seat("Sam")];
+    server.state.viewerHostId = "whost_ana";
+    authFetch.mockImplementation(server.authFetch);
+    render(() => (
+      <div class="p-4">
+        <PanelShell>
+          <ChecklistView weddingId={WEDDING} canEdit />
+        </PanelShell>
+      </div>
+    ));
+    const button = await screen.findByRole("combobox", { name: /^Whose tasks: / });
+    if (whose === "Mine") {
+      await userEvent.click(button);
+      await userEvent.click(within(await list()).getByRole("option", { name: /^Mine/ }));
+      await noList();
+    }
+    expectReadable(button);
+    expect(button).toHaveAccessibleName(`Whose tasks: ${whose}, 1 to do`);
+    await settle();
+    await pictureViewport(
+      `../../../../e2e-artifacts/cire-host/checklist/filter-${whose.toLowerCase()}-${width}-${theme}.png`,
+    );
+  });
+});
 
 describe("the people picker on the Checklist, pictured", () => {
   const cases = [390, 1280, 1920].flatMap((width) =>

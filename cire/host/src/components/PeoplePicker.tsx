@@ -17,6 +17,7 @@ import { createMemo, For, Show } from "solid-js";
 import type { SeatFace } from "../lib/hosts-store";
 import { listOfNames, listOfNamesInParts } from "../lib/list-of-names";
 import FaceStack from "./FaceStack";
+import { FILTER_EDGE } from "./FilterField";
 import { Check, ChevronDown } from "./icons";
 
 /** One row of a {@link PeoplePicker}. */
@@ -53,6 +54,14 @@ type PeoplePickerProps = {
 
 const SEARCH_FROM = 8;
 
+const BUTTON = "flex max-w-full min-w-0 cursor-pointer items-center gap-2 text-left";
+const FORM_BUTTON = controlClass("form", `${CONTROL_HEIGHT.form} ${BUTTON}`);
+const FILTER_BUTTON = controlClass(
+  "sm",
+  `${BUTTON} relative h-(--strip-h) w-auto rounded-[calc(var(--strip-h)/2)] px-2.5 text-(length:--strip-field-text) ${FILTER_EDGE} ` +
+    "[@media(max-width:40rem),(pointer:coarse)]:after:absolute [@media(max-width:40rem),(pointer:coarse)]:after:inset-x-0 [@media(max-width:40rem),(pointer:coarse)]:after:-inset-y-2.5",
+);
+
 const ROW =
   `${menuRowClass("accent")} min-h-10 gap-2.5 py-1.5 [@media(max-width:40rem),(pointer:coarse)]:min-h-11 ` +
   "forced-colors:data-highlighted:outline-2 forced-colors:data-highlighted:-outline-offset-2 forced-colors:data-highlighted:outline-solid";
@@ -62,9 +71,10 @@ const toDo = (count: number | undefined) => (count === undefined ? "" : `, ${cou
 
 /**
  * Who, chosen from the wedding's people: one of them, as a filter, or any
- * number, for work that several people can hold. One button on one line, which
- * says the choice and is cut with an ellipsis before it widens its row, over
- * the portal's menu. From eight people up the menu has a search field.
+ * number, for work that several people can hold. One button on one line, a
+ * filter's or a form field's, which says the choice and is cut with an ellipsis
+ * before it widens its row, over the portal's menu. From eight people up the
+ * menu has a search field.
  *
  * A filter's choice closes the list. A person put on or taken off leaves it
  * open for the next, and is told to `onToggle` one at a time.
@@ -89,13 +99,15 @@ export default function PeoplePicker(props: PeoplePickerProps) {
         {...props.field}
         aria-label={`${props.label}: ${words()}${toDo(count())}`}
         aria-busy={"values" in props && props.busy ? "true" : undefined}
-        class={controlClass(
-          "form",
-          `${CONTROL_HEIGHT.form} flex max-w-full min-w-0 cursor-pointer items-center gap-2 text-left ${"values" in props ? "" : "w-auto"}`,
-        )}
+        class={"values" in props ? FORM_BUTTON : FILTER_BUTTON}
       >
         <Show when={faces().length > 0}>
-          <FaceStack size="field" people={faces()} />
+          <Show
+            when={"values" in props}
+            fallback={<PersonAvatar fallback="blank" url={faces()[0]?.avatarUrl} class="size-5" />}
+          >
+            <FaceStack size="field" people={faces()} />
+          </Show>
         </Show>
         <span class="min-w-0 grow truncate">
           <Show when={chosen().length > 0} fallback={none()}>
