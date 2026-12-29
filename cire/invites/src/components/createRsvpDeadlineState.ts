@@ -1,3 +1,5 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { createEffect, createSignal } from "solid-js";
 
 import { rsvpDeadlineState, RSVP_SOON_WINDOW_DAYS, type RsvpDeadlineState } from "./rsvp-deadline";
@@ -21,17 +23,16 @@ const SOON_WINDOW_MS = RSVP_SOON_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 export function createRsvpDeadlineState(
   deadline: () => RsvpDeadline | null | undefined,
 ): () => RsvpDeadlineState | null {
-  const [now, setNow] = createSignal(new Date());
+  const [now, setNow] = createSignal(epochMilliseconds(), { equals: false });
 
   createEffect(
     (): { delay: number } | null => {
       const current = deadline();
-      const at = now();
+      const nowMs = now();
       if (!current) return null;
-      const closesAt = Date.parse(current.closesAt);
+      const closesAt = isoToEpochMilliseconds(current.closesAt);
       if (Number.isNaN(closesAt)) return null;
 
-      const nowMs = at.getTime();
       const soonAt = closesAt - SOON_WINDOW_MS;
       const next = nowMs < soonAt ? soonAt : closesAt;
 
@@ -41,7 +42,7 @@ export function createRsvpDeadlineState(
     },
     (wait) => {
       if (!wait) return;
-      const timer = setTimeout(() => setNow(new Date()), wait.delay + 1000);
+      const timer = setTimeout(() => setNow(epochMilliseconds()), wait.delay + 1000);
       return () => clearTimeout(timer);
     },
   );

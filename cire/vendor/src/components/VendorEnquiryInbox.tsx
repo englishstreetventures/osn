@@ -2,6 +2,8 @@ import { detailLine } from "@cire/dietary/enquiry-details";
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Loading from "@cire/ui/loading";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Chip, type ChipTone } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
@@ -23,7 +25,7 @@ function statusTone(status: VendorEnquiryListItem["status"]): ChipTone {
 }
 
 function shortDate(epochMs: number): string {
-  const diffMins = Math.max(0, Math.floor((Date.now() - epochMs) / 60_000));
+  const diffMins = Math.max(0, Math.floor((epochMilliseconds() - epochMs) / 60_000));
   if (diffMins < 60) return `${diffMins}m ago`;
   const diffHours = Math.floor(diffMins / 60);
   if (diffHours < 24) return `${diffHours}h ago`;
@@ -113,7 +115,7 @@ export default function VendorEnquiryInbox(props: VendorEnquiryInboxProps) {
                       </span>
                     </Show>
                     <time
-                      datetime={new Date(item.lastMessageAt).toISOString()}
+                      datetime={epochMillisecondsToIso(item.lastMessageAt)}
                       class="font-body text-text-muted text-ui-xs ml-auto"
                     >
                       {shortDate(item.lastMessageAt)}

@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
@@ -11,7 +12,7 @@ afterEach(cleanup);
 
 const MINUTE = 60_000;
 const KEY = /^[A-Za-z0-9_-]{1,64}$/;
-const T0 = Date.UTC(2026, 9, 14, 0, 0);
+const T0 = isoToEpochMilliseconds("2026-10-14T00:00:00Z");
 
 const msg = (over: Partial<MessageThreadItem> & { id: string }): MessageThreadItem => ({
   from: "them",

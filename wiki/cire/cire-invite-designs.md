@@ -14,7 +14,7 @@ related:
   - "[[cire-rsvp-deadline]]"
   - "[[component-library]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-29
 ---
 # Cire invite frame selector
 
@@ -1006,7 +1006,8 @@ of show, getting-there notes and a guest policy in the organiser's drawer and
 reads them in the preview's sheet — the blocks in order, the run of show in
 time order, no "Plus-ones welcome" for the organiser's own household — its
 claim response and its `.ics` file, and in the sheet of a household allowed a
-plus-one, which is told plus-ones are welcome.
+plus-one, which is told plus-ones are welcome, and in a browser with no
+`Temporal`, where the sheet gives the same date and times.
 
 ## Corners, labels and motion
 

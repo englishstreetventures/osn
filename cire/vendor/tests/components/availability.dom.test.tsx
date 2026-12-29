@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import "@testing-library/jest-dom/vitest";
 import { resetToasts, toasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
@@ -46,7 +47,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-  vi.setSystemTime(Date.parse("2026-12-08T09:00:00Z"));
+  vi.setSystemTime(isoToEpochMilliseconds("2026-12-08T09:00:00Z"));
   resetApi();
   api.calendars.set(ORG.id, calendar(MARKED));
   api.calendars.set(OTHER.id, calendar());

@@ -1,4 +1,6 @@
 import { derivePalette, PALETTE_PRESETS } from "@cire/theme";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { render, cleanup, fireEvent, waitFor } from "@tools/solid-testing";
 import { createRenderEffect, flush } from "solid-js";
 import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from "vitest";
@@ -1188,11 +1190,11 @@ describe("InvitePage", () => {
     }
 
     function soonDeadline(daysAway = 3): ClaimResult["rsvpDeadline"] {
-      const closesAt = new Date(Date.now() + daysAway * 86_400_000);
+      const closesAt = epochMillisecondsToIso(epochMilliseconds() + daysAway * 86_400_000);
       return {
-        date: closesAt.toISOString().slice(0, 10),
+        date: closesAt.slice(0, 10),
         timezone: "UTC",
-        closesAt: closesAt.toISOString(),
+        closesAt,
         closed: false,
       };
     }

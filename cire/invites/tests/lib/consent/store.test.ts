@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -248,7 +249,7 @@ describe("refreshConsentFromDocument", () => {
     hydrateConsent();
     expect(needsConsentDecision()).toBe(true);
 
-    writeConsentToDocument(makeConsentRecord(defaultGrants(), new Date()));
+    writeConsentToDocument(makeConsentRecord(defaultGrants(), epochMilliseconds()));
     refreshConsentFromDocument();
 
     expect(needsConsentDecision()).toBe(false);
@@ -262,7 +263,7 @@ describe("refreshConsentFromDocument", () => {
     noteGatedContentLoaded("pinterest", "pinterest");
     setReloadPageForTest(reload);
 
-    writeConsentToDocument(makeConsentRecord(defaultGrants(), new Date()));
+    writeConsentToDocument(makeConsentRecord(defaultGrants(), epochMilliseconds()));
     refreshConsentFromDocument();
 
     expect(isCategoryGranted("pinterest")).toBe(false);
@@ -276,7 +277,7 @@ describe("refreshConsentFromDocument", () => {
     noteGatedContentLoaded("maps", "google-maps");
     setReloadPageForTest(reload);
 
-    writeConsentToDocument(makeConsentRecord(defaultGrants(), new Date()));
+    writeConsentToDocument(makeConsentRecord(defaultGrants(), epochMilliseconds()));
     refreshConsentFromDocument();
 
     expect(isCategoryGranted("maps")).toBe(false);
@@ -295,7 +296,7 @@ describe("refreshConsentFromDocument", () => {
   });
 
   it("does nothing before the first hydration, which still holds the floor", () => {
-    writeConsentToDocument(makeConsentRecord(allGrants(), new Date()));
+    writeConsentToDocument(makeConsentRecord(allGrants(), epochMilliseconds()));
     refreshConsentFromDocument();
 
     expect(consentRecord()).toBeNull();
@@ -313,7 +314,7 @@ describe("hydrateConsent on a secure origin", () => {
   afterEach(resetConsentForTest);
 
   it("ignores a planted bare cookie, so the guest is still asked", () => {
-    const planted = encodeConsentRecord(makeConsentRecord(allGrants(), new Date()));
+    const planted = encodeConsentRecord(makeConsentRecord(allGrants(), epochMilliseconds()));
     onSecureOriginWithJar(`${CONSENT_COOKIE_NAME}=${planted}`, (jar) => {
       hydrateConsent();
 
@@ -323,7 +324,7 @@ describe("hydrateConsent on a secure origin", () => {
   });
 
   it("reads the guest's own __Host- cookie", () => {
-    const own = encodeConsentRecord(makeConsentRecord(defaultGrants(), new Date()));
+    const own = encodeConsentRecord(makeConsentRecord(defaultGrants(), epochMilliseconds()));
     onSecureOriginWithJar(`${PREFIXED_CONSENT_COOKIE_NAME}=${own}`, () => {
       hydrateConsent();
 

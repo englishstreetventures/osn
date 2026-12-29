@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { openPortal, startCheckout } from "../../src/lib/billing-checkout";
@@ -8,13 +9,14 @@ import {
 } from "../../src/lib/billing-trip";
 
 const KEY = "cire.vendor.billing-trip";
-const NOW = Date.parse("2026-12-08T09:00:00Z");
+const NOW = isoToEpochMilliseconds("2026-12-08T09:00:00Z");
 const HOUR = 60 * 60 * 1000;
 
 afterEach(() => {
   vi.unstubAllGlobals();
   sessionStorage.clear();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 const refusingStorage = () => {
@@ -99,7 +101,7 @@ describe("leaving for Stripe", () => {
       });
 
   it("F28 notes the organisation as Checkout and the portal leave, and not before", async () => {
-    vi.spyOn(Date, "now").mockReturnValue(NOW);
+    vi.setSystemTime(NOW);
     const go = vi.fn(() => {
       expect(JSON.parse(sessionStorage.getItem(KEY)!)).toEqual({
         orgId: "org_bloom",

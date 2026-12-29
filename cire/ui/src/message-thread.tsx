@@ -1,3 +1,4 @@
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { Notice } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
 import {
@@ -359,7 +360,7 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
                 <p class="base:text-center base:text-ui-xs base:leading-4 base:text-ui-ink-secondary">
                   <time
                     id={labelId}
-                    datetime={usableTime(opensAt()) ? new Date(opensAt()).toISOString() : undefined}
+                    datetime={usableTime(opensAt()) ? epochMillisecondsToIso(opensAt()) : undefined}
                   >
                     {dividerLabel(opensAt())}
                   </time>

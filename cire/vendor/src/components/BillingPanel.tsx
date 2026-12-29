@@ -4,6 +4,8 @@ import Eyebrow from "@cire/ui/eyebrow";
 import Loading from "@cire/ui/loading";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
 import { useAuth } from "@shared/rp-auth/solid";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Chip, type ChipTone } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
@@ -42,8 +44,8 @@ const SUBSCRIBED: ReadonlySet<BillingState["kind"]> = new Set(["trial", "active"
 
 const DAY = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", year: "numeric" });
 
-function Day(props: { date: Date }) {
-  return <time datetime={props.date.toISOString()}>{DAY.format(props.date)}</time>;
+function Day(props: { date: number }) {
+  return <time datetime={epochMillisecondsToIso(props.date)}>{DAY.format(props.date)}</time>;
 }
 
 const perInterval = (interval: string | null) =>
@@ -235,7 +237,7 @@ export default function BillingPanel(props: {
   const read = () => props.billing.read();
   const state = createMemo(() => {
     const value = read();
-    return value ? billingState(value, new Date()) : null;
+    return value ? billingState(value, epochMilliseconds()) : null;
   });
   const canManage = () => read()?.canManage === true;
   const busy = () => pending() !== null;

@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Notice } from "@shared/ui/ui/notice";
 import { createEffect, createSignal, createUniqueId, onCleanup, onSettled, Show } from "solid-js";
 
@@ -43,10 +44,11 @@ function loadTurnstileScript(): Promise<void> {
   scriptPromise = new Promise<void>((resolve, reject) => {
     const existing = document.getElementById(SCRIPT_ID) as HTMLScriptElement | null;
     const onReady = () => {
-      const start = Date.now();
+      const start = epochMilliseconds();
       const tick = () => {
         if (getTurnstile()) return resolve();
-        if (Date.now() - start > 10_000) return reject(new Error("turnstile load timeout"));
+        if (epochMilliseconds() - start > 10_000)
+          return reject(new Error("turnstile load timeout"));
         setTimeout(tick, 50);
       };
       tick();

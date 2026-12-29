@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[testing-patterns]]"
   - "[[monorepo-structure]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-29
 ---
 
 # Dates and times
@@ -127,6 +127,14 @@ The type is a `customType` in [cire/db/src/instant.ts](../../cire/db/src/instant
 **An HTTP date comes from `httpDate(at)`** in [http-date.ts](../../cire/api/src/lib/http-date.ts): Temporal has no `toUTCString`.
 
 **`cire/api/scripts/d1-latency-probe.ts` imports `@shared/temporal`'s files by path**, not by name. Its workflow installs one other package and runs it with `--no-install` ([[d1-read-replication]]).
+
+### In Cire's web apps
+
+The guest site (`cire/invites`), the vendor portal (`cire/vendor`) and `@cire/ui` hold every moment as a number of epoch milliseconds. They read the clock with `epochMilliseconds()` ([[#Reading the clock in browser code]]), read an API's ISO text with `isoToEpochMilliseconds` ([[#ISO text in browser code]]) and write labels with native `Intl.DateTimeFormat`. Their source never imports the package's main entry, so neither app ships the polyfill: `temporal-polyfill.node.test.ts` in `cire/invites/tests` (which reads `cire/ui/src` too) and in `cire/vendor/tests` fails when a file does. A test may import it.
+
+- **Test a moment with `=== null`, never for truth.** The epoch is `0`, which is falsy where a `Date` was not.
+- **Decide what `NaN` reads as before a value reaches `Intl` or `epochMillisecondsToIso`**, since both throw on it. An event's unreadable end is its start in the calendar menu (`calendar.ts`); a billing date that cannot be read, or that the billing Worker sent as the epoch, is left out of the line (`billing-store.ts`), and a grant that ends on one is over.
+- **A signal that holds the clock takes `{ equals: false }`**, so a read of the same millisecond still runs its effect (`createRsvpDeadlineState.ts`).
 
 ## Formatting
 

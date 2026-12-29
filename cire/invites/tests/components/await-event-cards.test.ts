@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 import {
@@ -69,12 +70,12 @@ describe("awaitEventCards", () => {
   });
 
   it("does not poll for cards after the chunk itself timed out", async () => {
-    const started = Date.now();
+    const started = epochMilliseconds();
     let finishedAt = 0;
     const p = awaitEventCards(
       () => new Promise(() => {}),
       () => sectionWithCards(1),
-    ).then(() => (finishedAt = Date.now()));
+    ).then(() => (finishedAt = epochMilliseconds()));
     await vi.advanceTimersByTimeAsync(CARD_CHUNK_TIMEOUT_MS + CARD_RENDER_TIMEOUT_MS + 100);
     await p;
     expect(finishedAt - started).toBe(CARD_CHUNK_TIMEOUT_MS);

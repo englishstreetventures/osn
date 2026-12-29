@@ -1,3 +1,4 @@
+import { localTimeZone, Temporal } from "@shared/temporal";
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { createSignal, flush, Loading } from "solid-js";
@@ -42,7 +43,10 @@ const SIZES = [
 ] as const satisfies readonly { size: ComposerSize; line: number; three: number; corner: string }[];
 
 const MINUTE = 60_000;
-const now = new Date().setHours(12, 0, 0, 0);
+const now = Temporal.Now.plainDateISO(localTimeZone()).toZonedDateTime({
+  timeZone: localTimeZone(),
+  plainTime: "12:00",
+}).epochMilliseconds;
 
 const THREAD: MessageThreadItem[] = [
   { id: "a", from: "them", body: "Is the barn free on 14 March?", sentAt: now - 90 * MINUTE },

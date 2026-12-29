@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { createSignal, flush } from "solid-js";
@@ -560,7 +561,7 @@ describe("BillingPanel: the free state's words", () => {
 describe("BillingPanel: what each state says", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-    vi.setSystemTime(new Date("2026-12-08T12:00:00Z"));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-12-08T12:00:00Z"));
   });
   afterEach(() => vi.useRealTimers());
 

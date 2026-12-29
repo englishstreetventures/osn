@@ -1,3 +1,4 @@
+import { localTimeZone, Temporal } from "@shared/temporal";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -54,11 +55,10 @@ const invite = (name = LISTING_NAME) => json({ listing: { directoryVendorId: "dv
 const parkToken = () => sessionStorage.setItem("cire.vendor.claim-token", "tok");
 const LONG = "W".repeat(100);
 
-const yesterday = (hour: number, minute: number) => {
-  const at = new Date();
-  at.setDate(at.getDate() - 1);
-  return at.setHours(hour, minute, 0, 0);
-};
+const yesterday = (hour: number, minute: number) =>
+  Temporal.Now.plainDateISO(localTimeZone())
+    .subtract({ days: 1 })
+    .toZonedDateTime({ timeZone: localTimeZone(), plainTime: { hour, minute } }).epochMilliseconds;
 const message = (over: object) => ({
   id: "msg",
   side: "couple",
