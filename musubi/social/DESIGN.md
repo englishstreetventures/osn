@@ -533,7 +533,7 @@ holds at 3:1. A focus mark appears at once, never animated.
 
 The app adds colour and opacity transitions only, and no spatial motion of its
 own, with four exceptions: three are `@shared/ui`'s, the orb a busy button
-draws (§The orb), the press (below), and a dialog below `md`, which slides up
+and one splash draw (§The orb), the press (below), and a dialog below `md`, which slides up
 and down as a sheet and follows a finger dragged down it (below); one is `@osn/auth-ui`'s, the fill that empties
 behind an emailed link's Resend as it waits (below). The app draws no
 `Switch`, whose thumb slides on a timing of its own, off the contract's
@@ -715,13 +715,16 @@ its three motions that are not a colour or opacity change.
   so it needs no pause control (WCAG 2.2.2). Under reduced motion it draws that
   still frame from the start.
 - **It says nothing.** The canvas is `aria-hidden`; the button's label and its
-  `aria-busy` say what is happening.
-- **Only in a busy button.** No page, empty state or loading placeholder draws
-  it. A loading placeholder stays the opacity pulse (§Motion).
+  `aria-busy`, or the splash's words, say what is happening.
+- **In a busy button, and on one splash.** `/authorize` draws it at 64px, in
+  `--foreground`, 24px above the app's name while it signs someone in to one of
+  our own apps (§Layout): the owner's choice, 2026-12-29, "the with the orb
+  splash screen is the one I like". No other page, empty state or loading
+  placeholder draws it. A loading placeholder stays the opacity pulse (§Motion).
 - **It loads on demand.** The orb is a chunk of its own, fetched at idle time
-  once a page holds a `Button` that takes `busy`; until it lands a 20px box
-  holds its room, so the label does not move (`wiki/shared/component-library.md`
-  §The orb chunk).
+  once a page holds a `Button` that takes `busy`; until it lands a box of its
+  own size holds its room, so neither the label nor the app's name moves
+  (`wiki/shared/component-library.md` §The orb chunk).
 
 ## Layout
 
@@ -826,10 +829,14 @@ its three motions that are not a colour or opacity change.
   consent where something does, and always after Change. A sign-in
   here, or a press of Keep my account, needs no press after it for one of our
   own apps with no profile to choose. The page holds a splash instead, with
-  no button however long it takes: the app's logo and name as the client card
-  draws them, and 4px under them "Checking this request…", then "Taking you
-  back…" (the owner's choice, 2026-12-29: "it doesn't need to be a button right,
-  it can simply be some variance of a splash screen"). An answer that could not
+  no button however long it takes: the 64px orb (§The orb), 24px under it the
+  app's logo and name as the client card draws them, and 4px under them
+  "Signing you in…", then "Taking you back…" (the owner's choice, 2026-12-29:
+  "it doesn't need to be a button right, it can simply be some variance of a
+  splash screen"). The orb and the first words show from the sign-in on, before
+  the page has read whether a question comes next. Every other wait on the page
+  reads "Checking this request…" with no orb, and so does another company's app.
+  An answer that could not
   be sent shows the account screen or the chooser with its failure. One osn-api
   refuses shows what the refusal asks for: consent, a fresh sign-in, the deletion
   screen or the ended card. An account found kept elsewhere, or kept for an app that asked which
@@ -842,7 +849,7 @@ its three motions that are not a colour or opacity change.
   is not read as an answer. Nothing is dimmed for it, and a key or a screen
   reader's press works from the first frame.
   Each screen names its tab ("<title> · Musubi"): "Checking this request",
-  "Could not load this request", "Sign in" (or "Create your account" while
+  "Signing you in", "Could not load this request", "Sign in" (or "Create your account" while
   the panel shows sign-up), "Choose an account", "Choose a profile", "Review
   access", "Your account is set to be deleted", "Taking you back", "Request
   ended". No title names the app: the app chose those words, and the `h1`
@@ -1425,8 +1432,8 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   added or removed, or a new set of recovery codes, that panel draws its
   placeholder (the passkey list as many rows as it last held) until the read
   lands. A state whose words are the content stays
-  words: `/authorize`'s "Checking this request…" and "Taking you back…" (under
-  the app's name for one of our own apps, §Layout),
+  words: `/authorize`'s "Checking this request…", "Signing you in…" and "Taking
+  you back…" (under the app's name for one of our own apps, §Layout),
   search's "Searching…", and a busy button's label (§Busy buttons).
 - **A page seen before draws no placeholder.** Connections (each tab),
   Discover, Organisations, an organisation's page, and Settings' Connected

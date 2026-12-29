@@ -111,7 +111,8 @@ Cancel "Cancelling…" — and
 every other action on the screen is disabled.
 
 **Every screen names its tab** ("<title> · Musubi", `usePageTitle`): loading
-"Checking this request", load error "Could not load this request", signed out
+"Checking this request" or, while it signs someone in to one of our own apps,
+"Signing you in", load error "Could not load this request", signed out
 "Sign in" or, on the sign-up half, "Create your account", account "Choose an
 account", chooser "Choose a profile", consent "Review access", deletion "Your
 account is set to be deleted", redirecting "Taking you back", ended "Request
@@ -124,8 +125,10 @@ keeps its place and its address stays off the request for the page.
 
 1. **Loading** — "Checking this request…" while the context loads. Once the
    page knows the request is one of our own apps', the app's logo and name stand
-   above the words, here and on Redirecting: a splash the page holds while it
-   answers by itself ([[#One of our own apps with nothing to choose]]).
+   above the words, here and on Redirecting. After a sign-in or a pressed Keep
+   on this page for one of them, the state is `signingIn`: the words are "Signing
+   you in…", with the orb above the name
+   ([[#One of our own apps with nothing to choose]]).
    404 ⇒ *Ended* state.
 2. **Load error** — a context read that fails without ending the request (a
    429, a dropped connection): "Could not load this request", the copy map's
@@ -299,9 +302,10 @@ chooser shows to a signed-in person even when consent is on record (pinned in
 osn-api signs a signed-in person in to a first-party app with no screen when the
 account has one profile or the app is on for exactly one. The page does the same
 for a person who signs in, signs up or presses Keep my account on it: it reads
-the context again and answers at once (`consentShown: false`), with the app's
-name over "Checking this request…", then "Taking you back…", on screen from the
-sign-in until the tab leaves (`answerOwnApp` and `Splash`, `AuthorizePage.tsx`).
+the context again and answers at once (`consentShown: false`), with the 64px
+orb and the app's name over "Signing you in…", then "Taking you back…", on
+screen from the sign-in until the tab leaves (`answerOwnApp` and `Splash`,
+`AuthorizePage.tsx`; `SplashOrb.tsx`).
 The profile is the one the app is on for, else the only one listed, and only when
 the context lists it in `readyProfileIds` with `chooseProfile` false
 (`ownAppProfileId`). For Cire, whose context lists the main profile alone, that is
@@ -328,6 +332,17 @@ between its two reads). The page does not answer by itself when:
 - **another account is wanted**: a Keep that lands once Use another account, or
   "Please sign in again", has opened the sign-in panel leaves the panel as it is.
 - **the read after the sign-in failed**, and Try again got it.
+
+The orb and "Signing you in…" belong to that sign-in alone. They stay through the
+read that follows an answer osn-api refuses, so the name keeps its place, and the
+orb stays under "Taking you back…". They do not show for another company's app,
+once the person has refused the app, after Sign out on the deletion screen, or on
+the way back after Cancel, Allow or Continue. The page cannot know before its
+read lands that the chooser, the account screen or the deletion screen comes
+next, so they show for the length of that read too. The orb is asked for while
+the sign-in form is on screen, by the buttons there that take `busy`, Cancel
+among them ([[component-library#The orb chunk]]); its 64px box holds its room if it is late
+or never comes (`tests/pages/AuthorizeSplash*.browser.test.tsx`).
 
 The splash has no button, since no choice can be made while an answer is out. It
 holds for a slow answer too, which has no deadline of its own (below), and for one

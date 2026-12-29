@@ -26,6 +26,7 @@ const AUTHORIZE_WIDTHS = [
 export const AUTHORIZE_TITLES = {
   signIn: "Sign in · Musubi",
   signUp: "Create your account · Musubi",
+  signingIn: "Signing you in · Musubi",
   account: "Choose an account · Musubi",
   chooser: "Choose a profile · Musubi",
   consent: "Review access · Musubi",
@@ -1530,19 +1531,39 @@ export async function authorizeVerifiedSurfaces(
 
 /**
  * The splash `/authorize` holds while it answers one of our own apps by
- * itself: `app` as the page's heading, the words 4px under it and no button.
- * The flow holds the decision while this runs.
+ * itself: the 64px orb 24px above `app`, the page's heading, the words 4px
+ * under it, the tab named for them and no button. The flow holds the decision
+ * while this runs. Shot under reduced motion, so the orb is one still frame.
  */
 export async function authorizeSplashSurfaces(flow: Flow, page: Page, app: string): Promise<void> {
-  const words = page.getByText("Checking this request…", { exact: true });
-  await expect(page.getByRole("heading", { level: 1, name: app, exact: true })).toBeVisible();
+  const words = page.getByText("Signing you in…", { exact: true });
+  const name = page.getByRole("heading", { level: 1, name: app, exact: true });
+  const orb = page.locator('main canvas[aria-hidden="true"]');
+  await expect(name).toBeVisible();
   await expect(words).toBeVisible();
+  await expect(orb).toBeVisible();
+  flow.check("authorize: the splash names its tab", AUTHORIZE_TITLES.signingIn, await page.title());
+  flow.check("authorize: the splash draws one orb", 1, await orb.count());
+  flow.check(
+    "authorize: the splash's orb is 64px",
+    "64px 64px",
+    `${await computed(orb, "width")} ${await computed(orb, "height")}`,
+  );
+  const [above, below] = [await orb.boundingBox(), await name.boundingBox()];
+  flow.check(
+    "authorize: the orb stands 24px above the app's name",
+    24,
+    Math.round(below!.y - (above!.y + above!.height)),
+  );
   flow.check(
     "authorize: the splash's words stand 4px under the app's name",
     "4px",
     await computed(words, "margin-top"),
   );
-  await authorizeShots(flow, page, "splash", words);
+  await restoring(page, async () => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await authorizeShots(flow, page, "splash", orb);
+  });
   flow.check("authorize: the splash has no button", 0, await page.getByRole("button").count());
 }
 

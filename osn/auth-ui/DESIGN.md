@@ -1936,7 +1936,7 @@ The package has one motion of its own, `CheckEmailView`'s wait fill, below.
 fill: Musubi's §Motion lists the fill as `CheckEmailView`'s, and a second
 place for it is the host's `DESIGN.md` to grant first.
 Otherwise a view takes its host's: in Musubi, colour and opacity transitions
-only, beside the two `Button` draws, the orb and the press
+only, beside the orb and `Button`'s press
 (`musubi/social/DESIGN.md` §Motion). Musubi's §Motion lists the wait fill
 among its exceptions. The host's
 `transition-ui-colors` utility fades colours and leaves the outline out, so a
