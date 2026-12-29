@@ -4,8 +4,12 @@ import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
-const { MESSAGES } = vi.hoisted(() => {
-  const sent = new Date().setHours(12, 0, 0, 0);
+const { MESSAGES } = await vi.hoisted(async () => {
+  const { localTimeZone, Temporal } = await import("@shared/temporal");
+  const sent = Temporal.Now.plainDateISO(localTimeZone()).toZonedDateTime({
+    timeZone: localTimeZone(),
+    plainTime: "12:00",
+  }).epochMilliseconds;
   return {
     MESSAGES: [
       {

@@ -333,7 +333,7 @@ async function openCalendar(trigger: HTMLElement): Promise<HTMLElement> {
   return panel;
 }
 
-describe("DatePicker, inside the event drawer", () => {
+describe("DatePicker, inside a drawer", () => {
   it("closes on Escape and leaves the drawer open, with the focus back on the trigger", async () => {
     const onClose = vi.fn();
     inTheDrawer(() => {}, onClose);
@@ -351,7 +351,7 @@ describe("DatePicker, inside the event drawer", () => {
   });
 });
 
-describe("DatePicker, inside the event drawer without the Popover API", () => {
+describe("DatePicker, inside a drawer without the Popover API", () => {
   let showPopover: PropertyDescriptor | undefined;
 
   beforeEach(() => {

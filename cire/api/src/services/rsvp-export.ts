@@ -97,7 +97,7 @@ interface RsvpExportEvent {
 }
 
 interface RsvpExport {
-  /** Events ordered by start time (then sortOrder, then id) — one CSV column each. */
+  /** Events in date order ({@link eventsByStart}) — one CSV column each. */
   events: RsvpExportEvent[];
   /** Guest rows, ordered alphabetically by family code, stable within a family. */
   rows: RsvpExportRow[];
@@ -207,7 +207,7 @@ export const rsvpExportService = {
    * the guests who responded (status + dietary) and a per-event tally. Reuses the
    * same wedding-scoped, host-excluded data the CSV export reads, just shaped
    * BY EVENT instead of one-row-per-guest. weddingId is required (cross-tenant
-   * leak otherwise, mirrors `build`). Events are ordered by start time; guests
+   * leak otherwise, mirrors `build`). Events are in date order; guests
    * within an event are ordered by family code then guest sort order.
    */
   buildView(weddingId: string): Effect.Effect<RsvpView, never, EffectDbService> {

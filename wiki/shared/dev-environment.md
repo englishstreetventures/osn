@@ -11,7 +11,7 @@ related:
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
   - "[[ai-worker]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-30
 ---
 
 # Dev environment (cire + OSN identity)
@@ -59,7 +59,7 @@ its value. Each run's summary prints every host under **Dev hosts**.
 | Cire marketing | `cire.<D>` | `cire-landing-dev` (cire) | `cireweddings.com` (apex) |
 | OSN identity API | `id.musubi.<D>` | `osn-api-dev` (musubi) | `id.musubi.social` |
 | Cire's billing Worker, Stripe's webhook only ([[cire-billing]]) | `billing.cire.<D>` | `billing-api-cire-dev` (cire) | `billing.cireweddings.com` |
-| Musubi AI ([[ai-worker]]) | none: osn-api binds it | `musubi-ai-dev` (musubi) | none |
+| Musubi AI ([[ai-worker]]) | none: osn-api and cire-api bind it | `musubi-ai-dev` (musubi) | none |
 | OSN social / consent | `musubi.<D>` | `osn-social-dev` (musubi) | `musubi.social` |
 | Musubi marketing | `www.musubi.<D>` | `musubi-landing-dev` (musubi) | `www.musubi.social` |
 | Zap API | `zap.cire.<D>` | `zap-api-dev` (zap) | `zap.cireweddings.com` |
@@ -130,7 +130,8 @@ osn-api.
 ### What dev turns on that production does not
 
 - **The Musubi AI Worker.** `musubi-ai-dev` and its database exist on dev alone, with
-  AI off (`AI_ENABLED` is `"false"`) until someone follows [[ai-worker#Turning it on]].
+  AI on (`AI_ENABLED` is `"true"`). Without `MUSUBI_AI_ANTHROPIC_KEY` every call is
+  refused as off ([[ai-worker#Turning it on]]).
 - **Passkey-less sign-in.** `DEV_LOGIN_SECRET` and `DEV_LOGIN_RETURN_ORIGINS`
   mount `GET /dev/login` on `osn-api-dev`; production refuses it
   ([[#Passkey-less sign-in on local and dev]]).
@@ -369,13 +370,19 @@ reads a credential nobody classified, or when any workflow but
 dev account credential. A workflow that declares no Environment and needs to write
 has no credential to read — that is the design.
 
-### The dev data is not reset
+### What resets dev data
 
-Nothing resets a dev database. Alchemy creates each one on the first deploy,
-applies every migration it has not recorded, and imports the seeds after them,
-re-importing a seed only when its file changes
-([[infrastructure-as-code#Seeds and the ARC registration]]). A wedding or an
-account a tester makes by hand survives until someone deletes it.
+`osn-db-dev` is cleared once a year, with notice to testers first; the owner
+sets the date, and no workflow or script does it ([[retention#Dev tier]]). A
+clearing that empties its tables takes the seed's rows too, and a deploy
+imports a seed again only when its file changes.
+
+No workflow rebuilds or clears any other dev database. Alchemy creates each
+database on the first deploy, applies every migration it has not recorded, and
+imports the seeds after them, re-importing a seed only when its file changes
+([[infrastructure-as-code#Seeds and the ARC registration]]). A wedding a tester
+makes by hand survives until someone deletes it or the app's own sweeps do, and
+an account until someone deletes it or `osn-db-dev` is cleared.
 
 The cire seed is the sample wedding, matching a real live one in shape and
 size — 5 events, 199 households, 494 guests, 1131 invitations, 168 replies, 3
@@ -1012,7 +1019,9 @@ and a dev rollback made by hand carries no smoke-check message, so no later run
 sees it and re-uploads the declared code.
 
 **Dev is disposable. Prod is not.** No script in this repo can reset or seed
-production, and nothing here should ever grow one.
+production, and nothing here should ever grow one. Disposable data is still
+personal data: dev holds real people's, testers' own accounts and whatever they
+type or upload ([[data-map#Dev tier]], [[retention#Dev tier]]).
 
 ---
 

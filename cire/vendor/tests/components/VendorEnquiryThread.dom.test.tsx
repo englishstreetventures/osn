@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import type { ComponentProps } from "solid-js";
@@ -58,7 +59,7 @@ const makeMessage = (overrides: Partial<VendorEnquiryMessage> = {}): VendorEnqui
   mine: false,
   senderName: null,
   body: "Hello, are you available?",
-  createdAt: Date.now() - 60_000,
+  createdAt: epochMilliseconds() - 60_000,
   ...overrides,
 });
 
@@ -308,12 +309,13 @@ describe("VendorEnquiryThread", () => {
       expect(amount).toHaveAccessibleDescription(/quote_changed/);
     });
 
-    it("shows an empty thread loading while it is read again, and stops when it lands", async () => {
+    it("keeps an empty thread's line while it is read again, and says so until it lands", async () => {
       const { land } = await quoteUnder(read());
       expect(await screen.findByText("Loading messages…")).toBeInTheDocument();
+      expect(screen.getByText("Your reply will start the thread.")).toBeInTheDocument();
       land(read());
-      expect(await screen.findByText("Your reply will start the thread.")).toBeInTheDocument();
-      expect(screen.queryByText("Loading messages…")).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByText("Loading messages…")).toBeNull());
+      expect(screen.getByText("Your reply will start the thread.")).toBeInTheDocument();
     });
   });
 
@@ -648,16 +650,16 @@ describe("VendorEnquiryThread", () => {
             mine: true,
             senderName: "Ana",
             body: "Mine",
-            createdAt: Date.now(),
+            createdAt: epochMilliseconds(),
           }),
           makeMessage({
             id: "b",
             side: "vendor",
             senderName: "Priya Raman",
             body: "Hers",
-            createdAt: Date.now() - 1000,
+            createdAt: epochMilliseconds() - 1000,
           }),
-          makeMessage({ id: "a", body: "Theirs", createdAt: Date.now() - 2000 }),
+          makeMessage({ id: "a", body: "Theirs", createdAt: epochMilliseconds() - 2000 }),
         ),
       );
       render(() => <Thread />);
@@ -675,8 +677,19 @@ describe("VendorEnquiryThread", () => {
     it("says a colleague wrote it when there is no name, and that the reader wrote their own after it", async () => {
       mockGetEnquiryMessages.mockResolvedValue(
         read(
-          makeMessage({ id: "b", side: "vendor", mine: true, body: "Mine", createdAt: Date.now() }),
-          makeMessage({ id: "a", side: "vendor", body: "Hers", createdAt: Date.now() - 1000 }),
+          makeMessage({
+            id: "b",
+            side: "vendor",
+            mine: true,
+            body: "Mine",
+            createdAt: epochMilliseconds(),
+          }),
+          makeMessage({
+            id: "a",
+            side: "vendor",
+            body: "Hers",
+            createdAt: epochMilliseconds() - 1000,
+          }),
         ),
       );
       render(() => <Thread />);

@@ -192,7 +192,7 @@ describe("ColorPicker's panel without the Popover API", () => {
     });
   }
 
-  it("renders inside the scrolled event drawer, beside its trigger, and takes a press there", async () => {
+  it("renders inside a scrolled drawer, beside its trigger, and takes a press there", async () => {
     const changes: (string | null)[] = [];
     render(() => (
       <Modal open onClose={() => {}} label="Edit event" presentation="drawer" class="max-w-md">

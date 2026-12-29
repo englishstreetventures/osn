@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 const SRC = join(import.meta.dirname, "../src");
 const AUTH_UI = join(import.meta.dirname, "../../../osn/auth-ui/src");
 const CLIENT = join(import.meta.dirname, "../../../osn/client/src");
+const ORB = join(import.meta.dirname, "../../../shared/ui/src/ui/orb");
 
 const STATIC_IMPORT =
   /^(?:import|export)\s(?!type\s)[^;]*?from\s*"([^"]+)";$|^import\s*"([^"]+)";$/gm;
@@ -17,6 +18,7 @@ function locate(fromFile: string, specifier: string): string | null {
   else if (authUi) base = join(AUTH_UI, authUi[1] ?? "");
   else if (specifier === "@osn/client") base = CLIENT;
   else if (specifier === "@osn/client/solid") base = join(CLIENT, "solid");
+  else if (specifier === "@shared/ui/ui/orb") base = ORB;
   else return null;
   const file = [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts")].find(
     (candidate) => existsSync(candidate) && statSync(candidate).isFile(),

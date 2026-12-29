@@ -435,22 +435,6 @@ interface View {
 }
 
 const VIEWS: Record<string, View> = {
-  "event cards": {
-    module: "events",
-    sub: "list",
-    held: "events",
-    content: (scope) => [...scope.querySelectorAll("ul.auto-grid > li")].slice(0, 4),
-    gaps: [[0, 2]],
-    actions: 1,
-  },
-  "events editor": {
-    module: "events",
-    sub: "edit",
-    held: "events",
-    content: (scope) => [...scope.querySelectorAll("ul > li")].slice(0, 3),
-    gaps: [[0, 1]],
-    actions: 1,
-  },
   "guests editor": {
     module: "guests",
     sub: "edit",
@@ -467,7 +451,7 @@ const VIEWS: Record<string, View> = {
   },
 };
 
-for (const name of ["event cards", "events editor", "guests editor"]) {
+for (const name of ["guests editor"]) {
   VIEWS[`${name}, phone`] = { ...VIEWS[name]!, width: 390, sized: false };
 }
 
@@ -707,13 +691,13 @@ describe("loading placeholders", () => {
   it("takes no room when a failed read leaves the busy region empty", async () => {
     await page.viewport(1280, 800);
     const open = serve("events", true);
-    renderOrganiserPage({ module: "events", sub: "edit" });
-    await vi.waitFor(() => expect(blocks(panel("events")).length).toBeGreaterThan(0), {
+    renderOrganiserPage({ module: "guests", sub: "edit" });
+    await vi.waitFor(() => expect(blocks(panel("guests")).length).toBeGreaterThan(0), {
       timeout: 10_000,
     });
-    const region = panel("events").querySelector('[aria-busy="true"]')!;
+    const region = panel("guests").querySelector('[aria-busy="true"]')!;
     open();
-    await vi.waitFor(() => expect(panel("events").querySelector('[role="alert"]')).toBeTruthy(), {
+    await vi.waitFor(() => expect(panel("guests").querySelector('[role="alert"]')).toBeTruthy(), {
       timeout: 10_000,
     });
     await settle();

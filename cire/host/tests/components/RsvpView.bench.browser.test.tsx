@@ -457,6 +457,30 @@ describe.each(FOLDS)("a window changing width, %s", (_, from, to) => {
   });
 });
 
+describe("the guest whose reply is open", () => {
+  const edge = (name: string) => getComputedStyle(rowOf(name)).outlineStyle;
+
+  it.each([
+    [1440, true],
+    [1280, false],
+    [390, false],
+  ])("has an edge in forced colours at %ipx, where the tint is gone", async (width, tabled) => {
+    await commands.emulateMedia({ forcedColors: "active" });
+    await open(width, 800);
+    expect(table() !== null).toBe(tabled);
+    expect(edge("Ada Rao")).toBe("none");
+    await userEvent.click(editButton("Ada Rao"));
+    expect(edge("Ada Rao")).toBe("solid");
+    expect(edge("Bo Shaw")).toBe("none");
+  });
+
+  it("has the tint alone in the portal's own colours", async () => {
+    await open(1440, 800);
+    await userEvent.click(editButton("Ada Rao"));
+    expect(edge("Ada Rao")).toBe("none");
+  });
+});
+
 describe("a phone folding", () => {
   it.each(["heading", "Close"])("hands focus from the column's %s to the guest", async (held) => {
     await open(1280, 700);
@@ -509,6 +533,57 @@ describe("a phone folding", () => {
     expect(document.activeElement).toBe(words());
     expect(atFoot()).toBe(guest);
   });
+});
+
+describe("a fold with the page deep in the guests", () => {
+  const rowsDrawn = () => [...document.querySelectorAll<HTMLElement>("[data-row-key]")];
+  const underBar = () => rowsDrawn().find((r) => rect(r).bottom > foot() + 1)!.dataset.rowKey!;
+  const shareGone = (key: string) => {
+    const box = rect(rowsDrawn().find((r) => r.dataset.rowKey === key)!);
+    return (foot() - box.top) / box.height;
+  };
+
+  it.each([
+    [1280, 700, 4000, "nothing open"],
+    [1280, 700, 9000, "nothing open"],
+    [1280, 700, 4000, "a reply open"],
+    [700, 1280, 3900, "nothing open"],
+    [700, 1280, 9000, "nothing open"],
+    [700, 1280, 9000, "a reply open"],
+    [700, 1440, 3900, "nothing open"],
+    [700, 1440, 4000, "nothing open"],
+    [700, 1440, 9000, "nothing open"],
+    [1440, 700, 3900, "nothing open"],
+    [1440, 700, 9000, "nothing open"],
+    [940, 880, 4000, "nothing open"],
+    [940, 880, 9000, "nothing open"],
+    [940, 880, 4000, "a reply open"],
+    [880, 940, 4000, "nothing open"],
+    [880, 940, 9000, "nothing open"],
+  ] as const)(
+    "keeps the guest under the bar from %i to %i, at %ipx with %s",
+    async (from, to, deep, what) => {
+      await open(from, 900, { rsvps: RSVPS_300 });
+      window.scrollTo(0, deep);
+      await settle();
+      if (what === "a reply open") {
+        const row = rowsDrawn().find(
+          (r) => rect(r).top > 250 && r.querySelector('[data-status="attending"]'),
+        )!;
+        await userEvent.click(row.querySelector<HTMLElement>("[data-reply]")!);
+        words().focus({ preventScroll: true });
+        await settle();
+      }
+      const guest = underBar();
+      const before = shareGone(guest);
+      expect(column() === null).toBe(from < 940);
+      await resize(to, 900);
+      await settle();
+      expect(column() === null).toBe(to < 940);
+      expect(table() !== null).toBe(to === 1440);
+      expect(Math.abs(shareGone(guest) - before)).toBeLessThan(0.05);
+    },
+  );
 });
 
 describe("a no that takes away what the guest gave", () => {

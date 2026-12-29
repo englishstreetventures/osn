@@ -38,7 +38,7 @@ vi.mock("../../src/lib/osn", () => ({
 }));
 
 import GuestTable from "../../src/components/GuestTable";
-import RsvpView from "../../src/components/RsvpView";
+import { OpenedGlyph, SentGlyph } from "../../src/components/InviteGlyphs";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { __resetHouseholdsCache } from "../../src/lib/households-store";
@@ -88,10 +88,14 @@ async function repliesIn() {
   await document.fonts.ready;
 }
 
+const TABLE_WIDTH = 1440;
+
 async function rsvps(compact: boolean) {
+  await page.viewport(compact ? 390 : TABLE_WIDTH, 844);
   routeFetch(authFetch, ROUTES);
-  render(() => <RsvpView weddingId="wed_1" canEdit compact={compact} />);
+  renderOrganiserPage({ module: "guests", sub: "rsvps" });
   await repliesIn();
+  expect(document.querySelector("tbody > tr[data-row-key]") === null).toBe(compact);
 }
 
 async function households(compact: boolean) {
@@ -148,7 +152,6 @@ describe("a reply's status", () => {
     for (const compact of [false, true]) {
       it(`is a filled mark and a word, readable, in the ${theme} theme${compact ? " on a phone" : ""}`, async () => {
         document.documentElement.dataset.theme = theme;
-        await page.viewport(compact ? 390 : 1280, 844);
         await rsvps(compact);
         for (const status of ["attending", "declined", "maybe", "none"]) {
           const selector = `[data-status="${status}"]`;
@@ -188,13 +191,44 @@ describe("a reply's status", () => {
   }
 });
 
+describe("a household's invite", () => {
+  const paths = (el: Element) => [...el.querySelectorAll<SVGPathElement>("svg path")];
+  const drawing = (el: Element) => paths(el).map((path) => path.getAttribute("d"));
+  const inked = (el: Element, x: number, y: number) =>
+    paths(el).some((path) => path.isPointInFill({ x, y }) || path.isPointInStroke({ x, y }));
+
+  async function markOf(word: string) {
+    const isIt = (mark: Element) =>
+      mark.querySelector("[data-status-label]")?.textContent?.trim() === word;
+    const marksIn = (el: Element) =>
+      [...el.querySelectorAll("[data-status-dot]")].map((dot) => dot.parentElement!);
+    const bar = await revealWhere((b) => marksIn(b).some(isIt), "[data-household-bar]");
+    return marksIn(bar).find(isIt)!;
+  }
+
+  it("is a closed envelope once sent and an open one once opened, flap and front apart", async () => {
+    await page.viewport(1280, 844);
+    await households(false);
+    for (const { word, Glyph, flap, gap, front } of [
+      { word: "Sent", Glyph: SentGlyph, flap: 8, gap: 14, front: 18 },
+      { word: "Opened", Glyph: OpenedGlyph, flap: 9, gap: 16.3, front: 19.5 },
+    ]) {
+      const mark = await markOf(word);
+      const { container } = render(() => <Glyph />);
+      expect([word, drawing(mark)]).toEqual([word, drawing(container)]);
+      const down = [flap, gap, front].map((y) => inked(mark, 12, y));
+      expect([word, down]).toEqual([word, [true, false, true]]);
+    }
+    expect(drawing(await markOf("Sent"))).not.toEqual(drawing(await markOf("Opened")));
+  });
+});
+
 describe("a guest's name", () => {
   for (const [width, compact] of [
-    [1280, false],
+    [TABLE_WIDTH, false],
     [390, true],
   ] as const) {
     it(`holds one line and ends in an ellipsis at ${width}`, async () => {
-      await page.viewport(width, 844);
       await rsvps(compact);
       const long = await revealWhere(
         (row) =>
@@ -245,7 +279,6 @@ describe("a plus-one", () => {
     ["a desktop", false],
     ["a phone", true],
   ] as const)("reads +1 and whose, never Plus-one, on both lists on %s", async (_, compact) => {
-    await page.viewport(compact ? 390 : 1280, 844);
     await rsvps(compact);
     const texts: string[] = [];
     await everyDrawn((row) => texts.push(visibleText(row)), ROWS);
@@ -270,7 +303,6 @@ describe("a plus-one", () => {
   });
 
   it("is still named in full for a screen reader", async () => {
-    await page.viewport(1280, 844);
     await rsvps(false);
     let named = 0;
     await everyDrawn((row) => {
@@ -282,7 +314,6 @@ describe("a plus-one", () => {
 
 describe("a provenance badge", () => {
   it("is an icon with a name and a tooltip, and no word beside it", async () => {
-    await page.viewport(1280, 844);
     await rsvps(false);
     for (const name of ["Host-entered", "Household-entered"]) {
       const row = await revealWhere((r) => within(r).queryAllByText(name).length > 0, ROWS);

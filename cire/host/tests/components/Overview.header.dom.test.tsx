@@ -24,10 +24,7 @@ vi.mock("../../src/components/DirectoryBrowseView", () => ({
 vi.mock("../../src/components/EnquiriesView", () => ({
   default: () => <div data-testid="enquiries-view" />,
 }));
-vi.mock("../../src/components/EventsEditor", () => ({
-  default: () => <div data-testid="events-editor" />,
-}));
-vi.mock("../../src/components/EventTable", () => ({ default: () => <div data-testid="events" /> }));
+vi.mock("../../src/components/EventsView", () => ({ default: () => <div data-testid="events" /> }));
 vi.mock("../../src/components/GuestsEditor", () => ({
   default: () => <div data-testid="guests-editor" />,
 }));

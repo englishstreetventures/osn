@@ -1,4 +1,5 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -44,7 +45,7 @@ const PANE = `/#/orgs/${ORG.id}/availability`;
 
 beforeAll(() => {
   vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-  vi.setSystemTime(Date.parse("2026-12-08T09:00:00Z"));
+  vi.setSystemTime(isoToEpochMilliseconds("2026-12-08T09:00:00Z"));
 });
 afterAll(() => vi.useRealTimers());
 
@@ -210,6 +211,26 @@ describe("the vendor availability view, drawn", () => {
         });
       }
     }
+  }
+
+  for (const theme of THEMES) {
+    it(`tints a free day and a tentative one in the colour of its own disc, in ${theme}`, async () => {
+      await page.viewport(1280, 900);
+      setThemePreference(theme);
+      await openPane();
+      await settle();
+      for (const date of ["18 December", "19 December"]) {
+        const cell = day(date);
+        const disc = cell.querySelector("[data-status-dot]")!;
+        const probe = document.createElement("i");
+        probe.style.color = `color-mix(in srgb, ${getComputedStyle(disc).backgroundColor} 16%, transparent)`;
+        cell.append(probe);
+        const wanted = composite(["white", getComputedStyle(probe).color]);
+        probe.remove();
+        const tint = composite(["white", getComputedStyle(cell).backgroundColor]);
+        expect([date, tint]).toEqual([date, wanted]);
+      }
+    });
   }
 
   it("tells the four marks apart by their glyphs, with colour taken away", async () => {

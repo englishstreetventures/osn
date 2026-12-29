@@ -1,6 +1,8 @@
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 
+import { MARK_EDGE, QUESTION_PATH, TICK_PATH } from "./lib/status-mark";
+
 /**
  * Whether a vendor is free on a day: a filled disc with a glyph, then a word
  * in tiny caps, the host portal's status mark (`cire/host/DESIGN.md` §Status
@@ -14,13 +16,14 @@ import { Show } from "solid-js";
  * | Status | Disc | Glyph |
  * |---|---|---|
  * | `available` | solid gold | a tick |
- * | `tentative` | gold tint | a question mark |
+ * | `tentative` | bronze | a question mark |
  * | `unavailable` | deep red | a cross |
  * | `booked` | deep red | a bookmark |
  * | `blocked` | none, a ring | a bar |
  *
- * The discs take the portals' `--status-*` tokens and fall back to the `ui-*`
- * contract where an app sets none, as the lab does.
+ * A filled disc has the reply circles' thin edge (`lib/status-mark`). The discs
+ * take the portals' `--status-*` tokens and fall back to the `ui-*` contract
+ * where an app sets none, as the lab does.
  *
  * Its own module, apart from `availability-calendar`, so a page that draws a
  * mark alone does not load the calendar.
@@ -36,11 +39,10 @@ export const AVAILABILITY_WORD = {
   blocked: "Blocked",
 } as const satisfies Readonly<Record<AvailabilityStatus, string>>;
 
-const YES = "base:bg-[color:var(--status-yes,var(--ui-accent))] base:text-ui-on-accent";
-const NO =
-  "base:bg-[color:var(--status-no,var(--ui-danger))] base:text-[color:var(--status-no-ink,var(--ui-on-danger))]";
-const MAYBE =
-  "base:bg-[color:var(--status-maybe,var(--ui-accent-soft))] base:text-[color:var(--status-maybe-ink,var(--ui-ink))]";
+const FILLED = `base:bg-[color:var(--mark)] ${MARK_EDGE}`;
+const YES = `base:[--mark:var(--status-yes,var(--ui-accent))] base:text-ui-on-accent ${FILLED}`;
+const NO = `base:[--mark:var(--status-no,var(--ui-danger))] base:text-[color:var(--status-no-ink,var(--ui-on-danger))] ${FILLED}`;
+const MAYBE = `base:[--mark:var(--status-maybe,var(--ui-accent-soft))] base:text-[color:var(--status-maybe-ink,var(--ui-ink))] ${FILLED}`;
 const RING = "base:border-2 base:border-ui-ink-secondary base:text-ui-ink-secondary";
 
 const DISC = {
@@ -60,10 +62,10 @@ const WORD_INK = {
 } as const satisfies Readonly<Record<AvailabilityStatus, string>>;
 
 const GLYPH = {
-  available: "M20 6 9 17l-5-5",
-  tentative: "M8.5 10.4a3.5 3.5 0 1 1 5.3 3c-1.1.6-1.8 1.4-1.8 2.6M12 19.9h.01",
+  available: TICK_PATH,
+  tentative: QUESTION_PATH,
   unavailable: "M18 6 6 18M6 6l12 12",
-  booked: "M7 4.6h10v16l-5-4-5 4z",
+  booked: "M7 4h10v16l-5-4-5 4z",
   blocked: "M5 12h14",
 } as const satisfies Readonly<Record<AvailabilityStatus, string>>;
 
@@ -80,7 +82,7 @@ export function AvailabilityDisc(props: AvailabilityDiscProps): JSX.Element {
       data-status-dot
       data-skeleton="block"
       aria-hidden="true"
-      class={`base:inline-flex base:size-4 base:shrink-0 base:items-center base:justify-center base:rounded-full base:forced-colors:border ${
+      class={`base:inline-flex base:size-4 base:shrink-0 base:items-center base:justify-center base:rounded-full ${
         props.status === null ? RING : DISC[props.status]
       }${props.class ? ` ${props.class}` : ""}`}
     >

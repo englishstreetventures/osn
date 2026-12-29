@@ -1,3 +1,5 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+
 import { invitedMembers } from "./plus-one";
 import type { EventSummary, FamilyMember } from "./types";
 
@@ -73,66 +75,66 @@ export function venueLocation(event: Pick<EventSummary, "address" | "venueName">
  * never rolls back to the previous UTC day.
  */
 export function formatEventDay(event: Pick<EventSummary, "startAt" | "timezone">): string {
-  const date = new Date(event.startAt);
-  if (Number.isNaN(date.getTime())) return "";
+  const start = instant(event.startAt);
+  if (start === null) return "";
   return formatter("en-AU", {
     timeZone: event.timezone,
     weekday: "long",
     day: "numeric",
     month: "long",
     year: "numeric",
-  }).format(date);
+  }).format(start);
 }
 
-function instant(iso: string): Date | null {
-  if (!iso) return null;
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? null : date;
+function instant(iso: string): number | null {
+  const at = isoToEpochMilliseconds(iso);
+  return Number.isNaN(at) ? null : at;
 }
 
-function clock(date: Date, timeZone: string): string {
+function clock(at: number, timeZone: string): string {
   return formatter("en-AU", {
     timeZone,
     hour: "numeric",
     minute: "2-digit",
     hour12: true,
-  }).format(date);
+  }).format(at);
 }
 
-function dayKey(date: Date, timeZone: string): string {
+function dayKey(at: number, timeZone: string): string {
   return formatter("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).format(date);
+  }).format(at);
 }
 
 function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+  const midnight = (day: string) => isoToEpochMilliseconds(`${day}T00:00:00Z`);
+  return Math.round((midnight(to) - midnight(from)) / 86_400_000);
 }
 
-function dayLabel(date: Date, timeZone: string, withDate: boolean): string {
+function dayLabel(at: number, timeZone: string, withDate: boolean): string {
   const options: Intl.DateTimeFormatOptions = { timeZone, weekday: "short" };
   if (withDate) {
     options.day = "numeric";
     options.month = "short";
   }
-  return formatter("en-AU", options).format(date);
+  return formatter("en-AU", options).format(at);
 }
 
-function zoneLabel(date: Date, timeZone: string): string {
+function zoneLabel(at: number, timeZone: string): string {
   return (
     formatter("en-AU", { timeZone, timeZoneName: "short" })
-      .formatToParts(date)
+      .formatToParts(at)
       .find((p) => p.type === "timeZoneName")?.value ?? ""
   );
 }
 
 /** Short timezone label for the event instant, e.g. "AEST" / "GMT+10". */
 export function timezoneLabel(event: Pick<EventSummary, "startAt" | "timezone">): string {
-  const date = instant(event.startAt);
-  return date ? zoneLabel(date, event.timezone) : "";
+  const start = instant(event.startAt);
+  return start === null ? "" : zoneLabel(start, event.timezone);
 }
 
 function zoneCity(timeZone: string): string | null {
@@ -171,16 +173,16 @@ export function formatTimeRange(
   options: { startDay?: boolean } = {},
 ): string {
   const start = instant(event.startAt);
-  if (!start) return "";
+  if (start === null) return "";
   const startClock = clock(start, timeZone);
   const end = instant(event.endAt);
-  const days = end ? daysBetween(dayKey(start, timeZone), dayKey(end, timeZone)) : 0;
+  const days = end === null ? 0 : daysBetween(dayKey(start, timeZone), dayKey(end, timeZone));
   const withDate = days >= 7;
   const startText =
     options.startDay || days > 0
       ? `${dayLabel(start, timeZone, withDate)} ${startClock}`
       : startClock;
-  if (!end) return startText;
+  if (end === null) return startText;
   const endClock = clock(end, timeZone);
   if (days > 0) return `${startText} – ${dayLabel(end, timeZone, withDate)} ${endClock}`;
   if (endClock === startClock) return startText;
@@ -291,7 +293,7 @@ export function guestLocalTime(
   guestZone: string,
 ): string | null {
   const start = instant(event.startAt);
-  if (!start) return null;
+  if (start === null) return null;
   try {
     const theirs = formatTimeRange(event, guestZone, { startDay: true });
     const ours = formatTimeRange(event, event.timezone, { startDay: true });
@@ -335,7 +337,7 @@ function minutesOf(time: string): number {
 
 function startMinutes(event: Pick<EventSummary, "startAt" | "timezone">): number | null {
   const start = instant(event.startAt);
-  if (start) {
+  if (start !== null) {
     try {
       const parts = formatter("en-GB", {
         timeZone: event.timezone,

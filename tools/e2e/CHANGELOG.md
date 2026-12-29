@@ -1,5 +1,77 @@
 # @tools/e2e
 
+## 0.3.76
+
+### Patch Changes
+
+- c209887: A window resized as a view switches no longer leaves the page still for four seconds. Chromium can stop a view transition before its first frame when the window's size changes beside it. The seating views, the portals' theme fade and the invite builder's wave now skip a transition that shows no frame half a second after its change. Back, Forward and a changed address now move between Seating's List and Floor with the same motion as a press on the tab.
+
+## 0.3.75
+
+### Patch Changes
+
+- 0742c8e: The guest site, the vendor portal and `@cire/ui` read time through `@shared/temporal/now` and `@shared/temporal/iso` instead of `Date`, and neither site ships the Temporal polyfill. An event whose end time cannot be read keeps its "Add to calendar" menu, with the end on the start, and a vendor's billing screen leaves out a date it cannot read. With no end date to show, a trial or a cancelled subscription words its next step without one.
+
+## 0.3.74
+
+### Patch Changes
+
+- 1146287: Signing out everywhere else, changing the account's email and disowning a recovery end the account's sessions in each app that keeps its own, through one helper. Pulse's leave sweeps delete expired web sessions.
+- 2af141c: The Musubi flows read an element's size, weight and colours again when the page replaced that element during the read, so a search result redrawn by a newer answer no longer fails the check of its size and weight.
+- Updated dependencies [1146287]
+  - @pulse/db@0.20.46
+
+## 0.3.73
+
+### Patch Changes
+
+- @osn/db@0.37.1
+  - @pulse/db@0.20.45
+
+## 0.3.72
+
+### Patch Changes
+
+- 9e00f84: The envelope a guest opens before a wedding invite is now drawn as real paper under one light, and it floats. It sails in and hangs in the air until the guest taps. Then the wax snaps, the flap springs open, and the invite comes straight out of the pocket and sticks to the screen from the top down, like a peel run backwards, while the empty envelope sinks away. The envelope is an ordinary one, wider than it is tall, on every screen. Shadows follow every part, and the wax is domed and breaks to a rough edge. The three breaks, the taps that speed the opening up and the hand-over to the invite are the same. On a device too slow to draw the float, the envelope hangs still. Replaying the envelope twice within three seconds no longer cuts the second replay short.
+
+## 0.3.71
+
+### Patch Changes
+
+- 817674b: The cire flows edit events on the one Events page: an address saved with no question, an earlier event first on the page and on the invite, a delete that names the replies that go, a save refused after a co-host's change, and the change history.
+
+## 0.3.70
+
+### Patch Changes
+
+- Updated dependencies [55103a1]
+- Updated dependencies [55103a1]
+  - @shared/dev-urls@0.5.0
+  - @osn/db@0.37.0
+
+## 0.3.69
+
+### Patch Changes
+
+- 4374bb1: Gold costs A$99 and moving from Gold to Crimson costs A$50; Crimson stays A$149. The two changed prices take new lookup keys, `gold_v2` and `crimson_from_gold_v2`, so the plan sync has to run before a Worker with this version can sell them.
+- 4374bb1: The upgrade dialog says above its payment button that an upgrade is one payment and no subscription, and Gold's description names the run sheet.
+
+## 0.3.68
+
+### Patch Changes
+
+- e6d806f: While Musubi signs someone in to one of our own apps, the page draws the moving orb above the app's name and says "Signing you in…", then "Taking you back…". Other companies' apps, and every other wait on the page, keep the words they had. `@shared/ui` and `@osn/auth-ui` change only what they say about where the orb goes.
+
+## 0.3.67
+
+### Patch Changes
+
+- 56d021d: The guests import takes WithJoy's import template or its "Export All Guests" file as it is. The preview says what the file holds and which columns stay behind, asks which event everyone is invited to, and asks about each guest it cannot be sure of. A later export updates the same guests and undoes nothing set in Cire. Contact details, replies, tags and answers in the file are never stored.
+
+  A guest can move to another household and keep their reply, answers, seat, address, plus-one and linked account, through such a file or a revert. A move, or a guest's removal, ends the invite sessions that chose them and those in the household they leave that chose nobody. A before-image holds each guest's ID in WithJoy. A revert finds a household by its id or invite code and a guest by their id, never by name, and a guest it brings back keeps that id.
+
+  A Cire guests sheet with two households of one name keeps them apart. The change history counts guests who move.
+
 ## 0.3.66
 
 ### Patch Changes

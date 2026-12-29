@@ -83,7 +83,7 @@ export default function VendorTile(props: {
       data-vendor={props.vendor.id}
       class={[
         "border-border/60 transition-ui-colors relative -mt-px -ml-px flex min-w-0 grow basis-44 flex-col gap-1 border-t border-l px-4 py-3 duration-(--dur-fast)",
-        open() ? "bg-brand-wash" : "hover:bg-surface/60",
+        open() ? "bg-brand-wash open-mark" : "hover:bg-surface/60",
         { "row-return": isReturning(key()) },
       ]}
       onAnimationEnd={(e) => {

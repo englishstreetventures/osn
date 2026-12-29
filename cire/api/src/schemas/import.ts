@@ -344,7 +344,7 @@ export type DesiredState = Schema.Schema.Type<typeof DesiredState>;
  *
  *  - `"both"` — events + guests reconcile (a two-sheet import).
  *  - `"events"` — only the schedule reconciles; households, guests and their
- *    attendance links are left exactly as they are. The events editor's save.
+ *    attendance links are left exactly as they are. A save on the Events page.
  *  - `"guests"` — only households/guests/attendance reconcile; the schedule is
  *    left as it is, and attendance is matched against the events that already
  *    exist. The guests editor's save.
@@ -503,6 +503,12 @@ export type LinkedTask = Schema.Schema.Type<typeof LinkedTask>;
 export const ImportPlan = Schema.Struct({
   eventCreates: Schema.Array(EventCreate),
   eventUpdates: Schema.Array(EventUpdate),
+  /**
+   * The ids in `eventUpdates` whose stored row a write would leave exactly as
+   * it is, `updated_at` aside. An apply writes none of them. Absent, it
+   * writes every event in `eventUpdates`.
+   */
+  eventsLeftAlone: Schema.optional(Schema.Array(Schema.String)),
   eventRemoves: Schema.Array(EventRemove),
   familyCreates: Schema.Array(FamilyCreate),
   familyUpdates: Schema.Array(FamilyUpdate),

@@ -1,5 +1,48 @@
 # @cire/landing
 
+## 0.7.3
+
+### Patch Changes
+
+- Updated dependencies [c209887]
+  - @cire/ui@0.18.2
+
+## 0.7.2
+
+### Patch Changes
+
+- Updated dependencies [0742c8e]
+  - @cire/ui@0.18.1
+
+## 0.7.1
+
+### Patch Changes
+
+- 03bae99: Reply circles: Maybe, Sent and Tentative are a bronze that reads at a glance, and every filled circle has the same thin edge. The tick and the question mark sit in the middle of their circles. Sent and Opened are a closed and an open envelope. On the seating chart the Maybe, Declined and withdrawn chairs have a ring that shows on both floors, and a Tentative day on a vendor's calendar has a bronze tint.
+- Updated dependencies [03bae99]
+  - @cire/ui@0.18.0
+
+## 0.7.0
+
+### Minor Changes
+
+- 4374bb1: Gold costs A$99 and moving from Gold to Crimson costs A$50; Crimson stays A$149. The two changed prices take new lookup keys, `gold_v2` and `crimson_from_gold_v2`, so the plan sync has to run before a Worker with this version can sell them.
+
+## 0.6.3
+
+### Patch Changes
+
+- Updated dependencies [d2bee53]
+  - @cire/ui@0.17.3
+
+## 0.6.2
+
+### Patch Changes
+
+- Updated dependencies [e6d806f]
+  - @shared/ui@0.31.7
+  - @cire/ui@0.17.2
+
 ## 0.6.1
 
 ### Patch Changes

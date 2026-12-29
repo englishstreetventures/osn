@@ -214,6 +214,16 @@ describe("FaqEditor", () => {
     expect(calls("DELETE", `${BASE}/faq_a`)).toHaveLength(1);
   });
 
+  it("asks in one short line, however long the question is", () => {
+    const question = `Parking?\n\u202E${"a".repeat(300)}`;
+    renderEditor([{ ...PARKING, question }]);
+    confirmSpy.mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole("button", { name: /^Delete/ }));
+    expect(confirmSpy).toHaveBeenCalledWith(
+      `Delete “Parking? ${"a".repeat(70)}…”? It disappears from your live invite immediately.`,
+    );
+  });
+
   it("sends a signed-out organiser to sign in", async () => {
     authFetchMock.mockResolvedValueOnce(json({ error: "unauthorised" }, 401));
     renderEditor([PARKING]);

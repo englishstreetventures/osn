@@ -87,10 +87,6 @@ beforeEach(() => {
   utimesSync(join(repo, ".gitignore"), OLD, OLD);
   git(repo, "update-ref", "refs/remotes/origin/main", "HEAD");
   git(repo, "switch", "-q", "-c", "feat/x");
-  writeFileSync(
-    join(repo, "NEW-FEAT.md"),
-    `Locked tests: ${git(repo, "rev-parse", "HEAD")}\n- \`tests/a.test.ts\`\n`,
-  );
   writeFileSync(join(repo, "tests/a.test.ts"), "expect(1).toBe(1);\n");
 });
 
@@ -99,7 +95,7 @@ afterEach(() => {
 });
 
 function bothAnswerAndRunNothing(): void {
-  expect(stop()).toContain("locked tests");
+  expect(stop()).toContain("no node_modules");
   expect(reset()).toContain("would discard uncommitted work");
   expect(existsSync(marker)).toBe(false);
 }
@@ -155,7 +151,8 @@ test("a missing object is not fetched from a configured remote", () => {
   git(repo, "config", "remote.x.promisor", "true");
   git(repo, "config", "remote.x.url", join(base, "none"));
   git(repo, "config", "remote.x.uploadpack", `touch "${marker}";`);
-  expect(stop()).toContain("locked tests");
+  writeFileSync(join(repo, "tests/b.test.ts"), "expect(3).toBe(3);\n");
+  expect(stop()).toContain("no node_modules");
   reset();
   expect(existsSync(marker)).toBe(false);
 });
@@ -210,11 +207,11 @@ test("a missing tree is not fetched either", () => {
   expect(existsSync(marker)).toBe(false);
 });
 
-test("a filter the config requires does not fail the locked-test diff", () => {
+test("a filter the config requires does not hide a changed file", () => {
   writeFileSync(join(repo, ".git/info/attributes"), "* filter=x\n");
   git(repo, "config", "filter.x.clean", touches());
   git(repo, "config", "filter.x.required", "true");
-  expect(stop()).toContain("assertion line(s) removed");
+  expect(stop()).toContain("no node_modules");
 });
 
 test("a warning git prints is not read as its answer", () => {
@@ -224,5 +221,5 @@ test("a warning git prints is not read as its answer", () => {
   writeFileSync(join(bin, "git"), `#!/bin/sh\necho "warning: noise" >&2\nexec "${real}" "$@"\n`, {
     mode: 0o755,
   });
-  expect(stop({ PATH: `${bin}:${Bun.env.PATH ?? ""}` })).toContain("assertion line(s) removed");
+  expect(stop({ PATH: `${bin}:${Bun.env.PATH ?? ""}` })).toContain("no node_modules");
 });

@@ -430,7 +430,7 @@ test("T5: a loan stops at its monthly limit, pays again in a new month, and stop
     expect(s.provider.requests).toHaveLength(4);
   }));
 
-test("T5: cire ends one lender's loans to a group when they leave it, or every loan to it", () =>
+test("T5: cire ends one lender's loan to a group when they leave it, or every lender's in one call", () =>
   scenario("T5 endings", async (s) => {
     const lend = (lender: string, group: string) =>
       s.givenLoan({ wallet: `wallet_${lender}`, profile: `profile_${lender}`, group });
@@ -442,9 +442,8 @@ test("T5: cire ends one lender's loans to a group when they leave it, or every l
     await s.execute("UPDATE permissions SET created_at = ? WHERE id = ?", now() - HOUR, older);
 
     expect(await s.runAnswered({ callId: "call_1" })).toEqual(answered("shared"));
-    expect(await s.cire.call("endLoans", { group: "group_a", profile: "profile_older" })).toEqual({
-      ok: true,
-    });
+    const left = { group: "group_a", profile: "profile_older" };
+    expect(await s.cire.call("endAccess", { loans: [left], groups: [] })).toEqual({ ok: true });
     expect(await s.runAnswered({ callId: "call_2" })).toEqual(answered("shared"));
     expect((await s.rows("calls")).map(({ permission_id }) => permission_id)).toEqual([
       older,
@@ -453,9 +452,10 @@ test("T5: cire ends one lender's loans to a group when they leave it, or every l
 
     await s.execute("UPDATE permissions SET ended_at = ? WHERE id = ?", now() - MINUTE, older);
     const before = await s.rows("permissions");
-    await s.cire.call("endLoans", { group: "group_a", profile: "profile_older" });
+    await s.cire.call("endAccess", { loans: [left], groups: [] });
     expect(await s.rows("permissions")).toEqual(before);
-    expect(await s.cire.call("endLoans", { group: "group_a" })).toEqual({ ok: true });
+    const both = [left, { group: "group_a", profile: "profile_newer" }];
+    expect(await s.cire.call("endAccess", { loans: both, groups: [] })).toEqual({ ok: true });
     expect(await s.rows("permissions")).toEqual(
       before.map((row) =>
         row.id === newer ? Object.assign({}, row, { ended_at: expect.any(Number) }) : row,
@@ -631,7 +631,9 @@ test("T12: one person's free weddings stop at the person's limit, a new one afte
       expect(await runFor("group_2")).toEqual(answered("included"));
       expect(await refusedFor("group_3")).toEqual(refused("limit_reached"));
 
-      expect(await s.cire.call("forgetGroup", { group: "group_1" })).toEqual({ ok: true });
+      expect(await s.cire.call("endAccess", { loans: [], groups: ["group_1"] })).toEqual({
+        ok: true,
+      });
       await givenFree("group_4", "owner_1");
       expect(await refusedFor("group_4")).toEqual(refused("limit_reached"));
 

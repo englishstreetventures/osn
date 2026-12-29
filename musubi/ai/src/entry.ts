@@ -12,10 +12,10 @@ import {
   type ApproveInput,
   type ChangeLimitInput,
   type CireAiCalls,
-  type EndLoansInput,
+  type EndAccessInput,
   type EndPermissionInput,
-  type ForgetGroupInput,
-  type ForgetProfileInput,
+  type ExportRowsInput,
+  type ForgetInput,
   type LendInput,
   type Refused,
   type RunInput,
@@ -24,6 +24,7 @@ import {
   type WhoPaysInput,
 } from "./contract";
 import type { Env } from "./env";
+import { exportRows } from "./export";
 import { whoPays } from "./ledger";
 import { run } from "./run";
 import { runAi } from "./runtime";
@@ -72,12 +73,8 @@ export class CireAi extends WorkerEntrypoint<Env> implements CireAiCalls {
     return answer(this.env, this.ctx, "setIncluded", (db) => accounts.setIncluded(db, CIRE, input));
   }
 
-  endLoans(input: EndLoansInput) {
-    return answer(this.env, this.ctx, "endLoans", (db) => accounts.endLoans(db, CIRE, input));
-  }
-
-  forgetGroup(input: ForgetGroupInput) {
-    return answer(this.env, this.ctx, "forgetGroup", (db) => accounts.forgetGroup(db, CIRE, input));
+  endAccess(input: EndAccessInput) {
+    return answer(this.env, this.ctx, "endAccess", (db) => accounts.endAccess(db, CIRE, input));
   }
 }
 
@@ -108,12 +105,12 @@ export class AiAccount extends WorkerEntrypoint<Env> implements AiAccountCalls {
     return answer(this.env, this.ctx, "usage", (db) => accounts.usage(db, input));
   }
 
-  forgetWallet(input: WalletInput) {
-    return answer(this.env, this.ctx, "forgetWallet", (db) => accounts.forgetWallet(db, input));
+  exportRows(input: ExportRowsInput) {
+    return answer(this.env, this.ctx, "exportRows", (db) => exportRows(db, input));
   }
 
-  forgetProfile(input: ForgetProfileInput) {
-    return answer(this.env, this.ctx, "forgetProfile", (db) => accounts.forgetProfile(db, input));
+  forget(input: ForgetInput) {
+    return answer(this.env, this.ctx, "forget", (db) => accounts.forget(db, input));
   }
 
   tidy() {

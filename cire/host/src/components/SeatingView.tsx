@@ -2,6 +2,7 @@ import Button, { buttonClass } from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Disclosure from "@cire/ui/disclosure";
 import Eyebrow from "@cire/ui/eyebrow";
+import LateIn from "@cire/ui/late-in";
 import Skeleton from "@cire/ui/skeleton";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
@@ -46,6 +47,7 @@ import {
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { browserHasSwiped } from "../lib/browser-swipe";
 import { ensureEventsLoaded, type EventRow, eventsAccessor } from "../lib/events-store";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
 import { downloadLockedExport, SEATING_VENUE_FILE } from "../lib/locked-exports";
@@ -80,13 +82,13 @@ import { undoKey } from "../lib/seating-arrange";
 import type { ArrangeController } from "../lib/seating-arrange-controller";
 import { chairsFirst, partyOf } from "../lib/seating-seats";
 import { swapSeatingView } from "../lib/seating-swap";
+import { shortName } from "../lib/short-name";
 import { sameButOrder } from "../lib/sortable-rows";
 import { haptic } from "../lib/touch-feedback";
 import { IconButton } from "./ActionTip";
 import { DownloadButton } from "./CsvExportButton";
 import { FilterSelect } from "./FilterField";
 import { Redo2, Undo2, X } from "./icons";
-import LateIn from "./LateIn";
 import PanelLoading, { PanelBlocks } from "./PanelLoading";
 import ReorderControls from "./ReorderControls";
 import DeleteTableDialog from "./seating/DeleteTableDialog";
@@ -187,12 +189,10 @@ export default function SeatingView(props: SeatingViewProps) {
     });
   });
 
-  const sortedEvents = createMemo(() =>
-    (events() ?? []).toSorted((a, b) => a.sortOrder - b.sortOrder),
-  );
+  const eventList = () => events() ?? [];
 
   createEffect(
-    () => (eventId() === null ? sortedEvents()[0]?.id : undefined),
+    () => (eventId() === null ? eventList()[0]?.id : undefined),
     (first) => {
       if (first) setEventId(first);
     },
@@ -356,13 +356,19 @@ export default function SeatingView(props: SeatingViewProps) {
   const asked = (): SeatingViewName => props.view ?? "list";
   const [shown, setShown] = createSignal<SeatingViewName>(untrack(asked));
   const floor = () => shown() === "floor";
+  let changing = false;
   async function showView(next: SeatingViewName) {
+    const swiped = browserHasSwiped();
     await (next === "floor" ? FloorView.preload().catch(() => undefined) : undefined);
-    if (asked() !== next || shown() === next) return;
-    swapSeatingView(() => {
+    if (changing || asked() !== next || shown() === next) return;
+    const change = () => {
+      changing = false;
       setShown(asked());
       flush();
-    });
+    };
+    changing = true;
+    if (swiped) change();
+    else swapSeatingView(change);
   }
   createEffect(asked, (next) => void showView(next));
 
@@ -635,9 +641,10 @@ export default function SeatingView(props: SeatingViewProps) {
     const plan = shownPlan();
     const before = planInUse();
     if (!id || !plan || plan.selected) return;
+    const called = shortName(plan.name);
     const ok = window.confirm(
-      `Use ${plan.name} for this event? The venue file will print ${plan.name}` +
-        (before ? ` instead of ${before.name}, which stays saved.` : "."),
+      `Use ${called} for this event? The venue file will print ${called}` +
+        (before ? ` instead of ${shortName(before.name)}, which stays saved.` : "."),
     );
     if (!ok) return;
     void planWrite(async () => {
@@ -661,8 +668,9 @@ export default function SeatingView(props: SeatingViewProps) {
     const id = eventId();
     const plan = shownPlan();
     if (!id || !plan || plan.selected) return;
+    const used = planInUse();
     const ok = window.confirm(
-      `Delete ${plan.name}? Its tables and seats go with it. ${planInUse()?.name ?? "The plan in use"} stays in use.`,
+      `Delete ${shortName(plan.name)}? Its tables and seats go with it. ${used ? shortName(used.name) : "The plan in use"} stays in use.`,
     );
     if (!ok) return;
     void planWrite(async () => {
@@ -867,7 +875,7 @@ export default function SeatingView(props: SeatingViewProps) {
   return (
     <div class={`flex flex-col gap-6 ${CLEAR_OF_STACK}`}>
       <Show
-        when={sortedEvents().length > 0}
+        when={eventList().length > 0}
         fallback={
           <Show
             when={events() !== null}
@@ -895,7 +903,7 @@ export default function SeatingView(props: SeatingViewProps) {
                   onChange={(e) => setEventId(e.currentTarget.value)}
                   class="min-w-56 max-[20rem]:min-w-[min(100%,14rem)]"
                 >
-                  <For each={sortedEvents()}>
+                  <For each={eventList()}>
                     {(event) => (
                       <option value={event.id} selected={event.id === eventId()}>
                         {event.name}

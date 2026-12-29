@@ -1,5 +1,18 @@
 # @pulse/db
 
+## 0.20.46
+
+### Patch Changes
+
+- 1146287: Signing out everywhere else, changing the account's email and disowning a recovery end the account's sessions in each app that keeps its own, through one helper. Pulse's leave sweeps delete expired web sessions.
+
+## 0.20.45
+
+### Patch Changes
+
+- Updated dependencies [7ea04fa]
+  - @shared/db-utils@0.16.4
+
 ## 0.20.44
 
 ### Patch Changes

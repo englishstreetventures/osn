@@ -212,6 +212,7 @@ export const OrganiserGuestRow = Schema.Struct({
   firstName: Schema.String,
   lastName: Schema.String,
   nickname: Schema.NullOr(Schema.String),
+  /** The ids of the events they are invited to, in date order. */
   events: Schema.Array(Schema.String),
   plusOneAllowed: Schema.Boolean,
   plusOneOf: Schema.NullOr(Schema.String),

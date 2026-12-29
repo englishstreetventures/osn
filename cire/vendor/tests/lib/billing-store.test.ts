@@ -1,4 +1,5 @@
 import { AuthExpiredError } from "@shared/rp-auth";
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { lockedCurrency, openPortal, startCheckout } from "../../src/lib/billing-checkout";
@@ -23,7 +24,7 @@ const json = (body: unknown, status = 200) =>
     headers: { "Content-Type": "application/json" },
   });
 
-const NOW = new Date("2026-12-08T12:00:00Z");
+const NOW = isoToEpochMilliseconds("2026-12-08T12:00:00Z");
 
 const sub = (over: Partial<BillingSubscription> = {}): BillingSubscription => ({
   planId: "vendor_pro_monthly",
@@ -76,7 +77,7 @@ describe("fetchBilling", () => {
     expect(read).toEqual(fixture);
     expect(billingState(read, NOW)).toEqual({
       kind: "trial",
-      ends: new Date("2026-12-15T00:00:00.000Z"),
+      ends: isoToEpochMilliseconds("2026-12-15T00:00:00.000Z"),
       interval: "month",
     });
   });
@@ -331,7 +332,11 @@ describe("billingState", () => {
         }),
         NOW,
       ),
-    ).toEqual({ kind: "trial", ends: new Date("2026-12-20T12:00:00.000Z"), interval: "month" });
+    ).toEqual({
+      kind: "trial",
+      ends: isoToEpochMilliseconds("2026-12-20T12:00:00.000Z"),
+      interval: "month",
+    });
     expect(
       billingState(
         free({
@@ -340,14 +345,18 @@ describe("billingState", () => {
         }),
         NOW,
       ),
-    ).toEqual({ kind: "active", renews: new Date("2027-01-01T12:00:00.000Z"), interval: "year" });
+    ).toEqual({
+      kind: "active",
+      renews: isoToEpochMilliseconds("2027-01-01T12:00:00.000Z"),
+      interval: "year",
+    });
   });
 
   it("F10 cancelling: active or trial set to end, with the day it ends", () => {
     const features = access(true, "subscription", "active", "2027-01-03T12:00:00.000Z");
     expect(
       billingState(free({ subscriptions: [sub({ cancelAtPeriodEnd: true })], features }), NOW),
-    ).toEqual({ kind: "cancelling", ends: new Date("2027-01-01T12:00:00.000Z") });
+    ).toEqual({ kind: "cancelling", ends: isoToEpochMilliseconds("2027-01-01T12:00:00.000Z") });
     expect(
       billingState(
         free({
@@ -362,7 +371,7 @@ describe("billingState", () => {
         }),
         NOW,
       ),
-    ).toEqual({ kind: "cancelling", ends: new Date("2026-12-20T12:00:00.000Z") });
+    ).toEqual({ kind: "cancelling", ends: isoToEpochMilliseconds("2026-12-20T12:00:00.000Z") });
   });
 
   it("F10 past due: the grace end from the feature only when the reason is grace", () => {
@@ -375,7 +384,7 @@ describe("billingState", () => {
         }),
         NOW,
       ),
-    ).toEqual({ kind: "past_due", graceEnds: new Date("2026-12-12T12:00:00.000Z") });
+    ).toEqual({ kind: "past_due", graceEnds: isoToEpochMilliseconds("2026-12-12T12:00:00.000Z") });
     expect(
       billingState(
         free({
@@ -418,6 +427,33 @@ describe("billingState", () => {
     ).toEqual({ kind: "needs_portal", status: "active" });
   });
 
+  it.each(["soon", "1970-01-01T00:00:00.000Z"])(
+    "F10 gives no date for a held subscription's %s",
+    (unreadable) => {
+      const on = access(true, "subscription", "active", "2027-01-03T12:00:00.000Z");
+      const held = (over: Partial<BillingSubscription>, features = on) =>
+        billingState(free({ subscriptions: [sub(over)], features }), NOW);
+      expect(held({ status: "trialing", trialEnd: unreadable })).toEqual({
+        kind: "trial",
+        ends: null,
+        interval: "month",
+      });
+      expect(held({ currentPeriodEnd: unreadable })).toEqual({
+        kind: "active",
+        renews: null,
+        interval: "month",
+      });
+      expect(held({ cancelAtPeriodEnd: true, currentPeriodEnd: unreadable })).toEqual({
+        kind: "cancelling",
+        ends: null,
+      });
+      expect(held({ status: "past_due" }, access(true, "grace", "past_due", unreadable))).toEqual({
+        kind: "past_due",
+        graceEnds: null,
+      });
+    },
+  );
+
   it("F10 lapsed: every subscription over", () => {
     expect(
       billingState(
@@ -439,7 +475,7 @@ describe("billingState", () => {
         }),
         NOW,
       ),
-    ).toEqual({ kind: "granted", until: new Date("2027-03-01T00:00:00.000Z") });
+    ).toEqual({ kind: "granted", until: isoToEpochMilliseconds("2027-03-01T00:00:00.000Z") });
     expect(
       billingState(
         free({
@@ -452,8 +488,8 @@ describe("billingState", () => {
     expect(
       billingState(
         free({
-          grants: [{ featureId: "vendor_pro", expiresAt: NOW.toISOString() }],
-          features: access(true, "grant", null, NOW.toISOString()),
+          grants: [{ featureId: "vendor_pro", expiresAt: epochMillisecondsToIso(NOW) }],
+          features: access(true, "grant", null, epochMillisecondsToIso(NOW)),
         }),
         NOW,
       ),

@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
+  aiEndings,
   directoryVendorCategories,
   directoryVendors,
   emailSuppressions,
@@ -93,8 +94,9 @@ import { INVITE_IMAGE_SLOTS } from "../../src/schemas/invite";
 import { FAQ_LIMITS } from "../../src/schemas/invite-faq";
 import { PLUS_ONE_NAME_MAX, PLUS_ONE_REMOVALS_MAX } from "../../src/schemas/plus-one";
 import { MAX_LAYOUT_ROWS_PER_DAY, MAX_PLANS_PER_EVENT } from "../../src/schemas/seating";
-import { accountErasureService } from "../../src/services/account-erasure";
+import { accountErasureService, replayRemoveSeats } from "../../src/services/account-erasure";
 import { AccountLinkConflict, accountLinkService } from "../../src/services/account-link";
+import { type AiEndingBinding, drainAiEndings } from "../../src/services/ai-endings";
 import { type AssetsBucket, assetReconcileService } from "../../src/services/asset-reconcile";
 import { createBillingClient, createPurchaseClient } from "../../src/services/billing";
 import { bookingService } from "../../src/services/booking";
@@ -2159,6 +2161,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       captureBeforeImage(
         "imp_due_revert",
         BOOTSTRAP_WEDDING_ID,
+        "events",
         Temporal.Now.instant().epochMilliseconds,
       ),
     );
@@ -2280,7 +2283,11 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(await stored(task.id)).toEqual(["whost_d1_helper", "whost_d1_viewer"]);
 
       await run(
-        hostsService.remove({ weddingId: BOOTSTRAP_WEDDING_ID, osnProfileId: "usr_helper" }),
+        hostsService.remove({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          osnProfileId: "usr_helper",
+          aiExpected: false,
+        }),
       );
       expect(await stored(task.id)).toEqual(["whost_d1_viewer"]);
 
@@ -5686,11 +5693,13 @@ describe("cire/api over real D1 (Miniflare)", () => {
         expect(files[0]).toBe("0001_initial.sql");
         expect(files).toContain(MIGRATION_CONTRIBUTION_CURRENCY);
         expect(files).toContain(MIGRATION_GIFT_ACCOUNT);
+        expect(files).toContain(MIGRATION_SEATING_FLOOR);
         const gifts = async () =>
           (await chainD1.prepare("SELECT * FROM registry_contributions ORDER BY id").all()).results;
         for (const file of files) {
           const currencyRebuild = file === MIGRATION_CONTRIBUTION_CURRENCY;
           const giftAccount = file === MIGRATION_GIFT_ACCOUNT;
+          const seatingFloor = file === MIGRATION_SEATING_FLOOR;
           if (giftAccount) {
             await chainD1
               .prepare(
@@ -5714,6 +5723,20 @@ describe("cire/api over real D1 (Miniflare)", () => {
               "rct_full",
               "rct_sparse",
             ]);
+          }
+          if (seatingFloor) {
+            for (const stmt of [
+              "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES ('wed_sf1', 'sf1', 'SF1', 1, 1), ('wed_sf2', 'sf2', 'SF2', 1, 1)",
+              "INSERT INTO events (id, wedding_id, slug, name, start_at, end_at, timezone, sort_order) VALUES ('evt_sf1', 'wed_sf1', 'r', 'R', '', '', 'UTC', 0), ('evt_sf2', 'wed_sf2', 'r', 'R', '', '', 'UTC', 0)",
+              "INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES ('fam_sf_zed', 'wed_sf1', 'SF-ZED', 'Zed', 1, 1), ('fam_sf_abe', 'wed_sf1', 'SF-ABE', 'Abe', 1, 1), ('fam_sf_kay', 'wed_sf2', 'SF-KAY', 'Kay', 1, 1)",
+              "INSERT INTO guests (id, family_id, first_name, last_name, sort_order, created_at, updated_at) VALUES ('g_sf_zed', 'fam_sf_zed', 'Z', '', 0, 1, 1), ('g_sf_abe1', 'fam_sf_abe', 'A', '', 0, 1, 1), ('g_sf_abe2', 'fam_sf_abe', 'B', '', 1, 1, 1), ('g_sf_kay1', 'fam_sf_kay', 'K', '', 0, 1, 1), ('g_sf_kay2', 'fam_sf_kay', 'L', '', 1, 1, 1)",
+              "INSERT INTO guest_events (guest_id, event_id) VALUES ('g_sf_zed', 'evt_sf1'), ('g_sf_abe1', 'evt_sf1'), ('g_sf_abe2', 'evt_sf1'), ('g_sf_kay1', 'evt_sf2'), ('g_sf_kay2', 'evt_sf2')",
+              "INSERT INTO seating_tables (id, wedding_id, event_id, name, capacity, sort_order, created_at, updated_at) VALUES ('stb_sf1', 'wed_sf1', 'evt_sf1', 'T', 2, 0, 1, 1)",
+              "INSERT INTO seating_tables (id, wedding_id, event_id, name, capacity, sort_order, created_at, updated_at) VALUES ('stb_sf2', 'wed_sf2', 'evt_sf2', 'T', 4, 0, 1, 1)",
+              "INSERT INTO seating_assignments (table_id, event_id, guest_id, created_at) VALUES ('stb_sf1', 'evt_sf1', 'g_sf_zed', 1), ('stb_sf1', 'evt_sf1', 'g_sf_abe2', 1), ('stb_sf1', 'evt_sf1', 'g_sf_abe1', 1), ('stb_sf2', 'evt_sf2', 'g_sf_kay2', 1), ('stb_sf2', 'evt_sf2', 'g_sf_kay1', 1)",
+            ]) {
+              await chainD1.prepare(stmt).run();
+            }
           }
           for (const stmt of fileStatements(file, LONG_LIVED_DIR)) {
             await chainD1.prepare(stmt).run();
@@ -5771,29 +5794,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
                 .first(),
             ).toEqual({ generation: 1 });
           }
-        }
-
-        const after = listMigrations(MIGRATIONS_DIR).slice(1);
-        expect(after).toContain(MIGRATION_SEATING_FLOOR);
-        for (const file of after) {
-          const seatingFloor = file === MIGRATION_SEATING_FLOOR;
-          if (seatingFloor) {
-            for (const stmt of [
-              "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES ('wed_sf1', 'sf1', 'SF1', 1, 1), ('wed_sf2', 'sf2', 'SF2', 1, 1)",
-              "INSERT INTO events (id, wedding_id, slug, name, start_at, end_at, timezone, sort_order) VALUES ('evt_sf1', 'wed_sf1', 'r', 'R', '', '', 'UTC', 0), ('evt_sf2', 'wed_sf2', 'r', 'R', '', '', 'UTC', 0)",
-              "INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES ('fam_sf_zed', 'wed_sf1', 'SF-ZED', 'Zed', 1, 1), ('fam_sf_abe', 'wed_sf1', 'SF-ABE', 'Abe', 1, 1), ('fam_sf_kay', 'wed_sf2', 'SF-KAY', 'Kay', 1, 1)",
-              "INSERT INTO guests (id, family_id, first_name, last_name, sort_order, created_at, updated_at) VALUES ('g_sf_zed', 'fam_sf_zed', 'Z', '', 0, 1, 1), ('g_sf_abe1', 'fam_sf_abe', 'A', '', 0, 1, 1), ('g_sf_abe2', 'fam_sf_abe', 'B', '', 1, 1, 1), ('g_sf_kay1', 'fam_sf_kay', 'K', '', 0, 1, 1), ('g_sf_kay2', 'fam_sf_kay', 'L', '', 1, 1, 1)",
-              "INSERT INTO guest_events (guest_id, event_id) VALUES ('g_sf_zed', 'evt_sf1'), ('g_sf_abe1', 'evt_sf1'), ('g_sf_abe2', 'evt_sf1'), ('g_sf_kay1', 'evt_sf2'), ('g_sf_kay2', 'evt_sf2')",
-              "INSERT INTO seating_tables (id, wedding_id, event_id, name, capacity, sort_order, created_at, updated_at) VALUES ('stb_sf1', 'wed_sf1', 'evt_sf1', 'T', 2, 0, 1, 1)",
-              "INSERT INTO seating_tables (id, wedding_id, event_id, name, capacity, sort_order, created_at, updated_at) VALUES ('stb_sf2', 'wed_sf2', 'evt_sf2', 'T', 4, 0, 1, 1)",
-              "INSERT INTO seating_assignments (table_id, event_id, guest_id, created_at) VALUES ('stb_sf1', 'evt_sf1', 'g_sf_zed', 1), ('stb_sf1', 'evt_sf1', 'g_sf_abe2', 1), ('stb_sf1', 'evt_sf1', 'g_sf_abe1', 1), ('stb_sf2', 'evt_sf2', 'g_sf_kay2', 1), ('stb_sf2', 'evt_sf2', 'g_sf_kay1', 1)",
-            ]) {
-              await chainD1.prepare(stmt).run();
-            }
-          }
-          for (const stmt of fileStatements(file, MIGRATIONS_DIR)) {
-            await chainD1.prepare(stmt).run();
-          }
           if (seatingFloor) {
             const chairs = await chainD1
               .prepare(
@@ -5822,6 +5822,13 @@ describe("cire/api over real D1 (Miniflare)", () => {
             ]) {
               await chainD1.prepare(stmt).run();
             }
+          }
+        }
+
+        const after = listMigrations(MIGRATIONS_DIR).slice(1);
+        for (const file of after) {
+          for (const stmt of fileStatements(file, MIGRATIONS_DIR)) {
+            await chainD1.prepare(stmt).run();
           }
         }
 
@@ -6143,7 +6150,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await run(rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, "usr_test", false));
       const removal = await Effect.runPromiseExit(
         hostsService
-          .remove({ weddingId: BOOTSTRAP_WEDDING_ID, osnProfileId: "usr_test" })
+          .remove({ weddingId: BOOTSTRAP_WEDDING_ID, osnProfileId: "usr_test", aiExpected: false })
           .pipe(Effect.provideService(DbService, db)),
       );
       expect(Exit.isFailure(removal) && Cause.squash(removal.cause)).toMatchObject({
@@ -6157,7 +6164,11 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await run(rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, "usr_second", false));
       expect(
         await run(
-          hostsService.remove({ weddingId: BOOTSTRAP_WEDDING_ID, osnProfileId: "usr_second" }),
+          hostsService.remove({
+            weddingId: BOOTSTRAP_WEDDING_ID,
+            osnProfileId: "usr_second",
+            aiExpected: false,
+          }),
         ),
       ).toMatchObject({ removed: { role: "editor", addedByOsnProfileId: "usr_test" } });
       expect(await seatRole("usr_second")).toBeUndefined();
@@ -6699,6 +6710,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
                 handedBack.push(accountId);
               }),
           },
+          { aiExpected: false },
         ),
       );
       expect(result.purged).toBe(1);
@@ -6962,7 +6974,11 @@ describe("cire/api over real D1 (Miniflare)", () => {
 
       expect(
         await refusal(
-          hostsService.remove({ weddingId: BOOTSTRAP_WEDDING_ID, osnProfileId: "usr_second" }),
+          hostsService.remove({
+            weddingId: BOOTSTRAP_WEDDING_ID,
+            osnProfileId: "usr_second",
+            aiExpected: false,
+          }),
         ),
       ).toMatchObject({ _tag: "HoldsPayoutAccount" });
       expect(
@@ -7028,7 +7044,13 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await seatSecondOwner();
       const results = await Promise.all(
         ["usr_test", "usr_second"].map((profile) =>
-          exitOf(hostsService.remove({ weddingId: BOOTSTRAP_WEDDING_ID, osnProfileId: profile })),
+          exitOf(
+            hostsService.remove({
+              weddingId: BOOTSTRAP_WEDDING_ID,
+              osnProfileId: profile,
+              aiExpected: false,
+            }),
+          ),
         ),
       );
       expect(results.filter(Exit.isSuccess)).toHaveLength(1);
@@ -7051,7 +7073,11 @@ describe("cire/api over real D1 (Miniflare)", () => {
           }),
         ),
         exitOf(
-          hostsService.remove({ weddingId: BOOTSTRAP_WEDDING_ID, osnProfileId: "usr_second" }),
+          hostsService.remove({
+            weddingId: BOOTSTRAP_WEDDING_ID,
+            osnProfileId: "usr_second",
+            aiExpected: false,
+          }),
         ),
       ]);
       expect(results.filter(Exit.isSuccess)).toHaveLength(1);
@@ -7158,6 +7184,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
           weddingId: BOOTSTRAP_WEDDING_ID,
           osnProfileId: "usr_v_1",
           withPeopleLimit: true,
+          aiExpected: false,
         }),
       );
       expect(removed.peopleLimit).toEqual({ used: 5, limit: 6, tier: "ivory" });
@@ -8891,6 +8918,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           accountId: "acc_d1_payout",
           profileIds: [erased],
           onPayoutHolderLeft: (weddingId) => Effect.sync(() => void told.push(weddingId)),
+          aiExpected: false,
         }),
       );
       expect(answer).toEqual({ status: "done", kept: [] });
@@ -8941,6 +8969,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         accountId: "acc_d1_operator",
         profileIds: [holder],
         scope: "all_but_payout",
+        aiExpected: false,
       }),
     );
     expect(result).toEqual({ status: "done", kept: [] });
@@ -8955,6 +8984,107 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
       .where(eq(registrySettings.weddingId, held));
     expect(settings?.connector).toBe(holder);
   });
+
+  it("on D1, a replayed seat removal, an account erasure and the purge each queue for the Musubi AI Worker in their own batch, and a pass empties the queue", async () => {
+    const leaver = "usr_d1_ai_leaver";
+    const other = "usr_d1_ai_other";
+    const owned = "wed_d1_ai_owned";
+    const edited = "wed_d1_ai_edited";
+    const listed = "wed_d1_ai_listed";
+    const purged = "wed_d1_ai_purged";
+    const now = Temporal.Now.instant();
+    const seated = now.subtract({ minutes: 1 });
+    const longAgo = now.subtract({ hours: 9 * 24 });
+    for (const id of [owned, edited, listed, purged]) {
+      await db.insert(weddings).values({
+        id,
+        slug: id,
+        displayName: id,
+        createdAt: longAgo,
+        updatedAt: longAgo,
+        deletedAt: id === purged ? longAgo : null,
+      });
+      await db.insert(weddingHosts).values(ownerSeat(id, other, seated));
+      if (id === purged) continue;
+      await db.insert(weddingHosts).values({
+        id: `whost_${id}_leaver`,
+        weddingId: id,
+        osnProfileId: leaver,
+        addedByOsnProfileId: other,
+        role: id === edited ? "editor" : "owner",
+        createdAt: seated,
+      });
+    }
+    const queued = async () =>
+      (await db.select().from(aiEndings).orderBy(asc(aiEndings.weddingId))).map(
+        ({ weddingId, profileId, failedAt }) => [weddingId, profileId, failedAt],
+      );
+
+    await run(
+      replayRemoveSeats({
+        seats: [
+          {
+            weddingId: listed,
+            profileId: leaver,
+            beforeMs: now.add({ minutes: 1 }).epochMilliseconds,
+          },
+        ],
+        dryRun: false,
+        queueEndingsAtMs: now.epochMilliseconds,
+      }),
+    );
+    expect(await queued()).toEqual([[listed, leaver, null]]);
+    const erased = await run(
+      accountErasureService.erase({
+        accountId: "acc_d1_ai",
+        profileIds: [leaver],
+        aiExpected: true,
+      }),
+    );
+    expect(erased.status).toBe("done");
+    await run(
+      maintenanceSweeps.purgeDeletedWeddings(Temporal.Now.instant(), {}, {}, { aiExpected: true }),
+    );
+    const rows = [
+      [edited, leaver, null],
+      [listed, leaver, null],
+      [owned, leaver, null],
+      [purged, "", null],
+    ];
+    expect(await queued()).toEqual(rows);
+
+    const calls: string[][] = [];
+    const worker = (answers: (call: number) => boolean): AiEndingBinding => ({
+      endAccess: async ({ loans, groups }) => {
+        calls.push([
+          ...loans.map(({ group, profile }) => `${group} ${profile}`),
+          ...groups.map((group) => `${group} `),
+        ]);
+        return answers(calls.length) ? { ok: true } : { ok: false, error: "unavailable" };
+      },
+    });
+    const failedAtMs = Temporal.Now.instant().add({ seconds: 1 }).epochMilliseconds;
+    const firstHalvesAlone = worker((call) => call % 3 === 2);
+    expect(await run(drainAiEndings(firstHalvesAlone, { nowMs: failedAtMs }))).toEqual({
+      called: 7,
+      cleared: 3,
+      waiting: 1,
+    });
+    expect(calls.map((asked) => asked.length)).toEqual([4, 2, 2, 2, 1, 1, 1]);
+    expect(calls[0]?.toSorted()).toEqual(rows.map(([w, p]) => `${w} ${p}`));
+    const [left, ...more] = await queued();
+    expect(more).toEqual([]);
+    expect(left?.[2]).toBe(failedAtMs);
+    calls.length = 0;
+    expect(await run(drainAiEndings(worker(() => true)))).toEqual({
+      called: 1,
+      cleared: 1,
+      waiting: 0,
+    });
+    expect(calls).toEqual([[`${left?.[0]} ${left?.[1]}`]]);
+    expect(await queued()).toEqual([]);
+  });
+
   it(
     "erases an account on D1: the preview read, each owned wedding's batch, the clean-up and the purge",
     async () => {
@@ -9005,6 +9135,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         accountErasureService.erase({
           accountId: "acc_d1_erased",
           profileIds: profiles,
+          aiExpected: false,
         }),
       );
       expect(answer).toEqual({ status: "done", kept: [] });
@@ -9023,7 +9154,14 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         .where(eq(rsvpChanges.weddingId, shared));
       expect(change?.actor).toBe("");
 
-      const result = await run(maintenanceSweeps.purgeDeletedWeddings(Temporal.Now.instant()));
+      const result = await run(
+        maintenanceSweeps.purgeDeletedWeddings(
+          Temporal.Now.instant(),
+          {},
+          {},
+          { aiExpected: false },
+        ),
+      );
       expect(result.purged).toBe(1);
       expect(
         await db.select({ id: weddings.id }).from(weddings).where(eq(weddings.id, sole)),
@@ -9054,11 +9192,19 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
       }
 
       const first = await run(
-        accountErasureService.erase({ accountId: "acc_d1_held", profileIds: [erased] }),
+        accountErasureService.erase({
+          accountId: "acc_d1_held",
+          profileIds: [erased],
+          aiExpected: false,
+        }),
       );
       expect(first).toEqual({ status: "not_finished" });
       const answer = await run(
-        accountErasureService.erase({ accountId: "acc_d1_held", profileIds: [erased] }),
+        accountErasureService.erase({
+          accountId: "acc_d1_held",
+          profileIds: [erased],
+          aiExpected: false,
+        }),
       );
       expect(answer).toEqual({
         status: "done",
@@ -9087,7 +9233,14 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         ["wed_d1_held_others", false, null],
       ]);
 
-      await run(maintenanceSweeps.purgeDeletedWeddings(Temporal.Now.instant()));
+      await run(
+        maintenanceSweeps.purgeDeletedWeddings(
+          Temporal.Now.instant(),
+          {},
+          {},
+          { aiExpected: false },
+        ),
+      );
       expect(
         await db
           .select({ id: weddings.id })

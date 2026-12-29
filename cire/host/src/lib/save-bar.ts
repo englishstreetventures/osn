@@ -19,13 +19,22 @@ export const CLEAR_OF_SAVE_BAR =
 export const CLEAR_OF_STUCK_STACK =
   "[&_:is(button,input,select,textarea,a,[tabindex])]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)]";
 
+/** {@link CLEAR_OF_SAVE_BAR} for one element that is scrolled to and takes no focus. */
+export const STOPS_CLEAR_OF_SAVE_BAR =
+  "scroll-mb-[calc(var(--foot-h,0px)+var(--save-bar-h,0px)+0.5rem)]";
+
 /**
  * A ref for the save bar that writes its height as `--save-bar-h` on the box
  * `target` names, and again whenever it changes (an error row joins the bar,
- * its line wraps). A bar in the page's flow, as the builder's is in a frame
- * narrower than 20rem, covers nothing and writes `0px`. The offset is measured,
+ * its line wraps) or the window does. A bar in the page's flow, as the
+ * builder's is in a frame narrower than 20rem and an event form's on a short
+ * window, covers nothing and writes `0px`. The offset is measured,
  * never a guess: the bar's content grows. Make it where the bar is made, in the
  * branch that draws it, so the observer and the property end with the bar.
+ *
+ * While the bar sticks, the toasts stand on it: `--toast-lift` on the root is
+ * how far above the window's foot, or the tab bar there, its top edge is. A bar
+ * in a page's side column stands as far up as the column's own foot.
  *
  * With `column`, a bar as wide as the window also learns how far in from each
  * edge that box stands (`--save-bar-start`, `--save-bar-end`), so it holds its
@@ -41,6 +50,7 @@ export function saveBarHeight(
   onCleanup(() => stop?.());
   return (bar) => {
     const box = target(bar);
+    const root = document.documentElement;
     const last = new Map<string, string>();
     const set = (el: HTMLElement, property: string, px: number) => {
       const value = `${px}px`;
@@ -51,12 +61,17 @@ export function saveBarHeight(
     const write = () => {
       const at = bar.getBoundingClientRect();
       const rows = options.column ? box.getBoundingClientRect() : undefined;
-      set(box, "--save-bar-h", sticks(bar) ? at.height : 0);
+      const height = sticks(bar) ? at.height : 0;
+      const side = bar.closest("[data-bench-side]");
+      const under = side ? Math.max(0, root.clientHeight - side.getBoundingClientRect().bottom) : 0;
+      set(box, "--save-bar-h", height);
+      set(root, "--toast-lift", height > 0 ? height + under : 0);
       if (!rows) return;
       set(bar, "--save-bar-start", Math.max(0, rows.left - at.left));
       set(bar, "--save-bar-end", Math.max(0, at.right - rows.right));
     };
     queueMicrotask(write);
+    window.addEventListener("resize", write);
     const observer = new ResizeObserver(write);
     observer.observe(bar, { box: "border-box" });
     if (options.column) {
@@ -66,7 +81,9 @@ export function saveBarHeight(
     }
     stop = () => {
       observer.disconnect();
+      window.removeEventListener("resize", write);
       box.style.removeProperty("--save-bar-h");
+      root.style.removeProperty("--toast-lift");
     };
   };
 }

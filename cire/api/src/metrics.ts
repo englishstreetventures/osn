@@ -15,6 +15,7 @@ import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import type { ChecklistTemplateId } from "./lib/checklist-templates";
+import type { AiRefusal } from "./services/ai";
 import type { RunSheetScope, WeddingRole } from "./services/hosts";
 import type { ImageVariant, OutputFormat } from "./services/invite-image-transform";
 import type { PaidTier, Tier } from "./services/tiers";
@@ -138,6 +139,8 @@ export const CIRE_METRICS = {
   deletionReplayRecords: "cire.deletion.replay.records",
   deletionReplayHolds: "cire.deletion.replay.holds",
   deletionReplayBearerRefusals: "cire.deletion.replay.bearer_refusals",
+  aiCalls: "cire.ai.calls",
+  aiEndings: "cire.ai.endings",
   billingCalls: "cire.billing.call.count",
   enquiryRouting: "cire.enquiry.routing.count",
   enquiryDisclosureRefused: "cire.enquiry.disclosure_refused.count",
@@ -2306,6 +2309,37 @@ const billingCalls = createCounter<{ method: BillingCallMethod; outcome: Billing
 
 export const metricBillingCall = (method: BillingCallMethod, outcome: BillingCallOutcome): void =>
   billingCalls.inc({ method, outcome });
+
+/** What cire-api asks the Musubi AI Worker. */
+export type AiCallMethod = "run" | "whoPays";
+/** `ok`, or why the call came to nothing (`AiRefusal` in `services/ai.ts`). */
+export type AiCallOutcome = "ok" | AiRefusal;
+
+const aiCalls = createCounter<{ method: AiCallMethod; outcome: AiCallOutcome }>({
+  name: CIRE_METRICS.aiCalls,
+  description: "Calls to the Musubi AI Worker, by method and outcome",
+  unit: "{call}",
+});
+
+export const metricAiCall = (method: AiCallMethod, outcome: AiCallOutcome): void =>
+  aiCalls.inc({ method, outcome });
+
+/** What a queued ending tells the Musubi AI Worker: one person's loans for a wedding, or the whole wedding. */
+export type AiEndingKind = "loans" | "group";
+/** `refused`: the Worker answered with a reason; `unavailable`: it said so, or is not bound; `failed`: no answer to read. */
+export type AiEndingOutcome = "ended" | "refused" | "unavailable" | "failed";
+
+const aiEndings = createCounter<{ kind: AiEndingKind; outcome: AiEndingOutcome }>({
+  name: CIRE_METRICS.aiEndings,
+  description: "Queued endings sent to the Musubi AI Worker, by kind and outcome",
+  unit: "{ending}",
+});
+
+export const metricAiEndings = (
+  kind: AiEndingKind,
+  outcome: AiEndingOutcome,
+  count: number,
+): void => aiEndings.add(count, { kind, outcome });
 
 /**
  * Where an enquiry went: `thread` (a conversation now), `buffered` (a thread

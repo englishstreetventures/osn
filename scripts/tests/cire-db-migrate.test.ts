@@ -321,7 +321,7 @@ test("the real archive runs from 0001 to 0091 with no gaps, then timestamped fil
   expect(live.filter((name) => Number.parseInt(name, 10) <= newest)).toEqual([]);
 });
 
-test("the real archive passes a complete ledger from the previous baseline, and refuses one missing a long-lived migration, naming it", () => {
+test("the real archive passes a complete ledger from the October baseline, and refuses one missing a long-lived migration, naming it", () => {
   const longLived = listMigrations(LONG_LIVED_DIR);
   expect(checkLedger(longLived, archive)).toMatchObject({ ok: true, baselineOnly: false });
   const lagging = longLived.slice(0, -1);
@@ -337,7 +337,7 @@ test("every chain start is an archived migration, the original chain's first amo
   expect(CHAIN_STARTS).toEqual(CHAIN_STARTS.toSorted());
 });
 
-test("the real archive passes a whole-chain ledger and one built from the previous baseline", () => {
+test("the real archive passes a whole-chain ledger and one built from the first baseline", () => {
   expect(checkLedger([...archive], archive)).toMatchObject({ ok: true, baselineOnly: false });
   const afterOlderBaseline = archive.slice(archive.indexOf(CHAIN_STARTS[1]!));
   expect(checkLedger([BASELINE, ...afterOlderBaseline], archive)).toMatchObject({ ok: true });
@@ -358,10 +358,10 @@ test("the real archive refuses a ledger that skipped the first file of a chain",
   });
 });
 
-const LAST_SQUASH_START = "20261119132712_registry_retired_accounts.sql";
+const NOVEMBER_START = "20261119132712_registry_retired_accounts.sql";
 
 test("the real archive passes a database the November baseline built, with every migration after it", () => {
-  const afterNovember = archive.slice(archive.indexOf(LAST_SQUASH_START));
+  const afterNovember = archive.slice(archive.indexOf(NOVEMBER_START));
   expect(checkLedger([BASELINE, ...afterNovember], archive)).toMatchObject({
     ok: true,
     baselineOnly: false,
@@ -369,15 +369,15 @@ test("the real archive passes a database the November baseline built, with every
 });
 
 test("the real archive refuses a November-baseline database that skipped its first follow-on, naming only it", () => {
-  const skipped = archive.slice(archive.indexOf(LAST_SQUASH_START) + 1);
+  const skipped = archive.slice(archive.indexOf(NOVEMBER_START) + 1);
   expect(checkLedger([BASELINE, ...skipped], archive)).toMatchObject({
     ok: false,
-    missing: [LAST_SQUASH_START],
+    missing: [NOVEMBER_START],
   });
 });
 
 test("the real archive refuses an unmerged local migration stamped inside the archived range", () => {
-  const afterNovember = archive.slice(archive.indexOf(LAST_SQUASH_START));
+  const afterNovember = archive.slice(archive.indexOf(NOVEMBER_START));
   const stray = "20261210000000_local_experiment.sql";
   expect(checkLedger([BASELINE, ...afterNovember, stray], archive)).toMatchObject({
     ok: false,

@@ -185,9 +185,19 @@ export interface WindowList<T> {
    * The row across the foot of the stuck stack, as the list last laid it out,
    * or null while the list's top is on screen. Read as a list is about to be
    * drawn another way, it is the place from before, whatever the page has
-   * already done to the rows.
+   * already done to the rows or the browser to the scroll. While a place is
+   * still being held ({@link WindowList.stand}, or `start`) it is that place.
    */
   where: () => ListPlace | null;
+  /**
+   * Put the page back at a place {@link WindowList.where} gave, once what stands
+   * above the list or the width of its rows has changed. Both are read again
+   * first, and for a few frames after: a bar that wraps says its new height a
+   * frame late, and a row can be measured before it has its new width. A
+   * {@link WindowList.reveal} or {@link WindowList.scrollBy} in those frames
+   * wins. For a list that stays on the page; one drawn afresh takes `start`.
+   */
+  stand: (place: ListPlace) => void;
   /** The run of rows drawn around the screen, 0-based, and how many there are. */
   range: Accessor<{ first: number; last: number; count: number } | null>;
   /**
@@ -249,6 +259,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   const [fitted, setFitted] = createSignal(0);
   let fitCount = 0;
   let landing = 0;
+  let held: ListPlace | null = null;
 
   let marginPx = 0;
   const [marginMoved, setMarginMoved] = createSignal(0);
@@ -398,6 +409,10 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
 
   const stackFoot = () => (boxEl?.parentElement ? cssPx(o.stack, boxEl.parentElement) : 0);
   let footPx = 0;
+  function reread() {
+    readMargin();
+    footPx = stackFoot();
+  }
 
   const elements = new Map<string, HTMLElement>();
   const rowKeys = new WeakMap<Element, string>();
@@ -526,6 +541,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   });
 
   function scrollBy(delta: number) {
+    held = null;
     if (!boxSeen()) {
       window.scrollBy({ top: delta, behavior: "instant" });
       return;
@@ -562,6 +578,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     offset = 0,
     wait?: RevealWait,
   ): Promise<HTMLElement | undefined> | undefined {
+    held = null;
     measurePending();
     readMargin();
     pad = footPx + offset;
@@ -672,6 +689,31 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     );
   }
 
+  function stand(place: ListPlace) {
+    let laid = "";
+    const step = (left: number) => {
+      if (gone) return;
+      reread();
+      remeasure();
+      virtualizer.getTotalSize();
+      const index = indexed().byKey.get(place.key);
+      const at = index === undefined ? undefined : virtualizer.measurementsCache[index];
+      if (index === undefined || at === undefined) {
+        held = null;
+        return;
+      }
+      const now = `${footPx}|${at.start}|${at.size}`;
+      if (now !== laid) {
+        laid = now;
+        reveal(index, -place.gone * at.size);
+        held = place;
+      }
+      if (left === 0) held = null;
+      else requestAnimationFrame(() => held === place && step(left - 1));
+    };
+    untrack(() => step(LANDING_FRAMES));
+  }
+
   const start = untrack(() => o.start);
   if (start) {
     let taken = false;
@@ -680,15 +722,14 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
       (laid) => {
         if (!laid || taken) return;
         taken = true;
-        const index = untrack(indexed).byKey.get(start.key);
-        const size = index === undefined ? undefined : virtualizer.measurementsCache[index]?.size;
-        if (index !== undefined && size !== undefined) reveal(index, -start.gone * size);
+        stand(start);
       },
     );
   }
 
   function where(): ListPlace | null {
-    const line = window.scrollY + footPx;
+    if (held) return held;
+    const line = (virtualizer.scrollOffset ?? window.scrollY) + footPx;
     if (!boxEl || marginPx >= line) return null;
     const { keys } = untrack(indexed);
     const at = virtualizer.measurementsCache.findLast((item) => item.start <= line + AT_FOOT_PX);
@@ -750,10 +791,6 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   onSettled(() => {
     const el = boxEl;
     if (!el) return;
-    const reread = () => {
-      readMargin();
-      footPx = stackFoot();
-    };
     reread();
     setBoxSeen(true);
     const root = document.documentElement;
@@ -797,6 +834,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     scrollBy,
     remeasure,
     where,
+    stand,
     range,
     foot: () => footPx,
   };

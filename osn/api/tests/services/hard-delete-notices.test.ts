@@ -82,6 +82,7 @@ describe("hard-delete notices", () => {
           cire: { status: "done", kept: [] },
         });
         const result = yield* accountErasure.runHardDeleteSweep({
+          aiExpected: false,
           now: Temporal.Instant.fromEpochMilliseconds(nowMs),
           notices,
         });
@@ -132,10 +133,12 @@ describe("hard-delete notices", () => {
       yield* Effect.all(
         [
           accountErasure.runHardDeleteSweep({
+            aiExpected: false,
             now: Temporal.Instant.fromEpochMilliseconds(nowMs),
             notices,
           }),
           accountErasure.runHardDeleteSweep({
+            aiExpected: false,
             now: Temporal.Instant.fromEpochMilliseconds(nowMs),
             notices,
           }),
@@ -169,6 +172,7 @@ describe("hard-delete notices", () => {
 
       expect(
         yield* accountErasure.runHardDeleteSweep({
+          aiExpected: false,
           now: Temporal.Instant.fromEpochMilliseconds(nowMs),
           notices,
         }),
@@ -203,6 +207,7 @@ describe("hard-delete notices", () => {
 
         const sweep = yield* Effect.forkChild(
           accountErasure.runHardDeleteSweep({
+            aiExpected: false,
             now: Temporal.Instant.fromEpochMilliseconds(nowMs),
             notices,
           }),
@@ -231,6 +236,7 @@ describe("hard-delete notices", () => {
       const nowMs = yield* scheduleAndFinishApps(alice.accountId, {});
       expect(
         yield* accountErasure.runHardDeleteSweep({
+          aiExpected: false,
           now: Temporal.Instant.fromEpochMilliseconds(nowMs),
           notices,
         }),
@@ -254,6 +260,7 @@ describe("hard-delete notices", () => {
         { [`osn:organisation:${acme.id}`]: { choice: "delete" } },
       );
       yield* accountErasure.runHardDeleteSweep({
+        aiExpected: false,
         now: Temporal.Instant.fromEpochMilliseconds(nowMs),
         notices,
       });
@@ -281,6 +288,7 @@ describe("hard-delete notices", () => {
         { [`osn:organisation:${acme.id}`]: { choice: "successor", successorProfileId: carol.id } },
       );
       yield* accountErasure.runHardDeleteSweep({
+        aiExpected: false,
         now: Temporal.Instant.fromEpochMilliseconds(nowMs),
         notices,
       });
@@ -308,6 +316,7 @@ describe("hard-delete notices", () => {
       );
       expect(
         yield* accountErasure.runHardDeleteSweep({
+          aiExpected: false,
           now: Temporal.Instant.fromEpochMilliseconds(nowMs),
           notices,
         }),
@@ -327,6 +336,7 @@ describe("hard-delete notices", () => {
         pulse: { status: "done", kept: [{ erasedOn: 1_900_000_000, requestUrl: null }] },
       });
       yield* accountErasure.runHardDeleteSweep({
+        aiExpected: false,
         now: Temporal.Instant.fromEpochMilliseconds(nowMs),
         notices,
       });
@@ -344,6 +354,7 @@ describe("hard-delete notices", () => {
       const nowMs = yield* scheduleAndFinishApps(alice.accountId, {});
       expect(
         yield* accountErasure.runHardDeleteSweep({
+          aiExpected: false,
           now: Temporal.Instant.fromEpochMilliseconds(nowMs),
         }),
       ).toEqual({ purged: 1 });

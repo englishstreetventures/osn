@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Component Library (Zaidan)
@@ -45,7 +45,7 @@ product layer, and which one a component belongs in is decided by
 | -------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `@shared/ui`   | `shared/ui/src/ui/`, `shared/ui/src/lib/` | The primitives — `Button`, `Card`, `Modal`, `Field`, `Table`, `Input`, `Select`, the rest — plus `clsx()`                                                                       | `@ui-sdk/solid`, `@ui-sdk/core`, `clsx`, CVA                           |
 | `@osn/auth-ui` | `osn/auth-ui/src/`                        | The auth views — `SignIn`, `Register`, `AuthHeader` (the title row of the sign-in views and of every dialog, the host's own included), `DialogActions` (every dialog's footer), `PasskeysView`, `StepUpDialog`, `TotpView`, `SessionsView`, `RecoveryCodesView`, `ChangeEmailForm`, `CheckEmailView`, `ConfirmLinkPage`, the profile forms, `TurnstileWidget` | `@shared/ui`, `@osn/client`, `@shared/toast`, `@simplewebauthn/browser` |
-| `@cire/ui`     | `cire/ui/src/`                            | cire's house style — `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `SignInCard`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover`, `Reveal` — and the guest-facing content both cire sites publish: the guest privacy notice (`guest-privacy-notice.astro`) and the consent registry it is built from, the footer (`site-footer.astro`) and the legal pages' document (`legal-layout.astro`) | `@cire/dietary`, `@shared/ui`, `@shared/design-tokens`, `@shared/legal`, `@ui-sdk/solid` |
+| `@cire/ui`     | `cire/ui/src/`                            | cire's house style — `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Combobox`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `SignInCard`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover`, `Reveal` — and the guest-facing content both cire sites publish: the guest privacy notice (`guest-privacy-notice.astro`) and the consent registry it is built from, the footer (`site-footer.astro`) and the legal pages' document (`legal-layout.astro`) | `@cire/dietary`, `@shared/ui`, `@shared/design-tokens`, `@shared/legal`, `@ui-sdk/solid` |
 
 [[osn-and-musubi]] §Where the UI packages landed is the canonical statement of
 _why_ the line falls there, and is not re-argued here. The short version is that
@@ -170,7 +170,9 @@ cire/ui/src/
 ├── enquiry-details.tsx     ← EnquiryDetails, EnquiryDetailsBox: what a couple sent with an enquiry, as labelled rows
 ├── message-thread.tsx      ← MessageThread: an enquiry's messages in timed segments, and the reply box
 ├── message-bubble.tsx      message-composer.tsx  message-info-menu.tsx  ← its parts, not exported
+├── late-in.tsx  late-in.css  ← LateIn: keeps a placeholder unseen for the first 300ms of a wait; the app imports the CSS
 ├── lib/draft-key.ts        ← createDraftKey: the key a message is sent under, kept while its words are
+├── lib/one-wait.ts         ← joinWait: placeholders that follow each other count as one wait
 ├── lib/message-time.ts     ← the thread's order, segments and time words
 ├── person-avatar.tsx       ← PersonAvatar: a photo, the empty avatar or an initial
 ├── avatar-trigger-class.ts ← avatarTriggerClass: the round button an account menu opens from
@@ -190,6 +192,7 @@ cire/ui/src/
 ├── lib/auto-size.ts        ← createAutoSize: a box animated between two content heights
 ├── lib/theme.ts            ← createPreferences: a portal's theme and haptics switch, under its own keys
 ├── lib/theme-boot.ts       ← themeBootScript: the inline script that sets the theme before first paint
+├── lib/view-transition.ts  ← endIfStalled: skips a view transition the browser has stopped before its first frame
 ├── lib/haptics.ts          ← createHaptics: touch feedback by event name, limited to a portal's names
 ├── brand/                  ← the brand's two SVG drawings, and how to replace them (README.md)
 └── wordmark.tsx            ← Wordmark: the portals' way home, the brand's marks; WordmarkPlaceholder, its still copy
@@ -620,7 +623,9 @@ opens nothing.
 in the text colour it inherits, that moves while something is in progress.
 It is decoration. The
 canvas is `aria-hidden` with no role, no name and no tab stop, so it belongs
-inside a control whose own label says what is happening.
+beside words that say what is happening: inside a control with its own label,
+or on `/authorize`'s splash, the one page that draws it
+(`musubi/social/DESIGN.md` §The orb).
 
 ```tsx
 import { Orb } from "@shared/ui/ui/orb";
@@ -661,8 +666,8 @@ leave a declaration file unchecked. `orb.tsx` declares its `Orb` as the type
 **Nothing under `src/` imports `orb.tsx` by a relative path** (the package's
 own tests may): a consumer's type check would follow that import into the
 engine and fail. `Button` imports it through the export instead, dynamically,
-so the orb is a chunk of its own that only a page holding a `Button` that
-passes a `busy` prop fetches ([[#The orb chunk]]).
+so the orb is a chunk of its own, fetched by a page that holds a `Button` with a
+`busy` prop or draws the orb itself ([[#The orb chunk]]).
 
 **One loop draws every orb.** While at least one orb is mounted, the module
 holds one `requestAnimationFrame` loop, one `IntersectionObserver`, one
@@ -846,7 +851,10 @@ passes none, emits the chunk and never requests it. Until the module arrives a
 20px `aria-hidden` box holds the orb's room, so the label does not move when it
 lands. If the fetch fails the box stays and the label and ARIA still say busy;
 the next button to turn busy asks for the module again, and Chromium fetches it
-anew. No `lazy()` or `<Loading>`: a lazy component suspends to the nearest
+anew. `/authorize`'s splash (`musubi/social/src/components/SplashOrb.tsx`)
+imports the module the same way, with a 64px box; `Button`'s loaded copy is its
+own, so the splash asks again and gets the module the page already has. No
+`lazy()` or `<Loading>`: a lazy component suspends to the nearest
 `<Loading>` above it, which in musubi is the route's, and blanks the page while
 the chunk loads.
 
@@ -1279,11 +1287,11 @@ RSVP table ([[cire-rsvp-table]]) and household tables, in page mode.
 
 Each layer has its own specifier shape, and they do not agree on default versus
 named. `@shared/ui` exports a **named** binding per component. `@osn/auth-ui`
-exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-three
+exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-four
 components — `availability-calendar`, `availability-mark`, `button`, `card`, `combobox`, `dietary-presets`, `dietary-presets-popover`,
-`disclosure`, `enquiry-details`, `eyebrow`, `file-input`, `loading`, `message-thread`, `note`, `person-avatar`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
+`disclosure`, `enquiry-details`, `eyebrow`, `file-input`, `late-in`, `loading`, `message-thread`, `note`, `person-avatar`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
 `card` carries named `cardClass` / `cardBoxClass` / `CardCta` / `CardCtaButton` beside its
-default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
+default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`, `lib/status-mark` named `TICK_PATH`, `QUESTION_PATH` and `MARK_EDGE`,
 `sign-in-panel` the `SignInAuth` type, `skeleton` the `SkeletonStandIn` type, `skeleton-outline` the `SkeletonOutlineProps` type, `sign-in-press` `createSignInPress` and `SIGN_IN_PENDING_RESET_MS`, and
 `wordmark` a named `WordmarkPlaceholder`. `sign-in-card.astro`, `site-footer.astro` and `legal-layout.astro` are Astro components, imported by default. So a named `Button` import from `@cire/ui/button` resolves to nothing:
 
@@ -2186,7 +2194,7 @@ leave the parent from **`afterClose`**, which runs once the dialog has closed
 and its exit has finished, for every close in the table above that calls it,
 and never on an unmount.
 `cire/invites`' `AnimatedModal` and `ConsentPreferences` and `cire/host`'s
-`EventDrawer` and `ImageCropModal` work this way.
+`ImageCropModal` work this way.
 
 The tests are `shared/ui/tests/modal-escape.browser.test.tsx`, beside the
 `DropdownMenu`-in-`Modal` case in `dropdown-menu.browser.test.tsx`.
@@ -2731,8 +2739,9 @@ Samples are typed against the real row's type and live beside the component
 that renders them; they are never shown, since everything in the outline is
 transparent (the owner's call on #1955).
 
-The guest site, the marketing site and the vendor portal leave the file out of
-their Tailwind scan (`@source not`), since none of them draws it.
+The guest site and the marketing site leave the file out of their Tailwind scan
+(`@source not`), since neither draws it. Both portals scan it: `MessageThread`
+draws one in each.
 
 `cire/ui/tests/skeleton-outline.dom.test.tsx` holds which text becomes a run, what
 stays alone and the wrapper's attributes; `skeleton-outline.browser.test.tsx`
@@ -2774,8 +2783,14 @@ and exports the disc alone as `AvailabilityDisc`.
   before for a reader west of UTC.
 - **`first` and `last` bound it.** A day outside them has no mark, cannot be
   pressed or focused, and stops Previous and Next.
-- **The guest and marketing sites leave both files out of their Tailwind scan**
-  (`@source not` in each stylesheet), as they do the glass.
+- **The guest and marketing sites leave both files, and `lib/status-mark.ts`,
+  out of their Tailwind scan** (`@source not` in each stylesheet), as they do the
+  glass.
+- **A filled disc's shape and edge come from `@cire/ui/lib/status-mark`**, which
+  the host's reply circles draw from too. Change a tick, a question mark or the
+  edge there. The host's seating chairs take the question mark from it and
+  repeat the edge's mix as a stroke, `MARK_RING` in `seating/FloorTable.tsx`:
+  change that with it, or `ChairMark.browser.test.tsx` fails.
 
 A headless test of a page that draws it needs UI SDK transformed with the app
 rather than loaded by Node (`server.deps.inline`, set in the `unit-dom` project of

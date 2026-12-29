@@ -44,7 +44,7 @@ afterEach(() => {
 
 it("fetches the thread's chunk when the enquiries view shows, not before", async () => {
   render(() => <VendorApp />);
-  expect(await screen.findByText(/organisation/i)).toBeInTheDocument();
+  expect(await screen.findByText("No organisations yet")).toBeInTheDocument();
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(threadRequested).not.toHaveBeenCalled();
 

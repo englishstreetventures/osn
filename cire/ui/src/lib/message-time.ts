@@ -1,3 +1,6 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
+
 /**
  * How an enquiry thread reads time: the order its messages go in, where a new
  * segment of the conversation opens, and the words that say when.
@@ -20,13 +23,13 @@
  * owner approved it. Every function takes `now`, `locale` and `timeZone` so a
  * test can pin them; a component passes none.
  *
- * A time `Date` cannot hold — not a number, or beyond its ±8.64e15ms range —
+ * A time JavaScript cannot hold — not a number, or beyond its ±8.64e15ms range —
  * reads as nothing at all: an empty label, no divider of its own, rather than a
  * `RangeError` that would take the whole thread down with it.
  */
 
 interface TimeOptions {
-  /** The moment "today" is measured from; `Date.now()` when left out. */
+  /** The moment "today" is measured from; the current time when left out. */
   readonly now?: number;
   /** A BCP 47 tag; the runtime's own when left out. */
   readonly locale?: string;
@@ -41,7 +44,7 @@ interface Timed {
 
 const DATE_LIMIT_MS = 8.64e15;
 
-/** Whether `at` is a time `Date` and `Intl` can read. */
+/** Whether `at` is a time `Intl` can read. */
 export function usableTime(at: number): boolean {
   return Number.isFinite(at) && Math.abs(at) <= DATE_LIMIT_MS;
 }
@@ -93,7 +96,9 @@ function calendarDay(at: number, timeZone: string | undefined): number {
     at,
     formatter("en-US-u-nu-latn", timeZone, { year: "numeric", month: "numeric", day: "numeric" }),
   );
-  return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day)) / DAY_MS;
+  const [year, month, day] = [p.year ?? "", p.month ?? "", p.day ?? ""];
+  const isoDay = `+${year.padStart(6, "0")}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+  return isoToEpochMilliseconds(`${isoDay}T00:00:00Z`) / DAY_MS;
 }
 
 /**
@@ -163,7 +168,7 @@ export function clockTime(at: number, options: TimeOptions = {}): string {
 /** The line that opens a segment. */
 export function dividerLabel(at: number, options: TimeOptions = {}): string {
   if (!usableTime(at)) return "";
-  const now = options.now ?? Date.now();
+  const now = options.now ?? epochMilliseconds();
   const clock = clockTime(at, options);
   const daysBack = calendarDay(now, options.timeZone) - calendarDay(at, options.timeZone);
   if (daysBack === 0) return `Today ${clock}`;

@@ -231,7 +231,7 @@ const answering = [
     line: () => command("Stop", "stop-check.ts"),
     script: "stop-check.ts",
     input: () => brokenStop().input,
-    says: "locked tests",
+    says: "no node_modules",
   },
 ] as const;
 
@@ -296,10 +296,6 @@ beforeAll(() => {
   head = git(repo, "rev-parse", "HEAD");
   git(repo, "update-ref", ORIGIN, head);
   git(repo, "worktree", "add", "-q", "-b", "feat/x", feature);
-  writeFileSync(
-    join(feature, "NEW-FEAT.md"),
-    `## Locked tests\n\nLocked tests: ${head}\n- \`pkg/tests/a.test.ts\`\n`,
-  );
   writeFileSync(join(feature, "pkg/tests/a.test.ts"), "expect(1).toBe(1);\n");
 
   emptyHome = temp("empty");

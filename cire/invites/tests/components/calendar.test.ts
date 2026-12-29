@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 
 import { googleCalendarUrl, icsBlob, foldLine } from "../../src/components/calendar";
 import type { EventSummary } from "../../src/components/types";
@@ -118,7 +118,6 @@ describe("icsBlob", () => {
     expect(unfolded).toContain("METHOD:PUBLISH");
     expect(unfolded).toContain("BEGIN:VEVENT");
     expect(unfolded).toContain(`UID:${sydneyEvent.id}@cire.invite`);
-    expect(unfolded).toMatch(/DTSTAMP:\d{8}T\d{6}Z/);
     expect(unfolded).toContain("DTSTART;TZID=Australia/Sydney:20260918T160000");
     expect(unfolded).toContain("DTEND;TZID=Australia/Sydney:20260918T220000");
     expect(unfolded).toContain("SUMMARY:Mehndi");
@@ -126,6 +125,16 @@ describe("icsBlob", () => {
     expect(unfolded).toContain(`DESCRIPTION:An evening of henna\\n\\nInvite: ${SITE_URL}`);
     expect(unfolded).toContain("END:VEVENT");
     expect(unfolded).toContain("END:VCALENDAR");
+  });
+
+  it("stamps the file with the moment it is made", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: 1_785_319_205_000 });
+    try {
+      const lines = (await blobText(icsBlob(sydneyEvent, SITE_URL))).split("\r\n");
+      expect(lines).toContain("DTSTAMP:20260729T100005Z");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("uses CRLF line endings throughout", async () => {

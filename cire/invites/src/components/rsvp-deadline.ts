@@ -1,3 +1,5 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+
 import type { RsvpDeadline } from "./types";
 
 /**
@@ -46,21 +48,21 @@ const SOON_WINDOW_MS = RSVP_SOON_WINDOW_DAYS * 24 * 60 * 60 * 1000;
  */
 export function rsvpDeadlineState(
   deadline: RsvpDeadline | null | undefined,
-  now: Date,
+  now: number,
 ): RsvpDeadlineState | null {
   if (!deadline) return null;
   if (isRsvpClosed(deadline, now)) return "closed";
-  const closesAt = Date.parse(deadline.closesAt);
+  const closesAt = isoToEpochMilliseconds(deadline.closesAt);
   if (Number.isNaN(closesAt)) return "open";
-  return closesAt - now.getTime() <= SOON_WINDOW_MS ? "closing-soon" : "open";
+  return closesAt - now <= SOON_WINDOW_MS ? "closing-soon" : "open";
 }
 
 /** Has the deadline passed? `null` (no deadline) is never closed. */
-export function isRsvpClosed(deadline: RsvpDeadline | null | undefined, now: Date): boolean {
+export function isRsvpClosed(deadline: RsvpDeadline | null | undefined, now: number): boolean {
   if (!deadline) return false;
-  const closesAt = Date.parse(deadline.closesAt);
+  const closesAt = isoToEpochMilliseconds(deadline.closesAt);
   if (Number.isNaN(closesAt)) return deadline.closed;
-  return now.getTime() > closesAt;
+  return now > closesAt;
 }
 
 const dayFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -89,9 +91,9 @@ function dayFormatter(timezone: string): Intl.DateTimeFormat | null {
  * the one their own clock would roll it to.
  */
 export function formatDeadlineDay(deadline: RsvpDeadline): string {
-  const at = Date.parse(`${deadline.date}T12:00:00Z`);
+  const at = isoToEpochMilliseconds(`${deadline.date}T12:00:00Z`);
   if (Number.isNaN(at)) return deadline.date;
-  return dayFormatter(deadline.timezone)?.format(new Date(at)) ?? deadline.date;
+  return dayFormatter(deadline.timezone)?.format(at) ?? deadline.date;
 }
 
 /**

@@ -897,7 +897,7 @@ const writeRateLimited = createCounter<WriteRateLimitedAttrs>({
 export const metricWriteRateLimited = (endpoint: PulseWriteEndpoint): void =>
   writeRateLimited.inc({ endpoint });
 
-type WebSessionCreatedAttrs = { result: "ok" | "error" };
+type WebSessionCreatedAttrs = { result: "ok" | "revoked" | "error" };
 type WebSessionSweptAttrs = { result: "ok" | "error" };
 type WebSessionProfileRefreshedAttrs = { result: "ok" | "unavailable" };
 
@@ -950,7 +950,8 @@ const oidcLogin = createCounter<OidcLoginAttrs>({
   unit: "{attempt}",
 });
 
-export const metricWebSessionCreated = (result: "ok" | "error"): void =>
+/** `revoked` is a sign-in dropped because the profile's sessions were ended while it was under way. */
+export const metricWebSessionCreated = (result: WebSessionCreatedAttrs["result"]): void =>
   webSessionCreated.inc({ result });
 
 /** On success `count` is the number of expired rows deleted, so the counter sum

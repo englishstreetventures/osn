@@ -43,3 +43,13 @@ export const MUSUBI_AI_ACCOUNT: ServiceTarget = {
   worker: "MusubiAi",
   entrypoint: "AiAccount",
 };
+
+/**
+ * The Musubi AI Worker's `CireAi`, calls and the ends of access, which
+ * cire-api alone binds, from the cire stack.
+ */
+export const MUSUBI_AI_CIRE: ServiceTarget = {
+  stack: "musubi",
+  worker: "MusubiAi",
+  entrypoint: "CireAi",
+};
