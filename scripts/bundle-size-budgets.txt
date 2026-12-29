@@ -459,7 +459,11 @@ cire/host      static  829973   # measured 829973
 # cire/vendor is then raised by 164 B for the same edge on @cire/ui's AvailabilityDisc (englishstreetventures/osn#3125,
 # 2026-12-30). That branch adds 170 B, measured on its first base, main at cea782961 (219694 B on this machine). The
 # threshold is the measured total with main at c99d020cd merged in.
-cire/vendor    static  221724   # measured 221724
+# cire/vendor is then raised by 1986 B for the portal's waits drawn hollow (englishstreetventures/osn#3231, 2026-12-30):
+# the outlines and their samples. That branch adds 1978 B of it, measured on its first base, main at c99d020cd
+# (221552 B on this machine). It adds no dependency. The threshold is the measured total with main at 4fd4092ff merged
+# in.
+cire/vendor    static  223710   # measured 223710
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
