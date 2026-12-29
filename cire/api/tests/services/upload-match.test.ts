@@ -923,6 +923,24 @@ describe("settleWithJoy", () => {
     expect(changes(again.plan)).toEqual({});
   });
 
+  it("S8: a first file whose import stops part way is finished by the same file, with one household a party", async () => {
+    const db = wedding({});
+    const file = Array.from({ length: 60 }, (_, i) => [`Guest${i} Lee#${i}`]);
+    const emptyHouseholds = () => Object.values(rooms(db)).filter((people) => people.length === 0);
+    db.run(
+      sql`CREATE TRIGGER stop_part_way BEFORE INSERT ON guests WHEN NEW.first_name = 'Guest59' BEGIN SELECT RAISE(ABORT, 'stopped'); END`,
+    );
+    await expect(upload(db, file)).rejects.toThrow();
+    expect(Object.keys(rooms(db)).length).toBeGreaterThan(0);
+    expect(emptyHouseholds()).toEqual([]);
+
+    db.run(sql`DROP TRIGGER stop_part_way`);
+    await upload(db, file);
+    expect(Object.values(rooms(db)).flat()).toHaveLength(60);
+    expect(Object.keys(rooms(db))).toHaveLength(60);
+    expect(emptyHouseholds()).toEqual([]);
+  });
+
   it("S10: Keep says nothing of who the guest is", async () => {
     const db = wedding({ H1: ["Ana Lee", "Ben Lee"], H2: ["Dan Fox", "Eve Fox"] });
     const kept = await upload(db, [["Ana Lee", "Ben Lee", "Dan Fox", "Eve Fox"]], {

@@ -253,7 +253,7 @@ A guest can move to another household of the wedding and keep their row: a WithJ
 - **One link for each account in a household.** The seat already there keeps its link, else the first of those who arrive, by guest id. The other link is deleted, and its mark on replies cleared first.
 - **Who sent a reply** is shown only while the sender is in the guest's household.
 
-The statements run after the households they need are written and before any removal, in one batch, each taking all the moves as one JSON value.
+The statements run in one batch, before any removal, each taking all the moves as one JSON value; the first makes the new households guests move to. A new household that only gets new guests commits with the first of them, so an import that stops part way leaves no household without a guest, and the same file finishes it.
 
 ## 6. Pre-save checks (fixes G5)
 

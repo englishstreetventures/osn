@@ -15,7 +15,7 @@ import {
 } from "@cire/db";
 import { GUEST_RSVP_CONSENT } from "@cire/dietary";
 import { Temporal } from "@shared/temporal";
-import { asc, eq, isNull, sql } from "drizzle-orm";
+import { asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import { DbService } from "../../src/db";
@@ -593,6 +593,49 @@ describe("a guest moved to another household", () => {
       db.select().from(rsvps).where(eq(rsvps.guestId, "g_Ben")).get()?.submittedByGuestId,
     ).toBe("g_Ana");
     expect(await sendersSeen()).toEqual(apart);
+  });
+
+  it("makes the households the guests go to in the change that moves them, however many", async () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `g_N${i}`);
+    const db = wedding({ Smith: ids });
+    db.run(
+      sql`CREATE TRIGGER no_move BEFORE UPDATE OF family_id ON guests BEGIN SELECT RAISE(ABORT, 'stopped'); END`,
+    );
+    const move = Object.fromEntries(ids.slice(1).map((id) => [id, `Home ${id}`]));
+    await expect(change(db, { move })).rejects.toThrow();
+    expect(db.select().from(families).all()).toHaveLength(1);
+
+    db.run(sql`DROP TRIGGER no_move`);
+    await change(db, { move });
+    const made = db.select().from(families).where(ne(families.id, "fam_Smith")).all();
+    expect(made).toHaveLength(59);
+    expect(made[0]).toEqual({
+      id: householdOf(db, "g_N1")!,
+      weddingId: W,
+      publicId: expect.any(String),
+      familyName: "Home g_N1",
+      kind: "guest",
+      codeSharedAt: null,
+      codeChangedAt: null,
+      firstOpenedAt: null,
+      deactivatedAt: null,
+      source: "import",
+      createdAt: expect.any(Temporal.Instant),
+      updatedAt: expect.any(Temporal.Instant),
+    });
+  });
+
+  it("keeps a household saved with nobody in it, beside a guest who moves", async () => {
+    const db = wedding({ Smith: ["g_Ana", "g_Ben"], Lee: ["g_Cy"] });
+    const desired = [
+      ...settled(db, { move: { g_Ben: "fam_Lee" } }),
+      { familyName: "Nobody yet", guests: [] },
+    ];
+    await run(db, applyImport("chg", await diff(db, desired), W));
+    expect(householdOf(db, "g_Ben")).toBe("fam_Lee");
+    expect(db.select({ name: families.familyName }).from(families).all()).toContainEqual({
+      name: "Nobody yet",
+    });
   });
 
   describe.each([

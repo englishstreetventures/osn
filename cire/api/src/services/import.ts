@@ -34,6 +34,7 @@ import {
 } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
+import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { Effect, Data, type Types } from "effect";
 
 import {
@@ -44,7 +45,6 @@ import {
   driverErrorText,
   outerColumn,
   startsNewChunk,
-  MAX_STATEMENTS_PER_BATCH,
 } from "../db";
 import type { Db } from "../db";
 import { anchoredRunAt } from "../lib/run-time";
@@ -1489,9 +1489,41 @@ function writeSet() {
     push: (...stmts: BatchItem<"sqlite">[]): void => {
       for (const stmt of stmts) add([stmt]);
     },
-    nextFillsBatch: (): boolean =>
-      (startsNewChunk(fill, 1) ? 1 : fill + 1) === MAX_STATEMENTS_PER_BATCH,
+    endsBatch: (size: number, next: number | undefined): boolean =>
+      next === undefined || startsNewChunk(startsNewChunk(fill, size) ? size : fill + size, next),
   };
+}
+
+function insertHouseholds(
+  db: Db,
+  creates: readonly FamilyCreate[],
+  weddingId: string,
+  now: Temporal.Instant,
+): BatchItem<"sqlite"> {
+  const rows = JSON.stringify(
+    creates.map((fc) => [fc.id, fc.publicId, fc.familyName, fc.source ?? "import"]),
+  );
+  const field = (position: number, column: AnySQLiteColumn) =>
+    sql`json_extract("household".value, ${`$[${position}]`})`.as(column.name);
+  const unset = (column: AnySQLiteColumn) => sql`NULL`.as(column.name);
+  return db.insert(families).select(
+    db
+      .select({
+        id: field(0, families.id),
+        weddingId: bound(weddingId, families.weddingId),
+        publicId: field(1, families.publicId),
+        familyName: field(2, families.familyName),
+        kind: bound("guest", families.kind),
+        codeSharedAt: unset(families.codeSharedAt),
+        codeChangedAt: unset(families.codeChangedAt),
+        firstOpenedAt: unset(families.firstOpenedAt),
+        deactivatedAt: unset(families.deactivatedAt),
+        source: field(3, families.source),
+        createdAt: bound(now, families.createdAt),
+        updatedAt: bound(now, families.updatedAt),
+      })
+      .from(sql`json_each(${rows}) AS "household"`),
+  );
 }
 
 const NO_ROOM_FOR_GUEST = "NOT NULL constraint failed: guests.family_id";
@@ -1769,18 +1801,17 @@ export function applyImport(
           .where(and(inArray(guests.id, jsonEachIn(removedGuests)), guestsHousehold)),
       );
     }
-    const householdCreates = plan.familyCreates.map((fc) =>
-      db.insert(families).values({
-        id: fc.id,
-        weddingId,
-        publicId: fc.publicId,
-        familyName: fc.familyName,
-        source: fc.source ?? "import",
-        createdAt: now,
-        updatedAt: now,
-      }),
-    );
     const guestMoves = plan.guestMoves ?? [];
+    const movedInto = new Set(guestMoves.map((m) => m.familyId));
+    const createdInto = new Set(plan.guestCreates.map((gc) => gc.familyId));
+    const madeForMoves: FamilyCreate[] = [];
+    const madeWithGuest = new Map<string, FamilyCreate>();
+    const madeEmpty: FamilyCreate[] = [];
+    for (const fc of plan.familyCreates) {
+      if (movedInto.has(fc.id)) madeForMoves.push(fc);
+      else if (createdInto.has(fc.id)) madeWithGuest.set(fc.id, fc);
+      else madeEmpty.push(fc);
+    }
     let guestsPlaced: BatchItem<"sqlite"> | undefined;
     if (guestMoves.length > 0) {
       const { group, placed } = moveGuestsGroup(
@@ -1792,12 +1823,15 @@ export function applyImport(
         },
         now,
       );
-      statements.push(...householdCreates);
-      addGroup(group);
+      addGroup(
+        madeForMoves.length > 0
+          ? [insertHouseholds(db, madeForMoves, weddingId, now), ...group]
+          : group,
+      );
       guestsPlaced = placed;
     }
     if (removals.length > 0) addGroup(removals);
-    if (guestMoves.length === 0) statements.push(...householdCreates);
+    for (const fc of madeEmpty) statements.push(insertHouseholds(db, [fc], weddingId, now));
 
     for (const fu of plan.familyUpdates) {
       statements.push(
@@ -1838,19 +1872,29 @@ export function applyImport(
       emailWrites.filter((w) => createdIds.has(w.guestId)).map((w) => [w.guestId, w]),
     );
 
-    for (const [index, gc] of plan.guestCreates.entries()) {
-      const checkCap = index === plan.guestCreates.length - 1 || statements.nextFillsBatch();
-      const emailWrite = emailOfCreate.get(gc.id);
-      statements.push(
+    const creates = plan.guestCreates.map((guest) => {
+      const household = madeWithGuest.get(guest.familyId);
+      madeWithGuest.delete(guest.familyId);
+      return { guest, before: household === undefined ? [] : [household] };
+    });
+    for (const [index, { guest, before }] of creates.entries()) {
+      const next = creates[index + 1];
+      const checkCap = statements.endsBatch(
+        before.length + 1,
+        next === undefined ? undefined : next.before.length + 1,
+      );
+      const emailWrite = emailOfCreate.get(guest.id);
+      addGroup([
+        ...before.map((household) => insertHouseholds(db, [household], weddingId, now)),
         insertGuest(
           db,
-          gc,
+          guest,
           weddingId,
           now,
           checkCap,
           emailWrite === undefined ? undefined : emailColumns(emailWrite),
         ),
-      );
+      ]);
     }
 
     for (const gu of plan.guestUpdates) {
