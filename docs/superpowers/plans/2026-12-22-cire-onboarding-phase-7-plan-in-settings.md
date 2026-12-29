@@ -162,7 +162,7 @@ onTierOutdated?: () => void;  // OrganiserApp passes () => void raiseTier(weddin
 **What `WeddingPlan` shows**, in a `section` named "Plan" (the region's name and the sentence below are what the E2E flow reads, so neither changes):
 
 1. The `Gem` icon and "This wedding is on Gold.", from `props.tier`, the tier the rest of the portal locks by.
-2. With `use`, two lines: "62 of 500 guests" and "4 of 15 people", the limits being `use.limits[props.tier]`. Under them, in the hint style: "The first two owners don't count as people." Numbers are grouped, as in "1,000", and `tabular-nums`. Without `use`, none of this.
+2. With `use`, two lines: "62 of 500 guests" and "4 of 15 people", the limits being `use.limits[props.tier]`. Under them, in the hint style: "The first two owners don't count as people." Numbers are grouped, as in "1,000", in the face's ordinary figures: its tabular ones would set "1 , 000". Without `use`, none of this.
 3. For each count over its limit, a line: "This wedding has 140 guests, more than its plan's limit of 100. Everyone keeps their place, but you can't add more."
 4. For an owner, each plan above the wedding's, lowest first, from `PLANS` in `@cire/ui/plans`: its name as an `h4`, "Up to 500 guests and 15 people" (only with `use`), its `inclusions`, and a `quiet` `sm` button "Upgrade to Gold". An Ivory owner sees Gold and Crimson.
 5. For an owner below Crimson, `UnlockCodeDialog`, as today.
@@ -177,7 +177,7 @@ The section shows once the settings have loaded, for every role, in the old sect
 - One `UpgradeDialog`, left mounted as in `LockedVendorList`, with `open`, the plan last chosen, `module="settings"`, `title` the plan's name and `blurb` its `description`. The browser gives the focus back to the button that opened it.
 - `UpgradeDialog`: once closed it forgets that it tried the price and that a checkout failed. Reopened with no price held, it reads again. A failed read still does not loop while it is open.
 
-**What `HouseholdCodes` shows**, between the form and the Plan section: a `section` named "Household codes", "Secure. Longer codes that are harder to guess." in the words of `lib/code-styles.ts` without "Recommended.", and for an owner a link "Change the codes' style" to Invite › Codes through `followInApp`. With `style` absent, or a value this build does not know, it draws nothing.
+**What `HouseholdCodes` shows**, between the form and the Plan section: a `section` named "Household codes", "Style for new codes: Secure. Longer codes that are harder to guess." in the words of `lib/code-styles.ts` without "Recommended.", and for an owner a link "Change the codes' style" to Invite › Codes through `followInApp`. The panel it leads to is headed "Change the codes' style" too. With `style` absent, or a value this build does not know, it draws nothing.
 
 **Look.** The Settings page's own parts: `font-display text-ui-md` headings over a hairline, `hintClass` text, as `LockedModuleDownloads` has. Several plans stand one above another below 28rem of the section's own width and side by side above it (a container query, no viewport breakpoint). No new token, no gold but the ones the parts used already carry, no motion. `cire/host/DESIGN.md` §7 gets a subsection, "The plan in Settings", after "Vendors on a plan without the list".
 
@@ -208,9 +208,9 @@ Then:
 | Branch of the code | Step |
 |---|---|
 | the read, on Gold | before the code: the section reads the wedding's true guest count, taken from cire's database, "of 500 guests", and "1 of 15 people" |
-| an upgrade from Settings | press "Upgrade to Crimson"; the dialog "Upgrade: Crimson" shows a one-off price and an enabled "Continue to payment"; Cancel, and the focus is on the button again. No amount is asserted: #3171 changes the prices |
+| an upgrade from Settings | press "Upgrade to Crimson"; the dialog "Upgrade: Crimson" shows a price "paid once" and an enabled "Continue to payment"; Cancel, and the focus is on the button again. No amount is asserted: #3171 changes the prices |
 | the tier rises while open | after the code: the same counts "of 1,000 guests" and "of 40 people", and no Upgrade button |
-| the code style, and its link | the section reads "Secure"; press its link, which opens Invite › Codes. After the re-mint, the visit to Settings that opens the danger zone reads "Simple" |
+| the code style, and its link | the section reads "Style for new codes: Secure"; press its link, which opens Invite › Codes. After the re-mint, the visit to Settings that opens the danger zone reads "Simple" |
 
 - [ ] `seedE2eSettings` gives the wedding one editor seat, so a people count that is always 0 fails.
 - [ ] The press on the link replaces the flow's own `page.goto` to the codes page, so the flow tests the link.
