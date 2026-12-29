@@ -14,7 +14,7 @@ related:
   - "[[tracing]]"
   - "[[billing-worker]]"
   - "[[sessions]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Testing Patterns
@@ -31,21 +31,9 @@ Three rules decide what kind of test a change gets. They come before every patte
 
 The bar for keeping any non-E2E test: **name the real bug it catches that no E2E test would.** No name, no test. One exception: a test that checks a refusal or a redaction (an authorisation gate, a permission table, a rate limit, a CSP, an input rejection, log redaction) stays unless a named, existing test checks the same refusal. "An E2E test could catch it" is not enough; one has to exist. [[#Assertions that cannot fail]] lists the shapes that fail that bar most often.
 
-### Locked tests
+### Changing a test
 
-Tests written before the code are locked once they fail for the right reason, so the code cannot pass by bending them. Commit them, then add the lock to `NEW-FEAT.md`:
-
-```markdown
-## Locked tests
-
-Locked tests: <commit sha>
-- `tools/e2e/tests/flows.test.ts`
-- `cire/api/tests/routes/rsvp.test.ts`
-```
-
-From then on, [[agent-tooling#The Stop check]] fails while `git diff <sha>` removes or changes an assertion line (`expect`, `assert`, `test`, `it`, `describe`) in a listed file. Added cases, an import that grows and a reflowed line holding no assertion pass, so a mutation run or a review can still add cases; the lock survives a rebase, since it diffs against the commit's content. A reflowed assertion counts as changed: when the formatter splits a locked `expect(…)` over several lines, the check fails and the owner moves the lock. It also fails when the lock names no commit in this repository, lists no path, or lists a path the commit does not hold. Blank lines between the lock line and its list are fine. A plan may hold several `Locked tests:` lines, each with its own list — an earlier phase's lock and this one's, say — and the check holds every one.
-
-Put new locked tests in files of their own, never as new cases in a test file the suite already has: a lock on a shared file also locks its old cases, so any later change to them, planned or not, fails the check. When the plan says an existing test changes with the code (a status it expects, a field it compares), make that edit before the lock commit, so the lock never needs the owner to move it. Name a migration's locked test for what the migration does (`migration-wedding-month.test.ts`), with no timestamp in the file name or in a test's title: the migration takes a later timestamp whenever another one merges first, and a lock on the old name then needs the owner. Only the owner unlocks: a test that turns out wrong, or one `review-tests` says to delete, goes to them, and they move the lock to a new commit or remove the line. The lock lives in an ignored, agent-written file, so it catches slips, not a session set on getting past it.
+See a test written before its code fail for the right reason, and commit it, before the code exists. After that any session may change it, with no word from the owner, when the test is wrong or the plan has changed. Never loosen an assertion to get wrong code past it. Name a migration's test for what the migration does (`migration-wedding-month.test.ts`), with no timestamp in the file name or in a test's title: the migration takes a later timestamp whenever another one merges first.
 
 ### Cutting tests
 

@@ -138,7 +138,7 @@ jq -n --arg h "$held" --arg d "$(date +%F)" \
 
 - `<session ref>` is this session's own ref: the hex in brackets on the first line of `ListAgents`' output (`This session is <name> [6323c0]`), typed in by hand. It is how a session on the same account and machine finds this one (§Message the holder). Write the ref and never the name: the name changes after the session starts and is free text. A session with no `ListAgents` — a remote session, another tool, a dispatched agent — drops the `ref=` line and the last part, and the four parts left read as "no session to message".
 - `CLAUDE_ACCOUNT` names the Claude account: `admin`, `aniket` or `personal`, set in that account's `settings.json` `env` block. A session reads it when it starts, so one without it writes `unknown`; never leave the field empty, which reads as holder unknown.
-- `<worktree dir>` is the directory of the worktree the work will run in, written by name, never `$PWD`: both callers claim before that worktree exists. It is the `<dir>` the next `git worktree add` creates (the branch name without its prefix), or `cloud` on a remote session.
+- `<worktree dir>` is the directory of the worktree the work will run in, written by name, never `$PWD`: both callers claim before that worktree exists. It is the `<dir>` the next step creates (the branch name without its prefix), or `cloud` on a remote session.
 - The body goes to `gh api` on standard input, so no file sits between two sessions' claims. It is JSON because `gh api` turns repeated `-F 'fields[][id]=…'` pairs into a 422 ("object is missing required key: id") as soon as there are two fields.
 
 An item outside the snapshot, such as a child of an epic, needs its id from GraphQL (one point):
