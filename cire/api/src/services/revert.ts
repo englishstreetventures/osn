@@ -380,7 +380,8 @@ function restoreBeforeImage(
  * guest who has gone to another household since goes back with their reply. A
  * household whose row is gone is found by its invite code, never by its name,
  * which another household may share; one found by neither is made again with that
- * code.
+ * code. A guest whose row is gone is made again under the id the before-image has
+ * for them, unless a row holds it.
  *
  * LEGACY FALLBACK: a row with NO before-image (NULL keys — an import applied
  * before E3, or one whose before-image was pruned) keeps the old behaviour:

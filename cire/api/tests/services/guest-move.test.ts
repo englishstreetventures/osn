@@ -11,6 +11,9 @@ import {
   rsvpHouseholdAnswers,
   rsvpQuestions,
   rsvps,
+  seatingAssignments,
+  seatingPlans,
+  seatingTables,
   sessions,
 } from "@cire/db";
 import { GUEST_RSVP_CONSENT } from "@cire/dietary";
@@ -929,6 +932,149 @@ describe("a revert puts moved guests and their IDs back", () => {
     expect((await run(db, Effect.flip(sessionService.validate(token))))._tag).toBe(
       "SessionInvalid",
     );
+  });
+
+  it.each([
+    ["alone", (home: DesiredFamily) => [{ ...home, guests: home.guests.slice(1) }]],
+    ["with their household", () => []],
+  ])(
+    "a guest deleted %s and brought back is the same guest to an earlier revert, and keeps all they have since",
+    async (_, left) => {
+      const db = wedding({ Smith: ["g_Ana", "g_Ben"], Lee: ["g_Cy"] });
+      const { save, revert } = workspace(db);
+      await save("chg_older", { externalIds: { g_Cy: "wj-3" } });
+      const [smith, lee] = settled(db, {});
+      await save("chg_delete", [...left(smith!), lee!]);
+      expect(householdOf(db, "g_Ana")).toBeUndefined();
+
+      await revert("chg_delete");
+
+      const { id: ana } = db.select().from(guests).where(eq(guests.firstName, "Ana")).get()!;
+      const at = { createdAt: now, updatedAt: now };
+      const event = { weddingId: W, eventId: CEREMONY };
+      db.insert(rsvps)
+        .values({
+          ...reply(ana, ana, true),
+          dietary: "No nuts",
+          dietaryConsentAt: now,
+          dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+        })
+        .run();
+      link(db, ana, "acc_ana");
+      db.insert(seatingPlans)
+        .values({ id: "plan", name: "Plan", ...event, ...at })
+        .run();
+      db.insert(seatingTables)
+        .values({ id: "table", planId: "plan", name: "One", capacity: 8, ...event, ...at })
+        .run();
+      db.insert(seatingAssignments)
+        .values({
+          tableId: "table",
+          planId: "plan",
+          eventId: CEREMONY,
+          guestId: ana,
+          createdAt: now,
+          seat: 2,
+        })
+        .run();
+      const theirs = () => ({
+        homes: homes(db),
+        replies: db.select().from(rsvps).all(),
+        links: db.select().from(guestAccountLinks).all(),
+        seats: db.select().from(seatingAssignments).all(),
+      });
+      const before = theirs();
+
+      await revert("chg_older");
+
+      expect(
+        db
+          .select({ externalId: guests.externalId })
+          .from(guests)
+          .where(eq(guests.id, "g_Cy"))
+          .get(),
+      ).toEqual({ externalId: null });
+      expect(theirs()).toEqual(before);
+      expect(ana).toBe("g_Ana");
+    },
+  );
+
+  describe("the id a before-image has for a guest is taken from no row that holds it", () => {
+    const deleted = async () => {
+      const db = wedding({ Smith: ["g_Ana", "g_Ben"] });
+      const space = workspace(db);
+      const { guestsKey } = await space.save("chg_1", { drop: ["g_Ana"] });
+      const list = (more: (rows: readonly string[]) => readonly string[]) => {
+        const lines = space.r2._store.get(guestsKey)!.split("\n");
+        space.r2._store.set(guestsKey, [...lines, ...more(lines)].join("\n"));
+      };
+      return { db, list, revert: () => space.revert("chg_1") };
+    };
+    const rowOf = (db: TestDb, id: string) =>
+      db.select().from(guests).where(eq(guests.id, id)).get();
+    const anas = (db: TestDb) =>
+      db
+        .select({ id: guests.id })
+        .from(guests)
+        .where(sql`${guests.firstName} = 'Ana' AND ${guests.familyId} = 'fam_Smith'`)
+        .all()
+        .map((g) => g.id);
+
+    it.each([
+      [
+        "a guest of another wedding",
+        (db: TestDb) => {
+          insertWedding(db, {
+            id: "wed_b",
+            slug: "wed_b",
+            displayName: "B",
+            createdAt: now,
+            updatedAt: now,
+            owners: ["usr_b"],
+          });
+          seedHousehold(db, "fam_b", "Silva", ["g_Ana"], { id: "wed_b", events: [] });
+        },
+      ],
+      [
+        "a guest of the couple's own household",
+        (db: TestDb) =>
+          seedHousehold(db, "fam_host", "Silva", ["g_Ana"], { id: W, kind: "host", events: [] }),
+      ],
+    ])("%s", async (_, holds) => {
+      const { db, revert } = await deleted();
+      holds(db);
+      const held = rowOf(db, "g_Ana");
+      await revert();
+      expect(rowOf(db, "g_Ana")).toEqual(held);
+      expect(anas(db)).toEqual([expect.not.stringMatching(/^g_Ana$/)]);
+    });
+
+    it("a plus-one", async () => {
+      const { db, revert } = await deleted();
+      insertPlusOne(db, "g_Ana", "g_Ben");
+      const held = rowOf(db, "g_Ana");
+      await revert();
+      expect(rowOf(db, "g_Ana")).toEqual(held);
+      expect(anas(db)).toEqual(["g_Ana"]);
+    });
+
+    it("a guest the same before-image lists twice, whose id goes to the first of the two", async () => {
+      const { db, list, revert } = await deleted();
+      list((lines) => lines.filter((line) => line.includes("g_Ana")));
+      await revert();
+      expect(anas(db)).toHaveLength(2);
+      expect(rowOf(db, "g_Ana")).toMatchObject({ familyId: "fam_Smith", sortOrder: 0 });
+    });
+
+    it("a guest who is still there, though the before-image lists them twice", async () => {
+      const { db, list, revert } = await deleted();
+      list((lines) => lines.filter((line) => line.includes("g_Ben")));
+      db.insert(rsvps).values(reply("g_Ben")).run();
+      await revert();
+      expect(db.select({ guest: rsvps.guestId }).from(rsvps).all()).toEqual([{ guest: "g_Ben" }]);
+      expect(db.select().from(guests).where(eq(guests.firstName, "Ben")).all()).toHaveLength(2);
+      expect(rowOf(db, "g_Ana")).toMatchObject({ familyId: "fam_Smith" });
+    });
   });
 
   for (const order of ["older", "younger"] as const) {

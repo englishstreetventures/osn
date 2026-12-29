@@ -306,8 +306,10 @@ export interface DiffOptions {
    * of every household and the id of every guest. A household is found by its id,
    * then by its code, and a guest by their id alone; neither by name, since two of
    * them may share one. A guest found in another household moves back to the one
-   * the image has them in. One with no `externalId` had none, so the revert clears
-   * it. Only a revert sets it.
+   * the image has them in. One who is gone is made again under the id the image
+   * has for them, unless a row of any wedding holds it or an earlier row of the
+   * image took it, so an earlier before-image still finds them. One with no
+   * `externalId` had none, so the revert clears it. Only a revert sets it.
    */
   readonly restore?: boolean;
   /**
@@ -691,6 +693,23 @@ function plannedMoves(
   return moves;
 }
 
+function idsNoGuestHolds(ids: readonly string[]): Effect.Effect<Set<string>, never, DbService> {
+  return Effect.gen(function* () {
+    const free = new Set(ids);
+    if (free.size === 0) return free;
+    const db = yield* DbService;
+    const held = yield* dbQuery(() =>
+      db
+        .select({ id: guests.id })
+        .from(guests)
+        .where(inArray(guests.id, jsonEachIn([...free])))
+        .all(),
+    );
+    for (const { id } of held) free.delete(id);
+    return free;
+  });
+}
+
 export function diffAgainstDb(
   parsedEvents: readonly ParsedEvent[],
   parsedFamilies: readonly DesiredFamily[],
@@ -965,7 +984,15 @@ export function diffAgainstDb(
     const eventLinkRemoves: EventLink[] = [];
 
     const guestIdByParsedIndex: string[][] = [];
-
+    const freeIds = restore
+      ? yield* idsNoGuestHolds(
+          guestFamilies.flatMap((family) =>
+            family.guests.flatMap(({ id }) =>
+              id === undefined || existingGuestById.has(id) ? [] : [id],
+            ),
+          ),
+        )
+      : new Set<string>();
     guestFamilies.forEach((parsedFamily, familyIndex) => {
       const familyId = familyIdByParsedIndex[familyIndex]!;
       const isNewFamily = !matchedFamilyIds.has(familyId);
@@ -1054,7 +1081,10 @@ export function diffAgainstDb(
             desired: parsedGuest,
           });
         } else {
-          const id = crypto.randomUUID();
+          const id =
+            parsedGuest.id !== undefined && freeIds.delete(parsedGuest.id)
+              ? parsedGuest.id
+              : crypto.randomUUID();
           const create: Types.Mutable<GuestCreate> = {
             id,
             familyId,
