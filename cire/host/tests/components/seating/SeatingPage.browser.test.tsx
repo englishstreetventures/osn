@@ -293,6 +293,35 @@ describe("the List ↔ Floor switch", () => {
     });
   }
 
+  it("switches at once after a swipe back the browser has animated, and animates the next press", async () => {
+    await page.viewport(390, 844);
+    const shell = await openList();
+    await userEvent.click(tab("Floor"));
+    await waitFor(() => expect(floorPlan()).not.toBeNull());
+    await waitFor(() => expect(root().classList.contains(SEATING_SWAP_CLASS)).toBe(false));
+
+    const start = vi.spyOn(document, "startViewTransition");
+    const goBack = () => shell.setSub("list");
+    window.addEventListener("popstate", goBack, { once: true });
+    window.dispatchEvent(new PopStateEvent("popstate", { hasUAVisualTransition: true }));
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add table" })).toBeTruthy());
+    expect(start).not.toHaveBeenCalled();
+    expect(floorPlan()).toBeNull();
+
+    await userEvent.click(tab("Floor"));
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+  });
+
+  it("does not take an earlier swipe back to another page for the next press", async () => {
+    await page.viewport(390, 844);
+    await openList();
+    const start = vi.spyOn(document, "startViewTransition");
+    window.dispatchEvent(new PopStateEvent("popstate", { hasUAVisualTransition: true }));
+    await userEvent.click(tab("Floor"));
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+  });
+
   it("lands on the last of two quick switches, and the skipped one raises nothing", async () => {
     await page.viewport(1280, 800);
     await openList();

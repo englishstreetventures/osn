@@ -1071,8 +1071,9 @@ motion, whatever starts it, and reduced motion is the way to the fade.
 The View Transition rules are scoped to `:root.cire-gilded`, which the wave sets
 only while its own transition runs, so the theme cross-fade below never meets
 them. A wave that has changed the frame and shows no frame of its own half a
-second later (`STALL_MS` in `src/gilded/gilded.ts`) ends on the frame asked for,
-for the reason the theme fade does below.
+second later (`STALL_MS` in `cire/waves/src/gilded/gilded.ts`) ends on the frame
+asked for, for the reason the theme fade does below; `cire/waves`'
+`tests/gilded-stall.browser.test.ts` stops one and reads its end.
 
 **Setup's motion: named exceptions, in setup alone.** Making the invitation is
 played once for each wedding, so setup (§7, Setup) takes its time where the rest
@@ -1630,23 +1631,27 @@ script sets only while its own switch runs, in a stylesheet the seating chunk
 loads (`components/seating/seating-swap.css`), so the theme cross-fade and the
 Gilded wave never meet them, and their rules never meet the switch's. The
 floor's chunk is loaded before the switch starts, so the new picture is the
-room, never the loading row; a switch asked for while one runs skips it, and
-the view asked for last is the one that lands. Back, Forward and a changed
-address switch the view the same way as a press on its tab, in one transition. A
-switch that shows no frame half a second after its change is skipped, as a theme
-fade is (above), and the new view shows at once. A press made during the switch
-lands on `<html>` and does nothing; the host presses again once it ends.
-Under reduced motion, and where the browser has no `startViewTransition`, the
-switch lands at once: the timing sits inside `no-preference`, and the script
-checks `matchMedia` and starts no transition.
+room, never the loading row; a switch asked for while one runs skips it, and the
+view asked for last is the one that lands. Back, Forward and a changed address
+switch the view the same way as a press on its tab, in one transition. The
+exception is a swipe back or forward that the browser has already animated
+(`hasUAVisualTransition` on its `popstate`): the view changes at once, so the
+host never sees it move twice. A switch that shows no frame half a second after
+its change is skipped, as a theme fade is (above), and the new view shows at
+once. A press made during the switch lands on `<html>` and does nothing; the
+host presses again once it ends. Under reduced motion, and where the browser has
+no `startViewTransition`, the switch lands at once: the timing sits inside
+`no-preference`, and the script checks `matchMedia` and starts no transition.
 `tests/components/seating/SeatingPage.browser.test.tsx` reads each name while
 the switch runs and `none` outside it, the timing of every group and picture,
-the Not seated column sliding while the event picker holds, the column beside
-it moving the same distance, the bars' live
-picture on top, the room in the new picture, two quick switches, reduced motion
-and a browser with no `startViewTransition`; `tests/lib/seating-swap.dom.test.ts`
-holds the class to the switch's life, and `tests/lib/seating-swap-stall.dom.test.ts`
-skips a switch that stalls.
+the Not seated column sliding while the event picker holds, the column beside it
+moving the same distance, the bars' live picture on top, the room in the new
+picture, two quick switches, a swipe the browser has animated, reduced motion
+and a browser with no `startViewTransition`;
+`tests/lib/seating-swap.dom.test.ts` holds the class to the switch's life, and
+`tests/lib/seating-swap-stall.dom.test.ts` skips a switch that stalls. The
+end-to-end flow `cire-window-sizes` counts one transition for a changed address
+and one for Back, and folds the window while a switch is stopped.
 
 **Focus.** One ring for the whole dashboard: 2px solid `--focus`, 2px offset,
 never animated, never removed — the shell is keyboard-driven. It deliberately

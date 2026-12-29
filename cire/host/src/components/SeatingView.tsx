@@ -356,13 +356,25 @@ export default function SeatingView(props: SeatingViewProps) {
   const asked = createMemo<SeatingViewName>(() => props.view ?? "list");
   const [shown, setShown] = createSignal<SeatingViewName>(untrack(asked));
   const floor = () => shown() === "floor";
+  let swiped = false;
+  onSettled(() => {
+    const onPopState = (event: PopStateEvent) => {
+      swiped = event.hasUAVisualTransition === true;
+      if (swiped) setTimeout(() => (swiped = false), 0);
+    };
+    window.addEventListener("popstate", onPopState, { capture: true });
+    return () => window.removeEventListener("popstate", onPopState, { capture: true });
+  });
   async function showView(next: SeatingViewName) {
+    const animated = swiped;
     await (next === "floor" ? FloorView.preload().catch(() => undefined) : undefined);
     if (asked() !== next || shown() === next) return;
-    swapSeatingView(() => {
+    const change = () => {
       setShown(asked());
       flush();
-    });
+    };
+    if (animated) change();
+    else swapSeatingView(change);
   }
   createEffect(asked, (next) => void showView(next));
 

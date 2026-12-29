@@ -16,6 +16,7 @@ let running = 0;
  * from before the old picture is taken until the last swap ends, so a theme
  * fade or the Gilded wave never meets those names. Under reduced motion, or
  * where the browser has no `startViewTransition`, the change lands at once.
+ * A swap the browser stops before its first frame is skipped (`endIfStalled`).
  * `update` must change the page before it returns.
  */
 export function swapSeatingView(update: () => void): void {
