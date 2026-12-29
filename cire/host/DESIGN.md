@@ -217,7 +217,7 @@ card, a dialog's title and an empty state's, the name of a wedding, an event or 
 household, and an account's initial. The invite preview draws the couple's own
 faces. A portal is read as data — guest tables, budget columns, RSVP counts — so
 the working face is a grotesque with real tabular numerals, not the invite's
-stationery serif. The Budget's amounts are the exception (§7). A small caps label that heads a group is `Eyebrow`, in the
+stationery serif. The Budget's amounts and the plan's counts in Settings are the exceptions (§7). A small caps label that heads a group is `Eyebrow`, in the
 working face. This is a deliberate divergence from `cire/invites` and
 `cire/landing`, which are Cormorant + Lato throughout; the portal has no Lato.
 
@@ -2527,31 +2527,42 @@ hairline, an `h3` in the display face at `md`, and text at `sm` in
 `--text-muted`. "Household codes" comes first, then "Plan", then an owner's
 downloads and the danger zone. Every role reads both.
 
-- **Household codes** (`HouseholdCodes`) is one line, the style and what its
-  codes are like. An owner's line ends with "Change the codes' style", an accent
+- **Household codes** (`HouseholdCodes`) is one sentence, the style new codes are
+  made in and what they are like: "Style for new codes: Secure. Longer codes that
+  are harder to guess." An owner's ends with "Change the codes' style", an accent
   `proseLinkClass` link to Invite › Codes, since a change replaces every code and
-  that page holds the warning.
+  that page holds the warning, a `danger` `Notice`. The page's heading there is
+  the link's words.
 - **The plan** (`WeddingPlan`) names itself as the rail's footer does, the `gem`
-  icon and "This wedding is on Gold.", in `--text` at `base`. Under it the two
+  icon and "This wedding is on Gold.", in `--text` at `base`; the icon keeps to the
+  first line when the sentence wraps. Under it the two
   counts, "62 of 500 guests" and "4 of 15 people", in `--text` at `sm`: figures to
   read, so no bar or ring stands for them. They are the face's ordinary figures,
   as the Budget's amounts are: the tabular ones would set "1,000" as "1 , 000".
   Who does not count as a person is said in the secondary ink.
 - **Over a limit** is an `inline` `warn` `Notice` for each count, that everyone
-  keeps their place and no one can be added. It raises no alert: it is a state
-  the page opens in.
-- **The plans above it**, an owner's alone, lowest first: the name as an `h4`,
-  its limits, what it adds as a list, and a `quiet` `sm` "Upgrade to Gold" that
+  keeps their place and no one can be added, at the prose measure. It raises no
+  alert: it is a state the page opens in.
+- **The plans above it**, an owner's alone, lowest first: the name as an `h4`
+  in the working face at `base`, `font-medium`, a level under "Plan", its limits, what it adds as a list, and a `quiet` `sm` "Upgrade to Gold" that
   opens `UpgradeDialog`. None is marked as recommended, and none carries a price:
   the dialog reads it. The section is its own container (`@container/plan`): the
   plans stand one above another below 28rem of its width and side by side above
   it, their buttons on one line. "Have a code?" comes last. A co-host on Ivory or
   Gold reads "An owner can upgrade this wedding." in their place.
-- **Nothing moves.** The dialog brings its own opening, and the focus goes back
-  to the button that opened it.
+- **The price dialog** (`UpgradeDialog`) says a price as setup's plan cards do,
+  "paid once" after it at `sm` in the secondary ink. A price that does not load
+  is a `danger` `inline` `alert` `Notice` with "Try again" in its line, which
+  reads it again in place; the focus goes to Cancel, since the line goes.
+- **Nothing moves.** Each dialog brings its own opening, and the focus goes back
+  to the button that opened it. A code that takes the wedding to Crimson leaves
+  nothing to offer: "Plan" takes the focus and shows the ring.
 
-`WeddingPlan.browser.test.tsx` holds the focus, both layouts at 18rem and 44rem in
-both themes, and shoots each state at 390px and 1280px.
+`WeddingPlan.browser.test.tsx` holds the focus, both layouts on each side of 28rem
+in both themes, and the section at 320px and 390px with the browser's text at 32px.
+It shoots an owner on Ivory and on Gold, a co-host on Gold, a wedding over its limits
+and a price that did not load, at 390px and 1280px; the plan on Crimson is shot by
+`cire-checklist-holders`.
 
 ### An enquiry thread
 

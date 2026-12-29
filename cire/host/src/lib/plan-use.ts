@@ -1,3 +1,4 @@
+import { grouped } from "./grouped";
 import { isCount } from "./people-limit";
 import { isTier, type Tier } from "./tiers";
 
@@ -48,9 +49,6 @@ export function readPlanUse(value: unknown): PlanUse | null {
   if (!isTier(tier) || !isCount(guests) || !isCount(people) || !every) return null;
   return { tier, guests, people, limits: every };
 }
-
-/** A count with its thousands grouped: "1,000". */
-export const grouped = (count: number): string => count.toLocaleString("en-AU");
 
 /** What a wedding over its plan's limit reads, or `null` while it is not. It
  *  keeps everyone it has, and the API refuses the next one. */

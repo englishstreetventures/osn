@@ -1,6 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
+import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -28,8 +29,11 @@ import WeddingPlan from "../../src/components/WeddingPlan";
 import type { PlanUse } from "../../src/lib/plan-use";
 import type { Tier } from "../../src/lib/tiers";
 import { __resetUpgradeStore } from "../../src/lib/upgrade-store";
+import { setBrowserText } from "../test-support/browser-text";
+import { lettersOf, lettersShown, pastTheScreen } from "../test-support/cut-text";
 import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
-import { pictureEach } from "../test-support/picture-each";
+import { usePhoneScrollbar } from "../test-support/phone-scrollbar";
+import { pictureEach, settle } from "../test-support/picture-each";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const PROFILE = {
@@ -96,17 +100,27 @@ const pictures = (name: string) =>
     },
   });
 
+// WARNING: `page.screenshot` puts the browser's text back to 16px, so a page at larger text is shot over CDP.
+async function shootAtTextSize(name: string) {
+  await settle();
+  const { data } = await cdp().send("Page.captureScreenshot", { format: "png" });
+  await commands.writeFile(`../../test-artifacts/wedding-plan/${name}.png`, data, {
+    encoding: "base64",
+  });
+}
+
 describe("Settings, the plan", () => {
   beforeEach(() => {
     const root = document.documentElement;
     root.style.setProperty("--font-ui", 'system-ui, -apple-system, "Segoe UI", sans-serif');
     root.style.setProperty("--font-flair", '"Iowan Old Style", Palatino, Georgia, serif');
   });
-  afterEach(() => {
+  afterEach(async () => {
     cleanup();
     resetViewCaches();
     __resetUpgradeStore();
     authFetch.mockReset();
+    await setBrowserText(16);
     document.documentElement.removeAttribute("style");
     delete document.documentElement.dataset.theme;
   });
@@ -132,13 +146,109 @@ describe("Settings, the plan", () => {
     },
   );
 
+  it.each([
+    [
+      "Gold",
+      "crimson",
+      "the section's heading",
+      () => screen.getByRole("heading", { name: "Plan" }),
+    ],
+    [
+      "Ivory",
+      "gold",
+      "the button it was opened from",
+      () => within(plan()).getByRole("button", { name: "Have a code?" }),
+    ],
+  ] as const)(
+    "after a code typed on %s that gives %s, puts the focus on %s",
+    async (from, to, _where, target) => {
+      const held = from === "Gold" ? "gold" : "ivory";
+      authFetch.mockImplementation(async () => Response.json({ tier: to }));
+      const [tier, setTier] = createSignal<Tier>(held);
+      render(() => (
+        <WeddingPlan
+          weddingId="wed_1"
+          tier={tier()}
+          use={useOf(held, 62, 4)}
+          canManage
+          onTierRaised={setTier}
+        />
+      ));
+      within(plan()).getByRole("button", { name: "Have a code?" }).focus();
+      await userEvent.keyboard("{Enter}");
+      const dialog = await screen.findByRole("dialog", { name: "Use a code" });
+      await userEvent.fill(within(dialog).getByRole("textbox", { name: "Code" }), "a-code");
+      await userEvent.keyboard("{Enter}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(target()));
+      expect(getComputedStyle(target()).outlineStyle).not.toBe("none");
+    },
+  );
+
+  it("keeps the focus in the price dialog when Try again takes its own line away", async () => {
+    await page.viewport(1280, 800);
+    await openSettings(useOf("gold", 214, 7));
+    const routed = authFetch.getMockImplementation()!;
+    let isDown = true;
+    authFetch.mockImplementation(async (input: unknown, init?: RequestInit) =>
+      isDown && String(input).endsWith("/upgrade/catalogue")
+        ? Response.json({ error: "down" }, { status: 503 })
+        : routed(input, init),
+    );
+    await userEvent.click(within(plan()).getByRole("button", { name: "Upgrade to Crimson" }));
+    const dialog = await screen.findByRole("dialog", { name: "Upgrade: Crimson" });
+    const again = await within(dialog).findByRole("button", { name: "Try again" });
+    await pictureEach("price-failed", {
+      dir: "../../../../test-artifacts/wedding-plan",
+      setTheme: (theme) => (document.documentElement.dataset.theme = theme),
+    });
+    isDown = false;
+    again.focus();
+    await userEvent.keyboard("{Enter}");
+    await within(dialog).findByText("paid once");
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+  });
+
+  it.each([320, 390])(
+    "cuts nothing and passes no edge at %ipx with the browser's text at 32px",
+    async (width) => {
+      await page.viewport(width, 844);
+      await setBrowserText(32);
+      usePhoneScrollbar();
+      await openSettings(useOf("ivory", 1140, 19));
+      const words = [...plan().querySelectorAll("h3, h4, p, li, button")].filter(
+        (el) => !el.closest("dialog"),
+      );
+      expect(words.length).toBeGreaterThan(10);
+      expect(words.filter((el) => lettersShown(el) !== lettersOf(el.textContent))).toEqual([]);
+      expect(pastTheScreen(plan())).toEqual([]);
+      const { left, right } = rect(plan());
+      const outside = words.filter(
+        (el) => rect(el).left < left - 0.5 || rect(el).right > right + 0.5,
+      );
+      expect(outside.map((el) => el.textContent)).toEqual([]);
+      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+      expect(getComputedStyle(document.documentElement).fontSize).toBe("32px");
+      for (const [part, block] of [
+        ["top", "start"],
+        ["foot", "end"],
+      ] as const) {
+        plan().scrollIntoView({ block });
+        await shootAtTextSize(`large-text-${width}-${part}`);
+      }
+    },
+  );
+
   it.each(["light", "dark"])(
-    "stands its plans one above another at 18rem and side by side at 44rem, inside its width, in %s",
+    "stands its plans one above another below 28rem and side by side from there, inside its width, in %s",
     async (theme) => {
       document.documentElement.dataset.theme = theme;
       await page.viewport(1280, 900);
       for (const [width, beside] of [
         ["18rem", false],
+        ["27.9rem", false],
+        ["28rem", true],
         ["44rem", true],
       ] as const) {
         const { container, unmount } = render(() => (
@@ -171,14 +281,15 @@ describe("Settings, the plan", () => {
   );
 
   it("is pictured for an owner on Ivory, a co-host on Gold and a wedding over its limits", async () => {
-    for (const [name, use, canManage] of [
-      ["owner-ivory", useOf("ivory", 62, 4), true],
-      ["co-host-gold", useOf("gold", 214, 7), false],
-      ["owner-over", useOf("ivory", 140, 9), true],
-      ["owner-gold", useOf("gold", 214, 7), true],
+    for (const [name, use, canManage, line] of [
+      ["owner-ivory", useOf("ivory", 62, 4), true, "Up to 1,000 guests and 40 people"],
+      ["co-host-gold", useOf("gold", 214, 7), false, "An owner can upgrade this wedding."],
+      ["owner-over", useOf("ivory", 140, 9), true, "9 people, more than its plan's limit of 6"],
+      ["owner-gold", useOf("gold", 214, 7), true, "214 of 500 guests"],
     ] as const) {
       await openSettings(use, canManage);
-      expect(plan()).toBeTruthy();
+      expect(plan().textContent).toContain(line);
+      await userEvent.hover(document.body, { position: { x: 0, y: 0 } });
       await pictures(name);
       cleanup();
       resetViewCaches();

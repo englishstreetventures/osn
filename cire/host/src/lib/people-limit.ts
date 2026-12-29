@@ -1,3 +1,4 @@
+import { grouped } from "./grouped";
 import { isPaidTier, isTier, type PaidTier, type Tier, TIER_LABEL } from "./tiers";
 
 export interface PeopleLimit {
@@ -37,7 +38,7 @@ export function upgradeTierFor(l: PeopleLimit): PaidTier | null {
 
 /** "4 of 6 people". */
 export const peopleCountLabel = (l: Pick<PeopleLimit, "used" | "limit">): string =>
-  `${l.used} of ${l.limit} people`;
+  `${grouped(l.used)} of ${grouped(l.limit)} people`;
 
 /**
  * Why no one more can join, and what would change that. Worded like the

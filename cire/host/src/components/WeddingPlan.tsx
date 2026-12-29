@@ -1,10 +1,11 @@
 import Button from "@cire/ui/button";
 import { type Plan, PLANS } from "@cire/ui/plans";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, createUniqueId, For, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, For, Show } from "solid-js";
 
+import { grouped } from "../lib/grouped";
 import { peopleCountLabel } from "../lib/people-limit";
-import { grouped, overLimitMessage, type PlanLimits, type PlanUse } from "../lib/plan-use";
+import { overLimitMessage, type PlanLimits, type PlanUse } from "../lib/plan-use";
 import { isPaidTier, type PaidTier, type Tier, TIER_LABEL, tierAtLeast } from "../lib/tiers";
 import { Gem } from "./icons";
 import { hintClass } from "./MonthField";
@@ -14,6 +15,7 @@ import UpgradeDialog from "./UpgradeDialog";
 type PaidPlan = Plan & { readonly id: PaidTier };
 
 const PAID_PLANS = PLANS.filter((plan): plan is PaidPlan => isPaidTier(plan.id));
+const plansAbove = (tier: Tier) => PAID_PLANS.filter((plan) => !tierAtLeast(tier, plan.id));
 
 interface WeddingPlanProps {
   weddingId: string;
@@ -30,13 +32,25 @@ interface WeddingPlanProps {
 /**
  * The wedding's plan in Settings: its name, what is used of its limits, and,
  * for an owner, the plans above it. It makes no request of its own but the
- * dialogs', which hold the prices.
+ * dialogs', which hold the prices. A code that takes the wedding to the top
+ * plan takes away the button it was opened from, so the heading takes the focus.
  */
 export default function WeddingPlan(props: WeddingPlanProps) {
   const headingId = createUniqueId();
   const [chosen, setChosen] = createSignal<PaidPlan>(PAID_PLANS[0]!);
   const [offered, setOffered] = createSignal(false);
-  const above = () => PAID_PLANS.filter((plan) => !tierAtLeast(props.tier, plan.id));
+  const above = () => plansAbove(props.tier);
+
+  let headingEl!: HTMLHeadingElement;
+  let isTopByCode = false;
+  createEffect(
+    () => above().length > 0,
+    (isOffering) => {
+      if (isOffering || !isTopByCode) return;
+      isTopByCode = false;
+      headingEl.focus();
+    },
+  );
 
   return (
     <section
@@ -44,15 +58,22 @@ export default function WeddingPlan(props: WeddingPlanProps) {
       class="border-border @container/plan flex flex-col gap-5 border-t pt-5"
     >
       <div class="flex flex-col gap-2">
-        <h3 id={headingId} class="font-display text-text text-ui-md leading-ui-tight font-light">
+        <h3
+          ref={(el) => (headingEl = el)}
+          id={headingId}
+          tabindex="-1"
+          class="font-display text-text text-ui-md leading-ui-tight rounded-ui-sm self-start font-light"
+        >
           Plan
         </h3>
-        <p class="font-body text-text text-ui-base leading-ui-snug flex items-center gap-2">
-          <Gem class="text-text-muted size-4 shrink-0" />
+        <p class="font-body text-text text-ui-base leading-ui-snug flex items-start gap-2">
+          <span class="flex h-lh shrink-0 items-center">
+            <Gem class="text-text-muted size-4" />
+          </span>
           This wedding is on {TIER_LABEL[props.tier]}.
         </p>
         <Show when={props.use}>
-          {(use) => <Used use={use()} limits={use().limits[props.tier]} />}
+          {(use) => <PlanCounts use={use()} limits={use().limits[props.tier]} />}
         </Show>
       </div>
 
@@ -65,14 +86,14 @@ export default function WeddingPlan(props: WeddingPlanProps) {
             <For each={above()}>
               {(plan) => (
                 <div class="flex min-w-0 flex-col gap-2">
-                  <h4 class="font-display text-text text-ui-md leading-ui-tight font-light">
+                  <h4 class="font-body text-text text-ui-base leading-ui-snug font-medium">
                     {plan.name}
                   </h4>
                   <Show when={props.use}>
                     {(use) => (
                       <p class="font-body text-text text-ui-sm leading-ui-snug">
                         Up to {grouped(use().limits[plan.id].guests)} guests and{" "}
-                        {use().limits[plan.id].people} people
+                        {grouped(use().limits[plan.id].people)} people
                       </p>
                     )}
                   </Show>
@@ -98,7 +119,10 @@ export default function WeddingPlan(props: WeddingPlanProps) {
           </div>
           <UnlockCodeDialog
             weddingId={props.weddingId}
-            onRedeemed={(tier) => props.onTierRaised?.(tier)}
+            onRedeemed={(tier) => {
+              isTopByCode = plansAbove(tier).length === 0;
+              props.onTierRaised?.(tier);
+            }}
           />
           <UpgradeDialog
             open={offered()}
@@ -115,7 +139,7 @@ export default function WeddingPlan(props: WeddingPlanProps) {
   );
 }
 
-function Used(props: { use: PlanUse; limits: PlanLimits }) {
+function PlanCounts(props: { use: PlanUse; limits: PlanLimits }) {
   const over = () =>
     [
       overLimitMessage("guests", props.use.guests, props.limits.guests),
@@ -132,7 +156,7 @@ function Used(props: { use: PlanUse; limits: PlanLimits }) {
       <p class={hintClass}>The first two owners don&apos;t count as people.</p>
       <For each={over()}>
         {(message) => (
-          <Notice size="inline" tone="warn">
+          <Notice size="inline" tone="warn" class="max-w-prose">
             {message}
           </Notice>
         )}
