@@ -1,5 +1,12 @@
 # @cire/landing
 
+## 0.6.3
+
+### Patch Changes
+
+- Updated dependencies [d2bee53]
+  - @cire/ui@0.17.3
+
 ## 0.6.2
 
 ### Patch Changes
