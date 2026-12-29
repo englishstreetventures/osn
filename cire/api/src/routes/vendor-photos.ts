@@ -98,7 +98,10 @@ const answered =
         Effect.gen(function* () {
           const [status, error, result] = ANSWERS[failed._tag];
           if (failed._tag === "PhotoUnavailable") {
-            yield* Effect.logError("vendor photo unavailable", { reason: failed.reason });
+            yield* Effect.logError("vendor photo unavailable", {
+              reason: failed.reason,
+              code: failed.code,
+            });
           }
           return yield* Effect.sync(() => {
             metricVendorPhoto(action, result);
@@ -244,6 +247,7 @@ export function createVendorPhotoWriteRoutes(
     )
     .delete(
       "/orgs/:orgId/listing/photos/:photoId",
+      manualParse,
       async ({ params, request, set, osnProfileId }) => {
         const gate = await orgGate(orgMembership, params.orgId, osnProfileId, "admin", set);
         if (gate.refused) return gate.refused;
@@ -300,25 +304,28 @@ export function createVendorPhotoServeRoutes(
           if (ifNoneMatchHits(request.headers.get("If-None-Match"), etag)) {
             return new Response(null, { status: 304, headers });
           }
-          const { body, contentType } = yield* fetchAssetStream(key);
-          return new Response(body, {
+          const picture = yield* fetchAssetStream(key).pipe(
+            Effect.catchIf(
+              ({ reason }) => reason === "key not found",
+              () => Effect.as(Effect.logWarning("vendor photo object missing"), null),
+            ),
+          );
+          if (picture === null) return yield* refuse(404, "photo_not_found");
+          return new Response(picture.body, {
             headers: {
               ...headers,
-              "Content-Type": contentType,
+              "Content-Type": picture.contentType,
               "X-Content-Type-Options": "nosniff",
               "Content-Security-Policy": "default-src 'none'; sandbox",
             },
           });
         }).pipe(
+          Effect.withSpan("cire.vendor_photos.serve"),
           Effect.provideService(DbService, db),
           Effect.provideService(AssetsR2Service, deps.assets as AssetsBucket),
           Effect.catchTag("AssetR2Error", ({ reason }) =>
             Effect.logError("vendor photo read failed", { reason }).pipe(
-              Effect.andThen(
-                reason === "key not found"
-                  ? refuse(404, "photo_not_found")
-                  : refuse(503, "photo_unavailable"),
-              ),
+              Effect.andThen(refuse(503, "photo_unavailable")),
             ),
           ),
           Effect.catchDefect((defect) =>

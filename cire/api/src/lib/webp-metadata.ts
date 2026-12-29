@@ -22,7 +22,7 @@ export function withoutWebpMetadata(bytes: ArrayBuffer): ArrayBuffer | null {
   const nameAt = (at: number) => String.fromCharCode(...source.subarray(at, at + 4));
   if (nameAt(0) !== "RIFF" || nameAt(8) !== "WEBP") return null;
   const end = CHUNK_HEADER_BYTES + view.getUint32(4, true);
-  if (end > bytes.byteLength) return null;
+  if (end < HEADER_BYTES || end > bytes.byteLength) return null;
 
   const out = new Uint8Array(end);
   out.set(source.subarray(0, HEADER_BYTES));

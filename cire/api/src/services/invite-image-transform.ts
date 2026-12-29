@@ -164,28 +164,44 @@ class ImageTransformError extends Data.TaggedError("ImageTransformError")<{
   readonly cause?: unknown;
 }> {}
 
-const REFUSALS = {
-  9412: "not_a_picture",
-  9413: "too_many_pixels",
-  9422: "allowance_spent",
-} as const;
+type ImagesRefusal = "not_a_picture" | "too_large" | "allowance_spent";
 
-/**
- * Why the Images binding refused a transform, for the codes a caller answers
- * apart: the bytes are no picture, the picture is over 100 megapixels, or the
- * account's allowance is spent. Null for any other failure. The codes are
- * Cloudflare's own list
- * (https://developers.cloudflare.com/images/reference/troubleshooting/).
- */
-export function imagesRefusal(cause: unknown): (typeof REFUSALS)[keyof typeof REFUSALS] | null {
+const REFUSALS: ReadonlyMap<number, ImagesRefusal> = new Map([
+  [9412, "not_a_picture"],
+  [9520, "not_a_picture"],
+  [9523, "not_a_picture"],
+  [9413, "too_large"],
+  [9522, "too_large"],
+  [9529, "too_large"],
+  [9422, "allowance_spent"],
+]);
+
+/** The number the Images binding gives its error, or null when `cause` is no such error. */
+export function imagesErrorCode(cause: unknown): number | null {
   if (typeof cause !== "object" || cause === null || !("code" in cause)) return null;
-  const { code } = cause;
-  return code === 9412 || code === 9413 || code === 9422 ? REFUSALS[code] : null;
+  return typeof cause.code === "number" ? cause.code : null;
 }
 
-/** Whether a transform failed because the bytes given to it are not a picture. */
+/**
+ * Why the Images binding refused a transform, for the refusals a caller answers
+ * apart, from Cloudflare's own list
+ * (https://developers.cloudflare.com/images/reference/troubleshooting/). Null
+ * for any other failure.
+ *
+ *  - `not_a_picture`: no image (9412), a format it does not support (9520), or
+ *    one that is not valid (9523).
+ *  - `too_large`: over 100 megapixels (9413), or over the processing limit
+ *    (9522) or time (9529), which very large dimensions cause.
+ *  - `allowance_spent`: the account's transformations are used up (9422).
+ */
+export function imagesRefusal(cause: unknown): ImagesRefusal | null {
+  const code = imagesErrorCode(cause);
+  return code === null ? null : (REFUSALS.get(code) ?? null);
+}
+
+/** Whether a transform failed because the bytes given to it are not an image at all (9412). */
 export function isInputRejection(cause: unknown): boolean {
-  return imagesRefusal(cause) === "not_a_picture";
+  return imagesErrorCode(cause) === 9412;
 }
 
 const OUTPUT_QUALITY = 82;

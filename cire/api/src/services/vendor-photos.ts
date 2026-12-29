@@ -12,7 +12,7 @@ import { MAX_LISTING_PHOTOS } from "../schemas/vendors";
 import { ListingAwaitingConfirmation, ListingNotFound } from "./directory";
 import { AssetsR2Service, detectImageType, storeAsset } from "./invite-assets";
 import type { StoredAsset } from "./invite-assets";
-import { imagesRefusal, transformAsset } from "./invite-image-transform";
+import { imagesErrorCode, imagesRefusal, transformAsset } from "./invite-image-transform";
 import type { ImagesBindingLike, ImageVariant } from "./invite-image-transform";
 import { listingPhotos } from "./listing-photos";
 import type { ListingPhotoDto } from "./listing-photos";
@@ -30,15 +30,19 @@ export class PhotosChanged extends Data.TaggedError("PhotosChanged") {}
 /** The bytes are not a JPEG, PNG or WebP picture. 415-class. */
 export class UnsupportedImageType extends Data.TaggedError("UnsupportedImageType") {}
 
-/** The picture is over the byte limit, or has more pixels than Cloudflare Images takes. 413-class. */
+/** The picture is over the byte limit, or is too large for Cloudflare Images to transform. 413-class. */
 export class ImageTooLarge extends Data.TaggedError("ImageTooLarge") {}
 
 /** This month's transformations are spent: the organisation's, every vendor's or the account's. 429-class. */
 export class PhotoBudgetSpent extends Data.TaggedError("PhotoBudgetSpent") {}
 
-/** The photo could not be made or stored, through no fault of the file. 503-class. */
+/**
+ * The photo could not be made or stored, through no fault of the file.
+ * 503-class. `code` is the Images binding's own, when it gave one.
+ */
 export class PhotoUnavailable extends Data.TaggedError("PhotoUnavailable")<{
   readonly reason: "no_binding" | "transform_failed" | "not_a_still_webp" | "store_failed";
+  readonly code?: number | undefined;
 }> {}
 
 type ListingRefused = ListingNotFound | ListingAwaitingConfirmation;
@@ -201,12 +205,18 @@ function transformRefusal(cause: unknown): TransformRefusal {
   switch (imagesRefusal(cause)) {
     case "not_a_picture":
       return { refused: new UnsupportedImageType(), fileAtFault: true };
-    case "too_many_pixels":
+    case "too_large":
       return { refused: new ImageTooLarge(), fileAtFault: true };
     case "allowance_spent":
       return { refused: new PhotoBudgetSpent(), fileAtFault: false };
     case null:
-      return { refused: new PhotoUnavailable({ reason: "transform_failed" }), fileAtFault: false };
+      return {
+        refused: new PhotoUnavailable({
+          reason: "transform_failed",
+          code: imagesErrorCode(cause) ?? undefined,
+        }),
+        fileAtFault: false,
+      };
   }
 }
 
@@ -492,5 +502,5 @@ export function livePhotoKey(
         .all(),
     );
     return row ? row[size] : null;
-  }).pipe(Effect.withSpan("cire.vendor_photos.serve"));
+  });
 }
