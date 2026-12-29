@@ -734,6 +734,42 @@ describe("a revert puts moved guests and their IDs back", () => {
     expect(links(db)).toEqual(before.links);
   });
 
+  it("a guest who took the place of one of the same first name is never read as them", async () => {
+    const db = wedding({ Lee: ["g_Ana", { id: "g_Ben", externalId: "wj-ben" }] });
+    const { save, revert } = workspace(db);
+    const [lee] = settled(db, { drop: ["g_Ben"] });
+    await save("chg_1", [
+      {
+        ...lee!,
+        guests: [
+          ...lee!.guests,
+          {
+            firstName: "Ben",
+            lastName: "Okafor",
+            nickname: null,
+            eventNames: ["Ceremony"],
+            externalId: "wj-okafor",
+          },
+        ],
+      },
+    ]);
+    const later = db.select().from(guests).where(eq(guests.lastName, "Okafor")).get()!;
+    db.insert(rsvps).values(reply(later.id, later.id)).run();
+    link(db, later.id, "acc_x");
+    const { token } = await run(db, mintSession("fam_Lee", undefined, later.id));
+
+    await revert("chg_1");
+
+    const bens = db.select().from(guests).where(eq(guests.firstName, "Ben")).all();
+    expect(bens).toMatchObject([{ lastName: "Lee", externalId: "wj-ben", familyId: "fam_Lee" }]);
+    expect(bens[0]!.id).not.toBe(later.id);
+    expect(db.select().from(rsvps).all()).toEqual([]);
+    expect(links(db)).toEqual({});
+    expect((await run(db, Effect.flip(sessionService.validate(token))))._tag).toBe(
+      "SessionInvalid",
+    );
+  });
+
   for (const order of ["older", "younger"] as const) {
     it(`M6: a household deleted since comes back with its code, beside an ${order} one of its name`, async () => {
       const db = wedding({ Lee: ["g_Cy"] });

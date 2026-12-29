@@ -303,10 +303,10 @@ export interface DiffOptions {
   /**
    * The desired rows are a before-image's, which hold the id and the invite code
    * of every household and the id of every guest. A household is found by its id,
-   * then by its code, and never by its name, since two households may share one;
-   * a guest found in another household moves back to the one the image has them
-   * in. One with no `externalId` had none, so the revert clears it. Only a revert
-   * sets it.
+   * then by its code, and a guest by their id alone; neither by name, since two of
+   * them may share one. A guest found in another household moves back to the one
+   * the image has them in. One with no `externalId` had none, so the revert clears
+   * it. Only a revert sets it.
    */
   readonly restore?: boolean;
   /**
@@ -1003,7 +1003,7 @@ export function diffAgainstDb(
         matchedGuestIds.add(candidate.id);
       });
 
-      if (matchByName && parsedFamily.settled !== true) {
+      if (matchByName && !restore && parsedFamily.settled !== true) {
         parsedFamily.guests.forEach((parsedGuest, i) => {
           if (matched[i]) return;
           const existing = takeByName(parsedGuest.firstName);
