@@ -861,7 +861,8 @@ type ImportParseRejectedAttrs = { reason: ParseRejectReason };
 /** Whose format an uploaded guests sheet is in, told by its headers. */
 export type GuestSheetFormat = "cire" | "withjoy_template" | "withjoy_export";
 type ImportGuestSheetReadAttrs = { format: GuestSheetFormat };
-/** What a change that writes the wedding's guests is: an upload or a save, or a revert. */
+/** What moves a guest to another household: a guests upload, or a revert. No
+ *  editor save moves one. */
 export type GuestMoveVia = "upload" | "revert";
 type GuestMovedAttrs = { via: GuestMoveVia };
 type InviteSimpleAttrs = { result: "ok" | "error" };

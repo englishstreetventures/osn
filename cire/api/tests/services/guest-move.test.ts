@@ -20,6 +20,7 @@ import { Effect, Layer } from "effect";
 
 import { DbService } from "../../src/db";
 import { createDb, type TestDb } from "../../src/db/setup";
+import { CIRE_METRICS } from "../../src/metrics";
 import type { DesiredFamily, DesiredGuest, ImportPlan } from "../../src/schemas/import";
 import { accountLinkService } from "../../src/services/account-link";
 import { captureBeforeImage } from "../../src/services/checkpoint";
@@ -34,6 +35,7 @@ import { stateExportService } from "../../src/services/state-export";
 import { beforeStatement, mintSession } from "../test-helpers";
 import { fullWeddingStatements, WEDDING_CHILD_TABLES } from "../test-helpers/full-wedding";
 import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
+import { counterValue } from "../test-helpers/metrics-harness";
 import { seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -334,7 +336,9 @@ describe("a guest moved to another household", () => {
       undecided: await open("fam_Lee", null),
     };
 
+    const counted = await counterValue(CIRE_METRICS.guestMoved, { via: "upload" });
     await change(db, { move: { g_Ben: "fam_Lee" } });
+    expect(await counterValue(CIRE_METRICS.guestMoved, { via: "upload" })).toBe(counted + 1);
 
     for (const token of Object.values(ended)) {
       expect((await run(db, Effect.flip(sessionService.validate(token))))._tag).toBe(
@@ -669,11 +673,23 @@ describe("a guest moved to another household", () => {
         move: { g_Ben: "fam_Lee", g_Cy: "fam_Smith" },
         lost: true,
       },
+      {
+        name: "the last one coming is the plus-one of the one who moves out",
+        holder: "fam_Smith",
+        replies: [
+          { ...consented("g_Ana"), status: "declined" },
+          consented("g_Ben"),
+          reply("g_Pat"),
+        ],
+        move: { g_Ben: "fam_Lee" },
+        lost: true,
+      },
     ];
     for (const c of cases) {
       it(c.name, async () => {
         const db = asked();
         answered(db, c.holder);
+        if (c.replies.some((r) => r.guestId === "g_Pat")) insertPlusOne(db, "g_Pat", "g_Ben");
         db.insert(rsvps).values(c.replies).run();
 
         const plan = await change(db, { move: c.move });
@@ -750,7 +766,9 @@ describe("a revert puts moved guests and their IDs back", () => {
     await save("chg_1", { move: { g_Ben: "fam_New", g_Cy: "fam_Lee" } });
     expect(householdOf(db, plusOne)).toBe(householdOf(db, "g_Ben")!);
     expect(homes(db)).not.toEqual(before.homes);
+    const counted = await counterValue(CIRE_METRICS.guestMoved, { via: "revert" });
     await revert("chg_1");
+    expect(await counterValue(CIRE_METRICS.guestMoved, { via: "revert" })).toBe(counted + 2);
 
     expect(homes(db)).toEqual(before.homes);
     expect(db.select().from(rsvps).all()).toEqual(before.rsvps);
