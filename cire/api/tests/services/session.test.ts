@@ -92,9 +92,10 @@ describe("sessionService.create", () => {
         const away = { id: "g_away", familyId: other!.id, plusOneOfGuestId: null };
         const plusOne = { id: "g_plus_one", familyId, plusOneOfGuestId: own };
         db.insert(guests)
-          .values(
-            [away, plusOne].map((g) => ({ ...g, firstName: "Sam", createdAt: at, updatedAt: at })),
-          )
+          .values([
+            { ...away, firstName: "Sam", createdAt: at, updatedAt: at },
+            { ...plusOne, firstName: "Sam", createdAt: at, updatedAt: at },
+          ])
           .run();
         for (const member of [away.id, plusOne.id, "g_nobody"]) {
           const opened = yield* mintSession(familyId, 60, member);

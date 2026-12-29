@@ -1269,26 +1269,23 @@ describe("splitSameName", () => {
       Object.fromEntries(homes.map((home) => [home, "Smith"])),
     );
     const parts = [["John Smith"], ["John Smith", "Own7 Smith"], ["John Smith"], ["John Smith"]];
-    const [first, second, third, fourth] = await run(
+    const split = await run(
       db,
       splitSameName(
         [
           {
             familyName: "Smith",
             guests: parts.flatMap((names, i) =>
-              party(names, 2).guests.map((guest) => ({ ...guest, sheetHousehold: `${i}` })),
+              party(names, 2).guests.map((guest) =>
+                Object.assign(guest, { sheetHousehold: `${i}` }),
+              ),
             ),
           },
         ],
         W,
       ),
     );
-    expect([first, second, third, fourth].map((family) => family?.id)).toEqual([
-      "H0",
-      "H7",
-      "H1",
-      "H2",
-    ]);
+    expect(split.map((family) => family.id)).toEqual(["H0", "H7", "H1", "H2"]);
   });
 
   it("S12: a Guest ID says which of two like households a part is", async () => {
