@@ -98,7 +98,9 @@ describe("awaitEventCards", () => {
       async () => {},
       () => document.createElement("section"),
     ).then(settled);
-    await vi.advanceTimersByTimeAsync(CARD_RENDER_TIMEOUT_MS + 100);
+    await vi.advanceTimersByTimeAsync(CARD_RENDER_TIMEOUT_MS - 20);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(40);
     await p;
     expect(settled).toHaveBeenCalled();
   });
