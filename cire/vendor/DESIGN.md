@@ -248,7 +248,7 @@ only a screen reader finds: one organisation in the list, three rows of the
 inbox, the listing's form, a month of the calendar, and the billing view of an
 organisation with no subscription, with its two plans. A view whose code is
 still on its way (`PaneBody`) is two lines and a block in its card, as tall as
-the view's own outline: the calendar's and billing's under the organisation's
+the view's own outline to a line of text: the calendar's and billing's under the organisation's
 name, an enquiry's under none. An address that names an organisation draws `OrgOutline`,
 the strip and the view it names, until the organisation is known.
 The page the address names is drawn the same way while the session is asked

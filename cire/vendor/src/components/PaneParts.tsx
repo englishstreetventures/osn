@@ -15,7 +15,8 @@ export type LazyView = keyof typeof BLOCK;
 
 /**
  * A view's body before its code has arrived, for a `HollowWait`: two lines and
- * a block, as tall together as the view's own outline. Drawn from here, not
+ * a block, as tall together as the view's own outline, to a line of text: a
+ * font that wraps the view's words elsewhere moves it by one. Drawn from here, not
  * from the view, so that waiting for a chunk never needs the chunk.
  */
 export function PaneBody(props: { view: LazyView }) {

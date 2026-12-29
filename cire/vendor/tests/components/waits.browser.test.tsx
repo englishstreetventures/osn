@@ -246,6 +246,8 @@ beforeAll(async () => {
   ]);
 }, 60_000);
 
+const LINE = 24;
+
 const fading = () =>
   document
     .getAnimations()
@@ -340,7 +342,7 @@ describe("what the vendor portal draws while it reads", () => {
       ["availability", "Loading calendar…", "table"],
       ["billing", "Loading billing…", "h3"],
     ] as const) {
-      it(`${pane}: is as tall before its name is known as after, ${size}`, async () => {
+      it(`${pane}: is as tall before its name is known as after, to a line of text, ${size}`, async () => {
         await page.viewport(width, height);
         open(`${ORG}/${pane}`);
         await outline("Loading your organisations…");
@@ -354,8 +356,8 @@ describe("what the vendor portal draws while it reads", () => {
         }
         await frame();
         const grew = main().scrollHeight - before;
-        expect(grew, `grew ${grew}px`).toBeGreaterThanOrEqual(-8);
-        expect(grew, `grew ${grew}px`).toBeLessThanOrEqual(8);
+        expect(grew, `grew ${grew}px`).toBeGreaterThanOrEqual(-LINE);
+        expect(grew, `grew ${grew}px`).toBeLessThanOrEqual(LINE);
       });
     }
   }
