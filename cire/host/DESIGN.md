@@ -3066,11 +3066,17 @@ The page answers one question, what is due next, and lists each task once
   edge when late, else an outline, each edge at 3:1 or more, and in forced colours a
   full square, a thick edge and a thin one — the month's events in `--gold-ink`, and how
   many are left to do. The squares are `aria-hidden`; the count says it. A press
-  opens the month's tasks in the list and a second press closes them, and a
-  month that is open stands on `--brand-wash`. A month with nothing left to do
-  opens Done and goes to its own tasks there. A month whose tasks stand in the
-  open, overdue or due soon, is gone to and has no open or closed state. Under
-  48rem of panel there is no such list, since the groups say the same.
+  opens the month's tasks in the list and a second press closes them. Such a
+  month leads with the arrow of the list's own lines (`FoldArrow` in
+  `Fold.tsx`), which points along the line while it is shut and down while it is
+  open, so the two sides read alike; an open one also stands on `--brand-wash`.
+  The arrow is 3:1 or more on the card and on the wash, and takes the button's
+  own colour in forced colours. A month with nothing left to do opens Done and
+  goes to its own tasks there. A month whose tasks stand in the open, overdue or
+  due soon, is gone to and has no open or closed state: it has no arrow, nor has
+  one with only an event, and the arrow's place stays empty so that every name
+  starts on one line. Under 48rem of panel there is no such list, since the
+  groups say the same.
 - **There is nothing to drag** (the owner's choice, 2026-12-24): the date is the
   order. An open row is marked by the tint alone, as the Budget's is.
 - **A task's details** run title, who, due, run sheet, notes, Delete task. Each

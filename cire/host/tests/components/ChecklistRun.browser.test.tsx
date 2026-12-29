@@ -1,7 +1,8 @@
+import { contrastRatio, WCAG_UI_MIN } from "@cire/theme";
 import { resetToasts } from "@shared/toast";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -17,6 +18,7 @@ import {
   WEDDING,
 } from "../test-support/checklist-server";
 import { dateButton, pickDay } from "../test-support/date-picker";
+import { backdrop, over as painted } from "../test-support/painted";
 import { PanelShell } from "../test-support/panel-shell";
 import { pictureViewport, settle } from "../test-support/picture-each";
 
@@ -73,7 +75,8 @@ beforeEach(async () => {
   await page.viewport(1280, HEIGHT);
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await commands.emulateMedia({ colorScheme: "no-preference", forcedColors: "none" });
   resetToasts();
   cleanup();
   window.scrollTo(0, 0);
@@ -214,6 +217,58 @@ describe("a month that opens nothing", () => {
   });
 });
 
+const arrow = (el: HTMLElement) => el.querySelector<SVGElement>("svg");
+
+describe("the arrow of a month that opens and closes", () => {
+  it("is on no other month, and turns as the list's own line does", async () => {
+    await show();
+    expect(arrow(month(0))).toBeNull();
+    expect(arrow((await side().findByText("Ceremony")).closest("li")!)).toBeNull();
+    const own = () => getComputedStyle(arrow(month(OPEN))!).rotate;
+    const inList = () => getComputedStyle(arrow(line(inMonths(OPEN, 1).key))!).rotate;
+    expect([own(), inList()]).toEqual(["-90deg", "-90deg"]);
+    await press(month(OPEN));
+    expect([own(), inList()]).toEqual(["none", "none"]);
+    await press(month(DONE_FIRST));
+    expect(getComputedStyle(arrow(month(DONE_FIRST))!).rotate).toBe("none");
+    expect(getComputedStyle(arrow(month(DONE_NEXT))!).rotate).toBe("-90deg");
+  });
+
+  it.each(["light", "dark"] as const)("is 3:1 or more, open and shut, in %s", async (theme) => {
+    document.documentElement.dataset.theme = theme;
+    await show();
+    await press(month(OPEN));
+    for (const months of [OPEN, DONE_FIRST]) {
+      const mark = arrow(month(months))!;
+      const ground = backdrop(mark);
+      expect(contrastRatio(painted(getComputedStyle(mark).color, ground), ground)!).toBeGreaterThan(
+        WCAG_UI_MIN,
+      );
+    }
+  });
+
+  it("keeps every month's name in one column", async () => {
+    await show();
+    const names = [...side().getByRole("list").children].map((li) => {
+      const words = li.querySelector("span.text-ui-base")!;
+      return Math.round(words.getBoundingClientRect().left);
+    });
+    expect(names.length).toBeGreaterThan(3);
+    expect(new Set(names).size).toBe(1);
+  });
+
+  it("stands in the text's own colour under a contrast theme", async () => {
+    await commands.emulateMedia({ forcedColors: "active" });
+    await show();
+    await press(month(OPEN));
+    const mark = getComputedStyle(arrow(month(OPEN))!);
+    const words = getComputedStyle(month(OPEN));
+    expect(mark.stroke).toBe(mark.color);
+    expect(mark.color).toBe(words.color);
+    expect(mark.color).not.toBe(words.backgroundColor);
+  });
+});
+
 it.each([
   [1280, "light"],
   [1280, "dark"],
@@ -229,3 +284,35 @@ it.each([
     `../../../../e2e-artifacts/cire-host/checklist/tasks-by-month-${width}-${theme}.png`,
   );
 });
+
+it.each(
+  [390, 1280].flatMap((width) =>
+    (["light", "dark"] as const).flatMap((theme) =>
+      (["none", "active"] as const).map((forcedColors) => [width, theme, forcedColors] as const),
+    ),
+  ),
+)(
+  "is pictured with one month open and the rest shut, %ipx, %s, forced colours %s",
+  async (width, theme, forcedColors) => {
+    await page.viewport(width, 900);
+    document.documentElement.dataset.theme = theme;
+    await commands.emulateMedia({ colorScheme: theme, forcedColors });
+    if (width === 390) {
+      render(() => (
+        <PanelShell>
+          <ChecklistView weddingId={WEDDING} canEdit />
+        </PanelShell>
+      ));
+      await screen.findByRole("heading", { name: "Later" });
+      await press(line(inMonths(OPEN, 1).key));
+      line(inMonths(OPEN, 1).key).scrollIntoView({ block: "center" });
+    } else {
+      await show();
+      await press(month(OPEN));
+    }
+    expect(expanded(line(inMonths(OPEN, 1).key))).toBe("true");
+    await pictureViewport(
+      `../../../../e2e-artifacts/cire-host/checklist/month-open-${width}-${theme}${forcedColors === "active" ? "-forced" : ""}.png`,
+    );
+  },
+);

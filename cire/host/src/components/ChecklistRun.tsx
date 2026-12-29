@@ -6,17 +6,19 @@ import { daysUntil } from "../lib/event-day";
 import type { EventRow } from "../lib/events-store";
 import type { TaskRow } from "../lib/tasks-store";
 import { SidePanel } from "./Bench";
+import { FoldArrow } from "./Fold";
 
 const DONE_MARK =
   "border-gold-mark bg-gold-mark forced-colors:border-[CanvasText] forced-colors:bg-[CanvasText] forced-colors:forced-color-adjust-none";
 const LATE_MARK = "border-error bg-error/25 forced-colors:border-4";
 
-const LINE = "grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-start gap-2 py-3 text-left";
+const LINE = "grid grid-cols-[1rem_5.5rem_minmax(0,1fr)_auto] items-start gap-2 py-3 text-left";
 
 /**
  * The months up to the wedding: a square for each task, the events, and how
  * much is left to do. A month opens its tasks in the list beside it and closes
- * them again, or goes to them where they stand in the open.
+ * them again, with the arrow of the list's own lines, or goes to them where
+ * they stand in the open.
  */
 export default function ChecklistRun(props: {
   months: readonly MonthAhead<EventRow>[];
@@ -42,6 +44,7 @@ export default function ChecklistRun(props: {
                 when={props.leads(month()) !== null}
                 fallback={
                   <div class={LINE}>
+                    <span />
                     <Month month={month()} nowMs={props.nowMs} />
                   </div>
                 }
@@ -61,6 +64,11 @@ export default function ChecklistRun(props: {
                     props.isOpen(month()) ? "bg-brand-wash" : "hover:bg-surface/60",
                   ]}
                 >
+                  <span class="mt-0.5">
+                    <Show when={props.leads(month()) === "toggle"}>
+                      <FoldArrow open={props.isOpen(month())} />
+                    </Show>
+                  </span>
                   <Month month={month()} nowMs={props.nowMs} />
                 </button>
               </Show>
