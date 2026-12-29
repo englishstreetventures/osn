@@ -154,8 +154,12 @@ describe("a description", () => {
     await Promise.resolve();
     expect(describing(0)).toHaveValue("The barn at noon");
     await answer();
-    await waitFor(() => expect(api.listing!.photos[0]!.altText).toBe("The barn at noon"));
-    expect(sentTo("PATCH /photos")).toHaveLength(1);
+    describeAs(1, "The long table");
+    await waitFor(() => expect(api.listing!.photos[1]!.altText).toBe("The long table"));
+    expect(sentTo("PATCH /photos")).toEqual([
+      { altText: "The barn at noon" },
+      { altText: "The long table" },
+    ]);
   });
 });
 
