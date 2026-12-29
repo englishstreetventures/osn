@@ -374,13 +374,13 @@ describe("settleWithJoy", () => {
       H2: ["John Smith#3", "Mary Smith#4"],
     });
 
-    for (const [stored, file] of [
-      [{ H1: couple }, [couple, couple]],
-      [{ H1: couple, H2: couple }, [couple]],
-      [{ H1: ["John Smith"] }, [["John Smith"], ["John Smith"]]],
+    for (const [stored, file, questions] of [
+      [{ H1: couple }, [couple, couple], couple],
+      [{ H1: couple, H2: couple }, [couple], couple],
+      [{ H1: ["John Smith"] }, [["John Smith"], ["John Smith"]], ["John Smith"]],
     ] as const) {
       const { who } = await preview(wedding(stored), file, { template: true });
-      expect(who.identity.length).toBeGreaterThan(0);
+      expect(asked(who)).toEqual(questions.map((name) => `${name} is ${name}`));
     }
 
     const alone = [["John Smith"]];
@@ -1691,21 +1691,30 @@ describe("S13: every small case, answered every way", () => {
     seen.apart += who.apart.items.length;
   }
 
-  for (let batch = 0; batch < BATCHES; batch += 1) {
-    it(`the same file and answers again plan no change, nobody is taken for another person or put with strangers without a word, and everyone who goes is named (${batch + 1} of ${BATCHES})`, () => {
-      const random = seeded(20261229 + batch);
-      for (let i = 0; i < CASES; i += 1) {
-        const small = smallCase(random);
-        try {
-          explore(small, new Map(), 0);
-        } catch (error) {
-          throw new Error(`case ${i}: ${JSON.stringify(small)}`, { cause: error });
-        }
+  const explored = new Set<number>();
+  function exploreBatch(batch: number): void {
+    if (explored.has(batch)) return;
+    explored.add(batch);
+    const random = seeded(20261229 + batch);
+    for (let i = 0; i < CASES; i += 1) {
+      const small = smallCase(random);
+      try {
+        explore(small, new Map(), 0);
+      } catch (error) {
+        throw new Error(`case ${i}: ${JSON.stringify(small)}`, { cause: error });
       }
+    }
+  }
+
+  const batches = Array.from({ length: BATCHES }, (_, batch) => batch);
+  for (const batch of batches) {
+    it(`the same file and answers again plan no change, nobody is taken for another person or put with strangers without a word, and everyone who goes is named (${batch + 1} of ${BATCHES})`, () => {
+      exploreBatch(batch);
     });
   }
 
   it("the cases reach every kind of question and answer", () => {
+    for (const batch of batches) exploreBatch(batch);
     for (const n of Object.values(seen)) expect(n).toBeGreaterThan(50);
   });
 });

@@ -1,6 +1,15 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, events, families, guestEvents, guests, imports } from "@cire/db";
+import {
+  BOOTSTRAP_WEDDING_ID,
+  events,
+  families,
+  guestEvents,
+  guests,
+  imports,
+  weddings,
+} from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { asc, eq, sql } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -9,7 +18,7 @@ import { serialiseCsv } from "../../src/lib/csv";
 import type { RowAnswer } from "../../src/schemas/import";
 import { createR2Stub } from "../../src/services/r2-imports";
 import type { WithJoyReport } from "../../src/services/upload-match";
-import { appRequest, recordStatements } from "../test-helpers";
+import { appRequest, beforeStatement, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
 
@@ -401,6 +410,83 @@ describe("a WithJoy file through preview and apply", () => {
     expect((await post("apply", { changeId: p.changeId, confirmClears: p.clears })).status).toBe(
       200,
     );
+  });
+
+  it("R8: an apply with an unanswered question is told the wedding moved, once another change lands meanwhile", async () => {
+    const { db, upload, preview, post, people } = setup();
+    await upload({ eventsCsv: EVENTS_CSV });
+    await upload({ guestsCsv: FIRST, mainEvent: "Ceremony" });
+    const before = people();
+    const open = await preview({ guestsCsv: SECOND, mainEvent: "Ceremony" });
+    beforeStatement(db, / from "guests" /, () => {
+      db.update(weddings)
+        .set({ changeRev: sql`${weddings.changeRev} + 1` })
+        .run();
+    });
+    const refused = await post("apply", { changeId: open.changeId, confirmClears: open.clears });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({
+      error: "State changed — re-preview",
+      reason: "head_moved",
+      baseRevision: "2",
+      currentRevision: "3",
+    });
+    expect(people()).toEqual(before);
+  });
+
+  it("R9: the guests of another wedding, and those of the couple's own household, are never read as this wedding's", async () => {
+    const { db, upload, preview, people } = setup();
+    await upload({ eventsCsv: EVENTS_CSV });
+    const now = Temporal.Now.instant();
+    const theirs = "wed_theirs";
+    db.insert(weddings)
+      .values({ ...db.select().from(weddings).get()!, id: theirs, slug: theirs })
+      .run();
+    for (const [id, weddingId, kind, firstName, lastName] of [
+      ["ana", theirs, "guest", "Ana", "Lee"],
+      ["zoe", BOOTSTRAP_WEDDING_ID, "host", "Zoe", "Fox"],
+    ] as const) {
+      db.insert(families)
+        .values({
+          id: `fam_${id}`,
+          weddingId,
+          publicId: `CODE-${id}`,
+          familyName: lastName,
+          kind,
+          source: "import",
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      db.insert(guests)
+        .values({
+          id: `g_${id}`,
+          familyId: `fam_${id}`,
+          firstName,
+          lastName,
+          sortOrder: 0,
+          source: "import",
+          externalId: `wjid-${id}`,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+    }
+    const nobody = { items: [], more: 0 };
+    const p = await preview({ guestsCsv: FIRST, mainEvent: "Ceremony" });
+    expect(p.withJoy).toMatchObject({ identity: [], added: nobody, leaving: nobody });
+    expect(p.plan.guestCreates).toHaveLength(4);
+    expect(p.clears).toBeNull();
+    const cire = [
+      "Family ID,Family Name,Guest First Name,Guest Last Name",
+      "1,Lee,Ana,Lee",
+      "2,Fox,Zoe,Fox",
+    ].join("\n");
+    const sheet = await preview({ guestsCsv: cire });
+    expect(sheet.clears).toBeNull();
+    expect(sheet.plan).toMatchObject({ guestUpdates: [], guestRemoves: [], familyRemoves: [] });
+    expect(sheet.plan.guestCreates).toHaveLength(2);
+    expect(people()).toHaveLength(2);
   });
 
   it("R7: a revert with no before-image does not replay a WithJoy file", async () => {

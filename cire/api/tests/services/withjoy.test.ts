@@ -347,6 +347,21 @@ describe("translateWithJoy", () => {
     }
   });
 
+  it("W9 refuses a name or an ID longer than a cell may be, and says where it is", async () => {
+    const longest = "a".repeat(10_000);
+    for (const column of ["First Name", "Last Name", "ID"]) {
+      const sheet = (value: string) =>
+        file(EXPORT_HEADERS, [guest("Ana"), guest("Ben", "", { [column]: value })]);
+      expect((await read(sheet(longest))).families).toHaveLength(2);
+      expect(await refusal(sheet(`${longest}a`))).toMatchObject({
+        reason: "cell too large",
+        atRow: 3,
+        atColumn: EXPORT_HEADERS.indexOf(column) + 1,
+        sheet: "guests",
+      });
+    }
+  });
+
   it("W9 refuses a repeated ID at its second row, and leaves out and lists a row with no first name", async () => {
     const rejected = { reason: "malformed" };
     const before = await counterValue(CIRE_METRICS.importParseRejected, rejected);
