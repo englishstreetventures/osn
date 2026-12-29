@@ -1059,10 +1059,10 @@ test("cire-event-details", async ({ page, context, flow }) => {
       CIRE_BOUND.ceremonyId,
     );
   const fixed = await flow.step("set the Ceremony's time from the banner", async () => {
-    const rows = responseTo(page, "GET", `${LIST_API}/${CIRE_BOUND.weddingId}/events`);
+    const head = responseTo(page, "GET", `${LIST_API}/${CIRE_BOUND.weddingId}/changes/head`);
     await banner.getByRole("button", { name: "Edit events" }).click();
     await expect(page).toHaveURL(`${ORIGINS.cireHost}/#/w/${CIRE_BOUND.weddingId}/events`);
-    expect((await rows).status(), "events read").toBe(200);
+    expect((await head).status(), "head read").toBe(200);
     await openEvent(page, CIRE_BOUND.ceremony);
     await form.getByLabel("Starts").fill(CIRE_BOUND.startTime);
     const list = responseTo(page, "GET", LIST_API);
