@@ -249,7 +249,7 @@ A guest can move to another household of the wedding and keep their row: a WithJ
 
 - **What goes along.** The reply, answers, seat, email address with its record, nickname, plus-one permission, plus-one, linked account and the guest's rows in the reply log.
 - **What stays with the old household.** Its invite code, its gifts, and its own answers while somebody there may still give them; the preview warns when a move deletes those. The moved guest needs the new household's code, and the old code still opens the old household until the couple gives it a new one.
-- **Which sessions end.** Those that chose the moved guest, and those with no member in a household somebody leaves, because the next visit could make either one the guest left behind. Removing a guest ends the sessions that chose them. The invite opens again with the code ([[cire-auth#Guest account linking (the one deliberate dual-credential route)]]).
+- **Which sessions end.** Those that chose the moved guest, and those with no member in a household somebody leaves, because the next visit could make either one the guest left behind. Removing a guest ends the same two kinds. The invite opens again with the code ([[cire-auth#Guest account linking (the one deliberate dual-credential route)]]).
 - **One link for each account in a household.** The seat already there keeps its link, else the first of those who arrive, by guest id. The other link is deleted, and its mark on replies cleared first.
 - **Who sent a reply** is shown only while the sender is in the guest's household.
 

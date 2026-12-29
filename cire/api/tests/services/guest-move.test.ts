@@ -213,6 +213,21 @@ function dump(db: TestDb): Record<string, string[]> {
 const link = (db: TestDb, guestId: string, osnAccountId: string) =>
   insertGuestAccountLink(db, { guestId, osnAccountId, osnProfileId: `usr_${guestId}` });
 
+function insertPlusOne(db: TestDb, id: string, inviter: string): void {
+  db.insert(guests)
+    .values({
+      id,
+      familyId: householdOf(db, inviter)!,
+      firstName: id.slice(2),
+      source: "manual",
+      plusOneOfGuestId: inviter,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  db.insert(guestEvents).values({ guestId: id, eventId: CEREMONY }).run();
+}
+
 const links = (db: TestDb) =>
   Object.fromEntries(
     db
@@ -439,6 +454,7 @@ describe("a guest moved to another household", () => {
       insertWedding(db, { id: "wed_b", slug: "wed-b", displayName: "B", owners: ["usr_b"] });
       seedHousehold(db, "fam_b", "Other", ["g_Bo"], { id: "wed_b", events: [] });
       seedHousehold(db, "fam_host", "Host", ["g_Host"], { id: W, kind: "host", events: [] });
+      insertPlusOne(db, "g_Pat", "g_Ben");
       for (const id of ["g_Ana", "g_Ben", "g_Bo", "g_Host"]) {
         link(db, id, `acc_${id}`);
         const familyId = householdOf(db, id)!;
@@ -479,6 +495,15 @@ describe("a guest moved to another household", () => {
       [
         "a guest who left the household the plan read them in",
         planned("g_Ben", "fam_b", "fam_Lee"),
+      ],
+      ["a plus-one without the guest who brings them", planned("g_Pat", "fam_Smith", "fam_Lee")],
+      [
+        "a removal of another wedding's guest",
+        {
+          ...planned("g_Bo", "fam_b", "fam_Lee"),
+          guestMoves: undefined,
+          guestRemoves: [{ id: "g_Bo", firstName: "Bo" }],
+        },
       ],
     ] as const) {
       it(name, async () => {

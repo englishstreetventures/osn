@@ -134,7 +134,7 @@ describe("an upload that deletes households", () => {
 });
 
 describe("the sessions of guests an upload removes", () => {
-  it("end with the guest, so none becomes the guest left behind; the others stay", async () => {
+  it("end with the guest, as do those with no member in the household they leave; the others stay", async () => {
     const { db, post, preview } = await seeded();
     const testfamily = db
       .select()
@@ -147,13 +147,15 @@ describe("the sessions of guests an upload removes", () => {
     const idOf = (name: string) =>
       db.select().from(guests).where(eq(guests.firstName, name)).get()!.id;
     const [ada, di] = [idOf("Ada"), idOf("Di")];
-    const mint = (member: string | null) =>
+    const elsewhere = db.select().from(families).where(eq(families.familyName, "Rowe")).get()!;
+    const mint = (member: string | null, familyId = testfamily.id) =>
       Effect.runPromise(
-        mintSession(testfamily.id, 60, member).pipe(Effect.provideService(DbService, db)),
+        mintSession(familyId, 60, member).pipe(Effect.provideService(DbService, db)),
       );
     await mint(ada);
     await mint(di);
     await mint(null);
+    await mint(null, elsewhere.id);
 
     const { changeId } = await preview({ guestsCsv: GUESTS_CSV });
     expect((await post("apply", { changeId })).status).toBe(200);
@@ -162,9 +164,12 @@ describe("the sessions of guests an upload removes", () => {
         .select()
         .from(sessions)
         .all()
-        .map((s) => s.memberGuestId)
-        .toSorted(),
-    ).toEqual([ada, null]);
+        .map((s) => [s.familyId, s.memberGuestId])
+        .toSorted((a, b) => Number(a[1] === null) - Number(b[1] === null)),
+    ).toEqual([
+      [testfamily.id, ada],
+      [elsewhere.id, null],
+    ]);
   });
 });
 

@@ -29,6 +29,7 @@ import {
   ne,
   notExists,
   notInArray,
+  or,
   sql,
 } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -1718,11 +1719,24 @@ export function applyImport(
     }
     const removedGuests = plan.guestRemoves.filter((gr) => gr.cascaded !== true).map((gr) => gr.id);
     if (removedGuests.length > 0) {
-      const leaving = db
-        .select({ id: guests.id })
-        .from(guests)
-        .where(and(inArray(guests.id, jsonEachIn(removedGuests)), guestsHousehold));
-      removals.push(db.delete(sessions).where(inArray(sessions.memberGuestId, leaving)));
+      const theirs = (column: typeof guests.id | typeof guests.familyId) =>
+        db
+          .select({ id: column })
+          .from(guests)
+          .where(and(inArray(guests.id, jsonEachIn(removedGuests)), guestsHousehold));
+      removals.push(
+        db
+          .delete(sessions)
+          .where(
+            or(
+              inArray(sessions.memberGuestId, theirs(guests.id)),
+              and(
+                isNull(sessions.memberGuestId),
+                inArray(sessions.familyId, theirs(guests.familyId)),
+              ),
+            ),
+          ),
+      );
     }
     const removedFamilies = plan.familyRemoves.map((fr) => fr.id);
     if (removedFamilies.length > 0) {
