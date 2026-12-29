@@ -2,7 +2,7 @@ import { families, guests, sessions, weddings } from "@cire/db";
 import { generateToken, hashToken } from "@shared/crypto/tokens";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import { Temporal } from "@shared/temporal";
-import { and, eq, exists, gt, isNull, lte, notInArray } from "drizzle-orm";
+import { and, eq, exists, gt, isNull, lte, notInArray, sql } from "drizzle-orm";
 import { Effect, Data } from "effect";
 
 import { bound, commitBatchResults, DbService, dbQuery } from "../db";
@@ -26,6 +26,11 @@ interface CreatedSession {
   expiresAt: Temporal.Instant;
 }
 
+interface OpenedSession extends CreatedSession {
+  /** The household member it starts with, or null. */
+  memberGuestId: string | null;
+}
+
 interface ValidatedSession {
   familyId: string;
   expiresAt: Temporal.Instant;
@@ -40,19 +45,31 @@ export const sessionService = {
    * and its wedding is live, so a sign-in that began with a code since replaced
    * mints nothing and fails {@link SessionInvalid} `missing`. `memberGuestId`
    * is the member it starts with — set only when the claim chose one for a
-   * one-member household.
+   * one-member household. The statement stores them only while they are in the
+   * household and no plus-one; otherwise the session starts with no member, as
+   * the answer says.
    */
   create(
     household: { readonly familyId: string; readonly publicId: string },
     ttlSeconds: number = DEFAULT_TTL_SECONDS,
     memberGuestId: string | null = null,
-  ): Effect.Effect<CreatedSession, SessionWriteError | SessionInvalid, DbService> {
+  ): Effect.Effect<OpenedSession, SessionWriteError | SessionInvalid, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const token = generateToken();
       const tokenHash = yield* hashToken(token);
       const now = Temporal.Now.instant();
       const expiresAt = now.add({ seconds: ttlSeconds });
+      const member = db
+        .select({ id: guests.id })
+        .from(guests)
+        .where(
+          and(
+            sql`${guests.id} = ${memberGuestId}`,
+            eq(guests.familyId, families.id),
+            isNull(guests.plusOneOfGuestId),
+          ),
+        );
       const minted = yield* Effect.tryPromise({
         try: () =>
           Promise.resolve(
@@ -66,7 +83,7 @@ export const sessionService = {
                     token: bound(tokenHash, sessions.token),
                     expiresAt: bound(expiresAt, sessions.expiresAt),
                     createdAt: bound(now, sessions.createdAt),
-                    memberGuestId: bound(memberGuestId, sessions.memberGuestId),
+                    memberGuestId: sql<string | null>`${member}`.as(sessions.memberGuestId.name),
                   })
                   .from(families)
                   .innerJoin(weddings, eq(weddings.id, families.weddingId))
@@ -79,7 +96,7 @@ export const sessionService = {
                     ),
                   ),
               )
-              .returning({ id: sessions.id })
+              .returning({ memberGuestId: sessions.memberGuestId })
               .all(),
           ),
         catch: (e) => new SessionWriteError({ op: "insert", reason: String(e) }),
@@ -90,11 +107,12 @@ export const sessionService = {
           ),
         ),
       );
-      if (minted.length === 0) {
+      const [opened] = minted;
+      if (opened === undefined) {
         return yield* Effect.fail(new SessionInvalid({ reason: "missing" }));
       }
       yield* Effect.sync(() => metricSessionCreated("ok"));
-      return { token, expiresAt };
+      return { token, expiresAt, memberGuestId: opened.memberGuestId };
     }).pipe(Effect.withSpan("cire.session.create"));
   },
 

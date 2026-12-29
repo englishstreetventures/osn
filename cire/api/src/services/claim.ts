@@ -165,6 +165,11 @@ export interface AccountLinkGate {
    * fresh claim passes null.
    */
   memberGuestId?: string | null;
+  /**
+   * False where the session took no member just now: the payload names nobody
+   * then, a household of one included.
+   */
+  chooseOnlyMember?: boolean;
   /** Resolves a profile to its account, to compare a sign-in with a link. */
   resolveAccountId?: OsnAccountResolver;
   /** Hosts a profile picture may load from. */
@@ -241,7 +246,7 @@ function buildClaimResponse(
         }
         let state = linkState;
         let member = gate?.memberGuestId ?? null;
-        if (member === null) {
+        if (member === null && gate?.chooseOnlyMember !== false) {
           member = singleChoosableMember(invite.members);
           if (member !== null && facts !== null) {
             state = yield* linkStateFor(facts, {

@@ -2,7 +2,7 @@ import { describe, it, expect } from "bun:test";
 
 import { sessions, families, guests } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { eq } from "drizzle-orm";
+import { eq, ne } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -20,6 +20,19 @@ function pickFamilyId(): Effect.Effect<string, never, DbService> {
     );
     if (!first) throw new Error("seed missing families");
     return first.id;
+  });
+}
+
+function guestOf(familyId: string): Effect.Effect<string, never, DbService> {
+  return Effect.gen(function* () {
+    const db = yield* DbService;
+    const [row] = yield* Effect.promise(() =>
+      Promise.resolve(
+        db.select({ id: guests.id }).from(guests).where(eq(guests.familyId, familyId)).all(),
+      ),
+    );
+    if (!row) throw new Error("seed family has no guest");
+    return row.id;
   });
 }
 
@@ -61,6 +74,36 @@ describe("sessionService.create", () => {
         expect(row!.token).toMatch(/^[0-9a-f]{64}$/);
         expect(expiresAt.epochMilliseconds).toBeGreaterThanOrEqual(before + 60_000);
         expect(expiresAt.epochMilliseconds).toBeLessThanOrEqual(before + 61_000);
+      }),
+    ),
+  );
+
+  it(
+    "opens the session with no member when the one it names is not of the household",
+    withDb(
+      Effect.gen(function* () {
+        const db = yield* DbService;
+        const familyId = yield* pickFamilyId();
+        const own = yield* guestOf(familyId);
+        const at = Temporal.Now.instant();
+        const [other] = yield* Effect.promise(async () =>
+          db.select().from(families).where(ne(families.id, familyId)).all(),
+        );
+        const away = { id: "g_away", familyId: other!.id, plusOneOfGuestId: null };
+        const plusOne = { id: "g_plus_one", familyId, plusOneOfGuestId: own };
+        db.insert(guests)
+          .values(
+            [away, plusOne].map((g) => ({ ...g, firstName: "Sam", createdAt: at, updatedAt: at })),
+          )
+          .run();
+        for (const member of [away.id, plusOne.id, "g_nobody"]) {
+          const opened = yield* mintSession(familyId, 60, member);
+          expect(opened.memberGuestId).toBeNull();
+          expect((yield* sessionService.validate(opened.token)).memberGuestId).toBeNull();
+        }
+        const opened = yield* mintSession(familyId, 60, own);
+        expect(opened.memberGuestId).toBe(own);
+        expect((yield* sessionService.validate(opened.token)).memberGuestId).toBe(own);
       }),
     ),
   );
@@ -304,19 +347,6 @@ describe("sessionService.sweepExpired", () => {
 });
 
 describe("sessionService member", () => {
-  function guestOf(familyId: string): Effect.Effect<string, never, DbService> {
-    return Effect.gen(function* () {
-      const db = yield* DbService;
-      const [row] = yield* Effect.promise(() =>
-        Promise.resolve(
-          db.select({ id: guests.id }).from(guests).where(eq(guests.familyId, familyId)).all(),
-        ),
-      );
-      if (!row) throw new Error("seed family has no guest");
-      return row.id;
-    });
-  }
-
   it(
     "a rotation of a session already ended mints none and fails as a missing session",
     withDb(

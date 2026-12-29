@@ -110,16 +110,17 @@ export const createClaimRoutes = (
       return runCire(
         Effect.gen(function* () {
           const { publicId } = yield* Schema.decodeUnknownEffect(ClaimBody)(raw);
-          const result = yield* claimService.lookup(
-            publicId.trim().toUpperCase(),
-            accountLinkGate(accountLinking, request, null, secureCookies),
-          );
-          const member = result.member?.guestId ?? null;
-          const session: { token: string; expiresAt: Temporal.Instant } | undefined =
-            yield* sessionService
-              .create(result, SESSION_TTL_SECONDS, member)
-              .pipe(Effect.catchTag("SessionWriteError", () => Effect.succeed(undefined)));
-          if (session && member !== null) {
+          const gate = accountLinkGate(accountLinking, request, null, secureCookies);
+          const found = yield* claimService.lookup(publicId.trim().toUpperCase(), gate);
+          const member = found.member?.guestId ?? null;
+          const session = yield* sessionService
+            .create(found, SESSION_TTL_SECONDS, member)
+            .pipe(Effect.catchTag("SessionWriteError", () => Effect.succeed(undefined)));
+          const leftSince = session !== undefined && session.memberGuestId !== member;
+          const result = leftSince
+            ? yield* claimService.restore(found.familyId, { ...gate, chooseOnlyMember: false })
+            : found;
+          if (session !== undefined && session.memberGuestId !== null) {
             yield* Effect.sync(() => metricHouseholdMemberChosen("auto_single"));
           }
           if (session) {

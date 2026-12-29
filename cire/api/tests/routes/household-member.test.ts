@@ -203,6 +203,30 @@ describe("claim payload", () => {
   });
 });
 
+const autoChosen = () =>
+  counterValue(CIRE_METRICS.householdMemberChosen, { source: "auto_single" });
+const storedMember = (db: TestDb) =>
+  db.select({ member: sessions.memberGuestId }).from(sessions).get()?.member;
+
+describe("a claim's choice for a household of one", () => {
+  it("is neither made, shown nor counted when they move to another household before the session opens", async () => {
+    const { db, app } = buildApp();
+    const ada = guestId(db, "Ada");
+    beforeStatement(db, /^insert into "sessions"/, () => {
+      db.update(guests)
+        .set({ familyId: familyOf(db, guestId(db, "Bo")) })
+        .where(eq(guests.id, ada))
+        .run();
+    });
+    const chosen = await autoChosen();
+    const { cookie, body } = await claim(app, TESTFAMILY);
+    expect(body).toMatchObject({ publicId: TESTFAMILY, member: null, members: [] });
+    expect(storedMember(db)).toBeNull();
+    expect((await autoChosen()) - chosen).toBe(0);
+    expect((await restore(app, cookie)).status).toBe(200);
+  });
+});
+
 describe("the restore's choice for a household of one, in a Worker", () => {
   it("is written after the response, held by the request's waitUntil", async () => {
     const { db, app } = buildApp(false);
