@@ -113,7 +113,7 @@ describe("a listing being deleted here", () => {
     expect(haptic).toHaveBeenCalledTimes(1);
   });
 
-  it("takes the waiting files after all when the delete is refused", async () => {
+  it("holds the waiting files, and takes them after all when the delete is refused", async () => {
     api.listing = stored({ photos: [photo("a")] });
     open();
     const upload = holdNext("POST /photos");
@@ -123,6 +123,10 @@ describe("a listing being deleted here", () => {
     refuseNext("DELETE /listing", 500, "Internal error");
     await askToDelete();
     await upload();
+    await waitFor(() => expect(shown()).toHaveLength(2));
+    press("Save listing");
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Listing saved"));
+    expect(sentTo("POST /photos")).toHaveLength(1);
     await refused();
 
     await landed("POST /photos", 2);
