@@ -479,14 +479,14 @@ describe("what a deletion queues", () => {
     expect(times()).toContainEqual({ queuedAt: NOW_MS + 1, failedAt: null });
   });
 
-  it("every place cire-api deletes a seat or a wedding is one of the five that queue", () => {
+  it("every place cire-api deletes a seat or a wedding is one of the five that queue, or the local seed, whose profile keeps its owner seat", () => {
     const root = join(import.meta.dir, "..", "..", "src");
     const files = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
         entry.isDirectory() ? files(join(dir, entry.name)) : [join(dir, entry.name)],
       );
     const deletes =
-      /\.delete\(\s*(weddingHosts|weddings)\s*\)|DELETE\s+FROM\s+[`"]?(wedding_hosts|weddings)\b|DELETE\s+FROM\s+\$\{(weddingHosts|weddings)\}/gi;
+      /\.delete\(\s*(?:\w+\.)?(weddingHosts|weddings)\s*\)|DELETE\s+FROM\s+[`"]?(wedding_hosts|weddings)\b|DELETE\s+FROM\s+\$\{(?:\w+\.)?(weddingHosts|weddings)\}/gi;
     const found = Object.fromEntries(
       files(root)
         .filter((path) => path.endsWith(".ts"))
@@ -497,6 +497,7 @@ describe("what a deletion queues", () => {
         .filter(([, at]) => (at as unknown[]).length > 0),
     );
     expect(found).toEqual({
+      "db/setup.ts": ["weddingHosts"],
       "services/account-erasure.ts": ["weddingHosts", "weddingHosts", "weddingHosts"],
       "services/hosts.ts": ["weddingHosts"],
       "services/maintenance-sweeps.ts": ["weddings"],

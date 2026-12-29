@@ -1467,14 +1467,15 @@ describe("D1 session routing at the entry points", () => {
     });
 
     it.each([
-      ["without Stripe OAuth", {}, 1],
-      ["beside the hand-back, where Stripe OAuth is set up", HAND_BACK, 2],
-    ])("drains them %s, on the mirrored runtime", async (_label, stripe, jobs) => {
+      ["without Stripe OAuth", {}, 1, HAND_BACK_CRON],
+      ["beside the hand-back, where Stripe OAuth is set up", HAND_BACK, 2, HAND_BACK_CRON],
+      ["at 04:30 on the hourly trigger", HAND_BACK, 2, HOURLY_CRON],
+    ])("drains them %s, on the mirrored runtime", async (_label, stripe, jobs, cron) => {
       const ai = aiWorker();
       const { pending, opened } = await runCron(
         { ...EXPECTED, ...stripe, AI: ai.binding },
         undefined,
-        HAND_BACK_CRON,
+        cron,
       );
       expect(pending).toHaveLength(jobs);
       expect(opened).toContain("cire.ai.endings.drain");
@@ -1489,12 +1490,20 @@ describe("D1 session routing at the entry points", () => {
       expect(await waiting()).toEqual(["wed_cron_gone"]);
     });
 
-    it("neither calls nor reads the queue where the Worker is not expected, nor on the daily trigger", async () => {
+    it("neither calls nor reads the queue where the Worker is not expected, nor on the daily trigger or the hourly one at another hour", async () => {
       const ai = aiWorker();
       const off = await runCron(HAND_BACK, undefined, HAND_BACK_CRON);
       const daily = await runCron({ ...EXPECTED, AI: ai.binding });
+      const hourly = await runCron(
+        { ...EXPECTED, AI: ai.binding },
+        undefined,
+        HOURLY_CRON,
+        undefined,
+        "2026-12-15T05:30:00Z",
+      );
       expect(off.probe.sessionQueries.flat().filter((q) => q.includes("ai_endings"))).toEqual([]);
       expect(daily.opened).not.toContain("cire.ai.endings.drain");
+      expect(hourly.pending).toEqual([]);
       expect(ai.groups).toEqual([]);
       expect(await waiting()).toEqual(["wed_cron_gone"]);
     });
