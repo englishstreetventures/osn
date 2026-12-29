@@ -293,6 +293,19 @@ describe("the List ↔ Floor switch", () => {
     });
   }
 
+  it("starts one switch when Floor, List and Floor are asked for before the room has loaded", async () => {
+    await page.viewport(1280, 800);
+    const shell = await openList();
+    const start = vi.spyOn(document, "startViewTransition");
+    for (const view of ["floor", "list", "floor"] as const) {
+      shell.setSub(view);
+      flush();
+    }
+    await waitFor(() => expect(floorPlan()).not.toBeNull());
+    await waitFor(() => expect(root().classList.contains(SEATING_SWAP_CLASS)).toBe(false));
+    expect(start).toHaveBeenCalledOnce();
+  });
+
   it("switches at once after a swipe back the browser has animated, and animates the next press", async () => {
     await page.viewport(390, 844);
     const shell = await openList();

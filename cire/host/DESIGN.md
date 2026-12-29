@@ -1631,7 +1631,8 @@ script sets only while its own switch runs, in a stylesheet the seating chunk
 loads (`components/seating/seating-swap.css`), so the theme cross-fade and the
 Gilded wave never meet them, and their rules never meet the switch's. The
 floor's chunk is loaded before the switch starts, so the new picture is the
-room, never the loading row; a switch asked for while one runs skips it, and the
+room, never the loading row, and however often the views are asked for before it
+loads, one switch starts; a switch asked for while one runs skips it, and the
 view asked for last is the one that lands. Back, Forward and a changed address
 switch the view the same way as a press on its tab, in one transition. The
 exception is a swipe back or forward that the browser has already animated
@@ -1646,8 +1647,9 @@ no `startViewTransition`, the switch lands at once: the timing sits inside
 the switch runs and `none` outside it, the timing of every group and picture,
 the Not seated column sliding while the event picker holds, the column beside it
 moving the same distance, the bars' live picture on top, the room in the new
-picture, two quick switches, a swipe the browser has animated, reduced motion
-and a browser with no `startViewTransition`;
+picture, two quick switches, Floor asked for twice before the room has loaded, a
+swipe the browser has animated, reduced motion and a browser with no
+`startViewTransition`;
 `tests/lib/seating-swap.dom.test.ts` holds the class to the switch's life, and
 `tests/lib/seating-swap-stall.dom.test.ts` skips a switch that stalls. The
 end-to-end flow `cire-window-sizes` counts one transition for a changed address

@@ -353,9 +353,10 @@ export default function SeatingView(props: SeatingViewProps) {
   });
   const seatedCount = (tableId: string) => guestsAt().get(tableId)?.length ?? 0;
 
-  const asked = createMemo<SeatingViewName>(() => props.view ?? "list");
+  const asked = (): SeatingViewName => props.view ?? "list";
   const [shown, setShown] = createSignal<SeatingViewName>(untrack(asked));
   const floor = () => shown() === "floor";
+  let changing = false;
   let swiped = false;
   onSettled(() => {
     const onPopState = (event: PopStateEvent) => {
@@ -368,11 +369,13 @@ export default function SeatingView(props: SeatingViewProps) {
   async function showView(next: SeatingViewName) {
     const animated = swiped;
     await (next === "floor" ? FloorView.preload().catch(() => undefined) : undefined);
-    if (asked() !== next || shown() === next) return;
+    if (changing || asked() !== next || shown() === next) return;
     const change = () => {
+      changing = false;
       setShown(asked());
       flush();
     };
+    changing = true;
     if (animated) change();
     else swapSeatingView(change);
   }
