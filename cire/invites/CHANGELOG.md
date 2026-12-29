@@ -1,5 +1,33 @@
 # @cire/invites
 
+## 0.45.14
+
+### Patch Changes
+
+- Updated dependencies [26a64c5]
+  - @shared/ui@0.31.6
+  - @cire/ui@0.17.1
+
+## 0.45.13
+
+### Patch Changes
+
+- c0655ac: - **`Modal`**: a dialog opened again as its last close finishes stays open, and that close calls neither `onClose` nor `afterClose`.
+  - **`AvailabilityMark`**: in a box too narrow for its disc and its word side by side, the word stands under the disc, whole.
+- Updated dependencies [c0655ac]
+- Updated dependencies [c0655ac]
+  - @cire/ui@0.17.0
+  - @shared/ui@0.31.5
+
+## 0.45.12
+
+### Patch Changes
+
+- 7de8190: Signing in to one of our own apps through Musubi goes straight to the app when there is no profile to choose. The passkey, the sign-up or "Keep my account" is the last thing to press. The app's name stays on screen until it opens. Other companies' apps still show "Allow". The Privacy Notice and the terms say which apps ask, what our own receive and what turning one off does. Once a person refuses an app, nothing is approved without a new press.
+- Updated dependencies [7de8190]
+  - @shared/rp-auth@0.3.6
+  - @cire/ui@0.16.1
+
 ## 0.45.11
 
 ### Patch Changes

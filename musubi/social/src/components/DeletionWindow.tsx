@@ -42,11 +42,13 @@ export interface DeletionWindowProps {
   /** Set on `/authorize`: the screen names the app and offers the way back to it. */
   app?: DeletionWindowApp;
   /**
-   * With `app`: the account is kept (here, or from another device) and the
-   * session renewed or not; the page carries the sign-in on. Without it, the
-   * renewal brings the app back, or the screen offers Reload.
+   * With `app`: the account is kept and the session renewed or not; the page
+   * carries the sign-in on. `pressed` is true when the person pressed Keep my
+   * account here, false when the status read found the deletion cancelled from
+   * elsewhere. Without it, the renewal brings the app back, or the screen
+   * offers Reload.
    */
-  onKept?: () => void;
+  onKept?: (pressed: boolean) => void;
   /** With `app`: the session has ended; the page offers sign-in. */
   onSignedOut?: () => void;
 }
@@ -98,10 +100,10 @@ export default function DeletionWindow(props: DeletionWindowProps) {
     await logout();
     signedOut();
   };
-  const carryOn = async (): Promise<boolean> => {
+  const carryOn = async (pressed: boolean): Promise<boolean> => {
     if (!props.onKept) return false;
     await renewSession().catch(() => undefined);
-    props.onKept();
+    props.onKept(pressed);
     return true;
   };
 
@@ -125,7 +127,7 @@ export default function DeletionWindow(props: DeletionWindowProps) {
         setStatus({ state: "ready", scheduledFor: answer.scheduledFor });
         return;
       }
-      if (await carryOn()) return;
+      if (await carryOn(false)) return;
       await renewSession();
       setKept(true);
     } catch (err) {
@@ -157,7 +159,7 @@ export default function DeletionWindow(props: DeletionWindowProps) {
         return;
       }
       toast.success("Your account is back");
-      if (await carryOn()) return;
+      if (await carryOn(true)) return;
       await renewSession().catch(() => setKept(true));
     } catch (err) {
       setKeepError(`Couldn't keep your account. ${describeAuthError(err)}`);

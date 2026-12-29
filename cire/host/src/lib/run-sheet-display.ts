@@ -38,7 +38,8 @@ function formatterFor(zone: string): Intl.DateTimeFormat | null {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-function twelveHour(hhmm: string): string {
+/** "4:20 pm" for a 24-hour "16:20". */
+export function twelveHour(hhmm: string): string {
   const [h, m] = hhmm.split(":").map(Number) as [number, number];
   return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
 }

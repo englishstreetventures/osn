@@ -110,11 +110,11 @@ const rail = () => document.querySelector<HTMLElement>("[data-rail]")!;
 const nav = () => screen.getByRole("navigation", { name: "Wedding modules" });
 const toggle = () => screen.getByRole("button", { name: /^(Collapse|Expand) sidebar$/ });
 const row = (name: string | RegExp) => within(nav()).getByRole("button", { name });
-const vendors = () => row(/^Vendors — locked/);
+const seating = () => row(/^Seating — locked/);
 const IN_MARGIN = { position: { x: 8, y: 8 } };
 const main = () => document.querySelector("main")!;
 const restPointer = () => userEvent.hover(main(), IN_MARGIN);
-const upgrade = () => screen.queryByRole("button", { name: "Upgrade to Crimson" });
+const upgrade = () => screen.queryByRole("button", { name: "Upgrade to Gold" });
 const tip = () => document.querySelector<HTMLElement>("[data-rail-tip]");
 const width = (el: Element) => el.getBoundingClientRect().width;
 const box = (el: Element) => el.getBoundingClientRect();
@@ -294,9 +294,9 @@ describe("the right of a row: counts and plans", () => {
       expect(countOf(checklist)).toBeNull();
       expect(pillOf(checklist)?.textContent).toBe("Gold");
       expect(box(checklist).right - box(pillOf(checklist)!).right).toBeCloseTo(12, 0);
-      expect(pillOf(vendors())?.textContent).toBe("Crimson");
+      expect(pillOf(seating())?.textContent).toBe("Gold");
       expect(getComputedStyle(pillOf(checklist)!).textTransform).toBe("uppercase");
-      for (const el of [guests, checklist, vendors()]) {
+      for (const el of [guests, checklist, seating()]) {
         expect(box(el).height).toBe(box(overview).height);
       }
       expect(box(labelOf(guests)).right).toBeLessThanOrEqual(box(countOf(guests)!).left);
@@ -312,7 +312,7 @@ describe("the right of a row: counts and plans", () => {
       expect(marks()).toEqual(before.map(([, top]) => [box(glyph(row("Overview"))).left, top]));
       const guests = row(/^Guests/);
       expect(countOf(guests)).toBeNull();
-      expect(pillOf(vendors())).toBeNull();
+      expect(pillOf(row(/^Seating/))).toBeNull();
       const dot = dotOf(guests)!;
       const icon = box(glyph(guests));
       expect(box(dot).width).toBe(6);
@@ -479,7 +479,7 @@ describe("the collapsed rail at desktop width", () => {
     it(`shows a row's label beside it, on top, readable, in the ${theme} theme`, async () => {
       document.documentElement.dataset.theme = theme;
       await page.viewport(1280, 800);
-      await ready(renderPage());
+      await ready(renderPage(12, "ivory"));
       expect(width(rail())).toBe(EXPANDED);
       expect(tip()).toBeNull();
       const overviewRow = row("Overview");
@@ -540,14 +540,14 @@ describe("the collapsed rail at desktop width", () => {
       }
       await page.screenshot({ path: shot(`${theme}-1280-collapsed-tooltip`) });
 
-      await userEvent.hover(vendors());
-      await vi.waitFor(() => expect(tip()?.textContent).toBe("VendorsIncluded with Crimson"));
+      await userEvent.hover(seating());
+      await vi.waitFor(() => expect(tip()?.textContent).toBe("SeatingIncluded with Gold"));
       const tier = tip()!.querySelectorAll("span")[1]!;
       const measured = ratio(tier);
       expect(measured, `tier line measured ${measured.toFixed(2)}:1`).toBeGreaterThanOrEqual(
         WCAG_TEXT_MIN,
       );
-      expectOnTop(tip()!, "the Vendors label");
+      expectOnTop(tip()!, "the Seating label");
     });
   }
 
@@ -611,7 +611,7 @@ describe("the collapsed rail at desktop width", () => {
 
   it("names a collapsed row by its label and describes it by its hint, once", async () => {
     await page.viewport(1280, 800);
-    await ready(renderPage());
+    await ready(renderPage(12, "ivory"));
 
     expect(await describedAs("Overview")).toBe("Your wedding at a glance");
     expect(await describedAs("Collapse sidebar")).toBe("");
@@ -636,9 +636,9 @@ describe("the collapsed rail at desktop width", () => {
     expect(await readOut("Your wedding at a glance")).toBe(0);
     expect(await readOut("Overview")).toBe(1);
 
-    await userEvent.hover(vendors());
-    await vi.waitFor(() => expect(tip()?.textContent).toContain("Vendors"));
-    expect(await describedAs("Vendors — locked. Included with Crimson.")).toBe("");
+    await userEvent.hover(seating());
+    await vi.waitFor(() => expect(tip()?.textContent).toContain("Seating"));
+    expect(await describedAs("Seating — locked. Included with Gold.")).toBe("");
 
     await userEvent.hover(toggle());
     await vi.waitFor(() => expect(tip()?.textContent).toBe("Expand sidebar"));
@@ -647,12 +647,12 @@ describe("the collapsed rail at desktop width", () => {
 
   it("opens and closes a locked row's card on a press, keeps the labels off it, and opens none on a resting pointer", async () => {
     await page.viewport(1280, 800);
-    await ready(renderPage());
+    await ready(renderPage(12, "ivory"));
     await slide(COLLAPSED);
     await restPointer();
     await vi.waitFor(() => expect(tip()).toBeNull());
 
-    await userEvent.click(vendors());
+    await userEvent.click(seating());
     await vi.waitFor(() => expect(upgrade()).not.toBeNull());
     await pause(700);
     expect(tip()).toBeNull();
@@ -670,25 +670,25 @@ describe("the collapsed rail at desktop width", () => {
     await pause(700);
     expect(tip()).toBeNull();
 
-    await userEvent.hover(vendors());
+    await userEvent.hover(seating());
     await openTip();
-    await userEvent.click(vendors());
+    await userEvent.click(seating());
     await vi.waitFor(() => expect(upgrade()).not.toBeNull());
     expect(tip()).toBeNull();
 
-    await userEvent.click(vendors());
+    await userEvent.click(seating());
     await vi.waitFor(() => expect(upgrade()).toBeNull());
     await pause(3_400);
     expect(upgrade()).toBeNull();
 
-    vendors().focus();
+    seating().focus();
     await userEvent.keyboard("{Enter}");
     await vi.waitFor(() => expect(document.activeElement).toBe(upgrade()));
     expect(tip()).toBeNull();
     await userEvent.keyboard("{Escape}");
-    await vi.waitFor(() => expect(document.activeElement).toBe(vendors()));
-    await vi.waitFor(() => expect(tip()?.textContent).toBe("VendorsIncluded with Crimson"));
-    vendors().blur();
+    await vi.waitFor(() => expect(document.activeElement).toBe(seating()));
+    await vi.waitFor(() => expect(tip()?.textContent).toBe("SeatingIncluded with Gold"));
+    seating().blur();
     await vi.waitFor(() => expect(tip()).toBeNull());
   });
 
@@ -779,7 +779,7 @@ describe("the collapsed rail at desktop width", () => {
     await ready(renderPage(12, "crimson"));
     await slide(COLLAPSED);
     await userEvent.hover(row("Vendors"));
-    await vi.waitFor(() => expect(tip()?.textContent).toBe("VendorsTrack and book your suppliers"));
+    await vi.waitFor(() => expect(tip()?.textContent).toBe("VendorsFind vendors and talk to them"));
   });
 
   it("slides on a press, both ways, and never when the shell crosses a width step", async () => {
@@ -862,7 +862,7 @@ describe("on a phone", () => {
       document.documentElement.dataset.theme = theme;
       localStorage.setItem(RAIL_PREFERENCE_KEY, "collapsed");
       await page.viewport(390, 844);
-      await ready(renderPage());
+      await ready(renderPage(12, "ivory"));
       expect(screen.queryByRole("button", { name: /sidebar$/ })).toBeNull();
       await page.screenshot({ path: shot(`${theme}-390-closed`) });
 
@@ -876,7 +876,7 @@ describe("on a phone", () => {
       const overviewTile = within(sheet).getByRole("button", { name: /^Overview/ });
       expect(box(labelOf(overviewTile)).top - box(glyph(overviewTile)).bottom).toBeCloseTo(8, 1);
       within(sheet)
-        .getByRole("button", { name: /^Vendors — locked/ })
+        .getByRole("button", { name: /^Seating — locked/ })
         .focus();
       await pause(400);
       expect(tip()).toBeNull();

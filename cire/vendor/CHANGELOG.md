@@ -1,5 +1,36 @@
 # @cire/vendor
 
+## 0.11.11
+
+### Patch Changes
+
+- Updated dependencies [26a64c5]
+  - @shared/ui@0.31.6
+  - @cire/ui@0.17.1
+
+## 0.11.10
+
+### Patch Changes
+
+- Updated dependencies [c0655ac]
+- Updated dependencies [c0655ac]
+  - @cire/ui@0.17.0
+  - @shared/ui@0.31.5
+
+## 0.11.9
+
+### Patch Changes
+
+- Updated dependencies [7de8190]
+  - @shared/rp-auth@0.3.6
+  - @cire/ui@0.16.1
+
+## 0.11.8
+
+### Patch Changes
+
+- 1b76240: When the connection drops while a vendor claims a listing, the claim page says it couldn't tell whether the claim went through and links to their listings.
+
 ## 0.11.7
 
 ### Patch Changes

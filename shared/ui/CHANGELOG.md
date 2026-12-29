@@ -1,5 +1,18 @@
 # @shared/ui
 
+## 0.31.6
+
+### Patch Changes
+
+- 26a64c5: The `Select` chevron takes the system colour in a forced-colours theme: `CanvasText`, or `GrayText` when disabled. It was nearly invisible on a dark-themed page under a light contrast theme.
+
+## 0.31.5
+
+### Patch Changes
+
+- c0655ac: - **`Modal`**: a dialog opened again as its last close finishes stays open, and that close calls neither `onClose` nor `afterClose`.
+  - **`AvailabilityMark`**: in a box too narrow for its disc and its word side by side, the word stands under the disc, whole.
+
 ## 0.31.4
 
 ### Patch Changes

@@ -8,6 +8,7 @@ import {
   weddingHosts,
 } from "@cire/db";
 import { makeLogEmailLive } from "@shared/email";
+import { createRateLimiter } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { DrizzleQueryError } from "drizzle-orm/errors";
@@ -50,13 +51,19 @@ interface BuildOptions {
   tier?: Tier;
   extraListings?: number;
   billing?: BillingBinding;
+  limit?: number;
 }
+
+const limiterOf = (limit: number | undefined) =>
+  limit === undefined
+    ? {}
+    : { directoryLimiter: createRateLimiter({ maxRequests: limit, windowMs: 60_000 }) };
 
 function buildApp(options: BuildOptions = {}) {
   return buildAppAndDb(options).app;
 }
 
-function buildAppAndDb({ tier = "crimson", extraListings = 0, billing }: BuildOptions = {}) {
+function buildAppAndDb({ tier = "crimson", extraListings = 0, billing, limit }: BuildOptions = {}) {
   const db = createDb(":memory:");
   seedDb(db);
   const now = Temporal.Now.instant();
@@ -157,6 +164,7 @@ function buildAppAndDb({ tier = "crimson", extraListings = 0, billing }: BuildOp
     directoryService,
     emailLayer: logEmailLayer,
     ...(billing ? { billingBinding: billing, vendorBillingEnforced: true } : {}),
+    ...limiterOf(limit),
   });
   return { app, db };
 }
@@ -280,9 +288,9 @@ describe("vendor directory browse route", () => {
     const statements = recordStatements(db);
     const res = await req(app, `${base}?offset=999999`, VIEWER);
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { listings: unknown[]; total: number };
+    const body = (await res.json()) as { listings: unknown[]; total: number | null };
     expect(body.listings).toHaveLength(0);
-    expect(body.total).toBeGreaterThan(0);
+    expect(body.total).toBeNull();
     expect(browseOffset(statements)).toBe(10_000);
   });
 
@@ -299,16 +307,31 @@ describe("vendor directory browse route", () => {
     expect(calls).toEqual([]);
   });
 
-  it("GET /directory → 402 naming Crimson on an Ivory wedding, and on a Gold one", async () => {
+  it("GET /directory → 200 on an Ivory wedding, and on a Gold one", async () => {
     for (const tier of ["ivory", "gold"] as const) {
       const res = await req(buildApp({ tier }), base, OWNER);
-      expect(res.status, tier).toBe(402);
-      expect(await jsonBody(res)).toEqual({ error: "payment_required", tier: "crimson" });
+      expect(res.status, tier).toBe(200);
+      expect(await jsonBody(res), tier).toMatchObject({
+        total: 2,
+        listings: [{ id: "dv_florals_1" }, { id: "dv_venue_1" }],
+      });
     }
+  });
+
+  it("GET /directory, a calendar, a contact and an add spend one per-user budget", async () => {
+    const app = buildApp({ limit: 3 });
+    expect((await req(app, base, OWNER)).status).toBe(200);
+    expect((await req(app, `${base}/dv_venue_1/availability`, OWNER)).status).toBe(200);
+    expect((await req(app, `${base}/dv_venue_1/contact`, OWNER)).status).toBe(200);
+    expect((await req(app, base, OWNER)).status).toBe(429);
+    expect((await req(app, `${base}/dv_venue_1/contact`, OWNER)).status).toBe(429);
+    expect((await req(app, `${base}/dv_venue_1/availability`, OWNER)).status).toBe(429);
+    expect((await postAdd(app, "dv_venue_1", { category: "venue" }, OWNER)).status).toBe(429);
+    expect((await req(app, base, EDITOR)).status).toBe(200);
   });
 });
 
-function buildWriteFixture({ tier = "crimson" }: { tier?: Tier } = {}) {
+function buildWriteFixture({ tier = "crimson", limit }: { tier?: Tier; limit?: number } = {}) {
   const db = createDb(":memory:");
   seedDb(db);
   const now = Temporal.Now.instant();
@@ -372,6 +395,7 @@ function buildWriteFixture({ tier = "crimson" }: { tier?: Tier } = {}) {
     osnTestKey: auth.key,
     directoryService,
     emailLayer: logEmailLayer,
+    ...limiterOf(limit),
   });
   return { app, db };
 }
@@ -400,6 +424,53 @@ async function postAdd(
     },
   );
 }
+
+describe("GET /directory/:directoryVendorId/contact", () => {
+  const contact = (app: ReturnType<typeof buildWriteApp>, id: string, profileId?: string) =>
+    req(app, `${base}/${id}/contact`, profileId);
+
+  it.each(["ivory", "gold", "crimson"] as const)(
+    "answers the listing's address and phone number on %s, to a viewer too",
+    async (tier) => {
+      const app = buildWriteApp({ tier });
+      for (const profileId of [OWNER, EDITOR, VIEWER]) {
+        const res = await contact(app, LA, profileId);
+        expect([res.status, await jsonBody(res)]).toEqual([
+          200,
+          { contact: { email: "hello@apricothall.test", phone: "+61400000001" } },
+        ]);
+      }
+    },
+  );
+
+  it("answers null for what the listing does not give", async () => {
+    const { app, db } = buildWriteFixture();
+    db.update(directoryVendors)
+      .set({ email: null, phone: null })
+      .where(eq(directoryVendors.id, LA))
+      .run();
+    expect(await jsonBody(await contact(app, LA, OWNER))).toEqual({
+      contact: { email: null, phone: null },
+    });
+  });
+
+  it.each([LD, "dv_missing"])("answers 404 listing_not_found for %s", async (id) => {
+    const res = await contact(buildWriteApp(), id, OWNER);
+    expect([res.status, await jsonBody(res)]).toEqual([404, { error: "listing_not_found" }]);
+  });
+
+  it("refuses a caller with no token, and one with no seat on the wedding", async () => {
+    expect((await contact(buildWriteApp(), LA)).status).toBe(401);
+    expect((await contact(buildWriteApp(), LA, STRANGER)).status).toBe(403);
+  });
+
+  it("answers 500 when the listing cannot be read", async () => {
+    const { app, db } = buildWriteFixture();
+    db.run("ALTER TABLE directory_vendors RENAME TO directory_vendors_gone");
+    const res = await contact(app, LA, OWNER);
+    expect([res.status, await jsonBody(res)]).toEqual([500, { error: "Internal error" }]);
+  });
+});
 
 describe("vendor directory write routes (add-from-directory)", () => {
   it("editor adds a live listing to the CRM, snapshotting contact + chosen category", async () => {
@@ -574,6 +645,30 @@ describe("vendor directory write routes (add-from-directory)", () => {
     expect(res.status).toBe(403);
     const body = (await res.json()) as { error: string };
     expect(body.error).toBe("read_only_role");
+  });
+
+  it("POST /directory/:id/add → 402 naming Crimson on an Ivory wedding too, writing nothing", async () => {
+    const { app, db } = buildWriteFixture({ tier: "ivory" });
+    const res = await postAdd(app, LA, { category: "venue" }, EDITOR);
+    expect(res.status).toBe(402);
+    expect(await jsonBody(res)).toEqual({ error: "payment_required", tier: "crimson" });
+    expect(db.select().from(vendors).where(eq(vendors.directoryVendorId, LA)).all()).toEqual([]);
+  });
+
+  it("answers a stranger 403, not 402", async () => {
+    const res = await postAdd(buildWriteApp({ tier: "gold" }), LA, { category: "venue" }, STRANGER);
+    expect(res.status).toBe(403);
+    expect(await jsonBody(res)).toEqual({ error: "forbidden" });
+  });
+
+  it("the limiter sits after the gate, so a wedding below Crimson never spends its budget", async () => {
+    const { app, db } = buildWriteFixture({ tier: "gold", limit: 1 });
+    const add = async () => (await postAdd(app, LA, { category: "venue" }, EDITOR)).status;
+    expect(await add()).toBe(402);
+    expect(await add()).toBe(402);
+    setTier(db, BOOTSTRAP_WEDDING_ID, "crimson");
+    expect(await add()).toBe(201);
+    expect(await add()).toBe(429);
   });
 });
 

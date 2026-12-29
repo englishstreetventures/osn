@@ -1772,7 +1772,7 @@ Thin wrappers that apply consistent base styling and accept a `class` prop for p
 
 **`UsernameInput`** renders `ProfileHandleInput` with `type="text"` and `autocomplete="username"`, takes a controlled `value` and `onInput(value)`, and shows the availability `status` lines under the box; every other prop passes through to it. `tests/ui/username-input.dom.test.tsx` holds the status lines and the forwarding: the box and input draw as `ProfileHandleInput`'s at the same `class`, `size`, `fill` and `face`, and a caller's `autocomplete` wins over `username`.
 
-`Select` draws its own chevron: the browser's arrow is off (`appearance: none`) and a 10×6 chevron in the secondary ink sits 12px in from the right on the wide boxes and 10px on the narrow ones, with right padding that keeps a long value clear of it; the select has no top or bottom padding, so the engine centres the value. The select and the chevron share the one cell of a grid, so the caller's `class` (with `classList`, `style` and `hidden`) lands on that box: it places, sizes and shows the field — `w-40`, `w-auto`, `h-8.5` — and cannot restyle it. Every other prop goes on the `<select>`. `tests/control.browser.test.tsx` measures the heights under a 2em line, the touch switch, the ink edge at 3:1 over three guest palettes, the chevron's inset and a content-sized select in a squeezed row.
+`Select` draws its own chevron: the browser's arrow is off (`appearance: none`) and a 10×6 chevron in the secondary ink sits 12px in from the right on the wide boxes and 10px on the narrow ones, with right padding that keeps a long value clear of it; the select has no top or bottom padding, so the engine centres the value. In a forced-colours theme the chevron is `CanvasText`, and `GrayText` on a disabled select, as the select's own words are: Chromium leaves an SVG's own `color` as written (`forced-color-adjust: preserve-parent-color`), so the secondary ink of a dark page would stay pale on the theme's light field. The select and the chevron share the one cell of a grid, so the caller's `class` (with `classList`, `style` and `hidden`) lands on that box: it places, sizes and shows the field — `w-40`, `w-auto`, `h-8.5` — and cannot restyle it. Every other prop goes on the `<select>`. `tests/control.browser.test.tsx` measures the heights under a 2em line, the touch switch, the ink edge at 3:1 over three guest palettes, the chevron's inset, a content-sized select in a squeezed row, and the chevron's colour against the select's in a forced-colours theme.
 
 A file picker in cire is `@cire/ui`'s `FileInput`, whose button is cire's `quiet` pill; `Input type="file"` keeps `@shared/ui`'s plain `file:` base for the other apps.
 
@@ -2153,6 +2153,7 @@ request — busy saving — keeps the dialog open, with nothing stale left behin
 | The caller sets `open` to false | `onClose` once, after the exit; then `afterClose` |
 | The element closes itself (`<form method="dialog">`, an outside `.close()`, a `cancel` the browser would not let a page refuse) | `onClose` once, at once; then `afterClose` |
 | The component unmounts while open | Nothing |
+| The caller sets `open` true again once the element has closed, before its `close` event fires | Nothing for that close: the dialog stays open |
 
 A second Escape during the exit is swallowed, so holding the key does not cut
 the exit short or call `onClose` twice. From the start of its exit to `close()`
@@ -2182,7 +2183,8 @@ is refused and asked the same way where the browser lets it be.
 **A dialog mounted only while open** — the parent unmounts it from `onClose` —
 cannot play the exit. Hold a local `open`, set it false from `onClose`, and
 leave the parent from **`afterClose`**, which runs once the dialog has closed
-and its exit has finished, for every close and never on an unmount.
+and its exit has finished, for every close in the table above that calls it,
+and never on an unmount.
 `cire/invites`' `AnimatedModal` and `ConsentPreferences` and `cire/host`'s
 `ImageCropModal` work this way.
 

@@ -298,9 +298,11 @@ sits on a descendant.
   rail, collapsed holds the design and its trade-offs.
   A row for a module the wedding's tier does not include stays on both the rail
   and the phone's module menu, its icon faded to `text-text-faint` and its name
-  in `text-text-muted`, and inert. On the expanded rail a small pill at its
-  right names the plan that opens it ("Gold", "Crimson": `@shared/ui`'s
-  `Chip`, outlined, neutral, small caps), and a phone's tile keeps its lock
+  in `text-text-muted`, and inert. Every such module is a Gold one; Vendors
+  opens on every plan, on Browse below Crimson, where My vendors shows a card
+  for the list instead ([[cire-entitlements#The portal]]). On the expanded rail
+  a small pill at a locked row's right names the plan that opens it ("Gold":
+  `@shared/ui`'s `Chip`, outlined, neutral, small caps), and a phone's tile keeps its lock
   instead. It navigates nowhere, and
   a press — click, tap, Enter or Space — opens a card (`@shared/ui`'s `Popover`)
   naming the tier that includes it — "Included with Gold", in `gold-ink` because
@@ -353,7 +355,8 @@ sits on a descendant.
   `src/lib/rsvps-store.ts`), shown once anyone is invited; Checklist the open
   tasks due within 14 days, overdue ones included ("6 due"); Vendors the services
   still to book ("3 to book"), as My vendors counts them. Those two show nothing
-  at zero, and a locked row shows no count. Collapsed, a counted row shows a dot on its icon
+  at zero, a locked row shows no count, and Vendors shows none below Crimson, where the
+  vendor list is never read. Collapsed, a counted row shows a dot on its icon
   and the count as its tooltip's last line. The row's name carries it
   ("Guests, 84 of 120 replied"). `ModuleShell` builds the counts
   (`src/lib/rail-counts.ts`) from the replies, tasks, vendors and budget caches,
@@ -803,7 +806,7 @@ and Getting started.
 | Invite               | `invite-store.ts`                   | `GET …/invite`                  | guest list (message), Getting started (the builder reads on every visit and writes in)                                                       | the builder writes every body it holds, read or saved, with its FAQs; any tier change marks it stale (`WeddingCacheScope`)                                                                             |
 | Starter preview      | `starter-store.ts`                  | `GET …/tasks/templates/starter` | the starter checklist dialog                                                                                                                 | every change `tasks-store.ts` learns of drops it; the dialog's Add reads past it, and drops it when it has to draw the list again                                                                      |
 | Co-hosts panel       | `hosts-store.ts` (beside the seats) | `GET …/hosts`                   | Settings › Co-hosts                                                                                                                          | `invalidateHosts` drops it; so does the panel's run-sheet scope write                                                                                                                                  |
-| Directory first page | `directory-store.ts`                | `GET …/directory`, unfiltered   | Vendors › Browse                                                                                                                             | an add patches the listing; a vendor deleted drops it                                                                                                                                                  |
+| Directory first page | `directory-store.ts`                | `GET …/directory`, unfiltered   | Vendors › Browse                                                                                                                             | an add, an enquiry or its delete patches the listing; a vendor deleted drops it                                                                                                                                    |
 
 **The RSVP table and its badges.** The table marks the guests' changes it shows
 as seen, from the badge rows it reads beside the replies

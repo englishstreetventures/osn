@@ -5,7 +5,7 @@ import {
   type PrebuiltSite,
   type SiteWorkerInput,
   type StageHosts,
-} from "@shared/infra";
+} from "@shared/infra/no-alchemy";
 
 interface PulseDeclaration {
   readonly pulseLanding: SiteWorkerInput;

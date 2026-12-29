@@ -2,6 +2,7 @@ import { render, cleanup, fireEvent, waitFor } from "@tools/solid-testing";
 import { describe, it, expect, vi, afterEach } from "vitest";
 
 import { AnimatedModal } from "../../src/components/AnimatedModal";
+import { browserCloses } from "../test-support/browser-close";
 
 function scrollerOf(panel: HTMLElement): HTMLElement {
   return panel.lastElementChild as HTMLElement;
@@ -83,7 +84,7 @@ describe("AnimatedModal", () => {
       </AnimatedModal>
     ));
 
-    getByRole("dialog").dispatchEvent(new Event("close"));
+    browserCloses(getByRole<HTMLDialogElement>("dialog"));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 

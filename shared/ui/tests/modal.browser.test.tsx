@@ -313,6 +313,50 @@ describe("Modal — the exit", () => {
     expect(dialog().matches(":modal")).toBe(true);
   });
 
+  it("stays open when it is reopened before the last close's event has fired", async () => {
+    const told = vi.fn();
+    const after = vi.fn();
+    const [open, setOpen] = createSignal(true);
+    const { container } = render(() => (
+      <Modal
+        open={open()}
+        onClose={() => {
+          told();
+          setOpen(false);
+        }}
+        afterClose={after}
+        label="Test dialog"
+      >
+        <button type="button">inside</button>
+      </Modal>
+    ));
+    const el = container.querySelector("dialog")!;
+    const close = el.close.bind(el);
+    const reopened = new Promise<void>((resolve) => {
+      el.close = () => {
+        el.close = close;
+        close();
+        queueMicrotask(() => {
+          setOpen(true);
+          flush();
+          resolve();
+        });
+      };
+    });
+    const event = new Promise((resolve) => el.addEventListener("close", resolve, { once: true }));
+    setOpen(false);
+    flush();
+    await reopened;
+    expect(el.matches(":modal")).toBe(true);
+    await event;
+    flush();
+
+    expect(el.hasAttribute("data-closing")).toBe(false);
+    expect(el.matches(":modal")).toBe(true);
+    expect(el.textContent).toBe("inside");
+    expect([told, after].map((call) => call.mock.calls.length)).toEqual([0, 0]);
+  });
+
   it("exits sooner than it enters", async () => {
     const { setOpen, dialog } = mount();
     const entry = transitions(dialog());

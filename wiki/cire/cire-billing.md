@@ -22,7 +22,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[backup-dr]]"
   - "[[subprocessors]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-28
 ---
 
 # Cire's billing Worker
@@ -49,7 +49,7 @@ gate — is in [[cire-vendor-billing]].
 
 **cire-api** binds `BillingService` as `BILLING` on dev and on every
 investigation stage (`CIRE_BILLING_SERVICE` in
-[`shared/infra/src/service-binding.ts`](../../shared/infra/src/service-binding.ts),
+[`shared/infra/src/service-targets.ts`](../../shared/infra/src/service-targets.ts),
 bound by `cireDeclaration` in
 [`cire/infra/src/declaration.ts`](../../cire/infra/src/declaration.ts)). The
 binding is made inside the cire stack, which declares the billing Worker before

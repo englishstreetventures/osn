@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { runReadLiveCli } from "@shared/infra";
+import { runReadLiveCli } from "@shared/infra/no-alchemy";
 
 import { PRODUCTION_ADOPTED } from "../src/declaration";
 

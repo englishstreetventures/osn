@@ -16,7 +16,7 @@ import { createDayClock } from "../lib/day-clock";
 import { createDeleteRefusal, isGone } from "../lib/delete-refusal";
 import { hideVendor, showVendor } from "../lib/deleted-vendors";
 import { markDirectoryListingLeft } from "../lib/directory-store";
-import { landVendorOnEnquiry, peekCachedEnquiries } from "../lib/enquiries-store";
+import { enquiriesAccessor, landVendorOnEnquiry } from "../lib/enquiries-store";
 import { createLinePanel, type LineAction } from "../lib/line-panel";
 import { followInApp, type InAppLink } from "../lib/link-click";
 import { formatMinor } from "../lib/money";
@@ -439,7 +439,9 @@ export default function VendorsView(props: VendorsViewProps) {
 
   const deleteVendor = (v: VendorRow, click: MouseEvent) => {
     const url = vendorUrl(v.id);
-    const enquired = peekCachedEnquiries(weddingId)?.some((enquiry) => enquiry.vendorId === v.id);
+    const enquired = untrack(enquiriesAccessor(weddingId))?.some(
+      (enquiry) => enquiry.vendorId === v.id,
+    );
     const held = linesOf()(v.id).length;
     const stays =
       held === 0 ? "" : held === 1 ? " Its budget line stays." : ` Its ${held} budget lines stay.`;

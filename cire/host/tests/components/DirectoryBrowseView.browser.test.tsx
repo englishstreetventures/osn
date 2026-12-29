@@ -55,6 +55,7 @@ describe("a vendor's days in the directory", () => {
   const shot = (name: string) => `../../../../e2e-artifacts/cire-availability/host/${name}.png`;
 
   let answer: () => Response | Promise<Response>;
+  let contact: () => Response | Promise<Response>;
   let rows: unknown[];
 
   beforeAll(() => {
@@ -68,11 +69,13 @@ describe("a vendor's days in the directory", () => {
     root.style.setProperty("--font-flair", '"Iowan Old Style", Palatino, Georgia, serif');
     rows = listings();
     answer = () => json({ availability: calendar() });
-    authFetch.mockImplementation(async (url: string) =>
-      new URL(url, location.href).pathname.endsWith("/availability")
-        ? answer()
-        : json({ listings: rows, total: rows.length }),
-    );
+    contact = () => json({ contact: { email: "a@x.com", phone: null } });
+    authFetch.mockImplementation(async (url: string) => {
+      const { pathname } = new URL(url, location.href);
+      if (pathname.endsWith("/availability")) return answer();
+      if (pathname.endsWith("/contact")) return contact();
+      return json({ listings: rows, total: rows.length });
+    });
   });
   afterEach(() => {
     delete document.documentElement.dataset.theme;
@@ -186,9 +189,11 @@ describe("a vendor's days in the directory", () => {
   it("keeps a long email inside its own column beside the calendar", async () => {
     await page.viewport(768, 1024);
     const email = `${"weddings".repeat(6)}@example.com`;
-    rows = [{ ...LISTING, email, availability: [] }];
+    contact = () => json({ contact: { email, phone: null } });
+    rows = [{ ...LISTING, availability: [] }];
     const dialog = await openListing();
     await dialog.findByRole("grid");
+    await dialog.findByText(email);
     const words = document.createRange();
     words.selectNodeContents(dialog.getByText(email));
     const days = dialog.getByRole("group", { name: "Acme Venue's days" });
@@ -197,6 +202,31 @@ describe("a vendor's days in the directory", () => {
     expect(words.getBoundingClientRect().right).toBeLessThanOrEqual(details.right);
     await settle();
     await page.screenshot({ path: shot("listing-768-long-email") });
+  });
+
+  it.each([
+    ["both", { email: "hello@acme.example", phone: "02 5550 0101" }],
+    ["one", { email: "hello@acme.example", phone: null }],
+    ["neither", { email: null, phone: null }],
+    ["a failure", null],
+  ] as const)("moves nothing when its contact details land, with %s", async (_label, details) => {
+    await page.viewport(390, 844);
+    let land: (res: Response) => void = () => {};
+    contact = () => new Promise((resolve) => (land = resolve));
+    const dialog = await openListing();
+    await dialog.findByRole("grid");
+    await dialog.findByText("Loading contact details…");
+    await settle();
+    const places = () => {
+      const { top, height } = openDialog().getBoundingClientRect();
+      const days = dialog.getByRole("group", { name: "Acme Venue's days" });
+      return [top, height, days.getBoundingClientRect().top].map(Math.round);
+    };
+    const held = places();
+    land(details ? json({ contact: details }) : json({ error: "x" }, 500));
+    await waitFor(() => expect(dialog.queryByText("Loading contact details…")).toBeNull());
+    await settle();
+    expect(places()).toEqual(held);
   });
 
   it("stays still when its calendar arrives, and closes in steps on a line in its place", async () => {

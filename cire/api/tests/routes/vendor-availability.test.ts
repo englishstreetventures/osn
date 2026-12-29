@@ -661,10 +661,13 @@ describe("who may open a listing's calendar", () => {
     expect((await calendar("")).status).toBe(401);
   });
 
-  it("402 below Crimson", async () => {
+  it("200 on Ivory", async () => {
     const { db, calendar } = build();
     setTier(db, WEDDING, "ivory");
-    expect((await calendar()).status).toBe(402);
+    mark(db, day(5), "available");
+    const res = await calendar();
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(await jsonBody(res))).toContain(day(5));
   });
 
   it("404 for a listing the directory does not show, or that is not there", async () => {

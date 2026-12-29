@@ -128,7 +128,7 @@ import { createWeddingArchiveRoutes } from "./routes/wedding-archive";
 import { type BillingBinding, createBillingClient } from "./services/billing";
 import { CHANGE_REVISION_HEADER } from "./services/changes";
 import { createDirectoryService } from "./services/directory";
-import { createEnquiryService } from "./services/enquiries";
+import { createEnquiryService, type EmailOutcome, emailOutcomeOf } from "./services/enquiries";
 import type { AssetsBucket } from "./services/invite-assets";
 import type { ImagesBindingLike } from "./services/invite-image-transform";
 import type { LinkPreviewOptions } from "./services/link-preview";
@@ -877,22 +877,22 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   const billingClient = billingBinding ? createBillingClient(billingBinding, osnIssuerUrl) : null;
 
   const enquiryEmailLayer = enquiryEmailLayerOption ?? vendorEmailLayer;
-  const enquirySendEmail = (msg: SendEmailInput): Effect.Effect<boolean, never, never> =>
+  const enquirySendEmail = (msg: SendEmailInput): Effect.Effect<EmailOutcome> =>
     EmailService.pipe(
       Effect.flatMap((email) => email.send(msg)),
-      Effect.as(true),
+      Effect.as<EmailOutcome>("taken"),
       Effect.provide(enquiryEmailLayer),
       Effect.catch((error) =>
         Effect.logWarning("[enquiries] email send failed — swallowing", {
           template: msg.template,
           reason: error.reason,
-        }).pipe(Effect.as(false)),
+        }).pipe(Effect.as(emailOutcomeOf(error))),
       ),
       Effect.catchDefect((cause) =>
         Effect.logWarning("[enquiries] email send defected — swallowing", {
           template: msg.template,
           reason: String(cause),
-        }).pipe(Effect.as(false)),
+        }).pipe(Effect.as<EmailOutcome>("unknown")),
       ),
     );
   const cachedDisplays =

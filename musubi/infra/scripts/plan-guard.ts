@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { runPlanGuardCli } from "@shared/infra";
+import { runPlanGuardCli } from "@shared/infra/no-alchemy";
 
 import {
   PRODUCTION_ADOPTED,

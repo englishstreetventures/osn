@@ -5,6 +5,7 @@ import {
   directoryVendors,
   vendorEnquiries,
   vendors,
+  weddingHosts,
   weddings,
 } from "@cire/db";
 import { makeLogEmailLive } from "@shared/email";
@@ -1277,6 +1278,16 @@ describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () 
         sortOrder: 0,
         createdAt: now,
         updatedAt: now,
+      })
+      .run();
+    db.insert(weddingHosts)
+      .values({
+        id: "whost_couple",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        osnProfileId: COUPLE,
+        addedByOsnProfileId: COUPLE,
+        role: "editor",
+        createdAt: now,
       })
       .run();
     db.insert(vendorEnquiries)

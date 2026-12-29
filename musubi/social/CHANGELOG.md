@@ -1,5 +1,33 @@
 # @osn/social
 
+## 0.41.2
+
+### Patch Changes
+
+- Updated dependencies [26a64c5]
+  - @shared/ui@0.31.6
+  - @osn/auth-ui@7.8.28
+
+## 0.41.1
+
+### Patch Changes
+
+- Updated dependencies [c0655ac]
+  - @shared/ui@0.31.5
+  - @osn/auth-ui@7.8.27
+
+## 0.41.0
+
+### Minor Changes
+
+- 7de8190: Signing in to one of our own apps through Musubi goes straight to the app when there is no profile to choose. The passkey, the sign-up or "Keep my account" is the last thing to press. The app's name stays on screen until it opens. Other companies' apps still show "Allow". The Privacy Notice and the terms say which apps ask, what our own receive and what turning one off does. Once a person refuses an app, nothing is approved without a new press.
+
+### Patch Changes
+
+- Updated dependencies [7de8190]
+  - @osn/client@5.7.1
+  - @osn/auth-ui@7.8.26
+
 ## 0.40.0
 
 ### Minor Changes

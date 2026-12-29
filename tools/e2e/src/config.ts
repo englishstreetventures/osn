@@ -643,9 +643,10 @@ export const CIRE_ORGANISER = {
     },
   },
   /**
-   * Three Crimson weddings the dev profile owns alone, and one live listing,
-   * Lumen Photography, claimed by its vendor and owned by its organisation,
-   * which holds `vendor_pro` when the run starts (`BILLING_ACTIVE_AT_BOOT`).
+   * Three Crimson weddings the dev profile owns alone, seated by another
+   * profile, and one live listing, Lumen Photography, claimed by its vendor
+   * and owned by its organisation, which holds `vendor_pro` when the run starts
+   * (`BILLING_ACTIVE_AT_BOOT`).
    * From `email` the owner opens the composer while the vendor subscribes;
    * the subscription ends before Send, so the enquiry goes to the listing's
    * address as an email. From `told`, still unsubscribed, the composer says

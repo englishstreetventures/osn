@@ -134,6 +134,7 @@ describe("the details in the enquiry dialog", () => {
                 emailed: false,
                 emailFailed: false,
                 emailedUnclaimed: false,
+                senderLeft: false,
                 status: "open",
                 createdBy: "p1",
                 quotedMinor: null,
@@ -165,6 +166,7 @@ describe("the details in the enquiry dialog", () => {
               currency="AUD"
               canEdit
               onBack={() => {}}
+              onDelete={() => {}}
               onSend={async () => {}}
               {...NOT_IN_BUDGET}
             />

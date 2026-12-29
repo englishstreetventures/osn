@@ -61,6 +61,7 @@ const enquiry = (id: string, vendorId: string): EnquiryListItem => ({
   emailed: false,
   emailFailed: false,
   emailedUnclaimed: false,
+  senderLeft: false,
   status: "open",
   createdBy: "p_1",
   quotedMinor: null,
@@ -82,8 +83,6 @@ const LISTING: BrowseListing = {
   priceMaxMinor: null,
   website: null,
   instagram: null,
-  email: null,
-  phone: null,
   inWedding: true,
 };
 
@@ -163,7 +162,7 @@ describe("deleting a vendor", () => {
   });
 
   it("names the enquiry it knows of", () => {
-    setCachedEnquiries("wed_1", [enquiry("enq_a", "a")]);
+    setCachedEnquiries("wed_1", [enquiry("enq_a", "a"), enquiry("enq_z", "z")]);
     press("Bower");
     expect(messages()).toEqual(["Deleted “Bower” and its enquiry"]);
   });

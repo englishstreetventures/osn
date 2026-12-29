@@ -38,6 +38,7 @@ const makeItem = (over: Partial<EnquiryListItem> = {}): EnquiryListItem => ({
   emailed: false,
   emailFailed: false,
   emailedUnclaimed: false,
+  senderLeft: false,
   status: "open",
   createdBy: "p_me",
   quotedMinor: null,
@@ -122,7 +123,7 @@ describe("EnquiriesView", () => {
     );
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
 
     await waitFor(() => expect(redirectToLogin).toHaveBeenCalled());
     expect(String(authFetch.mock.calls[0]![0])).toMatch(/\/enquiries\/enq_1\/messages$/);
@@ -297,14 +298,14 @@ describe("EnquiriesView", () => {
     );
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     const draft = await screen.findByPlaceholderText(/write a reply/i);
     fireEvent.input(draft, { target: { value: "pricing note meant for Blue Roses" } });
     expect((draft as HTMLTextAreaElement).value).toBe("pricing note meant for Blue Roses");
 
-    fireEvent.click(screen.getByRole("button", { name: /Southbank Strings/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Southbank Strings/ }));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: /Southbank Strings/ })).toHaveAttribute(
+      expect(screen.getByRole("button", { name: /^Southbank Strings/ })).toHaveAttribute(
         "aria-current",
         "true",
       ),
@@ -329,10 +330,10 @@ describe("EnquiriesView", () => {
     authFetch.mockImplementationOnce(() => new Promise(() => {}));
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     expect(await screen.findByText("BLUE-ROSES-ONLY")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Southbank Strings/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Southbank Strings/ }));
     await screen.findByText(/loading messages/i);
     expect(screen.queryByText("BLUE-ROSES-ONLY")).not.toBeInTheDocument();
   });
@@ -344,7 +345,7 @@ describe("EnquiriesView", () => {
       () => new Response(JSON.stringify({ messages: [], ended: false }), { status: 200 }),
     );
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     await screen.findByText(/Enquiries aren't end-to-end encrypted/i);
 
     setCachedEnquiries("wed_1", []);
@@ -369,7 +370,7 @@ describe("EnquiriesView", () => {
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
     expect(await screen.findByText(shortDate(lastYear))).toBeInTheDocument();
 
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     const draft = await screen.findByPlaceholderText(/write a reply/i);
     fireEvent.input(draft, { target: { value: "Sounds good, please send a quote." } });
     fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
@@ -390,7 +391,7 @@ describe("EnquiriesView", () => {
     );
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     const draft = await screen.findByPlaceholderText(/write a reply/i);
     fireEvent.input(draft, { target: { value: "Thanks!" } });
     fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
@@ -425,7 +426,7 @@ describe("EnquiriesView", () => {
     );
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     await screen.findByText("We have your date free.");
     const draft = await screen.findByPlaceholderText(/write a reply/i);
     fireEvent.input(draft, { target: { value: "Wonderful, please send a quote." } });
@@ -448,7 +449,7 @@ describe("EnquiriesView", () => {
     setCachedEnquiries("wed_1", [makeItem()]);
     authFetch.mockImplementation(async () => Response.json({ messages: [], ended: true }));
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     expect(await screen.findByText(/^This conversation has ended because/)).toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/write a reply/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -463,7 +464,7 @@ describe("EnquiriesView", () => {
         : Response.json({ messages: [makeMessage({ body: "We are free." })], ended: false }),
     );
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     await screen.findByText("We are free.");
     const box = screen.getByPlaceholderText(/write a reply/i);
     box.focus();
@@ -488,7 +489,7 @@ describe("EnquiriesView", () => {
         : Response.json({ error: "awaiting_vendor" }, { status: 409 });
     });
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     const box = await screen.findByPlaceholderText(/write a reply/i);
     fireEvent.input(box, { target: { value: "Lovely!" } });
     fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
@@ -514,7 +515,7 @@ describe("EnquiriesView", () => {
         : Response.json({ messages: [makeMessage()], ended: false }),
     );
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     const box = await screen.findByPlaceholderText(/write a reply/i);
     fireEvent.input(box, { target: { value: "Lovely!" } });
     fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
@@ -541,7 +542,7 @@ describe("EnquiriesView", () => {
         : Response.json({ message: held }, { status: 201 });
     });
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     await screen.findByText("Lovely!");
     const box = screen.getByPlaceholderText(/write a reply/i);
     fireEvent.input(box, { target: { value: "Lovely!" } });
@@ -578,8 +579,8 @@ describe("EnquiriesView", () => {
     );
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Southbank Strings/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Southbank Strings/ }));
     expect(await screen.findByText("STRINGS-ONLY")).toBeInTheDocument();
 
     await afterLateAnswer(
@@ -618,7 +619,7 @@ describe("EnquiriesView", () => {
     });
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     const draft = await screen.findByPlaceholderText(/write a reply/i);
     fireEvent.input(draft, { target: { value: "Hello!" } });
     fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
@@ -652,7 +653,7 @@ describe("EnquiriesView", () => {
     });
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     await screen.findByText(/Messaging is temporarily unavailable/);
     expect(screen.queryByText(/loading messages/i)).not.toBeInTheDocument();
     const draft = await screen.findByPlaceholderText(/write a reply/i);
@@ -692,7 +693,7 @@ describe("EnquiriesView", () => {
     });
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     await screen.findByText(/Messaging is temporarily unavailable/);
     const draft = await screen.findByPlaceholderText(/write a reply/i);
     fireEvent.input(draft, { target: { value: "Are you free in June?" } });
@@ -721,10 +722,10 @@ describe("EnquiriesView", () => {
     );
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     await screen.findByText(/Messaging is temporarily unavailable/);
 
-    fireEvent.click(screen.getByRole("button", { name: /Southbank Strings/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Southbank Strings/ }));
     await screen.findByText(/loading messages/i);
     expect(screen.queryByText(/Messaging is temporarily unavailable/)).not.toBeInTheDocument();
 
@@ -760,7 +761,7 @@ describe("EnquiriesView", () => {
     });
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     const draft = await screen.findByPlaceholderText(/write a reply/i);
     fireEvent.input(draft, { target: { value: "Hello!" } });
     fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
@@ -786,7 +787,7 @@ describe("EnquiriesView", () => {
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
     fireEvent.click(await screen.findByText("Blue Roses"));
     await screen.findByText(/Enquiries aren't end-to-end encrypted/i);
-    const row = screen.getByRole("button", { name: /Blue Roses/ });
+    const row = screen.getByRole("button", { name: /^Blue Roses/ });
     expect(row).toBeInTheDocument();
     expect(row).toHaveAttribute("aria-current", "true");
   });
@@ -802,7 +803,7 @@ describe("EnquiriesView", () => {
     await screen.findByText(/Enquiries aren't end-to-end encrypted/i);
     fireEvent.click(screen.getByRole("button", { name: /back/i }));
     expect(screen.queryByText(/Enquiries aren't end-to-end encrypted/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Blue Roses/ })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("button", { name: /^Blue Roses/ })).not.toHaveAttribute("aria-current");
     expect(screen.getByText(/pick an enquiry/i)).toBeInTheDocument();
   });
 });

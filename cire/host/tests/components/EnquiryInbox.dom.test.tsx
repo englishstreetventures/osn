@@ -18,6 +18,7 @@ const item = (o: Partial<EnquiryListItem> = {}): EnquiryListItem => ({
   emailed: false,
   emailFailed: false,
   emailedUnclaimed: false,
+  senderLeft: false,
   status: "quoted",
   createdBy: "p",
   quotedMinor: 250000,

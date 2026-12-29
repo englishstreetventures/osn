@@ -637,6 +637,30 @@ describe("replayCleanUp", () => {
     });
   });
 
+  it.each(SCOPES)(
+    "in the %s scope, keeps who gave a seat that the account still has, and clears the account from the seats it gave others",
+    async (scope) => {
+      const db = makeDb();
+      wedding(db, "w_kept");
+      seat(db, "w_kept", P, "owner");
+      seat(db, "w_kept", B, "owner");
+      db.run(
+        sql.raw(
+          `UPDATE wedding_hosts SET added_by_osn_profile_id = '${P}' WHERE wedding_id = 'w_kept'`,
+        ),
+      );
+      const givenBy = (profile: string) =>
+        valueOf(
+          db,
+          "wedding_hosts",
+          "added_by_osn_profile_id",
+          `wedding_id = 'w_kept' AND osn_profile_id = '${profile}'`,
+        );
+      await cleanUp(db, scope);
+      expect([givenBy(P), givenBy(B)]).toEqual([P, DELETED]);
+    },
+  );
+
   it("clears a deleter only once no seat of the account is left, and in all_but_payout a held owner seat counts as none", async () => {
     const seedDeleters = (db: TestDb) => {
       wedding(db, "w_del", { deletedAt: AT, deletedBy: P });

@@ -42,13 +42,17 @@ afterEach(async () => {
 });
 
 const environment = (extra: Readonly<Record<string, string>> = {}) => {
-  const { CI: _ci, OSN_HEAVY_TURN: _slot, ...rest } = Bun.env;
-  return { ...rest, OSN_HEAVY_DIR: queue, OSN_HEAVY_POLL_MS: "40", ...extra };
+  const { CI: _ci, OSN_HEAVY_TURN: _slot, CLAUDE_CODE_SESSION_ID: _id, ...rest } = Bun.env;
+  return { ...rest, HOME: dir, OSN_HEAVY_DIR: queue, OSN_HEAVY_POLL_MS: "40", ...extra };
 };
 
-function start(command: readonly string[], extra: Readonly<Record<string, string>> = {}) {
+function start(
+  command: readonly string[],
+  extra: Readonly<Record<string, string>> = {},
+  cwd = dir,
+) {
   const proc = Bun.spawn([...command], {
-    cwd: dir,
+    cwd,
     env: environment(extra),
     stdin: "ignore",
     stdout: "pipe",
@@ -285,6 +289,131 @@ describe("the turn", () => {
     expect(lines()).toEqual(["+a", "-a"]);
     await start([process.execPath, HEAVY, "run", "--low", ...command], path).done();
     expect(lines().slice(2)).toEqual(["policy -c utility", "+a", "-a"]);
+  });
+});
+
+describe("who goes first", () => {
+  const board = (first: unknown, lastOk = Date.now()) => {
+    const desk = join(dir, "Library/Application Support/osn-merge-desk");
+    mkdirSync(desk, { recursive: true });
+    const text = typeof first === "string" ? first : JSON.stringify({ lastOk, first });
+    writeFileSync(join(desk, "board.json"), text);
+  };
+  const tree = (name: string) => {
+    mkdirSync(join(dir, name, "pkg"), { recursive: true });
+    return join(dir, name);
+  };
+  const queued = async (name: string, count: number, cwd = dir, session = "", script = HEAVY) => {
+    const run = start(
+      [process.execPath, script, "run", "sh", "-c", mark(name)],
+      {
+        CLAUDE_CODE_SESSION_ID: session,
+      },
+      cwd,
+    );
+    await waiting(count);
+    return run;
+  };
+  const begun = () => lines().filter((line) => line.startsWith("+"));
+
+  test("Q1 Q2 Q5: the fix of main, then the turn's, each in the order they came, then the rest", async () => {
+    const turn = tree("turn");
+    const near = tree("turning");
+    board({ sessions: ["fix-sid"], folders: [turn] });
+    const a = await holder("a");
+    const runs = [
+      await queued("near", 1, near),
+      await queued("turn1", 2, join(turn, "pkg")),
+      await queued("rest", 3),
+      await queued("turn2", 4, turn),
+      await queued("fix", 5, dir, "fix-sid"),
+    ];
+    const text = await status();
+    release("a");
+    await Promise.all([a, ...runs].map((run) => run.done()));
+    const order = ["+fix", "+turn1", "+turn2", "+near", "+rest"];
+    expect(begun()).toEqual(["+a", ...order]);
+    const shown = order.map((name) => text.indexOf(name));
+    expect(shown).toEqual(shown.toSorted((x, y) => x - y));
+    expect(shown).not.toContain(-1);
+    expect(text).toContain("1. fixes a red main, goes first: ");
+    expect(text).toContain("2. has the merge turn, goes first: ");
+  });
+
+  test("Q3: with no board, a damaged one or an old one, the order is the one they came in", async () => {
+    const turn = tree("turn");
+    const first = { sessions: [], folders: [turn] };
+    for (const set of [
+      () => {},
+      () => board("{ half"),
+      () => board({ sessions: 7, folders: "x" }),
+      () => board(first, Date.now() - 16 * 60_000),
+    ]) {
+      writeFileSync(log, "");
+      rmSync(join(dir, "go-a"), { force: true });
+      set();
+      // oxlint-disable no-await-in-loop -- one queue after another
+      const a = await holder("a");
+      const b = await queued("b", 1);
+      const c = await queued("c", 2, turn);
+      release("a");
+      await Promise.all([a.done(), b.done(), c.done()]);
+      // oxlint-enable no-await-in-loop
+      expect(begun()).toEqual(["+a", "+b", "+c"]);
+    }
+  });
+
+  test("Q4: a first one that died does not hold up the rest", async () => {
+    const turn = tree("turn");
+    board({ sessions: [], folders: [turn] });
+    const a = await holder("a");
+    const b = await queued("b", 1);
+    const c = await queued("c", 2, turn);
+    c.proc.kill("SIGKILL");
+    await c.proc.exited;
+    release("a");
+    await Promise.all([a.done(), b.done()]);
+    expect(begun()).toEqual(["+a", "+b"]);
+  });
+
+  test("a turn given while runs wait changes their order", async () => {
+    const turn = tree("turn");
+    board({ sessions: [], folders: [] });
+    const a = await holder("a");
+    const b = await queued("b", 1);
+    const c = await queued("c", 2, turn);
+    board({ sessions: [], folders: [turn] });
+    release("a");
+    await Promise.all([a.done(), b.done(), c.done()]);
+    expect(begun()).toEqual(["+a", "+c", "+b"]);
+  });
+
+  test("a pipe named as a ticket stops nobody", async () => {
+    board({ sessions: [], folders: [tree("turn")] });
+    const a = await holder("a");
+    Bun.spawnSync(["mkfifo", join(queue, "000000000000001-7.ticket")]);
+    const b = heavy(mark("b"));
+    release("a");
+    await Promise.all([a.done(), b.done()]);
+    expect(begun()).toEqual(["+a", "+b"]);
+  });
+
+  test("Q4b: an older copy in a first folder and a routine run before it do not wait for each other", async () => {
+    const turn = tree("turn");
+    board({ sessions: [], folders: [turn] });
+    const text = readFileSync(HEAVY, "utf8");
+    const older = join(dir, "older.ts");
+    writeFileSync(
+      older,
+      text.replace("  ranks: true,\n", "").replace("osn-merge-desk/board", "none"),
+    );
+    expect(readFileSync(older, "utf8")).not.toContain("ranks: true");
+    const a = await holder("a");
+    const b = await queued("b", 1);
+    const c = await queued("c", 2, turn, "", older);
+    release("a");
+    await Promise.all([a.done(), b.done(), c.done()]);
+    expect(begun()).toEqual(["+a", "+b", "+c"]);
   });
 });
 

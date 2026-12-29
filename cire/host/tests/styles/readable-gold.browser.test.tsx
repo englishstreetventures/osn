@@ -361,16 +361,19 @@ for (const theme of THEMES) {
         if (where === "sheet") {
           screen.getByRole("button", { name: /open wedding navigation$/ }).click();
         }
-        const vendors = await vi.waitFor(() => {
+        const budget = await vi.waitFor(() => {
           const scope =
             where === "sheet" ? screen.getByRole("dialog") : document.querySelector("nav")!;
           const name = within(scope as HTMLElement)
-            .getAllByText("Vendors")
+            .getAllByText("Budget")
             .find((el) => el.closest("button"))!;
           expect(name).toBeDefined();
           return name;
         });
-        expect([theme, unreadable({ "locked Vendors": vendors })]).toEqual([theme, []]);
+        expect(budget.closest("button")!.getAttribute("aria-label")).toBe(
+          "Budget — locked. Included with Gold.",
+        );
+        expect([theme, unreadable({ "locked Budget": budget })]).toEqual([theme, []]);
       });
     }
   });
