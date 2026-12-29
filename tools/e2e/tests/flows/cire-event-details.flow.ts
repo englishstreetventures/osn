@@ -119,12 +119,22 @@ test("cire-event-details", async ({ page, context, flow }) => {
     );
     await probe;
 
-    const head = responseTo(page, "GET", `${WEDDING_API}/changes/head`);
+    const reads: string[] = [];
+    page.on("request", (request) => {
+      const url = request.url();
+      if (request.method() !== "GET" || !url.startsWith(WEDDING_API)) return;
+      const path = url.slice(WEDDING_API.length);
+      if (path === "/events" || path === "/changes/head") reads.push(path);
+    });
     const rows = responseTo(page, "GET", `${WEDDING_API}/events`);
     await page.getByRole("button", { name: "Continue with musubi" }).click();
-    expect((await head).status(), "head read").toBe(200);
     expect((await rows).status(), "events read").toBe(200);
     await expect(kitchenTea).toBeVisible();
+    flow.check(
+      "the events are read once, and name the change they were read at",
+      "/events | true",
+      `${reads.join(" ")} | ${/^[\w-]+$/.test((await rows).headers()["change-revision"] ?? "")}`,
+    );
   });
 
   const heading = page.getByRole("heading", { name: /^\d+ events over \d+ days$/ });
