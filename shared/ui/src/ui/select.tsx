@@ -25,6 +25,8 @@ import type { SafeProps } from "./props";
  * ink: 12px in from the right on a box with 12px sides, 10px on one with 8px
  * sides, with right padding that keeps a long value clear of it. The select has
  * a fixed height and no top or bottom padding, so the engine centres the value.
+ * In a forced-colours theme the chevron takes the system colour of the select's
+ * words.
  *
  * The select and the chevron share the one cell of a grid, so the select needs
  * no percentage width: it stretches to the cell, and gives the cell its own

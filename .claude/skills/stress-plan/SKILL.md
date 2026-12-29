@@ -123,7 +123,7 @@ The prompt, adapted to the plan's path:
 >   repository (`git grep -w` on both its TypeScript and SQL names) and the prior
 >   state each expects, and say which of them the plan's write can overwrite or
 >   be overwritten by
-> - for every column the plan makes change that nothing changed before (a parent
+> - for every column the plan lets change that nothing changed before (a parent
 >   id, an owner, a key other rows are found by), list every statement in the
 >   repository that writes using a value it read from that column earlier, and
 >   say what each does when the value has changed in between

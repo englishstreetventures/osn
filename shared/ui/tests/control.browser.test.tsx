@@ -492,8 +492,9 @@ describe("the select's chevron", () => {
       const disabled = screen.getByRole("combobox", { name: `${theme}, disabled` });
       for (const select of [enabled, disabled]) {
         const chevron = select.nextElementSibling!;
-        expect([theme, getComputedStyle(chevron).color]).toEqual([
-          theme,
+        const name = select.getAttribute("aria-label");
+        expect([name, getComputedStyle(chevron).color]).toEqual([
+          name,
           getComputedStyle(select).color,
         ]);
       }
