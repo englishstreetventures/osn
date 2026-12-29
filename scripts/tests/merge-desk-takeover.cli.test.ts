@@ -478,7 +478,10 @@ describe.concurrent("limits", () => {
     const d = await orphan();
     d.ticket(0);
     d.ticket(-2 * MINUTE, "turn");
-    mkdirSync(join(d.bare, "heavy-tests/000000000000002-78.ticket"));
+    const folder = join(d.bare, "heavy-tests/000000000000002-78.ticket");
+    mkdirSync(folder);
+    const at = (d.now() + 2 * MINUTE) / 1000;
+    utimesSync(folder, at, at);
     await d.tick();
     expect(d.starts()).toHaveLength(1);
   });
@@ -1106,6 +1109,138 @@ describe.concurrent("what the test review found", () => {
     }
     await d.tick();
     expect(d.starts()).toHaveLength(1);
+  });
+});
+
+describe.concurrent("what the last review found", () => {
+  const limited = async (how: Parameters<Desk["claude"]>[0]) => {
+    const d = await orphan({ outcome: "blocked", needs: LIMIT, live: true });
+    d.session(8, { id: "eight", live: false, account: TWO });
+    d.claude(how);
+    await d.tick();
+    return d;
+  };
+
+  test("D1 a session that started in a changed worktree and cannot be stopped is listed", async () => {
+    const d = await orphan();
+    d.claude({ onStart: join(d.bare, "p1", ".mcp.json"), stopFails: true });
+    await d.tick();
+    expect(d.starts()).toHaveLength(1);
+    expect(await d.status()).toMatch(/new1 .*could not stop it/);
+  });
+
+  test("D2 one the desk stopped for that names the file, and is followed once it has gone", async () => {
+    const d = await orphan();
+    d.claude({ onStart: join(d.bare, "p1", ".mcp.json") });
+    await d.tick();
+    expect(d.calls().at(-1)).toContain('"stop","new1"');
+    d.claude();
+    await ticks(d, 2);
+    expect(await d.status()).toContain(".mcp.json");
+    expect(d.starts()).toHaveLength(1);
+    rmSync(join(d.bare, "p1", ".mcp.json"));
+    await d.tick(12 * MINUTE);
+    expect(d.starts()).toHaveLength(2);
+  });
+
+  test("D3 a new session stopped by the owner and removed: listed, though a failed opener is left", async () => {
+    const d = await contested(0);
+    d.claude();
+    d.worktree(1);
+    d.over("job1", "failed");
+    await d.tick();
+    expect(d.starts()).toHaveLength(1);
+    d.over("new1", "stopped", { idleFor: -10 * MINUTE });
+    await d.tick();
+    d.gone("new1");
+    await ticks(d, 2, 65 * MINUTE);
+    expect(d.starts()).toHaveLength(1);
+    expect(await d.status()).toMatch(/- .*#1/);
+  });
+
+  test("D4 a GitHub error after the old session was stopped costs no try", async () => {
+    const d = await limited({ hubFails: true });
+    expect(d.starts()).toEqual([]);
+    expect(d.state().takeovers["1"].tries).toEqual([]);
+    d.change((fix) => (fix.contentsDown = false));
+    d.claude();
+    await d.tick(12 * MINUTE);
+    expect(d.starts()).toHaveLength(1);
+  });
+
+  test("D5 a try saved by a pass that was killed as it started is settled like any other", async () => {
+    const d = await orphan();
+    await d.tick();
+    d.setState((state) => Object.assign(state, d.starts()[0]?.state));
+    d.push(1, { "a.txt": "fixed\n" });
+    d.over("new1", "failed");
+    await d.tick(HOUR);
+    d.fail(1);
+    await d.tick();
+    d.over("new2", "failed");
+    await d.tick(65 * MINUTE);
+    expect(d.starts()).toHaveLength(3);
+  });
+
+  test("D6 an earlier session still at work after a day holds a new one back", async () => {
+    const d = await orphan();
+    d.setState((state) => {
+      const old = state.lastOk - 25 * HOUR;
+      const tries = [
+        { at: old, name: "take-over-1-1", job: "a" },
+        { at: state.lastOk - 2 * HOUR, name: "take-over-1-2", job: "b" },
+      ];
+      state.takeovers["1"] = { tries, waiting: null, at: state.lastOk };
+      const start = { at: old, isLimited: false, isStopped: false, stoppedAt: null };
+      state.starts["take-over-1-1"] = { ...start, job: "a", isDone: true };
+      state.starts["take-over-1-2"] = { ...start, job: "b", isDone: false };
+    });
+    d.session(9, { id: "a", name: "take-over-1-1", status: "busy", idleFor: 0 });
+    await ticks(d, 2);
+    expect(d.starts()).toEqual([]);
+  });
+
+  test("D7 red CI in the line reaches a session open in a terminal at once", async () => {
+    const d = await contested(0);
+    d.session(9, { id: "term", unwatched: false });
+    rmSync(join(d.home, ".claude/jobs/term"), { recursive: true });
+    d.setState((state) => (state.turns.entries[0].session = "term-sid"));
+    d.fail(1);
+    await d.tick();
+    expect(d.state().turns.news["1"].at(-1).kind).toBe("red");
+  });
+
+  test("D8 a stop that worked and said it did not is still the desk's", async () => {
+    const d = await limited({ stopSaysNo: true });
+    expect(d.starts()).toEqual([]);
+    d.claude();
+    await d.tick(12 * MINUTE);
+    expect(d.starts()).toHaveLength(1);
+  });
+
+  test("D9 a push that fails again within minutes is progress", async () => {
+    const d = await spent();
+    await d.tick(65 * MINUTE);
+    expect(d.starts()).toHaveLength(2);
+    await d.tick();
+    d.push(1, { "a.txt": "fixed\n" });
+    d.fail(1);
+    d.over("new2", "failed");
+    await ticks(d, 2, 65 * MINUTE);
+    expect(d.starts()).toHaveLength(3);
+  });
+});
+
+describe.concurrent("what taking the guards out found", () => {
+  test("M1 a session whose start was not answered, and which the owner stopped, is not followed", async () => {
+    const d = await orphan();
+    d.claude({ silent: true });
+    await d.tick();
+    d.claude();
+    d.over("new1", "stopped", { idleFor: -10 * MINUTE });
+    await ticks(d, 2, 65 * MINUTE);
+    expect(d.starts()).toHaveLength(1);
+    expect(await d.status()).toContain("#1");
   });
 });
 

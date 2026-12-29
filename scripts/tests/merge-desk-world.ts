@@ -120,14 +120,20 @@ const at = new Date(Number(process.env.MERGE_DESK_NOW)).toISOString();
 const write = (path, value) => writeFileSync(path, JSON.stringify(value));
 if (args[0] === "stop") {
   if (how.stopFails) process.exit(1);
+  const isLost = how.stopSaysNo;
+  if (how.hubFails) {
+    const hub = process.env.STUBS + "/gh.json";
+    write(hub, { ...JSON.parse(readFileSync(hub, "utf8")), contentsDown: true });
+  }
   if (how.dies) process.kill(process.ppid, "SIGKILL");
   if (how.onStop) writeFileSync(how.onStop, "{}");
   const path = account + "/jobs/" + args[1] + "/state.json";
   write(path, { ...JSON.parse(readFileSync(path, "utf8")), state: "stopped", updatedAt: at });
   rmSync(account + "/sessions/" + args[1] + ".json", { force: true });
-  process.exit(0);
+  process.exit(isLost ? 1 : 0);
 }
 if (how.fails) process.exit(1);
+if (how.onStart) writeFileSync(how.onStart, "{}");
 if (args.includes("--resume")) process.exit(0);
 const state = process.env.HOME + "/Library/Application Support/osn-merge-desk/state.json";
 const id = "new" + readFileSync(log, "utf8").split("\\n").filter((line) => line.includes('"-n"')).length;
@@ -476,6 +482,9 @@ export async function desk() {
         silent?: boolean;
         stopFails?: boolean;
         dies?: boolean;
+        onStart?: string;
+        hubFails?: boolean;
+        stopSaysNo?: boolean;
         onStop?: string;
       } = {},
     ) => writeFileSync(join(stubs, "claude.json"), JSON.stringify({ pid: process.pid, ...how })),
