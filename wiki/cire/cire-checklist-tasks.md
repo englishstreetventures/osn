@@ -686,18 +686,21 @@ when the wedding moves far enough away. The test against the stored date comes
 first: without it, any settings save would clear every overdue task. A task that
 was overdue keeps a date when the wedding moves later, since the couple are
 still behind on it. It loses its date when the wedding moves nearer and the new
-date has passed, and stays on the list under No date yet ([[#The page]]).
+date has passed, or when the wedding has no month or event left to count from,
+and stays on the list under No date yet ([[#The page]]). A month chosen
+afterwards does not bring a passed date back.
 
 **Any change of the day the tasks count from is a move, even by one day**: the
-first event they count from put back a day is a move later, and an event added
-the day before it is a move nearer.
+first event they count from moved a day later is a move later, and an event
+added the day before it is a move nearer.
 Each move is judged against the date the task holds, not against earlier moves.
 So an overdue task whose wedding moves later and then back ends with no date:
 the second move is a move nearer. A task with no date gets one only when the
 date the anchor gives has not passed.
 
-A reopen judges a done task against the date it was done against, so one whose
-wedding is now later than it was then reopens overdue on the new date.
+A reopen compares the date the task was done against with the date the wedding
+gives now, and ignores the moves in between. So a task can reopen overdue even
+when the last move was nearer.
 
 **Today is the day at UTC+14** (`furthestDay`, [[dates-and-times#In Cire's API]]),
 bound from the Worker's clock. The API does not know the couple's zone, and

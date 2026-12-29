@@ -380,11 +380,10 @@ export const reopenedTask = (weddingId: string) => ({
  * task still follows the wedding, so a later move can date it. A done task keeps
  * the date it was done against, and a date the couple set
  * (`due_source = 'manual'`) is never touched. A task with nothing to change is
- * not written, so a change that
- * does not move the day they count from writes no task row. Returned unrun, so
- * a settings save commits it in the same batch as the month it reads, and an
- * event change in the same batch as the last event it writes; it answers the id
- * of each task it re-dated.
+ * not written, so a change that does not move the day they count from writes no
+ * task row. Returned unrun, so a settings save commits it in the same batch as
+ * the month it reads, and an event change in the same batch as the last event it
+ * writes; it answers the id of each task it re-dated.
  */
 export const reanchorTemplateDueDates = (db: Db, weddingId: string) => {
   const dueAt = followingDueAt(weddingId);

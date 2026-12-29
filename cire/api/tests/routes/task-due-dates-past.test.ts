@@ -267,6 +267,19 @@ describe("an overdue starter task whose date moves later stays overdue on the ne
   });
 });
 
+describe("a wedding left with no month or event to count from clears its dates", () => {
+  it("an overdue one too, and a month chosen later does not bring a passed date back", async () => {
+    const { addStarter, setMonth, taskOf } = build();
+    await setMonth("2027-08");
+    await addStarter();
+    expect((await taskOf("agree-budget")).dueAt).toBe("2026-08-01");
+    await setMonth(null);
+    expect(await taskOf("agree-budget")).toMatchObject({ dueAt: null, dueSource: "template" });
+    await setMonth("2027-09");
+    expect(await taskOf("agree-budget")).toMatchObject({ dueAt: null, dueSource: "template" });
+  });
+});
+
 describe("a starter task that is really overdue keeps its date", () => {
   it("when the settings are saved with the month unchanged", async () => {
     const { signals, addStarter, setMonth, list, taskOf } = build();
