@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
 import { CIRE_ORGANISER, DB_FILES, ORIGINS } from "../../src/config";
+import { openStarterList } from "./cire-checklist";
 import { shoot } from "./cire-fund-gift";
 import { expect, queryOne, type Flow } from "./fixtures";
 
@@ -111,8 +112,7 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
   await flow.step("apply the starter checklist", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/checklist`);
     await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
-    await page.getByRole("button", { name: "Preview the starter checklist" }).click();
-    const dialog = page.getByRole("dialog", { name: "Starter checklist" });
+    const dialog = await openStarterList(page);
     await dialog.getByRole("button", { name: /^Add \d+ tasks$/ }).click();
     await expect(dialog).toBeHidden();
   });
