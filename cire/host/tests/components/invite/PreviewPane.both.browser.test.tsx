@@ -98,6 +98,14 @@ describe("the invite's preview", () => {
     expect(rect(figure(DESKTOP)).width).toBeGreaterThan(rect(figure(PHONE)).width);
   });
 
+  it.each([384, 679, 680, 800, 1000])("shrinks no type to fit %ipx", async (px) => {
+    await open();
+    await placeTo(px);
+    const desktop = figures()[0]!;
+    const ownPx = rect(desktop).width / Number(getComputedStyle(desktop).zoom);
+    expect(ownPx).toBeGreaterThanOrEqual(380);
+  });
+
   it("cuts each device's picture its own way", async () => {
     await open();
     await placeTo(800);

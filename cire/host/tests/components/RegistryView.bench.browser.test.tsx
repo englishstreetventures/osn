@@ -408,6 +408,35 @@ describe("editing a gift", () => {
   });
 });
 
+describe("a gift being saved", () => {
+  async function saving() {
+    await open(WIDE, 800);
+    const land = holdWrites();
+    await userEvent.click(editButton("Kettle"));
+    await userEvent.fill(nameOf("Kettle"), "Blue kettle");
+    await userEvent.keyboard("{Enter}");
+    return land;
+  }
+
+  it("keeps its form open for what is typed meanwhile", async () => {
+    const land = await saving();
+    await userEvent.fill(nameOf("Kettle"), "Blue enamel kettle");
+    land();
+    await waitFor(() => expect(names()).toContain("Blue kettle"));
+    await frames(3);
+    expect(nameOf("Blue kettle").value).toBe("Blue enamel kettle");
+  });
+
+  it("is not called lost when the right to edit goes first", async () => {
+    const land = await saving();
+    setCanEdit(false);
+    await waitFor(() => expect(column()).toBeNull());
+    land();
+    await waitFor(() => expect(screen.getByText("Blue kettle")).toBeVisible());
+    expect(toasts()).toEqual([]);
+  });
+});
+
 describe("a refusal", () => {
   const refusal = () => screen.getByRole("alert");
   const notHttps = () => json({ error: "invalid_body" }, 400);
@@ -439,6 +468,21 @@ describe("a refusal", () => {
     await waitFor(() => expect(refusal()).toHaveTextContent("Teapot"));
     expect(newName().value).toBe("Toaster");
     expect(document.activeElement).toBe(newName());
+  });
+
+  it("of a new gift whose form has gone says so at the top, and its words wait in it", async () => {
+    await open(WIDE, 800);
+    refuse = ({ method }) => (method === "POST" ? json({}, 409) : undefined);
+    const land = holdWrites();
+    await userEvent.fill(newName(), "Teapot");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(editButton("Kettle"));
+    land();
+    const notice = await screen.findByRole("alert");
+    expect(notice).toMatchTextContent("Teapot");
+    expect(rect(notice).bottom).toBeLessThanOrEqual(rect(list()).top);
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(newName().value).toBe("Teapot");
   });
 
   it.each([WIDE, NARROW])("of a save keeps the form and its words, at %ipx", async (width) => {
@@ -614,6 +658,24 @@ describe("gifts side by side", () => {
     expect(writes.at(-1)!.body).toEqual({ orderedIds: ["b", "a", "c", "d"] });
   });
 
+  it("stay where they are for a short pull on the handle", async () => {
+    await open(1920, 900);
+    list().style.width = "50rem";
+    const frame = window.frameElement!.getBoundingClientRect();
+    const handle = rect(grip("Wine fridge"));
+    const [x, y] = [frame.left + handle.left + 8, frame.top + handle.top + handle.height / 2];
+    const place = rect(rowOf("Copper pan")).left;
+    await mouse("mouseMoved", x, y);
+    await mouse("mousePressed", x, y);
+    await mouse("mouseMoved", x - 60, y);
+    await frames(20);
+    expect(rect(rowOf("Copper pan")).left).toBe(place);
+    await mouse("mouseReleased", x - 60, y);
+    await frames(3);
+    expect(names()).toEqual(["Copper pan", "Wine fridge", "Kettle", "Linen"]);
+    expect(writes).toEqual([]);
+  });
+
   it("move one place at a time by the arrow keys, sideways too", async () => {
     await open(1920, 900);
     list().style.width = "50rem";
@@ -639,6 +701,14 @@ describe("gifts side by side", () => {
 });
 
 describe("on paper", () => {
+  it("prints no form for a gift that is open beside the list", async () => {
+    await open(WIDE, 800);
+    await userEvent.click(editButton("Kettle"));
+    await commands.emulateMedia({ media: "print" });
+    await frames(3);
+    expect(screen.queryAllByRole("form")).toEqual([]);
+  });
+
   it.each([WIDE, NARROW])("prints the gifts and no form, from %ipx", async (width) => {
     await open(width, 800);
     if (width === NARROW) await userEvent.click(barButton()!);

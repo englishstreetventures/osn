@@ -45,13 +45,10 @@ export function closestCenter(
 }
 
 /**
- * The place nearest the middle of the dragged card, or `null` while that is the
- * place it came from.
- *
- * The detector for a grid. Beside `closestCenter` it differs twice. It measures
- * from the card and not from the pointer, since a wide card held by one end has
- * its pointer over a neighbour before it has moved at all. And a card brought
- * back to where it was is over nothing, so nothing moves and nothing is saved.
+ * The place nearest the middle of the dragged card: the detector for a grid. It
+ * measures from the card and not from the pointer, as `closestCenter` does,
+ * since a wide card held by one end has its pointer over a neighbour before it
+ * has moved at all.
  *
  * The card's middle is its own at the start of the drag plus the way the
  * pointer has come since `origin`. A tie goes to the card's own place, then to
@@ -81,7 +78,7 @@ export function closestSlot(
       best = candidate;
     }
   }
-  return best === own ? null : { id: best.id, node: best.node };
+  return { id: best.id, node: best.node };
 }
 
 /**

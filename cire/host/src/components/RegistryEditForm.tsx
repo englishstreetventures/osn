@@ -112,7 +112,7 @@ export default function RegistryEditForm(props: {
     e.preventDefault();
     const sent = untrack(fields);
     const title = sent.title.trim();
-    if (!title || untrack(saving)) return;
+    if (!title) return;
     setRefusal(null);
     const patch = untrack(() => patchOf(sent, title));
     if (typeof patch === "string") return refuse(patch);

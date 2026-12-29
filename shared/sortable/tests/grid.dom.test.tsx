@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import { createSignal, For } from "solid-js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   closestSlot,
@@ -131,6 +131,27 @@ describe("a list two across", () => {
     held.drop(ACROSS, DOWN);
     const event = onDragEnd.mock.calls[0]![0] as DragEvent;
     expect([event.draggable.id, event.droppable?.id]).toEqual(["a", "d"]);
+  });
+
+  it("makes room by where a card caught on its way back is seen, not by its place", () => {
+    const onItsWay = 50;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const { left, top } = slot(IDS.indexOf(this.getAttribute("data-card")!), 2);
+      const { transform, transition } = (this as HTMLElement).style;
+      const isEasing = transform !== "" || transition.startsWith("transform");
+      return new DOMRect(left + (isEasing ? onItsWay : 0), top, WIDTH, HEIGHT);
+    });
+    const running = { transitionProperty: "transform", finished: new Promise(() => {}) };
+    HTMLElement.prototype.getAnimations = () => [running as unknown as Animation];
+    onTestFinished(() => void Reflect.deleteProperty(HTMLElement.prototype, "getAnimations"));
+    render(() => <Grid />);
+    const first = pickUp("a", 2);
+    first.by(20, 0);
+    first.drop(20, 0);
+    pickUp("a", 2).by(10, 0);
+    expect(shifts("a")).toEqual({ b: [-ACROSS, 0] });
   });
 });
 

@@ -135,10 +135,9 @@ back to one column:
 
 - **`closestSlot` as the detector.** It takes the slot nearest the middle of the
   dragged card, where `closestCenter` measures from the pointer: a wide card held
-  by one end has its pointer over a neighbour before it has moved. While the
-  nearest slot is the card's own it answers `null`, so a card put back moves and
-  saves nothing. A detector's fourth argument, `origin`, is where the pointer
-  would stand with the card in its place.
+  by one end has its pointer over a neighbour before it has moved. A detector's
+  fourth argument, `origin`, is where the pointer would stand with the card in
+  its place.
 - **`createSortableList({ across: true })`.** Left and Right move a card as Up and
   Down do, one place in reading order, and the instructions say "the arrow keys".
 
