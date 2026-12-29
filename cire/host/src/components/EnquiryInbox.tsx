@@ -9,9 +9,10 @@ import { categoryLabel } from "../lib/service-categories";
 import { isReturning, returned } from "../lib/undo-delete";
 import { enquiryKey } from "../lib/vendor-writes";
 
-function shortDate(ms: number): string {
-  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
+const shortDate = (ms: number): string =>
+  Number.isFinite(ms)
+    ? new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(ms)
+    : "";
 
 const STATUS_CHIP = {
   open: "Open",

@@ -1,4 +1,5 @@
 import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";
@@ -25,7 +26,7 @@ import {
 import { chipLook } from "../test-support/chip-look";
 
 const SYDNEY = "Australia/Sydney";
-const NOW = Date.parse("2099-06-20T13:10:00+10:00");
+const NOW = isoToEpochMilliseconds("2099-06-20T13:10:00+10:00");
 
 const task = (
   over: Partial<RunSheetTaskItem> & { id: string; title: string },

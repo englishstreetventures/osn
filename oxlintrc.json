@@ -525,7 +525,6 @@
       // everywhere.
       "files": [
         ".claude/mods/branch-gates/**",
-        "cire/host/**",
         "pulse/api/**",
         "pulse/db/**",
         "pulse/web/**",

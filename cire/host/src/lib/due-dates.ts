@@ -1,3 +1,6 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+
+import { addDays, countedDay, localDay } from "./days";
 import { daysUntil } from "./event-day";
 
 /** How far ahead a list of things due counts as soon. */
@@ -21,17 +24,18 @@ export function dueWords(dueAt: string | null, nowMs: number): DueWords {
   if (days < 0) return { late: true, text: days === -1 ? "1 day late" : `${-days} days late` };
   if (days === 0) return { late: false, text: "today" };
   if (days === 1) return { late: false, text: "tomorrow" };
-  const now = new Date(nowMs);
-  const date = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() + days));
-  const words = date.getUTCFullYear() === now.getFullYear() ? thisYear : anotherYear;
-  return { late: false, text: words.format(date) };
+  const today = localDay(nowMs);
+  const day = addDays(today, days);
+  const words = day.slice(0, 4) === today.slice(0, 4) ? thisYear : anotherYear;
+  return { late: false, text: words.format(countedDay(day)!) };
 }
 
 const threeLetters = new Intl.DateTimeFormat("en-GB", DAY);
 
 /** A day (`YYYY-MM-DD`) in a narrow column, beside a heading that names its
  *  month and year: "19 Jun". */
-export const dayWords = (day: string): string => threeLetters.format(new Date(`${day}T00:00:00Z`));
+export const dayWords = (day: string): string =>
+  threeLetters.format(isoToEpochMilliseconds(`${day}T00:00:00Z`));
 
 const YEARS = { from: 2000, to: 2199 } as const;
 

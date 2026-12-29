@@ -1,4 +1,8 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { type Accessor, createSignal, onCleanup } from "solid-js";
+
+import { addDays, localDay } from "./days";
 
 /**
  * The time now, moved on just after each local midnight, so whatever counts
@@ -7,25 +11,18 @@ import { type Accessor, createSignal, onCleanup } from "solid-js";
  * time it was created.
  */
 export function createDayClock(): Accessor<number> {
-  const [nowMs, setNowMs] = createSignal(Date.now());
+  const [nowMs, setNowMs] = createSignal(epochMilliseconds());
   if (typeof window !== "undefined") {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const scheduleMidnight = () => {
-      const now = new Date();
-      const next = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate() + 1,
-        0,
-        0,
-        5,
-      ).getTime();
+      const now = epochMilliseconds();
+      const next = isoToEpochMilliseconds(`${addDays(localDay(now), 1)}T00:00:05`);
       timer = setTimeout(
         () => {
-          setNowMs(Date.now());
+          setNowMs(epochMilliseconds());
           scheduleMidnight();
         },
-        Math.max(1000, next - now.getTime()),
+        Math.max(1000, next - now),
       );
     };
     scheduleMidnight();

@@ -4,6 +4,7 @@ import Skeleton from "@cire/ui/skeleton";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { tokeniseQuery, tokensPrefixName } from "@shared/db-utils/search";
 import { useAuth } from "@shared/rp-auth/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import {
   DropdownMenu,
@@ -200,10 +201,10 @@ function formatOpenedDate(epochMs: number): string {
     day: "numeric",
     month: "short",
     year: "numeric",
-  }).format(new Date(epochMs));
+  }).format(epochMs);
 }
 
-const isOpened = (family: FamilyGroup) => family.firstOpenedAt !== null;
+const isOpened = (family: FamilyGroup) => Number.isFinite(family.firstOpenedAt);
 
 const SEARCH_DEBOUNCE_MS = 200;
 
@@ -485,7 +486,7 @@ export default function GuestTable(props: GuestTableProps) {
       }
       const rows = peekCachedGuests(props.weddingId);
       if (rows) {
-        const deactivatedAt = deactivate ? Date.now() : null;
+        const deactivatedAt = deactivate ? epochMilliseconds() : null;
         setCachedGuests(
           props.weddingId,
           rows.map((row) =>

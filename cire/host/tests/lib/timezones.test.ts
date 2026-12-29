@@ -1,3 +1,4 @@
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -99,7 +100,9 @@ describe("zoneOffset", () => {
 
   it("shifts the NON-EXISTENT hour at DST start forward, rather than failing", () => {
     expect(zoneOffset("Australia/Sydney", "2026-10-04", "02:30")).toBe("+10:00");
-    expect(new Date("2026-10-04T02:30:00+10:00").toISOString()).toBe("2026-10-03T16:30:00.000Z");
+    expect(epochMillisecondsToIso(isoToEpochMilliseconds("2026-10-04T02:30:00+10:00"))).toBe(
+      "2026-10-03T16:30:00.000Z",
+    );
   });
 });
 

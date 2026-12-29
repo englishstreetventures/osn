@@ -1,8 +1,9 @@
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { describe, expect, it } from "vitest";
 
 import { buildAgenda, toLocalDateKey, type AgendaInput } from "../../src/lib/overview-agenda";
 
-const NOW = new Date(2026, 6, 16, 9, 0, 0).getTime();
+const NOW = isoToEpochMilliseconds("2026-07-16T09:00:00");
 
 function input(over: Partial<AgendaInput>): AgendaInput {
   return {
@@ -20,8 +21,10 @@ function input(over: Partial<AgendaInput>): AgendaInput {
 describe("toLocalDateKey", () => {
   it("normalises ISO datetime, YYYY-MM-DD, and ms-epoch to a local date key", () => {
     expect(toLocalDateKey("2026-08-03")).toBe("2026-08-03");
-    expect(toLocalDateKey(new Date(2026, 7, 3, 12, 0, 0).toISOString())).toBe("2026-08-03");
-    expect(toLocalDateKey(new Date(2026, 7, 3, 0, 0, 0).getTime())).toBe("2026-08-03");
+    expect(
+      toLocalDateKey(epochMillisecondsToIso(isoToEpochMilliseconds("2026-08-03T12:00:00"))),
+    ).toBe("2026-08-03");
+    expect(toLocalDateKey(isoToEpochMilliseconds("2026-08-03T00:00:00"))).toBe("2026-08-03");
   });
 
   it("returns null for garbage", () => {
@@ -30,8 +33,8 @@ describe("toLocalDateKey", () => {
   });
 
   it("buckets ISO datetime with explicit offset to its LOCAL calendar day", () => {
-    const lateLocal = new Date(2026, 7, 3, 23, 30, 0);
-    expect(toLocalDateKey(lateLocal.toISOString())).toBe("2026-08-03");
+    const lateLocal = isoToEpochMilliseconds("2026-08-03T23:30:00");
+    expect(toLocalDateKey(epochMillisecondsToIso(lateLocal))).toBe("2026-08-03");
   });
 });
 
@@ -39,7 +42,13 @@ describe("buildAgenda", () => {
   it("merges events, unpaid payments, and open tasks sorted ascending by date", () => {
     const a = buildAgenda(
       input({
-        events: [{ id: "e1", name: "Rehearsal", startAt: new Date(2026, 7, 12, 18).toISOString() }],
+        events: [
+          {
+            id: "e1",
+            name: "Rehearsal",
+            startAt: epochMillisecondsToIso(isoToEpochMilliseconds("2026-08-12T18:00:00")),
+          },
+        ],
         payments: [
           {
             id: "p1",
@@ -88,7 +97,13 @@ describe("buildAgenda", () => {
   it("excludes past events, paid payments, done tasks, and undated payments/tasks", () => {
     const a = buildAgenda(
       input({
-        events: [{ id: "e1", name: "Past party", startAt: new Date(2026, 5, 1).toISOString() }],
+        events: [
+          {
+            id: "e1",
+            name: "Past party",
+            startAt: epochMillisecondsToIso(isoToEpochMilliseconds("2026-06-01T00:00:00")),
+          },
+        ],
         payments: [
           { id: "p1", label: "Paid deposit", amountMinor: 1000, dueAt: "2026-08-01", paidAt: 123 },
           { id: "p2", label: "Undated", amountMinor: 1000, dueAt: null, paidAt: null },
@@ -149,7 +164,13 @@ describe("buildAgenda", () => {
     const day = "2026-08-05";
     const a = buildAgenda(
       input({
-        events: [{ id: "e1", name: "Zeta event", startAt: new Date(2026, 7, 5, 10).toISOString() }],
+        events: [
+          {
+            id: "e1",
+            name: "Zeta event",
+            startAt: epochMillisecondsToIso(isoToEpochMilliseconds("2026-08-05T10:00:00")),
+          },
+        ],
         payments: [{ id: "p1", label: "Alpha payment", amountMinor: 1, dueAt: day, paidAt: null }],
         tasks: [{ id: "t1", title: "Beta task", dueAt: day, status: "open" }],
       }),

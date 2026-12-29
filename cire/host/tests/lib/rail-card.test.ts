@@ -1,10 +1,11 @@
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { describe, expect, it } from "vitest";
 
 import { railCard } from "../../src/lib/rail-card";
 import { guestsCount } from "../../src/lib/rail-counts";
 import type { RsvpEvent } from "../../src/lib/rsvps-store";
 
-const NOW = new Date(2026, 9, 1, 9).getTime();
+const NOW = isoToEpochMilliseconds("2026-10-01T09:00:00");
 
 const tally = (invited: number, responded: number): RsvpEvent => ({
   id: `evt_${invited}_${responded}`,
@@ -21,7 +22,11 @@ const tally = (invited: number, responded: number): RsvpEvent => ({
 
 const on = (name: string, month: number, day: number) => ({
   name,
-  startAt: new Date(2026, month - 1, day, 15).toISOString(),
+  startAt: epochMillisecondsToIso(
+    isoToEpochMilliseconds(
+      `2026-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}T15:00:00`,
+    ),
+  ),
 });
 
 const PARTY = on("Engagement party", 10, 13);

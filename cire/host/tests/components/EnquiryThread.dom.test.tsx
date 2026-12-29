@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -23,9 +24,9 @@ const enquiry = (o: Partial<EnquiryListItem> = {}): EnquiryListItem => ({
   status: "open",
   createdBy: "p_organiser",
   quotedMinor: 500000,
-  lastMessageAt: Date.now(),
-  createdAt: Date.now(),
-  updatedAt: Date.now(),
+  lastMessageAt: epochMilliseconds(),
+  createdAt: epochMilliseconds(),
+  updatedAt: epochMilliseconds(),
   vendorName: "Blue Roses",
   category: "florals",
   routing: "thread",
@@ -43,7 +44,7 @@ const msg = (over: Partial<EnquiryMessage>): EnquiryMessage => ({
   mine: true,
   senderName: null,
   body: "Hello vendor",
-  createdAt: Date.now(),
+  createdAt: epochMilliseconds(),
   ...over,
 });
 
@@ -92,7 +93,7 @@ describe("EnquiryThread", () => {
   });
 
   it("names each person who wrote for the vendor, the reader too, and says a co-host wrote for the couple", () => {
-    const at = Date.now();
+    const at = epochMilliseconds();
     render(() => (
       <EnquiryThread
         {...base}

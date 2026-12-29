@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { createSignal } from "solid-js";
@@ -31,6 +32,7 @@ import {
   hasCachedBudget,
   setCachedBudget,
 } from "../../src/lib/budget-store";
+import { localDay } from "../../src/lib/days";
 import { __resetModuleRowsStore } from "../../src/lib/module-rows-store";
 import {
   __resetRegistryCache,
@@ -407,13 +409,12 @@ describe("SettingsPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /RSVP by, no date set/ }));
     await waitFor(() => expect(screen.getByRole("grid")).toBeTruthy());
-    const today = new Date();
     const todayLabel = new Intl.DateTimeFormat("en-AU", {
       weekday: "long",
       day: "numeric",
       month: "long",
       year: "numeric",
-    }).format(today);
+    }).format(epochMilliseconds());
     fireEvent.click(screen.getByRole("gridcell", { name: todayLabel }));
 
     authFetchMock.mockResolvedValueOnce(json({ wedding: EMPTY_PROFILE }));
@@ -422,10 +423,7 @@ describe("SettingsPanel", () => {
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
     const [, init] = authFetchMock.mock.calls[1] as [string, RequestInit];
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-    const pad = (n: number) => String(n).padStart(2, "0");
-    expect(body.rsvpDeadline).toBe(
-      `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`,
-    );
+    expect(body.rsvpDeadline).toBe(localDay(epochMilliseconds()));
     expect(body.rsvpDeadlineTimezone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
   });
 
@@ -651,13 +649,12 @@ describe("SettingsPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /RSVP by, no date set/ }));
     await waitFor(() => expect(screen.getByRole("grid")).toBeTruthy());
-    const today = new Date();
     const todayLabel = new Intl.DateTimeFormat("en-AU", {
       weekday: "long",
       day: "numeric",
       month: "long",
       year: "numeric",
-    }).format(today);
+    }).format(epochMilliseconds());
     fireEvent.click(screen.getByRole("gridcell", { name: todayLabel }));
 
     authFetchMock.mockResolvedValueOnce(json({ wedding: EMPTY_PROFILE }));
@@ -666,10 +663,7 @@ describe("SettingsPanel", () => {
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
     const [, init] = authFetchMock.mock.calls[1] as [string, RequestInit];
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-    const pad = (n: number) => String(n).padStart(2, "0");
-    expect(body.rsvpDeadline).toBe(
-      `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`,
-    );
+    expect(body.rsvpDeadline).toBe(localDay(epochMilliseconds()));
     expect(body.rsvpDeadlineTimezone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
     expect(Object.keys(body).toSorted()).toEqual(["rsvpDeadline", "rsvpDeadlineTimezone"]);
   });

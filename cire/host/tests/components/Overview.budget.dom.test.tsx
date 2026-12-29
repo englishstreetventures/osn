@@ -1,3 +1,5 @@
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +10,7 @@ import {
   type BudgetSnapshot,
   setCachedBudget,
 } from "../../src/lib/budget-store";
+import { addDays, localDay } from "../../src/lib/days";
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -35,9 +38,6 @@ const authFetch = vi.fn(async (url: string) => {
   return json({});
 });
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
-
-const dayKey = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 const snap = (over: Partial<BudgetSnapshot>): BudgetSnapshot => ({
   items: [],
@@ -173,11 +173,13 @@ describe("Overview budget widget", () => {
   });
 
   it.each([
-    { form: "a day", raw: (d: Date) => dayKey(d) },
-    { form: "a timestamp", raw: (d: Date) => d.toISOString() },
+    { form: "a day", raw: (day: string) => day },
+    {
+      form: "a timestamp",
+      raw: (day: string) => epochMillisecondsToIso(isoToEpochMilliseconds(`${day}T12:00:00`)),
+    },
   ])("dates the next payment due on $form as What's next dates it", async ({ raw }) => {
-    const now = new Date();
-    const dueAt = raw(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 20, 12));
+    const dueAt = raw(addDays(localDay(epochMilliseconds()), 20));
     setCachedBudget(
       "wed_1",
       snap({

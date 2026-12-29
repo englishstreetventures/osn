@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -81,7 +82,7 @@ beforeEach(() => {
   __resetTasksCache();
   __resetStarterPreview();
   vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-  vi.setSystemTime(new Date(2026, 9, 20, 12));
+  vi.setSystemTime(isoToEpochMilliseconds("2026-10-20T12:00:00"));
 });
 
 afterEach(() => {
@@ -122,9 +123,9 @@ it("sends the late items the couple ticked apart from the dated ones", async () 
 });
 
 it("keeps to the day it opened on when midnight passes", async () => {
-  vi.setSystemTime(new Date(2026, 9, 20, 23, 59));
+  vi.setSystemTime(isoToEpochMilliseconds("2026-10-20T23:59:00"));
   const dialog = await open([LATE, TODAY]);
-  vi.setSystemTime(new Date(2026, 9, 21, 0, 1));
+  vi.setSystemTime(isoToEpochMilliseconds("2026-10-21T00:01:00"));
   tick(dialog, /plan your outfits/i);
   tick(dialog, /plan your outfits/i);
   expect(groupsOf(dialog).map((g) => [g.heading, g.rows.length])).toEqual([

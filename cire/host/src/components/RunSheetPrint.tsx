@@ -1,3 +1,5 @@
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { createMemo, For, onCleanup, Show, untrack } from "solid-js";
 
 import { clockLabel, guestOrder } from "../lib/event-guest-details";
@@ -20,7 +22,7 @@ import { browserTimeZone } from "../lib/timezones";
 type NameOf = (hostId: string) => string | null;
 
 function moment(at: number, zone: string): string {
-  const on = zonedTime(new Date(at).toISOString(), zone)!;
+  const on = zonedTime(epochMillisecondsToIso(at), zone)!;
   return `${on.time} ${on.zone} on ${on.day} ${on.date.slice(0, 4)}`;
 }
 
@@ -54,7 +56,7 @@ const cssString = (text: string): string =>
  * this browser can read, and on the browser's when not.
  */
 export default function RunSheetPrint(props: { sheet: RunSheet; weddingName: string }) {
-  const printedAt = Date.now();
+  const printedAt = epochMilliseconds();
   const days = createMemo(() => daysOf(props.sheet.items));
   const eventNames = createMemo(() => eventNamesOf(props.sheet.items));
   const nameOf: NameOf = (hostId) =>

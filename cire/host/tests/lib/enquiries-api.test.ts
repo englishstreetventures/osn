@@ -1,3 +1,4 @@
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -241,11 +242,14 @@ describe("a send refused until later", () => {
   };
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date(2026, 11, 25, 9, 0, 0));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-12-25T09:00:00"));
   });
   afterEach(() => vi.useRealTimers());
+  const two = (n: number) => String(n).padStart(2, "0");
   const at = (day: number, hour: number, minute: number) =>
-    new Date(2026, 11, day, hour, minute).toISOString();
+    epochMillisecondsToIso(
+      isoToEpochMilliseconds(`2026-12-${two(day)}T${two(hour)}:${two(minute)}:00`),
+    );
 
   it.each([
     [

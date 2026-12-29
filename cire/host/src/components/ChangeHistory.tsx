@@ -3,6 +3,7 @@ import { cardBoxClass } from "@cire/ui/card";
 import Disclosure from "@cire/ui/disclosure";
 import { eyebrowClass } from "@cire/ui/eyebrow";
 import { useAuth } from "@shared/rp-auth/solid";
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { Chip } from "@shared/ui/ui/chip";
 import { Notice } from "@shared/ui/ui/notice";
 import { createMemo, createSignal, For, Show } from "solid-js";
@@ -84,7 +85,7 @@ const EVENT_CHANGE = {
 
 const sampleEntry = (id: string, summary: ChangeSummaryCounts): ChangeEntry => ({
   id,
-  uploadedAt: Date.UTC(2027, 0, 8, 9, 30),
+  uploadedAt: isoToEpochMilliseconds("2027-01-08T09:30:00Z"),
   format: "csv",
   status: "applied",
   kind: "import",
@@ -161,13 +162,14 @@ function linkedTasksRevertNote(summary: ChangeSummaryCounts): string {
 }
 
 function formatDate(ms: number): string {
+  if (!Number.isFinite(ms)) return "";
   try {
     return new Intl.DateTimeFormat(undefined, {
       dateStyle: "medium",
       timeStyle: "short",
-    }).format(new Date(ms));
+    }).format(ms);
   } catch {
-    return new Date(ms).toISOString();
+    return epochMillisecondsToIso(ms);
   }
 }
 

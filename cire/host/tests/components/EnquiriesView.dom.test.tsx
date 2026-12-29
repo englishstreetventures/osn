@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
@@ -42,16 +43,16 @@ const makeItem = (over: Partial<EnquiryListItem> = {}): EnquiryListItem => ({
   status: "open",
   createdBy: "p_me",
   quotedMinor: null,
-  lastMessageAt: Date.now(),
-  createdAt: Date.now(),
-  updatedAt: Date.now(),
+  lastMessageAt: epochMilliseconds(),
+  createdAt: epochMilliseconds(),
+  updatedAt: epochMilliseconds(),
   vendorName: "Blue Roses",
   category: "florals",
   ...over,
 });
 
 const shortDate = (ms: number): string =>
-  new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(ms);
 
 const makeMessage = (over: Partial<EnquiryMessage> = {}): EnquiryMessage => ({
   id: "msg_1",
@@ -59,7 +60,7 @@ const makeMessage = (over: Partial<EnquiryMessage> = {}): EnquiryMessage => ({
   mine: false,
   senderName: "Priya Raman",
   body: "Hello, we would love to work with you!",
-  createdAt: Date.now(),
+  createdAt: epochMilliseconds(),
   ...over,
 });
 
@@ -355,7 +356,7 @@ describe("EnquiriesView", () => {
 
   it("refreshes the inbox row through the live signal after a reply", async () => {
     const EnquiriesView = await importComponent();
-    const lastYear = Date.now() - 200 * 86_400_000;
+    const lastYear = epochMilliseconds() - 200 * 86_400_000;
     setCachedEnquiries("wed_1", [makeItem({ lastMessageAt: lastYear })]);
     authFetch.mockResolvedValueOnce(
       new Response(JSON.stringify({ messages: [], ended: false }), { status: 200 }),
@@ -375,7 +376,7 @@ describe("EnquiriesView", () => {
     fireEvent.input(draft, { target: { value: "Sounds good, please send a quote." } });
     fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
 
-    expect(await screen.findByText(shortDate(Date.now()))).toBeInTheDocument();
+    expect(await screen.findByText(shortDate(epochMilliseconds()))).toBeInTheDocument();
     expect(screen.queryByText(shortDate(lastYear))).not.toBeInTheDocument();
   });
 
@@ -395,7 +396,7 @@ describe("EnquiriesView", () => {
     const draft = await screen.findByPlaceholderText(/write a reply/i);
     fireEvent.input(draft, { target: { value: "Thanks!" } });
     fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
-    await screen.findByText(shortDate(Date.now()));
+    await screen.findByText(shortDate(epochMilliseconds()));
 
     const listReads = authFetch.mock.calls.filter(
       ([url]: unknown[]) => !String(url).includes("/messages") && !String(url).includes("/reply"),
@@ -409,7 +410,7 @@ describe("EnquiriesView", () => {
     const earlier = makeMessage({
       id: "msg_old",
       body: "We have your date free.",
-      createdAt: Date.now() - 1000,
+      createdAt: epochMilliseconds() - 1000,
     });
     const sent = makeMessage({
       id: "msg_new",
@@ -417,7 +418,7 @@ describe("EnquiriesView", () => {
       mine: true,
       senderName: null,
       body: "Wonderful, please send a quote.",
-      createdAt: Date.now(),
+      createdAt: epochMilliseconds(),
     });
     authFetch.mockImplementation(async (_url: string, init?: RequestInit) =>
       init?.method === "POST"
@@ -745,7 +746,11 @@ describe("EnquiriesView", () => {
     const EnquiriesView = await importComponent();
     setCachedEnquiries("wed_1", [
       makeItem({ id: "enq_1", vendorName: "Blue Roses" }),
-      makeItem({ id: "enq_2", vendorName: "Green Cakes", lastMessageAt: Date.now() - 1000 }),
+      makeItem({
+        id: "enq_2",
+        vendorName: "Green Cakes",
+        lastMessageAt: epochMilliseconds() - 1000,
+      }),
     ]);
     let releaseReply: (res: Response) => void = () => {};
     const reads: string[] = [];

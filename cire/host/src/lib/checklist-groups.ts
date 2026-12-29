@@ -1,4 +1,5 @@
 import { TIMEFRAME_BUCKETS, type TimeframeBucket } from "./checklist-buckets";
+import { addDays, countedDay, localDay } from "./days";
 import { SOON_DAYS } from "./due-dates";
 import { daysUntil } from "./event-day";
 import { toLocalDateKey } from "./overview-agenda";
@@ -23,9 +24,7 @@ const isBand = (key: string): key is TimeframeBucket => Object.hasOwn(BAND_DAYS,
  *  wedding day, or a band nobody knows. */
 export function bandStart(band: string, weddingDay: string | null): string | null {
   if (weddingDay === null || !isBand(band)) return null;
-  const at = new Date(`${weddingDay}T00:00:00Z`);
-  at.setUTCDate(at.getUTCDate() - BAND_DAYS[band]);
-  return at.toISOString().slice(0, 10);
+  return addDays(weddingDay, -BAND_DAYS[band]);
 }
 
 /** The band a due date falls in, or `null` with no wedding day. It is never
@@ -205,8 +204,8 @@ const monthName = new Intl.DateTimeFormat("en-AU", { month: "long", timeZone: "U
 /** A month's name, with its year from twelve months ahead: "June", "June 2099". */
 export function monthWords(key: string, nowMs: number): string {
   const [year = 0, month = 1] = key.split("-").map(Number);
-  const now = new Date(nowMs);
-  const ahead = (year - now.getFullYear()) * 12 + month - 1 - now.getMonth();
-  const name = monthName.format(new Date(Date.UTC(year, month - 1)));
+  const [thisYear, monthNow] = localDay(nowMs).split("-").map(Number) as [number, number];
+  const ahead = (year - thisYear) * 12 + month - monthNow;
+  const name = monthName.format(countedDay(`${key}-01`)!);
   return ahead < 12 ? name : `${name} ${year}`;
 }

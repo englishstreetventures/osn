@@ -4,6 +4,7 @@ import Eyebrow from "@cire/ui/eyebrow";
 import LateIn from "@cire/ui/late-in";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Modal } from "@shared/ui/ui/modal";
@@ -119,7 +120,7 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
   }
 
   function choose(loaded: Preview) {
-    const today = toLocalDateKey(Date.now())!;
+    const today = toLocalDateKey(epochMilliseconds())!;
     const pastKeys = new Set(
       loaded.items.filter((i) => i.dueAt !== null && i.dueAt < today).map((i) => i.key),
     );

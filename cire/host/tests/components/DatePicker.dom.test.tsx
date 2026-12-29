@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -176,7 +177,7 @@ describe("DatePicker", () => {
 
   it("emits today's date when 'Today' is clicked", async () => {
     vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-    vi.setSystemTime(new Date(2027, 2, 9, 12));
+    vi.setSystemTime(isoToEpochMilliseconds("2027-03-09T12:00:00"));
     onTestFinished(() => {
       vi.useRealTimers();
     });

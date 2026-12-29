@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";
@@ -31,7 +32,7 @@ import { visibleWaitingWords } from "../test-support/waiting-words";
 
 const W = "wed_1";
 const SHOTS = "../../../../e2e-artifacts/cire-host/enquiry-thread";
-const AT = Date.UTC(2026, 9, 14, 1);
+const AT = isoToEpochMilliseconds("2026-10-14T01:00:00Z");
 
 const enquiry: EnquiryListItem = {
   id: "enq_1",

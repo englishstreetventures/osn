@@ -13,6 +13,8 @@ import {
   SortableProvider,
   useDragDropContext,
 } from "@shared/sortable";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Chip } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Field } from "@shared/ui/ui/field";
@@ -672,7 +674,7 @@ export default function RegistryView(props: RegistryViewProps) {
   const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
   const summaryDate = (iso: string): string =>
-    SUMMARY_DATE_FORMAT.format(new Date(`${iso}T00:00:00Z`));
+    SUMMARY_DATE_FORMAT.format(isoToEpochMilliseconds(`${iso}T00:00:00Z`));
 
   const coupleCurrency = createMemo(() => (snapshot()?.currency ?? "").toUpperCase());
 
@@ -726,7 +728,7 @@ export default function RegistryView(props: RegistryViewProps) {
 
   const toggleThanked = async (gift: GiftLogEntry) => {
     const thanked = gift.thankedAt == null;
-    const at = thanked ? Date.now() : null;
+    const at = thanked ? epochMilliseconds() : null;
     patchSnap((s) => ({
       ...s,
       gifts: s.gifts.map((g) =>

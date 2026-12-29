@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeAll, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { cdp, page, userEvent } from "vitest/browser";
@@ -17,10 +18,11 @@ vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
 import { yearOf } from "../../../src/components/setup/scene/calendar";
 import { type Placed, type Scatter, SCATTERS } from "../../../src/components/setup/scene/catalogue";
 import { lightsOf } from "../../../src/components/setup/scene/seasons";
+import { localDay } from "../../../src/lib/days";
 import { inSetup, profile } from "../../test-support/setup-api";
 import { openPortal, question, resetPortal } from "../../test-support/setup-portal";
 
-const YEAR = new Date().getFullYear() + 1;
+const YEAR = Number(localDay(epochMilliseconds()).slice(0, 4)) + 1;
 
 beforeAll(async () => {
   await import("../../../src/components/setup/Setup");

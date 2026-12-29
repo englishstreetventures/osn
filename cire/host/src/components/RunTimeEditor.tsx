@@ -1,6 +1,7 @@
 import Button from "@cire/ui/button";
 import { eyebrowClass } from "@cire/ui/eyebrow";
 import { useAuth } from "@shared/rp-auth/solid";
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { CONTROL_HEIGHT, controlClass } from "@shared/ui/ui/control";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
@@ -222,10 +223,10 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
     const picked = chosen();
     const n = typedMinutes();
     if (!picked || n === null) return null;
-    const start = Date.parse(picked.event.startAt);
+    const start = isoToEpochMilliseconds(picked.event.startAt);
     if (Number.isNaN(start)) return null;
     const signed = direction() === "before" ? -n : n;
-    const at = zonedTime(new Date(start + signed * 60_000).toISOString(), picked.event.timezone);
+    const at = zonedTime(epochMillisecondsToIso(start + signed * 60_000), picked.event.timezone);
     return at ? `${at.day}, ${at.time}` : null;
   };
 

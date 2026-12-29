@@ -1,8 +1,11 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { describe, expect, it } from "vitest";
 
 import { countdownWords, daysUntil, formatEventDay } from "../../src/lib/event-day";
 
-const at = (y: number, mo: number, d: number, h = 9) => new Date(y, mo - 1, d, h).getTime();
+const two = (n: number) => String(n).padStart(2, "0");
+const at = (y: number, mo: number, d: number, h = 9) =>
+  isoToEpochMilliseconds(`${y}-${two(mo)}-${two(d)}T${two(h)}:00:00`);
 
 describe("daysUntil", () => {
   it("counts whole local days, whatever the hour", () => {

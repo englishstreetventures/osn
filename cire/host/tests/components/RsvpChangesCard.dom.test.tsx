@@ -1,3 +1,5 @@
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -43,9 +45,14 @@ const FEED = {
       familyId: "f1",
       familyName: "Sharma",
       kinds: ["reply_new", "plus_one_added"],
-      at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+      at: epochMillisecondsToIso(epochMilliseconds() - 2 * 60 * 60 * 1000),
     },
-    { familyId: "f2", familyName: "Jones", kinds: ["reply_edited"], at: new Date().toISOString() },
+    {
+      familyId: "f2",
+      familyName: "Jones",
+      kinds: ["reply_edited"],
+      at: epochMillisecondsToIso(epochMilliseconds()),
+    },
   ],
   digest: { available: true, enabled: true },
 };

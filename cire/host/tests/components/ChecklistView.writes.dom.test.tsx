@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { resetToasts, toasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
@@ -31,7 +32,10 @@ beforeEach(() => {
   __resetEventsCache();
   __resetSettingsCache();
   redirectToLogin.mockReset();
-  vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: new Date(2098, 5, 1, 12) });
+  vi.useFakeTimers({
+    toFake: ["Date", "Temporal"],
+    now: isoToEpochMilliseconds("2098-06-01T12:00:00"),
+  });
 });
 
 afterEach(() => {

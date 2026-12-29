@@ -395,7 +395,10 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # the measured total with main at 817674b29 merged in.
 # cire/host is then raised by 118 B (englishstreetventures/osn#2893, 2026-12-30): @cire/ui's message thread reads
 # time through @shared/temporal/iso. It adds no dependency. The threshold is the measured total.
-cire/host      static  830091   # measured 830091
+# cire/host is then lowered by 509 B (englishstreetventures/osn#2893, 2026-12-30): its calendar days are counted in one
+# place, src/lib/days.ts, and time is read through @shared/temporal/now and /iso. No Temporal polyfill ships, which
+# scripts/guard-no-temporal-polyfill.sh now checks at the end of its build. The threshold is the measured total.
+cire/host      static  829582   # measured 829582
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

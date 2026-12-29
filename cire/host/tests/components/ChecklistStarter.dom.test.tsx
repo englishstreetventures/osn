@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -449,7 +450,7 @@ describe("the starter with a day to count from", () => {
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-    vi.setSystemTime(new Date(2026, 9, 20, 12));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-10-20T12:00:00"));
   });
 
   it("leaves a past-due item and a removed one unticked, and sends neither", async () => {
