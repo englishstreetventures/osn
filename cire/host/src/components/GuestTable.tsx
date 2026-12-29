@@ -35,6 +35,7 @@ import {
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { countedDay, localDay } from "../lib/days";
 import {
   ensureEventsLoaded,
   type EventRow as CachedEventRow,
@@ -196,13 +197,15 @@ interface PendingRemoval {
   changed: boolean;
 }
 
-function formatOpenedDate(epochMs: number): string {
-  return new Intl.DateTimeFormat("en-AU", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(epochMs);
-}
+const openedDate = new Intl.DateTimeFormat("en-AU", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+const formatOpenedDate = (epochMs: number): string =>
+  openedDate.format(countedDay(localDay(epochMs))!);
 
 const isOpened = (family: FamilyGroup) => Number.isFinite(family.firstOpenedAt);
 

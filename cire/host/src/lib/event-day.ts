@@ -8,18 +8,21 @@ export function daysUntil(isoDate: string, nowMs: number): number | null {
   return target === null ? null : (target - countedDay(localDay(nowMs))!) / DAY_MS;
 }
 
+let dayInFull: Intl.DateTimeFormat | undefined;
+
 /** An event's day in full, "Saturday 19 June 2027", as the rail's wedding card
  *  gives it in its tooltip; a value that is not a date comes back as it is. */
 export function formatEventDay(isoDate: string): string {
   const day = realDay(isoDate);
   if (day === null) return isoDate;
-  return new Intl.DateTimeFormat("en-AU", {
+  dayInFull ??= new Intl.DateTimeFormat("en-AU", {
     weekday: "long",
     day: "numeric",
     month: "long",
     year: "numeric",
     timeZone: "UTC",
-  }).format(day);
+  });
+  return dayInFull.format(day);
 }
 
 /** A day in words: "Thursday 24 December", and its two parts for the collapsed

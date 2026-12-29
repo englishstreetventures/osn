@@ -1,7 +1,6 @@
 import { TIMEFRAME_BUCKETS, type TimeframeBucket } from "./checklist-buckets";
-import { addDays, countedDay, localDay } from "./days";
+import { addDays, countedDay, DAY_MS, localDay, realDay } from "./days";
 import { SOON_DAYS } from "./due-dates";
-import { daysUntil } from "./event-day";
 import { toLocalDateKey } from "./overview-agenda";
 import type { TaskRow } from "./tasks-store";
 
@@ -57,8 +56,8 @@ export interface ChecklistGroups {
 
 const monthOfDay = (day: string) => day.slice(0, 7);
 /** `due` is a day the page can place: set, and on the calendar. */
-export const isReadable = (due: string | null, nowMs: number): due is string =>
-  due !== null && daysUntil(due, nowMs) !== null;
+export const isReadable = (due: string | null): due is string =>
+  due !== null && realDay(due) !== null;
 const bandOrder = (task: TaskRow) => {
   const at = BANDS.findIndex((band) => band === task.timeframeBucket);
   return at === -1 ? BANDS.length : at;
@@ -76,8 +75,8 @@ const byDay = (a: Placed, b: Placed) =>
   bandOrder(a.task) - bandOrder(b.task) ||
   a.task.sortOrder - b.task.sortOrder;
 
-function place(task: TaskRow, spot: TaskRow, weddingDay: string | null, nowMs: number): Placed {
-  const dated = isReadable(spot.dueAt, nowMs);
+function place(task: TaskRow, spot: TaskRow, weddingDay: string | null): Placed {
+  const dated = isReadable(spot.dueAt);
   return {
     task,
     spot,
@@ -100,13 +99,15 @@ export function checklistGroups(
 ): ChecklistGroups {
   const groups: ChecklistGroups = { late: [], soon: [], undated: [], months: [], done: [] };
   const months = new Map<string, TaskRow[]>();
+  const today = countedDay(localDay(when.nowMs))!;
   const placed = tasks.map((task) =>
-    place(task, { ...task, ...when.held?.get(task.id) }, when.weddingDay, when.nowMs),
+    place(task, { ...task, ...when.held?.get(task.id) }, when.weddingDay),
   );
   for (const { task, spot, dated, day } of placed.toSorted(byDay)) {
     if (spot.status === "done") continue;
-    const days = day === null ? null : daysUntil(day, when.nowMs);
-    if (day === null || days === null || (days < 0 && !dated)) groups.undated.push(task);
+    const start = day === null ? null : realDay(day);
+    const days = start === null ? 0 : (start - today) / DAY_MS;
+    if (day === null || start === null || (days < 0 && !dated)) groups.undated.push(task);
     else if (days < 0) groups.late.push(task);
     else if (days <= SOON_DAYS) groups.soon.push(task);
     else {
@@ -170,9 +171,7 @@ export function monthsAhead<Event extends { startAt: string }>(
   monthAt(thisMonth);
   if (when.weddingDay !== null && when.weddingDay >= today) monthAt(monthOfDay(when.weddingDay));
 
-  const placed = tasks
-    .map((task) => place(task, task, when.weddingDay, when.nowMs))
-    .toSorted(byDay);
+  const placed = tasks.map((task) => place(task, task, when.weddingDay)).toSorted(byDay);
   for (const { task, day } of placed) {
     if (day === null) continue;
     const open = task.status === "open";
@@ -183,7 +182,7 @@ export function monthsAhead<Event extends { startAt: string }>(
     if (open) month.open += 1;
   }
   const upcoming = events
-    .filter(({ startAt }) => isReadable(startAt.slice(0, 10), when.nowMs))
+    .filter(({ startAt }) => isReadable(startAt.slice(0, 10)))
     .filter(({ startAt }) => startAt.slice(0, 10) >= today);
   for (const event of upcoming) monthAt(monthOfDay(event.startAt)).events.push(event);
   return [...months.values()].toSorted((a, b) => a.key.localeCompare(b.key));

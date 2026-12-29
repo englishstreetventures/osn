@@ -1,6 +1,6 @@
 import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 
-import { addDays, countedDay, dayText, localDay } from "./days";
+import { addDays, countedDay, DAY_MS, dayText, localDay } from "./days";
 import { formatMinor } from "./money";
 
 export type AgendaKind = "event" | "payment" | "task";
@@ -44,11 +44,11 @@ export interface AgendaInput {
 
 const KIND_ORDER = { event: 0, payment: 1, task: 2 } satisfies Record<AgendaKind, number>;
 
-const FURTHEST_MOMENT = 8.64e15;
+const FURTHEST_MOMENT = 8.64e15 - DAY_MS;
 
 /** Normalise an ISO datetime, a `YYYY-MM-DD` string, or an ms-epoch number to a
- *  local `YYYY-MM-DD` key (or null if unparseable). A bare date string is read
- *  as local midnight (not UTC) so it lands on the organiser's calendar day. */
+ *  local `YYYY-MM-DD` key (or null if unparseable). A bare date string is
+ *  that day wherever the reader is. */
 export function toLocalDateKey(value: string | number): string | null {
   const day = typeof value === "string" ? countedDay(value) : null;
   if (day !== null) return dayText(day);

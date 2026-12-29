@@ -1,6 +1,6 @@
 import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 
-import { addDays, countedDay, localDay } from "./days";
+import { countedDay, localDay } from "./days";
 import { daysUntil } from "./event-day";
 
 /** How far ahead a list of things due counts as soon. */
@@ -20,14 +20,12 @@ const anotherYear = new Intl.DateTimeFormat("en-AU", { ...DAY, year: "numeric" }
 /** "20 days late", "today", "30 Dec", with the year when it is not this one. */
 export function dueWords(dueAt: string | null, nowMs: number): DueWords {
   const days = dueAt === null ? null : daysUntil(dueAt, nowMs);
-  if (days === null) return { late: false, text: null };
+  if (dueAt === null || days === null) return { late: false, text: null };
   if (days < 0) return { late: true, text: days === -1 ? "1 day late" : `${-days} days late` };
   if (days === 0) return { late: false, text: "today" };
   if (days === 1) return { late: false, text: "tomorrow" };
-  const today = localDay(nowMs);
-  const day = addDays(today, days);
-  const words = day.slice(0, 4) === today.slice(0, 4) ? thisYear : anotherYear;
-  return { late: false, text: words.format(countedDay(day)!) };
+  const words = dueAt.slice(0, 4) === localDay(nowMs).slice(0, 4) ? thisYear : anotherYear;
+  return { late: false, text: words.format(countedDay(dueAt)!) };
 }
 
 const threeLetters = new Intl.DateTimeFormat("en-GB", DAY);

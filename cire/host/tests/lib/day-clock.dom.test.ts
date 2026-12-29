@@ -1,6 +1,6 @@
 import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { createRoot, flush } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { createDayClock } from "../../src/lib/day-clock";
 import { localDay } from "../../src/lib/days";
@@ -36,6 +36,22 @@ describe("createDayClock", () => {
     flush();
     expect(localDay(now())).toBe("2026-10-02");
     expect(checklistCount(dueIn15Days, now())?.shown).toBe("1 due");
+  });
+
+  it("moves at the reader's midnight where UTC is a day ahead", () => {
+    vi.stubEnv("TZ", "America/Los_Angeles");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    vi.setSystemTime(isoToEpochMilliseconds("2026-10-02T05:30:00Z"));
+    const now = createRoot((done) => {
+      dispose = done;
+      return createDayClock();
+    });
+    expect(localDay(now())).toBe("2026-10-01");
+    vi.advanceTimersByTime(2 * 3_600_000);
+    flush();
+    expect(localDay(now())).toBe("2026-10-02");
   });
 
   it("stops with its owner", () => {

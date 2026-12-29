@@ -1,10 +1,11 @@
 import Button from "@cire/ui/button";
 import { epochMilliseconds } from "@shared/temporal/now";
 import { CONTROL_HEIGHT, controlClass } from "@shared/ui/ui/control";
+import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
 import type { SafeProps } from "@shared/ui/ui/props";
-import { createSignal, createUniqueId, For, Show, untrack } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Show, untrack } from "solid-js";
 
 import { countedDay, DAY_MS, dayText, localDay, realDay } from "../lib/days";
 import FieldErrors from "./FieldErrors";
@@ -39,7 +40,7 @@ const dayOf = (text: string | null): number | null => (text === null ? null : co
 
 const today = (): number => countedDay(localDay(epochMilliseconds()))!;
 
-const monthOf = (day: number): string => dayText(day).slice(0, 7);
+const monthKey = (day: number): string => dayText(day).slice(0, 7);
 
 const dayOfMonth = (day: number): number => Number(dayText(day).slice(-2));
 
@@ -48,11 +49,11 @@ const EPOCH_WEEKDAY = 4;
 const weekdayOf = (day: number): number => (((day / DAY_MS + EPOCH_WEEKDAY) % 7) + 7) % 7;
 
 function monthsOn(day: number, count: number): number {
-  const [year, month] = monthOf(day).split("-") as [string, string];
+  const [year, month] = monthKey(day).split("-") as [string, string];
   const first = countedDay(`${year}-${String(Number(month) + count).padStart(2, "0")}-01`);
   if (first === null) return day;
   for (let date = dayOfMonth(day); date > 28; date -= 1) {
-    const same = realDay(`${monthOf(first)}-${date}`);
+    const same = realDay(`${monthKey(first)}-${date}`);
     if (same !== null) return same;
   }
   return first + (Math.min(dayOfMonth(day), 28) - 1) * DAY_MS;
@@ -81,7 +82,7 @@ export default function DatePicker(props: {
 }) {
   const errorId = createUniqueId();
   const hasErrors = () => (props.errors?.length ?? 0) > 0;
-  const selected = () => dayOf(props.value);
+  const selected = createMemo(() => dayOf(props.value));
   const selectedWords = () => {
     const day = selected();
     return day === null ? null : longDate.format(day);
@@ -90,6 +91,7 @@ export default function DatePicker(props: {
   const anchorDay = () => selected() ?? dayOf(props.opensOn ?? null) ?? today();
 
   const [cursor, setCursor] = createSignal(untrack(anchorDay));
+  const [todayMark, setTodayMark] = createSignal(today());
   const [open, setOpen] = createSignal(false);
   const [focusedIso, setFocusedIso] = createSignal<string | null>(null);
   let gridRef: HTMLDivElement | undefined;
@@ -99,6 +101,7 @@ export default function DatePicker(props: {
     if (next) {
       const anchor = anchorDay();
       setCursor(anchor);
+      setTodayMark(today());
       setFocusedIso(dayText(anchor));
       queueMicrotask(() => {
         gridRef
@@ -109,6 +112,8 @@ export default function DatePicker(props: {
     setOpen(next);
   };
 
+  const shownMonth = createMemo(() => monthKey(cursor()));
+  const shownDays = createMemo(() => monthGrid(cursor()));
   const monthLabel = () => monthAndYear.format(cursor());
   const focusedDay = () => dayOf(focusedIso()) ?? cursor();
 
@@ -118,7 +123,7 @@ export default function DatePicker(props: {
   };
 
   const showDay = (next: number) => {
-    if (monthOf(next) !== monthOf(cursor())) setCursor(next);
+    if (monthKey(next) !== monthKey(cursor())) setCursor(next);
     setFocusedIso(dayText(next));
   };
 
@@ -178,20 +183,18 @@ export default function DatePicker(props: {
   };
 
   if (props.readOnly) {
-    const labelId = createUniqueId();
     return (
-      <div class="flex flex-col gap-1.5">
-        <span id={labelId} class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">
-          {props.label}
-        </span>
-        <Input
-          size="form"
-          readonly
-          aria-labelledby={labelId}
-          value={selectedWords() ?? ""}
-          placeholder="No date set"
-        />
-      </div>
+      <Field label={props.label}>
+        {(field) => (
+          <Input
+            size="form"
+            readonly
+            {...field}
+            value={selectedWords() ?? ""}
+            placeholder="No date set"
+          />
+        )}
+      </Field>
     );
   }
 
@@ -208,10 +211,7 @@ export default function DatePicker(props: {
           disabled={props.disabled}
           render={(attrs) => <DateTrigger {...attrs} />}
         >
-          <Show
-            when={selectedWords()}
-            fallback={<span class="text-text-muted italic opacity-60">Pick a date…</span>}
-          >
+          <Show when={selectedWords()} fallback={<span class="text-text-muted">Pick a date…</span>}>
             {(words) => <span>{words()}</span>}
           </Show>
           <svg
@@ -306,12 +306,13 @@ export default function DatePicker(props: {
               {(week) => (
                 // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>`
                 <div role="row" class="grid grid-cols-7 gap-1 max-[20rem]:gap-x-0">
-                  <For each={monthGrid(cursor()).slice(week * 7, week * 7 + 7)}>
+                  <For each={shownDays().slice(week * 7, week * 7 + 7)}>
                     {(day) => {
                       const iso = dayText(day);
-                      const inMonth = () => monthOf(day) === monthOf(cursor());
+                      const month = monthKey(day);
+                      const inMonth = () => month === shownMonth();
                       const isSelected = () => selected() === day;
-                      const isToday = () => today() === day;
+                      const isToday = () => todayMark() === day;
                       const isFocused = () => focusedIso() === iso;
                       return (
                         <button
@@ -330,8 +331,7 @@ export default function DatePicker(props: {
                               "bg-gold text-on-gold border-gold-mark border font-medium":
                                 isSelected(),
                               "text-text hover:bg-gold/15": !isSelected() && inMonth(),
-                              "text-text-muted opacity-40 hover:opacity-70":
-                                !isSelected() && !inMonth(),
+                              "text-text-muted hover:bg-gold/15": !isSelected() && !inMonth(),
                               "ring-gold-mark ring-1": isToday() && !isSelected(),
                             },
                           ]}

@@ -3,14 +3,12 @@ import { join, relative } from "node:path";
 
 import { expect, it } from "vitest";
 
-const ROOTS = ["../src"].map((dir) => join(import.meta.dirname, dir));
+const ROOT = join(import.meta.dirname, "../src");
 const MAIN_ENTRY = /^(?!\s*(?:import|export)\s+type\b).*["']@shared\/temporal["']/m;
 
-const sources = ROOTS.flatMap((root) =>
-  readdirSync(root, { recursive: true, encoding: "utf8" })
-    .filter((name) => /\.(?:tsx?|astro|mjs)$/.test(name))
-    .map((name) => join(root, name)),
-);
+const sources = readdirSync(ROOT, { recursive: true, encoding: "utf8" })
+  .filter((name) => /\.(?:tsx?|astro|mjs)$/.test(name))
+  .map((name) => join(ROOT, name));
 
 it("reads time through @shared/temporal/now and /iso, never the entry that ships the polyfill", () => {
   expect(sources.length).toBeGreaterThan(20);

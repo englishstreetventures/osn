@@ -14,6 +14,7 @@ vi.mock("@shared/rp-auth/solid", () => ({
 import EnquiriesView from "../../src/components/EnquiriesView";
 import { addDays, localDay } from "../../src/lib/days";
 import { __resetEnquiriesCache } from "../../src/lib/enquiries-store";
+import { two } from "../test-support/two";
 import { enquiryRow } from "../test-support/vendor-budget-server";
 
 const VIEWPORTS = [
@@ -25,7 +26,6 @@ const LOOKS = VIEWPORTS.flatMap((viewport) => THEMES.map((theme) => ({ viewport,
 type Look = (typeof LOOKS)[number];
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
-const two = (n: number) => String(n).padStart(2, "0");
 const yesterday = (hour: number, minute: number) =>
   isoToEpochMilliseconds(
     `${addDays(localDay(epochMilliseconds()), -1)}T${two(hour)}:${two(minute)}:00`,

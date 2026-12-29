@@ -180,7 +180,7 @@ describe("timeZoneGroups", () => {
     expect(groups.flatMap((g) => g.zones).filter((z) => z === "Australia/Sydney")).toHaveLength(1);
   });
 
-  it("returns the SAME array identity for every known zone (P-W1)", () => {
+  it("returns the SAME array identity for every known zone", () => {
     const a = timeZoneGroups("Australia/Sydney");
     const b = timeZoneGroups("Europe/London");
     const c = timeZoneGroups();

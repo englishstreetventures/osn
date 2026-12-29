@@ -101,6 +101,21 @@ describe("ChangeHistory", () => {
     expect(authFetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it.each([Number.NaN, undefined])(
+    "draws a change with no date for an upload at %s",
+    async (at) => {
+      authFetchMock.mockResolvedValueOnce(
+        jsonResponse({ imports: [{ ...IMPORT_APPLIED, uploadedAt: at }], nextCursor: null }),
+      );
+      render(() => <ChangeHistory weddingId="wed_a" />);
+      openHistory();
+      await waitFor(() => expect(document.body.textContent).toContain("+12 guests"));
+      const today = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format();
+      expect(document.body.textContent).not.toContain(today);
+      expect(document.body.textContent).not.toContain("Invalid");
+    },
+  );
+
   it("reads the list again when the disclosure is reopened after a failed read", async () => {
     authFetchMock
       .mockResolvedValueOnce(jsonResponse({ error: "Server is down" }, false, 500))

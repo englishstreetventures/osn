@@ -6,16 +6,19 @@ import { daysUntil } from "./event-day";
 import { toLocalDateKey } from "./overview-agenda";
 import type { WeddingSettings } from "./settings-store";
 
+let monthAndYear: Intl.DateTimeFormat | undefined;
+
 /** A wedding month (`YYYY-MM`) as the portal prints it, "June 2027"; a value
  *  that is not a month comes back as it is. */
 export function formatMonth(month: string): string {
   const first = realDay(`${month}-01`);
   if (first === null) return month;
-  return new Intl.DateTimeFormat("en-AU", {
+  monthAndYear ??= new Intl.DateTimeFormat("en-AU", {
     month: "long",
     year: "numeric",
     timeZone: "UTC",
-  }).format(first);
+  });
+  return monthAndYear.format(first);
 }
 
 /** The month it is now where the reader is (`YYYY-MM`). */

@@ -104,6 +104,25 @@ describe("DatePicker, a day cell with keyboard focus", () => {
     });
   }
 
+  for (const scheme of ["light", "dark"] as const) {
+    it(`writes the days of the months beside it, and an empty field's prompt, at 4.5:1 in the ${scheme} theme`, async () => {
+      await commands.emulateMedia({ colorScheme: scheme });
+      const popover = await openOnTheTwentieth();
+      const measured = (el: HTMLElement) => {
+        const { color, opacity } = getComputedStyle(el);
+        expect(opacity).toBe("1");
+        const ground = backdrop(el);
+        return contrastRatio(over(color, ground), ground)!;
+      };
+      const beside = screen.getByRole("gridcell", { name: /\b28 February 2027/ });
+      expect(measured(beside)).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
+      await page.screenshot({ path: `${SHOTS}/months-beside-${scheme}.png`, element: popover });
+      cleanup();
+      render(() => <DatePicker label="Wedding date" value={null} onChange={() => {}} />);
+      expect(measured(screen.getByText("Pick a date…"))).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
+    });
+  }
+
   it("still draws the ring under a contrast theme", async () => {
     await commands.emulateMedia({ forcedColors: "active" });
     const popover = await openOnTheTwentieth();

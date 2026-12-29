@@ -2,8 +2,8 @@ import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { describe, expect, it } from "vitest";
 
 import { firstUpcomingEvent, formatMonth, legacyDate, monthOf } from "../../src/lib/wedding-month";
+import { two } from "../test-support/two";
 
-const two = (n: number) => String(n).padStart(2, "0");
 const at = (y: number, mo: number, d: number, h = 9) =>
   isoToEpochMilliseconds(`${y}-${two(mo)}-${two(d)}T${two(h)}:00:00`);
 

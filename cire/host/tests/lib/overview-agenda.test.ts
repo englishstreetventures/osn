@@ -1,5 +1,5 @@
 import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { buildAgenda, toLocalDateKey, type AgendaInput } from "../../src/lib/overview-agenda";
 
@@ -30,6 +30,17 @@ describe("toLocalDateKey", () => {
   it("returns null for garbage", () => {
     expect(toLocalDateKey("not-a-date")).toBeNull();
     expect(toLocalDateKey(Number.NaN)).toBeNull();
+  });
+
+  it.each([
+    ["Australia/Sydney", "+275760-09-13T00:00:00.000Z"],
+    ["America/Los_Angeles", "-271821-04-20T00:00:00.000Z"],
+  ])("has no day for the furthest moment there is, read in %s", (zone, furthest) => {
+    vi.stubEnv("TZ", zone);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    expect(toLocalDateKey(furthest)).toBeNull();
   });
 
   it("buckets ISO datetime with explicit offset to its LOCAL calendar day", () => {

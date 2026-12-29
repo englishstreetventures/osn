@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
 
@@ -42,11 +43,19 @@ it("prints an event's day as the day it is", () => {
 });
 
 it("prints the days the lists use as they are", () => {
-  expect(dayWords("2027-06-01")).toBe("1 Jun");
+  expect(dayWords("2027-05-01")).toBe("1 May");
   expect(dayInFull("2027-06-01")).toBe("Tuesday 1 June");
   expect(formatDay("2027-06-01")).toBe("Tue, 1 Jun 2027");
   expect(dayHeading("2099-06-01")).toBe("Monday 1 June 2099");
   expect(monthWords("2099-06", 0)).toBe("June 2099");
+});
+
+it("reads this year and month where the reader is, not in UTC", () => {
+  const newYearsEve = isoToEpochMilliseconds("2027-01-01T03:00:00Z");
+  expect(dayHeading("2026-12-31", newYearsEve)).toBe("Thursday 31 December");
+  expect(dayHeading("2027-01-01", newYearsEve)).toBe("Friday 1 January 2027");
+  expect(monthWords("2027-11", newYearsEve)).toBe("November");
+  expect(monthWords("2027-12", newYearsEve)).toBe("December 2027");
 });
 
 it("names the day of a run time in a zone this runtime does not know", () => {
@@ -106,7 +115,7 @@ it("dates a payment on the Overview by its day", async () => {
         budgetItemId: "b1",
         label: "Balance",
         amountMinor: 100,
-        dueAt: "2020-06-01",
+        dueAt: "2020-05-01",
         paidAt: null,
         createdAt: 1,
       },
@@ -115,5 +124,5 @@ it("dates a payment on the Overview by its day", async () => {
     currency: "AUD",
   });
   render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={() => {}} />);
-  expect((await screen.findByText(/Next: Balance/)).textContent).toBe("Next: Balance · due 1 Jun");
+  expect((await screen.findByText(/Next: Balance/)).textContent).toBe("Next: Balance · due 1 May");
 });

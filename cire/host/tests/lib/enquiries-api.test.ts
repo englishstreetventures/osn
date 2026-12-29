@@ -11,6 +11,7 @@ import {
   postEnquiryToBudget,
   replyEnquiry,
 } from "../../src/lib/enquiries-api";
+import { two } from "../test-support/two";
 
 const jsonRes = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
 
@@ -245,7 +246,6 @@ describe("a send refused until later", () => {
     vi.setSystemTime(isoToEpochMilliseconds("2026-12-25T09:00:00"));
   });
   afterEach(() => vi.useRealTimers());
-  const two = (n: number) => String(n).padStart(2, "0");
   const at = (day: number, hour: number, minute: number) =>
     epochMillisecondsToIso(
       isoToEpochMilliseconds(`2026-12-${two(day)}T${two(hour)}:${two(minute)}:00`),

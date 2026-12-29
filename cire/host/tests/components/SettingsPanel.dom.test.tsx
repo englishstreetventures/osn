@@ -1,8 +1,9 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { createSignal } from "solid-js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { rpAuthSolidMock } = await import("../test-support/mocks");
@@ -696,6 +697,11 @@ describe("SettingsPanel", () => {
   });
 
   it("refuses to move the RSVP-by date into the past, without a request", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+    vi.setSystemTime(isoToEpochMilliseconds("2027-02-19T08:00:00"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     authFetchMock.mockResolvedValueOnce(json({ wedding: PROFILE }));
     render(() => (
       <SettingsPanel exportPage={EXPORT_PAGE} weddingId="wed_1" tier="gold" canManage />
@@ -704,9 +710,7 @@ describe("SettingsPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /20 February 2027/ }));
     await waitFor(() => expect(screen.getByRole("grid")).toBeTruthy());
-    const back = screen.getByRole("button", { name: /previous month/i });
-    for (let i = 0; i < 14; i++) fireEvent.click(back);
-    fireEvent.click(screen.getAllByRole("gridcell")[15]!);
+    fireEvent.click(screen.getByRole("gridcell", { name: /\b18 February 2027/ }));
 
     fireEvent.click(screen.getByText("Save settings"));
 

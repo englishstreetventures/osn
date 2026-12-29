@@ -706,6 +706,7 @@ describe("GuestTable", () => {
 
     expect(screen.getByText("Opened")).toBeTruthy();
     expect(screen.queryByText("Sent")).toBeNull();
+    expect(screen.getByText("Opened").closest("button")!.dataset.tip).toMatch(/on 15 Nov 2023$/);
   });
 
   it("surfaces a manual-copy toast when the clipboard is unavailable", async () => {

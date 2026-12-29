@@ -67,6 +67,7 @@ describe("EnquiryInbox", () => {
     const today = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format();
     expect(row.textContent).not.toContain(today);
     expect(row.textContent).not.toContain("Invalid");
+    expect([...row.children].filter((part) => part.textContent === "")).toEqual([]);
   });
 
   it("marks the open enquiry with aria-current", () => {

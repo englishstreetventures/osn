@@ -176,7 +176,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
   const waiting = createMemo<boolean>((was = true) => {
     const rows = tasks();
     if (!was || rows === null) return was;
-    return dayUnread() && rows.some((t) => isOpen(t) && !isReadable(t.dueAt, today()));
+    return dayUnread() && rows.some((t) => isOpen(t) && !isReadable(t.dueAt));
   });
 
   const seats = hostsAccessor(weddingId);

@@ -86,14 +86,16 @@ const AGENDA_MODULE = {
   task: "checklist",
 } as const satisfies Record<AgendaItem["kind"], Module>;
 
+const agendaDate = new Intl.DateTimeFormat("en-AU", {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+
 function fmtAgendaDate(dateKey: string): string {
   const day = countedDay(dateKey);
   if (day === null) return dateKey;
-  return new Intl.DateTimeFormat("en-AU", {
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  }).format(day);
+  return agendaDate.format(day);
 }
 
 const sampleAgendaItem = (

@@ -90,17 +90,20 @@ export function zonedTime(iso: string, zone: string | null): ZonedTime | null {
   };
 }
 
+const HEADING = { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" } as const;
+let thisYear: Intl.DateTimeFormat | undefined;
+let anotherYear: Intl.DateTimeFormat | undefined;
+
 /** "Saturday 20 June", with the year when it is not this one. */
 export function dayHeading(date: string, now = epochMilliseconds()): string {
   const at = isoToEpochMilliseconds(`${date}T00:00:00Z`);
   if (Number.isNaN(at)) return date;
-  return new Intl.DateTimeFormat("en-AU", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: dayText(at).slice(0, 4) === localDay(now).slice(0, 4) ? undefined : "numeric",
-    timeZone: "UTC",
-  }).format(at);
+  if (dayText(at).slice(0, 4) === localDay(now).slice(0, 4)) {
+    thisYear ??= new Intl.DateTimeFormat("en-AU", HEADING);
+    return thisYear.format(at);
+  }
+  anotherYear ??= new Intl.DateTimeFormat("en-AU", { ...HEADING, year: "numeric" });
+  return anotherYear.format(at);
 }
 
 function spanOf(minutes: number): string {

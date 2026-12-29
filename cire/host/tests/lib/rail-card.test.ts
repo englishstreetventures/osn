@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { railCard } from "../../src/lib/rail-card";
 import { guestsCount } from "../../src/lib/rail-counts";
 import type { RsvpEvent } from "../../src/lib/rsvps-store";
+import { two } from "../test-support/two";
 
 const NOW = isoToEpochMilliseconds("2026-10-01T09:00:00");
 
@@ -23,9 +24,7 @@ const tally = (invited: number, responded: number): RsvpEvent => ({
 const on = (name: string, month: number, day: number) => ({
   name,
   startAt: epochMillisecondsToIso(
-    isoToEpochMilliseconds(
-      `2026-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}T15:00:00`,
-    ),
+    isoToEpochMilliseconds(`2026-${two(month)}-${two(day)}T15:00:00`),
   ),
 });
 

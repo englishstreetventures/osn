@@ -7,7 +7,7 @@ import { zoneOffset } from "./timezones";
 /** When an event is: its start and end as stored, and the zone both are in. */
 export type EventTimes = Pick<DraftEvent, "startAt" | "endAt" | "timezone">;
 
-const dayOf = (days: number): string => dayText(days * DAY_MS);
+const textOfDay = (days: number): string => dayText(days * DAY_MS);
 
 interface Read extends DateTimeParts {
   day: number;
@@ -49,7 +49,7 @@ export function moveDate(times: EventTimes, date: string): Pick<EventTimes, "sta
   const end = read(times.endAt);
   if (to === null || end === null) return { startAt, endAt: times.endAt };
   const day = from === null ? workedOutDay(to, end.time) : end.day + to.day - from.day;
-  return { startAt, endAt: stampIn(times.timezone, { ...end, date: dayOf(day) }) };
+  return { startAt, endAt: stampIn(times.timezone, { ...end, date: textOfDay(day) }) };
 }
 
 /**
@@ -69,7 +69,7 @@ export function endAtTime(times: EventTimes, time: string): string {
   const chosen = end !== null && end.day > workedOutDay(start, end.time);
   if (time === "" && !chosen) return "";
   return stampIn(times.timezone, {
-    date: dayOf(chosen ? end.day : workedOutDay(start, time)),
+    date: textOfDay(chosen ? end.day : workedOutDay(start, time)),
     time,
     offset: start.offset,
   });
@@ -92,7 +92,7 @@ export function startAtTime(
     return { startAt, endAt: times.endAt };
   }
   const day = workedOutDay({ ...start, time }, end.time);
-  return { startAt, endAt: stampIn(times.timezone, { ...end, date: dayOf(day) }) };
+  return { startAt, endAt: stampIn(times.timezone, { ...end, date: textOfDay(day) }) };
 }
 
 /**
