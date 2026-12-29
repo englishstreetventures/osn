@@ -551,6 +551,28 @@ describe("the Answers page", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Dinner?" })).toHaveFocus());
   });
 
+  it("does not call a save already out lost when the host may no longer edit", async () => {
+    const landing = deferred<Response>();
+    serve({ view: () => viewOf(NOBODY), put: () => landing.promise });
+    const [canEdit, setCanEdit] = createSignal(true);
+    show({
+      get canEdit() {
+        return canEdit();
+      },
+    });
+    const group = await openOn("Bo Hale");
+    fireEvent.click(await within(group).findByRole("radio", { name: "Lamb" }));
+    fireEvent.click(within(group).getByRole("checkbox"));
+    fireEvent.click(within(group).getByRole("button", { name: "Save reply" }));
+    await waitFor(() => expect(sent.filter((one) => one.startsWith("PUT"))).toHaveLength(1));
+    setCanEdit(false);
+    flush();
+    expect(screen.queryByRole("group", { name: "Reply for Bo Hale" })).toBeNull();
+    landing.resolve(landedReply(BO));
+    await tick();
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
   it("gives no search result for an event it has not read, or could not", async () => {
     const slow = deferred<Response>();
     serve({ view: (event) => (event === "evt_1" ? slow.promise : viewOf(NOBODY)) });
@@ -750,6 +772,31 @@ describe("the Answers page", () => {
       await waitFor(() => expect(edit("Bo Hale")).toBeNull());
       expect(screen.queryByRole("group", { name: "Reply for Bo Hale" })).toBeNull();
       await waitFor(() => expect(edit("Cy Okoro")).toHaveFocus());
+    });
+
+    it("takes a need ticked in the popover to the attestation and the body", async () => {
+      serve({ view: () => viewOf(NOBODY), put: () => landedReply(BO) });
+      show();
+      const group = await openOn("Bo Hale");
+      await dietary();
+      expect(screen.queryByRole("checkbox", { name: "Halal" })).toBeNull();
+      expect(within(group).queryByLabelText(/I confirm the guest consented/i)).toBeNull();
+
+      fireEvent.click(within(group).getByRole("button", { name: /Add dietary requirements/i }));
+      const needs = await screen.findByRole("group", {
+        name: "Dietary requirements for Bo Hale",
+      });
+      fireEvent.click(within(needs).getByRole("checkbox", { name: "Halal" }));
+      fireEvent.click(await within(group).findByLabelText(/I confirm the guest consented/i));
+      fireEvent.click(within(group).getByRole("button", { name: "Save reply" }));
+
+      await waitFor(() => expect(count("PUT")).toBe(1));
+      const put = authFetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
+      expect(put?.[0]).toContain("/api/organiser/weddings/wed_a/guests/g_bo/rsvps/evt_2");
+      expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({
+        dietaryPresets: ["halal"],
+        dietaryConsent: true,
+      });
     });
 
     it("leaves the open form and the focus alone when an earlier save lands", async () => {

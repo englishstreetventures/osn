@@ -250,7 +250,7 @@ export function layers(sub: string, compact: boolean): { name: string; el: Eleme
     { name: "view bar", el: viewBar() },
   ];
   const foot = rect(viewBar()).bottom;
-  if (sub === "rsvps" && !compact) {
+  if (sub === "rsvps" && document.querySelector("tbody")) {
     out.push({ name: "head row", el: document.querySelector("thead th") ?? undefined });
   }
   if (sub === "list") {

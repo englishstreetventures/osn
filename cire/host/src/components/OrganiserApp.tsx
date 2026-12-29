@@ -28,6 +28,7 @@ import {
 import { createAgentTools } from "../lib/agent-tools";
 import { apiUrl, isAuthExpired, redirectToLogin, signOutToLogin } from "../lib/api";
 import { reloadOnRestore } from "../lib/bfcache";
+import { noteBrowserSwipe } from "../lib/browser-swipe";
 import { createCommandShortcut } from "../lib/command-shortcut";
 import {
   type DashboardRoute,
@@ -458,7 +459,8 @@ function Dashboard(props: {
     takeRemovalCode();
     setRouteSignal(parseRoute(window.location.hash));
   }
-  function onPopState() {
+  function onPopState(event: PopStateEvent) {
+    noteBrowserSwipe(event);
     setup.arrived(parseRoute(window.location.hash));
     onHashChange();
   }

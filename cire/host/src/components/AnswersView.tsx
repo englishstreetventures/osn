@@ -426,7 +426,8 @@ export default function AnswersView(props: AnswersViewProps) {
     (may) => {
       const open = untrack(edit);
       if (may || !open) return;
-      toast.error(lostWords(untrack(open.editor.view).form, NOT_ALLOWED));
+      const { form, saving } = untrack(open.editor.view);
+      if (!saving) toast.error(lostWords(form, NOT_ALLOWED));
       closeForm();
       if (document.activeElement === document.body) {
         root?.querySelector<HTMLElement>("[data-meal-heading]")?.focus();

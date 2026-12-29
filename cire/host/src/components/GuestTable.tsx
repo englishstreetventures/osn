@@ -69,7 +69,7 @@ import {
 import { isNarrowFrame, rootScale, scaledGuess } from "../lib/root-font";
 import { plusOneShort } from "../lib/rsvp-filter";
 import { chromeFoot, scrollDelta } from "../lib/scroll-to-results";
-import { createWindowList } from "../lib/window-list";
+import { createWindowList, type ListPlace } from "../lib/window-list";
 import { WINDOW_ROW, WindowedRows } from "../lib/windowed-rows";
 import { IconButton, TipNote } from "./ActionTip";
 import { CsvExportButton } from "./CsvExportButton";
@@ -258,6 +258,30 @@ const HOUSEHOLD_GUESS = {
   compact: { fixed: 70, perPart: 120 },
   narrow: { fixed: 98, perPart: 120 },
 } as const;
+
+const HALF_EDGE = "min-w-0 not-first:border-l print:not-first:border-t print:not-first:border-l-0";
+
+const HOUSEHOLD_EDGE = { alone: "border-b last:border-b-0", half: HALF_EDGE } as const;
+
+interface HouseholdRow {
+  key: string;
+  families: readonly FamilyGroup[];
+}
+
+const HOUSEHOLD_CONTROL = "button, input, a[href], [tabindex='0']";
+
+interface HeldControl {
+  family: string;
+  nth: number;
+}
+
+function controlInHand(box: HTMLElement | undefined): HeldControl | null {
+  const at = document.activeElement;
+  const group = box?.contains(at) ? at?.closest<HTMLElement>("[data-household]") : null;
+  if (!at || !group) return null;
+  const nth = [...group.querySelectorAll(HOUSEHOLD_CONTROL)].indexOf(at);
+  return nth < 0 ? null : { family: group.dataset.household!, nth };
+}
 
 const HOUSEHOLD_BAR =
   "border-border bg-surface sticky top-(--hh-stack) z-5 flex h-(--hh-bar-h) items-center gap-3 border-b px-4 whitespace-nowrap @max-[20rem]/frame:static @max-[20rem]/frame:h-auto @max-[20rem]/frame:min-h-(--hh-bar-h) @max-[20rem]/frame:flex-wrap @max-[20rem]/frame:gap-y-1 @max-[20rem]/frame:py-2";
@@ -686,8 +710,33 @@ export default function GuestTable(props: GuestTableProps) {
     () => props.compact ?? false,
   );
 
+  const oneAcross = createCompact(
+    () => 2 * (plusOnesShown() ? TABLE_MIN_REM.plusOnes : TABLE_MIN_REM.plain),
+    () => true,
+  );
+  const halves = () => oneAcross.known() && !oneAcross.compact();
+
+  let household:
+    | { where: () => ListPlace | null; rows: () => readonly HouseholdRow[]; box?: HTMLElement }
+    | undefined;
+  let carried: { family: string; gone: number; held: HeldControl | null } | null = null;
+  const across = createMemo<1 | 2>((was) => {
+    const next = halves() ? 2 : 1;
+    if (was !== undefined && was !== next) carried = leaveList();
+    return next;
+  });
+  function leaveList() {
+    const place = household?.where();
+    const row = place && untrack(household!.rows).find(({ key }) => key === place.key);
+    const held = controlInHand(household?.box);
+    const family = row?.families[0]?.key;
+    if (family === undefined && held === null) return null;
+    return { family: family ?? "", gone: place?.gone ?? 0, held };
+  }
+
   const listLayout = () => {
     if (compact()) return "compact";
+    if (halves()) return "halves";
     return countAboveList() ? "counted" : "wide";
   };
 
@@ -1036,29 +1085,45 @@ export default function GuestTable(props: GuestTableProps) {
     </DropdownMenu>
   );
 
+  const download = () => (
+    <Show when={props.canManage && !error() && (loading() || hasGuests())}>
+      <CsvExportButton weddingId={props.weddingId} weddingSlug={props.weddingSlug} kind="guests" />
+    </Show>
+  );
+
+  const countInIntro = () => {
+    if (!compact() || error()) return undefined;
+    if (loading()) {
+      return (
+        <span aria-hidden="true" class="invisible">
+          {countLine(SAMPLE_COUNT.guests, SAMPLE_COUNT.households)}
+        </span>
+      );
+    }
+    return hasGuests() ? countLine() : undefined;
+  };
+
   return (
     <div
-      class="flex flex-col gap-8"
+      class="tight:gap-3 flex flex-col gap-8"
       style={{ "--heads-h": compact() ? "0px" : "calc(var(--head-strip-h) + 1px)" }}
     >
       <div class="flex flex-col gap-3">
         <SectionIntro
           title="Households, invites & RSVPs"
+          hideTitle={compact()}
+          description={countInIntro()}
+          actionsBeside={compact()}
           holdActions={loading()}
-          actions={
-            <Show when={props.canManage && !error() && (loading() || hasGuests())}>
-              <CsvExportButton
-                weddingId={props.weddingId}
-                weddingSlug={props.weddingSlug}
-                kind="guests"
-              />
-            </Show>
-          }
+          actions={download()}
         />
         {props.inviteMessageLinks}
       </div>
 
-      <div class="flex flex-col gap-8 empty:hidden" aria-busy={loading() ? "true" : undefined}>
+      <div
+        class="tight:gap-3 flex flex-col gap-8 empty:hidden"
+        aria-busy={loading() ? "true" : undefined}
+      >
         <Show when={loading()}>
           <ViewBar slot="end">
             <Show when={!countAboveList()}>
@@ -1073,8 +1138,8 @@ export default function GuestTable(props: GuestTableProps) {
             </Show>
             <Skeleton standsFor="field" class="h-(--strip-h) w-64 max-w-full min-w-0" />
           </ViewBar>
-          <Show when={listLayout()} keyed>
-            {(drawnAs) => <SkeletonOutline>{hollowHouseholds(drawnAs !== "wide")}</SkeletonOutline>}
+          <Show when={layout.known() && listLayout()} keyed>
+            {(drawnAs) => <SkeletonOutline>{hollowHouseholds(drawnAs)}</SkeletonOutline>}
           </Show>
         </Show>
 
@@ -1108,7 +1173,7 @@ export default function GuestTable(props: GuestTableProps) {
               )}
             </Field>
           </ViewBar>
-          <Show when={countAboveList()}>{countParagraph(() => countLine(), false)}</Show>
+          <Show when={listLayout() === "counted"}>{countParagraph(() => countLine(), false)}</Show>
 
           <div ref={results}>
             <output class="sr-only">
@@ -1125,7 +1190,9 @@ export default function GuestTable(props: GuestTableProps) {
             </Show>
 
             <Show when={visibleFamilies().length > 0}>
-              <WindowedHouseholds list={visibleFamilies} />
+              <Show when={across()} keyed>
+                {(drawn) => <WindowedHouseholds list={visibleFamilies} across={drawn} />}
+              </Show>
             </Show>
           </div>
         </Show>
@@ -1302,22 +1369,29 @@ export default function GuestTable(props: GuestTableProps) {
           <div
             aria-hidden="true"
             data-head-strip
-            class="border-border bg-bg sticky top-[calc(var(--chrome-h)+var(--bar-h,0px))] z-10 border-b"
+            data-halves={halves() ? "" : undefined}
+            class="bench-halves border-border bg-bg sticky top-[calc(var(--chrome-h)+var(--bar-h,0px))] z-10 border-b"
           >
-            <table class="w-full table-fixed border-separate border-spacing-0 text-left">
-              {colgroup()}
-              <thead>
-                <tr>
-                  <For each={HEADS()}>
-                    {(name) => (
-                      <th class="font-body text-gold-ink text-ui-xs tracking-ui-wider h-(--head-strip-h) px-4 py-0 align-middle font-normal whitespace-nowrap uppercase">
-                        {shownHead(name)}
-                      </th>
-                    )}
-                  </For>
-                </tr>
-              </thead>
-            </table>
+            <For each={halves() ? [0, 1] : [0]}>
+              {() => (
+                <div class="border-border min-w-0 not-first:border-l print:not-first:hidden">
+                  <table class="w-full table-fixed border-separate border-spacing-0 text-left">
+                    {colgroup()}
+                    <thead>
+                      <tr>
+                        <For each={HEADS()}>
+                          {(name) => (
+                            <th class="font-body text-gold-ink text-ui-xs tracking-ui-wider h-(--head-strip-h) px-4 py-0 align-middle font-normal whitespace-nowrap uppercase">
+                              {shownHead(name)}
+                            </th>
+                          )}
+                        </For>
+                      </tr>
+                    </thead>
+                  </table>
+                </div>
+              )}
+            </For>
           </div>
         </Show>
         {rows}
@@ -1325,54 +1399,168 @@ export default function GuestTable(props: GuestTableProps) {
     );
   }
 
-  function staticHouseholds(list: () => readonly FamilyGroup[]) {
-    return householdFrame(<For each={list()}>{(family) => householdRow(family)}</For>);
+  function pairs(list: readonly FamilyGroup[], each: 1 | 2): HouseholdRow[] {
+    const rows: HouseholdRow[] = [];
+    for (let i = 0; i < list.length; i += each) {
+      const held = list.slice(i, i + each);
+      rows.push({ key: held.map((family) => family.key).join("|"), families: held });
+    }
+    return rows;
   }
 
-  function WindowedHouseholds(p: { list: () => readonly FamilyGroup[] }) {
-    const keyOfFamily = (familyId: string | null | undefined) =>
-      familyId ? families.find((f) => f.familyId === familyId)?.key : undefined;
+  function halvesOf(row: HouseholdRow) {
+    return (
+      <>
+        <For each={row.families}>{(family) => householdRow(family, "half")}</For>
+        <Show when={row.families.length === 1}>
+          <div aria-hidden="true" class={`border-border print:hidden ${HALF_EDGE}`} />
+        </Show>
+      </>
+    );
+  }
+
+  function staticHouseholds(list: readonly FamilyGroup[]) {
+    return householdFrame(
+      <Show
+        when={halves()}
+        fallback={<For each={list}>{(family) => householdRow(family, "alone")}</For>}
+      >
+        <For each={pairs(list, 2)}>
+          {(row) => (
+            <div data-halves="" class="bench-halves border-border border-b last:border-b-0">
+              {halvesOf(row)}
+            </div>
+          )}
+        </For>
+      </Show>,
+    );
+  }
+
+  function WindowedHouseholds(p: { list: () => readonly FamilyGroup[]; across: 1 | 2 }) {
+    const { across: each } = untrack(() => p);
+    const arrival = carried;
+    carried = null;
+    let boxEl: HTMLElement | undefined;
+    let lost: HeldControl | null = null;
+    const [refocus, setRefocus] = createSignal(arrival?.held ?? null);
+
+    const rows = createMemo((before: readonly HouseholdRow[] = []): readonly HouseholdRow[] => {
+      const kept = new Map(before.map((row) => [row.key, row]));
+      const next = pairs(p.list(), each).map((row) => {
+        const was = kept.get(row.key);
+        return was?.families.every((family, i) => family === row.families[i]) ? was : row;
+      });
+      if (each > 1 && before.length > 0) {
+        const held = controlInHand(boxEl);
+        const row = held && next.find((r) => r.families.some(({ key }) => key === held.family));
+        if (row && !before.includes(row)) lost = held;
+      }
+      return next;
+    });
+    createEffect(rows, () => {
+      if (lost) setRefocus(lost);
+      lost = null;
+    });
+    const rowKeyOf = (familyKey: string | null | undefined) =>
+      familyKey == null
+        ? undefined
+        : rows().find(({ families: held }) => held.some(({ key }) => key === familyKey))?.key;
+    const startAt = untrack(() => rowKeyOf(arrival?.family));
+
     const scale = rootScale();
     const stacked = isNarrowFrame() ? HOUSEHOLD_GUESS.narrow : HOUSEHOLD_GUESS.compact;
-    const windowed = createWindowList<FamilyGroup>({
-      items: p.list,
-      key: (family) => family.key,
-      parts: (family) => membersShown(family).length,
+    const windowed = createWindowList<HouseholdRow>({
+      items: rows,
+      key: (row) => row.key,
+      parts: (row) => Math.max(...row.families.map((family) => membersShown(family).length)),
       layout: listLayout,
       guess: (name) => scaledGuess(name === "compact" ? stacked : HOUSEHOLD_GUESS.wide, scale),
       pins: () => {
-        const key = keyOfFamily(menuHeld());
-        return key === undefined ? [] : [key];
+        const menu = menuHeld();
+        const inMenu = menu === null ? undefined : families.find((f) => f.familyId === menu)?.key;
+        return [rowKeyOf(inMenu), rowKeyOf(refocus()?.family)].filter((key) => key !== undefined);
       },
       stack: "var(--hh-stack)",
+      start: startAt === undefined ? null : { key: startAt, gone: arrival?.gone ?? 0 },
     });
+    const handle = {
+      where: windowed.where,
+      rows,
+      get box() {
+        return boxEl;
+      },
+    };
+    household = handle;
     scrollList = windowed.scrollBy;
     onCleanup(() => {
       if (scrollList === windowed.scrollBy) scrollList = undefined;
+      if (household === handle) household = undefined;
     });
-    return (
-      <WindowedRows list={windowed} noun="households" frame={householdFrame} data-household-rows="">
-        {(family) =>
-          householdRow(family, {
-            index: () => windowed.place(family)?.index,
-            top: () => windowed.place(family)?.top ?? 0,
-            last: () => windowed.place(family)?.index === p.list().length - 1,
-            ref: windowed.row(family),
-          })
+    createEffect(
+      () => {
+        const held = refocus();
+        const key = rowKeyOf(held?.family);
+        return held && windowed.rows().some((row) => row.key === key) ? held : null;
+      },
+      (held) => {
+        if (!held) return;
+        if (document.activeElement === document.body) {
+          const controls = boxEl
+            ?.querySelector(`[data-household="${CSS.escape(held.family)}"]`)
+            ?.querySelectorAll<HTMLElement>(HOUSEHOLD_CONTROL);
+          controls?.item(held.nth)?.focus({ preventScroll: true });
         }
+        setRefocus(null);
+      },
+    );
+
+    return (
+      <WindowedRows
+        list={windowed}
+        noun="households"
+        each={each}
+        count={() => p.list().length}
+        frame={householdFrame}
+        ref={(el) => (boxEl = el)}
+        data-household-rows=""
+      >
+        {(row) => {
+          const at = {
+            index: () => windowed.place(row)?.index,
+            top: () => windowed.place(row)?.top ?? 0,
+            last: () => windowed.place(row)?.index === rows().length - 1,
+            ref: windowed.row(row),
+          };
+          if (each === 1) return householdRow(row.families[0]!, at);
+          return (
+            <div
+              ref={at.ref}
+              data-index={at.index()}
+              data-halves=""
+              class={["bench-halves border-border", WINDOW_ROW, { "border-b": !at.last() }]}
+              style={{ top: `${at.top()}px` }}
+            >
+              {halvesOf(row)}
+            </div>
+          );
+        }}
       </WindowedRows>
     );
   }
 
   function householdRow(
     family: FamilyGroup,
-    at?: {
-      index: () => number | undefined;
-      top: () => number;
-      last: () => boolean;
-      ref: (el: HTMLElement) => void;
-    },
+    place:
+      | "alone"
+      | "half"
+      | {
+          index: () => number | undefined;
+          top: () => number;
+          last: () => boolean;
+          ref: (el: HTMLElement) => void;
+        },
   ) {
+    const at = typeof place === "string" ? undefined : place;
     const visibleMembers = createMemo(() => membersShown(family));
     const permission = createMemo(() => householdPermission(family.members));
     const householdScope: PlusOneScope = {
@@ -1437,12 +1625,14 @@ export default function GuestTable(props: GuestTableProps) {
         role="group"
         aria-labelledby={nameId}
         ref={(el) => at?.ref(el)}
+        data-household={family.key}
         data-index={at?.index()}
-        class={
-          at
-            ? `border-border ${WINDOW_ROW}${at.last() ? "" : " border-b"}`
-            : "border-border border-b last:border-b-0"
-        }
+        class={[
+          "border-border",
+          typeof place === "string"
+            ? HOUSEHOLD_EDGE[place]
+            : [WINDOW_ROW, { "border-b": !place.last() }],
+        ]}
         style={at ? { top: `${at.top()}px` } : undefined}
       >
         <div class={HOUSEHOLD_BAR} data-household-bar>
@@ -1537,13 +1727,13 @@ export default function GuestTable(props: GuestTableProps) {
     );
   }
 
-  function hollowHouseholds(counted: boolean) {
+  function hollowHouseholds(drawnAs: ReturnType<typeof listLayout>) {
     return (
       <div class="flex flex-col gap-8">
-        <Show when={counted}>
+        <Show when={drawnAs === "counted"}>
           {countParagraph(() => countLine(SAMPLE_COUNT.guests, SAMPLE_COUNT.households), false)}
         </Show>
-        <div>{staticHouseholds(() => SAMPLE_HOUSEHOLDS)}</div>
+        <div>{staticHouseholds(SAMPLE_HOUSEHOLDS)}</div>
       </div>
     );
   }

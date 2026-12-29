@@ -1,3 +1,5 @@
+import { endIfStalled } from "@cire/ui/lib/view-transition";
+
 /** The class on `<html>` while the seating module swaps List and Floor. */
 export const SEATING_SWAP_CLASS = "cire-seating-swap";
 
@@ -14,6 +16,7 @@ let running = 0;
  * from before the old picture is taken until the last swap ends, so a theme
  * fade or the Gilded wave never meets those names. Under reduced motion, or
  * where the browser has no `startViewTransition`, the change lands at once.
+ * A swap the browser stops before its first frame is skipped (`endIfStalled`).
  * `update` must change the page before it returns.
  */
 export function swapSeatingView(update: () => void): void {
@@ -32,6 +35,6 @@ export function swapSeatingView(update: () => void): void {
     if (running === 0) root.classList.remove(SEATING_SWAP_CLASS);
   };
   const transition = document.startViewTransition(update);
-  transition.ready.catch(() => {});
   transition.finished.then(release, release);
+  endIfStalled(transition);
 }

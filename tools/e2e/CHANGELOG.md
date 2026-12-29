@@ -1,5 +1,17 @@
 # @tools/e2e
 
+## 0.3.77
+
+### Patch Changes
+
+- 5d77b91: The window-size flow folds and unfolds a phone half way through a reply, saves a reply beside the guests, and reads Households two across.
+
+## 0.3.76
+
+### Patch Changes
+
+- c209887: A window resized as a view switches no longer leaves the page still for four seconds. Chromium can stop a view transition before its first frame when the window's size changes beside it. The seating views, the portals' theme fade and the invite builder's wave now skip a transition that shows no frame half a second after its change. Back, Forward and a changed address now move between Seating's List and Floor with the same motion as a press on the tab.
+
 ## 0.3.75
 
 ### Patch Changes

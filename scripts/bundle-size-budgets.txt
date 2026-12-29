@@ -395,10 +395,15 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # the measured total with main at 817674b29 merged in.
 # cire/host is then raised by 118 B (englishstreetventures/osn#2893, 2026-12-30): @cire/ui's message thread reads
 # time through @shared/temporal/iso. It adds no dependency. The threshold is the measured total.
-# cire/host is then lowered by 282 B (englishstreetventures/osn#2893, 2026-12-30): its calendar days are counted in one
+# cire/host is then raised by 4704 B for the side column on RSVPs and Households two across (englishstreetventures/osn#3125,
+# 2026-12-30): the replies in figures with the bar's edge and hatched part, the caterer's part and the line that counts the
+# needs left out of it, the form that moves between its two places, the list that keeps its place as it goes from table to
+# rows, and Households printed one under another. It adds no dependency. The increase is against the threshold above; main
+# was not built again. The threshold is the measured total.
+# cire/host is then lowered by 156 B (englishstreetventures/osn#2893, 2026-12-30): its calendar days are counted in one
 # place, src/lib/days.ts, and time is read through @shared/temporal/now and /iso. No Temporal polyfill ships, which
 # scripts/guard-no-temporal-polyfill.sh now checks at the end of its build. The threshold is the measured total.
-cire/host      static  829809   # measured 829809
+cire/host      static  834639   # measured 834639
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -470,7 +475,10 @@ cire/host      static  829809   # measured 829809
 # in.
 # cire/vendor is then raised by 216 B (englishstreetventures/osn#2893, 2026-12-30): time read through
 # @shared/temporal/now and @shared/temporal/iso, with no polyfill and no dependency. The threshold is the measured total.
-cire/vendor    static  223926   # measured 223926
+# cire/vendor is then raised by 72 B (englishstreetventures/osn#3195, 2026-12-30): the timer that ends a view transition
+# the browser stops, in the theme fade. That branch adds 66 B of it, measured on its first base, main at 6ee7aeacb
+# (221552 B on this machine). It adds no dependency. The threshold is the measured total with main at 6d42ee384 merged in.
+cire/vendor    static  223998   # measured 223998
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.

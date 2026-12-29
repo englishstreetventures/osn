@@ -1,5 +1,25 @@
 # @cire/host
 
+## 0.102.0
+
+### Minor Changes
+
+- 5d77b91: RSVPs has a side column where there is room for one: the replies in figures, the dietary needs and notes the caterer may be told, with a count of any left out, and the reply you open, beside a list that stays still. On a phone the caterer's part is one folded line above the guests, and a page printed while the guests are filtered leaves it off. Households stands two across on a wide window. The replies hold still when a save changes a row above the one you are reading, and an open reply closes, and says so, when you lose the right to edit it.
+
+### Patch Changes
+
+- Updated dependencies [5d77b91]
+  - @cire/ui@0.18.3
+
+## 0.101.4
+
+### Patch Changes
+
+- c209887: A window resized as a view switches no longer leaves the page still for four seconds. Chromium can stop a view transition before its first frame when the window's size changes beside it. The seating views, the portals' theme fade and the invite builder's wave now skip a transition that shows no frame half a second after its change. Back, Forward and a changed address now move between Seating's List and Floor with the same motion as a press on the tab.
+- Updated dependencies [c209887]
+  - @cire/ui@0.18.2
+  - @cire/waves@0.3.1
+
 ## 0.101.3
 
 ### Patch Changes

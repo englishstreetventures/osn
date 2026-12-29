@@ -13,7 +13,7 @@ related:
   - "[[cire-invite-designs]]"
   - "[[dpia/cire-guest-data]]"
   - "[[retention]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-28
 ---
 # Cire RSVP questions and meal choices
 
@@ -186,7 +186,7 @@ Before any of these, a body that does not decode is 400, one over 256 KB is 413,
 
 ### The form a host records in
 
-It opens under the guest's row in the RSVPs table, or under their name on the Answers page ([[#The page that shows them]]) (`cire/host/src/components/RecordReplyForm.tsx`). What it shows and sends is decided in `cire/host/src/lib/record-reply.ts`, and `cire/host/src/lib/reply-editor.ts` reads and saves.
+It opens in the column beside the guests on RSVPs ([[cire-rsvp-table#The event's controls and panel]]), in the guest's block where there is no column, or under their name on the Answers page ([[#The page that shows them]]) (`cire/host/src/components/RecordReplyForm.tsx`). What it shows and sends is decided in `cire/host/src/lib/record-reply.ts`, and `cire/host/src/lib/reply-editor.ts` reads and saves.
 
 - **From the table it opens at once on the row's own reply, and the read follows.** The Answers page holds no reply, so there the form is drawn once the read lands. A part the host has not touched takes what the read brings; a part they have touched keeps what they typed.
 - **Attending** shows the dietary needs, the guest's questions and, unless the guest is a plus-one, the household's. **Maybe** shows the dietary needs and no question, and says when the guest's own answers stay on file out of sight. **Declined** shows neither. On those two, a member's form still shows the household's answers the couple may see, in words, each with Clear.
