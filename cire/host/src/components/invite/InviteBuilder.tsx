@@ -57,6 +57,7 @@ import { registerUnsavedGuard } from "../../lib/unsaved-guard";
 import { ChevronDown } from "../icons";
 import PaletteField, { resolvedSeeds } from "../PaletteField";
 import PanelLoading from "../PanelLoading";
+import SectionIntro from "../SectionIntro";
 import { createCompact, useViewBar, ViewBar } from "../ViewBar";
 import EnvelopePicker from "./EnvelopePicker";
 import FaqEditor from "./FaqEditor";
@@ -875,14 +876,12 @@ export default function InviteBuilder(props: InviteBuilderProps) {
       class={BUILDER_CLASS}
     >
       <Show when={props.view !== "codes"}>
-        <header class="tight:sr-only flex flex-col gap-1">
-          <h2 class="font-display text-text text-ui-lg font-light">Customise your invite</h2>
-          <p class="font-body text-text-muted text-ui-sm max-w-prose">
-            Choose a template and its style, then write each part of the page in the order guests
-            see it — images, copy and colours together. Events and guests still come from your
-            spreadsheet import.
-          </p>
-        </header>
+        <div class="tight:sr-only">
+          <SectionIntro
+            title="Customise your invite"
+            description="Choose a template and its style, then write each part of the page in the order guests see it — images, copy and colours together. Events and guests still come from your spreadsheet import."
+          />
+        </div>
       </Show>
 
       <Show when={loadFailed()}>

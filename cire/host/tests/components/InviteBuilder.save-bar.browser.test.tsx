@@ -110,6 +110,10 @@ async function mount() {
   await settle();
 }
 
+const previewBox = () =>
+  screen.getAllByRole("figure", { name: /^Invite preview/ })[0]!.closest("aside")!
+    .firstElementChild!;
+
 async function expectClearOfBar(control: HTMLElement, what: string) {
   window.scrollTo(0, 0);
   await settle();
@@ -125,6 +129,18 @@ async function expectClearOfBar(control: HTMLElement, what: string) {
 }
 
 describe("InviteBuilder save bar, as laid out", () => {
+  it("leaves the whole preview in sight once it is stuck beside the form", async () => {
+    await mount();
+    const last = document.documentElement.scrollHeight - innerHeight;
+    expect(last).toBeGreaterThan(200);
+    for (const y of [last / 2, last]) {
+      window.scrollTo(0, y);
+      await settle();
+      const { bottom } = previewBox().getBoundingClientRect();
+      expect(bottom, `at ${y}`).toBeLessThanOrEqual(bar().getBoundingClientRect().top + 0.5);
+    }
+  });
+
   for (const scheme of ["dark", "light"] as const) {
     it(`keeps the last control above the bar, before and after an error row, ${scheme}`, async () => {
       await commands.emulateMedia({ colorScheme: scheme });

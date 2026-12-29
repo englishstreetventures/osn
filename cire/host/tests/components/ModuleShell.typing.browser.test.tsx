@@ -1,6 +1,6 @@
 import { cleanup, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { cdp, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -48,12 +48,12 @@ afterEach(() => {
   window.scrollTo(0, 0);
 });
 
-async function open() {
+async function open(sub = "wedding") {
   await page.viewport(...FOLDED);
   usePhoneScrollbar();
   routeFetch(authFetch, { settings: { wedding: PROFILE } });
-  renderOrganiserPage({ module: "settings", sub: "wedding" });
-  await screen.findByRole("textbox", { name: "Wedding name" });
+  renderOrganiserPage({ module: "settings", sub });
+  if (sub === "wedding") await screen.findByRole("textbox", { name: "Wedding name" });
   await frames(3);
 }
 
@@ -111,5 +111,60 @@ describe("a field being typed in, as a phone is unfolded and folded", () => {
     await frames(3);
     await resize(UPRIGHT);
     expect(rect(field(/^Wedding name/)).bottom).toBeLessThan(0);
+  });
+
+  it("is left where it is while the page is still gliding from a scroll", async () => {
+    await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    try {
+      await open();
+      const name = field(/^Wedding name/);
+      await userEvent.fill(name, "Rosa and Vik");
+      name.scrollIntoView({ block: "center" });
+      await frames(3);
+      const from = window.scrollY;
+      const places: number[] = [];
+      const watch = () => places.push(window.scrollY);
+      window.addEventListener("scroll", watch);
+      const frame = window.frameElement!.getBoundingClientRect();
+      const finger = (type: string, y: number) =>
+        cdp().send("Input.dispatchTouchEvent", {
+          type: type as "touchStart",
+          touchPoints: type === "touchEnd" ? [] : [{ x: frame.left + 190, y: frame.top + y }],
+        });
+      await finger("touchStart", 400);
+      for (let y = 390; y >= 300; y -= 15) await finger("touchMove", y);
+      await finger("touchEnd", 0);
+      await page.viewport(FOLDED[0], FOLDED[1] + 56);
+      await frames(30);
+      window.removeEventListener("scroll", watch);
+      expect(window.scrollY).toBeGreaterThan(from);
+      expect(places).toEqual(places.toSorted((a, b) => a - b));
+      expect(document.activeElement).toBe(name);
+    } finally {
+      await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    }
+  });
+});
+
+describe("walking a page with Tab on a folded phone", () => {
+  it.each(["wedding", "hosts", "export"])("stops only where it can be seen, on %s", async (sub) => {
+    await open(sub);
+    const bench = document.querySelector<HTMLElement>(".bench")!;
+    const stops = [...bench.querySelectorAll<HTMLElement>("a[href], button, input, select")].filter(
+      (el) => el.checkVisibility({ visibilityProperty: true }) && !el.matches(":disabled"),
+    );
+    expect(stops.length).toBeGreaterThan(0);
+    stops[0]!.focus();
+    const seen = new Set<Element>();
+    while (bench.contains(document.activeElement) && !seen.has(document.activeElement!)) {
+      const at = document.activeElement!;
+      seen.add(at);
+      await frames(2);
+      expect(isClear(at), `${at.tagName} ${at.getAttribute("aria-label") ?? at.textContent}`).toBe(
+        true,
+      );
+      await userEvent.tab();
+    }
+    expect(seen.size).toBeGreaterThan(sub === "export" ? 0 : 1);
   });
 });

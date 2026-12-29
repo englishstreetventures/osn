@@ -7,6 +7,8 @@ const SETTLING_FRAMES = 4;
 
 const AIR_PX = 8;
 
+const GLIDE_GAP_MS = 100;
+
 const marginOf = (value: string) => Number.parseFloat(value) || 0;
 
 /**
@@ -17,13 +19,16 @@ const marginOf = (value: string) => Number.parseFloat(value) || 0;
  *
  * Only a field that was on screen before the change is brought back: one the
  * host has scrolled away from stays where it is, and so does the page when they
- * scroll, press or type before it has settled. `page` holds the fields. The
- * function it answers stops it.
+ * scroll, press or type before it has settled, or when it is still gliding from
+ * a scroll: a phone's address bar folds away as one ends, and that is a change
+ * of size too. `page` holds the fields. The function it answers stops it.
  */
 export function keepFieldInView(page: HTMLElement): () => void {
   let seen: HTMLElement | null = null;
   let settling = 0;
   let claim: FocusClaim | null = null;
+  let glidedAt = Number.NEGATIVE_INFINITY;
+  let isOurs = false;
 
   const look = () => {
     if (settling !== 0) return;
@@ -41,6 +46,7 @@ export function keepFieldInView(page: HTMLElement): () => void {
     const bottom = Math.max(marginOf(own.scrollMarginBottom), tabs + AIR_PX);
     field.style.scrollMarginBlock = `${top}px ${bottom}px`;
     field.scrollIntoView({ block: "nearest", behavior: "instant" });
+    isOurs = true;
     field.style.scrollMarginBlock = "";
   };
 
@@ -61,8 +67,18 @@ export function keepFieldInView(page: HTMLElement): () => void {
     });
   };
 
+  const onScroll = () => {
+    if (!isOurs && settling === 0) glidedAt = performance.now();
+    isOurs = false;
+    look();
+  };
+  const onScrollEnd = () => {
+    glidedAt = Number.NEGATIVE_INFINITY;
+  };
+
   const onResize = () => {
     if (!seen) return;
+    if (settling === 0 && performance.now() - glidedAt < GLIDE_GAP_MS) return;
     cancelAnimationFrame(settling);
     claim ??= claimFocus();
     settle(SETTLING_FRAMES);
@@ -70,14 +86,16 @@ export function keepFieldInView(page: HTMLElement): () => void {
 
   page.addEventListener("focusin", look);
   page.addEventListener("input", look);
-  window.addEventListener("scroll", look, { capture: true, passive: true });
+  window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+  window.addEventListener("scrollend", onScrollEnd, { capture: true, passive: true });
   window.addEventListener("resize", onResize);
   return () => {
     cancelAnimationFrame(settling);
     letGo();
     page.removeEventListener("focusin", look);
     page.removeEventListener("input", look);
-    window.removeEventListener("scroll", look, { capture: true });
+    window.removeEventListener("scroll", onScroll, { capture: true });
+    window.removeEventListener("scrollend", onScrollEnd, { capture: true });
     window.removeEventListener("resize", onResize);
   };
 }

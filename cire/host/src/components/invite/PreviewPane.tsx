@@ -195,7 +195,7 @@ export function PreviewColumn(props: PreviewPaneProps) {
       ref={(el) => (column = el)}
       class="hidden min-w-0 @4xl/builder:block @4xl/builder:w-80 @4xl/builder:shrink-0 @6xl/builder:w-auto @6xl/builder:shrink @6xl/builder:grow-13 @6xl/builder:basis-0"
     >
-      <div class="sticky top-[calc(var(--chrome-h)+var(--bar-h,0px)+1.5rem)] max-h-[calc(100svh-var(--chrome-h)-var(--bar-h,0px)-1.5rem)] overflow-y-auto">
+      <div class="sticky top-[calc(var(--chrome-h)+var(--bar-h,0px)+1.5rem)] max-h-[calc(100svh-var(--chrome-h)-var(--bar-h,0px)-var(--save-bar-h,0px)-1.5rem)] overflow-y-auto">
         <PreviewPane {...props} width={width()} />
       </div>
     </aside>
