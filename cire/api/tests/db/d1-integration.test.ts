@@ -68,7 +68,7 @@ import { insertManyViaJsonEach, jsonEachIn } from "@shared/db-utils";
 import { EmailService, type SendEmailInput } from "@shared/email";
 import { Temporal } from "@shared/temporal";
 import { epochMillisecondsToIso } from "@shared/temporal/iso";
-import { and, asc, count, eq, inArray, isNotNull, like, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, like, type Query, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { Miniflare } from "miniflare";
 
@@ -133,6 +133,7 @@ import { checkEnquiryLimit } from "../../src/services/enquiry-limit";
 import { giftExportService } from "../../src/services/gift-export";
 import { guestCommsService } from "../../src/services/guest-comms";
 import { guestEmailService } from "../../src/services/guest-email";
+import { moveGuestsGroup } from "../../src/services/guest-move";
 import { hostCodeService } from "../../src/services/host-code";
 import { hostsService, MAX_HOSTS_PER_WEDDING } from "../../src/services/hosts";
 import { applyImport, diffAgainstDb } from "../../src/services/import";
@@ -10133,6 +10134,27 @@ describe("moving guests between households over real D1 (Miniflare)", () => {
     submittedByGuestId,
     submittedViaLink: viaLink,
     createdAt: Temporal.Now.instant(),
+  });
+
+  it("reads the change log of each household somebody leaves once, however many leave", async () => {
+    const { group } = moveGuestsGroup(
+      db,
+      { weddingId: BOOTSTRAP_WEDDING_ID, moves: [], removedGuestIds: [] },
+      Temporal.Now.instant(),
+    );
+    const log = group
+      .map((statement) => (statement as unknown as { toSQL(): Query }).toSQL())
+      .find((query) => query.sql.includes('update "rsvp_changes"'))!;
+    const { results } = await d1
+      .prepare(`EXPLAIN QUERY PLAN ${log.sql}`)
+      .bind(...log.params)
+      .all<{ detail: string }>();
+    const plan = results.map((r) => r.detail);
+    expect(plan).toContain("MATERIALIZE everyone");
+    expect(plan).toContain("SEARCH rsvp_changes USING INDEX rsvp_changes_family_idx (family_id=?)");
+    expect(plan.at(-1)).toBe(
+      "SEARCH everyone USING AUTOMATIC COVERING INDEX (person_leaves=? AND person_id=?)",
+    );
   });
 
   it("moves 60 at once with all that is theirs, keeps one link an account in a household, and ends their sessions", async () => {

@@ -91,30 +91,28 @@ export function moveGuestsGroup(
         ),
       ),
   );
-  const people = db.$with("people").as(
-    db
-      .select({
-        guestId: sql<string>`${guests.id}`.as("person_id"),
-        leaves: sql<string>`${moving.leaves}`.as("person_leaves"),
-        joins: sql<string>`${moving.joins}`.as("person_joins"),
-      })
-      .from(moving)
-      .innerJoin(
-        guests,
-        or(eq(guests.id, moving.guestId), eq(guests.plusOneOfGuestId, moving.guestId)),
-      ),
-  );
+  const everyone = db
+    .select({
+      guestId: sql<string>`${guests.id}`.as("person_id"),
+      leaves: sql<string>`${moving.leaves}`.as("person_leaves"),
+      joins: sql<string>`${moving.joins}`.as("person_joins"),
+    })
+    .from(moving)
+    .innerJoin(
+      guests,
+      or(eq(guests.id, moving.guestId), eq(guests.plusOneOfGuestId, moving.guestId)),
+    );
+  const people = db.$with("people").as(everyone);
 
   const household = sql`coalesce(${moving.joins}, ${guestAccountLinks.familyId})`;
-  const turn = sql`CASE WHEN ${moving.joins} IS NOT NULL THEN 1 WHEN ${inArray(guestAccountLinks.guestId, jsonEachIn(input.removedGuestIds))} THEN 2 ELSE 0 END`;
+  const priority = sql`CASE WHEN ${moving.joins} IS NOT NULL THEN 1 WHEN ${inArray(guestAccountLinks.guestId, jsonEachIn(input.removedGuestIds))} THEN 2 ELSE 0 END`;
   const claims = db
     .with(moving)
     .select({
       id: guestAccountLinks.id,
-      place:
-        sql<number>`row_number() OVER (PARTITION BY ${household}, ${guestAccountLinks.osnAccountId} ORDER BY ${turn}, ${guestAccountLinks.guestId})`.as(
-          "place",
-        ),
+      rank: sql<number>`row_number() OVER (PARTITION BY ${household}, ${guestAccountLinks.osnAccountId} ORDER BY ${priority}, ${guestAccountLinks.guestId})`.as(
+        "rank",
+      ),
     })
     .from(guestAccountLinks)
     .leftJoin(moving, eq(moving.guestId, guestAccountLinks.guestId))
@@ -122,7 +120,7 @@ export function moveGuestsGroup(
     .as("claims");
   const dropped = inArray(
     guestAccountLinks.id,
-    db.select({ id: claims.id }).from(claims).where(gt(claims.place, 1)),
+    db.select({ id: claims.id }).from(claims).where(gt(claims.rank, 1)),
   );
 
   const movers = db.select({ id: moving.guestId }).from(moving);
@@ -167,12 +165,18 @@ export function moveGuestsGroup(
           ),
         ),
       db
-        .with(moving, people)
+        .with(moving)
         .update(rsvpChanges)
-        .set({ familyId: sql`${people.joins}` })
-        .from(people)
+        .set({ familyId: sql`"people"."person_joins"` })
+        .from(
+          sql`(WITH "everyone" AS MATERIALIZED ${everyone} SELECT * FROM "everyone") AS "people"`,
+        )
         .where(
-          and(eq(rsvpChanges.familyId, people.leaves), eq(rsvpChanges.guestId, people.guestId)),
+          and(
+            inArray(rsvpChanges.familyId, db.select({ id: moving.leaves }).from(moving)),
+            sql`+${rsvpChanges.familyId} = "people"."person_leaves"`,
+            sql`${rsvpChanges.guestId} = "people"."person_id"`,
+          ),
         ),
       placed,
     ],
