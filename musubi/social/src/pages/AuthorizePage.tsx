@@ -27,6 +27,7 @@ import { BackError, BackLabel } from "../components/DeletionWindowBack";
 import { WindowLoading } from "../components/DeletionWindowFrame";
 import { ProfileChoice, ProfileIdentity, ProfileRow } from "../components/ProfileChoice";
 import { SignInLoading } from "../components/SignInLoading";
+import { SplashOrb } from "../components/SplashOrb";
 import { PRODUCT_NAME } from "../lib/auth";
 import { authorizeClient } from "../lib/authorize";
 import { usePageTitle } from "../lib/page-title";
@@ -53,6 +54,7 @@ function navigateTo(url: string) {
 
 type Screen =
   | "loading"
+  | "signingIn"
   | "signedOut"
   | "account"
   | "chooser"
@@ -64,6 +66,7 @@ type Screen =
 
 const SCREEN_ANNOUNCEMENT = {
   loading: "Checking this request.",
+  signingIn: "Signing you in.",
   signedOut: "Sign in to continue.",
   account: "Check the account to use.",
   chooser: "Choose a profile.",
@@ -76,6 +79,7 @@ const SCREEN_ANNOUNCEMENT = {
 
 const SCREEN_TITLE = {
   loading: "Checking this request",
+  signingIn: "Signing you in",
   signedOut: "Sign in",
   account: "Choose an account",
   chooser: "Choose a profile",
@@ -85,6 +89,12 @@ const SCREEN_TITLE = {
   dead: "Request ended",
   error: "Could not load this request",
 } satisfies Record<Screen, string>;
+
+const SPLASH_WORDS = new Map<Screen, string>([
+  ["loading", "Checking this request…"],
+  ["signingIn", "Signing you in…"],
+  ["redirecting", "Taking you back…"],
+]);
 
 const SIGN_UP_TITLE = "Create your account";
 
@@ -171,7 +181,7 @@ export function AuthorizePage() {
   });
   const [holdingRecovery, setHoldingRecovery] = createSignal(false, { ownedWrite: true });
   const [keptHere, setKeptHere] = createSignal(false);
-  const [answering, setAnswering] = createSignal(false);
+  const [answering, setAnswering] = createSignal<"opening" | "asking" | null>(null);
   let declinePressed = false;
   const [fatal, setFatal] = createSignal<Ending | null>(null);
   const [notice, setNotice] = createSignal<PageNotice | null>(null);
@@ -249,11 +259,19 @@ export function AuthorizePage() {
     return id !== null && now.readyProfileIds.includes(id) ? id : null;
   });
 
-  const screen = createMemo((): Screen => {
+  const ownApp = createMemo(() => {
+    const client = ctx()?.client;
+    return client?.firstParty ? client : null;
+  });
+
+  const screen = createMemo((was?: Screen): Screen => {
     if (redirecting()) return "redirecting";
     if (ending()) return "dead";
     if (loadError()) return "error";
-    if (context.loading() || answering() || !ctx()) return "loading";
+    if (context.loading() || answering() || !ctx()) {
+      const opening = answering() === "opening" || was === "signingIn";
+      return opening && ownApp() ? "signingIn" : "loading";
+    }
     const fresh = reason() === "login" || reason() === "create";
     if (!ctx()!.signedIn || reauth() || switching() || (fresh && !signedInHere())) {
       return "signedOut";
@@ -265,10 +283,9 @@ export function AuthorizePage() {
     return "consent";
   });
 
-  const ownApp = createMemo(() => {
-    const client = ctx()?.client;
-    return client?.firstParty ? client : null;
-  });
+  const drawsOrb = createMemo<boolean>(
+    (was) => screen() === "signingIn" || (screen() === "redirecting" && was === true),
+  );
 
   const shownHalf = () => panelShown() ?? panelMode();
   usePageTitle(() =>
@@ -407,6 +424,8 @@ export function AuthorizePage() {
     }
   }
 
+  const holdSplash = (asks: boolean) => setAnswering(asks || declinePressed ? "asking" : "opening");
+
   async function answerOwnApp() {
     const profileId = ownAppProfileId();
     const asks = mustChoose() || asksAccount() || (tickedId() ?? profileId) !== profileId;
@@ -463,23 +482,23 @@ export function AuthorizePage() {
     setHeld(null);
     if (answer?.from === "consent") setChosenId(answer.profileId);
     else if (answer) setResumed(answer.from);
-    if (!answer || ownApp()) setAnswering(true);
+    if (!answer || ownApp()) holdSplash(false);
     const isSame = await reread(answer === null);
     if (!isSame || (answer && !listed(answer.profileId))) startAfresh();
     else if (answer && !declinePressed) await approve(answer);
     if (!answer) await answerOwnApp();
-    setAnswering(false);
+    setAnswering(null);
   }
 
   async function afterKeep(pressed: boolean) {
     if (switching() || reauth()) return;
     setKeptHere(true);
     setNotice(null);
-    if (pressed) setAnswering(true);
+    if (pressed) holdSplash(asksAccount() || chosenId() !== null);
     const isSame = await reread();
     if (ctx()?.pendingDeletion) setFatal(ENDINGS.stillPending);
     if (pressed && isSame) await answerOwnApp();
-    setAnswering(false);
+    setAnswering(null);
   }
 
   function afterDeletionSignOut() {
@@ -516,9 +535,9 @@ export function AuthorizePage() {
         {announcement()}
       </output>
       <Switch>
-        <Match when={screen() === "loading" || screen() === "redirecting"}>
-          <Splash app={ownApp()}>
-            {screen() === "loading" ? "Checking this request…" : "Taking you back…"}
+        <Match when={SPLASH_WORDS.has(screen())}>
+          <Splash app={ownApp()} orb={drawsOrb()}>
+            {SPLASH_WORDS.get(screen())}
           </Splash>
         </Match>
 
@@ -945,10 +964,14 @@ function ClientName(props: { name: string | undefined; logoUrl: string | null | 
 
 function Splash(props: {
   app: { name: string; logoUrl: string | null } | null;
+  orb: boolean;
   children: JSX.Element;
 }) {
   return (
     <div class="flex flex-col items-center text-center">
+      <Show when={props.orb}>
+        <SplashOrb />
+      </Show>
       <Show when={props.app}>
         {(app) => <ClientName name={app().name} logoUrl={app().logoUrl} />}
       </Show>
