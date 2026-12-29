@@ -905,6 +905,7 @@ describe.concurrent("a second session for main", () => {
 
   const kept: readonly [string, (d: Desk) => unknown][] = [
     ["was stopped", (d) => d.session({ id: "fix4", opened: 0, outcome: "stopped" })],
+    ["will wake itself", (d) => d.session({ id: "fix4", opened: 0, selfWake: true })],
     ["waits for an answer", (d) => d.session({ id: "fix4", opened: 0, outcome: "blocked" })],
     [
       "waits for an approval",

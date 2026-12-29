@@ -1131,8 +1131,8 @@ function fateOf(state: State, session: Session): Fate {
   const quiet = now - session.lastActive;
   const isWatched = session.live && !session.unwatched;
   if (session.isLimited && quiet >= 10 * MINUTE) {
-    if (isWatched) return "watched";
-    return isOut(state, session.account) ? "limited" : "ready";
+    if (isOut(state, session.account)) return isWatched ? "busy" : "limited";
+    return isWatched ? "watched" : "ready";
   }
   if (session.isLimited || activeNow(session) || !isIdle(session)) return "busy";
   if (session.selfWake || session.outcome === "blocked") return "owners";
@@ -2383,7 +2383,7 @@ function takeOver(p: RedPass, need: Need): Taken {
 
   const known = pulls.flatMap((n) => state.takeovers[n] ?? [])[0];
   const wait = (why: string, scanAt = 0): Taken => {
-    const since = known?.waiting?.since ?? now;
+    const since = known?.waiting && now - known.at < DAY ? known.waiting.since : now;
     const waiting = { since, why, scanAt };
     for (const n of pulls) state.takeovers[n] = { tries, waiting, at: now };
     if (now - since >= SIX_HOURS)

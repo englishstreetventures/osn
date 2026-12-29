@@ -317,6 +317,20 @@ describe.concurrent("usage limits", () => {
     expect(JSON.parse(d.calls()[0] ?? "[]")).toEqual(["stop", "job1"]);
   });
 
+  test("T12 one at its limit in a terminal somebody reads is not stopped", async () => {
+    const d = await orphan({
+      outcome: "blocked",
+      needs: LIMIT,
+      live: true,
+      idleFor: 20 * MINUTE,
+      unwatched: false,
+    });
+    d.session(8, { id: "eight", live: false, account: TWO });
+    await ticks(d, 4);
+    expect(d.calls()).toEqual([]);
+    expect(d.mail()).toEqual([]);
+  });
+
   test("T12 every account at its limit waits, and the old session is told once three hours have passed", async () => {
     const d = await orphan({ outcome: "blocked", needs: LIMIT, live: false, idleFor: 20 * MINUTE });
     await ticks(d, 3, 30 * MINUTE);
@@ -442,6 +456,20 @@ describe.concurrent("limits", () => {
     expect(await d.status()).toMatch(/#1 .*test/);
     await d.tick();
     expect(d.starts()).toHaveLength(1);
+  });
+
+  test("T18 a wait counts from its own start, not from one days ago", async () => {
+    const d = await orphan();
+    d.ticket(-2 * MINUTE);
+    await d.tick();
+    d.push(1, { "a.txt": "fixed\n" });
+    await d.tick();
+    await d.tick(50 * HOUR);
+    d.fail(1);
+    d.ticket(-2 * MINUTE);
+    await d.tick();
+    expect(d.starts()).toEqual([]);
+    expect(await d.status()).not.toContain("#1");
   });
 
   test("T18 a stale ticket, another file or a folder of that name holds nothing up", async () => {
