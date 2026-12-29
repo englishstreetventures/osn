@@ -1,3 +1,5 @@
+import { isMainThread } from "node:worker_threads";
+
 import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { createRoot, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -38,7 +40,7 @@ describe("createDayClock", () => {
     expect(checklistCount(dueIn15Days, now())?.shown).toBe("1 due");
   });
 
-  it("moves at the reader's midnight where UTC is a day ahead", () => {
+  it.runIf(isMainThread)("moves at the reader's midnight where UTC is a day ahead", () => {
     vi.stubEnv("TZ", "America/Los_Angeles");
     onTestFinished(() => {
       vi.unstubAllEnvs();

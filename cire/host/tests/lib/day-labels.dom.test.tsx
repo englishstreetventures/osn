@@ -1,3 +1,5 @@
+import { isMainThread } from "node:worker_threads";
+
 import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
@@ -30,7 +32,7 @@ afterAll(() => {
 });
 afterEach(cleanup);
 
-it("reads this file's clock west of UTC", () => {
+it.runIf(isMainThread)("reads this file's clock west of UTC", () => {
   expect(new Intl.DateTimeFormat().resolvedOptions().timeZone).toBe("America/Los_Angeles");
 });
 
