@@ -33,7 +33,7 @@ const org = createOrganisationService({ heldHandleDigest: makeHeldHandleDigest(u
 beforeAll(async () => {
   config = await makeTestAuthConfig();
   auth = createAuthService(config);
-  profile = createProfileService(auth);
+  profile = createProfileService(auth, { aiExpected: false });
 });
 
 function setupAccount(email: string, handle: string, displayName?: string) {

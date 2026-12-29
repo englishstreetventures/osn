@@ -1,5 +1,25 @@
 # @cire/api
 
+## 0.100.0
+
+### Minor Changes
+
+- 55103a1: cire-api is bound to the Musubi AI Worker on dev. It can run a feature through it, ends what a host lends a wedding when their seat goes, and has a purged wedding forgotten, from a queue it sends until the Worker answers: 200 rows a call and at most 1,000 a daily run. `CireAi.endAccess` ends up to 200 loans and forgets up to 200 weddings in one call, in place of `endLoans` and `forgetGroup`. An operator's route, on dev and local alone, sends one probe. A host's removal of their Cire data takes at most 6 owner seats a call, always whole weddings, and answers `not_finished` until the rest are gone. An account's erasure takes at most two owned weddings a call where the Worker is expected, and three elsewhere.
+
+### Patch Changes
+
+- Updated dependencies [55103a1]
+  - @cire/db@0.62.0
+  - @shared/crypto@0.20.8
+  - @shared/osn-auth-client@0.10.9
+
+## 0.99.1
+
+### Patch Changes
+
+- 4374bb1: The Crimson upgrade describes one place to plan with everyone involved and message vendors, and the envelope for the invitation. It no longer lists premium invite frames, since every frame is free.
+- 4374bb1: The upgrade dialog says above its payment button that an upgrade is one payment and no subscription, and Gold's description names the run sheet.
+
 ## 0.99.0
 
 ### Minor Changes

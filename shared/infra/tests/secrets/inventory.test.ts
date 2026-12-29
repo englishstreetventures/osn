@@ -188,6 +188,14 @@ describe("secret inventory", () => {
     expect(tierSecrets("cire-api", "production").forbidden).toContain(name);
   });
 
+  test("neither tier may point an API at a local Musubi AI Worker", () => {
+    for (const worker of ["osn-api", "cire-api"] as const) {
+      for (const tier of TIERS) {
+        expect(tierSecrets(worker, tier).forbidden).toContain("AI_HTTP_URL");
+      }
+    }
+  });
+
   test("dev forbids the local mail emulator's address, which a deployed Worker refuses", () => {
     for (const worker of ["osn-api", "cire-api"] as const) {
       expect(tierSecrets(worker, "dev").forbidden).toContain("RESEND_API_URL");
@@ -353,6 +361,44 @@ describe("secret inventory", () => {
     expect(liveDiff(live, [name])).toMatchObject({ forbidden: [name] });
     expect(liveDiff(live, [AI_KEY])).toMatchObject({ missing: [], unexpected: [], forbidden: [] });
     expect(liveDiff(live, [])).toMatchObject({ missing: [], unexpected: [], forbidden: [] });
+  });
+
+  const AI_OPERATOR = "OSN_AI_OPERATOR_SECRET";
+
+  test("osn-api on dev may hold the Musubi AI operator's secret for one run, and no deploy uploads or needs it", () => {
+    const row = tierSecrets("osn-api", "dev");
+    expect([...row.secrets, ...row.optional, ...row.forbidden]).not.toContain(AI_OPERATOR);
+    expect(reads("osn/api/src", AI_OPERATOR)).toBe(true);
+  });
+
+  test.each(
+    rows
+      .filter((row) => row.scriptName !== null)
+      .filter((row) => row.worker !== "osn-api" || row.tier === "production")
+      .map((row) => [row.worker, row.tier, row] as const),
+  )("%s on %s must never hold the Musubi AI operator's secret", (worker, _tier, row) => {
+    expect(row.forbidden).toContain(AI_OPERATOR);
+    expect([...row.secrets, ...row.optional]).not.toContain(AI_OPERATOR);
+    expect(reads(row.sourceDir, AI_OPERATOR)).toBe(worker === "osn-api");
+  });
+
+  const AI_PROBE = "CIRE_AI_PROBE_SECRET";
+
+  test("cire-api on dev may hold the Musubi AI probe's secret for one run, and no deploy uploads or needs it", () => {
+    const row = tierSecrets("cire-api", "dev");
+    expect([...row.secrets, ...row.optional, ...row.forbidden]).not.toContain(AI_PROBE);
+    expect(reads("cire/api/src", AI_PROBE)).toBe(true);
+  });
+
+  test.each(
+    rows
+      .filter((row) => row.scriptName !== null)
+      .filter((row) => row.worker !== "cire-api" || row.tier === "production")
+      .map((row) => [row.worker, row.tier, row] as const),
+  )("%s on %s must never hold the Musubi AI probe's secret", (worker, _tier, row) => {
+    expect(row.forbidden).toContain(AI_PROBE);
+    expect([...row.secrets, ...row.optional]).not.toContain(AI_PROBE);
+    expect(reads(row.sourceDir, AI_PROBE)).toBe(worker === "cire-api");
   });
 
   test("no name collides with what Alchemy or the deploy job sets", () => {

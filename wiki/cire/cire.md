@@ -83,7 +83,7 @@ Two separate systems by design — full contract in [[cire-auth]]:
 ## Local dev
 
 ```bash
-bun run dev:cire   # @cire/api + @cire/invites + @cire/host + @osn/api + the local billing Worker
+bun run dev:cire   # @cire/api + @cire/invites + @cire/host + @osn/api + the local billing and Musubi AI Workers
 ```
 
 `@osn/api` is included because organiser sign-in redirects to the OSN issuer. Every
