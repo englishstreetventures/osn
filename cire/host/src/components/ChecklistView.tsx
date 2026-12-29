@@ -77,7 +77,7 @@ import { needsSignIn } from "../lib/wedding-read";
 import { normaliseWeddingRole } from "../lib/wedding-roles";
 import { Bench, createPick, ListHead, PickedHere, PickRow } from "./Bench";
 import ChecklistRun from "./ChecklistRun";
-import ChecklistStarter from "./ChecklistStarter";
+import ChecklistStarter, { createStarter, StarterLink } from "./ChecklistStarter";
 import ChecklistTask, { AddTask, type NewTask, TaskWords } from "./ChecklistTask";
 import Fold from "./Fold";
 import { MentionWords } from "./MentionText";
@@ -105,7 +105,7 @@ interface ChecklistViewProps {
   weddingId: string;
   /** Owner/editor may add, edit and complete; a viewer sees a read-only list. */
   canEdit?: boolean;
-  /** Owner? Decides how the starter checklist asks for a missing month or event. */
+  /** Owner? Decides how the starter list asks for a missing month or event. */
   canManage?: boolean;
 }
 
@@ -597,6 +597,8 @@ export default function ChecklistView(props: ChecklistViewProps) {
   );
   const noteDrafts = new Map<string, Draft>();
 
+  const starter = createStarter(props);
+
   const openNew = (click: MouseEvent & { pointerType?: string }) => {
     pick.toggle(NEW_TASK, click);
     if (click.detail === 0 || click.pointerType === "mouse")
@@ -785,7 +787,11 @@ export default function ChecklistView(props: ChecklistViewProps) {
             <Portal mount={pick.details}>
               <Show
                 when={id !== NEW_TASK}
-                fallback={<AddTask goesTo={newHolderName()} onAdd={addTask} />}
+                fallback={
+                  <AddTask goesTo={newHolderName()} onAdd={addTask}>
+                    <StarterLink starter={starter} />
+                  </AddTask>
+                }
               >
                 <Show when={openTask()}>{(task) => details(task)}</Show>
               </Show>
@@ -811,21 +817,15 @@ export default function ChecklistView(props: ChecklistViewProps) {
                 </div>
               </Show>
               <Show when={props.canEdit}>
-                <ChecklistStarter
-                  weddingId={weddingId}
-                  canManage={props.canManage}
-                  taskCount={tasks()?.length ?? null}
+                <Button
+                  variant="primary"
+                  size="form"
+                  data-pick={NEW_TASK}
+                  aria-expanded={pick.id() === NEW_TASK ? "true" : "false"}
+                  onClick={openNew}
                 >
-                  <Button
-                    variant="primary"
-                    size="form"
-                    data-pick={NEW_TASK}
-                    aria-expanded={pick.id() === NEW_TASK ? "true" : "false"}
-                    onClick={openNew}
-                  >
-                    Add task
-                  </Button>
-                </ChecklistStarter>
+                  Add task
+                </Button>
               </Show>
             </div>
             <Show when={!pick.pane() && pick.id() === NEW_TASK}>
@@ -841,7 +841,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
                   title="No tasks yet"
                   description={
                     props.canEdit
-                      ? "Add one with the date it is due or a rough time, or start from the suggested checklist."
+                      ? "Press Add task to add one with a date or a rough time, or to start from a list."
                       : "The wedding's owners and editors add its planning tasks here."
                   }
                 />
@@ -927,6 +927,9 @@ export default function ChecklistView(props: ChecklistViewProps) {
             </Show>
           </div>
         </Bench>
+      </Show>
+      <Show when={props.canEdit}>
+        <ChecklistStarter starter={starter} />
       </Show>
     </div>
   );

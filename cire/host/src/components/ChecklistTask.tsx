@@ -261,6 +261,8 @@ export function AddTask(props: {
   goesTo: string | null;
   /** Answers why the task was refused, or `null`. */
   onAdd: (task: NewTask) => Promise<string | null>;
+  /** Another way to add, drawn under the form's button. */
+  children?: JSX.Element;
 }) {
   const refusals = createRefusals<"title" | "sent">();
   const [title, setTitle] = createSignal("");
@@ -340,6 +342,7 @@ export function AddTask(props: {
           </Notice>
         )}
       </Show>
+      {props.children}
     </form>
   );
 }

@@ -389,17 +389,20 @@ describe("a checklist with no tasks", () => {
     document.documentElement.dataset.theme = theme;
     server.state.tasks = [];
     await show(width, true, "Add task");
-    const add = screen.getByRole("button", { name: "Add task" });
-    const offer = screen.getByRole("button", { name: "Preview the starter checklist" });
-    expect(add.getBoundingClientRect().bottom).toBeLessThan(offer.getBoundingClientRect().top);
-    add.focus();
-    await userEvent.keyboard("{Tab}");
-    expect(document.activeElement).toBe(offer);
-    offer.blur();
     expectReadable(screen.getByTestId("panel"));
     await page.screenshot({
       path: `../../../../e2e-artifacts/cire-host/checklist/empty-${width}-${theme}.png`,
     });
+    await userEvent.click(screen.getByRole("button", { name: "Add task" }));
+    const form = within(await screen.findByRole("form", { name: "Add a task" }));
+    const add = form.getByRole("button", { name: "Add task" });
+    const offer = form.getByRole("button", { name: "Start from a list" });
+    expect(add.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      offer.getBoundingClientRect().top,
+    );
+    add.focus();
+    await userEvent.keyboard("{Tab}");
+    expect(document.activeElement).toBe(offer);
   });
 });
 
@@ -485,10 +488,6 @@ describe("two people of one long name", () => {
     });
     await userEvent.keyboard("{Escape}");
     expectReadable(screen.getByTestId("panel"));
-    const [starter, add] = ["Starter checklist", "Add task"].map((label) =>
-      screen.getByRole("button", { name: label }).getBoundingClientRect(),
-    );
-    expect(starter!.top).toBe(add!.top);
     const edge = (el: Element) => getComputedStyle(el).borderTopColor;
     expect(edge(screen.getByRole("button", { name: /^Set a time/ }))).toBe(edge(dateButton("Due")));
     await page.screenshot({
