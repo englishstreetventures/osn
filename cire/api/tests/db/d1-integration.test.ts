@@ -5691,11 +5691,13 @@ describe("cire/api over real D1 (Miniflare)", () => {
         expect(files[0]).toBe("0001_initial.sql");
         expect(files).toContain(MIGRATION_CONTRIBUTION_CURRENCY);
         expect(files).toContain(MIGRATION_GIFT_ACCOUNT);
+        expect(files).toContain(MIGRATION_SEATING_FLOOR);
         const gifts = async () =>
           (await chainD1.prepare("SELECT * FROM registry_contributions ORDER BY id").all()).results;
         for (const file of files) {
           const currencyRebuild = file === MIGRATION_CONTRIBUTION_CURRENCY;
           const giftAccount = file === MIGRATION_GIFT_ACCOUNT;
+          const seatingFloor = file === MIGRATION_SEATING_FLOOR;
           if (giftAccount) {
             await chainD1
               .prepare(
@@ -5719,6 +5721,20 @@ describe("cire/api over real D1 (Miniflare)", () => {
               "rct_full",
               "rct_sparse",
             ]);
+          }
+          if (seatingFloor) {
+            for (const stmt of [
+              "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES ('wed_sf1', 'sf1', 'SF1', 1, 1), ('wed_sf2', 'sf2', 'SF2', 1, 1)",
+              "INSERT INTO events (id, wedding_id, slug, name, start_at, end_at, timezone, sort_order) VALUES ('evt_sf1', 'wed_sf1', 'r', 'R', '', '', 'UTC', 0), ('evt_sf2', 'wed_sf2', 'r', 'R', '', '', 'UTC', 0)",
+              "INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES ('fam_sf_zed', 'wed_sf1', 'SF-ZED', 'Zed', 1, 1), ('fam_sf_abe', 'wed_sf1', 'SF-ABE', 'Abe', 1, 1), ('fam_sf_kay', 'wed_sf2', 'SF-KAY', 'Kay', 1, 1)",
+              "INSERT INTO guests (id, family_id, first_name, last_name, sort_order, created_at, updated_at) VALUES ('g_sf_zed', 'fam_sf_zed', 'Z', '', 0, 1, 1), ('g_sf_abe1', 'fam_sf_abe', 'A', '', 0, 1, 1), ('g_sf_abe2', 'fam_sf_abe', 'B', '', 1, 1, 1), ('g_sf_kay1', 'fam_sf_kay', 'K', '', 0, 1, 1), ('g_sf_kay2', 'fam_sf_kay', 'L', '', 1, 1, 1)",
+              "INSERT INTO guest_events (guest_id, event_id) VALUES ('g_sf_zed', 'evt_sf1'), ('g_sf_abe1', 'evt_sf1'), ('g_sf_abe2', 'evt_sf1'), ('g_sf_kay1', 'evt_sf2'), ('g_sf_kay2', 'evt_sf2')",
+              "INSERT INTO seating_tables (id, wedding_id, event_id, name, capacity, sort_order, created_at, updated_at) VALUES ('stb_sf1', 'wed_sf1', 'evt_sf1', 'T', 2, 0, 1, 1)",
+              "INSERT INTO seating_tables (id, wedding_id, event_id, name, capacity, sort_order, created_at, updated_at) VALUES ('stb_sf2', 'wed_sf2', 'evt_sf2', 'T', 4, 0, 1, 1)",
+              "INSERT INTO seating_assignments (table_id, event_id, guest_id, created_at) VALUES ('stb_sf1', 'evt_sf1', 'g_sf_zed', 1), ('stb_sf1', 'evt_sf1', 'g_sf_abe2', 1), ('stb_sf1', 'evt_sf1', 'g_sf_abe1', 1), ('stb_sf2', 'evt_sf2', 'g_sf_kay2', 1), ('stb_sf2', 'evt_sf2', 'g_sf_kay1', 1)",
+            ]) {
+              await chainD1.prepare(stmt).run();
+            }
           }
           for (const stmt of fileStatements(file, LONG_LIVED_DIR)) {
             await chainD1.prepare(stmt).run();
@@ -5776,29 +5792,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
                 .first(),
             ).toEqual({ generation: 1 });
           }
-        }
-
-        const after = listMigrations(MIGRATIONS_DIR).slice(1);
-        expect(after).toContain(MIGRATION_SEATING_FLOOR);
-        for (const file of after) {
-          const seatingFloor = file === MIGRATION_SEATING_FLOOR;
-          if (seatingFloor) {
-            for (const stmt of [
-              "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES ('wed_sf1', 'sf1', 'SF1', 1, 1), ('wed_sf2', 'sf2', 'SF2', 1, 1)",
-              "INSERT INTO events (id, wedding_id, slug, name, start_at, end_at, timezone, sort_order) VALUES ('evt_sf1', 'wed_sf1', 'r', 'R', '', '', 'UTC', 0), ('evt_sf2', 'wed_sf2', 'r', 'R', '', '', 'UTC', 0)",
-              "INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES ('fam_sf_zed', 'wed_sf1', 'SF-ZED', 'Zed', 1, 1), ('fam_sf_abe', 'wed_sf1', 'SF-ABE', 'Abe', 1, 1), ('fam_sf_kay', 'wed_sf2', 'SF-KAY', 'Kay', 1, 1)",
-              "INSERT INTO guests (id, family_id, first_name, last_name, sort_order, created_at, updated_at) VALUES ('g_sf_zed', 'fam_sf_zed', 'Z', '', 0, 1, 1), ('g_sf_abe1', 'fam_sf_abe', 'A', '', 0, 1, 1), ('g_sf_abe2', 'fam_sf_abe', 'B', '', 1, 1, 1), ('g_sf_kay1', 'fam_sf_kay', 'K', '', 0, 1, 1), ('g_sf_kay2', 'fam_sf_kay', 'L', '', 1, 1, 1)",
-              "INSERT INTO guest_events (guest_id, event_id) VALUES ('g_sf_zed', 'evt_sf1'), ('g_sf_abe1', 'evt_sf1'), ('g_sf_abe2', 'evt_sf1'), ('g_sf_kay1', 'evt_sf2'), ('g_sf_kay2', 'evt_sf2')",
-              "INSERT INTO seating_tables (id, wedding_id, event_id, name, capacity, sort_order, created_at, updated_at) VALUES ('stb_sf1', 'wed_sf1', 'evt_sf1', 'T', 2, 0, 1, 1)",
-              "INSERT INTO seating_tables (id, wedding_id, event_id, name, capacity, sort_order, created_at, updated_at) VALUES ('stb_sf2', 'wed_sf2', 'evt_sf2', 'T', 4, 0, 1, 1)",
-              "INSERT INTO seating_assignments (table_id, event_id, guest_id, created_at) VALUES ('stb_sf1', 'evt_sf1', 'g_sf_zed', 1), ('stb_sf1', 'evt_sf1', 'g_sf_abe2', 1), ('stb_sf1', 'evt_sf1', 'g_sf_abe1', 1), ('stb_sf2', 'evt_sf2', 'g_sf_kay2', 1), ('stb_sf2', 'evt_sf2', 'g_sf_kay1', 1)",
-            ]) {
-              await chainD1.prepare(stmt).run();
-            }
-          }
-          for (const stmt of fileStatements(file, MIGRATIONS_DIR)) {
-            await chainD1.prepare(stmt).run();
-          }
           if (seatingFloor) {
             const chairs = await chainD1
               .prepare(
@@ -5827,6 +5820,13 @@ describe("cire/api over real D1 (Miniflare)", () => {
             ]) {
               await chainD1.prepare(stmt).run();
             }
+          }
+        }
+
+        const after = listMigrations(MIGRATIONS_DIR).slice(1);
+        for (const file of after) {
+          for (const stmt of fileStatements(file, MIGRATIONS_DIR)) {
+            await chainD1.prepare(stmt).run();
           }
         }
 
