@@ -29,6 +29,7 @@ import { R2Service, fetchUpload, R2Error } from "./r2-imports";
 import { parseCsv, parseEventsCsv, parseGuestsCsv } from "./spreadsheet";
 import type { SheetKind, SpreadsheetParseError } from "./spreadsheet";
 import { CapacityExceeded } from "./tiers";
+import { splitSameName } from "./upload-match";
 
 export class NoPriorImport extends Data.TaggedError("NoPriorImport")<{
   readonly currentImportId: string;
@@ -108,6 +109,7 @@ function reconcileToSnapshot(
     const desiredFamilies = hasGuests
       ? yield* parseGuestsCsv(guestsCsv, desiredEvents, { allowNoRows: true }).pipe(
           Effect.mapError(parseFailed("guests")),
+          Effect.flatMap((parsed) => splitSameName(parsed, weddingId)),
         )
       : [];
 
