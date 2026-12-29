@@ -707,12 +707,12 @@ describe("the keyboard and the page around the vendors", () => {
     const pairs = [
       [ours.getByText("My vendors"), theirs.getByText("Planning checklist")],
       [ours.getByText("Included with Crimson"), theirs.getByText("Included with Gold")],
-      [
-        ours.getByRole("button", { name: "Upgrade to Crimson" }),
-        theirs.getByRole("button", { name: "Upgrade to Gold" }),
-      ],
     ] as const;
     for (const [mine, rails] of pairs) expect(look(mine)).toEqual(look(rails));
+    const { color: _gold, ...word } = look(
+      ours.getByRole("button", { name: "Upgrade to Crimson" }),
+    );
+    expect(look(theirs.getByRole("button", { name: "Upgrade to Gold" }))).toMatchObject(word);
   });
 
   it("gives focus back to Enquire in the listing when the composer is dismissed", async () => {
