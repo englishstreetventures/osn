@@ -1549,7 +1549,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
   flow.check("the refusal names its reason", "image_changed", refusedCrop.reason);
   flow.check(
     "the form says the photo changed and nothing was saved",
-    "Someone changed this photo while you were cropping it, so nothing was saved.",
+    "Warning: Someone changed this photo while you were cropping it, so nothing was saved.",
     refusedCrop.words,
   );
   flow.check("the form shows the co-host's photo", true, refusedCrop.shown);
@@ -1579,7 +1579,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
       return {
         status,
         crop: storedCrop(),
-        photos: await photoField.locator("img, [style]").count(),
+        photos: await photoField.locator('img, [style*="aspect-ratio"]').count(),
         focused: await isFocused(form.getByLabel("Event photo")),
       };
     },
@@ -1612,13 +1612,21 @@ test("cire-event-details", async ({ page, context, flow }) => {
     await openCropDialog(page.getByRole("button", { name: "Crop", exact: true }));
     const status = (await saveCrop(HERO_API)).status();
     await shot(page, "hero-cropped-1280");
-    const invite = queryOne<{ hero_image_crop: string | null }>(
-      DB_FILES.cire,
-      "SELECT hero_image_crop FROM wedding_invite_customisations WHERE wedding_id = ?",
-      CIRE_EVENT_EDIT.weddingId,
+    const heldCrop = () =>
+      queryOne<{ hero_image_crop: string | null }>(
+        DB_FILES.cire,
+        "SELECT hero_image_crop FROM wedding_invite_customisations WHERE wedding_id = ?",
+        CIRE_EVENT_EDIT.weddingId,
+      )?.hero_image_crop ?? "none";
+    const crop = heldCrop();
+    const removed = await page.evaluate(
+      async (url) => (await fetch(url, { method: "DELETE", credentials: "include" })).status,
+      HERO_API,
     );
-    return { status, crop: invite?.hero_image_crop ?? "none" };
+    return { status, crop, removed, left: heldCrop() };
   });
   flow.check("the hero's crop is stored", 200, heroCrop.status);
   flow.check("the invite holds the crop", true, heroCrop.crop.startsWith("{"));
+  flow.check("the hero photo comes off again", 200, heroCrop.removed);
+  flow.check("and its crop with it", "none", heroCrop.left);
 });
