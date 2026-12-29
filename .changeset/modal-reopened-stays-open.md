@@ -1,4 +1,5 @@
 ---
+"@cire/invites": patch
 "@cire/ui": patch
 "@shared/ui": patch
 ---

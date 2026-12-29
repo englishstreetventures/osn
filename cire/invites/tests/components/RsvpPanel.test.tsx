@@ -9,6 +9,7 @@ import { EventSheet } from "../../src/components/EventSheet";
 import { SAVED_DWELL_MIN_MS, SAVED_DWELL_MS } from "../../src/components/rsvp-saved";
 import { RsvpPanel } from "../../src/components/RsvpPanel";
 import type { EventSummary, FamilyMember, RsvpSummary } from "../../src/components/types";
+import { browserCloses } from "../test-support/browser-close";
 import { description } from "../test-support/described";
 
 vi.mock("@shared/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -2054,7 +2055,7 @@ describe("RsvpPanel", () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(onConfirmed).not.toHaveBeenCalled();
 
-      document.querySelector("dialog")!.dispatchEvent(new Event("close"));
+      browserCloses(document.querySelector("dialog")!);
       await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS * 3);
       expect(open()).toBe(false);
       expect(onConfirmed).not.toHaveBeenCalled();
