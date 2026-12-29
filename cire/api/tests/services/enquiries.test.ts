@@ -1,11 +1,13 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
 
 import {
   BOOTSTRAP_WEDDING_ID,
   budgetItems,
   directoryVendors,
   vendorEnquiries,
+  vendorEnquirySends,
   vendors,
+  weddingHosts,
   weddings,
 } from "@cire/db";
 import type { SendEmailInput } from "@shared/email";
@@ -35,6 +37,7 @@ import {
   EnquiryAwaitingVendor,
   EnquiryNoReplyAddress,
   type EnquiryRow,
+  type EmailOutcome,
   flushBufferedEnquiry,
   listingEnquiriesQuery,
   MAX_INBOX_LISTINGS,
@@ -43,13 +46,14 @@ import {
   weddingEnquiriesQuery,
   ZapUnavailable,
 } from "../../src/services/enquiries";
+import type { EnquiryRefused } from "../../src/services/enquiry-limit";
 import {
   cacheProfileDisplayResolver,
   type OsnOrganiserEmailLookup,
   type OsnProfileDisplayResolver,
 } from "../../src/services/osn-bridge";
 import { ZapCallFailed, type ZapChatClient, ZapChatRejected } from "../../src/services/zap-bridge";
-import { beforeStatement, recordStatements } from "../test-helpers";
+import { beforeStatement, failStatements, recordStatements } from "../test-helpers";
 import { type BillingBindingCall, fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { fakeZapChats } from "../test-helpers/fake-zap";
@@ -67,6 +71,16 @@ function db0(): TestDb {
   const db = createDb(":memory:");
   seedDb(db);
   const now = Temporal.Now.instant();
+  db.insert(weddingHosts)
+    .values({
+      id: "whost_organiser",
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnProfileId: ORGANISER_PROFILE_ID,
+      addedByOsnProfileId: ORGANISER_PROFILE_ID,
+      role: "editor",
+      createdAt: now,
+    })
+    .run();
   db.insert(directoryVendors)
     .values({
       id: CLAIMED_VENDOR_ID,
@@ -101,10 +115,10 @@ const run = <A, E>(db: TestDb, eff: Effect.Effect<A, E, DbService>) =>
 function fakeEmail(refuses = false) {
   const sent: SendEmailInput[] = [];
   const refused: SendEmailInput[] = [];
-  const sendEmail = (msg: SendEmailInput): Effect.Effect<boolean, never, never> =>
+  const sendEmail = (msg: SendEmailInput): Effect.Effect<EmailOutcome> =>
     Effect.sync(() => {
       (refuses ? refused : sent).push(msg);
-      return !refuses;
+      return refuses ? "refused" : "taken";
     });
   return { sendEmail, sent, refused };
 }
@@ -153,7 +167,7 @@ const openInput = (
     message: "Are you free on our date?",
     createdBy: ORGANISER_PROFILE_ID,
     listing: LISTING_BY_VENDOR_ID[directoryVendorId] ?? null,
-    claimUrl: "https://claim.test/abc",
+    claimLink: Effect.succeed("https://claim.test/abc"),
     repliesByEmailShown: true,
     ...over,
   };
@@ -166,7 +180,7 @@ function readEnquiry(db: TestDb, id: string): EnquiryRow {
 }
 
 const asBuffered = (db: TestDb, id: string) =>
-  Object.assign(readEnquiry(db, id), { weddingName: "Alex & Sam" });
+  Object.assign(readEnquiry(db, id), { weddingName: "Alex & Sam", willEmail: false });
 
 const FIRST_PAGE: EnquiryPageRequest = { limit: 50, after: null };
 
@@ -227,7 +241,12 @@ function seedVendorEnquiry(
 ): void {
   const now = Temporal.Now.instant();
   if (!db.select().from(weddings).where(eq(weddings.id, e.wedding)).get()) {
-    insertWedding(db, { id: e.wedding, slug: e.wedding, displayName: `Wedding ${e.wedding}` });
+    insertWedding(db, {
+      id: e.wedding,
+      slug: e.wedding,
+      displayName: `Wedding ${e.wedding}`,
+      owners: [ORGANISER_PROFILE_ID],
+    });
   }
   const vendorId = `ven_${e.id}`;
   db.insert(vendors)
@@ -361,33 +380,33 @@ describe("enquiryService.open", () => {
     const data = primary.data as { unclaimed: boolean; claimUrl?: string };
     expect(data.unclaimed).toBe(true);
     expect(data.claimUrl).toBe("https://claim.test/abc");
-    expect(email.sent.some((m) => m.to === "leads@wildflower.test")).toBe(true);
-  });
-
-  it("emails both of its addresses at once", async () => {
-    const db = db0();
-    const both = Promise.withResolvers<boolean>();
-    const to: string[] = [];
-    const svc = createEnquiryService({
-      zap: null,
-      sendEmail: (msg) => {
-        to.push(msg.to);
-        if (to.length === 2) both.resolve(true);
-        return Effect.promise(() => both.promise);
-      },
-      ...LINKS,
-    });
-    const res = await run(db, svc.open(openInput({ directoryVendorId: UNCLAIMED_VENDOR_ID })));
-    expect(Exit.isSuccess(res)).toBe(true);
-    expect(to).toEqual(["unclaimed@vendor.test", "leads@wildflower.test"]);
+    expect(email.sent.map((m) => m.to)).toEqual(["unclaimed@vendor.test"]);
   });
 
   it.each([
-    [CLAIMED_VENDOR_ID, 1, 1],
-    [UNCLAIMED_VENDOR_ID, 2, 2],
-  ])(
-    "answers once 5 seconds have passed for the emails to %s, and names the enquiry for each",
-    async (directoryVendorId, emails, lines) => {
+    [
+      "to its own address when it has both",
+      "own@vendor.test",
+      "leads@vendor.test",
+      "own@vendor.test",
+    ],
+    ["to its lead address when it has no other", null, "leads@vendor.test", "leads@vendor.test"],
+    ["to its lead address when its own is blank", "", "leads@vendor.test", "leads@vendor.test"],
+  ])("sends a listing nobody owns one email, %s", async (_, email, leadForwardEmail, expected) => {
+    const { sendEmail, sent } = fakeEmail();
+    const svc = createEnquiryService({ zap: null, sendEmail, ...LINKS });
+    const listing = { ...LISTING_BY_VENDOR_ID[UNCLAIMED_VENDOR_ID]!, email, leadForwardEmail };
+    const res = await run(
+      db0(),
+      svc.open(openInput({ directoryVendorId: UNCLAIMED_VENDOR_ID, listing })),
+    );
+    expect(Exit.isSuccess(res)).toBe(true);
+    expect(sent.map((m) => m.to)).toEqual([expected]);
+  });
+
+  it.each([CLAIMED_VENDOR_ID, UNCLAIMED_VENDOR_ID])(
+    "answers once 5 seconds have passed for the email to %s, and names the enquiry in one line",
+    async (directoryVendorId) => {
       const db = db0();
       const started = Promise.withResolvers<void>();
       let sending = 0;
@@ -395,7 +414,7 @@ describe("enquiryService.open", () => {
         zap: fakeZapChats().client,
         sendEmail: () => {
           sending += 1;
-          if (sending === emails) started.resolve();
+          started.resolve();
           return Effect.never;
         },
         ...LINKS,
@@ -415,8 +434,8 @@ describe("enquiryService.open", () => {
         );
       });
       expect(settledEarly).toBe(false);
-      expect(sending).toBe(emails);
-      expect(errorLines(logs).filter((line) => line.includes(id))).toHaveLength(lines);
+      expect(sending).toBe(1);
+      expect(errorLines(logs).filter((line) => line.includes(id))).toHaveLength(1);
     },
   );
 
@@ -864,6 +883,7 @@ describe("flushBufferedEnquiry", () => {
         handoffChatId: null,
         handoffUntil: null,
         weddingName: "Alex & Sam",
+        willEmail: false,
       }),
     );
     expect(Exit.isSuccess(res) ? res.value : res).toBeNull();
@@ -916,7 +936,7 @@ describe("flushBufferedEnquiry", () => {
     expect(readEnquiry(db, opened.value.id).handoffChatId).toBeNull();
 
     const res = await run(db, flushBufferedEnquiry(zap.client, asBuffered(db, opened.value.id)));
-    expect(Exit.isSuccess(res) && res.value).toBe("chat_1");
+    expect(Exit.isSuccess(res) && res.value).toMatchObject({ chatId: "chat_1" });
     expect(readEnquiry(db, opened.value.id).zapChatId).toBe("chat_1");
   });
 
@@ -1004,7 +1024,7 @@ describe("flushBufferedEnquiry", () => {
     expect(readEnquiry(db, opened.value.id).handoffChatId).toBe("chat_1");
 
     const res = await run(db, flushBufferedEnquiry(zap.client, asBuffered(db, opened.value.id)));
-    expect(Exit.isSuccess(res) && res.value).toBe("chat_1");
+    expect(Exit.isSuccess(res) && res.value).toMatchObject({ chatId: "chat_1" });
     expect(zap.posted).toHaveLength(1);
     expect(zap.provisions).toHaveLength(1);
     expect(readEnquiry(db, opened.value.id).zapChatId).toBe("chat_1");
@@ -1032,7 +1052,7 @@ describe("flushBufferedEnquiry", () => {
       .run();
 
     const res = await run(db, flushBufferedEnquiry(zap.client, asBuffered(db, opened.value.id)));
-    expect(Exit.isSuccess(res) && res.value).toBe("chat_staged");
+    expect(Exit.isSuccess(res) && res.value).toMatchObject({ chatId: "chat_staged" });
     expect(zap.posted).toHaveLength(1);
     expect(zap.provisions).toHaveLength(0);
     expect(readEnquiry(db, opened.value.id).zapChatId).toBe("chat_staged");
@@ -1128,7 +1148,7 @@ describe("whether the couple is told their message went by email to a listing no
   const unclaimed = LISTING_BY_VENDOR_ID[UNCLAIMED_VENDOR_ID]!;
 
   it.each([
-    ["is yes when it went to both of its addresses", unclaimed.email, "leads@vendor.test", true],
+    ["is yes when it went to its own address", unclaimed.email, "leads@vendor.test", true],
     ["is yes when it went to its lead address alone", null, "leads@vendor.test", true],
     ["is no when it has no address", null, null, false],
   ])("%s", async (_, email, leadForwardEmail, expected) => {
@@ -1142,13 +1162,18 @@ describe("whether the couple is told their message went by email to a listing no
       listing: { ...unclaimed, email, leadForwardEmail },
     };
     const first = await opened(db, input);
-    expect([first.said, first.sent > 0]).toEqual([expected, expected]);
+    expect([first.said, first.sent]).toEqual([expected, expected ? 1 : 0]);
     expect(await opened(db, input)).toEqual({ said: expected, sent: 0 });
     expect(await listed(db)).toEqual([expected]);
   });
 
-  it.each<[string, (to: string) => Effect.Effect<boolean>, boolean]>([
-    ["is no when the mail service refuses both emails", () => Effect.succeed(false), false],
+  it.each<[string, () => Effect.Effect<EmailOutcome>, boolean]>([
+    ["is no when the mail service refuses the email", () => Effect.succeed("refused"), false],
+    [
+      "is no when the mail service does not answer for the email",
+      () => Effect.succeed("unknown"),
+      false,
+    ],
     [
       "is no when sending throws",
       () => {
@@ -1156,15 +1181,10 @@ describe("whether the couple is told their message went by email to a listing no
       },
       false,
     ],
-    [
-      "is yes when the mail service takes one of the two",
-      (to) =>
-        to === "leads@wildflower.test" ? Effect.succeed(true) : Effect.die("template broke"),
-      true,
-    ],
-  ])("%s", async (_, send, expected) => {
+    ["is yes when the mail service takes the email", () => Effect.succeed("taken"), true],
+  ])("%s", async (_, sendEmail, expected) => {
     const db = db0();
-    const svc = createEnquiryService({ zap: null, sendEmail: (msg) => send(msg.to), ...LINKS });
+    const svc = createEnquiryService({ zap: null, sendEmail, ...LINKS });
     let exit: Exit.Exit<{ emailedUnclaimed: boolean }, unknown> | undefined;
     const logs = await captureLogs(async () => {
       exit = await run(db, svc.open(openInput({ directoryVendorId: UNCLAIMED_VENDOR_ID })));
@@ -1177,7 +1197,7 @@ describe("whether the couple is told their message went by email to a listing no
     });
     const [row] = enquiryRows(db);
     expect([row!.unclaimedEmailedAt !== null, row!.emailedAt]).toEqual([expected, null]);
-    expect(errorLines(logs)).toHaveLength(expected ? 1 : 2);
+    expect(errorLines(logs)).toHaveLength(expected ? 0 : 1);
     for (const line of errorLines(logs)) expect(line).toContain(row!.id);
   });
 
@@ -1204,7 +1224,7 @@ describe("whether the couple is told their message went by email to a listing no
     const logs = await captureLogs(async () => {
       answer = await opened(db, { directoryVendorId: UNCLAIMED_VENDOR_ID });
     });
-    expect(answer).toEqual({ said: false, sent: 2 });
+    expect(answer).toEqual({ said: false, sent: 1 });
     expect(await listed(db)).toEqual([false]);
     expect(errorLines(logs)).toHaveLength(1);
   });
@@ -1312,6 +1332,7 @@ describe("enquiryService.vendorInbox", () => {
       ["an email about it has gone", { row: { emailedAt: at(50) } }],
       ["the listing has no address", { listingEmail: null }],
       ["the listing's address is blank", { listingEmail: "" }],
+      ["its sender has no seat on the wedding", { row: { createdBy: "usr_left" } }],
     ];
     for (const [when, over] of REFUSALS) {
       it(`is no when ${when}`, async () => {
@@ -1853,7 +1874,7 @@ describe("enquiryService.open: the vendor gate", () => {
   });
 
   it.each([true, false])(
-    "leaves an unclaimed listing with no owner as before, enforced %p: buffered, claim email, lead-forward copy, billing never asked",
+    "leaves an unclaimed listing with no owner as before, enforced %p: buffered, one claim email, billing never asked",
     async (enforced) => {
       const db = db0();
       const { svc, zap, email, billing } = routedService({ enforced, answers: ["no"] });
@@ -1867,7 +1888,6 @@ describe("enquiryService.open: the vendor gate", () => {
       expect(zap.provisions).toEqual([]);
       expect(email.sent.map((m) => [m.to, m.replyTo])).toEqual([
         ["unclaimed@vendor.test", undefined],
-        ["leads@wildflower.test", undefined],
       ]);
       expect(billing.calls).toEqual([]);
     },
@@ -1963,7 +1983,6 @@ describe("enquiryService.open: the vendor gate", () => {
       expect(errorLines(logs)).toEqual([]);
       expect(email.sent.map((m) => [m.to, (m.data as { claimUrl?: string }).claimUrl])).toEqual([
         ["unclaimed@vendor.test", "https://claim.test/abc"],
-        ["leads@wildflower.test", "https://claim.test/abc"],
       ]);
     },
   );
@@ -2193,7 +2212,13 @@ describe("enquiryService.open: an email enquiry opened again", () => {
       expect(Exit.isSuccess(exit) && exit.value.routing).toBe("email");
       expect(enquiryRows(db)).toEqual(before);
       expect(billing.calls).toEqual([]);
-      expect(svc.secondSend(before[0]!, listing, "subscribed")).toBe("stands");
+      expect(
+        svc.secondSend(
+          { ...before[0]!, weddingEmailAt: null, emailAt: null, senderSeated: true },
+          listing,
+          "subscribed",
+        ),
+      ).toBe("stands");
     },
   );
 
@@ -2339,8 +2364,8 @@ describe("enquiryService.open: an email enquiry opened again", () => {
     expect(email.sent).toHaveLength(1);
   });
 
-  it.each<[string, OsnProfileDisplayResolver | undefined]>([
-    ["osn-api knows no such profile", async () => new Map()],
+  it.each<[string, OsnProfileDisplayResolver | undefined, boolean]>([
+    ["osn-api knows no such profile", async () => new Map(), false],
     [
       "the sender's account is being deleted",
       async (ids) =>
@@ -2350,10 +2375,11 @@ describe("enquiryService.open: an email enquiry opened again", () => {
             { handle: "deleted_0123456789ab", displayName: null, avatarUrl: null },
           ]),
         ),
+      false,
     ],
-    ["osn-api does not answer", () => Promise.reject(new Error("osn-api down"))],
-    ["no lookup is wired", undefined],
-  ])("stays as it is for a co-host while %s", async (_, senders) => {
+    ["osn-api does not answer", () => Promise.reject(new Error("osn-api down")), true],
+    ["no lookup is wired", undefined, true],
+  ])("stays as it is for a co-host while %s", async (_, senders, warns) => {
     const { db, listing } = await emailEnquiry(VENDOR_PROFILE_ID, true);
     db.update(vendorEnquiries)
       .set({ emailDueAt: Temporal.Now.instant().subtract({ minutes: 1 }) })
@@ -2376,7 +2402,7 @@ describe("enquiryService.open: an email enquiry opened again", () => {
     expect(enquiryRows(db)).toEqual(before);
     expect(zap.calls).toEqual([]);
     expect(email.sent).toEqual([]);
-    expect(logs).toContain("WARN");
+    expect(logs.includes("WARN")).toBe(warns);
     expect(logs).not.toContain(ORGANISER_PROFILE_ID);
   });
 
@@ -2725,7 +2751,7 @@ describe("enquiryService.open: an email the mail service refuses", () => {
     expect(logs).not.toContain(MESSAGE);
   });
 
-  it("keeps an enquiry to a listing nobody owns, and writes one error line with its id for each email refused", async () => {
+  it("keeps an enquiry to a listing nobody owns, and writes one error line with its id for the email refused", async () => {
     const db = db0();
     const { svc, zap, email } = routedService({ enforced: false, emailRefused: true });
     const logs = await captureLogs(async () => {
@@ -2734,12 +2760,9 @@ describe("enquiryService.open: an email the mail service refuses", () => {
     const [row] = enquiryRows(db);
     expect(row).toMatchObject({ zapChatId: null, pendingBody: MESSAGE });
     expect(zap.calls).toEqual([]);
-    expect(email.refused.map((m) => m.to)).toEqual([
-      "unclaimed@vendor.test",
-      "leads@wildflower.test",
-    ]);
-    expect(errorLines(logs)).toHaveLength(2);
-    for (const line of errorLines(logs)) expect(line).toContain(row!.id);
+    expect(email.refused.map((m) => m.to)).toEqual(["unclaimed@vendor.test"]);
+    expect(errorLines(logs)).toHaveLength(1);
+    expect(errorLines(logs)[0]).toContain(row!.id);
     expect(logs).not.toContain(MESSAGE);
     expect(logs).not.toContain("unclaimed@vendor.test");
   });
@@ -3623,5 +3646,755 @@ describe("enquiryService.getMessages: sides and names", () => {
         { body: MESSAGE, side: "couple", mine: false, senderName: null },
       ]);
     }
+  });
+});
+
+const HOLD_BEGINS = Temporal.Instant.from("2027-03-01T04:00:00Z").epochMilliseconds;
+const atHour = (hours: number) => setSystemTime(HOLD_BEGINS + hours * 3_600_000);
+const instantAt = (hours: number) =>
+  Temporal.Instant.fromEpochMilliseconds(HOLD_BEGINS + hours * 3_600_000);
+
+const sendRows = (db: TestDb) =>
+  db
+    .select()
+    .from(vendorEnquirySends)
+    .orderBy(vendorEnquirySends.weddingId, vendorEnquirySends.directoryVendorId)
+    .all();
+const sendTimes = (db: TestDb) =>
+  sendRows(db).map((row) => [row.openedAt.toString(), row.emailAt?.toString() ?? null]);
+const emailAtOf = (db: TestDb, directoryVendorId: string) =>
+  sendRows(db)
+    .find((row) => row.directoryVendorId === directoryVendorId)
+    ?.emailAt?.toString() ?? null;
+
+const recordSend = (
+  db: TestDb,
+  directoryVendorId: string,
+  openedAt: Temporal.Instant,
+  emailAt: Temporal.Instant | null = null,
+  weddingId = BOOTSTRAP_WEDDING_ID,
+) =>
+  db.insert(vendorEnquirySends).values({ weddingId, directoryVendorId, openedAt, emailAt }).run();
+
+const recordOpenings = (db: TestDb, count: number, openedAt: Temporal.Instant) => {
+  for (let n = 0; n < count; n++) recordSend(db, `dv_sent_${n}`, openedAt);
+};
+
+interface MailingOptions {
+  outcomes?: ReadonlyArray<EmailOutcome | (() => Effect.Effect<EmailOutcome>)>;
+  subscribed?: boolean;
+  zap?: ZapChatClient | null;
+}
+
+function mailing(db: TestDb, options: MailingOptions = {}) {
+  const outcomes = options.outcomes ?? ["taken"];
+  const chats = fakeZapChats();
+  const zap = options.zap === undefined ? chats.client : options.zap;
+  const sent: string[] = [];
+  const heldAtSend: Array<string | null> = [];
+  const sendEmail = (msg: SendEmailInput): Effect.Effect<EmailOutcome> =>
+    Effect.suspend(() => {
+      const outcome = outcomes[Math.min(sent.length, outcomes.length - 1)]!;
+      sent.push(msg.to);
+      heldAtSend.push(
+        sendRows(db)
+          .find((row) => row.emailAt !== null)
+          ?.emailAt?.toString() ?? null,
+      );
+      return typeof outcome === "function" ? outcome() : Effect.succeed(outcome);
+    });
+  const gate = {
+    billing: createBillingClient(
+      fakeBillingBinding(checkAnswers(options.subscribed ? "yes" : "no")).binding,
+      BILLING_ISSUER,
+    ),
+    enforced: options.subscribed !== undefined,
+  };
+  const svc = createEnquiryService({
+    zap,
+    sendEmail,
+    ...LINKS,
+    gate,
+    organiserEmail: fakeLookup().lookup,
+  });
+  const daily = () =>
+    run(
+      db,
+      claimReviewService.sweep(zap, {
+        resolveDisplays: everyoneHasAProfile,
+        gate,
+        vendorMail: { sendEmail, enquiriesUrl: VENDOR_LINK },
+        emailOnly: { sendEmail, lookup: fakeLookup().lookup },
+      }),
+    );
+  return { svc, chats, sent, heldAtSend, daily };
+}
+
+const refusingChats = (): ZapChatClient => ({
+  ...fakeZapChats().client,
+  provisionC2bChat: () => Promise.reject(new Error("zap-api returned 503")),
+});
+
+describe("enquiryService.open: 20 new enquiries in 24 hours, and one to a listing", () => {
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  const refusalOf = async (
+    db: TestDb,
+    opening: ReturnType<typeof openInput>,
+    mail: ReturnType<typeof mailing>,
+  ) => {
+    const refused = failureOf(await run(db, mail.svc.open(opening)));
+    expect(refused).toMatchObject({ _tag: "EnquiryRefused" });
+    const { reason, nextAt } = refused as EnquiryRefused;
+    return [reason, nextAt.toString()];
+  };
+
+  it("opens the 20th and records it, and refuses a 21st", async () => {
+    atHour(0);
+    const db = db0();
+    recordOpenings(db, 19, instantAt(-2));
+    const mail = mailing(db);
+    const opened = await run(db, mail.svc.open(openInput()));
+    expect(Exit.isSuccess(opened) && opened.value.created).toBe(true);
+    expect(sendRows(db)).toHaveLength(20);
+
+    const second = openInput({ directoryVendorId: UNCLAIMED_VENDOR_ID });
+    expect(await refusalOf(db, second, mail)).toEqual(["limit", instantAt(22).toString()]);
+    expect(enquiryRows(db)).toHaveLength(1);
+    expect(sendRows(db)).toHaveLength(20);
+    expect(mail.sent).toEqual(["claimed@vendor.test"]);
+    expect(mail.chats.provisions).toHaveLength(1);
+  });
+
+  it("opens one at the moment the refusal named", async () => {
+    atHour(0);
+    const db = db0();
+    recordOpenings(db, 20, instantAt(-2));
+    atHour(22);
+    const opened = await run(db, mailing(db).svc.open(openInput()));
+    expect(Exit.isSuccess(opened) && opened.value.created).toBe(true);
+  });
+
+  it("refuses a listing written to in the last 24 hours whose enquiry is gone, then opens one and sends one email", async () => {
+    atHour(0);
+    const db = db0();
+    recordSend(db, UNCLAIMED_VENDOR_ID, instantAt(-6), instantAt(-1));
+    const mail = mailing(db);
+    const input = openInput({ directoryVendorId: UNCLAIMED_VENDOR_ID });
+    expect(await refusalOf(db, input, mail)).toEqual(["recent", instantAt(23).toString()]);
+    expect(enquiryRows(db)).toEqual([]);
+    expect(mail.sent).toEqual([]);
+
+    atHour(23);
+    const opened = await run(db, mail.svc.open(input));
+    expect(Exit.isSuccess(opened) && opened.value.created).toBe(true);
+    expect(mail.sent).toEqual(["unclaimed@vendor.test"]);
+    expect(sendTimes(db)).toEqual([[instantAt(23).toString(), instantAt(23).toString()]]);
+  });
+
+  const WITH_DETAILS = [
+    ["with details", { guestCount: 120 }],
+    ["without details", undefined],
+  ] as const;
+
+  it.each(WITH_DETAILS)(
+    "refuses the enquiry %s that another one of the 20 overtook, emailing nobody",
+    async (_, details) => {
+      atHour(0);
+      const db = db0();
+      recordOpenings(db, 19, instantAt(-2));
+      beforeStatement(db, /^insert into "vendor_enquiries"/, () =>
+        recordSend(db, "dv_overtook", instantAt(0)),
+      );
+      const mail = mailing(db);
+      const input = openInput({ directoryVendorId: UNCLAIMED_VENDOR_ID, stored: null, details });
+      expect(await refusalOf(db, input, mail)).toEqual(["limit", instantAt(22).toString()]);
+      expect(enquiryRows(db)).toEqual([]);
+      expect(sendRows(db)).toHaveLength(20);
+      expect(mail.sent).toEqual([]);
+    },
+  );
+
+  it.each(WITH_DETAILS)(
+    "answers the enquiry the other open of the same listing stored and recorded, for one %s",
+    async (_, details) => {
+      atHour(0);
+      const db = db0();
+      recordOpenings(db, 19, instantAt(-2));
+      const rival = mailing(db);
+      const second = mailing(db);
+      const input = openInput({ directoryVendorId: UNCLAIMED_VENDOR_ID, stored: null });
+      expect(Exit.isSuccess(await run(db, rival.svc.open(input)))).toBe(true);
+      const [stored] = enquiryRows(db);
+      const exit = await run(db, second.svc.open({ ...input, details }));
+      if (details) expect(failureOf(exit)).toMatchObject({ _tag: "AlreadyEnquired" });
+      else
+        expect(Exit.isSuccess(exit) && exit.value).toMatchObject({
+          id: stored!.id,
+          created: false,
+        });
+      expect(enquiryRows(db)).toEqual([stored!]);
+      expect(sendRows(db)).toHaveLength(20);
+      expect(second.sent).toEqual([]);
+    },
+  );
+
+  it("dies when nothing was stored, nothing is stored and nothing refuses it", async () => {
+    atHour(0);
+    const db = db0();
+    beforeStatement(db, /^insert into "vendor_enquiries"/, () => {
+      recordOpenings(db, 20, instantAt(-1));
+      beforeStatement(db, /from \(select 1\)/, () => {
+        db.delete(vendorEnquirySends).run();
+      });
+    });
+    const mail = mailing(db);
+    const exit = await run(db, mail.svc.open(openInput({ stored: null })));
+    expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
+    expect(mail.sent).toEqual([]);
+  });
+
+  it("deletes the wedding's records that limit nothing any more, and no other", async () => {
+    atHour(0);
+    const db = db0();
+    insertWedding(db, { id: "wed_second", slug: "wed-second", displayName: "Jo & Lee" });
+    recordSend(db, "dv_a_old", instantAt(-24));
+    recordSend(db, "dv_b_old_and_emailed", instantAt(-50), instantAt(-24));
+    recordSend(db, "dv_c_emailed_since", instantAt(-50), instantAt(-23));
+    recordSend(db, "dv_d_opened_since", instantAt(-23));
+    recordSend(db, "dv_a_old", instantAt(-24), null, "wed_second");
+    expect(Exit.isSuccess(await run(db, mailing(db).svc.open(openInput())))).toBe(true);
+    expect(sendRows(db).map((row) => [row.weddingId, row.directoryVendorId])).toEqual(
+      [
+        [BOOTSTRAP_WEDDING_ID, "dv_c_emailed_since"],
+        [BOOTSTRAP_WEDDING_ID, CLAIMED_VENDOR_ID],
+        [BOOTSTRAP_WEDDING_ID, "dv_d_opened_since"],
+        ["wed_second", "dv_a_old"],
+      ].toSorted(),
+    );
+  });
+
+  it.each([
+    ["the enquiry", "vendor_enquiries"],
+    ["its record", "vendor_enquiry_sends"],
+  ])("changes nothing when %s cannot be stored, so that a retry opens it", async (_, table) => {
+    atHour(0);
+    const db = db0();
+    recordOpenings(db, 19, instantAt(-2));
+    recordSend(db, "dv_old", instantAt(-24));
+    const before = sendRows(db);
+    db.run(
+      `CREATE TRIGGER refused BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+    );
+    const mail = mailing(db);
+    const exit = await run(db, mail.svc.open(openInput()));
+    expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
+    expect(enquiryRows(db)).toEqual([]);
+    expect(sendRows(db)).toEqual(before);
+    expect(mail.sent).toEqual([]);
+
+    db.run("DROP TRIGGER refused");
+    const retried = await run(db, mail.svc.open(openInput()));
+    expect(Exit.isSuccess(retried) && retried.value.created).toBe(true);
+    expect(sendRows(db)).toHaveLength(20);
+  });
+});
+
+describe("enquiryService.open: when its vendor was emailed", () => {
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  it.each<[string, string, { address?: boolean } & MailingOptions, boolean]>([
+    ["an enquiry routed by email", CLAIMED_VENDOR_ID, { subscribed: false }, true],
+    ["an enquiry to a listing nobody owns", UNCLAIMED_VENDOR_ID, {}, true],
+    [
+      "an enquiry to a listing nobody owns, with no address",
+      UNCLAIMED_VENDOR_ID,
+      { address: false },
+      false,
+    ],
+    ["an enquiry that opened a chat", CLAIMED_VENDOR_ID, { subscribed: true }, true],
+    [
+      "an enquiry that opened a chat with a listing with no address",
+      CLAIMED_VENDOR_ID,
+      { subscribed: true, address: false },
+      false,
+    ],
+    [
+      "an enquiry Zap did not take",
+      CLAIMED_VENDOR_ID,
+      { subscribed: true, zap: refusingChats() },
+      false,
+    ],
+    ["an enquiry with no vendor chat wired", CLAIMED_VENDOR_ID, { zap: null }, false],
+  ])("is recorded, before the email leaves, for %s", async (_, id, options, emails) => {
+    atHour(0);
+    const db = db0();
+    const { address = true, ...mailOptions } = options;
+    const mail = mailing(db, mailOptions);
+    const listing = LISTING_BY_VENDOR_ID[id]!;
+    const input = openInput({
+      directoryVendorId: id,
+      listing: address ? listing : { ...listing, email: null, leadForwardEmail: null },
+    });
+    expect(Exit.isSuccess(await run(db, mail.svc.open(input)))).toBe(true);
+    expect(sendRows(db)).toEqual([
+      {
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        directoryVendorId: id,
+        openedAt: instantAt(0),
+        emailAt: emails ? instantAt(0) : null,
+      },
+    ]);
+    expect(mail.heldAtSend).toEqual(emails ? [instantAt(0).toString()] : []);
+  });
+
+  const LISTINGS = [
+    ["routed by email", CLAIMED_VENDOR_ID, { subscribed: false }],
+    ["to a listing nobody owns", UNCLAIMED_VENDOR_ID, {}],
+    ["that opened a chat", CLAIMED_VENDOR_ID, { subscribed: true }],
+  ] as const;
+
+  it.each(
+    LISTINGS.flatMap(([enquiry, id, options]) =>
+      (
+        [
+          ["taken", true],
+          ["refused", false],
+          ["unknown", true],
+        ] as const
+      ).map(([outcome, holds]) => ({ enquiry, id, options, outcome, holds })),
+    ),
+  )(
+    "holds the next one back after an email $enquiry that was $outcome: $holds",
+    async ({ id, options, outcome, holds }) => {
+      atHour(0);
+      const db = db0();
+      const mail = mailing(db, { ...options, outcomes: [outcome] });
+      await captureLogs(() => run(db, mail.svc.open(openInput({ directoryVendorId: id }))));
+      expect(mail.sent).toHaveLength(1);
+      expect(sendTimes(db)).toEqual([
+        [instantAt(0).toString(), holds ? instantAt(0).toString() : null],
+      ]);
+    },
+  );
+
+  it("holds the next one back when the email ran out of its 5 seconds", async () => {
+    const db = db0();
+    const started = Promise.withResolvers<void>();
+    const never = () => {
+      started.resolve();
+      return Effect.never;
+    };
+    const mail = mailing(db, { subscribed: false, outcomes: [never] });
+    await captureLogs(() =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const fiber = yield* Effect.forkChild(mail.svc.open(openInput()));
+          yield* Effect.promise(() => started.promise);
+          yield* TestClock.adjust("5 seconds");
+          return yield* Fiber.join(fiber);
+        }).pipe(Effect.provideService(DbService, db), Effect.provide(TestClock.layer())),
+      ),
+    );
+    expect(emailAtOf(db, CLAIMED_VENDOR_ID)).not.toBeNull();
+    expect(enquiryRows(db)[0]!.emailDueAt).not.toBeNull();
+  });
+
+  it.each(["refused", "unknown"] as const)(
+    "writes one error line that says whether an email was %s",
+    async (outcome) => {
+      const said = async (id: string) => {
+        const db = db0();
+        const mail = mailing(db, { outcomes: [outcome] });
+        const logs = await captureLogs(() =>
+          run(db, mail.svc.open(openInput({ directoryVendorId: id }))),
+        );
+        const lines = errorLines(logs);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain(enquiryRows(db)[0]!.id);
+        return lines[0]!.includes("refused");
+      };
+      expect([await said(CLAIMED_VENDOR_ID), await said(UNCLAIMED_VENDOR_ID)]).toEqual(
+        outcome === "refused" ? [true, true] : [false, false],
+      );
+    },
+  );
+
+  it("keeps another send's time when a refusal arrives late", async () => {
+    atHour(0);
+    const db = db0();
+    const overtaken = () =>
+      Effect.sync((): EmailOutcome => {
+        db.update(vendorEnquirySends)
+          .set({ emailAt: instantAt(0).add({ seconds: 1 }) })
+          .run();
+        return "refused";
+      });
+    await run(db, mailing(db, { subscribed: false, outcomes: [overtaken] }).svc.open(openInput()));
+    expect(emailAtOf(db, CLAIMED_VENDOR_ID)).toBe(instantAt(0).add({ seconds: 1 }).toString());
+  });
+
+  it("clears the refused email's own record, and no other wedding's or listing's of the same second", async () => {
+    atHour(0);
+    const db = db0();
+    insertWedding(db, { id: "wed_second", slug: "wed-second", displayName: "Jo & Lee" });
+    recordSend(db, CLAIMED_VENDOR_ID, instantAt(0), instantAt(0), "wed_second");
+    recordSend(db, UNCLAIMED_VENDOR_ID, instantAt(0), instantAt(0));
+    await run(db, mailing(db, { subscribed: false, outcomes: ["refused"] }).svc.open(openInput()));
+    expect(
+      sendRows(db).map((row) => [row.weddingId, row.directoryVendorId, row.emailAt === null]),
+    ).toEqual([
+      [BOOTSTRAP_WEDDING_ID, CLAIMED_VENDOR_ID, true],
+      [BOOTSTRAP_WEDDING_ID, UNCLAIMED_VENDOR_ID, false],
+      ["wed_second", CLAIMED_VENDOR_ID, false],
+    ]);
+  });
+
+  it("keeps the hold of an enquiry that is gone when its refusal arrives", async () => {
+    atHour(0);
+    const db = db0();
+    const gone = () =>
+      Effect.sync((): EmailOutcome => {
+        db.delete(vendorEnquiries).run();
+        return "refused";
+      });
+    const mail = mailing(db, { outcomes: [gone] });
+    await captureLogs(() =>
+      run(db, mail.svc.open(openInput({ directoryVendorId: UNCLAIMED_VENDOR_ID }))),
+    );
+    expect(emailAtOf(db, UNCLAIMED_VENDOR_ID)).toBe(instantAt(0).toString());
+  });
+
+  it.each([
+    [CLAIMED_VENDOR_ID, "the email about an opened chat"],
+    [UNCLAIMED_VENDOR_ID, "the email about an enquiry to a listing nobody owns"],
+  ])("says that nobody answered for the email, and which it was, to %s", async (to, email) => {
+    atHour(0);
+    const db = db0();
+    const mail = mailing(db, { outcomes: ["unknown"] });
+    const logs = await captureLogs(() =>
+      run(db, mail.svc.open(openInput({ directoryVendorId: to }))),
+    );
+    expect(errorLines(logs)).toHaveLength(1);
+    expect(errorLines(logs)[0]).toContain(`nobody answered for ${email}`);
+    expect(errorLines(logs)[0]).toContain(enquiryRows(db)[0]!.id);
+  });
+
+  it("says why a refusal could not be recorded", async () => {
+    atHour(0);
+    const db = db0();
+    failStatements(db, (sql) => sql.startsWith('update "vendor_enquiry_sends"'));
+    const mail = mailing(db, { subscribed: false, outcomes: ["refused"] });
+    const logs = await captureLogs(() => run(db, mail.svc.open(openInput())));
+    expect(errorLines(logs)).toHaveLength(1);
+    expect(errorLines(logs)[0]).toContain(
+      "a refused email still holds its listing's next one back",
+    );
+    expect(errorLines(logs)[0]).toContain("DrizzleQueryError");
+  });
+
+  it("still opens the enquiry, with one error line, when a refusal cannot be recorded", async () => {
+    atHour(0);
+    const db = db0();
+    const broken = failStatements(db, (sql) => sql.startsWith('update "vendor_enquiry_sends"'));
+    const mail = mailing(db, { subscribed: false, outcomes: ["refused"] });
+    let opened: Exit.Exit<{ created: boolean }, unknown> | undefined;
+    const logs = await captureLogs(async () => {
+      opened = await run(db, mail.svc.open(openInput()));
+    });
+    expect(opened && Exit.isSuccess(opened) && opened.value.created).toBe(true);
+    expect(broken.failed()).toBe(1);
+    expect(errorLines(logs)).toHaveLength(1);
+    expect(emailAtOf(db, CLAIMED_VENDOR_ID)).toBe(instantAt(0).toString());
+  });
+
+  it.each([
+    ["the opened chat", "UPDATE OF zap_chat_id ON vendor_enquiries WHEN NEW.zap_chat_id"],
+    ["the email's record", "INSERT ON vendor_enquiry_sends WHEN NEW.email_at"],
+  ])(
+    "is not recorded, and no email goes, when %s cannot be stored; the next run uses that chat and emails once",
+    async (_, write) => {
+      atHour(0);
+      const db = db0();
+      db.run(
+        `CREATE TRIGGER refused BEFORE ${write} IS NOT NULL BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+      );
+      const mail = mailing(db, { subscribed: true });
+      await captureLogs(() => run(db, mail.svc.open(openInput())));
+      expect(mail.chats.provisions).toHaveLength(1);
+      db.run("DROP TRIGGER refused");
+      expect(enquiryRows(db)[0]).toMatchObject({
+        zapChatId: null,
+        handoffChatId: "chat_1",
+        pendingBody: expect.any(String),
+      });
+      expect(emailAtOf(db, CLAIMED_VENDOR_ID)).toBeNull();
+      expect(mail.sent).toEqual([]);
+
+      atHour(2);
+      await mail.daily();
+      await mail.daily();
+      expect(enquiryRows(db)[0]).toMatchObject({ zapChatId: "chat_1", handoffChatId: null });
+      expect(mail.chats.provisions).toHaveLength(1);
+      expect(mail.sent).toEqual(["claimed@vendor.test"]);
+      expect(emailAtOf(db, CLAIMED_VENDOR_ID)).toBe(instantAt(2).toString());
+    },
+  );
+
+  it("is not recorded by a hand-off that found the enquiry already in a chat", async () => {
+    atHour(0);
+    const db = db0();
+    const mail = mailing(db, { zap: null });
+    await captureLogs(() => run(db, mail.svc.open(openInput())));
+    const stale = { ...asBuffered(db, enquiryRows(db)[0]!.id), willEmail: true };
+    const { client } = fakeZapChats();
+    const first = await run(db, flushBufferedEnquiry(client, stale));
+    expect(Exit.isSuccess(first) && first.value?.emailAt?.toString()).toBe(instantAt(0).toString());
+    atHour(1);
+    const second = await run(db, flushBufferedEnquiry(client, stale));
+    expect(Exit.isSuccess(second) ? second.value : second).toBeNull();
+    expect(emailAtOf(db, CLAIMED_VENDOR_ID)).toBe(instantAt(0).toString());
+  });
+
+  it("is not recorded by a hand-off that found the enquiry already in the chat it was given", async () => {
+    atHour(0);
+    const db = db0();
+    const mail = mailing(db, { zap: null });
+    await captureLogs(() => run(db, mail.svc.open(openInput())));
+    const chatId = "chat_held";
+    const { client, hold, provisions } = fakeZapChats();
+    hold(chatId, [ORGANISER_PROFILE_ID]);
+    const stale = {
+      ...asBuffered(db, enquiryRows(db)[0]!.id),
+      handoffChatId: chatId,
+      willEmail: true,
+    };
+    const first = await run(db, flushBufferedEnquiry(client, stale));
+    expect(Exit.isSuccess(first) && first.value?.chatId).toBe(chatId);
+    atHour(1);
+    const second = await run(db, flushBufferedEnquiry(client, stale));
+    expect(Exit.isSuccess(second) ? second.value : second).toBeNull();
+    expect(provisions).toEqual([]);
+    expect(enquiryRows(db)[0]!.zapChatId).toBe(chatId);
+    expect(emailAtOf(db, CLAIMED_VENDOR_ID)).toBe(instantAt(0).toString());
+  });
+});
+
+describe("enquiryService: an email enquiry moves to a thread only when the vendor may be emailed again", () => {
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  async function emailed(outcome: EmailOutcome) {
+    atHour(0);
+    const db = db0();
+    const first = mailing(db, { subscribed: false, outcomes: [outcome] });
+    await captureLogs(() => run(db, first.svc.open(openInput())));
+    expect(enquiryRows(db)[0]).toMatchObject({ routing: "email" });
+    const second = async (options: MailingOptions = {}) => {
+      const mail = mailing(db, { subscribed: true, ...options });
+      const stored = await run(db, mail.svc.storedEnquiry(BOOTSTRAP_WEDDING_ID, CLAIMED_VENDOR_ID));
+      if (!Exit.isSuccess(stored) || !stored.value) throw new Error("no enquiry stored");
+      const listing = LISTING_BY_VENDOR_ID[CLAIMED_VENDOR_ID]!;
+      const says = mail.svc.secondSend(stored.value, listing, "subscribed");
+      const again = await run(db, mail.svc.open(openInput()));
+      if (!Exit.isSuccess(again)) throw new Error("open failed");
+      return { says, routing: again.value.routing, sent: mail.sent, mail };
+    };
+    return { db, second };
+  }
+
+  it("moves one whose email was refused once its claim has run out, and emails the vendor", async () => {
+    const { db, second } = await emailed("refused");
+    atHour(0.1);
+    expect(await second()).toMatchObject({ says: "stands", routing: "email", sent: [] });
+    atHour(1);
+    expect(await second()).toMatchObject({
+      says: "can_move",
+      routing: "thread",
+      sent: ["claimed@vendor.test"],
+    });
+    expect(emailAtOf(db, CLAIMED_VENDOR_ID)).toBe(instantAt(1).toString());
+  });
+
+  it("moves one whose email went, at once, with no second email and no new record", async () => {
+    const { db, second } = await emailed("taken");
+    atHour(1);
+    expect(await second()).toMatchObject({ says: "can_move", routing: "thread", sent: [] });
+    expect(emailAtOf(db, CLAIMED_VENDOR_ID)).toBe(instantAt(0).toString());
+  });
+
+  it("changes nothing for 24 hours after an email nobody answered for, then moves it and emails the vendor", async () => {
+    const { db, second } = await emailed("unknown");
+    const before = enquiryRows(db);
+    atHour(23.99);
+    expect(await second()).toMatchObject({ says: "stands", routing: "email", sent: [] });
+    expect(enquiryRows(db)).toEqual(before);
+    atHour(24);
+    expect(await second()).toMatchObject({
+      says: "can_move",
+      routing: "thread",
+      sent: ["claimed@vendor.test"],
+    });
+    expect(emailAtOf(db, CLAIMED_VENDOR_ID)).toBe(instantAt(24).toString());
+  });
+
+  it("is not held back by an email to another wedding's enquiry, or to another listing", async () => {
+    const { db, second } = await emailed("refused");
+    insertWedding(db, { id: "wed_second", slug: "wed-second", displayName: "Jo & Lee" });
+    atHour(1);
+    recordSend(db, CLAIMED_VENDOR_ID, instantAt(1), instantAt(1), "wed_second");
+    recordSend(db, UNCLAIMED_VENDOR_ID, instantAt(1), instantAt(1));
+    expect(await second()).toMatchObject({ says: "can_move", routing: "thread" });
+  });
+
+  it("moves one with no record at all", async () => {
+    const { db, second } = await emailed("refused");
+    db.delete(vendorEnquirySends).run();
+    atHour(1);
+    expect(await second()).toMatchObject({ says: "can_move", routing: "thread" });
+    expect(sendTimes(db)).toEqual([[instantAt(0).toString(), instantAt(1).toString()]]);
+  });
+
+  it("changes nothing for one whose first message is gone", async () => {
+    const { db, second } = await emailed("taken");
+    db.update(vendorEnquiries).set({ pendingBody: null }).run();
+    const before = enquiryRows(db);
+    atHour(48);
+    const asked = await second();
+    expect(asked).toMatchObject({ says: "stands", routing: "email", sent: [] });
+    expect(asked.mail.chats.calls).toEqual([]);
+    expect(enquiryRows(db)).toEqual(before);
+  });
+
+  it.each<[string, (db: TestDb) => void]>([
+    [
+      "a run emailed the vendor",
+      (db) =>
+        void db
+          .update(vendorEnquirySends)
+          .set({ emailAt: instantAt(1) })
+          .run(),
+    ],
+    [
+      "its first message went",
+      (db) => void db.update(vendorEnquiries).set({ pendingBody: null }).run(),
+    ],
+  ])("stays as it is when %s while billing was being asked", async (_, change) => {
+    const { db } = await emailed("refused");
+    atHour(1);
+    const zap = fakeZapChats();
+    const email = fakeEmail();
+    const billing = fakeBillingBinding({
+      check: async () => {
+        change(db);
+        return { ok: true, allowed: true, reason: "subscription", status: "active", until: null };
+      },
+    });
+    const svc = createEnquiryService({
+      zap: zap.client,
+      sendEmail: email.sendEmail,
+      ...LINKS,
+      gate: { billing: createBillingClient(billing.binding, BILLING_ISSUER), enforced: true },
+    });
+    const exit = await run(db, svc.open(openInput()));
+    expect(Exit.isSuccess(exit) && exit.value.routing).toBe("email");
+    expect(zap.calls).toEqual([]);
+    expect(email.sent).toEqual([]);
+  });
+
+  it("holds nothing back when the email was refused and Zap then refuses the chat; the next run delivers it and emails", async () => {
+    const { db, second } = await emailed("refused");
+    atHour(1);
+    await captureLogs(() => second({ zap: refusingChats() }));
+    expect(enquiryRows(db)[0]).toMatchObject({ routing: "thread", zapChatId: null });
+    expect(emailAtOf(db, CLAIMED_VENDOR_ID)).toBeNull();
+    const mail = mailing(db, { subscribed: true });
+    atHour(2);
+    await mail.daily();
+    expect(enquiryRows(db)[0]).toMatchObject({ zapChatId: "chat_1", pendingBody: null });
+    expect(mail.sent).toEqual(["claimed@vendor.test"]);
+  });
+
+  it("clears the time of a move's email the mail service refused", async () => {
+    const { db, second } = await emailed("refused");
+    atHour(1);
+    await captureLogs(() => second({ outcomes: ["refused"] }));
+    expect(enquiryRows(db)[0]).toMatchObject({ zapChatId: "chat_1" });
+    expect(emailAtOf(db, CLAIMED_VENDOR_ID)).toBeNull();
+  });
+
+  it.each([1, 2, 3, 4, 5])(
+    "sends nothing more for 24 hours after try %p that nobody answered for",
+    async (tries) => {
+      const { db, second } = await emailed("unknown");
+      const free = mailing(db, { subscribed: false, outcomes: ["unknown"] });
+      await captureLogs(async () => {
+        for (let day = 1; day < tries; day++) {
+          atHour(day * 24);
+          // eslint-disable-next-line no-await-in-loop
+          await free.daily();
+        }
+        expect(free.sent).toHaveLength(tries - 1);
+        const last = (tries - 1) * 24;
+        const before = enquiryRows(db);
+        expect(before[0]).toMatchObject({
+          routing: "email",
+          emailAttempts: tries,
+          emailedAt: null,
+        });
+        expect(before[0]!.emailFailedAt !== null).toBe(tries === 5);
+        for (const hours of [1, 23.99]) {
+          atHour(last + hours);
+          // eslint-disable-next-line no-await-in-loop
+          await free.daily();
+          // eslint-disable-next-line no-await-in-loop
+          expect(await second()).toMatchObject({ says: "stands", routing: "email", sent: [] });
+        }
+        expect(free.sent).toHaveLength(tries - 1);
+        expect(enquiryRows(db)).toEqual(before);
+        expect(emailAtOf(db, CLAIMED_VENDOR_ID)).toBe(instantAt(last).toString());
+
+        atHour(last + 24);
+        expect(await second()).toMatchObject({
+          says: "can_move",
+          routing: "thread",
+          sent: ["claimed@vendor.test"],
+        });
+      });
+    },
+  );
+});
+
+describe("enquiryService.vendorInbox: an enquiry that waits for its email", () => {
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  it("says an email will come, and the first run a day after the last one sends it", async () => {
+    atHour(0);
+    const db = db0();
+    await run(db, mailing(db).svc.open(openInput({ directoryVendorId: UNCLAIMED_VENDOR_ID })));
+    db.update(directoryVendors)
+      .set({ ownerOrgId: "org_joined" })
+      .where(eq(directoryVendors.id, UNCLAIMED_VENDOR_ID))
+      .run();
+    const mail = mailing(db);
+    const willEmail = async () =>
+      (await inbox(db, ["org_joined"], FIRST_PAGE)).enquiries.map((row) => row.willEmail);
+
+    atHour(23);
+    await mail.daily();
+    expect(mail.sent).toEqual([]);
+    expect(await willEmail()).toEqual([true]);
+
+    atHour(24);
+    await mail.daily();
+    expect(mail.sent).toEqual(["unclaimed@vendor.test"]);
+    expect(await willEmail()).toEqual([false]);
   });
 });

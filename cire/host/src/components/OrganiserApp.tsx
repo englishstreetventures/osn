@@ -45,7 +45,7 @@ import { watchForbidden } from "../lib/forbidden-watch";
 import { invalidateHosts } from "../lib/hosts-store";
 import { invalidateInvite } from "../lib/invite-store";
 import { MembersChangedContext } from "../lib/members-changed";
-import { isModuleLocked, moduleDef } from "../lib/module-nav";
+import { isModuleLocked, moduleDef, vendorsOpensOn } from "../lib/module-nav";
 import { CIRE_API_URL } from "../lib/osn";
 import { initTheme } from "../lib/preferences";
 import { watchPurchase } from "../lib/purchase-outcome";
@@ -527,7 +527,9 @@ function Dashboard(props: {
         ? sub
         : module === "seating" && seatingOpensOnFloor()
           ? "floor"
-          : defaultSub(module);
+          : module === "vendors"
+            ? vendorsOpensOn(tierOf(selected() ?? {}))
+            : defaultSub(module);
     setRoute({ view: "weddings", weddingId: r.weddingId, module, sub: target }, "push");
   }
 

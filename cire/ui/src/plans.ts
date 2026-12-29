@@ -25,6 +25,7 @@ export const PLANS: readonly Plan[] = [
       "Events, guest list and replies",
       "Guest import and household codes",
       "Co-hosts to plan with you",
+      "Vendor directory, and enquiries to vendors",
     ],
   },
   {
@@ -49,8 +50,7 @@ export const PLANS: readonly Plan[] = [
       "Everything in Gold",
       "An envelope for your invitation",
       "Your vendors in one place",
-      "Browse the vendor directory",
-      "Send enquiries to vendors",
+      "Vendor quotes in your budget",
     ],
   },
 ];

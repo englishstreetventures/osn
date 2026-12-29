@@ -572,6 +572,14 @@ CREATE INDEX IF NOT EXISTS vendor_enquiries_directory_last_msg_idx ON vendor_enq
 CREATE INDEX IF NOT EXISTS vendor_enquiries_vendor_idx ON vendor_enquiries(vendor_id);
 CREATE INDEX IF NOT EXISTS vendor_enquiries_buffered_idx ON vendor_enquiries(updated_at, id) WHERE status = 'open' AND routing = 'thread' AND zap_chat_id IS NULL AND pending_body IS NOT NULL;
 CREATE INDEX IF NOT EXISTS vendor_enquiries_email_due_idx ON vendor_enquiries(updated_at, id) WHERE email_due_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS vendor_enquiry_sends (
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  directory_vendor_id TEXT NOT NULL,
+  opened_at INTEGER NOT NULL,
+  email_at INTEGER,
+  PRIMARY KEY (wedding_id, directory_vendor_id)
+);
+CREATE INDEX IF NOT EXISTS vendor_enquiry_sends_wedding_opened_idx ON vendor_enquiry_sends(wedding_id, opened_at);
 CREATE TABLE IF NOT EXISTS wedding_entitlements (
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
   entitlement TEXT NOT NULL,
@@ -1543,13 +1551,19 @@ export function applyE2eGiftList(
   if (env.CIRE_E2E_REGISTRY === "1") seedE2eGiftList(db);
 }
 
-function seatDevOwner(db: TestDb, weddingId: string, seatId: string, now: Temporal.Instant): void {
+function seatDevOwner(
+  db: TestDb,
+  weddingId: string,
+  seatId: string,
+  now: Temporal.Instant,
+  seatedBy: string = DEV_OWNER_PROFILE_ID,
+): void {
   db.insert(schema.weddingHosts)
     .values({
       id: seatId,
       weddingId,
       osnProfileId: DEV_OWNER_PROFILE_ID,
-      addedByOsnProfileId: DEV_OWNER_PROFILE_ID,
+      addedByOsnProfileId: seatedBy,
       role: "owner",
       createdAt: now,
     })
@@ -2470,7 +2484,7 @@ function seedE2eVendorBilling(db: TestDb, now: Temporal.Instant): void {
         updatedAt: now,
       })
       .run();
-    seatDevOwner(db, wedding.id, `whost_${wedding.id}_owner`, now);
+    seatDevOwner(db, wedding.id, `whost_${wedding.id}_owner`, now, "usr_e2e_couple");
   }
   db.insert(schema.directoryVendors)
     .values({

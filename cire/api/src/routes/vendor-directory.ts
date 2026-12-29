@@ -69,6 +69,21 @@ export function isDirectoryDuplicate(defect: unknown): boolean {
   return text.includes("UNIQUE constraint failed") && text.includes("vendors.directory_vendor_id");
 }
 
+/**
+ * The vendor directory, READ surface, on every plan:
+ *
+ *   GET /directory                                  (weddingMember) — one page of live listings
+ *   GET /directory/:directoryVendorId/contact       (weddingMember) — a live listing's address and phone number
+ *   GET /directory/:directoryVendorId/availability  (weddingMember) — when the vendor is free
+ *
+ * An owner, an editor or a viewer reads it; a helper does not. The order is auth
+ * (401) → role (403) → `limiter` (429), whose budget is per person and shared with
+ * {@link createVendorDirectoryWriteRoutes}. Each listing says whether it is in
+ * the couple's vendor list (`inWedding`) and whether they have written to it
+ * (`enquired`). A page holds no address and no phone number, so that a couple
+ * asks for them one listing at a time. `total` is counted for the first page
+ * alone, and null on the others.
+ */
 export const createVendorDirectoryReadRoutes = (
   db: Db,
   osnAuthOptions: OsnAuthOptions,
@@ -79,7 +94,6 @@ export const createVendorDirectoryReadRoutes = (
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingMember(db))
-        .use(weddingTier(db, "crimson"))
         .use(rateLimitMiddlewareByUser(limiter))
         .get("/directory", async ({ weddingId, query, set }) => {
           if (!weddingId) return internalSync(set);
@@ -98,6 +112,19 @@ export const createVendorDirectoryReadRoutes = (
                 Effect.provideService(DbService, db),
                 Effect.catchDefect(() => internal(set)),
               ),
+          );
+        })
+        .get("/directory/:directoryVendorId/contact", ({ weddingId, params, set }) => {
+          if (!weddingId) return internalSync(set);
+          return runCire(
+            Effect.gen(function* () {
+              const contact = yield* directoryService.getLiveContact(params.directoryVendorId);
+              if (!contact) return yield* notFound(set);
+              return { contact };
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchDefect(() => internal(set)),
+            ),
           );
         })
         .get("/directory/:directoryVendorId/availability", async ({ weddingId, params, set }) => {
@@ -119,6 +146,15 @@ export const createVendorDirectoryReadRoutes = (
         }),
     );
 
+/**
+ * The vendor directory, WRITE surface, on Crimson alone:
+ *
+ *   POST /directory/:directoryVendorId/add  (weddingEditor) — add a live listing to the vendor list
+ *
+ * It writes the couple's vendor list, which is part of Crimson: a wedding below
+ * it gets 402 `payment_required`. The order is auth (401) → role (403) → tier
+ * (402) → `limiter` (429), so a 402 spends none of the budget.
+ */
 export const createVendorDirectoryWriteRoutes = (
   db: Db,
   osnAuthOptions: OsnAuthOptions,

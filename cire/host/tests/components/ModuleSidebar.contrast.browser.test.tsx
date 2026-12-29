@@ -169,7 +169,7 @@ describe("ModuleSidebar — a row's count, its plan and its dot, as painted", ()
     it(`reads a locked row's name and its plan at 4.5:1, ${scheme}`, async () => {
       await commands.emulateMedia({ colorScheme: scheme });
       const { container } = mount();
-      for (const name of [/^Checklist/, /^Vendors/]) {
+      for (const name of [/^Checklist/, /^Seating/]) {
         const row = rowNamed(container, name);
         const label = ratio(row.querySelector("[data-rail-label]")!);
         const plan = ratio(row.querySelector("[data-rail-plan-pill]")!);

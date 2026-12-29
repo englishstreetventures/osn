@@ -72,6 +72,7 @@ export const enquiryRow = (over: Partial<EnquiryListItem> = {}): EnquiryListItem
   emailed: false,
   emailFailed: false,
   emailedUnclaimed: false,
+  senderLeft: false,
   status: "quoted",
   createdBy: "p_me",
   quotedMinor: 480_000,

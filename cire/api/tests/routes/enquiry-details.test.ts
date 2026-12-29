@@ -468,20 +468,15 @@ describe("the vendor sees what was chosen and nothing else", () => {
     },
   );
 
-  it("mails an unclaimed listing and its forwarding address the same details", async () => {
+  it("mails an unclaimed listing the details, at its own address", async () => {
     const s = setup();
     expect((await s.send({ events: [PICKED.ceremony], area: "Bowral" }, UNCLAIMED)).status).toBe(
       201,
     );
     const mails = s.mail.recorded();
-    expect(mails.map((m) => m.to).toSorted()).toEqual([
-      "leads@vendor.test",
-      "unclaimed@vendor.test",
-    ]);
-    for (const m of mails) {
-      expect(m.text).toContain("Event: Garden Ceremony on Sat, 6 Mar 2027\nArea: Bowral");
-      expect(m.text).not.toContain("Guests");
-    }
+    expect(mails.map((m) => m.to)).toEqual(["unclaimed@vendor.test"]);
+    expect(mails[0]!.text).toContain("Event: Garden Ceremony on Sat, 6 Mar 2027\nArea: Bowral");
+    expect(mails[0]!.text).not.toContain("Guests");
   });
 
   it("keeps what was sent when the event is renamed, moved and deleted", async () => {
@@ -700,7 +695,7 @@ function cohostWritesFirst(s: ReturnType<typeof setup>, listing: string, before:
 describe("a co-host's send that lands after the details were checked", () => {
   it("refuses the details rather than dropping them", async () => {
     const s = setup();
-    cohostWritesFirst(s, UNCLAIMED, /^insert into "vendor_claims"/i);
+    cohostWritesFirst(s, UNCLAIMED, /^insert into "vendors"/i);
     const res = await s.send({ area: "Bowral" }, UNCLAIMED);
     expect([res.status, res.body]).toEqual([409, { error: "already_enquired" }]);
     expect(s.db.select().from(vendorEnquiries).all()).toHaveLength(1);
@@ -709,7 +704,7 @@ describe("a co-host's send that lands after the details were checked", () => {
   });
 
   it.each([
-    ["before the enquiry is looked for", /^insert into "vendor_claims"/i],
+    ["before the vendor's row is written", /^insert into "vendors"/i],
     ["before the enquiry is written", /^insert into "vendor_enquiries"/i],
   ])("says that a send without details wrote nothing, when it lands %s", async (_l, before) => {
     const s = setup();

@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-28
+last-reviewed: 2026-12-29
 ---
 
 # Component Library (Zaidan)
@@ -2153,6 +2153,7 @@ request — busy saving — keeps the dialog open, with nothing stale left behin
 | The caller sets `open` to false | `onClose` once, after the exit; then `afterClose` |
 | The element closes itself (`<form method="dialog">`, an outside `.close()`, a `cancel` the browser would not let a page refuse) | `onClose` once, at once; then `afterClose` |
 | The component unmounts while open | Nothing |
+| The caller sets `open` true again once the element has closed, before its `close` event fires | Nothing for that close: the dialog stays open |
 
 A second Escape during the exit is swallowed, so holding the key does not cut
 the exit short or call `onClose` twice. From the start of its exit to `close()`
@@ -2182,7 +2183,8 @@ is refused and asked the same way where the browser lets it be.
 **A dialog mounted only while open** — the parent unmounts it from `onClose` —
 cannot play the exit. Hold a local `open`, set it false from `onClose`, and
 leave the parent from **`afterClose`**, which runs once the dialog has closed
-and its exit has finished, for every close and never on an unmount.
+and its exit has finished, for every close in the table above that calls it,
+and never on an unmount.
 `cire/invites`' `AnimatedModal` and `ConsentPreferences` and `cire/host`'s
 `EventDrawer` and `ImageCropModal` work this way.
 

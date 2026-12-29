@@ -195,7 +195,7 @@ A line can be with one of the wedding's vendors, and a vendor can have several l
 
 **Deleting the vendor** sets `vendor_id` to NULL. The line, its figures and its payments stay.
 
-**Tiers.** Vendors belong to Crimson, so both link writes sit behind `weddingTier(db, "crimson")`. On Gold the line and its figures are all there; the Budget view reads no vendor list, names no vendor and shows no link control. The link stays in the database and shows again on Crimson.
+**Tiers.** The couple's vendor list belongs to Crimson, so both link writes sit behind `weddingTier(db, "crimson")`. On Gold the line and its figures are all there; the Budget view reads no vendor list, names no vendor and shows no link control. The link stays in the database and shows again on Crimson.
 
 **Deploy order.** The portal can deploy before the API, so it shows link controls only when the snapshot carries `vendorLinks: true`.
 

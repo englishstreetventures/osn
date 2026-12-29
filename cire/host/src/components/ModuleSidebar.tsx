@@ -11,7 +11,6 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@shared/ui/ui/popover";
-import type { SafeProps } from "@shared/ui/ui/props";
 import { Portal, type JSX } from "@solidjs/web";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/solid/tooltip";
 import {
@@ -60,6 +59,7 @@ import {
   Search,
 } from "./icons";
 import LockedExport from "./LockedExport";
+import { LockBlurb, LockTitle } from "./LockWords";
 import ModuleIcon from "./ModuleIcon";
 import UpgradeDialog from "./UpgradeDialog";
 
@@ -163,13 +163,18 @@ const lockOffer = (mod: ModuleDef): UpgradeOffer => ({
 
 const listFormat = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
 
+const PLAN_ADDS = {
+  gold: `Opens ${listFormat.format(
+    MODULE_NAV.filter((mod) => mod.lock?.tier === "gold").map((mod) => mod.label),
+  )}.`,
+  crimson: "Adds your own vendor list, linked to your budget, and an envelope for your invitation.",
+} satisfies Record<PaidTier, string>;
+
 const planOffer = (tier: PaidTier, from: Module): UpgradeOffer => ({
   tier,
   module: from,
   title: TIER_LABEL[tier],
-  blurb: `Opens ${listFormat.format(
-    MODULE_NAV.filter((mod) => mod.lock?.tier === tier).map((mod) => mod.label),
-  )}.`,
+  blurb: PLAN_ADDS[tier],
 });
 
 const nextTier = (tier: Tier): PaidTier | undefined => {
@@ -746,14 +751,6 @@ function RailCardBox(props: {
       </div>
     </Show>
   );
-}
-
-function LockTitle(props: SafeProps<"p">) {
-  return <p {...props} class="font-display text-text text-ui-md leading-ui-tight font-light" />;
-}
-
-function LockBlurb(props: SafeProps<"p">) {
-  return <p {...props} class="text-text-muted text-ui-sm leading-ui-snug" />;
 }
 
 function LockedRow(props: {

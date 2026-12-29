@@ -433,7 +433,20 @@ describe("Overview", () => {
     expect(vendorsCard.querySelector("[data-skeleton-outline]")).toBeNull();
   });
 
-  it("drops the Vendors card, and its fetch, when the module is locked", async () => {
+  it.each([
+    ["ivory", []],
+    ["gold", ["Checklist", "Budget"]],
+    ["crimson", ["Checklist", "Vendors", "Budget"]],
+  ] as const)("outlines the %s plan's own cards while it loads", (tier, cards) => {
+    authFetchMock.mockReturnValue(new Promise<Response>(() => {}));
+    render(() => <Overview weddingId="wed_1" tier={tier} canManage onNavigate={vi.fn()} />);
+    const outline = document.querySelector("[data-skeleton-outline] .overview-modules")!;
+    expect([...outline.children].map((card) => card.firstElementChild?.textContent)).toEqual([
+      ...cards,
+    ]);
+  });
+
+  it("drops the Vendors card, and its fetch, on a plan without the list", async () => {
     routeFetch({
       settings: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null },
       rsvps: RSVPS,

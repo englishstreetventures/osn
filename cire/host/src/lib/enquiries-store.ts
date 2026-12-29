@@ -1,6 +1,7 @@
 import type { EnquiryDetails } from "@cire/dietary/enquiry-details";
 import { type Accessor, type Setter } from "solid-js";
 
+import { isEnquiryDeleted } from "./deleted-enquiries";
 import { withoutDeleted } from "./deleted-vendors";
 import { createSharedSignal } from "./shared-signal";
 import { isWeddingClosed } from "./wedding-scope";
@@ -32,6 +33,11 @@ export interface EnquiryListItem {
    * Cire yet, so it waits here for them to join.
    */
   emailedUnclaimed: boolean;
+  /**
+   * Whether it has no conversation and its sender may not read the wedding's
+   * enquiries, so none can open in their name.
+   */
+  senderLeft: boolean;
   /** open | quoted | closed */
   status: "open" | "quoted" | "closed";
   createdBy: string;
@@ -97,10 +103,15 @@ export function enquiriesNextCursor(weddingId: string): Accessor<string | null> 
   return entryFor(weddingId).nextCursor;
 }
 
-/** The inbox, without the enquiry of a vendor that is being deleted. */
+/** The inbox, without an enquiry that is being deleted, or whose vendor is. */
 export function enquiriesAccessor(weddingId: string): Accessor<EnquiryListItem[] | null> {
   const { enquiries } = entryFor(weddingId);
-  return () => withoutDeleted(enquiries(), (enquiry) => enquiry.vendorId);
+  return () => {
+    const rows = withoutDeleted(enquiries(), (enquiry) => enquiry.vendorId);
+    return rows?.some(({ id }) => isEnquiryDeleted(id))
+      ? rows.filter(({ id }) => !isEnquiryDeleted(id))
+      : rows;
+  };
 }
 
 /** Subscribes only when the entry already exists — a read from a cold cache

@@ -17,7 +17,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-upgrades]]"
   - "[[cire-organiser]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-29
 ---
 
 # Cire Landing
@@ -297,14 +297,17 @@ so the page cannot quote two prices for one plan.
 
 - **Guest caps and the tier list are tested.** `tests/lib/plans.test.ts` reads
   `TIERS` and `TIER_GUEST_CAP` out of `cire/api/src/services/tiers.ts` and fails
-  when a cap, a tier or their order differs, or when it cannot find them.
+  when a cap, a tier or their order differs, or when it cannot find them. It
+  reads `ENQUIRIES_PER_DAY`, `SENDER_ENQUIRIES_PER_DAY` and their window out of
+  `cire/api/src/services/enquiry-limit.ts` too, and holds the terms and the
+  hosts' notice to them, and it pins which plan lists the vendor directory.
 - **Prices are not.** What a host is charged is the billing Worker's product
   price in [`cire/billing/src/products.ts`](../../cire/billing/src/products.ts)
   ([[cire-billing#Products]]); the amounts here are the published offer,
   checked by hand against those products before a release. Change a product,
   change `plans.ts`.
-- **Legal pages lag.** `/terms` and `/refunds` do not describe these tiers yet;
-  englishstreetventures/osn#1317 holds that decision.
+- **The legal pages describe the plans in their own words.** Change what a plan
+  opens, change `/terms`, `/refunds` and the hosts' and vendors' notices with it.
 
 ## The claim field
 

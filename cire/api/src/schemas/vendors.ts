@@ -4,7 +4,8 @@ import { Schema } from "effect";
 import { SERVICE_CATEGORIES } from "../lib/service-categories";
 import { CalendarDate } from "./settings";
 
-const CategoryKey = Schema.Literals(SERVICE_CATEGORIES.map((c) => c.key));
+/** One of the service categories, by its key. */
+export const CategoryKey = Schema.Literals(SERVICE_CATEGORIES.map((c) => c.key));
 const Status = Schema.Literals(VENDOR_STATUSES);
 const NonEmpty = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200));
 const OptText = Schema.optional(

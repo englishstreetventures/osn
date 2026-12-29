@@ -1868,6 +1868,30 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
     budgets(db, BYSTANDER);
   }
 
+  it("keeps who gave the held seat, and clears the person from the seats they gave others", async () => {
+    const db = makeDb();
+    wedding(db, "w_held", [P]);
+    seat(db, "w_held", OTHER, "owner", P);
+    seat(db, "w_held", BYSTANDER, "editor", OTHER);
+    holdsAccount(db, "w_held", P);
+
+    expect((await operator(db)).result.status).toBe("done");
+
+    expect(
+      db
+        .select({ seated: weddingHosts.osnProfileId, givenBy: weddingHosts.addedByOsnProfileId })
+        .from(weddingHosts)
+        .all()
+        .toSorted((a, b) => a.seated.localeCompare(b.seated)),
+    ).toEqual(
+      [
+        { seated: BYSTANDER, givenBy: OTHER },
+        { seated: OTHER, givenBy: DELETED },
+        { seated: P, givenBy: P },
+      ].toSorted((a, b) => a.seated.localeCompare(b.seated)),
+    );
+  });
+
   it("leaves only the held owner seat, with its record, and takes everything else of the person's and nothing of anyone else's", async () => {
     const db = makeDb();
     seedHolder(db);

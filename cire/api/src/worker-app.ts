@@ -91,6 +91,10 @@ export interface Env {
   KV_GB_PAYLOAD?: KVNamespace;
   CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS?: unknown;
   CIRE_R2_RECONCILE_DISABLED?: unknown;
+  /** Waiting enquiries the daily run hands off, a whole number from 1 to 100; 10 when unset. */
+  ENQUIRY_HANDOFFS_PER_RUN?: string;
+  /** Owed enquiry emails the daily run sends, a whole number from 1 to 100; 5 when unset. */
+  ENQUIRY_OWED_EMAILS_PER_RUN?: string;
 }
 
 // WARNING: read OSN_ENV from the env binding, never process.env, which workerd leaves empty during module evaluation.

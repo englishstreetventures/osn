@@ -1,6 +1,6 @@
 import type { BudgetSnapshot } from "./budget-store";
 import type { Module } from "./dashboard-route";
-import { isModuleLocked } from "./module-nav";
+import { isModuleLocked, vendorListOpen } from "./module-nav";
 import { toLocalDateKey } from "./overview-agenda";
 import { type RsvpEvent, rsvpTotals } from "./rsvps-store";
 import type { TaskRow } from "./tasks-store";
@@ -87,7 +87,8 @@ export function vendorsCount(
   };
 }
 
-/** Every count the rail shows for a wedding on `tier`; a locked module none. */
+/** Every count the rail shows for a wedding on `tier`; a locked module none, nor
+ *  Vendors on a plan without the vendor list. */
 export function railCounts(input: {
   tier: Tier;
   replies: readonly RsvpEvent[] | null;
@@ -101,6 +102,8 @@ export function railCounts(input: {
   return {
     guests: open("guests", guestsCount(input.replies)),
     checklist: open("checklist", checklistCount(input.tasks, input.now)),
-    vendors: open("vendors", vendorsCount(input.vendors, input.budget)),
+    vendors: vendorListOpen(input.tier)
+      ? open("vendors", vendorsCount(input.vendors, input.budget))
+      : undefined,
   } satisfies RailCounts;
 }

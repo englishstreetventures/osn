@@ -1597,6 +1597,40 @@ describe("D1 session routing at the entry points", () => {
     30_000,
   );
 
+  it.each<[string, Record<string, unknown>, [number, number], number]>([
+    ["its defaults with neither set", {}, [10, 5], 0],
+    [
+      "what production sets",
+      { ENQUIRY_HANDOFFS_PER_RUN: "20", ENQUIRY_OWED_EMAILS_PER_RUN: "10" },
+      [20, 10],
+      0,
+    ],
+    [
+      "its defaults, with a warning each, for figures it cannot use",
+      { ENQUIRY_HANDOFFS_PER_RUN: "many", ENQUIRY_OWED_EMAILS_PER_RUN: "0" },
+      [10, 5],
+      2,
+    ],
+  ])(
+    "caps the daily run's hand-offs and owed emails at %s, five emails a second",
+    async (_, vars, caps, warnings) => {
+      const swept = spyOn(claimReviewService, "sweep");
+      try {
+        const logs = await captureLogs(async () => {
+          await runCron(vars);
+        });
+        const options = swept.mock.calls[0]?.[1];
+        expect([options?.limit, options?.owedEmailLimit]).toEqual(caps);
+        expect(options?.emailPauseMs).toBe(200);
+        expect(
+          logs.split("\n").filter((line) => /WARN.*_PER_RUN|_PER_RUN.*WARN/.test(line)),
+        ).toHaveLength(warnings);
+      } finally {
+        swept.mockRestore();
+      }
+    },
+  );
+
   it("hands neither R2 reconciler to the cron while CIRE_R2_RECONCILE_DISABLED is set, and says so", async () => {
     let listed = 0;
     const bucket = {
@@ -1694,7 +1728,7 @@ describe("D1 session routing at the entry points", () => {
   async function sweepGatedEnquiryThroughCron(
     id: string,
     env: Record<string, unknown>,
-    resendRefuses = false,
+    resendRefusesWith?: number,
   ) {
     const db = createD1Db(DB);
     const now = Temporal.Now.instant();
@@ -1796,8 +1830,8 @@ describe("D1 session routing at the entry points", () => {
           mail.push(one as { to: string[]; subject: string; reply_to?: string; text?: string });
         }
         return Promise.resolve(
-          resendRefuses
-            ? Response.json({ message: "down" }, { status: 500 })
+          resendRefusesWith
+            ? Response.json({ message: "down" }, { status: resendRefusesWith })
             : Response.json({ id: "email_test", data: [{ id: "email_test" }] }),
         );
       }
@@ -1820,13 +1854,16 @@ describe("D1 session routing at the entry points", () => {
         zap_chat_id: string | null;
         pending_body: string | null;
       }>();
+    const sent = await DB.prepare("SELECT email_at FROM vendor_enquiry_sends WHERE wedding_id = ?")
+      .bind(weddingId)
+      .first<{ email_at: number | null }>();
     const toVendor = mail.filter((m) => m.to.includes(`${id}@vendor.example.test`));
     const reminders = mail.filter((m) => m.subject.includes("waiting for review"));
     const checks = billing.calls.filter(
       (c) => c.method === "check" && c.input.ref.endsWith(`:org_${id}`),
     );
     const coupleLookedUp = lookedUp.some((body) => body.includes(couple));
-    return { checks, toVendor, reminders, row, coupleLookedUp };
+    return { checks, toVendor, reminders, row, sent, coupleLookedUp };
   }
 
   it("sends a free vendor's buffered enquiry as an email from the daily run, without the couple's address", async () => {
@@ -1856,16 +1893,23 @@ describe("D1 session routing at the entry points", () => {
     expect(swept.reminders).toHaveLength(1);
   });
 
-  it("keeps the email owed when Resend refuses it in the daily run", async () => {
-    const swept = await sweepGatedEnquiryThroughCron(
-      "gate_cron_refused",
-      { VENDOR_BILLING_ENFORCED: "true", ...(await osnArc()) },
-      true,
-    );
-    expect(swept.toVendor).toHaveLength(1);
-    expect(swept.row).toMatchObject({ routing: "email", pending_body: "Are you free in March?" });
-    expect(swept.row?.email_due_at).not.toBeNull();
-  });
+  it.each([
+    { id: "gate_cron_down", status: 500, holds: true },
+    { id: "gate_cron_refused", status: 422, holds: false },
+  ])(
+    "keeps the email owed when Resend answers $status in the daily run, with its time kept: $holds",
+    async ({ id, status, holds }) => {
+      const swept = await sweepGatedEnquiryThroughCron(
+        id,
+        { VENDOR_BILLING_ENFORCED: "true", ...(await osnArc()) },
+        status,
+      );
+      expect(swept.toVendor).toHaveLength(1);
+      expect(swept.row).toMatchObject({ routing: "email", pending_body: "Are you free in March?" });
+      expect(swept.row?.email_due_at).not.toBeNull();
+      expect(swept.sent).toEqual({ email_at: holds ? expect.any(Number) : null });
+    },
+  );
 
   it("asks billing nothing in the daily run while VENDOR_BILLING_ENFORCED is unset", async () => {
     const swept = await sweepGatedEnquiryThroughCron("gate_cron_off", {

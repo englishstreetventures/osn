@@ -32,7 +32,7 @@ import {
   type OrganiserGuestRow,
 } from "../lib/guests-store";
 import { followInApp, type InAppLink } from "../lib/link-click";
-import { isModuleLocked, moduleDef } from "../lib/module-nav";
+import { isModuleLocked, moduleDef, vendorListOpen } from "../lib/module-nav";
 import { formatMinor } from "../lib/money";
 import { type AgendaItem, buildAgenda, groupAgenda, toLocalDateKey } from "../lib/overview-agenda";
 import { fetchRsvpChanges, type RsvpChanges } from "../lib/rsvp-changes";
@@ -189,6 +189,9 @@ const SAMPLE_CARDS = [
   { module: "vendors", body: sampleVendors },
   { module: "budget", body: sampleBudget },
 ] as const;
+
+const cardOpen = (module: (typeof SAMPLE_CARDS)[number]["module"], tier: Tier): boolean =>
+  module === "vendors" ? vendorListOpen(tier) : !isModuleLocked(module, tier);
 
 const FACT = "-ml-px border-l border-transparent pl-4 @md/brief:border-border @md/brief:pr-4";
 const FIRST_FACT = "min-w-0 grow @md/brief:max-w-max @md/brief:grow-99 @md/brief:basis-48";
@@ -665,7 +668,7 @@ export function OverviewSample(props: { tier?: Tier }) {
             <div class="overview-modules empty:hidden">
               <For each={SAMPLE_CARDS}>
                 {(card) => (
-                  <Show when={!isModuleLocked(card.module, tier())}>
+                  <Show when={cardOpen(card.module, tier())}>
                     <div class={cardLinkClass}>
                       <Eyebrow>{moduleDef(card.module).label}</Eyebrow>
                       {card.body()}
@@ -710,9 +713,9 @@ function createPlanRead(isLocked: () => boolean, ensure: () => Promise<boolean>)
 export default function Overview(props: OverviewProps) {
   const { authFetch } = useAuth();
 
-  const checklistLocked = createMemo(() => isModuleLocked("checklist", props.tier));
-  const budgetLocked = createMemo(() => isModuleLocked("budget", props.tier));
-  const vendorsLocked = createMemo(() => isModuleLocked("vendors", props.tier));
+  const checklistLocked = createMemo(() => !cardOpen("checklist", props.tier));
+  const budgetLocked = createMemo(() => !cardOpen("budget", props.tier));
+  const vendorsLocked = createMemo(() => !cardOpen("vendors", props.tier));
 
   const rsvpChanges = rsvpChangesAccessor(props.weddingId);
   const setRsvpChanges = (next: RsvpChanges) => setCachedRsvpChanges(props.weddingId, next);

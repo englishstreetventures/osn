@@ -7,12 +7,25 @@ import { suiteNow, writeRow } from "./fixtures";
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
+/** Who a held session belongs to, as cire-api stores it. */
+export interface SessionHolder {
+  readonly profileId: string;
+  readonly email: string;
+  readonly handle: string;
+  readonly name: string;
+}
+
 /**
- * Holds an organiser session in `context` with no sign-in, which the suite has
- * few of: a row cire-api reads as the dev organiser's, and the cookie that
- * names it. `name` keeps one flow's session apart from another's.
+ * Holds a cire session in `context` with no sign-in, which the suite has few
+ * of: a row cire-api reads as `holder`'s, the dev organiser's unless another is
+ * passed, and the cookie that names it. The host and the vendor portals both
+ * take it. `name` keeps one session apart from another.
  */
-export async function holdOrganiserSession(context: BrowserContext, name: string): Promise<void> {
+export async function holdOrganiserSession(
+  context: BrowserContext,
+  name: string,
+  holder: SessionHolder = CIRE_ORGANISER,
+): Promise<void> {
   const now = Math.floor(suiteNow() / 1000);
   const token = `e2e-${name}-organiser-session`;
   writeRow(
@@ -20,11 +33,11 @@ export async function holdOrganiserSession(context: BrowserContext, name: string
     "INSERT INTO organiser_sessions (id, token, osn_profile_id, osn_sub, email, handle, display_name, avatar_url, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
     `oss_e2e_${name}`,
     sha256(token),
-    CIRE_ORGANISER.profileId,
-    `sub_${CIRE_ORGANISER.profileId}`,
-    CIRE_ORGANISER.email,
-    CIRE_ORGANISER.handle,
-    CIRE_ORGANISER.name,
+    holder.profileId,
+    `sub_${holder.profileId}`,
+    holder.email,
+    holder.handle,
+    holder.name,
     now + 24 * 60 * 60,
     now,
   );
