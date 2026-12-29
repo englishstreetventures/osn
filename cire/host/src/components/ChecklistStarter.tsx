@@ -320,7 +320,6 @@ export function StarterLink(props: { starter: Starter }) {
         variant="link"
         size="form"
         type="button"
-        class="min-h-8.5"
         aria-disabled={waiting() ? "true" : undefined}
         onClick={() => void press()}
       >
