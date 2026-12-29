@@ -147,6 +147,7 @@ type Question = WhoIsWho["identity"][number];
 interface Matching {
   readonly parties: readonly (readonly Person[])[];
   readonly homes: readonly (readonly Row[])[];
+  readonly shortestAbout: number;
   readonly identity: Map<number, Question>;
 }
 
@@ -189,8 +190,10 @@ function companions<T>(
 const personName = (person: Person): string => nameOf(person.guest);
 const rowName = (row: Row): string => nameOf(row.stored);
 
-const aboutOf = (person: Person, { stored }: Row): string =>
-  [stored.id, stored.familyId, ...person.declined.filter((id) => id !== stored.id)].join(" ");
+const seatOf = ({ stored }: Row): string => `${stored.id} ${stored.familyId}`;
+
+const aboutOf = (person: Person, row: Row): string =>
+  [seatOf(row), ...person.declined.filter((id) => id !== row.stored.id)].join(" ");
 
 const personAnswer = (person: Person, row: Row): RowAnswer["person"] =>
   person.heard?.guestId === row.stored.id ? person.heard.person : undefined;
@@ -206,6 +209,9 @@ const notDeclined: Allows = (person, row) => !declines(person, row);
 
 const mayAsk: Allows = (person, row) =>
   notDeclined(person, row) && aboutOf(person, row).length <= MAX_ABOUT_LENGTH;
+
+const mayAskAny = ({ shortestAbout }: Matching, { declined }: Person): boolean =>
+  declined.reduce((length, id) => length + 1 + id.length, shortestAbout) <= MAX_ABOUT_LENGTH;
 
 function ask(matching: Matching, person: Person, row: Row): void {
   matching.identity.set(person.sheetRow, {
@@ -494,7 +500,9 @@ const asked = (person: Person, plusOnes: People): boolean =>
 
 function matchByFullName(matching: Matching, plusOnes: People): void {
   const rows = matching.homes.flat().filter((row) => row.full && free(row));
-  const people = matching.parties.flat().filter((p) => p.full && asked(p, plusOnes));
+  const people = matching.parties
+    .flat()
+    .filter((p) => p.full && asked(p, plusOnes) && mayAskAny(matching, p));
   for (const [person, row] of pairsByKey(people, rows, mayAsk))
     decide(matching, person, row, false);
 }
@@ -552,6 +560,7 @@ function matchTheRest(matching: Matching, plusOnes: People): void {
     );
     for (const party of matching.parties) {
       const people = party.filter((person) => asked(person, plusOnes));
+      if (!people.every((person) => mayAskAny(matching, person))) continue;
       for (const [person, row] of takeHome(people, homes.get(signature(people)) ?? [], mayAsk)) {
         decide(matching, person, row, false);
       }
@@ -821,6 +830,17 @@ function readMatching(parties: readonly DesiredFamily[], cire: StoredWedding): M
     (guest) => guest.familyId,
   );
   const homeOf = new Map(cire.guests.map((guest) => [guest.id, guest.familyId]));
+  const homes = cire.households.map((household, home) =>
+    (guestsOf.get(household.id) ?? []).map((stored): Row =>
+      Object.assign(nameParts(stored.firstName, stored.lastName), {
+        stored,
+        home,
+        id: stored.externalId,
+        held: false,
+        person: null,
+      }),
+    ),
+  );
   return {
     parties: parties.map((party, at) =>
       party.guests.map((guest) => ({
@@ -834,17 +854,10 @@ function readMatching(parties: readonly DesiredFamily[], cire: StoredWedding): M
         open: false,
       })),
     ),
-    homes: cire.households.map((household, home) =>
-      (guestsOf.get(household.id) ?? []).map((stored) =>
-        Object.assign(nameParts(stored.firstName, stored.lastName), {
-          stored,
-          home,
-          id: stored.externalId,
-          held: false,
-          person: null,
-        }),
-      ),
-    ),
+    homes,
+    shortestAbout: homes
+      .flat()
+      .reduce((least, row) => Math.min(least, seatOf(row).length), Number.POSITIVE_INFINITY),
     identity: new Map(),
   };
 }

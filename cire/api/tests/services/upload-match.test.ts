@@ -1001,15 +1001,22 @@ describe.skipIf(UNDER_MUTATION)("settleGuests at the size of a full sheet", () =
     ],
   };
 
-  function timeOf(shape: (i: number, side: "file" | "cire") => readonly string[], n: number) {
+  type File = readonly [readonly DesiredFamily[], StoredWedding];
+
+  function fileOf(shape: (i: number, side: "file" | "cire") => readonly string[], n: number): File {
     const size = shape(0, "file").length;
     const count = Math.floor(n / size);
-    const parties = Array.from({ length: count }, (_, i) => party(shape(i, "file"), 2 + i * size));
-    const cire = stored(
-      Array.from({ length: count + 1 }, (_, i) =>
-        shape(i, "cire").map((name, j) => row(`g${i}-${j}`, `H${i}`, name)),
+    return [
+      Array.from({ length: count }, (_, i) => party(shape(i, "file"), 2 + i * size)),
+      stored(
+        Array.from({ length: count + 1 }, (_, i) =>
+          shape(i, "cire").map((name, j) => row(`g${i}-${j}`, `H${i}`, name)),
+        ),
       ),
-    );
+    ];
+  }
+
+  function timeOf([parties, cire]: File) {
     let best = Number.POSITIVE_INFINITY;
     for (let i = 0; i < 4; i += 1) {
       const start = process.cpuUsage().user;
@@ -1019,14 +1026,44 @@ describe.skipIf(UNDER_MUTATION)("settleGuests at the size of a full sheet", () =
     return best;
   }
 
+  function growthOf(file: (n: number) => File, from = 1000) {
+    timeOf(file(from));
+    const small = timeOf(file(from));
+    return timeOf(file(8 * from)) / small;
+  }
+
   for (const [name, shape] of Object.entries(shapes)) {
     it(`S11: ${name}: the time grows with the guests, not with their square`, () => {
-      timeOf(shape, 1000);
-      const small = timeOf(shape, 1000);
-      const large = timeOf(shape, 8000);
-      expect(large / small).toBeLessThan(32);
+      expect(growthOf((n) => fileOf(shape, n))).toBeLessThan(32);
     });
   }
+
+  it.each([1, 2, 3, 4])(
+    "S11: guests of one name who are each not %i of those in Cire: the time grows with the guests",
+    (refusals) => {
+      const id = (kind: string, i: number) => `${kind}${i}`.padEnd(36, "-");
+      const inCire = (n: number) => Array.from({ length: n + 1 }, (_, i) => i);
+      const file = (n: number): File => [
+        Array.from({ length: n }, (_, i) => {
+          const refused = Array.from({ length: refusals }, (__, k) => (i + k) % n);
+          const [last = 0, ...before] = refused;
+          const about = [id("g", last), id("H", last), ...before.map((k) => id("g", k))].join(" ");
+          const [guest] = party(["John Smith"], 2 + i).guests;
+          return { familyName: "Smith", guests: [{ ...guest!, answer: { about, person: "new" } }] };
+        }),
+        {
+          households: inCire(n).map((i) => ({
+            id: id("H", i),
+            familyName: "Smith",
+            source: "import",
+          })),
+          guests: inCire(n).map((i) => row(id("g", i), id("H", i), "John Smith")),
+          invitations: [],
+        },
+      ];
+      expect(growthOf(file, 250)).toBeLessThan(32);
+    },
+  );
 
   it("S11: a household of 5,000 and a party of 5,000 of one name", () => {
     const names = Array.from({ length: 5000 }, () => "John Smith");
