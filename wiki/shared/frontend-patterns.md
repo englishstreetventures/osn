@@ -27,7 +27,7 @@ packages:
   - "@shared/ui"
   - "@musubi/social"
   - "@osn/auth-ui"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-29
 ---
 
 # Frontend Patterns
@@ -796,6 +796,18 @@ of the menu's separators do ([[component-library]] §`DropdownMenu`).
 The fast tier cannot see it: read `getComputedStyle(hr).borderTopWidth` in the
 browser tier, with and without `emulateMedia({ forcedColors: "active" })`
 (`shared/ui/tests/dropdown-menu-default.browser.test.tsx`).
+
+### An `<svg>` with its own colour keeps it in a contrast theme
+
+Chromium gives an `<svg>` `forced-color-adjust: preserve-parent-color`, so one
+with its own colour class is not repainted in a forced-colours theme. A glyph in
+a dark page's ink then stays pale on a light system field. Let it inherit its
+colour, or name a system colour under `forced-colors:`, as the chevron of
+`Select` does ([[component-library]]).
+
+The fast tier cannot see it: compare the computed colour with the text's beside
+it in the browser tier, under `emulateMedia({ forcedColors: "active" })`
+(`shared/ui/tests/control.browser.test.tsx`).
 
 ### A long list drawn near the screen keeps rows by key, and moves the page itself
 

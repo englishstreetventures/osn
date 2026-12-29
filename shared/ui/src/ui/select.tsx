@@ -25,6 +25,8 @@ import type { SafeProps } from "./props";
  * ink: 12px in from the right on a box with 12px sides, 10px on one with 8px
  * sides, with right padding that keeps a long value clear of it. The select has
  * a fixed height and no top or bottom padding, so the engine centres the value.
+ * In a forced-colours theme the chevron takes the system colour of the select's
+ * words.
  *
  * The select and the chevron share the one cell of a grid, so the select needs
  * no percentage width: it stretches to the cell, and gives the cell its own
@@ -53,6 +55,10 @@ const CHEVRON_INSET = {
   wide: "base:mr-3",
   narrow: "base:mr-2.5",
 } as const;
+
+const CHEVRON_FORCED =
+  // oxlint-disable-next-line shadcn/no-arbitrary-values -- a contrast theme's system colours, which no token holds
+  "base:forced-colors:text-[color:CanvasText] base:forced-colors:peer-disabled:text-[color:GrayText]";
 
 const Select: Component<SelectProps> = (props) => {
   const others = omit(props, "size", "fill", "class", "style", "hidden");
@@ -83,7 +89,7 @@ const Select: Component<SelectProps> = (props) => {
         stroke-width="1.5"
         stroke-linecap="round"
         stroke-linejoin="round"
-        class={`base:text-ui-ink-secondary base:pointer-events-none base:col-start-1 base:row-start-1 base:h-1.5 base:w-2.5 base:self-center base:justify-self-end base:peer-disabled:opacity-50 ${CHEVRON_INSET[width()]}`}
+        class={`base:text-ui-ink-secondary base:pointer-events-none base:col-start-1 base:row-start-1 base:h-1.5 base:w-2.5 base:self-center base:justify-self-end base:peer-disabled:opacity-50 ${CHEVRON_FORCED} ${CHEVRON_INSET[width()]}`}
       >
         <path d="M1 1l4 4 4-4" />
       </svg>
