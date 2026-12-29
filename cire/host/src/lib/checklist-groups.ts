@@ -137,7 +137,7 @@ const GROUPS = ["late", "soon", "undated"] as const;
 export type Place = (typeof GROUPS)[number] | "done" | (string & {});
 
 /** The place is a line of its own that opens and closes, not a group above them. */
-export const isLine = (place: Place): boolean => !GROUPS.some((group) => group === place);
+export const isLine = (at: Place): boolean => !GROUPS.some((group) => group === at);
 
 const holds = (tasks: readonly TaskRow[], id: string) => tasks.some((task) => task.id === id);
 

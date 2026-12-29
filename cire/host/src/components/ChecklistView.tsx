@@ -490,9 +490,9 @@ export default function ChecklistView(props: ChecklistViewProps) {
 
   const opensAGap = (added: TaskRow, unfolds: boolean) =>
     untrack(() => {
-      const listed = tasks() ?? [];
-      if (!list?.isConnected || listed.length === 0) return false;
-      if (listed.some((task) => task.id === added.id)) return false;
+      const all = tasks() ?? [];
+      if (!list?.isConnected || all.length === 0) return false;
+      if (all.some((task) => task.id === added.id)) return false;
       const place = foldOf(added);
       if (place === null || !isLine(place)) return columns().open;
       if (groups().months.some((month) => month.key === place)) return isUnfolded(place);
