@@ -239,13 +239,12 @@ describe("raising the plan", () => {
       fireEvent.click(screen.getByRole("button", { name: "Use code" }));
       await waitFor(() => expect(plan()).toHaveTextContent(`on ${TIER_LABEL[gives]}.`));
     };
-    let raise!: (tier: Tier) => void;
-    raise = show("ivory", { onTierRaised: (tier) => raise(tier) }).setHeld;
+    const page = show("ivory", { onTierRaised: (tier) => page.setHeld(tier) });
     await useCode("gold");
-    raise("crimson");
+    page.setHeld("crimson");
     expect(heading()).not.toHaveFocus();
 
-    raise("gold");
+    page.setHeld("gold");
     await useCode("crimson");
     await waitFor(() => expect(heading()).toHaveFocus());
   });
