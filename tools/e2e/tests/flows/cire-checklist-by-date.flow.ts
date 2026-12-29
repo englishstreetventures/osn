@@ -157,7 +157,7 @@ test("cire-checklist-by-date", async ({ page, context, flow }) => {
     page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
 
   const alone = await flow.step("open a checklist with nothing due soon", async () => {
-    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.setViewportSize({ width: 1920, height: 1080 });
     await page.goto(`${ORIGINS.cireHost}/#/w/${WEDDING.id}/checklist`);
     await noDevToolbar();
     await expect(monthLine(page, LATER.dueAt)).toBeVisible();
@@ -166,7 +166,7 @@ test("cire-checklist-by-date", async ({ page, context, flow }) => {
   });
   flow.check("later alone: it takes the full width", 1, alone.share);
   flow.check("later alone: no first column is drawn", 0, alone.groups);
-  await shot(page, "later-alone-1280.png");
+  await shot(page, "later-alone-1920.png");
 
   const opened = await flow.step("add a task due in ten days", async () => {
     await page.getByRole("button", { name: "Add task", exact: true }).first().click();
@@ -182,10 +182,11 @@ test("cire-checklist-by-date", async ({ page, context, flow }) => {
   });
   flow.check("near task: saved", 200, opened.status);
   flow.check("near task: it is in the first column, beside Later", NEAR.title, opened.soon);
-  await shot(page, "first-column-open-1280.png");
+  await shot(page, "first-column-open-1920.png");
 
   await flow.step("open it again with a task overdue and one due next week", async () => {
     writeTasks(LATE, SOON);
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page.reload();
     await noDevToolbar();
     await expect(taskRow(page, LATE.title)).toBeVisible();

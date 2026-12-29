@@ -802,7 +802,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     (method: string, path: string, base = `${ORIGINS.cireApi}${weddingApi}`) =>
     () =>
       page.waitForResponse((r) => r.request().method() === method && r.url() === `${base}${path}`);
-  const ADD_TASK: ViewContent = { selector: '[data-pick="new"]' };
+  const NO_TASKS: ViewContent = { selector: "p", text: "Press Add task to add one" };
   const STARTER_ITEM: ViewContent = {
     selector: '[aria-labelledby="checklist-starter-title"] input[type="checkbox"]',
   };
@@ -818,7 +818,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       await expect(starterDialog).toBeHidden();
     });
 
-  await logged("checklist, first visit", "events · rsvps · settings · tasks", ADD_TASK, () =>
+  await logged("checklist, first visit", "events · rsvps · settings · tasks", NO_TASKS, () =>
     page.goto(`${ORIGINS.cireHost}/#/w/${cached.weddingId}/checklist`),
   );
   const weddingCard = nav.getByRole("group", { name: "Countdown and replies" });
@@ -840,7 +840,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     { selector: "p", text: "No budget items yet" },
     toModule("Budget"),
   );
-  await logged("checklist, second visit", "", ADD_TASK, toModule("Checklist"));
+  await logged("checklist, second visit", "", NO_TASKS, toModule("Checklist"));
   await logged("starter list, second opening", "", STARTER_ITEM, () => openStarterList(page));
   await cancelStarter();
 
