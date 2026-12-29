@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, vendors, type VendorStatus } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Option } from "effect";
 
@@ -18,8 +19,8 @@ function db0() {
     id: OTHER,
     slug: "other",
     displayName: "Other",
-    createdAt: new Date(),
-    updatedAt: new Date(),
+    createdAt: Temporal.Now.instant(),
+    updatedAt: Temporal.Now.instant(),
     owners: ["usr_bob"],
   });
   return db;
@@ -161,7 +162,7 @@ describe("vendorsService.create sort order", () => {
     status: VendorStatus,
     sortOrder: number,
   ) {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(vendors)
       .values({
         id: `ven_${crypto.randomUUID()}`,

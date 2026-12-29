@@ -8,6 +8,8 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -31,20 +33,19 @@ import { organiserSessionService } from "../../src/services/organiser-session";
 import { failStatements, recordStatements } from "../test-helpers";
 import { captureSpans } from "../test-helpers/capture-spans";
 import { fullWeddingStatements } from "../test-helpers/full-wedding";
-import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
-const NOW = new Date("2026-12-01T00:00:00.000Z");
-const NOW_S = Math.floor(NOW.getTime() / 1000);
+const NOW = Temporal.Instant.from("2026-12-01T00:00:00.000Z");
+const NOW_S = Math.floor(NOW.epochMilliseconds / 1000);
 const DAY_MS = 24 * 60 * 60 * 1000;
-const AT_MS = Date.parse("2026-11-28T09:30:15.789Z");
-const UNTIL_MS = NOW.getTime() + DAY_MS;
+const AT_MS = Temporal.Instant.from("2026-11-28T09:30:15.789Z").epochMilliseconds;
+const UNTIL_MS = NOW.epochMilliseconds + DAY_MS;
 const RESTORE_END = { beforeMs: UNTIL_MS, wideBeforeMs: UNTIL_MS, untilMs: UNTIL_MS };
-const REVOKED_BEFORE_MS = Date.now() + DAY_MS;
-const UNTIL = new Date(UNTIL_MS);
-const RESTORE_DAY = UNTIL.toISOString().slice(0, 10);
-const DAY_BEFORE_RESTORE = new Date(UNTIL_MS - DAY_MS).toISOString().slice(0, 10);
-const AT = new Date(Math.floor(AT_MS / 1000) * 1000);
+const REVOKED_BEFORE_MS = Temporal.Now.instant().epochMilliseconds + DAY_MS;
+const UNTIL = Temporal.Instant.fromEpochMilliseconds(UNTIL_MS);
+const RESTORE_DAY = epochMillisecondsToIso(UNTIL.epochMilliseconds).slice(0, 10);
+const DAY_BEFORE_RESTORE = epochMillisecondsToIso(UNTIL_MS - DAY_MS).slice(0, 10);
+const AT = Temporal.Instant.fromEpochMilliseconds(Math.floor(AT_MS / 1000) * 1000);
 
 const ACCOUNT = "acc_erased";
 const P = "usr_erased";
@@ -65,13 +66,14 @@ const run = <A, E>(db: TestDb, effect: Effect.Effect<A, E, DbService>) =>
 function wedding(
   db: TestDb,
   id: string,
-  opts: { deletedAt?: Date; deletedBy?: string; createdAt?: Date } = {},
+  opts: { deletedAt?: Temporal.Instant; deletedBy?: string; createdAt?: Temporal.Instant } = {},
 ): void {
   insertWedding(db, {
     id,
     slug: `slug-${id}`,
     displayName: `Wedding ${id}`,
-    createdAt: opts.createdAt ?? new Date(NOW.getTime() - 90 * DAY_MS),
+    createdAt:
+      opts.createdAt ?? Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 90 * DAY_MS),
     deletedAt: opts.deletedAt ?? null,
     deletedByOsnProfileId: opts.deletedBy ?? null,
   });
@@ -85,14 +87,14 @@ function seat(db: TestDb, weddingId: string, profile: string, role: Role, daysAg
       osnProfileId: profile,
       addedByOsnProfileId: profile,
       role,
-      createdAt: new Date(NOW.getTime() - daysAgo * DAY_MS),
+      createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - daysAgo * DAY_MS),
     })
     .run();
 }
 
 function notice(db: TestDb, weddingId: string, profile: string, updatedAt = NOW): void {
   db.insert(hostRsvpNotices)
-    .values({ weddingId, osnProfileId: profile, updatedAt: instantOf(updatedAt) })
+    .values({ weddingId, osnProfileId: profile, updatedAt: updatedAt })
     .run();
 }
 
@@ -103,7 +105,7 @@ function signedIn(db: TestDb, profile: string): void {
       token: `tok_${profile}`,
       osnProfileId: profile,
       osnSub: "sub",
-      expiresAt: new Date(NOW.getTime() + DAY_MS),
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + DAY_MS),
       createdAt: NOW,
     })
     .run();
@@ -115,8 +117,8 @@ function holds(db: TestDb, weddingId: string, profile: string): void {
       weddingId,
       stripeAccountId: `acct_${weddingId}`,
       stripeConnectedByOsnProfileId: profile,
-      createdAt: instantOf(NOW),
-      updatedAt: instantOf(NOW),
+      createdAt: NOW,
+      updatedAt: NOW,
     })
     .run();
 }
@@ -180,7 +182,10 @@ describe("replayDeleteWeddings", () => {
     wedding(db, "w_shared");
     seat(db, "w_shared", P, "owner");
     seat(db, "w_shared", B, "owner");
-    wedding(db, "w_gone", { deletedAt: new Date(NOW.getTime() - 40 * DAY_MS), deletedBy: B });
+    wedding(db, "w_gone", {
+      deletedAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 40 * DAY_MS),
+      deletedBy: B,
+    });
     seat(db, "w_gone", B, "owner");
     wedding(db, "w_unlisted");
     seat(db, "w_unlisted", P, "owner");
@@ -213,7 +218,7 @@ describe("replayDeleteWeddings", () => {
     expect(deletion(db, "w_listed")).toEqual({ deletedAt: AT, deletedBy: P2 });
     expect(deletion(db, "w_shared")).toEqual({ deletedAt: AT, deletedBy: P });
     expect(deletion(db, "w_gone")).toEqual({
-      deletedAt: new Date(NOW.getTime() - 40 * DAY_MS),
+      deletedAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 40 * DAY_MS),
       deletedBy: B,
     });
     expect(deletion(db, "w_unlisted")).toEqual({ deletedAt: null, deletedBy: null });
@@ -272,7 +277,7 @@ describe("replayDeleteWeddings", () => {
     expect(changed.toSorted()).toEqual(["w_first", "w_second"]);
     expect(deletion(db, "w_first")).toEqual({ deletedAt: AT, deletedBy: P });
     expect(deletion(db, "w_second")).toEqual({
-      deletedAt: new Date(Math.floor(later / 1000) * 1000),
+      deletedAt: Temporal.Instant.fromEpochMilliseconds(Math.floor(later / 1000) * 1000),
       deletedBy: P2,
     });
     expect(deletion(db, "w_bystander")).toEqual({ deletedAt: null, deletedBy: null });
@@ -304,7 +309,10 @@ describe("replayRemoveSeats", () => {
     seat(db, "w_shared", P, "owner");
     seat(db, "w_shared", P2, "editor");
     seat(db, "w_shared", B, "owner");
-    wedding(db, "w_deleted", { deletedAt: new Date(NOW.getTime() - DAY_MS), deletedBy: P });
+    wedding(db, "w_deleted", {
+      deletedAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - DAY_MS),
+      deletedBy: P,
+    });
     seat(db, "w_deleted", P, "owner");
     wedding(db, "w_sole");
     seat(db, "w_sole", P, "owner");
@@ -446,6 +454,7 @@ const ATTRIBUTION: ReadonlyArray<
   ["registry_contributions", "note_hidden_by_osn_profile_id", (w) => `id = 'rcon_${w}'`, DELETED],
   ["rsvps", "recorded_by_osn_profile_id", (w) => `id = 'rsvp_${w}'`, DELETED],
   ["rsvps", "dietary_attested_by_osn_profile_id", (w) => `id = 'rsvp_${w}'`, DELETED],
+  ["rsvps", "host_attested_by_osn_profile_id", (w) => `id = 'rsvp_${w}'`, DELETED],
   ["rsvp_changes", "actor_osn_profile_id", (w) => `wedding_id = '${w}'`, ""],
   ["unlock_code_redemptions", "redeemed_by_osn_profile_id", (w) => `id = 'ulr_${w}'`, null],
   ["wedding_hosts", "added_by_osn_profile_id", (w) => `id = 'whost_${w}'`, DELETED],
@@ -455,7 +464,7 @@ const ATTRIBUTION: ReadonlyArray<
 
 function seedNamed(db: TestDb, w: string, profile: string, linkAccount: string, now = NOW): void {
   for (const statement of fullWeddingStatements(w, { owner: B, now })) db.run(statement);
-  const s = Math.floor(now.getTime() / 1000);
+  const s = Math.floor(now.epochMilliseconds / 1000);
   for (const statement of [
     `UPDATE weddings SET updated_by_osn_profile_id = '${profile}', deleted_by_osn_profile_id = '${profile}' WHERE id = '${w}'`,
     `UPDATE guests SET email_attested_by_osn_profile_id = '${profile}' WHERE id = 'gst_${w}'`,
@@ -463,7 +472,7 @@ function seedNamed(db: TestDb, w: string, profile: string, linkAccount: string, 
     `UPDATE registry_settings SET stripe_connected_by_osn_profile_id = '${profile}' WHERE wedding_id = '${w}'`,
     `UPDATE registry_claims SET thanked_at = ${s}, thanked_by = '${profile}', note_hidden_at = ${s}, note_hidden_by_osn_profile_id = '${profile}' WHERE id = 'rclm_${w}'`,
     `UPDATE registry_contributions SET thanked_at = ${s}, thanked_by = '${profile}', note_hidden_at = ${s}, note_hidden_by_osn_profile_id = '${profile}' WHERE id = 'rcon_${w}'`,
-    `UPDATE rsvps SET recorded_by_osn_profile_id = '${profile}', dietary_attested_by_osn_profile_id = '${profile}', submitted_by_guest_id = 'gst_${w}', submitted_via_link = 1 WHERE id = 'rsvp_${w}'`,
+    `UPDATE rsvps SET recorded_by_osn_profile_id = '${profile}', dietary_attested_by_osn_profile_id = '${profile}', host_attested_by_osn_profile_id = '${profile}', submitted_by_guest_id = 'gst_${w}', submitted_via_link = 1 WHERE id = 'rsvp_${w}'`,
     `UPDATE rsvp_changes SET actor_osn_profile_id = '${profile}' WHERE wedding_id = '${w}'`,
     `UPDATE unlock_code_redemptions SET redeemed_by_osn_profile_id = '${profile}' WHERE id = 'ulr_${w}'`,
     `UPDATE wedding_hosts SET added_by_osn_profile_id = '${profile}' WHERE id = 'whost_${w}'`,
@@ -489,8 +498,14 @@ const cleanUp = (
   profileIds: ReadonlyArray<string> = PROFILES,
 ) => run(db, replayCleanUp({ accountId: ACCOUNT, profileIds, scope, ...RESTORE_END, dryRun }));
 
-function writtenBy(db: TestDb, w: string, profile: string, at: Date, day: string): void {
-  const s = Math.floor(at.getTime() / 1000);
+function writtenBy(
+  db: TestDb,
+  w: string,
+  profile: string,
+  at: Temporal.Instant,
+  day: string,
+): void {
+  const s = Math.floor(at.epochMilliseconds / 1000);
   notice(db, w, profile, at);
   for (const statement of [
     `INSERT INTO registry_stripe_oauth_states (wedding_id, osn_profile_id, state_hash, expires_at, created_at) VALUES ('${w}', '${profile}', 'hash_${w}_${profile}', ${s + 1_800}, ${s})`,
@@ -624,6 +639,30 @@ describe("replayCleanUp", () => {
     });
   });
 
+  it.each(SCOPES)(
+    "in the %s scope, keeps who gave a seat that the account still has, and clears the account from the seats it gave others",
+    async (scope) => {
+      const db = makeDb();
+      wedding(db, "w_kept");
+      seat(db, "w_kept", P, "owner");
+      seat(db, "w_kept", B, "owner");
+      db.run(
+        sql.raw(
+          `UPDATE wedding_hosts SET added_by_osn_profile_id = '${P}' WHERE wedding_id = 'w_kept'`,
+        ),
+      );
+      const givenBy = (profile: string) =>
+        valueOf(
+          db,
+          "wedding_hosts",
+          "added_by_osn_profile_id",
+          `wedding_id = 'w_kept' AND osn_profile_id = '${profile}'`,
+        );
+      await cleanUp(db, scope);
+      expect([givenBy(P), givenBy(B)]).toEqual([P, DELETED]);
+    },
+  );
+
   it("clears a deleter only once no seat of the account is left, and in all_but_payout a held owner seat counts as none", async () => {
     const seedDeleters = (db: TestDb) => {
       wedding(db, "w_del", { deletedAt: AT, deletedBy: P });
@@ -681,7 +720,7 @@ describe("replayCleanUp", () => {
   });
 
   it("leaves whole every row written in the second the restore finished or since, in each scope, and a dry run counts none of them", async () => {
-    const since = new Date(UNTIL_MS + 30 * DAY_MS);
+    const since = Temporal.Instant.fromEpochMilliseconds(UNTIL_MS + 30 * DAY_MS);
     for (const scope of SCOPES) {
       const db = makeDb();
       seedNamed(db, "w_mine", P, ACCOUNT, since);
@@ -699,8 +738,14 @@ describe("replayCleanUp", () => {
 
   it("clears the same rows written the second before the restore finished, and a budget of the day before", async () => {
     const db = makeDb();
-    seedNamed(db, "w_mine", P, ACCOUNT, new Date(UNTIL_MS - 1000));
-    writtenBy(db, "w_mine", P2, new Date(UNTIL_MS - 1000), DAY_BEFORE_RESTORE);
+    seedNamed(db, "w_mine", P, ACCOUNT, Temporal.Instant.fromEpochMilliseconds(UNTIL_MS - 1000));
+    writtenBy(
+      db,
+      "w_mine",
+      P2,
+      Temporal.Instant.fromEpochMilliseconds(UNTIL_MS - 1000),
+      DAY_BEFORE_RESTORE,
+    );
     const count = (table: string) => valueOf(db, table, "count(*)", "1 = 1");
 
     await cleanUp(db, "account");
@@ -812,7 +857,7 @@ describe("replayClearDeleters", () => {
     wedding(db, "w_restored", {
       deletedAt: UNTIL,
       deletedBy: P,
-      createdAt: new Date(UNTIL_MS - 1000),
+      createdAt: Temporal.Instant.fromEpochMilliseconds(UNTIL_MS - 1000),
     });
     wedding(db, "w_since", { deletedAt: UNTIL, deletedBy: P, createdAt: UNTIL });
     const clear = (dryRun: boolean) =>

@@ -17,7 +17,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-upgrades]]"
   - "[[cire-organiser]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-29
 ---
 
 # Cire Landing
@@ -58,6 +58,24 @@ transition and animation off; the demo sheet's `Modal` (`@shared/ui`) checks the
 same media query itself. `html` sets `color-scheme: dark`, so the browser's own
 controls and scrollbars match the one dark palette, and `scroll-padding-top:
 5rem`, so an in-page link or a focused control lands below the fixed masthead.
+
+**The page follows the browser's text size.** `html` is `font-size: 100%`, 16px
+by default, and the sections' breakpoints are in rem, so a visitor with larger
+text gets the narrow layout on a wider screen instead of a squeezed wide one. These rules
+hold the page inside a 320px screen at twice the default size:
+
+- a display heading takes the smaller of its own size and 15% of the screen's
+  width (`min(clamp(…), 15vw)`), which no screen of 320px or more reaches at the
+  default size;
+- a phone drawing is never wider than the screen less 3rem (`--phone-w`);
+- a query at `15rem` takes padding off the calls to action, the plans, the demo
+  and the journey's dashboard. No phone meets it at the default size: it is a
+  320 or 390px screen with its text at 200%;
+- the journey's frames and tables are `auto-fit` grids whose cells drop to a
+  new row, and its tally is a wrapping row whose cells grow to hold their
+  figure;
+- the demo's reply sheet wraps its two buttons, and in a window narrower than
+  20rem the row that holds them scrolls with the form.
 
 **Macrostructure: "The invitation is the page"** (owner, 2026-10-29). The first
 screen is a finished invitation, and the page sells the product by showing it
@@ -106,7 +124,7 @@ renders on the page today; the demo's dietary choices are `@cire/ui` chips.
 | The closing field (`FinalCta.astro`, `.claim__input`) | the 14px field corner, `var(--ui-radius-field)`, as the guest site's ink field | — | its edge on `--dur-fast` |
 | The product drawings (`components/mock/`, the journey's dashboard, the closing thread) | their own, drawn at the phone's scale in `--screen-u` or as the portal draws its 10px module card; a round end `var(--ui-radius-pill)` | their own ([[#Product views]]) | — |
 | The masthead link, `.site-nav__cta` (`SiteNav.astro`) | none: an underlined link with no box, which a corner would curl | sentence case at 0.875rem, the footer links' size, no medium weight | `--dur-fast`; the masthead's scrolled wash on `--dur-slow` |
-| The photo (`Figure.astro`) | the 14px field corner, as a framed picture takes; the credit badge 6px, a text badge set in from the frame | — | the credit's fade on `--dur-fast` |
+| The photo (`Figure.astro`) | the 14px field corner, as a framed picture takes; the credit badge 6px, a text badge set in from the frame | the credit sentence case at `--ui-text-xs`, normal tracking | the credit's fade on `--dur-fast` |
 | The demo invitation (`DemoRsvp.tsx`) | its frame and its two event cards 16px, as the guest event card is; the preview notice and member fieldset 6px, as in the guest sheet; Attending / Not attending pills, `@cire/ui` `Button` `choice` at the 44px floor as on the guest sheet — the chosen one with a 2px gold ring, side by side above 16rem and stacked below | sentence case | the pair on `--dur-base`, the field on `--dur-fast` |
 | Legal pages (`LegalPage.astro`, rendering `@cire/ui`'s `legal-layout.astro`) | the draft banner 6px, a notice; an inline placeholder none: the mono face and the readable gold mark it, with no wash and no corner | "← Back to Cire" sentence case; the privacy tab row small caps (§Privacy pages) | the back link's colour on `--dur-fast` |
 | Focus rings (`SiteNav.astro`, `PrivacyNav.astro`, and `@cire/ui`'s footer and legal layout) | `var(--radius-hair)`, 2px, set 3px off; a CTA's ring sets none and follows the pill; the FAQ's question takes the base layer's ring (below) | — | — |
@@ -163,7 +181,7 @@ hairline + blurred wash once scrolled (toggled by an `IntersectionObserver`
 sentinel, no per-frame scroll handler). The monogram is 2.75rem high and the
 lettering 1.625rem, 0.3125rem apart, the brand sheet's own spacing. Both show at
 every screen wider than 288px; a row of 15rem or less, as a phone with its text at
-200% has, draws the monogram alone, so the action stays on the screen. The drawings are `@cire/ui`'s brand files, set inline with
+200% has, draws the monogram alone and sets the action on closer lines, so the action stays on the screen. The drawings are `@cire/ui`'s brand files, set inline with
 `set:html` and `aria-hidden`; their link is named "Cire Weddings", the words they
 draw. The `cire-landing-home` flow holds the marks' heights and gold, and the
 row at 390 and 320px. `public/favicon.svg` is written by
@@ -198,6 +216,12 @@ move between them as between any radios.
   Inactive ones are `opacity: 0; visibility: hidden`; the change is a 0.45s
   opacity and 0.5rem rise, and `transition: none` under reduced motion.
 - **Chips are at least 44px tall**, and at 390px the four fit on one row.
+- **The journey's tabs wrap.** They stand on one row at 390px and on two at
+  320px, and take more rows as the text grows. A strip that scrolled would hide
+  the last tabs, and with no script the arrow keys could choose a tab that is out
+  of sight. The radios sit over the first row; in a window narrower than 24rem
+  each carries a `scroll-margin-bottom` as tall as five rows, so focus brings
+  its tab onto the screen whichever row it is on.
 
 ## Product views
 
@@ -249,9 +273,9 @@ the page.
 
 | Width | Middle phone | Neighbours | Outer pair |
 |---|---|---|---|
-| < 640px | 10rem × 20rem | scale 0.82, ±62%, leaning in 5°, opacity 0.55 | not drawn |
-| 640–1023px | 12.5rem wide | scale 0.84, ±66%, fanning out 5°, opacity 0.6 | scale 0.7, ±118%, 9°, opacity 0.35 |
-| ≥ 1024px | 13.5rem wide | scale 0.86, ±72%, 6° | scale 0.72, ±132%, 10° |
+| < 40rem | 10rem × 20rem, or the screen less 3rem | scale 0.82, ±62%, leaning in 5°, opacity 0.55 | not drawn |
+| 40–64rem | 12.5rem wide | scale 0.84, ±66%, fanning out 5°, opacity 0.6 | scale 0.7, ±118%, 9°, opacity 0.35 |
+| ≥ 64rem | 13.5rem wide | scale 0.86, ±72%, 6° | scale 0.72, ±132%, 10° |
 
 At 390 × 844 the primary call to action sits above the fold and the middle
 phone inside the screen; the flow checks both. The fan opens once on arrival
@@ -259,7 +283,9 @@ from a closed stack (0.9s, inside `prefers-reduced-motion: no-preference`).
 
 ## Pricing
 
-`src/lib/plans.ts` holds the offer, and `Pricing.astro` renders it: Ivory free
+Each plan's name, guest limit and what it adds are in
+[`@cire/ui/plans`](../../cire/ui/src/plans.ts), which holds no price;
+`src/lib/plans.ts` adds the prices, and `Pricing.astro` renders the offer: Ivory free
 for up to 100 guests, Gold A$79 for 500, Crimson A$149 for 1,000, each paid
 once per wedding; a wedding on Gold moves to Crimson for A$70. Each plan lists
 what it adds ([[cire-entitlements]]); Classic and Gala are free, so no plan
@@ -271,14 +297,17 @@ so the page cannot quote two prices for one plan.
 
 - **Guest caps and the tier list are tested.** `tests/lib/plans.test.ts` reads
   `TIERS` and `TIER_GUEST_CAP` out of `cire/api/src/services/tiers.ts` and fails
-  when a cap, a tier or their order differs, or when it cannot find them.
+  when a cap, a tier or their order differs, or when it cannot find them. It
+  reads `ENQUIRIES_PER_DAY`, `SENDER_ENQUIRIES_PER_DAY` and their window out of
+  `cire/api/src/services/enquiry-limit.ts` too, and holds the terms and the
+  hosts' notice to them, and it pins which plan lists the vendor directory.
 - **Prices are not.** What a host is charged is the billing Worker's product
   price in [`cire/billing/src/products.ts`](../../cire/billing/src/products.ts)
   ([[cire-billing#Products]]); the amounts here are the published offer,
   checked by hand against those products before a release. Change a product,
   change `plans.ts`.
-- **Legal pages lag.** `/terms` and `/refunds` do not describe these tiers yet;
-  englishstreetventures/osn#1317 holds that decision.
+- **The legal pages describe the plans in their own words.** Change what a plan
+  opens, change `/terms`, `/refunds` and the hosts' and vendors' notices with it.
 
 ## The claim field
 
@@ -297,11 +326,11 @@ carries the names to the organiser portal.
   `maxlength` is 120, the API's limit.
 - **Without JavaScript** the field does nothing and the link opens the portal
   with no name.
-- **In the portal**, `WeddingList` reads `?name=`, opens the create form with
-  the names in its field and drops the parameter from the address
+- **In the portal**, setup's names page reads `?name=`, fills its fields from it
+  and drops the parameter from the address
   ([[cire-organiser#Arriving from the marketing site]]). A signed-out visitor keeps it
   through `/login/?returnTo=`; the `cire-checklist-starter` flow signs in from
-  that address and finds the names in the form.
+  that address.
 - **Held to the API by a test.** `tests/lib/slug-preview.test.ts` imports
   `cire/api/src/lib/slug.ts` and compares the two rules on a corpus of names
   (ampersands, accents, emoji, repeated spaces, punctuation, a 120-character
@@ -316,7 +345,7 @@ each kind of person who uses Cire. Each notice carries its own "Last updated".
 
 | Page | Source | Who it is for |
 |---|---|---|
-| `/privacy` | `src/pages/privacy/index.astro` | Everyone: who runs Cire, what the three notices say in short, rights and contact. Every statement on it is one a notice already makes |
+| `/privacy` | `src/pages/privacy/index.astro` | Everyone: who runs Cire, what the three notices say in short, the bot-check cookie, rights and contact. Every statement on it is one a notice already makes |
 | `/privacy/hosts` | `src/pages/privacy/hosts.astro` | Couples, co-hosts and organisers |
 | `/privacy/guests` | `src/pages/privacy/guests.astro`, rendering `cire/ui/src/guest-privacy-notice.astro` | Invited households and the people they bring |
 | `/privacy/vendors` | `src/pages/privacy/vendors.astro` | Wedding suppliers |
@@ -336,8 +365,8 @@ Its cookie list is generated from the consent vendor registry, which lives in
 
 **The hosts' and vendors' notices** share every section that applies to both;
 what concerns only organisers (their accounts, guest information, purchases, who
-changed a reply) is in the hosts' notice, and directory listings and a supplier's
-own vendor-portal account in the vendors'.
+changed a reply, an AI assistant they run) is in the hosts' notice, and directory
+listings and a supplier's own vendor-portal account in the vendors'.
 Each points at the other in its first paragraph.
 
 **`PrivacyNav.astro`** (`src/components/`) is the row of links across the top of
@@ -422,9 +451,9 @@ you scroll past them**.
 ## Imagery
 
 The site carries **one photograph**, in the craft section; the product is shown
-as drawings ([[#Product views]]). It is **self-hosted**: two WebP files, 800 and
-1,600 px wide, in `public/images/`, listed in `src/lib/site.ts` (`IMAGES.craft`)
-and served by `Figure.astro` as a `srcset`. No visitor's browser asks another
+as drawings ([[#Product views]]). It is **self-hosted**: four WebP files, 480,
+720, 760 and 854 px wide, in `public/images/`, listed in `src/lib/site.ts`
+(`IMAGES.craft`) and served by `Figure.astro` as a `srcset`. No visitor's browser asks another
 host for it, so no image host learns a visitor's IP address or user agent; the
 fonts are self-hosted for the same reason (`astro.config.mjs`).
 
@@ -436,6 +465,29 @@ fonts are self-hosted for the same reason (`astro.config.mjs`).
   `tests/self-hosted-images.test.ts` fails if another origin is added.
   `astro preview`, which the E2E stack runs, applies no `_headers`, so the
   `cire-landing-home` flow checks the photo loads from the landing's own origin.
+- **Crop.** The files are 4:5, the shape of the frame, cropped from the centre of
+  a 1,600 by 1,068 px original. 854px is the widest 4:5 crop that original
+  gives, so a screen that needs more gets the 854w file enlarged: 1.12 times on a
+  2x desktop, 1.2 times on a 390px phone at 3x, and 1.68 times on a 2x screen
+  767px wide, the most at 2x. A sharper one needs a larger original.
+- **`sizes`.** `Figure.astro` takes the width the picture is drawn at from its
+  caller, since only the caller knows its grid. That is the frame's inner width
+  only because the files are cropped to the frame: `object-fit: cover` draws a
+  picture of another shape wider than its frame and hides the rest. In the craft
+  section it is 478px from a 1072px viewport up (half of a 64rem container less
+  its gap, less the frame's 1px borders), `50vw - 58px` from 768px, and
+  `100vw - 50px` below that. Change the grid or the frame's shape in
+  `Craft.astro` and its `sizes`, or the files, change with it.
+- **Widths.** 1x screens from 768px up take 480w, 2x phones 720w or 760w, and 2x
+  desktops and 3x phones 854w. Above 1x, Chromium may take the narrower of two
+  files when a screen falls between them, so the widths are set by the screens
+  they serve and not by even steps. The flow checks, at five viewport and
+  scale pairs, that `sizes` states the drawn width and that the file has a pixel
+  for each one drawn or is the widest.
+
+  *Measured 2026-12-24 — Chromium and WebKit on the built page at 23 viewport and scale pairs from 320px to 1920px, each file's own width against the drawn width times the scale*
+- **Credit.** `--color-text` on a solid `--color-bg` badge at `--ui-text-xs`, so
+  its contrast does not depend on the picture behind it.
 - **Cache.** `/images/*` is `public, max-age=86400`: the file names carry no
   content hash, so a replaced image reaches every browser within a day.
 - **Placeholder.** Swap the files and `IMAGES.craft` for the brand's own art
@@ -541,9 +593,13 @@ platform is a product decision, not a migration — see [[cire]].
   mouse and arrow keys and by the caption a screen reader hears; the demo
   sending nothing; the journey tabs; the plans' prices and caps, and the FAQ
   giving each plan the same; the craft photo loading from the site's own
-  origin; the page with JavaScript off, once as it loads and once with each
-  stylesheet arriving last, and under reduced motion; and the layout
-  at 390 and 768 px. It never loads the portal, whose API calls would make
+  origin, and having a pixel for each one drawn; the page with JavaScript off, once as it loads and once with each
+  stylesheet arriving last, and under reduced motion; the layout
+  at 390 and 768 px; on a 320 px screen, at the browser's text size, half
+  again and twice it, that nothing on the page, in the demo's sheet or on the
+  privacy notice and terms ends past the screen, that the journey's dashboard cuts no
+  word, and that each journey tab is on the screen when it takes focus; and on a
+  1024 px screen at twice the text size, that the narrow layout is drawn. It never loads the portal, whose API calls would make
   `results.json` differ between runs: Enter in the claim field lands on a page
   the flow serves at the portal's address. The portal's half is
   `cire-checklist-starter`'s ([[cire-organiser#Arriving from the marketing site]]).

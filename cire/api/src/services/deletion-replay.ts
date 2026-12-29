@@ -7,6 +7,7 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
+import { epochSecondsToInstant } from "@cire/db/instant";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import type { DeletionRecord } from "@shared/db-utils/deletion-records";
 import {
@@ -214,7 +215,8 @@ export const CIRE_REPLAY_BUDGET_FLOOR = Math.max(
  *   statement charged to the live call that ends them.
  * - `refused`: a wedding's delete or restore, or a guest's removal, the
  *   restored rows refuse.
- * - `raced`: the wedding's row changed between the replay's read and write.
+ * - `raced`: the wedding's row changed between the replay's read and write, or
+ *   its deletion time is no moment.
  * - `household_missing`: a household whose code was replaced that its wedding
  *   does not have on the restored rows, which may hold the same people, and
  *   the old code, under another id.
@@ -309,7 +311,7 @@ type CireReplayError =
 
 const sec = (ms: number): number => Math.floor(ms / 1_000);
 
-const secondAfter = (atMs: number): Date => new Date(secondsUpTo(atMs) * 1_000);
+const secondAfter = (atMs: number): Temporal.Instant => epochSecondsToInstant(secondsUpTo(atMs));
 
 const SUBJECT = {
   account: "account:",
@@ -656,7 +658,7 @@ const liveAccount = (accountId: string, plan: AccountPlan, step: SubjectStep) =>
   Effect.gen(function* () {
     const db = yield* DbService;
     const nowMs = yield* Clock.currentTimeMillis;
-    const placedAt = new Date(nowMs);
+    const placedAt = Temporal.Instant.fromEpochMilliseconds(nowMs);
     const statements: Array<BatchItem<"sqlite">> = [];
     const add = <A>(stage: ReplayStage<A>) => {
       const from = statements.length;
@@ -822,7 +824,8 @@ const weddingQuery = <A>(query: () => A | Promise<A>) =>
     catch: () => new CireReplayDbError({ step: "wedding" }),
   });
 
-const atSeconds = (s: number | null): Date | null => (s === null ? null : new Date(s * 1_000));
+const atSeconds = (s: number | null): Temporal.Instant | null =>
+  s === null ? null : epochSecondsToInstant(s);
 
 const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) =>
   Effect.gen(function* () {
@@ -832,7 +835,10 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
     const db = yield* DbService;
     const [row] = yield* weddingQuery(() =>
       db
-        .select({ deletedAt: weddings.deletedAt })
+        .select({
+          deletedAt: weddings.deletedAt,
+          stored: sql<number | null>`${weddings.deletedAt}`.mapWith(Number),
+        })
         .from(weddings)
         .where(eq(weddings.id, weddingId))
         .all(),
@@ -844,9 +850,11 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
       return { spent: charge, stoppedAt: null };
     }
     const start: WeddingState = {
-      deletedAtS: row.deletedAt === null ? null : sec(row.deletedAt.getTime()),
+      deletedAtS: row.deletedAt === null ? null : sec(row.deletedAt.epochMilliseconds),
       deletedBy: null,
     };
+
+    const unreadable = row.stored !== start.deletedAtS;
 
     const judged: Array<{ readonly refused: boolean; readonly moves: boolean }> = [];
     let end = start;
@@ -856,10 +864,10 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
       judged.push({ refused, moves: next !== from });
       end = next;
     }
-    const changed = step.dryRun || end.deletedAtS !== start.deletedAtS;
-    let raced = false;
+    const changed = !unreadable && (step.dryRun || end.deletedAtS !== start.deletedAtS);
+    let raced = unreadable;
     if (!step.dryRun) {
-      const placedAt = new Date(yield* Clock.currentTimeMillis);
+      const placedAt = Temporal.Instant.fromEpochMilliseconds(yield* Clock.currentTimeMillis);
       const update = changed
         ? [
             db
@@ -870,7 +878,7 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
                   eq(weddings.id, weddingId),
                   start.deletedAtS === null
                     ? isNull(weddings.deletedAt)
-                    : eq(weddings.deletedAt, new Date(start.deletedAtS * 1_000)),
+                    : eq(weddings.deletedAt, epochSecondsToInstant(start.deletedAtS)),
                 ),
               )
               .returning({ id: weddings.id }),
@@ -882,14 +890,14 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
           holdWeddingsStatement(db, [weddingId], step.sinceMs, placedAt),
         ]),
       );
-      raced = changed && (results[0] as ReadonlyArray<unknown>).length === 0;
+      raced = unreadable || (changed && (results[0] as ReadonlyArray<unknown>).length === 0);
       yield* countPlaced(rowsChanged(results.at(-1)));
     }
 
     subject.records.forEach(({ key, record }, index) => {
       const { refused, moves } = judged[index]!;
       step.record(
-        refused
+        refused && !unreadable
           ? operatorCase(key, record.kind, "refused", "refused")
           : raced
             ? operatorCase(key, record.kind, "needs_operator", "raced")
@@ -935,11 +943,11 @@ const applyGuest = (subject: ReplaySubject<GuestRecord>, step: SubjectStep) =>
         row?.email != null &&
         row.source === "guest" &&
         row.consentAt !== null &&
-        row.consentAt >= keepFrom;
+        Temporal.Instant.compare(row.consentAt, keepFrom) >= 0;
       refused = row === undefined || givenLater;
       changed = row !== undefined && row.email !== null && !givenLater;
     } else {
-      const now = new Date(newest.at);
+      const now = Temporal.Instant.fromEpochMilliseconds(newest.at);
       const restored = restoredAddress(keepFrom);
       const [, , cleared, standing] = yield* guestQuery(() =>
         commitBatchResults(db, [
@@ -998,7 +1006,7 @@ const applyUnsubscribe = (subject: ReplaySubject<UnsubscribeRecord>, step: Subje
       const batch = unsubscribeStatements(
         db,
         { weddingId, mailboxes: [mailbox], spellings, osnAccountId },
-        new Date(newest.at),
+        Temporal.Instant.fromEpochMilliseconds(newest.at),
         { keepFrom: secondAfter(newest.at) },
       );
       const results = yield* unsubscribeQuery(() => commitBatchResults(db, batch.statements));
@@ -1257,8 +1265,8 @@ const applyCodes = (subject: ReplaySubject<CodeRecord>, step: SubjectStep) =>
             household.id,
             {
               ...rest,
-              changedAtS: codeChangedAt === null ? null : sec(codeChangedAt.getTime()),
-              createdAtS: sec(createdAt.getTime()),
+              changedAtS: codeChangedAt === null ? null : sec(codeChangedAt.epochMilliseconds),
+              createdAtS: sec(createdAt.epochMilliseconds),
             },
           ],
         ];

@@ -1,7 +1,6 @@
 import AvailabilityMark from "@cire/ui/availability-mark";
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
-import Loading from "@cire/ui/loading";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Chip } from "@shared/ui/ui/chip";
 import { Field } from "@shared/ui/ui/field";
@@ -19,6 +18,7 @@ import {
   onCleanup,
   onSettled,
   Show,
+  untrack,
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
@@ -27,6 +27,7 @@ import {
   type BrowseListing,
   type EventAvailability,
   freshDirectoryPage,
+  hasDeletedEnquiry,
   hasLeftWedding,
   markDirectoryListingAdded,
   refuseDirectoryPage,
@@ -34,6 +35,7 @@ import {
 } from "../lib/directory-store";
 import { formatDay } from "../lib/event-display";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
+import type { InAppLink } from "../lib/link-click";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
 import { readVendors, settleVendorDelete } from "../lib/vendor-writes";
@@ -42,6 +44,9 @@ import EnquireDialog from "./EnquireDialog";
 import { FilterSearch, FilterSelect } from "./FilterField";
 import { Globe } from "./icons";
 import { InstagramMark, LINK_PILL_ROW, LinkPill } from "./LinkPill";
+import ListingContact from "./ListingContact";
+import ListingEnquiry from "./ListingEnquiry";
+import PanelLoading from "./PanelLoading";
 
 const loadListingAvailability = () => import("./ListingAvailability");
 const ListingAvailability = lazy(loadListingAvailability);
@@ -56,9 +61,11 @@ function CardEvents(props: { events: readonly EventAvailability[] }) {
     <ul aria-label="Your events" class="flex list-none flex-col gap-2 p-0">
       <For each={props.events.slice(0, EVENTS_ON_CARD)}>
         {(event) => (
-          <li class="flex items-center justify-between gap-3">
+          <li class="flex items-center justify-between gap-3 @max-[20rem]/frame:flex-col @max-[20rem]/frame:items-start @max-[20rem]/frame:gap-1">
             <span class="flex min-w-0 flex-col">
-              <span class="text-text text-ui-sm truncate">{event.eventName}</span>
+              <span class="text-text text-ui-sm truncate @max-[20rem]/frame:wrap-anywhere @max-[20rem]/frame:whitespace-normal">
+                {event.eventName}
+              </span>
               <span class="text-text-muted text-ui-xs">{formatDay(event.day)}</span>
             </span>
             <AvailabilityMark status={event.status} />
@@ -75,6 +82,9 @@ function CardEvents(props: { events: readonly EventAvailability[] }) {
 interface DirectoryBrowseViewProps {
   weddingId: string;
   canEdit?: boolean;
+  /** Given while the plan has no vendor list: a listing then offers Enquire in
+   *  place of "Add to wedding", and this opens what was sent. */
+  enquiriesLink?: InAppLink;
 }
 
 const PAGE_SIZE = 24;
@@ -164,16 +174,19 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
         return;
       }
       if (!res.ok) throw new Error(`browse ${res.status}`);
-      const body = (await res.json()) as { listings: BrowseListing[]; total: number };
+      const body = (await res.json()) as { listings: BrowseListing[]; total: number | null };
       if (seq !== pageSeq) return;
-      const data = { listings: landed(withAdded(body.listings)), total: body.total };
+      const rows = landed(withAdded(body.listings));
+      const matching = body.total ?? untrack(total);
       if (append) {
-        setListings((prev) => [...prev, ...data.listings]);
+        setListings((prev) => [...prev, ...rows]);
       } else {
-        setListings(data.listings);
-        if (firstUnfiltered) setFreshDirectoryPage(props.weddingId, data);
+        setListings(rows);
+        if (firstUnfiltered) {
+          setFreshDirectoryPage(props.weddingId, { listings: rows, total: matching });
+        }
       }
-      setTotal(data.total);
+      setTotal(matching);
       setOffset(currentOffset);
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
@@ -224,11 +237,25 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
   const inWedding = (listing: BrowseListing) =>
     listing.inWedding && !hasLeftWedding(props.weddingId, listing.id);
 
+  const enquired = (listing: BrowseListing) =>
+    listing.enquired === true &&
+    !hasLeftWedding(props.weddingId, listing.id) &&
+    !hasDeletedEnquiry(props.weddingId, listing.id);
+
+  const redrawListing = (id: string, now: Partial<BrowseListing>) => {
+    setListings((prev) => prev.map((l) => (l.id === id ? { ...l, ...now } : l)));
+    setModalListing((ml) => (ml?.id === id ? { ...ml, ...now } : ml));
+  };
+
   const markInWedding = (id: string) => {
     addedHere.add(id);
     markDirectoryListingAdded(props.weddingId, id);
-    setListings((prev) => prev.map((l) => (l.id === id ? { ...l, inWedding: true } : l)));
-    setModalListing((ml) => (ml?.id === id ? { ...ml, inWedding: true } : ml));
+    redrawListing(id, { inWedding: true });
+  };
+
+  const markEnquired = (id: string) => {
+    addedHere.add(id);
+    redrawListing(id, { inWedding: true, enquired: true });
   };
 
   let closeListing: HTMLButtonElement | undefined;
@@ -331,7 +358,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
           )}
         </Field>
 
-        <Field label="Keyword" class="min-w-40 flex-1">
+        <Field label="Keyword" class="min-w-40 flex-1 max-[20rem]:min-w-[min(100%,10rem)]">
           {(field) => (
             <FilterSearch
               {...field}
@@ -377,7 +404,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
       </Show>
 
       <Show when={loading() && listings().length === 0}>
-        <Loading label="Loading vendors…" />
+        <PanelLoading says="Loading vendors…" />
       </Show>
 
       <Show when={!loading() && listings().length === 0 && !error()}>
@@ -434,7 +461,20 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                     View
                   </Button>
 
-                  <Show when={props.canEdit}>
+                  <Show when={props.enquiriesLink}>
+                    {(link) => (
+                      <ListingEnquiry
+                        name={item.name}
+                        enquired={enquired(item)}
+                        canEdit={props.canEdit ?? false}
+                        size="sm"
+                        enquiriesLink={link()}
+                        onEnquire={() => setEnquireListing(item)}
+                      />
+                    )}
+                  </Show>
+
+                  <Show when={props.canEdit && !props.enquiriesLink}>
                     <Show
                       when={!inWedding(item)}
                       fallback={
@@ -451,7 +491,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                       <Show
                         when={pickerListingId() === item.id}
                         fallback={
-                          <div class="flex items-center gap-2">
+                          <div class="flex items-center gap-2 max-[20rem]:flex-wrap">
                             <Button
                               variant="primary"
                               size="sm"
@@ -484,7 +524,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                               {(cat) => <RadioGroupItem value={cat} label={categoryLabel(cat)} />}
                             </For>
                           </RadioGroup>
-                          <div class="flex gap-2">
+                          <div class="flex gap-2 max-[20rem]:flex-wrap">
                             <Button
                               variant="primary"
                               size="sm"
@@ -516,7 +556,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
         </ul>
 
         <Show when={listings().length < total()}>
-          <div class="flex justify-center pt-2">
+          <div class="flex justify-center pt-2 max-[20rem]:flex-wrap">
             <Button
               variant="quiet"
               aria-label={`Load more vendors, showing ${listings().length} of ${total()}`}
@@ -540,7 +580,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
         <Show when={shownListing()}>
           {(ml) => (
             <>
-              <div class="flex items-start justify-between gap-4">
+              <div class="flex items-start justify-between gap-4 max-[20rem]:-mx-2 max-[20rem]:flex-wrap">
                 <h2 class="text-text text-ui-md font-medium">{ml().name}</h2>
                 <Button
                   variant="bare"
@@ -556,7 +596,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                 </Button>
               </div>
 
-              <div class="@container/listing">
+              <div class="@container/listing max-[20rem]:-mx-2">
                 <div class="flex flex-col gap-6 @2xl/listing:flex-row @2xl/listing:gap-8">
                   <div class="flex min-w-0 flex-1 flex-col gap-4 wrap-anywhere">
                     <div class="flex flex-wrap gap-1">
@@ -615,16 +655,23 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                         </Show>
                       </div>
                     </Show>
-                    <div class="flex flex-col gap-1">
-                      <Show when={ml().email}>
-                        <span class="text-text-muted text-ui-sm">{ml().email}</span>
-                      </Show>
-                      <Show when={ml().phone}>
-                        <span class="text-text-muted text-ui-sm">{ml().phone}</span>
-                      </Show>
-                    </div>
+                    <Show when={ml().id} keyed>
+                      {(id) => <ListingContact weddingId={props.weddingId} listingId={id} />}
+                    </Show>
 
-                    <Show when={props.canEdit}>
+                    <Show when={props.enquiriesLink}>
+                      {(link) => (
+                        <ListingEnquiry
+                          name={ml().name}
+                          enquired={enquired(ml())}
+                          canEdit={props.canEdit ?? false}
+                          enquiriesLink={link()}
+                          onEnquire={() => setEnquireListing(ml())}
+                        />
+                      )}
+                    </Show>
+
+                    <Show when={props.canEdit && !props.enquiriesLink}>
                       <Show
                         when={!inWedding(ml())}
                         fallback={
@@ -664,7 +711,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                                 {(cat) => <RadioGroupItem value={cat} label={categoryLabel(cat)} />}
                               </For>
                             </RadioGroup>
-                            <div class="flex gap-2">
+                            <div class="flex gap-2 max-[20rem]:flex-wrap">
                               <Button
                                 variant="primary"
                                 size="sm"
@@ -720,7 +767,8 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
             directoryVendorId={listing().id}
             category={listing().categories[0] ?? "other"}
             vendorName={listing().name}
-            onInWedding={markInWedding}
+            listLocked={props.enquiriesLink !== undefined}
+            onInWedding={markEnquired}
             onClose={() => closeEnquiry(listing().id)}
           />
         )}

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { registrySettings, weddingHosts, weddings, weddingUpgradePurchases } from "@cire/db";
 import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { and, eq, sql } from "drizzle-orm";
 import { Deferred, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -36,15 +37,16 @@ import { maintenanceSweeps } from "../../src/services/maintenance-sweeps";
 import { appRequest, beforeStatement, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 
-const NOW = new Date("2026-12-24T04:30:00.000Z");
-const NOW_MS = NOW.getTime();
+const NOW = Temporal.Instant.from("2026-12-24T04:30:00.000Z");
+const NOW_MS = NOW.epochMilliseconds;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
+
+const daysAgo = (days: number) => NOW.subtract({ hours: 24 * days });
 const ACCOUNT = "acc_leaving";
 const P = "usr_leaving";
 const P2 = "usr_leaving_second";
@@ -65,13 +67,13 @@ function wedding(
   db: TestDb,
   id: string,
   seats: Readonly<Record<string, Role>>,
-  deletedAt: Date | null = null,
+  deletedAt: Temporal.Instant | null = null,
 ): void {
   insertWedding(db, {
     id,
     slug: `slug-${id}`,
     displayName: `Wedding ${id}`,
-    createdAt: new Date(NOW_MS - 60 * DAY_MS),
+    createdAt: daysAgo(60),
     deletedAt,
   });
   for (const [osnProfileId, role] of Object.entries(seats)) {
@@ -82,7 +84,7 @@ function wedding(
         osnProfileId,
         addedByOsnProfileId: osnProfileId,
         role,
-        createdAt: new Date(NOW_MS - 30 * DAY_MS),
+        createdAt: daysAgo(30),
       })
       .run();
   }
@@ -94,8 +96,8 @@ function holdsPayoutAccount(db: TestDb, weddingId: string, profile: string): voi
       weddingId,
       stripeAccountId: `acct_${weddingId}`,
       stripeConnectedByOsnProfileId: profile,
-      createdAt: instantOf(NOW),
-      updatedAt: instantOf(NOW),
+      createdAt: NOW,
+      updatedAt: NOW,
     })
     .run();
 }
@@ -212,7 +214,7 @@ const PLACES: readonly Place[] = [
     name: "an erasure, every seat it takes: owned weddings', deleted ones' and those below owner",
     seed: (db) => {
       wedding(db, "w_alone", { [P]: "owner", [P2]: "helper" });
-      wedding(db, "w_deleted", { [P]: "owner", [O]: "viewer" }, new Date(NOW_MS - DAY_MS));
+      wedding(db, "w_deleted", { [P]: "owner", [O]: "viewer" }, daysAgo(1));
       wedding(db, "w_edit", { [O]: "owner", [P]: "editor", [P2]: "viewer" });
       wedding(db, "w_theirs", { [O]: "owner" });
     },
@@ -274,8 +276,8 @@ const PLACES: readonly Place[] = [
   {
     name: "a purge, the whole wedding",
     seed: (db) => {
-      wedding(db, "w_past", { [P]: "owner", [O]: "editor" }, new Date(NOW_MS - 9 * DAY_MS));
-      wedding(db, "w_recent", { [P]: "owner" }, new Date(NOW_MS - DAY_MS));
+      wedding(db, "w_past", { [P]: "owner", [O]: "editor" }, daysAgo(9));
+      wedding(db, "w_recent", { [P]: "owner" }, daysAgo(1));
       wedding(db, "w_live", { [P]: "owner" });
     },
     act: (db, expected) =>
@@ -401,7 +403,7 @@ describe("what a deletion queues", () => {
 
   it("a purge a payment stops after the wedding was read queues nothing", async () => {
     const db = createDb(":memory:");
-    wedding(db, "w_past", { [P]: "owner" }, new Date(NOW_MS - 9 * DAY_MS));
+    wedding(db, "w_past", { [P]: "owner" }, daysAgo(9));
     beforeStatement(db, /^select "events_r2_key"/, () => {
       db.insert(weddingUpgradePurchases)
         .values({
@@ -410,8 +412,8 @@ describe("what a deletion queues", () => {
           entitlement: "gold",
           status: "pending",
           createdByOsnProfileId: P,
-          createdAt: instantOf(NOW),
-          updatedAt: instantOf(NOW),
+          createdAt: NOW,
+          updatedAt: NOW,
         })
         .run();
     });

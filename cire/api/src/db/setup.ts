@@ -50,7 +50,8 @@ CREATE TABLE IF NOT EXISTS weddings (
   deleted_by_osn_profile_id TEXT,
   wedding_month TEXT CONSTRAINT weddings_wedding_month_ck CHECK (wedding_month IS NULL OR wedding_month GLOB '[0-9][0-9][0-9][0-9]-0[1-9]' OR wedding_month GLOB '[0-9][0-9][0-9][0-9]-1[0-2]'),
   onboarding_step TEXT,
-  onboarding_completed_at INTEGER CONSTRAINT weddings_onboarding_completed_ck CHECK (onboarding_completed_at IS NULL OR onboarding_step IS NOT NULL)
+  onboarding_completed_at INTEGER CONSTRAINT weddings_onboarding_completed_ck CHECK (onboarding_completed_at IS NULL OR onboarding_step IS NOT NULL),
+  country TEXT CONSTRAINT weddings_country_ck CHECK (country IS NULL OR country GLOB '[A-Z][A-Z]')
 );
 CREATE INDEX IF NOT EXISTS weddings_created_at_idx ON weddings(created_at);
 CREATE INDEX IF NOT EXISTS weddings_deleted_at_idx ON weddings(deleted_at) WHERE deleted_at IS NOT NULL;
@@ -176,7 +177,9 @@ CREATE TABLE IF NOT EXISTS events (
   event_image_key TEXT,
   event_image_crop TEXT,
   created_at INTEGER,
-  updated_at INTEGER
+  updated_at INTEGER,
+  city TEXT,
+  country TEXT CONSTRAINT events_country_ck CHECK (country IS NULL OR country GLOB '[A-Z][A-Z]') CONSTRAINT events_city_country_ck CHECK ((city IS NULL) = (country IS NULL) AND trim(city) <> '')
 );
 CREATE INDEX IF NOT EXISTS events_wedding_id_sort_idx ON events(wedding_id, sort_order);
 CREATE UNIQUE INDEX IF NOT EXISTS events_wedding_slug_unique ON events(wedding_id, slug);
@@ -213,7 +216,10 @@ CREATE TABLE IF NOT EXISTS rsvps (
   submitted_by_guest_id TEXT REFERENCES guests(id) ON DELETE SET NULL,
   submitted_via_link INTEGER NOT NULL DEFAULT 0,
   recorded_by_osn_profile_id TEXT,
-  dietary_attested_by_osn_profile_id TEXT
+  dietary_attested_by_osn_profile_id TEXT,
+  host_attested_at INTEGER,
+  host_attested_version TEXT,
+  host_attested_by_osn_profile_id TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS rsvps_guest_event_uniq ON rsvps(guest_id, event_id);
 CREATE INDEX IF NOT EXISTS rsvps_event_id_idx ON rsvps(event_id);
@@ -555,6 +561,7 @@ CREATE TABLE IF NOT EXISTS vendor_enquiries (
   shared_area TEXT,
   shared_guest_count INTEGER CONSTRAINT vendor_enquiries_guest_count_ck CHECK (shared_guest_count IS NULL OR shared_guest_count BETWEEN 1 AND 10000),
   shared_names_consent_version TEXT,
+  unclaimed_emailed_at INTEGER,
   CONSTRAINT vendor_enquiries_routing_ck CHECK (routing in ('thread','email')),
   CONSTRAINT vendor_enquiries_email_due_ck CHECK (email_due_at IS NULL OR routing = 'email'),
   CONSTRAINT vendor_enquiries_email_failed_ck CHECK (email_failed_at IS NULL OR (email_due_at IS NULL AND emailed_at IS NULL))
@@ -565,6 +572,14 @@ CREATE INDEX IF NOT EXISTS vendor_enquiries_directory_last_msg_idx ON vendor_enq
 CREATE INDEX IF NOT EXISTS vendor_enquiries_vendor_idx ON vendor_enquiries(vendor_id);
 CREATE INDEX IF NOT EXISTS vendor_enquiries_buffered_idx ON vendor_enquiries(updated_at, id) WHERE status = 'open' AND routing = 'thread' AND zap_chat_id IS NULL AND pending_body IS NOT NULL;
 CREATE INDEX IF NOT EXISTS vendor_enquiries_email_due_idx ON vendor_enquiries(updated_at, id) WHERE email_due_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS vendor_enquiry_sends (
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  directory_vendor_id TEXT NOT NULL,
+  opened_at INTEGER NOT NULL,
+  email_at INTEGER,
+  PRIMARY KEY (wedding_id, directory_vendor_id)
+);
+CREATE INDEX IF NOT EXISTS vendor_enquiry_sends_wedding_opened_idx ON vendor_enquiry_sends(wedding_id, opened_at);
 CREATE TABLE IF NOT EXISTS wedding_entitlements (
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
   entitlement TEXT NOT NULL,
@@ -925,8 +940,7 @@ CREATE TABLE IF NOT EXISTS rsvp_household_answers (
   CONSTRAINT rsvp_household_answers_answered_by_ck CHECK (answered_by in ('guest','household','organiser')),
   CONSTRAINT rsvp_household_answers_one_value_ck CHECK ((option_id IS NOT NULL) + (text_value IS NOT NULL) + (bool_value IS NOT NULL) = 1)
 );
-CREATE INDEX IF NOT EXISTS rsvp_household_answers_family_idx ON rsvp_household_answers(family_id);
-CREATE INDEX IF NOT EXISTS rsvp_household_answers_event_idx ON rsvp_household_answers(event_id);
+CREATE INDEX IF NOT EXISTS rsvp_household_answers_family_event_idx ON rsvp_household_answers(family_id, event_id);
 CREATE TABLE IF NOT EXISTS wedding_replay_holds (
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
   since INTEGER NOT NULL,
@@ -1089,6 +1103,16 @@ WHEN NEW.kind NOT IN ('guest', 'host') AND NEW.kind IS NOT OLD.kind
 BEGIN
   SELECT RAISE(ABORT, 'household kind is not a known value');
 END;
+CREATE TRIGGER IF NOT EXISTS tasks_status_value BEFORE INSERT ON tasks
+WHEN NEW.status NOT IN ('open', 'done')
+BEGIN
+  SELECT RAISE(ABORT, 'task status is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS tasks_status_value_update BEFORE UPDATE OF status ON tasks
+WHEN NEW.status NOT IN ('open', 'done') AND NEW.status IS NOT OLD.status
+BEGIN
+  SELECT RAISE(ABORT, 'task status is not a known value');
+END;
 CREATE TRIGGER IF NOT EXISTS rsvps_status_value BEFORE INSERT ON rsvps
 WHEN NEW.status NOT IN ('attending', 'declined', 'maybe')
 BEGIN
@@ -1181,12 +1205,12 @@ BEGIN
     AND EXISTS (SELECT 1 FROM registry_settings s WHERE s.wedding_id = NEW.wedding_id AND s.stripe_account_id IS NOT NULL);
 END;
 CREATE TRIGGER IF NOT EXISTS weddings_onboarding_step_known BEFORE INSERT ON weddings
-WHEN NEW.onboarding_step NOT IN ('partner', 'month', 'size', 'plan')
+WHEN NEW.onboarding_step NOT IN ('partner', 'country', 'month', 'size', 'plan')
 BEGIN
   SELECT RAISE(ABORT, 'wedding onboarding step is not a known step');
 END;
 CREATE TRIGGER IF NOT EXISTS weddings_onboarding_step_known_update BEFORE UPDATE OF onboarding_step ON weddings
-WHEN NEW.onboarding_step IS NOT OLD.onboarding_step AND NEW.onboarding_step NOT IN ('partner', 'month', 'size', 'plan')
+WHEN NEW.onboarding_step IS NOT OLD.onboarding_step AND NEW.onboarding_step NOT IN ('partner', 'country', 'month', 'size', 'plan')
 BEGIN
   SELECT RAISE(ABORT, 'wedding onboarding step is not a known step');
 END;
@@ -1213,7 +1237,7 @@ export function createDb(path: string = ":memory:") {
 export type TestDb = ReturnType<typeof createDb>;
 
 export function seedBootstrapWedding(db: Db): void {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(schema.weddings)
     .values({
       id: schema.BOOTSTRAP_WEDDING_ID,
@@ -1236,7 +1260,7 @@ export function seedBootstrapWedding(db: Db): void {
 }
 
 export function seedDb(db: Db): void {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   const WEDDING_ID = schema.BOOTSTRAP_WEDDING_ID;
 
   seedBootstrapWedding(db);
@@ -1366,8 +1390,7 @@ export function applyE2eRsvpDeadline(
 const E2E_GIFT_OWNER = "usr_e2e_gift_owner";
 
 function seedE2eGiftList(db: TestDb): void {
-  const now = new Date();
-  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
+  const now = Temporal.Now.instant();
   const weddingId = "wed_e2e_gift_list";
   const eventId = "evt_e2e_gift_reception";
   const familyId = "fam_e2e_gift_list";
@@ -1463,8 +1486,8 @@ function seedE2eGiftList(db: TestDb): void {
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      createdAt: at,
-      updatedAt: at,
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   db.insert(schema.registryItems)
@@ -1476,8 +1499,8 @@ function seedE2eGiftList(db: TestDb): void {
         priceMinor: 32_000,
         category: "Kitchen",
         sortOrder: 0,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: now,
+        updatedAt: now,
       },
       {
         id: "reg_e2e_gift_0002",
@@ -1487,8 +1510,8 @@ function seedE2eGiftList(db: TestDb): void {
         quantityWanted: 2,
         category: "Kitchen",
         sortOrder: 1,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: now,
+        updatedAt: now,
       },
       {
         id: "reg_e2e_gift_0003",
@@ -1497,8 +1520,8 @@ function seedE2eGiftList(db: TestDb): void {
         priceMinor: null,
         category: null,
         sortOrder: 2,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: now,
+        updatedAt: now,
       },
       {
         id: "reg_e2e_gift_fund",
@@ -1508,10 +1531,17 @@ function seedE2eGiftList(db: TestDb): void {
         description: "Trains, temples and a very good dinner.",
         targetMinor: 500_000,
         sortOrder: 3,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: now,
+        updatedAt: now,
       },
     ])
+    .run();
+  db.insert(schema.weddingInviteCustomisations)
+    .values({
+      weddingId,
+      registryBody: "We are saving for a trip to Japan.",
+      updatedAt: now,
+    })
     .run();
 }
 
@@ -1528,13 +1558,19 @@ export function applyE2eGiftList(
   if (env.CIRE_E2E_REGISTRY === "1") seedE2eGiftList(db);
 }
 
-function seatDevOwner(db: TestDb, weddingId: string, seatId: string, now: Date): void {
+function seatDevOwner(
+  db: TestDb,
+  weddingId: string,
+  seatId: string,
+  now: Temporal.Instant,
+  seatedBy: string = DEV_OWNER_PROFILE_ID,
+): void {
   db.insert(schema.weddingHosts)
     .values({
       id: seatId,
       weddingId,
       osnProfileId: DEV_OWNER_PROFILE_ID,
-      addedByOsnProfileId: DEV_OWNER_PROFILE_ID,
+      addedByOsnProfileId: seatedBy,
       role: "owner",
       createdAt: now,
     })
@@ -1542,8 +1578,7 @@ function seatDevOwner(db: TestDb, weddingId: string, seatId: string, now: Date):
 }
 
 function seedE2eOrganiser(db: TestDb): void {
-  const now = new Date();
-  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
+  const now = Temporal.Now.instant();
   const wedding = (
     id: string,
     slug: string,
@@ -1606,8 +1641,8 @@ function seedE2eOrganiser(db: TestDb): void {
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      createdAt: at,
-      updatedAt: at,
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
 
@@ -1666,7 +1701,7 @@ function seedE2eOrganiser(db: TestDb): void {
       timeframeBucket: "12m",
       status: "open",
       sortOrder: 0,
-      createdAt: at,
+      createdAt: now,
     })
     .run();
   db.insert(schema.weddingEntitlements)
@@ -1674,7 +1709,7 @@ function seedE2eOrganiser(db: TestDb): void {
       weddingId: "wed_e2e_holders",
       entitlement: "premium_templates",
       source: "comp",
-      grantedAt: at,
+      grantedAt: now,
       grantedBy: "e2e-seed",
     })
     .run();
@@ -1731,7 +1766,7 @@ function seedE2eOrganiser(db: TestDb): void {
     timeframeBucket,
     status: "open",
     sortOrder,
-    createdAt: at,
+    createdAt: now,
     eventId: link?.eventId ?? null,
     runOffsetMinutes: link?.runOffsetMinutes ?? null,
   });
@@ -1739,7 +1774,7 @@ function seedE2eOrganiser(db: TestDb): void {
     taskId,
     hostId,
     weddingId,
-    assignedAt: at,
+    assignedAt: now,
   });
 
   wedding("wed_e2e_runsheet", "run-sheet-wedding", "Run Sheet Wedding");
@@ -1935,8 +1970,8 @@ function seedE2eOrganiser(db: TestDb): void {
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      createdAt: at,
-      updatedAt: at,
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   db.insert(schema.registryItems)
@@ -1948,8 +1983,8 @@ function seedE2eOrganiser(db: TestDb): void {
       description: "A week somewhere warm.",
       targetMinor: 500_000,
       sortOrder: 0,
-      createdAt: at,
-      updatedAt: at,
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   db.insert(schema.registryItems)
@@ -1962,8 +1997,8 @@ function seedE2eOrganiser(db: TestDb): void {
       description: "For slow Sunday mornings.",
       targetMinor: 120_000,
       sortOrder: 1,
-      createdAt: at,
-      updatedAt: at,
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   db.insert(schema.registryItems)
@@ -1976,8 +2011,8 @@ function seedE2eOrganiser(db: TestDb): void {
       description: null,
       targetMinor: 50_000,
       sortOrder: 2,
-      createdAt: at,
-      updatedAt: at,
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   db.insert(schema.families)
@@ -2009,8 +2044,8 @@ function seedE2eOrganiser(db: TestDb): void {
     currency: "AUD",
     stripeCheckoutSessionId: `cs_e2e_${id}`,
     stripePaymentIntentId: status === "pending" ? null : `pi_e2e_${id}`,
-    createdAt: at,
-    updatedAt: at,
+    createdAt: now,
+    updatedAt: now,
   });
   db.insert(schema.registryContributions)
     .values([
@@ -2035,8 +2070,8 @@ function seedE2eOrganiser(db: TestDb): void {
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      createdAt: at,
-      updatedAt: at,
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   wedding("wed_e2e_shared_to", "party-wedding", "Party Wedding");
@@ -2050,7 +2085,7 @@ function seedE2eOrganiser(db: TestDb): void {
   wedding("wed_e2e_upgrade_refund", "refund-wedding", "Refund Wedding", undefined, "ivory");
   seatDevOwner(db, "wed_e2e_upgrade_refund", "whost_e2e_upgrade_refund_owner", now);
   db.insert(schema.registrySettings)
-    .values({ weddingId: "wed_e2e_oauth", createdAt: at, updatedAt: at })
+    .values({ weddingId: "wed_e2e_oauth", createdAt: now, updatedAt: now })
     .run();
 
   wedding("wed_e2e_emails", "emails-wedding", "Emails Wedding");
@@ -2139,8 +2174,7 @@ function seedE2eOrganiser(db: TestDb): void {
   seedE2eCache(db, now);
 }
 
-function seedE2ePayoutAccounts(db: TestDb, now: Date): void {
-  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
+function seedE2ePayoutAccounts(db: TestDb, now: Temporal.Instant): void {
   const seeded = [
     {
       id: "wed_e2e_handover",
@@ -2194,15 +2228,14 @@ function seedE2ePayoutAccounts(db: TestDb, now: Date): void {
         stripeChargesEnabled: true,
         stripePayoutsEnabled: true,
         stripeDefaultCurrency: "AUD",
-        createdAt: at,
-        updatedAt: at,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }
 }
 
-function seedE2eSettings(db: TestDb, now: Date): void {
-  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
+function seedE2eSettings(db: TestDb, now: Temporal.Instant): void {
   const weddingId = "wed_e2e_settings";
   db.insert(schema.weddings)
     .values({
@@ -2253,7 +2286,7 @@ function seedE2eSettings(db: TestDb, now: Date): void {
         tier: "gold",
         maxRedemptions: 1,
         createdBy: "script:e2e-seed",
-        createdAt: at,
+        createdAt: now,
       },
       {
         id: "ulc_e2e_settings_crimson",
@@ -2261,14 +2294,13 @@ function seedE2eSettings(db: TestDb, now: Date): void {
         tier: "crimson",
         maxRedemptions: 1,
         createdBy: "script:e2e-seed",
-        createdAt: at,
+        createdAt: now,
       },
     ])
     .run();
 }
 
-function seedE2eFund(db: TestDb, now: Date): void {
-  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
+function seedE2eFund(db: TestDb, now: Temporal.Instant): void {
   const weddingId = "wed_e2e_fund";
   const eventId = "evt_e2e_fund_reception";
   db.insert(schema.weddings)
@@ -2336,13 +2368,13 @@ function seedE2eFund(db: TestDb, now: Date): void {
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      createdAt: at,
-      updatedAt: at,
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
 }
 
-function seedE2eEnquiries(db: TestDb, now: Date): void {
+function seedE2eEnquiries(db: TestDb, now: Temporal.Instant): void {
   const weddingId = "wed_e2e_enquiries";
   db.insert(schema.weddings)
     .values({
@@ -2371,6 +2403,18 @@ function seedE2eEnquiries(db: TestDb, now: Date): void {
         updatedAt: now,
       },
       {
+        id: "dir_e2e_enq_cakes",
+        ownerOrgId: null,
+        claimedByProfileId: null,
+        name: "Marigold Cakes",
+        description: "Tiered cakes and dessert tables.",
+        email: "marigold@e2e.test",
+        locationText: "Sydney",
+        listed: "live",
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
         id: "dir_e2e_enq_strings",
         ownerOrgId: "org_e2e_harbour_strings",
         claimedByProfileId: "usr_e2e_harbour",
@@ -2386,6 +2430,7 @@ function seedE2eEnquiries(db: TestDb, now: Date): void {
   db.insert(schema.directoryVendorCategories)
     .values([
       { directoryVendorId: "dir_e2e_enq_florals", category: "florals" },
+      { directoryVendorId: "dir_e2e_enq_cakes", category: "cake" },
       { directoryVendorId: "dir_e2e_enq_strings", category: "music_entertainment" },
     ])
     .run();
@@ -2419,7 +2464,7 @@ function seedE2eEnquiries(db: TestDb, now: Date): void {
     .run();
 }
 
-function seedE2eVendorBilling(db: TestDb, now: Date): void {
+function seedE2eVendorBilling(db: TestDb, now: Temporal.Instant): void {
   const weddings = [
     { id: "wed_e2e_vendor_billing", slug: "email-enquiry-wedding", name: "Email Enquiry Wedding" },
     {
@@ -2446,7 +2491,7 @@ function seedE2eVendorBilling(db: TestDb, now: Date): void {
         updatedAt: now,
       })
       .run();
-    seatDevOwner(db, wedding.id, `whost_${wedding.id}_owner`, now);
+    seatDevOwner(db, wedding.id, `whost_${wedding.id}_owner`, now, "usr_e2e_couple");
   }
   db.insert(schema.directoryVendors)
     .values({
@@ -2467,7 +2512,7 @@ function seedE2eVendorBilling(db: TestDb, now: Date): void {
     .run();
 }
 
-function seedE2eVendorAvailability(db: TestDb, now: Date): void {
+function seedE2eVendorAvailability(db: TestDb, now: Temporal.Instant): void {
   const weddings = [
     {
       id: "wed_e2e_availability",
@@ -2540,7 +2585,7 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
     .values({
       id: "dir_e2e_bower_marquees",
       ownerOrgId: "org_dev_bootstrap",
-      claimedByProfileId: DEV_OWNER_PROFILE_ID,
+      claimedByProfileId: "usr_e2e_bower",
       name: "Bower Marquees",
       description: "Clear-roofed marquees for gardens and paddocks.",
       email: "bower@e2e.test",
@@ -2581,7 +2626,7 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
     .run();
 }
 
-function seedE2eLegacyEvent(db: TestDb, now: Date): void {
+function seedE2eLegacyEvent(db: TestDb, now: Temporal.Instant): void {
   const weddingId = "wed_e2e_legacy_event";
   db.insert(schema.weddings)
     .values({
@@ -2622,8 +2667,8 @@ function seedE2eLegacyEvent(db: TestDb, now: Date): void {
     .run();
 }
 
-function seedE2eCreationBound(db: TestDb, now: Date): void {
-  const wedding = (id: string, slug: string, displayName: string, createdAt: Date) => {
+function seedE2eCreationBound(db: TestDb, now: Temporal.Instant): void {
+  const wedding = (id: string, slug: string, displayName: string, createdAt: Temporal.Instant) => {
     db.insert(schema.weddings)
       .values({ id, slug, displayName, createdAt, updatedAt: createdAt })
       .run();
@@ -2633,13 +2678,13 @@ function seedE2eCreationBound(db: TestDb, now: Date): void {
     "wed_e2e_bound",
     "undated-wedding",
     "Undated Wedding",
-    new Date("2023-11-30T12:00:00.000Z"),
+    Temporal.Instant.from("2023-11-30T12:00:00.000Z"),
   );
   wedding(
     "wed_e2e_bound_empty",
     "eventless-wedding",
     "Eventless Wedding",
-    new Date("2023-12-10T12:00:00.000Z"),
+    Temporal.Instant.from("2023-12-10T12:00:00.000Z"),
   );
   db.insert(schema.events)
     .values([
@@ -2671,7 +2716,7 @@ const E2E_ENVELOPE_HERO_KEY = "assets/wed_e2e_envelope/hero-e0000000-0000-4000-8
 
 const E2E_SEATING_HERO_KEY = "assets/wed_e2e_seating/hero-e0000000-0000-4000-8000-0000000000e2";
 
-function seedE2eEnvelope(db: TestDb, now: Date): void {
+function seedE2eEnvelope(db: TestDb, now: Temporal.Instant): void {
   const plain = (
     weddingId: string,
     slug: string,
@@ -2732,8 +2777,7 @@ function seedE2eEnvelope(db: TestDb, now: Date): void {
     .run();
 }
 
-function seedE2eCache(db: TestDb, now: Date): void {
-  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
+function seedE2eCache(db: TestDb, now: Temporal.Instant): void {
   const weddingId = "wed_e2e_cache";
   const ceremony = "evt_e2e_cache_ceremony";
   const reception = "evt_e2e_cache_reception";
@@ -2811,7 +2855,7 @@ function seedE2eCache(db: TestDb, now: Date): void {
       guestId: ada,
       eventId: ceremony,
       status: "attending",
-      createdAt: at,
+      createdAt: now,
     })
     .run();
   db.insert(schema.rsvpChanges)
@@ -2821,13 +2865,12 @@ function seedE2eCache(db: TestDb, now: Date): void {
       guestId: ada,
       eventId: ceremony,
       kind: "reply_new",
-      createdAt: at,
+      createdAt: now,
     })
     .run();
 }
 
-function seedE2eSeatingLocked(db: TestDb, now: Date): void {
-  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
+function seedE2eSeatingLocked(db: TestDb, now: Temporal.Instant): void {
   const weddingId = "wed_e2e_seating_locked";
   const eventId = "evt_e2e_locked_rec";
   const familyId = "fam_e2e_locked_alpha";
@@ -2886,7 +2929,7 @@ function seedE2eSeatingLocked(db: TestDb, now: Date): void {
         guestId: person.id,
         eventId,
         status: "attending",
-        createdAt: at,
+        createdAt: now,
       })
       .run();
   });
@@ -2914,8 +2957,8 @@ function seedE2eSeatingLocked(db: TestDb, now: Date): void {
         eventId,
         name: plan.name,
         selected: plan.selected,
-        createdAt: plan.selected ? at.add({ minutes: 1 }) : at,
-        updatedAt: at,
+        createdAt: plan.selected ? now.add({ minutes: 1 }) : now,
+        updatedAt: now,
       })
       .run();
     db.insert(schema.seatingTables)
@@ -2927,20 +2970,19 @@ function seedE2eSeatingLocked(db: TestDb, now: Date): void {
         name: plan.table.name,
         capacity: plan.table.capacity,
         sortOrder: 0,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     plan.seated.forEach((guestId, seat) => {
       db.insert(schema.seatingAssignments)
-        .values({ tableId: plan.table.id, planId: plan.id, eventId, guestId, seat, createdAt: at })
+        .values({ tableId: plan.table.id, planId: plan.id, eventId, guestId, seat, createdAt: now })
         .run();
     });
   }
 }
 
-function seedE2eSeating(db: TestDb, now: Date): void {
-  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
+function seedE2eSeating(db: TestDb, now: Temporal.Instant): void {
   const weddingId = "wed_e2e_seating";
   const reception = "evt_e2e_seating_rec";
   const party = "evt_e2e_seating_party";
@@ -3022,7 +3064,7 @@ function seedE2eSeating(db: TestDb, now: Date): void {
         guestId: person.id,
         eventId: reception,
         status: "attending",
-        createdAt: at,
+        createdAt: now,
       })
       .run();
   });
@@ -3034,8 +3076,8 @@ function seedE2eSeating(db: TestDb, now: Date): void {
       eventId: reception,
       name: "Plan 1",
       selected: true,
-      createdAt: at,
-      updatedAt: at,
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   const tables = [
@@ -3056,13 +3098,13 @@ function seedE2eSeating(db: TestDb, now: Date): void {
         name: table.name,
         capacity: 4,
         sortOrder,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     table.seated.forEach((guestId, seat) => {
       db.insert(schema.seatingAssignments)
-        .values({ tableId: table.id, planId, eventId: reception, guestId, seat, createdAt: at })
+        .values({ tableId: table.id, planId, eventId: reception, guestId, seat, createdAt: now })
         .run();
     });
   });
@@ -3077,8 +3119,8 @@ function seedE2eSeating(db: TestDb, now: Date): void {
       roomRatio: "3:2",
       roomWidthCm: 1200,
       roomLengthCm: 800,
-      createdAt: at,
-      updatedAt: at,
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   const hallTables = [
@@ -3118,8 +3160,8 @@ function seedE2eSeating(db: TestDb, now: Date): void {
         eventId: reception,
         planId: hallId,
         sortOrder,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   });
@@ -3145,7 +3187,7 @@ function seedE2eSeating(db: TestDb, now: Date): void {
   ] as const;
   hallFeatures.forEach((feature) => {
     db.insert(schema.seatingFeatures)
-      .values({ ...feature, weddingId, planId: hallId, createdAt: at, updatedAt: at })
+      .values({ ...feature, weddingId, planId: hallId, createdAt: now, updatedAt: now })
       .run();
   });
   db.insert(schema.weddingInviteCustomisations)

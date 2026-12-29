@@ -5,7 +5,7 @@ import { createMemo, onSettled, Show } from "solid-js";
 import { guestDataBoundWords } from "../lib/guest-data-bound";
 import { surfacesFor } from "../lib/wedding-roles";
 import type { WeddingRole } from "../lib/wedding-roles";
-import type { GuestDataBound } from "./CreateWeddingForm";
+import type { GuestDataBound } from "../lib/wedding-summary";
 
 /**
  * The warning over a wedding's dashboard when Cire is close to deleting its
@@ -103,7 +103,11 @@ export function GuestDataBoundBanner(props: {
       {(_key) => {
         const announce = painted;
         return (
-          <div class="bound-leave -mb-8" hidden={shown()?.leaving} inert={shown()?.leaving}>
+          <div
+            class="page-measure bound-leave -mb-8"
+            hidden={shown()?.leaving}
+            inert={shown()?.leaving}
+          >
             <div class="min-h-0 overflow-hidden">
               <div class="pb-8">
                 <GuestDataBoundNotice

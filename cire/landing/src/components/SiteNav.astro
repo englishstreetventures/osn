@@ -91,15 +91,6 @@ import { ORGANISER_URL } from '../lib/site'
     height: 1.625rem;
   }
 
-  /* The marks, the gap and the action on one line take 15rem. A row with less
-     room, as a phone with its text size turned up has, draws the monogram alone
-     so the action stays on the screen. */
-  @container site-nav (max-width: 15rem) {
-    .site-nav__lockup {
-      display: none;
-    }
-  }
-
   /* An underlined text link, not a box, so it takes no button corner: a
      rounded corner on a box drawn only by its bottom border would curl the
      underline's ends. Sentence case at the footer links' 0.875rem; lower
@@ -120,6 +111,20 @@ import { ORGANISER_URL } from '../lib/site'
   .site-nav__cta:hover {
     color: var(--color-gold);
     border-bottom-color: var(--color-gold);
+  }
+
+  /* The marks, the gap and the action on one line take 15rem. A row with less
+     room, as a phone with its text size turned up has, draws the monogram alone
+     so the action stays on the screen. */
+  @container site-nav (max-width: 15rem) {
+    .site-nav__lockup {
+      display: none;
+    }
+
+    .site-nav__cta {
+      padding-block: 0.25rem;
+      line-height: 1.2;
+    }
   }
 
   .site-nav__brand:focus-visible,

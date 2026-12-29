@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 
 import type { D1Database } from "@cloudflare/workers-types";
 import type { HubStub } from "@shared/realtime/server";
+import { Temporal } from "@shared/temporal";
 import { Miniflare } from "miniflare";
 
 import { createD1Db } from "../../src/db";
@@ -262,7 +263,7 @@ describe("the guest email links on workerd", () => {
       guestId: `gst_${W}`,
       emailHash: await hashGuestEmail(W, "ada@example.test"),
       osnAccountId: null,
-      sentAt: new Date(),
+      sentAt: Temporal.Now.instant(),
       ...target,
     });
 

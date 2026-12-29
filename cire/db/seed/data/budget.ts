@@ -39,7 +39,7 @@ export const budgetItems = [
         id: pay(2),
         label: "Balance",
         amountMinor: 2_760_000,
-        dueAt: "2026-10-25",
+        dueAt: "2027-10-24",
         paidDaysAgo: null,
       },
     ],
@@ -59,7 +59,7 @@ export const budgetItems = [
         id: pay(4),
         label: "Balance",
         amountMinor: 2_352_000,
-        dueAt: "2026-11-10",
+        dueAt: "2027-11-09",
         paidDaysAgo: null,
       },
     ],
@@ -129,7 +129,7 @@ export const budgetItems = [
     notes: null,
     payments: [
       { id: pay(8), label: "Booking fee", amountMinor: 30_000, dueAt: null, paidDaysAgo: 200 },
-      { id: pay(9), label: "Balance", amountMinor: 60_000, dueAt: "2026-11-20", paidDaysAgo: null },
+      { id: pay(9), label: "Balance", amountMinor: 60_000, dueAt: "2027-11-19", paidDaysAgo: null },
     ],
   },
   {

@@ -98,7 +98,12 @@ interface TransformBreakerOptions {
  * caller whose inputs keep failing pauses only their own thumbnails.
  */
 export function createTransformBreaker(options: TransformBreakerOptions = {}): TransformBreaker {
-  const { threshold = 3, windowMs = 60_000, pauseMs = 60_000, now = Date.now } = options;
+  const {
+    threshold = 3,
+    windowMs = 60_000,
+    pauseMs = 60_000,
+    now = () => Temporal.Now.instant().epochMilliseconds,
+  } = options;
   let streak = 0;
   let streakStart = 0;
   let pausedUntil = 0;

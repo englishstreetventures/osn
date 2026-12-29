@@ -1019,22 +1019,28 @@ describe("a save, and what another device did", () => {
     },
   );
 
+  const LOST = "Could not connect. Please check your connection.";
+  const SAID = ["Your RSVP for Dinner has been saved.", { politeness: "off" }] as const;
   it.each([
-    ["with nothing changed", () => {}, reply("ada", "declined")],
-    ["with a reply changed", () => says("Ada", "Attending"), reply("ada")],
-  ])("says nothing once the form has closed, after a save %s", async (_, change, now) => {
+    ["with nothing changed", () => {}, reply("ada", "declined"), "success", SAID],
+    ["with a reply changed", () => says("Ada", "Attending"), reply("ada"), "success", SAID],
+    ["it cannot find on file", () => says("Ada", "Attending"), null, "error", [LOST]],
+  ] as const)("shows one toast once the form has closed, for a save %s", async (...row) => {
+    const [, change, now, tone, words] = row;
     vi.mocked(toast.success).mockClear();
+    vi.mocked(toast.error).mockClear();
     vi.stubGlobal("fetch", () => Promise.reject(new Error("net")));
     const { onReread, onClose, unmount } = openPage({ existingRsvps: [reply("ada", "declined")] });
-    let read!: (now: StoredReplies) => void;
+    let read!: (now: StoredReplies | null) => void;
     onReread.mockReturnValueOnce(new Promise((resolve) => (read = resolve)));
     change();
     save();
     await waitFor(() => expect(onReread).toHaveBeenCalled());
     unmount();
-    read({ rsvps: [now], answers: [] });
+    read(now && { rsvps: [now], answers: [] });
     await onReread.mock.results[0]!.value;
-    expect(toast.success).not.toHaveBeenCalled();
+    expect(vi.mocked(toast[tone]).mock.calls).toEqual([words]);
+    expect(toast[tone === "success" ? "error" : "success"]).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });
 

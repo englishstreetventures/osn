@@ -200,6 +200,9 @@ app.config.timestamp_*.js
 data/
 # …but the cire dev-seed canonical data is committed source, not local data.
 !cire/db/seed/data/
+# …and so is the list of towns the event form searches.
+!cire/places/data/
+!cire/places/tests/data/
 
 # Obsidian (wiki vault user state)
 wiki/.obsidian/

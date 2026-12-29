@@ -1568,7 +1568,7 @@ describe("GuestsEditor", () => {
 
     fireEvent.click(await waitFor(() => screen.getByRole("button", { name: /Save changes/i })));
     await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
-    expect(screen.getByRole("dialog").textContent).toMatch(/removes every household \(1\)/i);
+    expect(screen.getByRole("dialog").textContent).toMatch(/deletes every household \(1\)/i);
 
     fireEvent.click(screen.getByRole("button", { name: /Confirm & save/i }));
     await waitFor(() => expect(applyBody).not.toBeNull());

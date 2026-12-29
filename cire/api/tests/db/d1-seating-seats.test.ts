@@ -14,6 +14,7 @@ import {
   weddings,
   BOOTSTRAP_WEDDING_ID,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Miniflare } from "miniflare";
@@ -25,7 +26,6 @@ import { DDL } from "../../src/db/setup";
 import { seatingService } from "../../src/services/seating";
 import { seatingSeatsService } from "../../src/services/seating-seats";
 import { ddlStatements } from "../test-helpers/ddl-statements";
-import { instantOf } from "../test-helpers/instant";
 import { ownerSeat } from "../test-helpers/wedding";
 
 const PUBLIC_ID = "TESTFAM-AA01";
@@ -45,7 +45,7 @@ const run = <A, E>(eff: Effect.Effect<A, E, DbService>): Promise<A> =>
   Effect.runPromise(eff.pipe(Effect.provideService(DbService, db)));
 
 async function seed(): Promise<void> {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   await db.insert(weddings).values({
     id: BOOTSTRAP_WEDDING_ID,
     slug: "w",
@@ -55,7 +55,13 @@ async function seed(): Promise<void> {
   });
   await db
     .insert(weddingHosts)
-    .values(ownerSeat(BOOTSTRAP_WEDDING_ID, "usr_test", new Date(now.getTime() - 60_000)));
+    .values(
+      ownerSeat(
+        BOOTSTRAP_WEDDING_ID,
+        "usr_test",
+        Temporal.Instant.fromEpochMilliseconds(now.epochMilliseconds - 60_000),
+      ),
+    );
   await db.insert(events).values([
     {
       id: EVENT_A,
@@ -154,19 +160,19 @@ describe("seating over real D1 (Miniflare)", () => {
   const PLAN_A = "spl_a";
   const PLAN_B = "spl_b";
   const plan = async (id: string, eventId: string, selected: boolean) => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(seatingPlans).values({
       id,
       weddingId: BOOTSTRAP_WEDDING_ID,
       eventId,
       name: id,
       selected,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     });
   };
   const table = async (id: string, eventId: string, capacity: number, planId?: string) => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(seatingTables).values({
       id,
       weddingId: BOOTSTRAP_WEDDING_ID,
@@ -174,8 +180,8 @@ describe("seating over real D1 (Miniflare)", () => {
       planId: planId ?? (eventId === EVENT_A ? PLAN_A : PLAN_B),
       name: id,
       capacity,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     });
   };
   beforeEach(async () => {
@@ -196,7 +202,7 @@ describe("seating over real D1 (Miniflare)", () => {
         .where(eq(seatingAssignments.planId, planId))
     ).toSorted((a, b) => a.guestId.localeCompare(b.guestId));
   const withdrawnGuest = async () => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(families).values({
       id: "fam_d1_gone",
       weddingId: BOOTSTRAP_WEDDING_ID,

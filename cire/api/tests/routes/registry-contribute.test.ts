@@ -10,6 +10,7 @@ import {
   weddings,
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -24,7 +25,6 @@ import {
   type StripeClient,
 } from "../../src/services/stripe";
 import { appRequest, jsonBody, recordStatements, setTier, TEST_ORIGIN } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const SLUG = "cire-wedding";
@@ -89,7 +89,7 @@ function buildApp({
 } = {}) {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   insertWedding(db, {
     id: "wed_other",
     slug: "other-wedding",
@@ -119,8 +119,8 @@ function buildApp({
       stripeChargesEnabled: chargesEnabled,
       stripePayoutsEnabled: chargesEnabled,
       stripeDefaultCurrency: settlementCurrency,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   const app = createApp(db, {
@@ -145,9 +145,9 @@ function insertItem(
   kind: "product" | "cash_fund" = "product",
   title = kind === "cash_fund" ? "Honeymoon in Kyoto" : "Copper pan",
 ) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(registryItems)
-    .values({ id, weddingId, kind, title, createdAt: instantOf(now), updatedAt: instantOf(now) })
+    .values({ id, weddingId, kind, title, createdAt: now, updatedAt: now })
     .run();
 }
 
@@ -349,7 +349,7 @@ describe("the couple must be taking money", () => {
           osnProfileId: HOLDER,
           addedByOsnProfileId: DEV_OWNER_PROFILE_ID,
           role,
-          createdAt: new Date(),
+          createdAt: Temporal.Now.instant(),
         })
         .run();
     }
@@ -681,15 +681,15 @@ describe("what reaches Stripe, and what does not", () => {
     ["five minutes on", 300_000, 1],
     ["a second past five minutes", 301_000, 2],
   ])("the same gift given again %s", async (_when, wait, pages) => {
-    const start = new Date("2026-11-19T10:00:00Z");
-    setSystemTime(start);
+    const start = Temporal.Instant.from("2026-11-19T10:00:00Z");
+    setSystemTime(start.epochMilliseconds);
     try {
       const stripe = stripeStub();
       const { app, db } = buildApp({ stripe: stripe.client });
       const cookie = await guestCookie(app);
       await contribute(app, cookie, { amountMinor: 5000, message: "aaa" });
 
-      setSystemTime(new Date(start.getTime() + wait));
+      setSystemTime(start.epochMilliseconds + wait);
       const again = await contribute(app, cookie, { amountMinor: 5000, message: "aaa" });
 
       expect(again.status).toBe(200);
@@ -751,11 +751,13 @@ describe("what reaches Stripe, and what does not", () => {
   it("closes every payment page within the hour", async () => {
     const stripe = stripeStub();
     const { app } = buildApp({ stripe: stripe.client });
-    const before = Math.floor(Date.now() / 1000);
+    const before = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     await contribute(app, await guestCookie(app), { amountMinor: 5000 });
     const expiresAt = stripe.sessions[0]?.expiresAt ?? 0;
     expect(expiresAt).toBeGreaterThan(before);
-    expect(expiresAt).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 60 * 60);
+    expect(expiresAt).toBeLessThanOrEqual(
+      Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) + 60 * 60,
+    );
     expect(expiresAt).toBeGreaterThanOrEqual(before + 30 * 60);
   });
 
@@ -769,7 +771,7 @@ describe("what reaches Stripe, and what does not", () => {
       .where(eq(families.publicId, FAMILY))
       .get()?.id;
     expect(familyId).toBeTruthy();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(registryContributions)
       .values({
         id: "rct_orphan",
@@ -783,8 +785,8 @@ describe("what reaches Stripe, and what does not", () => {
         stripeAccountId: ACCOUNT,
         message: null,
         displayName: null,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
 
@@ -842,7 +844,7 @@ describe("what reaches Stripe, and what does not", () => {
   });
 
   it("keys two attempts apart when only the account differs", async () => {
-    setSystemTime(new Date("2026-11-19T10:01:00Z"));
+    setSystemTime(Temporal.Instant.from("2026-11-19T10:01:00Z").epochMilliseconds);
     try {
       const stripe = stripeStub({ reusable: false });
       const { app, db } = buildApp({ stripe: stripe.client });

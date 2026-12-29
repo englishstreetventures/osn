@@ -11,14 +11,12 @@ import { createDb, seedBootstrapWedding } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { osnAuth, resolveOsnProfileId } from "../../src/middleware/osn-auth";
 import { rateLimitMiddleware } from "../../src/middleware/rate-limit";
-import { vendorOrgMember } from "../../src/middleware/vendor-org-member";
 import { weddingEditor } from "../../src/middleware/wedding-editor";
 import { weddingMember } from "../../src/middleware/wedding-member";
 import { weddingOwner, weddingOwnerIncludingDeleted } from "../../src/middleware/wedding-owner";
 import { weddingRunSheet } from "../../src/middleware/wedding-run-sheet";
 import { weddingSeat } from "../../src/middleware/wedding-seat";
 import { weddingTier } from "../../src/middleware/wedding-tier";
-import type { OsnOrgMembershipResolver } from "../../src/services/osn-bridge";
 import { appRequest, jsonBody, recordStatements } from "../test-helpers";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth, OSN_TEST_ISSUER, type OsnTestAuth } from "../test-helpers/osn-token";
@@ -144,71 +142,44 @@ describe("osnAuth", () => {
 });
 
 describe("role gates behind osnAuth and a limiter mounted first", () => {
-  const ORG = "org_probe";
-
-  function countingMembership() {
-    let calls = 0;
-    const resolve: OsnOrgMembershipResolver = async (orgId, profileId) => {
-      calls++;
-      return orgId === ORG && profileId === DEV_OWNER_PROFILE_ID ? "admin" : null;
-    };
-    return { resolve, calls: () => calls };
-  }
-
   const gates: {
     name: string;
-    plugins: (db: Db, membership: OsnOrgMembershipResolver) => AnyElysia[];
+    plugins: (db: Db) => AnyElysia[];
     allowedStatus: number;
-    reads: boolean;
   }[] = [
     {
       name: "weddingMember",
       plugins: (db) => [weddingMember(db)],
       allowedStatus: 200,
-      reads: true,
     },
     {
       name: "weddingEditor",
       plugins: (db) => [weddingEditor(db)],
       allowedStatus: 200,
-      reads: true,
     },
-    { name: "weddingOwner", plugins: (db) => [weddingOwner(db)], allowedStatus: 200, reads: true },
+    { name: "weddingOwner", plugins: (db) => [weddingOwner(db)], allowedStatus: 200 },
     {
       name: "weddingOwnerIncludingDeleted",
       plugins: (db) => [weddingOwnerIncludingDeleted(db)],
       allowedStatus: 200,
-      reads: true,
     },
     {
       name: "weddingRunSheet",
       plugins: (db) => [weddingRunSheet(db)],
       allowedStatus: 200,
-      reads: true,
     },
-    { name: "weddingSeat", plugins: (db) => [weddingSeat(db)], allowedStatus: 200, reads: true },
+    { name: "weddingSeat", plugins: (db) => [weddingSeat(db)], allowedStatus: 200 },
     {
       name: "weddingTier behind weddingMember",
       plugins: (db) => [weddingMember(db), weddingTier(db, "gold")],
       allowedStatus: 402,
-      reads: true,
-    },
-    {
-      name: "vendorOrgMember",
-      plugins: (_db, membership) => [vendorOrgMember(ORG, membership)],
-      allowedStatus: 200,
-      reads: false,
     },
   ];
 
-  async function send(
-    plugins: (db: Db, membership: OsnOrgMembershipResolver) => AnyElysia[],
-    allowed: boolean,
-  ) {
+  async function send(plugins: (db: Db) => AnyElysia[], allowed: boolean) {
     const db = createDb(":memory:");
     seedBootstrapWedding(db);
     const token = await seedOrganiserSession(db, DEV_OWNER_PROFILE_ID);
-    const membership = countingMembership();
     const app = new Elysia()
       .use(rateLimitMiddleware(limiter(allowed)))
       .use(
@@ -216,33 +187,28 @@ describe("role gates behind osnAuth and a limiter mounted first", () => {
       )
       .group("/weddings/:weddingId", (group) => {
         let gated: AnyElysia = group;
-        for (const plugin of plugins(db, membership.resolve)) gated = gated.use(plugin);
+        for (const plugin of plugins(db)) gated = gated.use(plugin);
         return gated.get("/probe", () => ({ ok: true }));
       });
     const statements = recordStatements(db);
     const res = await appRequest(app, `/weddings/${BOOTSTRAP_WEDDING_ID}/probe`, {
       headers: { cookie: `cire_org_session=${token}` },
     });
-    return { res, statements, membershipCalls: membership.calls() };
+    return { res, statements };
   }
 
-  for (const { name, plugins, allowedStatus, reads } of gates) {
-    it(`${name}: a refused request costs no query and no membership call`, async () => {
-      const { res, statements, membershipCalls } = await send(plugins, false);
+  for (const { name, plugins, allowedStatus } of gates) {
+    it(`${name}: a refused request costs no query`, async () => {
+      const { res, statements } = await send(plugins, false);
       expect(res.status).toBe(429);
       expect(statements).toEqual([]);
-      expect(membershipCalls).toBe(0);
     });
 
     it(`${name}: a request let through runs the gate after the session lookup`, async () => {
-      const { res, statements, membershipCalls } = await send(plugins, true);
+      const { res, statements } = await send(plugins, true);
       expect(res.status).toBe(allowedStatus);
       expect(statements[0]?.sql).toMatch(/from "organiser_sessions"/);
-      if (reads) {
-        expect(statements.slice(1).some((s) => /"wedding_hosts"/.test(s.sql))).toBe(true);
-      } else {
-        expect(membershipCalls).toBe(1);
-      }
+      expect(statements.slice(1).some((s) => /"wedding_hosts"/.test(s.sql))).toBe(true);
     });
   }
 });

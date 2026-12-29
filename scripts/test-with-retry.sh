@@ -23,9 +23,12 @@
 # lines are found by plain text once colour codes are stripped: bun test's
 # "(fail) ", and Vitest's "FAIL " and "× " opening a line, after turbo's task
 # prefix if there is one, so a passing test whose name holds either is not
-# counted. At most 40 are shown, and the
+# counted. The "× " lines come last, since Vitest repeats most of them as
+# "FAIL ". At most 40 are shown, and no more than fit in an annotation; the
 # warning says how many there were. A step whose runs all failed gets a
 # summary of the last run's lines; retry.sh prints its ::error::.
+# scripts/merge-desk.ts reads the warning, "passed on run", "after run" and the
+# lines below it, to count each test as a flake.
 #
 # Exit: retry.sh's. 0 when a run passes, otherwise the last run's status (124
 # or 137 when it was cut at the limit); 2 for a usage error, before anything
@@ -35,6 +38,8 @@
 set -uo pipefail
 
 SHOWN=40
+# GitHub cuts an annotation at 4096 characters.
+ROOM=3500
 
 usage() {
   echo "usage: test-with-retry.sh <attempts> <seconds> <label> <command> [args...]" >&2
@@ -91,7 +96,7 @@ failing() {
     LC_ALL=C sed "s/$esc\[[0-9;]*[A-Za-z]//g" |
     LC_ALL=C grep -E '\(fail\) |^([^[:space:]]+:[[:space:]])?[[:space:]]*(FAIL|×) ' |
     LC_ALL=C sed 's/[[:space:]][[:space:]]*/ /g; s/^ //' |
-    LC_ALL=C awk '!seen[$0]++'
+    LC_ALL=C awk 'seen[$0]++ { next } /^([^[:space:]]+:[[:space:]])?×/ { late[++n] = $0; next } { print } END { for (i = 1; i <= n; i++) print late[i] }'
 }
 
 # Text as a workflow command's data: GitHub reads %, CR and LF there as
@@ -119,12 +124,13 @@ else
 fi
 failing "${logs[@]}" >"$dir/failing"
 found=$(wc -l <"$dir/failing" | tr -d ' ')
-lines=$(head -n "$SHOWN" "$dir/failing")
+lines=$(LC_ALL=C awk -v n="$SHOWN" -v room="$ROOM" '(room -= length($0) + 1) < 0 || NR > n { exit } { print }' "$dir/failing")
+shown=$(printf '%s' "$lines" | grep -c '')
 
 if [ "$found" -eq 0 ]; then
   named="The output of $which is in this step's log, and no line of it names a failing test."
-elif [ "$found" -gt "$SHOWN" ]; then
-  named="Lines of the output of $which that name a failing test, the first $SHOWN of $found:"
+elif [ "$found" -gt "$shown" ]; then
+  named="Lines of the output of $which that name a failing test, the first $shown of $found:"
 else
   named="Lines of the output of $which that name a failing test:"
 fi

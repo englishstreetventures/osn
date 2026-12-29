@@ -13,6 +13,7 @@ import {
 } from "@cire/db";
 import { EmailService } from "@shared/email";
 import type { SendEmailInput } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -32,12 +33,11 @@ import {
 } from "../../src/services/account-erasure";
 import { beforeStatement, failStatements, recordStatements } from "../test-helpers";
 import { fullWeddingStatements } from "../test-helpers/full-wedding";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
-const NOW = new Date("2026-11-16T12:00:00.000Z");
-const NOW_S = Math.floor(NOW.getTime() / 1000);
+const NOW = Temporal.Instant.from("2026-11-16T12:00:00.000Z");
+const NOW_S = Math.floor(NOW.epochMilliseconds / 1000);
 const DAY_S = 24 * 60 * 60;
 const PORTAL = "https://host.example.test";
 const ACCOUNT = "acc_erased";
@@ -66,7 +66,7 @@ function seat(
       osnProfileId,
       addedByOsnProfileId: addedBy,
       role,
-      createdAt: new Date(NOW.getTime() - 30 * DAY_S * 1000),
+      createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 30 * DAY_S * 1000),
     })
     .run();
 }
@@ -75,14 +75,14 @@ function wedding(
   db: TestDb,
   id: string,
   owners: readonly string[],
-  opts: { name?: string; deletedAt?: Date | null } = {},
+  opts: { name?: string; deletedAt?: Temporal.Instant | null } = {},
 ): void {
   insertWedding(db, {
     id,
     slug: `slug-${id}`,
     displayName: opts.name ?? `Wedding ${id}`,
     owners,
-    createdAt: new Date(NOW.getTime() - 60 * DAY_S * 1000),
+    createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 60 * DAY_S * 1000),
     deletedAt: opts.deletedAt ?? null,
   });
 }
@@ -102,7 +102,7 @@ const preview = (db: TestDb, profileIds: readonly string[] = [P], origin = PORTA
 
 function erase(
   db: TestDb,
-  opts: { profileIds?: readonly string[]; now?: Date; scope?: "account" | "host" } = {},
+  opts: { profileIds?: readonly string[]; now?: Temporal.Instant; scope?: "account" | "host" } = {},
 ) {
   const result = run(
     db,
@@ -138,7 +138,9 @@ describe("accountErasureService.preview", () => {
   it("a wedding with another owner, a deleted one, and a lower seat need no answer", async () => {
     const db = makeDb();
     wedding(db, "w_shared", [P, OTHER]);
-    wedding(db, "w_deleted", [P], { deletedAt: new Date(NOW.getTime() - DAY_S * 1000) });
+    wedding(db, "w_deleted", [P], {
+      deletedAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - DAY_S * 1000),
+    });
     wedding(db, "w_editor", [OTHER]);
     seat(db, "w_editor", P, "editor", OTHER);
     expect(await preview(db)).toEqual([]);
@@ -229,9 +231,7 @@ describe("accountErasureService.erase — weddings the person owns", () => {
     const db = makeDb();
     wedding(db, "w1", [P]);
     seat(db, "w1", EDITOR, "editor", P);
-    db.insert(hostRsvpNotices)
-      .values({ weddingId: "w1", osnProfileId: P, updatedAt: instantOf(NOW) })
-      .run();
+    db.insert(hostRsvpNotices).values({ weddingId: "w1", osnProfileId: P, updatedAt: NOW }).run();
     const before = await weddingOutcomes();
 
     expect(await erase(db).result).toEqual({ status: "done", kept: [] });
@@ -260,9 +260,7 @@ describe("accountErasureService.erase — weddings the person owns", () => {
   it("a wedding with another owner loses the person's seat and nothing else", async () => {
     const db = makeDb();
     wedding(db, "w1", [P, OTHER]);
-    db.insert(hostRsvpNotices)
-      .values({ weddingId: "w1", osnProfileId: P, updatedAt: instantOf(NOW) })
-      .run();
+    db.insert(hostRsvpNotices).values({ weddingId: "w1", osnProfileId: P, updatedAt: NOW }).run();
     const before = await weddingOutcomes();
     const { result } = erase(db);
     expect(await result).toEqual({ status: "done", kept: [] });
@@ -304,14 +302,21 @@ describe("accountErasureService.erase — weddings the person owns", () => {
     wedding(db, "w1", [P]);
     wedding(db, "w2", [P, OTHER]);
     const first = await erase(db).result;
-    expect(await erase(db, { now: new Date(NOW.getTime() + 60_000) }).result).toEqual(first);
+    expect(
+      await erase(db, {
+        now: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + 60_000),
+      }).result,
+    ).toEqual(first);
     expect(weddingRow(db, "w1")?.deletedAt).toEqual(NOW);
     expect(seatsOf(db, "w2")).toEqual([{ profile: OTHER, role: "owner" }]);
   });
 
   it("takes the weddings by their oldest owner seat, then by id, whatever seats below owner say", async () => {
     const db = makeDb();
-    const at = (seconds: number) => new Date(NOW.getTime() - 60 * DAY_S * 1000 + seconds * 1000);
+    const at = (seconds: number) =>
+      Temporal.Instant.fromEpochMilliseconds(
+        NOW.epochMilliseconds - 60 * DAY_S * 1000 + seconds * 1000,
+      );
     const sit = (weddingId: string, profile: string, role: "owner" | "viewer", seconds: number) =>
       db
         .insert(weddingHosts)
@@ -353,7 +358,7 @@ describe("accountErasureService.erase — weddings the person owns", () => {
       wedding(db, `w${i}`, [P, OTHER]);
       for (const profile of [P, OTHER]) {
         db.insert(hostRsvpNotices)
-          .values({ weddingId: `w${i}`, osnProfileId: profile, updatedAt: instantOf(NOW) })
+          .values({ weddingId: `w${i}`, osnProfileId: profile, updatedAt: NOW })
           .run();
       }
     }
@@ -377,7 +382,7 @@ describe("accountErasureService.erase — weddings the person owns", () => {
         token: "tok_1",
         osnProfileId: P,
         osnSub: "sub",
-        expiresAt: new Date(NOW.getTime() + DAY_S * 1000),
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + DAY_S * 1000),
         createdAt: NOW,
       })
       .run();
@@ -566,7 +571,7 @@ describe("accountErasureService.erase — weddings the person owns", () => {
 
   it("a deleted wedding the person alone owned loses the seat and stays deleted from its own time", async () => {
     const db = makeDb();
-    const deletedAt = new Date(NOW.getTime() - DAY_S * 1000);
+    const deletedAt = Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - DAY_S * 1000);
     wedding(db, "w1", [P], { deletedAt });
     expect(await erase(db).result).toEqual({ status: "done", kept: [] });
     expect(seatsOf(db, "w1")).toEqual([]);
@@ -587,7 +592,7 @@ describe("accountErasureService.erase — weddings the person owns", () => {
     const db = makeDb();
     wedding(db, "w_left", [OTHER]);
     db.insert(hostRsvpNotices)
-      .values({ weddingId: "w_left", osnProfileId: P, updatedAt: instantOf(NOW) })
+      .values({ weddingId: "w_left", osnProfileId: P, updatedAt: NOW })
       .run();
     await erase(db).result;
     expect(db.select().from(hostRsvpNotices).all()).toEqual([]);
@@ -597,9 +602,7 @@ describe("accountErasureService.erase — weddings the person owns", () => {
     const db = makeDb();
     wedding(db, "w1", [OTHER]);
     seat(db, "w1", P, "editor", OTHER);
-    db.insert(hostRsvpNotices)
-      .values({ weddingId: "w1", osnProfileId: P, updatedAt: instantOf(NOW) })
-      .run();
+    db.insert(hostRsvpNotices).values({ weddingId: "w1", osnProfileId: P, updatedAt: NOW }).run();
     beforeStatement(db, /delete from "host_rsvp_notices"/i, () => {
       db.update(weddingHosts).set({ role: "owner" }).where(eq(weddingHosts.osnProfileId, P)).run();
     });
@@ -627,7 +630,7 @@ describe("accountErasureService.erase — weddings the person owns", () => {
           token: `tok_${profile}`,
           osnProfileId: profile,
           osnSub: "sub",
-          expiresAt: new Date(NOW.getTime() + DAY_S * 1000),
+          expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + DAY_S * 1000),
           createdAt: NOW,
         })
         .run();
@@ -661,7 +664,7 @@ describe("accountErasureService.erase — weddings the person owns", () => {
           token: `tok_${profile}`,
           osnProfileId: profile,
           osnSub: "sub",
-          expiresAt: new Date(NOW.getTime() + DAY_S * 1000),
+          expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + DAY_S * 1000),
           createdAt: NOW,
         })
         .run();
@@ -730,6 +733,7 @@ const ATTRIBUTION: ReadonlyArray<
   ["registry_contributions", "note_hidden_by_osn_profile_id", "id = 'rcon_wed_attr'", DELETED],
   ["rsvps", "recorded_by_osn_profile_id", "id = 'rsvp_wed_attr'", DELETED],
   ["rsvps", "dietary_attested_by_osn_profile_id", "id = 'rsvp_wed_attr'", DELETED],
+  ["rsvps", "host_attested_by_osn_profile_id", "id = 'rsvp_wed_attr'", DELETED],
   ["rsvp_changes", "actor_osn_profile_id", "wedding_id = 'wed_attr'", ""],
   ["unlock_code_redemptions", "redeemed_by_osn_profile_id", "id = 'ulr_wed_attr'", null],
   ["wedding_hosts", "added_by_osn_profile_id", "id = 'whost_wed_attr'", DELETED],
@@ -750,7 +754,7 @@ function seedAttribution(db: TestDb, weddingId: string, profile: string): void {
     `UPDATE registry_settings SET stripe_connected_by_osn_profile_id = '${profile}' WHERE wedding_id = '${w}'`,
     `UPDATE registry_claims SET thanked_at = ${s}, thanked_by = '${profile}', note_hidden_at = ${s}, note_hidden_by_osn_profile_id = '${profile}' WHERE id = 'rclm_${w}'`,
     `UPDATE registry_contributions SET thanked_at = ${s}, thanked_by = '${profile}', note_hidden_at = ${s}, note_hidden_by_osn_profile_id = '${profile}' WHERE id = 'rcon_${w}'`,
-    `UPDATE rsvps SET recorded_by_osn_profile_id = '${profile}', dietary_attested_by_osn_profile_id = '${profile}' WHERE id = 'rsvp_${w}'`,
+    `UPDATE rsvps SET recorded_by_osn_profile_id = '${profile}', dietary_attested_by_osn_profile_id = '${profile}', host_attested_by_osn_profile_id = '${profile}' WHERE id = 'rsvp_${w}'`,
     `UPDATE rsvp_changes SET actor_osn_profile_id = '${profile}' WHERE wedding_id = '${w}'`,
     `UPDATE unlock_code_redemptions SET redeemed_by_osn_profile_id = '${profile}' WHERE id = 'ulr_${w}'`,
     `UPDATE wedding_hosts SET added_by_osn_profile_id = '${profile}' WHERE id = 'whost_${w}'`,
@@ -767,9 +771,9 @@ function gift(
   db: TestDb,
   weddingId: string,
   status: "pending" | "succeeded" | "disputed",
-  opts: { createdAt?: Date; amountMinor?: number; currency?: string } = {},
+  opts: { createdAt?: Temporal.Instant; amountMinor?: number; currency?: string } = {},
 ): void {
-  const s = Math.floor((opts.createdAt ?? NOW).getTime() / 1000);
+  const s = Math.floor((opts.createdAt ?? NOW).epochMilliseconds / 1000);
   const fam = `fam_${weddingId}`;
   db.run(
     sql`INSERT OR IGNORE INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES (${fam}, ${weddingId}, ${`CODE-${weddingId}`}, 'Family', ${s}, ${s})`,
@@ -780,7 +784,9 @@ function gift(
 }
 
 function otherAccountsHeldWedding(db: TestDb, id = "w_other_account"): void {
-  wedding(db, id, [], { deletedAt: new Date(NOW.getTime() - DAY_S * 1000) });
+  wedding(db, id, [], {
+    deletedAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - DAY_S * 1000),
+  });
   db.update(weddings)
     .set({ deletedByOsnProfileId: OTHER_ACCOUNT_PROFILE })
     .where(eq(weddings.id, id))
@@ -803,11 +809,41 @@ const ONE_HELD =
 const manyHeld = (n: number) =>
   `${n} deleted weddings you owned, each kept until a payment or gift for it settles, then erased in Cire's daily clean-up.`;
 
+describe("accountErasureService.erase — a reply that names the person in one place only", () => {
+  const COLUMNS = [
+    "recorded_by_osn_profile_id",
+    "dietary_attested_by_osn_profile_id",
+    "host_attested_by_osn_profile_id",
+  ];
+  it.each(COLUMNS)("clears %s and leaves the co-host the others name", async (column) => {
+    const db = makeDb();
+    wedding(db, "w1", [P, OTHER]);
+    for (const statement of fullWeddingStatements("w_theirs", { owner: OTHER, now: NOW })) {
+      db.run(statement);
+    }
+    for (const each of COLUMNS) {
+      db.run(
+        sql.raw(
+          `UPDATE rsvps SET ${each} = '${each === column ? P : OTHER}' WHERE id = 'rsvp_w_theirs'`,
+        ),
+      );
+    }
+    await eraseToDone(db);
+    for (const each of COLUMNS) {
+      expect(valueOf(db, "rsvps", each, "id = 'rsvp_w_theirs'")).toBe(
+        each === column ? DELETED : OTHER,
+      );
+    }
+  });
+});
+
 describe("accountErasureService.erase — deleted weddings the purge holds", () => {
   it("reports a wedding it deleted that a disputed gift holds, as one kept item, and no other account's", async () => {
     const db = makeDb();
     wedding(db, "w_held", [P]);
-    gift(db, "w_held", "disputed", { createdAt: new Date(NOW.getTime() - 400 * DAY_S * 1000) });
+    gift(db, "w_held", "disputed", {
+      createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 400 * DAY_S * 1000),
+    });
     otherAccountsHeldWedding(db);
 
     expect(await erase(db).result).toEqual({
@@ -824,9 +860,13 @@ describe("accountErasureService.erase — deleted weddings the purge holds", () 
   it("a pending gift holds it for 14 days; a settled gift or an older pending one does not", async () => {
     const db = makeDb();
     wedding(db, "w_recent", [P]);
-    gift(db, "w_recent", "pending", { createdAt: new Date(NOW.getTime() - 13 * DAY_S * 1000) });
+    gift(db, "w_recent", "pending", {
+      createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 13 * DAY_S * 1000),
+    });
     wedding(db, "w_aged", [P]);
-    gift(db, "w_aged", "pending", { createdAt: new Date(NOW.getTime() - 15 * DAY_S * 1000) });
+    gift(db, "w_aged", "pending", {
+      createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 15 * DAY_S * 1000),
+    });
     wedding(db, "w_paid", [P]);
     gift(db, "w_paid", "succeeded");
     otherAccountsHeldWedding(db);
@@ -852,7 +892,9 @@ describe("accountErasureService.erase — deleted weddings the purge holds", () 
     const db = makeDb();
     wedding(db, "w_live", [P, OTHER]);
     gift(db, "w_live", "disputed");
-    wedding(db, "w_deleted", [P, OTHER], { deletedAt: new Date(NOW.getTime() - DAY_S * 1000) });
+    wedding(db, "w_deleted", [P, OTHER], {
+      deletedAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - DAY_S * 1000),
+    });
     db.update(weddings).set({ deletedByOsnProfileId: P }).where(eq(weddings.id, "w_deleted")).run();
     gift(db, "w_deleted", "disputed");
 
@@ -864,7 +906,9 @@ describe("accountErasureService.erase — deleted weddings the purge holds", () 
 
   it("a wedding the person deleted themselves and alone owned, still held, is reported", async () => {
     const db = makeDb();
-    const deletedAt = new Date(NOW.getTime() - 2 * DAY_S * 1000);
+    const deletedAt = Temporal.Instant.fromEpochMilliseconds(
+      NOW.epochMilliseconds - 2 * DAY_S * 1000,
+    );
     wedding(db, "w_mine", [P], { deletedAt });
     db.update(weddings).set({ deletedByOsnProfileId: P }).where(eq(weddings.id, "w_mine")).run();
     gift(db, "w_mine", "disputed");
@@ -950,7 +994,10 @@ describe("accountErasureService.erase — deleted weddings the purge holds", () 
     });
     expect(deleterOf(db, "w_held")).toBeNull();
     expect(
-      await erase(db, { profileIds: [P, P2], now: new Date(NOW.getTime() + 60_000) }).result,
+      await erase(db, {
+        profileIds: [P, P2],
+        now: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + 60_000),
+      }).result,
     ).toEqual({ status: "done", kept: [] });
     expect(deleterOf(db, "w_other_account")).toBe(OTHER_ACCOUNT_PROFILE);
   });
@@ -1048,7 +1095,7 @@ describe("accountErasureService.erase — the account's own rows and its name on
           token: `tok_${profile}`,
           osnProfileId: profile,
           osnSub: "sub",
-          expiresAt: new Date(NOW.getTime() + DAY_S * 1000),
+          expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + DAY_S * 1000),
           createdAt: NOW,
         })
         .run();
@@ -1239,7 +1286,7 @@ describe("accountErasureService.eraseWithOutcomes — a host leaving cire", () =
         token: "tok_mine",
         osnProfileId: P,
         osnSub: "sub",
-        expiresAt: new Date(NOW.getTime() + DAY_S * 1000),
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + DAY_S * 1000),
         createdAt: NOW,
       })
       .run();
@@ -1323,8 +1370,8 @@ describe("accountErasureService.eraseWithOutcomes — a host who holds a payout 
         weddingId,
         stripeAccountId: `acct_${weddingId}`,
         stripeConnectedByOsnProfileId: profile,
-        createdAt: instantOf(NOW),
-        updatedAt: instantOf(NOW),
+        createdAt: NOW,
+        updatedAt: NOW,
       })
       .run();
   }
@@ -1343,7 +1390,7 @@ describe("accountErasureService.eraseWithOutcomes — a host who holds a payout 
         token: `tok_${profile}`,
         osnProfileId: profile,
         osnSub: "sub",
-        expiresAt: new Date(NOW.getTime() + DAY_S * 1000),
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + DAY_S * 1000),
         createdAt: NOW,
       })
       .run();
@@ -1368,9 +1415,7 @@ describe("accountErasureService.eraseWithOutcomes — a host who holds a payout 
     const db = makeDb();
     wedding(db, "w1", [OTHER, P]);
     holds(db, "w1", P);
-    db.insert(hostRsvpNotices)
-      .values({ weddingId: "w1", osnProfileId: P, updatedAt: instantOf(NOW) })
-      .run();
+    db.insert(hostRsvpNotices).values({ weddingId: "w1", osnProfileId: P, updatedAt: NOW }).run();
     signedIn(db, P);
     wedding(db, "w_saved", [OTHER]);
     db.update(weddings).set({ updatedByOsnProfileId: P }).where(eq(weddings.id, "w_saved")).run();
@@ -1440,8 +1485,8 @@ function holdsAccount(
       stripeAccountId: `acct_${weddingId}`,
       stripeAccountType: type,
       stripeConnectedByOsnProfileId: profile,
-      createdAt: instantOf(NOW),
-      updatedAt: instantOf(NOW),
+      createdAt: NOW,
+      updatedAt: NOW,
     })
     .run();
 }
@@ -1486,7 +1531,9 @@ describe("accountErasureService.deletionPreview — a payout account's holder", 
     const db = makeDb();
     wedding(db, "w_sole_held", [P]);
     holdsAccount(db, "w_sole_held", P);
-    wedding(db, "w_deleted", [P, OTHER], { deletedAt: new Date(NOW.getTime() - DAY_S * 1000) });
+    wedding(db, "w_deleted", [P, OTHER], {
+      deletedAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - DAY_S * 1000),
+    });
     holdsAccount(db, "w_deleted", P);
     wedding(db, "w_editor", [OTHER]);
     seat(db, "w_editor", P, "editor", OTHER);
@@ -1792,7 +1839,9 @@ describe("accountErasureService.erase — the remaining owners of a payout accou
     const db = makeDb();
     wedding(db, "w_sole", [P]);
     holdsAccount(db, "w_sole", P);
-    wedding(db, "w_deleted", [P, OTHER], { deletedAt: new Date(NOW.getTime() - DAY_S * 1000) });
+    wedding(db, "w_deleted", [P, OTHER], {
+      deletedAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - DAY_S * 1000),
+    });
     holdsAccount(db, "w_deleted", P);
     const { sent, hook } = notifier(db);
     expect(await eraseNotifying(db, hook)).toEqual({ status: "done", kept: [] });
@@ -1919,7 +1968,7 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
         token: `tok_${profile}`,
         osnProfileId: profile,
         osnSub: "sub",
-        expiresAt: new Date(NOW.getTime() + DAY_S * 1000),
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + DAY_S * 1000),
         createdAt: NOW,
       })
       .run();
@@ -1937,10 +1986,7 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
   }
 
   const notice = (db: TestDb, weddingId: string, profile: string) =>
-    db
-      .insert(hostRsvpNotices)
-      .values({ weddingId, osnProfileId: profile, updatedAt: instantOf(NOW) })
-      .run();
+    db.insert(hostRsvpNotices).values({ weddingId, osnProfileId: profile, updatedAt: NOW }).run();
 
   const seatsHeldBy = (db: TestDb, profile: string) =>
     db
@@ -1999,6 +2045,30 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
     signedIn(db, BYSTANDER);
     budgets(db, BYSTANDER);
   }
+
+  it("keeps who gave the held seat, and clears the person from the seats they gave others", async () => {
+    const db = makeDb();
+    wedding(db, "w_held", [P]);
+    seat(db, "w_held", OTHER, "owner", P);
+    seat(db, "w_held", BYSTANDER, "editor", OTHER);
+    holdsAccount(db, "w_held", P);
+
+    expect((await operator(db)).result.status).toBe("done");
+
+    expect(
+      db
+        .select({ seated: weddingHosts.osnProfileId, givenBy: weddingHosts.addedByOsnProfileId })
+        .from(weddingHosts)
+        .all()
+        .toSorted((a, b) => a.seated.localeCompare(b.seated)),
+    ).toEqual(
+      [
+        { seated: BYSTANDER, givenBy: OTHER },
+        { seated: OTHER, givenBy: DELETED },
+        { seated: P, givenBy: P },
+      ].toSorted((a, b) => a.seated.localeCompare(b.seated)),
+    );
+  });
 
   it("leaves only the held owner seat, with its record, and takes everything else of the person's and nothing of anyone else's", async () => {
     const db = makeDb();
@@ -2171,7 +2241,9 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
     wedding(db, "w_held", [P, OTHER]);
     holdsAccount(db, "w_held", P);
     wedding(db, "w_alone", [P]);
-    gift(db, "w_alone", "disputed", { createdAt: new Date(NOW.getTime() - 400 * DAY_S * 1000) });
+    gift(db, "w_alone", "disputed", {
+      createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 400 * DAY_S * 1000),
+    });
     otherAccountsHeldWedding(db);
 
     expect((await operator(db)).result).toEqual({
@@ -2186,9 +2258,7 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
   it("deletes no wedding the person did not answer, even one left to them alone since the answers were read", async () => {
     const db = makeDb();
     wedding(db, "w1", [P, OTHER]);
-    db.insert(hostRsvpNotices)
-      .values({ weddingId: "w1", osnProfileId: P, updatedAt: instantOf(NOW) })
-      .run();
+    db.insert(hostRsvpNotices).values({ weddingId: "w1", osnProfileId: P, updatedAt: NOW }).run();
     beforeStatement(db, /^update "weddings" set "deleted_at"/i, () => {
       db.delete(weddingHosts)
         .where(and(eq(weddingHosts.weddingId, "w1"), eq(weddingHosts.osnProfileId, OTHER)))
@@ -2232,10 +2302,12 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
     "in the %s scope, a deleted wedding the account owned alone loses its seats though no one answered for it",
     async (scope) => {
       const db = makeDb();
-      const deletedAt = new Date(NOW.getTime() - DAY_S * 1000);
+      const deletedAt = Temporal.Instant.fromEpochMilliseconds(
+        NOW.epochMilliseconds - DAY_S * 1000,
+      );
       wedding(db, "w_deleted", [P], { deletedAt });
       db.insert(hostRsvpNotices)
-        .values({ weddingId: "w_deleted", osnProfileId: P, updatedAt: instantOf(NOW) })
+        .values({ weddingId: "w_deleted", osnProfileId: P, updatedAt: NOW })
         .run();
       const { result } = await run(
         db,

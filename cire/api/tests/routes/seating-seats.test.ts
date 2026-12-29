@@ -16,6 +16,7 @@ import {
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { and, eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -26,7 +27,6 @@ import type { TestDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
 import { MAX_LAYOUT_ROWS_PER_DAY, MAX_TABLES_PER_PLAN } from "../../src/schemas/seating";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -52,7 +52,7 @@ beforeAll(async () => {
 function buildDb(tier: "ivory" | "gold" | "crimson" = "gold"): TestDb {
   const db = createDb(":memory:");
   seedBootstrapWedding(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   for (const [id, osnProfileId, role] of [
     ["whost_editor", EDITOR, "editor"],
     ["whost_viewer", VIEWER, "viewer"],
@@ -122,8 +122,8 @@ function buildDb(tier: "ivory" | "gold" | "crimson" = "gold"): TestDb {
         eventId: eventId!,
         name: "Plan 1",
         selected: true,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })),
     )
     .run();
@@ -180,14 +180,14 @@ function buildDb(tier: "ivory" | "gold" | "crimson" = "gold"): TestDb {
         guestId: "g_ada",
         eventId: REC,
         status: "attending",
-        createdAt: instantOf(now),
+        createdAt: now,
       },
       {
         id: "rsvp_bo",
         guestId: "g_bo",
         eventId: REC,
         status: "declined",
-        createdAt: instantOf(now),
+        createdAt: now,
       },
     ])
     .run();
@@ -386,7 +386,7 @@ function layoutState(db: TestDb) {
   };
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => epochMillisecondsToIso(Temporal.Now.instant().epochMilliseconds).slice(0, 10);
 const spentToday = (db: TestDb, weddingId = W) =>
   db
     .select({ spent: seatingLayoutBudget.spent })
@@ -403,7 +403,7 @@ function setSpent(db: TestDb, spent: number, weddingId = W, day = today()) {
     .run();
 }
 function fillTables(db: TestDb, n: number, planId = PLAN[REC]!) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(seatingTables)
     .values(
       Array.from({ length: n }, (_, i) => ({
@@ -414,8 +414,8 @@ function fillTables(db: TestDb, n: number, planId = PLAN[REC]!) {
         name: `T${i}`,
         capacity: 8,
         sortOrder: i,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })),
     )
     .run();
@@ -433,7 +433,7 @@ const putSeats = (app: App, seats: unknown, planId = PLAN[REC]!, as = EDITOR) =>
   req(app, "PUT", seatsPath(planId), as, { seats });
 
 function inviteGuests(db: TestDb, ids: readonly string[], familyId = "fam_c", eventId = REC) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   ids.forEach((id, i) => {
     db.insert(guests)
       .values({

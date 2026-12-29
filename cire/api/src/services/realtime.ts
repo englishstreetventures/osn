@@ -2,12 +2,15 @@ import { realtimeSubscribeBudget } from "@cire/db";
 import { rowsChanged } from "@shared/db-utils";
 import type { SignalKind } from "@shared/realtime";
 import { publish, type HubNamespace } from "@shared/realtime/server";
+import { Temporal } from "@shared/temporal";
 import { lt, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { commitBatchResults, DbService } from "../db";
+import { utcDay } from "../lib/calendar-day";
 import { getWaitUntil } from "../lib/execution-ctx";
 import { runCire } from "../observability";
+import { oneChunk, SWEEP_CHUNKS_PER_RUN, sweepInChunks } from "./chunked-sweep";
 
 const weddingTopic = (weddingId: string): string => `cire:wedding:${weddingId}`;
 
@@ -34,8 +37,8 @@ export interface WeddingSignals {
   ): Effect.Effect<void>;
   /**
    * The wedding's checklist changed: a task was created, edited, ticked,
-   * unticked, deleted, reordered, seeded from a template or re-dated, or a
-   * seat was put on or taken off one. Closes nobody's socket.
+   * unticked, deleted, seeded from a template or re-dated, or a seat was put
+   * on or taken off one. Closes nobody's socket.
    */
   tasksChanged(weddingId: string, request: Request): Effect.Effect<void>;
 }
@@ -69,8 +72,6 @@ export const createWeddingSignals = (hub: HubNamespace | undefined): WeddingSign
  */
 export const REALTIME_SUBSCRIBES_PER_DAY = 300;
 
-const utcDay = (at: Date): string => at.toISOString().slice(0, 10);
-
 /**
  * Spend one of `osnProfileId`'s subscribes for today, in one D1 batch that
  * first deletes earlier days' rows. Answers whether one was left. At the
@@ -80,7 +81,7 @@ const utcDay = (at: Date): string => at.toISOString().slice(0, 10);
 export const spendRealtimeSubscribe = (
   osnProfileId: string,
   perDay: number = REALTIME_SUBSCRIBES_PER_DAY,
-  now: Date = new Date(),
+  now: Temporal.Instant = Temporal.Now.instant(),
 ) =>
   Effect.gen(function* () {
     if (perDay <= 0) return false;
@@ -106,20 +107,25 @@ export const spendRealtimeSubscribe = (
 /**
  * Delete the budget rows of every day before `now`'s, for the daily cron. A
  * subscribe deletes them too, but nothing subscribes while push is off, and
- * the rows name organisers. Answers how many went.
+ * the rows name organisers. Deletes in chunks, at most `maxChunks` a run
+ * ({@link sweepInChunks}). Answers how many went.
  */
-export const sweepRealtimeSubscribeBudget = (now: Date = new Date()) =>
+export const sweepRealtimeSubscribeBudget = (
+  now: Temporal.Instant = Temporal.Now.instant(),
+  maxChunks: number = SWEEP_CHUNKS_PER_RUN,
+) =>
   Effect.gen(function* () {
     const db = yield* DbService;
-    const result = yield* Effect.tryPromise(() =>
+    const earlier = lt(realtimeSubscribeBudget.day, utcDay(now));
+    const deleteChunk = Effect.tryPromise(() =>
       Promise.resolve(
         db
           .delete(realtimeSubscribeBudget)
-          .where(lt(realtimeSubscribeBudget.day, utcDay(now)))
+          .where(oneChunk(db, realtimeSubscribeBudget, earlier))
           .run(),
       ),
-    );
-    const deleted = rowsChanged(result);
+    ).pipe(Effect.map(rowsChanged));
+    const deleted = yield* sweepInChunks("realtime_subscribe_budget", maxChunks, deleteChunk);
     yield* Effect.logInfo("realtime subscribe budget sweep complete", { deleted });
     return deleted;
   }).pipe(Effect.withSpan("cire.realtime.sweepSubscribeBudget"));

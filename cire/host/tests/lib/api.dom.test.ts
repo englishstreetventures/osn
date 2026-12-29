@@ -10,6 +10,7 @@ import {
   signOutToLogin,
   weddingPath,
 } from "../../src/lib/api";
+import { holdReturn } from "../../src/lib/entry-state";
 import { keepAnswers, keepCode, keptAnswers, keptCode } from "../../src/lib/removal-storage";
 import { __resetUndoDelete, deleteWithUndo } from "../../src/lib/undo-delete";
 
@@ -65,6 +66,22 @@ describe("redirectToLogin", () => {
     );
   });
 
+  it.each([
+    [
+      { weddingId: "wed_a", module: "setup", purchaseId: "upg_1" },
+      "?w=wed_a&m=setup&upgrade=upg_1",
+    ],
+    [{ weddingId: "wed_a", module: "setup", purchaseId: null }, "?w=wed_a&m=setup"],
+  ] as const)("remembers a return from Stripe still to be said, %j", (found, search) => {
+    window.location.href = `${ORIGIN}/${search}#/w/wed_a/setup/plan`;
+    holdReturn(found);
+    expect(window.location.search).toBe("");
+    redirectToLogin();
+    const returnTo = new URL(window.location.href).searchParams.get("returnTo");
+    expect(returnTo).toBe(`/${search}#/w/wed_a/setup/plan`);
+    history.replaceState(null, "");
+  });
+
   it.each(["/login", "/login/", "/login//"])("does not remember %s itself", (path) => {
     window.location.href = `${ORIGIN}${path}?returnTo=%2Fwhatever`;
     redirectToLogin();
@@ -103,9 +120,7 @@ describe("apiUrl", () => {
 describe("weddingPath", () => {
   it("builds the wedding's path and appends the rest as written", () => {
     expect(weddingPath("wed_1")).toBe("/api/organiser/weddings/wed_1");
-    expect(weddingPath("wed_1", "/tasks/reorder")).toBe(
-      "/api/organiser/weddings/wed_1/tasks/reorder",
-    );
+    expect(weddingPath("wed_1", "/tasks/t1")).toBe("/api/organiser/weddings/wed_1/tasks/t1");
   });
 
   it("keeps a slash, query or fragment in the id inside its segment", () => {

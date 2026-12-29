@@ -14,6 +14,8 @@ import {
 import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
 import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
 import { EmailError, renderTemplate, type EmailService, type SendEmailInput } from "@shared/email";
+import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { and, eq, inArray } from "drizzle-orm";
 import { Cause, Effect, Exit, type Layer, Option } from "effect";
 
@@ -66,7 +68,7 @@ import { suppressionKey } from "../test-helpers/suppression-key";
 import { insertWedding } from "../test-helpers/wedding";
 
 const W = "wed_comms";
-const NOW = new Date("2026-12-15T10:00:00Z");
+const NOW = Temporal.Instant.from("2026-12-15T10:00:00Z");
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
 const HOST = "usr_host";
@@ -110,7 +112,7 @@ async function seat(
   db: TestDb,
   familyId: string,
   email: string | null,
-  opts: { hostAdded?: boolean; weddingId?: string; givenAt?: Date } = {},
+  opts: { hostAdded?: boolean; weddingId?: string; givenAt?: Temporal.Instant } = {},
 ): Promise<string> {
   sequence += 1;
   const id = `gst_${String(sequence).padStart(5, "0")}`;
@@ -136,7 +138,7 @@ async function suppress(
   email: string,
   reason: (typeof SUPPRESSION_REASONS)[number],
   guestId: string | null,
-  createdAt: Date = NOW,
+  createdAt: Temporal.Instant = NOW,
   weddingId = W,
 ): Promise<void> {
   db.insert(emailSuppressions)
@@ -146,13 +148,20 @@ async function suppress(
       emailHash: suppressionKey(reason, guestId)(await hashGuestEmail(weddingId, email)),
       guestId,
       reason,
-      createdAt,
+      createdAt: createdAt,
     })
     .run();
 }
 
 const unsubscribed = (db: TestDb, email: string, weddingId = W): Promise<void> =>
-  suppress(db, email, "unsubscribed", null, new Date(NOW.getTime() - DAY_MS), weddingId);
+  suppress(
+    db,
+    email,
+    "unsubscribed",
+    null,
+    Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - DAY_MS),
+    weddingId,
+  );
 
 const request = (over: Partial<GuestCommsRequest> = {}): GuestCommsRequest => ({
   weddingId: W,
@@ -236,7 +245,12 @@ const askRow = async (db: TestDb, email: string) =>
     )
     .all()[0];
 
-const asked = async (db: TestDb, email: string, requests: number, at: Date): Promise<void> => {
+const asked = async (
+  db: TestDb,
+  email: string,
+  requests: number,
+  at: Temporal.Instant,
+): Promise<void> => {
   db.insert(emailConfirmationAsks)
     .values({
       weddingId: W,
@@ -389,14 +403,20 @@ describe("guestCommsService.send — who is mailed", () => {
 
   it("F6d asks an unsubscribed address whoever gives it again, and nothing else goes to it", async () => {
     const db = freshDb();
-    await suppress(db, "ada@example.test", "unsubscribed", null, new Date(NOW.getTime() - 1000));
+    await suppress(
+      db,
+      "ada@example.test",
+      "unsubscribed",
+      null,
+      Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 1000),
+    );
     await seat(db, household(db), "ada@example.test", { hostAdded: true });
     await seat(db, household(db), "ada@example.test");
     for (const days of [0, 1, 7, 14, 21]) {
       const { calls, layer } = fakeKeyedEmail();
-      const now = new Date(NOW.getTime() + days * DAY_MS);
-      const seen = await preview(db, layer, request(), { now });
-      const { outcomes } = await send(db, layer, request(), { now });
+      const now = Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + days * DAY_MS);
+      const seen = await preview(db, layer, request(), { now: now });
+      const { outcomes } = await send(db, layer, request(), { now: now });
       const asks = [0, 7, 14].includes(days) ? 1 : 0;
       expect(seen).toMatchObject({ toSend: 0, skipped: { unconfirmed: 2 } });
       expect(calls.flatMap((c) => c.inputs).map(isConfirmation)).toEqual(
@@ -417,7 +437,11 @@ describe("guestCommsService.send — who is mailed", () => {
       await suppress(db, "ada@example.test", reason, null);
       const ada = await seat(db, household(db), "ada@example.test", { hostAdded: true });
       db.update(guests)
-        .set({ emailConsentAt: new Date(NOW.getTime() + (givenSince ? 1000 : -1000)) })
+        .set({
+          emailConsentAt: Temporal.Instant.fromEpochMilliseconds(
+            NOW.epochMilliseconds + (givenSince ? 1000 : -1000),
+          ),
+        })
         .where(eq(guests.id, ada))
         .run();
       const { calls, layer } = fakeKeyedEmail();
@@ -438,7 +462,9 @@ describe("guestCommsService.send — who is mailed", () => {
       { kind: "address_confirmation", result: "sent", reason: null, via: false },
       { kind: "save_the_date", result: "skipped", reason: "unconfirmed", via: false },
     ]);
-    expect(await askRow(db, "ada@example.test")).toMatchObject({ requests: 1, requestedAt: NOW });
+    const row = await askRow(db, "ada@example.test");
+    expect(row).toMatchObject({ requests: 1 });
+    expect(row?.requestedAt).toEqual(NOW);
     expect(db.select().from(emailSuppressions).all()).toHaveLength(1);
   });
 
@@ -447,7 +473,9 @@ describe("guestCommsService.send — who is mailed", () => {
     await seat(db, household(db), "ada@example.test");
     await unsubscribed(db, "ada@example.test");
     const { calls, layer } = fakeKeyedEmail();
-    const at = (days: number) => ({ now: new Date(NOW.getTime() + days * DAY_MS) });
+    const at = (days: number) => ({
+      now: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + days * DAY_MS),
+    });
     for (const days of [0, 6, 7, 13, 14, 21, 28]) await send(db, layer, request(), at(days));
     expect(calls.map((c) => c.inputs.filter(isConfirmation).length)).toEqual([1, 1, 1]);
     expect(await askRow(db, "ada@example.test")).toMatchObject({ requests: 3 });
@@ -459,7 +487,9 @@ describe("guestCommsService.send — who is mailed", () => {
     await unsubscribed(db, "ada@example.test");
     const { calls, layer } = fakeKeyedEmail();
     for (const days of [0, 7, 14]) {
-      await send(db, layer, request(), { now: new Date(NOW.getTime() + days * DAY_MS) });
+      await send(db, layer, request(), {
+        now: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + days * DAY_MS),
+      });
     }
     expect(calls).toHaveLength(3);
     await Effect.runPromise(
@@ -471,9 +501,13 @@ describe("guestCommsService.send — who is mailed", () => {
         .pipe(Effect.provideService(DbService, db)),
     );
     expect(await askRow(db, "ada@example.test")).toMatchObject({ requests: 0 });
-    await send(db, layer, request(), { now: new Date(NOW.getTime() + 20 * DAY_MS) });
+    await send(db, layer, request(), {
+      now: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + 20 * DAY_MS),
+    });
     expect(calls).toHaveLength(3);
-    await send(db, layer, request(), { now: new Date(NOW.getTime() + 21 * DAY_MS) });
+    await send(db, layer, request(), {
+      now: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + 21 * DAY_MS),
+    });
     expect(calls).toHaveLength(4);
   });
 
@@ -567,7 +601,13 @@ describe("guestCommsService.send — who is mailed", () => {
     const mailboxHash = mailboxKey(await hashGuestEmail(W, "bo@example.test"));
     beforeStatement(db, /^insert into "email_confirmation_asks"/i, () => {
       db.insert(emailConfirmationAsks)
-        .values({ weddingId: W, mailboxHash, claimId: "other", requestedAt: NOW, requests: 1 })
+        .values({
+          weddingId: W,
+          mailboxHash,
+          claimId: "other",
+          requestedAt: NOW,
+          requests: 1,
+        })
         .run();
     });
     const { calls, layer } = fakeKeyedEmail();
@@ -588,7 +628,12 @@ describe("guestCommsService.send — who is mailed", () => {
     const b = await seat(db, household(db), "bo@example.test");
     await unsubscribed(db, "bo@example.test");
     const emailHash = mailboxKey(await hashGuestEmail(W, "bo@example.test"));
-    await asked(db, "bo@example.test", 1, new Date(NOW.getTime() - 8 * DAY_MS));
+    await asked(
+      db,
+      "bo@example.test",
+      1,
+      Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 8 * DAY_MS),
+    );
     beforeStatement(db, /^insert into "email_confirmation_asks"/i, () => {
       db.delete(emailSuppressions).where(eq(emailSuppressions.emailHash, emailHash)).run();
     });
@@ -609,7 +654,9 @@ describe("guestCommsService.send — who is mailed", () => {
       await unsubscribed(db, email);
     }
     const { calls, layer } = fakeKeyedEmail();
-    const at = (days: number) => ({ now: new Date(NOW.getTime() + days * DAY_MS) });
+    const at = (days: number) => ({
+      now: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + days * DAY_MS),
+    });
     for (const days of [0, 1, 7, 14, 21]) await send(db, layer, request(), at(days));
     expect(calls.map((c) => c.inputs.map((i) => i.to))).toEqual(
       Array.from({ length: 3 }, () => [typed[0]!, "v.i.c@example.test", "vic@example.test"]),
@@ -619,7 +666,7 @@ describe("guestCommsService.send — who is mailed", () => {
 
   it("F7e asks at most 1,000 addresses per host per UTC day, over every wedding, and mails the others past it", async () => {
     const db = freshDb();
-    const today = NOW.toISOString().slice(0, 10);
+    const today = epochMillisecondsToIso(NOW.epochMilliseconds).slice(0, 10);
     db.insert(ownerNoticeBudget)
       .values([
         { key: `asks:${HOST}`, day: today, sent: 999 },
@@ -642,7 +689,7 @@ describe("guestCommsService.send — who is mailed", () => {
     expect(spentOn(db, `asks:${HOST}`)).toEqual([{ day: today, sent: 1000 }]);
 
     const next = fakeKeyedEmail();
-    await send(db, next.layer, request(), { now: new Date("2026-12-16T00:00:00Z") });
+    await send(db, next.layer, request(), { now: Temporal.Instant.from("2026-12-16T00:00:00Z") });
     expect(sentTo(next.calls)).toEqual(["bo@example.test", "cy@example.test"]);
     expect(spentOn(db, `asks:${HOST}`)).toEqual([{ day: "2026-12-16", sent: 1 }]);
     expect(spentOn(db, "asks:usr_other")).toEqual([]);
@@ -654,7 +701,11 @@ describe("guestCommsService.send — who is mailed", () => {
     await unsubscribed(db, "ada@example.test");
     beforeStatement(db, /^insert into "email_confirmation_asks"/i, () => {
       db.insert(ownerNoticeBudget)
-        .values({ key: `asks:${HOST}`, day: NOW.toISOString().slice(0, 10), sent: 1001 })
+        .values({
+          key: `asks:${HOST}`,
+          day: epochMillisecondsToIso(NOW.epochMilliseconds).slice(0, 10),
+          sent: 1001,
+        })
         .run();
     });
     const { calls, layer } = fakeKeyedEmail();
@@ -859,7 +910,9 @@ describe("guestCommsService.send — the statements each batch carries", () => {
       ['update "guest_comms_log"'],
     ]);
     const again = batchesOf(db);
-    await send(again.spied, layer, request(), { now: new Date(NOW.getTime() + 11 * MINUTE_MS) });
+    await send(again.spied, layer, request(), {
+      now: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + 11 * MINUTE_MS),
+    });
     expect(again.batches.slice(1)).toEqual([
       ['insert into "guest_comms_log"'],
       ['update "guest_comms_log"'],
@@ -881,11 +934,13 @@ describe("guestCommsService.send — the statements each batch carries", () => {
     await seat(db, household(db), "ada@example.test");
     await unsubscribed(db, "ada@example.test");
     db.update(guests)
-      .set({ emailConsentAt: new Date(NOW.getTime() + 1000) })
+      .set({ emailConsentAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + 1000) })
       .run();
     const { batches, spied } = batchesOf(db);
     const { calls, layer } = fakeKeyedEmail();
-    await send(spied, layer, request(), { now: new Date(NOW.getTime() + 2000) });
+    await send(spied, layer, request(), {
+      now: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + 2000),
+    });
     expect(calls.flatMap((c) => c.inputs).filter(isConfirmation)).toHaveLength(1);
     expect(batches.slice(1)).toEqual([
       [
@@ -1101,7 +1156,9 @@ describe("guestCommsService.send — what the provider answers", () => {
       () => new EmailError({ reason: "dispatch_failed", status: 400 }),
     );
     await send(db, layer);
-    expect(await askRow(db, "ada@example.test")).toMatchObject({ requestedAt: NOW, requests: 1 });
+    const row = await askRow(db, "ada@example.test");
+    expect(row).toMatchObject({ requests: 1 });
+    expect(row?.requestedAt).toEqual(NOW);
   });
 
   it("F22 stops at a rate limit: that batch and every later one not sent, one call, asks released", async () => {
@@ -1446,7 +1503,9 @@ describe("guestCommsService.send — the same email twice", () => {
     const db = freshDb();
     const a = await seat(db, household(db), "ada@example.test");
     const { calls, layer } = fakeKeyedEmail();
-    const at = (ms: number) => ({ now: new Date(NOW.getTime() + ms) });
+    const at = (ms: number) => ({
+      now: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + ms),
+    });
     await send(db, layer);
     expect((await preview(db, layer, request(), at(10 * MINUTE_MS - 1000))).skipped.repeat).toBe(1);
     await send(db, layer, request(), at(10 * MINUTE_MS - 1000));
@@ -1494,7 +1553,7 @@ describe("guestCommsService.send — what changes while it runs", () => {
         osnAccountId: "acc_last",
         osnProfileId: "usr_last",
         accountEmail: "account@example.test",
-        linkedAt: new Date(NOW.getTime() - DAY_MS),
+        linkedAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - DAY_MS),
       });
     }
     const { calls, layer } = fakeKeyedEmail(async (call, inputs) => {
@@ -1647,7 +1706,7 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
     return async (host: string, now = NOW) => {
       const { calls, layer } = fakeKeyedEmail();
       const req = request({ weddingId, hostOsnProfileId: host });
-      const { outcomes } = await send(db, layer, req, { now });
+      const { outcomes } = await send(db, layer, req, { now: now });
       expect(outcomes).toEqual(askOf(guestId));
       return sentTo(calls).length;
     };
@@ -1666,7 +1725,7 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
     expect(spentOn(db, key)).toEqual([{ day: TODAY, sent: 5 }]);
 
     const tomorrow = await inWedding(db, 7, "vic@gmail.com");
-    expect(await tomorrow("usr_host_7", new Date("2026-12-16T00:00:00Z"))).toBe(1);
+    expect(await tomorrow("usr_host_7", Temporal.Instant.from("2026-12-16T00:00:00Z"))).toBe(1);
     expect(spentOn(db, key)).toEqual([{ day: "2026-12-16", sent: 1 }]);
   });
 
@@ -1680,7 +1739,7 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
     expect(spentOn(db, await byHost("ada@example.test"))).toEqual([{ day: TODAY, sent: 2 }]);
     expect(await asks[4]!("usr_other_host")).toBe(1);
     expect(spentOn(db, await toMailbox("ada@example.test"))).toEqual([{ day: TODAY, sent: 3 }]);
-    expect(await asks[2]!(HOST, new Date("2026-12-16T00:00:00Z"))).toBe(1);
+    expect(await asks[2]!(HOST, Temporal.Instant.from("2026-12-16T00:00:00Z"))).toBe(1);
   });
 
   it("asks the wedding's other seats when the host's 2 for one mailbox are used up", async () => {
@@ -1727,7 +1786,7 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
     expect(spentOn(db, `asks:${HOST}`)).toEqual([]);
 
     const next = fakeKeyedEmail();
-    await send(db, next.layer, request(), { now: new Date("2026-12-16T00:00:00Z") });
+    await send(db, next.layer, request(), { now: Temporal.Instant.from("2026-12-16T00:00:00Z") });
     expect(sentTo(next.calls)).toEqual(["ada@example.test"]);
   });
 
@@ -1903,13 +1962,13 @@ describe("guestCommsService.preview", () => {
 });
 
 describe("guestCommsService — a seat linked to a musubi account", () => {
-  const LINKED_AT = new Date(NOW.getTime() - DAY_MS);
+  const LINKED_AT = Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - DAY_MS);
   const linkedWorld = async (
     link: {
       accountEmail?: string | null;
       emailNoticeVersion?: string | null;
-      mailStoppedAt?: Date | null;
-      linkedAt?: Date;
+      mailStoppedAt?: Temporal.Instant | null;
+      linkedAt?: Temporal.Instant;
     } = {},
     own: { email?: string | null; withdrawn?: boolean } = {},
   ) => {
@@ -1947,12 +2006,14 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
         at,
       ),
     );
-  const after = (days: number) => ({ now: new Date(NOW.getTime() + days * DAY_MS) });
+  const after = (days: number) => ({
+    now: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + days * DAY_MS),
+  });
   const give = async (
     db: TestDb,
     guestId: string,
     email: string,
-    at = new Date(NOW.getTime() + MINUTE_MS),
+    at = Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + MINUTE_MS),
   ) =>
     db
       .update(guests)
@@ -2074,7 +2135,9 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
     const elsewhere = await world();
     await suppress(elsewhere.db, "account@example.test", "unsubscribed", null);
     await told(elsewhere, "nothing");
-    const linkedAgain = await linkedWorld({ linkedAt: new Date(NOW.getTime() - MINUTE_MS) });
+    const linkedAgain = await linkedWorld({
+      linkedAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - MINUTE_MS),
+    });
     await unsubscribed(linkedAgain.db, "account@example.test");
     await told(linkedAgain, "ask");
   });
@@ -2090,7 +2153,7 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
       "account@example.test",
       reason,
       null,
-      new Date(LINKED_AT.getTime() + offset),
+      Temporal.Instant.fromEpochMilliseconds(LINKED_AT.epochMilliseconds + offset),
     );
     await told(world, got);
   });
@@ -2103,7 +2166,8 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
 
   it("K5e asks nothing at the account's address once an unsubscribe since the link holds it, though one before the link alone would ask", async () => {
     const world = await linkedWorld({ linkedAt: LINKED_AT });
-    const at = (offset: number) => new Date(LINKED_AT.getTime() + offset);
+    const at = (offset: number) =>
+      Temporal.Instant.fromEpochMilliseconds(LINKED_AT.epochMilliseconds + offset);
     await suppress(world.db, "account@example.test", "unsubscribed", null, at(-DAY_MS));
     await suppress(world.db, "account@example.test", "unsubscribed", world.linked, at(1000));
     await told(world, "nothing");
@@ -2166,7 +2230,7 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
     },
   );
 
-  const hostSees = async (db: TestDb, at: Date, seats: readonly string[]) => {
+  const hostSees = async (db: TestDb, at: Temporal.Instant, seats: readonly string[]) => {
     const { calls, layer } = fakeKeyedEmail();
     const seen = await preview(db, layer, request(), { now: at });
     const { outcomes } = await send(db, layer, request(), { now: at });
@@ -2189,7 +2253,7 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
   };
   const OWN = "seat@example.test";
   const OF_ACCOUNT = "account@example.test";
-  const minuteAfter = new Date(NOW.getTime() + MINUTE_MS);
+  const minuteAfter = Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + MINUTE_MS);
 
   it("K22 an account's stop changes nothing the hosts are told of another household's seats with its address, given before it or since, and mails that address only a request to confirm, at the seat given it since", async () => {
     const hash = await hashGuestEmail(W, OF_ACCOUNT);
@@ -2382,7 +2446,8 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
       const outcome: string[] = [];
       const typed: string[] = [];
       const went: string[] = [];
-      const at = (minute: number) => new Date(NOW.getTime() + DAY_MS + minute * MINUTE_MS);
+      const at = (minute: number) =>
+        Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + DAY_MS + minute * MINUTE_MS);
       await script({
         db,
         home,
@@ -2585,7 +2650,13 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
       "sends while the address itself is unsubscribed",
       async ({ db, sends }) => {
         const emailHash = mailboxKey(await hashGuestEmail(W, SEAT));
-        const row = { id: "sup_now", weddingId: W, emailHash, guestId: null, createdAt: NOW };
+        const row = {
+          id: "sup_now",
+          weddingId: W,
+          emailHash,
+          guestId: null,
+          createdAt: NOW,
+        };
         beforeStatement(
           db,
           /^insert into "guest_comms_log"/i,
@@ -2813,7 +2884,7 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
   it("K16 asks a mailbox once, where an account's link and another seat have it", async () => {
     const { db, linked } = await linkedWorld({ linkedAt: LINKED_AT });
     const typed = await seat(db, household(db), "account@example.test");
-    const before = new Date(LINKED_AT.getTime() - 1000);
+    const before = Temporal.Instant.fromEpochMilliseconds(LINKED_AT.epochMilliseconds - 1000);
     await suppress(db, "account@example.test", "unsubscribed", null, before);
     const { calls, layer } = fakeKeyedEmail();
     const { outcomes } = await send(db, layer);
@@ -2840,7 +2911,7 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
     ["nothing else happens", 1, () => undefined],
   ])("K17 after %s since the send read it, asks the account %d times", async (_, asks, change) => {
     const { db } = await linkedWorld({ linkedAt: LINKED_AT });
-    const before = new Date(LINKED_AT.getTime() - 1000);
+    const before = Temporal.Instant.fromEpochMilliseconds(LINKED_AT.epochMilliseconds - 1000);
     await suppress(db, "account@example.test", "unsubscribed", null, before);
     beforeStatement(db, /^insert into "email_confirmation_asks"/i, () => change(db));
     const { calls, layer } = fakeKeyedEmail();
@@ -2865,7 +2936,7 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
             id: "sup_own",
             weddingId: W,
             reason: "guest_removed_own",
-            createdAt: new Date(NOW.getTime() - MINUTE_MS),
+            createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - MINUTE_MS),
           })
           .run(),
     ],
@@ -2925,8 +2996,7 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
   const removals: readonly [string, Remove][] = [
     [
       "the guest unlinks",
-      (home, guestId) =>
-        accountLinkService.unlink({ familyId: home, guestId, osnAccountId: "acc_ada" }),
+      (_home, guestId) => accountLinkService.unlink({ guestId, osnAccountId: "acc_ada" }),
     ],
     [
       "the guest removes their Cire data",
@@ -2983,7 +3053,12 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
 
   it("K12 neither a sign-in nor linking again restarts a stopped account's mail: linking again asks, and the mailbox's answer does", async () => {
     const { db, home, linked } = await linkedWorld({ linkedAt: LINKED_AT });
-    await asked(db, "account@example.test", 3, new Date(NOW.getTime() - 8 * DAY_MS));
+    await asked(
+      db,
+      "account@example.test",
+      3,
+      Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 8 * DAY_MS),
+    );
     await stop(db, linked);
     const signIn = async () => {
       const { token } = await run(
@@ -2997,7 +3072,7 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
             displayName: null,
             avatarUrl: null,
           },
-          new Date(),
+          Temporal.Now.instant(),
         ),
       );
       return run(db, organiserSessionService.validate(token));

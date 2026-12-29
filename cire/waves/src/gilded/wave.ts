@@ -47,6 +47,17 @@ export const WAVE = {
     ),
 } as const;
 
+/** A pill lying on its side, in canvas pixels. */
+export interface Pill {
+  /** Its middle. */
+  readonly x: number;
+  readonly y: number;
+  /** Half the length of its straight edges. */
+  readonly half: number;
+  /** The radius of its ends. */
+  readonly round: number;
+}
+
 /** Where a wave runs, in the overlay canvas's device pixels. */
 export interface Stage {
   /** The canvas. */
@@ -60,6 +71,21 @@ export interface Stage {
   readonly src: readonly [number, number];
   /** The lean, in radians. */
   readonly tilt: number;
+  /** The source's outline, for a wave that leaves from behind it, and how that wave
+   *  moves. Neither is there without the other. */
+  readonly pill?: Pill;
+  readonly moves?: Moves;
+}
+
+/** The soft fold of cloth on the front of a wave from behind its source. */
+export interface Fold {
+  readonly breadth: number;
+  /** How far it stands up, which is how hard it is lit and shaded. */
+  readonly height: number;
+  /** How much gold it carries. */
+  readonly gold: number;
+  /** How far it strays from the front, along its length. */
+  readonly stray: number;
 }
 
 export interface WaveFrame {
@@ -68,6 +94,20 @@ export interface WaveFrame {
   readonly since: number;
   /** 0–1: the dust gathered round the source before the front leaves. */
   readonly gathered: number;
+  /** The front is a pill round `x`, `y`: `half` is half its straight edges, and 0
+   *  for a circle. A wave from behind its source starts on the source's outline and
+   *  is a circle once it has gone some way. */
+  readonly x: number;
+  readonly y: number;
+  readonly half: number;
+  /** How far the gold reaches from the front, against a full band. */
+  readonly tight: number;
+  /** 0–1: how much of the gold fades out by the window's edges. */
+  readonly hem: number;
+  /** 0–1: how much of the source still lies over the wave it leaves from. */
+  readonly face: number;
+  /** The fold of a wave from behind its source, once it has set off. */
+  readonly fold?: Fold;
   /** The front's radius, and the distance it must cover. */
   readonly radius: number;
   readonly reach: number;
@@ -91,13 +131,84 @@ function farthest(s: Stage): number {
   return Math.max(...corners.map(([cx, cy]) => Math.hypot(cx - sx, cy - sy)));
 }
 
+/** Where a frame `width` wide is cut, in CSS pixels: gone within `a` of the front's
+ *  middle line and whole from `b`. */
+export interface Hole {
+  readonly x: number;
+  readonly y: number;
+  readonly half: number;
+  readonly a: number;
+  readonly b: number;
+}
+
+export const ROUND = "radial-gradient(circle at";
+
+export const roundHole = ({ x, y, a, b }: Hole): string =>
+  `${ROUND} ${x.toFixed(1)}px ${y.toFixed(1)}px, transparent ${a.toFixed(1)}px, #000 ${b.toFixed(1)}px)`;
+
+/** The mask that cuts the frame as it leaves, for the wave of `s`. */
+export const holeMask = (s: Stage, cut: Hole, width: number): string => movesOf(s).hole(cut, width);
+
+/** A wave under way: its seconds since the front left, and how far that has gone. */
+export interface Moving {
+  readonly since: number;
+  readonly gathered: number;
+  readonly moved: number;
+  readonly radius: number;
+  readonly launchR: number;
+  readonly reach: number;
+}
+
+type Front = Pick<WaveFrame, "x" | "y" | "half" | "radius" | "tight" | "hem" | "face" | "fold">;
+
+/** How one kind of wave moves. */
+export interface Moves {
+  /** The whole run and the front's way across, in seconds. */
+  readonly duration: number;
+  readonly travel: number;
+  readonly ease: (x: number) => number;
+  readonly front: (s: Stage, w: Moving) => Front;
+  /** How soft the mask's edge is, `inner` behind the front and `outer` ahead of it;
+   *  null while it cuts nothing. */
+  readonly softness: (w: WaveFrame) => readonly [inner: number, outer: number] | null;
+  /** The mask that cuts the frame as it leaves. */
+  readonly hole: (cut: Hole, width: number) => string;
+  /** How many points of dust it has, and {@link dustAt} for them. */
+  readonly dust: number;
+  readonly dustAt: (s: Stage, w: WaveFrame, out: Float32Array) => Float32Array;
+}
+
+const BESIDE: Moves = {
+  duration: WAVE.duration,
+  travel: WAVE.travel,
+  ease: FRONT_EASE,
+  front: (s, w) => ({
+    x: s.src[0],
+    y: s.src[1],
+    half: 0,
+    radius: w.radius,
+    tight: 1,
+    hem: 0,
+    face: 0,
+  }),
+  softness: (w) => [0.035 * w.reach, 0.05 * w.reach],
+  hole: roundHole,
+  dust: WAVE.dust,
+  dustAt: roundDustAt,
+};
+const movesOf = (s: Stage): Moves => s.moves ?? BESIDE;
+
+/** How long a wave there runs, in seconds. */
+export const durationOf = (s: Stage): number => movesOf(s).duration;
+
 /** The whole wave at progress `p` (0–1). */
 export function waveAt(s: Stage, p: number): WaveFrame {
-  const t = Math.min(Math.max(p, 0), 1) * WAVE.duration;
+  const { duration, travel, ease, front } = movesOf(s);
+  const t = Math.min(Math.max(p, 0), 1) * duration;
   const since = t - WAVE.anticipation;
   const gathered = smooth(0, WAVE.anticipation, t);
-  const x = Math.min(Math.max(since / WAVE.travel, 0), 1);
-  const moved = FRONT_EASE(x);
+  const x = Math.min(Math.max(since / travel, 0), 1);
+  const moved = ease(x);
   const reach = farthest(s) / 0.92;
   const launchR = 14 * s.dpr;
   const over = 0.09 * reach;
@@ -106,14 +217,14 @@ export function waveAt(s: Stage, p: number): WaveFrame {
     since < 0
       ? launchR * (0.4 + 0.6 * (1 - gathered))
       : launchR + (reach + cover + over - launchR) * moved;
-  const fin = 1 - smooth(0.9, 1, t / WAVE.duration);
+  const fin = 1 - smooth(0.9, 1, t / duration);
   const clearAt = (lag: number, fade: number) =>
     launchR + (reach + over) * RIM_EASE(Math.min(Math.max((since - lag) / fade, 0), 1));
   return {
     t,
     since,
     gathered,
-    radius,
+    ...front(s, { since, gathered, moved, radius, launchR, reach }),
     reach,
     launchR,
     swell: 0.02 * reach * smooth(0, 0.3, moved),
@@ -124,11 +235,13 @@ export function waveAt(s: Stage, p: number): WaveFrame {
   };
 }
 
-/** The View Transition's mask at `p`: a circle on the front, opaque `inner`
- *  behind it and clear `outer` ahead of it. Canvas pixels. */
+/** The View Transition's mask at `p`: the front, opaque `inner` behind it and clear
+ *  `outer` ahead of it. Canvas pixels. A wave from behind its source cuts nothing
+ *  until the front leaves the source, and then has a crisp edge that softens. */
 export interface Cut {
   readonly x: number;
   readonly y: number;
+  readonly half: number;
   readonly r: number;
   readonly inner: number;
   readonly outer: number;
@@ -136,7 +249,10 @@ export interface Cut {
 
 export function maskAt(s: Stage, p: number): Cut {
   const w = waveAt(s, p);
-  return { x: s.src[0], y: s.src[1], r: w.radius, inner: 0.035 * w.reach, outer: 0.05 * w.reach };
+  const { x, y, half } = w;
+  const soft = movesOf(s).softness(w);
+  if (!soft) return { x, y, half: 0, r: 0, inner: 0, outer: 0 };
+  return { x, y, half, r: w.radius, inner: soft[0], outer: soft[1] };
 }
 
 /** The first progress at which the mask has uncovered the whole frame: the
@@ -158,12 +274,18 @@ export function handoverAt(s: Stage): number {
   return hi;
 }
 
+/** How many points of dust a wave there has. */
+export const dustCount = (s: Stage): number => movesOf(s).dust;
+
 /**
- * The dust at `w`: `WAVE.dust` points as x, y, alpha and size, written into
+ * The dust at `w`: `dustCount` points as x, y, alpha and size, written into
  * `out`. It gathers round the source while the wave winds up, then flies out
  * behind the front and fades.
  */
-export function dustAt(s: Stage, w: WaveFrame, out: Float32Array): Float32Array {
+export const dustAt = (s: Stage, w: WaveFrame, out: Float32Array): Float32Array =>
+  movesOf(s).dustAt(s, w, out);
+
+function roundDustAt(s: Stage, w: WaveFrame, out: Float32Array): Float32Array {
   const [sx, sy] = s.src;
   const head = Math.atan2(s.H * 0.6 - sy, s.W * 0.45 - sx);
   for (let i = 0; i < WAVE.dust; i++) {

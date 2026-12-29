@@ -13,7 +13,7 @@ related:
   - "[[cire-rsvp-table]]"
   - "[[cire-rsvp-questions]]"
   - "[[backup-dr]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-29
 ---
 # RSVP changes
 
@@ -57,7 +57,7 @@ Each row rides the batch that makes the change, with its condition (`when`) test
 
 ## Organiser status saves
 
-An organiser's **status-only save** — `PUT …/guests/:guestId/rsvps/:eventId` with no dietary field, which the portal sends whenever the dietary answer is left as it was — keeps the stored dietary answer and its `consent_source` ([[cire-plus-ones#The RSVP table]]), so that column cannot say who set the status. Every such save, on any reply, therefore writes one `rsvp_changes` row:
+An organiser's **status save** is a `PUT …/guests/:guestId/rsvps/:eventId` that gives no dietary answer. It is one of two things: a yes or a maybe with no dietary field, which the portal sends whenever that answer is left as it was, or any no, whatever its body holds. The first keeps the stored dietary answer and its `consent_source` ([[cire-plus-ones#The RSVP table]]), so that column cannot say who set the status. Every status save, on any reply, therefore writes one `rsvp_changes` row:
 
 | Column | Holds |
 |---|---|
@@ -67,9 +67,9 @@ An organiser's **status-only save** — `PUT …/guests/:guestId/rsvps/:eventId`
 | `actor_osn_profile_id` | The organiser who saved it (migration 0084) |
 | `actor_guest_id` | Null: no household member wrote it |
 
-- The row rides the status write's own D1 batch, after the upsert (`rsvpService.recordStatus`), so the two commit together or not at all; a D1-tier test aborts the log insert and checks the status did not change. A refused save (another wedding's guest, an event the guest is not invited to) writes neither.
-- A full organiser reply, dietary answer included, logs nothing: its `consent_source = 'organiser_attested'` already says an organiser wrote it.
-- The organiser's `PUT` sits behind a per-user limiter, 60 a minute (`defaultOrganiserRsvpLimiter` in `cire/api/src/app.ts`), so a script cannot fill the log faster than someone saving replies by hand. The portal sends one request per save. The limiter runs after `osnAuth` and before the editor gate, so a refused request costs the session lookup alone.
+- The row rides the status write's own D1 batch, after the upsert (`rsvpService.recordStatus`), so the two commit together or not at all; a D1-tier test aborts the log insert and checks the status did not change. A refused save ([[cire-rsvp-questions#The save]]) writes neither.
+- An organiser's yes or maybe that brings a dietary answer logs nothing: the organiser's attestation it stores ([[cire-rsvp-questions#Two records on one reply]]), or `rsvps.recorded_by_osn_profile_id`, already says an organiser wrote it.
+- The organiser's `PUT` sits behind a per-user limiter, 60 a minute (`defaultOrganiserRsvpLimiter` in `cire/api/src/app.ts`), so a script cannot fill the log faster than someone saving replies by hand. The read a form opens on has a limiter of its own. The portal sends one request per save. The limiter runs after `osnAuth` and before the editor gate, so a refused request costs the session lookup alone.
 - It is a record, not news. The overview card, the "New" badges and the digest read only household rows (`householdChanges` in `cire/api/src/services/rsvp-changes.ts`: `actor_osn_profile_id IS NULL`, which only the household's writes leave), so an organiser is never told about their own or a co-host's status save. An organiser's erasure request empties the id rather than nulling it, for the same reason ([[dsar]]).
 - `rsvps.recorded_by_osn_profile_id` names only the latest organiser writer, and a household's next write clears it. The change log keeps every status save for the 90 days below, so who set a status outlives the next write over the row.
 - No read endpoint returns `actor_osn_profile_id`; it identifies a co-host ([[dsar]]).
@@ -79,13 +79,13 @@ An organiser's **status-only save** — `PUT …/guests/:guestId/rsvps/:eventId`
 `rsvp_changes`: `seq INTEGER PRIMARY KEY AUTOINCREMENT`, `wedding_id` and `family_id` (both cascade), `guest_id`, `event_id` (both plain text, no foreign key), `kind`, `created_at`, `actor_guest_id` (the household member, migration 0075) and `actor_osn_profile_id` (the organiser, migration 0084) — opaque ids with no foreign key, at most one of them set.
 
 - `seq` is the cursor every reader keeps. It is **AUTOINCREMENT** so a number is never reused after the newest rows are cascaded away — a reused number would sit at or below a cursor and read as seen. The DDL lockstep test cannot see AUTOINCREMENT (it reads `PRAGMA table_info`), so `cire/api/tests/db/rsvp-changes-seq.test.ts` pins it on the migration and the test DDL.
-- `guest_id` has no foreign key on purpose: a removed guest's change stays under their household until the row ages out, and `plus_one_removed` names a row that is gone by design.
+- `guest_id` has no foreign key on purpose: a removed guest's change stays under their household until the row ages out.
 - Indexes:
   - `rsvp_changes_wedding_actor_idx`, `(wedding_id, actor_osn_profile_id)` — every index entry ends in the rowid, so `wedding_id = ? AND actor_osn_profile_id IS NULL AND seq > ?` is a range over the wedding's household rows alone, in either direction. Both feed reads are pinned by an `EXPLAIN QUERY PLAN` test to touch `rsvp_changes` once, through this range, without stepping over an organiser's row. The wedding's newest household `seq` is one probe of it, and its prefix serves the wedding cascade.
   - `rsvp_changes_household_created_at_idx`, `(created_at) WHERE actor_osn_profile_id IS NULL` — the digest's look-back, over the household's rows only.
   - `(created_at)` over every row, for the 90-day purge; `(family_id)` for the cascade.
   - A household's change row writes four index entries and an organiser's three.
-- The whole change set is **one** `INSERT … SELECT … FROM json_each(?)` statement with one bound parameter, so a 200-pair RSVP stays under D1's 100-parameter cap ([[d1-limits]]).
+- The whole change set is **one** `INSERT … SELECT … FROM json_each(?)` statement with one bound parameter, so a 200-pair RSVP stays under D1's 100-parameter cap ([[d1-limits]]). It reads `family_id` from the guest's own row as it runs, so a change is logged under the household they are in then, and a guest who is gone gets no row.
 
 `host_rsvp_notices`: primary key `(wedding_id, osn_profile_id)`; `seen_seq` (the feed cursor), `digest_seq` (the last change mailed), `digest_enabled` (default on), `updated_at`. No row reads as "nothing seen, digest on". Every write that makes a row reads the seat in the same statement, so none is made for someone whose seat has gone, and none moves `updated_at` back: a replay of a digest stop reads a later time as a digest turned on again. Removing a co-host deletes their row in the same batch as the seat.
 
@@ -124,7 +124,7 @@ The run reads the restore's stop first, `sweep/stop` in `cire-deletion-records` 
 
 **Stopping it without signing in.** When cire-api has both `CIRE_API_ORIGIN` and `CIRE_OIDC_CLIENT_SECRET`, each email links `GET /api/rsvp-digest/stop?t=<token>` and names the same URL in `List-Unsubscribe` / `List-Unsubscribe-Post` (RFC 8058), so a mail client can offer one-click unsubscribe. Without either, the email carries neither and the route answers 503.
 
-- The token (`cire/api/src/lib/digest-stop.ts`) is the wedding id and the recipient's profile id with an HMAC-SHA256 over them. Its key is derived by HKDF from `CIRE_OIDC_CLIENT_SECRET` under its own `info`: once per cron run, and only when the run has someone to mail; once per isolate on the route, on its first stop request. It does not expire; rotating the client secret voids every link already sent.
+- The token (`cire/api/src/lib/digest-stop.ts`) is the wedding id and the recipient's profile id with an HMAC-SHA256 over them. Its key is derived by HKDF from `CIRE_OIDC_CLIENT_SECRET` under its own `info`: once per cron run, and only when the run has someone to mail; once per isolate on the route, on its first stop request. It does not expire; rotating the client secret voids every link already sent. The same secret, under another `info`, keys the `basis` of an organiser's reply ([[cire-rsvp-questions#The read]]).
 - `GET` only shows a page asking to confirm, because mail scanners fetch every link. Its button, and a mail client's one-click call, `POST` to the same URL, which turns that person's digest off (`rsvpChangeService.setDigest`) — only while they hold a seat with the `editor` capability, so a link from before a seat was removed writes nothing. The page reads the same either way.
 - **A stop outlives a restore.** Turning off a digest that was on, by the link or by the portal's switch, writes one `rsvp_digest_stopped` record to `cire-deletion-records` once the row is written, after the answer where the Worker can wait for it. One that cannot be written is logged, and the stop stands. After a restore of `cire-db` the operator's replay turns the digest off again ([[backup-dr#Deletion records outside the databases]]); both use one statement (`stopDigestStatement` in [`rsvp-changes.ts`](../../cire/api/src/services/rsvp-changes.ts)), which writes only for someone with a seat on the wedding.
 - Mounted before the origin guard (a one-click POST has no `Origin`), behind its own per-IP limiter (30/min). Pages are fixed HTML with `no-store`, `no-referrer` and a CSP that allows no script.

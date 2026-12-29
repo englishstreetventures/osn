@@ -1,12 +1,13 @@
 import { families, guestAccountLinks, guests, organiserSessions } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
 import { parseGuestEmail } from "@cire/guest-email";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { commitBatch, commitBatchResults, DbService, dbQuery, driverErrorText } from "../db";
-import { epochSeconds } from "../db/live-wedding";
 import { type GuestNames, namesGuest } from "../lib/guest-name-match";
 import type { AccountLinkMatchResult } from "../metrics";
 import { hashGuestEmail } from "./email-suppression";
@@ -15,6 +16,8 @@ import { clearViaLinkFor } from "./linked-account-email";
 import { organiserSessionService } from "./organiser-session";
 import type { ValidatedOrganiserSession } from "./organiser-session";
 import type { OsnAccountResolver, OsnProfileDisplayResolver } from "./osn-bridge";
+
+const GUEST_LEFT_HOUSEHOLD = "NOT NULL constraint failed: guest_account_links.family_id";
 
 const MEMBER_MATCH_RESOLVE_WAIT = "1 second";
 
@@ -57,7 +60,7 @@ class AccountLinkWriteError extends Data.TaggedError("AccountLinkWriteError")<{
 
 interface CreatedAccountLink {
   guestId: string;
-  linkedAt: Date;
+  linkedAt: Temporal.Instant;
 }
 
 /**
@@ -133,7 +136,7 @@ interface AccountLinkByAccount {
   guestId: string;
   familyId: string;
   weddingId: string;
-  linkedAt: Date;
+  linkedAt: Temporal.Instant;
 }
 
 /**
@@ -192,6 +195,10 @@ export const accountLinkService = {
    * A seat or an account already linked in this household is refused before
    * either question. The UNIQUE indexes settle two requests that race past that
    * read: their failure is the same {@link AccountLinkConflict}.
+   *
+   * The link takes its household from the guest's own row as it is written, so a
+   * guest an organiser moves to another household after that read is refused as
+   * one who is not in this household.
    */
   link(input: {
     familyId: string;
@@ -262,7 +269,7 @@ export const accountLinkService = {
         );
       }
 
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const address =
         input.emailNoticeVersion !== null && input.signIn?.email
           ? parseGuestEmail(input.signIn.email)
@@ -277,12 +284,15 @@ export const accountLinkService = {
             db.insert(guestAccountLinks).values({
               id: `gal_${crypto.randomUUID()}`,
               guestId: input.guestId,
-              familyId: input.familyId,
+              familyId: sql`(${db
+                .select({ familyId: guests.familyId })
+                .from(guests)
+                .where(and(eq(guests.id, input.guestId), eq(guests.familyId, input.familyId)))})`,
               weddingId: seat.weddingId,
               osnAccountId: input.osnAccountId,
               osnProfileId: input.osnProfileId,
               emailNoticeVersion: input.emailNoticeVersion,
-              accountEmail: sql`case when exists (select 1 from ${organiserSessions} where ${organiserSessions.id} = ${input.signIn?.id ?? null} and ${organiserSessions.expiresAt} > ${epochSeconds(now)}) then ${address} end`,
+              accountEmail: sql`case when exists (select 1 from ${organiserSessions} where ${organiserSessions.id} = ${input.signIn?.id ?? null} and ${organiserSessions.expiresAt} > ${toEpochSeconds(now)}) then ${address} end`,
               linkedAt: now,
               updatedAt: now,
             }),
@@ -291,7 +301,11 @@ export const accountLinkService = {
               : [resetAsksStatement(db, { weddingId: seat.weddingId, emailHash })]),
           ]),
         catch: (e) => {
-          const reason = conflictReason(driverErrorText(e));
+          const text = driverErrorText(e);
+          if (text.includes(GUEST_LEFT_HOUSEHOLD)) {
+            return new GuestNotInFamily({ reason: "unknown_guest" });
+          }
+          const reason = conflictReason(text);
           return reason
             ? new AccountLinkConflict({ reason })
             : new AccountLinkWriteError({ op: "insert", reason: String(e) });
@@ -300,7 +314,9 @@ export const accountLinkService = {
         Effect.tapError((err) =>
           err._tag === "AccountLinkConflict"
             ? Effect.logWarning("account link conflict", { reason: err.reason })
-            : Effect.logError("account link insert failed", { reason: err.reason }),
+            : err._tag === "GuestNotInFamily"
+              ? Effect.logWarning("account link refused: the guest left the household")
+              : Effect.logError("account link insert failed", { reason: err.reason }),
         ),
       );
 
@@ -368,21 +384,21 @@ export const accountLinkService = {
   /**
    * Removes an invitee's account link, and the "signed in" mark on the
    * replies that seat sent, in one batch. An address the account unsubscribed
-   * stays so: that is kept by its hash, not by the link. Scoped to
-   * `(familyId, guestId)` so a session can only unlink invitees in its own household, and to
-   * `osnAccountId`, the account the caller checked, so a link another account
-   * writes after that check matches nothing. Idempotent: removing a link that
+   * stays so: that is kept by its hash, not by the link. It matches the guest
+   * and `osnAccountId`, the account the caller checked, so a link another
+   * account writes after that check matches nothing. It takes no household: a
+   * guest who moves after the check is unlinked in the one they are in, and the
+   * caller answers for whose seat it is. Idempotent: removing a link that
    * isn't there succeeds and clears nothing. Answers the wedding of the link it
    * removed, for the caller to record the unlink, or null when none went.
    */
   unlink(input: {
-    familyId: string;
     guestId: string;
     osnAccountId: string;
   }): Effect.Effect<{ readonly weddingId: string } | null, AccountLinkWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const seat = sql`(${eq(guestAccountLinks.familyId, input.familyId)} AND ${eq(guestAccountLinks.guestId, input.guestId)} AND ${eq(guestAccountLinks.osnAccountId, input.osnAccountId)})`;
+      const seat = sql`(${eq(guestAccountLinks.guestId, input.guestId)} AND ${eq(guestAccountLinks.osnAccountId, input.osnAccountId)})`;
       const [, removed] = yield* Effect.tryPromise({
         try: () =>
           commitBatchResults(db, [

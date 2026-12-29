@@ -149,7 +149,9 @@ const SITES: Site[] = [
     events.acknowledgeAll({ stepUpToken: "su" }),
   ),
   site("connections.list", ConnectionsError, () => connections.list()),
-  site("connections.revoke", ConnectionsError, () => connections.revoke({ clientId: "app" })),
+  site("connections.revoke", ConnectionsError, () =>
+    connections.revoke({ clientId: "app", profileId: "usr_1" }),
+  ),
   site("totp.enrollBegin", TotpError, () => totp.enrollBegin({ stepUpToken: "su" })),
   site("totp.enrollComplete", TotpError, () => totp.enrollComplete({ code: "123456" })),
   site("totp.disable", TotpError, () => totp.disable({ stepUpToken: "su" })),
@@ -191,6 +193,21 @@ async function rejectionOf(call: () => Promise<unknown>): Promise<unknown> {
 afterEach(() => {
   vi.unstubAllGlobals();
   sendThrough = sendThroughFetch;
+});
+
+describe("connections.revoke", () => {
+  it("names the app in the path and the profile in the query, each escaped", async () => {
+    stubFetch(() => json({ success: true }, 200));
+
+    await connections.revoke({ clientId: "cid a/b", profileId: "usr_1&x=2" });
+
+    expect(vi.mocked(fetch).mock.calls).toEqual([
+      [
+        "https://osn.example.com/oidc/connections/cid%20a%2Fb?profileId=usr_1%26x%3D2",
+        expect.objectContaining({ method: "DELETE", credentials: "include" }),
+      ],
+    ]);
+  });
 });
 
 describe("every client error carries the response's status and the server's code", () => {

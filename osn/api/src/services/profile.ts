@@ -63,13 +63,6 @@ export type ProfileDeleteOutcome = "deleted" | "unknown";
 /** What a profile delete that reached its write answers for the apps to be told. */
 export interface ProfileDeleteWritten {
   readonly outcome: ProfileDeleteOutcome;
-  /**
-   * The client ids of the consents that named the profile: those the write
-   * deleted or, when the write failed, those a read before it found.
-   */
-  readonly consentsOf: readonly string[];
-  /** The account's other profiles, read before the write. */
-  readonly otherProfileIds: readonly string[];
 }
 
 function genId(prefix: string): string {
@@ -244,7 +237,7 @@ export function createProfileService(authService: AuthService, options: ProfileS
     Effect.gen(function* () {
       const { db } = yield* Db;
 
-      const [profile, ownedOrgs, others, consents] = yield* Effect.all(
+      const [profile, ownedOrgs, others] = yield* Effect.all(
         [
           authService.findProfileById(targetProfileId),
           Effect.tryPromise({
@@ -261,20 +254,8 @@ export function createProfileService(authService: AuthService, options: ProfileS
               db
                 .select({ id: users.id })
                 .from(users)
-                .where(and(eq(users.accountId, accountId), ne(users.id, targetProfileId))),
-            catch: (cause) => new DatabaseError({ cause }),
-          }),
-          Effect.tryPromise({
-            try: () =>
-              db
-                .select({ clientId: oauthConsents.clientId })
-                .from(oauthConsents)
-                .where(
-                  and(
-                    eq(oauthConsents.accountId, accountId),
-                    eq(oauthConsents.profileId, targetProfileId),
-                  ),
-                ),
+                .where(and(eq(users.accountId, accountId), ne(users.id, targetProfileId)))
+                .limit(1),
             catch: (cause) => new DatabaseError({ cause }),
           }),
         ],
@@ -299,10 +280,6 @@ export function createProfileService(authService: AuthService, options: ProfileS
       if (others.length === 0) {
         return yield* Effect.fail(new AuthError({ message: "Cannot delete the last profile" }));
       }
-
-      const clientIdsOf = (rows: readonly { readonly clientId: string }[]) =>
-        rows.map(({ clientId }) => clientId);
-      const otherProfileIds = others.map(({ id }) => id);
 
       const other = alias(users, "other");
       const otherProfileRemains = exists(
@@ -357,8 +334,7 @@ export function createProfileService(authService: AuthService, options: ProfileS
               otherProfileRemains,
               ownsNone,
             ),
-          )
-          .returning({ clientId: oauthConsents.clientId }),
+          ),
         codes: db
           .delete(oauthAuthorizationCodes)
           .where(
@@ -405,7 +381,7 @@ export function createProfileService(authService: AuthService, options: ProfileS
           )
           .limit(1),
       };
-      const { outcome: after, consents: deletedConsents } = yield* Effect.tryPromise({
+      const { outcome: after } = yield* Effect.tryPromise({
         try: () => commitNamedBatch(db, statements),
         catch: (cause) => new DatabaseError({ cause }),
       }).pipe(
@@ -419,13 +395,7 @@ export function createProfileService(authService: AuthService, options: ProfileS
             return rows.length === 0;
           }).pipe(
             Effect.catch(() => Effect.succeed(false)),
-            Effect.flatMap((gone) =>
-              onWritten({
-                outcome: gone ? "deleted" : "unknown",
-                consentsOf: clientIdsOf(consents),
-                otherProfileIds,
-              }),
-            ),
+            Effect.flatMap((gone) => onWritten({ outcome: gone ? "deleted" : "unknown" })),
           ),
         ),
       );
@@ -449,11 +419,7 @@ export function createProfileService(authService: AuthService, options: ProfileS
         }
         return yield* Effect.fail(new AuthError({ message: "Cannot delete the last profile" }));
       }
-      yield* onWritten({
-        outcome: "deleted",
-        consentsOf: clientIdsOf(deletedConsents),
-        otherProfileIds,
-      });
+      yield* onWritten({ outcome: "deleted" });
       return { defaultProfileId: first.id };
     }).pipe(withProfileCrud("delete"));
 

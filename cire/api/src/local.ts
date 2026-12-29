@@ -36,6 +36,8 @@ import { runCire, runCireSync } from "./observability";
 import { createPurchaseClient, sellsWeddingUpgrades, vendorBillingFlags } from "./services/billing";
 import { createAssetsStub } from "./services/invite-assets";
 import {
+  createBlockCheckFromEnv,
+  createHandleResolverFromEnv,
   createOrganiserEmailLookupFromEnv,
   createOrgMembershipResolverFromEnv,
   createProfileDisplayResolverFromEnv,
@@ -126,6 +128,7 @@ const appOptions: Parameters<typeof createApp>[1] = {
     },
     origins,
   ),
+  derivedKeySecret: process.env.CIRE_OIDC_CLIENT_SECRET ?? null,
   internalRevokeSecret: process.env.CIRE_INTERNAL_REVOKE_SECRET ?? null,
   operatorErasureSecret: process.env.CIRE_OPERATOR_ERASURE_SECRET ?? null,
   deletionReplaySecret: process.env.CIRE_DELETION_REPLAY_SECRET,
@@ -171,13 +174,17 @@ const resolveDisplays = await createProfileDisplayResolverFromEnv({
 });
 if (resolveDisplays) appOptions.resolveOsnProfileDisplays = resolveDisplays;
 
-const orgReads = {
+const osnReads = {
   osnApiUrl: process.env.OSN_API_URL,
   arcPrivateKeyJwk: process.env.CIRE_API_ARC_PRIVATE_KEY,
   arcKeyId: process.env.CIRE_API_ARC_KEY_ID,
 };
-appOptions.orgMembership = await createOrgMembershipResolverFromEnv(orgReads);
-appOptions.profileOrgs = await createProfileOrgsResolverFromEnv(orgReads);
+const resolveHandle = await createHandleResolverFromEnv(osnReads);
+if (resolveHandle) appOptions.resolveOsnProfileByHandle = resolveHandle;
+const blockCheck = await createBlockCheckFromEnv(osnReads);
+if (blockCheck) appOptions.osnBlockCheck = blockCheck;
+appOptions.orgMembership = await createOrgMembershipResolverFromEnv(osnReads);
+appOptions.profileOrgs = await createProfileOrgsResolverFromEnv(osnReads);
 
 const billingFlags = vendorBillingFlags({
   VENDOR_BILLING_CHECKOUT_ENABLED: process.env.VENDOR_BILLING_CHECKOUT_ENABLED,

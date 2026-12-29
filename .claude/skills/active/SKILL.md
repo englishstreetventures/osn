@@ -22,7 +22,7 @@ Read every file found. The folder above `tmp/` is the session's id, the same id 
 The report covers three kinds of session and no other, since the CLI also lists every session that ever finished here:
 
 - every one with a file, whatever its state and even when the CLI does not list it;
-- every one the CLI calls `blocked` whose `cwd` is under `/Users/ac/.work/osn.git`;
+- every one the CLI calls `blocked` whose `cwd` is in `/Users/ac/.work/osn.git` or `/Users/ac/.work/osn`;
 - every other `ListAgents` row whose `cwd` is there.
 
 Take busy, waiting, `shell` and idle from `ListAgents`. Inside the sandbox the CLI prints `failed` for a session that is working.

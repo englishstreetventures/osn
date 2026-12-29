@@ -1,7 +1,7 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { screen, within } from "@tools/solid-testing";
 import { flush } from "solid-js";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -300,7 +300,7 @@ describe("the editor's cards draw near the screen", () => {
     expectPass("heads: the first card is no longer drawn", cardFor(0) === undefined);
     const main = document.querySelector<HTMLElement>("main")!;
     await page.viewport(3840, 800);
-    main.style.setProperty("--page-max", "3800px");
+    main.style.setProperty("--shell-measure", "3800px");
     try {
       const fits = () =>
         [...document.querySelectorAll<HTMLElement>("[data-event-head]")].every(
@@ -316,7 +316,7 @@ describe("the editor's cards draw near the screen", () => {
           document.querySelector("[data-head-strip] span[data-event-head]") !== null,
       );
     } finally {
-      main.style.removeProperty("--page-max");
+      main.style.removeProperty("--shell-measure");
     }
   });
 
@@ -390,6 +390,67 @@ describe("the editor's cards draw near the screen", () => {
       );
     });
   }
+
+  for (const width of [390, 1280, 1920, 3440]) {
+    it(`at ${width}: the save bar's words and buttons stand in the panel's column`, async () => {
+      await page.viewport(width, 900);
+      render({ module: "guests", sub: "edit" });
+      await loaded("edit");
+      setField(cards()[0]!.querySelector<HTMLInputElement>("input[aria-label='Nickname']")!, "Bee");
+      const bar = await barUp();
+      const panel = rect(document.querySelector('[class*="@container/panel"]')!);
+      const words = rect(within(bar).getByText("You have unsaved changes."));
+      const last = rect(within(bar).getByRole("button", { name: "Save changes" }));
+      expectPass(
+        `save bar ${width}: it starts and ends with the panel`,
+        Math.abs(words.left - panel.left) <= 1 &&
+          (width === 390 ? last.right <= panel.right + 1 : Math.abs(last.right - panel.right) <= 1),
+        `words ${words.left}, last ${last.right}, panel ${panel.left}–${panel.right}`,
+      );
+      expectPass(
+        `save bar ${width}: its ground still runs the window's width`,
+        rect(bar).left === 0 && rect(bar).width === rect(document.documentElement).width,
+      );
+    });
+  }
+
+  const columnOf = (bar: HTMLElement) => {
+    const panel = rect(document.querySelector('[class*="@container/panel"]')!);
+    const words = rect(within(bar).getByText(/You have unsaved changes\.|before saving\./));
+    const last = rect(within(bar).getByRole("button", { name: "Save changes" }));
+    return {
+      panel: [Math.round(panel.left), Math.round(panel.right)],
+      bar: [Math.round(words.left), Math.round(last.right)],
+    };
+  };
+
+  it("at 2200: the save bar follows the panel when the sidebar moves it without resizing it", async () => {
+    await page.viewport(2200, 900);
+    render({ module: "guests", sub: "edit" });
+    await loaded("edit");
+    setField(cards()[0]!.querySelector<HTMLInputElement>("input[aria-label='Nickname']")!, "Bee");
+    const bar = await barUp();
+    const open = columnOf(bar);
+    expect(open.bar, "beside an open sidebar").toEqual(open.panel);
+    await userEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    await expect.poll(() => rect(document.querySelector("[data-rail]")!).width).toBeLessThan(50);
+    await whenStill();
+    const collapsed = columnOf(bar);
+    expect(collapsed.bar, "beside the icons").toEqual(collapsed.panel);
+    expect(open.panel[0]! - collapsed.panel[0]!).toBeGreaterThan(50);
+    localStorage.clear();
+  });
+
+  it("at 1920: the events editor's save bar stands in the panel's column too", async () => {
+    await page.viewport(1920, 900);
+    render({ module: "events", sub: "edit" });
+    const add = await screen.findByRole("button", { name: /^Add (an )?event/ });
+    await userEvent.click(add);
+    const bar = await barUp();
+    await whenStill();
+    const stands = columnOf(bar);
+    expect(stands.bar).toEqual(stands.panel);
+  });
 
   it("at 1280×400: Fix 1 error on the last guest of a tall card shows that guest, not the card's top", async () => {
     await page.viewport(1280, 400);
@@ -478,47 +539,58 @@ describe("the editor's cards draw near the screen", () => {
     );
   });
 
-  it("at 1280×400: holds the page still as a card under the stack gains and loses a guest", async () => {
-    await page.viewport(1280, 400);
-    render({ module: "guests", sub: "edit" });
-    await loaded("edit");
-    const h = HOUSEHOLDS_300.findIndex(
-      (x, i) =>
-        i >= 100 &&
-        x.guestCount >= 3 &&
-        GUESTS_300.some((g) => g.familyId === x.familyId && g.emailSource === "guest"),
-    );
-    let host = await bringCard(h, 0);
-    const addGuest = () => within(host).getByRole("button", { name: "Add guest" });
-    window.scrollTo(0, scrollY + rect(addGuest()).bottom - (innerHeight - 40));
-    await whenStill();
-    host = cardFor(h)!;
-    expectPass("grow: the card's top is under the stack", rect(host).top < editLine(host) - 1);
-    const lastRow = () => [...host.querySelectorAll("tbody > tr")].at(-1)!;
-    for (const step of ["add", "remove"] as const) {
-      const y = scrollY;
-      const top = rect(host).top;
-      const end = rect(lastRow()).bottom;
-      if (step === "add") addGuest().click();
-      else within(host).getByRole("button", { name: "Remove guest" }).click();
-      flush();
-      const moved: string[] = [];
-      for (let i = 0; i < 13; i += 1) {
-        const blank = [
-          ...host.querySelectorAll<HTMLInputElement>("input[aria-label='First name']"),
-        ].find((f) => f.value === "");
-        const rowTop = blank ? rect(blank.closest("tr")!).top - end : 0;
-        moved.push(`${scrollY - y}/${rect(host).top - top}/${Math.round(rowTop)}`);
-        if (i < 12) await frames(1);
-      }
-      expectPass(
-        `grow ${step}: the page and the card hold still, and a new row starts where the last ended`,
-        moved.every((m) => m === "0/0/0"),
-        `household ${h}; page/card/new row per frame: ${moved.join(", ")}`,
+  it.each([
+    ["with", "auto"],
+    ["without", "none"],
+  ])(
+    "at 1280×400, %s the browser's scroll anchoring: holds a card under the stack still as it gains and loses a guest",
+    async (_how, anchoring) => {
+      await page.viewport(1280, 400);
+      const style = document.head.appendChild(document.createElement("style"));
+      onTestFinished(() => style.remove());
+      if (anchoring === "none") style.textContent = "* { overflow-anchor: none !important; }";
+      render({ module: "guests", sub: "edit" });
+      await loaded("edit");
+      const h = HOUSEHOLDS_300.findIndex(
+        (x, i) =>
+          i >= 100 &&
+          x.guestCount >= 3 &&
+          GUESTS_300.some((g) => g.familyId === x.familyId && g.emailSource === "guest"),
       );
+      let host = await bringCard(h, 0);
+      const addGuest = () => within(host).getByRole("button", { name: "Add guest" });
+      window.scrollTo(0, scrollY + rect(addGuest()).bottom - (innerHeight - 40));
       await whenStill();
-    }
-  });
+      host = cardFor(h)!;
+      expectPass("grow: the card's top is under the stack", rect(host).top < editLine(host) - 1);
+      const lastRow = () => [...host.querySelectorAll("tbody > tr")].at(-1)!;
+      for (const step of ["add", "remove"] as const) {
+        const y = scrollY;
+        const top = rect(host).top;
+        const end = rect(lastRow()).bottom;
+        if (step === "add") addGuest().click();
+        else within(host).getByRole("button", { name: "Remove guest" }).click();
+        flush();
+        const moved: string[] = [];
+        for (let i = 0; i < 13; i += 1) {
+          const blank = [
+            ...host.querySelectorAll<HTMLInputElement>("input[aria-label='First name']"),
+          ].find((f) => f.value === "");
+          const rowTop = blank ? rect(blank.closest("tr")!).top - end : 0;
+          const line = document.querySelector("[data-no-event-count]")!;
+          const room = step === "add" ? rect(line.nextElementSibling!).top - rect(line).top : 0;
+          moved.push(`${scrollY - y - room}/${rect(host).top - top}/${Math.round(rowTop)}`);
+          if (i < 12) await frames(1);
+        }
+        expectPass(
+          `grow ${step}: the page scrolls by the count line's room alone, the card holds still, and a new row starts where the last ended`,
+          moved.every((m) => m === "0/0/0"),
+          `household ${h}; page/card/new row per frame: ${moved.join(", ")}`,
+        );
+        await whenStill();
+      }
+    },
+  );
 
   for (const how of ["Undo", "Discard changes"] as const) {
     it(`at 1280: holds the card at the stack's foot when ${how} puts back a household far above`, async () => {

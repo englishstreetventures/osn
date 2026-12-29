@@ -1,4 +1,5 @@
 import { weddings } from "@cire/db";
+import type { Temporal } from "@shared/temporal";
 import { isNull, sql } from "drizzle-orm";
 import type { AnyColumn, SQL } from "drizzle-orm";
 
@@ -6,7 +7,7 @@ import { outerColumn } from "./index";
 
 /**
  * How long an owner can restore a deleted wedding, in SECONDS — the unit of
- * `weddings.deleted_at` (`mode: "timestamp"`), which every SQL comparison uses.
+ * `weddings.deleted_at` (an `instant` column), which every SQL comparison uses.
  * Past it the restore route refuses and the daily purge may hard-delete.
  */
 export const RESTORE_WINDOW_S = 7 * 24 * 60 * 60;
@@ -22,9 +23,6 @@ export const weddingIsLive: SQL = isNull(weddings.deletedAt);
 export const weddingIdIsLive = (column: AnyColumn): SQL =>
   sql`EXISTS (SELECT 1 FROM ${weddings} WHERE ${weddings.id} = ${outerColumn(column)} AND ${weddings.deletedAt} IS NULL)`;
 
-/** Epoch seconds, the unit `deleted_at` and the `created_at` columns hold. */
-export const epochSeconds = (at: Date): number => Math.floor(at.getTime() / 1000);
-
 /** When a wedding deleted at `deletedAt` stops being restorable. */
-export const restoreUntil = (deletedAt: Date): Date =>
-  new Date(deletedAt.getTime() + RESTORE_WINDOW_S * 1000);
+export const restoreUntil = (deletedAt: Temporal.Instant): Temporal.Instant =>
+  deletedAt.add({ seconds: RESTORE_WINDOW_S });

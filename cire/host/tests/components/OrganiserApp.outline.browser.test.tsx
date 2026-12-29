@@ -1,5 +1,5 @@
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -11,6 +11,8 @@ vi.mock("../../src/lib/api", async () => ({
 }));
 
 import OrganiserApp from "../../src/components/OrganiserApp";
+import type { WeddingSummary } from "../../src/lib/wedding-summary";
+import { holdOf, opacityAcrossHold, pauseHolds, stopClock } from "../test-support/late-in";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const WEDDING = {
@@ -24,6 +26,18 @@ const OVERVIEW = "#/w/wed_1";
 const SIZES = [
   ["desktop", 1280, 900],
   ["phone", 390, 844],
+  ["unfolded phone", 951, 585],
+  ["phone on its side", 594, 368],
+] as const;
+
+const WITH_CHOICES = [
+  ...SIZES.flatMap(([size, width, height]) =>
+    ([null, "collapsed", "expanded"] as const).map(
+      (chosen) => [size, width, height, chosen] as const,
+    ),
+  ),
+  ["a pixel under 72rem of shell", 1207, 900, null],
+  ["72rem of shell", 1208, 900, null],
 ] as const;
 
 const json = (body: unknown) =>
@@ -41,7 +55,7 @@ function deferred() {
 
 let answerSession: () => void;
 let failSession: () => void;
-let answerWeddings: () => void;
+let answerWeddings: (over?: Pick<WeddingSummary, "guestDataBound" | "setup">) => void;
 
 beforeEach(() => {
   const session = deferred();
@@ -51,7 +65,7 @@ beforeEach(() => {
       json({ signedIn: true, osnProfileId: "usr_owner", expiresAt: "2099-01-01T00:00:00Z" }),
     );
   failSession = () => session.reject(new TypeError("Failed to fetch"));
-  answerWeddings = () => weddings.resolve(json({ weddings: [WEDDING] }));
+  answerWeddings = (over) => weddings.resolve(json({ weddings: [{ ...WEDDING, ...over }] }));
   vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
     const { pathname } = new URL(input instanceof Request ? input.url : String(input));
     if (pathname.endsWith("/session")) return session.promise;
@@ -78,7 +92,9 @@ function open(hash: string) {
   frame.className = "@container/frame";
   const boot = document.createElement("header");
   boot.id = "boot-chrome";
-  boot.className = "chrome-scope h-(--chrome-h)";
+  boot.className = "chrome-scope sticky top-0 short:relative";
+  boot.innerHTML = `<div class="h-[calc(var(--top-bar-h)-1px)]"></div>`;
+  boot.style.borderBottom = "1px solid";
   const island = document.createElement("div");
   frame.append(boot, island);
   document.body.append(frame);
@@ -90,14 +106,6 @@ const lateNow = () => {
   const el = late();
   if (!el) throw new Error("no portal outline is drawn");
   return el;
-};
-const shown = () => getComputedStyle(lateNow()).opacity;
-const hold = () => {
-  const animation = lateNow()
-    .getAnimations()
-    .find((a) => a instanceof CSSAnimation && a.animationName === "late-in");
-  if (!animation) throw new Error("the outline is not held");
-  return animation;
 };
 const holdLeft = () => Number.parseFloat(getComputedStyle(lateNow()).animationDelay);
 const saysLoading = () => /checking session|loading/i.test(document.body.textContent ?? "");
@@ -140,35 +148,29 @@ describe("the portal's outline", () => {
   for (const reducedMotion of ["no-preference", "reduce"] as const) {
     it(`stays unseen for 300ms, then shows, motion ${reducedMotion}`, async () => {
       await commands.emulateMedia({ reducedMotion });
+      stopClock();
+      onTestFinished(pauseHolds());
       open(OVERVIEW);
-      const held = hold();
-      held.currentTime = 250;
-      expect(shown()).toBe("0");
-      held.currentTime = 310;
-      await expect.poll(shown).toBe("1");
+      expect(opacityAcrossHold(lateNow())).toEqual(["0", "1"]);
     });
   }
 
   it("is drawn at once when the session has already taken longer than the hold", async () => {
-    const now = performance.now.bind(performance);
-    let later = 0;
-    vi.spyOn(performance, "now").mockImplementation(() => now() + later);
+    const pass = stopClock();
     open(OVERVIEW);
-    later = 5_000;
+    pass(5_000);
     answerSession();
     await inDashboard();
     expect(holdLeft()).toBeLessThanOrEqual(0);
   });
 
   it("does not hold again for someone who leaves the list and comes back to it", async () => {
-    const now = performance.now.bind(performance);
-    let later = 0;
-    vi.spyOn(performance, "now").mockImplementation(() => now() + later);
+    const pass = stopClock();
     open("#/security");
     answerSession();
     await inDashboard();
     expect(late()).toBeNull();
-    later = 5_000;
+    pass(5_000);
     history.replaceState(null, "", "#/weddings");
     window.dispatchEvent(new HashChangeEvent("hashchange"));
     await expect.poll(late).not.toBeNull();
@@ -185,6 +187,15 @@ describe("the portal's outline", () => {
     );
     expect(blocks).toHaveLength(3);
     expect(lateNow().textContent).not.toContain("What’s next");
+  });
+
+  it("draws plain blocks alone for setup, which covers whatever page is beneath", () => {
+    open("#/w/wed_1/setup/size");
+    expect(lateNow().querySelector("[data-rail-sample], .overview-agenda")).toBeNull();
+    const blocks = [...lateNow().querySelectorAll("[class*=pulse]")].filter(
+      (el) => el.getBoundingClientRect().height === 96,
+    );
+    expect(blocks).toHaveLength(3);
   });
 
   for (const [when, arrive] of [
@@ -204,7 +215,7 @@ describe("the portal's outline", () => {
       history.replaceState(null, "", "#/weddings");
       window.dispatchEvent(new HashChangeEvent("hashchange"));
       await waitFor(() => expect(lateNow().querySelector(".overview-agenda")).toBeNull());
-      expect(lateNow().textContent).toContain("Create a wedding");
+      expect(lateNow().textContent).toContain("Plan another wedding");
     });
   }
 
@@ -250,48 +261,82 @@ describe("the portal's outline", () => {
     await screen.findAllByText("Amy & Jo");
   });
 
-  for (const [size, width, height] of SIZES) {
-    for (const rail of ["open", "collapsed"] as const) {
-      it(`stands where the Overview lands, ${size}, rail ${rail}`, async () => {
-        await page.viewport(width, height);
-        if (rail === "collapsed") localStorage.setItem("cire.host.rail", "collapsed");
-        open(OVERVIEW);
-        await document.fonts.ready;
-        const sampleRail = () => document.querySelector("[data-rail-sample]");
-        const parts = () => ({
-          panel: panelTop(late()),
-          card: box(late()?.querySelector(".overview-agenda")),
-        });
-        const first = parts();
-        const railBox = box(sampleRail());
-        const rows = [...sampleRail()!.querySelectorAll("svg")].map(box);
-
-        answerSession();
-        await inDashboard();
-        await document.fonts.ready;
-        const second = parts();
-        expectSamePlace("panel, session answered", first.panel, second.panel);
-        expectSamePlace("agenda, session answered", first.card, second.card);
-
-        answerWeddings();
-        const real = await waitFor(() => {
-          const el = document.querySelector("[data-rail]");
-          expect(el).not.toBeNull();
-          return el!;
-        });
-        await document.fonts.ready;
-        expectSamePlace("panel", first.panel, panelTop(document.querySelector("main")));
-        expectSamePlace("agenda", first.card, box(document.querySelector(".overview-agenda")));
-        expectSamePlace("rail", railBox, box(real));
-        const landed = [...real.querySelectorAll("[data-rail-label]")].map((label) =>
-          box(label.parentElement!.querySelector("svg")),
-        );
-        expect(rows.length - 1).toBe(landed.length);
-        landed.forEach((row, i) => expectSamePlace(`rail row ${i}`, rows[i + 1]!, row));
-        expect(late()).toBeNull();
+  for (const [size, width, height, chosen] of WITH_CHOICES) {
+    it(`stands where the Overview lands, ${size}, ${chosen ?? "no choice made"}`, async () => {
+      await page.viewport(width, height);
+      if (chosen) localStorage.setItem("cire.host.rail", chosen);
+      open(OVERVIEW);
+      await document.fonts.ready;
+      const sampleRail = () => document.querySelector("[data-rail-sample]");
+      const parts = () => ({
+        panel: panelTop(late()),
+        card: box(late()?.querySelector(".overview-agenda")),
       });
-    }
+      const first = parts();
+      const railBox = box(sampleRail());
+      const bootBar = box(document.getElementById("boot-chrome"));
+      const rows = [...sampleRail()!.querySelectorAll("svg")].map(box);
 
+      answerSession();
+      await inDashboard();
+      await document.fonts.ready;
+      expect(box(document.querySelector("header"))[3]).toBe(bootBar[3]);
+      const second = parts();
+      expectSamePlace("panel, session answered", first.panel, second.panel);
+      expectSamePlace("agenda, session answered", first.card, second.card);
+
+      answerWeddings();
+      const real = await waitFor(() => {
+        const el = document.querySelector("[data-rail]");
+        expect(el).not.toBeNull();
+        return el!;
+      });
+      await document.fonts.ready;
+      expectSamePlace("panel", first.panel, panelTop(document.querySelector("main")));
+      expectSamePlace("agenda", first.card, box(document.querySelector(".overview-agenda")));
+      expectSamePlace("rail", railBox, box(real));
+      const landed = [...real.querySelectorAll("[data-rail-label]")].map((label) =>
+        box(label.parentElement!.querySelector("svg")),
+      );
+      expect(rows.length - 1).toBe(landed.length);
+      landed.forEach((row, i) => expectSamePlace(`rail row ${i}`, rows[i + 1]!, row));
+      expect(late()).toBeNull();
+    });
+  }
+
+  for (const [name, hash, there] of [
+    ["the wedding list", "#/weddings", () => screen.findByRole("button", { name: /Amy & Jo/ })],
+    ["Security", "#/security", () => screen.findByRole("heading", { name: /passkeys/ })],
+    ["a wedding's notice", "#/w/wed_1/vendors", () => screen.findByTestId("guest-data-bound")],
+    [
+      "the way back into setup",
+      "#/w/wed_1/vendors",
+      () => screen.findByRole("link", { name: "Finish setting up" }),
+    ],
+  ] as const) {
+    it(`gives ${name} the page's column in an ultrawide window`, async () => {
+      await page.viewport(3440, 1440);
+      open(hash);
+      answerSession();
+      answerWeddings({
+        guestDataBound: {
+          state: "near",
+          reason: "no-events",
+          from: "2099-03-01T00:00:00Z",
+          events: [],
+          eventCount: 0,
+        },
+        setup: { step: "size" },
+      });
+      const el = await there();
+      const [left, , width] = box(el.closest("main .page-measure"));
+      const [, , whole] = box(document.documentElement);
+      expect(width).toBe(1856);
+      expect(left).toBeCloseTo((whole - 1856) / 2, 1);
+    });
+  }
+
+  for (const [size, width, height] of SIZES) {
     it(`stands where the list lands, ${size}`, async () => {
       await page.viewport(width, height);
       open("#/weddings");
@@ -309,14 +354,15 @@ describe("the portal's outline", () => {
       it(`is pictured, ${size}, ${colorScheme}`, async () => {
         await page.viewport(width, height);
         await commands.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+        stopClock();
         for (const [name, hash] of [
           ["overview", OVERVIEW],
           ["vendors", "#/w/wed_1/vendors"],
           ["list", "#/weddings"],
         ] as const) {
           open(hash);
-          hold().finish();
-          await expect.poll(shown).toBe("1");
+          holdOf(lateNow()).finish();
+          await expect.poll(() => getComputedStyle(lateNow()).opacity).toBe("1");
           await document.fonts.ready;
           await page.screenshot({
             element: document.querySelector("main")!,

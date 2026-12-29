@@ -1,6 +1,7 @@
 import { describe, it, expect } from "bun:test";
 
 import { families, guestAccountLinks, guests, organiserSessions, rsvps } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -13,7 +14,7 @@ import { fullWeddingStatements } from "../test-helpers/full-wedding";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { insertWedding } from "../test-helpers/wedding";
 
-const now = new Date();
+const now = Temporal.Now.instant();
 const CONFIRMED = { signIn: null, confirmed: true, emailNoticeVersion: null } as const;
 
 function fixture(): TestDb {
@@ -275,7 +276,7 @@ describe("accountLinkService.listByAccount", () => {
 });
 
 describe("accountLinkService.unlink", () => {
-  it("is idempotent and household-scoped", async () => {
+  it("is idempotent, and takes the link of that guest and that account alone", async () => {
     const db = fixture();
     await run(
       db,
@@ -287,20 +288,14 @@ describe("accountLinkService.unlink", () => {
         osnProfileId: "usr_1",
       }),
     );
-    await run(
-      db,
-      accountLinkService.unlink({ familyId: "fam_b", guestId: "gst_a1", osnAccountId: "acc_1" }),
-    );
+    const unlink = (guestId: string, osnAccountId: string) =>
+      run(db, accountLinkService.unlink({ guestId, osnAccountId }));
+    expect(await unlink("gst_a2", "acc_1")).toBeNull();
+    expect(await unlink("gst_a1", "acc_2")).toBeNull();
     expect(await linkedIds(db, "fam_a")).toEqual(["gst_a1"]);
 
-    await run(
-      db,
-      accountLinkService.unlink({ familyId: "fam_a", guestId: "gst_a1", osnAccountId: "acc_1" }),
-    );
-    await run(
-      db,
-      accountLinkService.unlink({ familyId: "fam_a", guestId: "gst_a1", osnAccountId: "acc_1" }),
-    );
+    expect(await unlink("gst_a1", "acc_1")).toEqual({ weddingId: "wed_a" });
+    expect(await unlink("gst_a1", "acc_1")).toBeNull();
     expect(await linkedIds(db, "fam_a")).toEqual([]);
   });
 
@@ -309,9 +304,7 @@ describe("accountLinkService.unlink", () => {
     db.run(sql`DROP TABLE guest_account_links`);
     const err = await run(
       db,
-      accountLinkService
-        .unlink({ familyId: "fam_a", guestId: "gst_a1", osnAccountId: "acc_1" })
-        .pipe(Effect.flip),
+      accountLinkService.unlink({ guestId: "gst_a1", osnAccountId: "acc_1" }).pipe(Effect.flip),
     );
     expect(err._tag).toBe("AccountLinkWriteError");
     expect((err as { op: string }).op).toBe("delete");
@@ -341,7 +334,11 @@ describe("accountLinkService.householdState", () => {
     expect(unknown.signedIn).toBe(false);
 
     db.update(organiserSessions)
-      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .set({
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 1_000,
+        ),
+      })
       .run();
     const expired = await run(db, accountLinkService.householdState("fam_a", token));
     expect(expired.signedIn).toBe(false);
@@ -352,7 +349,11 @@ describe("accountLinkService.householdState", () => {
     await linkSeat(db, "fam_a", "gst_a1", "acc_a1");
     const token = await seedOrganiserSession(db, "usr_guest");
     db.update(organiserSessions)
-      .set({ profileCheckedAt: new Date(Date.now() - 6 * 60_000) })
+      .set({
+        profileCheckedAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 6 * 60_000,
+        ),
+      })
       .run();
     const never = () => new Promise<never>(() => {});
     await Effect.runPromise(
@@ -379,7 +380,11 @@ describe("accountLinkService.householdState", () => {
     const db = fixture();
     const token = await seedOrganiserSession(db, "usr_guest");
     db.update(organiserSessions)
-      .set({ profileCheckedAt: new Date(Date.now() - 6 * 60_000) })
+      .set({
+        profileCheckedAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 6 * 60_000,
+        ),
+      })
       .run();
     const asked: (readonly string[])[] = [];
     const state = await run(
@@ -421,7 +426,7 @@ describe("accountLinkService: the signed-in mark goes with the link", () => {
     guestId: string,
     reply: { submittedBy: string | null; viaLink: boolean },
   ) {
-    const s = Math.floor(now.getTime() / 1000);
+    const s = Math.floor(now.epochMilliseconds / 1000);
     db.run(
       sql.raw(
         `INSERT INTO guests (id, family_id, first_name, created_at, updated_at) VALUES ('${guestId}', 'fam_${weddingId}', 'Bo', ${s}, ${s})`,
@@ -466,7 +471,6 @@ describe("accountLinkService: the signed-in mark goes with the link", () => {
     await run(
       db,
       accountLinkService.unlink({
-        familyId: "fam_wed_a",
         guestId: "gst_wed_a",
         osnAccountId: "acc_1",
       }),

@@ -43,7 +43,7 @@ export type SeedCustomisation = {
 
 export const customisation = {
   heroTitle: "Ada & Kit",
-  heroSubtitle: "25 November 2026 · Sydney",
+  heroSubtitle: "24 November 2027 · Sydney",
   storyEyebrow: "Our Story",
   storyHeading: "How we got here",
   storyBody:

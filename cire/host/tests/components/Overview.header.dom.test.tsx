@@ -61,6 +61,7 @@ import { __resetTasksCache } from "../../src/lib/tasks-store";
 import type { Tier } from "../../src/lib/tiers";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { authFetchMock, resetOrganiserMocks } from "../test-support/mocks";
+import { NO_BUDGET } from "../test-support/vendor-budget-server";
 
 function json(body: unknown) {
   return new Response(JSON.stringify(body), {
@@ -73,6 +74,7 @@ function routeEmpty() {
   authFetchMock.mockImplementation((url: string) => {
     if (url.endsWith("/settings")) return Promise.resolve(json({ wedding: {} }));
     if (url.endsWith("/rsvps")) return Promise.resolve(json({ events: [] }));
+    if (url.endsWith("/budget")) return Promise.resolve(json(NO_BUDGET));
     if (url.endsWith("/tasks")) return Promise.resolve(json({ tasks: [] }));
     if (url.endsWith("/vendors")) return Promise.resolve(json({ vendors: [] }));
     return Promise.resolve(json([]));

@@ -1,3 +1,6 @@
+import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
+import { expect } from "vitest";
+
 /** The colour an element is painted on: its ancestors' grounds, composited. */
 export function backdrop(el: Element): string {
   const layers: string[] = [];
@@ -28,4 +31,25 @@ export function over(colour: string, ground: string): string {
   ctx.fillRect(0, 0, 1, 1);
   const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
   return `rgb(${r}, ${g}, ${b})`;
+}
+
+/** Every word drawn under `root` meets the WCAG AA text contrast. */
+export function expectReadable(root: Element) {
+  for (const el of root.querySelectorAll<HTMLElement>("*")) {
+    const words =
+      el instanceof HTMLTextAreaElement
+        ? el.value
+        : [...el.childNodes]
+            .filter((n) => n.nodeType === Node.TEXT_NODE)
+            .map((n) => n.textContent)
+            .join("")
+            .trim();
+    const box = el.getBoundingClientRect();
+    if (!words || box.width <= 1 || box.height <= 1) continue;
+    const ground = backdrop(el);
+    const ratio = contrastRatio(over(getComputedStyle(el).color, ground), ground)!;
+    expect(ratio, `"${words}" reads at ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(
+      WCAG_TEXT_MIN,
+    );
+  }
 }

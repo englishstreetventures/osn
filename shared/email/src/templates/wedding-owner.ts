@@ -48,8 +48,6 @@ const esc = (s: string): string =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
 
-const oneLine = (s: string): string => s.replaceAll(/[\r\n]+/g, " ");
-
 const wrap = (bodyHtml: string): string =>
   `<!doctype html><html lang="en"><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px">${bodyHtml}</body></html>`;
 
@@ -128,7 +126,7 @@ function ownerChangeCopy(data: WeddingOwnerChangeData): OwnerChangeCopy {
 }
 
 export function renderWeddingOwnerChange(data: WeddingOwnerChangeData): RenderedEmail {
-  const subject = oneLine(`An owner change on ${data.weddingName}`);
+  const subject = `An owner change on ${data.weddingName}`;
   const { lead, advice } = ownerChangeCopy(data);
 
   const text = [
@@ -156,7 +154,7 @@ export function renderWeddingOwnerChange(data: WeddingOwnerChangeData): Rendered
 }
 
 export function renderWeddingDeleteStarted(data: WeddingDeleteStartedData): RenderedEmail {
-  const subject = oneLine(`${data.weddingName} has been deleted`);
+  const subject = `${data.weddingName} has been deleted`;
   const actor = data.actorName ?? "Another owner";
   const days = `${data.restoreDays} ${data.restoreDays === 1 ? "day" : "days"}`;
 

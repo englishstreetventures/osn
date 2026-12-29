@@ -93,6 +93,8 @@ const PRODUCTION_ONLY: Readonly<Record<string, string>> = {
   GROWTHBOOK_CLIENT_KEY: "dev has no GrowthBook key; every flag serves its coded default",
   CIRE_OPS_EMAIL:
     "dev sends no operator alerts: the address is unset there (tests/reads.test.ts, UNSET_ON_DEV)",
+  ENQUIRY_HANDOFFS_PER_RUN: "dev keeps the daily run's default of 10, inside its 50 D1 calls",
+  ENQUIRY_OWED_EMAILS_PER_RUN: "dev keeps the daily run's default of 5, inside its 50 D1 calls",
 };
 
 const INVITES_NON_BINDING_KEYS = new Set([

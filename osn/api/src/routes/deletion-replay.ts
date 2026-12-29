@@ -190,7 +190,6 @@ export function createDeletionReplayRoutes(
                 forkBackground(
                   revokeCireSessionsOfProfile(
                     config.cireOrganiserRevoke,
-                    accountId,
                     profileId,
                     written,
                     "profile_deleted",

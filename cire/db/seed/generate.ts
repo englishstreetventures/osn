@@ -10,6 +10,8 @@ import {
   guests,
   hosts,
   ORGANISER_DIETARY_CONSENT_VERSION,
+  previousDate,
+  PREVIOUS_HERO_SUBTITLE,
   registryClaims,
   registryItems,
   registrySettings,
@@ -50,9 +52,10 @@ const HEADER = `-- Local D1 dev seed for \`bun run db:seed\`.
 -- unique index is already taken is skipped. \`OR IGNORE\` does not cover a
 -- foreign-key failure or a trigger's RAISE: a row that references a row the
 -- database may hold under another id (a migration backfilled it, a tester made
--- it, a unique index skipped the seed's own) finds it by query. To pick up
--- edits to existing rows, use \`bun run db:reset\` instead which wipes local
--- D1 state then re-pushes + re-seeds.`;
+-- it, a unique index skipped the seed's own) finds it by query. The last
+-- section moves the dates of rows already there; to pick up any other edit to
+-- existing rows, use \`bun run db:reset\` instead which wipes local D1 state
+-- then re-pushes + re-seeds.`;
 
 const RULE = "-- ────────────────────────────────────────────────────────────────────────────";
 
@@ -130,7 +133,7 @@ function eventsBlock(): string {
   });
 
   return section(
-    `Events (${rows.length}) — Oct–Nov 2026, Sydney`,
+    `Events (${rows.length}) — Sydney`,
     `-- All events/families are scoped to the sample wedding above (\`${bootstrapWedding.id}\`).
 -- The wedding_id column is NOT NULL with an FK, so the seed supplies it
 -- explicitly.
@@ -649,6 +652,40 @@ ${rows.join(",\n")};`,
   );
 }
 
+function redateBlock(): string {
+  const wedding = sql(bootstrapWedding.id);
+  const redate = (table: string, column: string, id: string, due: string): string =>
+    `UPDATE ${table} SET ${column} = ${sql(due)} WHERE id = ${sql(id)} AND ${column} = ${sql(previousDate(due))};`;
+  const statements = [
+    `UPDATE weddings SET wedding_month = ${sql(bootstrapWedding.weddingMonth)}, updated_at = unixepoch()
+WHERE id = ${wedding} AND wedding_month = ${sql(previousDate(`${bootstrapWedding.weddingMonth}-28`).slice(0, 7))};`,
+    `UPDATE weddings SET rsvp_deadline = ${sql(bootstrapWedding.rsvpDeadline)}, updated_at = unixepoch()
+WHERE id = ${wedding} AND rsvp_deadline = ${sql(previousDate(bootstrapWedding.rsvpDeadline))};`,
+    `UPDATE wedding_invite_customisations SET hero_subtitle = ${sql(customisation.heroSubtitle)}, updated_at = unixepoch()
+WHERE wedding_id = ${wedding} AND hero_subtitle = ${sql(PREVIOUS_HERO_SUBTITLE)};`,
+    ...Object.values(events).map(
+      (
+        e,
+      ) => `UPDATE events SET start_at = ${sql(e.startAt)}, end_at = ${sql(e.endAt)}, updated_at = unixepoch()
+WHERE id = ${sql(e.id)} AND start_at = ${sql(previousDate(e.startAt))} AND end_at = ${sql(previousDate(e.endAt))};`,
+    ),
+    ...tasks.flatMap((t) => (t.dueAt === null ? [] : [redate("tasks", "due_at", t.id, t.dueAt)])),
+    ...budgetItems.flatMap((b) =>
+      b.payments.flatMap((p) =>
+        p.dueAt === null ? [] : [redate("payments", "due_at", p.id, p.dueAt)],
+      ),
+    ),
+  ];
+  return section(
+    "Dates moved on from an earlier seed",
+    `-- A dev database is never reset, and \`OR IGNORE\` skips the rows it holds, so
+-- these move the sample wedding's dates there. Each one matches the value the
+-- seed wrote before: a date a tester changed stays, and a database seeded with
+-- the dates above changes nothing.
+${statements.join("\n")}`,
+  );
+}
+
 export function generateSeedSql(): string {
   return `${[
     HEADER,
@@ -696,6 +733,8 @@ export function generateSeedSql(): string {
     syntheticGuestEventsBlock(),
     "",
     syntheticRsvpsBlock(),
+    "",
+    redateBlock(),
   ].join("\n")}\n`;
 }
 

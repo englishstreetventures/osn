@@ -1,0 +1,10 @@
+{
+  // `make-cities.ts` is run by hand under Bun and never ships, so it gets Bun's
+  // types; the shipped source keeps the narrower `../tsconfig.json`.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": ["bun-types"]
+  },
+  "include": ["./**/*"]
+}

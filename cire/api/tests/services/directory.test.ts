@@ -5,11 +5,14 @@ import {
   directoryVendorCategories,
   directoryVendors,
   vendorClaims,
+  vendorEnquiries,
   vendors,
 } from "@cire/db";
-import { eq } from "drizzle-orm";
+import { Temporal } from "@shared/temporal";
+import { eq, isNotNull } from "drizzle-orm";
 import { Cause, Effect, Exit, Option } from "effect";
 
+import { rejectSql } from "../../../../scripts/cire-vendor-claim-review";
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import {
@@ -19,7 +22,7 @@ import {
   OrgAlreadyHasListing,
 } from "../../src/services/directory";
 import { VendorNotInWedding } from "../../src/services/vendors";
-import { refusal, recordStatements } from "../test-helpers";
+import { beforeStatement, failStatements, refusal, recordStatements } from "../test-helpers";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER_WEDDING = "wed_other";
@@ -32,8 +35,8 @@ function db0() {
     id: OTHER_WEDDING,
     slug: "other",
     displayName: "Other Wedding",
-    createdAt: new Date(),
-    updatedAt: new Date(),
+    createdAt: Temporal.Now.instant(),
+    updatedAt: Temporal.Now.instant(),
     owners: ["usr_bob"],
   });
   return db;
@@ -162,39 +165,34 @@ describe("directoryService.upsertListingForOrg", () => {
     );
     if (!Exit.isSuccess(res)) throw new Error("failed");
 
-    expect(statements.filter(isSelect)).toHaveLength(1);
+    expect(statements.filter(isSelect)).toEqual([]);
     expect(
       statements.some((s) => s.sql.includes('"directory_vendor_categories"') && isSelect(s)),
     ).toBe(false);
     expect(res.value.categories).toEqual(["cake", "venue"]);
   });
 
-  it("writes nothing when the listing changes owner between the probe and the update", async () => {
+  it("leaves a listing alone once another organisation owns it, and gives the caller its own", async () => {
     const db = db0();
     const first = await run(
       db,
       directoryService.upsertListingForOrg("org_delta", deltaBody("Delta", ["venue"])),
     );
     if (!Exit.isSuccess(first)) throw new Error("first save failed");
-    const client = db.$client;
-    const prepare = client.prepare.bind(client);
-    Object.defineProperty(client, "query", {
-      configurable: true,
-      value: (sql: string) => {
-        if (/^update "directory_vendors"/i.test(sql)) {
-          prepare("UPDATE directory_vendors SET owner_org_id = 'org_other' WHERE id = ?1").run(
-            first.value.id,
-          );
-        }
-        return prepare(sql);
-      },
+    beforeStatement(db, /^insert into "directory_vendors"/, () => {
+      db.update(directoryVendors)
+        .set({ ownerOrgId: "org_other" })
+        .where(eq(directoryVendors.id, first.value.id))
+        .run();
     });
 
     const res = await run(
       db,
       directoryService.upsertListingForOrg("org_delta", deltaBody("Delta Renamed", ["cake"])),
     );
-    expect(Exit.isFailure(res)).toBe(true);
+    if (!Exit.isSuccess(res)) throw new Error("second save failed");
+    expect(res.value).toMatchObject({ ownerOrgId: "org_delta", name: "Delta Renamed" });
+    expect(res.value.id).not.toBe(first.value.id);
 
     const row = db
       .select()
@@ -212,24 +210,29 @@ describe("directoryService.upsertListingForOrg", () => {
     expect(cats).toEqual(["venue"]);
   });
 
-  it("fails a save that repeats a category, first save or update", async () => {
+  it("stores a category named twice once, first save or update", async () => {
     const db = db0();
-    const dup = await run(
-      db,
-      directoryService.upsertListingForOrg("org_dup", deltaBody("Dup", ["venue", "venue"])),
-    );
-    expect(Exit.isFailure(dup)).toBe(true);
+    const stored = () =>
+      db
+        .select({ category: directoryVendorCategories.category })
+        .from(directoryVendorCategories)
+        .all()
+        .map((r) => r.category)
+        .toSorted();
 
-    const saved = await run(
+    const first = await run(
       db,
-      directoryService.upsertListingForOrg("org_dup", deltaBody("Dup", ["cake"])),
+      directoryService.upsertListingForOrg("org_dup", deltaBody("Dup", ["venue", "cake", "venue"])),
     );
-    expect(Exit.isSuccess(saved)).toBe(true);
+    expect(Exit.isSuccess(first) && first.value.categories).toEqual(["cake", "venue"]);
+    expect(stored()).toEqual(["cake", "venue"]);
+
     const again = await run(
       db,
       directoryService.upsertListingForOrg("org_dup", deltaBody("Dup", ["florals", "florals"])),
     );
-    expect(Exit.isFailure(again)).toBe(true);
+    expect(Exit.isSuccess(again) && again.value.categories).toEqual(["florals"]);
+    expect(stored()).toEqual(["florals"]);
   });
 
   it("answers an update from the UPDATE itself, reading nothing back", async () => {
@@ -250,7 +253,7 @@ describe("directoryService.upsertListingForOrg", () => {
     );
     if (!Exit.isSuccess(res)) throw new Error("update failed");
 
-    expect(statements.filter(isSelect)).toHaveLength(1);
+    expect(statements.filter(isSelect)).toEqual([]);
     expect(
       statements.some((s) => s.sql.includes('"directory_vendor_categories"') && isSelect(s)),
     ).toBe(false);
@@ -304,8 +307,8 @@ describe("directoryService.issueClaimForListing", () => {
         priceMinMinor: null,
         priceMaxMinor: null,
         listed: "live",
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
 
@@ -371,8 +374,8 @@ describe("directoryService.seedFromCrm", () => {
         notes: null,
         quotedMinor: null,
         sortOrder: 0,
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
 
@@ -420,6 +423,8 @@ describe("directoryService.seedFromCrm", () => {
     expect(claimRow).toBeTruthy();
     expect(claimRow!.tokenHash).not.toBe(claimToken);
     expect(claimRow!.tokenHash).toMatch(/^[0-9a-f]{64}$/);
+    const sevenDays = Temporal.Now.instant().epochMilliseconds + 7 * 24 * 60 * 60 * 1000;
+    expect(Math.abs(claimRow!.expiresAt.epochMilliseconds - sevenDays)).toBeLessThan(60_000);
   });
 
   it("fails VendorNotInWedding when vendor belongs to a different wedding", async () => {
@@ -439,8 +444,8 @@ describe("directoryService.seedFromCrm", () => {
         notes: null,
         quotedMinor: null,
         sortOrder: 0,
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
 
@@ -485,8 +490,8 @@ describe("directoryService.getClaimPreview", () => {
         notes: null,
         quotedMinor: null,
         sortOrder: 0,
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
 
@@ -528,8 +533,8 @@ describe("directoryService.getClaimPreview", () => {
         ownerOrgId: "org_owner",
         name: "Claimed Listing",
         listed: "live",
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
     const token = await mintToken(db, dvId);
@@ -595,8 +600,10 @@ async function mintToken(db: ReturnType<typeof createDb>, directoryVendorId: str
       directoryVendorId,
       tokenHash: hash,
       email: "claim@vendor.com",
-      createdAt: new Date(),
-      expiresAt: new Date(Date.now() + 60_000),
+      createdAt: Temporal.Now.instant(),
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds + 60_000,
+      ),
       consumedAt: null,
     })
     .run();
@@ -636,8 +643,8 @@ describe("directoryService.consumeClaim", () => {
         notes: null,
         quotedMinor: null,
         sortOrder: 0,
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
     const seedRes = await run(
@@ -778,8 +785,8 @@ describe("directoryService.consumeClaim", () => {
         priceMinMinor: null,
         priceMaxMinor: null,
         listed: "draft",
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
 
@@ -795,8 +802,10 @@ describe("directoryService.consumeClaim", () => {
         directoryVendorId: dvId,
         tokenHash: hash,
         email: "expired@vendor.com",
-        createdAt: new Date(),
-        expiresAt: new Date(Date.now() - 1000),
+        createdAt: Temporal.Now.instant(),
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 1000,
+        ),
         consumedAt: null,
       })
       .run();
@@ -857,7 +866,7 @@ describe("directoryService.consumeClaim", () => {
       value: (sql: string) => {
         if (/^update "vendor_claims"/i.test(sql)) {
           prepare("UPDATE vendor_claims SET consumed_at = ?1 WHERE directory_vendor_id = ?2").run(
-            Math.floor(Date.now() / 1000),
+            Math.floor(Temporal.Now.instant().epochMilliseconds / 1000),
             directoryVendorId,
           );
         }
@@ -993,7 +1002,11 @@ describe("directoryService.consumeClaim", () => {
     const { claimToken } = await seedVendorAndClaim(db);
     const hash = await tokenHash(claimToken);
     db.update(vendorClaims)
-      .set({ expiresAt: new Date(Date.now() - 1) })
+      .set({
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 1,
+        ),
+      })
       .where(eq(vendorClaims.tokenHash, hash))
       .run();
 
@@ -1013,7 +1026,7 @@ describe("directoryService.consumeClaim", () => {
     it("is ClaimInvalid for a spent token", async () => {
       const { db, claimToken, hash } = await seeded();
       db.update(vendorClaims)
-        .set({ consumedAt: new Date() })
+        .set({ consumedAt: Temporal.Now.instant() })
         .where(eq(vendorClaims.tokenHash, hash))
         .run();
       const res = await run(db, directoryService.consumeClaim(claimToken, "org_has", "usr_has"));
@@ -1023,7 +1036,11 @@ describe("directoryService.consumeClaim", () => {
     it("is ClaimInvalid for an expired token", async () => {
       const { db, claimToken, hash } = await seeded();
       db.update(vendorClaims)
-        .set({ expiresAt: new Date(Date.now() - 60_000) })
+        .set({
+          expiresAt: Temporal.Instant.fromEpochMilliseconds(
+            Temporal.Now.instant().epochMilliseconds - 60_000,
+          ),
+        })
         .where(eq(vendorClaims.tokenHash, hash))
         .run();
       const res = await run(db, directoryService.consumeClaim(claimToken, "org_has", "usr_has"));
@@ -1062,30 +1079,34 @@ describe("directoryService.consumeClaim", () => {
   });
 
   describe("expiry at the whole-second boundary", () => {
-    const NOW = new Date("2026-10-08T00:00:00.400Z");
+    const NOW = Temporal.Instant.from("2026-10-08T00:00:00.400Z");
     afterEach(() => {
       setSystemTime();
     });
 
-    async function withExpiry(expiresAt: Date) {
-      setSystemTime(NOW);
+    async function withExpiry(expiresAt: Temporal.Instant) {
+      setSystemTime(NOW.epochMilliseconds);
       const db = db0();
       const { claimToken } = await seedVendorAndClaim(db);
       db.update(vendorClaims)
-        .set({ expiresAt })
+        .set({ expiresAt: expiresAt })
         .where(eq(vendorClaims.tokenHash, await tokenHash(claimToken)))
         .run();
       return { db, claimToken };
     }
 
     it("claims a token that expires at the next whole second", async () => {
-      const { db, claimToken } = await withExpiry(new Date("2026-10-08T00:00:01.000Z"));
+      const { db, claimToken } = await withExpiry(
+        Temporal.Instant.from("2026-10-08T00:00:01.000Z"),
+      );
       const res = await run(db, directoryService.consumeClaim(claimToken, "org_edge", "usr_edge"));
       expect(Exit.isSuccess(res)).toBe(true);
     });
 
     it("refuses a token that expired at the start of the current second, unspent", async () => {
-      const { db, claimToken } = await withExpiry(new Date("2026-10-08T00:00:00.000Z"));
+      const { db, claimToken } = await withExpiry(
+        Temporal.Instant.from("2026-10-08T00:00:00.000Z"),
+      );
       const res = await run(db, directoryService.consumeClaim(claimToken, "org_edge", "usr_edge"));
       expect(failedWith(res, ClaimInvalid)).toBe(true);
       expect((await claimOf(db, claimToken))!.consumedAt).toBeNull();
@@ -1145,8 +1166,8 @@ describe("directoryService.consumeClaim", () => {
       ownerOrgId,
       name: id,
       listed: "draft",
-      createdAt: new Date(),
-      updatedAt: new Date(),
+      createdAt: Temporal.Now.instant(),
+      updatedAt: Temporal.Now.instant(),
     });
     db.insert(directoryVendors)
       .values([row("dv_n1", null), row("dv_n2", null)])
@@ -1192,8 +1213,8 @@ describe("directoryService.consumeClaim", () => {
       reviewOrgId: "org_one",
       name: id,
       listed: "draft",
-      createdAt: new Date(),
-      updatedAt: new Date(),
+      createdAt: Temporal.Now.instant(),
+      updatedAt: Temporal.Now.instant(),
     });
     db.insert(directoryVendors).values(row("dv_p1")).run();
     expect(refusal(() => db.insert(directoryVendors).values(row("dv_p2")).run())).toMatch(
@@ -1203,7 +1224,7 @@ describe("directoryService.consumeClaim", () => {
 });
 
 describe("a claim held for an operator", () => {
-  async function held(db: ReturnType<typeof createDb>) {
+  function addHeldVendor(db: ReturnType<typeof createDb>) {
     const vendorId = `ven_${crypto.randomUUID()}`;
     db.insert(vendors)
       .values({
@@ -1219,10 +1240,14 @@ describe("a claim held for an operator", () => {
         notes: null,
         quotedMinor: null,
         sortOrder: 0,
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
+    return vendorId;
+  }
+
+  async function seedHeld(db: ReturnType<typeof createDb>, vendorId: string) {
     const seeded = await run(
       db,
       directoryService.seedFromCrm(BOOTSTRAP_WEDDING_ID, vendorId, {
@@ -1232,13 +1257,16 @@ describe("a claim held for an operator", () => {
       }),
     );
     if (!Exit.isSuccess(seeded)) throw new Error("seed failed");
-    const spare = await mintToken(db, seeded.value.directoryVendorId);
-    const ok = await run(
-      db,
-      directoryService.consumeClaim(seeded.value.claimToken, "org_held", "usr_held"),
-    );
+    return seeded.value;
+  }
+
+  async function held(db: ReturnType<typeof createDb>) {
+    const vendorId = addHeldVendor(db);
+    const { claimToken, directoryVendorId } = await seedHeld(db, vendorId);
+    const spare = await mintToken(db, directoryVendorId);
+    const ok = await run(db, directoryService.consumeClaim(claimToken, "org_held", "usr_held"));
     if (!Exit.isSuccess(ok)) throw new Error("consume failed");
-    return { dvId: seeded.value.directoryVendorId, spare };
+    return { dvId: directoryVendorId, spare, vendorId };
   }
 
   it("shows to the claiming org as awaiting confirmation", async () => {
@@ -1260,6 +1288,46 @@ describe("a claim held for an operator", () => {
     expect(db.select().from(directoryVendors).all()).toHaveLength(1);
   });
 
+  it("refuses the save of an org that also owns a listing, and changes neither listing", async () => {
+    const db = db0();
+    const { dvId } = await held(db);
+    const now = Temporal.Now.instant();
+    db.insert(directoryVendors)
+      .values({
+        id: "dv_owned",
+        ownerOrgId: "org_held",
+        name: "Owned Listing",
+        listed: "live",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    db.insert(directoryVendorCategories)
+      .values({ directoryVendorId: "dv_owned", category: "venue" })
+      .run();
+    const stored = () => ({
+      listings: db.select().from(directoryVendors).orderBy(directoryVendors.id).all(),
+      categories: db
+        .select()
+        .from(directoryVendorCategories)
+        .orderBy(directoryVendorCategories.directoryVendorId, directoryVendorCategories.category)
+        .all(),
+    });
+    const before = stored();
+
+    const res = await run(
+      db,
+      directoryService.upsertListingForOrg("org_held", {
+        ...LISTING_BODY,
+        categories: ["cake", "florals"],
+      }),
+    );
+
+    expect(failedWith(res, ListingAwaitingConfirmation)).toBe(true);
+    expect(before.listings.map((l) => l.id).toSorted()).toEqual([dvId, "dv_owned"].toSorted());
+    expect(stored()).toEqual(before);
+  });
+
   it("is not claimable: no preview, no new claim CTA", async () => {
     const db = db0();
     const { dvId } = await held(db);
@@ -1270,6 +1338,53 @@ describe("a claim held for an operator", () => {
     const dv = listingOf(db, dvId);
     const issued = await run(db, directoryService.issueClaimForListing(dv));
     expect(Exit.isSuccess(issued) && issued.value).toBeNull();
+  });
+
+  it("keeps the used link's record as it was when the invite goes to another address", async () => {
+    const db = db0();
+    const { dvId, vendorId } = await held(db);
+    const usedAt = Temporal.Now.instant().subtract({ seconds: 120 });
+    db.update(vendorClaims).set({ consumedAt: usedAt }).run();
+    db.$client.run(rejectSql(dvId, "org_held"));
+    const used = () =>
+      db.select().from(vendorClaims).where(isNotNull(vendorClaims.consumedAt)).all();
+    const before = used();
+    expect(before.length).toBeGreaterThan(0);
+
+    const res = await run(
+      db,
+      directoryService.inviteAgain(BOOTSTRAP_WEDDING_ID, vendorId, "other@held.example"),
+    );
+
+    expect(Exit.isSuccess(res)).toBe(true);
+    expect(used()).toEqual(before);
+  });
+
+  it("stops the old address's link for a claim that read the clock before the invite", async () => {
+    const start = Temporal.Instant.from("2026-12-24T09:00:00.000Z").epochMilliseconds;
+    setSystemTime(start);
+    try {
+      const db = db0();
+      const vendorId = addHeldVendor(db);
+      const seeded = await seedHeld(db, vendorId);
+      setSystemTime(start + 60_000);
+      const sent = await run(
+        db,
+        directoryService.inviteAgain(BOOTSTRAP_WEDDING_ID, vendorId, "other@held.example"),
+      );
+      expect(Exit.isSuccess(sent)).toBe(true);
+
+      setSystemTime(start + 30_000);
+      const late = await run(
+        db,
+        directoryService.consumeClaim(seeded.claimToken, "org_held", "usr_held"),
+      );
+
+      expect(failedWith(late, ClaimInvalid)).toBe(true);
+      expect(listingOf(db, seeded.directoryVendorId).reviewOrgId).toBeNull();
+    } finally {
+      setSystemTime();
+    }
   });
 
   it("stays out of browse and the live-listing read", async () => {
@@ -1289,7 +1404,7 @@ describe("a claim held for an operator", () => {
 describe("directoryService.browse + getLiveListingById", () => {
   function makeDb() {
     const db = createDb(":memory:");
-    const now = new Date();
+    const now = Temporal.Now.instant();
 
     insertWedding(db, {
       id: "W1",
@@ -1420,12 +1535,53 @@ describe("directoryService.browse + getLiveListingById", () => {
     ).toEqual(["LB"]);
   });
 
-  it("paginates with a stable order and reports total", async () => {
-    const page1 = await run(svc.browse("W1", { limit: 1, offset: 0 }));
-    const page2 = await run(svc.browse("W1", { limit: 1, offset: 1 }));
-    expect(page1.total).toBe(2);
-    expect(page2.total).toBe(2);
-    expect(page1.listings[0]!.id).not.toBe(page2.listings[0]!.id);
+  it("paginates with a stable order, and counts the listings for the first page alone", async () => {
+    const db = makeDb();
+    const page = async (offset: number) => {
+      const statements = recordStatements(db);
+      const answer = await Effect.runPromise(
+        svc.browse("W1", { limit: 1, offset }).pipe(Effect.provideService(DbService, db)),
+      );
+      return {
+        total: answer.total,
+        ids: answer.listings.map((listing) => listing.id),
+        counts: statements.filter(({ sql }) => /count\(/i.test(sql)).length,
+      };
+    };
+    expect(await page(0)).toEqual({ total: 2, ids: ["LA"], counts: 1 });
+    expect(await page(1)).toEqual({ total: null, ids: ["LB"], counts: 0 });
+    expect(await page(2)).toEqual({ total: null, ids: [], counts: 0 });
+  });
+
+  it.each([
+    [0, 0],
+    [24, null],
+  ])(
+    "answers an empty page at offset %d, total %p, when it cannot be read",
+    async (offset, total) => {
+      const db = makeDb();
+      failStatements(db, (text) => text.includes('from "directory_vendors"'));
+      expect(
+        await Effect.runPromise(
+          svc.browse("W1", { limit: 24, offset }).pipe(Effect.provideService(DbService, db)),
+        ),
+      ).toEqual({ listings: [], total });
+    },
+  );
+
+  it("puts no address and no phone number on a page", async () => {
+    const { listings } = await run(svc.browse("W1", { limit: 24, offset: 0 }));
+    expect(listings).toHaveLength(2);
+    for (const listing of listings) {
+      expect(Object.keys(listing)).not.toContain("email");
+      expect(Object.keys(listing)).not.toContain("phone");
+    }
+  });
+
+  it("getLiveContact answers a live listing's address and phone number, and nothing for a draft or a missing one", async () => {
+    expect(await run(svc.getLiveContact("LA"))).toEqual({ email: "hello@acorn.com", phone: null });
+    expect(await run(svc.getLiveContact("LD"))).toBeNull();
+    expect(await run(svc.getLiveContact("nope"))).toBeNull();
   });
 
   it("sets inWedding true only for listings already in THIS wedding's CRM", async () => {
@@ -1434,6 +1590,63 @@ describe("directoryService.browse + getLiveListingById", () => {
     expect(w1.listings.find((l) => l.id === "LA")!.inWedding).toBe(true);
     expect(w1.listings.find((l) => l.id === "LB")!.inWedding).toBe(false);
     expect(w2.listings.find((l) => l.id === "LA")!.inWedding).toBe(false);
+  });
+
+  it("sets enquired true for a listing THIS wedding has written to, false for one only in its list", async () => {
+    const db = makeDb();
+    const now = Temporal.Now.instant();
+    db.insert(vendors)
+      .values({
+        id: "ven_w1_lb",
+        weddingId: "W1",
+        directoryVendorId: "LB",
+        name: "Bloom Photo",
+        category: "photography",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    db.insert(vendorEnquiries)
+      .values({
+        id: "enq_w1_lb",
+        weddingId: "W1",
+        directoryVendorId: "LB",
+        vendorId: "ven_w1_lb",
+        status: "open",
+        createdBy: "usr_w1",
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    const seen = async (weddingId: string) =>
+      (
+        await Effect.runPromise(
+          svc
+            .browse(weddingId, { limit: 24, offset: 0 })
+            .pipe(Effect.provideService(DbService, db)),
+        )
+      ).listings.map(({ id, inWedding, enquired }) => ({ id, inWedding, enquired }));
+
+    const statements = recordStatements(db);
+    expect(await seen("W1")).toEqual([
+      { id: "LA", inWedding: true, enquired: false },
+      { id: "LB", inWedding: true, enquired: true },
+    ]);
+    const reads = statements.filter(({ sql }) => sql.includes("vendor_enquiries"));
+    expect(reads).toHaveLength(1);
+    expect(reads[0]!.sql).toMatch(/^select .* from "directory_vendors" .* limit \?/);
+    const steps = db.$client
+      .prepare(`EXPLAIN QUERY PLAN ${reads[0]!.sql}`)
+      .all(...(reads[0]!.params as never[])) as { detail: string }[];
+    expect(steps.map((step) => step.detail).join("\n")).toMatch(
+      /vendor_enquiries_wedding_directory_uniq \(wedding_id=\? AND directory_vendor_id=\?\)/,
+    );
+
+    expect(await seen("W2")).toEqual([
+      { id: "LA", inWedding: false, enquired: false },
+      { id: "LB", inWedding: false, enquired: false },
+    ]);
   });
 
   it("getLiveListingById returns a live listing with categories, null for draft/missing", async () => {
@@ -1464,7 +1677,7 @@ describe("directoryService.browse + getLiveListingById", () => {
 
   it("getLiveListingById returns a live listing with no categories, with an empty list", async () => {
     const db = makeDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(directoryVendors)
       .values({
         id: "LE",
@@ -1514,7 +1727,7 @@ describe("directoryService.browse + getLiveListingById", () => {
 
   it("keyword filter treats % literally (escapeLike fires)", async () => {
     const db = makeDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(directoryVendors)
       .values({
         id: "LC",

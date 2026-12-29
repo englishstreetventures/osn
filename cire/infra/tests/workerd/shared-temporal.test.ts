@@ -6,7 +6,7 @@ import type { Readable } from "node:stream";
 import { getCompatibility } from "@alchemy.run/cloudflare/Workers/Compatibility";
 import { WorkerBundle } from "@alchemy.run/cloudflare/Workers/Sources/Rolldown";
 import * as BunServices from "@effect/platform-bun/BunServices";
-import { WORKER_BUNDLE_EXTERNAL } from "@shared/infra";
+import { WORKER_BUNDLE_EXTERNAL } from "@shared/infra/no-alchemy";
 import { Effect } from "effect";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";

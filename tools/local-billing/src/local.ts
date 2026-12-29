@@ -32,7 +32,7 @@ export interface OutboxEntry {
 
 type StripeAdmin = Pick<
   LocalStripe,
-  "completeSession" | "expireSession" | "expireSessionQuietly" | "cancelSubscription"
+  "completeSession" | "expireSession" | "expireSessionQuietly" | "returnsOf" | "cancelSubscription"
 >;
 
 export interface LocalRoutesOptions {
@@ -147,6 +147,13 @@ export function createLocalRoutes(options: LocalRoutesOptions): LocalRoutes {
       if (session[2] === "complete") return adminAnswer(await options.stripe.completeSession(id));
       if (session[2] === "expire") return adminAnswer(await options.stripe.expireSession(id));
       return adminAnswer(options.stripe.expireSessionQuietly(id));
+    }
+    const returns = /^\/__local\/stripe\/sessions\/([^/]+)$/.exec(path);
+    if (method === "GET" && returns !== null) {
+      const found = options.stripe.returnsOf(decodeURIComponent(returns[1] ?? ""));
+      return found === null
+        ? adminAnswer({ ok: false, error: "no_such_session" })
+        : Response.json(found);
     }
     const subscription = /^\/__local\/stripe\/subscriptions\/([^/]+)\/cancel$/.exec(path);
     if (method === "POST" && subscription !== null) {

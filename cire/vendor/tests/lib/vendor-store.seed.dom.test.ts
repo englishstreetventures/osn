@@ -97,7 +97,7 @@ describe("claimed-listing handoff", () => {
     it("round-trips a seeded listing for the org it was seeded under", () => {
       seedClaimedListing("o1", listing);
       drainClaimedListing();
-      expect(takeSeededListing("o1")).toEqual(listing);
+      expect(takeSeededListing("o1")).toEqual({ listing, canEdit: true });
     });
 
     it("hands the listing over once, so a second editor mount refetches", () => {

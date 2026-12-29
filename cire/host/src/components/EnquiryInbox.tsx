@@ -6,6 +6,8 @@ import { createSignal, For, Show } from "solid-js";
 import type { EnquiryListItem } from "../lib/enquiries-store";
 import { formatMinor } from "../lib/money";
 import { categoryLabel } from "../lib/service-categories";
+import { isReturning, returned } from "../lib/undo-delete";
+import { enquiryKey } from "../lib/vendor-writes";
 
 function shortDate(ms: number): string {
   return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
@@ -29,6 +31,8 @@ interface EnquiryInboxProps {
   currency: string | null;
   /** Whether this host can ask a vendor; the empty list says who can. */
   canEdit: boolean;
+  /** The plan has no vendor list, so an enquiry starts from Browse alone. */
+  listLocked?: boolean;
   onOpen: (id: string) => void;
   /** The open enquiry, when the view is showing the inbox and the thread side
    *  by side — the row needs to say which conversation is on screen. Absent on
@@ -61,14 +65,16 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
       <Show
         when={props.items.length > 0}
         fallback={
-          <EmptyState
-            title="No enquiries yet"
-            description={
-              props.canEdit
-                ? "Ask a vendor from My vendors or Browse, and the conversation lands here."
-                : "The wedding's owners and editors ask vendors, and the conversations land here."
-            }
-          />
+          <Show when={!props.hasMore}>
+            <EmptyState
+              title="No enquiries yet"
+              description={
+                props.canEdit
+                  ? `Ask a vendor from ${props.listLocked ? "" : "My vendors or "}Browse, and the conversation lands here.`
+                  : "The wedding's owners and editors ask vendors, and the conversations land here."
+              }
+            />
+          </Show>
         }
       >
         <ul class="flex flex-col gap-1">
@@ -76,9 +82,15 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
             {(item) => {
               const isOpen = () => props.selectedId != null && props.selectedId === item.id;
               return (
-                <li>
+                <li
+                  class={{ "row-return": isReturning(enquiryKey(item.id)) }}
+                  onAnimationEnd={(e) => {
+                    if (e.target === e.currentTarget) returned(enquiryKey(item.id));
+                  }}
+                >
                   <button
                     type="button"
+                    data-undo-key={enquiryKey(item.id)}
                     ref={(el) => rowButtons.set(item.id, el)}
                     onClick={() => props.onOpen(item.id)}
                     aria-current={isOpen() ? "true" : undefined}
@@ -90,7 +102,7 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
                       },
                     ]}
                   >
-                    <span class="text-text text-ui-base min-w-40 flex-1 font-medium wrap-anywhere">
+                    <span class="text-text text-ui-base min-w-40 flex-1 font-medium wrap-anywhere max-[20rem]:min-w-[min(100%,10rem)]">
                       {item.vendorName}
                     </span>
 
@@ -100,7 +112,7 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
 
                     <Show when={item.quotedMinor != null && props.currency !== null}>
                       <span class="text-text text-ui-sm">
-                        {formatMinor(item.quotedMinor!, props.currency!)}
+                        {formatMinor(item.quotedMinor!, props.currency!, { wholeUnits: "exact" })}
                       </span>
                     </Show>
 
@@ -113,17 +125,17 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
             }}
           </For>
         </ul>
-        <Show when={props.hasMore}>
-          <Button
-            variant="quiet"
-            size="sm"
-            class="self-start"
-            aria-disabled={props.loadingMore ? "true" : undefined}
-            onClick={() => void loadMore()}
-          >
-            {props.loadingMore ? "Loading…" : "Load more enquiries"}
-          </Button>
-        </Show>
+      </Show>
+      <Show when={props.hasMore}>
+        <Button
+          variant="quiet"
+          size="sm"
+          class="self-start"
+          aria-disabled={props.loadingMore ? "true" : undefined}
+          onClick={() => void loadMore()}
+        >
+          {props.loadingMore ? "Loading…" : "Load more enquiries"}
+        </Button>
       </Show>
     </div>
   );

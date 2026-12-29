@@ -1,9 +1,20 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+  spyOn,
+} from "bun:test";
 
 import { directoryVendors, vendorEnquiries, vendors, weddingHosts, weddings } from "@cire/db";
 import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
 import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
 import { installWorkersTracing } from "@shared/observability/tracing";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Effect } from "effect";
@@ -15,17 +26,26 @@ import { D1_SESSION_CONSTRAINT } from "../src/db/d1-session";
 import { createD1Db } from "../src/db/index";
 import { DDL } from "../src/db/setup";
 import handler from "../src/index";
-import { DAILY_CRON, HAND_BACK_CRON } from "../src/lib/crons";
+import { DAILY_CRON, HAND_BACK_CRON, HOURLY_CRON } from "../src/lib/crons";
 import { CIRE_METRICS } from "../src/metrics";
+import { assetReconcileService } from "../src/services/asset-reconcile";
 import type { BillingBinding } from "../src/services/billing";
+import { claimReviewService } from "../src/services/claim-review";
+import { maintenanceSweeps } from "../src/services/maintenance-sweeps";
+import { organiserSessionService } from "../src/services/organiser-session";
 import * as osnBridge from "../src/services/osn-bridge";
 import { RECONCILE_STOP_KEY } from "../src/services/r2-reconcile";
 import { type GiftSummaryNotice, retentionService } from "../src/services/retention";
+import { rsvpChangeService } from "../src/services/rsvp-changes";
+import { rsvpDigestService } from "../src/services/rsvp-digest";
+import { sessionService } from "../src/services/session";
+import { sheetReconcileService } from "../src/services/sheet-reconcile";
 import { jsonBody } from "./test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "./test-helpers/billing-binding";
 import { captureLogs } from "./test-helpers/capture-logs";
 import { ddlStatements } from "./test-helpers/ddl-statements";
 import { fullWeddingKeys, fullWeddingStatements } from "./test-helpers/full-wedding";
+import { r2Uploaded } from "./test-helpers/library-dates";
 import { counterValue } from "./test-helpers/metrics-harness";
 import { seedOrganiserSession } from "./test-helpers/organiser-session";
 import { KID_SECRET, osnArc as osnArcStandIn } from "./test-helpers/osn-arc";
@@ -37,6 +57,7 @@ let DB_REALTIME: D1Database;
 let savedOsnEnv: string | undefined;
 
 const MF_HOOK_TIMEOUT_MS = 30_000;
+setDefaultTimeout(120_000);
 
 const UNNAMED_TIER = "OSN_ENV is absent or names no tier";
 
@@ -993,6 +1014,7 @@ describe("D1 session routing at the entry points", () => {
     onWaitUntil?: () => void,
     cron: string = DAILY_CRON,
     refuse?: RegExp,
+    at = "2026-12-15T04:30:00Z",
   ) => {
     const probe = probeD1(refuse);
     const env = {
@@ -1020,7 +1042,11 @@ describe("D1 session routing at the entry points", () => {
     } as unknown as ExecutionContext;
 
     await handler.scheduled!(
-      { cron, scheduledTime: Date.now(), noRetry: () => {} } as ScheduledController,
+      {
+        cron,
+        scheduledTime: Temporal.Instant.from(at).epochMilliseconds,
+        noRetry: () => {},
+      } as ScheduledController,
       env,
       cronCtx,
     );
@@ -1053,7 +1079,11 @@ describe("D1 session routing at the entry points", () => {
     } as unknown as ExecutionContext;
     try {
       await handler.scheduled!(
-        { cron: "0 4 * * *", scheduledTime: Date.now(), noRetry: () => {} } as ScheduledController,
+        {
+          cron: "0 4 * * *",
+          scheduledTime: Temporal.Now.instant().epochMilliseconds,
+          noRetry: () => {},
+        } as ScheduledController,
         env,
         cronCtx,
       );
@@ -1067,6 +1097,7 @@ describe("D1 session routing at the entry points", () => {
         "cire.assets.reconcileOrphans",
         "cire.claimReview.sweep",
         "cire.maintenance.purgeDeletedWeddings",
+        "cire.maintenance.sweepDeclinedDietary",
         "cire.maintenance.sweepExpiredVendorClaims",
         "cire.maintenance.sweepStalePreviews",
         "cire.organiserSession.sweepExpired",
@@ -1093,8 +1124,8 @@ describe("D1 session routing at the entry points", () => {
 
   it("gives each scheduled sweep its own session", async () => {
     const { pending, probe } = await runCron();
-    expect(pending).toHaveLength(13);
-    expect(probe.constraints).toEqual(Array.from({ length: 13 }, () => D1_SESSION_CONSTRAINT));
+    expect(pending).toHaveLength(14);
+    expect(probe.constraints).toEqual(Array.from({ length: 14 }, () => D1_SESSION_CONSTRAINT));
     expect(probe.bindingQueries).toEqual([]);
   }, 30_000);
 
@@ -1110,13 +1141,13 @@ describe("D1 session routing at the entry points", () => {
 
     for (const env of [{ STRIPE_SECRET_KEY: "sk_test_cron" }, {}]) {
       const { pending, probe } = await runCron(env);
-      expect(pending).toHaveLength(13);
+      expect(pending).toHaveLength(14);
       expect(reads(probe)).toHaveLength(0);
     }
   }, 60_000);
 
   it("counts the refunds waiting for a person every day, with no Stripe key of Cire's own", async () => {
-    const at = Math.floor(Date.now() / 1000);
+    const at = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     await DB.prepare(
       `INSERT INTO platform_refunds
          (id, purchase_id, entitlement, reason, status, created_at, updated_at, billing_shape)
@@ -1161,23 +1192,237 @@ describe("D1 session routing at the entry points", () => {
     expect(logs).toContain(`scheduled ${count} failed`);
   });
 
-  it("runs the hand-back alone on its own trigger, where Stripe OAuth is set up", async () => {
-    const { pending, probe } = await runCron(
-      {
-        STRIPE_SECRET_KEY: "sk_test_cron",
-        STRIPE_CONNECT_CLIENT_ID: "ca_testcron",
-        CIRE_API_ORIGIN: "https://api.example.test",
-      },
-      undefined,
-      HAND_BACK_CRON,
+  const failedSweeps = (logs: string) =>
+    [...logs.matchAll(/ERROR[^\n]*scheduled ([^\n]*) failed(?:\n(\{[^\n]*))?/g)].map(
+      ([, name, fields]) => [name, (JSON.parse(fields ?? "{}") as { reason?: string }).reason],
     );
-    expect(pending).toHaveLength(1);
-    expect(
-      probe.sessionQueries.filter((queries) =>
-        queries.some((q) => /from "registry_retired_accounts"/i.test(q)),
+
+  it("names a sweep whose read dies in one line at error, fails that sweep's promise, and runs every other sweep", async () => {
+    const cohortRead = /^select .* from "weddings" left join "events"/;
+    let ran: Awaited<ReturnType<typeof runCron>> | undefined;
+    const logs = await captureLogs(async () => {
+      ran = await runCron({}, undefined, DAILY_CRON, cohortRead);
+    });
+    expect(failedSweeps(logs)).toEqual([
+      ["guest-data retention sweep", expect.stringContaining("Failed query: select")],
+    ]);
+    const settled = await Promise.allSettled(ran!.pending);
+    expect(settled.filter((sweep) => sweep.status === "fulfilled")).toHaveLength(13);
+    expect(settled.filter((sweep) => sweep.status === "rejected")).toHaveLength(1);
+    expect(logs).toContain("wedding purge sweep complete");
+  });
+
+  it("names a sweep that throws before it starts, with the reason, fails its promise, and runs every other sweep", async () => {
+    const sweep = spyOn(sessionService, "sweepExpired").mockImplementation(() => {
+      throw new Error("broken before the first query");
+    });
+    try {
+      let ran: Awaited<ReturnType<typeof runCron>> | undefined;
+      const logs = await captureLogs(async () => {
+        ran = await runCron();
+      });
+      expect(failedSweeps(logs)).toEqual([
+        ["session sweep", "Error: broken before the first query"],
+      ]);
+      const settled = await Promise.allSettled(ran!.pending);
+      expect(settled.filter((job) => job.status === "fulfilled")).toHaveLength(13);
+      expect(settled.filter((job) => job.status === "rejected").map((job) => job.reason)).toEqual([
+        new Error("broken before the first query"),
+      ]);
+    } finally {
+      sweep.mockRestore();
+    }
+  });
+
+  it("gives each job's failure line that job's name", async () => {
+    const refuse = (name: string) => (): never => {
+      throw new Error(name);
+    };
+    const jobs = [
+      spyOn(sessionService, "sweepExpired").mockImplementation(refuse("session sweep")),
+      spyOn(organiserSessionService, "sweepExpired").mockImplementation(
+        refuse("organiser session sweep"),
       ),
-    ).toHaveLength(1);
-  }, 30_000);
+      spyOn(retentionService, "sweepExpiredGuestData").mockImplementation(
+        refuse("guest-data retention sweep"),
+      ),
+      spyOn(maintenanceSweeps, "sweepExpiredVendorClaims").mockImplementation(
+        refuse("vendor-claim sweep"),
+      ),
+      spyOn(claimReviewService, "sweep").mockImplementation(refuse("vendor claim review sweep")),
+      spyOn(maintenanceSweeps, "sweepStalePreviews").mockImplementation(
+        refuse("stale-preview sweep"),
+      ),
+      spyOn(maintenanceSweeps, "purgeDeletedWeddings").mockImplementation(refuse("wedding purge")),
+      spyOn(rsvpChangeService, "sweepExpired").mockImplementation(refuse("rsvp change sweep")),
+      spyOn(maintenanceSweeps, "sweepDeclinedDietary").mockImplementation(
+        refuse("declined dietary sweep"),
+      ),
+      spyOn(rsvpDigestService, "sendDailyDigests").mockImplementation(refuse("rsvp digest")),
+      spyOn(assetReconcileService, "reconcileOrphans").mockImplementation(
+        refuse("cire-assets reconciliation"),
+      ),
+      spyOn(sheetReconcileService, "reconcileOrphans").mockImplementation(
+        refuse("cire-sheets reconciliation"),
+      ),
+      spyOn(maintenanceSweeps, "handBackRetiredAccounts").mockImplementation(
+        refuse("retired account hand-back"),
+      ),
+    ];
+    try {
+      const mail = { RESEND_API_KEY: "re_test", ...(await osnArc()) };
+      const logs = await captureLogs(async () => {
+        await runCron(mail);
+        await runCron(HAND_BACK_ENV, undefined, HAND_BACK_CRON);
+      });
+      const named = failedSweeps(logs);
+      expect(named).toHaveLength(jobs.length);
+      expect(named).toEqual(named.map(([name]) => [name, `Error: ${name}`]));
+    } finally {
+      for (const job of jobs) job.mockRestore();
+    }
+  });
+
+  it.each([
+    ["production", 0],
+    ["dev", 1],
+    ["staging", 1],
+    [undefined, 1],
+    ["produktion", 1],
+  ])(
+    "gives each chunked sweep the cap of its tier: 1,501 rows due in each table leave %p with %i",
+    async (tier, left) => {
+      const seeds = [
+        `INSERT INTO sessions (id, family_id, token, expires_at, created_at) SELECT 'cap_' || i, 'fam_cap', 'cap_' || i, 1, 1 FROM n`,
+        `INSERT INTO organiser_sessions (id, token, osn_profile_id, osn_sub, expires_at, created_at) SELECT 'cap_' || i, 'cap_' || i, 'usr_cap', 'sub', 1, 1 FROM n`,
+        `INSERT INTO vendor_claims (id, directory_vendor_id, token_hash, email, created_at, expires_at) SELECT 'cap_' || i, 'dv_cap', 'cap_' || i, 'v@example.test', 1, 1 FROM n`,
+        `INSERT INTO imports (id, wedding_id, uploaded_at, format, events_r2_key, guests_r2_key, summary, status) SELECT 'cap_' || i, 'wed_cap', 1, 'csv', 'e_' || i, 'g_' || i, '{}', 'preview' FROM n`,
+        `INSERT INTO rsvp_changes (wedding_id, family_id, guest_id, kind, created_at) SELECT 'wed_cap', 'fam_cap', 'cap_' || i, 'reply_new', 1 FROM n`,
+        `INSERT INTO realtime_subscribe_budget (osn_profile_id, day, subscribes) SELECT 'cap_' || i, '2026-01-01', 1 FROM n`,
+      ];
+      const leftBehind = [
+        "sessions WHERE id LIKE 'cap_%'",
+        "organiser_sessions WHERE id LIKE 'cap_%'",
+        "vendor_claims WHERE id LIKE 'cap_%'",
+        "imports WHERE id LIKE 'cap_%'",
+        "rsvp_changes WHERE guest_id LIKE 'cap_%'",
+        "realtime_subscribe_budget WHERE osn_profile_id LIKE 'cap_%'",
+      ];
+      await DB.batch([
+        DB.prepare(
+          "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES ('wed_cap', 'cap', 'Cap', unixepoch(), unixepoch())",
+        ),
+        DB.prepare(
+          "INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES ('fam_cap', 'wed_cap', 'CAP-0001', 'Cap', 1, 1)",
+        ),
+        DB.prepare(
+          "INSERT INTO directory_vendors (id, name, listed, created_at, updated_at) VALUES ('dv_cap', 'Vendor', 'draft', 1, 1)",
+        ),
+        ...seeds.map((seed) =>
+          DB.prepare(
+            `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1501) ${seed}`,
+          ),
+        ),
+      ]);
+      try {
+        let ran: Awaited<ReturnType<typeof runCron>> | undefined;
+        await captureLogs(async () => {
+          ran = await runCron({ OSN_ENV: tier });
+        });
+        expect(ran!.probe.bindingQueries).toEqual([]);
+        const counts = await DB.batch<{ n: number }>(
+          leftBehind.map((rows) => DB.prepare(`SELECT count(*) AS n FROM ${rows}`)),
+        );
+        expect(counts.map((count) => count.results[0]?.n)).toEqual(leftBehind.map(() => left));
+      } finally {
+        await DB.batch([
+          DB.prepare("DELETE FROM weddings WHERE id = 'wed_cap'"),
+          DB.prepare("DELETE FROM directory_vendors WHERE id = 'dv_cap'"),
+          DB.prepare("DELETE FROM organiser_sessions WHERE id LIKE 'cap_%'"),
+          DB.prepare("DELETE FROM realtime_subscribe_budget WHERE osn_profile_id LIKE 'cap_%'"),
+        ]);
+      }
+    },
+  );
+
+  it("hands the stale-preview sweep the sheets bucket, so a preview's sheets go with its row", async () => {
+    const keys = ["imports/cron_stale/events.csv", "imports/cron_stale/guests.csv"];
+    const stored = new Set(keys);
+    const uploaded = r2Uploaded(Temporal.Now.instant());
+    const sheets = {
+      list: () =>
+        Promise.resolve({
+          objects: [...stored].map((key) => ({ key, uploaded })),
+          truncated: false,
+        }),
+      delete: async (gone: string | string[]) => {
+        for (const key of [gone].flat()) stored.delete(key);
+      },
+      head: (key: string) => Promise.resolve(stored.has(key) ? { key, uploaded } : null),
+      get: () => Promise.resolve(null),
+      put: () => Promise.resolve(),
+    };
+    await DB.batch([
+      DB.prepare(
+        "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES ('wed_cron_stale', 'cron-stale', 'Stale', unixepoch(), unixepoch())",
+      ),
+      DB.prepare(
+        "INSERT INTO imports (id, wedding_id, uploaded_at, format, events_r2_key, guests_r2_key, summary, status) VALUES ('cron_stale', 'wed_cron_stale', 1, 'csv', ?, ?, '{}', 'preview')",
+      ).bind(...keys),
+    ]);
+    try {
+      await runCron({ SHEETS: sheets });
+      expect(await DB.prepare("SELECT id FROM imports WHERE id = 'cron_stale'").first()).toBeNull();
+      expect([...stored]).toEqual([]);
+    } finally {
+      await DB.prepare("DELETE FROM weddings WHERE id = 'wed_cron_stale'").run();
+    }
+  });
+
+  const HAND_BACK_ENV = {
+    STRIPE_SECRET_KEY: "sk_test_cron",
+    STRIPE_CONNECT_CLIENT_ID: "ca_testcron",
+    CIRE_API_ORIGIN: "https://api.example.test",
+  };
+  const readsRetiredAccounts = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
+    probe.sessionQueries.filter((queries) =>
+      queries.some((q) => /from "registry_retired_accounts"/i.test(q)),
+    );
+
+  it.each([HAND_BACK_CRON, HOURLY_CRON])(
+    "runs the hand-back alone at 04:30 on %s, where Stripe OAuth is set up",
+    async (cron) => {
+      const { pending, probe } = await runCron(HAND_BACK_ENV, undefined, cron);
+      expect(pending).toHaveLength(1);
+      expect(readsRetiredAccounts(probe)).toHaveLength(1);
+    },
+    30_000,
+  );
+
+  it.each(["2026-12-15T03:30:00Z", "2026-12-15T05:30:00Z"])(
+    "runs nothing on the hourly trigger at another hour, %s",
+    async (at) => {
+      const { pending, probe } = await runCron(
+        HAND_BACK_ENV,
+        undefined,
+        HOURLY_CRON,
+        undefined,
+        at,
+      );
+      expect(pending).toEqual([]);
+      expect(probe.sessionQueries.flat()).toEqual([]);
+    },
+  );
+
+  it("runs nothing on a trigger this version does not know, and says so at error", async () => {
+    let ran: Awaited<ReturnType<typeof runCron>> | undefined;
+    const logs = await captureLogs(async () => {
+      ran = await runCron(HAND_BACK_ENV, undefined, "15 * * * *");
+    });
+    expect(ran!.probe.sessionQueries.flat()).toEqual([]);
+    expect(logs).toContain("ERROR");
+    expect(logs).toContain("a trigger this version does not know");
+  });
 
   it("starts nothing on the hand-back trigger without Stripe OAuth", async () => {
     const { pending } = await runCron(
@@ -1303,7 +1548,7 @@ describe("D1 session routing at the entry points", () => {
     ])("the daily purge with the Worker %s", (_label, env, id, queued) => {
       beforeEach(async () => {
         for (const statement of fullWeddingStatements(id, {
-          deletedAt: new Date(Date.now() - 9 * 24 * 60 * 60 * 1000),
+          deletedAt: Temporal.Now.instant().subtract({ hours: 9 * 24 }),
         })) {
           // oxlint-disable-next-line no-await-in-loop -- in order
           await drizzle(DB).run(statement);
@@ -1346,7 +1591,7 @@ describe("D1 session routing at the entry points", () => {
     const logs = await captureLogs(async () => {
       stopped = await runCron({ DELETION_RECORDS: bucket });
     });
-    expect(stopped!.pending).toHaveLength(13);
+    expect(stopped!.pending).toHaveLength(14);
     expect(stopped!.opened).not.toContain("cire.maintenance.purgeDeletedWeddings");
     expect(stopped!.opened).toContain("cire.retention.sweepExpiredGuestData");
     expect(purgeQueries(stopped!.probe)).toHaveLength(0);
@@ -1366,7 +1611,9 @@ describe("D1 session routing at the entry points", () => {
     const id = "wed_cron_purged";
     const d1 = drizzle(DB);
     for (const statement of fullWeddingStatements(id, {
-      deletedAt: new Date(Date.now() - 9 * 24 * 60 * 60 * 1000),
+      deletedAt: Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds - 9 * 24 * 60 * 60 * 1000,
+      ),
     })) {
       // oxlint-disable-next-line no-await-in-loop -- in order
       await d1.run(statement);
@@ -1424,21 +1671,25 @@ describe("D1 session routing at the entry points", () => {
       ),
     ]);
     try {
-      const uploaded = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+      const uploaded = Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds - 30 * 24 * 60 * 60 * 1000,
+      );
       const sheets = {
         list: () =>
           Promise.resolve({
-            objects: [{ key: "imports/imp_cron/events.csv", uploaded }],
+            objects: [{ key: "imports/imp_cron/events.csv", uploaded: r2Uploaded(uploaded) }],
             truncated: false,
           }),
         delete: () => Promise.resolve(),
         head: (key: string) =>
-          Promise.resolve(key === RECONCILE_STOP_KEY ? null : { key, uploaded }),
+          Promise.resolve(
+            key === RECONCILE_STOP_KEY ? null : { key, uploaded: r2Uploaded(uploaded) },
+          ),
         get: () => Promise.resolve(null),
         put: () => Promise.resolve(),
       };
       const { pending, probe } = await runCron({ SHEETS: sheets });
-      expect(pending).toHaveLength(13);
+      expect(pending).toHaveLength(14);
       const reconcile = probe.sessionQueries.filter((queries) =>
         queries.some((q) => q.startsWith("WITH listed(r2_key)")),
       );
@@ -1447,7 +1698,9 @@ describe("D1 session routing at the entry points", () => {
         (q) => !q.startsWith("bind:") && !q.startsWith("batch:"),
       );
       expect(statements).toHaveLength(2);
-      expect(statements[0]).toMatch(/^select "events_r2_key" from "imports" limit \?$/);
+      expect(statements[0]).toMatch(
+        /^select "events_r2_key" from "imports" where "imports"\."status" <> \? order by rowid limit \?$/,
+      );
       expect(statements[1]).toStartWith("WITH listed(r2_key)");
     } finally {
       await DB.prepare("DELETE FROM weddings WHERE id = ?").bind("wed_sheets_cron").run();
@@ -1484,6 +1737,40 @@ describe("D1 session routing at the entry points", () => {
     30_000,
   );
 
+  it.each<[string, Record<string, unknown>, [number, number], number]>([
+    ["its defaults with neither set", {}, [10, 5], 0],
+    [
+      "what production sets",
+      { ENQUIRY_HANDOFFS_PER_RUN: "20", ENQUIRY_OWED_EMAILS_PER_RUN: "10" },
+      [20, 10],
+      0,
+    ],
+    [
+      "its defaults, with a warning each, for figures it cannot use",
+      { ENQUIRY_HANDOFFS_PER_RUN: "many", ENQUIRY_OWED_EMAILS_PER_RUN: "0" },
+      [10, 5],
+      2,
+    ],
+  ])(
+    "caps the daily run's hand-offs and owed emails at %s, five emails a second",
+    async (_, vars, caps, warnings) => {
+      const swept = spyOn(claimReviewService, "sweep");
+      try {
+        const logs = await captureLogs(async () => {
+          await runCron(vars);
+        });
+        const options = swept.mock.calls[0]?.[1];
+        expect([options?.limit, options?.owedEmailLimit]).toEqual(caps);
+        expect(options?.emailPauseMs).toBe(200);
+        expect(
+          logs.split("\n").filter((line) => /WARN.*_PER_RUN|_PER_RUN.*WARN/.test(line)),
+        ).toHaveLength(warnings);
+      } finally {
+        swept.mockRestore();
+      }
+    },
+  );
+
   it("hands neither R2 reconciler to the cron while CIRE_R2_RECONCILE_DISABLED is set, and says so", async () => {
     let listed = 0;
     const bucket = {
@@ -1500,8 +1787,8 @@ describe("D1 session routing at the entry points", () => {
     const logs = await captureLogs(async () => {
       off = await runCron({ SHEETS: bucket, ASSETS: bucket, CIRE_R2_RECONCILE_DISABLED: "true" });
     });
-    expect(off?.pending).toHaveLength(11);
-    expect(off?.probe.constraints).toEqual(Array.from({ length: 11 }, () => D1_SESSION_CONSTRAINT));
+    expect(off?.pending).toHaveLength(12);
+    expect(off?.probe.constraints).toEqual(Array.from({ length: 12 }, () => D1_SESSION_CONSTRAINT));
     expect(listed).toBe(0);
     expect(logs).toContain("r2 reconcile disabled by CIRE_R2_RECONCILE_DISABLED");
 
@@ -1510,7 +1797,7 @@ describe("D1 session routing at the entry points", () => {
       ASSETS: bucket,
       CIRE_R2_RECONCILE_DISABLED: "false",
     });
-    expect(on.pending).toHaveLength(13);
+    expect(on.pending).toHaveLength(14);
     expect(listed).toBe(2);
   }, 30_000);
 
@@ -1539,7 +1826,7 @@ describe("D1 session routing at the entry points", () => {
       const { pending } = await runCron({ CIRE_R2_RECONCILE_DISABLED: "true", ...opsMail }, () =>
         events.push("handoff"),
       );
-      expect(pending).toHaveLength(11);
+      expect(pending).toHaveLength(12);
       expect(resend.sent).toEqual([
         expect.objectContaining({
           to: ["ops@example.test"],
@@ -1553,12 +1840,16 @@ describe("D1 session routing at the entry points", () => {
   }, 30_000);
 
   it("emails the operator for each bucket whose reconcile/stop is in place", async () => {
-    const stoppedAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000 - 60_000);
+    const stoppedAt = Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds - 3 * 24 * 60 * 60 * 1000 - 60_000,
+    );
     const bucket = {
       list: () => Promise.reject(new Error("a stopped reconciler lists nothing")),
       delete: () => Promise.reject(new Error("a stopped reconciler deletes nothing")),
       head: (key: string) =>
-        Promise.resolve(key === RECONCILE_STOP_KEY ? { key, uploaded: stoppedAt } : null),
+        Promise.resolve(
+          key === RECONCILE_STOP_KEY ? { key, uploaded: r2Uploaded(stoppedAt) } : null,
+        ),
       get: () => Promise.resolve(null),
       put: () => Promise.resolve(),
     };
@@ -1577,10 +1868,10 @@ describe("D1 session routing at the entry points", () => {
   async function sweepGatedEnquiryThroughCron(
     id: string,
     env: Record<string, unknown>,
-    resendRefuses = false,
+    resendRefusesWith?: number,
   ) {
     const db = createD1Db(DB);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const weddingId = `wed_${id}`;
     const listingId = `dv_${id}`;
     const couple = `usr_${id}_couple`;
@@ -1662,14 +1953,25 @@ describe("D1 session routing at the entry points", () => {
           Response.json({ emails: [{ profile_id: couple, email: `${id}@couple.example.test` }] }),
         );
       }
+      if (url === "https://osn.example.test/graph/internal/profile-displays") {
+        return Promise.resolve(Response.json({ profiles: [{ id: couple, handle: "couple" }] }));
+      }
+      if (url === "https://zap.example.test/internal/chats") {
+        return Promise.resolve(Response.json({ chatId: `chat_${id}` }, { status: 201 }));
+      }
+      if (url === `https://zap.example.test/internal/chats/chat_${id}/messages`) {
+        return Promise.resolve(
+          Response.json({ messageId: `msg_${id}`, createdAt: now.toString() }, { status: 201 }),
+        );
+      }
       if (url.startsWith("https://api.resend.com/")) {
         const body = JSON.parse(String(init?.body)) as unknown;
         for (const one of Array.isArray(body) ? body : [body]) {
           mail.push(one as { to: string[]; subject: string; reply_to?: string; text?: string });
         }
         return Promise.resolve(
-          resendRefuses
-            ? Response.json({ message: "down" }, { status: 500 })
+          resendRefusesWith
+            ? Response.json({ message: "down" }, { status: resendRefusesWith })
             : Response.json({ id: "email_test", data: [{ id: "email_test" }] }),
         );
       }
@@ -1692,13 +1994,16 @@ describe("D1 session routing at the entry points", () => {
         zap_chat_id: string | null;
         pending_body: string | null;
       }>();
+    const sent = await DB.prepare("SELECT email_at FROM vendor_enquiry_sends WHERE wedding_id = ?")
+      .bind(weddingId)
+      .first<{ email_at: number | null }>();
     const toVendor = mail.filter((m) => m.to.includes(`${id}@vendor.example.test`));
     const reminders = mail.filter((m) => m.subject.includes("waiting for review"));
     const checks = billing.calls.filter(
       (c) => c.method === "check" && c.input.ref.endsWith(`:org_${id}`),
     );
     const coupleLookedUp = lookedUp.some((body) => body.includes(couple));
-    return { checks, toVendor, reminders, row, coupleLookedUp };
+    return { checks, toVendor, reminders, row, sent, coupleLookedUp };
   }
 
   it("sends a free vendor's buffered enquiry as an email from the daily run, without the couple's address", async () => {
@@ -1728,16 +2033,23 @@ describe("D1 session routing at the entry points", () => {
     expect(swept.reminders).toHaveLength(1);
   });
 
-  it("keeps the email owed when Resend refuses it in the daily run", async () => {
-    const swept = await sweepGatedEnquiryThroughCron(
-      "gate_cron_refused",
-      { VENDOR_BILLING_ENFORCED: "true", ...(await osnArc()) },
-      true,
-    );
-    expect(swept.toVendor).toHaveLength(1);
-    expect(swept.row).toMatchObject({ routing: "email", pending_body: "Are you free in March?" });
-    expect(swept.row?.email_due_at).not.toBeNull();
-  });
+  it.each([
+    { id: "gate_cron_down", status: 500, holds: true },
+    { id: "gate_cron_refused", status: 422, holds: false },
+  ])(
+    "keeps the email owed when Resend answers $status in the daily run, with its time kept: $holds",
+    async ({ id, status, holds }) => {
+      const swept = await sweepGatedEnquiryThroughCron(
+        id,
+        { VENDOR_BILLING_ENFORCED: "true", ...(await osnArc()) },
+        status,
+      );
+      expect(swept.toVendor).toHaveLength(1);
+      expect(swept.row).toMatchObject({ routing: "email", pending_body: "Are you free in March?" });
+      expect(swept.row?.email_due_at).not.toBeNull();
+      expect(swept.sent).toEqual({ email_at: holds ? expect.any(Number) : null });
+    },
+  );
 
   it("asks billing nothing in the daily run while VENDOR_BILLING_ENFORCED is unset", async () => {
     const swept = await sweepGatedEnquiryThroughCron("gate_cron_off", {
@@ -1748,6 +2060,24 @@ describe("D1 session routing at the entry points", () => {
     expect(swept.checks).toEqual([]);
     expect(swept.toVendor).toEqual([]);
     expect(swept.row).toMatchObject({ routing: "thread", email_due_at: null });
+  });
+
+  it("delivers a waiting enquiry in the daily run and emails its vendor, once osn-api says its sender has a profile", async () => {
+    const swept = await sweepGatedEnquiryThroughCron("cron_thread", {
+      ZAP_API_URL: "https://zap.example.test",
+      WEB_ORIGIN: "https://app.example.com,https://host.example.com,https://vendor.example.com",
+      ...(await osnArc()),
+    });
+    expect(swept.row).toMatchObject({
+      routing: "thread",
+      zap_chat_id: "chat_cron_thread",
+      pending_body: null,
+    });
+    expect(swept.toVendor).toHaveLength(1);
+    expect(swept.toVendor[0]?.text?.split("\n")).toContain(
+      "https://vendor.example.com/#/enquiries",
+    );
+    expect(swept.coupleLookedUp).toBe(false);
   });
 
   it("leaves a free vendor's enquiry buffered without Resend, and still asks billing", async () => {
@@ -1767,12 +2097,12 @@ describe("D1 session routing at the entry points", () => {
     const arc = { CIRE_API_ARC_PRIVATE_KEY: jwk, CIRE_API_ARC_KEY_ID: "kid_test" };
 
     const full = await runCron({ ...mail, ...arc });
-    expect(full.pending).toHaveLength(14);
-    expect(full.probe.constraints).toEqual(Array.from({ length: 14 }, () => D1_SESSION_CONSTRAINT));
+    expect(full.pending).toHaveLength(15);
+    expect(full.probe.constraints).toEqual(Array.from({ length: 15 }, () => D1_SESSION_CONSTRAINT));
     expect(full.probe.bindingQueries).toEqual([]);
 
-    expect((await runCron(mail)).pending).toHaveLength(13);
-    expect((await runCron({ ...arc, OSN_API_URL: mail.OSN_API_URL })).pending).toHaveLength(13);
+    expect((await runCron(mail)).pending).toHaveLength(14);
+    expect((await runCron({ ...arc, OSN_API_URL: mail.OSN_API_URL })).pending).toHaveLength(14);
   }, 30_000);
 
   const osnArc = async () => ({
@@ -1922,7 +2252,7 @@ describe("D1 session routing at the entry points", () => {
           WEB_ORIGIN: "http://localhost:4321",
         });
       });
-      expect(result?.pending).toHaveLength(13);
+      expect(result?.pending).toHaveLength(14);
       expect(logs).toContain("scheduled rsvp digest skipped: WEB_ORIGIN misconfigured");
     },
     30_000,
@@ -1948,8 +2278,8 @@ describe("D1 session routing at the entry points", () => {
           () => sink.log(handedOff),
         );
       });
-      expect(result?.pending).toHaveLength(13);
-      expect(logs.split(handedOff).length - 1).toBe(13);
+      expect(result?.pending).toHaveLength(14);
+      expect(logs.split(handedOff).length - 1).toBe(14);
       expect(logs.indexOf("email disabled: Resend misconfigured")).toBeGreaterThan(
         logs.lastIndexOf(handedOff),
       );
@@ -2051,6 +2381,7 @@ describe("D1 session routing at the entry points", () => {
           id: `msg_${index}`,
           body,
           attempts: 1,
+          // oxlint-disable-next-line house/no-date -- workerd hands a Date
           timestamp: new Date(),
           ack: () => {
             outcomes[index] = "acked";
@@ -2093,7 +2424,7 @@ describe("D1 session routing at the entry points", () => {
         readonly refund?: string;
       } = {},
     ) {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const db = createD1Db(DB);
       await db.insert(weddings).values({
         id: `wed_${id}`,
@@ -2503,7 +2834,7 @@ describe("CSP report site labels from WEB_ORIGIN", () => {
 describe("RSVP CSV export at the Worker entry", () => {
   it("serves the export through the Effect handle", async () => {
     const db = createD1Db(DB_REALTIME);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db
       .insert(weddings)
       .values({ id: "wed_csv", slug: "csv", displayName: "CSV", createdAt: now, updatedAt: now })
@@ -2541,7 +2872,7 @@ describe("realtime subscribe at the Worker entry", () => {
 
   async function seedOwner(): Promise<string> {
     const db = createD1Db(DB_REALTIME);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db
       .insert(weddings)
       .values({ id: "wed_rt", slug: "rt", displayName: "RT", createdAt: now, updatedAt: now })
@@ -2669,7 +3000,7 @@ describe("realtime subscribe at the Worker entry", () => {
         osnProfileId: "usr_rt_cohost",
         addedByOsnProfileId: "usr_rt_owner",
         role: "editor",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .onConflictDoNothing();
 
@@ -2741,7 +3072,11 @@ describe("co-host add at the Worker entry", () => {
   const PORTAL = "https://host.example.com";
   const OSN_API = "https://osn.example.test";
   const OWNER = "usr_add_owner";
-  const PROFILES: Record<string, string> = { blocker: "usr_add_blocker", friend: "usr_add_friend" };
+  const PROFILES: Record<string, string> = {
+    blocker: "usr_add_blocker",
+    friend: "usr_add_friend",
+    friend_work: "usr_add_friend_work",
+  };
 
   const freshBinding = (): D1Database =>
     new Proxy(DB_REALTIME, {
@@ -2751,14 +3086,20 @@ describe("co-host add at the Worker entry", () => {
       },
     });
 
-  it("builds the block check from env: a handle osn-api reports blocked is refused, another is seated", async () => {
+  async function open(weddingId: string) {
     const db = createD1Db(DB_REALTIME);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db
       .insert(weddings)
-      .values({ id: "wed_add", slug: "add", displayName: "Add", createdAt: now, updatedAt: now })
+      .values({
+        id: weddingId,
+        slug: weddingId,
+        displayName: "Add",
+        createdAt: now,
+        updatedAt: now,
+      })
       .onConflictDoNothing();
-    await db.insert(weddingHosts).values(ownerSeat("wed_add", OWNER)).onConflictDoNothing();
+    await db.insert(weddingHosts).values(ownerSeat(weddingId, OWNER)).onConflictDoNothing();
     const token = await seedOrganiserSession(db, OWNER);
 
     const asked: string[] = [];
@@ -2771,7 +3112,9 @@ describe("co-host add at the Worker entry", () => {
         const handle = url.searchParams.get("handle")!.replace(/^@/, "");
         const profileId = PROFILES[handle];
         return Promise.resolve(
-          profileId ? Response.json({ profileId, handle }) : Response.json({}, { status: 404 }),
+          profileId
+            ? Response.json({ profileId, handle, isMain: handle !== "friend_work" })
+            : Response.json({}, { status: 404 }),
         );
       }
       if (url.pathname === "/graph/internal/either-blocked") {
@@ -2792,7 +3135,7 @@ describe("co-host add at the Worker entry", () => {
     } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1];
     const add = (handle: string) =>
       handler.fetch!(
-        new Request("https://api.example.com/api/organiser/weddings/wed_add/hosts", {
+        new Request(`https://api.example.com/api/organiser/weddings/${weddingId}/hosts`, {
           method: "POST",
           headers: {
             origin: PORTAL,
@@ -2805,24 +3148,48 @@ describe("co-host add at the Worker entry", () => {
         env,
         ctx,
       );
+    const seated = async () =>
+      (
+        await db
+          .select({ osnProfileId: weddingHosts.osnProfileId })
+          .from(weddingHosts)
+          .where(eq(weddingHosts.weddingId, weddingId))
+      )
+        .map((seat) => seat.osnProfileId)
+        .toSorted();
+    return { add, asked, seated, close: () => osnApi.mockRestore() };
+  }
 
+  it("builds the block check from env: a handle osn-api reports blocked is refused, another is seated", async () => {
+    const { add, asked, seated, close } = await open("wed_add_block");
     try {
       const refused = await add("blocker");
       expect(refused.status).toBe(404);
       expect(await jsonBody(refused)).toEqual({ error: "No OSN account with that handle" });
 
-      const seated = await add("friend");
-      expect(seated.status).toBe(201);
+      expect((await add("friend")).status).toBe(201);
     } finally {
-      osnApi.mockRestore();
+      close();
     }
 
     expect(asked).toEqual([`usr_add_blocker ${OWNER}`, `usr_add_friend ${OWNER}`]);
-    const seats = await db
-      .select({ osnProfileId: weddingHosts.osnProfileId })
-      .from(weddingHosts)
-      .where(eq(weddingHosts.weddingId, "wed_add"));
-    expect(seats.map((s) => s.osnProfileId).toSorted()).toEqual(["usr_add_friend", OWNER]);
+    expect(await seated()).toEqual(["usr_add_friend", OWNER]);
+  });
+
+  it("answers the handle of someone's other profile as one nobody holds, and seats nobody", async () => {
+    const { add, asked, seated, close } = await open("wed_add_other");
+    try {
+      const unknown = await add("nobody");
+      const other = await add("friend_work");
+      expect(other.status).toBe(404);
+      expect(other.status).toBe(unknown.status);
+      expect(await other.text()).toBe(await unknown.text());
+    } finally {
+      close();
+    }
+
+    expect(asked).toEqual([]);
+    expect(await seated()).toEqual([OWNER]);
   });
 });
 
@@ -2840,7 +3207,7 @@ describe("co-host removal at the Worker entry", () => {
 
   it("tells the Worker it is a deployed tier, so with no deletion-record bucket a removal ends no loans and keeps the row", async () => {
     const db = createD1Db(DB_REALTIME);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db
       .insert(weddings)
       .values({
@@ -3197,7 +3564,7 @@ describe("one app per isolate, however requests arrive", () => {
     const hasProgram = spyOn(Compiled, "hasProgram");
     const FIRST = "first-run-bearer-".repeat(3);
     const SECOND = "second-run-bearer-".repeat(3);
-    const now = Date.now();
+    const now = Temporal.Now.instant().epochMilliseconds;
     const routes = {
       CIRE_DELETION_REPLAY_SECRET: {
         path: "/internal/deletion-records/replay",

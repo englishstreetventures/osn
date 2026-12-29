@@ -60,12 +60,12 @@ export const PLUS_ONE_DIETARY_ATTESTATION = {
  *
  * The organiser is not the guest, so their tick is an attestation that the
  * guest consented (GDPR Art. 9(2)(a), the organiser-attested variant in
- * `wiki/compliance/dpia/cire-guest-data.md`). The organiser portal renders
- * `text` beside the box and sends `version` with the reply; the API refuses the
- * reply's dietary data unless the version sent is this one or
- * {@link ORGANISER_RSVP_ATTESTATION}'s, and stamps the one it was sent. A
- * portal and an API built from different commits therefore cannot store
- * evidence naming words that were not on screen.
+ * `wiki/compliance/dpia/cire-guest-data.md`). The organiser portal shows
+ * {@link ORGANISER_RSVP_ATTESTATION}, not this; the API still takes this one
+ * from a page loaded before it, for dietary requirements and no answer. It
+ * refuses the reply's dietary data unless the version sent is one of the two,
+ * and stamps the one it was sent, so a portal and an API built from different
+ * commits cannot store evidence naming words that were not on screen.
  *
  * Changing `text` means changing `version` in the same commit (the test beside
  * this file pins the two together). `wiki/compliance/data-map.md` names the
@@ -93,11 +93,11 @@ export const ORGANISER_DIETARY_ATTESTATION = {
  * code, so what the organiser hears comes from the plus-one or from the
  * household that brought them. The tick is the organiser's confirmation that
  * the plus-one consented (GDPR Art. 9(2)(a), the organiser-attested variant in
- * `wiki/compliance/dpia/cire-guest-data.md`). The organiser portal renders
- * `text` beside the box on a plus-one's reply and sends `version`; the API
- * stores a plus-one's dietary data from the organiser only when the version
- * sent is this one or {@link ORGANISER_PLUS_ONE_RSVP_ATTESTATION}'s, and
- * stamps the one it was sent.
+ * `wiki/compliance/dpia/cire-guest-data.md`). The organiser portal shows
+ * {@link ORGANISER_PLUS_ONE_RSVP_ATTESTATION}, not this; the API still takes
+ * this one from a page loaded before it, for dietary requirements and no
+ * answer. It stores a plus-one's dietary data from the organiser only when the
+ * version sent is one of the two, and stamps the one it was sent.
  *
  * Changing `text` means changing `version` in the same commit (the test beside
  * this file pins the two together). `wiki/compliance/data-map.md` names the
@@ -126,9 +126,9 @@ export type ConsentSource = "guest" | "inviter_attested" | "organiser_attested";
  * choices and the answers to the couple's questions, so one tick covers
  * everything a reply holds. A reply's answers are stored only under one of
  * these versions ({@link consentCoversAnswers}). The invite shows the guest's
- * and the household's. The dietary-only versions above stay accepted for
- * dietary data alone: the guest's and the household's from a page loaded before
- * these words, the organiser's from the portal, which shows those.
+ * and the household's, the organiser portal the organiser's two. The
+ * dietary-only versions above stay accepted for dietary data alone, from a page
+ * loaded before these words.
  *
  * Changing a copy's `text` means changing its `version` in the same commit (the
  * test beside this file pins each pair), and `wiki/compliance/data-map.md` with

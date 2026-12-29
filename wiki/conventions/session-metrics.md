@@ -14,7 +14,7 @@ related:
   - "[[shared/observability/metrics]]"
   - "[[conventions/review-findings]]"
   - "[[conventions/stacked-prs]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-26
 ---
 
 # Session Metrics
@@ -201,7 +201,7 @@ Three writers, and only one of them is the owner.
 | Writer | When | Carries identity? |
 |---|---|---|
 | The **`retro`** skill | Once, in `prep-pr` Step 9, after the reviews and fixes and before the branch's first push | The issue and its rating, not yet the pull request's number. No pull request exists yet, so it passes `--issue` and `--issue-labels` for the branch's issue; `pr.number` stays null until a later run or `backfill` writes it. On a branch whose pull request is already open, `--resolve-issue` finds the pull request, names its issue and sums the ratings of what it closes. It commits the JSON, and its `<details>` block goes on the pull-request body |
-| The `SessionEnd` hook | At the end of every session, in every environment | Only what `--resolve-issue` finds, which is nothing before the pull request exists. It runs `card -- --if-absent --resolve-issue`, so it writes a card for a branch that has none and never touches one `retro` committed |
+| The `SessionEnd` hook | At the end of every session, in every environment | Only what `--resolve-issue` finds, which is nothing before the pull request exists. It runs `card -- --if-absent --resolve-issue`, from the installed copy where there is one ([[agent-tooling#The installed copy]]), so it writes a card for a branch that has none and never touches one `retro` committed |
 | `backfill` | Retrospectively, over merged pull requests | From the GitHub API — see [[#Backfilling]] |
 
 `retro` runs after `prep-pr`'s reviews and the fixes they ask for — a card
@@ -386,9 +386,13 @@ Six things about it worth keeping:
   carrying `tool_calls`, `skills` and `subagents` keyed verbatim from the
   transcript — MCP server and private skill names among them. So a marked
   transcript is admitted only from a project directory this repository owns,
-  derived from `git worktree list` and the common git dir. Two checkouts sharing
-  a branch name is a collision, not an attack, and it must not publish one
-  project's metadata from the other.
+  derived from `git worktree list`, the common git dir and, for a bare
+  `<name>.git`, the folder `<name>/` beside it. That folder's encoded name also
+  starts its neighbours', so there the transcript's first `cwd` must be in the
+  repository too. Two checkouts sharing a branch name is a collision, not an
+  attack, and it must not publish one project's metadata from the other: a
+  record that counts by its `gitBranch` needs a `cwd` in the repository, or, when
+  it names none, a project directory the repository owns.
 - **The marker is read from the first three lines**, and the value has to look
   like a ref. Dispatch prompts quote text nobody here wrote — issue bodies,
   review comments, fetched pages — and a planted `TASK-BRANCH:` line further

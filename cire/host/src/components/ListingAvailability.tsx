@@ -2,7 +2,6 @@ import AvailabilityCalendar from "@cire/ui/availability-calendar";
 import AvailabilityMark from "@cire/ui/availability-mark";
 import Button from "@cire/ui/button";
 import { createAutoSize } from "@cire/ui/lib/auto-size";
-import Loading from "@cire/ui/loading";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { todayDate } from "@ui-sdk/solid/date";
@@ -11,6 +10,7 @@ import { createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "s
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import type { CoupleCalendar, EventAvailability } from "../lib/directory-store";
 import { formatDay } from "../lib/event-display";
+import HollowWait from "./HollowWait";
 
 function openingMonth(calendar: CoupleCalendar): string {
   const today = todayDate();
@@ -111,14 +111,16 @@ export default function ListingAvailability(props: {
                 <Button
                   variant="tile"
                   size="sm"
-                  class="w-full justify-between text-left"
+                  class="w-full justify-between text-left max-[20rem]:flex-col max-[20rem]:items-start"
                   onClick={() => show(event().day)}
                 >
                   <span class="flex min-w-0 flex-col gap-0.5">
-                    <span class="text-ui-sm truncate">{event().eventName}</span>
+                    <span class="text-ui-sm truncate max-[20rem]:wrap-anywhere max-[20rem]:whitespace-normal">
+                      {event().eventName}
+                    </span>
                     <span class="text-text-muted font-normal">{formatDay(event().day)}</span>
                   </span>
-                  <AvailabilityMark status={event().status} />
+                  <AvailabilityMark status={event().status} class="max-[20rem]:-mr-2" />
                   <span class="sr-only">, show in the calendar</span>
                 </Button>
               </li>
@@ -138,7 +140,15 @@ export default function ListingAvailability(props: {
           <Switch
             fallback={
               <div class="min-h-108">
-                <Loading label="Loading calendar…" />
+                <HollowWait says="Loading calendar…">
+                  <AvailabilityCalendar
+                    label=""
+                    days={new Map()}
+                    first={`${todayDate().slice(0, 7)}-01`}
+                    last={`${todayDate().slice(0, 4)}-12-31`}
+                    headingLevel="h4"
+                  />
+                </HollowWait>
               </div>
             }
           >

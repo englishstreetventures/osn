@@ -1,6 +1,6 @@
 /**
- * Pin the viewport the dietary picker asks about, for the `@cire/ui`,
- * `@cire/host` and `@cire/invites` suites.
+ * Pin the viewport the dietary picker asks about, for the `@cire/ui` and
+ * `@cire/invites` suites. `cire/host/tests/test-support/viewport.ts` is a copy.
  *
  * The picker forks on a `matchMedia` query: narrow renders its checkboxes
  * inline, wide collapses them behind a popover trigger. happy-dom answers

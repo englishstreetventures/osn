@@ -1,3 +1,5 @@
+import { SETUP_PAGES, type SetupPage } from "../components/setup/setup-pages";
+
 /** The module a wedding dashboard can be showing. Order = sidebar order:
  *  land on Overview, then the day (Events), the planning modules and the day's
  *  run sheet → the people (Guests), where they sit (Seating), the invite and the
@@ -51,7 +53,7 @@ export const MODULE_SUBS = {
   budget: ["index"],
   vendors: ["index", "browse", "enquiries"],
   registry: ["list", "gifts", "settings"],
-  guests: ["list", "edit", "rsvps"],
+  guests: ["list", "edit", "rsvps", "questions", "answers"],
   seating: ["list", "floor"],
   invite: INVITE_VIEWS,
   settings: ["wedding", "hosts", "export"],
@@ -69,20 +71,23 @@ export function isSubOf(module: Module, sub: string): boolean {
  * The full parsed route. A discriminated union so callers branch on `view`:
  * - `weddings` with no `weddingId` ⇒ the list
  * - `weddings` with a `weddingId` ⇒ that wedding's dashboard on `module`/`sub`
+ * - either with a `setup` ⇒ that page of setup over it: a new wedding's names
+ *   over the list, or a wedding's page over its Overview
  * - `security` ⇒ the security panel
  * - `remove-data` ⇒ the "Remove my Cire data" screen, with the code Musubi sent
  *   the person back with, when it did
  */
 export type DashboardRoute =
-  | { view: "weddings"; weddingId: null; module: Module; sub: string }
+  | { view: "weddings"; weddingId: null; module: Module; sub: string; setup?: SetupPage }
   | {
       view: "weddings";
       weddingId: string;
       module: Module;
       sub: string;
-      /** The event the RSVP page shows. Read and written only on guests/rsvps;
-       *  absent, the page shows its first event. */
-      rsvpEvent?: string;
+      setup?: SetupPage;
+      /** The event the RSVPs, Questions or Answers page shows. Read and written
+       *  only on those three; absent, the page shows its first event. */
+      pageEvent?: string;
     }
   | { view: "security"; weddingId: null; module: Module; sub: string }
   | {
@@ -98,10 +103,12 @@ export type DashboardRoute =
       code?: string;
     };
 
-/** Whether a module and sub are the RSVP page, the one page whose address
- *  names an event. */
-export function isRsvpPage(module: Module, sub: string): boolean {
-  return module === "guests" && sub === "rsvps";
+const EVENT_PAGES: ReadonlySet<string> = new Set(["rsvps", "questions", "answers"]);
+
+/** Whether a module and sub are the RSVPs, Questions or Answers page, the three
+ *  whose address names an event. */
+export function isEventPage(module: Module, sub: string): boolean {
+  return module === "guests" && EVENT_PAGES.has(sub);
 }
 
 export const LIST_ROUTE: DashboardRoute = {
@@ -110,6 +117,27 @@ export const LIST_ROUTE: DashboardRoute = {
   module: DEFAULT_MODULE,
   sub: defaultSub(DEFAULT_MODULE),
 };
+
+/** Setup's first page, for a wedding not made yet: `#/weddings/new`. */
+export const NEW_WEDDING_ROUTE: DashboardRoute = {
+  view: "weddings",
+  weddingId: null,
+  module: DEFAULT_MODULE,
+  sub: defaultSub(DEFAULT_MODULE),
+  setup: "names",
+};
+
+/** A wedding's Overview, under the `setup` page when there is one. */
+export const overviewRoute = (weddingId: string, setup?: SetupPage): DashboardRoute => ({
+  view: "weddings",
+  weddingId,
+  module: DEFAULT_MODULE,
+  sub: defaultSub(DEFAULT_MODULE),
+  setup,
+});
+
+const isSetupPage = (page: string | undefined): page is SetupPage =>
+  (SETUP_PAGES as readonly (string | undefined)[]).includes(page);
 
 interface LegacyTabAliases {
   readonly [tab: string]: { module: Module; sub: string };
@@ -164,8 +192,10 @@ const CODE = /^[A-Za-z0-9_-]{1,64}$/;
  * Parse a location hash into a {@link DashboardRoute}. Total + defensive:
  * unknown shapes fall back to the wedding list. Role-gated modules/subs are NOT
  * gated here (the parser doesn't know the caller's role) — the shell resolves
- * the visible module/sub when it renders. A query after the path (`?…`) is
- * read before the path is split, and only the remove-data view reads one.
+ * the visible module/sub when it renders. Setup's page is not gated either: one
+ * that is not a page reads as the last, and setup shows the furthest the wedding
+ * has reached. A query after the path (`?…`) is read before the path is split,
+ * and only the remove-data view reads one.
  */
 export function parseRoute(hash: string): DashboardRoute {
   const queryAt = hash.indexOf("?");
@@ -198,16 +228,19 @@ export function parseRoute(hash: string): DashboardRoute {
     const weddingId = parts[1];
     if (!weddingId) return LIST_ROUTE;
     const rawModule = parts[2];
+    if (rawModule === "setup" && !isDotSegment(weddingId)) {
+      return overviewRoute(weddingId, isSetupPage(parts[3]) ? parts[3] : "plan");
+    }
     const module = rawModule && isModule(rawModule) ? rawModule : DEFAULT_MODULE;
     const route = weddingRoute(weddingId, module, parts[3]);
-    const rsvpEvent = parts[4];
+    const pageEvent = parts[4];
     if (
       route.weddingId !== null &&
-      isRsvpPage(route.module, route.sub) &&
-      rsvpEvent &&
-      !isDotSegment(rsvpEvent)
+      isEventPage(route.module, route.sub) &&
+      pageEvent &&
+      !isDotSegment(pageEvent)
     ) {
-      return { ...route, rsvpEvent };
+      return { ...route, pageEvent };
     }
     return route;
   }
@@ -215,6 +248,7 @@ export function parseRoute(hash: string): DashboardRoute {
   if (parts[0] === "weddings") {
     const weddingId = parts[1];
     if (!weddingId) return LIST_ROUTE;
+    if (weddingId === "new") return NEW_WEDDING_ROUTE;
     const rawTab = parts[2];
     const alias =
       rawTab && Object.hasOwn(LEGACY_TAB_ALIAS, rawTab) ? LEGACY_TAB_ALIAS[rawTab] : undefined;
@@ -232,14 +266,15 @@ export function parseRoute(hash: string): DashboardRoute {
 export function serializeRoute(route: DashboardRoute): string {
   if (route.view === "security") return "#/security";
   if (route.view === "remove-data") return "#/remove-data";
-  if (route.weddingId === null) return "#/weddings";
+  if (route.weddingId === null) return route.setup ? "#/weddings/new" : "#/weddings";
   const id = encodeURIComponent(route.weddingId);
+  if (route.setup) return `#/w/${id}/setup/${route.setup}`;
   const onDefaultSub = route.sub === defaultSub(route.module);
   if (route.module === DEFAULT_MODULE && onDefaultSub) return `#/w/${id}`;
   if (onDefaultSub) return `#/w/${id}/${route.module}`;
   const page = `#/w/${id}/${route.module}/${route.sub}`;
-  if (route.rsvpEvent !== undefined && isRsvpPage(route.module, route.sub)) {
-    return `${page}/${encodeURIComponent(route.rsvpEvent)}`;
+  if (route.pageEvent !== undefined && isEventPage(route.module, route.sub)) {
+    return `${page}/${encodeURIComponent(route.pageEvent)}`;
   }
   return page;
 }

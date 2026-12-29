@@ -6,6 +6,8 @@ import { crc32, deflateSync } from "node:zlib";
 import { chromium } from "playwright";
 
 const SIZES = [16, 32, 48] as const;
+const TOUCH_SIZE = 180;
+const TOUCH_ICONS = ["apple-touch-icon.png", "apple-touch-icon-precomposed.png"];
 const MARK = "@cire/ui/brand/monogram.svg";
 const GROUND = "#0b1a0d";
 const GOLD = "#c8a86b";
@@ -23,11 +25,15 @@ if (!viewBox || !drawing)
   );
 
 const side = VIEW - 2 * INSET;
-const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VIEW} ${VIEW}">
-  <rect width="${VIEW}" height="${VIEW}" rx="7" fill="${GROUND}" />
+const svgOn = (
+  corners: string,
+) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VIEW} ${VIEW}">
+  <rect width="${VIEW}" height="${VIEW}"${corners} fill="${GROUND}" />
   <svg x="${INSET}" y="${INSET}" width="${side}" height="${side}" viewBox="${viewBox}" color="${GOLD}" fill="currentColor">${drawing}</svg>
 </svg>
 `;
+const svg = svgOn(' rx="7"');
+const squareSvg = svgOn("");
 
 function chunk(type: string, data: Buffer): Buffer {
   const body = Buffer.concat([Buffer.from(type), data]);
@@ -79,25 +85,34 @@ const executablePath = process.env.VITEST_BROWSER_EXECUTABLE_PATH;
 const browser = await chromium.launch(executablePath ? { executablePath } : {});
 try {
   const page = await browser.newPage();
-  const drawn = await page.evaluate(
-    ({ source, sizes }) =>
-      Promise.all(
-        sizes.map(async (size) => {
-          const image = new Image();
-          image.src = `data:image/svg+xml,${encodeURIComponent(
-            source.replace("<svg", `<svg width="${size}" height="${size}"`),
-          )}`;
-          await image.decode();
-          const ctx = new OffscreenCanvas(size, size).getContext("2d")!;
-          ctx.drawImage(image, 0, 0);
-          return { size, rgba: [...ctx.getImageData(0, 0, size, size).data] };
-        }),
-      ),
-    { source: svg, sizes: [...SIZES] },
-  );
-  const images = drawn.map(({ size, rgba }) => ({ size, png: pngOf(size, Buffer.from(rgba)) }));
-  writeFileSync(join(appRoot, "public/favicon.ico"), ico(images));
+  const draw = async (source: string, sizes: readonly number[]) => {
+    const drawn = await page.evaluate(
+      (input) =>
+        Promise.all(
+          input.sizes.map(async (size) => {
+            const image = new Image();
+            image.src = `data:image/svg+xml,${encodeURIComponent(
+              input.source.replace("<svg", `<svg width="${size}" height="${size}"`),
+            )}`;
+            await image.decode();
+            const ctx = new OffscreenCanvas(size, size).getContext("2d")!;
+            ctx.drawImage(image, 0, 0);
+            return { size, rgba: [...ctx.getImageData(0, 0, size, size).data] };
+          }),
+        ),
+      { source, sizes: [...sizes] },
+    );
+    return drawn.map(({ size, rgba }) => ({ size, png: pngOf(size, Buffer.from(rgba)) }));
+  };
+
+  writeFileSync(join(appRoot, "public/favicon.ico"), ico(await draw(svg, SIZES)));
   process.stdout.write(`wrote cire/invites/public/favicon.ico: ${SIZES.join(", ")} px\n`);
+
+  const [touch] = await draw(squareSvg, [TOUCH_SIZE]);
+  for (const name of TOUCH_ICONS) {
+    writeFileSync(join(appRoot, "public", name), touch!.png);
+    process.stdout.write(`wrote cire/invites/public/${name}: ${TOUCH_SIZE} px\n`);
+  }
 } finally {
   await browser.close();
 }

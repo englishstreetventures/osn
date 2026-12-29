@@ -32,11 +32,13 @@ const makeItem = (over: Partial<EnquiryListItem> = {}): EnquiryListItem => ({
   weddingId: "wed_1",
   directoryVendorId: "dv_1",
   vendorId: "ven_1",
-  zapChatId: null,
+  zapChatId: "chat_1",
   routing: "thread",
   emailCarriesAddress: false,
   emailed: false,
   emailFailed: false,
+  emailedUnclaimed: false,
+  senderLeft: false,
   status: "open",
   createdBy: "p_me",
   quotedMinor: null,
@@ -53,7 +55,9 @@ const shortDate = (ms: number): string =>
 
 const makeMessage = (over: Partial<EnquiryMessage> = {}): EnquiryMessage => ({
   id: "msg_1",
-  senderProfileId: "p_vendor",
+  side: "vendor",
+  mine: false,
+  senderName: "Priya Raman",
   body: "Hello, we would love to work with you!",
   createdAt: Date.now(),
   ...over,
@@ -119,7 +123,7 @@ describe("EnquiriesView", () => {
     );
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
 
     await waitFor(() => expect(redirectToLogin).toHaveBeenCalled());
     expect(String(authFetch.mock.calls[0]![0])).toMatch(/\/enquiries\/enq_1\/messages$/);
@@ -290,18 +294,18 @@ describe("EnquiriesView", () => {
       makeItem({ id: "enq_2", vendorName: "Southbank Strings" }),
     ]);
     authFetch.mockImplementation(
-      () => new Response(JSON.stringify({ messages: [] }), { status: 200 }),
+      () => new Response(JSON.stringify({ messages: [], ended: false }), { status: 200 }),
     );
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     const draft = await screen.findByPlaceholderText(/write a reply/i);
     fireEvent.input(draft, { target: { value: "pricing note meant for Blue Roses" } });
     expect((draft as HTMLTextAreaElement).value).toBe("pricing note meant for Blue Roses");
 
-    fireEvent.click(screen.getByRole("button", { name: /Southbank Strings/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Southbank Strings/ }));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: /Southbank Strings/ })).toHaveAttribute(
+      expect(screen.getByRole("button", { name: /^Southbank Strings/ })).toHaveAttribute(
         "aria-current",
         "true",
       ),
@@ -316,17 +320,20 @@ describe("EnquiriesView", () => {
       makeItem({ id: "enq_2", vendorName: "Southbank Strings" }),
     ]);
     authFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ messages: [makeMessage({ body: "BLUE-ROSES-ONLY" })] }), {
-        status: 200,
-      }),
+      new Response(
+        JSON.stringify({ messages: [makeMessage({ body: "BLUE-ROSES-ONLY" })], ended: false }),
+        {
+          status: 200,
+        },
+      ),
     );
     authFetch.mockImplementationOnce(() => new Promise(() => {}));
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     expect(await screen.findByText("BLUE-ROSES-ONLY")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Southbank Strings/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Southbank Strings/ }));
     await screen.findByText(/loading messages/i);
     expect(screen.queryByText("BLUE-ROSES-ONLY")).not.toBeInTheDocument();
   });
@@ -335,10 +342,10 @@ describe("EnquiriesView", () => {
     const EnquiriesView = await importComponent();
     setCachedEnquiries("wed_1", [makeItem()]);
     authFetch.mockImplementation(
-      () => new Response(JSON.stringify({ messages: [] }), { status: 200 }),
+      () => new Response(JSON.stringify({ messages: [], ended: false }), { status: 200 }),
     );
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     await screen.findByText(/Enquiries aren't end-to-end encrypted/i);
 
     setCachedEnquiries("wed_1", []);
@@ -351,19 +358,19 @@ describe("EnquiriesView", () => {
     const lastYear = Date.now() - 200 * 86_400_000;
     setCachedEnquiries("wed_1", [makeItem({ lastMessageAt: lastYear })]);
     authFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ messages: [] }), { status: 200 }),
+      new Response(JSON.stringify({ messages: [], ended: false }), { status: 200 }),
     );
     authFetch.mockResolvedValueOnce(
       new Response(JSON.stringify({ message: makeMessage() }), { status: 200 }),
     );
     authFetch.mockImplementation(
-      () => new Response(JSON.stringify({ messages: [] }), { status: 200 }),
+      () => new Response(JSON.stringify({ messages: [], ended: false }), { status: 200 }),
     );
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
     expect(await screen.findByText(shortDate(lastYear))).toBeInTheDocument();
 
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     const draft = await screen.findByPlaceholderText(/write a reply/i);
     fireEvent.input(draft, { target: { value: "Sounds good, please send a quote." } });
     fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
@@ -377,12 +384,14 @@ describe("EnquiriesView", () => {
     setCachedEnquiries("wed_1", [makeItem()]);
     authFetch.mockImplementation((url: string) =>
       url.includes("/messages") || url.includes("/reply")
-        ? new Response(JSON.stringify({ messages: [], message: makeMessage() }), { status: 200 })
+        ? new Response(JSON.stringify({ messages: [], ended: false, message: makeMessage() }), {
+            status: 200,
+          })
         : new Response(JSON.stringify({ enquiries: [makeItem()] }), { status: 200 }),
     );
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     const draft = await screen.findByPlaceholderText(/write a reply/i);
     fireEvent.input(draft, { target: { value: "Thanks!" } });
     fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
@@ -397,20 +406,27 @@ describe("EnquiriesView", () => {
   it("shows a sent reply without re-reading the thread", async () => {
     const EnquiriesView = await importComponent();
     setCachedEnquiries("wed_1", [makeItem()]);
-    const earlier = makeMessage({ id: "msg_old", body: "We have your date free." });
+    const earlier = makeMessage({
+      id: "msg_old",
+      body: "We have your date free.",
+      createdAt: Date.now() - 1000,
+    });
     const sent = makeMessage({
       id: "msg_new",
-      senderProfileId: "p_me",
+      side: "couple",
+      mine: true,
+      senderName: null,
       body: "Wonderful, please send a quote.",
+      createdAt: Date.now(),
     });
     authFetch.mockImplementation(async (_url: string, init?: RequestInit) =>
       init?.method === "POST"
         ? new Response(JSON.stringify({ message: sent }), { status: 201 })
-        : new Response(JSON.stringify({ messages: [earlier] }), { status: 200 }),
+        : new Response(JSON.stringify({ messages: [earlier], ended: false }), { status: 200 }),
     );
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     await screen.findByText("We have your date free.");
     const draft = await screen.findByPlaceholderText(/write a reply/i);
     fireEvent.input(draft, { target: { value: "Wonderful, please send a quote." } });
@@ -428,6 +444,121 @@ describe("EnquiriesView", () => {
     expect(threadReads).toHaveLength(1);
   });
 
+  it("reads a conversation that has ended as one, with nothing to announce", async () => {
+    const EnquiriesView = await importComponent();
+    setCachedEnquiries("wed_1", [makeItem()]);
+    authFetch.mockImplementation(async () => Response.json({ messages: [], ended: true }));
+    render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
+    expect(await screen.findByText(/^This conversation has ended because/)).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/write a reply/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("ends the conversation on screen, aloud, when a reply is refused because it has", async () => {
+    const EnquiriesView = await importComponent();
+    setCachedEnquiries("wed_1", [makeItem()]);
+    authFetch.mockImplementation(async (_url: string, init?: RequestInit) =>
+      init?.method === "POST"
+        ? Response.json({ error: "conversation_ended" }, { status: 409 })
+        : Response.json({ messages: [makeMessage({ body: "We are free." })], ended: false }),
+    );
+    render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
+    await screen.findByText("We are free.");
+    const box = screen.getByPlaceholderText(/write a reply/i);
+    box.focus();
+    fireEvent.input(box, { target: { value: "Lovely!" } });
+    fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/^This conversation has ended because/);
+    expect(screen.queryByText("We are free.")).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/write a reply/i)).not.toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.activeElement).toBe(alert.closest("[data-thread-line]")));
+  });
+
+  it("keeps the words, and says the first message still waits, when a reply is refused because it does", async () => {
+    const EnquiriesView = await importComponent();
+    setCachedEnquiries("wed_1", [makeItem()]);
+    let opened = false;
+    authFetch.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== "POST") return Response.json({ messages: [], ended: false });
+      return opened
+        ? Response.json({ message: makeMessage({ id: "msg_2", body: "Lovely!" }) }, { status: 201 })
+        : Response.json({ error: "awaiting_vendor" }, { status: 409 });
+    });
+    render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
+    const box = await screen.findByPlaceholderText(/write a reply/i);
+    fireEvent.input(box, { target: { value: "Lovely!" } });
+    fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Your message hasn't reached Blue Roses yet. You can write again once it has.",
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.getByPlaceholderText(/write a reply/i)).toHaveValue("Lovely!");
+
+    opened = true;
+    await waitFor(() => expect(screen.getByRole("button", { name: /^send$/i })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+    await waitFor(() => expect(box).toHaveValue(""));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps the words when a reply is refused for a reason that can pass", async () => {
+    const EnquiriesView = await importComponent();
+    setCachedEnquiries("wed_1", [makeItem()]);
+    authFetch.mockImplementation(async (_url: string, init?: RequestInit) =>
+      init?.method === "POST"
+        ? Response.json({ error: "vendor_chat_unavailable" }, { status: 503 })
+        : Response.json({ messages: [makeMessage()], ended: false }),
+    );
+    render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
+    const box = await screen.findByPlaceholderText(/write a reply/i);
+    fireEvent.input(box, { target: { value: "Lovely!" } });
+    fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(box).toHaveValue("Lovely!");
+  });
+
+  it("sends a reply again under the key it failed with, and draws the message the API held once", async () => {
+    const EnquiriesView = await importComponent();
+    setCachedEnquiries("wed_1", [makeItem()]);
+    const held = makeMessage({
+      id: "msg_held",
+      side: "couple",
+      mine: true,
+      senderName: null,
+      body: "Lovely!",
+    });
+    const posted: unknown[] = [];
+    authFetch.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== "POST") return Response.json({ messages: [held], ended: false });
+      posted.push(JSON.parse(String(init.body)));
+      return posted.length === 1
+        ? Response.json({ error: "vendor_chat_unavailable" }, { status: 503 })
+        : Response.json({ message: held }, { status: 201 });
+    });
+    render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
+    await screen.findByText("Lovely!");
+    const box = screen.getByPlaceholderText(/write a reply/i);
+    fireEvent.input(box, { target: { value: "Lovely!" } });
+    fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("button", { name: /^send$/i })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+    await waitFor(() => expect(box).toHaveValue(""));
+    expect(posted).toEqual([
+      { message: "Lovely!", key: expect.any(String) },
+      { message: "Lovely!", key: expect.any(String) },
+    ]);
+    expect(posted[1]).toEqual(posted[0]);
+    expect(document.querySelectorAll('[data-message-id="msg_held"]')).toHaveLength(1);
+  });
+
   it("keeps the open thread when an earlier enquiry's read lands after it", async () => {
     const EnquiriesView = await importComponent();
     setCachedEnquiries("wed_1", [
@@ -439,20 +570,26 @@ describe("EnquiriesView", () => {
       () => new Promise<Response>((resolve) => (landFirst = resolve)),
     );
     authFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ messages: [makeMessage({ body: "STRINGS-ONLY" })] }), {
-        status: 200,
-      }),
+      new Response(
+        JSON.stringify({ messages: [makeMessage({ body: "STRINGS-ONLY" })], ended: false }),
+        {
+          status: 200,
+        },
+      ),
     );
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Southbank Strings/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Southbank Strings/ }));
     expect(await screen.findByText("STRINGS-ONLY")).toBeInTheDocument();
 
     await afterLateAnswer(
-      new Response(JSON.stringify({ messages: [makeMessage({ body: "BLUE-ROSES-ONLY" })] }), {
-        status: 200,
-      }),
+      new Response(
+        JSON.stringify({ messages: [makeMessage({ body: "BLUE-ROSES-ONLY" })], ended: false }),
+        {
+          status: 200,
+        },
+      ),
       landFirst,
     );
     expect(screen.getByText("STRINGS-ONLY")).toBeInTheDocument();
@@ -462,7 +599,13 @@ describe("EnquiriesView", () => {
   it("reads the thread again when a reply lands before the thread has loaded", async () => {
     const EnquiriesView = await importComponent();
     setCachedEnquiries("wed_1", [makeItem()]);
-    const sent = makeMessage({ id: "msg_new", senderProfileId: "p_me", body: "Hello!" });
+    const sent = makeMessage({
+      id: "msg_new",
+      side: "couple",
+      mine: true,
+      senderName: null,
+      body: "Hello!",
+    });
     let threadReads = 0;
     authFetch.mockImplementation((_url: string, init?: RequestInit) => {
       if (init?.method === "POST") {
@@ -470,11 +613,13 @@ describe("EnquiriesView", () => {
       }
       threadReads += 1;
       if (threadReads === 1) return new Promise<Response>(() => {});
-      return Promise.resolve(new Response(JSON.stringify({ messages: [sent] }), { status: 200 }));
+      return Promise.resolve(
+        new Response(JSON.stringify({ messages: [sent], ended: false }), { status: 200 }),
+      );
     });
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     const draft = await screen.findByPlaceholderText(/write a reply/i);
     fireEvent.input(draft, { target: { value: "Hello!" } });
     fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
@@ -486,7 +631,13 @@ describe("EnquiriesView", () => {
   it("shows the thread loading while it is read again after a reply", async () => {
     const EnquiriesView = await importComponent();
     setCachedEnquiries("wed_1", [makeItem()]);
-    const sent = makeMessage({ id: "msg_new", senderProfileId: "p_me", body: "Still free?" });
+    const sent = makeMessage({
+      id: "msg_new",
+      side: "couple",
+      mine: true,
+      senderName: null,
+      body: "Still free?",
+    });
     let threadReads = 0;
     let releaseReread: (res: Response) => void = () => {};
     authFetch.mockImplementation((_url: string, init?: RequestInit) => {
@@ -502,7 +653,7 @@ describe("EnquiriesView", () => {
     });
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     await screen.findByText(/Messaging is temporarily unavailable/);
     expect(screen.queryByText(/loading messages/i)).not.toBeInTheDocument();
     const draft = await screen.findByPlaceholderText(/write a reply/i);
@@ -513,7 +664,9 @@ describe("EnquiriesView", () => {
     expect(await screen.findByText(/loading messages/i)).toBeInTheDocument();
     expect(screen.queryByText(/Messaging is temporarily unavailable/)).not.toBeInTheDocument();
 
-    releaseReread(new Response(JSON.stringify({ messages: [sent] }), { status: 200 }));
+    releaseReread(
+      new Response(JSON.stringify({ messages: [sent], ended: false }), { status: 200 }),
+    );
     expect(await screen.findByText("Still free?")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText(/loading messages/i)).not.toBeInTheDocument());
   });
@@ -523,7 +676,9 @@ describe("EnquiriesView", () => {
     setCachedEnquiries("wed_1", [makeItem()]);
     const sent = makeMessage({
       id: "msg_new",
-      senderProfileId: "p_me",
+      side: "couple",
+      mine: true,
+      senderName: null,
       body: "Are you free in June?",
     });
     let threadReads = 0;
@@ -534,11 +689,11 @@ describe("EnquiriesView", () => {
       threadReads += 1;
       return threadReads === 1
         ? new Response(JSON.stringify({ error: "vendor_chat_unavailable" }), { status: 503 })
-        : new Response(JSON.stringify({ messages: [sent] }), { status: 200 });
+        : new Response(JSON.stringify({ messages: [sent], ended: false }), { status: 200 });
     });
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     await screen.findByText(/Messaging is temporarily unavailable/);
     const draft = await screen.findByPlaceholderText(/write a reply/i);
     fireEvent.input(draft, { target: { value: "Are you free in June?" } });
@@ -567,17 +722,20 @@ describe("EnquiriesView", () => {
     );
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     await screen.findByText(/Messaging is temporarily unavailable/);
 
-    fireEvent.click(screen.getByRole("button", { name: /Southbank Strings/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Southbank Strings/ }));
     await screen.findByText(/loading messages/i);
     expect(screen.queryByText(/Messaging is temporarily unavailable/)).not.toBeInTheDocument();
 
     releaseSecond(
-      new Response(JSON.stringify({ messages: [makeMessage({ body: "SOUTHBANK-ONLY" })] }), {
-        status: 200,
-      }),
+      new Response(
+        JSON.stringify({ messages: [makeMessage({ body: "SOUTHBANK-ONLY" })], ended: false }),
+        {
+          status: 200,
+        },
+      ),
     );
     expect(await screen.findByText("SOUTHBANK-ONLY")).toBeInTheDocument();
     expect(screen.queryByText(/Messaging is temporarily unavailable/)).not.toBeInTheDocument();
@@ -603,7 +761,7 @@ describe("EnquiriesView", () => {
     });
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
     const draft = await screen.findByPlaceholderText(/write a reply/i);
     fireEvent.input(draft, { target: { value: "Hello!" } });
     fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
@@ -624,12 +782,12 @@ describe("EnquiriesView", () => {
     const EnquiriesView = await importComponent();
     setCachedEnquiries("wed_1", [makeItem()]);
     authFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ messages: [] }), { status: 200 }),
+      new Response(JSON.stringify({ messages: [], ended: false }), { status: 200 }),
     );
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
     fireEvent.click(await screen.findByText("Blue Roses"));
     await screen.findByText(/Enquiries aren't end-to-end encrypted/i);
-    const row = screen.getByRole("button", { name: /Blue Roses/ });
+    const row = screen.getByRole("button", { name: /^Blue Roses/ });
     expect(row).toBeInTheDocument();
     expect(row).toHaveAttribute("aria-current", "true");
   });
@@ -638,14 +796,14 @@ describe("EnquiriesView", () => {
     const EnquiriesView = await importComponent();
     setCachedEnquiries("wed_1", [makeItem()]);
     authFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ messages: [] }), { status: 200 }),
+      new Response(JSON.stringify({ messages: [], ended: false }), { status: 200 }),
     );
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
     fireEvent.click(await screen.findByText("Blue Roses"));
     await screen.findByText(/Enquiries aren't end-to-end encrypted/i);
     fireEvent.click(screen.getByRole("button", { name: /back/i }));
     expect(screen.queryByText(/Enquiries aren't end-to-end encrypted/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Blue Roses/ })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("button", { name: /^Blue Roses/ })).not.toHaveAttribute("aria-current");
     expect(screen.getByText(/pick an enquiry/i)).toBeInTheDocument();
   });
 });

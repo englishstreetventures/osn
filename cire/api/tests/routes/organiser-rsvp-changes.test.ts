@@ -31,7 +31,7 @@ beforeAll(async () => {
 function buildApp(options: AppOptions = {}) {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   for (const [id, osnProfileId, role] of [
     ["whost_rc_editor", EDITOR, "editor"],
     ["whost_rc_viewer", VIEWER, "viewer"],

@@ -472,17 +472,17 @@ describe("RunTimeEditor", () => {
       [...((await screen.findByLabelText("Event")) as HTMLSelectElement).options].map(
         (o) => o.textContent,
       );
-    expect(await options()).toEqual([
-      "No event — a fixed time",
-      "Loading the events…",
-      "Its event",
-    ]);
+    expect(await options()).toEqual(["No event — a fixed time", "Its event"]);
+    expect(screen.queryByRole("combobox", { name: "Event" })).toBeNull();
+    expect(screen.getByText("Loading the events…").tagName).toBe("OUTPUT");
     expect(screen.queryByText("Couldn't load the events: set a fixed time.")).toBeNull();
     cleanup();
 
     editor({ task: linkedTask, events: null, eventsFailed: true });
     fireEvent.click(trigger());
     expect(await options()).toEqual(["No event — a fixed time", "Its event"]);
+    expect(screen.getByRole("combobox", { name: "Event" })).toBeTruthy();
+    expect(document.querySelector("[data-skeleton-outline]")).toBeNull();
     expect(screen.getByText("Couldn't load the events: set a fixed time.")).toBeTruthy();
     cleanup();
 

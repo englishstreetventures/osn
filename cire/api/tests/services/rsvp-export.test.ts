@@ -16,7 +16,6 @@ import { createDb, seedDb } from "../../src/db/setup";
 import { rsvpExportService, toCsv, sanitiseCsvCell } from "../../src/services/rsvp-export";
 import type { RsvpView } from "../../src/services/rsvp-export";
 import { failingReadOf, loggingBinding, runWithFailingRead } from "../test-helpers/d1-bindings";
-import { instantOf } from "../test-helpers/instant";
 import { allowPlusOne, guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -91,7 +90,7 @@ describe("rsvpExportService.build", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(families)
           .values({
             id: "fam_host",
@@ -144,7 +143,9 @@ describe("rsvpExportService.build", () => {
           Promise.resolve(db.select({ id: events.id, startAt: events.startAt }).from(events).all()),
         );
         const startById = new Map(eventRows.map((e) => [e.id, e.startAt]));
-        const starts = data.events.map((e) => Date.parse(startById.get(e.id) ?? ""));
+        const starts = data.events.map(
+          (e) => Temporal.Instant.from(startById.get(e.id) ?? "").epochMilliseconds,
+        );
         for (let i = 1; i < starts.length; i += 1) {
           expect(starts[i]! >= starts[i - 1]!).toBe(true);
         }
@@ -269,7 +270,7 @@ describe("rsvpExportService.build", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(families)
           .values({
             id: "fam_lonely",
@@ -305,7 +306,7 @@ describe("rsvpExportService.build", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         insertWedding(db, {
           id: "wed_other_scope",
           slug: "other-scope",
@@ -564,8 +565,8 @@ describe("rsvpExportService.buildView (in-dashboard read-only view)", () => {
             firstName: "Cy",
             lastName: "Testfamily",
             sortOrder: 99,
-            createdAt: new Date(),
-            updatedAt: new Date(),
+            createdAt: Temporal.Now.instant(),
+            updatedAt: Temporal.Now.instant(),
           })
           .run();
         rsvp(db, ada.id, catholic.id, "attending");
@@ -652,7 +653,42 @@ describe("rsvpExportService.buildView (in-dashboard read-only view)", () => {
           statusRecordedByHost: true,
         });
         expect(rowFor(hindu.id).statusRecordedByHost).toBe(false);
-        expect(JSON.stringify(view)).not.toContain("usr_cohost");
+        db.update(rsvps)
+          .set({ hostAttestedVersion: "organiser-1", hostAttestedByOsnProfileId: "usr_attester" })
+          .where(eq(rsvps.eventId, hindu.id))
+          .run();
+        const attested = yield* rsvpExportService.buildView(BOOTSTRAP_WEDDING_ID);
+        expect(
+          attested.events
+            .flatMap((e) => e.guests)
+            .filter((g) => g.guestId === ada.id)
+            .map((g) => g.consentSource)
+            .toSorted(),
+        ).toEqual(["guest", "organiser_attested"]);
+        expect(JSON.stringify([view, attested])).not.toMatch(/usr_cohost|usr_attester/);
+      }),
+    ),
+  );
+
+  it(
+    "leaves a declined reply's dietary needs out of the view, and shows a yes's and a maybe's",
+    withDb(
+      Effect.gen(function* () {
+        const db = yield* DbService;
+        const ada = yield* guestByName(db, "Ada");
+        const catholic = yield* eventBySlug(db, "catholic");
+        rsvp(db, ada.id, catholic.id, "declined", "No nuts", "guest", ["nuts"]);
+        for (const [status, dietary, dietaryPresets] of [
+          ["declined", "", []],
+          ["attending", "No nuts", ["nuts"]],
+          ["maybe", "No nuts", ["nuts"]],
+        ] as const) {
+          db.update(rsvps).set({ status }).run();
+          const view = yield* rsvpExportService.buildView(BOOTSTRAP_WEDDING_ID);
+          expect(view.events.flatMap((e) => e.guests)).toEqual([
+            expect.objectContaining({ status, dietary, dietaryPresets: [...dietaryPresets] }),
+          ]);
+        }
       }),
     ),
   );
@@ -662,7 +698,7 @@ describe("rsvpExportService.buildView (in-dashboard read-only view)", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         const catholic = yield* eventBySlug(db, "catholic");
         db.insert(families)
           .values({
@@ -967,7 +1003,7 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
       status: "attending" as const,
       consentSource,
       recordedByOsnProfileId,
-      createdAt: instantOf(new Date()),
+      createdAt: Temporal.Now.instant(),
     });
     db.insert(rsvps)
       .values([
@@ -1010,11 +1046,20 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
     const data = await run(rsvpExportService.build(BOOTSTRAP_WEDDING_ID));
     expect(data.rows.find((r) => r.firstName === "Sam")?.recordedBy).toBe("organiser");
     expect(recordedByCell(toCsv(data), "Sam")).toBe("Organiser");
+
+    db.update(rsvps).set({ consentSource: "inviter_attested" }).run();
+    const recordedBy = async () =>
+      (await run(rsvpExportService.build(BOOTSTRAP_WEDDING_ID))).rows.find(
+        (r) => r.firstName === "Sam",
+      )?.recordedBy;
+    expect(await recordedBy()).toBe("household_host_status");
+    db.update(rsvps).set({ hostAttestedVersion: "organiser-plus-one-1" }).run();
+    expect(await recordedBy()).toBe("organiser");
   });
 
   it("names no inviter outside the plus-one's own household", async () => {
     const { db, run, hindu } = setUp();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id: "wed_other",
       slug: "other-wedding",
@@ -1144,7 +1189,7 @@ describe("rsvpExportService.build — the Effect path", () => {
 });
 
 function plantInvitedHost(db: Db, eventId: string) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(families)
     .values({
       id: "fam_host_invited",

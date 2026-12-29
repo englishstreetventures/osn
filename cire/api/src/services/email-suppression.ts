@@ -1,6 +1,7 @@
 import { emailSuppressions, families, guestAccountLinks, guests, weddings } from "@cire/db";
 import { guestMailbox } from "@cire/guest-email";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import {
   and,
   eq,
@@ -308,7 +309,7 @@ export function rehashStatement(db: Db, seats: readonly Rehashed[]): BatchItem<"
 
 function suppressHeldStatement(
   db: Db,
-  row: { weddingId: string; guestId: string; now: Date },
+  row: { weddingId: string; guestId: string; now: Temporal.Instant },
   reason: SQL,
   only?: SQL,
 ): BatchItem<"sqlite"> {
@@ -376,7 +377,7 @@ export function leaveUnsubscribesStatement(
 export function leaveSeatsStatement(
   db: Db,
   seats: { weddingId: string; guestIds: readonly string[] },
-  now: Date,
+  now: Temporal.Instant,
 ): BatchItem<"sqlite"> {
   return db
     .update(emailSuppressions)
@@ -404,7 +405,7 @@ export function leaveSeatsStatement(
  */
 export function suppressCurrentStatement(
   db: Db,
-  row: { weddingId: string; guestId: string; now: Date },
+  row: { weddingId: string; guestId: string; now: Temporal.Instant },
   only?: SQL,
 ): BatchItem<"sqlite"> {
   return suppressHeldStatement(
@@ -424,7 +425,7 @@ export function suppressCurrentStatement(
  */
 export function suppressReplacedStatement(
   db: Db,
-  row: { weddingId: string; guestId: string; replacementHash: string; now: Date },
+  row: { weddingId: string; guestId: string; replacementHash: string; now: Temporal.Instant },
 ): BatchItem<"sqlite"> {
   return suppressHeldStatement(
     db,
@@ -490,7 +491,7 @@ interface Unsubscribe {
  * later choice. An address the hosts gave is taken whenever they gave it: no
  * column dates it.
  */
-export const restoredAddress = (keepFrom: Date): SQL =>
+export const restoredAddress = (keepFrom: Temporal.Instant): SQL =>
   or(
     isNull(guests.emailSource),
     ne(guests.emailSource, "guest"),
@@ -548,8 +549,8 @@ export interface UnsubscribeBatch {
 export function unsubscribeStatements(
   db: Db,
   { weddingId, mailboxes, spellings, osnAccountId }: Unsubscribe,
-  now: Date,
-  replay?: { readonly keepFrom: Date },
+  now: Temporal.Instant,
+  replay?: { readonly keepFrom: Temporal.Instant },
 ): UnsubscribeBatch {
   const ofWedding = inArray(
     guests.familyId,
@@ -750,7 +751,7 @@ export function unsubscribeStatements(
 export function confirmAddressStatement(
   db: Db,
   { weddingId, emailHash, guestId }: { weddingId: string; emailHash: string; guestId: string },
-  askedAt: Date,
+  askedAt: Temporal.Instant,
 ): BatchItem<"sqlite"> {
   return db
     .delete(emailSuppressions)
@@ -769,12 +770,23 @@ export function confirmAddressStatement(
     );
 }
 
+/** Whether the seat `guestId` holds the address `emailHash` when the statement runs. */
+export const seatHolds = ({
+  guestId,
+  emailHash,
+}: {
+  readonly guestId: string;
+  readonly emailHash: string;
+}): SQL =>
+  sql`exists (select 1 from ${guests} where ${outerColumn(guests.id)} = ${guestId} and ${outerColumn(guests.emailHash)} = ${emailHash})`;
+
 /**
  * Undo the opt-outs of an address that `guestId` has just given again, in the
  * batch that stores it: the one that seat made, and one that binds the wedding
  * whose own guest has been deleted, since nobody else is left to undo it.
  * Another guest's opt-out stays theirs to undo, and an unsubscribe stays until
- * the mailbox confirms ({@link confirmAddressStatement}).
+ * the mailbox confirms ({@link confirmAddressStatement}). Nothing is undone
+ * unless the seat holds the address by then ({@link seatHolds}).
  */
 export function undoOptOutStatement(
   db: Db,
@@ -791,6 +803,7 @@ export function undoOptOutStatement(
           eq(emailSuppressions.guestId, row.guestId),
           and(isNull(emailSuppressions.guestId), not(isSeatOnly)),
         ),
+        seatHolds(row),
       ),
     );
 }
@@ -848,11 +861,14 @@ const LISTED = sql.identifier("listed");
  * The suppression list for `hashes`. One read, bounded by the hashes asked
  * about (they ride as one bound parameter) and the seats that have a row for each,
  * none for an empty list: a range on the index for each key, so a removal whose
- * row holds a whole `hashGuestEmail` is found too.
+ * row holds a whole `hashGuestEmail` is found too. A row that names one of the
+ * guests `leaving`, whom the caller is about to delete, answers for every seat, as
+ * it does once it names nobody.
  */
 export function suppressedAmong(
   weddingId: string,
   hashes: readonly string[],
+  leaving: ReadonlySet<string> = new Set(),
 ): Effect.Effect<Suppressions, never, DbService> {
   return Effect.gen(function* () {
     if (hashes.length === 0) return NOTHING_SUPPRESSED;
@@ -876,7 +892,11 @@ export function suppressedAmong(
         )
         .all(),
     );
-    const list = new Set(rows.map((r) => `${r.why}\n${r.hash}\n${r.seat ?? ""}`));
+    const list = new Set(
+      rows.map(
+        (r) => `${r.why}\n${r.hash}\n${r.seat === null || leaving.has(r.seat) ? "" : r.seat}`,
+      ),
+    );
     const listed = (why: Suppression, key: string, guestId: string) =>
       list.has(`${why}\n${key}\n`) || list.has(`${why}\n${key}\n${guestId}`);
     const answer: Suppressions = {

@@ -13,7 +13,7 @@ import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo } from "solid-js";
 
 import { fullDateTime } from "./lib/message-time";
-import type { MessageThreadItem } from "./message-bubble";
+import { type MessageThreadItem, writerOf } from "./message-bubble";
 
 /**
  * A message's info, opened by a right-click or from the keyboard (Shift and
@@ -94,8 +94,8 @@ export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Elemen
   const who = () => {
     const message = props.message;
     if (!message) return "";
-    if (message.undelivered) return "You wrote, not delivered yet";
-    return message.from === "me" ? "You sent" : "They sent";
+    const writer = writerOf(message);
+    return message.undelivered ? `${writer} wrote, not delivered yet` : `${writer} sent`;
   };
 
   return (
@@ -104,7 +104,7 @@ export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Elemen
         if (!open) props.onClose();
       }}
       modal="pointer"
-      placement="right-start"
+      placement="bottom-start"
       gutter={2}
       shift={2}
       anchor={props.at}
@@ -113,10 +113,11 @@ export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Elemen
       <DropdownMenuContent
         variant="accent"
         aria-label="Message info"
+        class="max-w-[min(20rem,calc(100vw-1rem))]"
         finalFocus={props.returnFocusTo}
       >
         <DropdownMenuGroup>
-          <DropdownMenuLabel tone="identity" class="block">
+          <DropdownMenuLabel tone="identity" class="block wrap-anywhere">
             {who()}
             <span class="base:block base:text-ui-ink">
               {fullDateTime(props.message?.sentAt ?? Number.NaN)}

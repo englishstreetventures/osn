@@ -141,6 +141,11 @@ function CloseButton(props: { onClick: () => void }) {
  * many lines the title takes. Full-bleed, it runs the scrollport's width; the
  * scrollbar runs the scrollport's height beside it.
  *
+ * In a window narrower than 20rem — a phone whose browser text is enlarged —
+ * the bar scrolls with the content instead, and the action takes a line of its
+ * own under the title and the close button: held at the top, it would leave no
+ * room for what it names.
+ *
  * And the **initial focus**, which goes to the scrollport rather than to a
  * control. Without a toolbar, `showModal()` left alone focuses the first
  * focusable thing, which is the close button — a sibling of the scrollport, so
@@ -210,10 +215,12 @@ export function AnimatedModal(props: AnimatedModalProps) {
         <Show when={props.toolbar}>
           <div
             ref={(el) => (bar = el)}
-            class="bg-surface/75 border-border/60 sticky top-0 z-10 -mx-6 mb-5 flex min-h-15 shrink-0 items-center gap-1 border-b py-2 pr-2 pl-6 backdrop-blur-md"
+            class="bg-surface/75 border-border/60 sticky top-0 z-10 -mx-6 mb-5 flex min-h-15 shrink-0 items-center gap-1 border-b py-2 pr-2 pl-6 backdrop-blur-md max-[20rem]:static max-[20rem]:flex-wrap"
           >
             <div class="mr-1 min-w-0 flex-1">{props.title}</div>
-            {props.action}
+            <div class="contents empty:hidden max-[20rem]:order-last max-[20rem]:block max-[20rem]:w-full">
+              {props.action}
+            </div>
             <CloseButton onClick={() => setOpen(false)} />
           </div>
         </Show>

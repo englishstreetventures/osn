@@ -87,6 +87,14 @@ describe("mergeRows", () => {
     expect(rows[3]?.consentSource).toBeNull();
   });
 
+  it("leaves a declined guest's dietary requirements out of the row and the search", () => {
+    const [ada] = CEREMONY.guests;
+    const no = { ...ada!, status: "declined" as const, dietary: "Vegan" };
+    const [row] = mergeRows({ guests: [no], unresponded: [] });
+    expect(row).toMatchObject({ dietary: "", dietaryPresets: [] });
+    expect(row?.search).not.toMatch(/vegan|gluten/);
+  });
+
   it("handles an event nobody has replied to", () => {
     expect(mergeRows({ guests: [], unresponded: [] })).toEqual([]);
   });

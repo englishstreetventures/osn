@@ -1,4 +1,5 @@
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { Data, Effect, Schema } from "effect";
 import { Elysia } from "elysia";
 
@@ -131,7 +132,9 @@ const endLoans = (
   expected
     ? dispatchNotice(
         request,
-        Effect.suspend(() => restoreStopState({ ...stop, nowMs: Date.now() })).pipe(
+        Effect.suspend(() =>
+          restoreStopState({ ...stop, nowMs: Temporal.Now.instant().epochMilliseconds }),
+        ).pipe(
           Effect.flatMap(({ stopped }) =>
             stopped ? Effect.void : Effect.asVoid(drainAiEndings(binding, { only: seat })),
           ),
@@ -189,7 +192,7 @@ export const createOrganiserHostsReadRoutes = (
                       hostId: h.id,
                       osnProfileId: h.osnProfileId,
                       role: h.role,
-                      createdAt: h.createdAt.getTime(),
+                      createdAt: h.createdAt.epochMilliseconds,
                       addedByOsnProfileId:
                         h.addedByOsnProfileId === DELETED_PROFILE
                           ? undefined
@@ -368,7 +371,7 @@ export const createOrganiserHostsWriteRoutes = (
                     osnProfileId: host.osnProfileId,
                     handle: resolution.handle,
                     role: host.role,
-                    createdAt: host.createdAt.getTime(),
+                    createdAt: host.createdAt.epochMilliseconds,
                   },
                   peopleLimit: host.peopleLimit,
                 };
@@ -483,7 +486,7 @@ export const createOrganiserHostsWriteRoutes = (
                   host: {
                     osnProfileId: host.osnProfileId,
                     role: host.role,
-                    createdAt: host.createdAt.getTime(),
+                    createdAt: host.createdAt.epochMilliseconds,
                     ...helperScope(host),
                   },
                   peopleLimit: host.peopleLimit,

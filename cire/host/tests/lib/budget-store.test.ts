@@ -85,6 +85,20 @@ describe("budget-store", () => {
     expect(spentSoFar("wed_1")).toBe(1250 + 1800);
   });
 
+  it("spentSoFar counts payments that a line's price does not cover", async () => {
+    await ensureBudgetLoaded("wed_1", async () =>
+      snap({
+        items: [item({ id: "a", actualMinor: 1000 }), item({ id: "b" })],
+        payments: [
+          payment({ id: "p1", budgetItemId: "a", amountMinor: 400, paidAt: 5 }),
+          payment({ id: "p2", budgetItemId: "a", amountMinor: 900 }),
+          payment({ id: "p3", budgetItemId: "b", amountMinor: 70 }),
+        ],
+      }),
+    );
+    expect(spentSoFar("wed_1")).toBe(1300 + 70);
+  });
+
   it("upcomingPayments returns only unpaid, earliest due first", async () => {
     await ensureBudgetLoaded("wed_1", async () =>
       snap({
@@ -399,7 +413,7 @@ describe("a line being deleted", () => {
     hideLine("a");
     expect(budgetAccessor("wed_1")()?.items.map((i) => i.id)).toEqual(["b"]);
     expect(budgetAccessor("wed_1")()?.payments.map((p) => p.id)).toEqual(["pb"]);
-    expect(spentSoFar("wed_1")).toBe(70);
+    expect(spentSoFar("wed_1")).toBe(100);
     expect(upcomingPayments("wed_1").map((p) => p.id)).toEqual(["pb"]);
 
     invalidateBudget("wed_1");

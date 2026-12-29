@@ -1,6 +1,7 @@
 import { mintArcKid, readArcKeyAsk, type ArcKidSecrets } from "@shared/crypto/arc-kid";
 import { exportKeyToJwk, generateArcKeyPair, signArcToken } from "@shared/crypto/jwk";
 import { clearJwksCache } from "@shared/osn-auth-client/jwks-cache";
+import { Temporal } from "@shared/temporal";
 
 import { OSN_TEST_ISSUER } from "./osn-token";
 
@@ -23,7 +24,11 @@ const MAX_KEY_LIFE_SECONDS = 4 * 3_600 + 300;
 
 function answerFor(keys: { kid: string }[], ask: string | null): { kid: string }[] {
   if (ask === null) return keys;
-  const id = readArcKeyAsk(ask, Math.floor(Date.now() / 1000), MAX_KEY_LIFE_SECONDS);
+  const id = readArcKeyAsk(
+    ask,
+    Math.floor(Temporal.Now.instant().epochMilliseconds / 1000),
+    MAX_KEY_LIFE_SECONDS,
+  );
   if (id === null) return [];
   return keys.filter((key) => key.kid === id || key.kid.startsWith(`${id}.`));
 }
@@ -44,7 +49,10 @@ export async function osnArc(
   issuer: string = OSN_ISSUER,
 ) {
   const pair = await generateArcKeyPair();
-  const kid = await mintArcKid(osnHolds, Math.floor(Date.now() / 1000) + 3600);
+  const kid = await mintArcKid(
+    osnHolds,
+    Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) + 3600,
+  );
   const jwk = {
     ...JSON.parse(await exportKeyToJwk(pair.publicKey)),
     kid,

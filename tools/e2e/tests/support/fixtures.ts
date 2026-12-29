@@ -756,14 +756,16 @@ export async function throughEmailVerificationApi(context: BrowserContext): Prom
  * Sends every request `context` makes to cire-api to the stack's second
  * cire-api, `cireApiKeyOnly`, which holds a Stripe key and no Connect webhook
  * secret: a deployment that must offer guests no money gift. The guest site
- * names one cire-api; this is how a flow reaches the other. Playwright reports
- * each such request, and its response, at the second server's URL, so the
- * flow waits on `ORIGINS.cireApiKeyOnly` and its request lines read
- * `cire-api-key-only`. The guest site's server render still reads the first
- * cire-api. Every claim spends the second server's limiter window, which
- * `tools/e2e/tests/flows.test.ts` counts apart for the flows that call this.
- * The route stays for the rest of the flow, as `claimFromOrganiserAddress`
- * explains; it does not chain with that one, so a flow calls one or the other.
+ * names one cire-api; this is how a flow reaches the other. Playwright fires
+ * `request` before the route runs, so a `request` listener reads the address the
+ * page asked for, on `ORIGINS.cireApi`. Once the route has run, the request and
+ * its response read at the second server's URL, so the flow waits on
+ * `ORIGINS.cireApiKeyOnly` and its request lines read `cire-api-key-only`. The
+ * guest site's server render still reads the first cire-api. Every claim spends
+ * the second server's limiter window, which `tools/e2e/tests/flows.test.ts`
+ * counts apart for the flows that call this. The route stays for the rest of the
+ * flow, as `claimFromOrganiserAddress` explains; it does not chain with that
+ * one, so a flow calls one or the other.
  */
 export async function throughKeyOnlyCireApi(context: BrowserContext): Promise<void> {
   await context.route(`${ORIGINS.cireApi}/**`, (route: Route) =>
@@ -835,15 +837,16 @@ export function onSuiteClock(unixSeconds: number | undefined): boolean {
 
 /**
  * Which of the gift list's private strings (`CIRE_GIFT_LIST`: every gift title,
- * the couple's headline, their message, and the cash fund's name and words)
- * `text` holds, comma-joined, or `"none"`. Read off a page's HTML or an API
- * body: what a visitor without a claim must never receive.
+ * the couple's headline, their message, the gift section's intro, and the cash
+ * fund's name and words) `text` holds, comma-joined, or `"none"`. Read off a
+ * page's HTML or an API body: what a visitor without a claim must never receive.
  */
 export function giftListTextIn(text: string): string {
   const secret = [
     ...CIRE_GIFT_LIST.gifts,
     CIRE_GIFT_LIST.headline,
     CIRE_GIFT_LIST.message,
+    CIRE_GIFT_LIST.intro,
     CIRE_GIFT_LIST.fund.title,
     CIRE_GIFT_LIST.fund.description,
   ];
@@ -855,8 +858,8 @@ export function giftListTextIn(text: string): string {
  * serves each at: one request per source module.
  *
  * `band` and `display` are the invitation's gift band and the helpers it shows
- * the list with. The band's island loads both only once the list read answers
- * with a list, so a guest of a wedding without one requests neither. `client`
+ * the list with. The band's island loads both only once the summary read finds
+ * a list, so a guest of a wedding without one requests neither. `client`
  * holds the claim, release and money calls, which only the gift list's own
  * page imports: no invitation requests it.
  */
@@ -904,7 +907,7 @@ async function holdSessionUntilWeddingsRefused(page: Page): Promise<() => Promis
 /**
  * Signs `page`'s context in to the cire organiser portal as the dev profile,
  * which owns every `CIRE_ORGANISER` wedding, and leaves the page on the
- * portal's wedding list.
+ * portal's wedding list, or at `landsAt`.
  *
  * osn-api's `/dev/login` mints the OSN session, since no passkey can be enrolled
  * for an account a seed wrote. Everything after it is the real sign-in: the
@@ -916,7 +919,8 @@ async function holdSessionUntilWeddingsRefused(page: Page): Promise<() => Promis
  * (`/?name=…`), the page first opens that address signed out, as a link from
  * elsewhere would, and the sign-in starts from the `/login/?returnTo=` the
  * portal sends it to. It checks that `returnTo` is that address; the callback
- * lands on it, and the portal leaves it for the wedding list.
+ * lands on it, and the portal leaves it for the wedding list, or for `landsAt`
+ * where that address opens something else.
  *
  * With `"login-page"`, the page already sits on the portal's `/login/`, as
  * `declineCireHostSignIn` leaves it, and the sign-in starts there with no
@@ -929,9 +933,9 @@ async function holdSessionUntilWeddingsRefused(page: Page): Promise<() => Promis
 export async function signInToCireHost(
   flow: Flow,
   page: Page,
-  from?: { readonly arriveAt: string } | "login-page",
+  from?: { readonly arriveAt: string; readonly landsAt?: string } | "login-page",
 ): Promise<void> {
-  const arriveAt = typeof from === "object" ? from.arriveAt : undefined;
+  const { arriveAt, landsAt = "/#/weddings" } = typeof from === "object" ? from : {};
   const authorizePages: string[] = [];
   page.on("framenavigated", (frame) => {
     if (frame === page.mainFrame() && frame.url().startsWith(`${ORIGINS.musubi}/authorize`)) {
@@ -964,7 +968,7 @@ export async function signInToCireHost(
       carried = new URL(page.url()).searchParams.get("returnTo");
     }
     await page.getByRole("button", { name: "Continue with musubi" }).click();
-    await expect(page).toHaveURL(`${ORIGINS.cireHost}/#/weddings`);
+    await expect(page).toHaveURL(`${ORIGINS.cireHost}${landsAt}`);
     return carried;
   });
   if (arriveAt !== undefined) {

@@ -1,23 +1,39 @@
-/** What a panel shows while its chunk is in flight. Shared by every `lazy()`
- *  panel in the portal — `ModuleShell`'s `warmPanel` map and `EditWorkspace`'s
- *  import panel — which is why it lives here rather than in either of them:
- *  `ModuleShell` imports `EditWorkspace`, so the other direction is a cycle.
- *
- *  Deliberately a line of text rather than a skeleton: a skeleton that flashes
- *  reads as a fault, and both consumers warm their chunk on intent, so this is
- *  usually not painted at all.
- *
- *  The min-height is not decoration. This sits inside the auto-sized frame, so a
- *  fallback of its natural height (one line) would collapse the panel to ~40px,
- *  animate down, then snap back up when the chunk lands — two layout passes and
- *  two visible jumps where an eager panel had none. Holding roughly a panel's
- *  worth of height keeps the swap reading as one movement.
- *
- *  `aria-busy` is what tells a screen reader the panel is still coming. */
-export default function PanelLoading() {
+import Skeleton from "@cire/ui/skeleton";
+import { For } from "solid-js";
+
+import LateIn from "./LateIn";
+
+const BLOCKS = ["h-24", "h-24", "h-24"] as const;
+
+/** Three card blocks: what a module's panel draws before anything of it is
+ *  known, here and in `PortalOutline`, so one takes the other's place unseen. */
+export function PanelBlocks() {
   return (
-    <p class="font-body text-text-muted text-ui-sm flex min-h-80 items-start py-8" aria-busy="true">
-      Loading…
-    </p>
+    <div class="flex flex-col gap-4">
+      <For each={BLOCKS}>{(height) => <Skeleton class={height} />}</For>
+    </div>
+  );
+}
+
+/** What a panel shows while its chunk or its first read is in flight: blocks,
+ *  unseen for the first 300ms (`LateIn`), and never a visible word. Shared by
+ *  every `lazy()` panel in the portal and by the views that read before they
+ *  can draw anything.
+ *
+ *  `says` is the status a screen reader finds.
+ *
+ *  The min-height is not decoration. This sits inside the auto-sized frame, so
+ *  a shorter fallback would collapse the panel, animate down, then snap back up
+ *  when the content lands. */
+export default function PanelLoading(props: { says?: string }) {
+  return (
+    <div>
+      <output class="sr-only">{props.says ?? "Loading…"}</output>
+      <div class="min-h-80" aria-busy="true">
+        <LateIn>
+          <PanelBlocks />
+        </LateIn>
+      </div>
+    </div>
   );
 }

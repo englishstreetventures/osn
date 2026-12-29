@@ -1,6 +1,17 @@
 import Button from "@cire/ui/button";
 import type { Sortable, SortableItem } from "@shared/sortable";
 
+const FRAME = "flex shrink-0 items-center";
+
+/** The grip alone, for a row a loading outline draws: it moves nothing. */
+export const StillGrip = () => (
+  <div class={FRAME}>
+    <Button variant="bare" size="icon" type="button" aria-label="Reorder">
+      ⠿
+    </Button>
+  </div>
+);
+
 /**
  * The reorder controls at the start of a sortable row: a grip to drag or to move
  * with the arrow keys, and a "move up" / "move down" pair for screen readers.
@@ -31,7 +42,7 @@ export default function ReorderControls(props: {
   );
 
   return (
-    <div class="flex shrink-0 items-center">
+    <div class={FRAME}>
       <Button
         variant="bare"
         size="icon"

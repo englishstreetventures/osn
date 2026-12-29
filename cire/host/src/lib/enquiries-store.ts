@@ -1,6 +1,7 @@
 import type { EnquiryDetails } from "@cire/dietary/enquiry-details";
 import { type Accessor, type Setter } from "solid-js";
 
+import { isEnquiryDeleted } from "./deleted-enquiries";
 import { withoutDeleted } from "./deleted-vendors";
 import { createSharedSignal } from "./shared-signal";
 import { isWeddingClosed } from "./wedding-scope";
@@ -27,6 +28,16 @@ export interface EnquiryListItem {
   emailed: boolean;
   /** Whether Cire gave its email up, so the vendor never got it. */
   emailFailed: boolean;
+  /**
+   * Whether its first message went by email to a vendor who has not joined
+   * Cire yet, so it waits here for them to join.
+   */
+  emailedUnclaimed: boolean;
+  /**
+   * Whether it has no conversation and its sender may not read the wedding's
+   * enquiries, so none can open in their name.
+   */
+  senderLeft: boolean;
   /** open | quoted | closed */
   status: "open" | "quoted" | "closed";
   createdBy: string;
@@ -48,9 +59,19 @@ export interface EnquiryPage {
 
 export interface EnquiryMessage {
   id: string;
-  senderProfileId: string;
+  side: "couple" | "vendor";
+  /** Whether the reader wrote it, from either side. */
+  mine: boolean;
+  /** Who wrote it for the vendor. Null for the couple's, and where no name is known. */
+  senderName: string | null;
   body: string;
   createdAt: number;
+}
+
+/** What an enquiry's conversation holds. Once it has ended there are no messages to read. */
+export interface EnquiryConversation {
+  messages: EnquiryMessage[];
+  ended: boolean;
 }
 
 interface CacheEntry {
@@ -82,10 +103,15 @@ export function enquiriesNextCursor(weddingId: string): Accessor<string | null> 
   return entryFor(weddingId).nextCursor;
 }
 
-/** The inbox, without the enquiry of a vendor that is being deleted. */
+/** The inbox, without an enquiry that is being deleted, or whose vendor is. */
 export function enquiriesAccessor(weddingId: string): Accessor<EnquiryListItem[] | null> {
   const { enquiries } = entryFor(weddingId);
-  return () => withoutDeleted(enquiries(), (enquiry) => enquiry.vendorId);
+  return () => {
+    const rows = withoutDeleted(enquiries(), (enquiry) => enquiry.vendorId);
+    return rows?.some(({ id }) => isEnquiryDeleted(id))
+      ? rows.filter(({ id }) => !isEnquiryDeleted(id))
+      : rows;
+  };
 }
 
 /** Subscribes only when the entry already exists — a read from a cold cache

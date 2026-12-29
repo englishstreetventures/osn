@@ -1,24 +1,16 @@
-import {
-  formatDietaryCell,
-  ORGANISER_DIETARY_ATTESTATION,
-  ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
-} from "@cire/dietary";
-import Button, { proseLinkClass } from "@cire/ui/button";
-import DietaryPresetsInline from "@cire/ui/dietary-presets";
-import DietaryPresets from "@cire/ui/dietary-presets-popover";
+import { formatDietaryCell } from "@cire/dietary";
+import Button from "@cire/ui/button";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
 import Skeleton from "@cire/ui/skeleton";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
-import { Checkbox } from "@shared/ui/ui/checkbox";
+import { toast } from "@shared/toast";
 import { EmptyState } from "@shared/ui/ui/empty-state";
-import { Field, Fieldset } from "@shared/ui/ui/field";
+import { Field } from "@shared/ui/ui/field";
 import { Notice } from "@shared/ui/ui/notice";
 import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
 import type { SafeProps } from "@shared/ui/ui/props";
-import { Select } from "@shared/ui/ui/select";
 import { Table, Td, Th } from "@shared/ui/ui/table";
-import { Textarea } from "@shared/ui/ui/textarea";
 import { Tooltip } from "@shared/ui/ui/tooltip";
 import type { JSX } from "@solidjs/web";
 import {
@@ -41,7 +33,10 @@ import {
 
 import { afterPaint } from "../lib/after-paint";
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
-import { CIRE_MARKETING_URL } from "../lib/osn";
+import { claimFocus, type FocusClaim } from "../lib/focus-claim";
+import { goneWords, lostWords, type RemovalKind, unheardWords } from "../lib/record-reply";
+import { createReplyEditor, type Landed, type ReplyEditor } from "../lib/reply-editor";
+import { isNarrowFrame, rootScale, scaledGuess } from "../lib/root-font";
 import {
   fetchRsvpChangeRows,
   isRsvpChangeRows,
@@ -64,11 +59,10 @@ import {
   type RsvpRowStatus,
   type RsvpSort,
   type RsvpSortKey,
-  type RsvpStatus,
   sortRows,
   statusCounts,
 } from "../lib/rsvp-filter";
-import { applySavedReply, isSavedReply } from "../lib/rsvp-save";
+import { applySavedReply } from "../lib/rsvp-save";
 import {
   ensureRsvpsLoaded,
   hasTableRsvps,
@@ -84,6 +78,7 @@ import { haptic } from "../lib/touch-feedback";
 import { createWindowList, type WindowList } from "../lib/window-list";
 import { flowSpacing, RangeLine } from "../lib/windowed-rows";
 import { CsvExportButton } from "./CsvExportButton";
+import EventStrip from "./EventStrip";
 import { FilterSearch, FilterSelect } from "./FilterField";
 import {
   ArrowDown,
@@ -96,6 +91,7 @@ import {
   UsersRound,
   Utensils,
 } from "./icons";
+import RecordReplyForm from "./RecordReplyForm";
 import { type MarkTone, StatusDot, StatusMark } from "./StatusMark";
 import { createCompact, holdUntilReady, useViewBar, ViewBar } from "./ViewBar";
 
@@ -220,7 +216,15 @@ type Provenance = (typeof PROVENANCE)[keyof typeof PROVENANCE];
 const sentence = (text: string) => (text.endsWith(".") ? text : `${text}.`);
 
 function KeyButton(props: SafeProps<"button">) {
-  return <Button variant="bar" size="icon" {...props} aria-label={KEY_LABEL} class="ml-auto" />;
+  return (
+    <Button
+      variant="bar"
+      size="icon"
+      {...props}
+      aria-label={KEY_LABEL}
+      class="ml-auto size-(--strip-h)"
+    />
+  );
 }
 
 const NEW_TEXT = "Changed by the guest since you last looked";
@@ -230,10 +234,12 @@ const ACCESS_LOST =
 
 const KEY_LABEL = "What the reply icons mean";
 
-function provenanceIcon(p: Provenance) {
+const NO_DIETARY = "A host last set this status";
+
+function provenanceIcon(p: Provenance, text: string = p.text) {
   const Icon = p.icon;
   return (
-    <Tooltip text={p.text}>
+    <Tooltip text={text}>
       <span data-provenance class="text-text-muted inline-flex items-center whitespace-nowrap">
         <Icon aria-hidden="true" strokeWidth={1.75} class="size-3.5" />
         <span class="sr-only">{p.name}</span>
@@ -287,8 +293,10 @@ const BLOCK_STACK = "calc(var(--chrome-h) + var(--bar-h, 0px))";
 const REPLY_GUESS = {
   table: { fixed: 39, perPart: 14 },
   blocks: { fixed: 18, perPart: 24 },
+  narrowBlocks: { fixed: 67, perPart: 24 },
 } as const;
-const blockDietaryChars = (width: number) => Math.max(20, (width - 150) / 6.5);
+const blockDietaryChars = (width: number, scale: number) =>
+  Math.max(20, (width / scale - 150) / 6.5);
 const EDITOR_GUESS = 395;
 
 interface ReplyItem {
@@ -307,49 +315,9 @@ function copyReply(row: RsvpRow): RsvpRow {
   };
 }
 
-const FOCUS_TAKERS = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
-
-interface FocusClaim {
-  signal: AbortSignal;
-  end: () => void;
-}
-
-function claimFocus(): FocusClaim {
-  const dropped = new AbortController();
-  const listening = new AbortController();
-  const drop = () => {
-    dropped.abort();
-    listening.abort();
-  };
-  for (const type of FOCUS_TAKERS) {
-    window.addEventListener(type, drop, { capture: true, passive: true, signal: listening.signal });
-  }
-  return { signal: dropped.signal, end: () => listening.abort() };
-}
 const BLOCK_SCROLL_MARGIN =
   "[&_:is(button,input,select,textarea,a)]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)]";
 const BLOCK_FRAME = `border-border flex flex-col rounded-sm border ${BLOCK_SCROLL_MARGIN}`;
-
-interface EditTarget {
-  eventId: string;
-  guestId: string;
-  guestName: string;
-  status: RsvpStatus;
-  dietary: string;
-  dietaryPresets: readonly string[];
-  plusOne: boolean;
-}
-
-const STALE_PAGE_ERRORS = new Set([
-  "dietary_attestation_outdated",
-  "dietary_attestation_mismatch",
-  "plus_one_dietary_unavailable",
-  "plus_one_changed",
-]);
-
-function attestationFor(target: EditTarget) {
-  return target.plusOne ? ORGANISER_PLUS_ONE_DIETARY_ATTESTATION : ORGANISER_DIETARY_ATTESTATION;
-}
 
 function ReplyKey() {
   return (
@@ -415,15 +383,10 @@ function ReplyKey() {
  * too narrow for its columns the rows stack instead, and the sort and reply
  * filter become selects.
  *
- * Editors get a "Record / Edit" button in each row to enter a phone/paper RSVP
- * on a guest's behalf — the API stamps such rows
- * `consent_source='organiser_attested'` and they VISIBLY OVERWRITE a prior
- * guest reply (platform-plan §3.3). A save that leaves the dietary fields as
- * they were sends the status only, and the API keeps the stored dietary answer
- * and whoever gave it. The attestation box opens unticked and appears only once
- * the dietary answer is edited; on a plus-one's reply it speaks of the
- * plus-one, with a line under it asking the organiser to share the privacy
- * page. Viewers see the same list, read-only.
+ * Editors get a "Record / Edit" button in each row, which opens
+ * `RecordReplyForm` under it to enter a phone or paper reply on the guest's
+ * behalf. The open form is held here, not in the row, so it outlives the row
+ * being redrawn. Viewers see the same list, read-only.
  */
 export default function RsvpView(props: RsvpViewProps) {
   const { authFetch } = useAuth();
@@ -448,18 +411,8 @@ export default function RsvpView(props: RsvpViewProps) {
     { defer: true },
   );
 
-  const [edit, setEdit] = createSignal<EditTarget | null>(null);
-  const [formStatus, setFormStatus] = createSignal<RsvpStatus>("attending");
-  const [formDietary, setFormDietary] = createSignal("");
-  const [formPresets, setFormPresets] = createSignal<readonly string[]>([]);
-  const [formConsent, setFormConsent] = createSignal(false);
-  const [saving, setSaving] = createSignal(false);
-  const [formError, setFormErrorText] = createSignal<string | null>(null);
-  const [consentRefused, setConsentRefused] = createSignal(false);
-  const setFormError = (text: string | null, consent = false) => {
-    setFormErrorText(text);
-    setConsentRefused(consent);
-  };
+  const [edit, setEdit] = createSignal<ReplyEditor | null>(null);
+  let openEditor: ReplyEditor | null = null;
   let saves = 0;
 
   const [returnTo, setReturnTo] = createSignal<string | null>(null);
@@ -533,6 +486,8 @@ export default function RsvpView(props: RsvpViewProps) {
   let gone = false;
   onCleanup(() => {
     gone = true;
+    openEditor?.close();
+    openEditor = null;
   });
   onSettled(() => {
     const drawn = hasTableRsvps(props.weddingId);
@@ -628,62 +583,69 @@ export default function RsvpView(props: RsvpViewProps) {
     props.onEvent?.(eventId);
   };
 
-  const openEditor = (
-    eventId: string,
-    guest: { guestId: string; firstName: string; lastName: string; plusOneOf: string | null },
-    existing?: { status: RsvpStatus; dietary: string; dietaryPresets: readonly string[] },
-  ) => {
-    setFormError(null);
-    setFormStatus(existing?.status ?? "attending");
-    setFormDietary(existing?.dietary ?? "");
-    setFormPresets(existing?.dietaryPresets ?? []);
-    setFormConsent(false);
-    setEdit({
-      eventId,
-      guestId: guest.guestId,
-      guestName: `${guest.firstName} ${guest.lastName}`,
-      status: existing?.status ?? "attending",
-      dietary: existing?.dietary ?? "",
-      dietaryPresets: existing?.dietaryPresets ?? [],
-      plusOne: guest.plusOneOf !== null,
+  const openRow = (event: RsvpViewEvent, row: RsvpRow) => {
+    if (isEditing(event.id, row.guestId)) return;
+    openEditor?.close();
+    const editor: ReplyEditor = createReplyEditor({
+      weddingId: props.weddingId,
+      authFetch,
+      opened: {
+        eventId: event.id,
+        eventName: event.name,
+        guestId: row.guestId,
+        firstName: row.firstName,
+        lastName: row.lastName,
+        familyName: row.familyName,
+        plusOne: row.plusOneOf !== null,
+        reply:
+          row.status === "none"
+            ? null
+            : {
+                status: row.status,
+                dietary: row.dietary,
+                dietaryPresets: [...row.dietaryPresets],
+              },
+      },
+      onSignedOut: redirectToLogin,
+      onGone: () => {
+        const words = goneWords(event.name);
+        toast.error(openEditor === editor ? words : lostWords(editor.view().form, words));
+        void closeAndReturn(editor, claimFocus(), reload);
+      },
+      onRefused: () => void checkBadges(),
+      onRenamed: () => void reload(),
+      onLost: (why) => toast.error(lostWords(editor.view().form, why)),
+      onUnheard: () => toast.error(unheardWords(editor.view().form)),
     });
+    openEditor = editor;
+    setEdit(editor);
   };
 
-  const openRow = (eventId: string, row: RsvpRow) => {
-    if (row.responded && row.status !== "none") {
-      openEditor(eventId, row, {
-        status: row.status,
-        dietary: row.dietary,
-        dietaryPresets: row.dietaryPresets,
-      });
-      return;
-    }
-    openEditor(eventId, row);
-  };
-
-  const dietaryEdited = (target: EditTarget): boolean => {
-    if (formDietary().trim() !== target.dietary.trim()) return true;
-    const stored = new Set(target.dietaryPresets);
-    const now = new Set(formPresets());
-    return stored.size !== now.size || [...now].some((key) => !stored.has(key));
+  const reload = async () => {
+    await load(false, true);
   };
 
   const closeEditor = () => {
+    openEditor?.close();
+    openEditor = null;
     setEdit(null);
-    setSaving(false);
-    setFormError(null);
   };
 
   const closeAndReturn = async (
-    target: EditTarget,
+    editor: ReplyEditor,
     claim: FocusClaim,
     settle?: () => Promise<void>,
   ) => {
-    const key = `${target.eventId}/${target.guestId}`;
+    if (openEditor !== editor) {
+      claim.end();
+      return settle?.();
+    }
+    const { opened } = editor;
+    const key = `${opened.eventId}/${opened.guestId}`;
     const position =
       selected()
         ?.visible()
-        .findIndex((row) => row.guestId === target.guestId) ?? -1;
+        .findIndex((row) => row.guestId === opened.guestId) ?? -1;
     setReturnTo(key);
     closeEditor();
     try {
@@ -729,18 +691,18 @@ export default function RsvpView(props: RsvpViewProps) {
   }
 
   const cancelEditor = () => {
-    const target = edit();
-    if (target) void closeAndReturn(target, claimFocus());
+    const editor = edit();
+    if (editor) void closeAndReturn(editor, claimFocus());
   };
 
   const isEditing = (eventId: string, guestId: string) => {
-    const e = edit();
-    return e !== null && e.eventId === eventId && e.guestId === guestId;
+    const opened = edit()?.opened;
+    return opened?.eventId === eventId && opened.guestId === guestId;
   };
 
   createEffect(
     () => {
-      const target = edit();
+      const target = edit()?.opened;
       if (!target) return false;
       const rows = sections()
         .find((section) => section.event.id === target.eventId)
@@ -819,102 +781,37 @@ export default function RsvpView(props: RsvpViewProps) {
     </button>
   );
 
-  const save = async () => {
-    const target = edit();
-    if (!target) return;
-    const dietary = formDietary().trim();
-    const dietaryPresets = formPresets();
-    const edited = dietaryEdited(target);
-    const hasDietaryData = dietary.length > 0 || dietaryPresets.length > 0;
-    if (edited && hasDietaryData && !formConsent()) {
-      haptic("reject");
-      setFormError(
-        `Confirm ${target.plusOne ? "the plus-one" : "the guest"} consented before storing dietary requirements.`,
-        true,
-      );
+  const save = async (confirmed?: readonly RemovalKind[]) => {
+    const editor = edit();
+    if (!editor) return;
+    const claim = claimFocus();
+    const result = await editor.save(confirmed);
+    if (!result) {
+      claim.end();
       return;
     }
-    setSaving(true);
-    setFormError(null);
-    const claim = claimFocus();
-    try {
-      const res = await authFetch(
-        apiUrl(
-          weddingPath(
-            props.weddingId,
-            `/guests/${encodeURIComponent(target.guestId)}/rsvps/${encodeURIComponent(target.eventId)}`,
-          ),
-        ),
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(
-            edited
-              ? {
-                  status: formStatus(),
-                  dietary,
-                  dietaryPresets,
-                  dietaryConsent: hasDietaryData ? formConsent() : false,
-                  dietaryAttestation: hasDietaryData ? attestationFor(target).version : "",
-                  dietaryAttestedName: target.plusOne && hasDietaryData ? target.guestName : "",
-                }
-              : { status: formStatus() },
-          ),
-        },
-      );
-      if (res.status === 401) {
-        claim.end();
-        return redirectToLogin();
-      }
-      if (res.status === 403) {
-        claim.end();
-        haptic("reject");
-        setFormError("You don't have permission to record RSVPs.");
-        setSaving(false);
-        return;
-      }
-      if (!res.ok) {
-        claim.end();
-        haptic("reject");
-        const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
-        setFormError(
-          typeof body?.error === "string" && STALE_PAGE_ERRORS.has(body.error)
-            ? "This page is out of date. Reload it and try again."
-            : "Could not save this RSVP. Please try again.",
-        );
-        setSaving(false);
-        return;
-      }
-      haptic("commit");
-      saves += 1;
-      await closeAndReturn(target, claim, async () => {
-        const body = (await res.json().catch(() => null)) as { rsvp?: unknown } | null;
-        const at = state.events.findIndex((event) => event.id === target.eventId);
-        const event = at >= 0 ? state.events[at] : undefined;
-        const next = event && isSavedReply(body?.rsvp) ? applySavedReply(event, body.rsvp) : null;
-        if (next) {
-          setState((s) => {
-            reconcile(next, "guestId")(s.events[at]!);
-          });
-          flush();
-          const kept = peekCachedRsvps(props.weddingId);
-          if (kept) {
-            const saved = structuredClone(snapshot(state.events[at]!));
-            setCachedRsvpEvents(
-              props.weddingId,
-              kept.events.map((cachedEvent) => (cachedEvent.id === saved.id ? saved : cachedEvent)),
-            );
-          }
-        } else await load(false, true);
-      });
-    } catch (err) {
-      claim.end();
-      if (isAuthExpired(err)) return redirectToLogin();
-      haptic("reject");
-      setFormError("Could not save this RSVP. Please try again.");
-      setSaving(false);
-    }
+    haptic("commit");
+    saves += 1;
+    await closeAndReturn(editor, claim, () => showSaved(editor.opened.eventId, result));
   };
+
+  async function showSaved(eventId: string, { saved }: Landed) {
+    const at = state.events.findIndex((event) => event.id === eventId);
+    const event = at >= 0 ? state.events[at] : undefined;
+    const next = event && saved ? applySavedReply(event, saved) : null;
+    if (!next) return reload();
+    setState((s) => {
+      reconcile(next, "guestId")(s.events[at]!);
+    });
+    flush();
+    const kept = peekCachedRsvps(props.weddingId);
+    if (!kept) return;
+    const shown = structuredClone(snapshot(state.events[at]!));
+    setCachedRsvpEvents(
+      props.weddingId,
+      kept.events.map((cachedEvent) => (cachedEvent.id === shown.id ? shown : cachedEvent)),
+    );
+  }
 
   const eventItems = createMemo(() =>
     sections().map((section) => ({
@@ -939,23 +836,6 @@ export default function RsvpView(props: RsvpViewProps) {
         </>
       ),
     })),
-  );
-
-  const eventStrip = () => (
-    <>
-      <span data-bar-divider aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
-      <SegmentedTabs
-        items={eventItems()}
-        value={selected()?.event.id ?? ""}
-        onChange={selectEvent}
-        label="Events"
-        semantics="tabs"
-        tabId={tabId}
-        panelId={() => panelId}
-        scroll
-        class="mr-auto max-w-full min-w-0"
-      />
-    </>
   );
 
   const replyItems = RSVP_FILTERS.map((reply) => {
@@ -996,7 +876,7 @@ export default function RsvpView(props: RsvpViewProps) {
     <Field
       label={`Search ${section().event.name} guests`}
       labelHidden
-      class={compact() ? "min-w-0 flex-1" : "w-72 shrink-0"}
+      class={compact() ? "min-w-0 flex-1 @max-[20rem]/frame:basis-full" : "w-72 shrink-0"}
     >
       {(field) => (
         <FilterSearch
@@ -1019,7 +899,7 @@ export default function RsvpView(props: RsvpViewProps) {
         weddingSlug={props.weddingSlug}
         kind="rsvps"
         compact={compact()}
-        class="shrink-0"
+        class={compact() ? "size-(--strip-h) shrink-0" : "shrink-0"}
       />
     </Show>
   );
@@ -1036,10 +916,10 @@ export default function RsvpView(props: RsvpViewProps) {
       }
     >
       <div class="flex w-full min-w-0 flex-col gap-2">
-        <div class="flex min-w-0 items-center gap-2">
+        <div class="flex min-w-0 items-center gap-2 @max-[20rem]/frame:flex-wrap">
           {searchBox(section)}
           <FilterSelect
-            class="max-w-34 min-w-0"
+            class="w-auto shrink-0 @max-[20rem]/frame:max-w-full @max-[20rem]/frame:grow"
             aria-label="Sort guests"
             value={`${sort().key}:${sort().direction}`}
             onChange={(e) => {
@@ -1064,6 +944,8 @@ export default function RsvpView(props: RsvpViewProps) {
       {row.firstName} {row.lastName}
     </span>
   );
+
+  const hasDietary = (row: RsvpRow) => formatDietaryCell(row.dietaryPresets, row.dietary) !== "";
 
   const metaLine = (row: RsvpRow, eventId: string) => {
     const isNew = () => newRows().isNew(row.guestId, eventId);
@@ -1093,7 +975,11 @@ export default function RsvpView(props: RsvpViewProps) {
               <span class="sr-only">{plusOneMarker(row)}</span>
             </span>
           </Show>
-          {provenance && provenanceIcon(provenance)}
+          {provenance &&
+            provenanceIcon(
+              provenance,
+              provenance === PROVENANCE.hostUpdated && !hasDietary(row) ? NO_DIETARY : undefined,
+            )}
           <Show when={household}>{provenanceIcon(PROVENANCE.household)}</Show>
           <Show when={row.submittedBy}>
             {(by) => (
@@ -1120,14 +1006,14 @@ export default function RsvpView(props: RsvpViewProps) {
   const dietaryCell = (row: RsvpRow) =>
     formatDietaryCell(row.dietaryPresets, row.dietary) ?? <span class="text-text-muted">--</span>;
 
-  const replyButton = (eventId: string, row: RsvpRow) => (
+  const replyButton = (event: RsvpViewEvent, row: RsvpRow) => (
     <Button
       variant="quiet"
       size="sm"
       type="button"
       data-reply
       aria-label={`${row.responded ? "Edit" : "Record"} reply for ${row.firstName} ${row.lastName}`}
-      onClick={() => openRow(eventId, row)}
+      onClick={() => openRow(event, row)}
     >
       {row.responded ? "Edit" : "Record"}
     </Button>
@@ -1144,14 +1030,21 @@ export default function RsvpView(props: RsvpViewProps) {
         fallback={
           <>
             <ViewBar slot="end">
-              <span data-bar-divider aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
-              <Skeleton standsFor="pill" class="mr-auto h-7 w-56 max-w-full min-w-0" />
+              <span
+                data-bar-divider
+                aria-hidden="true"
+                class="bg-border h-5 w-px shrink-0 @max-[20rem]/frame:hidden"
+              />
+              <Skeleton standsFor="pill" class="mr-auto h-(--strip-h) w-56 max-w-full min-w-0" />
             </ViewBar>
             <ViewBar slot="row2">
-              <Show when={compact()} fallback={<Skeleton standsFor="field" class="h-7 w-full" />}>
+              <Show
+                when={compact()}
+                fallback={<Skeleton standsFor="field" class="h-(--strip-h) w-full" />}
+              >
                 <div class="flex w-full min-w-0 flex-col gap-2">
-                  <Skeleton standsFor="field" class="h-7 w-full" />
-                  <Skeleton standsFor="pill" class="h-7 w-full" />
+                  <Skeleton standsFor="field" class="h-(--strip-h) w-full" />
+                  <Skeleton standsFor="pill" class="h-(--strip-h) w-full" />
                 </div>
               </Show>
             </ViewBar>
@@ -1162,7 +1055,13 @@ export default function RsvpView(props: RsvpViewProps) {
           {(section) => (
             <>
               <ViewBar slot="end">
-                {eventStrip()}
+                <EventStrip
+                  items={eventItems()}
+                  value={selected()?.event.id ?? ""}
+                  onChange={selectEvent}
+                  tabId={tabId}
+                  panelId={panelId}
+                />
                 <Show when={!compact()}>{download()}</Show>
               </ViewBar>
               <ViewBar slot="row2">{controls(section)}</ViewBar>
@@ -1284,11 +1183,13 @@ export default function RsvpView(props: RsvpViewProps) {
   function WindowedReplies(p: { section: () => RsvpSection; layout: "table" | "blocks" }) {
     const table = p.layout === "table";
     const panel = untrack(() => viewBar?.panelWidth()) ?? window.innerWidth;
-    const dietaryChars = blockDietaryChars(panel);
+    const scale = rootScale();
+    const blocks = isNarrowFrame() ? REPLY_GUESS.narrowBlocks : REPLY_GUESS.blocks;
+    const dietaryChars = blockDietaryChars(panel, scale);
     let kept = new Map<string, ReplyItem>();
     const items = createMemo((): readonly ReplyItem[] => {
       const eventId = p.section().event.id;
-      const target = edit();
+      const target = edit()?.opened;
       const next = new Map<string, ReplyItem>();
       const out: ReplyItem[] = [];
       for (const row of p.section().visible()) {
@@ -1325,11 +1226,11 @@ export default function RsvpView(props: RsvpViewProps) {
       parts: (item) =>
         item.kind === "editor" ? 0 : replyParts(item.row, table ? null : dietaryChars),
       layout: () => p.layout,
-      guess: (name) => (name === "blocks" ? REPLY_GUESS.blocks : REPLY_GUESS.table),
-      guessItem: (item) => (item.kind === "editor" ? EDITOR_GUESS : undefined),
+      guess: (name) => scaledGuess(name === "blocks" ? blocks : REPLY_GUESS.table, scale),
+      guessItem: (item) => (item.kind === "editor" ? EDITOR_GUESS * scale : undefined),
       pins: () => {
         const keys: string[] = [];
-        const target = edit();
+        const target = edit()?.opened;
         if (target && target.eventId === p.section().event.id) {
           const key = `${target.eventId}/${target.guestId}`;
           keys.push(key);
@@ -1436,8 +1337,8 @@ export default function RsvpView(props: RsvpViewProps) {
                   <>
                     <Show when={spacing.before(item)}>{(px) => spacer(px)}</Show>
                     {item.kind === "editor"
-                      ? renderEditorRow(at(item))
-                      : guestRow(p.section().event.id, item.row, at(item))}
+                      ? editorRow(at(item))
+                      : guestRow(p.section().event, item.row, at(item))}
                   </>
                 )}
               </For>
@@ -1464,7 +1365,7 @@ export default function RsvpView(props: RsvpViewProps) {
             {(item) => (
               <>
                 <Show when={spacing.before(item)}>{(px) => spacer(px)}</Show>
-                {guestBlock(p.section().event.id, item.row, { ...at(item), setSize: guests })}
+                {guestBlock(p.section().event, item.row, { ...at(item), setSize: guests })}
               </>
             )}
           </For>
@@ -1533,14 +1434,14 @@ export default function RsvpView(props: RsvpViewProps) {
           body()
         ) : (
           <tbody>
-            <For each={section().visible()}>{(row) => guestRow(section().event.id, row)}</For>
+            <For each={section().visible()}>{(row) => guestRow(section().event, row)}</For>
           </tbody>
         )}
       </Table>
     );
   }
 
-  function guestRow(eventId: string, row: RsvpRow, at?: RowAt) {
+  function guestRow(event: RsvpViewEvent, row: RsvpRow, at?: RowAt) {
     return (
       <tr
         ref={at?.ref}
@@ -1551,7 +1452,7 @@ export default function RsvpView(props: RsvpViewProps) {
       >
         <Td valign="middle">
           {nameLine(row)}
-          {metaLine(row, eventId)}
+          {metaLine(row, event.id)}
         </Td>
         <Td tone="muted" valign="middle">
           <span class="block truncate">{row.familyName}</span>
@@ -1562,7 +1463,7 @@ export default function RsvpView(props: RsvpViewProps) {
         </Td>
         <Show when={props.canEdit}>
           <Td align="end" valign="middle">
-            {replyButton(eventId, row)}
+            {replyButton(event, row)}
           </Td>
         </Show>
       </tr>
@@ -1572,12 +1473,12 @@ export default function RsvpView(props: RsvpViewProps) {
   function renderBlocks(section: () => RsvpSection) {
     return (
       <ul aria-label={`Replies for ${section().event.name}`} class={BLOCK_FRAME}>
-        <For each={section().visible()}>{(row) => guestBlock(section().event.id, row)}</For>
+        <For each={section().visible()}>{(row) => guestBlock(section().event, row)}</For>
       </ul>
     );
   }
 
-  function guestBlock(eventId: string, row: RsvpRow, at?: RowAt & { setSize: () => number }) {
+  function guestBlock(event: RsvpViewEvent, row: RsvpRow, at?: RowAt & { setSize: () => number }) {
     return (
       <li
         ref={at?.ref}
@@ -1587,14 +1488,16 @@ export default function RsvpView(props: RsvpViewProps) {
         aria-posinset={at ? (at.index() ?? 0) + 1 : undefined}
         class="border-border/40 flex flex-col gap-2 border-b px-3 py-3 last:border-b-0"
       >
-        <div class="flex items-start gap-3">
-          <div class="flex w-17 shrink-0 justify-center pt-0.5">{statusMark(row, true)}</div>
-          <div class="font-body text-ui-base min-w-0 flex-1">
+        <div class="flex items-start gap-3 @max-[20rem]/frame:flex-wrap @max-[20rem]/frame:items-center">
+          <div class="flex w-17 shrink-0 justify-center pt-0.5 @max-[20rem]/frame:order-1 @max-[20rem]/frame:w-auto">
+            {statusMark(row, true)}
+          </div>
+          <div class="font-body text-ui-base min-w-0 flex-1 @max-[20rem]/frame:basis-full @max-[20rem]/frame:[&_.truncate]:wrap-anywhere @max-[20rem]/frame:[&_.truncate]:whitespace-normal">
             {nameLine(row)}
             <span class="font-body text-text-muted text-ui-xs mt-0.5 block truncate">
               {row.familyName}
             </span>
-            {metaLine(row, eventId)}
+            {metaLine(row, event.id)}
             <Show when={formatDietaryCell(row.dietaryPresets, row.dietary)}>
               {(cell) => (
                 <span class="font-body text-text-muted text-ui-sm mt-1 flex items-start gap-1.5">
@@ -1610,154 +1513,46 @@ export default function RsvpView(props: RsvpViewProps) {
             </Show>
           </div>
           <Show when={props.canEdit}>
-            <div class="-my-1 shrink-0">{replyButton(eventId, row)}</div>
+            <div class="-my-1 shrink-0 @max-[20rem]/frame:order-2 @max-[20rem]/frame:my-0 @max-[20rem]/frame:ml-auto">
+              {replyButton(event, row)}
+            </div>
           </Show>
         </div>
-        <Show when={props.canEdit && isEditing(eventId, row.guestId)}>{renderEditorBlock()}</Show>
+        <Show when={props.canEdit && isEditing(event.id, row.guestId)}>
+          <div class="pt-2">{editorForm()}</div>
+        </Show>
       </li>
     );
   }
 
-  function renderEditorForm(guest: { firstName: string; lastName: string }, target: EditTarget) {
-    const storedDietary = formatDietaryCell(target.dietaryPresets, target.dietary);
-    const keepsId = createUniqueId();
-    const errorId = createUniqueId();
-    const keeps = () => storedDietary !== "" && !dietaryEdited(target);
+  function editorForm() {
+    const editor = edit();
+    if (!editor) return null;
+    const { eventId, guestId } = editor.opened;
+    const othersComing = createMemo(() => {
+      const rows = sections()
+        .find((section) => section.event.id === eventId)
+        ?.rows();
+      const household = rows?.find((row) => row.guestId === guestId)?.familyCode;
+      return (
+        rows?.some(
+          (row) =>
+            row.familyCode === household && row.guestId !== guestId && row.status === "attending",
+        ) ?? false
+      );
+    });
     return (
-      <form
-        class="border-gold/30 bg-surface/60 flex flex-col gap-3 rounded-sm border p-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save();
-        }}
-      >
-        <p class="font-body text-text text-ui-sm">
-          Recording for{" "}
-          <span class="text-gold-ink">
-            {guest.firstName} {guest.lastName}
-          </span>
-        </p>
-
-        <Field label="Status">
-          {(field) => (
-            <Select
-              size="form"
-              {...field}
-              value={formStatus()}
-              onChange={(e) => setFormStatus(e.currentTarget.value as RsvpStatus)}
-              disabled={saving()}
-            >
-              <option value="attending">Attending</option>
-              <option value="declined">Declined</option>
-              <option value="maybe">Maybe</option>
-            </Select>
-          )}
-        </Field>
-
-        <Fieldset legend="Dietary requirements (optional)" class="min-w-0">
-          <div class="flex flex-col gap-3">
-            <div>
-              <Show
-                when={compact()}
-                fallback={
-                  <DietaryPresets
-                    value={formPresets()}
-                    onChange={setFormPresets}
-                    disabled={saving()}
-                    label={`Dietary requirements for ${guest.firstName} ${guest.lastName}`}
-                  />
-                }
-              >
-                <DietaryPresetsInline
-                  value={formPresets()}
-                  onChange={setFormPresets}
-                  disabled={saving()}
-                  label={`Dietary requirements for ${guest.firstName} ${guest.lastName}`}
-                />
-              </Show>
-            </div>
-
-            <Field label="Anything else">
-              {(field) => (
-                <Textarea
-                  {...field}
-                  rows={2}
-                  maxlength={500}
-                  value={formDietary()}
-                  onInput={(e) => setFormDietary(e.currentTarget.value)}
-                  disabled={saving()}
-                />
-              )}
-            </Field>
-          </div>
-        </Fieldset>
-
-        <Show when={keeps()}>
-          <p id={keepsId} class="font-body text-text-muted text-ui-sm">
-            Saving without changing these keeps the dietary requirements already given:{" "}
-            {storedDietary}.
-          </p>
-        </Show>
-
-        <Show
-          when={
-            dietaryEdited(target) && (formDietary().trim().length > 0 || formPresets().length > 0)
-          }
-        >
-          <Checkbox
-            box="native"
-            size="sm"
-            checked={formConsent()}
-            onChange={setFormConsent}
-            disabled={saving()}
-            aria-describedby={consentRefused() ? errorId : undefined}
-            aria-invalid={consentRefused() ? "true" : undefined}
-            label={attestationFor(target).text}
-            note={
-              <Show when={target.plusOne}>
-                <p class="font-body text-text-muted text-ui-sm leading-ui-normal">
-                  Share our privacy notice with them:{" "}
-                  <a
-                    href={`${CIRE_MARKETING_URL}/privacy/`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class={proseLinkClass()}
-                  >
-                    cireweddings.com/privacy<span class="sr-only"> (opens in a new tab)</span>
-                  </a>
-                </p>
-              </Show>
-            }
-          />
-        </Show>
-
-        <Show when={formError()}>
-          <Notice id={errorId} size="inline" tone="danger" alert>
-            {formError()}
-          </Notice>
-        </Show>
-
-        <div class="flex items-center gap-2">
-          <Button
-            variant="primary"
-            type="submit"
-            disabled={saving()}
-            aria-describedby={keeps() ? keepsId : undefined}
-          >
-            {saving() ? "Saving…" : "Save reply"}
-          </Button>
-          <Button variant="quiet" type="button" onClick={cancelEditor} disabled={saving()}>
-            Cancel
-          </Button>
-        </div>
-      </form>
+      <RecordReplyForm
+        editor={editor}
+        compact={compact()}
+        othersComing={othersComing()}
+        onSave={(confirmed) => void save(confirmed)}
+        onCancel={cancelEditor}
+      />
     );
   }
 
-  function renderEditorRow(at: RowAt) {
-    const target = edit();
-    if (!target) return null;
-    const [firstName, ...rest] = target.guestName.split(" ");
+  function editorRow(at: RowAt) {
     return (
       <tr
         ref={at.ref}
@@ -1766,20 +1561,9 @@ export default function RsvpView(props: RsvpViewProps) {
         aria-rowindex={(at.index() ?? 0) + 2}
       >
         <td colspan={props.canEdit ? 5 : 4} class="border-border border-b px-4 py-3">
-          {renderEditorForm({ firstName: firstName ?? "", lastName: rest.join(" ") }, target)}
+          {editorForm()}
         </td>
       </tr>
-    );
-  }
-
-  function renderEditorBlock() {
-    const target = edit();
-    if (!target) return null;
-    const [firstName, ...rest] = target.guestName.split(" ");
-    return (
-      <div class="pt-2">
-        {renderEditorForm({ firstName: firstName ?? "", lastName: rest.join(" ") }, target)}
-      </div>
     );
   }
 }

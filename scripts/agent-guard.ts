@@ -1227,11 +1227,51 @@ export function decide(input: HookInput, io: GuardIo, projectDir: string): strin
 
 const fs = () => process.getBuiltinModule("node:fs");
 
-function git(dir: string, args: readonly string[]): string | null {
+const QUIET: readonly (readonly [string, string])[] = [
+  ["core.fsmonitor", "false"],
+  ["core.hooksPath", "/dev/null"],
+];
+
+function gitEnv(settings: readonly (readonly [string, string])[]): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    GIT_NO_LAZY_FETCH: "1",
+    GIT_CONFIG_COUNT: String(settings.length),
+  };
+  settings.forEach(([key, value], at) => {
+    env[`GIT_CONFIG_KEY_${at}`] = key;
+    env[`GIT_CONFIG_VALUE_${at}`] = value;
+  });
+  return env;
+}
+
+function withoutFilters(dir: string): NodeJS.ProcessEnv | null {
+  const listed = process
+    .getBuiltinModule("node:child_process")
+    .spawnSync("git", ["-C", dir, "config", "--null", "--name-only", "--list"], {
+      encoding: "utf8",
+      env: gitEnv(QUIET),
+      maxBuffer: 32 * 1024 * 1024,
+      timeout: 5000,
+    });
+  if (listed.error !== undefined || listed.status !== 0) return null;
+  const commands = listed.stdout
+    .split("\0")
+    .filter((key) => /^filter[.][^]*[.](?:clean|smudge|process|required)$/.test(key));
+  if (commands.some((key) => key.includes("\uFFFD"))) return null;
+  const filters = commands.map((key): [string, string] => [
+    key,
+    key.endsWith(".required") ? "false" : "",
+  ]);
+  return gitEnv([...QUIET, ...filters]);
+}
+
+function git(dir: string, args: readonly string[], env = gitEnv(QUIET)): string | null {
   const result = process
     .getBuiltinModule("node:child_process")
     .spawnSync("git", ["--no-optional-locks", "-C", dir, ...args], {
       encoding: "utf8",
+      env,
       timeout: 5000,
     });
   return result.status === 0 ? result.stdout.trim() : null;
@@ -1248,15 +1288,20 @@ export const realIo: GuardIo = {
   },
   exists: (path) => fs().existsSync(path),
   changes: (dir, untracked) => {
-    const status = git(dir, [
-      "-c",
-      "core.fsmonitor=false",
-      "-c",
-      "core.untrackedCache=false",
-      "status",
-      "--porcelain",
-      untracked ? "--untracked-files=normal" : "--untracked-files=no",
-    ]);
+    const env = withoutFilters(dir);
+    if (env === null) return null;
+    const status = git(
+      dir,
+      [
+        "-c",
+        "core.untrackedCache=false",
+        "status",
+        "--porcelain",
+        "--ignore-submodules=all",
+        untracked ? "--untracked-files=normal" : "--untracked-files=no",
+      ],
+      env,
+    );
     return status === null ? null : status !== "";
   },
   commonDir: (dir) => {

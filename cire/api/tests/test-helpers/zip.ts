@@ -4,6 +4,8 @@ import { crc32 } from "node:zlib";
 export interface ZipEntry {
   readonly name: string;
   readonly bytes: Uint8Array;
+  /** The date and time its local header carries, in the DOS form: the date in the high half. */
+  readonly stamp: number;
   /** The CRC-32 the central directory records. */
   readonly crc: number;
   /** Whether {@link crc} is the CRC-32 of {@link bytes}. */
@@ -51,7 +53,8 @@ export function readZip(archive: Uint8Array): ZipEntry[] {
     const dataStart =
       local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
     const bytes = archive.slice(dataStart, dataStart + size);
-    entries.push({ name, bytes, crc, crcMatches: crc32(bytes) >>> 0 === crc });
+    const stamp = view.getUint32(local + 10, true);
+    entries.push({ name, bytes, stamp, crc, crcMatches: crc32(bytes) >>> 0 === crc });
     at += 46 + nameLength + extraLength + commentLength;
   }
   return entries;

@@ -1,4 +1,5 @@
 import { aiEndings, weddingHosts, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq, ne, notExists, or, sql, type SQL } from "drizzle-orm";
 import { type Cause, Effect } from "effect";
 
@@ -294,7 +295,7 @@ export const drainAiEndings = (
   options: DrainOptions = {},
 ): Effect.Effect<DrainResult, never, DbService> =>
   Effect.gen(function* () {
-    const nowMs = options.nowMs ?? Date.now();
+    const nowMs = options.nowMs ?? Temporal.Now.instant().epochMilliseconds;
     const mayRun = options.mayRun ?? Effect.succeed(true);
     let total = NOTHING;
     for (let pass = 0; pass < ENDING_PASSES; pass += 1) {

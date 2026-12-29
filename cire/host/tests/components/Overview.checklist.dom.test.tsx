@@ -108,7 +108,7 @@ describe("Overview checklist widget", () => {
     expect(p?.textContent?.replace(/\s+/g, " ").trim()).toMatch(/1 open task/i);
   });
 
-  it("cold: resolves off 'Loading your tasks…' once the tasks fetch completes", async () => {
+  it("cold: the skeleton gives way to the counts once the tasks fetch completes", async () => {
     authFetch.mockImplementation(async (url: string) => {
       if (url.endsWith("/settings"))
         return json({ wedding: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null } });
@@ -129,7 +129,22 @@ describe("Overview checklist widget", () => {
     await waitFor(() =>
       expect(checklistCard.textContent!.replace(/\s+/g, " ").trim()).toMatch(/1 of 2 done/i),
     );
-    expect(checklistCard.textContent).not.toMatch(/Loading your tasks…/i);
+    expect(checklistCard.querySelector("[data-skeleton-outline]")).toBeNull();
+  });
+
+  it("stops drawing a skeleton, and says so, when the first tasks read fails", async () => {
+    authFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith("/settings"))
+        return json({ wedding: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null } });
+      if (url.endsWith("/rsvps")) return json({ events: [] });
+      if (url.endsWith("/tasks")) return json({}, 500);
+      if (url.endsWith("/events")) return json([{ id: "e1" }]);
+      if (url.endsWith("/guests")) return json([]);
+      return json({}, 404);
+    });
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={() => {}} />);
+    const said = await screen.findByText("Couldn't load your tasks. Open it to try again.");
+    expect(said.closest("button")!.querySelector("[data-skeleton-outline]")).toBeNull();
   });
 });
 

@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-29
 ---
 
 # Guards with a threshold
@@ -249,10 +249,10 @@ the guard's warning regardless of how large or small the app's own baseline is:
 
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
-| cire/invites | worker | shared 238613 B; largest frame 14375 B | shared 238213 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
-| cire/host | static | 692778 B | 692778 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, and an enquiry to a vendor being deleted — see below, and the budgets file for what came between)* |
-| cire/vendor | static | 219976 B | 219976 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency, the sign-out request that outlives its page and the details a couple sends with an enquiry — see below, and the budgets file for what came between)* |
-| cire/landing | static | 75364 B | 75364 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes, the brand's marks, `main`'s own changes since and the enquiry details' classes — see below, and the budgets file for what came between)* |
+| cire/invites | worker | shared 239550 B; largest frame 14412 B | shared 239150 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
+| cire/host | static | 816470 B | 816470 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, an enquiry to a vendor being deleted, the agent tools, the Questions page with the form a host records a reply in, the import's preview, the Checklist by due date, text that follows the browser's own size, and the crop editor's text and the fit that follows its frame's size, then the Answers page, then 20 B for `SegmentedTabs`' scrolling strip, then setting a wedding up, then the portal filling the window, then My vendors by service, then the city on each event, then vendors on every plan, then a WithJoy file's preview — see below, and the budgets file for what came between)* |
+| cire/vendor | static | 219454 B | 219454 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency, the sign-out request that outlives its page and the details a couple sends with an enquiry, then text that follows the browser's own size, then 74 B for the dense choice of `SegmentedTabs`, then 11 B for its scrolling strip — see below, and the budgets file for what came between)* |
+| cire/landing | static | 75500 B | 75500 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes, the brand's marks, `main`'s own changes since, the enquiry details' classes and text that follows the browser's own size — see below, and the budgets file for what came between)* |
 | musubi/landing | static | 35328 B | 35328 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
 | pulse/landing | static | 38452 B | 38452 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
 
@@ -643,6 +643,19 @@ that total.
 *Measured 2026-12-16 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
 cire/host build`, which ends with `guard-bundle-size.sh .`, on `main` at
 `8048f869b` and on `feat/cire-guest-comms-pipeline` with that commit merged in.*
+
+The couple write what guests are asked on a Questions page, and a host records
+a reply with its meal and answers. The total grows by 20084 B, from 603640 B to
+623724 B across 113 files, and the threshold is that total. The page is lazy:
+its chunk is 11394 B, and a visit that never opens it does not load it. The
+form is not, because the RSVPs view that opens it loads with the portal, so the
+first visit grows by 8514 B, from 329359 B in 74 files to 337873 B in 77.
+
+*Measured 2026-12-16 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build`, which ends with `guard-bundle-size.sh .`, on this branch with
+`main` at `f9e4eaae1` merged in, and again with that commit's `cire/host/src`.
+The first visit is `OrganiserApp` and every chunk it imports statically, each
+counted with gzip level 6.*
 
 ### `cire/invites` raised for guest email
 
@@ -1286,6 +1299,160 @@ cire/host build`, which ends with the guard's own total line, on
 `fix/cire-vendor-enquiry-lists` at `abf294826`. The increase is against the
 threshold before it; `main` was not built again.*
 
+### The couple's questions, and the form a host records a reply in
+
+The Questions page and the reply form with its meal and answers
+([[cire-rsvp-questions]]) add 20356 B to `cire/host`, from 694487 B to 714843 B
+across 142 files. The page is lazy: its chunk is 11662 B, and a visit that never
+opens it does not load it. The form loads with the portal, because the RSVPs
+view opens it. No dependency comes with them, and the threshold is the measured
+total.
+
+*Measured 2026-12-24 — `CLAUDECODE= bun run --cwd cire/host build`, which ends
+with the guard's own total line, on `feat/cire-host-rsvp-questions-record` and
+on `main` at `3b1a78505`; the chunk with `gzip -6`.*
+
+The skeletons drawn in every module (englishstreetventures/osn#3123), with the
+hollow question the reply form waits with, add 2709 B more, to 717552 B across
+145 files. The two were measured together.
+
+*Measured 2026-12-24 — `turbo build --filter=@cire/host`, which ends with the
+guard's own total line, on `90a9ef22f`.*
+
+With the agent tools ([[cire-agent-tools]]) merged in, the total is 720092 B across
+145 files.
+
+*Measured 2026-12-24 — `turbo build --filter=@cire/host --force`, on the merge of
+`main` at `4eea6abd7` with the Guests editor's scroll hold.*
+
+### The Answers page
+
+The page that shows what guests answered ([[cire-rsvp-questions#The page that shows them]])
+raises `cire/host` by 13684 B, from 736095 B to 749779 B across 153 files. The
+page is lazy, at 9884 B, and a visit that never opens it does not load it. The
+rest is its request and sections, the Download menu, and the reply form, now a
+chunk of its own because two pages open it. No dependency comes with it.
+
+*Measured 2026-12-25 — `bun run build` in `cire/host`, which ends with the
+guard's own total line, on `feat/cire-host-rsvp-answers` over `main` at
+`88090778b`; the chunk with `gzip -6`. The increase is against the threshold
+before it; `main` was not built again.*
+
+### The Budget's payments and details beside the list
+
+The Budget page's three figures and their bar, the payments due, and the side
+column that holds an open item's details add 6408 B, to 726484 B across 147
+files. `main` alone measures 720076 B across 146.
+
+*Measured 2026-12-24 — `bun run --cwd cire/host build`, which ends with the
+guard's own total line, on the merge of `main` at `30b19ddb0` into
+`feat/cire-host-budget-payments-beside-list`, and on that commit alone.*
+
+### `cire/host` raised for the import's preview
+
+The confirmation of the events and households a sheet deletes, the line that
+says which tick is missing, the diff counts as lines in a narrow box and the
+message for a sheet with no rows ([[cire-guest-event-editor]]) add 867 B to
+`cire/host`. No dependency changes. The base measures 583 B over the threshold
+before this one on the same machine, so the threshold, the measured total,
+rises by 1450 B: `cire/host dist/_astro gzip total: 727934 bytes across 147
+files`, from 727067.
+
+*Measured 2026-12-25 — `rm -rf cire/host/dist && bun run --cwd cire/host build`,
+which ends with the guard's own total line, on the merge of `main` at
+`95e55b450` into `fix/cire-import-export-checks`, and on the same tree with
+`main`'s `cire/host/src`, bun 1.5.0, Node 24, macOS.*
+
+### `cire/host` raised for the city on each event
+
+The search field for an event's city ([[cire-guest-event-editor#The city field]],
+englishstreetventures/osn#2473) adds 5877 B to `cire/host`, from 798695 B on `main`
+to 804572 B across 59 files. No dependency comes with it. The files of towns are in
+`dist/cities`, which this guard does not count. Where it sits, by chunk:
+
+| Chunk | Loaded with | `main` | With the city |
+|---|---|---:|---:|
+| `EventsEditor` | the events editor | 9267 B | 13838 B |
+| `names`: the shared `Combobox` and the country names, which were in `CurrencySelect` | the events editor, Settings and setup | none | 5233 B |
+| `CurrencySelect` | Settings and setup | 10313 B | 5723 B |
+| `ImportPanel` | the import | 10397 B | 10634 B |
+| `import-errors` | the import | 2540 B | 2734 B |
+| `portal` | every signed-in page | 308042 B | 308195 B |
+
+The rest are under 70 B each. The first load, `portal`, takes `countryName` alone, from
+`@cire/places/country-name`: an import from the package's index would bring the
+currency table with it.
+
+*Measured 2026-12-28 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd cire/host
+build`, which ends with the guard's own total line, on `feat/cire-event-city`; the same
+build of `main` at `ca065292e`; each chunk by `gzip -9`.*
+
+### `cire/host` raised for a WithJoy file's preview
+
+The report and the questions of a WithJoy guests file
+([[cire-guest-event-editor#5.1 Files from other services]], englishstreetventures/osn#1289) add
+6352 B to `cire/host`, from the 810118 B `main`'s guard held to 816470 B across 59
+files. No dependency comes with them. Nearly all of it is in the import's own chunks,
+here against the city on each event above:
+
+| Chunk | Loaded with | With the city | With the preview |
+|---|---|---:|---:|
+| `ImportPanel` | the import | 10634 B | 16491 B |
+| `import-errors` | the import | 2734 B | 2964 B |
+
+*Measured 2026-12-29 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd cire/host
+build`, which ends with the guard's own total line, on `feat/cire-withjoy-import`,
+bun 1.5.0, Node 24, macOS; each chunk by `gzip -9`. `main` was not built again: its
+total is its own guard's, and the chunks' first figures are the section above's.*
+
+### Setting a wedding up
+
+Setup and the wave that ends it ([[cire-organiser#Setup]],
+englishstreetventures/osn#1306) add 34581 B to `cire/host`, from 751625 B on `main`
+to 786206 B across 58 files, with what the portal always loads joined into two files
+(below). Nearly all of setup's own code is in chunks a visit loads only when it needs
+them:
+
+| Chunk | Size | Loads |
+|---|---:|---|
+| `Setup.js` and `Setup.css` | 46993 B | On setup, or ahead of it ([[cire-organiser#Setup]]) |
+| `CurrencySelect` | 10323 B | With setup, and with an owner's Settings › Profile: the country and currency lists and the fields over them |
+| `gilded` | 6637 B | On setup's last pages, and with the invite preview |
+| `shader-parts` | 1998 B | With `gilded` or `cloth`: what the two share |
+| `cloth` | 2737 B | On setup's last pages only |
+
+What setup adds to a returning host's first load is the part that decides when it
+opens, the link back into it, the answers a payment comes back with, and Settings'
+two place fields as text. It holds none of the scene, the country lists or the wave.
+No dependency comes with it.
+
+**What the portal always loads is two files.** `portalChunks`
+(`cire/host/src/lib/portal-chunk.ts`) puts in `both` what the sign-in page loads too,
+and in `portal` the rest, so gzip works over whole files instead of over a hundred
+small ones. The first load of `/` is 397153 B, against 405251 B on `main`, and of
+`/login/` 92142 B. In return, a change to any module in `portal` makes a returning
+host fetch all of it again. `both` is filled first: with one group, the sign-in page
+would load the whole portal.
+
+*Measured 2026-12-26 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd cire/host
+build`, then `bun scripts/guard-first-load.ts --all`, on `feat/cire-main-setup` with
+`main` at `271a8332c` merged in, and on `271a8332c` alone.*
+
+**A lazy chunk's stylesheet is blocking unless the build says otherwise.** Astro links
+every stylesheet a `client:only` island can reach, lazy imports included, into the
+page's `<head>`. `lazySheets` in `cire/host/astro.config.mjs`
+(`cire/host/src/lib/lazy-sheets.ts`) takes the named ones out, and Vite's own
+preload loads each with its chunk. A new lazy view that imports a stylesheet of its
+own needs its name in that list.
+
+`cire/vendor` and `cire/landing` scan `@cire/ui`, so the `Combobox`'s classes reach
+their stylesheets, though neither draws it: 189 B and 273 B.
+
+*Measured 2026-12-26 — `rm -rf <app>/dist && CLAUDECODE= bun run --cwd <app>
+build`, which ends with the guard's own total line, then `bun
+scripts/guard-first-load.ts --all`, on `feat/cire-main-setup` and on `main` at
+`271a8332c`; each chunk with `gzip -9`.*
+
 ### `@cire/ui`'s toggle Button in the other cire apps
 
 The same branch adds a `toggle` variant to `@cire/ui`'s Button. Its classes ride
@@ -1308,6 +1475,40 @@ dependency was added. With `main` at `beb594c46` the branch measures 672331 B.
 
 *Measured 2026-12-22 — `bun run --cwd cire/host build` on the branch, 658918 B, and
 on its base, `main` at `c9feaecbb`, 658542 B; the total again on 2026-12-23.*
+
+### Text that follows the browser's own size
+
+Every cire page takes its root size from the browser, and under 20rem of window
+the layouts and `@cire/ui`'s Button, Card and SegmentedTabs carry classes of their own
+([[component-library]]). The classes are the whole growth; no dependency was
+added. Each threshold is the branch's measured total; `cire/invites`' shared limit
+is its total less 300 B a frame, plus 500 B.
+
+| App | Base | Branch | Change |
+|---|---|---|---|
+| cire/host | 731872 B | 735527 B | +3655 B |
+| cire/invites, shared | 239330 B | 239550 B | +220 B |
+| cire/vendor | 218409 B | 219027 B | +618 B |
+| cire/landing | 74514 B | 75156 B | +642 B |
+
+*Measured 2026-12-25 — `rm -rf cire/<app>/dist && bun run --cwd cire/<app>
+build`, which ends with the guard's own gzip total line, on
+`fix/cire-text-size` and on `main`: at `dad60aa1b` for cire/invites, at
+`5d624f40c` for the other three.*
+
+### Vendors on every plan
+
+Below Crimson the host portal shows a card in place of My vendors, offers
+Enquire on a listing and says "Enquired" after, moves an email enquiry to a
+conversation, and says when a refused enquiry can go ([[cire-entitlements#The portal]]).
+A host can delete an enquiry from its thread, a listing's email and phone are
+read as it opens, and the thread says why a move changed nothing. `cire/host`
+takes no dependency for it and grows by 5546 B over `main`'s threshold of
+804572 B, to 810118 B across 59 files.
+
+*Measured 2026-12-29 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build` on `feat/cire-vendor-directory-tiers`, with `main` at
+`e8193156b` merged in: the guard's own total line. `main` was not built again.*
 
 ### The brand's marks in the cire apps
 
@@ -1463,22 +1664,22 @@ tell a frame from a library that slipped in.
 
 | Part | Gzip |
 |---|---:|
-| shared by every frame | 238613 B |
-| atelier | 14375 B |
-| gala | 13895 B |
-| classic | 13700 B |
-| the whole Worker, 51 files | 280583 B |
-| its source maps | 1098703 B |
+| shared by every frame | 239550 B |
+| atelier | 14412 B |
+| gala | 13926 B |
+| classic | 13744 B |
+| the whole Worker, 51 files | 281632 B |
+| its source maps | 1102327 B |
 
 The shared line is that reading, less 300 B a frame, plus 500 B; the frame line
 is the largest frame on 2026-12-23, 14465 B, plus 10%, rounded down to 100 B. A copy of classic added as
 a fourth frame put 297 B into the shared code. A frame uploads about 35 KB with
-its maps, and 1766442 B of the 3 MiB is left.
+its maps, and 1761769 B of the 3 MiB is left.
 
 Splitting the frames costs the total about 6 KB: chunks compress apart, and each
 names the shared chunks it imports.
 
-*Measured 2026-12-24 — `bun run --cwd cire/invites build`: the guard's own lines.
+*Measured 2026-12-25 — `bun run --cwd cire/invites build`: the guard's own lines.
 The cost of the split and the fourth frame were measured the same way on
 2026-12-23*
 
@@ -1545,17 +1746,17 @@ A **premium invite** is one whose wedding has an envelope. Its opening plays the
 3D scene before the page can be used, so the guard adds that chunk though the
 page imports it lazily. Its first-load limit was set about 9.5 KB over the
 measured size, under half of what an animation library adds, and now has about
-12.2 KB of room. It is the row that catches such a library: the basic limit has about 24.9 KB of room. Raise it only
+11.5 KB of room. It is the row that catches such a library: the basic limit has about 24.2 KB of room. Raise it only
 for a change to the envelope or the invite that was measured. Its first paint is
 over 14 KB, because the envelope's inline style and script add about 1.1 KB, and
 its row is the measured size rounded up.
 
 | Page | First load | First paint |
 |---|---:|---:|
-| basic invite, classic / gala / atelier | 124118 / 124430 / 125125 B | 13468 / 13601 / 13852 B |
-| premium invite, classic / gala / atelier | 271791 / 272101 / 272821 B | 14544 / 14665 / 14917 B |
+| basic invite, classic / gala / atelier | 124791 / 125152 / 125824 B | 13503 / 13634 / 13903 B |
+| premium invite, classic / gala / atelier | 272463 / 272820 / 273515 B | 14569 / 14690 / 14951 B |
 
-*Measured 2026-12-24 — `bun run --cwd cire/invites build`, then `bun run
+*Measured 2026-12-25 — `bun run --cwd cire/invites build`, then `bun run
 scripts/guard-first-load.ts cire/invites`*
 
 cire/host's `/` is the one page of the other apps over 150 KB, at 358896 bytes.

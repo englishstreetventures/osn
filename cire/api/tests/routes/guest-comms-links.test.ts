@@ -15,6 +15,7 @@ import {
 } from "@shared/db-utils/deletion-records";
 import { LEGAL_ENTITY } from "@shared/legal";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -51,7 +52,7 @@ import { insertWedding } from "../test-helpers/wedding";
 
 const SECRET = "guest-link-secret-for-tests-0123456789";
 const W = "wed_links";
-const NOW = new Date("2026-12-15T10:00:00Z");
+const NOW = Temporal.Instant.from("2026-12-15T10:00:00Z");
 const ADDRESS = "ada@example.test";
 const ACCOUNT_ADDRESS = "account@example.test";
 const HOUR_MS = 3_600_000;
@@ -169,7 +170,7 @@ const suppress = (
       emailHash: suppressionKey(reason, guestId)(emailHash),
       guestId,
       reason,
-      createdAt,
+      createdAt: createdAt,
     })
     .run();
 
@@ -240,7 +241,7 @@ const hostGives = async (db: TestDb, guestId: string, email: string) =>
       email,
       emailHash: await hashGuestEmail(W, email),
       emailSource: "organiser_attested",
-      emailConsentAt: new Date(),
+      emailConsentAt: Temporal.Now.instant(),
     })
     .where(eq(guests.id, guestId))
     .run();
@@ -283,7 +284,7 @@ async function sendOnce(db: TestDb, now = NOW, households: readonly string[] | "
             keys: guestLinkKeysFor(SECRET)!,
             privacyNoticeUrl: "https://invite.example.test/privacy",
           },
-          now,
+          now: now,
           restoreStop: { bucket: undefined, deployed: false },
         },
       )
@@ -334,7 +335,10 @@ describe("guest comms links", () => {
       { guestId: "gst_x", reason: "unsubscribed" },
       { guestId: "gst_y", reason: "unsubscribed" },
     ]);
-    const later = (hours: number) => new Date(Date.now() + hours * HOUR_MS);
+    const later = (hours: number) =>
+      Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds + hours * HOUR_MS,
+      );
     expect((await sendOnce(db, later(1))).calls).toEqual([]);
 
     await saves(db, "gst_x", ADDRESS);
@@ -453,7 +457,9 @@ describe("guest comms links", () => {
 
   it("R4g says the confirming failed, and names no way to stop emails, when that write fails", async () => {
     const { db, app, hash } = await build();
-    suppress(db, hash, "unsubscribed", null, { createdAt: new Date(NOW.getTime() - HOUR_MS) });
+    suppress(db, hash, "unsubscribed", null, {
+      createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - HOUR_MS),
+    });
     const failing = failStatements(db, (q) => /^delete from "email_suppressions"/i.test(q));
     const res = await call(app, "POST", "confirm", await token("confirm"));
     expect(failing.failed()).toBeGreaterThan(0);
@@ -600,14 +606,16 @@ describe("guest comms links", () => {
   it("R7b a repeat moves the stop's time on, so a confirmation asked for in between lifts nothing", async () => {
     for (const guestId of ["gst_x", null]) {
       const { db, app, hash } = await build();
-      suppress(db, hash, "unsubscribed", guestId, { createdAt: new Date(NOW.getTime() - HOUR_MS) });
+      suppress(db, hash, "unsubscribed", guestId, {
+        createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - HOUR_MS),
+      });
       db.update(guests).set({ email: null, emailHash: null }).run();
       const between = await token("confirm");
-      const before = Math.floor(Date.now() / 1000) * 1000;
+      const before = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) * 1000;
       expect((await call(app, "POST", "unsubscribe", await token("unsubscribe"))).status).toBe(200);
       const rows = db.select().from(emailSuppressions).all();
       expect(rows).toHaveLength(1);
-      expect(rows[0]!.createdAt.getTime()).toBeGreaterThanOrEqual(before);
+      expect(rows[0]!.createdAt.epochMilliseconds).toBeGreaterThanOrEqual(before);
       const body = await (await call(app, "POST", "confirm", between)).text();
       expect(body).toContain("<h1>Emails to this address are still stopped</h1>");
       expect(suppressions(db)).toHaveLength(1);
@@ -641,7 +649,9 @@ describe("guest comms links", () => {
 
   it("R10 confirming lifts that address's unsubscribe, at every seat it names, and no other stop", async () => {
     const { db, app, hash } = await build();
-    const before = { createdAt: new Date(NOW.getTime() - HOUR_MS) };
+    const before = {
+      createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - HOUR_MS),
+    };
     const other = await hashGuestEmail(W, "bo@example.test");
     insertWedding(db, { id: "wed_other", slug: "other", displayName: "Other" });
     for (const guestId of ["gst_x", "gst_y", null]) {
@@ -677,7 +687,7 @@ describe("guest comms links", () => {
         emailHash: mailboxKey(hash),
         guestId: null,
         reason: "guest_removed",
-        createdAt: new Date(NOW.getTime() - HOUR_MS),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - HOUR_MS),
       })
       .run();
     expect((await call(app, "POST", "confirm", await token("confirm"))).status).toBe(200);
@@ -693,7 +703,9 @@ describe("guest comms links", () => {
     "R10b a confirmation of an address %s promises mail only where none is stopped",
     async (_, reason, guestId, after, stopped) => {
       const { db, app, hash } = await build();
-      suppress(db, hash, reason, guestId, { createdAt: new Date(NOW.getTime() + after) });
+      suppress(db, hash, reason, guestId, {
+        createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + after),
+      });
       const res = await call(app, "POST", "confirm", await token("confirm"));
       expect(res.status).toBe(200);
       const body = await res.text();
@@ -710,7 +722,9 @@ describe("guest comms links", () => {
     const answer = async (linked: boolean) => {
       const { db, app } = await build();
       const emailHash = await hashGuestEmail(W, ACCOUNT_ADDRESS);
-      const before = { createdAt: new Date(NOW.getTime() - HOUR_MS) };
+      const before = {
+        createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - HOUR_MS),
+      };
       suppress(db, emailHash, "unsubscribed", null, before);
       if (linked) {
         suppress(db, emailHash, "guest_removed_own", "gst_x");
@@ -731,7 +745,9 @@ describe("guest comms links", () => {
 
   it("R11 no save, removal or delete lifts an unsubscribe, whichever seat makes it", async () => {
     const { db, app } = await build();
-    const inAnHour = new Date(Date.now() + HOUR_MS);
+    const inAnHour = Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds + HOUR_MS,
+    );
     expect((await call(app, "POST", "unsubscribe", await token("unsubscribe"))).status).toBe(200);
     const y = { guestId: "gst_y", weddingId: W, email: ADDRESS, rsvpClosed: false, optOuts: 0 };
     await saves(db, "gst_y", ADDRESS);
@@ -744,7 +760,10 @@ describe("guest comms links", () => {
     expect(inputsOf(await sendOnce(db, inAnHour))).toEqual([[ADDRESS, true]]);
   });
 
-  const later = (hours: number) => new Date(Date.now() + hours * HOUR_MS);
+  const later = (hours: number) =>
+    Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds + hours * HOUR_MS,
+    );
   const stops = (db: TestDb) =>
     Object.fromEntries(
       db
@@ -820,16 +839,16 @@ describe("guest comms links", () => {
       gst_z: ["other@example.test", null],
       gst_elsewhere: [ACCOUNT_ADDRESS, null],
     });
-    expect(after.gst_x).toEqual([null, expect.any(Date)]);
+    expect(after.gst_x).toEqual([null, expect.any(Temporal.Instant)]);
     expect(after.gst_second).toEqual(after.gst_x!);
 
-    const first = new Date("2026-01-01T00:00:00Z");
+    const first = Temporal.Instant.from("2026-01-01T00:00:00Z");
     db.update(guestAccountLinks)
       .set({ mailStoppedAt: first })
       .where(eq(guestAccountLinks.guestId, "gst_x"))
       .run();
     expect((await call(app, "POST", "unsubscribe", t)).status).toBe(200);
-    expect(stops(db).gst_x![1]!.getTime()).toBeGreaterThan(first.getTime());
+    expect(stops(db).gst_x![1]!.epochMilliseconds).toBeGreaterThan(first.epochMilliseconds);
   });
 
   it("K9f an address's unsubscribe stops every link that keeps it, mails their seats nothing while linked, and tells the hosts nothing of them", async () => {
@@ -848,7 +867,7 @@ describe("guest comms links", () => {
     }
     expect((await call(app, "POST", "unsubscribe", await token("unsubscribe"))).status).toBe(200);
     expect(stops(db)).toEqual({
-      gst_second: [null, expect.any(Date)],
+      gst_second: [null, expect.any(Temporal.Instant)],
       gst_y: ["other@example.test", null],
     });
     expect(addresses(db)).toEqual({
@@ -896,11 +915,14 @@ describe("guest comms links", () => {
     expect((await call(app, "POST", "unsubscribe", await token("unsubscribe"))).status).toBe(200);
     expect(stops(db)).toEqual({
       gst_moves: ["moved@example.test", null],
-      gst_takes: [null, expect.any(Date)],
+      gst_takes: [null, expect.any(Temporal.Instant)],
     });
   });
 
-  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+  const ago = (minutes: number) =>
+    Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds - minutes * 60_000,
+    );
   const gaveLongAgo = async (db: TestDb, guestId: string, address: string) => {
     await saves(db, guestId, address);
     db.update(guests).set({ emailConsentAt: NOW }).where(eq(guests.id, guestId)).run();
@@ -935,8 +957,15 @@ describe("guest comms links", () => {
     expect(inputsOf(await sendOnce(db, later(1)))).toEqual([[ADDRESS, false]]);
 
     db.delete(emailSuppressions).where(row).run();
-    suppress(db, hash, "unsubscribed", null, { createdAt: new Date(Date.now() - HOUR_MS) });
-    const confirm = await token("confirm", { guestId: "gst_y", sentAt: new Date(Date.now() - 1) });
+    suppress(db, hash, "unsubscribed", null, {
+      createdAt: Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds - HOUR_MS,
+      ),
+    });
+    const confirm = await token("confirm", {
+      guestId: "gst_y",
+      sentAt: Temporal.Instant.fromEpochMilliseconds(Temporal.Now.instant().epochMilliseconds - 1),
+    });
     await gaveLongAgo(db, "gst_x", ADDRESS);
     expect((await call(app, "POST", "unsubscribe", t)).status).toBe(200);
     expect(await (await call(app, "POST", "confirm", confirm)).text()).toContain(
@@ -1288,7 +1317,7 @@ describe("guest comms links", () => {
         createdAt: ago(stopped === "gst_x" ? 10 : 1),
       });
       const confirm = await token("confirm", { sentAt: ago(5) });
-      await leaveSeatsStatement(db, { weddingId: W, guestIds: ["gst_x"] }, new Date());
+      await leaveSeatsStatement(db, { weddingId: W, guestIds: ["gst_x"] }, Temporal.Now.instant());
       db.delete(guests).where(eq(guests.id, "gst_x")).run();
       expect(await (await call(app, "POST", "confirm", confirm)).text()).toContain(
         `<h1>${title}</h1>`,
@@ -1314,7 +1343,9 @@ describe("guest comms links", () => {
       osnAccountId: "acc_y",
       osnProfileId: "usr_y",
       accountEmail: ADDRESS,
-      linkedAt: new Date(Date.now() + HOUR_MS),
+      linkedAt: Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds + HOUR_MS,
+      ),
     });
     expect(inputsOf(await sendOnce(db, later(2)))).toEqual([[ADDRESS, false]]);
   });
@@ -1386,7 +1417,7 @@ describe("guest comms links", () => {
           gst_elsewhere: ELSEWHERE,
           gst_linked: null,
         });
-        expect(stops(db).gst_linked).toEqual([null, expect.any(Date)]);
+        expect(stops(db).gst_linked).toEqual([null, expect.any(Temporal.Instant)]);
         await saves(db, "gst_tagged", PLAIN);
         const asked = await sendOnce(db, later(1));
         expect(inputsOf(asked)).toEqual([
@@ -1426,7 +1457,9 @@ describe("guest comms links", () => {
         const confirm = await token("confirm", {
           guestId: "gst_other",
           emailHash: await hashGuestEmail(W, other),
-          sentAt: new Date(Date.now() + 1000),
+          sentAt: Temporal.Instant.fromEpochMilliseconds(
+            Temporal.Now.instant().epochMilliseconds + 1000,
+          ),
         });
         expect((await call(app, "POST", "confirm", confirm)).status).toBe(200);
         await saves(db, "gst_from", from);
@@ -1564,7 +1597,7 @@ describe("guest comms links", () => {
       expect(await (await call(app, "POST", "unsubscribe", t)).text()).toContain(
         "<h1>Emails stopped</h1>",
       );
-      expect(stops(db).gst_y).toEqual([null, expect.any(Date)]);
+      expect(stops(db).gst_y).toEqual([null, expect.any(Temporal.Instant)]);
       expect(addresses(db).gst_x).toBe(ADDRESS);
       expect(
         db
@@ -1576,7 +1609,14 @@ describe("guest comms links", () => {
       ).toEqual(
         [mailboxKey(await hashGuestEmail(W, ACCOUNT_ADDRESS)), linkStopKey(link)].toSorted(),
       );
-      const mailed = inputsOf(await sendOnce(db, new Date(Date.now() + HOUR_MS)));
+      const mailed = inputsOf(
+        await sendOnce(
+          db,
+          Temporal.Instant.fromEpochMilliseconds(
+            Temporal.Now.instant().epochMilliseconds + HOUR_MS,
+          ),
+        ),
+      );
       expect(mailed).toEqual([[linkedTo === null ? ADDRESS : "new@example.test", false]]);
     },
   );
@@ -1586,7 +1626,11 @@ describe("guest comms links", () => {
       store
         .records()
         .map(({ at, ...record }) => ({ record, second: Math.floor(at / 1_000) * 1_000 }));
-    const unsubscribedRecord = async (address: string, osnAccountId: string | null, at: Date) => ({
+    const unsubscribedRecord = async (
+      address: string,
+      osnAccountId: string | null,
+      at: Temporal.Instant,
+    ) => ({
       record: {
         v: 1 as const,
         kind: "guest_unsubscribed" as const,
@@ -1594,7 +1638,7 @@ describe("guest comms links", () => {
         mailbox: mailboxKey(await hashGuestEmail(W, address)),
         osnAccountId,
       },
-      second: at.getTime(),
+      second: at.epochMilliseconds,
     });
     const rowTime = async (db: TestDb, address: string) =>
       db
@@ -1701,7 +1745,7 @@ describe("guest comms links", () => {
         accountEmail: ACCOUNT_ADDRESS,
       });
       await post(app, accountAddressToken);
-      expect(stops(db).gst_x).toEqual([null, expect.any(Date)]);
+      expect(stops(db).gst_x).toEqual([null, expect.any(Temporal.Instant)]);
       await post(app, accountAddressToken);
       expect(accountsOf(records)).toEqual([null]);
       await post(app, await accountToken("unsubscribe"));
@@ -1747,7 +1791,9 @@ describe("guest comms links", () => {
         osnProfileId: "usr_x",
         accountEmail: ACCOUNT_ADDRESS,
       });
-      const back = new Date(Math.floor((Date.now() - HOUR_MS) / 1_000) * 1_000);
+      const back = Temporal.Instant.fromEpochMilliseconds(
+        Math.floor((Temporal.Now.instant().epochMilliseconds - HOUR_MS) / 1_000) * 1_000,
+      );
       const moveBack = () => {
         db.update(emailSuppressions).set({ createdAt: back }).run();
         db.update(guestAccountLinks)
@@ -1763,15 +1809,14 @@ describe("guest comms links", () => {
           .from(emailSuppressions)
           .all()
           .filter((row) => only === undefined || row.hash === only)
-          .map((row) => row.at.getTime());
+          .map((row) => row.at.epochMilliseconds);
       };
       const stoppedAt = () =>
         db
           .select({ at: guestAccountLinks.mailStoppedAt })
           .from(guestAccountLinks)
           .where(eq(guestAccountLinks.guestId, "gst_x"))
-          .get()
-          ?.at?.getTime();
+          .get()?.at?.epochMilliseconds;
       const post = async (t: string) =>
         expect((await call(app, "POST", "unsubscribe", t)).status).toBe(200);
 
@@ -1789,7 +1834,8 @@ describe("guest comms links", () => {
       expect(records.records()).toHaveLength(1);
       const accountRows = await rowTimes();
       expect(accountRows).toHaveLength(3);
-      for (const at of [...accountRows, stoppedAt()]) expect(at).toBeGreaterThan(back.getTime());
+      for (const at of [...accountRows, stoppedAt()])
+        expect(at).toBeGreaterThan(back.epochMilliseconds);
 
       await post(await token("unsubscribe"));
       expect(records.records()).toHaveLength(2);
@@ -1798,7 +1844,7 @@ describe("guest comms links", () => {
       expect(records.records()).toHaveLength(2);
       const addressRows = await rowTimes(ADDRESS);
       expect(addressRows).toHaveLength(2);
-      for (const at of addressRows) expect(at).toBeGreaterThan(back.getTime());
+      for (const at of addressRows) expect(at).toBeGreaterThan(back.epochMilliseconds);
 
       const service = await build();
       insertGuestAccountLink(service.db, {
@@ -1807,14 +1853,14 @@ describe("guest comms links", () => {
         osnProfileId: "usr_x",
         accountEmail: ACCOUNT_ADDRESS,
       });
-      const unsubscribe = (target: GuestLinkTarget, at: Date) =>
+      const unsubscribe = (target: GuestLinkTarget, at: Temporal.Instant) =>
         Effect.runPromise(
           guestCommsService
             .unsubscribe(target, at)
             .pipe(Effect.provideService(DbService, service.db)),
         );
-      const first = new Date(NOW.getTime() + HOUR_MS);
-      const aMinuteOn = new Date(first.getTime() + 60_000);
+      const first = NOW.add({ hours: 1 });
+      const aMinuteOn = first.add({ minutes: 1 });
       const ofAccount = {
         weddingId: W,
         guestId: "gst_x",

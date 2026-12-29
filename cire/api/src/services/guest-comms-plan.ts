@@ -7,14 +7,16 @@ import {
   type GuestMailKind,
   weddings,
 } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import { and, asc, eq, inArray, not, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
 import { commitBatchResults, DbService, outerColumn } from "../db";
 import type { Db } from "../db";
-import { epochSeconds, weddingIsLive } from "../db/live-wedding";
+import { weddingIsLive } from "../db/live-wedding";
 import {
   ADDRESS_STOP,
   hashGuestEmail,
@@ -304,7 +306,7 @@ export function planGuestMail(
     readonly kind: GuestCommsKind;
     readonly households: readonly string[] | "all";
   },
-  now: Date,
+  now: Temporal.Instant,
   withAccountEmail: boolean,
 ): Effect.Effect<Planned, never, DbService> {
   return Effect.gen(function* () {
@@ -312,7 +314,7 @@ export function planGuestMail(
     const whole = request.households === "all";
     const [read, unsubscribes, older] = yield* Effect.promise(() =>
       commitBatchResults(db, [
-        seatsQuery(db, request, epochSeconds(now), withAccountEmail),
+        seatsQuery(db, request, toEpochSeconds(now), withAccountEmail),
         db
           .select({
             hash: sql<string>`${stoppedMailbox}`.as("hash"),

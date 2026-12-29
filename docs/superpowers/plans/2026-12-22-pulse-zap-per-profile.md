@@ -12,7 +12,7 @@ Status: outline
 
 - Pulse: `POST /internal/app-off`. `erase` removes one profile's data in calls that may answer 503 `not_finished`, since Pulse's sweeps run only on its local host (#644). Onboarding is keyed by profile; its migration copies an account's row to each profile the account has in `pulse_profile_accounts`. `pulse_profile_accounts`, `pulse_enrollment_notices`, the last-profile rule, the join and leave calls and `DELETE /account` go. #2764 is closed as no longer needed.
 - Zap: `POST /internal/app-off`. `sign_out` answers `{ ok: true }`, since Zap holds no sessions. `erase` takes the profile out of `dm` and `group` chats of `class` `c2c`. Starting or adding to such a chat refuses a profile without Zap, through `/internal/app-profiles`.
-- osn-api: Pulse and Zap take the notice; `/internal/app-enrollment/{join,leave}`, `services/app-enrollments.ts`, `$.enrollments` in the restore record, `app_enrollments` and `oauth_consents` go. The migration first turns off any `profile_apps` row whose old consent was revoked after phase 2 copied it.
+- osn-api: Pulse and Zap take the notice; `/internal/app-enrollment/{join,leave}`, `services/app-enrollments.ts`, `$.enrollments` in the restore record, `app_enrollments` and `oauth_consents` go. The migration first turns off any `profile_apps` row whose old consent has `revoked_at >= enabled_at`. With `oauth_consents` go the export's `oidc_consents` section and the two deletes of the table, in `deleteProfile` and the hard delete.
 
 ## Files
 

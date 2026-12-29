@@ -97,6 +97,10 @@ export interface Env {
   KV_GB_PAYLOAD?: KVNamespace;
   CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS?: unknown;
   CIRE_R2_RECONCILE_DISABLED?: unknown;
+  /** Waiting enquiries the daily run hands off, a whole number from 1 to 100; 10 when unset. */
+  ENQUIRY_HANDOFFS_PER_RUN?: string;
+  /** Owed enquiry emails the daily run sends, a whole number from 1 to 100; 5 when unset. */
+  ENQUIRY_OWED_EMAILS_PER_RUN?: string;
 }
 
 // WARNING: read OSN_ENV from the env binding, never process.env, which workerd leaves empty during module evaluation.
@@ -270,7 +274,7 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     deletionReplaySecret: runSecretOf("CIRE_DELETION_REPLAY_SECRET"),
     aiProbe: { tier: env.OSN_ENV, secret: runSecretOf("CIRE_AI_PROBE_SECRET") },
     osnArcKidSecret: env.OSN_ARC_KID_SECRET,
-    digestStopSecret: env.CIRE_OIDC_CLIENT_SECRET ?? null,
+    derivedKeySecret: env.CIRE_OIDC_CLIENT_SECRET ?? null,
     guestLinkSecret: env.CIRE_GUEST_LINK_SECRET ?? null,
     resolveOsnAccountId,
     memberStepExcludedWeddings: memberStepExclusion.weddings,

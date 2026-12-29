@@ -16,12 +16,14 @@ import {
 
 import {
   claimGiftRegistryItem,
+  fetchGiftRegistry,
   fetchGiftRegistryHousehold,
   giftRegistryClaimedCopy,
   groupGiftRegistryItems,
   hasGiftRegistryCategories,
   releaseGiftRegistryItem,
   type GiftRegistryClaimBody,
+  type GiftRegistryFetch,
   type GiftRegistryHouseholdClaim,
   type GiftRegistryHouseholdFetch,
   type GiftRegistryWrite,
@@ -31,12 +33,10 @@ import {
   giftRegistryImageBase,
   sortGiftRegistryItems,
 } from "../../lib/gift-registry-display";
-import {
-  fetchGiftRegistry,
-  type GiftRegistry,
-  type GiftRegistryFetch,
-  type GiftRegistryFund,
-  type GiftRegistryItem,
+import type {
+  GiftRegistry,
+  GiftRegistryFund,
+  GiftRegistryItem,
 } from "../../lib/gift-registry-read";
 import { Z_CLASS } from "../../lib/z-index";
 import { CLAIM_SESSION_EVENT, hasClaimedHint } from "../claim-session";
@@ -44,7 +44,15 @@ import { GiftRegistryItemCard } from "./GiftRegistryItemCard";
 
 const SHELF_LABEL_CLASS = eyebrowClass();
 
+const HOUSEHOLD_WAIT_MS = 3_000;
+
 const NOTE_PLACE = "max-w-ui-md mx-auto mb-8 text-center";
+
+const TURNED_AWAY = {
+  "signed-out":
+    "This gift list is for the couple’s guests. Enter your invite code on the invitation and it opens here.",
+  hidden: "The couple have closed their gift list.",
+};
 
 const GiftMoneyPanel = lazy(() =>
   import("./GiftMoneyPanel").then((m) => ({ default: m.GiftMoneyPanel })),
@@ -139,14 +147,6 @@ export interface GiftRegistryPageProps {
   slug: string;
   /** Back to the couple's invitation — the page this list left. */
   inviteHref: string;
-  /**
-   * The couple's intro, from the invite's own registry copy. It lives HERE
-   * rather than in the server-rendered masthead so one paragraph can carry the
-   * whole precedence chain: the invite's copy when they wrote it there, the
-   * registry module's `message` when they only wrote it there. The module's
-   * words arrive with the list, which the server cannot read.
-   */
-  inviteBody?: string | null;
   /** Validated CSS-variable map for this surface (`sectionVars(theme, "registry")`). */
   themeVars?: Record<string, string>;
 }
@@ -159,9 +159,18 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
   const [busyItem, setBusyItem] = createSignal<string | null>(null);
   const [payment, setPayment] = createSignal<"thanks" | "cancelled" | null>(null);
 
-  async function loadList(): Promise<void> {
+  let newestList = 0;
+  let newestHousehold = 0;
+
+  async function loadList(household?: Promise<void>): Promise<void> {
+    const ask = ++newestList;
     const result = await fetchGiftRegistry(props.apiUrl, props.slug);
+    if (ask !== newestList) return;
     if (result.kind === "ok") {
+      if (household && answer() !== "ok") {
+        await Promise.race([household, new Promise((r) => setTimeout(r, HOUSEHOLD_WAIT_MS))]);
+        if (ask !== newestList) return;
+      }
       setRegistry(result.registry);
       setAnswer("ok");
       return;
@@ -171,23 +180,30 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
   }
 
   async function loadHousehold(): Promise<void> {
+    const ask = ++newestHousehold;
     if (!hasClaimedHint()) {
+      window.cireGiftHousehold = undefined;
       setMine({ kind: "signed-out" });
       return;
     }
-    setMine(await fetchGiftRegistryHousehold(props.apiUrl, props.slug));
+    if (household() === null) setMine(null);
+    const result = await fetchGiftRegistryHousehold(props.apiUrl, props.slug);
+    if (ask === newestHousehold) setMine(result);
   }
 
   onSettled(() => {
     const arrived = new URLSearchParams(window.location.search).get("gift");
     if (arrived === "thanks" || arrived === "cancelled") setPayment(arrived);
 
-    void loadList();
-    void loadHousehold();
+    void loadList(loadHousehold());
 
     const onSessionChange = () => {
-      void loadList();
-      void loadHousehold();
+      const read = loadHousehold();
+      if (hasClaimedHint()) void loadList(read);
+      else {
+        newestList += 1;
+        setAnswer("signed-out");
+      }
     };
     window.addEventListener(CLAIM_SESSION_EVENT, onSessionChange);
     return () => window.removeEventListener(CLAIM_SESSION_EVENT, onSessionChange);
@@ -209,6 +225,13 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
 
   const signedIn = createMemo(() => household() !== null);
 
+  const turnedAway = createMemo(() => {
+    const kind = answer();
+    return kind === "signed-out" || kind === "hidden" ? TURNED_AWAY[kind] : null;
+  });
+
+  const signedOut = createMemo(() => mine()?.kind === "signed-out");
+
   const preview = createMemo(() => household()?.preview === true);
 
   const claims = createMemo(() => {
@@ -217,7 +240,7 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
     return map;
   });
 
-  const intro = createMemo(() => giftRegistryBody(props.inviteBody, registry()?.message));
+  const intro = createMemo(() => giftRegistryBody(registry()?.intro, registry()?.message));
 
   const claimedCopy = createMemo(() => giftRegistryClaimedCopy(household()?.claims ?? []));
 
@@ -244,6 +267,7 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
         await loadList();
         break;
       case "signed-out":
+        newestHousehold += 1;
         setMine({ kind: "signed-out" });
         break;
       default:
@@ -271,30 +295,40 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
   return (
     <section
       data-gift-registry
-      class="px-6 py-12 md:px-8 md:py-16"
+      class="px-6 py-12 max-[20rem]:px-4 md:px-8 md:py-16"
       style={{
         ...props.themeVars,
         "background-color": "var(--invite-section-bg)",
       }}
     >
       <div class="md:max-w-ui-2xl max-w-column-lg mx-auto">
-        <Switch
-          fallback={
-            <output
-              data-gift-waiting
-              aria-live="polite"
-              class="font-body text-text-muted text-ui-base block py-10 text-center"
-            >
-              Opening the couple’s list…
-            </output>
-          }
-        >
-          <Match when={answer() === "signed-out"}>
-            <div data-gift-locked class="max-w-ui-md mx-auto py-10 text-center">
-              <p class="font-body text-text text-ui-base leading-ui-relaxed mb-4">
-                This gift list is for the couple’s guests. Enter your invite code on the invitation
-                and it opens here.
+        <div aria-live="polite">
+          <Switch>
+            <Match when={answer() === null}>
+              <p data-gift-waiting class="font-body text-text-muted text-ui-base py-10 text-center">
+                Opening the couple’s list…
               </p>
+            </Match>
+            <Match when={turnedAway()}>
+              {(words) => (
+                <p class="font-body text-text text-ui-base leading-ui-relaxed max-w-ui-md mx-auto pt-10 pb-4 text-center">
+                  {words()}
+                </p>
+              )}
+            </Match>
+            <Match when={answer() === "error"}>
+              <div class="flex justify-center py-10">
+                <Notice size="inline" tone="danger" data-gift-unreachable>
+                  Could not reach the gift list. Check your connection and refresh the page.
+                </Notice>
+              </div>
+            </Match>
+          </Switch>
+        </div>
+
+        <Switch>
+          <Match when={answer() === "signed-out"}>
+            <div data-gift-locked class="pb-10 text-center">
               <a href={props.inviteHref} class={buttonClass({ variant: "cta", size: "lg" })}>
                 Open the invitation
               </a>
@@ -302,10 +336,7 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
           </Match>
 
           <Match when={answer() === "hidden"}>
-            <div data-gift-closed class="py-10 text-center">
-              <p class="font-body text-text text-ui-base leading-ui-relaxed mb-4">
-                The couple have closed their gift list.
-              </p>
+            <div data-gift-closed class="pb-10 text-center">
               <a
                 href={props.inviteHref}
                 class={`${buttonClass({ variant: "outline", size: "md" })} min-h-11`}
@@ -315,16 +346,7 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
             </div>
           </Match>
 
-          <Match when={answer() === "error"}>
-            <p
-              data-gift-unreachable
-              class="font-body text-text-muted text-ui-base leading-ui-relaxed py-10 text-center"
-            >
-              Could not reach the gift list. Check your connection and refresh the page.
-            </p>
-          </Match>
-
-          <Match when={registry()}>
+          <Match when={answer() === "ok" && registry()}>
             <Show when={payment()}>
               {(arrival) => (
                 <div class={NOTE_PLACE}>
@@ -345,7 +367,15 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
               )}
             </Show>
 
-            <Show when={!signedIn()}>
+            <Show when={mine() && !signedIn() && !signedOut()}>
+              <div class="mb-8 flex justify-center">
+                <Notice size="inline" tone="danger" alert data-gift-household-failed>
+                  Could not check your reservations. Refresh the page to reserve a gift.
+                </Notice>
+              </div>
+            </Show>
+
+            <Show when={signedOut()}>
               <div class={NOTE_PLACE}>
                 <Notice size="sm" tone="accent" fill="none" data-gift-signed-out>
                   Your invite session has ended. Enter your invite code again on{" "}
@@ -416,13 +446,10 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
                 </Show>
               }
             >
-              <div
-                data-gift-ledger
-                class="border-border font-body text-ui-xs tracking-ui-widest mb-10 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b pb-3 uppercase"
-              >
+              <div data-gift-ledger class="border-border mb-10 border-b pb-3">
                 <Show when={claimedCopy()}>
                   {(copy) => (
-                    <p data-gift-claimed-count class="text-gold-ink">
+                    <p data-gift-claimed-count class={eyebrowClass()}>
                       {copy()}
                     </p>
                   )}

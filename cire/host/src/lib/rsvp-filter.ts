@@ -137,9 +137,17 @@ function plusOneLink(guest: PlusOneLink) {
   return { plusOneOf, plusOneOfName: plusOneOf === null ? null : (guest.plusOneOfName ?? null) };
 }
 
-/** Replies in the order the API gave them, then the guests who owe one. */
+const withoutDietaryOnANo = (guest: RsvpFilterGuest): RsvpFilterGuest =>
+  guest.status === "declined" ? { ...guest, dietary: "", dietaryPresets: [] } : guest;
+
+/**
+ * Replies in the order the API gave them, then the guests who owe one. A
+ * declined reply's row has no dietary requirements, whatever is on file: nobody
+ * is cooking for that guest, so the list neither shows nor finds them.
+ */
 export function mergeRows(event: RsvpFilterEvent): RsvpRow[] {
-  const replied: RsvpRow[] = event.guests.map((guest) => {
+  const replied: RsvpRow[] = event.guests.map((stored) => {
+    const guest = withoutDietaryOnANo(stored);
     const link = plusOneLink(guest);
     return {
       guestId: guest.guestId,
@@ -187,6 +195,13 @@ export function mergeRows(event: RsvpFilterEvent): RsvpRow[] {
 function terms(query: string): string[] {
   return query.toLowerCase().split(/\s+/).filter(Boolean);
 }
+
+/** A test of whether lower-case text holds every word of a search, in any
+ *  order. Made once per search, so the words are split once. */
+export const termsMatcher = (query: string): ((text: string) => boolean) => {
+  const words = terms(query);
+  return (text) => words.every((word) => text.includes(word));
+};
 
 /** Rows matching both the typed words and the chosen status. */
 export function filterRows(rows: RsvpRow[], query: string, filter: RsvpFilterKey): RsvpRow[] {

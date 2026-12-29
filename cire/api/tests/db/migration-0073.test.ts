@@ -3,6 +3,8 @@ import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { Temporal } from "@shared/temporal";
+
 import { databaseBefore } from "../test-helpers/archived-chain";
 
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations-archive");
@@ -137,7 +139,7 @@ describe("migration 0073", () => {
 
   it("expires every pending purchase, stamps it, and leaves a settled one alone", () => {
     const db = beforeMigration();
-    const startedAt = Math.floor(Date.now() / 1000);
+    const startedAt = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     apply(db, MIG_0073);
     const rows = purchases(db);
     expect(rows.map(({ id, status, from_tier }) => ({ id, status, from_tier }))).toEqual([
