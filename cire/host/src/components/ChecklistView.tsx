@@ -625,7 +625,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
     { lazy: true },
   );
   const goTo = (place: Place) => {
-    const isFold = unfolded().has(place) || groups().months.some((month) => month.key === place);
+    const isFold = isLine(place);
     if (isFold) setFold(place, true);
     flush();
     const target = list.querySelector<HTMLElement>(
@@ -655,7 +655,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
   const isMonthOpen = (month: MonthAhead<EventRow>) => {
     const place = placeOf(month);
     if (place === DONE) return isUnfolded(DONE) && doneAt() === month.key;
-    return place !== null && isUnfolded(place);
+    return place !== null && isLine(place) && isUnfolded(place);
   };
   const pressMonth = (month: MonthAhead<EventRow>) => {
     const place = placeOf(month);

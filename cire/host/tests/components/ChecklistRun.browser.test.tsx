@@ -16,6 +16,7 @@ import {
   taskRow,
   WEDDING,
 } from "../test-support/checklist-server";
+import { dateButton, pickDay } from "../test-support/date-picker";
 import { PanelShell } from "../test-support/panel-shell";
 import { pictureViewport, settle } from "../test-support/picture-each";
 
@@ -180,6 +181,28 @@ describe("a month that opens nothing", () => {
       expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Next 30 days" }));
     }
   });
+
+  it.each(["Now 1", "Add task"])(
+    "goes there on the first press, with no wash, after %s beside the list was closed",
+    async (name) => {
+      await show();
+      const opener = () => screen.getByRole("button", { name });
+      await press(opener());
+      if (name === "Add task") {
+        const form = screen.getByRole("form", { name: "Add a task" });
+        await userEvent.fill(within(form).getByLabelText("Task"), "Ring the caterer");
+        pickDay(dateButton("Due", form), inMonths(0, TODAY.getDate()).due);
+        await press(within(form).getByRole("button", { name: "Add task" }));
+        await screen.findByRole("button", { name: "Ring the caterer" });
+        await press(side().getByRole("button", { name: "Close" }));
+      } else {
+        await press(opener());
+      }
+      expect(month(0).className).not.toContain("bg-brand-wash");
+      await press(month(0));
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Next 30 days" }));
+    },
+  );
 
   it("is not a button with only an event, and has no pointer", async () => {
     await show();
