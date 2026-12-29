@@ -4467,8 +4467,6 @@ function replaceGone(p: RedPass, line: Line): void {
     const [view] = views;
     if (!entry || !view) continue;
     const isUrgent = isMainsFix(p, entry);
-    if (p.red.main && !isUrgent) continue;
-    if (p.red.entries.some((one) => entry.pulls.includes(one.pull))) continue;
     const { fate, session: replaced } = seek(p, entry.pulls, entry.session);
     const isLost = fate === "ended" || fate === "limited";
     if (!isLost) stopWaiting(p, entry.pulls);
@@ -4769,8 +4767,7 @@ function tellRed(p: RedPass, entry: Entry, joined: Joined, evidence: string): vo
     .join(" ");
   if (entry.event === "merge_group" && entry.why !== "queue") joined.failedHeads = heads;
   const text = redText(entry, evidence);
-  if (turn?.id !== joined.id || turn.waiting.length === 0 || !canReach(p, joined))
-    return tell(p, joined, "red", text);
+  if (turn?.id !== joined.id || turn.waiting.length === 0) return tell(p, joined, "red", text);
   if (turn.holds > 0) {
     tell(p, joined, "red", text);
     return bump(p, joined, "it failed again after a hold");

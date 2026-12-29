@@ -1232,6 +1232,65 @@ describe.concurrent("what the last review found", () => {
 });
 
 describe.concurrent("what taking the guards out found", () => {
+  test("M2 a pull request told of a failure still gets its go", async () => {
+    const d = await orphan({ outcome: "done" });
+    await d.tick(12 * MINUTE);
+    expect(d.state().red.entries[0].stage).toBe("told");
+    await d.join(1);
+    await d.tick();
+    expect(d.state().turns.news["1"].at(-1).kind).toBe("go");
+  });
+
+  test("M3 a new session is not told again of the failure it was started for", async () => {
+    const d = await contested(0);
+    d.claude();
+    d.worktree(1);
+    d.over("job1", "failed");
+    d.fail(1);
+    await d.tick();
+    expect(d.starts()).toHaveLength(1);
+    d.over("new1", "done", { idleFor: 20 * MINUTE });
+    await ticks(d, 4);
+    expect(d.wakes().filter((args) => args[2] === "new1-sid")).toEqual([]);
+  });
+
+  test("M4 a stack that leaves the line keeps its count of tries", async () => {
+    const d = await desk();
+    d.claude();
+    d.pull(1, { "a.txt": "one\n" });
+    d.pull(2, { "b.txt": "two\n" }, { baseRefName: "feat/p1" }, "refs/hub/pull/1/head");
+    d.main({ "a.txt": "main\n" });
+    for (const n of [1, 2]) d.worktree(n);
+    d.session(1);
+    d.open("job1", 2);
+    await d.join(1, 2);
+    d.over("job1", "failed");
+    await ticks(d, 2);
+    expect(d.starts()).toHaveLength(1);
+    d.setState((state) => (state.turns.entries = []));
+    d.over("new1", "failed");
+    d.fail(2);
+    await d.tick(65 * MINUTE);
+    expect(d.starts()).toHaveLength(2);
+    d.over("new2", "failed");
+    await ticks(d, 2, 65 * MINUTE);
+    expect(d.starts()).toHaveLength(2);
+  });
+
+  test("M5 a stack with a closed pull request in it gets no session", async () => {
+    const d = await contested(0);
+    d.claude();
+    d.worktree(1);
+    d.set(2, { state: "CLOSED" });
+    d.setState((state) => {
+      state.turns.entries = [{ ...state.turns.entries[0], pulls: [1, 2] }];
+    });
+    d.over("job1", "failed");
+    d.fail(1);
+    await d.tick();
+    expect(d.starts()).toEqual([]);
+  });
+
   test("M1 a session whose start was not answered, and which the owner stopped, is not followed", async () => {
     const d = await orphan();
     d.claude({ silent: true });
