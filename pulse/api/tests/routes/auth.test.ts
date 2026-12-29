@@ -596,6 +596,34 @@ describe("POST /api/auth/signout", () => {
     ).toMatchObject({ signedIn: true, osnProfileId: "usr_bob" });
   });
 
+  it("?all=1 with a cookie that signs nobody in ends no other session and leaves no mark", async () => {
+    const { app, runtime } = harness();
+    const live = await runtime.runPromise(webSessionService.create(identity, new Date()));
+    const expired = await runtime.runPromise(webSessionService.create(identity, new Date(), -1));
+
+    for (const token of [expired.token, "never-issued"]) {
+      const res = await post(app, "/api/auth/signout?all=1", {
+        cookie: `__Host-pulse_web_session=${token}`,
+      });
+      expect(res.status).toBe(200);
+    }
+
+    expect(
+      await (
+        await get(app, "/api/auth/session", { cookie: `__Host-pulse_web_session=${live.token}` })
+      ).json(),
+    ).toMatchObject({ signedIn: true });
+    const rows = await runtime.runPromise(
+      Effect.gen(function* () {
+        const { db } = yield* Db;
+        return yield* Effect.promise(() =>
+          db.select({ id: pulseWebSessions.id }).from(pulseWebSessions),
+        );
+      }),
+    );
+    expect(rows.map((row) => row.id.slice(0, 4))).toEqual(["pws_"]);
+  });
+
   it("429s over the per-IP ceiling", async () => {
     const { app } = harness({ sessionLimiter: block });
     const res = await post(app, "/api/auth/signout");

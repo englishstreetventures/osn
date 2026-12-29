@@ -210,7 +210,7 @@ const newJobId = (): string => `djob_${crypto.randomUUID().replace(/-/g, "")}`;
 const cancelEventId = (accountId: string, job: string | number): string =>
   `sev_${createHash("sha256").update(`${accountId}:${job}`).digest("hex").slice(0, 12)}`;
 
-/** The ids of every profile of `accountId`, for the apps a preview asks. */
+/** The ids of every profile of `accountId`, for the calls that name them to an app. */
 export const profileIdsOf = (
   accountId: string,
 ): Effect.Effect<ReadonlyArray<string>, AccountErasureDbError, Db> =>

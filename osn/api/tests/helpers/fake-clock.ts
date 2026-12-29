@@ -2,6 +2,9 @@ import { vi } from "vitest";
 
 const realSetTimeout = globalThis.setTimeout;
 
+/** A millisecond of real time, which moves no faked timer. */
+export const realTick = (): Promise<void> => new Promise((resolve) => realSetTimeout(resolve, 1));
+
 /**
  * Waits for `work` while `setTimeout` is faked, half a second of the fake
  * clock at a time. A millisecond of real time passes between the steps, so
@@ -17,7 +20,7 @@ export async function settleOnFakeClock(work: readonly Promise<unknown>[]): Prom
     // oxlint-disable-next-line no-await-in-loop -- one step of the clock after the other
     await vi.advanceTimersByTimeAsync(500);
     // oxlint-disable-next-line no-await-in-loop -- one step of the clock after the other
-    await new Promise((resolve) => realSetTimeout(resolve, 1));
+    await realTick();
   }
   await all;
 }

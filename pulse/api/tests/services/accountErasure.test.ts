@@ -37,6 +37,7 @@ import {
 import * as accountErasure from "../../src/services/accountErasure";
 import { sendPendingEnrollmentNotice } from "../../src/services/enrollmentNotices";
 import { updateEvent } from "../../src/services/events";
+import { webSessionService } from "../../src/services/webSession";
 import {
   createCapturingTestLayer,
   createTestLayer,
@@ -1080,9 +1081,10 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  it.effect("ends the person's web sessions", () =>
+  it.effect("deletes the person's web sessions and the mark their last revoke left", () =>
     Effect.gen(function* () {
       const { db } = yield* Db;
+      yield* webSessionService.revokeAllForProfiles([PROFILE_ID]);
       yield* Effect.promise(() =>
         db.insert(pulseWebSessions).values({
           id: "pws_1",
@@ -1093,6 +1095,7 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
           createdAt: new Date(),
         }),
       );
+      expect(yield* Effect.promise(() => db.select().from(pulseWebSessions))).toHaveLength(2);
       yield* accountErasure.purgeAccount(ACCOUNT_ID, [PROFILE_ID]);
       expect(yield* Effect.promise(() => db.select().from(pulseWebSessions))).toEqual([]);
     }).pipe(Effect.provide(createTestLayer())),

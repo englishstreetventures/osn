@@ -8,7 +8,7 @@ import {
 } from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
 import { timingSafeEqualString } from "@shared/crypto/timing-safe";
-import { rowsChanged } from "@shared/db-utils";
+import { commitBatch, rowsChanged } from "@shared/db-utils";
 import type { SecurityInvalidationTrigger } from "@shared/observability/metrics";
 import { Temporal } from "@shared/temporal";
 import {
@@ -606,21 +606,19 @@ export function createSessionsModule() {
       const { db } = yield* Db;
       yield* Effect.tryPromise({
         try: () =>
-          db
-            .delete(sessions)
-            .where(
-              and(
-                eq(sessions.accountId, accountId),
-                outsideFamilyOf(db, sessions.familyId, currentSessionHash),
+          commitBatch(db, [
+            db
+              .delete(sessions)
+              .where(
+                and(
+                  eq(sessions.accountId, accountId),
+                  outsideFamilyOf(db, sessions.familyId, currentSessionHash),
+                ),
               ),
-            ),
-        catch: (cause) => new DatabaseError({ cause }),
-      });
-      yield* Effect.tryPromise({
-        try: () =>
-          db
-            .delete(oauthAuthorizationCodes)
-            .where(eq(oauthAuthorizationCodes.accountId, accountId)),
+            db
+              .delete(oauthAuthorizationCodes)
+              .where(eq(oauthAuthorizationCodes.accountId, accountId)),
+          ]),
         catch: (cause) => new DatabaseError({ cause }),
       });
       metricSessionSecurityInvalidation("session_revoke_all");

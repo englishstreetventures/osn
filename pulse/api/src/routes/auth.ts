@@ -234,6 +234,7 @@ export const createAuthRoutes = (
           );
         }
 
+        const began = new Date();
         const result = await completeLogin(oidc, {
           code: typeof query["code"] === "string" ? query["code"] : null,
           state: typeof query["state"] === "string" ? query["state"] : null,
@@ -246,9 +247,12 @@ export const createAuthRoutes = (
         }
 
         const session = await runtime.runPromise(
-          webSessionService
-            .create(result.identity, SESSION_TTL_SECONDS)
-            .pipe(Effect.catchTag("WebSessionWriteError", () => Effect.succeed(null))),
+          webSessionService.create(result.identity, began, SESSION_TTL_SECONDS).pipe(
+            Effect.catchTags({
+              WebSessionRevoked: () => Effect.succeed(null),
+              WebSessionWriteError: () => Effect.succeed(null),
+            }),
+          ),
         );
         if (!session) {
           metricOidcLogin("exchange_failed");
@@ -366,7 +370,7 @@ export const createAuthRoutes = (
                   .validate(token)
                   .pipe(Effect.catchTag("WebSessionInvalid", () => Effect.succeed(null)));
                 if (session) {
-                  yield* webSessionService.revokeAllForProfile(session.osnProfileId);
+                  yield* webSessionService.revokeAllForProfiles([session.osnProfileId]);
                   return;
                 }
               }

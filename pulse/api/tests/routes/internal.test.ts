@@ -269,6 +269,37 @@ describe("internal routes — the account deletion", () => {
     );
     expect(left).toEqual([{ id: `pwr_${PROFILE}` }]);
   });
+
+  it("answers 500 when the revoke cannot be written, so that osn-api asks again", async () => {
+    const { layer } = createCapturingTestLayer((statement) => {
+      if (statement.startsWith('insert into "pulse_web_sessions"'))
+        throw new Error("disk I/O error");
+    });
+    const res = await post(
+      createInternalRoutes(layer, arc.verification),
+      "/internal/account-sessions/revoke",
+      { profileIds: [PROFILE] },
+      await arc.token("account:sessions-revoke"),
+    );
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "internal_error" });
+  });
+
+  it("refuses a profile id longer than any osn-api makes, before any statement", async () => {
+    const { layer, captured } = createCapturingTestLayer();
+    const app = createInternalRoutes(layer, arc.verification);
+    const revoke = async (length: number) =>
+      post(
+        app,
+        "/internal/account-sessions/revoke",
+        { profileIds: ["u".repeat(length)] },
+        await arc.token("account:sessions-revoke"),
+      );
+
+    expect((await revoke(65)).status).toBe(422);
+    expect(captured).toEqual([]);
+    expect((await revoke(64)).status).toBe(200);
+  });
 });
 
 const seedRsvp = (

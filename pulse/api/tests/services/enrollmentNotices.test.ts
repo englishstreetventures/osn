@@ -482,6 +482,30 @@ describe("runLeaveSweeps", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
+  it.effect(
+    "sweeps web sessions on the real clock when it is given no time, as the host calls it",
+    () =>
+      Effect.gen(function* () {
+        const { db } = yield* Db;
+        const nowSeconds = Math.floor(Date.now() / 1_000);
+        yield* Effect.promise(() =>
+          db
+            .insert(pulseWebSessions)
+            .values([
+              session("pws_expired", nowSeconds - 60),
+              session("pws_live", nowSeconds + 3_600),
+            ]),
+        );
+
+        yield* accountErasure.runLeaveSweeps();
+
+        const left = yield* Effect.promise(() =>
+          db.select({ id: pulseWebSessions.id }).from(pulseWebSessions),
+        );
+        expect(left).toEqual([{ id: "pws_live" }]);
+      }).pipe(Effect.provide(createTestLayer())),
+  );
+
   it.effect("hard-deletes even when the web sessions cannot be swept", () => {
     const { layer } = createCapturingTestLayer((statement) => {
       if (

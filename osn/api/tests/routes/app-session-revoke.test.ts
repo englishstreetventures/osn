@@ -6,11 +6,12 @@ import { withBackgroundSink } from "../../src/lib/background";
 import { now as clockNow, toEpochSeconds } from "../../src/lib/clock";
 import { _resetOutboundKeyForTests } from "../../src/lib/outbound-arc";
 import * as metrics from "../../src/metrics";
+import type { CireOrganiserRevokeConfig } from "../../src/services/cire-organiser-revoke";
 import type { DeletionAppsConfig } from "../../src/services/deletion-apps";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayerWithSqlite } from "../helpers/db";
 import { arcClaims } from "../helpers/deletion-apps";
-import { settleOnFakeClock } from "../helpers/fake-clock";
+import { realTick, settleOnFakeClock } from "../helpers/fake-clock";
 import { recoveredResponse } from "../helpers/recovery-link";
 import { registerThroughRoutes } from "../helpers/registration";
 import { createAuthRoutes } from "../helpers/routes";
@@ -68,7 +69,7 @@ function fakePulse(respond: () => Promise<Response> = async () => Response.json(
   return calls;
 }
 
-function setup() {
+function setup(cire?: CireOrganiserRevokeConfig) {
   const { db, sqlite, email } = createTestLayerWithSqlite();
   const layer = Layer.merge(Layer.succeed(Db, { db }), email.layer);
   const logs: LogLine[] = [];
@@ -87,7 +88,7 @@ function setup() {
     undefined,
     null,
     null,
-    undefined,
+    cire,
     APPS,
   );
 
@@ -280,6 +281,52 @@ describe("the events that end an account's sessions elsewhere", () => {
 
     h.sqlite.run("DROP TRIGGER fail_event");
     expect((await h.send(change.complete(tokens[1]!))).status).toBe(200);
+    expect(calls.map((c) => c.body.profileIds)).toEqual([[ada.profileId]]);
+  });
+
+  it("a cire that never answers does not hold up the call to Pulse", async () => {
+    const h = setup({ url: "https://cire-api.test", secret: "s".repeat(32), clientId: "cid_cire" });
+    const ada = await h.register("ada@example.com", "ada");
+    h.sqlite.run(
+      `INSERT INTO profile_apps (id, profile_id, app, scope, enabled_at)
+       VALUES ('pap_cire', ?, 'cire', 'openid profile', 1000)`,
+      [ada.profileId],
+    );
+    const asked: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const { host } = new URL(String(input));
+      asked.push(host);
+      return host === "cire-api.test"
+        ? new Promise<Response>(() => {})
+        : Response.json({ revoked: 1 });
+    });
+
+    const { background } = await h.answered(await signOutEverywhereElse(h, ada));
+    for (let step = 0; step < 1_000 && asked.length < 2; step += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one tick of real time after the other
+      await realTick();
+    }
+
+    expect(asked.toSorted()).toEqual(["cire-api.test", "pulse-api.test"]);
+    await background();
+  });
+
+  it("a disown whose commit fails asks Pulse nothing, and the retry that goes through asks once", async () => {
+    const h = setup();
+    const ada = await h.register("ada@example.com", "ada");
+    const request = await disownRecovery(h, ada);
+    const retry = request.clone();
+    h.sqlite.run(
+      `CREATE TRIGGER refuse_revoke BEFORE DELETE ON sessions
+       BEGIN SELECT RAISE(ABORT, 'refused by test'); END;`,
+    );
+    const calls = fakePulse();
+
+    expect((await h.send(request)).status).toBe(500);
+    expect(calls).toEqual([]);
+
+    h.sqlite.run("DROP TRIGGER refuse_revoke");
+    expect((await h.send(retry)).status).toBe(202);
     expect(calls.map((c) => c.body.profileIds)).toEqual([[ada.profileId]]);
   });
 });

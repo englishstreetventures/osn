@@ -5,7 +5,7 @@ import { _resetOutboundKeyForTests } from "../../src/lib/outbound-arc";
 import * as metrics from "../../src/metrics";
 import { endAppSessions, type DeletionAppsConfig } from "../../src/services/deletion-apps";
 import { createTestLayer } from "../helpers/db";
-import { settleOnFakeClock } from "../helpers/fake-clock";
+import { realTick, settleOnFakeClock } from "../helpers/fake-clock";
 
 const DEPLOYED: DeletionAppsConfig = {
   local: false,
@@ -15,6 +15,8 @@ const DEPLOYED: DeletionAppsConfig = {
   previewTimeoutMs: 8_000,
   fanoutTimeoutMs: 10_000,
 };
+
+const WAIT_FOR_STEP_MS = 50;
 
 describe("endAppSessions when an app does not answer well", () => {
   beforeEach(() => {
@@ -29,7 +31,7 @@ describe("endAppSessions when an app does not answer well", () => {
   const ids = ["usr_1", "usr_2"];
 
   function start(
-    respond: () => Promise<Response>,
+    respond: (signal: AbortSignal | null | undefined) => Promise<Response>,
     {
       config = DEPLOYED,
       read = Effect.succeed(ids),
@@ -41,7 +43,7 @@ describe("endAppSessions when an app does not answer well", () => {
     const bodies: unknown[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
       bodies.push(JSON.parse(String(init?.body)));
-      return respond();
+      return respond(init?.signal);
     });
     const counted = vi.spyOn(metrics, "metricAppSessionRevocation");
     const logs: { level: string; annotations: Record<string, unknown> }[] = [];
@@ -72,6 +74,11 @@ describe("endAppSessions when an app does not answer well", () => {
     throw new DOMException("timed out", "TimeoutError");
   };
 
+  const untilCutOff = (signal: AbortSignal | null | undefined) =>
+    new Promise<Response>((_, reject) => {
+      signal?.addEventListener("abort", () => reject(signal.reason));
+    });
+
   it.each([
     ["answers 500", async () => Response.json({}, { status: 500 })],
     ["answers 503", async () => Response.json({}, { status: 503 })],
@@ -97,7 +104,7 @@ describe("endAppSessions when an app does not answer well", () => {
     },
   );
 
-  it.each([400, 401, 403])("does not ask again when Pulse answers %i", async (status) => {
+  it.each([400, 403])("does not ask again when Pulse answers %i", async (status) => {
     const run = start(async () => Response.json({ error: "refused" }, { status }));
 
     await settleOnFakeClock([run.done]);
@@ -109,8 +116,18 @@ describe("endAppSessions when an app does not answer well", () => {
     ]);
   });
 
+  it("asks three times when Pulse answers 401, which it also does when it could not fetch the key", async () => {
+    const run = start(async () => Response.json({ error: "Unauthorized" }, { status: 401 }));
+
+    await settleOnFakeClock([run.done]);
+
+    expect(run.bodies).toHaveLength(3);
+    expect(run.counted.mock.calls).toEqual([["pulse", "sign_out_everywhere", "error"]]);
+    expect(run.logs).toHaveLength(1);
+  });
+
   it("asks three times and counts one timeout when Pulse never answers in time", async () => {
-    const run = start(timedOut);
+    const run = start(untilCutOff, { config: { ...DEPLOYED, fanoutTimeoutMs: 2 } });
 
     await settleOnFakeClock([run.done]);
 
@@ -124,9 +141,13 @@ describe("endAppSessions when an app does not answer well", () => {
     ["Pulse neither answers nor lets the call end", {}, 1],
   ] as const)("gives up 25 seconds after it began when %s", async (_, given, asked) => {
     const run = start(() => new Promise<Response>(() => {}), given);
+    while (run.state.reads + run.bodies.length < 1 + asked) {
+      // oxlint-disable-next-line no-await-in-loop -- `vi.waitFor` moves the fake clock a step on each look
+      await realTick();
+    }
     await vi.waitFor(() => expect(run.state.reads + run.bodies.length).toBe(1 + asked));
 
-    await vi.advanceTimersByTimeAsync(24_999);
+    await vi.advanceTimersByTimeAsync(24_999 - WAIT_FOR_STEP_MS);
     expect(run.counted.mock.calls).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     await run.done;
