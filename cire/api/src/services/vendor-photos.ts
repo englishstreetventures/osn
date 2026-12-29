@@ -260,42 +260,45 @@ function storePhoto(
           Effect.fail(new PhotoUnavailable({ reason: "store_failed" })),
         ),
       );
-    return yield* Effect.gen(function* () {
-      const imageKey = yield* store(full);
-      const cardImageKey = yield* store(card);
-      const { changed, photos, state } = yield* write<{ id: string }>(orgId, (db) =>
-        db
-          .insert(directoryVendorPhotos)
-          .select(
-            db
-              .select({
-                id: bound(`dvp_${crypto.randomUUID()}`, directoryVendorPhotos.id),
-                directoryVendorId: directoryVendors.id,
-                imageKey: bound(imageKey, directoryVendorPhotos.imageKey),
-                cardImageKey: bound(cardImageKey, directoryVendorPhotos.cardImageKey),
-                altText: bound("", directoryVendorPhotos.altText),
-                position:
-                  sql`(select coalesce(max(${directoryVendorPhotos.position}) + 1, 0) from ${directoryVendorPhotos} where ${directoryVendorPhotos.directoryVendorId} = ${listingId})`.as(
-                    "position",
-                  ),
-                createdAt: bound(Temporal.Now.instant(), directoryVendorPhotos.createdAt),
-              })
-              .from(directoryVendors)
-              .where(
-                and(
-                  eq(directoryVendors.id, listingId),
-                  inArray(directoryVendors.id, writableListing(db, orgId)),
-                  sql`${photoCount(db, orgId)} < ${MAX_LISTING_PHOTOS}`,
+    const deleteStored = Effect.suspend(() =>
+      Effect.asVoid(reapR2Objects(bucket, "assets", stored)),
+    );
+    const [imageKey, cardImageKey] = yield* Effect.all([store(full), store(card)]).pipe(
+      Effect.onError(() => deleteStored),
+    );
+    const { changed, photos, state } = yield* write<{ id: string }>(orgId, (db) =>
+      db
+        .insert(directoryVendorPhotos)
+        .select(
+          db
+            .select({
+              id: bound(`dvp_${crypto.randomUUID()}`, directoryVendorPhotos.id),
+              directoryVendorId: directoryVendors.id,
+              imageKey: bound(imageKey, directoryVendorPhotos.imageKey),
+              cardImageKey: bound(cardImageKey, directoryVendorPhotos.cardImageKey),
+              altText: bound("", directoryVendorPhotos.altText),
+              position:
+                sql`(select coalesce(max(${directoryVendorPhotos.position}) + 1, 0) from ${directoryVendorPhotos} where ${directoryVendorPhotos.directoryVendorId} = ${listingId})`.as(
+                  "position",
                 ),
+              createdAt: bound(Temporal.Now.instant(), directoryVendorPhotos.createdAt),
+            })
+            .from(directoryVendors)
+            .where(
+              and(
+                eq(directoryVendors.id, listingId),
+                inArray(directoryVendors.id, writableListing(db, orgId)),
+                sql`${photoCount(db, orgId)} < ${MAX_LISTING_PHOTOS}`,
               ),
-          )
-          .returning({ id: directoryVendorPhotos.id }),
-      );
-      if (changed.length === 0) {
-        return yield* Effect.fail(refusalOf(state, listingId) ?? new PhotoLimitReached());
-      }
-      return photos;
-    }).pipe(Effect.onError(() => Effect.asVoid(reapR2Objects(bucket, "assets", stored))));
+            ),
+        )
+        .returning({ id: directoryVendorPhotos.id }),
+    );
+    if (changed.length === 0) {
+      yield* deleteStored;
+      return yield* Effect.fail(refusalOf(state, listingId) ?? new PhotoLimitReached());
+    }
+    return photos;
   });
 }
 
@@ -317,6 +320,11 @@ export interface AddPhotoDeps {
  * The two transformations are charged to the month before they are made. One
  * that fails through no fault of the file is given back; one that was made is
  * not, whatever fails after it.
+ *
+ * Stored pictures are deleted when the second cannot be stored, or when the
+ * insert answers that it stored no row. When the insert answers an error the
+ * row may exist, so they stay, and the daily clean-up removes them if no row
+ * names them.
  */
 export function addPhoto(
   orgId: string,
