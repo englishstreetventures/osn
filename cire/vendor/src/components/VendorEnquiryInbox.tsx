@@ -11,6 +11,7 @@ import type { EnquiryInbox } from "../lib/enquiry-inbox";
 import { formatMinor } from "../lib/money";
 import { categoryLabel } from "../lib/service-categories";
 import HollowWait from "./HollowWait";
+import { PANE_HEADING } from "./PaneParts";
 
 function statusTone(status: VendorEnquiryListItem["status"]): ChipTone {
   switch (status) {
@@ -121,7 +122,7 @@ export function InboxOutline() {
 
 /** What heads the inbox, whatever is in it. */
 export function InboxHeading() {
-  return <h2 class="font-display text-text text-ui-lg leading-ui-tight font-light">Your inbox</h2>;
+  return <h2 class={PANE_HEADING}>Your inbox</h2>;
 }
 
 export default function VendorEnquiryInbox(props: VendorEnquiryInboxProps) {

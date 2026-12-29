@@ -6,22 +6,27 @@ import "../../src/styles/global.css";
 
 const { auth } = vi.hoisted(() => ({
   auth: {
-    session: undefined as unknown,
+    setSession: (_session: unknown) => {},
     error: null as string | null,
     fetch: (_input: RequestInfo | URL): Promise<Response> => new Promise(() => {}),
   },
 }));
-vi.mock("@shared/rp-auth/solid", () => ({
-  AuthProvider: (props: { children: unknown }) => props.children,
-  useAuth: () => ({
-    session: () => auth.session,
-    activeProfileId: () => "usr_rosewood",
-    authFetch: (input: RequestInfo | URL) => auth.fetch(input),
-    logout: async () => {},
-    sessionError: () => auth.error,
-    refresh: async () => {},
-  }),
-}));
+vi.mock("@shared/rp-auth/solid", async () => {
+  const { createSignal } = await import("solid-js");
+  const [session, setSession] = createSignal<unknown>();
+  auth.setSession = (next) => void setSession(() => next);
+  return {
+    AuthProvider: (props: { children: unknown }) => props.children,
+    useAuth: () => ({
+      session,
+      activeProfileId: () => "usr_rosewood",
+      authFetch: (input: RequestInfo | URL) => auth.fetch(input),
+      logout: async () => {},
+      sessionError: () => auth.error,
+      refresh: async () => {},
+    }),
+  };
+});
 vi.mock("../../src/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/api")>()),
   redirectToLogin: () => {},
@@ -89,7 +94,7 @@ async function reset() {
   cleanup();
   answers = {};
   held = [];
-  auth.session = SESSION;
+  auth.setSession(SESSION);
   auth.error = null;
   history.replaceState(null, "", "/");
   await frame();
@@ -234,6 +239,11 @@ async function picture(name: string) {
   await page.screenshot({ path: `${SHOTS}/${name}.png` });
 }
 
+const fading = () =>
+  document
+    .getAnimations()
+    .filter((a) => a instanceof CSSAnimation && a.animationName === "panel-in");
+
 describe("what the vendor portal draws while it reads", () => {
   for (const wait of WAITS) {
     it(`${wait.name}: is hollow, held 300ms, and said once out of sight`, async () => {
@@ -299,6 +309,50 @@ describe("what the vendor portal draws while it reads", () => {
     }
   }
 
+  it("fades nothing in when a restored organisation lands, and still fades a swap", async () => {
+    open(ORG, LISTING_READ);
+    await outline("Loading your organisations…");
+    answer(ORG_LIST);
+    await screen.findByDisplayValue(LISTING.name);
+    expect(fading()).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: "Enquiries" }));
+    expect(main().querySelector(".panel-in[data-panel='enquiries:inbox']")).not.toBeNull();
+  });
+
+  it("draws the whole outline again when the address names another view", async () => {
+    open(`${ORG}/billing`);
+    await outline("Loading your organisations…");
+    history.replaceState(null, "", `/${ORG}`);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    await waitFor(() => expect(main().querySelector("form")).not.toBeNull());
+    expect(main().querySelectorAll("form [data-skeleton-run]").length).toBeGreaterThan(20);
+  });
+
+  for (const [size, width, height] of SIZES) {
+    for (const [pane, said, land] of [
+      ["availability", "Loading calendar…", "table"],
+      ["billing", "Loading billing…", "h3"],
+    ] as const) {
+      it(`${pane}: is as tall before its name is known as after, ${size}`, async () => {
+        await page.viewport(width, height);
+        open(`${ORG}/${pane}`);
+        await outline("Loading your organisations…");
+        await document.fonts.ready;
+        const before = main().scrollHeight;
+        answer(ORG_LIST);
+        await outline(said);
+        await waitFor(() => expect(main().querySelector(land)).not.toBeNull());
+        for (const animation of document.getAnimations()) {
+          if (animation.effect?.getComputedTiming().endTime !== Infinity) animation.finish();
+        }
+        await frame();
+        const grew = main().scrollHeight - before;
+        expect(grew, `grew ${grew}px`).toBeGreaterThanOrEqual(-8);
+        expect(grew, `grew ${grew}px`).toBeLessThanOrEqual(8);
+      });
+    }
+  }
+
   it("ticks no box in a listing on its way", async () => {
     open(ORG, ORG_LIST);
     await outline("Loading listing…");
@@ -323,28 +377,50 @@ describe("what the vendor portal draws while it reads", () => {
 
 describe("the portal before its session is known", () => {
   const PAGES = [
-    ["organisations", "", "li > button"],
-    ["enquiries", "#/enquiries", "li > button"],
-    ["listing", ORG, "form"],
-    ["availability", `${ORG}/availability`, '[data-skeleton="block"]'],
+    ["organisations", "", "h2, li > button"],
+    ["enquiries", "#/enquiries", "h2, li > button"],
+    ["listing", ORG, "h2, form input"],
+    ["availability", `${ORG}/availability`, 'h2, [data-skeleton="block"]'],
   ] as const;
 
   for (const [name, hash, drawn] of PAGES) {
     it(`draws the page the address names hollow, with no words: ${name}`, async () => {
-      auth.session = undefined;
+      auth.setSession(undefined);
       open(hash);
       const el = await outline("Opening your portal");
-      expect(el.querySelector(drawn)).not.toBeNull();
+      expect(el.querySelectorAll(drawn).length).toBeGreaterThan(1);
       expect(statuses()).toEqual(["Opening your portal"]);
       expect(visibleWaitingWords()).toEqual([]);
       await userEvent.keyboard("{Tab}");
       expect(main().contains(document.activeElement)).toBe(false);
-      await picture(`gate-${name}`);
     });
+
+    for (const [size, width, height] of SIZES) {
+      it(`hands ${name} over in place, with no fade, ${size}`, async () => {
+        await page.viewport(width, height);
+        auth.setSession(undefined);
+        open(hash);
+        await outline("Opening your portal");
+        await document.fonts.ready;
+        const places = () => {
+          const { top } = main().getBoundingClientRect();
+          return all(drawn)().map((el) => {
+            const [y, ...rest] = placeOf(el);
+            return [y! - Math.round(top), ...rest];
+          });
+        };
+        const gate = places();
+        await picture(`gate-${name}-${size}`);
+        auth.setSession(SESSION);
+        await waitFor(() => expect(statuses()).not.toEqual(["Opening your portal"]));
+        expect(fading()).toEqual([]);
+        expect(places()).toEqual(gate);
+      });
+    }
   }
 
   it("shows an outage at once, with nothing hollow", async () => {
-    auth.session = undefined;
+    auth.setSession(undefined);
     auth.error = "network";
     open("");
     expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();

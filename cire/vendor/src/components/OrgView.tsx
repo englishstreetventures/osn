@@ -20,7 +20,7 @@ import type { OrgBilling } from "../lib/org-billing";
 import type { OrgSummary } from "../lib/vendor-store";
 import HollowWait from "./HollowWait";
 import ListingEditor, { ListingFormOutline } from "./ListingEditor";
-import { PANE_HEADING, PaneBody } from "./pane-parts";
+import { type LazyView, PANE_HEADING, PaneBody, SAMPLE_ORG } from "./PaneParts";
 
 /**
  * The billing view, in its own chunk: most visits open a listing, and the
@@ -67,31 +67,35 @@ function OrgNav(props: {
   );
 }
 
-function PaneWait(props: { name: string; says: string }) {
+function PaneWait(props: { name: string; says: string; view: LazyView }) {
   return (
     <Card>
-      <h2 class={PANE_HEADING}>{props.name}</h2>
+      <h2 class={`${PANE_HEADING} max-[20rem]:wrap-anywhere`}>{props.name}</h2>
       <HollowWait says={props.says}>
-        <PaneBody />
+        <PaneBody view={props.view} />
       </HollowWait>
     </Card>
   );
 }
 
-const SAMPLE_NAME = "Rosewood Barn";
-
-/** An organisation on its way, before its name is known: the view the address names, drawn hollow. */
+/**
+ * An organisation on its way, before its name is known: the view the address
+ * names, drawn hollow. Drawn afresh when the address names another view, since
+ * an outline marks its words once.
+ */
 export function OrgOutline(props: { pane: OrgPane }) {
   return (
-    <div class="flex flex-col gap-4">
-      <OrgNav name={SAMPLE_NAME} pane={props.pane} onPane={() => {}} onBack={() => {}} />
-      <Card>
-        <h2 class={PANE_HEADING}>{SAMPLE_NAME}</h2>
-        <Show when={props.pane === "listing"} fallback={<PaneBody />}>
-          <ListingFormOutline />
-        </Show>
-      </Card>
-    </div>
+    <Show when={props.pane} keyed>
+      {(pane: OrgPane) => (
+        <div class="flex flex-col gap-4">
+          <OrgNav name={SAMPLE_ORG.name} pane={pane} onPane={() => {}} onBack={() => {}} />
+          <Card>
+            <h2 class={PANE_HEADING}>{SAMPLE_ORG.name}</h2>
+            {pane === "listing" ? <ListingFormOutline /> : <PaneBody view={pane} />}
+          </Card>
+        </div>
+      )}
+    </Show>
   );
 }
 
@@ -197,7 +201,11 @@ export default function OrgView(props: {
 
       <Show when={calendarSeen()}>
         <div class={arrive()} hidden={props.pane !== "availability"}>
-          <Loading fallback={<PaneWait name={props.org.name} says="Loading calendar…" />}>
+          <Loading
+            fallback={
+              <PaneWait name={props.org.name} says="Loading calendar…" view="availability" />
+            }
+          >
             <AvailabilityPanel
               orgName={props.org.name}
               availability={props.availability}
@@ -209,7 +217,9 @@ export default function OrgView(props: {
 
       <Show when={props.pane === "billing"}>
         <div class={arrive()}>
-          <Loading fallback={<PaneWait name={props.org.name} says="Loading billing…" />}>
+          <Loading
+            fallback={<PaneWait name={props.org.name} says="Loading billing…" view="billing" />}
+          >
             <BillingPanel orgId={props.org.id} orgName={props.org.name} billing={props.billing} />
           </Loading>
         </div>

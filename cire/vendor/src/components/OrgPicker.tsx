@@ -10,10 +10,11 @@ import { friendlyError } from "../lib/api";
 import { OSN_ACCOUNT_URL } from "../lib/osn";
 import { listMyOrgs, type OrgSummary } from "../lib/vendor-store";
 import HollowWait from "./HollowWait";
+import { SAMPLE_ORG } from "./PaneParts";
 
 type OrgTile = Pick<OrgSummary, "id" | "name" | "handle">;
 
-const SAMPLE_ORGS: OrgTile[] = [{ id: "sample", name: "Rosewood Barn", handle: "rosewood-barn" }];
+const SAMPLE_ORGS: OrgTile[] = [{ id: "sample", ...SAMPLE_ORG }];
 
 function OrgList<T extends OrgTile>(props: { orgs: readonly T[]; onPick: (org: T) => void }) {
   return (

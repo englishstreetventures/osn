@@ -214,7 +214,7 @@ the host portal draws on (host §7).
   lettering from a 42rem frame up, and the boot bar's copy: host §7),
   `SignInCard` and `SignInPanel` (the login page), `RequireAuth` and its
   `SessionOutage` (the session check before the portal opens, and its "Try
-  again" when the session could not be read: host §7, here in
+  again" when the session could not be read: host §7, the outage here in
   `page-frame py-16`), `PersonAvatar` with
   `avatarTriggerClass` (the account trigger, and its placeholder while the
   menu's code loads), `EnquiryDetailsBox` ("From the couple", above an
@@ -247,16 +247,21 @@ own markup hollow from a sample, unseen for the first 300ms, beside a status
 only a screen reader finds: one organisation in the list, three rows of the
 inbox, the listing's form, a month of the calendar, and the billing view of an
 organisation with no subscription, with its two plans. A view whose code is
-still on its way (`PaneBody`) is two lines and a block in its card, under the
-organisation's name. An address that names an organisation draws `OrgOutline`,
+still on its way (`PaneBody`) is two lines and a block in its card, as tall as
+the view's own outline: the calendar's and billing's under the organisation's
+name, an enquiry's under none. An address that names an organisation draws `OrgOutline`,
 the strip and the view it names, until the organisation is known.
 The page the address names is drawn the same way while the session is asked
 for, so "Checking session…" never shows; an outage is never held back.
 An enquiry's messages are drawn by `MessageThread` itself. Words stay for a
 button that has been pressed ("Saving…", "Loading…" on "Load more enquiries").
-`tests/components/waits.browser.test.tsx` holds each to 2px of what lands at
-390 and 1280px, checks that it is held, said once and out of reach, and writes
-each picture to `e2e-artifacts/cire-vendor/waits/`.
+One outline takes another's place without a fade: `panel-in` is for a swap the
+vendor asks for, never for the dashboard's first panel or for an organisation
+that lands where its outline stood.
+`tests/components/waits.browser.test.tsx` holds those six to 2px of what lands
+and the page drawn at the session check to the one after it, at 390 and 1280px,
+checks that each of the six is held, said once and out of reach, and writes the
+pictures to `e2e-artifacts/cire-vendor/waits/`.
 
 `tests/components/session-outage.browser.test.tsx` draws the outage screen for
 each reason in Chromium at 320 and 1280px, light and dark, at rest, hovered,

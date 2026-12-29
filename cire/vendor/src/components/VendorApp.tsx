@@ -33,7 +33,7 @@ import OrgView, {
   OrgOutline,
   type OrgPane,
 } from "./OrgView";
-import { PaneBody } from "./pane-parts";
+import { PaneBody } from "./PaneParts";
 import TopBar from "./TopBar";
 import VendorEnquiryInbox, { InboxHeading, InboxOutline } from "./VendorEnquiryInbox";
 import type { VendorView } from "./ViewTabs";
@@ -292,6 +292,13 @@ function Dashboard() {
       ? `enquiries:${selectedEnquiry()?.id ?? "inbox"}`
       : `listings:${selectedOrg()?.id ?? (restoring() === null ? "picker" : "restoring")}`;
 
+  let shown: string | undefined;
+  const arrivalOf = (key: string) => {
+    const standsAlready = shown === undefined || shown === "listings:restoring";
+    shown = key;
+    return standsAlready ? "" : "panel-in";
+  };
+
   return (
     <>
       <TopBar
@@ -307,7 +314,7 @@ function Dashboard() {
           <div ref={panel.content} class="flow-root">
             <Show when={panelKey()} keyed>
               {(key: string) => (
-                <div class="panel-in" data-panel={key}>
+                <div class={arrivalOf(key)} data-panel={key}>
                   <Show when={view() === "listings"}>
                     <Show
                       when={selectedOrg()}
@@ -347,7 +354,7 @@ function Dashboard() {
                           fallback={
                             <Card>
                               <HollowWait says="Loading enquiry…">
-                                <PaneBody />
+                                <PaneBody view="enquiry" />
                               </HollowWait>
                             </Card>
                           }

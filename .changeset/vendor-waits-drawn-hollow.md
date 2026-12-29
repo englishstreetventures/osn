@@ -2,4 +2,4 @@
 "@cire/vendor": patch
 ---
 
-The vendor portal no longer shows loading words. While the list of organisations, a listing, its calendar, its billing or the enquiries inbox is on its way, the page draws the outline of what is coming, and a quick load draws nothing at all.
+The vendor portal draws what is on its way as an outline, not as loading words: the list of organisations, a listing, its calendar, its billing, the enquiries inbox and the session check before them. A quick load draws nothing at all.

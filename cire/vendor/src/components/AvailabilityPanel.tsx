@@ -17,7 +17,7 @@ import {
 } from "../lib/org-availability";
 import { haptic } from "../lib/touch-feedback";
 import HollowWait from "./HollowWait";
-import { PANE_HEADING } from "./pane-parts";
+import { PANE_HEADING } from "./PaneParts";
 
 const PICKS: ReadonlyArray<DayStatus | null> = [
   "available",

@@ -23,7 +23,7 @@ import { formatPrice } from "../lib/money";
 import type { OrgBilling } from "../lib/org-billing";
 import { haptic } from "../lib/touch-feedback";
 import HollowWait from "./HollowWait";
-import { PANE_HEADING } from "./pane-parts";
+import { PANE_HEADING } from "./PaneParts";
 
 const CHIP = {
   free: { tone: "neutral", word: "free" },

@@ -25,7 +25,7 @@ import {
   takeSeededListing,
 } from "../lib/vendor-store";
 import HollowWait from "./HollowWait";
-import { PANE_HEADING } from "./pane-parts";
+import { PANE_HEADING, SAMPLE_ORG } from "./PaneParts";
 
 const NOT_AN_ADMIN =
   "Your changes weren't saved. Only an admin of this organisation can edit the listing.";
@@ -373,7 +373,7 @@ function ListingForm(props: {
   );
 }
 
-const SAMPLE_LISTING: ListingValues = { name: "Rosewood Barn", categories: ["sample"] };
+const SAMPLE_LISTING: ListingValues = { name: SAMPLE_ORG.name, categories: ["sample"] };
 
 /**
  * The listing's form on its way, drawn hollow. Its one category is none of the
