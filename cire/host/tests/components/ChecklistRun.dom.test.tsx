@@ -20,7 +20,8 @@ function marks(...tasks: Pick<TaskRow, "dueAt" | "status">[]): string[] {
     createdAt: 0,
     completedAt: null,
     assigneeHostIds: [],
-    ...task,
+    dueAt: task.dueAt,
+    status: task.status,
   }));
   const { container } = render(() => (
     <ChecklistRun
