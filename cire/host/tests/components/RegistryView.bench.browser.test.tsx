@@ -958,6 +958,24 @@ describe("gifts side by side", () => {
     }
   });
 
+  it.each([320, 390, 951, WIDE])(
+    "wrap a move button too long for its row, at %ipx",
+    async (width) => {
+      const title = `${"A copper pan with a long handle and a lid ".repeat(3)}to match`;
+      await open(width, 800, [gift("a", title, 0), gift("b", "Wine fridge", 1)]);
+      const row = rowOf(title);
+      const move = within(row).getByRole("button", { name: `Move ${title} down` });
+      move.focus();
+      await frames(3);
+      const inside = row.clientLeft + Number.parseFloat(getComputedStyle(row).paddingRight);
+      expect(rect(move).right).toBeLessThanOrEqual(rect(row).right - inside + 0.5);
+      const handle = within(row).getByRole("button", { name: /^Reorder / });
+      expect(rect(handle).width).toBeGreaterThanOrEqual(24);
+      expect(move.scrollHeight).toBeLessThanOrEqual(move.clientHeight);
+      expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+    },
+  );
+
   it("are never wider than the narrowest phone", async () => {
     await open(320, 640, [
       gift("a", "A very long name for a gift that goes on for two lines", 0, {
