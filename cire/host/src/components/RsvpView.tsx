@@ -1647,7 +1647,9 @@ export default function RsvpView(props: RsvpViewProps) {
         data-row-key={at?.key}
         aria-rowindex={at ? (at.index() ?? 0) + 2 : undefined}
         class={
-          isEditing(event.id, row.guestId) ? "[&>td]:bg-brand-wash" : "hover:[&>td]:bg-surface"
+          isEditing(event.id, row.guestId)
+            ? "[&>td]:bg-brand-wash open-mark"
+            : "hover:[&>td]:bg-surface"
         }
       >
         <Td valign="middle">
@@ -1688,7 +1690,7 @@ export default function RsvpView(props: RsvpViewProps) {
         aria-posinset={at ? (at.index() ?? 0) + 1 : undefined}
         class={[
           "border-border/40 flex flex-col gap-2 border-b px-3 py-3 last:border-b-0",
-          { "bg-brand-wash": isEditing(event.id, row.guestId) },
+          { "bg-brand-wash open-mark": isEditing(event.id, row.guestId) },
         ]}
       >
         <div class="flex items-start gap-3 @max-[20rem]/frame:flex-wrap @max-[20rem]/frame:items-center">

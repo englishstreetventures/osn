@@ -1331,7 +1331,7 @@
 
 /* ── How an event's guests replied ──────────────────────────────────────────
  * The parts of the Replies bar, in the colours of their marks. Yes and maybe
- * are both golds and a no is as dark as a maybe in the dark theme, so a maybe is
+ * are both golds, under 1.5:1 from each other in both themes, so a maybe is
  * hatched, and the bar draws an edge after each part. Forced colours leave a yes
  * solid, a no dotted and a maybe hatched.
  */

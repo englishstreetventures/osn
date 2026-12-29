@@ -1737,9 +1737,9 @@ out for room.
 - **The bar** is the Budget's kind: a 12px track with a `--border-strong` edge, a
   line after each part and a coloured part never under 6px. Yes is solid (`split-yes`), no
   is solid (`split-no`), maybe is hatched (`split-maybe`), and a guest with no reply
-  is the track left empty. The golds of yes and maybe, and the no and the maybe in
-  the dark theme, are too close to tell apart by fill alone. In a contrast theme
-  yes is solid, no dotted and maybe hatched.
+  is the track left empty. The golds of yes and maybe are too close to tell apart
+  by fill alone (1.46:1 in dark, 1.32:1 in light). In a contrast theme yes is
+  solid, no dotted and maybe hatched.
 - **The caterer's part lists what `catering.csv` would print**, by the API's own
   word for each reply (`toldToCaterer`): a guest who is coming, whose consent is on
   record and who is still invited. A guest coming with a need the caterer may not be
@@ -3296,8 +3296,8 @@ what is due next, and where it goes
   over the tint and edge of Seating's picked guest). The column beside it is
   headed with the item's name. A contrast theme paints the tint over, so there
   `open-mark` (`global.css`) draws a 2px edge in the theme's highlight, inside
-  the row and clear of its focus ring. The Budget, the Checklist, My vendors and
-  Events share it; `--open-mark-offset` moves it, as on an event's card, whose
+  the row and clear of its focus ring. The Budget, the Checklist, My vendors,
+  Events and RSVPs share it; `--open-mark-offset` moves it, as on an event's card, whose
   photo would cover it.
 - **A figure waits rather than being wrong.** Whether a quote is agreed hangs on
   its vendor, so the three amounts are bars until the vendors are read. The bars

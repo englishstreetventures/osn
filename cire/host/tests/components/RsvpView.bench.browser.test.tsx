@@ -457,6 +457,30 @@ describe.each(FOLDS)("a window changing width, %s", (_, from, to) => {
   });
 });
 
+describe("the guest whose reply is open", () => {
+  const edge = (name: string) => getComputedStyle(rowOf(name)).outlineStyle;
+
+  it.each([
+    [1440, true],
+    [1280, false],
+    [390, false],
+  ])("has an edge in forced colours at %ipx, where the tint is gone", async (width, tabled) => {
+    await commands.emulateMedia({ forcedColors: "active" });
+    await open(width, 800);
+    expect(table() !== null).toBe(tabled);
+    expect(edge("Ada Rao")).toBe("none");
+    await userEvent.click(editButton("Ada Rao"));
+    expect(edge("Ada Rao")).toBe("solid");
+    expect(edge("Bo Shaw")).toBe("none");
+  });
+
+  it("has the tint alone in the portal's own colours", async () => {
+    await open(1440, 800);
+    await userEvent.click(editButton("Ada Rao"));
+    expect(edge("Ada Rao")).toBe("none");
+  });
+});
+
 describe("a phone folding", () => {
   it.each(["heading", "Close"])("hands focus from the column's %s to the guest", async (held) => {
     await open(1280, 700);
