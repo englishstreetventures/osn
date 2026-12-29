@@ -80,6 +80,8 @@ export const BENCH_SIDE_REM = 22.5;
 export interface Crossing {
   /** Puts focus and the cursor back in what crossed; null where they were not in it. */
   restore: (() => void) | null;
+  /** The one of the two elements focus was in, if it was in either. */
+  held: HTMLElement | null;
   /** Focus was in the side column, but on neither thing that crossed. */
   beside: boolean;
 }
@@ -120,12 +122,12 @@ export function createSplit(options: {
   const turn = (next: boolean) => {
     if (next === untrack(pane)) return;
     const at = document.activeElement;
-    const holder = [details, resting].find((held) => held.contains(at));
-    const beside = !holder && at?.closest("[data-bench-side]") != null;
-    const restore = holder ? lift(holder) : null;
+    const held = [details, resting].find((holder) => holder.contains(at)) ?? null;
+    const beside = !held && at?.closest("[data-bench-side]") != null;
+    const restore = held ? lift(held) : null;
     setPane(next);
     flush();
-    options.landed({ restore, beside });
+    options.landed({ restore, held, beside });
   };
   createEffect(options.roomy, (next) => queueMicrotask(() => turn(next)));
 
@@ -153,7 +155,8 @@ export interface PickState extends BenchState {
 const rowButton = (id: string) =>
   document.querySelector<HTMLElement>(`[data-pick="${CSS.escape(id)}"]`);
 
-const pickHeading = () => document.querySelector<HTMLElement>("[data-pick-heading]");
+const pickHeading = () =>
+  document.querySelector<HTMLElement>("[data-bench-side] [data-pick-heading]");
 
 /** Takes focus to the heading over what is open in the side column, if there is one. */
 export const focusPickHeading = () => pickHeading()?.focus();
@@ -165,12 +168,24 @@ export const focusPickHeading = () => pickHeading()?.focus();
  * `leaving` is told which row is about to close, before it does, where the row
  * has to be in the list afterwards: focus goes back to it, or its details stood
  * under it. A page that keeps rows folded away opens the fold it is in.
+ *
+ * `roomy` is {@link createPane} unless the page says otherwise. `landing` is
+ * told that the two elements have changed places, and which one focus was in,
+ * before focus goes back: a page that can put away what rests decides here
+ * whether it stands.
  */
-export function createPick(options: { leaving?: (id: string) => void } = {}): PickState {
+export function createPick(
+  options: {
+    roomy?: Accessor<boolean>;
+    landing?: (held: HTMLElement | null) => void;
+    leaving?: (id: string) => void;
+  } = {},
+): PickState {
   const [id, setId] = createSignal<string | null>(null);
   const { pane, details, resting } = createSplit({
-    roomy: createPane(),
-    landed: ({ restore, beside }) => {
+    roomy: options.roomy ?? createPane(),
+    landed: ({ restore, held, beside }) => {
+      options.landing?.(held);
       if (restore) restore();
       else if (beside) rowButton(untrack(id) ?? "")?.focus({ preventScroll: true });
     },
@@ -266,7 +281,7 @@ export function SidePanel(props: {
 
 const CONTROL = "button, input, select, textarea, a[href]";
 
-function SideColumn(props: { label: string; children: JSX.Element }) {
+function SideColumn(props: { label: string; stuck: boolean; children: JSX.Element }) {
   let side!: HTMLElement;
   let inner!: HTMLDivElement;
   const [tabStop, setTabStop] = createSignal(false);
@@ -286,7 +301,7 @@ function SideColumn(props: { label: string; children: JSX.Element }) {
       aria-label={props.label}
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a box that scrolls and holds no control has no keyboard unless it takes focus (WCAG 2.1.1).
       tabindex={tabStop() ? "0" : undefined}
-      class="bench-pane rounded-ui-lg min-w-0"
+      class={["rounded-ui-lg min-w-0", { "bench-pane": props.stuck }]}
     >
       <div ref={(el) => (inner = el)}>{props.children}</div>
     </aside>
@@ -296,6 +311,7 @@ function SideColumn(props: { label: string; children: JSX.Element }) {
 /**
  * A page's list, with a side column where there is room for one. What rests in
  * the column while nothing is open stands above the list where there is none.
+ * A page whose resting part can be put away says so with `rests`.
  */
 export function Bench(props: {
   pick: BenchState;
@@ -304,16 +320,18 @@ export function Bench(props: {
   /** The open row's name, as the side column's heading. */
   title: JSX.Element;
   sub?: string;
+  /** What rests is drawn above the list where there is no column. True left out. */
+  rests?: boolean;
   children: JSX.Element;
 }) {
   return (
     <div class="bench" data-pane={props.pick.pane() ? "" : undefined}>
-      <Show when={!props.pick.pane()}>
+      <Show when={!props.pick.pane() && (props.rests ?? true)}>
         <Held holder={props.pick.resting} />
       </Show>
       <div class="min-w-0">{props.children}</div>
       <Show when={props.pick.pane()}>
-        <SideColumn label={props.label}>
+        <SideColumn label={props.label} stuck>
           <Show when={props.pick.id() !== null} fallback={<Held holder={props.pick.resting} />}>
             <SidePanel title={props.title} sub={props.sub} onClose={() => props.pick.close()}>
               <Held holder={props.pick.details} />
@@ -321,6 +339,29 @@ export function Bench(props: {
           </Show>
         </SideColumn>
       </Show>
+    </div>
+  );
+}
+
+/**
+ * A page that is read or filled in, with a side column that never holds
+ * anything opened from it: beside the page where there is room, and after it
+ * where there is none. Both stand in one grid and neither is moved, so a phone
+ * folded or unfolded over a half-filled form cannot lose a word of it.
+ */
+export function BenchPage(props: {
+  /** The side column's name for a screen reader. */
+  label: string;
+  side: JSX.Element;
+  children: JSX.Element;
+}) {
+  const pane = createPane();
+  return (
+    <div class="bench" data-pane={pane() ? "even" : undefined}>
+      <div class="min-w-0">{props.children}</div>
+      <SideColumn label={props.label} stuck={pane()}>
+        {props.side}
+      </SideColumn>
     </div>
   );
 }

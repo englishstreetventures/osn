@@ -409,7 +409,7 @@ describe("HostsPanel", () => {
     authFetchMock.mockResolvedValueOnce(json({ hosts: [] }));
     render(() => <HostsPanel weddingId="wed_a" callerRole="owner" />);
     await waitFor(() => expect(screen.getByText(/No co-hosts yet/i)).toBeTruthy());
-    const forOwner = screen.getByRole("group", { name: /What a co-host can do/i });
+    const forOwner = screen.getByRole("region", { name: "What each role can do" });
     for (const label of ["Owner", "Editor", "Viewer", "Helper"]) {
       expect(within(forOwner).getByText(label)).toBeTruthy();
     }
@@ -443,17 +443,17 @@ describe("HostsPanel", () => {
     await waitFor(() => expect(screen.getByText(/No co-hosts yet/i)).toBeTruthy());
 
     expect(screen.queryAllByRole("radio")).toEqual([]);
-    expect(screen.getByRole("group", { name: /What a co-host can do/i })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "What each role can do" })).toBeTruthy();
   });
 
-  it("puts the role explainers ahead of the handle input", async () => {
+  it("says what each role can do after the people, so the form comes first", async () => {
     authFetchMock.mockResolvedValueOnce(json({ hosts: [] }));
     render(() => <HostsPanel weddingId="wed_a" callerRole="owner" />);
     await waitFor(() => expect(screen.getByText(/No co-hosts yet/i)).toBeTruthy());
 
-    const explainers = screen.getByRole("group", { name: /What a co-host can do/i });
+    const explainers = screen.getByRole("region", { name: "What each role can do" });
     expect(explainers.compareDocumentPosition(handleInput())).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
+      Node.DOCUMENT_POSITION_PRECEDING,
     );
     for (const role of ["Editor", "Viewer", "Helper"]) {
       expect(within(explainers).getByText(role)).toBeTruthy();
@@ -572,7 +572,7 @@ describe("HostsPanel", () => {
       "Helper (needs Gold)",
     ]);
     expect(options.at(-1)?.value).toBe("helper");
-    const explainers = screen.getByRole("group", { name: /What a co-host can do/i });
+    const explainers = screen.getByRole("region", { name: "What each role can do" });
     expect(within(explainers).getByText("Helper (needs Gold)")).toBeTruthy();
     expect(explainers.textContent).toContain("The run sheet comes with Gold.");
     expect(explainers.textContent?.split("The run sheet comes with Gold.")).toHaveLength(2);

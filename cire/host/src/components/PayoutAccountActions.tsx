@@ -7,6 +7,7 @@ import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
 import { createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { fetchSeats } from "../lib/fetch-seats";
 import {
   ensureHostsLoaded,
   hostsAccessor,
@@ -16,6 +17,7 @@ import {
 } from "../lib/hosts-store";
 import type { RegistrySettings } from "../lib/registry-store";
 import { haptic } from "../lib/touch-feedback";
+import { needsSignIn } from "../lib/wedding-read";
 import { normaliseWeddingRole } from "../lib/wedding-roles";
 import HollowWait from "./HollowWait";
 
@@ -130,24 +132,14 @@ export default function PayoutAccountActions(props: PayoutAccountActionsProps) {
     return seat ? seatName(seat) : profileId;
   };
 
-  const loadSeats = async (): Promise<HostSeat[]> => {
-    const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/hosts")));
-    if (res.status === 401) {
-      redirectToLogin();
-      return [];
-    }
-    if (!res.ok) throw new Error(`Failed to load the wedding's people (${res.status})`);
-    const { hosts } = (await res.json()) as { hosts: HostSeat[] };
-    for (const seat of hosts) seat.role = normaliseWeddingRole(seat.role);
-    return hosts;
-  };
-
   function ensureSeats(): void {
     setSeatsFailed(false);
-    ensureHostsLoaded(props.weddingId, loadSeats).catch((err: unknown) => {
-      if (isAuthExpired(err)) return redirectToLogin();
-      setSeatsFailed(true);
-    });
+    ensureHostsLoaded(props.weddingId, () => fetchSeats(authFetch, props.weddingId)).catch(
+      (err: unknown) => {
+        if (needsSignIn(err)) return redirectToLogin();
+        setSeatsFailed(true);
+      },
+    );
   }
 
   function ask(which: Asking): void {

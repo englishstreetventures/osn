@@ -1189,7 +1189,8 @@
  * on a phone unfolded like a book the fold falls in the gap. The middle is half
  * the panel and half of what stands beside it (`--rail-beside`, from
  * `beside-rail`). From 56rem the list takes what a row can use and the column
- * takes the rest.
+ * takes the rest. A page with no list (`data-pane="even"`, `BenchPage`) shares
+ * a wide panel nearly evenly, since a form gains nothing past its measure.
  */
 @utility bench {
   display: grid;
@@ -1207,10 +1208,20 @@
     }
     @container panel (min-width: 92rem) {
       grid-template-columns: minmax(0, 104rem) minmax(clamp(20rem, 30cqi, 32rem), 1fr);
+      &[data-pane="even"] {
+        column-gap: 3rem;
+        grid-template-columns: minmax(0, 1fr) 46%;
+      }
     }
     /* A page of paper has the width of one column. */
     @media print {
-      grid-template-columns: minmax(0, 1fr);
+      &,
+      &[data-pane="even"] {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+    &[data-pane="even"] > [data-bench-side] {
+      order: 0;
     }
   }
 }

@@ -10,7 +10,13 @@ export const SHELL_PANEL = "@container/panel relative col-start-2 min-w-0 flex-1
 
 const SPLIT_AT_FOLD: ReadonlySet<Module> = new Set(["overview", "checklist", "budget", "vendors"]);
 
-const SUB_SPLIT_AT_FOLD: ReadonlySet<string> = new Set(["guests/rsvps"]);
+const SUB_SPLIT_AT_FOLD: ReadonlySet<string> = new Set([
+  "guests/rsvps",
+  "registry/list",
+  "settings/wedding",
+  "settings/hosts",
+  "settings/export",
+]);
 
 /**
  * Does this page put its columns either side of the window's middle?

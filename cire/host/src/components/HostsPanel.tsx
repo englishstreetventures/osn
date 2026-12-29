@@ -5,11 +5,19 @@ import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Chip } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
-import { Fieldset } from "@shared/ui/ui/field";
 import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
-import { createEffect, createSignal, flush, For, onSettled, Show, untrack } from "solid-js";
+import {
+  createEffect,
+  createSignal,
+  createUniqueId,
+  flush,
+  For,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
@@ -49,6 +57,7 @@ import { invalidateTasks, peekCachedTasks } from "../lib/tasks-store";
 import { type PaidTier, type Tier, TIER_LABEL, tierAtLeast } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
 import {
+  ASSIGNABLE_ROLES,
   type AssignableRole,
   assignableRolesFor,
   needsRoleChangeConfirmation,
@@ -59,6 +68,7 @@ import {
   type WeddingRole,
 } from "../lib/wedding-roles";
 import { TipNote } from "./ActionTip";
+import { BenchPage } from "./Bench";
 import ConfirmOwner from "./ConfirmOwner";
 import HandleSearch from "./HandleSearch";
 import LeaveWedding from "./LeaveWedding";
@@ -167,10 +177,6 @@ export default function HostsPanel(props: HostsPanelProps) {
   const canManage = () => surfaces().canManage;
   const grantable = () => assignableRolesFor(props.callerRole);
   const helperNeedsGold = () => props.tier !== undefined && !tierAtLeast(props.tier, "gold");
-  const roleLabel = (role: AssignableRole) =>
-    role === "helper" && helperNeedsGold()
-      ? `${ROLE_COPY.helper.label} (needs Gold)`
-      : ROLE_COPY[role].label;
   const isMe = (host: HostRow) => host.osnProfileId === activeProfileId();
   const opened = untrack(() => freshHostsPanel(props.weddingId));
   const [hosts, setHosts] = createSignal<HostRow[]>(opened ? ownersFirst(opened.rows) : []);
@@ -570,260 +576,263 @@ export default function HostsPanel(props: HostsPanelProps) {
   }
 
   return (
-    <div class="flex flex-col gap-8">
-      <SectionIntro
-        title="Share this wedding's dashboard"
-        description={
-          canManage()
-            ? "Invite a partner or planner to help. Pick someone from your Musubi connections, or add them by handle — everyone joins as a viewer, and an owner sets what they can do from their row. A wedding can have more than one owner, all equal: any of you can change a role or remove someone."
-            : "These people help run this wedding. Adding someone, changing a role or removing a seat is an owner's call."
-        }
-      />
-
-      <Show when={peopleLimit()}>
-        {(limit) => (
-          <p class="font-body text-text-muted text-ui-sm">
-            <span class="text-text">{peopleCountLabel(limit())}</span> on this wedding's plan. The
-            first two owners don't count.
-          </p>
-        )}
-      </Show>
-
-      <Show when={canManage() && atLimit() ? peopleLimit() : null}>
-        {(limit) => (
-          <div ref={limitNotice} tabindex="-1">
-            <Notice
-              tone="info"
-              alert={limitJustReached()}
-              action={
-                <Show when={upgradeTierFor(limit())}>
-                  {(tier) => (
-                    <div class="mt-3">
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        type="button"
-                        onClick={() => setOffer(tier())}
-                      >
-                        Upgrade to {TIER_LABEL[tier()]}
-                      </Button>
-                    </div>
-                  )}
-                </Show>
-              }
-            >
-              <p>
-                {peopleLimitMessage(limit())}
-                {canAddSecondOwner()
-                  ? " You can still add a second owner: the first two owners don't count."
-                  : ""}
-              </p>
-            </Notice>
-          </div>
-        )}
-      </Show>
-
-      <Show when={showsAddForm()}>
-        <form class="flex flex-col gap-3" onSubmit={add}>
-          <Fieldset legend="What a co-host can do">
-            <dl class="flex flex-col gap-2 @lg/panel:flex-row">
-              <For each={grantable()}>
-                {(option) => (
-                  <div class="border-border bg-bg flex flex-1 flex-col gap-1 rounded-sm border p-3">
-                    <dt class="font-body text-text text-ui-base">{roleLabel(option)}</dt>
-                    <dd class="font-body text-text-muted text-ui-sm leading-ui-snug">
-                      {ROLE_COPY[option].summary}
-                      {option === "helper" && helperNeedsGold()
-                        ? " The run sheet comes with Gold."
-                        : ""}
-                    </dd>
-                  </div>
-                )}
-              </For>
-            </dl>
-          </Fieldset>
-
-          <HandleSearch
-            label="Musubi handle"
-            value={handle()}
-            errors={addErrors()}
-            disabled={adding()}
-            onValue={(value, picked) => {
-              setHandle(value);
-              if (!picked) setAddError(null);
-            }}
-          >
-            <Button type="submit" variant="primary" size="form" disabled={adding()}>
-              {adding() ? "Adding…" : canAddSecondOwner() ? "Add as owner" : "Add host"}
-            </Button>
-          </HandleSearch>
-        </form>
-      </Show>
-
-      <div class="flex flex-col gap-8 empty:hidden" aria-busy={loading() ? "true" : undefined}>
-        <Show when={loading()}>
-          <div class="flex flex-col gap-2">
-            <For each={[1, 2]}>{() => <Skeleton class="h-17" />}</For>
-          </div>
-        </Show>
-
-        <Show when={error()}>
-          <Notice tone="danger" alert>
-            {error()}
-          </Notice>
-        </Show>
-
-        <Show when={!loading() && !error()}>
-          <Show when={truncated()}>
-            <Notice tone="danger" alert>
-              Showing {hosts().length} of {total()} co-hosts. Contact support — some seats on this
-              wedding aren&apos;t listed here and can&apos;t be removed from this screen.
-            </Notice>
-          </Show>
-          <Show when={hosts().length > 0}>
-            <ul class="flex flex-col gap-2">
-              <For each={hosts()}>
-                {(host) => (
-                  <li
-                    class={[
-                      HOST_ROW_CLASS,
-                      { "border-gold-mark/40 bg-gold/5": host.role === "owner" },
-                    ]}
-                  >
-                    <span class="font-body text-text text-ui-base flex max-w-full min-w-0 flex-wrap items-center gap-3">
-                      {host.handle ? (
-                        <span class="text-gold-ink min-w-0 wrap-anywhere">@{host.handle}</span>
-                      ) : (
-                        <span
-                          class="text-text-muted text-ui-sm tracking-ui-wide font-ui-mono"
-                          title="Musubi profile id"
-                        >
-                          {host.osnProfileId}
-                        </span>
-                      )}
-                      <Show when={isMe(host)}>
-                        <span class="font-body text-text-muted text-ui-xs tracking-ui-wide">
-                          you
-                        </span>
-                      </Show>
-                      <TipNote text={ROLE_COPY[host.role].summary}>
-                        <Chip variant={host.role === "owner" ? "filled" : "outline"} tone="accent">
-                          {ROLE_COPY[host.role].label}
-                        </Chip>
-                      </TipNote>
-                      <Show
-                        when={
-                          canManage() &&
-                          host.addedByOsnProfileId &&
-                          host.addedByOsnProfileId !== host.osnProfileId &&
-                          (host.addedByHandle ?? host.addedByOsnProfileId)
-                        }
-                      >
-                        {(addedBy) => (
-                          <span class="font-body text-text-muted text-ui-xs tracking-ui-wide">
-                            added by {host.addedByHandle ? `@${host.addedByHandle}` : addedBy()}
-                          </span>
-                        )}
-                      </Show>
-                    </span>
-                    <Show when={canManage()}>
-                      <span class="flex items-center gap-3">
-                        <Select
-                          size="form-compact"
-                          value={pendingRoleFor(host) ?? host.role}
-                          disabled={roleBusyId() === host.osnProfileId}
-                          aria-describedby={host.payoutHolder ? holderNoteId(host) : undefined}
-                          aria-label={
-                            isMe(host) ? "Your role on this wedding" : `Role for ${nameOf(host)}`
-                          }
-                          onChange={(e) =>
-                            selectRole(host, e.currentTarget.value as AssignableRole)
-                          }
-                        >
-                          <For each={grantable()}>
-                            {(option) => <option value={option}>{roleLabel(option)}</option>}
-                          </For>
-                        </Select>
-                        <Show when={!isMe(host)}>
-                          <Button
-                            variant="subtle"
-                            size="sm"
-                            type="button"
-                            onClick={() => void remove(host)}
-                            aria-describedby={host.payoutHolder ? holderNoteId(host) : undefined}
-                            aria-label={`Remove ${host.handle ? `@${host.handle}` : "host"}`}
-                          >
-                            Remove
-                          </Button>
-                        </Show>
-                      </span>
-                    </Show>
-                    <Show when={canManage() && host.payoutHolder}>
-                      <PayoutHolderNote
-                        id={holderNoteId(host)}
-                        name={isMe(host) ? null : nameOf(host)}
-                        moneyGifts={props.moneyGifts}
-                        class="basis-full"
-                      />
-                    </Show>
-                    <Show when={host.role === "helper"}>
-                      <Show
-                        when={canManage()}
-                        fallback={
-                          <span class="font-body text-text-muted text-ui-xs tracking-ui-wide basis-full">
-                            Sees: {RUN_SHEET_SCOPE_COPY[scopeOf(host)].phrase}
-                          </span>
-                        }
-                      >
-                        <label class="font-body text-text-muted text-ui-xs tracking-ui-wide flex basis-full items-center gap-2">
-                          Sees:
-                          <Select
-                            size="form-compact"
-                            class="w-auto"
-                            value={scopeShownFor(host)}
-                            aria-busy={scopeWrites().has(host.osnProfileId) ? "true" : undefined}
-                            aria-label={`What ${nameOf(host)} sees on the run sheet`}
-                            onChange={(e) => selectScope(host, e.currentTarget)}
-                          >
-                            <For each={RUN_SHEET_SCOPES}>
-                              {(scope) => (
-                                <option value={scope}>{RUN_SHEET_SCOPE_COPY[scope].option}</option>
-                              )}
-                            </For>
-                          </Select>
-                        </label>
-                      </Show>
-                    </Show>
-                  </li>
-                )}
-              </For>
-            </ul>
-          </Show>
-          <Show when={!hasCohosts()}>
-            <EmptyState
-              title="No co-hosts yet"
+    <>
+      <BenchPage label="What each role can do" side={<RolesCard needsGold={helperNeedsGold()} />}>
+        <div class="flex flex-col gap-8">
+          <div class="tight:sr-only">
+            <SectionIntro
+              title="Share this wedding's dashboard"
               description={
                 canManage()
-                  ? "Add one above to share this wedding."
-                  : "Only the owners manage this wedding for now."
+                  ? "Invite a partner or planner to help. Pick someone from your Musubi connections, or add them by handle — everyone joins as a viewer, and an owner sets what they can do from their row. A wedding can have more than one owner, all equal: any of you can change a role or remove someone."
+                  : "These people help run this wedding. Adding someone, changing a role or removing a seat is an owner's call."
               }
             />
-          </Show>
-        </Show>
-      </div>
+          </div>
 
-      <Show when={props.canLeave}>
-        <LeaveWedding
-          weddingId={props.weddingId}
-          onLeft={props.onLeft}
-          payoutHolder={canManage() && hosts().some((h) => isMe(h) && h.payoutHolder === true)}
-          moneyGifts={props.moneyGifts}
-          onHoldsPayoutAccount={() => {
-            const me = activeProfileId();
-            if (me) markPayoutHolder(me);
-          }}
-        />
-      </Show>
+          <Show when={peopleLimit()}>
+            {(limit) => (
+              <p class="font-body text-text-muted text-ui-sm">
+                <span class="text-text">{peopleCountLabel(limit())}</span> on this wedding's plan.
+                The first two owners don't count.
+              </p>
+            )}
+          </Show>
+
+          <Show when={canManage() && atLimit() ? peopleLimit() : null}>
+            {(limit) => (
+              <div ref={limitNotice} tabindex="-1">
+                <Notice
+                  tone="info"
+                  alert={limitJustReached()}
+                  action={
+                    <Show when={upgradeTierFor(limit())}>
+                      {(tier) => (
+                        <div class="mt-3">
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            type="button"
+                            onClick={() => setOffer(tier())}
+                          >
+                            Upgrade to {TIER_LABEL[tier()]}
+                          </Button>
+                        </div>
+                      )}
+                    </Show>
+                  }
+                >
+                  <p>
+                    {peopleLimitMessage(limit())}
+                    {canAddSecondOwner()
+                      ? " You can still add a second owner: the first two owners don't count."
+                      : ""}
+                  </p>
+                </Notice>
+              </div>
+            )}
+          </Show>
+
+          <Show when={showsAddForm()}>
+            <form class="flex flex-col gap-3" onSubmit={add}>
+              <HandleSearch
+                label="Musubi handle"
+                value={handle()}
+                errors={addErrors()}
+                disabled={adding()}
+                onValue={(value, picked) => {
+                  setHandle(value);
+                  if (!picked) setAddError(null);
+                }}
+              >
+                <Button type="submit" variant="primary" size="form" disabled={adding()}>
+                  {adding() ? "Adding…" : canAddSecondOwner() ? "Add as owner" : "Add host"}
+                </Button>
+              </HandleSearch>
+            </form>
+          </Show>
+
+          <div class="flex flex-col gap-8 empty:hidden" aria-busy={loading() ? "true" : undefined}>
+            <Show when={loading()}>
+              <div class="flex flex-col gap-2">
+                <For each={[1, 2]}>{() => <Skeleton class="h-17" />}</For>
+              </div>
+            </Show>
+
+            <Show when={error()}>
+              <Notice tone="danger" alert>
+                {error()}
+              </Notice>
+            </Show>
+
+            <Show when={!loading() && !error()}>
+              <Show when={truncated()}>
+                <Notice tone="danger" alert>
+                  Showing {hosts().length} of {total()} co-hosts. Contact support — some seats on
+                  this wedding aren&apos;t listed here and can&apos;t be removed from this screen.
+                </Notice>
+              </Show>
+              <Show when={hosts().length > 0}>
+                <ul class="auto-grid [--auto-grid-gap:0.5rem] [--auto-grid-min:28rem]">
+                  <For each={hosts()}>
+                    {(host) => (
+                      <li
+                        class={[
+                          HOST_ROW_CLASS,
+                          { "border-gold-mark/40 bg-gold/5": host.role === "owner" },
+                        ]}
+                      >
+                        <span class="font-body text-text text-ui-base flex max-w-full min-w-0 flex-wrap items-center gap-3">
+                          {host.handle ? (
+                            <span class="text-gold-ink min-w-0 wrap-anywhere">@{host.handle}</span>
+                          ) : (
+                            <span
+                              class="text-text-muted text-ui-sm tracking-ui-wide font-ui-mono"
+                              title="Musubi profile id"
+                            >
+                              {host.osnProfileId}
+                            </span>
+                          )}
+                          <Show when={isMe(host)}>
+                            <span class="font-body text-text-muted text-ui-xs tracking-ui-wide">
+                              you
+                            </span>
+                          </Show>
+                          <TipNote text={ROLE_COPY[host.role].summary}>
+                            <Chip
+                              variant={host.role === "owner" ? "filled" : "outline"}
+                              tone="accent"
+                            >
+                              {ROLE_COPY[host.role].label}
+                            </Chip>
+                          </TipNote>
+                          <Show
+                            when={
+                              canManage() &&
+                              host.addedByOsnProfileId &&
+                              host.addedByOsnProfileId !== host.osnProfileId &&
+                              (host.addedByHandle ?? host.addedByOsnProfileId)
+                            }
+                          >
+                            {(addedBy) => (
+                              <span class="font-body text-text-muted text-ui-xs tracking-ui-wide">
+                                added by {host.addedByHandle ? `@${host.addedByHandle}` : addedBy()}
+                              </span>
+                            )}
+                          </Show>
+                        </span>
+                        <Show when={canManage()}>
+                          <span class="flex items-center gap-3">
+                            <Select
+                              size="form-compact"
+                              value={pendingRoleFor(host) ?? host.role}
+                              disabled={roleBusyId() === host.osnProfileId}
+                              aria-describedby={host.payoutHolder ? holderNoteId(host) : undefined}
+                              aria-label={
+                                isMe(host)
+                                  ? "Your role on this wedding"
+                                  : `Role for ${nameOf(host)}`
+                              }
+                              onChange={(e) =>
+                                selectRole(host, e.currentTarget.value as AssignableRole)
+                              }
+                            >
+                              <For each={grantable()}>
+                                {(option) => (
+                                  <option value={option}>
+                                    {roleOption(option, helperNeedsGold())}
+                                  </option>
+                                )}
+                              </For>
+                            </Select>
+                            <Show when={!isMe(host)}>
+                              <Button
+                                variant="subtle"
+                                size="sm"
+                                type="button"
+                                onClick={() => void remove(host)}
+                                aria-describedby={
+                                  host.payoutHolder ? holderNoteId(host) : undefined
+                                }
+                                aria-label={`Remove ${host.handle ? `@${host.handle}` : "host"}`}
+                              >
+                                Remove
+                              </Button>
+                            </Show>
+                          </span>
+                        </Show>
+                        <Show when={canManage() && host.payoutHolder}>
+                          <PayoutHolderNote
+                            id={holderNoteId(host)}
+                            name={isMe(host) ? null : nameOf(host)}
+                            moneyGifts={props.moneyGifts}
+                            class="basis-full"
+                          />
+                        </Show>
+                        <Show when={host.role === "helper"}>
+                          <Show
+                            when={canManage()}
+                            fallback={
+                              <span class="font-body text-text-muted text-ui-xs tracking-ui-wide basis-full">
+                                Sees: {RUN_SHEET_SCOPE_COPY[scopeOf(host)].phrase}
+                              </span>
+                            }
+                          >
+                            <label class="font-body text-text-muted text-ui-xs tracking-ui-wide flex basis-full items-center gap-2">
+                              Sees:
+                              <Select
+                                size="form-compact"
+                                class="w-auto"
+                                value={scopeShownFor(host)}
+                                aria-busy={
+                                  scopeWrites().has(host.osnProfileId) ? "true" : undefined
+                                }
+                                aria-label={`What ${nameOf(host)} sees on the run sheet`}
+                                onChange={(e) => selectScope(host, e.currentTarget)}
+                              >
+                                <For each={RUN_SHEET_SCOPES}>
+                                  {(scope) => (
+                                    <option value={scope}>
+                                      {RUN_SHEET_SCOPE_COPY[scope].option}
+                                    </option>
+                                  )}
+                                </For>
+                              </Select>
+                            </label>
+                          </Show>
+                        </Show>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </Show>
+              <Show when={!hasCohosts()}>
+                <EmptyState
+                  title="No co-hosts yet"
+                  description={
+                    canManage()
+                      ? "Add one above to share this wedding."
+                      : "Only the owners manage this wedding for now."
+                  }
+                />
+              </Show>
+            </Show>
+          </div>
+
+          <Show when={props.canLeave}>
+            <LeaveWedding
+              weddingId={props.weddingId}
+              onLeft={props.onLeft}
+              payoutHolder={canManage() && hosts().some((h) => isMe(h) && h.payoutHolder === true)}
+              moneyGifts={props.moneyGifts}
+              onHoldsPayoutAccount={() => {
+                const me = activeProfileId();
+                if (me) markPayoutHolder(me);
+              }}
+            />
+          </Show>
+        </div>
+      </BenchPage>
 
       <Modal
         open={pending() !== null}
@@ -940,9 +949,36 @@ export default function HostsPanel(props: HostsPanelProps) {
           />
         )}
       </Show>
-    </div>
+    </>
   );
 }
+
+function RolesCard(props: { needsGold: boolean }) {
+  const headingId = createUniqueId();
+  return (
+    <section aria-labelledby={headingId} class={`${cardClass()} gap-4`}>
+      <h3 id={headingId} class="font-body text-text text-ui-base font-medium">
+        What each role can do
+      </h3>
+      <dl class="flex flex-col">
+        <For each={ASSIGNABLE_ROLES}>
+          {(role) => (
+            <div class="border-border/60 flex flex-col gap-0.5 border-t py-3 first:border-t-0 first:pt-0 last:pb-0">
+              <dt class="font-body text-text text-ui-base">{roleOption(role, props.needsGold)}</dt>
+              <dd class="font-body text-text-muted text-ui-sm leading-ui-snug">
+                {ROLE_COPY[role].summary}
+                {role === "helper" && props.needsGold ? " The run sheet comes with Gold." : ""}
+              </dd>
+            </div>
+          )}
+        </For>
+      </dl>
+    </section>
+  );
+}
+
+const roleOption = (role: AssignableRole, needsGold: boolean) =>
+  role === "helper" && needsGold ? `${ROLE_COPY.helper.label} (needs Gold)` : ROLE_COPY[role].label;
 
 const anArticleFor = (role: AssignableRole) =>
   /^[aeiou]/i.test(ROLE_COPY[role].label) ? "an" : "a";

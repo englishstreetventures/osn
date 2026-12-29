@@ -978,6 +978,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                       onWeddingUpdated={props.onWeddingUpdated}
                       onWeddingDeleted={props.onWeddingDeleted}
                       onTierRaised={props.onTierRaised}
+                      coHosts={settingsLink("hosts")}
                       exportPage={settingsLink("export")}
                     />
                   </Show>
