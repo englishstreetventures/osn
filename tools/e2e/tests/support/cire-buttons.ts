@@ -4,11 +4,11 @@ import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 
 import { SCREENSHOT_DIR } from "../../src/config";
+import { CIRE_DESKTOP } from "./cire-desktop";
 import { expect, type Flow } from "./fixtures";
 
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-buttons");
 const PHONE = { width: 390, height: 844 } as const;
-const DESKTOP = { width: 1440, height: 900 } as const;
 const NARROW = { width: 320, height: 568 } as const;
 const CLEAR = "rgba(0, 0, 0, 0)";
 
@@ -101,7 +101,7 @@ async function shoot(
  */
 export async function replyKey(flow: Flow, page: Page): Promise<void> {
   const key = page.getByRole("button", { name: "What the reply icons mean" });
-  await page.setViewportSize(DESKTOP);
+  await page.setViewportSize(CIRE_DESKTOP);
   await page.emulateMedia({ colorScheme: "light" });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   const shut = await painted(key);
@@ -129,7 +129,7 @@ export async function replyKey(flow: Flow, page: Page): Promise<void> {
   flow.check("buttons: the open reply key stands on the raised surface", raised, open.fill);
   flow.check("buttons: the open reply key keeps its hairline", hairline, open.edge);
   await flow.step("buttons: shoot the reply key open", () =>
-    shoot(page, "host-reply-key-open", DESKTOP, async () => {
+    shoot(page, "host-reply-key-open", CIRE_DESKTOP, async () => {
       await expect(key).toHaveAttribute("aria-expanded", "true");
     }),
   );
@@ -148,7 +148,7 @@ export async function replyKey(flow: Flow, page: Page): Promise<void> {
  * tooltip and leaves the focus on the badge. Shot open, at a desktop width.
  */
 export async function badgeTip(flow: Flow, page: Page): Promise<void> {
-  await page.setViewportSize(DESKTOP);
+  await page.setViewportSize(CIRE_DESKTOP);
   await page.emulateMedia({ colorScheme: "light" });
   await flow.step("buttons: record a reply, which marks its guest Host-entered", async () => {
     await page
@@ -187,7 +187,7 @@ export async function badgeTip(flow: Flow, page: Page): Promise<void> {
     }),
   );
   await flow.step("buttons: shoot the RSVP badge's tooltip", () =>
-    shoot(page, "host-rsvp-badge-tip", DESKTOP, async () => {
+    shoot(page, "host-rsvp-badge-tip", CIRE_DESKTOP, async () => {
       await expect(badge).toBeFocused();
       await expect(tip).toBeVisible();
     }),

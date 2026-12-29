@@ -4,11 +4,11 @@ import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 
 import { SCREENSHOT_DIR } from "../../src/config";
+import { CIRE_DESKTOP } from "./cire-desktop";
 import { expect, type Flow } from "./fixtures";
 
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-feedback");
 const PHONE = { width: 390, height: 844 } as const;
-const DESKTOP = { width: 1440, height: 900 } as const;
 type Scheme = "light" | "dark";
 
 function computed(target: Locator, property: string): Promise<string> {
@@ -121,7 +121,7 @@ export async function builderFeedback(flow: Flow, page: Page): Promise<void> {
   const visibilitySwitch = panel.getByLabel("Show on the invite");
   const badge = panel.getByText("Applies immediately", { exact: true }).first();
   await flow.step("feedback: open the builder's Hero section", async () => {
-    await page.setViewportSize(DESKTOP);
+    await page.setViewportSize(CIRE_DESKTOP);
     await views.getByRole("tab", { name: "Content" }).click();
     await sections.getByRole("tab", { name: /^Hero/ }).click();
     await expect(visibilitySwitch).toBeVisible();
@@ -151,7 +151,7 @@ export async function builderFeedback(flow: Flow, page: Page): Promise<void> {
     await computed(badge, "background-color"),
   );
   await flow.step("feedback: shoot the instant marker", () =>
-    shoot(page, "host-builder-instant-marker", DESKTOP, async (scheme) => {
+    shoot(page, "host-builder-instant-marker", CIRE_DESKTOP, async (scheme) => {
       await expect(page.locator("html")).toHaveAttribute("data-theme", scheme);
       await badge.scrollIntoViewIfNeeded();
       await expect(badge).toBeInViewport();

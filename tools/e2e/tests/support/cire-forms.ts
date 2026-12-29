@@ -4,12 +4,12 @@ import { resolve } from "node:path";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
 
 import { CIRE_ORGANISER, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { CIRE_DESKTOP } from "./cire-desktop";
 import { eyebrowOver } from "./cire-eyebrows";
 import { expect, type Flow } from "./fixtures";
 
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-forms");
 const PHONE = { width: 390, height: 844 } as const;
-const DESKTOP = { width: 1440, height: 900 } as const;
 type Scheme = "light" | "dark";
 
 async function shoot(
@@ -19,7 +19,7 @@ async function shoot(
 ): Promise<void> {
   mkdirSync(SHOTS, { recursive: true });
   await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
-  for (const size of [PHONE, DESKTOP]) {
+  for (const size of [PHONE, CIRE_DESKTOP]) {
     for (const colorScheme of ["light", "dark"] as const) {
       await page.setViewportSize(size);
       await page.emulateMedia({ colorScheme });
@@ -62,7 +62,7 @@ export async function hostForms(flow: Flow, page: Page, sample: string): Promise
   const published = visibility.getByRole("radio", { name: /^Published/ });
   const money = page.getByRole("checkbox", { name: "Let guests give money", exact: true });
   await flow.step("forms: open a wedding's gift-list settings", async () => {
-    await page.setViewportSize(DESKTOP);
+    await page.setViewportSize(CIRE_DESKTOP);
     await page.goto(`${ORIGINS.cireHost}/#/w/${CIRE_ORGANISER.money.weddingId}/registry/settings`);
     await expect(draft).toBeVisible({ timeout: 60_000 });
   });
@@ -100,7 +100,7 @@ export async function hostForms(flow: Flow, page: Page, sample: string): Promise
 
   const picker = page.locator('input[type="file"]');
   await flow.step("forms: open the guest editor's spreadsheet import", async () => {
-    await page.setViewportSize(DESKTOP);
+    await page.setViewportSize(CIRE_DESKTOP);
     await page.goto(`${sample}/guests/edit`);
     await page.getByRole("radio", { name: "Spreadsheet import" }).click({ timeout: 60_000 });
     await expect(picker).toBeVisible();
@@ -139,7 +139,7 @@ export async function claimForms(
     "54 16px uppercase center",
     await fieldShape(code),
   );
-  await panel.setViewportSize(DESKTOP);
+  await panel.setViewportSize(CIRE_DESKTOP);
   flow.check(
     "forms: the code field on a desk",
     "57.375 17px uppercase center",
@@ -169,7 +169,7 @@ export async function sheetForms(
     await fieldShape(field),
   );
   flow.check(`forms: ${design}'s consent box`, UNTICKED, await boxShape(consent));
-  await guest.setViewportSize(DESKTOP);
+  await guest.setViewportSize(CIRE_DESKTOP);
   flow.check(
     `forms: ${design}'s Anything else on a desk`,
     46.75,
@@ -203,7 +203,7 @@ export async function builderForms(flow: Flow, page: Page): Promise<void> {
   const sections = page.getByRole("tablist", { name: "Invite sections" });
   const picker = page.getByLabel(/: choose a picture$/).first();
   await flow.step("forms: open the builder's Hero tab", async () => {
-    await page.setViewportSize(DESKTOP);
+    await page.setViewportSize(CIRE_DESKTOP);
     await views.getByRole("tab", { name: "Content" }).click();
     await sections.getByRole("tab", { name: /^Hero/ }).click();
     await expect(picker).toBeVisible();

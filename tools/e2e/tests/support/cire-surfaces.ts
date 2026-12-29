@@ -4,13 +4,13 @@ import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 
 import { CIRE_GUEST, CIRE_ORGANISER, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { CIRE_DESKTOP } from "./cire-desktop";
 import { eyebrowOver } from "./cire-eyebrows";
 import { expect, type Flow } from "./fixtures";
 
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-surfaces");
 const PHONE = { width: 390, height: 844 } as const;
-const DESKTOP = { width: 1440, height: 900 } as const;
-const WIDTHS = [PHONE, DESKTOP] as const;
+const WIDTHS = [PHONE, CIRE_DESKTOP] as const;
 type Scheme = "light" | "dark";
 
 const HOST_APP = `${ORIGINS.cireHost}/#/w`;
@@ -58,7 +58,7 @@ const hostTheme = (page: Page, target?: Locator) => async (scheme: Scheme) => {
 };
 
 async function reading(page: Page): Promise<void> {
-  await page.setViewportSize(DESKTOP);
+  await page.setViewportSize(CIRE_DESKTOP);
   await page.emulateMedia({ colorScheme: "light" });
   await page.waitForFunction(() => {
     const theme = document.documentElement.dataset.theme;
@@ -507,7 +507,7 @@ export async function hostSurfaces(flow: Flow, page: Page): Promise<void> {
     started
       .locator("ol button")
       .evaluateAll((tiles) => tiles.every((tile) => tile.scrollWidth <= tile.clientWidth));
-  flow.check("getting started: every step fits its tile at 1440px", true, await stepsFit());
+  flow.check("getting started: every step fits its tile on a desktop", true, await stepsFit());
   await page.setViewportSize(PHONE);
   flow.check("getting started: every step fits its tile at 390px", true, await stepsFit());
   await flow.step("surfaces: shoot getting started", () =>
@@ -646,7 +646,7 @@ export async function builderSurfaces(
     await ink(envelopeLabel),
   );
   await flow.step("surfaces: shoot the design cards", () =>
-    shoot(page, "host-builder-designs", hostTheme(page, chosen), { widths: [DESKTOP] }),
+    shoot(page, "host-builder-designs", hostTheme(page, chosen), { widths: [CIRE_DESKTOP] }),
   );
 
   const views = page.getByRole("tablist", { name: "Views" });
@@ -665,7 +665,7 @@ export async function builderSurfaces(
   );
   flow.check("builder: its open marker is turned", "90deg", await turn(typography));
   await flow.step("surfaces: shoot the open typography disclosure", () =>
-    shoot(page, "host-builder-typography", hostTheme(page, typography), { widths: [DESKTOP] }),
+    shoot(page, "host-builder-typography", hostTheme(page, typography), { widths: [CIRE_DESKTOP] }),
   );
   const heroDisplay = disclosure(page, "Hero display");
   await flow.step("surfaces: open the builder's Hero section and its display options", async () => {
@@ -695,7 +695,9 @@ export async function builderSurfaces(
     );
   }
   await flow.step("surfaces: shoot the open hero display options", () =>
-    shoot(page, "host-builder-hero-display", hostTheme(page, heroDisplay), { widths: [DESKTOP] }),
+    shoot(page, "host-builder-hero-display", hostTheme(page, heroDisplay), {
+      widths: [CIRE_DESKTOP],
+    }),
   );
   await flow.step("surfaces: back to the builder's Template view", async () => {
     await views.getByRole("tab", { name: "Template" }).click();

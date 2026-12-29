@@ -5,6 +5,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { CIRE_GUEST, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { badgeTip, consentLink, demoPair, guestSheet, replyKey } from "../support/cire-buttons";
+import { CIRE_DESKTOP } from "../support/cire-desktop";
 import { eyebrowOver } from "../support/cire-eyebrows";
 import { builderFeedback, landingFeedback } from "../support/cire-feedback";
 import { builderForms, claimForms, demoForms, hostForms, sheetForms } from "../support/cire-forms";
@@ -32,10 +33,7 @@ import {
 } from "../support/fixtures";
 
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-soft-shapes");
-const WIDTHS = [
-  { width: 390, height: 844 },
-  { width: 1440, height: 900 },
-] as const;
+const WIDTHS = [{ width: 390, height: 844 }, CIRE_DESKTOP] as const;
 const SCHEMES = ["light", "dark"] as const;
 
 const { weddingId, slug, code, guestName } = CIRE_GUEST;
