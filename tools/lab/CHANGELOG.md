@@ -1,5 +1,60 @@
 # @tools/lab
 
+## 0.4.65
+
+### Patch Changes
+
+- 3be4a10: The card's story shows its `snug` step.
+- Updated dependencies [3be4a10]
+  - @cire/ui@0.19.0
+
+## 0.4.64
+
+### Patch Changes
+
+- 5d77b91: `Eyebrow` can be an `h4`, for a label inside a part that already has an `h3`.
+- Updated dependencies [5d77b91]
+  - @cire/ui@0.18.3
+
+## 0.4.63
+
+### Patch Changes
+
+- Updated dependencies [c209887]
+  - @cire/ui@0.18.2
+
+## 0.4.62
+
+### Patch Changes
+
+- Updated dependencies [0742c8e]
+  - @cire/ui@0.18.1
+
+## 0.4.61
+
+### Patch Changes
+
+- 03bae99: Reply circles: Maybe, Sent and Tentative are a bronze that reads at a glance, and every filled circle has the same thin edge. The tick and the question mark sit in the middle of their circles. Sent and Opened are a closed and an open envelope. On the seating chart the Maybe, Declined and withdrawn chairs have a ring that shows on both floors, and a Tentative day on a vendor's calendar has a bronze tint.
+- Updated dependencies [03bae99]
+  - @cire/ui@0.18.0
+
+## 0.4.60
+
+### Patch Changes
+
+- d2bee53: The `MessageThread` stories gain `OnItsWay`, the hollow thread, and `Failed`, in place of `LoadingAndError`.
+- Updated dependencies [d2bee53]
+  - @cire/ui@0.17.3
+
+## 0.4.59
+
+### Patch Changes
+
+- Updated dependencies [e6d806f]
+  - @osn/auth-ui@7.8.29
+  - @shared/ui@0.31.7
+  - @cire/ui@0.17.2
+
 ## 0.4.58
 
 ### Patch Changes

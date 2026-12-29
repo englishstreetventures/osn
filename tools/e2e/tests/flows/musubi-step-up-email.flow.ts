@@ -24,6 +24,7 @@ import {
   writeRow,
 } from "../support/fixtures";
 import { changeEmailShots } from "../support/musubi-surfaces";
+import { pulseSessionEndedSteps, signInToPulseInDb } from "../support/pulse-sessions";
 
 const DEV = {
   accountId: "acc_dev_bootstrap",
@@ -414,6 +415,7 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
     `1 1 ${DEV.email}`,
     heldByCire(),
   );
+  await signInToPulseInDb(flow, "email_changed", DEV.profileId);
 
   const done = form.getByText(`Your email is now ${NEW_EMAIL}.`);
   const read = (path: string) =>
@@ -467,6 +469,7 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
     await expect.poll(heldByCire, { timeout: 15_000 }).toBe("0 1 none");
   });
   flow.check("cire holds no session, and the guest link with no address", "0 1 none", heldByCire());
+  await pulseSessionEndedSteps(flow, "email_changed");
 
   await flow.step("Settings → Account shows the new address", async () => {
     await page

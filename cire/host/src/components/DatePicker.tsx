@@ -4,7 +4,7 @@ import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Popover, PopoverContent, type PopoverProps, PopoverTrigger } from "@shared/ui/ui/popover";
 import type { SafeProps } from "@shared/ui/ui/props";
-import { createSignal, createUniqueId, For, Show } from "solid-js";
+import { createSignal, createUniqueId, For, Show, untrack } from "solid-js";
 
 import { optionalLabel } from "../lib/optional-label";
 
@@ -98,12 +98,18 @@ export default function DatePicker(props: {
   hint?: string;
   /** What is wrong with the date, drawn under it and read with it. */
   errors?: readonly string[];
+  /** The day whose month the calendar opens on while no date is set; today without it. */
+  opensOn?: string | null;
+  /** The date can be changed but not taken away. */
+  required?: boolean;
 }) {
   const name = () => (props.optional ? `${props.label} (optional)` : props.label);
   const drawn = (date: Date) => (props.words === "short" ? short.format(date) : formatLong(date));
   const selected = () => parseIso(props.value);
 
-  const [cursor, setCursor] = createSignal(selected() ?? startOfDay(new Date()));
+  const anchorDay = () => selected() ?? parseIso(props.opensOn ?? null) ?? startOfDay(new Date());
+
+  const [cursor, setCursor] = createSignal(untrack(anchorDay));
   const [open, setOpen] = createSignal(false);
   const [focusedIso, setFocusedIso] = createSignal<string | null>(null);
   let gridRef: HTMLDivElement | undefined;
@@ -113,7 +119,7 @@ export default function DatePicker(props: {
     // WARNING: a label's click presses the button it names, so a calendar shut by the press would open again on the click.
     if (!next && isOnItsLabel(trigger, details.event)) return;
     if (next) {
-      const anchor = selected() ?? startOfDay(new Date());
+      const anchor = anchorDay();
       setCursor(anchor);
       setFocusedIso(toIso(anchor));
       queueMicrotask(() => {
@@ -386,7 +392,7 @@ export default function DatePicker(props: {
               >
                 Today
               </Button>
-              <Show when={selected()}>
+              <Show when={selected() && !props.required}>
                 <Button
                   variant="subtle"
                   size="sm"

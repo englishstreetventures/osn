@@ -1,5 +1,11 @@
 # @utils/db
 
+## 0.16.4
+
+### Patch Changes
+
+- 7ea04fa: Test only: the test of how many people the deletion record store remembers fills its memory without a full request for each one, so it stays inside its time limit on a busy machine.
+
 ## 0.16.3
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mergeRows } from "../../src/lib/rsvp-filter";
+import { mergeRows, type RsvpFilterEvent } from "../../src/lib/rsvp-filter";
 import { applySavedReply, isSavedReply, type SavedReply } from "../../src/lib/rsvp-save";
 
 const household = (guestId: string, firstName: string, familyCode: string) => ({
@@ -56,6 +56,16 @@ describe("applySavedReply", () => {
       statusRecordedByHost: true,
       submittedBy: null,
     });
+  });
+
+  it("tells the caterer what the save says it may, and nothing the save does not", () => {
+    const told = (saved: SavedReply) => {
+      const { guests }: RsvpFilterEvent = applySavedReply(EVENT, saved)!;
+      return guests.find((g) => g.guestId === saved.guestId)!.toldToCaterer;
+    };
+    expect(told({ ...reply("a1", "attending"), toldToCaterer: true })).toBe(true);
+    expect(told({ ...reply("a1", "attending"), toldToCaterer: false })).toBe(false);
+    expect(told(reply("a1", "attending"))).toBe(false);
   });
 
   it("moves a first reply out of the silent list, after its household", () => {

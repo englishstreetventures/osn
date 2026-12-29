@@ -194,8 +194,7 @@ export function monthsAhead<Event extends { startAt: string }>(
   }
   const upcoming = events
     .filter(({ startAt }) => isReadable(startAt.slice(0, 10), when.nowMs))
-    .filter(({ startAt }) => startAt.slice(0, 10) >= today)
-    .toSorted((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
+    .filter(({ startAt }) => startAt.slice(0, 10) >= today);
   for (const event of upcoming) monthAt(monthOfDay(event.startAt)).events.push(event);
   return [...months.values()].toSorted((a, b) => a.key.localeCompare(b.key));
 }

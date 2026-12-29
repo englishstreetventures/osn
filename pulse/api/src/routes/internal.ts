@@ -7,6 +7,7 @@ import { requireOsnArc } from "../lib/arc-middleware";
 import { DEFAULT_VERIFICATION, type OsnTokenVerification } from "../lib/jwks";
 import * as accountErasure from "../services/accountErasure";
 import * as accountExport from "../services/accountExport";
+import { webSessionService } from "../services/webSession";
 
 const SCOPE_ACCOUNT_ERASE = "account:erase";
 const SCOPE_ACCOUNT_EXPORT = "account:export";
@@ -20,11 +21,17 @@ const SCOPE_SESSIONS_REVOKE = "account:sessions-revoke";
  */
 export const MAX_ACCOUNT_PROFILE_IDS = 50;
 
+const OsnId = t.String({ minLength: 1, maxLength: 64 });
+
+const ProfileIds = t.Array(OsnId, { maxItems: MAX_ACCOUNT_PROFILE_IDS });
+
 /**
  * Internal pulse-api endpoints, every one called by osn-api over ARC and
  * verified against the keys osn-api publishes (`lib/arc-middleware.ts`):
- * the account deletion's preview, erasure and session end, and the account
- * export.
+ * the account deletion's preview and erasure, the account export, and the end
+ * of an account's web sessions, which osn-api asks for when the account signs
+ * out everywhere else, changes its email, disowns a recovery or asks for its
+ * deletion.
  */
 export const createInternalRoutes = (
   dbLayer: Layer.Layer<Db> = DbLive,
@@ -40,7 +47,7 @@ export const createInternalRoutes = (
       "/account-deletion-preview",
       {
         body: t.Object({
-          profileIds: t.Array(t.String({ minLength: 1 }), { maxItems: MAX_ACCOUNT_PROFILE_IDS }),
+          profileIds: ProfileIds,
           deletesAt: t.Integer({ minimum: 0 }),
         }),
       },
@@ -63,7 +70,7 @@ export const createInternalRoutes = (
       "/account-sessions/revoke",
       {
         body: t.Object({
-          profileIds: t.Array(t.String({ minLength: 1 }), { maxItems: MAX_ACCOUNT_PROFILE_IDS }),
+          profileIds: ProfileIds,
         }),
       },
       async ({ body, headers, set }) => {
@@ -72,7 +79,7 @@ export const createInternalRoutes = (
         }
         try {
           const revoked = await runtime.runPromise(
-            accountErasure.revokeWebSessions(body.profileIds),
+            webSessionService.revokeAllForProfiles(body.profileIds),
           );
           return { revoked };
         } catch {
@@ -85,8 +92,8 @@ export const createInternalRoutes = (
       "/account-deleted",
       {
         body: t.Object({
-          accountId: t.String({ minLength: 1 }),
-          profileIds: t.Array(t.String({ minLength: 1 }), { maxItems: MAX_ACCOUNT_PROFILE_IDS }),
+          accountId: OsnId,
+          profileIds: ProfileIds,
           choices: t.Optional(
             t.Record(
               t.String({ maxLength: 128 }),
@@ -119,8 +126,8 @@ export const createInternalRoutes = (
       "/account-export",
       {
         body: t.Object({
-          account_id: t.String({ minLength: 1 }),
-          profile_ids: t.Array(t.String({ minLength: 1 }), { maxItems: MAX_ACCOUNT_PROFILE_IDS }),
+          account_id: OsnId,
+          profile_ids: ProfileIds,
         }),
       },
       async ({ body, headers, set }) => {

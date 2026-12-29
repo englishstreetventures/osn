@@ -179,7 +179,7 @@ The Drizzle idioms that carry each property, with the files on `main` that use t
 
 ### 7. The database holds the value set
 
-- Drizzle's `enum:` is TypeScript only: the DDL it generates has no CHECK (`imports.status` is `enum: [...]` in `cire/db/src/schema.ts` and plain `status text NOT NULL` in `cire/db/migrations/0001_initial.sql:88`). A TypeBox or Effect Schema literal binds only the route or service that decodes with it; a migration, a seed, a sweep or raw SQL writes past it.
+- Drizzle's `enum:` is TypeScript only: the DDL it generates has no CHECK (`imports.status` is `enum: [...]` in `cire/db/src/schema.ts` and plain `status text NOT NULL` in `cire/db/migrations/0001_initial.sql:90`). A TypeBox or Effect Schema literal binds only the route or service that decodes with it; a migration, a seed, a sweep or raw SQL writes past it.
 - A new table carries a `check()` in its schema. An existing table cannot gain a CHECK without a copy-and-swap rebuild, and D1 enforces foreign keys, so dropping the old table cascades into its children; the value set goes in a `BEFORE INSERT` and a `BEFORE UPDATE OF <column>` trigger pair that `RAISE(ABORT, …)`. A state column enforced only by `enum:` is a finding, usually `G-L`.
 
 ### 8. Refusals run in an order that discloses nothing

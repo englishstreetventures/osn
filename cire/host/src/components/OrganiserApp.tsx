@@ -26,6 +26,7 @@ import {
 import { createAgentTools } from "../lib/agent-tools";
 import { apiUrl, isAuthExpired, redirectToLogin, signOutToLogin } from "../lib/api";
 import { reloadOnRestore } from "../lib/bfcache";
+import { noteBrowserSwipe } from "../lib/browser-swipe";
 import { createCommandShortcut } from "../lib/command-shortcut";
 import {
   type DashboardRoute,
@@ -41,6 +42,7 @@ import {
   serializeRoute,
 } from "../lib/dashboard-route";
 import { stateFor } from "../lib/entry-state";
+import { onEventTimesChanged } from "../lib/event-times-changed";
 import { watchForbidden } from "../lib/forbidden-watch";
 import { invalidateHosts } from "../lib/hosts-store";
 import { invalidateInvite } from "../lib/invite-store";
@@ -52,7 +54,6 @@ import { watchPurchase } from "../lib/purchase-outcome";
 import { reportRealtimeFallback, weddingTopicUrl } from "../lib/realtime";
 import { takeRemovalCode } from "../lib/removal-code";
 import { markRunSheetStale } from "../lib/run-sheet-store";
-import { onScheduleChanged } from "../lib/schedule-changed";
 import { seatingOpensOnFloor } from "../lib/seating-device";
 import {
   clearStripeConnectParam,
@@ -175,7 +176,7 @@ function WeddingDashboard(props: {
       <GuestDataBoundBanner
         bound={props.wedding.guestDataBound}
         callerRole={props.wedding.role}
-        onFix={() => props.onModule("events", "edit")}
+        onFix={() => props.onModule("events")}
       />
       <FinishSetupLink wedding={props.wedding} onOpen={props.onFinishSetup} />
       <WeddingCacheScope weddingId={props.weddingId} tier={tierOf(props.wedding)}>
@@ -394,7 +395,7 @@ function Dashboard(props: {
   });
 
   onSettled(() => {
-    return onScheduleChanged(() => void recheckWeddings(Date.now()));
+    return onEventTimesChanged(() => void recheckWeddings(Date.now()));
   });
 
   const watchedAuth = {
@@ -456,7 +457,8 @@ function Dashboard(props: {
     takeRemovalCode();
     setRouteSignal(parseRoute(window.location.hash));
   }
-  function onPopState() {
+  function onPopState(event: PopStateEvent) {
+    noteBrowserSwipe(event);
     setup.arrived(parseRoute(window.location.hash));
     onHashChange();
   }

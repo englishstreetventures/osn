@@ -244,22 +244,23 @@ describe("the months ahead", () => {
     expect(ahead([], [], "2026-05-01")).toEqual([["2026-12", 0, "", ""]]);
   });
 
-  it("name the events still to come in their month, soonest first", () => {
+  it("name the events still to come in their month, in the order the API gives them", () => {
     expect(
       ahead(
         [],
         [
-          event("Reception", "2027-06-19T17:00:00+10:00"),
-          event("Ceremony", "2027-06-19T14:00:00+10:00"),
-          event("Mehndi", "2027-05-31T20:00:00-04:00"),
           event("Engagement", "2026-03-02T14:00:00+10:00"),
+          event("Mehndi", "2027-05-30T22:00:00-04:00"),
+          event("Haldi", "2027-05-31T09:00:00+10:00"),
+          event("Ceremony", "2027-06-19T14:00:00+10:00"),
+          event("Reception", "2027-06-19T17:00:00+10:00"),
           event("Unreadable", "soon"),
           event("No such day", "2027-02-30T14:00:00+10:00"),
         ],
       ),
     ).toEqual([
       ["2026-12", 0, "", ""],
-      ["2027-05", 0, "", "Mehndi"],
+      ["2027-05", 0, "", "Mehndi Haldi"],
       ["2027-06", 0, "", "Ceremony Reception"],
     ]);
   });

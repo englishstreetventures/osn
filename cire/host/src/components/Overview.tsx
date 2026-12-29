@@ -1,6 +1,7 @@
 import Button, { proseLinkClass } from "@cire/ui/button";
 import Card, { cardBoxClass, CardCtaButton, cardClass } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
+import LateIn from "@cire/ui/late-in";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Meter } from "@shared/ui/ui/meter";
@@ -58,7 +59,6 @@ import type { Tier } from "../lib/tiers";
 import { ensureVendors, vendorCount } from "../lib/vendors-store";
 import { formatMonth, weddingCountdown, type WeddingCountdown } from "../lib/wedding-month";
 import GettingStarted from "./GettingStarted";
-import LateIn from "./LateIn";
 import ModuleIcon from "./ModuleIcon";
 import RsvpChangesCard from "./RsvpChangesCard";
 
@@ -143,9 +143,9 @@ const SAMPLE_RSVPS: Pick<OverviewData, "rsvps" | "rsvpEvents"> = {
 
 const SAMPLE_COUNTS = { households: 48, events: 3, estimate: 150 } as const;
 
-const cardLinkClass = `${cardClass({ interactive: true })} overview-card`;
+const cardLinkClass = cardClass({ padding: "snug", interactive: true });
 
-const panelCard = `${cardBoxClass()} overview-card`;
+const panelCard = cardClass({ padding: "snug" });
 
 function HollowCard(props: ParentProps) {
   return (

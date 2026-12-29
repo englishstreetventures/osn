@@ -16,9 +16,10 @@ reads as a bug in whichever one they opened second.
 ## What is shared, and how it stays shared
 
 The ramps in `src/styles/global.css` are **copied**, value-for-value, from
-`cire/host/src/styles/global.css` — not imported. A cross-package CSS
-import would make Tailwind scan the other package's source for classes, which
-costs a build and couples the two scanners.
+`cire/host/src/styles/global.css` — not imported. Importing the
+host's stylesheet would bring its `@source` lines too, so Tailwind would scan the
+host's source for classes, which costs a build and couples the two scanners.
+`@cire/ui/late-in.css` holds one utility and no `@source`, so it is imported.
 
 Copies drift, so the copy is asserted:
 `tests/styles/tokens.node.test.ts` reads the host portal's stylesheet beside this
@@ -41,6 +42,8 @@ portal's rules timing a theme change's cross-fade differ from the host's (host
 §4, "A theme change cross-fades the page"), or if the guest or marketing site
 carries them: both portals take the transition from `@cire/ui/lib/theme`, and
 here too only the account menu's theme choice asks for it.
+The 300ms hold on a skeleton needs no copy: both portals import
+`@cire/ui/late-in.css`.
 The one gap is by design: this portal renders no `Modal`, so it sets no
 `--ui-modal-*` timing. `turbo.json` names the other three stylesheets as the
 test task's inputs, so a change to any of them re-runs this suite rather than
@@ -211,13 +214,14 @@ the host portal draws on (host §7).
   lettering from a 42rem frame up, and the boot bar's copy: host §7),
   `SignInCard` and `SignInPanel` (the login page), `RequireAuth` and its
   `SessionOutage` (the session check before the portal opens, and its "Try
-  again" when the session could not be read: host §7, here in
+  again" when the session could not be read: host §7, the outage here in
   `page-frame py-16`), `PersonAvatar` with
   `avatarTriggerClass` (the account trigger, and its placeholder while the
   menu's code loads), `EnquiryDetailsBox` ("From the couple", above an
   enquiry's messages: what the couple chose to send, host §7, An enquiry
   thread), and `MessageThread` (an enquiry's messages and reply box,
-  host §7, An enquiry thread) and `SegmentedTabs` (the top bar's strip, an
+  host §7, An enquiry thread; it draws its own hollow messages while they are
+  read, and this portal passes `openedBy="them"`) and `SegmentedTabs` (the top bar's strip, an
   organisation's three views, and the billing view's currency choice as
   `radio`), and `AvailabilityCalendar` and `AvailabilityMark` (the
   availability view, host §7, A vendor's days) from `@cire/ui`; `Notice`, `Stat` (a plan's price, at its default
@@ -232,9 +236,32 @@ table.
 | Part               | Where                           | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `Chip`, `ChipTone` | `shared/ui/src/ui/chip.tsx`     | A pill naming a state — a listing that is live or a draft, an enquiry open, quoted or closed. The tones are ramp tokens, never the raw Tailwind palette, so the chip moves when the theme flips. Its word is a badge, so it stays in small caps. Filled, its tint is 8% of the tone, so the word clears 4.5:1 on the light ramp; the host portal draws its badges, tags and run-sheet flags with the same part, outlined where a badge sits beside text (host `DESIGN.md` §7).                                                                                                 |
-| `Loading`          | `cire/ui/src/loading.tsx`       | `<p role="status">` with a pulse, for a surface waiting on its data, so no surface can forget the role: a spinner nobody announces is a blank screen. `status`, not `alert`: something starting to load is not urgent. Its words are a status line, so they stay in small caps.                                                                                                                                                                                                                                                                                                |
+| `Loading`          | `cire/ui/src/loading.tsx`       | `<p role="status">` with a pulse, for a wait whose words say what is being waited for: "Confirming your subscription…" after Checkout and "Checking invite…" on the claim page. Content on its way is `HollowWait` instead, with no visible words (below). `status`, not `alert`: something starting to load is not urgent. Its words are a status line, so they stay in small caps. |
 | `NoticeAction`     | `shared/ui/src/ui/notice.tsx`   | The button a notice's line ends with: the billing view's "Check again" while Stripe confirms a subscription, its "Try again" when the read fails and "Refresh" after the Stripe portal, the listing view's "Open billing", and the "Try again" of the claim page and of `SessionOutage`, which the host portal draws too. Those two are one part, `RetryAction` (`cire/ui/src/session-outage.tsx`): it reads "Checking…" while it runs, keeps focus and takes no second press. One press from the sentence that says why, without a second button row under a one-line notice. |
 | `Checkbox`         | `shared/ui/src/ui/checkbox.tsx` | A native checkbox and its word as one clickable row, for the service-category grid. It takes its word as `label` and `box="native"`, so its box is the browser's own, as every cire box is (host §4, Checkboxes and radios).                                                                                                                                                                                                                                                                                                                                                   |
+
+**No wait for content shows words** (the owner's choice, 2026-12-30: "do the
+vendor portal's other loading words next"), as in the host portal (host §4,
+Hollow rows). `HollowWait` (`src/components/HollowWait.tsx`) draws the content's
+own markup hollow from a sample, unseen for the first 300ms, beside a status
+only a screen reader finds: one organisation in the list, three rows of the
+inbox, the listing's form, a month of the calendar, and the billing view of an
+organisation with no subscription, with its two plans. A view whose code is
+still on its way (`PaneBody`) is two lines and a block in its card, as tall as
+the view's own outline to a line of text: the calendar's and billing's under the organisation's
+name, an enquiry's under none. An address that names an organisation draws `OrgOutline`,
+the strip and the view it names, until the organisation is known.
+The page the address names is drawn the same way while the session is asked
+for, so "Checking session…" never shows; an outage is never held back.
+An enquiry's messages are drawn by `MessageThread` itself. Words stay for a
+button that has been pressed ("Saving…", "Loading…" on "Load more enquiries").
+One outline takes another's place without a fade: `panel-in` is for a swap the
+vendor asks for, never for the dashboard's first panel or for an organisation
+that lands where its outline stood.
+`tests/components/waits.browser.test.tsx` holds those six to 2px of what lands
+and the page drawn at the session check to the one after it, at 390 and 1280px,
+checks that each of the six is held, said once and out of reach, and writes the
+pictures to `e2e-artifacts/cire-vendor/waits/`.
 
 `tests/components/session-outage.browser.test.tsx` draws the outage screen for
 each reason in Chromium at 320 and 1280px, light and dark, at rest, hovered,
@@ -393,15 +420,15 @@ scroll. The row is the calendar's legend too, so each pill carries its disc:
 | Pick      | Disc                       | Couples read |
 | --------- | -------------------------- | ------------ |
 | Available | gold, a tick               | Available    |
-| Tentative | gold tint, a question mark | Tentative    |
+| Tentative | bronze, a question mark    | Tentative    |
 | Booked    | red, a bookmark            | Unavailable  |
 | Blocked   | a ring, a bar              | Unavailable  |
 | Clear     | an empty ring              | nothing      |
 
 Booked and Blocked differ by shape before colour: a job taken is a filled disc,
 a day off a ring. A blocked day's wash is neutral, the secondary ink at 10%.
-The bookmark is drawn 0.6 units low in its 24-unit box, so its ink, heavy at the
-top, sits in the middle of the disc, as host §Status marks asks.
+Each filled disc has the thin edge of the host's reply circles, and each glyph's
+outline sits in the middle of its disc (host §Status marks).
 The calendar is host §7's (A vendor's days) with three differences:
 
 - A day can be pressed, and takes a gold edge under the pointer. A day not

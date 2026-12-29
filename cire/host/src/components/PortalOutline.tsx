@@ -1,8 +1,8 @@
+import { joinWait } from "@cire/ui/lib/one-wait";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { Match, Show, Switch, untrack } from "solid-js";
 
 import type { DashboardRoute } from "../lib/dashboard-route";
-import { joinWait } from "../lib/one-wait";
 import { BESIDE_RAIL, RailSample } from "./ModuleSidebar";
 import { OverviewSample } from "./Overview";
 import { PanelBlocks } from "./PanelLoading";
@@ -35,7 +35,7 @@ export default function PortalOutline(props: { route: DashboardRoute; waited: nu
       <Show when={page()} keyed>
         {(drawn) => (
           <SkeletonOutline>
-            <Switch fallback={<ModuleSample module={props.route.module} />}>
+            <Switch fallback={<ModuleSample route={props.route} />}>
               <Match when={drawn === "blocks"}>
                 <div class="page-measure">
                   <PanelBlocks />
@@ -59,13 +59,16 @@ export default function PortalOutline(props: { route: DashboardRoute; waited: nu
   );
 }
 
-function ModuleSample(props: { module: DashboardRoute["module"] }) {
+function ModuleSample(props: { route: DashboardRoute }) {
   return (
     <div class="@container/shell">
-      <div class={BESIDE_RAIL} data-splits-at-fold={splitsAtFold(props.module) ? "" : undefined}>
+      <div
+        class={BESIDE_RAIL}
+        data-splits-at-fold={splitsAtFold(props.route.module, props.route.sub) ? "" : undefined}
+      >
         <RailSample />
         <div class={SHELL_PANEL}>
-          <Show when={props.module === "overview"} fallback={<PanelBlocks />}>
+          <Show when={props.route.module === "overview"} fallback={<PanelBlocks />}>
             <OverviewSample />
           </Show>
         </div>

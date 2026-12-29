@@ -40,6 +40,7 @@ import {
   eventsAccessor,
   eventsFailedAccessor,
 } from "../lib/events-store";
+import { fetchSeats } from "../lib/fetch-seats";
 import { createHolderWrites, readerFirst } from "../lib/holder-writes";
 import {
   ensureHostsLoaded,
@@ -75,7 +76,6 @@ import { haptic } from "../lib/touch-feedback";
 import { arrive, deleteWithUndo } from "../lib/undo-delete";
 import { weddingAnchorDay } from "../lib/wedding-month";
 import { needsSignIn } from "../lib/wedding-read";
-import { normaliseWeddingRole } from "../lib/wedding-roles";
 import { Bench, createPick, ListHead, PickedHere, PickRow } from "./Bench";
 import ChecklistRun from "./ChecklistRun";
 import ChecklistStarter, { createStarter, StarterLink } from "./ChecklistStarter";
@@ -197,22 +197,14 @@ export default function ChecklistView(props: ChecklistViewProps) {
     return [...all.filter(isReader), ...all.filter((seat) => !isReader(seat))];
   });
 
-  const loadSeats = async (): Promise<HostSeat[]> => {
+  const loadSeats = (): Promise<HostSeat[]> => {
     seatsReadThisVisit = true;
-    const res = await authFetch(apiUrl(weddingPath(weddingId, "/hosts")));
-    if (res.status === 401) {
-      redirectToLogin();
-      return [];
-    }
-    if (!res.ok) throw new Error(`Failed to load the wedding's people (${res.status})`);
-    const { hosts } = (await res.json()) as { hosts: HostSeat[] };
-    for (const seat of hosts) seat.role = normaliseWeddingRole(seat.role);
-    return hosts;
+    return fetchSeats(authFetch, weddingId);
   };
   const ensureSeats = () => {
     setSeatsFailed(false);
     return untrack(() => ensureHostsLoaded(weddingId, loadSeats)).catch((err: unknown) => {
-      if (isAuthExpired(err)) return redirectToLogin();
+      if (needsSignIn(err)) return redirectToLogin();
       setSeatsFailed(true);
     });
   };

@@ -1,4 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
@@ -7,9 +8,9 @@ import type { AiAccountCalls, CireAiCalls } from "@musubi/ai/contract";
 import type { Env } from "@musubi/ai/env";
 import { Miniflare, Request as MiniflareRequest, Response as MiniflareResponse } from "miniflare";
 
-import { listMigrations, migrationStatements } from "../../../scripts/migration-files";
+import { applyMigrations } from "../../local-billing/src/migrations";
 import { aiBundle, aiCompatibility, REPO_ROOT } from "./bundle";
-import { createStandIn, type StandIn } from "./outbound";
+import { createStandIn, type StandIn, type StandInOptions } from "./outbound";
 
 /** The key the stand-in accepts. It opens nothing. */
 export const TEST_KEY = "local-ai-not-a-real-key";
@@ -37,7 +38,16 @@ const SDK_ENVIRONMENT = {
 
 const MIGRATIONS = join(REPO_ROOT, "musubi/ai/migrations");
 
+/** The header that carries the boot's secret to the Worker in front of the two classes. */
+export const SECRET_HEADER = "x-local-ai-secret";
+
 const CALLER = `
+const trusted = (request, env) => {
+  const [given, held] = [request.headers.get("${SECRET_HEADER}") ?? "", env.SECRET].map((text) =>
+    new TextEncoder().encode(text),
+  );
+  return given.byteLength === held.byteLength && crypto.subtle.timingSafeEqual(given, held);
+};
 const outcomeOf = async (env, { binding, method, args }) => {
   try {
     return { answer: await env[binding][method](...args) };
@@ -51,6 +61,7 @@ const leaving = async (env, id) => {
 };
 export default {
   async fetch(request, env) {
+    if (!trusted(request, env)) return new Response("forbidden", { status: 403 });
     const call = await request.json();
     const outcome = outcomeOf(env, call);
     return Response.json(
@@ -92,20 +103,32 @@ export interface Entrypoint<Calls> {
 /** A Miniflare D1 database, as a test reads and back-dates it. */
 export type D1Handle = Awaited<ReturnType<Miniflare["getD1Database"]>>;
 
+/** How a Worker is run, beside its variables. */
+export interface RunOptions extends StandInOptions {
+  /** Where its database is kept, and left when it stops. Unset, a new folder that `stop` removes. */
+  readonly stateDir?: string;
+  /** Takes what the Worker writes to its output. Unset, {@link LocalAi.logs} keeps it. */
+  readonly onOutput?: (text: string) => void;
+}
+
 /** A running Musubi AI Worker. */
 export interface LocalAi {
   readonly cire: Entrypoint<CireAiCalls>;
   readonly account: Entrypoint<AiAccountCalls>;
   readonly provider: StandIn;
+  /** The migration files this start applied. */
+  readonly applied: readonly string[];
+  /** Where Miniflare listens, which answers 403 to anyone but this. A restart moves it. */
+  readonly origin: string;
   /** The status the Worker's own `fetch`, its default export, answers a request for `path`. */
   fetchStatus(path: string): Promise<number>;
   /** The Worker's database. A restart replaces the handle, so read it from here each time. */
   readonly db: D1Handle;
-  /** Everything the Worker has written to its output, restarts included. */
+  /** Everything the Worker has written to its output, restarts included, unless {@link RunOptions.onOutput} took it. */
   logs(): string;
   /** Kills the Worker where it stands and starts it again on the same database, with `variables` over its own. */
   restart(variables?: AiVariables): Promise<void>;
-  /** Stops the Worker and removes its database. A call still running then never settles. */
+  /** Stops the Worker and removes its database, unless it was given a folder to keep it in. A call still running then never settles. */
   stop(): Promise<void>;
 }
 
@@ -133,42 +156,46 @@ const bindingsOf = (variables: AiVariables) => ({
   ),
 });
 
-async function migrate(db: D1Handle): Promise<void> {
-  for (const file of listMigrations(MIGRATIONS)) {
-    const statements = migrationStatements(readFileSync(join(MIGRATIONS, file), "utf8"));
-    // oxlint-disable-next-line no-await-in-loop -- each file applies after the one before it
-    await db.batch(statements.map((statement) => db.prepare(statement)));
-  }
-}
-
 /**
  * Starts the Musubi AI Worker, the bundle the musubi stack deploys, in workerd
  * through Miniflare: a caller Worker with one binding to each entrypoint, the
- * Worker on a new D1 database, and its outbound fetch held to a stand-in for
+ * Worker on a D1 database, and its outbound fetch held to a stand-in for
  * Anthropic. The Worker's environment also holds what the Anthropic SDK reads
  * when its client is not told otherwise, so a client that leaves out `baseURL`
  * calls an address the stand-in refuses, and one that leaves out `logLevel`
  * prints what it sends. The SDK adds the custom header whatever its client is
- * told. `stop` removes the database, and so does a start that fails.
+ * told. Any program on this machine can reach the port Miniflare listens on, so
+ * the caller Worker answers 403 to a request without the secret drawn at each
+ * start. The database is new, and `stop` removes it, and so does a start that
+ * fails; with a `stateDir` it is kept there, and a start applies only the
+ * migrations it has not had.
  */
-export async function startLocalAi(variables: AiVariables = {}): Promise<LocalAi> {
+export async function startLocalAi(
+  variables: AiVariables = {},
+  { stateDir, onOutput, answersProbes = false }: RunOptions = {},
+): Promise<LocalAi> {
   const { modules } = await aiBundle();
   const compatibility = aiCompatibility();
-  const provider = createStandIn(TEST_KEY);
-  const state = mkdtempSync(join(tmpdir(), "local-ai-"));
+  const provider = createStandIn(TEST_KEY, { answersProbes });
+  const state = stateDir ?? mkdtempSync(join(tmpdir(), "local-ai-"));
+  mkdirSync(state, { recursive: true });
   const departures = new Map<string, Promise<void>>();
+  const secret = randomBytes(32).toString("hex");
   let current: AiVariables = variables;
   let output = "";
+  const written =
+    onOutput ??
+    ((text: string) => {
+      output += text;
+    });
 
-  const boot = async (): Promise<{ miniflare: Miniflare; db: D1Handle }> => {
+  const boot = async (): Promise<{ miniflare: Miniflare; origin: string; db: D1Handle }> => {
     const miniflare = new Miniflare({
       cf: false,
       d1Persist: join(state, "d1"),
       handleRuntimeStdio: (stdout: Readable, stderr: Readable) => {
         for (const stream of [stdout, stderr]) {
-          stream.setEncoding("utf8").on("data", (text: string) => {
-            output += text;
-          });
+          stream.setEncoding("utf8").on("data", written);
         }
       },
       workers: [
@@ -177,6 +204,7 @@ export async function startLocalAi(variables: AiVariables = {}): Promise<LocalAi
           modules: true,
           script: CALLER,
           compatibilityDate: compatibility.date,
+          bindings: { SECRET: secret },
           serviceBindings: {
             CIRE: { name: "ai", entrypoint: "CireAi" },
             ACCOUNT: { name: "ai", entrypoint: "AiAccount" },
@@ -207,8 +235,8 @@ export async function startLocalAi(variables: AiVariables = {}): Promise<LocalAi
       ],
     });
     try {
-      await miniflare.ready;
-      return { miniflare, db: await miniflare.getD1Database("DB", "ai") };
+      const { origin } = await miniflare.ready;
+      return { miniflare, origin, db: await miniflare.getD1Database("DB", "ai") };
     } catch (error) {
       await miniflare.dispose();
       throw error;
@@ -223,7 +251,7 @@ export async function startLocalAi(variables: AiVariables = {}): Promise<LocalAi
       await running?.miniflare.dispose();
     } finally {
       running = undefined;
-      rmSync(state, { recursive: true, force: true });
+      if (stateDir === undefined) rmSync(state, { recursive: true, force: true });
     }
   };
   const live = () => {
@@ -240,6 +268,7 @@ export async function startLocalAi(variables: AiVariables = {}): Promise<LocalAi
       try {
         const response = await live().miniflare.dispatchFetch("http://localhost/", {
           method: "POST",
+          headers: { [SECRET_HEADER]: secret },
           body: JSON.stringify({ binding, method, args, leaveId }),
         });
         return (await response.json()) as Outcome<unknown>;
@@ -268,9 +297,10 @@ export async function startLocalAi(variables: AiVariables = {}): Promise<LocalAi
     };
   };
 
+  let applied: readonly string[];
   try {
     running = await boot();
-    await migrate(running.db);
+    applied = await applyMigrations(running.db, MIGRATIONS);
   } catch (error) {
     await stop();
     throw error;
@@ -280,9 +310,13 @@ export async function startLocalAi(variables: AiVariables = {}): Promise<LocalAi
     cire: entrypoint<CireAiCalls>("CIRE"),
     account: entrypoint<AiAccountCalls>("ACCOUNT"),
     provider,
+    applied,
     async fetchStatus(path) {
       const worker = await live().miniflare.getWorker("ai");
       return (await worker.fetch(new URL(path, "http://localhost").href)).status;
+    },
+    get origin() {
+      return live().origin;
     },
     get db() {
       return live().db;

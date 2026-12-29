@@ -287,10 +287,12 @@ describe("GuestsEditor", () => {
       screen.getByRole("button", { name: /Save changes/i }),
     )) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
-    expect(screen.getByText(/Fix 1 error before saving/i)).toBeTruthy();
+    expect(
+      screen.getByText(/^Two events are called .+\. Rename one on the Events page\.$/),
+    ).toBeTruthy();
   });
 
-  it("counts every error a guests save waits on, and none it does not", async () => {
+  it("names what a guests save waits on, and nothing it does not", async () => {
     primeLoadWithEvents([
       EVENTS[0],
       { ...EVENTS[0], id: "evt_2", slug: "ceremony-2", sortOrder: 1 },
@@ -304,7 +306,7 @@ describe("GuestsEditor", () => {
       screen.getByRole("button", { name: /Save changes/i }),
     )) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
-    expect(screen.getByText("Fix 1 error before saving.")).toBeTruthy();
+    expect(screen.getByText(/^Two events are called /)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Fix / })).toBeNull();
   });
 
@@ -670,6 +672,9 @@ describe("GuestsEditor", () => {
     const confirmSpy = vi.fn().mockReturnValue(false);
     vi.stubGlobal("confirm", confirmSpy);
     expect(confirmNavigation()).toBe(false);
+    expect(confirmSpy).toHaveBeenCalledWith(
+      "You have unsaved changes to your guest list. Leave without saving?",
+    );
     expect(confirmSpy).toHaveBeenCalled();
     vi.unstubAllGlobals();
   });

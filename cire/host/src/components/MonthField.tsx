@@ -4,6 +4,7 @@ import { Select } from "@shared/ui/ui/select";
 import type { JSX } from "@solidjs/web";
 import { createMemo, createUniqueId, For, Show } from "solid-js";
 
+import { fieldHintClass } from "../lib/form-field";
 import { formatMonth, thisMonth } from "../lib/wedding-month";
 
 const NOT_DECIDED = "Not decided";
@@ -15,9 +16,6 @@ const MONTHS = Array.from({ length: 12 }, (_, i) => ({
   value: String(i + 1).padStart(2, "0"),
   name: monthName.format(new Date(2000, i, 1)),
 }));
-
-/** A field's hint on Settings › Profile, one step above `Field`'s own. */
-export const hintClass = "font-body text-text-muted text-ui-sm leading-ui-snug";
 
 function nextYearWith(month: string): string {
   const now = new Date();
@@ -147,7 +145,7 @@ export default function MonthField(props: MonthFieldProps) {
           </Select>
         </div>
         <Show when={props.hint}>
-          <span id={hintId} class={hintClass}>
+          <span id={hintId} class={fieldHintClass}>
             {props.hint}
           </span>
         </Show>

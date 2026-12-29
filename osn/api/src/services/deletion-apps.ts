@@ -9,11 +9,17 @@ import type { DeletionFanoutService } from "@shared/observability/metrics";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Schema } from "effect";
 
-import { arcPostJsonEffect, type OutboundArcConfig } from "../lib/outbound-arc";
+import { BACKGROUND_SEND } from "../lib/background";
+import {
+  arcPostJsonEffect,
+  OutboundArcHttpError,
+  type OutboundArcConfig,
+} from "../lib/outbound-arc";
 import {
   metricAccountDeletionAppPreview,
-  metricAccountDeletionAppSessionsEnded,
+  metricAppSessionRevocation,
   safeErrorSummary,
+  type AppSessionRevokeTrigger,
 } from "../metrics";
 
 /** An app the deletion reaches. */
@@ -31,12 +37,13 @@ export interface DeletionAppEntry {
   /** The URL variable osn-api reads it from. */
   readonly urlVariable: "PULSE_API_URL" | "ZAP_API_URL" | "CIRE_API_URL";
   /**
-   * Whether the soft delete ends the person's sessions there over ARC
-   * (`/internal/account-sessions/revoke`). cire's organiser sessions are ended
-   * through its existing revoke instead (`services/cire-organiser-revoke.ts`),
-   * the one way osn-api ends them for every reason.
+   * Whether osn-api ends the person's sessions there over ARC
+   * (`/internal/account-sessions/revoke`, {@link endAppSessions}). cire's
+   * organiser sessions are ended through its own revoke instead
+   * (`services/cire-organiser-revoke.ts`), the one way osn-api ends them for
+   * every reason.
    */
-  readonly endsSessionsAtSoftDelete: boolean;
+  readonly endsSessionsOverArc: boolean;
 }
 
 export const DELETION_APPS: ReadonlyArray<DeletionAppEntry> = [
@@ -46,7 +53,7 @@ export const DELETION_APPS: ReadonlyArray<DeletionAppEntry> = [
     done: deletionJobs.pulseDoneAt,
     doneKey: "pulseDoneAt",
     urlVariable: "PULSE_API_URL",
-    endsSessionsAtSoftDelete: true,
+    endsSessionsOverArc: true,
   },
   {
     app: "zap",
@@ -54,7 +61,7 @@ export const DELETION_APPS: ReadonlyArray<DeletionAppEntry> = [
     done: deletionJobs.zapDoneAt,
     doneKey: "zapDoneAt",
     urlVariable: "ZAP_API_URL",
-    endsSessionsAtSoftDelete: false,
+    endsSessionsOverArc: false,
   },
   {
     app: "cire",
@@ -62,7 +69,7 @@ export const DELETION_APPS: ReadonlyArray<DeletionAppEntry> = [
     done: deletionJobs.cireDoneAt,
     doneKey: "cireDoneAt",
     urlVariable: "CIRE_API_URL",
-    endsSessionsAtSoftDelete: false,
+    endsSessionsOverArc: false,
   },
 ];
 
@@ -81,7 +88,7 @@ export interface DeletionAppsConfig {
   readonly arc: OutboundArcConfig;
   /** How long one app has to answer a preview: its own key fetch may take 5 s. */
   readonly previewTimeoutMs: number;
-  /** How long one app has to finish an erasure, or to end the person's sessions. */
+  /** How long one app has to finish an erasure, or to answer one call to end sessions. */
   readonly fanoutTimeoutMs: number;
 }
 
@@ -439,39 +446,75 @@ export function choicesForApp(
   );
 }
 
-/**
- * Ends the person's sessions in each app that keeps its own
- * (`endsSessionsAtSoftDelete`), best effort: a failure is counted and logged,
- * and the app's erasure at the end of the window deletes them anyway.
- */
-export const endAppSessions = (
+class ProfileIdsReadError extends Data.TaggedError("ProfileIdsReadError")<{}> {}
+
+const refusedForGood = (cause: unknown): boolean =>
+  cause instanceof OutboundArcHttpError && cause.status < 500 && cause.status !== 401;
+
+const endSessionsIn = <E, R>(
   config: DeletionAppsConfig,
-  profileIds: ReadonlyArray<string>,
-): Effect.Effect<void, never, Db> =>
-  Effect.all(
-    DELETION_APPS.filter((entry) => entry.endsSessionsAtSoftDelete).map((entry) => {
-      const target = appTarget(config, entry.app);
-      if (target.kind !== "url") return Effect.void;
-      return arcPostJsonEffect(
+  entry: DeletionAppEntry,
+  profileIds: Effect.Effect<ReadonlyArray<string>, E, R>,
+  trigger: AppSessionRevokeTrigger,
+): Effect.Effect<void, never, Db | R> => {
+  const { app } = entry;
+  const target = appTarget(config, app);
+  if (target.kind === "skip") return Effect.void;
+  if (target.kind === "unconfigured") {
+    metricAppSessionRevocation(app, trigger, "error");
+    return Effect.logError("app sessions not ended: the app has no URL on a deployed tier").pipe(
+      Effect.annotateLogs({ app, trigger }),
+    );
+  }
+  return profileIds.pipe(
+    Effect.retry(BACKGROUND_SEND.retry),
+    Effect.mapError(() => new ProfileIdsReadError()),
+    Effect.flatMap((ids) =>
+      arcPostJsonEffect(
         `${target.url}/internal/account-sessions/revoke`,
-        { profileIds },
+        { profileIds: ids },
         {
           audience: entry.audience,
           scope: "account:sessions-revoke",
           timeoutMs: config.fanoutTimeoutMs,
         },
         config.arc,
-      ).pipe(
-        Effect.tap(() => Effect.sync(() => metricAccountDeletionAppSessionsEnded(entry.app, "ok"))),
-        Effect.catch((cause) => {
-          metricAccountDeletionAppSessionsEnded(entry.app, resultOf(cause));
-          return Effect.logWarning("account.deletion app sessions not ended", {
-            app: entry.app,
-            ...safeErrorSummary(cause),
-          });
-        }),
-        Effect.asVoid,
+      ).pipe(Effect.retry({ ...BACKGROUND_SEND.retry, while: (cause) => !refusedForGood(cause) })),
+    ),
+    Effect.timeout(BACKGROUND_SEND.limit),
+    Effect.tap(() => Effect.sync(() => metricAppSessionRevocation(app, trigger, "ok"))),
+    Effect.catch((cause) => {
+      metricAppSessionRevocation(app, trigger, resultOf(cause));
+      return Effect.logWarning("app sessions not ended").pipe(
+        Effect.annotateLogs({ app, trigger, ...safeErrorSummary(cause) }),
       );
     }),
+    Effect.asVoid,
+  );
+};
+
+/**
+ * Ends the sessions of `profileIds` in each app that keeps its own and takes
+ * this call (`endsSessionsOverArc`), for the reason `trigger` names. Meant for
+ * `forkBackground`: it never fails, and ends within 25 seconds
+ * ({@link BACKGROUND_SEND}).
+ *
+ * The read of the ids and the call to the app are each tried up to three times,
+ * so a failing app costs one read. An answer under 500 is final, but for a 401:
+ * an app that could not fetch osn-api's key gives that too, and another isolate
+ * of it may have the key. An app the
+ * tier does not run costs nothing, the read included; one a deployed tier gives
+ * no URL is logged and counted as an error. After the last try nothing asks
+ * again: the app's sessions then last until they expire, or until the account's
+ * erasure deletes them.
+ */
+export const endAppSessions = <E, R>(
+  config: DeletionAppsConfig,
+  profileIds: Effect.Effect<ReadonlyArray<string>, E, R>,
+  trigger: AppSessionRevokeTrigger,
+): Effect.Effect<void, never, Db | R> =>
+  Effect.forEach(
+    DELETION_APPS.filter((entry) => entry.endsSessionsOverArc),
+    (entry) => endSessionsIn(config, entry, profileIds, trigger),
     { concurrency: "unbounded", discard: true },
-  ).pipe(Effect.withSpan("account.deletion.end_app_sessions"));
+  ).pipe(Effect.withSpan("auth.app_session.revoke", { attributes: { trigger } }));

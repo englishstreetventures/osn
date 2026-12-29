@@ -588,7 +588,10 @@ describe("the deletion fan-out", () => {
         expect(claimed.zapDoneAt).toBeNull();
 
         expect(
-          yield* runHardDeleteSweep({ now: Temporal.Instant.fromEpochMilliseconds(nowMs) }),
+          yield* runHardDeleteSweep({
+            aiExpected: false,
+            now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+          }),
         ).toEqual({ purged: 0 });
         const job = yield* jobOf(accountId);
         expect(job.hardDeleteFailedAt).toBeNull();

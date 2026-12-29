@@ -1,5 +1,7 @@
 import { createPublicKey, verify } from "node:crypto";
 
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -77,11 +79,13 @@ describe("ORIGIN_TRIAL_TOKENS", () => {
     });
 
     it(`${key} lapses on ${expected.expiry}`, () => {
-      expect(decodeOriginTrialToken(token).expiry * 1000).toBe(Date.parse(expected.expiry));
+      expect(decodeOriginTrialToken(token).expiry * 1000).toBe(
+        isoToEpochMilliseconds(expected.expiry),
+      );
     });
 
     it(`${key} has more than the renewal window left`, () => {
-      const msLeft = decodeOriginTrialToken(token).expiry * 1000 - Date.now();
+      const msLeft = decodeOriginTrialToken(token).expiry * 1000 - epochMilliseconds();
       expect(
         msLeft,
         `${key} lapses within 14 days: register its origin again on the Chrome origin-trials site, then replace the string in cire/build-tools/src/origin-trial.ts (and its line in cire/host/public/_headers for a WebMCP token) and the expiry in this file`,

@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, expect, it, vi } from "vitest";
@@ -30,9 +31,9 @@ const item = (over: Partial<VendorEnquiryListItem>): VendorEnquiryListItem => ({
   emailed: false,
   quotedMinor: null,
   currency: "AUD",
-  lastMessageAt: Date.now(),
-  createdAt: Date.now(),
-  updatedAt: Date.now(),
+  lastMessageAt: epochMilliseconds(),
+  createdAt: epochMilliseconds(),
+  updatedAt: epochMilliseconds(),
   vendorName: "Blooms",
   category: "florals",
   weddingName: "Alex and Sam",

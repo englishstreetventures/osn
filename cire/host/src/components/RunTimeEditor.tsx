@@ -65,20 +65,14 @@ const NO_EVENTS: readonly OfferedEvent[] = [];
 
 const offered = new WeakMap<readonly EventRow[], readonly OfferedEvent[]>();
 
-function eventsByStart(events: readonly EventRow[] | null): readonly OfferedEvent[] {
+function eventsToOffer(events: readonly EventRow[] | null): readonly OfferedEvent[] {
   if (!events) return NO_EVENTS;
-  let sorted = offered.get(events);
-  if (!sorted) {
-    sorted = events
-      .map((event) => ({ event, start: zonedTime(event.startAt, event.timezone) }))
-      .toSorted(
-        (a, b) =>
-          (Date.parse(a.event.startAt) || Infinity) - (Date.parse(b.event.startAt) || Infinity) ||
-          a.event.sortOrder - b.event.sortOrder,
-      );
-    offered.set(events, sorted);
+  let rows = offered.get(events);
+  if (!rows) {
+    rows = events.map((event) => ({ event, start: zonedTime(event.startAt, event.timezone) }));
+    offered.set(events, rows);
   }
-  return sorted;
+  return rows;
 }
 
 function shownTime(task: TaskRow): ZonedTime | null {
@@ -175,7 +169,7 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
   const shown = () => shownTime(props.task);
   const hasTime = () => props.task.runAt !== null || (props.task.eventId ?? null) !== null;
 
-  const events = () => eventsByStart(props.events);
+  const events = () => eventsToOffer(props.events);
   const chosen = () => events().find((e) => e.event.id === eventId()) ?? null;
   const eventName = () => chosen()?.event.name ?? "the event";
 

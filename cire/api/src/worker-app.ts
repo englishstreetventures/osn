@@ -16,6 +16,7 @@ import { createD1Db } from "./db";
 import { createSessionRoutedClient, runInD1Session } from "./db/d1-session";
 import { effectDbFor } from "./db/effect-handle";
 import { parseWeddingIdList } from "./lib/account-linking";
+import { type AiBinding, aiExpected } from "./lib/ai-worker";
 import { oidcConfigFromEnv } from "./lib/oidc";
 import { ownerNoticeMarkersFor } from "./lib/owner-notice-markers";
 import { registryOutboundLimiters } from "./lib/registry-limiters";
@@ -64,9 +65,14 @@ export interface Env {
   CIRE_INTERNAL_REVOKE_SECRET?: string;
   CIRE_OPERATOR_ERASURE_SECRET?: string;
   CIRE_DELETION_REPLAY_SECRET?: string;
+  CIRE_AI_PROBE_SECRET?: string;
   OSN_ARC_KID_SECRET?: string;
   ZAP_API_URL?: string;
   BILLING?: BillingBinding;
+  /** The Musubi AI Worker's `CireAi`. */
+  AI?: AiBinding;
+  /** `"true"` where the tier runs that Worker, so a dropped binding keeps its queue (`lib/ai-worker.ts`). */
+  AI_EXPECTED?: string;
   VENDOR_BILLING_CHECKOUT_ENABLED?: string;
   VENDOR_BILLING_ENFORCED?: string;
   VENDOR_BILLING_INR_ENABLED?: string;
@@ -266,6 +272,7 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     internalRevokeSecret: env.CIRE_INTERNAL_REVOKE_SECRET ?? null,
     operatorErasureSecret: runSecretOf("CIRE_OPERATOR_ERASURE_SECRET"),
     deletionReplaySecret: runSecretOf("CIRE_DELETION_REPLAY_SECRET"),
+    aiProbe: { tier: env.OSN_ENV, secret: runSecretOf("CIRE_AI_PROBE_SECRET") },
     osnArcKidSecret: env.OSN_ARC_KID_SECRET,
     derivedKeySecret: env.CIRE_OIDC_CLIENT_SECRET ?? null,
     guestLinkSecret: env.CIRE_GUEST_LINK_SECRET ?? null,
@@ -303,6 +310,8 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     enquiryZapClient,
     enquiryEmailLayer: emailLayer,
     billingBinding: env.BILLING,
+    ai: { binding: env.AI ?? null, expected: aiExpected(env) },
+    deployedTier: isDeployedTier(env),
     vendorBillingCheckoutEnabled: billingFlags.checkoutEnabled,
     vendorBillingEnforced: billingFlags.enforced,
     vendorBillingInrEnabled: billingFlags.inrEnabled,

@@ -121,7 +121,7 @@ describe("a wedding purchase through the local billing Worker", () => {
     });
     record("Stripe: the buyer pays", completed);
     const status = await call("purchaseStatus", { reference: "upg_local_paid" });
-    expect(status).toMatchObject({ ok: true, status: "paid", amountTotal: 7900, currency: "AUD" });
+    expect(status).toMatchObject({ ok: true, status: "paid", amountTotal: 9900, currency: "AUD" });
     record("purchaseStatus, paid", status);
     await pollUntil(outbox, holds("upg_local_paid", "paid"));
     const refunded = await call("refundPurchase", { reference: "upg_local_paid" });

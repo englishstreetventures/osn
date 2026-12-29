@@ -9,7 +9,7 @@ related:
   - "[[tracing]]"
   - "[[feature-checklist]]"
 packages: ["@shared/observability", "@osn/api", "@pulse/api", "@shared/crypto", "@shared/realtime", "@shared/billing", "@shared/billing-worker", "@musubi/ai"]
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 # Metrics
 
@@ -59,10 +59,11 @@ Declare every metric **exactly once**, in a `metrics.ts` file that sits with its
 | File | Scope |
 |------|-------|
 | `pulse/api/src/metrics.ts` | Pulse API domain metrics |
-| `osn/api/src/metrics.ts` | OSN auth + graph metrics |
+| `osn/api/src/metrics.ts` | OSN auth + graph metrics, account deletion, and the queued Musubi AI forgets by kind and outcome (`osn.ai.forgets`, [[ai-worker]]) |
 | `shared/crypto/src/arc-metrics.ts` | ARC token metrics |
 | `shared/billing/src/metrics.ts` | Billing: checkouts, portal sessions, webhook deliveries by event type, subscription status changes, access checks and applications, Stripe call duration, reconcile outcomes; one-off purchases started, purchase status changes, refund outcomes, purchase-change hook calls, re-sends and purchases stuck unacknowledged — see [[billing]] |
 | `shared/billing-worker/src/metrics.ts` | The billing Worker: binding calls by method and outcome (`osn.billing_worker.calls`) and cron steps by step and outcome (`osn.billing_worker.cron.steps`); the Worker's script name tells deployments apart — see [[billing-worker]] |
+| `cire/api/src/metrics.ts` | Cire API domain metrics, its calls to Musubi AI by method and outcome (`cire.ai.calls`) and its queued endings by kind and outcome (`cire.ai.endings`) among them — see [[ai-worker]] |
 | `musubi/ai/src/metrics.ts` | The Musubi AI Worker: every call to run a feature by feature, outcome and who paid (`musubi.ai.calls`), and what calls were charged in millionths of a US dollar by feature, model and who paid (`musubi.ai.spend`) — see [[ai-worker]] |
 | `shared/observability/src/metrics/http.ts` | Shared HTTP RED metrics (used by Elysia plugin) |
 | `shared/realtime/src/server/metrics.ts` | Realtime push: subscribe outcomes, signals published, hub capacity refusals, and client fallbacks (`realtime.client.fallbacks`, from the product's fallback beacon, by `product` and `outcome`) — see [[realtime]] |

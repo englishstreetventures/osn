@@ -7,11 +7,10 @@ import {
   guestEvents,
   guests,
   imports,
-  rsvps,
   runOfShowItems,
 } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { eq, ne } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import { DbService } from "../../src/db";
@@ -26,7 +25,7 @@ import {
   revertImport,
   storedRevertScope,
   translateAttendance,
-  NoPriorImport,
+  ChangeNotFound,
   RevertParseError,
 } from "../../src/services/revert";
 import { parseCsv, parseEventsCsv, parseGuestsCsv } from "../../src/services/spreadsheet";
@@ -59,38 +58,6 @@ const GUESTS_V2 = [
   "2,Sampleton,Bo,Sampleton,no,yes,yes",
 ].join("\n");
 
-async function applyVersion(
-  layer: Layer.Layer<DbService | R2Service>,
-  importId: string,
-  eventsCsv: string,
-  guestsCsv: string,
-  uploadedAt: number,
-): Promise<void> {
-  await Effect.runPromise(
-    Effect.gen(function* () {
-      yield* storeUpload(eventsCsv, guestsCsv, importId);
-      const ev = yield* parseEventsCsv(eventsCsv);
-      const fam = (yield* parseGuestsCsv(guestsCsv, ev)) as ParsedFamily[];
-      const plan = yield* diffAgainstDb(ev, fam, BOOTSTRAP_WEDDING_ID);
-      const summary = yield* applyImport(importId, plan, BOOTSTRAP_WEDDING_ID);
-      const db = yield* DbService;
-      db.insert(imports)
-        .values({
-          id: importId,
-          weddingId: BOOTSTRAP_WEDDING_ID,
-          uploadedAt,
-          format: "csv",
-          eventsR2Key: `imports/${importId}/events.csv`,
-          guestsR2Key: `imports/${importId}/guests.csv`,
-          summary: JSON.stringify(summary),
-          status: "applied",
-          appliedAt: uploadedAt,
-        })
-        .run();
-    }).pipe(Effect.provide(layer)),
-  );
-}
-
 async function applyWithBeforeImage(
   layer: Layer.Layer<DbService | R2Service>,
   importId: string,
@@ -107,6 +74,7 @@ async function applyWithBeforeImage(
       const before = yield* captureBeforeImage(
         importId,
         BOOTSTRAP_WEDDING_ID,
+        "both",
         Temporal.Now.instant().epochMilliseconds,
       );
       const summary = yield* applyImport(importId, plan, BOOTSTRAP_WEDDING_ID);
@@ -215,6 +183,7 @@ describe("revertImport — before-image path", () => {
         const before = yield* captureBeforeImage(
           "chg-2",
           BOOTSTRAP_WEDDING_ID,
+          "both",
           Temporal.Now.instant().epochMilliseconds,
         );
         const plan = yield* diffAgainstDb(ev, renamed, BOOTSTRAP_WEDDING_ID, {
@@ -299,255 +268,7 @@ describe("revertImport — before-image path", () => {
   });
 });
 
-async function applyPartialVersion(
-  layer: Layer.Layer<DbService | R2Service>,
-  importId: string,
-  opts: { eventsCsv?: string; guestsCsv?: string; uploadedAt: number },
-): Promise<void> {
-  const eventsCsv = opts.eventsCsv ?? "";
-  const guestsCsv = opts.guestsCsv ?? "";
-  await Effect.runPromise(
-    Effect.gen(function* () {
-      yield* storeUpload(eventsCsv, guestsCsv, importId);
-      const db = yield* DbService;
-      db.insert(imports)
-        .values({
-          id: importId,
-          weddingId: BOOTSTRAP_WEDDING_ID,
-          uploadedAt: opts.uploadedAt,
-          format: "csv",
-          eventsR2Key: `imports/${importId}/events.csv`,
-          guestsR2Key: `imports/${importId}/guests.csv`,
-          summary: "{}",
-          status: "applied",
-          appliedAt: opts.uploadedAt,
-        })
-        .run();
-    }).pipe(Effect.provide(layer)),
-  );
-}
-
-describe("revertImport — legacy path with a single-sheet predecessor", () => {
-  function freshLayer() {
-    const db = createDb(":memory:");
-    seedBootstrapWedding(db);
-    const r2 = createR2Stub();
-    return { db, layer: Layer.merge(Layer.succeed(DbService, db), Layer.succeed(R2Service, r2)) };
-  }
-
-  it("a blank GUESTS slot leaves every household standing (not reconciled to empty)", async () => {
-    const { db, layer } = freshLayer();
-    await applyVersion(layer, "imp-1", EVENTS_V1, GUESTS_V1, 1_000);
-    await applyPartialVersion(layer, "imp-partial", { eventsCsv: EVENTS_V2, uploadedAt: 2_000 });
-    await applyVersion(layer, "imp-3", EVENTS_V2, GUESTS_V2, 3_000);
-
-    expect(db.select().from(families).all()).toHaveLength(2);
-
-    await Effect.runPromise(
-      revertImport("imp-3", BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(layer)),
-    );
-
-    expect(db.select().from(families).all()).toHaveLength(2);
-    expect(db.select().from(guests).all()).toHaveLength(2);
-    expect(db.select().from(events).all()).toHaveLength(3);
-  });
-
-  it("a blank EVENTS slot leaves the schedule standing", async () => {
-    const { db, layer } = freshLayer();
-    await applyVersion(layer, "imp-1", EVENTS_V2, GUESTS_V2, 1_000);
-    await applyPartialVersion(layer, "imp-partial", { guestsCsv: GUESTS_V1, uploadedAt: 2_000 });
-    await applyVersion(layer, "imp-3", EVENTS_V2, GUESTS_V2, 3_000);
-
-    await Effect.runPromise(
-      revertImport("imp-3", BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(layer)),
-    );
-
-    expect(db.select().from(events).all()).toHaveLength(3);
-    expect(db.select().from(families).all()).toHaveLength(1);
-  });
-
-  it("leaves a hand-added guest the snapshot lacks, with their invitations", async () => {
-    const { db, layer } = freshLayer();
-    await applyVersion(layer, "imp-1", EVENTS_V2, GUESTS_V1, 1_000);
-    await applyVersion(layer, "imp-2", EVENTS_V2, GUESTS_V2, 2_000);
-    const older = db.select().from(families).orderBy(families.createdAt).all()[0]!;
-    db.update(families).set({ source: "manual" }).where(ne(families.id, older.id)).run();
-    db.update(guests).set({ source: "manual" }).where(ne(guests.familyId, older.id)).run();
-    const added = db.select().from(guests).where(ne(guests.familyId, older.id)).get()!;
-    const invitations = () =>
-      db.select().from(guestEvents).where(eq(guestEvents.guestId, added.id)).all();
-    const before = invitations();
-    expect(before.length).toBeGreaterThan(0);
-
-    await Effect.runPromise(
-      revertImport("imp-2", BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(layer)),
-    );
-
-    expect(invitations()).toEqual(before);
-  });
-
-  it("keeps apart two households of one name, with their codes and their replies", async () => {
-    const { db, layer } = freshLayer();
-    const at = Temporal.Now.instant();
-    await applyVersion(layer, "imp-1", EVENTS_V1, GUESTS_V1, 1_000);
-    const event = db.select().from(events).all()[0]!;
-    db.delete(families).run();
-    for (const [i, name] of ["Ana", "Ben"].entries()) {
-      db.insert(families)
-        .values({
-          id: `fam_${name}`,
-          weddingId: BOOTSTRAP_WEDDING_ID,
-          publicId: `SMITH-${name}`,
-          familyName: "Smith",
-          createdAt: at.add({ seconds: i }),
-          updatedAt: at,
-        })
-        .run();
-      db.insert(guests)
-        .values({
-          id: `g_${name}`,
-          familyId: `fam_${name}`,
-          firstName: name,
-          lastName: "Smith",
-          createdAt: at,
-          updatedAt: at,
-        })
-        .run();
-      db.insert(guestEvents)
-        .values({ guestId: `g_${name}`, eventId: event.id })
-        .run();
-      db.insert(rsvps)
-        .values({
-          id: `rsvp_${name}`,
-          guestId: `g_${name}`,
-          eventId: event.id,
-          status: "attending",
-          createdAt: at,
-        })
-        .run();
-    }
-    const stored = () => ({
-      households: db
-        .select({ id: families.id, code: families.publicId, guest: guests.id })
-        .from(families)
-        .innerJoin(guests, eq(guests.familyId, families.id))
-        .orderBy(guests.id)
-        .all(),
-      replies: db.select().from(rsvps).orderBy(rsvps.id).all(),
-    });
-    const before = stored();
-    await applyPartialVersion(layer, "imp-smiths", {
-      guestsCsv: [
-        "Family ID,Family Name,Guest First Name,Guest Last Name,Mehndi",
-        "1,Smith,Ana,Smith,yes",
-        "2,Smith,Ben,Smith,yes",
-      ].join("\n"),
-      uploadedAt: 2_000,
-    });
-    await applyPartialVersion(layer, "imp-later", {
-      guestsCsv: GUESTS_V1,
-      uploadedAt: 3_000,
-    });
-
-    await Effect.runPromise(
-      revertImport("imp-later", BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(layer)),
-    );
-    expect(stored()).toEqual(before);
-  });
-
-  it("refuses a snapshot with neither sheet rather than reconciling to nothing", async () => {
-    const { db, layer } = freshLayer();
-    await applyVersion(layer, "imp-1", EVENTS_V1, GUESTS_V1, 1_000);
-    await applyPartialVersion(layer, "imp-empty", { uploadedAt: 2_000 });
-    await applyVersion(layer, "imp-3", EVENTS_V2, GUESTS_V2, 3_000);
-
-    const error = await Effect.runPromise(
-      Effect.flip(revertImport("imp-3", BOOTSTRAP_WEDDING_ID)).pipe(Effect.provide(layer)),
-    );
-    expect(error).toBeInstanceOf(RevertParseError);
-    expect((error as RevertParseError).reason).toContain("neither sheet");
-    expect(db.select().from(events).all()).toHaveLength(3);
-    expect(db.select().from(families).all()).toHaveLength(2);
-  });
-
-  it("skips an EDITOR row as the legacy predecessor (its slot holds JSON, not CSV)", async () => {
-    const { db, layer } = freshLayer();
-    await applyVersion(layer, "imp-1", EVENTS_V1, GUESTS_V1, 1_000);
-
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        yield* storeUpload(JSON.stringify({ events: [], families: [] }), "", "imp-editor");
-        const dbs = yield* DbService;
-        dbs
-          .insert(imports)
-          .values({
-            id: "imp-editor",
-            weddingId: BOOTSTRAP_WEDDING_ID,
-            uploadedAt: 2_000,
-            format: "csv",
-            eventsR2Key: "imports/imp-editor/events.csv",
-            guestsR2Key: "imports/imp-editor/guests.csv",
-            summary: "{}",
-            status: "applied",
-            appliedAt: 2_000,
-            kind: "editor",
-          })
-          .run();
-      }).pipe(Effect.provide(layer)),
-    );
-
-    await applyVersion(layer, "imp-3", EVENTS_V2, GUESTS_V2, 3_000);
-
-    await Effect.runPromise(
-      revertImport("imp-3", BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(layer)),
-    );
-
-    expect(db.select().from(events).all()).toHaveLength(2);
-    expect(db.select().from(families).all()).toHaveLength(1);
-  });
-});
-
-describe("revertImport", () => {
-  it("reverts to the prior applied import's state", async () => {
-    const db = createDb(":memory:");
-    seedBootstrapWedding(db);
-    const r2 = createR2Stub();
-    const layer = Layer.merge(Layer.succeed(DbService, db), Layer.succeed(R2Service, r2));
-
-    await applyVersion(layer, "imp-1", EVENTS_V1, GUESTS_V1, 1_000);
-    await applyVersion(layer, "imp-2", EVENTS_V2, GUESTS_V2, 2_000);
-
-    expect(db.select().from(events).all()).toHaveLength(3);
-    expect(db.select().from(families).all()).toHaveLength(2);
-    expect(db.select().from(guests).all()).toHaveLength(2);
-
-    await Effect.runPromise(
-      revertImport("imp-2", BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(layer)),
-    );
-
-    expect(db.select().from(events).all()).toHaveLength(2);
-    expect(db.select().from(families).all()).toHaveLength(1);
-    expect(db.select().from(guests).all()).toHaveLength(1);
-
-    const [imp2] = db.select().from(imports).where(eq(imports.id, "imp-2")).all();
-    expect(imp2!.status).toBe("reverted");
-    expect(imp2!.revertedAt).not.toBeNull();
-  });
-
-  it("fails with NoPriorImport when there's nothing earlier to roll back to", async () => {
-    const db = createDb(":memory:");
-    seedBootstrapWedding(db);
-    const r2 = createR2Stub();
-    const layer = Layer.merge(Layer.succeed(DbService, db), Layer.succeed(R2Service, r2));
-
-    await applyVersion(layer, "imp-only", EVENTS_V1, GUESTS_V1, 1_000);
-
-    const error = await Effect.runPromise(
-      Effect.flip(revertImport("imp-only", BOOTSTRAP_WEDDING_ID)).pipe(Effect.provide(layer)),
-    );
-    expect(error).toBeInstanceOf(NoPriorImport);
-  });
-
+describe("revertImport — whose change it is", () => {
   it("refuses to revert an import that belongs to another wedding", async () => {
     const db = createDb(":memory:");
     seedBootstrapWedding(db);
@@ -581,7 +302,7 @@ describe("revertImport", () => {
     const error = await Effect.runPromise(
       Effect.flip(revertImport("imp-foreign", BOOTSTRAP_WEDDING_ID)).pipe(Effect.provide(layer)),
     );
-    expect(error).toBeInstanceOf(NoPriorImport);
+    expect(error).toBeInstanceOf(ChangeNotFound);
   });
 });
 
@@ -613,6 +334,7 @@ async function applyChange(
       const before = yield* captureBeforeImage(
         changeId,
         BOOTSTRAP_WEDDING_ID,
+        decoded.scope,
         Temporal.Now.instant().epochMilliseconds,
       );
       yield* applyImport(changeId, plan, BOOTSTRAP_WEDDING_ID);
@@ -1042,67 +764,6 @@ describe("revertImport — guest-less households survive a restore", () => {
   });
 });
 
-describe("revertImport — legacy path honours a stored scope", () => {
-  it("replays only the predecessor's sheet for the half the change saved", async () => {
-    const { db, layer } = scopedLayer();
-    await applyVersion(layer, "imp-1", EVENTS_V1, GUESTS_V1, 1_000);
-    await applyVersion(layer, "imp-2", EVENTS_V2, GUESTS_V2, 2_000);
-    db.update(imports)
-      .set({ summary: JSON.stringify({ scope: "events" }) })
-      .where(eq(imports.id, "imp-2"))
-      .run();
-
-    await revert(layer, "imp-2");
-
-    expect(db.select().from(events).all()).toHaveLength(2);
-    expect(db.select().from(families).all()).toHaveLength(2);
-  });
-
-  it("replays the schedule of a WithJoy upload for an events change, and leaves the guests", async () => {
-    const { db, layer } = scopedLayer();
-    await applyVersion(layer, "imp-1", EVENTS_V1, GUESTS_V1, 1_000);
-    const translation = [
-      "Family ID,Family Name,Guest First Name,Guest Last Name,WithJoy ID,Person,Place",
-      "wj-1,Testfamily,Ada,Testfamily,wjid-ada,,",
-    ].join("\n");
-    await Effect.runPromise(
-      storeUpload(EVENTS_V1, translation, "imp-1").pipe(Effect.provide(layer)),
-    );
-    await applyVersion(layer, "imp-2", EVENTS_V2, GUESTS_V2, 2_000);
-    for (const [id, summary] of [
-      ["imp-1", { scope: "both", sheet: "withjoy" }],
-      ["imp-2", { scope: "events" }],
-    ] as const) {
-      db.update(imports)
-        .set({ summary: JSON.stringify(summary) })
-        .where(eq(imports.id, id))
-        .run();
-    }
-
-    await revert(layer, "imp-2");
-
-    expect(db.select().from(events).all()).toHaveLength(2);
-    expect(db.select().from(families).all()).toHaveLength(2);
-  });
-
-  it("fails with NoPriorImport when the predecessor did not carry that half", async () => {
-    const { db, layer } = scopedLayer();
-    await applyVersion(layer, "imp-1", EVENTS_V1, GUESTS_V1, 1_000);
-    await applyPartialVersion(layer, "imp-p", { guestsCsv: GUESTS_V1, uploadedAt: 2_000 });
-    await applyVersion(layer, "imp-3", EVENTS_V2, GUESTS_V2, 3_000);
-    db.update(imports)
-      .set({ summary: JSON.stringify({ scope: "events" }) })
-      .where(eq(imports.id, "imp-3"))
-      .run();
-
-    const error = await Effect.runPromise(
-      Effect.flip(revertImport("imp-3", BOOTSTRAP_WEDDING_ID)).pipe(Effect.provide(layer)),
-    );
-    expect(error).toBeInstanceOf(NoPriorImport);
-    expect(db.select().from(events).all()).toHaveLength(3);
-  });
-});
-
 describe("translateAttendance", () => {
   const family = (eventNames: string[]): ParsedFamily => ({
     id: "fam_a",
@@ -1453,38 +1114,6 @@ describe("revertImport — scoped edge cases", () => {
     expect(error).toBeInstanceOf(RevertParseError);
     expect(db.select().from(events).all()).toHaveLength(2);
     expect(db.select().from(imports).where(eq(imports.id, "c1")).all()[0]!.status).toBe("applied");
-  });
-
-  it("legacy path: a guests scope replays only the predecessor's guests sheet", async () => {
-    const { db, layer } = scopedLayer();
-    await applyVersion(layer, "imp-1", EVENTS_V1, GUESTS_V1, 1_000);
-    await applyVersion(layer, "imp-2", EVENTS_V2, GUESTS_V2, 2_000);
-    db.update(imports)
-      .set({ summary: JSON.stringify({ scope: "guests" }) })
-      .where(eq(imports.id, "imp-2"))
-      .run();
-
-    await revert(layer, "imp-2");
-
-    expect(db.select().from(families).all()).toHaveLength(1);
-    expect(db.select().from(events).all()).toHaveLength(3);
-  });
-
-  it("legacy path: a guests scope with an events-only predecessor has nothing to restore", async () => {
-    const { db, layer } = scopedLayer();
-    await applyVersion(layer, "imp-1", EVENTS_V1, GUESTS_V1, 1_000);
-    await applyPartialVersion(layer, "imp-p", { eventsCsv: EVENTS_V1, uploadedAt: 2_000 });
-    await applyVersion(layer, "imp-3", EVENTS_V2, GUESTS_V2, 3_000);
-    db.update(imports)
-      .set({ summary: JSON.stringify({ scope: "guests" }) })
-      .where(eq(imports.id, "imp-3"))
-      .run();
-
-    const error = await Effect.runPromise(
-      Effect.flip(revertImport("imp-3", BOOTSTRAP_WEDDING_ID)).pipe(Effect.provide(layer)),
-    );
-    expect(error).toBeInstanceOf(NoPriorImport);
-    expect(db.select().from(families).all()).toHaveLength(2);
   });
 });
 

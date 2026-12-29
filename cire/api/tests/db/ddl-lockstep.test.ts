@@ -320,7 +320,7 @@ describe("lockstep: migrations chain", () => {
     expect(archiveFiles().map(numberOf)).toEqual(Array.from({ length: 81 }, (_, i) => i + 1));
   });
 
-  it("archives the long-lived chain: the previous baseline, 0082 to 0091, then timestamped files", () => {
+  it("archives the long-lived chain: the October baseline, 0082 to 0091, then timestamped files", () => {
     const files = longLivedFiles();
     expect(files[0]).toBe("0001_initial.sql");
     const numbered = files.slice(1).filter((f) => !/^\d{14}_/.test(f));
@@ -359,7 +359,7 @@ describe("lockstep: the baseline ↔ the archived chains", () => {
     );
   });
 
-  it("keeps a previous baseline that builds exactly what the original chain builds", () => {
+  it("keeps an October baseline that builds exactly what the original chain builds", () => {
     expect(storedSchema(applyChain(LONG_LIVED_DIR, ["0001_initial.sql"]))).toEqual(
       storedSchema(applyChain(ARCHIVE_DIR, archiveFiles())),
     );

@@ -31,6 +31,7 @@ export const DEV_APPS = {
   "@cire/api": { name: "api.cire", port: 8787 },
   "@zap/api": { name: "zap.cire", port: 3002 },
   "@tools/local-billing": { name: "billing.cire", port: 8790 },
+  "@tools/local-ai": { name: "ai.musubi", port: 8791 },
   "@tools/lab": { name: "lab", port: 4400 },
   "@tools/metrics": { name: "metrics", port: 4401 },
 } as const satisfies Record<string, DevApp>;

@@ -11,12 +11,26 @@ import {
 } from "@cire/db";
 import { toEpochSeconds } from "@cire/db/instant";
 import { Temporal } from "@shared/temporal";
-import { and, asc, desc, eq, exists, isNull, ne, notExists, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  isNotNull,
+  isNull,
+  ne,
+  notExists,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
 import { type Db, DbService, bound, commitBatchResults, dbQuery } from "../db";
 import { displayRank } from "../lib/display-rank";
+import { startOrder } from "../lib/event-order";
 import { isRsvpClosed } from "../lib/rsvp-deadline";
 import { isServiceCategory, SERVICE_CATEGORY_KEYS } from "../lib/service-categories";
 import type { ServiceCategory } from "../lib/service-categories";
@@ -119,7 +133,7 @@ export interface BudgetSnapshot {
   rollup: BudgetRollup;
   budgetTotalMinor: number | null;
   currency: string;
-  /** The wedding's events in the portal's order (`sort_order`). */
+  /** The wedding's events in date order. */
   events: BudgetEventDto[];
   /** The RSVP deadline has passed, so a per-head line prices confirmed guests. */
   rsvpsClosed: boolean;
@@ -347,6 +361,32 @@ function loadInvitations(weddingId: string): Effect.Effect<Invitation[], never, 
   }).pipe(Effect.withSpan("cire.budget.headcount"));
 }
 
+/** How many of the wedding's per-head lines count one of `eventIds` by name. A
+ *  line that counts every event names none. */
+export function perHeadLinesNaming(
+  weddingId: string,
+  eventIds: readonly string[],
+): Effect.Effect<number, never, DbService> {
+  return Effect.gen(function* () {
+    const db = yield* DbService;
+    const lines = yield* dbQuery(() =>
+      db
+        .select({ picked: budgetItems.perHeadEventIds })
+        .from(budgetItems)
+        .where(
+          and(
+            eq(budgetItems.weddingId, weddingId),
+            isNotNull(budgetItems.unitPriceMinor),
+            isNotNull(budgetItems.perHeadEventIds),
+          ),
+        )
+        .all(),
+    );
+    const named = new Set(eventIds);
+    return lines.filter(({ picked }) => parseEventIds(picked)?.some((id) => named.has(id))).length;
+  });
+}
+
 function loadEvents(weddingId: string): Effect.Effect<BudgetEventDto[], never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
@@ -355,7 +395,7 @@ function loadEvents(weddingId: string): Effect.Effect<BudgetEventDto[], never, D
         .select({ id: events.id, name: events.name })
         .from(events)
         .where(eq(events.weddingId, weddingId))
-        .orderBy(asc(events.sortOrder), asc(events.id))
+        .orderBy(...startOrder)
         .all(),
     );
   });

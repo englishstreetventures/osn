@@ -5,10 +5,12 @@ import { toast } from "@shared/toast";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
+import type { JSX } from "@solidjs/web";
 import { createSignal, Errored, lazy, Loading, onCleanup, onSettled, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { invalidateBudget, peekCachedBudget } from "../lib/budget-store";
+import { fieldHintClass, hintClass } from "../lib/form-field";
 import type { InAppLink } from "../lib/link-click";
 import { ANSWER_REFUSALS } from "../lib/settings-refusals";
 import { inSettingsTurn, settingsSaved } from "../lib/settings-saved";
@@ -18,27 +20,23 @@ import {
   settingsAccessor,
   type WeddingSettings,
 } from "../lib/settings-store";
-import { TIER_LABEL } from "../lib/tiers";
 import type { PaidTier, Tier } from "../lib/tiers";
 import { browserTimeZone, describeTimeZone } from "../lib/timezones";
 import { haptic } from "../lib/touch-feedback";
 import { legacyDate, monthOf } from "../lib/wedding-month";
+import { BenchPage } from "./Bench";
 import DatePicker from "./DatePicker";
-import DeleteWeddingDialog from "./DeleteWeddingDialog";
-import LockedModuleDownloads from "./LockedModuleDownloads";
-import MonthField, { hintClass } from "./MonthField";
+import MonthField from "./MonthField";
 import PlaceFieldsHeld from "./PlaceFieldsHeld";
 import SectionIntro from "./SectionIntro";
-import UnlockCodeDialog from "./UnlockCodeDialog";
+import SettingsAside from "./SettingsAside";
 
 const loadPlaceFields = () => import("./PlaceFields");
 const PlaceFields = lazy(loadPlaceFields);
 
-const PANEL_CLASS = `${cardClass({ padding: "lg" })} gap-6`;
+const PANEL_CLASS = `${cardClass({ padding: "lg" })} tight:gap-3 tight:p-4 @container/form gap-6`;
 
 type WeddingProfile = WeddingSettings;
-
-const labelClass = "font-body text-text-muted text-ui-xs tracking-ui-wider uppercase";
 
 interface RsvpDeadlinePatch {
   rsvpDeadline: string | null;
@@ -75,8 +73,10 @@ interface SettingsPanelProps {
   onWeddingDeleted?: (restoreUntil: string) => void;
   /** An owner redeemed an unlock code and the wedding is on `tier` now. */
   onTierRaised?: (tier: PaidTier) => void;
-  /** Settings → Export, where the delete dialog sends an owner for a copy
-   *  first. */
+  /** Settings → Co-hosts, where the list of people leads. */
+  coHosts?: InAppLink;
+  /** Settings → Export, for the whole wedding as one download, and for a copy
+   *  before the wedding is deleted. */
   exportPage: InAppLink;
 }
 
@@ -300,13 +300,143 @@ export default function SettingsPanel(props: SettingsPanelProps) {
 
   const disabled = () => readOnly() || saving();
 
-  return (
-    <div class={PANEL_CLASS}>
-      <SectionIntro
-        title="Wedding profile"
-        description="The facts that drive your planning tools — the month and roughly how many guests, in the currency you think in. Where each event happens is set per event on the Events tab, so celebrations across cities or countries just work. Guests only ever see the name, the invite link, the RSVP-by date and, in the registry, the currency; the rest is for you and your co-hosts."
-      />
+  const ready = () => !loading() && !loadError();
 
+  const form = () => (
+    <form class="tight:gap-4 flex flex-col gap-6" novalidate onSubmit={save}>
+      <Show when={readOnly()}>
+        <p class={hintClass}>
+          Only the wedding&apos;s owner can change these settings.
+          <Show when={!rsvpReadOnly()}> The RSVP-by date is yours to set as a co-host.</Show>
+        </p>
+      </Show>
+
+      <Part title="Name and link" note="Both are on every invite.">
+        <Field label="Wedding name">
+          {(field) => (
+            <Input
+              size="form"
+              {...field}
+              value={displayName()}
+              maxlength={120}
+              autocomplete="off"
+              onInput={(e) => setDisplayName(e.currentTarget.value)}
+              disabled={disabled()}
+            />
+          )}
+        </Field>
+
+        <Field
+          label="Invite link"
+          hint="This can't be changed, so invites you've already shared or printed keep working."
+        >
+          {(field) => <Input size="form" readonly {...field} value={slug()} />}
+        </Field>
+      </Part>
+
+      <Part title="Dates" note="Your checklist counts down to the month.">
+        <MonthField
+          label="Wedding month"
+          value={weddingMonth()}
+          saved={saved().month}
+          onChange={setWeddingMonth}
+          readOnly={readOnly()}
+          disabled={saving()}
+          hint="Ceremonies in different months? Choose the first."
+        />
+
+        <div class="flex flex-col gap-1.5">
+          <DatePicker
+            label="RSVP by"
+            value={rsvpDeadline() || null}
+            onChange={changeRsvpDeadline}
+            readOnly={rsvpReadOnly()}
+            disabled={saving()}
+          />
+          <Show
+            when={rsvpDeadline()}
+            fallback={
+              <Show when={!rsvpReadOnly()}>
+                <span class={fieldHintClass}>
+                  Leave this empty to keep replies open right up to the day.
+                </span>
+              </Show>
+            }
+          >
+            <span class={fieldHintClass}>
+              Replies close at the end of that day (
+              {describeTimeZone(rsvpDeadlineTimezone() ?? "UTC", rsvpDeadline())}). You can still
+              record late ones.
+            </span>
+          </Show>
+        </div>
+      </Part>
+
+      <Part title="Planning" note="Used by your budget, payments and registry.">
+        <Show
+          when={props.canManage}
+          fallback={<PlaceFieldsHeld isReadOnly country={country()} currency={currency()} />}
+        >
+          <Errored
+            fallback={
+              <PlaceFieldsHeld
+                country={country()}
+                currency={currency()}
+                note="The lists of countries and currencies did not load. Reload the page to change these two."
+              />
+            }
+          >
+            <Loading fallback={<PlaceFieldsHeld country={country()} currency={currency()} />}>
+              <PlaceFields
+                country={country()}
+                onCountry={setCountry}
+                onUnmatched={(text) => {
+                  setUnmatchedCountry(text);
+                  setCountryRefused(false);
+                }}
+                refused={countryRefused()}
+                currency={currency()}
+                onCurrency={setCurrency}
+                savedCurrency={saved().currency}
+                disabled={saving()}
+              />
+            </Loading>
+          </Errored>
+        </Show>
+
+        <Field label="Expected guests">
+          {(field) => (
+            <Input
+              size="form"
+              {...field}
+              type="number"
+              min="1"
+              max="10000"
+              step="1"
+              value={guestCount()}
+              onInput={(e) => setGuestCount(e.currentTarget.value)}
+              disabled={disabled()}
+            />
+          )}
+        </Field>
+      </Part>
+
+      <Show when={canSave()}>
+        <Button type="submit" variant="primary" class="self-start" disabled={saving()}>
+          {saving() ? "Saving…" : readOnly() ? "Save RSVP-by date" : "Save settings"}
+        </Button>
+      </Show>
+    </form>
+  );
+
+  const card = () => (
+    <div class={PANEL_CLASS}>
+      <div class="tight:sr-only">
+        <SectionIntro
+          title="Wedding profile"
+          description="Where each event happens is set on Events."
+        />
+      </div>
       <Show when={loadError()}>
         {(message) => (
           <Notice tone="danger" alert>
@@ -314,173 +444,46 @@ export default function SettingsPanel(props: SettingsPanelProps) {
           </Notice>
         )}
       </Show>
-
-      <Show when={!loading() && !loadError()}>
-        <form class="flex flex-col gap-5" novalidate onSubmit={save}>
-          <Show when={readOnly()}>
-            <p class={hintClass}>
-              Only the wedding&apos;s owner can change these settings.
-              <Show when={!rsvpReadOnly()}> The RSVP-by date is yours to set as a co-host.</Show>
-            </p>
-          </Show>
-
-          <div class="auto-grid items-start [--auto-grid-min:17rem]">
-            <Field label="Wedding name">
-              {(field) => (
-                <Input
-                  size="form"
-                  {...field}
-                  value={displayName()}
-                  maxlength={120}
-                  autocomplete="off"
-                  onInput={(e) => setDisplayName(e.currentTarget.value)}
-                  disabled={disabled()}
-                />
-              )}
-            </Field>
-
-            <div class="flex flex-col gap-1.5">
-              <span id="settings-slug-label" class={labelClass}>
-                Invite link
-              </span>
-              <Input
-                size="form"
-                readonly
-                aria-labelledby="settings-slug-label"
-                aria-describedby="settings-slug-hint"
-                value={slug()}
-              />
-              <span id="settings-slug-hint" class={hintClass}>
-                Your invite link can&apos;t be changed — invites you&apos;ve already shared (or
-                printed) keep working.
-              </span>
-            </div>
-
-            <MonthField
-              label="Wedding month"
-              value={weddingMonth()}
-              saved={saved().month}
-              onChange={setWeddingMonth}
-              readOnly={readOnly()}
-              disabled={saving()}
-              hint="Leave this as not decided if you haven't chosen yet. If you have ceremonies in different months, choose the first one your checklist should count to."
-            />
-
-            <div class="flex flex-col gap-1.5">
-              <DatePicker
-                label="RSVP by"
-                value={rsvpDeadline() || null}
-                onChange={changeRsvpDeadline}
-                readOnly={rsvpReadOnly()}
-                disabled={saving()}
-              />
-              <Show
-                when={rsvpDeadline()}
-                fallback={
-                  <Show when={!rsvpReadOnly()}>
-                    <span class={hintClass}>
-                      Leave this empty to keep RSVPs open — guests can reply, and change their
-                      reply, right up to the day.
-                    </span>
-                  </Show>
-                }
-              >
-                <span class={hintClass}>
-                  Guests see this date on their invite and can reply until the end of that day (
-                  {describeTimeZone(rsvpDeadlineTimezone() ?? "UTC", rsvpDeadline())}). After that
-                  the invite locks — you can still record late replies yourself from the Guests tab.
-                </span>
-              </Show>
-            </div>
-
-            <Show
-              when={props.canManage}
-              fallback={<PlaceFieldsHeld isReadOnly country={country()} currency={currency()} />}
-            >
-              <Errored
-                fallback={
-                  <PlaceFieldsHeld
-                    country={country()}
-                    currency={currency()}
-                    note="The lists of countries and currencies did not load. Reload the page to change these two."
-                  />
-                }
-              >
-                <Loading fallback={<PlaceFieldsHeld country={country()} currency={currency()} />}>
-                  <PlaceFields
-                    country={country()}
-                    onCountry={setCountry}
-                    onUnmatched={(text) => {
-                      setUnmatchedCountry(text);
-                      setCountryRefused(false);
-                    }}
-                    refused={countryRefused()}
-                    currency={currency()}
-                    onCurrency={setCurrency}
-                    savedCurrency={saved().currency}
-                    disabled={saving()}
-                  />
-                </Loading>
-              </Errored>
-            </Show>
-
-            <Field label="Expected guests">
-              {(field) => (
-                <Input
-                  size="form"
-                  {...field}
-                  type="number"
-                  min="1"
-                  max="10000"
-                  step="1"
-                  value={guestCount()}
-                  onInput={(e) => setGuestCount(e.currentTarget.value)}
-                  disabled={disabled()}
-                />
-              )}
-            </Field>
-          </div>
-
-          <Show when={canSave()}>
-            <Button type="submit" variant="primary" class="self-start" disabled={saving()}>
-              {saving() ? "Saving…" : readOnly() ? "Save RSVP-by date" : "Save settings"}
-            </Button>
-          </Show>
-        </form>
-      </Show>
-
-      <Show when={props.canManage && !loading() && !loadError()}>
-        <section
-          aria-labelledby="plan-title"
-          class="border-border flex flex-col gap-2 border-t pt-5"
-        >
-          <h3 id="plan-title" class="font-display text-text text-ui-md leading-ui-tight font-light">
-            Plan
-          </h3>
-          <p class={hintClass}>This wedding is on {TIER_LABEL[props.tier]}.</p>
-          <Show when={props.tier !== "crimson"}>
-            <UnlockCodeDialog
-              weddingId={props.weddingId}
-              onRedeemed={(tier) => props.onTierRaised?.(tier)}
-            />
-          </Show>
-        </section>
-      </Show>
-
-      <Show when={props.canManage && !loading() && !loadError()}>
-        <LockedModuleDownloads weddingId={props.weddingId} weddingSlug={slug()} tier={props.tier} />
-      </Show>
-
-      <Show when={props.canManage && !loading() && !loadError() && props.onWeddingDeleted}>
-        {(onDeleted) => (
-          <DeleteWeddingDialog
-            weddingId={props.weddingId}
-            slug={slug()}
-            onDeleted={onDeleted()}
-            exportPage={props.exportPage}
-          />
-        )}
-      </Show>
+      <Show when={ready()}>{form()}</Show>
     </div>
+  );
+
+  return (
+    <Show when={!loadError()} fallback={card()}>
+      <BenchPage
+        label={props.canManage ? "What guests see, people and plan" : "What guests see and people"}
+        side={
+          <Show when={ready()}>
+            <SettingsAside
+              weddingId={props.weddingId}
+              name={displayName()}
+              slug={slug()}
+              replyBy={rsvpDeadline()}
+              currency={currency()}
+              coHosts={props.coHosts}
+              canManage={props.canManage}
+              tier={props.tier}
+              exportPage={props.exportPage}
+              onTierRaised={props.onTierRaised}
+              onWeddingDeleted={props.onWeddingDeleted}
+            />
+          </Show>
+        }
+      >
+        {card()}
+      </BenchPage>
+    </Show>
+  );
+}
+
+function Part(props: { title: string; note: string; children: JSX.Element }) {
+  return (
+    <section class="border-border tight:first-of-type:border-t-0 tight:gap-y-2 tight:pt-3 tight:first-of-type:pt-0 grid gap-x-8 gap-y-3 border-t pt-5 @[44rem]/form:grid-cols-[11rem_minmax(0,1fr)]">
+      <div class="flex flex-col gap-0.5">
+        <h3 class="font-body text-text text-ui-base font-medium">{props.title}</h3>
+        <p class={hintClass}>{props.note}</p>
+      </div>
+      <div class="auto-grid items-start [--auto-grid-min:14rem]">{props.children}</div>
+    </section>
   );
 }

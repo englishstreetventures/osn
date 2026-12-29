@@ -82,10 +82,11 @@ import { rangeTotal, revealWhere } from "../test-support/reveal";
 useGuestsStack("stack", authFetch);
 
 describe("the stuck stack on Guests", () => {
-  for (const [width, height] of SIZES) {
+  for (const [width, height] of [...SIZES, [1400, 800]] as const) {
     const compact = width === 390;
-    for (const [sub, label] of TABS) {
-      it(`${label} at ${width}: the layers meet and fit under ${LIMIT[width]}px`, async () => {
+    const limit = width === 390 ? LIMIT[390] : LIMIT[1280];
+    for (const [sub, label] of width === 1400 ? [["rsvps", "RSVPs"] as const] : TABS) {
+      it(`${label} at ${width}: the layers meet and fit under ${limit}px`, async () => {
         await page.viewport(width, height);
         render({ module: "guests", sub });
         await loaded(sub);
@@ -107,7 +108,7 @@ describe("the stuck stack on Guests", () => {
         const total = rect(stack.at(-1)!.el!).bottom;
         expectPass(
           `${label} ${width}: the stack is inside its limit`,
-          total <= LIMIT[width],
+          total <= limit,
           `${total}px`,
         );
         if (sub === "list") {
@@ -449,7 +450,7 @@ describe("moving within the stack", () => {
   const guestRows = () => document.querySelectorAll("tbody > tr[data-row-key]");
 
   it("brings a long search result back to the foot of the stack, focus kept", async () => {
-    await page.viewport(1280, 800);
+    await page.viewport(1400, 800);
     render({ module: "guests", sub: "rsvps" });
     await loaded("rsvps");
     window.scrollTo(0, document.documentElement.scrollHeight);
@@ -483,7 +484,7 @@ describe("moving within the stack", () => {
   });
 
   it("leaves a short result out from under the stack", async () => {
-    await page.viewport(1280, 800);
+    await page.viewport(1400, 800);
     render({ module: "guests", sub: "rsvps" });
     await loaded("rsvps");
     window.scrollTo(0, document.documentElement.scrollHeight);
@@ -515,7 +516,7 @@ describe("moving within the stack", () => {
   ] as const;
   for (const [what, control] of TRIGGERS) {
     it(`brings the list back to the foot for ${what}, focus kept`, async () => {
-      await page.viewport(1280, 800);
+      await page.viewport(1400, 800);
       render({ module: "guests", sub: "rsvps" });
       await loaded("rsvps");
       window.scrollTo(0, document.documentElement.scrollHeight);
@@ -691,7 +692,7 @@ describe("moving within the stack", () => {
   });
 
   it("follows the bar's height into --bar-h, and holds layers with the 0px fallback", async () => {
-    await page.viewport(1280, 800);
+    await page.viewport(1400, 800);
     const view = render({ module: "guests", sub: "list" });
     await loaded("list");
     const shell = viewBar().closest(".\\@container\\/shell")!;
@@ -966,11 +967,11 @@ describe("each view goes narrow at its own line", () => {
     );
   });
 
-  it("draws the RSVP table down to 45rem for an editor, every button on screen", async () => {
-    await page.viewport(1280, 800);
+  it("draws the RSVP table down to 64.5rem for an editor, every button on screen", async () => {
+    await page.viewport(1400, 800);
     render({ module: "guests", sub: "rsvps" });
     await loaded("rsvps");
-    await panelTo(45 * 16 + 1);
+    await panelTo(64.5 * 16 + 1);
     expectPass("narrow rsvps: wide just above the line", document.querySelector("table") !== null);
     const buttons = [...document.querySelectorAll<HTMLElement>("tbody button")].filter(
       (b) => rect(b).bottom > rect(viewBar()).bottom && rect(b).bottom < innerHeight,
@@ -979,7 +980,7 @@ describe("each view goes narrow at its own line", () => {
       "narrow rsvps: every reply button on screen is reachable",
       buttons.length > 0 && buttons.every(reachable),
     );
-    await panelTo(45 * 16 - 1);
+    await panelTo(64.5 * 16 - 1);
     expectPass(
       "narrow rsvps: stacked just below the line",
       document.querySelector("table") === null,

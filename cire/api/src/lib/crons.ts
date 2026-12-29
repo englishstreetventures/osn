@@ -14,11 +14,12 @@ import type { Temporal } from "@shared/temporal";
  * - {@link DAILY_CRON}: 04:00 UTC, every maintenance job but one, in one
  *   invocation (`src/index.ts` `scheduled`).
  * - {@link HAND_BACK_CRON}: 04:30 UTC, the retired Standard account hand-back
- *   alone (`maintenanceSweeps.handBackRetiredAccounts`), so its Stripe calls
- *   and queries spend an invocation of their own.
+ *   (`maintenanceSweeps.handBackRetiredAccounts`) and, where the Musubi AI
+ *   Worker is expected, the endings queued for it (`services/ai-endings.ts`),
+ *   so their calls and queries stay out of the daily invocation.
  * - {@link HOURLY_CRON}: the same at 04:30 UTC, and nothing at any other hour.
  *   Not declared. The code knows it, so that after a rollback from a version
- *   that declares it, it runs the hand-back once a day and never the daily job.
+ *   that declares it, it runs those two jobs once a day and never the daily job.
  */
 export const DAILY_CRON = "0 4 * * *";
 export const HAND_BACK_CRON = "30 4 * * *";

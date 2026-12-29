@@ -5,6 +5,7 @@ import { useAuth } from "@shared/rp-auth/solid";
 import { Notice } from "@shared/ui/ui/notice";
 import { createUniqueId, For, Show } from "solid-js";
 
+import { hintClass } from "../lib/form-field";
 import { followInApp, type InAppLink } from "../lib/link-click";
 import { haptic } from "../lib/touch-feedback";
 import {
@@ -13,10 +14,10 @@ import {
   startWeddingArchive,
   weddingArchiveState,
 } from "../lib/wedding-archive";
+import { BenchPage, sideHeadingClass } from "./Bench";
 import SectionIntro from "./SectionIntro";
 
 const PANEL_CLASS = `${cardClass({ padding: "lg" })} gap-6`;
-const hintClass = "font-body text-text-muted text-ui-sm leading-ui-snug";
 
 const CONTENTS = [
   "The wedding's settings",
@@ -113,96 +114,100 @@ export default function WeddingExport(props: {
     if (failure()) haptic("reject");
   }
 
+  const contents = () => (
+    <section aria-labelledby={contentsId} class={cardClass()}>
+      <h3 id={contentsId} class={sideHeadingClass}>
+        What&apos;s in it
+      </h3>
+      <ul class="font-body text-text-muted text-ui-sm leading-ui-normal flex max-w-prose list-disc flex-col gap-1 pl-5">
+        <For each={CONTENTS}>{(line) => <li>{line}</li>}</For>
+      </ul>
+      <p class="font-body text-text-muted text-ui-sm leading-ui-normal max-w-prose">
+        A file named <span class="font-ui-mono">manifest.json</span> lists every file and says why
+        any were left out. Messages with vendors are not included. It holds your guests&apos;
+        details, so keep it somewhere private.
+      </p>
+    </section>
+  );
+
   return (
-    <div class={PANEL_CLASS}>
-      <SectionIntro
-        title="Download the whole wedding"
-        description="Everything this wedding holds in Cire, in one ZIP file of spreadsheets and pictures that open without Cire. It works on every plan."
-      />
+    <BenchPage label="What's in the download" side={contents()}>
+      <div class={PANEL_CLASS}>
+        <SectionIntro
+          title="Download the whole wedding"
+          description="Everything this wedding holds in Cire, in one ZIP file of spreadsheets and pictures that open without Cire. It works on every plan."
+        />
 
-      <Show when={props.canManage} fallback={<OwnerOnlyNote coHosts={props.coHosts} />}>
-        <div class="flex flex-col items-start">
-          <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Button
-              variant="primary"
-              type="button"
-              aria-disabled={preparing() ? "true" : undefined}
-              onClick={start}
-            >
-              Download wedding
-            </Button>
-            <Show when={preparing()?.received}>
-              {(received) => (
-                <span class={hintClass} aria-hidden="true" data-numeric>
-                  {formatBytes(received())} so far
-                </span>
-              )}
-            </Show>
-          </div>
-
-          <Show when={preparing()}>
-            <div class="mt-3 flex flex-col gap-1">
-              <Loading label="Preparing your download…" />
-              <p class={hintClass}>With many pictures it can take a minute.</p>
+        <Show when={props.canManage} fallback={<OwnerOnlyNote coHosts={props.coHosts} />}>
+          <div class="flex flex-col items-start">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <Button
+                variant="primary"
+                type="button"
+                aria-disabled={preparing() ? "true" : undefined}
+                onClick={start}
+              >
+                Download wedding
+              </Button>
+              <Show when={preparing()?.received}>
+                {(received) => (
+                  <span class={hintClass} aria-hidden="true" data-numeric>
+                    {formatBytes(received())} so far
+                  </span>
+                )}
+              </Show>
             </div>
-          </Show>
 
-          {/* oxlint-disable jsx-a11y/prefer-tag-over-role -- `<output>` is
+            <Show when={preparing()}>
+              <div class="mt-3 flex flex-col gap-1">
+                <Loading label="Preparing your download…" />
+                <p class={hintClass}>With many pictures it can take a minute.</p>
+              </div>
+            </Show>
+
+            {/* oxlint-disable jsx-a11y/prefer-tag-over-role -- `<output>` is
               form-associated and means the result of a calculation; this is a
               region saying the download was saved (as `@cire/ui`'s `Loading`). */}
-          <div
-            role="status"
-            aria-label={ready() ? READY_NAME : undefined}
-            class="flex w-full max-w-prose flex-col items-start"
-          >
-            <Show when={ready()}>
-              {(saved) => (
-                <Notice tone="success" size="sm" class="mt-3">
-                  Downloaded{" "}
-                  <span class="font-ui-mono [overflow-wrap:anywhere]">{saved().fileName}</span> (
-                  <span data-numeric>{formatBytes(saved().size)}</span>).
+            <div
+              role="status"
+              aria-label={ready() ? READY_NAME : undefined}
+              class="flex w-full max-w-prose flex-col items-start"
+            >
+              <Show when={ready()}>
+                {(saved) => (
+                  <Notice tone="success" size="sm" class="mt-3">
+                    Downloaded{" "}
+                    <span class="font-ui-mono [overflow-wrap:anywhere]">{saved().fileName}</span> (
+                    <span data-numeric>{formatBytes(saved().size)}</span>).
+                  </Notice>
+                )}
+              </Show>
+            </div>
+            {/* oxlint-enable jsx-a11y/prefer-tag-over-role */}
+
+            <Show when={failure()}>
+              {(reason) => (
+                <Notice tone="danger" size="sm" alert class="mt-3 max-w-prose">
+                  {FAILURE_COPY[reason()]}
                 </Notice>
               )}
             </Show>
+
+            <Show when={props.coHosts}>
+              {(link) => (
+                <p class={`${hintClass} mt-4 max-w-prose`}>
+                  Deleting your Musubi account or removing your Cire data deletes a wedding only you
+                  own. To keep this one on Cire,{" "}
+                  <a href={link().href} class={proseLinkClass()} onClick={followInApp(link())}>
+                    add another owner
+                  </a>{" "}
+                  first.
+                </p>
+              )}
+            </Show>
           </div>
-          {/* oxlint-enable jsx-a11y/prefer-tag-over-role */}
-
-          <Show when={failure()}>
-            {(reason) => (
-              <Notice tone="danger" size="sm" alert class="mt-3 max-w-prose">
-                {FAILURE_COPY[reason()]}
-              </Notice>
-            )}
-          </Show>
-
-          <Show when={props.coHosts}>
-            {(link) => (
-              <p class={`${hintClass} mt-4 max-w-prose`}>
-                Deleting your Musubi account or removing your Cire data deletes a wedding only you
-                own. To keep this one on Cire,{" "}
-                <a href={link().href} class={proseLinkClass()} onClick={followInApp(link())}>
-                  add another owner
-                </a>{" "}
-                first.
-              </p>
-            )}
-          </Show>
-        </div>
-      </Show>
-
-      <section aria-labelledby={contentsId} class="border-border flex flex-col gap-3 border-t pt-5">
-        <h3 id={contentsId} class="font-display text-text text-ui-md leading-ui-tight font-light">
-          What&apos;s in it
-        </h3>
-        <ul class="font-body text-text-muted text-ui-sm leading-ui-normal flex max-w-prose list-disc flex-col gap-1 pl-5">
-          <For each={CONTENTS}>{(line) => <li>{line}</li>}</For>
-        </ul>
-        <p class="font-body text-text-muted text-ui-sm leading-ui-normal max-w-prose">
-          A file named <span class="font-ui-mono">manifest.json</span> lists every file and says why
-          any were left out. Messages with vendors are not included. It holds your guests&apos;
-          details, so keep it somewhere private.
-        </p>
-      </section>
-    </div>
+        </Show>
+      </div>
+    </BenchPage>
   );
 }

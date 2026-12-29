@@ -345,13 +345,19 @@ describe("RunTimeEditor", () => {
     expect(authFetchMock.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
   });
 
-  it("offers the events in the order they start, each with its day and time", async () => {
+  it("offers the events in the order the API gives, each with its day and time", async () => {
     editor({
       events: [
+        event({ id: "a", name: "Rehearsal", startAt: "2099-06-19T18:00:00+10:00" }),
+        event({ id: "d", name: "Ceremony", startAt: "2099-06-20T15:00:00", sortOrder: 3 }),
+        event({
+          id: "e",
+          name: "Livestream",
+          startAt: "2099-06-20T16:00:00-07:00",
+          timezone: "America/Los_Angeles",
+        }),
         event({ id: "c", name: "Reception", startAt: "2099-06-20T18:00:00+10:00", sortOrder: 1 }),
         event({ id: "b", name: "Speeches", startAt: "2099-06-20T18:00:00+10:00", sortOrder: 0 }),
-        event({ id: "a", name: "Rehearsal", startAt: "2099-06-19T18:00:00+10:00" }),
-        event({ id: "d", name: "Ceremony", startAt: "2099-06-20T15:00:00+10:00" }),
       ],
     });
     fireEvent.click(trigger());
@@ -360,16 +366,17 @@ describe("RunTimeEditor", () => {
       "No event — a fixed time",
       "Rehearsal · Fri 19 Jun, 6:00 pm",
       "Ceremony · Sat 20 Jun, 3:00 pm",
-      "Speeches · Sat 20 Jun, 6:00 pm",
+      "Livestream · Sat 20 Jun, 4:00 pm",
       "Reception · Sat 20 Jun, 6:00 pm",
+      "Speeches · Sat 20 Jun, 6:00 pm",
     ]);
   });
 
   it("starts a new time on the first event's day, and follows a picked event's until a date is typed", async () => {
     editor({
       events: [
-        event({ id: "evt_ceremony", name: "Ceremony" }),
         event({ id: "evt_rehearsal", name: "Rehearsal", startAt: "2099-06-19T18:00:00+10:00" }),
+        event({ id: "evt_ceremony", name: "Ceremony" }),
       ],
     });
     fireEvent.click(trigger());

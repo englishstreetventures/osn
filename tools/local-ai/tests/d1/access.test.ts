@@ -17,15 +17,15 @@ setDefaultTimeout(120_000);
 
 const NOT_A_METHOD = /does not implement the method/;
 
-const CIRE_METHODS = ["run", "whoPays", "setIncluded", "endLoans", "forgetGroup"];
+const CIRE_METHODS = ["run", "whoPays", "setIncluded", "endAccess"];
 const ACCOUNT_METHODS = [
   "openWallet",
   "approve",
   "lend",
   "endPermission",
   "usage",
-  "forgetWallet",
-  "forgetProfile",
+  "exportRows",
+  "forget",
   "tidy",
   "health",
 ];
@@ -121,8 +121,11 @@ test("T9: CireAi cannot approve a product, make a loan or read a wallet id, and 
         owner: "profile_a",
         free: true,
       }),
-      await s.cire.call("endLoans", { group: "group_a", profile: "profile_a" }),
-      await s.cire.call("forgetGroup", { group: "group_a" }),
+      await s.cire.call("endAccess", {
+        loans: [{ group: "group_a", profile: "profile_a" }],
+        groups: [],
+      }),
+      await s.cire.call("endAccess", { loans: [], groups: ["group_a"] }),
     ];
     expect(JSON.stringify(toCire)).not.toContain("wallet");
     expect(await s.ai.fetchStatus("/")).toBe(404);
@@ -237,7 +240,7 @@ test("T10: deleting a wedding removes its included AI and loans and clears its i
     const running = s.run({ callId: "call_running" });
     expect(await s.provider.arrived(3), "a call reached the provider").toBe(true);
     expect(await s.columnsHolding("group_a")).not.toEqual([]);
-    expect(await s.cire.call("forgetGroup", { group: "group_a" })).toEqual(OK);
+    expect(await s.cire.call("endAccess", { loans: [], groups: ["group_a"] })).toEqual(OK);
     expect(await s.columnsHolding("group_a")).toEqual([]);
     expect(await s.columnsHolding("profile_early")).toEqual([]);
     expect(await endedAtOf(s, ended)).toBe(endedAt);
@@ -257,7 +260,7 @@ test("T10: deleting a wedding removes its included AI and loans and clears its i
     ).toEqual([kept]);
     expect((await s.callRow("call_b")).group_id).toBe("group_b");
     expect(await s.run({ callId: "call_after" })).toEqual(refused("no_payer"));
-    expect(await s.cire.call("forgetGroup", { group: "group_a" })).toEqual(OK);
+    expect(await s.cire.call("endAccess", { loans: [], groups: ["group_a"] })).toEqual(OK);
   }));
 
 test("T10: deleting a profile ends its permissions, removes its free use for good and clears its id, while its running call settles", () =>
@@ -291,7 +294,7 @@ test("T10: deleting a profile ends its permissions, removes its free use for goo
     const answerTheCall = s.provider.nextWhenTold(ANSWER);
     const running = s.run({ callId: "call_running", profile: "profile_gone" });
     expect(await s.provider.arrived(2), "a call reached the provider").toBe(true);
-    expect(await s.account.call("forgetProfile", { profile: "profile_gone" })).toEqual(OK);
+    expect(await s.account.call("forget", { wallets: [], profiles: ["profile_gone"] })).toEqual(OK);
     expect(await s.columnsHolding("profile_gone")).toEqual([]);
     expect(
       (await s.rows("permissions"))
@@ -335,7 +338,7 @@ test("T10: deleting a profile ends its permissions, removes its free use for goo
       freeSpent: 3 * COST,
       freeUse: { profile_coowner: COST },
     });
-    expect(await s.account.call("forgetProfile", { profile: "profile_gone" })).toEqual(OK);
+    expect(await s.account.call("forget", { wallets: [], profiles: ["profile_gone"] })).toEqual(OK);
   }));
 
 test("T10: deleting an account removes its wallet, funds and permissions, while its running call settles", () =>
@@ -358,7 +361,7 @@ test("T10: deleting an account removes its wallet, funds and permissions, while 
     const answerTheCall = s.provider.nextWhenTold(ANSWER);
     const running = s.run({ callId: "call_running" });
     expect(await s.provider.arrived(1), "a call reached the provider").toBe(true);
-    expect(await s.account.call("forgetWallet", { wallet: "wallet_gone" })).toEqual(OK);
+    expect(await s.account.call("forget", { wallets: ["wallet_gone"], profiles: [] })).toEqual(OK);
     answerTheCall();
     expect(await running).toMatchObject({ ok: true, paidBy: "own" });
 
@@ -379,5 +382,5 @@ test("T10: deleting an account removes its wallet, funds and permissions, while 
       ok: true,
       paidBy: "own",
     });
-    expect(await s.account.call("forgetWallet", { wallet: "wallet_gone" })).toEqual(OK);
+    expect(await s.account.call("forget", { wallets: ["wallet_gone"], profiles: [] })).toEqual(OK);
   }));

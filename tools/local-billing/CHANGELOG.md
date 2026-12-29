@@ -1,5 +1,37 @@
 # @tools/local-billing
 
+## 0.4.24
+
+### Patch Changes
+
+- Updated dependencies [0742c8e]
+  - @cire/infra@0.11.1
+
+## 0.4.23
+
+### Patch Changes
+
+- @cire/billing@0.3.1
+  - @cire/infra@0.11.0
+
+## 0.4.22
+
+### Patch Changes
+
+- Updated dependencies [55103a1]
+- Updated dependencies [55103a1]
+  - @cire/infra@0.11.0
+  - @shared/infra@0.20.7
+  - @cire/billing@0.3.0
+
+## 0.4.21
+
+### Patch Changes
+
+- 4374bb1: Gold costs A$99 and moving from Gold to Crimson costs A$50; Crimson stays A$149. The two changed prices take new lookup keys, `gold_v2` and `crimson_from_gold_v2`, so the plan sync has to run before a Worker with this version can sell them.
+- Updated dependencies [4374bb1]
+  - @cire/billing@0.3.0
+
 ## 0.4.20
 
 ### Patch Changes

@@ -23,6 +23,11 @@ import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
  * they were last taken from OSN — sign-in, or `webSessionService.refreshProfile`,
  * which asks again once they are five minutes old; NULL reads as never. No
  * route records a name from them.
+ *
+ * A row whose id starts `pwr_` is no session but a revoke mark: when a
+ * profile's sessions were last ended, kept for an hour so that a sign-in under
+ * way at that moment is refused (`webSessionService.revokeAllForProfiles`). One
+ * a profile, with an empty `osnSub` and no profile columns.
  */
 export const pulseWebSessions = sqliteTable(
   "pulse_web_sessions",

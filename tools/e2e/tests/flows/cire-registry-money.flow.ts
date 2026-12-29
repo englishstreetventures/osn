@@ -27,6 +27,7 @@ import {
   test,
   type Flow,
 } from "../support/fixtures";
+import { pulseSessionEndedSteps, signInToPulseInDb } from "../support/pulse-sessions";
 
 const { weddingId, fundTitle, groupGift, accountId, connector } = CIRE_ORGANISER.money;
 const REGISTRY_URL = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/registry`;
@@ -200,7 +201,7 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   flow.check("the new row says what is left to raise", true, added.row.includes("$600.00 to go"));
 
   const edited = await flow.step("edit the new group gift's target", async () => {
-    const editor = page.getByTestId("registry-items");
+    const editor = page.getByRole("form", { name: "Edit Record player" });
     let patches = 0;
     const countPatch = (request: { method(): string; url(): string }) => {
       if (request.method() === "PATCH" && request.url().includes("/registry/items/")) patches += 1;
@@ -771,6 +772,7 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
     },
   );
 
+  await signInToPulseInDb(flow, "sign_out_everywhere", CIRE_ORGANISER.profileId);
   const signedOut = await flow.step("organiser: sign out everywhere else", async () => {
     const url = `${ORIGINS.osnApi}/sessions/revoke-all-other`;
     const response = await request.post(url, {
@@ -795,6 +797,7 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   );
   flow.check("cire-api session probe after sign out everywhere", false, stillSignedIn);
   flow.check("organiser_sessions rows left for the dev profile", 0, organiserSessions());
+  await pulseSessionEndedSteps(flow, "sign_out_everywhere");
 
   const organiserRead = await flow.step(
     "cire-api: the old cookie opens no organiser route",

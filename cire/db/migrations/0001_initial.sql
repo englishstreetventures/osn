@@ -59,7 +59,7 @@ CREATE TABLE `weddings` (
   `display_name` text NOT NULL,
   `created_at` integer NOT NULL,
   `updated_at` integer NOT NULL
-, `code_style` text DEFAULT 'secure' NOT NULL, `wedding_date` text, `guest_count_estimate` integer, `currency` text NOT NULL DEFAULT 'AUD', `budget_total_minor` integer, `rsvp_deadline` text, `rsvp_deadline_timezone` text, `updated_by_osn_profile_id` text, `change_rev` integer DEFAULT 0 NOT NULL, `change_claim` text, `change_claimed_at` integer, `tier` text DEFAULT 'ivory' NOT NULL, `tier_source` text, `tier_granted_by` text, `deleted_at` integer, `deleted_by_osn_profile_id` text);
+, `code_style` text DEFAULT 'secure' NOT NULL, `wedding_date` text, `guest_count_estimate` integer, `currency` text NOT NULL DEFAULT 'AUD', `budget_total_minor` integer, `rsvp_deadline` text, `rsvp_deadline_timezone` text, `updated_by_osn_profile_id` text, `change_rev` integer DEFAULT 0 NOT NULL, `change_claim` text, `change_claimed_at` integer, `tier` text DEFAULT 'ivory' NOT NULL, `tier_source` text, `tier_granted_by` text, `deleted_at` integer, `deleted_by_osn_profile_id` text, `wedding_month` text CONSTRAINT `weddings_wedding_month_ck` CHECK(wedding_month IS NULL OR wedding_month GLOB '[0-9][0-9][0-9][0-9]-0[1-9]' OR wedding_month GLOB '[0-9][0-9][0-9][0-9]-1[0-2]'), `onboarding_step` text, `onboarding_completed_at` integer CONSTRAINT `weddings_onboarding_completed_ck` CHECK(onboarding_completed_at IS NULL OR onboarding_step IS NOT NULL), `country` text CONSTRAINT `weddings_country_ck` CHECK(country IS NULL OR country GLOB '[A-Z][A-Z]'));
 --> statement-breakpoint
 CREATE TABLE "events" (
   `id` text PRIMARY KEY NOT NULL,
@@ -75,7 +75,7 @@ CREATE TABLE "events" (
   `dress_code_palette` text,
   `pinterest_url` text,
   `maps_url` text,
-  `sort_order` integer DEFAULT 0 NOT NULL, `event_image_key` text, `event_image_crop` text, `created_at` integer, `updated_at` integer, `venue_name` text, `getting_there` text, `children_policy` text, `plus_one_policy` text, `guest_policy_note` text,
+  `sort_order` integer DEFAULT 0 NOT NULL, `event_image_key` text, `event_image_crop` text, `created_at` integer, `updated_at` integer, `venue_name` text, `getting_there` text, `children_policy` text, `plus_one_policy` text, `guest_policy_note` text, `city` text, `country` text CONSTRAINT `events_country_ck` CHECK(country IS NULL OR country GLOB '[A-Z][A-Z]') CONSTRAINT `events_city_country_ck` CHECK((city IS NULL) = (country IS NULL) AND trim(city) <> ''),
   FOREIGN KEY (`wedding_id`) REFERENCES `weddings`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
@@ -116,7 +116,7 @@ CREATE TABLE `wedding_invite_customisations` (
 	`story_body` text,
 	`hero_image_key` text,
 	`story_image_key` text,
-	`updated_at` integer NOT NULL, `theme_heading_font` text, `theme_body_font` text, `hero_blur` integer DEFAULT 28 NOT NULL, `hero_title_backdrop_opacity` integer DEFAULT 0 NOT NULL, `hero_title_backdrop_blur` integer DEFAULT 0 NOT NULL, `hero_image_crop` text, `story_image_crop` text, invite_message text, `details_eyebrow` text, `details_heading` text, `welcome_message` text, `images_updated_at` INTEGER, `palette_preset` text, `palette_ground` text, `palette_card` text, `palette_ink` text, `palette_gilt` text, `palette_bloom` text, `hero_tone` text, `story_tone` text, `details_tone` text, `welcome_tone` text, design_id TEXT NOT NULL DEFAULT 'classic', `hero_image_crop_mobile` text, theme_heading_size TEXT, theme_heading_weight TEXT, theme_heading_style TEXT, theme_body_weight TEXT, theme_body_style TEXT, `footer_message` text, `footer_image_key` text, `footer_image_crop` text, `registry_eyebrow` text, `registry_heading` text, `registry_body` text, `registry_tone` text, `hero_visible` integer DEFAULT 1 NOT NULL, `story_visible` integer DEFAULT 1 NOT NULL, `footer_visible` integer DEFAULT 1 NOT NULL, `faq_visible` integer DEFAULT 1 NOT NULL, `envelope_id` text,
+	`updated_at` integer NOT NULL, `theme_heading_font` text, `theme_body_font` text, `hero_blur` integer DEFAULT 28 NOT NULL, `hero_title_backdrop_opacity` integer DEFAULT 0 NOT NULL, `hero_title_backdrop_blur` integer DEFAULT 0 NOT NULL, `hero_image_crop` text, `story_image_crop` text, invite_message text, `details_eyebrow` text, `details_heading` text, `welcome_message` text, `images_updated_at` INTEGER, `palette_preset` text, `palette_ground` text, `palette_card` text, `palette_ink` text, `palette_gilt` text, `palette_bloom` text, `hero_tone` text, `story_tone` text, `details_tone` text, `welcome_tone` text, "frame_id" TEXT NOT NULL DEFAULT 'classic', `hero_image_crop_mobile` text, theme_heading_size TEXT, theme_heading_weight TEXT, theme_heading_style TEXT, theme_body_weight TEXT, theme_body_style TEXT, `footer_message` text, `footer_image_key` text, `footer_image_crop` text, `registry_eyebrow` text, `registry_heading` text, `registry_body` text, `registry_tone` text, `hero_visible` integer DEFAULT 1 NOT NULL, `story_visible` integer DEFAULT 1 NOT NULL, `footer_visible` integer DEFAULT 1 NOT NULL, `faq_visible` integer DEFAULT 1 NOT NULL, `envelope_id` text,
 	FOREIGN KEY (`wedding_id`) REFERENCES `weddings`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
@@ -140,7 +140,7 @@ CREATE TABLE "families" (
   `first_opened_at` integer,
   `deactivated_at` integer,
   `created_at` integer NOT NULL,
-  `updated_at` integer NOT NULL, `source` text DEFAULT 'import' NOT NULL,
+  `updated_at` integer NOT NULL, `source` text DEFAULT 'import' NOT NULL, `code_changed_at` integer,
   FOREIGN KEY (`wedding_id`) REFERENCES `weddings`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
@@ -169,7 +169,7 @@ CREATE TABLE `budget_items` (
   `sort_order` integer DEFAULT 0 NOT NULL,
   `created_at` integer NOT NULL,
   `updated_at` integer NOT NULL
-, `unit_price_minor` integer, `per_head_event_ids` text);
+, `unit_price_minor` integer, `per_head_event_ids` text, `vendor_id` text REFERENCES vendors(id) ON DELETE SET NULL);
 --> statement-breakpoint
 CREATE TABLE `payments` (
   `id` text PRIMARY KEY NOT NULL,
@@ -255,7 +255,7 @@ CREATE TABLE `vendor_enquiries` (
   `last_message_at` integer NOT NULL,
   `created_at` integer NOT NULL,
   `updated_at` integer NOT NULL
-, `handoff_chat_id` text, `routing` text DEFAULT 'thread' NOT NULL CONSTRAINT `vendor_enquiries_routing_ck` CHECK(routing in ('thread','email')), `email_due_at` integer CONSTRAINT `vendor_enquiries_email_due_ck` CHECK(email_due_at IS NULL OR routing = 'email'), `email_carries_address` integer DEFAULT 0 NOT NULL, `emailed_at` integer, `email_attempts` integer DEFAULT 0 NOT NULL, `email_failed_at` integer CONSTRAINT `vendor_enquiries_email_failed_ck` CHECK(email_failed_at IS NULL OR (email_due_at IS NULL AND emailed_at IS NULL)), `handoff_until` integer);
+, `handoff_chat_id` text, `routing` text DEFAULT 'thread' NOT NULL CONSTRAINT `vendor_enquiries_routing_ck` CHECK(routing in ('thread','email')), `email_due_at` integer CONSTRAINT `vendor_enquiries_email_due_ck` CHECK(email_due_at IS NULL OR routing = 'email'), `email_carries_address` integer DEFAULT 0 NOT NULL, `emailed_at` integer, `email_attempts` integer DEFAULT 0 NOT NULL, `email_failed_at` integer CONSTRAINT `vendor_enquiries_email_failed_ck` CHECK(email_failed_at IS NULL OR (email_due_at IS NULL AND emailed_at IS NULL)), `handoff_until` integer, `shared_events` text, `shared_area` text, `shared_guest_count` integer CONSTRAINT `vendor_enquiries_guest_count_ck` CHECK(shared_guest_count IS NULL OR shared_guest_count BETWEEN 1 AND 10000), `shared_names_consent_version` text, `unclaimed_emailed_at` integer);
 --> statement-breakpoint
 CREATE TABLE `organiser_sessions` (
 	`id` text PRIMARY KEY NOT NULL,
@@ -287,7 +287,7 @@ CREATE TABLE "rsvps" (
 	`dietary_consent_at` integer,
 	`dietary_consent_version` text,
 	`consent_source` text DEFAULT 'guest' NOT NULL,
-	`created_at` integer NOT NULL, `dietary_presets` text DEFAULT '' NOT NULL, `submitted_by_guest_id` text REFERENCES guests(id) ON DELETE set null, `submitted_via_link` integer DEFAULT 0 NOT NULL, `recorded_by_osn_profile_id` text, `dietary_attested_by_osn_profile_id` text,
+	`created_at` integer NOT NULL, `dietary_presets` text DEFAULT '' NOT NULL, `submitted_by_guest_id` text REFERENCES guests(id) ON DELETE set null, `submitted_via_link` integer DEFAULT 0 NOT NULL, `recorded_by_osn_profile_id` text, `dietary_attested_by_osn_profile_id` text, `host_attested_at` integer, `host_attested_version` text, `host_attested_by_osn_profile_id` text,
 	FOREIGN KEY (`guest_id`) REFERENCES `guests`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`event_id`) REFERENCES `events`(`id`) ON UPDATE no action ON DELETE cascade
 );
@@ -456,7 +456,7 @@ CREATE TABLE `seating_tables` (
 	`capacity` integer NOT NULL,
 	`sort_order` integer DEFAULT 0 NOT NULL,
 	`created_at` integer NOT NULL,
-	`updated_at` integer NOT NULL, `plan_id` text REFERENCES seating_plans(id) ON DELETE cascade,
+	`updated_at` integer NOT NULL, `plan_id` text REFERENCES seating_plans(id) ON DELETE cascade, `kind` text DEFAULT 'round' NOT NULL, `x_cm` integer, `y_cm` integer, `rotation` integer DEFAULT 0 NOT NULL CONSTRAINT `seating_tables_rotation_ck` CHECK(rotation BETWEEN 0 AND 359), `seats_a` integer CONSTRAINT `seating_tables_seats_a_ck` CHECK(seats_a IS NULL OR seats_a BETWEEN 0 AND 100), `renumber_token` text,
 	FOREIGN KEY (`event_id`,`wedding_id`) REFERENCES `events`(`id`,`wedding_id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
@@ -494,7 +494,7 @@ CREATE TABLE `seating_plans` (
 	`name` text NOT NULL,
 	`selected` integer DEFAULT 0 NOT NULL,
 	`created_at` integer NOT NULL,
-	`updated_at` integer NOT NULL,
+	`updated_at` integer NOT NULL, `room_ratio` text DEFAULT '3:2' NOT NULL, `room_width_cm` integer, `room_length_cm` integer,
 	FOREIGN KEY (`event_id`,`wedding_id`) REFERENCES `events`(`id`,`wedding_id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
@@ -503,7 +503,7 @@ CREATE TABLE "seating_assignments" (
 	`plan_id` text,
 	`event_id` text NOT NULL,
 	`guest_id` text NOT NULL,
-	`created_at` integer NOT NULL,
+	`created_at` integer NOT NULL, `seat` integer CONSTRAINT `seating_assignments_seat_ck` CHECK(seat IS NULL OR seat >= 0),
 	PRIMARY KEY(`table_id`, `guest_id`),
 	FOREIGN KEY (`table_id`,`event_id`) REFERENCES `seating_tables`(`id`,`event_id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`table_id`,`plan_id`) REFERENCES `seating_tables`(`id`,`plan_id`) ON UPDATE no action ON DELETE cascade,
@@ -708,6 +708,63 @@ CREATE TABLE `wedding_replay_holds` (
 	CONSTRAINT `fk_wedding_replay_holds_wedding_id_weddings_id_fk` FOREIGN KEY (`wedding_id`) REFERENCES `weddings`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
+CREATE TABLE `seating_features` (
+	`id` text PRIMARY KEY NOT NULL,
+	`wedding_id` text NOT NULL,
+	`plan_id` text NOT NULL,
+	`kind` text NOT NULL,
+	`name` text NOT NULL,
+	`x_cm` integer NOT NULL,
+	`y_cm` integer NOT NULL,
+	`rotation` integer DEFAULT 0 NOT NULL,
+	`width_cm` integer NOT NULL,
+	`length_cm` integer NOT NULL,
+	`created_at` integer NOT NULL,
+	`updated_at` integer NOT NULL,
+	FOREIGN KEY (`wedding_id`) REFERENCES `weddings`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`plan_id`) REFERENCES `seating_plans`(`id`) ON UPDATE no action ON DELETE cascade,
+	CONSTRAINT `seating_features_kind_ck` CHECK(kind in ('dance','stage','bar','doors')),
+	CONSTRAINT `seating_features_name_ck` CHECK(length(name) BETWEEN 1 AND 80),
+	CONSTRAINT `seating_features_position_ck` CHECK(x_cm BETWEEN 0 AND 12000 AND y_cm BETWEEN 0 AND 12000),
+	CONSTRAINT `seating_features_rotation_ck` CHECK(rotation BETWEEN 0 AND 359),
+	CONSTRAINT `seating_features_size_ck` CHECK(width_cm BETWEEN 50 AND 12000 AND length_cm BETWEEN 50 AND 12000)
+);
+--> statement-breakpoint
+CREATE TABLE `seating_layout_budget` (
+	`wedding_id` text NOT NULL,
+	`day` text NOT NULL,
+	`spent` integer DEFAULT 0 NOT NULL,
+	`write_token` text,
+	CONSTRAINT `seating_layout_budget_pk` PRIMARY KEY(`day`, `wedding_id`),
+	CONSTRAINT `fk_seating_layout_budget_wedding_id_weddings_id_fk` FOREIGN KEY (`wedding_id`) REFERENCES `weddings`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `vendor_availability` (
+	`directory_vendor_id` text NOT NULL,
+	`date` text NOT NULL,
+	`status` text NOT NULL,
+	CONSTRAINT `vendor_availability_pk` PRIMARY KEY(`directory_vendor_id`, `date`),
+	CONSTRAINT `fk_vendor_availability_directory_vendor_id_directory_vendors_id_fk` FOREIGN KEY (`directory_vendor_id`) REFERENCES `directory_vendors`(`id`) ON DELETE CASCADE,
+	CONSTRAINT "vendor_availability_status_ck" CHECK(status in ('available','tentative','booked','blocked'))
+);
+--> statement-breakpoint
+CREATE TABLE `vendor_enquiry_sends` (
+	`wedding_id` text NOT NULL,
+	`directory_vendor_id` text NOT NULL,
+	`opened_at` integer NOT NULL,
+	`email_at` integer,
+	CONSTRAINT `vendor_enquiry_sends_pk` PRIMARY KEY(`wedding_id`, `directory_vendor_id`),
+	CONSTRAINT `fk_vendor_enquiry_sends_wedding_id_weddings_id_fk` FOREIGN KEY (`wedding_id`) REFERENCES `weddings`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `ai_endings` (
+	`wedding_id` text NOT NULL,
+	`profile_id` text NOT NULL,
+	`queued_at` integer NOT NULL,
+	`failed_at` integer,
+	CONSTRAINT `ai_endings_pk` PRIMARY KEY(`wedding_id`, `profile_id`)
+);
+--> statement-breakpoint
 -- ── Indexes ────────────────────────────────────────────────────────────────
 CREATE UNIQUE INDEX `sessions_token_unique` ON `sessions` (`token`);
 --> statement-breakpoint
@@ -903,10 +960,6 @@ CREATE INDEX `rsvp_answers_guest_event_idx` ON `rsvp_answers` (`guest_id`,`event
 --> statement-breakpoint
 CREATE INDEX `rsvp_answers_event_idx` ON `rsvp_answers` (`event_id`);
 --> statement-breakpoint
-CREATE INDEX `rsvp_household_answers_family_idx` ON `rsvp_household_answers` (`family_id`);
---> statement-breakpoint
-CREATE INDEX `rsvp_household_answers_event_idx` ON `rsvp_household_answers` (`event_id`);
---> statement-breakpoint
 CREATE UNIQUE INDEX `rsvp_question_options_question_id_uniq` ON `rsvp_question_options` (`question_id`,`id`);
 --> statement-breakpoint
 CREATE UNIQUE INDEX `rsvp_questions_event_id_uniq` ON `rsvp_questions` (`event_id`,`id`);
@@ -920,6 +973,18 @@ CREATE INDEX `guest_comms_log_wedding_idx` ON `guest_comms_log` (`wedding_id`,`c
 CREATE INDEX `guest_comms_log_guest_idx` ON `guest_comms_log` (`guest_id`,`kind`,`created_at`);
 --> statement-breakpoint
 CREATE INDEX `owner_notice_budget_day_idx` ON `owner_notice_budget` (`day`);
+--> statement-breakpoint
+CREATE INDEX `seating_features_plan_idx` ON `seating_features` (`plan_id`);
+--> statement-breakpoint
+CREATE INDEX `seating_features_wedding_idx` ON `seating_features` (`wedding_id`);
+--> statement-breakpoint
+CREATE INDEX `seating_layout_budget_wedding_idx` ON `seating_layout_budget` (`wedding_id`);
+--> statement-breakpoint
+CREATE INDEX `budget_items_vendor_idx` ON `budget_items` (`vendor_id`) WHERE vendor_id IS NOT NULL;
+--> statement-breakpoint
+CREATE INDEX `rsvp_household_answers_family_event_idx` ON `rsvp_household_answers` (`family_id`, `event_id`);
+--> statement-breakpoint
+CREATE INDEX `vendor_enquiry_sends_wedding_opened_idx` ON `vendor_enquiry_sends` (`wedding_id`,`opened_at`);
 --> statement-breakpoint
 -- ── Triggers ───────────────────────────────────────────────────────────────
 CREATE TRIGGER `seating_tables_adopt_plan` AFTER INSERT ON `seating_tables`
@@ -1081,4 +1146,152 @@ CREATE TRIGGER `guest_account_links_email_noticed_update` BEFORE UPDATE OF `acco
 WHEN NEW.`account_email` IS NOT NULL AND NEW.`email_notice_version` IS NULL
 BEGIN
 	SELECT RAISE(ABORT, 'account email needs the version of the notice shown');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `seating_plans_room_known` BEFORE INSERT ON `seating_plans`
+WHEN NEW.`room_ratio` NOT IN ('1:1', '4:3', '3:2', '16:9', '2:1')
+	OR (NEW.`room_width_cm` IS NULL) <> (NEW.`room_length_cm` IS NULL)
+	OR NEW.`room_width_cm` NOT BETWEEN 400 AND 12000
+	OR NEW.`room_length_cm` NOT BETWEEN 400 AND 12000
+BEGIN
+	SELECT RAISE(ABORT, 'seating room is not a known size');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `seating_plans_room_known_update` BEFORE UPDATE OF `room_ratio`, `room_width_cm`, `room_length_cm` ON `seating_plans`
+WHEN (NEW.`room_ratio` IS NOT OLD.`room_ratio` OR NEW.`room_width_cm` IS NOT OLD.`room_width_cm` OR NEW.`room_length_cm` IS NOT OLD.`room_length_cm`)
+	AND (NEW.`room_ratio` NOT IN ('1:1', '4:3', '3:2', '16:9', '2:1')
+	OR (NEW.`room_width_cm` IS NULL) <> (NEW.`room_length_cm` IS NULL)
+	OR NEW.`room_width_cm` NOT BETWEEN 400 AND 12000
+	OR NEW.`room_length_cm` NOT BETWEEN 400 AND 12000)
+BEGIN
+	SELECT RAISE(ABORT, 'seating room is not a known size');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `seating_tables_layout_known` BEFORE INSERT ON `seating_tables`
+WHEN NEW.`kind` NOT IN ('round', 'long', 'top')
+	OR (NEW.`kind` = 'long' AND NEW.`seats_a` IS NULL)
+	OR (NEW.`x_cm` IS NULL) <> (NEW.`y_cm` IS NULL)
+	OR NEW.`x_cm` NOT BETWEEN 0 AND 12000
+	OR NEW.`y_cm` NOT BETWEEN 0 AND 12000
+BEGIN
+	SELECT RAISE(ABORT, 'seating table layout is not a known shape or place');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `seating_tables_layout_known_update` BEFORE UPDATE OF `kind`, `seats_a`, `x_cm`, `y_cm` ON `seating_tables`
+WHEN (NEW.`kind` IS NOT OLD.`kind` OR NEW.`seats_a` IS NOT OLD.`seats_a` OR NEW.`x_cm` IS NOT OLD.`x_cm` OR NEW.`y_cm` IS NOT OLD.`y_cm`)
+	AND (NEW.`kind` NOT IN ('round', 'long', 'top')
+	OR (NEW.`kind` = 'long' AND NEW.`seats_a` IS NULL)
+	OR (NEW.`x_cm` IS NULL) <> (NEW.`y_cm` IS NULL)
+	OR NEW.`x_cm` NOT BETWEEN 0 AND 12000
+	OR NEW.`y_cm` NOT BETWEEN 0 AND 12000)
+BEGIN
+	SELECT RAISE(ABORT, 'seating table layout is not a known shape or place');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `seating_features_plan_of_wedding` BEFORE INSERT ON `seating_features`
+WHEN NOT EXISTS (
+	SELECT 1 FROM `seating_plans` seat_feature_plan
+	WHERE seat_feature_plan.id = NEW.`plan_id` AND seat_feature_plan.wedding_id = NEW.`wedding_id`
+)
+BEGIN
+	SELECT RAISE(ABORT, 'seating feature plan is not a plan of its wedding');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `seating_features_plan_of_wedding_update` BEFORE UPDATE OF `plan_id`, `wedding_id` ON `seating_features`
+WHEN NOT EXISTS (
+	SELECT 1 FROM `seating_plans` seat_feature_plan
+	WHERE seat_feature_plan.id = NEW.`plan_id` AND seat_feature_plan.wedding_id = NEW.`wedding_id`
+)
+BEGIN
+	SELECT RAISE(ABORT, 'seating feature plan is not a plan of its wedding');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `seating_assignments_one_per_chair` AFTER INSERT ON `seating_assignments`
+WHEN NEW.`seat` IS NOT NULL AND EXISTS (
+	SELECT 1 FROM `seating_assignments` seat_other
+	WHERE seat_other.table_id = NEW.`table_id` AND seat_other.seat = NEW.`seat` AND seat_other.guest_id <> NEW.`guest_id`
+)
+BEGIN
+	SELECT RAISE(ABORT, 'seating chair is taken');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `seating_assignments_one_per_chair_update` AFTER UPDATE OF `seat` ON `seating_assignments`
+WHEN NEW.`seat` IS NOT NULL AND EXISTS (
+	SELECT 1 FROM `seating_assignments` seat_other
+	WHERE seat_other.table_id = NEW.`table_id` AND seat_other.seat = NEW.`seat` AND seat_other.guest_id <> NEW.`guest_id`
+)
+BEGIN
+	SELECT RAISE(ABORT, 'seating chair is taken');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `seating_assignments_move_drops_chair` AFTER UPDATE OF `table_id` ON `seating_assignments`
+WHEN NEW.`seat` IS NOT NULL AND NEW.`seat` IS OLD.`seat` AND NEW.`table_id` IS NOT OLD.`table_id` AND (
+	NEW.`seat` >= (SELECT seat_moved_to.capacity FROM `seating_tables` seat_moved_to WHERE seat_moved_to.id = NEW.`table_id`)
+	OR EXISTS (
+		SELECT 1 FROM `seating_assignments` seat_other
+		WHERE seat_other.table_id = NEW.`table_id` AND seat_other.seat = NEW.`seat` AND seat_other.guest_id <> NEW.`guest_id`
+	)
+)
+BEGIN
+	UPDATE `seating_assignments` SET `seat` = NULL WHERE `table_id` = NEW.`table_id` AND `guest_id` = NEW.`guest_id`;
+END;
+--> statement-breakpoint
+CREATE TRIGGER `weddings_date_sets_month` AFTER UPDATE OF `wedding_date` ON `weddings`
+WHEN NEW.`wedding_date` IS NOT OLD.`wedding_date` AND substr(NEW.`wedding_date`, 1, 7) IS NOT NEW.`wedding_month`
+BEGIN
+	UPDATE `weddings` SET `wedding_month` = iif(date(substr(NEW.`wedding_date`, 1, 7) || '-01') = substr(NEW.`wedding_date`, 1, 7) || '-01', substr(NEW.`wedding_date`, 1, 7), NULL) WHERE `id` = NEW.`id`;
+END;
+--> statement-breakpoint
+CREATE TRIGGER `weddings_month_sets_date` AFTER UPDATE OF `wedding_month` ON `weddings`
+WHEN NEW.`wedding_month` IS NOT OLD.`wedding_month` AND substr(NEW.`wedding_date`, 1, 7) IS NOT NEW.`wedding_month`
+BEGIN
+	UPDATE `weddings` SET `wedding_date` = NEW.`wedding_month` || '-01' WHERE `id` = NEW.`id`;
+END;
+--> statement-breakpoint
+CREATE TRIGGER `weddings_code_style_value` BEFORE INSERT ON `weddings`
+WHEN NEW.`code_style` NOT IN ('simple', 'secure')
+BEGIN
+	SELECT RAISE(ABORT, 'wedding code style is not a known value');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `weddings_code_style_value_update` BEFORE UPDATE OF `code_style` ON `weddings`
+WHEN NEW.`code_style` NOT IN ('simple', 'secure') AND NEW.`code_style` IS NOT OLD.`code_style`
+BEGIN
+	SELECT RAISE(ABORT, 'wedding code style is not a known value');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `families_kind_value` BEFORE INSERT ON `families`
+WHEN NEW.`kind` NOT IN ('guest', 'host')
+BEGIN
+	SELECT RAISE(ABORT, 'household kind is not a known value');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `families_kind_value_update` BEFORE UPDATE OF `kind` ON `families`
+WHEN NEW.`kind` NOT IN ('guest', 'host') AND NEW.`kind` IS NOT OLD.`kind`
+BEGIN
+	SELECT RAISE(ABORT, 'household kind is not a known value');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `weddings_onboarding_step_known` BEFORE INSERT ON `weddings`
+WHEN NEW.`onboarding_step` NOT IN ('partner', 'country', 'month', 'size', 'plan')
+BEGIN
+	SELECT RAISE(ABORT, 'wedding onboarding step is not a known step');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `weddings_onboarding_step_known_update` BEFORE UPDATE OF `onboarding_step` ON `weddings`
+WHEN NEW.`onboarding_step` IS NOT OLD.`onboarding_step` AND NEW.`onboarding_step` NOT IN ('partner', 'country', 'month', 'size', 'plan')
+BEGIN
+	SELECT RAISE(ABORT, 'wedding onboarding step is not a known step');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `tasks_status_value` BEFORE INSERT ON `tasks`
+WHEN NEW.`status` NOT IN ('open', 'done')
+BEGIN
+	SELECT RAISE(ABORT, 'task status is not a known value');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `tasks_status_value_update` BEFORE UPDATE OF `status` ON `tasks`
+WHEN NEW.`status` NOT IN ('open', 'done') AND NEW.`status` IS NOT OLD.`status`
+BEGIN
+	SELECT RAISE(ABORT, 'task status is not a known value');
 END;

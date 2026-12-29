@@ -1,5 +1,52 @@
 # @cire/ui
 
+## 0.19.0
+
+### Minor Changes
+
+- 3be4a10: Settings, Co-hosts, Export and the gift list use the width of the window. Settings shows what guests see, the wedding's people and the plan beside the form; Co-hosts shows what each role can do; Export shows what is in the download. The gift list runs two across on a wide window, and a gift is added and edited in a column beside it. The invite's preview shows the desktop and the phone side by side where there is room. On a phone, "Add a gift" opens the form, and folding or unfolding keeps what is half typed, on screen. When someone else removes a gift you are editing, a message says your changes to it were not saved.
+
+  A shared card takes a `snug` step, which closes up in a small panel. A sortable list can stand more than one across: `closestSlot` finds the place, and `across` adds the Left and Right keys.
+
+## 0.18.3
+
+### Patch Changes
+
+- 5d77b91: `Eyebrow` can be an `h4`, for a label inside a part that already has an `h3`.
+
+## 0.18.2
+
+### Patch Changes
+
+- c209887: A window resized as a view switches no longer leaves the page still for four seconds. Chromium can stop a view transition before its first frame when the window's size changes beside it. The seating views, the portals' theme fade and the invite builder's wave now skip a transition that shows no frame half a second after its change. Back, Forward and a changed address now move between Seating's List and Floor with the same motion as a press on the tab.
+
+## 0.18.1
+
+### Patch Changes
+
+- 0742c8e: The guest site, the vendor portal and `@cire/ui` read time through `@shared/temporal/now` and `@shared/temporal/iso` instead of `Date`, and neither site ships the Temporal polyfill. An event whose end time cannot be read keeps its "Add to calendar" menu, with the end on the start, and a vendor's billing screen leaves out a date it cannot read. With no end date to show, a trial or a cancelled subscription words its next step without one.
+
+## 0.18.0
+
+### Minor Changes
+
+- 03bae99: Reply circles: Maybe, Sent and Tentative are a bronze that reads at a glance, and every filled circle has the same thin edge. The tick and the question mark sit in the middle of their circles. Sent and Opened are a closed and an open envelope. On the seating chart the Maybe, Declined and withdrawn chairs have a ring that shows on both floors, and a Tentative day on a vendor's calendar has a bronze tint.
+
+## 0.17.3
+
+### Patch Changes
+
+- d2bee53: An enquiry's messages on their way are drawn as hollow message bubbles in both portals, unseen for the first 300ms, in place of the words "Loading messages…". A screen reader still finds the status. An empty thread read again keeps "No messages yet" on screen, and the vendor portal takes a failed read's alert down while it reads again. `@cire/ui` gains `LateIn`, `late-in.css` and `lib/one-wait`, which the host portal held.
+
+  A vendor with no conversation to reply in reads "No messages yet" once, not twice. The quote note's guidance sits under its box, where a phone does not cut it. The host's "Pick an enquiry" panel is the shared `EmptyState`.
+
+## 0.17.2
+
+### Patch Changes
+
+- Updated dependencies [e6d806f]
+  - @shared/ui@0.31.7
+
 ## 0.17.1
 
 ### Patch Changes

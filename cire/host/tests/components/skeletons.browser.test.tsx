@@ -218,7 +218,8 @@ function firstLine(root: Element): DOMRect | null {
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const parent = node.parentElement;
     if (!/[\p{L}\p{N}]/u.test(node.textContent ?? "") || !parent) continue;
-    if (!parent.checkVisibility({ visibilityProperty: true })) continue;
+    if (!parent.checkVisibility({ visibilityProperty: true }) || parent.closest(".sr-only"))
+      continue;
     const box = rect(parent);
     if (box.width <= 1 || box.height <= 1) continue;
     range.selectNodeContents(node);
@@ -320,7 +321,7 @@ function checkLanded(name: string, scope: Element, actions: number) {
 }
 
 interface Hollow {
-  width: 1440 | 1280 | 390;
+  width: 1440 | 1400 | 1280 | 390;
   module: Module;
   sub: string;
   held: Read;
@@ -375,7 +376,7 @@ const HOLLOW: Record<string, Hollow> = {
     ],
   },
   "rsvp table": {
-    width: 1280,
+    width: 1400,
     module: "guests",
     sub: "rsvps",
     held: "rsvps",
@@ -420,6 +421,7 @@ HOLLOW["rsvp list, phone"] = {
   arrived: (scope) => scope.querySelector('ul[aria-label^="Replies"] > li') !== null,
   grounds: ['ul[aria-label^="Replies"]', 'ul[aria-label^="Replies"] > li'],
 };
+HOLLOW["rsvp list beside the column"] = { ...HOLLOW["rsvp list, phone"]!, width: 1280 };
 
 interface View {
   width?: 390;
@@ -433,22 +435,6 @@ interface View {
 }
 
 const VIEWS: Record<string, View> = {
-  "event cards": {
-    module: "events",
-    sub: "list",
-    held: "events",
-    content: (scope) => [...scope.querySelectorAll("ul.auto-grid > li")].slice(0, 4),
-    gaps: [[0, 2]],
-    actions: 1,
-  },
-  "events editor": {
-    module: "events",
-    sub: "edit",
-    held: "events",
-    content: (scope) => [...scope.querySelectorAll("ul > li")].slice(0, 3),
-    gaps: [[0, 1]],
-    actions: 1,
-  },
   "guests editor": {
     module: "guests",
     sub: "edit",
@@ -465,7 +451,7 @@ const VIEWS: Record<string, View> = {
   },
 };
 
-for (const name of ["event cards", "events editor", "guests editor"]) {
+for (const name of ["guests editor"]) {
   VIEWS[`${name}, phone`] = { ...VIEWS[name]!, width: 390, sized: false };
 }
 
@@ -705,13 +691,13 @@ describe("loading placeholders", () => {
   it("takes no room when a failed read leaves the busy region empty", async () => {
     await page.viewport(1280, 800);
     const open = serve("events", true);
-    renderOrganiserPage({ module: "events", sub: "edit" });
-    await vi.waitFor(() => expect(blocks(panel("events")).length).toBeGreaterThan(0), {
+    renderOrganiserPage({ module: "guests", sub: "edit" });
+    await vi.waitFor(() => expect(blocks(panel("guests")).length).toBeGreaterThan(0), {
       timeout: 10_000,
     });
-    const region = panel("events").querySelector('[aria-busy="true"]')!;
+    const region = panel("guests").querySelector('[aria-busy="true"]')!;
     open();
-    await vi.waitFor(() => expect(panel("events").querySelector('[role="alert"]')).toBeTruthy(), {
+    await vi.waitFor(() => expect(panel("guests").querySelector('[role="alert"]')).toBeTruthy(), {
       timeout: 10_000,
     });
     await settle();

@@ -2196,6 +2196,31 @@ describe("whose account money gifts are paid into", () => {
     await waitFor(() => expect(document.activeElement).toBe(connect));
   });
 
+  it("gives the handles of two owners who go by one name", async () => {
+    setCachedRegistry("wed_1", seated(ME));
+    const named = seats.map((seat) =>
+      seat.handle === "kit" || seat.handle === "sam" ? { ...seat, displayName: "Sam Reed" } : seat,
+    );
+    serve({ "/hosts": () => json({ hosts: named }) });
+    renderPanel({ canManage: true });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Hand money gifts to another owner" }),
+    );
+    expect(await screen.findByRole("radio", { name: "Sam Reed @kit" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Sam Reed @sam" })).toBeTruthy();
+  });
+
+  it("sends an owner whose session ended to sign in from the read of the owners", async () => {
+    setCachedRegistry("wed_1", seated(ME));
+    serve({ "/hosts": () => new Response(null, { status: 401 }) });
+    renderPanel({ canManage: true });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Hand money gifts to another owner" }),
+    );
+    await waitFor(() => expect(redirectToLogin).toHaveBeenCalled());
+    expect(screen.queryByText(/Couldn’t load the wedding’s owners/)).toBeNull();
+  });
+
   it("keeps a switch saved on usable for an owner while the holder is absent, and a switch off locked", async () => {
     setCachedRegistry("wed_1", absent({ cashGiftsEnabled: true }));
     const { unmount } = renderPanel({ canManage: true });

@@ -56,6 +56,16 @@ describe("formatEventDay", () => {
 });
 
 describe("formatTimeRange across days", () => {
+  it("says nothing for an event whose start cannot be read", () => {
+    expect(
+      formatTimeRange({
+        startAt: "soon",
+        endAt: "2026-09-18T22:00:00+10:00",
+        timezone: "Australia/Sydney",
+      }),
+    ).toBe("");
+  });
+
   it("names both days for an overnight event that ends the next morning (F1)", () => {
     const night = {
       ...base,

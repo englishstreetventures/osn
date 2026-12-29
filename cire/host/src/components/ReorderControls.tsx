@@ -1,7 +1,7 @@
 import Button from "@cire/ui/button";
 import type { Sortable, SortableItem } from "@shared/sortable";
 
-const FRAME = "flex shrink-0 items-center";
+const FRAME = "flex max-w-full shrink-0 items-center";
 
 /** The grip alone, for a row a loading outline draws: it moves nothing. */
 export const StillGrip = () => (
@@ -48,11 +48,11 @@ export default function ReorderControls(props: {
         size="icon"
         {...props.sortable.dragActivators}
         {...props.item.gripProps()}
-        class="cursor-grab touch-none active:cursor-grabbing"
+        class="shrink-0 cursor-grab touch-none active:cursor-grabbing"
       >
         ⠿
       </Button>
-      <span class="flex flex-col">
+      <span class="flex min-w-0 flex-col">
         {moveButton(-1)}
         {moveButton(1)}
       </span>

@@ -1,5 +1,102 @@
 # @cire/host
 
+## 0.103.0
+
+### Minor Changes
+
+- 3be4a10: Settings, Co-hosts, Export and the gift list use the width of the window. Settings shows what guests see, the wedding's people and the plan beside the form; Co-hosts shows what each role can do; Export shows what is in the download. The gift list runs two across on a wide window, and a gift is added and edited in a column beside it. The invite's preview shows the desktop and the phone side by side where there is room. On a phone, "Add a gift" opens the form, and folding or unfolding keeps what is half typed, on screen. When someone else removes a gift you are editing, a message says your changes to it were not saved.
+
+  A shared card takes a `snug` step, which closes up in a small panel. A sortable list can stand more than one across: `closestSlot` finds the place, and `across` adds the Left and Right keys.
+
+### Patch Changes
+
+- Updated dependencies [3be4a10]
+  - @cire/ui@0.19.0
+  - @shared/sortable@0.5.0
+
+## 0.102.0
+
+### Minor Changes
+
+- 5d77b91: RSVPs has a side column where there is room for one: the replies in figures, the dietary needs and notes the caterer may be told, with a count of any left out, and the reply you open, beside a list that stays still. On a phone the caterer's part is one folded line above the guests, and a page printed while the guests are filtered leaves it off. Households stands two across on a wide window. The replies hold still when a save changes a row above the one you are reading, and an open reply closes, and says so, when you lose the right to edit it.
+
+### Patch Changes
+
+- Updated dependencies [5d77b91]
+  - @cire/ui@0.18.3
+
+## 0.101.4
+
+### Patch Changes
+
+- c209887: A window resized as a view switches no longer leaves the page still for four seconds. Chromium can stop a view transition before its first frame when the window's size changes beside it. The seating views, the portals' theme fade and the invite builder's wave now skip a transition that shows no frame half a second after its change. Back, Forward and a changed address now move between Seating's List and Floor with the same motion as a press on the tab.
+- Updated dependencies [c209887]
+  - @cire/ui@0.18.2
+  - @cire/waves@0.3.1
+
+## 0.101.3
+
+### Patch Changes
+
+- Updated dependencies [0742c8e]
+  - @cire/ui@0.18.1
+
+## 0.101.2
+
+### Patch Changes
+
+- Updated dependencies [7ea04fa]
+  - @shared/db-utils@0.16.4
+
+## 0.101.1
+
+### Patch Changes
+
+- Updated dependencies [9e00f84]
+  - @cire/envelope@0.2.0
+
+## 0.101.0
+
+### Minor Changes
+
+- 03bae99: Reply circles: Maybe, Sent and Tentative are a bronze that reads at a glance, and every filled circle has the same thin edge. The tick and the question mark sit in the middle of their circles. Sent and Opened are a closed and an open envelope. On the seating chart the Maybe, Declined and withdrawn chairs have a ring that shows on both floors, and a Tentative day on a vendor's calendar has a bronze tint.
+
+### Patch Changes
+
+- Updated dependencies [03bae99]
+  - @cire/ui@0.18.0
+
+## 0.100.0
+
+### Minor Changes
+
+- 817674b: Events is one page. The events stand in date order, by day, and each opens in place, beside the list or under its card. Save stores an event at once and asks first only when something would be lost; Delete always asks and lists what goes. An event's city is chosen in the same form and shown on its card, after the address. The List and Edit tabs, the drawer and sorting events by hand are gone, and the spreadsheet import is behind a button on the page. The change history names the events a change touched, and a message stands above the unsaved-changes bar instead of over it. Leaving during a save still tells you how it ended: a refusal after that comes as a message on the page you are on. Reverting a change says how many later changes go with it and how many an earlier revert had undone come back. A change that a later revert undid says so, and the history counts households. Every delete says where the event can be brought back from. In a contrast theme the open row of the Budget, the Checklist, My vendors and Events has an edge. Leaving the guests editor with changes asks about the guest list.
+
+## 0.99.3
+
+### Patch Changes
+
+- 4374bb1: The upgrade dialog says above its payment button that an upgrade is one payment and no subscription, and Gold's description names the run sheet.
+
+## 0.99.2
+
+### Patch Changes
+
+- d2bee53: An enquiry's messages on their way are drawn as hollow message bubbles in both portals, unseen for the first 300ms, in place of the words "Loading messages…". A screen reader still finds the status. An empty thread read again keeps "No messages yet" on screen, and the vendor portal takes a failed read's alert down while it reads again. `@cire/ui` gains `LateIn`, `late-in.css` and `lib/one-wait`, which the host portal held.
+
+  A vendor with no conversation to reply in reads "No messages yet" once, not twice. The quote note's guidance sits under its box, where a phone does not cut it. The host's "Pick an enquiry" panel is the shared `EmptyState`.
+
+- Updated dependencies [d2bee53]
+  - @cire/ui@0.17.3
+
+## 0.99.1
+
+### Patch Changes
+
+- Updated dependencies [e6d806f]
+  - @shared/ui@0.31.7
+  - @cire/ui@0.17.2
+
 ## 0.99.0
 
 ### Minor Changes

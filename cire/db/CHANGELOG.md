@@ -1,5 +1,17 @@
 # @cire/db
 
+## 0.62.1
+
+### Patch Changes
+
+- f827515: Squash the cire D1 chain into a fresh baseline. The 18 migrations after the baseline of 2026-12-18 move to `migrations-archive/long-lived/` under the same names and bytes, so dev and production take no extra write. `migrations/0001_initial.sql` now builds the whole schema in 210 schema writes, one per table, index and trigger, against 245 before; the cost line stays at 250. A local database built from the old chain still migrates once it holds every moved file (`CHAIN_STARTS` gains `20261218011039_seating_floor.sql`). The tests that replay a moved migration now read the long-lived chain.
+
+## 0.62.0
+
+### Minor Changes
+
+- 55103a1: cire-api is bound to the Musubi AI Worker on dev. It can run a feature through it, ends what a host lends a wedding when their seat goes, and has a purged wedding forgotten, from a queue it sends until the Worker answers: 200 rows a call and at most 1,000 a daily run. `CireAi.endAccess` ends up to 200 loans and forgets up to 200 weddings in one call, in place of `endLoans` and `forgetGroup`. An operator's route, on dev and local alone, sends one probe. A host's removal of their Cire data takes at most 6 owner seats a call, always whole weddings, and answers `not_finished` until the rest are gone. An account's erasure takes at most two owned weddings a call where the Worker is expected, and three elsewhere.
+
 ## 0.61.0
 
 ### Minor Changes

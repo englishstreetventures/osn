@@ -1,7 +1,6 @@
+import LateIn from "@cire/ui/late-in";
 import Skeleton from "@cire/ui/skeleton";
 import { For } from "solid-js";
-
-import LateIn from "./LateIn";
 
 const BLOCKS = ["h-24", "h-24", "h-24"] as const;
 
