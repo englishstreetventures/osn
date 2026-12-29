@@ -19,6 +19,7 @@ import type { AnyElysia } from "elysia";
 import type { Db } from "./db";
 import type { EffectD1Db } from "./db/effect-handle";
 import type { AccountLinking } from "./lib/account-linking";
+import { type AiConfig, NO_AI } from "./lib/ai-worker";
 import { deriveDigestStopKey } from "./lib/digest-stop";
 import { guestLinkKeysFor } from "./lib/guest-comms-links";
 import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
@@ -43,6 +44,7 @@ import { createCspReportRoutes } from "./routes/csp-report";
 import { createGuestCommsLinkRoutes } from "./routes/guest-comms-links";
 import { createInternalAccountDeletionRoutes } from "./routes/internal-account-deletion";
 import { createInternalAccountExportRoutes } from "./routes/internal-account-export";
+import { type AiProbeConfig, createInternalAiProbeRoutes } from "./routes/internal-ai-probe";
 import { createInternalDeletionReplayRoutes } from "./routes/internal-deletion-replay";
 import { createInternalOperatorErasureRoutes } from "./routes/internal-operator-erasure";
 import { createInternalRevokeRoutes } from "./routes/internal-revoke";
@@ -203,6 +205,7 @@ const defaultOidcSessionLimiter = createRateLimiter({ maxRequests: 60, windowMs:
 const defaultInternalRevokeLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultOperatorErasureLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultDeletionReplayLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
+const defaultAiProbeLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultDigestStopLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultGuestCommsLinkLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 
@@ -348,6 +351,14 @@ export interface AppOptions {
   deletionReplaySecret?: RunSecret;
   /** Override the deletion replay's rate limiter (useful for testing). */
   deletionReplayLimiter?: RateLimiterBackend;
+  /**
+   * Where `POST /internal/ai/probe` is served, and the bearer it takes: built
+   * from `OSN_ENV` and `CIRE_AI_PROBE_SECRET`, which an operator puts on dev
+   * for one run and deletes after. Absent, the route answers 404.
+   */
+  aiProbe?: AiProbeConfig;
+  /** Override the Musubi AI probe's rate limiter (useful for testing). */
+  aiProbeLimiter?: RateLimiterBackend;
   /**
    * Where the email to a wedding's remaining owners, when an account erasure
    * takes their payout account's holder, is marked with each owner told, so a
@@ -672,6 +683,18 @@ export interface AppOptions {
    * billing unavailable.
    */
   billingBinding?: BillingBinding;
+  /**
+   * The `AI` service binding to the Musubi AI Worker, and whether this tier
+   * runs that Worker (`aiExpected` of `lib/ai-worker.ts`). Absent, as on
+   * production, no seat or wedding that goes is queued for it.
+   */
+  ai?: AiConfig;
+  /**
+   * A deployed tier (`isDeployedTier` of `worker-app.ts`). There a missing
+   * `deletionRecordBucket` reads as a restore's stop that stands, so a removed
+   * host's loans wait for the cron.
+   */
+  deployedTier?: boolean;
   /** `VENDOR_BILLING_CHECKOUT_ENABLED`: mount the vendor billing routes (with a binding). */
   vendorBillingCheckoutEnabled?: boolean;
   /** `VENDOR_BILLING_ENFORCED`: route each enquiry by whether its vendor holds `vendor_pro`. */
@@ -755,6 +778,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     vendorWriteLimiter = defaultVendorWriteLimiter,
     vendorListingLimiter = defaultVendorListingLimiter,
     billingBinding,
+    ai = NO_AI,
+    deployedTier = false,
     vendorBillingCheckoutEnabled = false,
     vendorBillingEnforced = false,
     vendorBillingInrEnabled = false,
@@ -764,6 +789,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     deletionRecordBucket = null,
     deletionReplaySecret = null,
     deletionReplayLimiter = defaultDeletionReplayLimiter,
+    aiProbe = { tier: undefined, secret: null },
+    aiProbeLimiter = defaultAiProbeLimiter,
     ownerNoticeMarkers,
     assets,
     images,
@@ -984,6 +1011,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         organiserOrigin,
         deletionRecords,
         signals: weddingSignals,
+        aiExpected: ai.expected,
       }),
     )
     .use(
@@ -991,6 +1019,14 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         secret: deletionReplaySecret,
         bucket: deletionRecordBucket,
         limiter: deletionReplayLimiter,
+        aiExpected: ai.expected,
+      }),
+    )
+    .use(
+      createInternalAiProbeRoutes({
+        ...aiProbe,
+        binding: ai.binding,
+        limiter: aiProbeLimiter,
       }),
     )
     .use(
@@ -1000,6 +1036,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         ownerNotices,
         deletionRecords,
         ownerNoticeMarkers,
+        aiExpected: ai.expected,
       }),
     )
     .use(
@@ -1122,6 +1159,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         db,
         osnAuthOptions,
         hostLimiter,
+        { ...ai, stop: { bucket: deletionRecordBucket ?? undefined, deployed: deployedTier } },
         resolveOsnProfileByHandle,
         osnBlockCheck,
         ownerNotices,
@@ -1325,6 +1363,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         organiserOrigin,
         secureCookies,
         deletionRecords,
+        aiExpected: ai.expected,
       }),
     )
     .use(createUnlockCodeRoutes(db, osnAuthOptions, unlockCodeLimiter))

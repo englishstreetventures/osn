@@ -64,7 +64,14 @@ async function applyToCode(db: TestDb, w: W, e: WEv): Promise<boolean | null> {
     }
     case "Remove":
       if (!(await gateOpen(db, owner))) return false;
-      await run(db, hostsService.remove({ weddingId: WEDDING, osnProfileId: `usr_${e.profile}` }));
+      await run(
+        db,
+        hostsService.remove({
+          weddingId: WEDDING,
+          osnProfileId: `usr_${e.profile}`,
+          aiExpected: false,
+        }),
+      );
       return true;
     case "SetRole":
       if (!(await gateOpen(db, `usr_${e.profile}`))) return false;
@@ -84,6 +91,7 @@ async function applyToCode(db: TestDb, w: W, e: WEv): Promise<boolean | null> {
         accountErasureService.erase({
           accountId: `acc_${e.account}`,
           profileIds: profilesOf(e.account),
+          aiExpected: false,
         }),
       );
       expect(result).toMatchObject({ _tag: "Success", success: { status: "done" } });

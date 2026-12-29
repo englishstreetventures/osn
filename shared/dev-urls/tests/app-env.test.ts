@@ -22,6 +22,7 @@ describe("buildDevEnv", () => {
       ZAP_API_URL: "https://zap.cire.localhost",
       CIRE_API_URL: "https://api.cire.localhost",
       BILLING_HTTP_URL: "https://billing.cire.localhost",
+      AI_HTTP_URL: "https://ai.musubi.localhost",
     });
     expect(buildDevEnv("@osn/api", urlFor("@osn/api"))).not.toHaveProperty(
       "WEDDING_UPGRADES_ENABLED",
@@ -37,6 +38,7 @@ describe("buildDevEnv", () => {
       CIRE_API_ORIGIN: "https://api.cire.localhost",
       ZAP_API_URL: "https://zap.cire.localhost",
       BILLING_HTTP_URL: "https://billing.cire.localhost",
+      AI_HTTP_URL: "https://ai.musubi.localhost",
       WEDDING_UPGRADES_ENABLED: "true",
     });
   });
@@ -49,11 +51,23 @@ describe("buildDevEnv", () => {
     });
   });
 
-  it("names no billing Worker under another TLD, where both APIs would refuse it and not start", () => {
+  it("names the local Musubi AI Worker to the two APIs that call it, and to no list of browser origins", () => {
+    const host = new URL(`https://${DEV_APPS["@tools/local-ai"].name}.localhost`).host;
+    const named = (Object.keys(DEV_APPS) as DevAppId[]).flatMap((id) =>
+      Object.entries(buildDevEnv(id, urlFor(id)))
+        .filter(([, value]) => value.includes(host))
+        .map(([key]) => `${id} ${key}`),
+    );
+    expect(named.toSorted()).toEqual(["@cire/api AI_HTTP_URL", "@osn/api AI_HTTP_URL"]);
+    expect(buildDevEnv("@tools/local-ai", urlFor("@tools/local-ai"))).toEqual({});
+  });
+
+  it("names no billing or Musubi AI Worker under another TLD, where both APIs would refuse it and not start", () => {
     for (const id of ["@osn/api", "@cire/api"] as const) {
       const env = buildDevEnv(id, { PORTLESS_URL: `https://${DEV_APPS[id].name}.local.test` });
       expect(env.OSN_ISSUER_URL).toBe("https://id.musubi.local.test");
       expect(env).not.toHaveProperty("BILLING_HTTP_URL");
+      expect(env).not.toHaveProperty("AI_HTTP_URL");
       expect(env).not.toHaveProperty("WEDDING_UPGRADES_ENABLED");
     }
     const billing = buildDevEnv("@tools/local-billing", {
@@ -62,11 +76,12 @@ describe("buildDevEnv", () => {
     expect(billing).not.toHaveProperty("BILLING_EVENTS_URL");
   });
 
-  it("names no billing Worker over plain http, which both APIs would refuse too", () => {
+  it("names no billing or Musubi AI Worker over plain http, which both APIs would refuse too", () => {
     for (const id of ["@osn/api", "@cire/api"] as const) {
       const env = buildDevEnv(id, { PORTLESS_URL: `http://${DEV_APPS[id].name}.localhost` });
       expect(env.OSN_ISSUER_URL).toBe("http://id.musubi.localhost");
       expect(env).not.toHaveProperty("BILLING_HTTP_URL");
+      expect(env).not.toHaveProperty("AI_HTTP_URL");
       expect(env).not.toHaveProperty("WEDDING_UPGRADES_ENABLED");
     }
     const billing = buildDevEnv("@tools/local-billing", {

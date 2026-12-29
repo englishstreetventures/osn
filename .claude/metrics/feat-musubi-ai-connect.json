@@ -1,0 +1,218 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/musubi-ai-connect",
+    "base_sha": "3b1a785058db16a80f24a4921129f6ffc5f8a68e",
+    "head_sha": "5740120766176a961ab090c22e73afec56ab8221",
+    "generated_at": "2026-12-24T07:31:48.441Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2771,
+    "type": null,
+    "labels": [
+      "complexity:5",
+      "product:musubi"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-24T02:03:17.875Z",
+    "last_ts": "2026-12-24T07:31:19.539Z",
+    "span_seconds": 19682,
+    "active_seconds": 16531,
+    "compactions": 15
+  },
+  "spend": {
+    "usd_equivalent": 96.06821570000007,
+    "tokens": {
+      "input": 1352,
+      "output": 1200489,
+      "thinking": 399298,
+      "cache_write_5m": 8274098,
+      "cache_write_1h": 797146,
+      "cache_read": 130863435
+    },
+    "by_model": {
+      "claude-opus-5-6": {
+        "tokens": {
+          "input": 1244,
+          "output": 1144121,
+          "thinking": 376586,
+          "cache_write_5m": 8052862,
+          "cache_write_1h": 797146,
+          "cache_read": 123360122
+        },
+        "usd_equivalent": 94.20089840000001,
+        "messages": 608
+      },
+      "<synthetic>": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 2
+      },
+      "claude-sonnet-5-6": {
+        "tokens": {
+          "input": 108,
+          "output": 56368,
+          "thinking": 22712,
+          "cache_write_5m": 221236,
+          "cache_write_1h": 0,
+          "cache_read": 7503313
+        },
+        "usd_equivalent": 1.8673172999999998,
+        "messages": 53
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 162,
+          "output": 126647,
+          "thinking": 28190,
+          "cache_write_5m": 0,
+          "cache_write_1h": 797146,
+          "cache_read": 20849106
+        },
+        "usd_equivalent": 13.080577199999999,
+        "messages": 88
+      },
+      "subagent": {
+        "tokens": {
+          "input": 1190,
+          "output": 1073842,
+          "thinking": 371108,
+          "cache_write_5m": 8274098,
+          "cache_write_1h": 0,
+          "cache_read": 110014329
+        },
+        "usd_equivalent": 82.98763850000005,
+        "messages": 575
+      }
+    },
+    "effort": {
+      "medium": 86,
+      "high": 550,
+      "xhigh": 25
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 5,
+      "test": 91,
+      "docs": 23,
+      "config": 8,
+      "source": 74
+    },
+    "loc": {
+      "generated": {
+        "added": 40,
+        "deleted": 0
+      },
+      "test": {
+        "added": 7004,
+        "deleted": 205
+      },
+      "docs": {
+        "added": 535,
+        "deleted": 110
+      },
+      "config": {
+        "added": 71,
+        "deleted": 14
+      },
+      "source": {
+        "added": 3087,
+        "deleted": 387
+      }
+    },
+    "packages": [
+      "cire/api",
+      "cire/db",
+      "cire/infra",
+      "musubi/ai",
+      "musubi/infra",
+      "osn/api",
+      "osn/db",
+      "shared/dev-urls",
+      "shared/infra",
+      "tools/local-ai"
+    ],
+    "touches_migration": true,
+    "commits": 52
+  },
+  "interaction": {
+    "user_turns": 3,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": 296804,
+    "sessions_with_observed_edit": 1,
+    "tool_calls": {
+      "Bash": 1173,
+      "Read": 36,
+      "SubagentHandback": 24,
+      "Skill": 15,
+      "Agent": 15,
+      "SendMessage": 11,
+      "ToolSearch": 7,
+      "TaskStop": 5,
+      "EnterWorktree": 1,
+      "Write": 1,
+      "ListAgents": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 1
+    },
+    "skills": {
+      "stress-plan": 1,
+      "write-wiki": 7,
+      "prep-pr": 1,
+      "review-tests": 1,
+      "review-security": 1,
+      "write-issue": 1,
+      "review-state": 1,
+      "review-performance": 1,
+      "write-pr": 1
+    },
+    "subagents": {
+      "attacker": 2,
+      "implementer": 4,
+      "reviewer": 8,
+      "mechanic": 1
+    },
+    "requests": {
+      "main": 86,
+      "subagent": 575,
+      "with_tools": 638,
+      "with_one_tool": 317,
+      "context_median": 213438,
+      "context_p90": 330981
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 7,
+    "located": 7,
+    "acted_on": 6,
+    "paired": 7,
+    "acted_on_paired": 6,
+    "control_changed": 0,
+    "acted_on_by_test": 2,
+    "acted_on_paired_by_test": 2
+  }
+}

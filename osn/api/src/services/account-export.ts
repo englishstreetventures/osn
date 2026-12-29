@@ -3,11 +3,21 @@ import type { DbService } from "@osn/db/service";
 import { jsonEachIn } from "@shared/db-utils";
 import { and, asc, eq, gt, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
+import { Effect } from "effect";
 
+import { askAi, type AiCallFailure } from "../lib/ask-ai";
+import {
+  AiExportAnswer,
+  type AiAccountBinding,
+  type AiExportCursor,
+  type AiExportInput,
+  type AiExportPage,
+} from "./ai-account";
 import { appTarget, DELETION_APPS, type DeletionAppsConfig } from "./deletion-apps";
 
 const {
   accounts,
+  aiWallets,
   blocks,
   connections,
   deletionJobs,
@@ -45,6 +55,11 @@ const EXPORT_SECTIONS = [
   "blocks",
   "organisations",
   "organisation_invites",
+  "musubi_ai.funds",
+  "musubi_ai.fund_changes",
+  "musubi_ai.permissions",
+  "musubi_ai.free_use",
+  "musubi_ai.calls",
   "pulse.rsvps",
   "pulse.events_hosted",
   "pulse.close_friends",
@@ -230,6 +245,86 @@ async function* fanOutSection(
   }
 }
 
+/** The Worker's `exportRows`, as the export calls it over the binding. */
+export type AiExportBinding = Pick<AiAccountBinding, "exportRows">;
+
+/** How this tier reaches the Musubi AI Worker, and whether it should. */
+export interface AiExportConfig {
+  readonly binding: AiExportBinding | null;
+  /** `aiExpected` of `services/ai-forgets.ts`: the export then says what it could not read. */
+  readonly expected: boolean;
+}
+
+const AI_PAGE_TIMEOUT_MS = 10_000;
+
+const AI_PAGES_AT_MOST = 20;
+
+type AiMissing = AiCallFailure | "refused" | "not_bound" | "truncated";
+
+type RunEffect = <A>(effect: Effect.Effect<A>) => Promise<A>;
+
+const missingFrom = (page: number, reason: AiMissing): Effect.Effect<string> =>
+  Effect.logError("Musubi AI export page failed", { reason, page }).pipe(
+    Effect.as(jsonLine({ degraded: "musubi_ai", reason })),
+  );
+
+const readAiPage = (
+  page: number,
+  call: () => Promise<AiExportAnswer>,
+  timeoutMs: number,
+): Effect.Effect<AiExportPage | string> =>
+  askAi(call, AiExportAnswer, timeoutMs).pipe(
+    Effect.flatMap((answer) =>
+      answer.ok ? Effect.succeed(answer) : Effect.fail("refused" as const),
+    ),
+    Effect.catch((reason) => missingFrom(page, reason)),
+  );
+
+async function* aiLines(
+  db: OsnDb,
+  { binding, expected }: AiExportConfig,
+  run: RunEffect,
+  accountId: string,
+  profiles: readonly string[],
+  timeoutMs: number,
+): AsyncGenerator<string> {
+  if (binding === null) {
+    if (expected) yield await run(missingFrom(1, "not_bound"));
+    return;
+  }
+  const held = await db
+    .select({ walletId: aiWallets.walletId })
+    .from(aiWallets)
+    .where(eq(aiWallets.accountId, accountId));
+  const wallet = held[0]?.walletId ?? null;
+  let after: AiExportCursor | null = null;
+  for (let page = 1; page <= AI_PAGES_AT_MOST; page += 1) {
+    const input: AiExportInput = { wallet, profiles, after };
+    // eslint-disable-next-line no-await-in-loop -- each page starts after the one before it
+    const rows: AiExportPage | string = await run(
+      readAiPage(page, () => binding.exportRows(input), timeoutMs),
+    );
+    if (typeof rows === "string") {
+      yield rows;
+      return;
+    }
+    const { funds, changes, permissions, freeUse, calls, next } = rows;
+    const sections = [
+      ["musubi_ai.funds", funds],
+      ["musubi_ai.fund_changes", changes],
+      ["musubi_ai.permissions", permissions],
+      ["musubi_ai.free_use", freeUse],
+      ["musubi_ai.calls", calls],
+    ] as const;
+    for (const [section, records] of sections) {
+      for (const record of records) yield jsonLine({ section, record });
+    }
+    if (next === null) return;
+    after = next;
+  }
+  yield await run(missingFrom(AI_PAGES_AT_MOST + 1, "truncated"));
+}
+
 /**
  * Async generator of NDJSON lines for the full export bundle. The route wraps
  * this in a {@link ReadableStream} via {@link ndjsonStream}.
@@ -240,8 +335,22 @@ export async function* exportLines(opts: {
   downstreams: ExportDownstream[];
   /** Injected so tests can stub the fan-out without a live downstream. */
   fetchStream: (ds: ExportDownstream, body: unknown) => Promise<Response>;
+  /** The Musubi AI Worker; where the tier does not run it, nothing is written of it. */
+  ai: AiExportConfig;
+  /** Runs an effect on the caller's own runtime, so a page of the Worker's that failed reaches its logs. */
+  run: RunEffect;
+  /** How long one page of the Worker's may take. */
+  aiTimeoutMs?: number;
 }): AsyncGenerator<string> {
-  const { db, accountId, downstreams, fetchStream } = opts;
+  const {
+    db,
+    accountId,
+    downstreams,
+    fetchStream,
+    ai,
+    run,
+    aiTimeoutMs = AI_PAGE_TIMEOUT_MS,
+  } = opts;
 
   yield jsonLine({ version: 1, sections: [...EXPORT_SECTIONS] });
 
@@ -587,6 +696,8 @@ export async function* exportLines(opts: {
     yield* inviteLines(db, profileIds, "received");
     yield* inviteLines(db, profileIds, "sent");
   }
+
+  yield* aiLines(db, ai, run, accountId, profileIds, aiTimeoutMs);
 
   for (const ds of downstreams) {
     yield* fanOutSection(ds, accountId, profileIds, fetchStream);

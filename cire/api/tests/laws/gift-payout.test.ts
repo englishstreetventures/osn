@@ -167,7 +167,11 @@ async function applyToCode(
       );
     case "Remove":
       return gated(owner, () =>
-        hostsService.remove({ weddingId: WEDDING, osnProfileId: usr(e.profile) }),
+        hostsService.remove({
+          weddingId: WEDDING,
+          osnProfileId: usr(e.profile),
+          aiExpected: false,
+        }),
       );
     case "SetRole":
       return gated(usr(e.profile), () =>
@@ -197,6 +201,7 @@ async function applyToCode(
         accountErasureService.erase({
           accountId: `acc_${accountOf(profiles[0] ?? 0)}`,
           profileIds: profiles.map(usr),
+          aiExpected: false,
         }),
       );
       expect(result).toMatchObject({ _tag: "Success", success: { status: "done" } });

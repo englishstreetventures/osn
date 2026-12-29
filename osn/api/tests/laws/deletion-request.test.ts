@@ -99,7 +99,7 @@ async function throughRoute(req: Req): Promise<{ verdict: string; scheduled: boo
   const carol = await runOn(layer, auth.registerProfile("carol@example.com", "carol"));
   const own = await runOn(
     layer,
-    createProfileService(auth).createProfile(profile.accountId, "erasertwo"),
+    createProfileService(auth, { aiExpected: false }).createProfile(profile.accountId, "erasertwo"),
   );
 
   const orgIds = new Map<number, string>();
