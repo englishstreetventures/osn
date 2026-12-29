@@ -18,10 +18,10 @@ interface PhotoBoxProps {
  * photo is in, and plain if it never is, so no broken picture shows.
  */
 export default function PhotoBox(props: PhotoBoxProps) {
-  const [failed, setFailed] = createSignal(false);
+  const [failed, setFailed] = createSignal<string | null>(null);
   return (
     <span class={`${BOX} ${props.class ?? ""}`}>
-      <Show when={!failed()}>
+      <Show when={failed() !== props.src}>
         <img
           src={props.src}
           alt={props.altText || `Photo from ${props.business}`}
@@ -29,7 +29,7 @@ export default function PhotoBox(props: PhotoBoxProps) {
           loading="lazy"
           decoding="async"
           draggable="false"
-          onError={() => setFailed(true)}
+          onError={() => setFailed(props.src)}
         />
       </Show>
     </span>
