@@ -1,5 +1,14 @@
 # @tools/e2e
 
+## 0.3.74
+
+### Patch Changes
+
+- 1146287: Signing out everywhere else, changing the account's email and disowning a recovery end the account's sessions in each app that keeps its own, through one helper. Pulse's leave sweeps delete expired web sessions.
+- 2af141c: The Musubi flows read an element's size, weight and colours again when the page replaced that element during the read, so a search result redrawn by a newer answer no longer fails the check of its size and weight.
+- Updated dependencies [1146287]
+  - @pulse/db@0.20.46
+
 ## 0.3.73
 
 ### Patch Changes
