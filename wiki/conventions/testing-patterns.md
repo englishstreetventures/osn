@@ -258,6 +258,8 @@ Requests are kept only for the APIs: osn-api and its second, pulse-api, and cire
 
    A page that opens on data already read sends no request for it, and a `waitForResponse` for one times out on a page that is right. So a change to which requests a page sends, or when, needs `git grep -n "<path>" tools/e2e/tests` for the waits on them before a flow joins the queue.
 
+   Wait for a view transition to end before you resize the window: when the size changes in its first frames, Chrome can stop laying the page out for seconds, and a width measured then is wrong.
+
    A heading is not proof a screen has landed: a lazily loaded screen's loading frame can draw its heading with placeholders where the buttons go, so wait on the control the step reads or clicks. A pointer resting on a toast holds it, and a click that lands on a leaving toast reaches neither it nor the control under it: before clicking a control a toast may cover, move the pointer off (`page.mouse.move(0, 0)`) and wait for `.ui-toast` to have count 0, as `cire-checklist-holders` does before Restore.
 
 8. A step that ends on a server-rendered element leaves the page's islands still hydrating, and they keep running into the next step: `page.goto` replaces the page only when the next document answers. An island that reads a cookie or storage on mount, as the guest site's session restore reads `cire_claimed`, then sees whatever the next step set and sends requests the record keeps in one run and not the next, which the next step's `waitForResponse` can also take for its own. Before a step changes cookies or storage, leave the page with `page.goto("about:blank")`, as `cire-registry-locked.flow.ts` does before its return visit.

@@ -106,6 +106,11 @@ async function open(page: Page, path: string): Promise<void> {
     page.locator('main[aria-busy="true"], main [aria-busy="true"], main [data-skeleton-outline]'),
     `${path}: still loading`,
   ).toHaveCount(0, { timeout: 60_000 });
+  if (path.endsWith("/seating/floor")) {
+    await expect(page.getByText("they show here in the room")).toBeVisible();
+  }
+  // WARNING: a resize in the first frames of a view transition stops Chrome laying the page out for 4 seconds.
+  await expect(page.locator("html.cire-seating-swap")).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await settled(page);
 }
