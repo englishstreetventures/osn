@@ -14,7 +14,7 @@ related:
   - "[[tracing]]"
   - "[[billing-worker]]"
   - "[[sessions]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Testing Patterns
@@ -1475,10 +1475,12 @@ fresh isolate.
 
 ### Miniflare in cire's fast tier
 
-`@cire/api#test` leaves the D1 suite and `tests/workerd/` to `test:d1` but still boots workerd in `tests/index.test.ts`, `tests/db/d1-session.test.ts`, `tests/db/query-error.test.ts` and `tests/services/r2-reconcile.test.ts`. Two things about them are easy to miss.
+`@cire/api#test` leaves the D1 suite and `tests/workerd/` to `test:d1` but still boots workerd in `tests/index.test.ts`, `tests/db/d1-session.test.ts`, `tests/db/query-error.test.ts` and `tests/services/r2-reconcile.test.ts`. Four things about them are easy to miss.
 
 - **Proxied reads block.** `mf.getD1Database()` and `mf.getR2Bucket()` return proxies. A property read on a proxied object, such as a listed R2 object's `key` or `uploaded`, or a D1 statement's `prepare` and `bind`, is a synchronous round trip to workerd: Miniflare makes it with `Atomics.wait` on the test's main thread. A test that makes thousands of them takes a second on a laptop and tens of seconds when CI runs many test files at once, as its `Unit tests (@cire/api)` job does with `--parallel`.
 - **A timeout is worse than a failure.** When a Miniflare-backed test outlives its budget, bun kills the file's workerd (the log says `killed 1 dangling process`), and the next proxied read waits forever. `bun test` never exits, and the CI job runs until its own timeout cancels it. Where the next read does return, it fails instead, and so does every later test in the file: osn/api's D1 file shows `The socket connection was closed unexpectedly` and `Attempted to use poisoned stub` after one timeout.
+- **Import Miniflare from the test helper.** Every file under `cire/api/tests` takes it from [test-helpers/miniflare.ts](../../cire/api/tests/test-helpers/miniflare.ts), never from `miniflare`; lint refuses the direct import (`no-restricted-imports` in `oxlintrc.json`). Miniflare 4's worker thread marks a reply ready and then wakes the test's thread, as two steps, and the test's thread waits once. On a busy machine the wake can arrive late, during the next call, which finds no reply. That call fails with `AssertionError: false == true` at `message?.id === id`, and so does every later call in the file. Code that catches the first error can hide it, so the first sign may be a wrong result. The helper waits again when it is woken and nothing has changed. `tests/test-helpers/miniflare.test.ts` forces the late wake. No 4.x release has the fix (cloudflare/workers-sdk#15552); a move to Miniflare 5 removes the need for the helper.
+- **A lone `ECONNRESET` is a different fault, and the helper does not stop it.** One call fails with `The socket connection was closed unexpectedly` on `/cdn-cgi/platform-proxy`, and the calls after it pass. workerd closes a connection 5 s after its last reply, and Bun can send the next request on it at that moment (cloudflare/workers-sdk#16445). Read the error printed under the failing test's own name: the log also holds errors that passing tests cause on purpose, such as `no such table`.
 
 So keep bulk reads and writes inside workerd. Give Miniflare a small Worker script that does the work against its own binding and answers with plain JSON, as [r2-reconcile.test.ts](../../cire/api/tests/services/r2-reconcile.test.ts) does. Give every Miniflare-backed test a budget well above its time in a cold run of the whole suite. A change to `bun.lock` makes every turbo task miss its cache, so the next CI run is that cold run.
 

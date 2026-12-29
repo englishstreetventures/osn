@@ -27,7 +27,6 @@ import {
 import { Temporal } from "@shared/temporal";
 import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { Miniflare } from "miniflare";
 
 import { createD1Db } from "../../src/db/index";
 import type { Db } from "../../src/db/index";
@@ -41,6 +40,7 @@ import {
 } from "../../src/services/deletion-replay";
 import { hashGuestEmail, mailboxKey } from "../../src/services/email-suppression";
 import { ddlStatements } from "../test-helpers/ddl-statements";
+import { Miniflare } from "../test-helpers/miniflare";
 import { ownerSeat } from "../test-helpers/wedding";
 
 setDefaultTimeout(30_000);

@@ -1,4 +1,4 @@
-import type { Miniflare } from "miniflare";
+import type { Miniflare } from "../test-helpers/miniflare";
 
 const SAMPLE_US = 100;
 const LONGEST_RUNNING_GAP_US = 1000;

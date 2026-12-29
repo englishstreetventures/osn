@@ -71,7 +71,6 @@ import { Temporal } from "@shared/temporal";
 import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { and, asc, count, eq, inArray, isNotNull, like, type Query, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
-import { Miniflare } from "miniflare";
 
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 import {
@@ -219,6 +218,7 @@ import {
   WEDDING_CHILD_TABLES,
 } from "../test-helpers/full-wedding";
 import { r2Uploaded } from "../test-helpers/library-dates";
+import { Miniflare } from "../test-helpers/miniflare";
 import { everyoneHasAProfile } from "../test-helpers/profiles";
 import { ownerSeat } from "../test-helpers/wedding";
 
