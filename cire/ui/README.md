@@ -31,8 +31,10 @@ site's price list and setup's plan cards in the host portal. It holds no price.
 `createPreferences` and `themeBootScript` (the theme and haptics switch, and
 the inline script that sets the theme before first paint, under each portal's
 own storage keys), `createHaptics` (touch feedback by event name) and
-`createDraftKey` (the key a message is sent under, kept while its words are). The
-guest and marketing sites import none of them. `setThemePreference(next,
+`createDraftKey` (the key a message is sent under, kept while its words are).
+`status-mark` holds the tick, the question mark and the thin edge that the host's
+reply circles and `AvailabilityMark` share; the host's seating chairs take the
+question mark. The guest and marketing sites import none of them. `setThemePreference(next,
 { fade: true })` cross-fades the page through a view transition, which each
 portal's stylesheet times (`cire/host/DESIGN.md` §4); without `fade` the theme
 changes at once.
@@ -41,7 +43,8 @@ changes at once.
 `AvailabilityMark` the disc and word for one of them. They are two files so a
 page that draws a mark alone, such as the host's directory card, does not load
 UI SDK's calendar: import the calendar only from a lazy chunk. The guest and
-marketing sites draw neither and leave both files out of their Tailwind scan.
+marketing sites draw neither, and leave both files and `lib/status-mark.ts` out
+of their Tailwind scan.
 `wiki/shared/component-library.md` §cire's `AvailabilityCalendar` has the
 rules.
 

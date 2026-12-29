@@ -98,7 +98,7 @@ be used as a class somewhere too, which means the invite preview works by luck;
 | `--gold-mark`                                   | gold as a mark a host must see, never a word: the open module's icon and bar, a chosen answer's or card's edge and ring and, mixed with the hairline, the edge an unchosen one takes under the pointer, a switch that is on, a drop target; **≥ 3:1**, held as `--ui-accent-mark`. Dark takes `--gold`; light `oklch(50% 0.068 76)`, 4.52:1 on `--bg` |
 | `--success` / `--warn` / `--error`              | status; separate from the accent, as status colour always should be                                                                                                                                                                                                                                                                                   |
 | `--status-yes`, `--status-no`, `--status-maybe` | the fills of a status mark's circle (§Status marks); opaque                                                                                                                                                                                                                                                                                           |
-| `--status-no-ink`, `--status-maybe-ink`         | the glyph on the red and tint circles; **≥ 4.5:1** on its circle                                                                                                                                                                                                                                                                                      |
+| `--status-no-ink`, `--status-maybe-ink`         | the glyph on the red and bronze circles; **≥ 4.5:1** on its circle                                                                                                                                                                                                                                                                                    |
 | `--warn-mark`, `--warn-mark-ink`                | the warning toast's triangle and its "!": the fill **≥ 3:1** on `--surface-raised`, the "!" **≥ 4.5:1** on the fill. Dark takes `--warn`; light an amber, `oklch(63% 0.135 70)` (3.26:1), since `--warn` reads brown as a fill that small (the owner's call, englishstreetventures/osn#2644), with `--on-gold`'s ink for the "!" (5.30:1)             |
 | `--focus`                                       | the focus ring                                                                                                                                                                                                                                                                                                                                        |
 | `--inner-lip`, `--elev-1`, `--elev-2`           | depth                                                                                                                                                                                                                                                                                                                                                 |
@@ -4395,9 +4395,9 @@ circle with a glyph, then its word in tiny caps — `text-ui-xs`, medium,
 
 | Tone    | Circle                              | Glyph                | Word           | Used for                                 |
 | ------- | ----------------------------------- | -------------------- | -------------- | ---------------------------------------- |
-| `yes`   | solid `--status-yes` (gold)         | `--on-gold`          | `--gold-ink`   | Attending; a household's Opened (`eye`)  |
+| `yes`   | solid `--status-yes` (gold)         | `--on-gold`          | `--gold-ink`   | Attending; Opened (an open envelope)     |
 | `no`    | deep muted red `--status-no`        | `--status-no-ink`    | `--error`      | Declined (`x`); Deactivated (`ban`)      |
-| `maybe` | gold tint `--status-maybe`          | `--status-maybe-ink` | `--text-muted` | Maybe (`?`); a household's Sent (`send`) |
+| `maybe` | bronze `--status-maybe`             | `--status-maybe-ink` | `--text-muted` | Maybe (`?`); Sent (a closed envelope)    |
 | `none`  | an empty 2px ring in `--text-faint` | —                    | `--text-muted` | No reply                                 |
 
 Contrast, measured from the ramps (`GuestsMarks.browser.test.tsx` holds each
@@ -4408,19 +4408,40 @@ the words are contract inks):
 | ------------------------------------------- | ------- | ------ |
 | `--on-gold` on `--status-yes`               | 6.61:1  | 9.18:1 |
 | `--status-no-ink` on `--status-no`          | 7.66:1  | 6.71:1 |
-| `--status-maybe-ink` on `--status-maybe`    | 6.43:1  | 6.17:1 |
+| `--status-maybe-ink` on `--status-maybe`    | 4.68:1  | 6.67:1 |
+| The `yes` circle's edge on `--bg`           | 10.17:1 | 4.21:1 |
+| The `no` circle's edge on `--bg`            | 5.88:1  | 8.74:1 |
+| The `maybe` circle's edge on `--bg`         | 8.45:1  | 5.02:1 |
 | `--gold-ink` on `--bg` (the Attending word) | 10.87:1 | 5.61:1 |
 | `--error` on `--bg` (the Declined word)     | 7.26:1  | 5.75:1 |
 
-_Computed 2026-12-24 with `contrastOklch` (`@cire/theme`) from the values in `src/styles/global.css`; `GuestsMarks.browser.test.tsx` checks the painted words and glyphs in both themes._
+_Computed 2026-12-30 with `contrastOklch` (`@cire/theme`) from the values in `src/styles/global.css`; `GuestsMarks.browser.test.tsx` checks the painted words and glyphs in both themes, and `StatusMark.edge.browser.test.tsx` the painted edges at 3:1._
+
+**The three filled circles have one thin edge**, 1px inside the circle: the fill
+at 55% mixed in oklab with `--text` (the owner's choice: "If there's an edge then
+they should all have edges"). It is a shadow, `MARK_EDGE` in
+`@cire/ui/lib/status-mark`, so a loading outline's `shadow-none!` clears it. A
+forced-colours theme drops the fill and the shadow, so there it is a 1px border.
+The empty ring has no second edge.
+
+Maybe's bronze is a little darker than Attending's gold and far from the page in
+both themes (the fill on `--bg` is 4.52:1 in dark, 2.04:1 in light), so its
+circle reads as the same size; a tint near the page's own colour reads as
+smaller.
 
 The circle is 16px beside its word in a table cell, and 20px over it
 (`stacked`) in the fixed column that starts a phone row. Each glyph sits in the
-middle of its circle as painted, not by its box: the question mark's ink is
-heavy at its hook and light at its point, so it is drawn 1.4 units lower in its
-24-unit box. `StatusMark.browser.test.tsx` paints each reply at its three sizes
-at four sub-pixel places, screenshots it and finds the glyph's centre within
-0.3px of the circle's (the owner's choice). Declined is never a red
+middle of its circle by its outline: halfway between its first and last painted
+column, and its first and last row, whatever the weight of its ink (the owner's
+choice). So the tick is Lucide's half a unit lower, and the question mark is
+drawn for the circle: 13.4 units wide and 17.8 tall with its stroke, beside the
+tick's 19 by 14 and the cross's 15 by 15.
+`StatusMark.browser.test.tsx` paints each reply at its three sizes at four
+sub-pixel places and finds the glyph's middle within 0.3px of the circle's.
+
+A household's Sent and Opened are one envelope, closed and then open (the
+owner's choice), drawn solid in `InviteGlyphs.tsx`: an outline with that much
+detail fills in at 10px. Declined is never a red
 border: at 1px a red edge on either ground was the poorest contrast on the page.
 The circle alone (`StatusDot`, 14px) stands for its word on a chip that names
 it.
@@ -4431,8 +4452,11 @@ A guest invited to no event, in the guest editor, takes the `maybe` tone with a
 The seating floor plan draws chair marks of its own, not `StatusMark`: a chair
 is drawn in the room's centimetres, attending is the plain brand chair, and
 only the other replies are marked (§7, The floor plan). Its
-glyphs come from the same path data as `StatusMark`'s (`lib/reply-glyph-paths.ts`),
-so the two cannot drift.
+question mark is the path `StatusMark` draws (`@cire/ui/lib/status-mark`), its
+cross and ban are the same Lucide nodes (`lib/reply-glyph-paths.ts`), so no
+glyph can drift. A marked chair's ring repeats the edge's mix as a stroke
+(`MARK_RING` in `seating/FloorTable.tsx`): change it with `MARK_EDGE`, and
+`ChairMark.browser.test.tsx` fails while the two differ.
 
 ### A vendor's days
 
@@ -4501,11 +4525,11 @@ portal) is a month with weeks from Sunday, as `DatePicker`'s are:
 - A day is a 6px cell, 48px tall, with 4px between cells: its number over its
   mark's disc. From 56rem of its own width it is 64px tall and writes the
   mark's word.
-- A marked day has no edge and a wash of its tone, gold at 16% for Available
-  and 7% for Tentative, red at 10% for Unavailable; a day with no mark has the
-  hairline and no fill. The wash only helps the eye: the disc's glyph and the
-  day's name ("Sunday 14 February 2027, Unavailable, your Ceremony and
-  Reception") say it.
+- A marked day has no edge and a wash of its tone, gold at 16% for Available,
+  bronze at 16% for Tentative (the owner's choice), red at 10% for Unavailable;
+  a day with no mark has the hairline and no fill. The wash only helps the eye:
+  the disc's glyph and the day's name ("Sunday 14 February 2027, Unavailable,
+  your Ceremony and Reception") say it.
 - The couple's event days have a 2px edge in `--gold-ink`, because `--gold` is
   1.55:1 on the light ground and an edge that means something owes 3:1. The name
   says the event.
@@ -4586,13 +4610,15 @@ on List.
     shape of `StatusMark`'s no-reply mark (the owner's choice, 2026-12-18:
     "Hollow ring"). Hollow, it cannot be taken for the filled attending chair;
     solid, not for the dashed empty one.
-  - Maybe: `--status-maybe` with a 1px `--status-maybe-ink` ring and a `?`.
-  - Declined: `--status-no` with a 1px `--status-no-ink` ring and an `x`.
-    Invite withdrawn: the same, with the ban glyph. The fill reads 2.23:1 on
-    the dark floor, so the ring carries the edge there; in light the ring
-    reads 1.33:1 and the 5.05:1 fill carries it.
-  - Glyphs stay upright on a turned table, and the question mark is centred
-    by its ink, as `StatusMark`'s is.
+  - Maybe: `--status-maybe` with a 1px ring and a `?`.
+  - Declined: `--status-no` with a 1px ring and an `x`. Invite withdrawn: the
+    same, with the ban glyph.
+  - The ring on those three is the edge of the reply's circle (§Status marks),
+    the fill at 55% mixed with `--text` (the owner's choice). It reads 3:1 on
+    either floor by itself; the glyph's ink as a ring does not, 1.01:1 for
+    Maybe on the dark floor and 1.33:1 for Declined on the light one.
+  - Glyphs stay upright on a turned table, each centred by its outline, as
+    `StatusMark`'s are.
 - **First names.** On hover or selection, each chair's first name, cut at 16
   characters, 8cm out from the chair, with a `--surface-sunk` halo, in a layer
   drawn after every table, so a neighbour never covers them. A name beside a
@@ -4857,9 +4883,10 @@ and tags on its wash (`lit-table-contrast.json`):
 | Empty chair ring, `--brand-ink` on `--surface-sunk`                | 12.14 | 5.40  |
 | Attending ring, `--brand-ink` on `--surface-sunk`                  | 12.14 | 5.40  |
 | No-reply ring, `--text` on `--surface-sunk`                        | 16.88 | 12.36 |
-| Declined and withdrawn ring, `--status-no-ink` on `--surface-sunk` | 17.09 | 1.33  |
+| Maybe ring, its circle's edge on `--surface-sunk`                  | 8.81  | 4.63  |
+| Declined and withdrawn ring, the same, on `--surface-sunk`         | 6.13  | 8.06  |
 | Declined and withdrawn fill, `--status-no` on `--surface-sunk`     | 2.23  | 5.05  |
-| Maybe glyph, `--status-maybe-ink` on `--status-maybe`              | 6.43  | 6.17  |
+| Maybe glyph, `--status-maybe-ink` on `--status-maybe`              | 4.68  | 6.67  |
 | Declined glyph, `--status-no-ink` on `--status-no`                 | 7.66  | 6.71  |
 | Table name, `--text` on its `--surface-raised` halo                | 13.51 | 16.28 |
 | Selection, `--gold-ink` on `--surface-sunk`                        | 11.33 | 5.17  |
@@ -4876,7 +4903,9 @@ and tags on its wash (`lit-table-contrast.json`):
 
 A dimmed table is not a place the party can go, so it does not hold 3:1: at
 0.5 its edges and chairs fall below it in light (measured from the ramp: an
-empty ring 2.10:1, the name 3.60:1). Its label says why in words.
+empty ring 2.10:1, the name 3.60:1), and in dark so do the rings of a Maybe
+chair (2.92:1) and a Declined or withdrawn one (2.31:1). Its label says why in
+words.
 
 ### Names and meta lines
 
