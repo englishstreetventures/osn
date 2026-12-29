@@ -1,9 +1,9 @@
-import { directoryVendorPhotos } from "@cire/db";
-import { asc, eq } from "drizzle-orm";
+import { directoryVendorPhotos, directoryVendors } from "@cire/db";
+import { asc, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { Effect } from "effect";
 
-import { DbService, dbQuery } from "../db";
+import { DbService, dbQuery, outerColumn } from "../db";
 import type { Db } from "../db";
 
 /** One photo of a listing. The first in a list is the cover. */
@@ -20,6 +20,15 @@ export const listingPhotos = (db: Db, listingId: string | SQL) =>
     .from(directoryVendorPhotos)
     .where(eq(directoryVendorPhotos.directoryVendorId, listingId))
     .orderBy(asc(directoryVendorPhotos.position), asc(directoryVendorPhotos.id));
+
+/**
+ * A listing's photos in their order, for the `RETURNING` of a write to
+ * `directory_vendors`, so that the write answers them with no read of its own.
+ */
+export const photosColumn =
+  sql`(select json_group_array(json_object('id', id, 'altText', alt_text)) from (select ${outerColumn(directoryVendorPhotos.id)}, ${outerColumn(directoryVendorPhotos.altText)} from ${directoryVendorPhotos} where ${outerColumn(directoryVendorPhotos.directoryVendorId)} = ${outerColumn(directoryVendors.id)} order by ${outerColumn(directoryVendorPhotos.position)}, ${outerColumn(directoryVendorPhotos.id)}))`
+    .mapWith((photos): ListingPhotoDto[] => JSON.parse(String(photos)))
+    .as("photos");
 
 /** A listing's photos in their order. */
 export function photosOf(listingId: string): Effect.Effect<ListingPhotoDto[], never, DbService> {

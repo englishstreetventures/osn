@@ -14,6 +14,7 @@ import {
   count,
   eq,
   exists,
+  getTableColumns,
   gt,
   gte,
   inArray,
@@ -28,7 +29,7 @@ import { Data, Effect } from "effect";
 import { bound, commitBatchResults, DbService, dbQuery } from "../db";
 import { metricVendorClaimReview } from "../metrics";
 import { eventAvailability, type EventAvailabilityDto } from "./couple-availability";
-import { type ListingPhotoDto, listingPhotos, photosOf } from "./listing-photos";
+import { type ListingPhotoDto, photosColumn, photosOf } from "./listing-photos";
 import { invitable, linkedListing } from "./vendor-invitable";
 import { VendorNotInWedding } from "./vendors";
 
@@ -402,7 +403,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
         );
         const saveable = and(eq(directoryVendors.ownerOrgId, orgId), noClaimWaits);
 
-        const [[saved], , , photos] = (yield* dbQuery(() =>
+        const [[saved]] = (yield* dbQuery(() =>
           commitBatchResults(db, [
             db
               .insert(directoryVendors)
@@ -423,7 +424,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                 target: directoryVendors.ownerOrgId,
                 set: { ...fields, listed: "live", updatedAt: now },
               })
-              .returning(),
+              .returning({ ...getTableColumns(directoryVendors), photos: photosColumn }),
             db
               .delete(directoryVendorCategories)
               .where(
@@ -442,15 +443,11 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                 .crossJoin(sql`json_each(${JSON.stringify(categories)})`)
                 .where(saveable),
             ),
-            listingPhotos(
-              db,
-              sql`${db.select({ id: directoryVendors.id }).from(directoryVendors).where(saveable)}`,
-            ),
           ]),
-        )) as [DvRow[], unknown, unknown, ListingPhotoDto[]];
+        )) as [(DvRow & { photos: ListingPhotoDto[] })[], unknown, unknown];
         if (!saved) return yield* Effect.fail(new ListingAwaitingConfirmation());
 
-        return { ...toDto(saved, categories), photos };
+        return { ...toDto(saved, categories), photos: saved.photos };
       }).pipe(Effect.withSpan("cire.directory.upsertListingForOrg"));
     },
 
