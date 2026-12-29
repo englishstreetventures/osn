@@ -447,7 +447,10 @@ cire/host      static  816843   # measured 816843
 # cire/vendor is then raised by 2106 B (englishstreetventures/osn#3126, 2026-12-29). That branch adds 1871 B of it: the
 # hollow messages, with SkeletonOutline's script and classes, which this portal did not draw before. It adds no
 # dependency. Its base, main at cea782961c, measured 219689 B on this machine. The threshold is the measured total.
-cire/vendor    static  221560   # measured 221560
+# cire/vendor is then raised by 2022 B (englishstreetventures/osn#3231, 2026-12-30). That branch adds 2030 B of it: the
+# outlines drawn while the portal reads, with their samples. It adds no dependency. Its base, main at c99d020cd,
+# measured 221552 B on this machine. The threshold is the measured total.
+cire/vendor    static  223582   # measured 223582
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
