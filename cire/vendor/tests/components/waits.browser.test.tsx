@@ -1,5 +1,5 @@
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -238,6 +238,13 @@ async function picture(name: string) {
   await frame();
   await page.screenshot({ path: `${SHOTS}/${name}.png` });
 }
+
+beforeAll(async () => {
+  await Promise.all([
+    import("../../src/components/AvailabilityPanel"),
+    import("../../src/components/BillingPanel"),
+  ]);
+}, 60_000);
 
 const fading = () =>
   document
