@@ -1764,7 +1764,7 @@ needs code here.
 |---|---|---:|---|
 | cire/invites, basic invite | first load | 150000 B | fails CI |
 | cire/invites, basic invite | first paint | 14000 B | fails CI |
-| cire/invites, premium invite | first load | 285000 B | fails CI |
+| cire/invites, premium invite | first load | 278500 B | fails CI |
 | cire/invites, premium invite | first paint | 15000 B | fails CI |
 | every other page of every app | first load | 150000 B | `::warning::` naming the page and its size |
 
@@ -1774,19 +1774,19 @@ round trip carries about 14 KB, which is why the first screen has to fit in it.
 
 A **premium invite** is one whose wedding has an envelope. Its opening plays the
 3D scene before the page can be used, so the guard adds that chunk though the
-page imports it lazily. Its first-load limit was set about 9.5 KB over the
-measured size, under half of what an animation library adds, and now has about
-11.5 KB of room. It is the row that catches such a library: the basic limit has about 24.2 KB of room. Raise it only
+page imports it lazily. Its first-load limit leaves about 7 KB of room, a third
+of what an animation library adds, and it is the row that catches one: the basic
+limit has about 23.9 KB of room. Raise it only
 for a change to the envelope or the invite that was measured. Its first paint is
 over 14 KB, because the envelope's inline style and script add about 1.1 KB, and
 its row is the measured size rounded up.
 
 | Page | First load | First paint |
 |---|---:|---:|
-| basic invite, classic / gala / atelier | 124791 / 125152 / 125824 B | 13503 / 13634 / 13903 B |
-| premium invite, classic / gala / atelier | 272463 / 272820 / 273515 B | 14569 / 14690 / 14951 B |
+| basic invite, classic / gala / atelier | 125130 / 125439 / 126124 B | 13507 / 13642 / 13912 B |
+| premium invite, classic / gala / atelier | 270451 / 270756 / 271462 B | 14577 / 14699 / 14957 B |
 
-*Measured 2026-12-25 — `bun run --cwd cire/invites build`, then `bun run
+*Measured 2026-12-30 — `bun run --cwd cire/invites build`, then `bun run
 scripts/guard-first-load.ts cire/invites`*
 
 cire/host's `/` is the one page of the other apps over 150 KB, at 358896 bytes.
