@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Component Library (Zaidan)
@@ -1290,7 +1290,7 @@ exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-four
 components — `availability-calendar`, `availability-mark`, `button`, `card`, `combobox`, `dietary-presets`, `dietary-presets-popover`,
 `disclosure`, `enquiry-details`, `eyebrow`, `file-input`, `late-in`, `loading`, `message-thread`, `note`, `person-avatar`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
 `card` carries named `cardClass` / `cardBoxClass` / `CardCta` / `CardCtaButton` beside its
-default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
+default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`, `lib/status-mark` named `TICK_PATH`, `QUESTION_PATH` and `MARK_EDGE`,
 `sign-in-panel` the `SignInAuth` type, `skeleton` the `SkeletonStandIn` type, `skeleton-outline` the `SkeletonOutlineProps` type, `sign-in-press` `createSignInPress` and `SIGN_IN_PENDING_RESET_MS`, and
 `wordmark` a named `WordmarkPlaceholder`. `sign-in-card.astro`, `site-footer.astro` and `legal-layout.astro` are Astro components, imported by default. So a named `Button` import from `@cire/ui/button` resolves to nothing:
 
@@ -2782,8 +2782,14 @@ and exports the disc alone as `AvailabilityDisc`.
   before for a reader west of UTC.
 - **`first` and `last` bound it.** A day outside them has no mark, cannot be
   pressed or focused, and stops Previous and Next.
-- **The guest and marketing sites leave both files out of their Tailwind scan**
-  (`@source not` in each stylesheet), as they do the glass.
+- **The guest and marketing sites leave both files, and `lib/status-mark.ts`,
+  out of their Tailwind scan** (`@source not` in each stylesheet), as they do the
+  glass.
+- **A filled disc's shape and edge come from `@cire/ui/lib/status-mark`**, which
+  the host's reply circles draw from too. Change a tick, a question mark or the
+  edge there. The host's seating chairs take the question mark from it and
+  repeat the edge's mix as a stroke, `MARK_RING` in `seating/FloorTable.tsx`:
+  change that with it, or `ChairMark.browser.test.tsx` fails.
 
 A headless test of a page that draws it needs UI SDK transformed with the app
 rather than loaded by Node (`server.deps.inline`, set in the `unit-dom` project of

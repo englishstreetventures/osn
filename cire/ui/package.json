@@ -36,6 +36,7 @@
     "./lib/haptics": "./src/lib/haptics.ts",
     "./lib/one-wait": "./src/lib/one-wait.ts",
     "./lib/selected": "./src/lib/selected.ts",
+    "./lib/status-mark": "./src/lib/status-mark.ts",
     "./lib/theme": "./src/lib/theme.ts",
     "./lib/theme-boot": "./src/lib/theme-boot.ts",
     "./loading": "./src/loading.tsx",
