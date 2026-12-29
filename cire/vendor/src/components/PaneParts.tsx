@@ -1,8 +1,9 @@
 /** The heading each view opens with: the organisation's name, or the inbox's. */
 export const PANE_HEADING = "font-display text-text text-ui-lg leading-ui-tight min-w-0 font-light";
 
-/** The organisation every outline is drawn from. Never read or seen. */
-export const SAMPLE_ORG = { name: "Rosewood Barn", handle: "rosewood-barn" } as const;
+/** The organisation every outline is drawn from. Never read or seen, and no
+ *  test's fixture takes its name, or a query could find the outline for the real one. */
+export const SAMPLE_ORG = { name: "Linden Estate", handle: "linden-estate" } as const;
 
 const BLOCK = {
   availability: "h-184.5 @2xl/frame:h-164",

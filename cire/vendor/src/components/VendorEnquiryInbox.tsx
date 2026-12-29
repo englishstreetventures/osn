@@ -95,7 +95,7 @@ function EnquiryRow(props: {
   );
 }
 
-const SAMPLE_NAMES = ["Amelia & James", "Priya & Tom", "Harbour Wedding"] as const;
+const SAMPLE_NAMES = ["Amelia & James", "Priya & Tom", "Meadow Wedding"] as const;
 
 /** The inbox's rows on their way, drawn hollow. */
 export function InboxOutline() {
