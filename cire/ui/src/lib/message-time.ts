@@ -29,7 +29,7 @@ import { epochMilliseconds } from "@shared/temporal/now";
  */
 
 interface TimeOptions {
-  /** The moment "today" is measured from; now when left out. */
+  /** The moment "today" is measured from; the current time when left out. */
   readonly now?: number;
   /** A BCP 47 tag; the runtime's own when left out. */
   readonly locale?: string;
@@ -97,8 +97,8 @@ function calendarDay(at: number, timeZone: string | undefined): number {
     formatter("en-US-u-nu-latn", timeZone, { year: "numeric", month: "numeric", day: "numeric" }),
   );
   const [year, month, day] = [p.year ?? "", p.month ?? "", p.day ?? ""];
-  const date = `+${year.padStart(6, "0")}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
-  return isoToEpochMilliseconds(`${date}T00:00:00Z`) / DAY_MS;
+  const isoDay = `+${year.padStart(6, "0")}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+  return isoToEpochMilliseconds(`${isoDay}T00:00:00Z`) / DAY_MS;
 }
 
 /**

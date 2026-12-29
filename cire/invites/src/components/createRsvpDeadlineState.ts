@@ -28,15 +28,15 @@ export function createRsvpDeadlineState(
   createEffect(
     (): { delay: number } | null => {
       const current = deadline();
-      const nowMs = now();
+      const at = now();
       if (!current) return null;
       const closesAt = isoToEpochMilliseconds(current.closesAt);
       if (Number.isNaN(closesAt)) return null;
 
       const soonAt = closesAt - SOON_WINDOW_MS;
-      const next = nowMs < soonAt ? soonAt : closesAt;
+      const next = at < soonAt ? soonAt : closesAt;
 
-      const delay = next - nowMs;
+      const delay = next - at;
       if (delay <= 0 || delay > MAX_TIMEOUT_MS) return null;
       return { delay };
     },

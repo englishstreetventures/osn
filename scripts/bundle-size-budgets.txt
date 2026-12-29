@@ -441,7 +441,10 @@ cire/host      static  816470   # measured 816470
 # cire/vendor is then raised by 342 B (englishstreetventures/osn#1306, 2026-12-26). That branch adds 189 B of it: the
 # classes of @cire/ui's Combobox, which its stylesheet scans and it does not draw. Its base, main at 271a8332c, measured
 # 219265 B on this machine. The threshold is the measured total.
-cire/vendor    static  219454   # measured 219454
+# cire/vendor is then raised by 340 B (englishstreetventures/osn#2893, 2026-12-30). That branch adds 100 B of it: time
+# read through @shared/temporal/now and @shared/temporal/iso, with no polyfill and no dependency. Its base, main at
+# cea782961, measured 219694 B on this machine. The threshold is the measured total.
+cire/vendor    static  219794   # measured 219794
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.

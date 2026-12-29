@@ -194,8 +194,9 @@ export async function pollUntilActive(
 
 /**
  * The one state the billing screen shows, with the dates it names in epoch
- * milliseconds. A date is null when there is none or it cannot be read, as is
- * the epoch, which the billing Worker sends for a stored time it cannot read.
+ * milliseconds. A date is null when there is none or it cannot be read. The
+ * epoch counts as unreadable: the billing Worker sends it for a stored time it
+ * cannot read.
  */
 export type BillingState =
   | { kind: "free" }
@@ -209,7 +210,7 @@ export type BillingState =
 
 const BILLING_UNREADABLE = 0;
 
-function moment(iso: string | null): number | null {
+function billingDate(iso: string | null): number | null {
   if (iso === null) return null;
   const at = isoToEpochMilliseconds(iso);
   return Number.isNaN(at) || at === BILLING_UNREADABLE ? null : at;
@@ -235,13 +236,13 @@ export function billingState(read: BillingRead, now: number): BillingState {
     if (!allowed) return { kind: "needs_portal", status: held.status };
     switch (held.status) {
       case "trialing": {
-        const ends = moment(held.trialEnd ?? held.currentPeriodEnd);
+        const ends = billingDate(held.trialEnd ?? held.currentPeriodEnd);
         return held.cancelAtPeriodEnd
           ? { kind: "cancelling", ends }
           : { kind: "trial", ends, interval: held.interval };
       }
       case "active": {
-        const end = moment(held.currentPeriodEnd);
+        const end = billingDate(held.currentPeriodEnd);
         return held.cancelAtPeriodEnd
           ? { kind: "cancelling", ends: end }
           : { kind: "active", renews: end, interval: held.interval };
@@ -249,7 +250,7 @@ export function billingState(read: BillingRead, now: number): BillingState {
       case "past_due": {
         return {
           kind: "past_due",
-          graceEnds: access?.reason === "grace" ? moment(access.until) : null,
+          graceEnds: access?.reason === "grace" ? billingDate(access.until) : null,
         };
       }
       default: {
@@ -258,7 +259,7 @@ export function billingState(read: BillingRead, now: number): BillingState {
     }
   }
   if (allowed && access?.reason === "grant") {
-    const until = moment(access.until);
+    const until = billingDate(access.until);
     if (access.until === null || (until !== null && until > now)) return { kind: "granted", until };
   }
   return read.status.subscriptions.length > 0 ? { kind: "lapsed" } : { kind: "free" };

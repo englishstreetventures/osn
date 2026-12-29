@@ -114,11 +114,9 @@ function Standing(props: { state: BillingState; enforced: boolean }) {
                 </Show>,
               )}
               {aside(
-                s().interval === "year"
-                  ? "Then it renews yearly. Cancel any time in Manage billing."
-                  : s().interval === "month"
-                    ? "Then it renews monthly. Cancel any time in Manage billing."
-                    : "Cancel any time in Manage billing.",
+                s().interval === "year" || s().interval === "month"
+                  ? `${s().ends === null ? "After the trial" : "Then"} it renews ${s().interval === "year" ? "yearly" : "monthly"}. Cancel any time in Manage billing.`
+                  : "Cancel any time in Manage billing.",
               )}
             </>
           )}
@@ -153,7 +151,11 @@ function Standing(props: { state: BillingState; enforced: boolean }) {
                   )}
                 </Show>,
               )}
-              {aside("To keep it, renew it in Manage billing before then.")}
+              {aside(
+                s().ends === null
+                  ? "To keep it, renew it in Manage billing."
+                  : "To keep it, renew it in Manage billing before then.",
+              )}
             </>
           )}
         </Match>

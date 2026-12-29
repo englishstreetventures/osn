@@ -616,6 +616,24 @@ describe("BillingPanel: what each state says", () => {
       ["Your Vendor Pro trial is running.", "Cancel any time in Manage billing."],
     ],
     [
+      "a monthly trial with no end known",
+      holds(trialing({ trialEnd: null, currentPeriodEnd: null }), TRIAL),
+      "trial",
+      [
+        "Your Vendor Pro trial is running.",
+        "After the trial it renews monthly. Cancel any time in Manage billing.",
+      ],
+    ],
+    [
+      "a yearly trial with no end known",
+      holds(trialing({ interval: "year", trialEnd: null, currentPeriodEnd: null }), TRIAL),
+      "trial",
+      [
+        "Your Vendor Pro trial is running.",
+        "After the trial it renews yearly. Cancel any time in Manage billing.",
+      ],
+    ],
+    [
       "active, monthly",
       holds(sub(), ACCESS),
       "vendor pro",
@@ -649,7 +667,7 @@ describe("BillingPanel: what each state says", () => {
       "cancelling with no end known",
       holds(sub({ cancelAtPeriodEnd: true, currentPeriodEnd: null }), ACCESS),
       "ending",
-      ["Vendor Pro won't renew."],
+      ["Vendor Pro won't renew.", "To keep it, renew it in Manage billing."],
     ],
     [
       "past due, inside its grace",

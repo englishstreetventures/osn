@@ -202,7 +202,7 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
           role="group"
           aria-labelledby={labelId}
           tabindex="-1"
-          class="focus:outline-none"
+          class="focus-visible:outline-ui-focus focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid"
         />
         <span id={labelId} class="sr-only">
           Human verification challenge
