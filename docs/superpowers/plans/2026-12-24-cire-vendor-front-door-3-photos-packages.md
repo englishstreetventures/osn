@@ -164,7 +164,8 @@ directoryVendorPhotos   // directory_vendor_photos
   id                 text primary key            // dvp_<uuid>
   directoryVendorId  text not null, FK directory_vendors on delete cascade
   imageKey           text not null               // the 1,600-pixel picture, unique
-  cardKey            text not null               // the 800-pixel one, unique
+  cardKey            text not null               // the 800-pixel one, unique; card_image_key in SQL, since the reconciler's own test
+                                                 // finds every picture column by that ending
   altText            text not null default ''
   position           integer not null
   createdAt          instant not null
