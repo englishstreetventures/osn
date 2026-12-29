@@ -4318,7 +4318,8 @@ vendor who has marked none of the couple's days shows nothing: silence means
 the vendor hasn't said, never that it is free. In the narrow frame (§The narrow
 frame) every mark takes a line of its own under the day, whatever room is left
 beside it, here and in the opened listing, so the marks stand in one column at
-every text size. A long name wraps.
+every text size. A word too wide to stand beside its disc goes under it, whole. A
+long name wraps.
 
 **How to reach the vendor** (`ListingContact`) stands over the listing's button:
 its email over its phone. A page of the directory holds neither, so the listing
