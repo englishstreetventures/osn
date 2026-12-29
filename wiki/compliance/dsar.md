@@ -392,7 +392,8 @@ owners, each with an `owner` seat. Two consequences:
   (WithJoy's `ID` column), which no screen shows: `guests.external_id` on their
   row, and the sheets in `cire-sheets` that name them, in the `WithJoy ID`
   column of a translated WithJoy file and the `Guest External ID` column of a
-  before-image. The archive holds the translated file of an applied or reverted
+  before-image. The before-image of a change to the events alone has no such
+  column. The archive holds the translated file of an applied or reverted
   change, and no before-image. Deleting the guest deletes the ID on their row;
   the sheets go with the `imports` rows that name them ([[retention]]).
 - **Plus-ones (migration 0066).** A plus-one's `guests` row — their name, their

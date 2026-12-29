@@ -499,9 +499,7 @@ describe("a WithJoy file through preview and apply", () => {
         "1,Lee,Ana,Lee,x",
       ].join("\n"),
     });
-    db.update(imports)
-      .set({ uploadedAt: sql`rowid`, beforeEventsR2Key: null, beforeGuestsR2Key: null })
-      .run();
+    db.update(imports).set({ beforeEventsR2Key: null, beforeGuestsR2Key: null }).run();
     const before = people();
     const refused = await post("revert", { changeId });
     expect(refused.status).toBe(409);

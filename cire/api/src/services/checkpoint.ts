@@ -31,7 +31,7 @@ class PreviewExpired extends Data.TaggedError("PreviewExpired") {}
  * must capture the pre-change state.
  *
  * `scope` is the half the change saves: the before-image of a change to the
- * events alone holds no address, consent record or household code
+ * events alone holds no address, consent record, external ID or household code
  * ({@link stateExportService.snapshot}).
  *
  * `previewedAt` is the change's `uploadedAt`. A preview at least

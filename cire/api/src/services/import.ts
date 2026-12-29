@@ -591,8 +591,9 @@ export interface DiffedPlan extends ImportPlan {
   readonly eventsChanged: readonly { readonly id: string; readonly name: string }[];
   /**
    * Whether the change takes something away: an event, a household, a guest or
-   * an invitation it removes, or a detail of an event it clears. `warnings`
-   * cannot say, since a line there may report no loss.
+   * an invitation it removes, a detail of an event it clears, or answers to the
+   * RSVP questions that a guest's move deletes. `warnings` cannot say, since a
+   * line there may report no loss. On apply it leaves the answers out.
    */
   readonly loses: boolean;
   /**
@@ -1330,6 +1331,7 @@ export function diffAgainstDb(
 
     let replyRemoves: number | undefined;
     let budgetLinesLost: number | undefined;
+    let answersGo = false;
     if (options.warnings ?? true) {
       const removedIds = eventRemoves.map((e) => e.id);
       const guestsBeingLost = guestRemoves.map((g) => ({ id: g.id, firstName: g.firstName }));
@@ -1382,6 +1384,7 @@ export function diffAgainstDb(
       invitationRemoves += eventLinks;
       replyRemoves = replies;
       budgetLinesLost = lines;
+      answersGo = lostAnswers > 0;
       const lostFirst = new Map(guestsBeingLost.map((g) => [g.id, g.firstName]));
       for (const r of rsvpRows) {
         const firstName = lostFirst.get(r.guestId) ?? "(unknown)";
@@ -1437,6 +1440,7 @@ export function diffAgainstDb(
       eventsChanged,
       loses:
         clearWarnings.length > 0 ||
+        answersGo ||
         [eventRemoves, familyRemoves, guestRemoves, eventLinkRemoves].some(
           (removed) => removed.length > 0,
         ),

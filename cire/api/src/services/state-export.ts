@@ -446,7 +446,8 @@ export const stateExportService = {
    * `scope`, from one read each of the events, the households and the
    * invitations. A revert of a change to the events alone reads the guests
    * sheet only to invite guests again to an event it re-creates, so that
-   * sheet leaves out `Guest Email`, `Guest Email Record` and `Family Code`.
+   * sheet leaves out `Guest Email`, `Guest Email Record`, `Guest External ID`
+   * and `Family Code`.
    */
   snapshot(
     weddingId: string,
