@@ -1,6 +1,7 @@
 import { emailSuppressions, families, guests, weddings } from "@cire/db";
 import type { D1Database } from "@cloudflare/workers-types";
 import { insertManyViaJsonEach } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import {
   Miniflare,
   type Request as MiniflareRequest,
@@ -86,7 +87,7 @@ export async function bootGuestCommsSend(options: { readonly inspect?: boolean }
   const db = createD1Db(d1);
 
   async function seed(weddingId: string, seats: number, mailed: boolean): Promise<void> {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const stamps = { createdAt: now, updatedAt: now };
     await db
       .insert(weddings)
@@ -130,7 +131,7 @@ export async function bootGuestCommsSend(options: { readonly inspect?: boolean }
             weddingId,
             emailHash: mailboxKey(row.emailHash),
             reason: "unsubscribed" as const,
-            createdAt: new Date(now.getTime() - 60_000),
+            createdAt: now.subtract({ minutes: 1 }),
           })),
         ),
       );

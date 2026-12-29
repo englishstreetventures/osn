@@ -55,7 +55,9 @@ const S = 1_000;
 const MIN = 60 * S;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
-const SEEDED = new Date(Date.now() - 90 * DAY);
+const SEEDED = Temporal.Instant.fromEpochMilliseconds(
+  Temporal.Now.instant().epochMilliseconds - 90 * DAY,
+);
 
 const ACCOUNT = "acc_erased_seed9";
 const P = "usr_erased_seed9";
@@ -259,7 +261,7 @@ const outcome = (fields: Partial<ErasureOutcome>): ErasureOutcome => ({
 
 describe("the Worker entry's deletion replay, on D1 and R2", () => {
   it("answers 501 until a run puts its secret on the Worker, then checks the bearer", async () => {
-    const now = Date.now();
+    const now = Temporal.Now.instant().epochMilliseconds;
     const body = { since: now - HOUR, restoredAt: now - MIN, run: now, dryRun: true };
     const off = await replay(body, { CIRE_DELETION_REPLAY_SECRET: undefined });
     expect({ status: off.status, statements: off.statements }).toEqual({
@@ -274,12 +276,12 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
   });
 
   it("holds the wedding that stood soft-deleted and replays one erasure, two deletes and two guests' removals, a dry call and a live one each inside the call's statements", async () => {
-    const since = Date.now() - 2 * HOUR;
+    const since = Temporal.Now.instant().epochMilliseconds - 2 * HOUR;
     const restoredAt = since + HOUR;
     const run = since + 90 * MIN;
     const at = (minutes: number): number => since + minutes * MIN;
 
-    const wedding = (id: string, deletedAt: Date | null = null) => ({
+    const wedding = (id: string, deletedAt: Temporal.Instant | null = null) => ({
       id,
       slug: `slug-${id}`,
       displayName: `Wedding ${id}`,
@@ -294,7 +296,7 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
         wedding(W_SOLE),
         wedding(W_SHARED),
         wedding(W_KEPT),
-        wedding(W_STOOD, new Date(since - DAY)),
+        wedding(W_STOOD, Temporal.Instant.fromEpochMilliseconds(since - DAY)),
         wedding(W_BYSTANDER),
         wedding(W_GUESTS),
         ...W_DELETED.map((id) => wedding(id)),
@@ -337,7 +339,9 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
         token: `tok_${profile}`,
         osnProfileId: profile,
         osnSub: "sub",
-        expiresAt: new Date(Date.now() + DAY),
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds + DAY,
+        ),
         createdAt: SEEDED,
       })),
     );
@@ -515,7 +519,7 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
   });
 
   it("replays an account's unsubscribe beside an erasure and a delete that fill the call, and signs everyone out, inside the call's statements", async () => {
-    const since = Date.now() - 2 * HOUR;
+    const since = Temporal.Now.instant().epochMilliseconds - 2 * HOUR;
     const restoredAt = since + HOUR;
     const run = since + 90 * MIN;
     const at = (minutes: number): number => since + minutes * MIN;
@@ -588,7 +592,9 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
       id: "ses_seed9",
       familyId: `fam_${G_LINKED}`,
       token: "tok_ses_seed9",
-      expiresAt: new Date(Date.now() + DAY),
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds + DAY,
+      ),
       createdAt: SEEDED,
     });
     await db.insert(organiserSessions).values(
@@ -597,7 +603,9 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
         token: `tok_${profile}`,
         osnProfileId: profile,
         osnSub: "sub",
-        expiresAt: new Date(Date.now() + DAY),
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds + DAY,
+        ),
         createdAt: SEEDED,
       })),
     );
@@ -681,7 +689,11 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
         .from(guestAccountLinks)
         .orderBy(asc(guestAccountLinks.id)),
     ).toEqual([
-      { id: `gal_${G_LINKED}`, email: null, stopped: new Date(Math.floor(at(20) / S) * S) },
+      {
+        id: `gal_${G_LINKED}`,
+        email: null,
+        stopped: Temporal.Instant.fromEpochMilliseconds(Math.floor(at(20) / S) * S),
+      },
       { id: `gal_${G_OTHER}`, email: null, stopped: null },
     ]);
     const marks = await db
@@ -699,11 +711,11 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
   });
 
   it("replays an erasure, a digest stop and guests' unlinks that fill the call, inside its statements, and leaves what was made after each", async () => {
-    const since = (Math.floor(Date.now() / S) - 7_200) * S;
+    const since = (Math.floor(Temporal.Now.instant().epochMilliseconds / S) - 7_200) * S;
     const restoredAt = since + HOUR;
     const run = since + 90 * MIN;
     const at = (minutes: number): number => since + minutes * MIN;
-    const LATER = new Date(since - 10 * S);
+    const LATER = Temporal.Instant.fromEpochMilliseconds(since - 10 * S);
     const ACC_LINKED = "acc_linked_seed9";
     const HOST = "usr_host_seed9";
     const linked = Array.from({ length: 9 }, (_, i) => `gst_linked${i}_seed9`);
@@ -747,7 +759,8 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
       })),
     );
     for (const guestId of linked) {
-      const linkedAt = guestId === relinked ? new Date(since - 28 * S) : SEEDED;
+      const linkedAt =
+        guestId === relinked ? Temporal.Instant.fromEpochMilliseconds(since - 28 * S) : SEEDED;
       // oxlint-disable-next-line no-await-in-loop -- one link at a time
       await db.insert(guestAccountLinks).values({
         id: `gal_${guestId}`,
@@ -756,7 +769,7 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
         weddingId: W_GUESTS,
         osnAccountId: ACC_LINKED,
         osnProfileId: "usr_linked_seed9",
-        linkedAt,
+        linkedAt: linkedAt,
         updatedAt: linkedAt,
       });
     }
@@ -852,7 +865,7 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
   });
 
   it("gives restored households new codes once, and reads one guest's thousand repeats as one, inside the call's statements", async () => {
-    const since = (Math.floor(Date.now() / S) - 7_200) * S;
+    const since = (Math.floor(Temporal.Now.instant().epochMilliseconds / S) - 7_200) * S;
     const restoredAt = since + HOUR;
     const run = since + 90 * MIN;
     const at = (minutes: number): number => since + minutes * MIN;
@@ -975,13 +988,15 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
       expect(byId.get(id)).toEqual({
         id,
         code: expect.stringMatching(/^LOVELACE-/),
-        changedAt: new Date(id === ALONE ? at(15) : doneAt),
+        changedAt: Temporal.Instant.fromEpochMilliseconds(id === ALONE ? at(15) : doneAt),
         sharedAt: null,
         openedAt: null,
       });
     }
     expect(new Set(codes.map(({ code }) => code)).size).toBe(rows.length);
-    const seeded = new Date(Math.floor(SEEDED.getTime() / S) * S);
+    const seeded = Temporal.Instant.fromEpochMilliseconds(
+      Math.floor(SEEDED.epochMilliseconds / S) * S,
+    );
     for (const id of [PREVIEW, BESIDE]) {
       expect(byId.get(id)).toEqual({
         id,
@@ -1010,7 +1025,7 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
 
   it("reads a window at the cap and stops inside the call's statements", async () => {
     expect(CALL_LIMIT).toBe(48);
-    const since = Date.now() - 5 * HOUR;
+    const since = Temporal.Now.instant().epochMilliseconds - 5 * HOUR;
     const restoredAt = since + HOUR;
     const run = since + 2 * HOUR;
     await bucket.put(SWEEP_STOP_KEY, "restore");

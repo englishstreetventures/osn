@@ -1,5 +1,181 @@
 # @cire/landing
 
+## 0.7.0
+
+### Minor Changes
+
+- 4374bb1: Gold costs A$99 and moving from Gold to Crimson costs A$50; Crimson stays A$149. The two changed prices take new lookup keys, `gold_v2` and `crimson_from_gold_v2`, so the plan sync has to run before a Worker with this version can sell them.
+
+## 0.6.3
+
+### Patch Changes
+
+- Updated dependencies [d2bee53]
+  - @cire/ui@0.17.3
+
+## 0.6.2
+
+### Patch Changes
+
+- Updated dependencies [e6d806f]
+  - @shared/ui@0.31.7
+  - @cire/ui@0.17.2
+
+## 0.6.1
+
+### Patch Changes
+
+- Updated dependencies [26a64c5]
+  - @shared/ui@0.31.6
+  - @cire/ui@0.17.1
+
+## 0.6.0
+
+### Minor Changes
+
+- c0655ac: Every plan can browse the vendor directory and write to vendors. The couple's own vendor list, with its quotes and its links to the budget, stays part of Crimson.
+
+  - **API**: the directory, a listing's calendar and the enquiry routes need no plan. `POST …/directory/:id/add`, the vendor list's own routes and `POST …/enquiries/:id/add-to-budget` still answer 402 below Crimson. A directory listing says whether the wedding has written to it (`enquired`). A directory page holds no email or phone: `GET …/directory/:id/contact` answers them for one listing. Its `total` is null after the first page.
+  - **`DELETE …/enquiries/:id`** deletes an enquiry on every plan, for an owner or editor. The vendor, its budget lines and the record of the send stay. The daily run checks for a delete just before each email, chat and first message it sends.
+  - **Limits**: a wedding opens at most 20 new enquiries in any 24 hours (429 `enquiry_limit`) and one to a listing in that time (409 `enquired_recently`), each with `nextAt`. A listing gets at most one email about a wedding in 24 hours, the daily run's included. What a person sends from a wedding they made and still have a seat on is also held to 40 new enquiries in 24 hours, and to one enquiry and one email to a listing in that time, across all such weddings. Each refusal says which it is in `scope`: `wedding` or `sender`. The new `vendor_enquiry_sends` table holds the times, and these limits never refuse an enquiry already stored. `POST …/directory/:id/reach` says in `mustWait` what a new enquiry would be refused with, and takes `{ "for": "thread" }` from a thread, which asks billing nothing when no answer could move its enquiry.
+  - **An unclaimed listing gets one email** for an enquiry: at its address, or at its forwarding address when it has none. An enquiry's category must be one of the service categories.
+  - **`POST …/enquiries/:id/move`** moves an enquiry that went by email to a conversation in Cire once its vendor takes them there. It answers `outcome`: `moved`, `by_email` or `sender_left`, or 503 `move_undecided` when nobody can say yet.
+  - **A chat opens in the name of whoever sent the enquiry** only while they have a profile and a seat on the wedding that may read enquiries, so not a helper's. The vendor's `willEmail` says so too. For an enquiry whose sender has no such seat, `reach` answers `enquired: "sender_left"`, the couple's inbox carries `senderLeft`, and the thread says to delete it and send a new one.
+  - **The daily run's caps** come from `ENQUIRY_HANDOFFS_PER_RUN` and `ENQUIRY_OWED_EMAILS_PER_RUN`: 20 and 10 on production, 10 and 5 where they are not set. A run that fills one logs what is left, takes up to five enquiries whose sender has no seat beside its cap, and starts at most five vendor emails a second.
+  - **Host portal**: Vendors opens on every plan, on Browse below Crimson, where My vendors says what the plan adds. A listing says "Enquired" and links to the enquiry. A refused enquiry says whether the wedding's limit or the sender's holds it and when the next can go, and keeps the message. An email enquiry's thread offers the move to a conversation, and says why when nothing changed. An owner or editor deletes an enquiry from its thread, with Undo. An opened listing asks for its email and phone. The enquiry dialog says as it opens when a new enquiry must wait, announces each answer in a notice of its own, and at large text on a narrow screen an event's name wraps whole over its mark. While a delete of that vendor or its enquiry waits for Undo, Send first checks that the vendor can take a new enquiry and that the couple has read how it replies. The enquiries list and the page's panel show the focus ring.
+  - **Marketing site**: the plans, the terms, the refund policy and the hosts' and vendors' notices say what each plan opens, the limits, and how long a couple's copy of a vendor's details stays.
+  - **E2E**: `cire-vendor-every-plan` follows a couple on the free plan from the directory to a vendor's reply, a deleted enquiry and the day's limit, and `cire-registry-money` moves an emailed enquiry to a conversation.
+
+### Patch Changes
+
+- Updated dependencies [c0655ac]
+- Updated dependencies [c0655ac]
+  - @cire/ui@0.17.0
+  - @shared/ui@0.31.5
+
+## 0.5.13
+
+### Patch Changes
+
+- @cire/ui@0.16.1
+
+## 0.5.12
+
+### Patch Changes
+
+- Updated dependencies [951d5ec]
+  - @cire/ui@0.16.0
+
+## 0.5.11
+
+### Patch Changes
+
+- c9d6fcc: Cire's privacy notice for hosts names the country, month, guest number and currency a couple tell us, and says that the country and currency setup suggests are worked out in the browser.
+- c9d6fcc: The `cire-setup-checkout` flow sets a wedding up with a partner, leaves and comes back, turns back from a payment and then pays; local Stripe says where a session sends its buyer at `GET /__local/stripe/sessions/:id`.
+- Updated dependencies [c9d6fcc]
+  - @cire/ui@0.15.0
+
+## 0.5.10
+
+### Patch Changes
+
+- Updated dependencies [5adb35c]
+  - @cire/ui@0.14.4
+
+## 0.5.9
+
+### Patch Changes
+
+- Updated dependencies [17bd64c]
+  - @cire/ui@0.14.3
+
+## 0.5.8
+
+### Patch Changes
+
+- Updated dependencies [5735858]
+  - @cire/ui@0.14.2
+
+## 0.5.7
+
+### Patch Changes
+
+- 9a59724: Every cire page takes its text size from the browser's own setting, and its layouts follow: at up to twice the default size, on a screen 320 px wide or more, buttons and fields stay on the screen and names stay readable. On a phone with enlarged text the host portal's top bar keeps the wedding's name, Preview and the account menu, and Search is in the More menu. The invite editor's save bar stands on the phone's tab bar, so its explanation is in view. The marketing page's journey tabs wrap onto a new row.
+- Updated dependencies [9a59724]
+  - @cire/ui@0.14.1
+
+## 0.5.6
+
+### Patch Changes
+
+- 5d624f4: Anyone in a vendor's organisation can read a couple's enquiry, answer it and send a quote under their own name; only its admins can claim a listing or change it. An enquiry to a listing an organisation owns opens a conversation as it is sent, unless the organisation's plan sends enquiries by email. One the messaging service does not take is kept for a daily run to deliver.
+
+  While a couple's first message waits, a line stands in place of the reply box: it says that we have emailed the message and they can write again once the vendor joins, when an email to an unclaimed listing went, and otherwise that the message has not reached the vendor yet. A vendor reads when an enquiry is still opening or goes out by email. The couple see the name of whoever writes for the vendor, and colleagues see each other's names; someone on the reader's own side with no name shows as "Your co-host" or "A colleague".
+
+  A message sent again after a failure is kept once, and a quote replaces only the price its sender had seen. A message holds up to 8,000 characters. When the person who started a conversation deletes their account before anyone else has written in it, both sides see that it has ended.
+
+  The claim page says what failed when a claim does not go through or the invite cannot be opened, and keeps the invite so it can be tried again. The email about a new enquiry to a listing an organisation owns links to the vendor's Enquiries page. The hosts' and vendors' privacy notices say who at a vendor sees and answers an enquiry.
+
+- Updated dependencies [5d624f4]
+  - @cire/ui@0.14.0
+
+## 0.5.5
+
+### Patch Changes
+
+- @shared/design-tokens@0.14.1
+  - @cire/ui@0.13.4
+  - @shared/ui@0.31.4
+
+## 0.5.4
+
+### Patch Changes
+
+- eb8817e: An organiser can make 120 My vendors changes a minute, 10 of them listing a vendor or sending its invite again; past either, the answer is 429. A vendor is listed in the directory once: a second `list-in-directory` for it answers 409 `vendor_has_listing`, with nothing written or sent.
+
+  An organiser can send a vendor's invite again from My vendors, to the same address or another, for as long as nobody has claimed the listing. The new link lasts 7 days and carries the vendor's current name. A link sent to a different address stops working. While a listing holds 5 links made in the last 24 hours, `POST …/vendors/:vendorId/invite` answers 429 `invite_limit`, and My vendors says so; a link whose email did not send counts. A different address is saved all the same and stops the links sent to the old one: the answer adds `addressChanged: true`, and My vendors says the old link has stopped working. `GET …/vendors` names the address an invite can go to again as `inviteEmail`. A vendor that is already listed does not offer "List in directory", and the form asks for an address before it lists one. When an invite fails after its form has closed, a toast names the vendor and says why. When no answer comes within 30 seconds, My vendors says the invite may have gone and reads the list again.
+
+  The claim email links the vendors' privacy notice and gives the address for questions. The notice says that a claim link stops sooner when the couple changes the address the invite goes to, and that the couple see the address the invite goes to until the listing is claimed.
+
+  An organisation keeps one directory listing when two people save its first one at the same moment, or when a save and a claim for it land together: the later save updates the listing, or answers 409 while a claim waits, and a claim for an organisation that has just gained a listing answers 409 `org_has_listing`. A listing's details and its categories are saved together or not at all, and a category named twice in one save is stored once.
+
+## 0.5.3
+
+### Patch Changes
+
+- 3f0b660: A reply of not coming now holds no dietary requirement, whoever records it. The API names what a host's reply would delete and refuses it until the host has confirmed each kind over the reply they were shown, and refuses any reply saved over one that has changed since it was opened. Hosts' forms can read one reply at a time: the event's questions, the answers they may see and the kinds they may not. A migration clears the dietary requirements, and the consent record nothing else stands on, from replies already declined. The guest privacy notice says so, and says that answers behind a maybe show again once the reply is a yes.
+
+  Hosts can write the couple's questions in the portal. Guests → Questions lists what each event asks, and an owner or editor of a Gold wedding adds, rewords, orders, retires and deletes the questions and their choices there. The form that records a reply asks them too: a host enters a guest's meal, answers and dietary requirements under one confirmation that the guest agreed, and is told what a no would delete before it is saved. The RSVPs table leaves out the dietary requirements of a guest who has declined, in its rows and its search.
+
+  The warning on a guest list or schedule change now counts every household answer the change deletes, those left with nobody coming or no consent behind them included. The landing page's demo RSVP wraps its dietary pills on a phone, as the real form does, and `DietaryPresets` takes `wrap` as a yes or no.
+
+  When a host adds dietary requirements, a meal or an answer to a reply that holds the guest's or household's own consent, both records are now kept: theirs stays as they made it, and the host's confirmation is stored beside it with its version, time and OSN profile id. The guest's or household's next tick covers everything and removes the host's. Until then their consent box opens unticked, and the couple sees the reply as entered by a host.
+
+  A host's no, or a plus-one's maybe, is refused when something it would delete arrives while it is being saved, whether or not the save names the reply it was made over. The API sends no dietary requirement for a declined reply, and a daily run clears any still stored. The Questions page says that a choice is taken, and beside a choice it counts only the answers the couple may read.
+
+  The buttons on Guests → Edit, and the count on Guests → Households, keep clear of the page's tabs at every window width.
+
+- Updated dependencies [3f0b660]
+  - @cire/ui@0.13.3
+  - @cire/dietary@0.3.1
+
+## 0.5.2
+
+### Patch Changes
+
+- e4114c0: The guest and host privacy notices name an AI assistant a host runs in their own browser: the guest notice says a host may use one, and that it can read what that host can see about the guest, any dietary requirements, meal choice, answer or email address on the page they have open included; and the hosts' notice says it can read what the portal shows and be asked for guests, replies and tasks, that the host chooses it, and that what it keeps is between the host and whoever provides it.
+- Updated dependencies [e4114c0]
+  - @cire/ui@0.13.2
+
+## 0.5.1
+
+### Patch Changes
+
+- 0b26b91: Name Cloudflare's bot-check cookie, `cf_clearance`, on the privacy overview and in the hosts', guests' and vendors' notices. The hosts' and vendors' notices say the check runs on their portal too, and that some cookies are there to keep out automated programs.
+- 0b26b91: Serve the marketing site's photograph as 4:5 files, the shape the page shows, and tell the browser the width it is drawn at. A wide 1x screen fetches a 480-pixel file of 32 kB, and phones and 2x screens fetch files of 76 kB or less. The photograph's text alternative describes the picture, and its credit reads on a solid ground.
+- Updated dependencies [0b26b91]
+  - @cire/ui@0.13.1
+
 ## 0.5.0
 
 ### Minor Changes

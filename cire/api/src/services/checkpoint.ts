@@ -1,19 +1,25 @@
 import { imports } from "@cire/db";
 import { jsonEachIn } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { DbService, dbQuery } from "../db";
+import type { ChangeScope } from "../schemas/import";
 import { PREVIEW_EXPIRES_AFTER_MS } from "./changes";
 import type { DeletableBucket } from "./r2-cleanup";
 import { reapR2Objects } from "./r2-cleanup";
 import { R2Service, storeBeforeImage } from "./r2-imports";
 import type { R2Error } from "./r2-imports";
+import { storedRevertScope } from "./revert";
 import { stateExportService } from "./state-export";
 
-/** Retained before-images per wedding. Decided in [[guest-event-editor]] §4/§11:
- *  snapshots are small text objects, but unbounded per-save growth needs a Free-
- *  tier cap. The history rows all survive; only stale R2 before-images age out. */
+/** Retained before-images per wedding, for the changes to its schedule alone and
+ *  again for all its others: an event is saved on its own, so a run of those must
+ *  not push out the guest list's restore points. Decided in
+ *  [[guest-event-editor]] §4/§11: snapshots are small text objects, but unbounded
+ *  per-save growth needs a Free-tier cap. The history rows all survive; only
+ *  stale R2 before-images age out. */
 export const BEFORE_IMAGE_RETENTION = 10;
 
 class PreviewExpired extends Data.TaggedError("PreviewExpired") {}
@@ -24,6 +30,10 @@ class PreviewExpired extends Data.TaggedError("PreviewExpired") {}
  * change row. Runs at apply time BEFORE the write set commits — the snapshot
  * must capture the pre-change state.
  *
+ * `scope` is the half the change saves: the before-image of a change to the
+ * events alone holds no address, consent record, external ID or household code
+ * ({@link stateExportService.snapshot}).
+ *
  * `previewedAt` is the change's `uploadedAt`. A preview at least
  * {@link PREVIEW_EXPIRES_AFTER_MS} old when the snapshot is ready fails with
  * {@link PreviewExpired} and stores nothing: this is the last check before the
@@ -32,6 +42,7 @@ class PreviewExpired extends Data.TaggedError("PreviewExpired") {}
 export function captureBeforeImage(
   importId: string,
   weddingId: string,
+  scope: ChangeScope,
   previewedAt: number,
 ): Effect.Effect<
   { eventsKey: string; guestsKey: string },
@@ -39,9 +50,8 @@ export function captureBeforeImage(
   DbService | R2Service
 > {
   return Effect.gen(function* () {
-    const eventsCsv = yield* stateExportService.eventsCsv(weddingId, "snapshot");
-    const guestsCsv = yield* stateExportService.guestsCsv(weddingId, "snapshot");
-    if (Date.now() - previewedAt >= PREVIEW_EXPIRES_AFTER_MS) {
+    const { eventsCsv, guestsCsv } = yield* stateExportService.snapshot(weddingId, scope);
+    if (Temporal.Now.instant().epochMilliseconds - previewedAt >= PREVIEW_EXPIRES_AFTER_MS) {
       return yield* Effect.fail(new PreviewExpired());
     }
     return yield* storeBeforeImage(eventsCsv, guestsCsv, importId);
@@ -50,12 +60,16 @@ export function captureBeforeImage(
 
 /**
  * Prune before-images beyond the {@link BEFORE_IMAGE_RETENTION} most-recent
- * changes for `weddingId`. For every stale change that still HAS a before-image:
- * best-effort delete its two R2 objects, then NULL its before-keys so the row
- * (which stays in the history) is correctly marked non-revertable-via-before-
- * image. Never throws — a reap failure is logged + counted (see
- * {@link reapR2Objects}); the D1 NULL-out still happens so the row's state is
- * honest even if the objects orphan.
+ * changes of scope `events` for `weddingId`, and beyond as many of its other
+ * changes; a change with no readable scope is one of the others. A reverted
+ * change cannot be reverted again, so its before-image is stale at any age and
+ * takes none of the places. For every stale change that still HAS a
+ * before-image: best-effort delete its two R2 objects, then NULL its
+ * before-keys so the row (which stays in the history) is correctly marked as
+ * one that cannot be reverted. Never fails: a reap failure is logged + counted
+ * (see {@link reapR2Objects}) and the D1 NULL-out still happens so the row's
+ * state is honest even if the objects orphan; any other failure is logged, and
+ * the next prune finds the same rows.
  *
  * `bucket` is the `cire-sheets` binding (`SHEETS`). When absent (local/dev) the
  * reaper logs + counts as orphaned and we still NULL the keys.
@@ -71,6 +85,8 @@ export function pruneBeforeImages(
       db
         .select({
           id: imports.id,
+          status: imports.status,
+          summary: imports.summary,
           beforeEventsR2Key: imports.beforeEventsR2Key,
           beforeGuestsR2Key: imports.beforeGuestsR2Key,
         })
@@ -80,7 +96,13 @@ export function pruneBeforeImages(
         .all(),
     );
 
-    const stale = withImage.slice(BEFORE_IMAGE_RETENTION);
+    const seen = { schedule: 0, others: 0 };
+    const stale = withImage.filter(({ status, summary }) => {
+      if (status === "reverted") return true;
+      const group = storedRevertScope(summary) === "events" ? "schedule" : "others";
+      seen[group] += 1;
+      return seen[group] > BEFORE_IMAGE_RETENTION;
+    });
     if (stale.length === 0) return;
 
     const keys = stale.flatMap((r) => [r.beforeEventsR2Key, r.beforeGuestsR2Key]);
@@ -98,5 +120,8 @@ export function pruneBeforeImages(
       wedding: weddingId,
       pruned: stale.length,
     });
-  }).pipe(Effect.withSpan("cire.checkpoint.pruneBeforeImages"));
+  }).pipe(
+    Effect.withSpan("cire.checkpoint.pruneBeforeImages"),
+    Effect.catchCause(() => Effect.logError("before-image prune failed", { wedding: weddingId })),
+  );
 }

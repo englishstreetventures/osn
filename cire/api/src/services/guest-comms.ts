@@ -7,6 +7,7 @@ import {
   type KeyedBatchResult,
   type SendEmailInput,
 } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Cause, Data, type Duration, Effect, Exit, Option } from "effect";
@@ -90,7 +91,7 @@ export interface GuestCommsLinks {
 export interface GuestCommsOptions {
   /** `null` when `CIRE_GUEST_LINK_SECRET` or an origin is missing: delivery is off. */
   readonly links: GuestCommsLinks | null;
-  readonly now?: Date;
+  readonly now?: Temporal.Instant;
   /** How long one keyed batch may take before its outcome counts as unknown. */
   readonly timeout?: Duration.Input;
 }
@@ -288,7 +289,7 @@ interface Writer {
   readonly links: GuestCommsLinks;
   readonly keys: GuestLinkKeys;
   readonly weddingName: string;
-  readonly now: Date;
+  readonly now: Temporal.Instant;
 }
 
 async function writeMessages(
@@ -530,7 +531,7 @@ export const guestCommsService = {
       const delivery = deliveryOf(email, options.links);
       const { plans, noAddress } = yield* planGuestMail(
         request,
-        options.now ?? new Date(),
+        options.now ?? Temporal.Now.instant(),
         delivery.state === "on",
       );
       const skipped = {
@@ -586,10 +587,10 @@ export const guestCommsService = {
     DbService | EmailService
   > {
     return Effect.gen(function* () {
-      const now = options.now ?? new Date();
+      const now = options.now ?? Temporal.Now.instant();
       const restoreStopped = restoreStopState({
         ...options.restoreStop,
-        nowMs: now.getTime(),
+        nowMs: now.epochMilliseconds,
       }).pipe(Effect.map((stop) => stop.stopped));
       if (yield* restoreStopped) {
         yield* Effect.logWarning("guest comms paused by the restore stop").pipe(
@@ -675,7 +676,7 @@ export const guestCommsService = {
    */
   unsubscribe(
     target: GuestLinkTarget,
-    at: Date = new Date(),
+    at: Temporal.Instant = Temporal.Now.instant(),
   ): Effect.Effect<Unsubscribed, GuestCommsWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;

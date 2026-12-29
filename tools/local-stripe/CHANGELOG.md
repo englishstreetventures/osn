@@ -1,5 +1,11 @@
 # @tools/local-stripe
 
+## 0.1.2
+
+### Patch Changes
+
+- c9d6fcc: The `cire-setup-checkout` flow sets a wedding up with a partner, leaves and comes back, turns back from a payment and then pays; local Stripe says where a session sends its buyer at `GET /__local/stripe/sessions/:id`.
+
 ## 0.1.1
 
 ### Patch Changes

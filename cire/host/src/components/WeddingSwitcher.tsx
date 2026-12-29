@@ -10,14 +10,15 @@ import {
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 
-import type { WeddingSummary } from "./CreateWeddingForm";
+import type { WeddingSummary } from "../lib/wedding-summary";
+import { warmSetupIn } from "./setup/setup-host";
 
 function NameButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
       type="button"
       {...props}
-      class="group hover:bg-surface/60 transition-ui-colors flex min-w-0 items-center gap-2 rounded-sm px-2 py-1 duration-(--dur-fast) ease-(--ease-out)"
+      class="group hover:bg-surface/60 transition-ui-colors flex min-w-0 items-center gap-2 rounded-sm px-2 py-1 duration-(--dur-fast) ease-(--ease-out) @max-[20rem]/frame:gap-0 @max-[20rem]/frame:px-1"
     />
   );
 }
@@ -45,12 +46,16 @@ export default function WeddingSwitcher(props: {
   const others = () => props.weddings.filter((w) => w.id !== props.current.id);
 
   return (
-    <DropdownMenu placement="bottom-start" gutter={8}>
+    <DropdownMenu
+      placement="bottom-start"
+      gutter={8}
+      onOpenChange={(open) => open && warmSetupIn(others())}
+    >
       <DropdownMenuTrigger
         render={(attrs) => <NameButton {...attrs} />}
-        aria-label="Switch wedding"
+        aria-label={`${props.current.displayName}, switch wedding`}
       >
-        <span class="font-display text-text text-ui-md leading-ui-none min-w-0 truncate py-0.5 font-light">
+        <span class="font-display text-text text-ui-md leading-ui-none @max-[20rem]/frame:text-ui-sm @max-[20rem]/frame:leading-ui-tight min-w-0 truncate py-0.5 text-left font-light @max-[20rem]/frame:line-clamp-2 @max-[20rem]/frame:py-0 @max-[20rem]/frame:wrap-anywhere @max-[20rem]/frame:whitespace-normal @max-[14rem]/frame:line-clamp-3">
           {props.current.displayName}
         </span>
         <span
@@ -63,7 +68,7 @@ export default function WeddingSwitcher(props: {
 
       <DropdownMenuContent
         variant="accent"
-        class="max-h-[min(24rem,70vh)] min-w-64 overflow-y-auto"
+        class="max-h-[min(24rem,70vh)] max-w-[calc(100vw-1rem)] min-w-[min(16rem,100vw-1rem)] overflow-y-auto"
       >
         <Show when={others().length > 0}>
           <DropdownMenuGroup>
@@ -72,8 +77,10 @@ export default function WeddingSwitcher(props: {
               {(wedding) => (
                 <DropdownMenuItem onSelect={() => props.onSelect(wedding)}>
                   <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span class="truncate">{wedding.displayName}</span>
-                    <span class="text-text-muted text-ui-xs tracking-ui-widest truncate uppercase">
+                    <span class="truncate max-[20rem]:wrap-anywhere max-[20rem]:whitespace-normal">
+                      {wedding.displayName}
+                    </span>
+                    <span class="text-text-muted text-ui-xs tracking-ui-widest truncate uppercase max-[20rem]:wrap-anywhere max-[20rem]:whitespace-normal">
                       {wedding.slug}
                     </span>
                   </span>

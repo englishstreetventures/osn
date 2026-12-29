@@ -1,5 +1,7 @@
 import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { Effect, Schema } from "effect";
 import { Elysia } from "elysia";
 import type { HTTPHeaders } from "elysia";
@@ -18,6 +20,7 @@ import { weddingOwner } from "../middleware/wedding-owner";
 import { runCire } from "../observability";
 import { CreateWeddingBody, MarkSharedBody, RemintBody } from "../schemas/wedding";
 import { cateringExportService } from "../services/catering-export";
+import { CHANGE_REVISION_HEADER } from "../services/changes";
 import { claimService } from "../services/claim";
 import type { CodeStyle } from "../services/family-code";
 import { familyDeactivateService } from "../services/family-deactivate";
@@ -113,8 +116,8 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
               id: w.id,
               slug: w.slug,
               displayName: w.displayName,
-              deletedAt: w.deletedAt.toISOString(),
-              restoreUntil: w.restoreUntil.toISOString(),
+              deletedAt: epochMillisecondsToIso(w.deletedAt.epochMilliseconds),
+              restoreUntil: epochMillisecondsToIso(w.restoreUntil.epochMilliseconds),
             })),
           };
         }).pipe(
@@ -130,7 +133,7 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
     })
     .group("/weddings/:weddingId", (group) =>
       group
-        .use(weddingMember(db))
+        .use(weddingMember(db, { changeRev: true }))
         .get("/guests", ({ weddingId, set }) => {
           if (!weddingId) {
             set.status = 500;
@@ -157,12 +160,13 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
             ),
           );
         })
-        .get("/events", ({ weddingId, weddingSlug, set }) => {
-          if (!weddingId || !weddingSlug) {
+        .get("/events", ({ weddingId, weddingSlug, weddingChangeRev, set }) => {
+          if (!weddingId || !weddingSlug || weddingChangeRev === undefined) {
             set.status = 500;
             return { error: "Internal error" };
           }
           noStore(set);
+          set.headers[CHANGE_REVISION_HEADER] = weddingChangeRev;
           return runCire(
             claimService.listEvents(weddingId, weddingSlug).pipe(
               Effect.provideService(DbService, db),
@@ -751,7 +755,7 @@ export const createOrganiserRemintRoutes = (
                   at: changedAt,
                   weddingId,
                   codeStyle,
-                  doneAt: Math.max(Date.now(), changedAt),
+                  doneAt: Math.max(Temporal.Now.instant().epochMilliseconds, changedAt),
                 },
                 request,
               ),

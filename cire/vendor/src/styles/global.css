@@ -6,17 +6,15 @@
 @import "tailwindcss";
 @import "@shared/toast/toast.css";
 @import "@shared/design-tokens/tokens.css";
+@import "@cire/ui/late-in.css";
 
 /* `@cire/ui` lives outside this package, so Tailwind has to be told where to
  * look for its classes. The line goes HERE and not in `@shared/design-tokens`:
  * a shared file pointing at a product package inverts the layering and would
  * scan cire's classes into every musubi, pulse, lab and metrics build. */
 @source "../../../ui/src";
-/* No vendor view draws the hollow loading rows yet. A page that draws
-   `SkeletonOutline` needs this line gone. */
-@source not "../../../ui/src/skeleton-outline.tsx";
-/* Nor the orb: no page here draws it. A page that draws `Orb` needs this
-   line gone. */
+/* The orb stays out of the scan: no page here draws it. A page that draws
+   `Orb` needs this line gone. */
 @source not "../../../../shared/ui/src/ui/orb.tsx";
 /* Nor the shared `Dialog`: no page here draws it (cire's dialogs are `Modal`).
    A page that draws `Dialog` needs this line gone. */
@@ -558,7 +556,7 @@
 
 @layer base {
   html {
-    font-size: 16px;
+    font-size: 100%;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     /* `clip`, never `hidden`: `hidden` on the root turns the document into a
@@ -645,6 +643,29 @@
 }
 
 @layer base {
+  /* A field asks for its column's width at most: a native select or file input
+     is otherwise as wide as its longest words, and a fieldset as its content. */
+  @media (width < 20rem) {
+    input,
+    select,
+    textarea {
+      max-width: 100%;
+    }
+
+    fieldset {
+      min-width: 0;
+    }
+
+    /* The boxes a field sits in: its own, and the label's round that. */
+    :where(div, label, span):has(> :is(input, select)),
+    :where(div, label, span):has(> span > select) {
+      min-width: 0;
+      max-width: 100%;
+    }
+  }
+}
+
+@layer base {
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
@@ -696,6 +717,10 @@
   max-width: var(--page-max, 68rem);
   margin-inline: auto;
   padding-inline: clamp(1.25rem, 3cqi, 3.5rem);
+
+  @media (width < 20rem) {
+    padding-inline: 0.5rem;
+  }
 }
 
 /**

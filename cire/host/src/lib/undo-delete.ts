@@ -15,8 +15,9 @@ const UNDO_TOAST_CLASS = "undo-toast";
 
 export interface UndoableDelete {
   /**
-   * The row's name in this helper, unique across lists: `task:<id>`, say. The
-   * row's ✕ carries it as `data-undo-key`, so Undo can hand focus back to it.
+   * The row's name in this helper, unique across lists: `task:<id>`, say. A
+   * control in the row carries it as `data-undo-key`, so Undo can hand focus
+   * back to it: the ✕, or the row's own button where the row opens.
    */
   key: string;
   /** What the toast says while Undo is offered: `Deleted “Book the venue”`. */
@@ -70,13 +71,18 @@ export function isDeleting(key: string): boolean {
 }
 
 /**
- * The row came back by Undo and has not finished arriving. Reactive: the row
- * carries the `row-return` animation while this holds, and calls
- * {@link returned} when it ends, so a later rebuild of the row does not fade
- * it in a second time.
+ * The row came back by Undo, or was just added ({@link arrive}), and has not
+ * finished arriving. Reactive: the row carries the `row-return` animation while
+ * this holds, and calls {@link returned} when it ends, so a later rebuild of
+ * the row does not fade it in a second time.
  */
 export function isReturning(key: string): boolean {
   return returning().has(key);
+}
+
+/** Have a row just added fade in as one that came back does. */
+export function arrive(key: string): void {
+  setReturning((keys) => new Set(keys).add(key));
 }
 
 export function returned(key: string): void {
@@ -110,15 +116,43 @@ function settle(entry: Pending, keepalive: boolean): void {
 const toastElement = (id: string) =>
   document.querySelector<HTMLElement>(`.ui-toast[data-toast-id="${CSS.escape(id)}"]`);
 
+/**
+ * Say what was done, with an Undo that stays for {@link UNDO_MS}. Answers the
+ * toast's id. `takesFocus` is for a press with no pointer behind it: the toast
+ * is past every row, so focus goes to its Undo.
+ */
+export function offerUndo(offer: {
+  message: string;
+  /** The Undo button's name, as {@link UndoableDelete.undoName}. */
+  undoName: string;
+  onUndo: () => void;
+  takesFocus: boolean;
+}): string {
+  const id = toast.success(offer.message, {
+    duration: UNDO_MS,
+    class: UNDO_TOAST_CLASS,
+    action: { label: "Undo", ariaLabel: offer.undoName, onClick: offer.onUndo },
+  });
+  if (offer.takesFocus)
+    queueMicrotask(() =>
+      toastElement(id)?.querySelector<HTMLElement>(".ui-toast__action")?.focus(),
+    );
+  return id;
+}
+
+/** Focus is on nothing, or in this toast, so what the toast's Undo puts back may take it. */
+export function mayTakeFocusFrom(toastId: string): boolean {
+  const active = document.activeElement;
+  return !active || active === document.body || !!toastElement(toastId)?.contains(active);
+}
+
 const crossOf = (key: string) =>
   document.querySelector<HTMLElement>(`[data-undo-key="${CSS.escape(key)}"]`);
 
 function undo(entry: Pending): void {
   if (!take(entry)) return;
-  const active = document.activeElement;
-  const lost = !active || active === document.body;
-  const handBack = lost || !!toastElement(entry.toastId)?.contains(active);
-  setReturning((keys) => new Set(keys).add(entry.row.key));
+  const handBack = mayTakeFocusFrom(entry.toastId);
+  arrive(entry.row.key);
   entry.row.restore();
   flushWrites();
   if (handBack) crossOf(entry.row.key)?.focus();
@@ -194,16 +228,12 @@ export function deleteWithUndo(row: UndoableDelete, click?: MouseEvent): void {
   haptic("commit");
   if (signingOut) return send(row, true);
   const entry: Pending = { row, toastId: "", stop: () => {} };
-  entry.toastId = toast.success(row.message, {
-    duration: UNDO_MS,
-    class: UNDO_TOAST_CLASS,
-    action: { label: "Undo", ariaLabel: row.undoName, onClick: () => undo(entry) },
+  entry.toastId = offerUndo({
+    message: row.message,
+    undoName: row.undoName,
+    onUndo: () => undo(entry),
+    takesFocus: click?.detail === 0,
   });
-  if (click?.detail === 0) {
-    queueMicrotask(() =>
-      toastElement(entry.toastId)?.querySelector<HTMLElement>(".ui-toast__action")?.focus(),
-    );
-  }
   if (pending.size === 0) window.addEventListener("pagehide", flush);
   pending.set(row.key, entry);
   flushWrites();

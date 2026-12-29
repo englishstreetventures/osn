@@ -11,11 +11,12 @@ import { type Db, DbService, dbQuery } from "../db";
  * compares positions in this list, so a tier added between two others is
  * ranked by where it is written.
  *
- * - `ivory` — free: the invite, the guest list, RSVPs and import.
+ * - `ivory` — free: the invite, the guest list, RSVPs, import, the vendor
+ *   directory and enquiries to vendors.
  * - `gold` — adds budget, the checklist, the gift registry and the seating
  *   chart.
- * - `crimson` — adds vendors (the CRM, the directory and enquiries) and every
- *   premium invite template.
+ * - `crimson` — adds the couple's own vendor list, its links to the budget and
+ *   an envelope for the invitation.
  */
 export const TIERS = ["ivory", "gold", "crimson"] as const;
 export type Tier = (typeof TIERS)[number];
@@ -57,8 +58,8 @@ export function tiersBelow(tier: Tier): Tier[] {
  * known tier ranks as `ivory`, as {@link normaliseTier} reads it.
  */
 export function tierRankSql(tier: Column | SQL): SQL<number> {
-  const ranks = TIERS.map((name, rank) => sql`WHEN ${name} THEN ${rank}`);
-  return sql<number>`(CASE ${tier} ${sql.join(ranks, sql` `)} ELSE ${TIERS.indexOf("ivory")} END)`.mapWith(
+  const ranks = TIERS.map((name, rank) => `WHEN '${name}' THEN ${rank}`).join(" ");
+  return sql<number>`(CASE ${tier} ${sql.raw(`${ranks} ELSE ${TIERS.indexOf("ivory")}`)} END)`.mapWith(
     Number,
   );
 }
@@ -279,11 +280,12 @@ export function legacyEntitlementKeys(tier: Tier, holdsPremiumTemplates: boolean
 }
 
 /**
- * Whether a wedding may use premium invite templates (premium designs and
- * envelopes): Crimson includes them, and a wedding below it may hold the
- * one-off `premium_templates` row. The rule in one place: the design and
- * envelope saves decide through {@link tierService.hasPremiumTemplates}, and the
- * invite reads call this on the tier and the row they select.
+ * Whether a wedding may use premium invite templates (an envelope for the
+ * invitation; every frame in the catalogue is free): Crimson includes them, and
+ * a wedding below it may hold the one-off `premium_templates` row. The rule in
+ * one place: the design and envelope saves decide through
+ * {@link tierService.hasPremiumTemplates}, and the invite reads call this on the
+ * tier and the row they select.
  */
 export function mayUsePremiumTemplates(tier: Tier, holdsPremiumTemplates: boolean): boolean {
   return tierAtLeast(tier, "crimson") || holdsPremiumTemplates;

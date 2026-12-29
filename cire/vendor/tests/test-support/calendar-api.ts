@@ -101,7 +101,7 @@ export async function calendarFetch(
   const { pathname } = new URL(String(input));
   const orgId = pathname.split("/")[4]!;
   if (pathname.endsWith("/listing") && api.listing !== undefined) {
-    return json({ listing: api.listing });
+    return json({ listing: api.listing, canEdit: true });
   }
   if (!pathname.endsWith("/availability")) return dashboardFetch(input);
   if (init?.method !== "PATCH") {

@@ -3,6 +3,8 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { Temporal } from "@shared/temporal";
+
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 import {
   DEV_OWNER_SEAT_ID,
@@ -61,7 +63,9 @@ describe("dev-seed.sql against the migrated schema", () => {
       faqs.map((f) => [f.id, f.question, f.sortOrder]),
     );
     for (const row of rows) {
-      expect(Math.abs(row.created_at - Date.now() / 1000)).toBeLessThan(60);
+      expect(
+        Math.abs(row.created_at - Temporal.Now.instant().epochMilliseconds / 1000),
+      ).toBeLessThan(60);
     }
   });
 
@@ -228,7 +232,7 @@ describe("dev-seed.sql over a chart the seating-plans migration moved", () => {
     expect(cut, `${PLANS_MIGRATION} is not in the long-lived chain`).toBeGreaterThan(0);
     migrate(db, files.slice(0, cut), LONG_LIVED);
     db.exec(withWeddingDate(seedWithoutSeating()));
-    const now = Math.floor(Date.now() / 1000);
+    const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     for (const t of chartTables) {
       db.query(
         `INSERT INTO seating_tables (id, wedding_id, event_id, name, capacity, sort_order, created_at, updated_at)
@@ -353,7 +357,7 @@ describe("dev-seed.sql's seating floor", () => {
     const inUse = seatingPlans.find((plan) => plan.selected)!;
     const [first, second] = seatingTables.filter((t) => t.planId === inUse.id);
     const [ada, bo, eli] = [...new Set(seats.map((seat) => seat.guestId))];
-    const now = Math.floor(Date.now() / 1000);
+    const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     db.query(
       `INSERT INTO seating_plans (id, wedding_id, event_id, name, selected, created_at, updated_at)
        VALUES (?, ?, ?, ?, 1, ?, ?)`,

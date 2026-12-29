@@ -1,5 +1,4 @@
 import Button from "@cire/ui/button";
-import Loading from "@cire/ui/loading";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
@@ -18,6 +17,7 @@ import {
 import type { RegistrySettings } from "../lib/registry-store";
 import { haptic } from "../lib/touch-feedback";
 import { normaliseWeddingRole } from "../lib/wedding-roles";
+import HollowWait from "./HollowWait";
 
 /**
  * Which way an owner may stop the wedding using its Stripe account
@@ -426,6 +426,11 @@ function HandOverChoice(props: {
 }) {
   const textClass = "font-body text-text text-ui-sm leading-ui-normal";
   const legendId = createUniqueId();
+  const goTo = (name: string) => (
+    <p class={`${textClass} wrap-anywhere`}>
+      {`They go to ${name}, who connects an account of their own to take gifts again.`}
+    </p>
+  );
   return (
     <Switch>
       <Match when={props.failed}>
@@ -434,7 +439,7 @@ function HandOverChoice(props: {
         </Notice>
       </Match>
       <Match when={props.loading}>
-        <Loading label="Finding the wedding’s owners…" />
+        <HollowWait says="Finding the wedding’s owners…">{goTo("@another-owner")}</HollowWait>
       </Match>
       <Match when={props.owners.length === 0}>
         <p class={textClass}>
@@ -442,12 +447,7 @@ function HandOverChoice(props: {
           disconnect your account.
         </p>
       </Match>
-      <Match when={props.owners.length === 1}>
-        <p class={`${textClass} wrap-anywhere`}>
-          They go to {seatName(props.owners[0]!)}, who connects an account of their own to take
-          gifts again.
-        </p>
-      </Match>
+      <Match when={props.owners.length === 1}>{goTo(seatName(props.owners[0]!))}</Match>
       <Match when={props.owners.length > 1}>
         <fieldset role="none" class="flex min-w-0 flex-col gap-2 border-0 p-0">
           <legend id={legendId} class={`${textClass} mb-1`}>

@@ -2,6 +2,7 @@ import { isAbsolute, join, relative } from "node:path";
 
 const MUTABLE = /\/src\/.*\.tsx?$/;
 const NOT_MUTABLE = /\.d\.ts$|\.(test|spec)\.tsx?$/;
+const GLOB_CHARACTER = /[?*()[\]{}]/g;
 
 /**
  * One `--mutate` entry as a repo-root path, keeping a `:line-range` suffix and
@@ -36,9 +37,13 @@ export function parseMutateEntry(input: string): string {
  * entries: one `path:start-end` per added or changed hunk, and the whole file
  * for an untracked one. Only source under `src/` is kept — no declaration
  * files and no tests. A hunk that only deletes lines has nothing to mutate.
+ * Stryker reads an entry as a glob, so each glob character in a path is put in
+ * a class of its own (`[key]` becomes `[[]key[]]`), which matches it literally.
+ * A backslash would not: Stryker turns it into `/`.
  */
 export function changedMutate(diff: string, untracked: readonly string[]): string[] {
   const keep = (path: string) => MUTABLE.test(path) && !NOT_MUTABLE.test(path);
+  const literal = (path: string) => path.replace(GLOB_CHARACTER, "[$&]");
   const entries: string[] = [];
   let file: string | undefined;
   for (const line of diff.split("\n")) {
@@ -51,7 +56,7 @@ export function changedMutate(diff: string, untracked: readonly string[]): strin
     if (!file || !hunk) continue;
     const start = Number(hunk[1]);
     const count = hunk[2] === undefined ? 1 : Number(hunk[2]);
-    if (count > 0) entries.push(`${file}:${start}-${start + count - 1}`);
+    if (count > 0) entries.push(`${literal(file)}:${start}-${start + count - 1}`);
   }
-  return [...entries, ...untracked.filter(keep)];
+  return [...entries, ...untracked.filter(keep).map(literal)];
 }

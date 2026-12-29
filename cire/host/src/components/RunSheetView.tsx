@@ -334,7 +334,7 @@ function When(props: {
   muted?: boolean;
 }) {
   return (
-    <div class="font-body leading-ui-snug flex flex-col items-end text-end">
+    <div class="font-body leading-ui-snug flex flex-col items-end text-end @max-[20rem]/frame:items-start @max-[20rem]/frame:text-start">
       <Show when={props.when && props.iso}>
         <time
           datetime={props.iso!}
@@ -407,9 +407,12 @@ function RunOfShow(props: { name: string; lines: readonly GuestOrderLine[] }) {
         {(line) => (
           <li
             data-run-of-show-item
-            class="font-body text-ui-sm leading-ui-snug grid grid-cols-[3.5rem_minmax(0,1fr)] items-baseline gap-x-2"
+            class="font-body text-ui-sm leading-ui-snug grid grid-cols-[3.5rem_minmax(0,1fr)] items-baseline gap-x-2 @max-[20rem]/frame:grid-cols-1"
           >
-            <time datetime={line.time} class="text-text-muted text-ui-xs text-end tabular-nums">
+            <time
+              datetime={line.time}
+              class="text-text-muted text-ui-xs text-end tabular-nums @max-[20rem]/frame:text-start"
+            >
               {clockLabel(line.time)}
             </time>{" "}
             <span class="text-text wrap-break-word">
@@ -528,19 +531,7 @@ function TaskRow(props: TaskRowProps) {
         </Show>
       </div>
       <div class="run-sheet-holders">
-        <TaskHolders
-          title={props.task.title}
-          open={!done()}
-          holders={holders()}
-          canAssign={false}
-          seats={null}
-          seatsFailed={false}
-          viewerHostId={props.viewerHostId}
-          holds={() => false}
-          busy={false}
-          onOpen={() => {}}
-          onToggle={() => {}}
-        />
+        <TaskHolders open={!done()} holders={holders()} />
       </div>
     </li>
   );

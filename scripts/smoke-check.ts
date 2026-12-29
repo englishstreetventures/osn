@@ -21,6 +21,8 @@ export type Expectation =
   | { readonly kind: "html" }
   | { readonly kind: "jsonObject" }
   | { readonly kind: "jsonFile" }
+  | { readonly kind: "robots" }
+  | { readonly kind: "image" }
   | { readonly kind: "access" };
 
 export interface Probe {
@@ -101,9 +103,19 @@ const cireSession = (origin: string): Probe => ({
   expects: { kind: "json", fields: { signedIn: false } },
 });
 
+/**
+ * The first line of cire/invites/public/robots.txt. Cloudflare's managed
+ * robots.txt answers with a file of its own when the origin has none, so only
+ * a line of ours shows that the upload served it.
+ */
+export const GUEST_ROBOTS_LINE =
+  "# Invite and gift pages send X-Robots-Tag: noindex. A crawler only sees that";
+
 const guestSite = (origin: string, marketing: string): readonly Probe[] => [
   { url: `${origin}/`, expects: { kind: "redirect", to: marketing } },
   { url: `${origin}/smoke-check-no-such-wedding`, expects: { kind: "page" } },
+  { url: `${origin}/robots.txt`, expects: { kind: "robots" } },
+  { url: `${origin}/favicon.ico`, expects: { kind: "image" } },
 ];
 
 const unsignedWebhook = (origin: string): Probe => ({
@@ -375,6 +387,42 @@ function isJsonObject(body: string): boolean {
   }
 }
 
+const mediaTypeOf = (contentType: string) => (contentType.split(";")[0] ?? "").trim().toLowerCase();
+
+const linesOf = (body: string) => body.split(/\r\n|\r|\n/);
+
+function everyCrawlerRules(body: string) {
+  let hasGroup = false;
+  let disallow: string | undefined;
+  let readingAgents = false;
+  let inGroup = false;
+  for (const line of linesOf(body)) {
+    const [field = "", ...rest] = (line.split("#")[0] ?? "").split(":");
+    const key = field.trim().toLowerCase();
+    const value = rest.join(":").trim();
+    if (key === "user-agent") {
+      inGroup = (readingAgents && inGroup) || value === "*";
+      hasGroup ||= inGroup;
+      readingAgents = true;
+    } else if (key === "allow" || key === "disallow") {
+      readingAgents = false;
+      if (inGroup && key === "disallow" && value !== "") disallow ??= value;
+    }
+  }
+  return { hasGroup, disallow };
+}
+
+function robotsFault(body: string): string | undefined {
+  const seen = body === "" ? "" : `: ${oneLine(body)}`;
+  if (!linesOf(body).some((line) => line.trim() === GUEST_ROBOTS_LINE)) {
+    return `without our file's line "${GUEST_ROBOTS_LINE}"${seen}`;
+  }
+  const { hasGroup, disallow } = everyCrawlerRules(body);
+  if (!hasGroup) return `with no "User-agent: *" group${seen}`;
+  if (disallow === undefined) return undefined;
+  return `whose "User-agent: *" rules hold Disallow: ${oneLine(disallow, 80)}`;
+}
+
 interface Jwk {
   readonly kty: string;
   readonly crv: string;
@@ -517,6 +565,27 @@ export function judge(probe: Probe, response: Response, body: string, access: bo
         : {
             kind: "wrong",
             reason: `answered ${status} ${oneLine(type, 80) || "with no content type"}, expected 200 application/json holding a JSON object`,
+          };
+    }
+    case "robots": {
+      const type = response.headers.get("content-type") ?? "";
+      const answered = `answered ${status} ${oneLine(type, 80) || "with no content type"}`;
+      if (status !== 200 || mediaTypeOf(type) !== "text/plain") {
+        return {
+          kind: "wrong",
+          reason: `${answered}, expected 200 text/plain${body === "" ? "" : `: ${oneLine(body)}`}`,
+        };
+      }
+      const fault = robotsFault(body);
+      return fault === undefined ? PASS : { kind: "wrong", reason: `${answered}, ${fault}` };
+    }
+    case "image": {
+      const type = response.headers.get("content-type") ?? "";
+      return status === 200 && /^image\/./.test(mediaTypeOf(type))
+        ? PASS
+        : {
+            kind: "wrong",
+            reason: `answered ${status} ${oneLine(type, 80) || "with no content type"}, expected a 200 image`,
           };
     }
   }

@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { SCREENSHOT_DIR } from "../../src/config";
 import { expect, type Flow } from "./fixtures";
@@ -58,6 +58,18 @@ async function focused(page: Page): Promise<string> {
   });
 }
 
+async function houseRingInside(target: Locator): Promise<boolean> {
+  return target.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return (
+      el.matches(":focus-visible") &&
+      style.outlineStyle === "solid" &&
+      style.outlineWidth === "2px" &&
+      Number.parseFloat(style.outlineOffset) < 0
+    );
+  });
+}
+
 async function gildedClass(page: Page): Promise<boolean> {
   return page.evaluate(() => document.documentElement.classList.contains("cire-gilded"));
 }
@@ -82,6 +94,7 @@ async function distortionToEnd(page: Page): Promise<void> {
 async function choosePlace(page: Page, name: RegExp): Promise<void> {
   await page.getByRole("button", { name: /Choose a view or section/ }).click();
   await page.getByRole("menuitemradio", { name }).click();
+  await expect(page.locator('[role="menu"]')).toHaveCount(0);
 }
 
 async function frameUnderBar(page: Page): Promise<boolean> {
@@ -600,14 +613,10 @@ export async function builderPreviewWave(
         await page.keyboard.press("Enter");
         await expect(frame).toBeVisible();
         await expect(frame).toBeFocused();
-        return frame.evaluate((el) => {
-          const style = getComputedStyle(el);
-          return (
-            el.matches(":focus-visible") &&
-            style.outlineStyle === "solid" &&
-            Number.parseFloat(style.outlineOffset) < 0
-          );
-        });
+        await expect
+          .poll(() => houseRingInside(frame), "the house ring inside its edge")
+          .toBe(true);
+        return houseRingInside(frame);
       },
     );
     flow.check(

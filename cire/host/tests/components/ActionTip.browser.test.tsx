@@ -1,4 +1,3 @@
-/// <reference types="@testing-library/jest-dom/vitest" />
 import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { createSignal, flush, Show } from "solid-js";

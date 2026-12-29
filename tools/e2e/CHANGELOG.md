@@ -1,5 +1,254 @@
 # @tools/e2e
 
+## 0.3.71
+
+### Patch Changes
+
+- 817674b: The cire flows edit events on the one Events page: an address saved with no question, an earlier event first on the page and on the invite, a delete that names the replies that go, a save refused after a co-host's change, and the change history.
+
+## 0.3.70
+
+### Patch Changes
+
+- Updated dependencies [55103a1]
+- Updated dependencies [55103a1]
+  - @shared/dev-urls@0.5.0
+  - @osn/db@0.37.0
+
+## 0.3.69
+
+### Patch Changes
+
+- 4374bb1: Gold costs A$99 and moving from Gold to Crimson costs A$50; Crimson stays A$149. The two changed prices take new lookup keys, `gold_v2` and `crimson_from_gold_v2`, so the plan sync has to run before a Worker with this version can sell them.
+- 4374bb1: The upgrade dialog says above its payment button that an upgrade is one payment and no subscription, and Gold's description names the run sheet.
+
+## 0.3.68
+
+### Patch Changes
+
+- e6d806f: While Musubi signs someone in to one of our own apps, the page draws the moving orb above the app's name and says "Signing you in…", then "Taking you back…". Other companies' apps, and every other wait on the page, keep the words they had. `@shared/ui` and `@osn/auth-ui` change only what they say about where the orb goes.
+
+## 0.3.67
+
+### Patch Changes
+
+- 56d021d: The guests import takes WithJoy's import template or its "Export All Guests" file as it is. The preview says what the file holds and which columns stay behind, asks which event everyone is invited to, and asks about each guest it cannot be sure of. A later export updates the same guests and undoes nothing set in Cire. Contact details, replies, tags and answers in the file are never stored.
+
+  A guest can move to another household and keep their reply, answers, seat, address, plus-one and linked account, through such a file or a revert. A move, or a guest's removal, ends the invite sessions that chose them and those in the household they leave that chose nobody. A before-image holds each guest's ID in WithJoy. A revert finds a household by its id or invite code and a guest by their id, never by name, and a guest it brings back keeps that id.
+
+  A Cire guests sheet with two households of one name keeps them apart. The change history counts guests who move.
+
+## 0.3.66
+
+### Patch Changes
+
+- c0655ac: Every plan can browse the vendor directory and write to vendors. The couple's own vendor list, with its quotes and its links to the budget, stays part of Crimson.
+
+  - **API**: the directory, a listing's calendar and the enquiry routes need no plan. `POST …/directory/:id/add`, the vendor list's own routes and `POST …/enquiries/:id/add-to-budget` still answer 402 below Crimson. A directory listing says whether the wedding has written to it (`enquired`). A directory page holds no email or phone: `GET …/directory/:id/contact` answers them for one listing. Its `total` is null after the first page.
+  - **`DELETE …/enquiries/:id`** deletes an enquiry on every plan, for an owner or editor. The vendor, its budget lines and the record of the send stay. The daily run checks for a delete just before each email, chat and first message it sends.
+  - **Limits**: a wedding opens at most 20 new enquiries in any 24 hours (429 `enquiry_limit`) and one to a listing in that time (409 `enquired_recently`), each with `nextAt`. A listing gets at most one email about a wedding in 24 hours, the daily run's included. What a person sends from a wedding they made and still have a seat on is also held to 40 new enquiries in 24 hours, and to one enquiry and one email to a listing in that time, across all such weddings. Each refusal says which it is in `scope`: `wedding` or `sender`. The new `vendor_enquiry_sends` table holds the times, and these limits never refuse an enquiry already stored. `POST …/directory/:id/reach` says in `mustWait` what a new enquiry would be refused with, and takes `{ "for": "thread" }` from a thread, which asks billing nothing when no answer could move its enquiry.
+  - **An unclaimed listing gets one email** for an enquiry: at its address, or at its forwarding address when it has none. An enquiry's category must be one of the service categories.
+  - **`POST …/enquiries/:id/move`** moves an enquiry that went by email to a conversation in Cire once its vendor takes them there. It answers `outcome`: `moved`, `by_email` or `sender_left`, or 503 `move_undecided` when nobody can say yet.
+  - **A chat opens in the name of whoever sent the enquiry** only while they have a profile and a seat on the wedding that may read enquiries, so not a helper's. The vendor's `willEmail` says so too. For an enquiry whose sender has no such seat, `reach` answers `enquired: "sender_left"`, the couple's inbox carries `senderLeft`, and the thread says to delete it and send a new one.
+  - **The daily run's caps** come from `ENQUIRY_HANDOFFS_PER_RUN` and `ENQUIRY_OWED_EMAILS_PER_RUN`: 20 and 10 on production, 10 and 5 where they are not set. A run that fills one logs what is left, takes up to five enquiries whose sender has no seat beside its cap, and starts at most five vendor emails a second.
+  - **Host portal**: Vendors opens on every plan, on Browse below Crimson, where My vendors says what the plan adds. A listing says "Enquired" and links to the enquiry. A refused enquiry says whether the wedding's limit or the sender's holds it and when the next can go, and keeps the message. An email enquiry's thread offers the move to a conversation, and says why when nothing changed. An owner or editor deletes an enquiry from its thread, with Undo. An opened listing asks for its email and phone. The enquiry dialog says as it opens when a new enquiry must wait, announces each answer in a notice of its own, and at large text on a narrow screen an event's name wraps whole over its mark. While a delete of that vendor or its enquiry waits for Undo, Send first checks that the vendor can take a new enquiry and that the couple has read how it replies. The enquiries list and the page's panel show the focus ring.
+  - **Marketing site**: the plans, the terms, the refund policy and the hosts' and vendors' notices say what each plan opens, the limits, and how long a couple's copy of a vendor's details stays.
+  - **E2E**: `cire-vendor-every-plan` follows a couple on the free plan from the directory to a vendor's reply, a deleted enquiry and the day's limit, and `cire-registry-money` moves an emailed enquiry to a conversation.
+
+## 0.3.65
+
+### Patch Changes
+
+- 7de8190: Signing in to one of our own apps through Musubi goes straight to the app when there is no profile to choose. The passkey, the sign-up or "Keep my account" is the last thing to press. The app's name stays on screen until it opens. Other companies' apps still show "Allow". The Privacy Notice and the terms say which apps ask, what our own receive and what turning one off does. Once a person refuses an app, nothing is approved without a new press.
+
+## 0.3.64
+
+### Patch Changes
+
+- 2a31fc5: The `cire-soft-shapes` flow opens the host portal's sign-in page again while the sign-in request is still held, rather than aborting that request first, so Chromium's own error page can never cut the load off.
+
+## 0.3.63
+
+### Patch Changes
+
+- 951d5ec: A Cire event can hold the city it is in and that city's country (`place` on each event, `City` and `Country` in the events sheet and the event exports), both or neither. The host finds the city by typing in the event's form, from a list the portal serves itself; a new event takes the city's time zone, and a saved one keeps its own. Guests are not sent either.
+
+  `@cire/places` gains the country names both the API and the portal read, and a list of towns with its search. `@cire/ui`'s `Combobox` gains `chosenOnly`, which takes only a value the caller's `meantBy` names. It also tells `onChange` how the value changed, and draws no panel when it has no row and `empty` is blank.
+
+## 0.3.62
+
+### Patch Changes
+
+- 30e5a16: `cire-registry-money` books a vendor at a new quote and takes it back, then adds and books a venue, which makes a budget line and ticks a task that one Undo puts back.
+
+## 0.3.61
+
+### Patch Changes
+
+- 94067f2: The host portal uses the whole window. The sidebar stands on the window's edge and the page in its middle, up to 116rem wide, and Seating as wide as the window. The tab strips, the buttons beside them, the sidebar and the top bar grow a step at 90, 115 and 155rem. On windows under about 1208px the sidebar starts as icons, and the toggle still opens it. A phone held sideways gets the icon sidebar in place of the bar at the foot, and its top bar scrolls away. On a small screen the Overview opens with a one-line strip, so what is late shows before any scroll, and nothing crosses the fold of a phone unfolded like a book. The invite builder's cards, its picture field and its household picker fit a 320px window.
+
+## 0.3.60
+
+### Patch Changes
+
+- c9d6fcc: The `cire-checklist-starter` flow sets a wedding up from the marketing site's link to the dashboard, through every page of setup.
+- c9d6fcc: The `cire-setup-checkout` flow sets a wedding up with a partner, leaves and comes back, turns back from a payment and then pays; local Stripe says where a session sends its buyer at `GET /__local/stripe/sessions/:id`.
+
+## 0.3.59
+
+### Patch Changes
+
+- a0d8ccf: Signing in to an app with several profiles asks which one to use. `/authorize` lists the profiles, with the main one marked and, when the app is already on for two or more, "Show other profiles" for the rest; Continue goes straight to the app when it needs no consent. `GET /authorize/context` answers with `mainProfileId`, `chooseProfile` and `readyProfileIds`, and `POST /authorize/decision` takes `consentShown` and refuses with `consent_required` when a consent screen is needed after all. Settings' Connected apps lists each profile's apps under that profile.
+
+## 0.3.58
+
+### Patch Changes
+
+- 5735858: Guests gets an Answers page: how many guests chose each dish, who must choose again and who has not chosen, then every other question's answers, one event at a time. An editor opens a waiting guest's reply in place, and an owner downloads the answers, the catering list and the meal totals from one menu.
+
+## 0.3.57
+
+### Patch Changes
+
+- 8809077: A starter task no longer gets a due date that has already passed when the couple choose their wedding month, add a first event or move the wedding. It is left with no date, and gets one if the wedding later moves far enough away. A task that was already overdue keeps its date until the wedding moves. Adding tasks from the starter checklist first checks that the wedding has not moved since the dialog opened, and shows the new dates to check when it has. A task somebody else removed in the meantime is not added back, and the keyboard stays on Add throughout.
+
+## 0.3.56
+
+### Patch Changes
+
+- 9a59724: Every cire page takes its text size from the browser's own setting, and its layouts follow: at up to twice the default size, on a screen 320 px wide or more, buttons and fields stay on the screen and names stay readable. On a phone with enlarged text the host portal's top bar keeps the wedding's name, Preview and the account menu, and Search is in the More menu. The invite editor's save bar stands on the phone's tab bar, so its explanation is in view. The marketing page's journey tabs wrap onto a new row.
+
+## 0.3.55
+
+### Patch Changes
+
+- 4e8dda3: The invite says "Your RSVP for … has been saved." from a live region at the root of the page, once no RSVP sheet is open, in all three frames. It says it for every save, one of the same reply included, and for a guest who closes the sheet before the save lands. A save that ends after its sheet has closed shows a toast: that it was saved, or why it was not. A household that has signed out meanwhile is shown and told nothing. The toast for a landed save is silent to a screen reader, so the save is said once, and it uses the same words. The "Saved" label holds for at least 300ms. `politeness` on a toast takes `"off"`, for a message the page says aloud somewhere else; an error toast keeps its alert role.
+
+## 0.3.54
+
+### Patch Changes
+
+- 5d624f4: Anyone in a vendor's organisation can read a couple's enquiry, answer it and send a quote under their own name; only its admins can claim a listing or change it. An enquiry to a listing an organisation owns opens a conversation as it is sent, unless the organisation's plan sends enquiries by email. One the messaging service does not take is kept for a daily run to deliver.
+
+  While a couple's first message waits, a line stands in place of the reply box: it says that we have emailed the message and they can write again once the vendor joins, when an email to an unclaimed listing went, and otherwise that the message has not reached the vendor yet. A vendor reads when an enquiry is still opening or goes out by email. The couple see the name of whoever writes for the vendor, and colleagues see each other's names; someone on the reader's own side with no name shows as "Your co-host" or "A colleague".
+
+  A message sent again after a failure is kept once, and a quote replaces only the price its sender had seen. A message holds up to 8,000 characters. When the person who started a conversation deletes their account before anyone else has written in it, both sides see that it has ended.
+
+  The claim page says what failed when a claim does not go through or the invite cannot be opened, and keeps the invite so it can be tried again. The email about a new enquiry to a listing an organisation owns links to the vendor's Enquiries page. The hosts' and vendors' privacy notices say who at a vendor sees and answers an enquiry.
+
+## 0.3.53
+
+### Patch Changes
+
+- a8ad9e8: An app is on for one profile, not for a whole account. osn-api keeps one record for each profile and app, `profile_apps`, and a migration fills it from the consents and app enrolments people already have. `GET /authorize` signs a person in as the one profile that has the app on. It shows the profile picker when several have it on, and for one of our own apps when none does and the account has more than one profile; `prompt=none` then answers `account_selection_required`. `GET /authorize/context` answers `linkedProfileIds`, every profile the app is on for, and the sign-in page says what the app will know for none, one, and two or more. Connected apps in Musubi lists each profile's apps, shows the profile's handle, whole and on a line of its own, on an app two profiles have on, names each Revoke by its app and profile, and revokes an app for that profile alone: `DELETE /oidc/connections/:clientId` now needs `profileId`. The data export gains `profile_apps`, and its `oidc_consents` keeps only the consents no profile has an app record for.
+
+  A person signs in to Cire as their account's main profile, with no picker. Cire's co-host search suggests main profiles, and adding a co-host by the handle of another profile answers that no such handle exists. Where a page sent a person to another of their profiles for a seat, it now asks them to write to us, says what for, and that it comes before they remove their data. When the list of weddings a host can open fails to load, Remove my Cire data says so and offers it again. The vendor portal sends a person with no organisation to Musubi's Organisations page and says to create one as their main profile. When an operator's replay after a database restore deletes a profile again, Cire hears of that profile and no other.
+
+- Updated dependencies [a8ad9e8]
+  - @osn/db@0.36.0
+
+## 0.3.52
+
+### Patch Changes
+
+- 05708b2: The checklist sorts tasks by when they are due: overdue, the next 30 days, no date yet, then a closed line for each later month. A strip of names narrows it to one person's tasks, and two people of one name show their handles. On a wide screen the tasks per month up to the wedding stand beside the list, and a task's details open there. Ticking a task keeps the keyboard focus on it. The drag handles are gone, and so is `PATCH /tasks/reorder` in cire-api.
+
+## 0.3.51
+
+### Patch Changes
+
+- 3a936ac: The seating flow imports a guest sheet without a household and ticks the box that lets it be deleted.
+
+## 0.3.50
+
+### Patch Changes
+
+- 15a6fb5: The invite builder's preview steps wait for the section menu to leave before the page clock is paused, and poll the preview's focus ring until it is drawn. The email-change flow records whether the reloaded wait shows the request's number, not the random number itself, so two runs write the same `results.json`.
+
+## 0.3.49
+
+### Patch Changes
+
+- eb8817e: An organiser can make 120 My vendors changes a minute, 10 of them listing a vendor or sending its invite again; past either, the answer is 429. A vendor is listed in the directory once: a second `list-in-directory` for it answers 409 `vendor_has_listing`, with nothing written or sent.
+
+  An organiser can send a vendor's invite again from My vendors, to the same address or another, for as long as nobody has claimed the listing. The new link lasts 7 days and carries the vendor's current name. A link sent to a different address stops working. While a listing holds 5 links made in the last 24 hours, `POST …/vendors/:vendorId/invite` answers 429 `invite_limit`, and My vendors says so; a link whose email did not send counts. A different address is saved all the same and stops the links sent to the old one: the answer adds `addressChanged: true`, and My vendors says the old link has stopped working. `GET …/vendors` names the address an invite can go to again as `inviteEmail`. A vendor that is already listed does not offer "List in directory", and the form asks for an address before it lists one. When an invite fails after its form has closed, a toast names the vendor and says why. When no answer comes within 30 seconds, My vendors says the invite may have gone and reads the list again.
+
+  The claim email links the vendors' privacy notice and gives the address for questions. The notice says that a claim link stops sooner when the couple changes the address the invite goes to, and that the couple see the address the invite goes to until the listing is claimed.
+
+  An organisation keeps one directory listing when two people save its first one at the same moment, or when a save and a claim for it land together: the later save updates the listing, or answers 409 while a claim waits, and a claim for an organisation that has just gained a listing answers 409 `org_has_listing`. A listing's details and its categories are saved together or not at all, and a category named twice in one save is stored once.
+
+## 0.3.48
+
+### Patch Changes
+
+- 9f482fa: What the invitation's gift band and the gift page read, and when.
+
+  - `GET /api/invite/:slug/registry/summary` gives a signed-in household the gift list's headline, message, intro and at most four picture names, with no item rows. The invitation's gift band reads it in place of the whole list.
+  - The gift page sends its list request, and the household's in a browser that has claimed, from the document head, beside the page's script download. The page takes each answer once; every later read goes to the network.
+  - The gift page paints the list together with the household's reservations, address and Reserve controls. When that second read fails, it says so in its own words.
+  - One live region tells a screen reader that the list is opening, locked, closed or out of reach.
+  - A read that is still out when a guest signs out is dropped, on the invitation and on the gift page.
+  - A gift picture that fails to load leaves no frame in the invitation's gift band, and a long headline wraps inside a phone screen.
+  - The household's own reservations are read through the index on the household.
+  - The gift section's intro text (`registry_body`) reaches only guests who have entered their code: it travels as `intro` in the two signed-in gift reads. The public invite payload carries the section's eyebrow and heading.
+
+## 0.3.47
+
+### Patch Changes
+
+- 890fe67: Start the invitation's hero photo at opacity 0, so nothing of it shows before it has loaded.
+
+## 0.3.46
+
+### Patch Changes
+
+- 0c47140: The Budget shows what is paid, agreed and estimated against your total, lists the payments due with a Mark paid button, and opens an item's details beside the list where there is room and under its row on a phone. A quote counts as estimated until its vendor is booked or a final price is set. Items keep the order they were added in, and the API's reorder route for them is gone.
+
+## 0.3.45
+
+### Patch Changes
+
+- 9a5bfc0: Host portal: the sidebar's rows hold still when a host opens or leaves the Overview. The card above them stays on that page and greets the host by name over today's date.
+
+## 0.3.44
+
+### Patch Changes
+
+- 216a349: A run with a failed flow writes `failed-flows.txt`, one line a flow, and CI's warning about a suite that passed on its second run names them.
+
+## 0.3.43
+
+### Patch Changes
+
+- 3f0b660: A reply of not coming now holds no dietary requirement, whoever records it. The API names what a host's reply would delete and refuses it until the host has confirmed each kind over the reply they were shown, and refuses any reply saved over one that has changed since it was opened. Hosts' forms can read one reply at a time: the event's questions, the answers they may see and the kinds they may not. A migration clears the dietary requirements, and the consent record nothing else stands on, from replies already declined. The guest privacy notice says so, and says that answers behind a maybe show again once the reply is a yes.
+
+  Hosts can write the couple's questions in the portal. Guests → Questions lists what each event asks, and an owner or editor of a Gold wedding adds, rewords, orders, retires and deletes the questions and their choices there. The form that records a reply asks them too: a host enters a guest's meal, answers and dietary requirements under one confirmation that the guest agreed, and is told what a no would delete before it is saved. The RSVPs table leaves out the dietary requirements of a guest who has declined, in its rows and its search.
+
+  The warning on a guest list or schedule change now counts every household answer the change deletes, those left with nobody coming or no consent behind them included. The landing page's demo RSVP wraps its dietary pills on a phone, as the real form does, and `DietaryPresets` takes `wrap` as a yes or no.
+
+  When a host adds dietary requirements, a meal or an answer to a reply that holds the guest's or household's own consent, both records are now kept: theirs stays as they made it, and the host's confirmation is stored beside it with its version, time and OSN profile id. The guest's or household's next tick covers everything and removes the host's. Until then their consent box opens unticked, and the couple sees the reply as entered by a host.
+
+  A host's no, or a plus-one's maybe, is refused when something it would delete arrives while it is being saved, whether or not the save names the reply it was made over. The API sends no dietary requirement for a declined reply, and a daily run clears any still stored. The Questions page says that a choice is taken, and beside a choice it counts only the answers the couple may read.
+
+  The buttons on Guests → Edit, and the count on Guests → Households, keep clear of the page's tabs at every window width.
+
+## 0.3.42
+
+### Patch Changes
+
+- a1cdb34: The vendor, enquiry, claim, session, account link and guest email tables hold their times as `Temporal.Instant`, through the `instant` column. A stored time keeps its value, and so do the answers, links and exports made from it.
+
+  - A household's or an organiser's session, and a vendor claim link's preview, count a stored expiry that cannot be read as expired.
+  - These columns take a `Temporal.Instant` or null, and throw for anything else.
+  - A slow hand-off to Zap that fails after its claim ran out leaves the next attempt's claim and chat alone.
+  - An owed vendor email stays owed when the listing gains an address while the daily sweep runs.
+
+## 0.3.41
+
+### Patch Changes
+
+- 0b26b91: Serve the marketing site's photograph as 4:5 files, the shape the page shows, and tell the browser the width it is drawn at. A wide 1x screen fetches a 480-pixel file of 32 kB, and phones and 2x screens fetch files of 76 kB or less. The photograph's text alternative describes the picture, and its credit reads on a solid ground.
+
 ## 0.3.40
 
 ### Patch Changes

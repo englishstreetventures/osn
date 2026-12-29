@@ -133,6 +133,8 @@ describe("the details in the enquiry dialog", () => {
                 emailCarriesAddress: false,
                 emailed: false,
                 emailFailed: false,
+                emailedUnclaimed: false,
+                senderLeft: false,
                 status: "open",
                 createdBy: "p1",
                 quotedMinor: null,
@@ -150,17 +152,21 @@ describe("the details in the enquiry dialog", () => {
               messages={[
                 {
                   id: "m1",
-                  senderProfileId: "p1",
+                  side: "couple",
+                  mine: true,
+                  senderName: null,
                   body: "Are you free in March?",
                   createdAt: Date.UTC(2026, 9, 14, 9),
                 },
               ]}
+              ended={null}
               loading={false}
               error={null}
               ownProfileId="p1"
               currency="AUD"
               canEdit
               onBack={() => {}}
+              onDelete={() => {}}
               onSend={async () => {}}
               {...NOT_IN_BUDGET}
             />

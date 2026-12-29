@@ -4,6 +4,7 @@ import type { JSX } from "@solidjs/web";
 import { createSignal } from "solid-js";
 
 import Button from "./button";
+import { createDraftKey } from "./lib/draft-key";
 
 const MAX_HEIGHT = "7.5rem";
 
@@ -36,8 +37,12 @@ const SEND_WRAP_SHOWN =
 const SEND_WRAP_HIDDEN = "base:w-0 base:ml-0 base:scale-40 base:opacity-0 base:overflow-hidden";
 
 export interface MessageComposerProps {
-  /** Resolves when the message is sent: the box clears. Rejects: the words stay. */
-  onSend: (text: string) => Promise<void>;
+  /**
+   * Resolves when the message is sent: the box clears. Rejects: the words stay,
+   * and the same words sent again come with the same `key`, for the API to store
+   * them once.
+   */
+  onSend: (text: string, key: string) => Promise<void>;
   placeholder?: string;
   /** Shown under the box, which is marked invalid while it shows. */
   error?: string | null;
@@ -66,6 +71,7 @@ function SendGlyph(): JSX.Element {
 export default function MessageComposer(props: MessageComposerProps): JSX.Element {
   const [draft, setDraft] = createSignal("");
   const [sending, setSending] = createSignal(false);
+  const draftKey = createDraftKey();
   let box: HTMLTextAreaElement | undefined;
 
   const ready = () => draft().trim() !== "";
@@ -83,7 +89,8 @@ export default function MessageComposer(props: MessageComposerProps): JSX.Elemen
     if (text === "" || sending()) return;
     setSending(true);
     try {
-      await props.onSend(text);
+      await props.onSend(text, draftKey.keyFor(text));
+      draftKey.sent();
       setDraft("");
       if (box) {
         box.value = "";
@@ -106,6 +113,7 @@ export default function MessageComposer(props: MessageComposerProps): JSX.Elemen
             name="reply"
             autocomplete="off"
             rows={1}
+            maxlength={8000}
             class={boxClass(props.size ?? COMPOSER_SIZE)}
             placeholder={props.placeholder ?? "Write a reply…"}
             value={draft()}

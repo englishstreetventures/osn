@@ -1,5 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 
+import type { Env } from "@musubi/ai/env";
+import { featureOf } from "@musubi/ai/features";
+
 const MESSAGES_URL = "https://api.anthropic.com/v1/messages";
 
 /** The tokens a reply says it used. */
@@ -74,6 +77,15 @@ export type Reply =
   | RedirectReply
   | LostReply;
 
+/** What a probe is answered where nobody queues replies. */
+export const PROBE_REPLY = "This is the local stand-in, not a model.";
+
+/** How a stand-in answers when no reply is queued. */
+export interface StandInOptions {
+  /** Answers a `probe` with {@link PROBE_REPLY} when none is queued. */
+  readonly answersProbes?: boolean;
+}
+
 /** A request the Worker sent, less its key. */
 export interface ProviderRequest {
   readonly url: string;
@@ -88,7 +100,7 @@ export interface StandIn {
   readonly requests: readonly ProviderRequest[];
   /** Every request it turned away: one with no key or another, or one to another address. */
   readonly refused: readonly ProviderRequest[];
-  /** Queues the answer to one request. With none queued, a request gets a 500. */
+  /** Queues the answer to one request. With none queued, a request gets a 500, or {@link StandInOptions}. */
   next(reply: Reply): void;
   /** Queues an answer that waits until the function it returns is called. */
   nextWhenTold(reply: Reply): () => void;
@@ -189,6 +201,13 @@ async function responseOf(reply: Reply): Promise<Response> {
   }
 }
 
+const PROBE_SYSTEM = featureOf({ OSN_ENV: "local" } as Env, "cire", "probe")?.system;
+
+const isProbe = (body: string): boolean => {
+  const sent = JSON.parse(body) as { readonly system?: string };
+  return PROBE_SYSTEM !== undefined && sent.system === PROBE_SYSTEM;
+};
+
 const recordOf = async (request: Request): Promise<ProviderRequest> => ({
   url: request.url,
   method: request.method,
@@ -202,7 +221,10 @@ const recordOf = async (request: Request): Promise<ProviderRequest> => ({
  * it answers 401, and any other address answers 502. Nothing leaves the
  * process.
  */
-export function createStandIn(key: string): StandIn {
+export function createStandIn(
+  key: string,
+  { answersProbes = false }: StandInOptions = {},
+): StandIn {
   const expected = Buffer.from(`Bearer ${key}`);
   const requests: ProviderRequest[] = [];
   const refused: ProviderRequest[] = [];
@@ -248,6 +270,13 @@ export function createStandIn(key: string): StandIn {
       }
       requests.push(record);
       const queued = queue.shift();
+      if (queued === undefined && answersProbes && isProbe(record.body)) {
+        return responseOf({
+          kind: "answer",
+          text: JSON.stringify({ reply: PROBE_REPLY }),
+          usage: { input: 20, output: 10 },
+        });
+      }
       if (queued === undefined) {
         return responseOf({
           kind: "error",

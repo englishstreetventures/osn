@@ -291,7 +291,11 @@ describe("ModuleSidebar", () => {
 
     for (const [tier, next, blurb] of [
       ["ivory", "Gold", "Opens Checklist, Run sheet, Budget, Seating, and Registry."],
-      ["gold", "Crimson", "Opens Vendors."],
+      [
+        "gold",
+        "Crimson",
+        "Adds your own vendor list, linked to your budget, and an envelope for your invitation.",
+      ],
     ] as const) {
       it(`offers an owner on ${tier} the ${next} plan from the footer`, async () => {
         mount({ tier, canManage: true });
@@ -425,24 +429,21 @@ describe("ModuleSidebar", () => {
       expect(await screen.findByText("Included with Gold")).toBeTruthy();
     });
 
-    it("names Crimson on the Vendors card, the one module Gold does not open", async () => {
+    it.each(["ivory", "gold", "crimson"] as const)("opens Vendors from the rail on %s", (tier) => {
+      const onSelect = vi.fn();
       render(() => (
         <ModuleSidebar
           weddingId="wed_test"
           weddingSlug="test-wedding"
           canManage
           active="overview"
-          tier="gold"
-          onSelect={vi.fn()}
+          tier={tier}
+          onSelect={onSelect}
         />
       ));
-      const vendors = within(rail()).getByRole("button", { name: /Vendors/ });
-      expect(vendors.getAttribute("aria-label")).toBe("Vendors — locked. Included with Crimson.");
-      fireEvent.click(vendors);
-      expect(await screen.findByText("Included with Crimson")).toBeTruthy();
-
-      fireEvent.click(screen.getByRole("button", { name: /^upgrade to crimson$/i }));
-      expect(await screen.findByRole("dialog", { name: /upgrade: crimson/i })).toBeTruthy();
+      fireEvent.click(within(rail()).getByRole("button", { name: "Vendors" }));
+      expect(onSelect).toHaveBeenCalledWith("vendors");
+      expect(screen.queryByText("Included with Crimson")).toBeNull();
     });
 
     it("opens nothing until the pointer has rested for three seconds", async () => {
@@ -765,11 +766,10 @@ describe("ModuleSidebar", () => {
         "Checklist",
         "Run sheet",
         "Budget",
-        "Vendors",
         "Seating",
         "Registry",
       ]);
-      expect(lockedOn("gold")).toEqual(["Vendors"]);
+      expect(lockedOn("gold")).toEqual([]);
       expect(lockedOn("crimson")).toEqual([]);
     });
 
@@ -790,12 +790,12 @@ describe("ModuleSidebar", () => {
           .getAllByRole("button")
           .filter((b) => (b.getAttribute("aria-label") ?? "").includes("locked"))
           .map((b) => b.querySelector("[data-rail-plan-pill]")?.textContent ?? null);
-      expect(pills()).toEqual(["Gold", "Gold", "Gold", "Crimson", "Gold", "Gold"]);
+      expect(pills()).toEqual(["Gold", "Gold", "Gold", "Gold", "Gold"]);
       expect(
         within(rail())
-          .getByRole("button", { name: /^Vendors/ })
+          .getByRole("button", { name: /^Seating/ })
           .getAttribute("aria-label"),
-      ).toBe("Vendors — locked. Included with Crimson.");
+      ).toBe("Seating — locked. Included with Gold.");
       fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
       flush();
       expect(pills().every((pill) => pill === null)).toBe(true);
@@ -804,9 +804,9 @@ describe("ModuleSidebar", () => {
 
       fireEvent.click(screen.getByRole("button", { name: /open wedding navigation/ }));
       const sheet = await screen.findByRole("dialog");
-      const vendorsTile = within(sheet).getByRole("button", { name: /^Vendors/ });
-      expect(vendorsTile.querySelector("[data-rail-plan-pill]")).toBeNull();
-      expect(vendorsTile.querySelector("svg.absolute")).not.toBeNull();
+      const lockedTile = within(sheet).getByRole("button", { name: /^Seating/ });
+      expect(lockedTile.querySelector("[data-rail-plan-pill]")).toBeNull();
+      expect(lockedTile.querySelector("svg.absolute")).not.toBeNull();
     });
 
     describe("the counts on Guests, Checklist and Vendors", () => {
@@ -814,7 +814,7 @@ describe("ModuleSidebar", () => {
       const COUNTS = {
         guests: { shown: "84/120", spoken: "84 of 120 replied" },
         checklist: { shown: "6 due", spoken: "6 tasks due within 14 days" },
-        vendors: { shown: "3 to book", spoken: "3 vendors to book" },
+        vendors: { shown: "3 to book", spoken: "3 services to book" },
       };
       const withCounts = (tier: Tier, shown: typeof COUNTS | Record<string, never> = COUNTS) =>
         render(() => (
@@ -838,7 +838,7 @@ describe("ModuleSidebar", () => {
         const counted = [
           "Guests, 84 of 120 replied",
           "Checklist, 6 tasks due within 14 days",
-          "Vendors, 3 vendors to book",
+          "Vendors, 3 services to book",
         ];
         for (const name of counted) {
           expect(within(rail()).getByRole("button", { name })).toBeTruthy();
@@ -869,9 +869,11 @@ describe("ModuleSidebar", () => {
 
       it("shows no count on a locked row", () => {
         withCounts("ivory");
-        const vendors = within(rail()).getByRole("button", { name: /^Vendors/ });
-        expect(vendors.getAttribute("aria-label")).toBe("Vendors — locked. Included with Crimson.");
-        expect(vendors.querySelector("[data-rail-count], [data-rail-dot]")).toBeNull();
+        const checklist = within(rail()).getByRole("button", { name: /^Checklist/ });
+        expect(checklist.getAttribute("aria-label")).toBe(
+          "Checklist — locked. Included with Gold.",
+        );
+        expect(checklist.querySelector("[data-rail-count], [data-rail-dot]")).toBeNull();
         expect(names().some((name) => name.includes("6 due"))).toBe(false);
       });
     });
@@ -1149,9 +1151,9 @@ describe("ModuleSidebar", () => {
 
       it("offers nothing on a card whose module has no export", async () => {
         moduleRows = counts({ budgetLines: 2, tasks: 2, gifts: 2 });
-        asOwner("gold");
-        fireEvent.click(row(/^Vendors/));
-        expect(await screen.findByText("Included with Crimson")).toBeTruthy();
+        asOwner();
+        fireEvent.click(row(/^Run sheet/));
+        expect(await screen.findByText("Included with Gold")).toBeTruthy();
         expect(screen.queryByRole("button", { name: "Download as CSV" })).toBeNull();
         expect(probes()).toHaveLength(0);
       });

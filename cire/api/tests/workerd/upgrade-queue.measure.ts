@@ -66,6 +66,7 @@ async function boot() {
   let sold = 0;
   async function unreadable() {
     const result = await worker.queue("billing-events-cire-dev", [
+      // oxlint-disable-next-line house/no-date -- workerd hands a Date
       { id: "unreadable", timestamp: new Date(), attempts: 1, body: null },
     ]);
     if (result.explicitAcks.length !== 1) throw new Error("the unreadable message was not acked");
@@ -96,6 +97,7 @@ async function boot() {
         "billing-events-cire-dev",
         references.map((reference) => ({
           id: reference,
+          // oxlint-disable-next-line house/no-date -- workerd hands a Date
           timestamp: new Date(),
           attempts: 1,
           body: { reference, status: "paid" },

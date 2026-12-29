@@ -101,7 +101,7 @@ describe("FaqEditor", () => {
     renderEditor([PARKING, CHILDREN]);
     expect(shownOrder()).toEqual(["Is there parking?", "Are children invited?"]);
     expect(screen.getByText(`2 of ${FAQ_CAPS.maxEntries} questions`)).toBeInTheDocument();
-    expect(screen.getByText("Applies immediately")).toBeInTheDocument();
+    expect(screen.getAllByText("Applies immediately")[0]).toBeInTheDocument();
   });
 
   it("renders organiser text as text, never as markup", () => {
@@ -212,6 +212,16 @@ describe("FaqEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete “Is there parking?”" }));
     await waitFor(() => expect(reported.at(-1)).toEqual([CHILDREN]));
     expect(calls("DELETE", `${BASE}/faq_a`)).toHaveLength(1);
+  });
+
+  it("asks in one short line, however long the question is", () => {
+    const question = `Parking?\n\u202E${"a".repeat(300)}`;
+    renderEditor([{ ...PARKING, question }]);
+    confirmSpy.mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole("button", { name: /^Delete/ }));
+    expect(confirmSpy).toHaveBeenCalledWith(
+      `Delete “Parking? ${"a".repeat(70)}…”? It disappears from your live invite immediately.`,
+    );
   });
 
   it("sends a signed-out organiser to sign in", async () => {

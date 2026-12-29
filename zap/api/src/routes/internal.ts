@@ -13,7 +13,7 @@ import {
 } from "@shared/rate-limit";
 import { chatMembers, chats, messages } from "@zap/db/schema";
 import { DbLive, Db, type Db as DbType } from "@zap/db/service";
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, lte, or } from "drizzle-orm";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { Elysia, t } from "elysia";
 
@@ -27,12 +27,14 @@ import { refuseWithoutBearerSecret } from "../lib/bearer-secret";
 import { isNonLocalEnv } from "../lib/cors-config";
 import { instrumentDeletionRecords } from "../lib/deletion-records";
 import { DEFAULT_VERIFICATION, type OsnTokenVerification } from "../lib/jwks";
-import { MAX_CHAT_MEMBERS, MAX_EXPORT_PROFILE_IDS } from "../lib/limits";
+import { MAX_CHAT_MEMBERS, MAX_EXPORT_PROFILE_IDS, MESSAGE_KEY_PATTERN } from "../lib/limits";
 import { metricInternalRateLimited, type ZapInternalRateLimitedEndpoint } from "../metrics";
 import { purgeAccount } from "../services/accountErasure";
-import { provisionC2bChat } from "../services/chats";
+import { addC2bMember, provisionC2bChat } from "../services/chats";
 import { sendC2bMessage, listC2bMessages } from "../services/messages";
 import { createDefaultZapRateLimiters, type ZapRateLimiters } from "./chats";
+
+const ProfileId = t.String({ minLength: 1, maxLength: 50 });
 
 const AUDIENCE = "zap-api";
 const SCOPE_ACCOUNT_EXPORT = "account:export";
@@ -97,7 +99,14 @@ const loadC2bMessages = (
           .innerJoin(chatMembers, eq(chatMembers.chatId, messages.chatId))
           .innerJoin(chats, and(eq(chats.id, messages.chatId), eq(chats.class, "c2b")))
           .where(
-            and(inArray(chatMembers.profileId, jsonEachIn(profileIds)), isNotNull(messages.body)),
+            and(
+              inArray(chatMembers.profileId, jsonEachIn(profileIds)),
+              isNotNull(messages.body),
+              or(
+                eq(messages.senderProfileId, chatMembers.profileId),
+                lte(chatMembers.joinedAt, chats.createdAt),
+              ),
+            ),
           )
           .groupBy(messages.id)
           .orderBy(desc(messages.createdAt))
@@ -472,8 +481,11 @@ export const createInternalRoutes = (
       "/chats",
       {
         body: t.Object({
-          memberProfileIds: t.Array(t.String(), { minItems: 2, maxItems: MAX_CHAT_MEMBERS }),
-          createdByProfileId: t.String({ minLength: 1 }),
+          memberProfileIds: t.Array(ProfileId, {
+            minItems: 1,
+            maxItems: MAX_CHAT_MEMBERS,
+          }),
+          createdByProfileId: ProfileId,
           title: t.Optional(t.String()),
         }),
       },
@@ -517,12 +529,65 @@ export const createInternalRoutes = (
       },
     )
     .post(
+      "/chats/:chatId/members",
+      {
+        params: t.Object({ chatId: t.String({ minLength: 1 }) }),
+        body: t.Object({ profileId: ProfileId }),
+      },
+      async ({ body, headers, params, set, server, request }) => {
+        const caller = await requireArc(
+          headers.authorization,
+          set,
+          runDb,
+          AUDIENCE,
+          "chat:c2b",
+          osnArc(),
+          { checkMissRateLimit: checkArcMissRateLimit(headers, server, request) },
+        );
+        if (!caller) {
+          return set.status === 429 ? { error: "Too many requests" } : { error: "Unauthorized" };
+        }
+
+        return runtime.runPromise(
+          addC2bMember(params.chatId, body.profileId).pipe(
+            Effect.as({ member: true as const }),
+            Effect.catchTag("ChatNotFound", () =>
+              Effect.sync(() => {
+                set.status = 404;
+                return { error: "Chat not found" } as const;
+              }),
+            ),
+            Effect.catchTag("NotC2bChat", () =>
+              Effect.sync(() => {
+                set.status = 409;
+                return { error: "Not a c2b chat" } as const;
+              }),
+            ),
+            Effect.catchTag("MemberLimitReached", () =>
+              Effect.sync(() => {
+                set.status = 422;
+                return { error: "Chat is full" } as const;
+              }),
+            ),
+            Effect.catchTag("DatabaseError", () =>
+              Effect.sync(() => {
+                set.status = 500;
+                return { error: "Internal server error" } as const;
+              }),
+            ),
+          ),
+        );
+      },
+    )
+    .post(
       "/chats/:chatId/messages",
       {
         params: t.Object({ chatId: t.String({ minLength: 1 }) }),
         body: t.Object({
-          senderProfileId: t.String({ minLength: 1 }),
+          senderProfileId: ProfileId,
           body: t.String({ minLength: 1 }),
+          side: t.Optional(t.Union([t.Literal("consumer"), t.Literal("business")])),
+          key: t.Optional(t.String({ pattern: MESSAGE_KEY_PATTERN })),
         }),
       },
       async ({ body, headers, params, set, server, request }) => {
@@ -540,7 +605,11 @@ export const createInternalRoutes = (
         }
 
         const result = await runtime.runPromise(
-          sendC2bMessage(params.chatId, body.senderProfileId, { body: body.body }).pipe(
+          sendC2bMessage(params.chatId, body.senderProfileId, {
+            body: body.body,
+            side: body.side,
+            key: body.key,
+          }).pipe(
             Effect.catchTag("ValidationError", () =>
               Effect.sync(() => {
                 set.status = 400;
@@ -578,6 +647,7 @@ export const createInternalRoutes = (
         return {
           messageId: result.id,
           createdAt: result.createdAt.toISOString(),
+          body: result.body ?? "",
         };
       },
     )
@@ -641,6 +711,7 @@ export const createInternalRoutes = (
             id: m.id,
             senderProfileId: m.senderProfileId,
             body: m.body ?? "",
+            side: m.senderSide,
             createdAt: m.createdAt.toISOString(),
           })),
         };

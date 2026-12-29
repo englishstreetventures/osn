@@ -7,11 +7,13 @@ import {
   seatingAssignments,
   seatingPlans,
   seatingTables,
+  sessions,
   taskTemplateDismissals,
   tasks,
   weddingHosts,
   weddings,
 } from "@cire/db";
+import { epochSecondsToInstant } from "@cire/db/instant";
 import { formatDietaryCell, parsePresets } from "@cire/dietary";
 import { isValidGuestEmail, normaliseGuestEmail } from "@cire/guest-email";
 import { jsonEachIn } from "@shared/db-utils";
@@ -27,25 +29,27 @@ import {
   ne,
   notExists,
   notInArray,
+  or,
   sql,
 } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
+import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { Effect, Data, type Types } from "effect";
 
 import {
   bound,
-  commitGroupedBatches,
+  commitGroupedBatchResults,
   DbService,
   dbQuery,
   driverErrorText,
   outerColumn,
   startsNewChunk,
-  MAX_STATEMENTS_PER_BATCH,
 } from "../db";
 import type { Db } from "../db";
 import { anchoredRunAt } from "../lib/run-time";
-import { metricGuestEmailChanged, metricImportApplied } from "../metrics";
+import { metricGuestEmailChanged, metricGuestMoved, metricImportApplied } from "../metrics";
+import type { GuestMoveVia } from "../metrics";
 import type {
   ChangeScope,
   EventCreate,
@@ -56,6 +60,7 @@ import type {
   FamilyRemove,
   FamilyUpdate,
   GuestCreate,
+  GuestMove,
   GuestRemove,
   GuestUpdate,
   ImportPlan,
@@ -68,6 +73,7 @@ import type {
   Provenance,
   RunOfShowItem,
 } from "../schemas/import";
+import { perHeadLinesNaming } from "./budget";
 import {
   hashGuestEmail,
   leaveSeatsStatement,
@@ -75,16 +81,18 @@ import {
   sha256Hex,
   suppressedAmong,
 } from "./email-suppression";
+import { compareEvent, type StoredEvent } from "./event-details";
 import { generateFamilyCode } from "./family-code";
 import type { CodeStyle } from "./family-code";
 import {
-  HELD_EVENT_FIELDS,
   HELD_EVENT_RULES,
+  REFUSED_EVENT_FIELDS,
   refusedEventFields,
   sameRunOfShow,
 } from "./guest-event-validation";
-import type { HeldEventField } from "./guest-event-validation";
-import { resolvePinUrl } from "./pinterest-resolve";
+import type { RefusedEventField } from "./guest-event-validation";
+import { moveGuestsGroup } from "./guest-move";
+import { isPinItLink, resolvePinUrl } from "./pinterest-resolve";
 import { answersLoss, answersLossWarning, settleUninvited } from "./rsvp-answers";
 import { runOfShowColumn, runOfShowFrom, runOfShowStatements } from "./run-of-show";
 import { seatingLoss, seatingLossWarning } from "./seating";
@@ -136,12 +144,12 @@ export class StaleDesiredState extends Data.TaggedError("StaleDesiredState")<{
 }> {}
 
 /**
- * An editor save sets an event field to a value its rule refuses, or adds an
+ * An editor save sets an event field to a value its rule refuses, or sends an
  * event that holds one (see {@link DiffOptions.holdChangedEventFields}).
  */
 export class InvalidEventFields extends Data.TaggedError("InvalidEventFields")<{
   /** Which fields, never their values. */
-  readonly fields: readonly HeldEventField[];
+  readonly fields: readonly RefusedEventField[];
 }> {}
 
 function normaliseName(s: string): string {
@@ -187,6 +195,12 @@ export function mintUniqueEventSlug(name: string, used: Set<string>): string {
  *    by `(family, firstName)`. Last-name / nickname change OK (→ guestUpdate);
  *    an id-less first-name change is remove + create, an id-carrying one is an
  *    update (rename-safe).
+ *  - A guest whose id is in another household of the wedding moves to the one
+ *    they are listed in (→ `guestMoves`), with their row and their plus-one, only
+ *    when their record says `moved` or {@link DiffOptions.restore} is set.
+ *    Otherwise the id resolves to nothing, as one that is gone does.
+ *  - A `settled` household, and each guest in it, is matched by id or created,
+ *    never by name.
  *
  * ID-AWARE MATCHING (E2): ids are OPTIONAL and per-record. When present, they
  * are matched first (a rename ⇒ update); an id that resolves to no existing row
@@ -264,9 +278,9 @@ export interface DiffOptions {
    * The wedding's events as `{id, name}`, when the caller has already read
    * them for this change. The diff then skips its own read of `events`. It
    * must be the complete, current list for `weddingId`: every match and every
-   * event removal is decided against it. It carries no {@link ExistingEvent}
-   * flags, so a diff given it never warns that an update clears a venue name
-   * or a description; its one caller, a guests revert, updates no event.
+   * event removal is decided against it. It carries no details, so a
+   * diff given it reports none changed or cleared; its one caller, a guests
+   * revert, updates no event.
    */
   readonly existingEvents?: readonly { readonly id: string; readonly name: string }[];
   /**
@@ -278,10 +292,11 @@ export interface DiffOptions {
   readonly createSource?: Provenance;
   /**
    * Whether to work out what only the preview shows: the RSVPs a removed guest
-   * would lose, the seats and tables the change clears, and the guests it
-   * leaves invited to no event. `true` (default) for the preview. The apply
-   * and every revert pass `false`: they never read `plan.warnings`, so those
-   * reads would be thrown away.
+   * would lose, the seats and tables the change clears, the guests it leaves
+   * invited to no event, and the replies and budget lines a removed event
+   * takes. `true` (default) for the preview. The apply and every revert pass
+   * `false`: they never read `plan.warnings`, so those reads would be thrown
+   * away.
    */
   readonly warnings?: boolean;
   /**
@@ -290,11 +305,23 @@ export interface DiffOptions {
    */
   readonly emails?: EmailMode;
   /**
+   * The desired rows are a before-image's, which hold the id and the invite code
+   * of every household and the id of every guest. A household is found by its id,
+   * then by its code, and a guest by their id alone; neither by name, since two of
+   * them may share one. A guest found in another household moves back to the one
+   * the image has them in. One who is gone is made again under the id the image
+   * has for them, unless a row of any wedding holds it or an earlier row of the
+   * image took it, so an earlier before-image still finds them. One with no
+   * `externalId` had none, so the revert clears it. Only a revert sets it.
+   */
+  readonly restore?: boolean;
+  /**
    * Hold the name, Start, End and timezone of each desired event to their rules
    * (`refusedEventFields`) where the event is new or the field differs from the
    * value stored on the event it updates, and refuse the plan with
    * {@link InvalidEventFields} otherwise. A field left as stored passes, so a row
-   * saved before the rules never keeps its wedding from saving. The editor front
+   * saved before the rules never keeps its wedding from saving. Both links are
+   * held whether or not they changed: null, or an http(s) URL. The editor front
    * door passes `true`; a sheet's parser holds every row to the rules itself, and
    * a revert restores what was stored. A guests-scoped change writes no event,
    * so it holds only the name of an event it adds: attendance is linked by name.
@@ -313,12 +340,11 @@ export interface DiffOptions {
  *    touches one a guest gave themselves.
  *  - `"restore"` — a before-image revert. Restores an address with the consent
  *    record the before-image holds, never one without a record, never one the
- *    guest has withdrawn (on the suppression list for the wedding, or for that
- *    seat), and never changes an address a guest gave themselves.
- *  - `"ignore"` — the legacy replay of an earlier upload, which carries no
- *    attestation: addresses are left as they are.
+ *    guest has withdrawn (on the suppression list for the wedding, for that seat,
+ *    or for a seat that is gone or goes in the same change), and never changes an
+ *    address a guest gave themselves.
  */
-export type EmailMode = "editor" | "upload" | "restore" | "ignore";
+export type EmailMode = "editor" | "upload" | "restore";
 
 interface EmailCandidate {
   readonly guestId: string;
@@ -351,10 +377,10 @@ function planEmailWrites(
   candidates: readonly EmailCandidate[],
   mode: EmailMode,
   weddingId: string,
+  removing: ReadonlySet<string>,
 ): Effect.Effect<EmailPlan, never, DbService> {
   return Effect.gen(function* () {
     const warnings: string[] = [];
-    if (mode === "ignore") return { writes: [], warnings, attestationDigest: undefined };
     let keptForGuests = 0;
     let stale = 0;
     let unrecorded = 0;
@@ -394,7 +420,11 @@ function planEmailWrites(
     const setHashes = hashes.filter((h): h is string => h !== null);
     const { suppressed, seated } = yield* Effect.all(
       {
-        suppressed: suppressedAmong(weddingId, setHashes),
+        suppressed: suppressedAmong(
+          weddingId,
+          setHashes,
+          mode === "restore" ? removing : undefined,
+        ),
         seated:
           mode === "restore"
             ? seatedAttesters(planned, weddingId)
@@ -513,48 +543,76 @@ export interface EmailStamp {
   readonly version: string;
 }
 
-interface ExistingEvent {
+interface ExistingEvent extends StoredEvent {
   readonly id: string;
   readonly name: string;
-  readonly hasVenueName?: boolean;
-  readonly hasDescription?: boolean;
-  readonly hasGettingThere?: boolean;
-  readonly hasChildrenPolicy?: boolean;
-  readonly hasPlusOnePolicy?: boolean;
-  readonly hasGuestPolicyNote?: boolean;
-  readonly runOfShow?: string | null;
-  readonly startAt?: string;
-  readonly endAt?: string;
-  readonly timezone?: string;
+  readonly sortOrder?: number;
+}
+
+function updateColumns(event: ParsedEvent) {
+  return {
+    name: event.name,
+    startAt: event.startAt,
+    endAt: event.endAt,
+    timezone: event.timezone,
+    address: event.address,
+    dressCodeDescription: event.dressCodeDescription,
+    dressCodePalette: JSON.stringify(event.dressCodePalette),
+    pinterestUrl: event.pinterestUrl,
+    mapsUrl: event.mapsUrl,
+    sortOrder: event.sortOrder,
+    description: event.description,
+    venueName: event.venueName,
+    city: event.place === undefined ? undefined : (event.place?.city ?? null),
+    country: event.place === undefined ? undefined : (event.place?.country ?? null),
+    gettingThere: event.gettingThere,
+    childrenPolicy: event.childrenPolicy,
+    plusOnePolicy: event.plusOnePolicy,
+    guestPolicyNote: event.guestPolicyNote,
+  } satisfies Partial<typeof events.$inferInsert>;
+}
+
+function writeChangesNothing(stored: ExistingEvent, { event }: EventUpdate): boolean {
+  if (event.runOfShow !== undefined) return false;
+  if (event.pinterestUrl !== null && isPinItLink(event.pinterestUrl)) return false;
+  const columns = updateColumns(event);
+  return (Object.keys(columns) as (keyof typeof columns)[]).every(
+    (column) => columns[column] === undefined || columns[column] === stored[column],
+  );
+}
+
+/** What {@link diffAgainstDb} finds: the plan an apply writes, and what a preview says of it. */
+export interface DiffedPlan extends ImportPlan {
+  /**
+   * The events of `eventUpdates` whose details differ from what is stored,
+   * under the names the change gives them. `eventUpdates` holds every event the
+   * change matched.
+   */
+  readonly eventsChanged: readonly { readonly id: string; readonly name: string }[];
+  /**
+   * Whether the change takes something away: an event, a household, a guest or
+   * an invitation it removes, a detail of an event it clears, or answers to the
+   * RSVP questions that a guest's move deletes. `warnings` cannot say, since a
+   * line there may report no loss. On apply it leaves the answers out.
+   */
+  readonly loses: boolean;
+  /**
+   * How many guests' replies go with the removed events, the hosts' own preview
+   * household left out. Absent on apply.
+   */
+  readonly replyRemoves?: number;
+  /**
+   * How many per-head budget lines name a removed event. A revert makes the
+   * event again under a new id, so it does not give them the event back. Absent
+   * on apply.
+   */
+  readonly budgetLinesLost?: number;
 }
 
 function listed(words: readonly string[]): string {
   return words.length <= 1
     ? (words[0] ?? "")
     : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
-}
-
-function clearWarning(
-  existing: ExistingEvent,
-  parsed: ParsedEvent,
-  storedRunOfShow: readonly RunOfShowItem[],
-): string | null {
-  const lost = [
-    existing.hasVenueName === true && parsed.venueName === null ? "venue name" : null,
-    existing.hasDescription === true && parsed.description === "" ? "description" : null,
-    storedRunOfShow.length > 0 && parsed.runOfShow?.length === 0 ? "run of show" : null,
-    existing.hasGettingThere === true && parsed.gettingThere === null
-      ? "getting-there notes"
-      : null,
-    existing.hasChildrenPolicy === true && parsed.childrenPolicy === null
-      ? "children policy"
-      : null,
-    existing.hasPlusOnePolicy === true && parsed.plusOnePolicy === null ? "plus-one policy" : null,
-    existing.hasGuestPolicyNote === true && parsed.guestPolicyNote === null
-      ? "guest policy note"
-      : null,
-  ].filter((field) => field !== null);
-  return lost.length === 0 ? null : `Event "${parsed.name}" would lose its ${listed(lost)}.`;
 }
 
 function withoutUnchangedRunOfShow(
@@ -603,6 +661,38 @@ function guestsLeftWithNoEvent(
   });
 }
 
+function invitationsTo(eventIds: readonly string[]): Effect.Effect<number, never, DbService> {
+  return Effect.gen(function* () {
+    const db = yield* DbService;
+    const [row] = yield* dbQuery(() =>
+      db
+        .select({ n: sql<number>`count(*)`.mapWith(Number) })
+        .from(guestEvents)
+        .innerJoin(guests, eq(guests.id, guestEvents.guestId))
+        .innerJoin(families, eq(families.id, guests.familyId))
+        .where(and(ne(families.kind, "host"), inArray(guestEvents.eventId, jsonEachIn(eventIds))))
+        .all(),
+    );
+    return row?.n ?? 0;
+  });
+}
+
+function repliesTo(eventIds: readonly string[]): Effect.Effect<number, never, DbService> {
+  return Effect.gen(function* () {
+    const db = yield* DbService;
+    const [row] = yield* dbQuery(() =>
+      db
+        .select({ n: sql<number>`count(*)`.mapWith(Number) })
+        .from(rsvps)
+        .innerJoin(guests, eq(guests.id, rsvps.guestId))
+        .innerJoin(families, eq(families.id, guests.familyId))
+        .where(and(ne(families.kind, "host"), inArray(rsvps.eventId, jsonEachIn(eventIds))))
+        .all(),
+    );
+    return row?.n ?? 0;
+  });
+}
+
 const NO_EVENT_NAMES_SHOWN = 5;
 
 function noEventWarning(uninvited: readonly GuestName[]): string | null {
@@ -615,17 +705,65 @@ function noEventWarning(uninvited: readonly GuestName[]): string | null {
   return `Once applied, ${count(total, "guest on the list is", "guests on the list are")} invited to no event, whether or not this change touched them: ${listed(names)}.`;
 }
 
+function plannedMoves(
+  desired: readonly DesiredFamily[],
+  householdIds: readonly string[],
+  stored: ReadonlyMap<string, { readonly familyId: string; readonly firstName: string }>,
+  restore: boolean,
+): Map<string, GuestMove> {
+  const known = desired.flatMap((family, i) =>
+    family.guests.flatMap((guest) => {
+      const row = guest.id === undefined ? undefined : stored.get(guest.id);
+      return row === undefined || guest.id === undefined
+        ? []
+        : [
+            {
+              id: guest.id,
+              row,
+              familyId: householdIds[i]!,
+              moves: restore || guest.moved === true,
+            },
+          ];
+    }),
+  );
+  const atHome = new Set(known.filter((g) => g.row.familyId === g.familyId).map((g) => g.id));
+  const moves = new Map<string, GuestMove>();
+  for (const { id, row, familyId, moves: allowed } of known) {
+    if (!allowed || atHome.has(id) || moves.has(id)) continue;
+    moves.set(id, { id, firstName: row.firstName, fromFamilyId: row.familyId, familyId });
+  }
+  return moves;
+}
+
+function idsNoGuestHolds(ids: readonly string[]): Effect.Effect<Set<string>, never, DbService> {
+  return Effect.gen(function* () {
+    const free = new Set(ids);
+    if (free.size === 0) return free;
+    const db = yield* DbService;
+    const held = yield* dbQuery(() =>
+      db
+        .select({ id: guests.id })
+        .from(guests)
+        .where(inArray(guests.id, jsonEachIn([...free])))
+        .all(),
+    );
+    for (const { id } of held) free.delete(id);
+    return free;
+  });
+}
+
 export function diffAgainstDb(
   parsedEvents: readonly ParsedEvent[],
   parsedFamilies: readonly DesiredFamily[],
   weddingId: string,
   options: DiffOptions = {},
-): Effect.Effect<ImportPlan, StaleDesiredState | InvalidEventFields, DbService> {
+): Effect.Effect<DiffedPlan, StaleDesiredState | InvalidEventFields, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
     const removeManual = options.removeManual ?? false;
     const scope = options.scope ?? "both";
     const matchByName = options.matchByName ?? true;
+    const restore = options.restore === true;
     let unresolvedIds = 0;
     const manageEvents = scope !== "guests";
     const manageGuests = scope !== "events";
@@ -642,42 +780,53 @@ export function diffAgainstDb(
     const codeStyle: CodeStyle = weddingRow?.codeStyle ?? "secure";
 
     const statesRunOfShow = manageEvents && parsedEvents.some((e) => e.runOfShow !== undefined);
+    const ofWedding = eq(events.weddingId, weddingId);
     const existingEvents: readonly ExistingEvent[] = options.existingEvents
       ? options.existingEvents
-      : yield* dbQuery(() =>
-          db
-            .select({
-              id: events.id,
-              name: events.name,
-              hasVenueName: sql<boolean>`${events.venueName} IS NOT NULL`.mapWith(Boolean),
-              hasDescription: sql<boolean>`${events.description} <> ''`.mapWith(Boolean),
-              hasGettingThere: sql<boolean>`${events.gettingThere} IS NOT NULL`.mapWith(Boolean),
-              hasChildrenPolicy: sql<boolean>`${events.childrenPolicy} IS NOT NULL`.mapWith(
-                Boolean,
-              ),
-              hasPlusOnePolicy: sql<boolean>`${events.plusOnePolicy} IS NOT NULL`.mapWith(Boolean),
-              hasGuestPolicyNote: sql<boolean>`${events.guestPolicyNote} IS NOT NULL`.mapWith(
-                Boolean,
-              ),
-              runOfShow: statesRunOfShow ? runOfShowColumn : sql<string | null>`NULL`,
-              startAt: events.startAt,
-              endAt: events.endAt,
-              timezone: events.timezone,
-            })
-            .from(events)
-            .where(eq(events.weddingId, weddingId))
-            .all(),
-        );
+      : manageEvents
+        ? yield* dbQuery(() =>
+            db
+              .select({
+                id: events.id,
+                name: events.name,
+                startAt: events.startAt,
+                endAt: events.endAt,
+                timezone: events.timezone,
+                venueName: events.venueName,
+                address: events.address,
+                city: events.city,
+                country: events.country,
+                description: events.description,
+                dressCodeDescription: events.dressCodeDescription,
+                dressCodePalette: events.dressCodePalette,
+                mapsUrl: events.mapsUrl,
+                pinterestUrl: events.pinterestUrl,
+                runOfShow: statesRunOfShow ? runOfShowColumn : sql<string | null>`NULL`,
+                gettingThere: events.gettingThere,
+                childrenPolicy: events.childrenPolicy,
+                plusOnePolicy: events.plusOnePolicy,
+                guestPolicyNote: events.guestPolicyNote,
+                sortOrder: events.sortOrder,
+              })
+              .from(events)
+              .where(ofWedding)
+              .all(),
+          )
+        : yield* dbQuery(() =>
+            db.select({ id: events.id, name: events.name }).from(events).where(ofWedding).all(),
+          );
     const existingEventByNorm = new Map(existingEvents.map((e) => [normaliseName(e.name), e]));
     const existingEventById = new Map(existingEvents.map((e) => [e.id, e]));
 
     const eventCreates: EventCreate[] = [];
     const eventUpdates: EventUpdate[] = [];
+    const eventsLeftAlone: string[] = [];
     const eventRemoves: EventRemove[] = [];
     const eventIdByNorm = new Map<string, string>();
     const matchedEventIds = new Set<string>();
     const clearWarnings: string[] = [];
-    const refusedFields = new Set<HeldEventField>();
+    const eventsChanged: { id: string; name: string }[] = [];
+    const refusedFields = new Set<RefusedEventField>();
     const holdFields = options.holdChangedEventFields === true;
 
     if (manageEvents) {
@@ -692,11 +841,19 @@ export function diffAgainstDb(
         }
         if (existing) {
           const stored = runOfShowFrom(existing.runOfShow);
-          eventUpdates.push({ id: existing.id, event: withoutUnchangedRunOfShow(parsed, stored) });
+          const update = {
+            id: existing.id,
+            event: withoutUnchangedRunOfShow(parsed, stored),
+          };
+          eventUpdates.push(update);
+          if (writeChangesNothing(existing, update)) eventsLeftAlone.push(existing.id);
           eventIdByNorm.set(norm, existing.id);
           matchedEventIds.add(existing.id);
-          const cleared = clearWarning(existing, parsed, stored);
-          if (cleared) clearWarnings.push(cleared);
+          const { changed, cleared } = compareEvent(existing, parsed);
+          if (changed) eventsChanged.push({ id: existing.id, name: parsed.name });
+          if (cleared.length > 0) {
+            clearWarnings.push(`Event "${parsed.name}" would lose its ${listed(cleared)}.`);
+          }
         } else {
           const id = crypto.randomUUID();
           eventCreates.push({ id, event: parsed });
@@ -783,6 +940,7 @@ export function diffAgainstDb(
       existingFamilies.map((f) => [normaliseName(f.familyName), f]),
     );
     const existingFamilyById = new Map(existingFamilies.map((f) => [f.id, f]));
+    const existingFamilyByCode = new Map(existingFamilies.map((f) => [f.publicId, f]));
 
     const familyCreates: FamilyCreate[] = [];
     const familyUpdates: FamilyUpdate[] = [];
@@ -795,12 +953,18 @@ export function diffAgainstDb(
       const norm = normaliseName(parsed.familyName);
       const byId = parsed.id !== undefined ? existingFamilyById.get(parsed.id) : undefined;
       if (parsed.id !== undefined && !byId) unresolvedIds += 1;
-      const candidate = byId ?? (matchByName ? existingFamilyByNorm.get(norm) : undefined);
+      const certain =
+        byId ??
+        (restore && parsed.publicId !== undefined
+          ? existingFamilyByCode.get(parsed.publicId)
+          : undefined);
+      const byName = matchByName && !restore && parsed.settled !== true;
+      const candidate = certain ?? (byName ? existingFamilyByNorm.get(norm) : undefined);
       const existing = candidate && !matchedFamilyIds.has(candidate.id) ? candidate : undefined;
       if (existing) {
         familyIdByParsedIndex[i] = existing.id;
         matchedFamilyIds.add(existing.id);
-        if (existing === byId && existing.familyName !== parsed.familyName) {
+        if (existing === certain && existing.familyName !== parsed.familyName) {
           familyUpdates.push({ id: existing.id, familyName: parsed.familyName });
         }
       } else {
@@ -835,6 +999,7 @@ export function diffAgainstDb(
               plusOneOf: guests.plusOneOfGuestId,
               email: guests.email,
               emailSource: guests.emailSource,
+              externalId: guests.externalId,
             })
             .from(guests)
             .innerJoin(families, eq(guests.familyId, families.id))
@@ -868,6 +1033,9 @@ export function diffAgainstDb(
       else guestsByFamily.set(g.familyId, [g]);
     }
 
+    const moveOf = plannedMoves(guestFamilies, familyIdByParsedIndex, existingGuestById, restore);
+    const guestMoves = [...moveOf.values()];
+
     const guestCreates: GuestCreate[] = [];
     const guestUpdates: GuestUpdate[] = [];
     const emailCandidates: EmailCandidate[] = [];
@@ -876,11 +1044,21 @@ export function diffAgainstDb(
     const eventLinkRemoves: EventLink[] = [];
 
     const guestIdByParsedIndex: string[][] = [];
-
+    const freeIds = restore
+      ? yield* idsNoGuestHolds(
+          guestFamilies.flatMap((family) =>
+            family.guests.flatMap(({ id }) =>
+              id === undefined || existingGuestById.has(id) ? [] : [id],
+            ),
+          ),
+        )
+      : new Set<string>();
     guestFamilies.forEach((parsedFamily, familyIndex) => {
       const familyId = familyIdByParsedIndex[familyIndex]!;
       const isNewFamily = !matchedFamilyIds.has(familyId);
-      const existingList = isNewFamily ? [] : (guestsByFamily.get(familyId) ?? []);
+      const existingList = isNewFamily
+        ? []
+        : (guestsByFamily.get(familyId) ?? []).filter((g) => !moveOf.has(g.id));
       const resolvedIds: string[] = [];
       guestIdByParsedIndex[familyIndex] = resolvedIds;
 
@@ -908,7 +1086,8 @@ export function diffAgainstDb(
       parsedFamily.guests.forEach((parsedGuest, i) => {
         if (parsedGuest.id === undefined) return;
         const candidate = existingGuestById.get(parsedGuest.id);
-        if (!candidate || candidate.familyId !== familyId) {
+        const home = candidate && (moveOf.get(candidate.id)?.familyId ?? candidate.familyId);
+        if (!candidate || home !== familyId) {
           unresolvedIds += 1;
           return;
         }
@@ -918,7 +1097,7 @@ export function diffAgainstDb(
         matchedGuestIds.add(candidate.id);
       });
 
-      if (matchByName) {
+      if (matchByName && !restore && parsedFamily.settled !== true) {
         parsedFamily.guests.forEach((parsedGuest, i) => {
           if (matched[i]) return;
           const existing = takeByName(parsedGuest.firstName);
@@ -928,14 +1107,18 @@ export function diffAgainstDb(
         });
       }
 
-      parsedFamily.guests.forEach((parsedGuest, sortOrder) => {
-        const existing = matched[sortOrder];
+      parsedFamily.guests.forEach((parsedGuest, index) => {
+        const existing = matched[index];
+        const sortOrder = parsedGuest.sortOrder ?? index;
+        const externalId = parsedGuest.externalId ?? (restore ? null : parsedGuest.externalId);
         if (existing) {
-          resolvedIds[sortOrder] = existing.id;
+          resolvedIds[index] = existing.id;
           const firstNameChanged =
-            matchedById[sortOrder] === true && existing.firstName !== parsedGuest.firstName;
+            matchedById[index] === true && existing.firstName !== parsedGuest.firstName;
+          const externalIdChanged = externalId !== undefined && existing.externalId !== externalId;
           if (
             firstNameChanged ||
+            externalIdChanged ||
             existing.lastName !== parsedGuest.lastName ||
             existing.nickname !== parsedGuest.nickname ||
             existing.sortOrder !== sortOrder
@@ -947,6 +1130,7 @@ export function diffAgainstDb(
               sortOrder,
             };
             if (firstNameChanged) update.firstName = parsedGuest.firstName;
+            if (externalIdChanged) update.externalId = externalId;
             guestUpdates.push(update);
           }
           emailCandidates.push({
@@ -957,8 +1141,11 @@ export function diffAgainstDb(
             desired: parsedGuest,
           });
         } else {
-          const id = crypto.randomUUID();
-          guestCreates.push({
+          const id =
+            parsedGuest.id !== undefined && freeIds.delete(parsedGuest.id)
+              ? parsedGuest.id
+              : crypto.randomUUID();
+          const create: Types.Mutable<GuestCreate> = {
             id,
             familyId,
             firstName: parsedGuest.firstName,
@@ -966,11 +1153,13 @@ export function diffAgainstDb(
             nickname: parsedGuest.nickname,
             sortOrder,
             source: options.createSource ?? parsedGuest.source ?? "import",
-          });
-          resolvedIds[sortOrder] = id;
+          };
+          if (externalId !== undefined && externalId !== null) create.externalId = externalId;
+          guestCreates.push(create);
+          resolvedIds[index] = id;
           emailCandidates.push({
             guestId: id,
-            attestationKey: `new:${familyIndex}:${sortOrder}`,
+            attestationKey: `new:${familyIndex}:${index}`,
             stored: null,
             storedSource: null,
             desired: parsedGuest,
@@ -988,7 +1177,7 @@ export function diffAgainstDb(
     });
 
     for (const g of existingGuests) {
-      if (removedFamilyIds.has(g.familyId)) {
+      if (removedFamilyIds.has(g.familyId) && !moveOf.has(g.id)) {
         guestRemoves.push({ id: g.id, firstName: g.firstName });
       }
     }
@@ -1019,7 +1208,9 @@ export function diffAgainstDb(
     }
     if (refusedFields.size > 0) {
       return yield* Effect.fail(
-        new InvalidEventFields({ fields: HELD_EVENT_FIELDS.filter((f) => refusedFields.has(f)) }),
+        new InvalidEventFields({
+          fields: REFUSED_EVENT_FIELDS.filter((f) => refusedFields.has(f)),
+        }),
       );
     }
 
@@ -1042,8 +1233,11 @@ export function diffAgainstDb(
       const resolvedIds = guestIdByParsedIndex[familyIndex]!;
       parsedFamily.guests.forEach((parsedGuest, guestIndex) => {
         const guestId = resolvedIds[guestIndex]!;
-        for (const eventName of parsedGuest.eventNames) {
-          const eventId = eventIdByNorm.get(normaliseName(eventName));
+        const invitedTo =
+          parsedGuest.eventIds === undefined
+            ? parsedGuest.eventNames.map((name) => eventIdByNorm.get(normaliseName(name)))
+            : new Set(parsedGuest.eventIds.filter((id) => matchedEventIds.has(id)));
+        for (const eventId of invitedTo) {
           if (!eventId) continue;
           const key = `${guestId}::${eventId}`;
           desiredLinks.add(key);
@@ -1084,9 +1278,12 @@ export function diffAgainstDb(
     }
 
     const removedGuestIds = new Set(guestRemoves.map((g) => g.id));
+    let invitationRemoves = 0;
     for (const link of existingLinks) {
-      if (removedGuestIds.has(link.guestId)) continue;
-      if (removedEventIds.has(link.eventId)) continue;
+      if (removedGuestIds.has(link.guestId) || removedEventIds.has(link.eventId)) {
+        invitationRemoves += 1;
+        continue;
+      }
       const key = `${link.guestId}::${link.eventId}`;
       if (!desiredLinks.has(key)) {
         eventLinkRemoves.push({ guestId: link.guestId, eventId: link.eventId });
@@ -1097,7 +1294,12 @@ export function diffAgainstDb(
       writes: emailWrites,
       warnings: emailWarnings,
       attestationDigest: emailAttestationDigest,
-    } = yield* planEmailWrites(emailCandidates, options.emails ?? "upload", weddingId);
+    } = yield* planEmailWrites(
+      emailCandidates,
+      options.emails ?? "upload",
+      weddingId,
+      removingGuestIds,
+    );
     const warnings: string[] = [...clearWarnings, ...plusOneWarnings, ...emailWarnings];
 
     const carriedCodes = familyCreates
@@ -1127,20 +1329,30 @@ export function diffAgainstDb(
       }
     }
 
+    let replyRemoves: number | undefined;
+    let budgetLinesLost: number | undefined;
+    let answersGo = false;
     if (options.warnings ?? true) {
+      const removedIds = eventRemoves.map((e) => e.id);
       const guestsBeingLost = guestRemoves.map((g) => ({ id: g.id, firstName: g.firstName }));
+      const moved = new Map(
+        existingGuestRows.flatMap((g) => {
+          const move = moveOf.get(g.plusOneOf ?? g.id);
+          return move === undefined ? [] : [[g.id, move.familyId] as const];
+        }),
+      );
       const familyOfGuest = new Map([
-        ...existingGuestRows.map((g) => [g.id, g.familyId] as const),
+        ...existingGuestRows.map((g) => [g.id, moved.get(g.id) ?? g.familyId] as const),
         ...guestCreates.map((g) => [g.id, g.familyId] as const),
       ]);
       const stillInvited = manageGuests
         ? [...desiredLinks].flatMap((link) => {
             const [guestId = "", eventId = ""] = link.split("::");
             const familyId = familyOfGuest.get(guestId);
-            return familyId === undefined ? [] : [{ familyId, eventId }];
+            return familyId === undefined ? [] : [{ guestId, familyId, eventId }];
           })
         : null;
-      const [rsvpRows, loss, lostAnswers] = yield* Effect.all(
+      const [rsvpRows, loss, lostAnswers, eventLinks, replies, lines] = yield* Effect.all(
         [
           guestsBeingLost.length > 0
             ? dbQuery(() =>
@@ -1153,18 +1365,26 @@ export function diffAgainstDb(
             : Effect.succeed([]),
           seatingLoss(weddingId, {
             guestIds: guestRemoves.map((g) => g.id),
-            eventIds: eventRemoves.map((e) => e.id),
+            eventIds: removedIds,
             links: eventLinkRemoves,
           }),
           answersLoss(weddingId, {
             guestIds: guestRemoves.map((g) => g.id),
-            eventIds: eventRemoves.map((e) => e.id),
+            eventIds: removedIds,
             links: eventLinkRemoves,
             stillInvited,
+            moved,
           }),
+          !manageGuests && removedIds.length > 0 ? invitationsTo(removedIds) : Effect.succeed(0),
+          removedIds.length > 0 ? repliesTo(removedIds) : Effect.succeed(0),
+          removedIds.length > 0 ? perHeadLinesNaming(weddingId, removedIds) : Effect.succeed(0),
         ],
         { concurrency: "unbounded" },
       );
+      invitationRemoves += eventLinks;
+      replyRemoves = replies;
+      budgetLinesLost = lines;
+      answersGo = lostAnswers > 0;
       const lostFirst = new Map(guestsBeingLost.map((g) => [g.id, g.firstName]));
       for (const r of rsvpRows) {
         const firstName = lostFirst.get(r.guestId) ?? "(unknown)";
@@ -1192,10 +1412,7 @@ export function diffAgainstDb(
         eventIdByNorm.size > 0 &&
         (eventRemoves.length > 0 || existingEvents.length === 0)
       ) {
-        uninvited = yield* guestsLeftWithNoEvent(
-          weddingId,
-          eventRemoves.map((e) => e.id),
-        );
+        uninvited = yield* guestsLeftWithNoEvent(weddingId, removedIds);
       }
       const uninvitedWarning = noEventWarning(uninvited);
       if (uninvitedWarning) warnings.push(uninvitedWarning);
@@ -1218,26 +1435,38 @@ export function diffAgainstDb(
     return {
       eventCreates,
       eventUpdates,
+      eventsLeftAlone,
       eventRemoves,
+      eventsChanged,
+      loses:
+        clearWarnings.length > 0 ||
+        answersGo ||
+        [eventRemoves, familyRemoves, guestRemoves, eventLinkRemoves].some(
+          (removed) => removed.length > 0,
+        ),
+      replyRemoves,
+      budgetLinesLost,
       familyCreates,
       familyUpdates,
       familyRemoves,
       guestCreates,
       guestUpdates,
       guestRemoves,
+      guestMoves: guestMoves.length > 0 ? guestMoves : undefined,
       eventLinkCreates,
       eventLinkRemoves,
       emailWrites,
       emailAttestationDigest,
       warnings,
       linkedTasks: linkedTasks.length > 0 ? linkedTasks : undefined,
+      invitationRemoves: (options.warnings ?? true) ? invitationRemoves : undefined,
       derivedCap,
     };
   }).pipe(Effect.withSpan("cire.import.diff"));
 }
 
-function commitWriteSet(db: Db, groups: BatchItem<"sqlite">[][]): Promise<void> {
-  return commitGroupedBatches(db, groups);
+function commitWriteSet(db: Db, groups: BatchItem<"sqlite">[][]): Promise<unknown[]> {
+  return commitGroupedBatchResults(db, groups);
 }
 
 /** What the apply does with the tasks linked to the events it removes. */
@@ -1255,6 +1484,8 @@ export interface ApplyImportOptions {
    * service's own guard.
    */
   readonly emailStamp?: EmailStamp;
+  /** What this change is, for the count of guests it moves. Omitted, an upload. */
+  readonly via?: GuestMoveVia;
 }
 
 function householdOf(db: Db, weddingId: string, familyId: string | SQL): SQL {
@@ -1291,10 +1522,9 @@ function removedEventsGroup(
   eventIds: readonly string[],
   linked: readonly LinkedTask[],
   removing: ReadonlySet<string>,
-  now: Date,
+  now: Temporal.Instant,
 ): BatchItem<"sqlite">[] {
   const group: BatchItem<"sqlite">[] = [];
-  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const removed = jsonEachIn(eventIds);
   const removedHere = db
     .select({ id: events.id })
@@ -1316,7 +1546,7 @@ function removedEventsGroup(
               weddingId: tasks.weddingId,
               templateId: sql<string>`${tasks.templateId}`.as("template_id"),
               templateItem: sql<string>`${tasks.templateItem}`.as("template_item"),
-              dismissedAt: bound(at, taskTemplateDismissals.dismissedAt),
+              dismissedAt: bound(now, taskTemplateDismissals.dismissedAt),
             })
             .from(tasks)
             .where(and(doomed, isNotNull(tasks.templateId), isNotNull(tasks.templateItem))),
@@ -1340,7 +1570,7 @@ function removedEventsGroup(
         runTimezone: frozen("z"),
         eventId: null,
         runOffsetMinutes: null,
-        eventRemovedAt: at,
+        eventRemovedAt: now,
       })
       .where(and(eq(tasks.weddingId, weddingId), inArray(tasks.eventId, removed))),
     db.delete(rsvps).where(inArray(rsvps.eventId, removedHere)),
@@ -1363,9 +1593,41 @@ function writeSet() {
     push: (...stmts: BatchItem<"sqlite">[]): void => {
       for (const stmt of stmts) add([stmt]);
     },
-    nextFillsBatch: (): boolean =>
-      (startsNewChunk(fill, 1) ? 1 : fill + 1) === MAX_STATEMENTS_PER_BATCH,
+    endsBatch: (size: number, next: number | undefined): boolean =>
+      next === undefined || startsNewChunk(startsNewChunk(fill, size) ? size : fill + size, next),
   };
+}
+
+function insertHouseholds(
+  db: Db,
+  creates: readonly FamilyCreate[],
+  weddingId: string,
+  now: Temporal.Instant,
+): BatchItem<"sqlite"> {
+  const rows = JSON.stringify(
+    creates.map((fc) => [fc.id, fc.publicId, fc.familyName, fc.source ?? "import"]),
+  );
+  const field = (position: number, column: AnySQLiteColumn) =>
+    sql`json_extract("household".value, ${`$[${position}]`})`.as(column.name);
+  const unset = (column: AnySQLiteColumn) => sql`NULL`.as(column.name);
+  return db.insert(families).select(
+    db
+      .select({
+        id: field(0, families.id),
+        weddingId: bound(weddingId, families.weddingId),
+        publicId: field(1, families.publicId),
+        familyName: field(2, families.familyName),
+        kind: bound("guest", families.kind),
+        codeSharedAt: unset(families.codeSharedAt),
+        codeChangedAt: unset(families.codeChangedAt),
+        firstOpenedAt: unset(families.firstOpenedAt),
+        deactivatedAt: unset(families.deactivatedAt),
+        source: field(3, families.source),
+        createdAt: bound(now, families.createdAt),
+        updatedAt: bound(now, families.updatedAt),
+      })
+      .from(sql`json_each(${rows}) AS "household"`),
+  );
 }
 
 const NO_ROOM_FOR_GUEST = "NOT NULL constraint failed: guests.family_id";
@@ -1384,7 +1646,7 @@ function insertGuest(
   db: Db,
   gc: GuestCreate,
   weddingId: string,
-  now: Date,
+  now: Temporal.Instant,
   checkCap: boolean,
   email?: GuestEmailColumns,
 ): BatchItem<"sqlite"> {
@@ -1399,6 +1661,7 @@ function insertGuest(
     lastName: gc.lastName,
     nickname: gc.nickname,
     sortOrder: gc.sortOrder,
+    externalId: gc.externalId,
     source: gc.source ?? "import",
     createdAt: now,
     updatedAt: now,
@@ -1415,9 +1678,12 @@ export function applyImport(
   return Effect.gen(function* () {
     const db = yield* DbService;
 
+    const leftAlone = new Set(plan.eventsLeftAlone ?? []);
+    const eventUpdates = plan.eventUpdates.filter(({ id }) => !leftAlone.has(id));
+
     const resolvedPinByEventId = new Map<string, string | null>();
     yield* Effect.forEach(
-      [...plan.eventCreates, ...plan.eventUpdates],
+      [...plan.eventCreates, ...eventUpdates],
       (e) =>
         Effect.gen(function* () {
           const original = e.event.pinterestUrl;
@@ -1430,7 +1696,7 @@ export function applyImport(
         }),
       { concurrency: 4 },
     );
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const pinFor = (eventId: string, fallback: string | null): string | null =>
       resolvedPinByEventId.has(eventId) ? (resolvedPinByEventId.get(eventId) ?? null) : fallback;
 
@@ -1476,7 +1742,7 @@ export function applyImport(
     }
     const linkedTasks = plan.linkedTasks ?? [];
     const removing = new Set(options.removeLinkedTasks ?? []);
-    const onlyRemoves = plan.eventCreates.length + plan.eventUpdates.length === 0;
+    const onlyRemoves = plan.eventCreates.length + eventUpdates.length === 0;
     if (plan.eventRemoves.length > 0) {
       addGroup([
         ...removedEventsGroup(
@@ -1527,6 +1793,8 @@ export function applyImport(
           endAt: ec.event.endAt,
           timezone: ec.event.timezone,
           venueName: ec.event.venueName ?? null,
+          city: ec.event.place?.city ?? null,
+          country: ec.event.place?.country ?? null,
           address: ec.event.address,
           gettingThere: ec.event.gettingThere ?? null,
           childrenPolicy: ec.event.childrenPolicy ?? null,
@@ -1543,30 +1811,15 @@ export function applyImport(
       );
     }
 
-    for (const eu of plan.eventUpdates) {
-      const set: Partial<typeof events.$inferInsert> = {
-        name: eu.event.name,
-        startAt: eu.event.startAt,
-        endAt: eu.event.endAt,
-        timezone: eu.event.timezone,
-        address: eu.event.address,
-        dressCodeDescription: eu.event.dressCodeDescription,
-        dressCodePalette: JSON.stringify(eu.event.dressCodePalette),
-        pinterestUrl: pinFor(eu.id, eu.event.pinterestUrl),
-        mapsUrl: eu.event.mapsUrl,
-        sortOrder: eu.event.sortOrder,
-        updatedAt: now,
-      };
-      if (eu.event.description !== undefined) set.description = eu.event.description;
-      if (eu.event.venueName !== undefined) set.venueName = eu.event.venueName;
-      if (eu.event.gettingThere !== undefined) set.gettingThere = eu.event.gettingThere;
-      if (eu.event.childrenPolicy !== undefined) set.childrenPolicy = eu.event.childrenPolicy;
-      if (eu.event.plusOnePolicy !== undefined) set.plusOnePolicy = eu.event.plusOnePolicy;
-      if (eu.event.guestPolicyNote !== undefined) set.guestPolicyNote = eu.event.guestPolicyNote;
+    for (const eu of eventUpdates) {
       eventWrites.push(
         db
           .update(events)
-          .set(set)
+          .set({
+            ...updateColumns(eu.event),
+            pinterestUrl: pinFor(eu.id, eu.event.pinterestUrl),
+            updatedAt: now,
+          })
           .where(and(eq(events.id, eu.id), eq(events.weddingId, weddingId))),
       );
     }
@@ -1575,7 +1828,7 @@ export function applyImport(
     statements.push(...eventWrites);
     if (lastEventWrite) addGroup([lastEventWrite, reanchorTemplateDueDates(db, weddingId)]);
 
-    const restated = plan.eventUpdates.filter((eu) => eu.event.runOfShow !== undefined);
+    const restated = eventUpdates.filter((eu) => eu.event.runOfShow !== undefined);
     statements.push(
       ...runOfShowStatements(
         db,
@@ -1595,6 +1848,27 @@ export function applyImport(
       const guestIds = plan.guestRemoves.map((gr) => gr.id);
       removals.push(leaveSeatsStatement(db, { weddingId, guestIds }, now));
     }
+    const removedGuests = plan.guestRemoves.filter((gr) => gr.cascaded !== true).map((gr) => gr.id);
+    if (removedGuests.length > 0) {
+      const theirs = (column: typeof guests.id | typeof guests.familyId) =>
+        db
+          .select({ id: column })
+          .from(guests)
+          .where(and(inArray(guests.id, jsonEachIn(removedGuests)), guestsHousehold));
+      removals.push(
+        db
+          .delete(sessions)
+          .where(
+            or(
+              inArray(sessions.memberGuestId, theirs(guests.id)),
+              and(
+                isNull(sessions.memberGuestId),
+                inArray(sessions.familyId, theirs(guests.familyId)),
+              ),
+            ),
+          ),
+      );
+    }
     const removedFamilies = plan.familyRemoves.map((fr) => fr.id);
     if (removedFamilies.length > 0) {
       removals.push(
@@ -1608,7 +1882,6 @@ export function applyImport(
           ),
       );
     }
-    const removedGuests = plan.guestRemoves.filter((gr) => gr.cascaded !== true).map((gr) => gr.id);
     if (removedGuests.length > 0) {
       removals.push(
         db
@@ -1616,21 +1889,37 @@ export function applyImport(
           .where(and(inArray(guests.id, jsonEachIn(removedGuests)), guestsHousehold)),
       );
     }
-    if (removals.length > 0) addGroup(removals);
-
+    const guestMoves = plan.guestMoves ?? [];
+    const movedInto = new Set(guestMoves.map((m) => m.familyId));
+    const createdInto = new Set(plan.guestCreates.map((gc) => gc.familyId));
+    const madeForMoves: FamilyCreate[] = [];
+    const madeWithGuest = new Map<string, FamilyCreate>();
+    const madeEmpty: FamilyCreate[] = [];
     for (const fc of plan.familyCreates) {
-      statements.push(
-        db.insert(families).values({
-          id: fc.id,
-          weddingId,
-          publicId: fc.publicId,
-          familyName: fc.familyName,
-          source: fc.source ?? "import",
-          createdAt: now,
-          updatedAt: now,
-        }),
-      );
+      if (movedInto.has(fc.id)) madeForMoves.push(fc);
+      else if (createdInto.has(fc.id)) madeWithGuest.set(fc.id, fc);
+      else madeEmpty.push(fc);
     }
+    let guestsPlaced: BatchItem<"sqlite"> | undefined;
+    if (guestMoves.length > 0) {
+      const { group, placed } = moveGuestsGroup(
+        db,
+        {
+          weddingId,
+          moves: guestMoves,
+          removedGuestIds: plan.guestRemoves.map((gr) => gr.id),
+        },
+        now,
+      );
+      addGroup(
+        madeForMoves.length > 0
+          ? [insertHouseholds(db, madeForMoves, weddingId, now), ...group]
+          : group,
+      );
+      guestsPlaced = placed;
+    }
+    if (removals.length > 0) addGroup(removals);
+    for (const fc of madeEmpty) statements.push(insertHouseholds(db, [fc], weddingId, now));
 
     for (const fu of plan.familyUpdates) {
       statements.push(
@@ -1655,7 +1944,7 @@ export function applyImport(
               email: w.email,
               emailHash: w.emailHash,
               emailSource: w.record.source,
-              emailConsentAt: new Date(w.record.consentAt),
+              emailConsentAt: epochSecondsToInstant(Math.floor(w.record.consentAt / 1000)),
               emailConsentVersion: w.record.version,
               emailAttestedByOsnProfileId: w.record.attestedBy,
             }
@@ -1671,19 +1960,29 @@ export function applyImport(
       emailWrites.filter((w) => createdIds.has(w.guestId)).map((w) => [w.guestId, w]),
     );
 
-    for (const [index, gc] of plan.guestCreates.entries()) {
-      const checkCap = index === plan.guestCreates.length - 1 || statements.nextFillsBatch();
-      const emailWrite = emailOfCreate.get(gc.id);
-      statements.push(
+    const creates = plan.guestCreates.map((guest) => {
+      const household = madeWithGuest.get(guest.familyId);
+      madeWithGuest.delete(guest.familyId);
+      return { guest, before: household === undefined ? [] : [household] };
+    });
+    for (const [index, { guest, before }] of creates.entries()) {
+      const next = creates[index + 1];
+      const checkCap = statements.endsBatch(
+        before.length + 1,
+        next === undefined ? undefined : next.before.length + 1,
+      );
+      const emailWrite = emailOfCreate.get(guest.id);
+      addGroup([
+        ...before.map((household) => insertHouseholds(db, [household], weddingId, now)),
         insertGuest(
           db,
-          gc,
+          guest,
           weddingId,
           now,
           checkCap,
           emailWrite === undefined ? undefined : emailColumns(emailWrite),
         ),
-      );
+      ]);
     }
 
     for (const gu of plan.guestUpdates) {
@@ -1694,6 +1993,7 @@ export function applyImport(
         updatedAt: now,
       };
       if (gu.firstName !== undefined) set.firstName = gu.firstName;
+      if (gu.externalId !== undefined) set.externalId = gu.externalId;
       statements.push(
         db
           .update(guests)
@@ -1702,23 +2002,25 @@ export function applyImport(
       );
     }
 
+    const emailUpdates = new Map<BatchItem<"sqlite">, GuestEmailWrite>();
     for (const w of emailWrites) {
       if (createdIds.has(w.guestId)) continue;
-      statements.push(
-        db
-          .update(guests)
-          .set({ ...emailColumns(w), updatedAt: now })
-          .where(
-            and(
-              eq(guests.id, w.guestId),
-              w.emailWas === null ? isNull(guests.email) : eq(guests.email, w.emailWas),
-              w.emailSourceWas === null
-                ? isNull(guests.emailSource)
-                : eq(guests.emailSource, w.emailSourceWas),
-              guestsHousehold,
-            ),
+      const emailUpdate = db
+        .update(guests)
+        .set({ ...emailColumns(w), updatedAt: now })
+        .where(
+          and(
+            eq(guests.id, w.guestId),
+            w.emailWas === null ? isNull(guests.email) : eq(guests.email, w.emailWas),
+            w.emailSourceWas === null
+              ? isNull(guests.emailSource)
+              : eq(guests.emailSource, w.emailSourceWas),
+            guestsHousehold,
           ),
-      );
+        )
+        .returning({ id: guests.id });
+      emailUpdates.set(emailUpdate, w);
+      statements.push(emailUpdate);
     }
 
     for (const link of plan.eventLinkRemoves) {
@@ -1750,7 +2052,7 @@ export function applyImport(
 
     if (finalize.length > 0) addGroup(finalize);
 
-    yield* Effect.tryPromise({
+    const results = yield* Effect.tryPromise({
       try: () => commitWriteSet(db, groups),
       catch: (cause) => new ImportError({ reason: "apply failed", cause }),
     }).pipe(
@@ -1770,13 +2072,28 @@ export function applyImport(
       ),
     );
 
+    const written = groups.flat();
+    const guestsMoved =
+      guestsPlaced === undefined
+        ? 0
+        : (
+            results[written.indexOf(guestsPlaced)] as readonly { plusOneOf: string | null }[]
+          ).filter((g) => g.plusOneOf === null).length;
     const linkedRemoved = linkedTasks.filter((t) => removing.has(t.id)).length;
     yield* Effect.logInfo(
-      `import applied: families=${plan.familyCreates.length} guests=${plan.guestCreates.length} events=${plan.eventCreates.length} linkedTasksKept=${linkedTasks.length - linkedRemoved} linkedTasksRemoved=${linkedRemoved}`,
+      `import applied: families=${plan.familyCreates.length} guests=${plan.guestCreates.length} guestsMoved=${guestsMoved} events=${plan.eventCreates.length} linkedTasksKept=${linkedTasks.length - linkedRemoved} linkedTasksRemoved=${linkedRemoved}`,
       { importId },
     );
-    const emailsSet = emailWrites.filter((w) => w.email !== null).length;
-    const emailsCleared = emailWrites.length - emailsSet;
+    const emailsStored = [
+      ...emailOfCreate.values(),
+      ...written.flatMap((statement, i) => {
+        const w = emailUpdates.get(statement);
+        return w !== undefined && (results[i] as readonly unknown[]).length > 0 ? [w] : [];
+      }),
+    ];
+    const emailsSet = emailsStored.filter((w) => w.email !== null).length;
+    const emailsCleared = emailsStored.length - emailsSet;
+    if (guestsMoved > 0) metricGuestMoved(options.via ?? "upload", guestsMoved);
     if (emailsSet > 0) metricGuestEmailChanged("organiser", "set", emailsSet);
     if (emailsCleared > 0) metricGuestEmailChanged("organiser", "cleared", emailsCleared);
 

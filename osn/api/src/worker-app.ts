@@ -14,19 +14,10 @@ import { createDurableCoordination } from "./lib/coordination/durable";
 import { selectEmailLayer } from "./lib/email-layer";
 import { readOsnRateLimitBindings } from "./lib/native-rate-limiters";
 import { publishOutboundKeyInBackground } from "./lib/outbound-arc";
+import { runSecretOf } from "./lib/run-secret";
 import { osnLoggerLayer } from "./observability";
+import type { AiAccountBinding } from "./services/ai-account";
 import type { OrganisationBillingBinding } from "./services/organisation-billing";
-
-/** What `AiAccount` answers each call osn-api makes, untyped at run time like every RPC answer. */
-export type AiAccountAnswer =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly error: string };
-
-/** The Musubi AI Worker's `AiAccount`, as osn-api calls it over the binding. */
-export interface AiAccountBinding {
-  tidy(): Promise<AiAccountAnswer>;
-  health(): Promise<AiAccountAnswer>;
-}
 
 /**
  * Worker bindings + vars. Mirrors `wrangler.toml` ([[d1_databases]], [vars],
@@ -40,6 +31,7 @@ export interface Env {
   DELETION_RECORDS?: R2Bucket;
   BILLING?: OrganisationBillingBinding;
   AI?: AiAccountBinding;
+  AI_EXPECTED?: string;
   RL_AUTH_IP_5_60?: WorkersRateLimitBinding;
   RL_AUTH_IP_10_60?: WorkersRateLimitBinding;
   RL_AUTH_IP_20_60?: WorkersRateLimitBinding;
@@ -87,6 +79,7 @@ export interface Env {
   OSN_ARC_KID_SECRET?: string;
   OSN_CHANGE_NOTICE_SECRET?: string;
   OSN_DELETION_REPLAY_SECRET?: string;
+  OSN_AI_OPERATOR_SECRET?: string;
   TURNSTILE_SECRET_KEY?: string;
   DEV_LOGIN_SECRET?: string;
   DEV_LOGIN_RETURN_ORIGINS?: string;
@@ -135,6 +128,7 @@ export async function buildAll(env: Env): Promise<BuiltWorker> {
     deletionRecordBucket: env.DELETION_RECORDS ?? null,
     billing: env.BILLING ?? null,
     ai: env.AI ?? null,
+    aiOperatorSecret: runSecretOf("OSN_AI_OPERATOR_SECRET"),
   });
 
   const { appRuntime, deletionApps } = built.deps;

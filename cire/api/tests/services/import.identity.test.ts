@@ -1,6 +1,7 @@
 import { describe, it, expect } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, events, families, guests, guestEvents } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 
 import { DbService } from "../../src/db";
@@ -435,8 +436,8 @@ describe("diffAgainstDb — pass ordering and the editor fixpoint", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         publicId: "CODEONLY-0001",
         familyName: "Code Only",
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
 

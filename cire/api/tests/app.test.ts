@@ -89,7 +89,7 @@ const deployedApp = createApp(createDb(":memory:"), {
   stripeWebhookSecret: "whsec_test_connect",
 });
 
-const CHECKLIST_REORDER = "/api/organiser/weddings/w1/tasks/reorder";
+const CHECKLIST_TASK = "/api/organiser/weddings/w1/tasks/t1";
 
 function preflight(path: string, origin: string, method = "PATCH"): Promise<Response> {
   return appRequest(deployedApp, path, {
@@ -120,7 +120,7 @@ describe("CORS preflight for the deployed portal origins", () => {
   });
 
   it.each(portalOrigins)("allows a PATCH preflight from %s", async (origin) => {
-    const res = await preflight(CHECKLIST_REORDER, origin);
+    const res = await preflight(CHECKLIST_TASK, origin);
     expect(res.status).toBe(204);
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe(origin);
     expect(allowedMethods(res)).toContain("PATCH");
@@ -135,7 +135,7 @@ describe("CORS preflight for the deployed portal origins", () => {
   });
 
   it("gives an unlisted origin's PATCH preflight no Access-Control-Allow-Origin", async () => {
-    const res = await preflight(CHECKLIST_REORDER, "https://evil.example");
+    const res = await preflight(CHECKLIST_TASK, "https://evil.example");
     expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
   });
 
@@ -148,12 +148,12 @@ describe("CORS preflight for the deployed portal origins", () => {
     `${portalOrigins[0]}/`,
     portalOrigins[0].toUpperCase(),
   ])("gives a near-miss Origin %s no Access-Control-Allow-Origin", async (origin) => {
-    const res = await preflight(CHECKLIST_REORDER, origin);
+    const res = await preflight(CHECKLIST_TASK, origin);
     expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
   });
 
   it("allows exactly the methods mounted routes answer, never a wildcard", async () => {
-    const res = await preflight(CHECKLIST_REORDER, portalOrigins[0]);
+    const res = await preflight(CHECKLIST_TASK, portalOrigins[0]);
     const mounted = new Set(deployedApp.routes.map((route) => route.method));
     expect(allowedMethods(res).toSorted()).toEqual([...mounted].toSorted());
   });
@@ -164,6 +164,7 @@ const BEFORE_GUARD = new Set([
   "POST /internal/revoke-organiser-sessions",
   "POST /internal/erase-cire-data",
   "POST /internal/deletion-records/replay",
+  "POST /internal/ai/probe",
   "POST /internal/account-deletion-preview",
   "POST /internal/account-deleted",
   "POST /internal/account-export",
@@ -653,6 +654,16 @@ describe("a refused request does no credential work", () => {
       expect(asked).toEqual([TEST_CF_IP]);
       expect(statements).toHaveLength(1);
       expect(statements[0]?.sql).toMatch(/from "sessions"/);
+    });
+
+    it("lets the guest site read how long a refused guest must wait", async () => {
+      const { guestApp, cookie } = await contributeApp();
+      const Origin = "http://localhost:4321";
+      const res = await contribute(guestApp, { cookie, Origin });
+      expect(res.status).toBe(429);
+      expect(res.headers.get("access-control-allow-origin")).toBe(Origin);
+      const exposed = res.headers.get("access-control-expose-headers") ?? "";
+      expect(exposed.toLowerCase().split(/,\s*/)).toContain("retry-after");
     });
 
     it("refuses a claimed guest with no resolvable address 429, without asking the limiter", async () => {

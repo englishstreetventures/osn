@@ -19,7 +19,12 @@ import {
 import { publicError } from "../lib/public-error";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { metricAccountExportRequested } from "../metrics";
-import { exportDownstreams, exportLines, ndjsonStream } from "../services/account-export";
+import {
+  exportDownstreams,
+  exportLines,
+  ndjsonStream,
+  type AiExportConfig,
+} from "../services/account-export";
 import { createAuthService, type AuthConfig } from "../services/auth";
 import { isAuthError } from "../services/auth/errors";
 import { NO_DELETION_APPS, type DeletionAppsConfig } from "../services/deletion-apps";
@@ -52,6 +57,7 @@ function exportFileName(instanceName: string): string {
 export function createAccountExportRoutes(
   authConfig: AuthConfig,
   cookieConfig: CookieSessionConfig,
+  ai: AiExportConfig,
   dbLayer: Layer.Layer<Db> = DbLive,
   loggerLayer: Layer.Layer<never> = Layer.empty,
   exportRateLimiter: RateLimiterBackend = memoryLimiter(OSN_RATE_LIMITS.accountExport),
@@ -186,6 +192,8 @@ export function createAccountExportRoutes(
             db,
             accountId: profile.accountId,
             downstreams,
+            ai,
+            run,
             fetchStream: (ds, body) =>
               key === null
                 ? Promise.reject(new OutboundKeyNotPublishedError())

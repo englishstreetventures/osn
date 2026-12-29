@@ -100,6 +100,16 @@ describe("EnquireDialog", () => {
     },
   );
 
+  it("takes no longer a message than the API does", async () => {
+    const EnquireDialog = await importComponent();
+    authFetch.mockImplementation(() => new Promise(() => {}));
+    render(() => <EnquireDialog {...baseProps} open={true} />);
+    expect(screen.getByRole("textbox", { name: "Your message" })).toHaveAttribute(
+      "maxlength",
+      "8000",
+    );
+  });
+
   it("buzzes once for a Cancel, not again when the dialog finishes closing", async () => {
     const EnquireDialog = await importComponent();
     authFetch.mockImplementation(() => new Promise(() => {}));

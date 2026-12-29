@@ -2,6 +2,9 @@ import Button, { buttonClass } from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Disclosure from "@cire/ui/disclosure";
 import Eyebrow from "@cire/ui/eyebrow";
+import LateIn from "@cire/ui/late-in";
+import Skeleton from "@cire/ui/skeleton";
+import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
 import {
   closestCenter,
@@ -78,13 +81,14 @@ import { undoKey } from "../lib/seating-arrange";
 import type { ArrangeController } from "../lib/seating-arrange-controller";
 import { chairsFirst, partyOf } from "../lib/seating-seats";
 import { swapSeatingView } from "../lib/seating-swap";
+import { shortName } from "../lib/short-name";
 import { sameButOrder } from "../lib/sortable-rows";
 import { haptic } from "../lib/touch-feedback";
 import { IconButton } from "./ActionTip";
 import { DownloadButton } from "./CsvExportButton";
 import { FilterSelect } from "./FilterField";
 import { Redo2, Undo2, X } from "./icons";
-import PanelLoading from "./PanelLoading";
+import PanelLoading, { PanelBlocks } from "./PanelLoading";
 import ReorderControls from "./ReorderControls";
 import DeleteTableDialog from "./seating/DeleteTableDialog";
 import type { FloorArrange, FloorMode, FloorSeating } from "./seating/FloorView";
@@ -96,6 +100,9 @@ import "./seating/seating-swap.css";
 const FloorView = lazy(() => import("./seating/FloorView"));
 
 type SeatingViewName = "list" | "floor";
+
+const CHART_COLUMNS =
+  "grid grid-cols-[minmax(0,1fr)] gap-6 @4xl/panel:grid-cols-[minmax(15rem,20rem)_minmax(0,1fr)]";
 
 const PLACE_CLASS = `${cardClass({ padding: "sm" })} transition-ui-colors duration-(--dur-fast) ease-(--ease-out)`;
 
@@ -181,12 +188,10 @@ export default function SeatingView(props: SeatingViewProps) {
     });
   });
 
-  const sortedEvents = createMemo(() =>
-    (events() ?? []).toSorted((a, b) => a.sortOrder - b.sortOrder),
-  );
+  const eventList = () => events() ?? [];
 
   createEffect(
-    () => (eventId() === null ? sortedEvents()[0]?.id : undefined),
+    () => (eventId() === null ? eventList()[0]?.id : undefined),
     (first) => {
       if (first) setEventId(first);
     },
@@ -629,9 +634,10 @@ export default function SeatingView(props: SeatingViewProps) {
     const plan = shownPlan();
     const before = planInUse();
     if (!id || !plan || plan.selected) return;
+    const called = shortName(plan.name);
     const ok = window.confirm(
-      `Use ${plan.name} for this event? The venue file will print ${plan.name}` +
-        (before ? ` instead of ${before.name}, which stays saved.` : "."),
+      `Use ${called} for this event? The venue file will print ${called}` +
+        (before ? ` instead of ${shortName(before.name)}, which stays saved.` : "."),
     );
     if (!ok) return;
     void planWrite(async () => {
@@ -655,8 +661,9 @@ export default function SeatingView(props: SeatingViewProps) {
     const id = eventId();
     const plan = shownPlan();
     if (!id || !plan || plan.selected) return;
+    const used = planInUse();
     const ok = window.confirm(
-      `Delete ${plan.name}? Its tables and seats go with it. ${planInUse()?.name ?? "The plan in use"} stays in use.`,
+      `Delete ${shortName(plan.name)}? Its tables and seats go with it. ${used ? shortName(used.name) : "The plan in use"} stays in use.`,
     );
     if (!ok) return;
     void planWrite(async () => {
@@ -861,14 +868,16 @@ export default function SeatingView(props: SeatingViewProps) {
   return (
     <div class={`flex flex-col gap-6 ${CLEAR_OF_STACK}`}>
       <Show
-        when={sortedEvents().length > 0}
+        when={eventList().length > 0}
         fallback={
           <Show
             when={events() !== null}
             fallback={
-              <p class="font-body text-text-muted text-ui-sm">
-                {eventsFailed() ? "Couldn't load your events. Refresh to try again." : "Loading…"}
-              </p>
+              <Show when={eventsFailed()} fallback={<PanelLoading />}>
+                <p class="font-body text-text-muted text-ui-sm">
+                  Couldn't load your events. Refresh to try again.
+                </p>
+              </Show>
             }
           >
             <EmptyState
@@ -885,9 +894,9 @@ export default function SeatingView(props: SeatingViewProps) {
                 <FilterSelect
                   {...field}
                   onChange={(e) => setEventId(e.currentTarget.value)}
-                  class="min-w-56"
+                  class="min-w-56 max-[20rem]:min-w-[min(100%,14rem)]"
                 >
-                  <For each={sortedEvents()}>
+                  <For each={eventList()}>
                     {(event) => (
                       <option value={event.id} selected={event.id === eventId()}>
                         {event.name}
@@ -940,7 +949,7 @@ export default function SeatingView(props: SeatingViewProps) {
                           ref={planPicker}
                           value={current().planId ?? current().plans[0]?.id ?? ""}
                           onChange={(e) => openPlan(e.currentTarget.value)}
-                          class="min-w-56"
+                          class="min-w-56 max-[20rem]:min-w-[min(100%,14rem)]"
                         >
                           <For each={current().plans}>
                             {(plan) => (
@@ -1048,11 +1057,20 @@ export default function SeatingView(props: SeatingViewProps) {
             <Show
               when={chart()}
               fallback={
-                <p class="font-body text-text-muted text-ui-sm">
-                  {loadFailed()
-                    ? "Couldn't load the seating chart. Refresh to try again."
-                    : "Loading…"}
-                </p>
+                <Show
+                  when={loadFailed()}
+                  fallback={
+                    <LateIn>
+                      <SkeletonOutline>
+                        <p class="font-body text-ui-sm">24 of 60 guests seated</p>
+                      </SkeletonOutline>
+                    </LateIn>
+                  }
+                >
+                  <p class="font-body text-text-muted text-ui-sm">
+                    Couldn't load the seating chart. Refresh to try again.
+                  </p>
+                </Show>
               }
             >
               <p data-seating-part="summary" class="font-body text-text text-ui-sm" data-numeric>
@@ -1166,6 +1184,20 @@ export default function SeatingView(props: SeatingViewProps) {
           </Notice>
         </Show>
 
+        <Show when={!chart() && !loadFailed()}>
+          <div>
+            <output class="sr-only">Loading…</output>
+            <div aria-busy="true">
+              <LateIn>
+                <div class={CHART_COLUMNS}>
+                  <Skeleton class="h-80" />
+                  <PanelBlocks />
+                </div>
+              </LateIn>
+            </div>
+          </div>
+        </Show>
+
         <Show when={chart()}>
           {(current) => (
             <>
@@ -1258,7 +1290,7 @@ export default function SeatingView(props: SeatingViewProps) {
                 }}
               >
                 <DragDropSensors />
-                <div class="grid grid-cols-[minmax(0,1fr)] gap-6 @4xl/panel:grid-cols-[minmax(15rem,20rem)_minmax(0,1fr)]">
+                <div class={CHART_COLUMNS}>
                   <Place
                     id={NOT_SEATED}
                     title="Not seated"
@@ -1479,7 +1511,7 @@ function Place(props: {
           <Eyebrow as="h3" id={headingId} tone="muted">
             {props.title}
           </Eyebrow>
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 @max-[20rem]/frame:flex-wrap">
             <Show when={props.table}>
               {(table) => (
                 <span class="font-body text-text-muted text-ui-sm" data-numeric>
@@ -1808,7 +1840,10 @@ function GuestMenu(props: {
             >
               {action()}
             </DropdownMenuTrigger>
-            <DropdownMenuContent variant="accent" class="max-h-80 min-w-56 overflow-y-auto">
+            <DropdownMenuContent
+              variant="accent"
+              class="max-h-80 min-w-[min(14rem,100vw-1rem)] overflow-y-auto"
+            >
               <Show when={props.onPick && !props.guest.withdrawn}>
                 <DropdownMenuItem onSelect={() => props.onPick?.()}>
                   Choose a chair on the floor

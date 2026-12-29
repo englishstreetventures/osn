@@ -11,6 +11,7 @@ import {
   FREEZE_MIGRATION,
   migrationFiles,
   type MigrationSources,
+  MUSUBI_AI_CIRE,
   PREBUILT_MODULE_RULES,
   PrebuiltSourceMapError,
   PRODUCTION_SITE_MODES,
@@ -19,7 +20,10 @@ import {
   stageHosts,
   tierSecrets,
 } from "@shared/infra";
-import { Redacted } from "effect";
+import * as Alchemy from "alchemy";
+import * as Output from "alchemy/Output";
+import { InMemoryService, State, type ResourceState } from "alchemy/State";
+import { Effect, Exit, Redacted } from "effect";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { SURFACES, type SurfaceKey } from "../../../scripts/deploy-surfaces";
@@ -1121,7 +1125,9 @@ describe("cire-api's binding to the billing Worker", () => {
         worker: billing,
         entrypoint: "BillingService",
       });
-      const [binding, ...others] = serviceBindings(evaluation);
+      const [binding, ...others] = serviceBindings(evaluation).filter(
+        ({ entrypoint }) => entrypoint !== MUSUBI_AI_CIRE.entrypoint,
+      );
       expect(others).toEqual([]);
       expect(binding).toMatchObject({
         type: "service",
@@ -1142,6 +1148,62 @@ describe("cire-api's binding to the billing Worker", () => {
     const env = resourcesOf(production).CireApi?.Props.env ?? {};
     expect(Object.keys(env)).not.toContain("BILLING");
     for (const flag of BILLING_FLAGS) expect(Object.keys(env)).not.toContain(flag);
+  });
+});
+
+describe("cire-api's binding to the Musubi AI Worker", () => {
+  test.each([
+    ["dev", [{ type: "service", name: "AI", entrypoint: "CireAi" }], "true"],
+    ["probe", [], undefined],
+    ["production", [], undefined],
+  ] as const)(
+    "KA1: on %s, cire-api's AI bindings are %j and AI_EXPECTED is %j",
+    async (stage, bindings, expected) => {
+      const evaluation = await evaluateCire({
+        stage,
+        env: stage === "production" ? productionEnv() : stackEnv(),
+      });
+      const lowered = (evaluation.bindings.CireApi ?? []).flatMap(
+        (entry) =>
+          (entry.data as { readonly bindings?: readonly LoweredServiceBinding[] }).bindings ?? [],
+      );
+      expect(
+        lowered
+          .filter(({ type, name }) => type === "service" && name !== "BILLING")
+          .map(({ type, name, entrypoint }) => ({ type, name, entrypoint })),
+      ).toEqual(bindings);
+      const env = resourcesOf(evaluation).CireApi?.Props.env ?? {};
+      expect(env.AI_EXPECTED).toBe(expected);
+      expect(Object.keys(env).includes("AI")).toBe(stage === "dev");
+      expect(Object.keys(resourcesOf(evaluation))).not.toContain(MUSUBI_AI_CIRE.worker);
+    },
+  );
+
+  test("KA2: the binding names the Worker the musubi stack's dev state holds, and a stage that stack has not deployed stops the plan", async () => {
+    const service = (dev.bindings.CireApi ?? [])
+      .flatMap(
+        (entry) =>
+          (entry.data as { readonly bindings?: readonly LoweredServiceBinding[] }).bindings ?? [],
+      )
+      .find(({ name }) => name === "AI")?.service;
+    const resolve = (state: Parameters<typeof InMemoryService>[0]) =>
+      Effect.runPromiseExit(
+        Output.evaluate(service, {}).pipe(
+          Effect.provideService(State, InMemoryService(state)),
+          Effect.provideService(Alchemy.Stage, "dev"),
+        ),
+      );
+    const deployed = await resolve({
+      musubi: {
+        dev: {
+          [MUSUBI_AI_CIRE.worker]: {
+            attr: { workerName: "musubi-ai-dev" },
+          } as unknown as ResourceState,
+        },
+      },
+    });
+    expect(deployed).toEqual(Exit.succeed("musubi-ai-dev"));
+    expect((await resolve({}))._tag).toBe("Failure");
   });
 });
 

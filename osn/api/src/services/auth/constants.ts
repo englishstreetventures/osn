@@ -200,19 +200,19 @@ export const RECOVERY_SESSION_TTL = duration({ minutes: 15 });
 export const ROTATION_GRACE = duration({ seconds: 10 });
 /**
  * Bounds on one `runRotatedSessionSweep` pass: chunks of this many expired
- * `rotated_sessions` rows, and by default at most this many chunks — 5 000
- * rows and 10 deletes a run, the Workers Free tier's share of its per-run D1
+ * `rotated_sessions` rows, and by default at most this many chunks — 4 000
+ * rows and 8 deletes a run, the Workers Free tier's share of its per-run D1
  * queries. A tier on Workers Paid raises the chunk count with
  * `OSN_ROTATED_SESSION_SWEEP_MAX_CHUNKS` (see `rotatedSweepMaxChunks` in
  * `tokens.ts`). Anything left over goes on the next run, six hours later.
  */
 export const ROTATED_SESSION_SWEEP_CHUNK = 500;
-export const ROTATED_SESSION_SWEEP_MAX_CHUNKS = 10;
+export const ROTATED_SESSION_SWEEP_MAX_CHUNKS = 8;
 /**
  * Pause between two chunks of one `runRotatedSessionSweep` pass, so the
  * requests waiting to write to the database run between the sweep's deletes
  * (the sweeper design contract in `wiki/compliance/retention.md`). At most
- * nine a pass.
+ * seven a pass.
  */
 export const ROTATED_SESSION_SWEEP_PAUSE = duration({ milliseconds: 75 });
 /**
@@ -409,6 +409,22 @@ export const OIDC_PARAM_MAX_LENGTH = 512;
  */
 export const OIDC_MAX_AGE_CEILING = duration({ seconds: 315_360_000 });
 
+/** Cire's key in `oauth_clients.app` and `profile_apps.app`. */
+export const CIRE_APP = "cire";
+
+/**
+ * The first-party apps `profile_apps.app` names. A row for one with no client
+ * comes from an enrolment, and is not shown among the connected apps.
+ */
+export const FIRST_PARTY_APPS = ["pulse", "zap", CIRE_APP] as const;
+
+/**
+ * The apps a person signs in to as their main profile. A client is held to it
+ * when its app is here, or when it is the client the deployment names as
+ * cire's (`AuthConfig.cireOidcClientId`), whose row may name no app.
+ */
+export const MAIN_PROFILE_APPS: ReadonlySet<string> = new Set([CIRE_APP]);
+
 const RESERVED_OIDC_CLIENT_IDS: ReadonlySet<string> = new Set([
   ACCESS_TOKEN_AUDIENCE,
   RECOVERY_TOKEN_AUDIENCE,
@@ -418,6 +434,7 @@ const RESERVED_OIDC_CLIENT_IDS: ReadonlySet<string> = new Set([
   "pulse-api",
   "zap-api",
   "cire-api",
+  ...FIRST_PARTY_APPS,
 ]);
 
 export function isReservedOidcClientId(clientId: string): boolean {

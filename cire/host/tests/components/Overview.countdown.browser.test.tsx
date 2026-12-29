@@ -52,6 +52,13 @@ const GUEST = {
   nickname: null,
 };
 
+const strip = () => document.querySelector<HTMLElement>("[data-overview-strip]")!;
+const sayer = (width: number) => {
+  const el = width < 1000 ? strip() : block();
+  expect(rect(el).width, `${width}px draws what is measured`).toBeGreaterThan(0);
+  expect(rect(el).height, `${width}px draws what is measured`).toBeGreaterThan(0);
+  return el;
+};
 const block = () => screen.getByText(/^(Countdown|Wedding month)$/).parentElement!;
 const rect = (el: Element) => el.getBoundingClientRect();
 // WARNING: hidden classic scrollbars leave the root's gutter in `clientWidth` and `innerWidth`; only the root's box is the page.
@@ -146,8 +153,9 @@ describe("the Overview's countdown", () => {
         expect(document.documentElement.scrollWidth, `${width}px no sideways scroll`).toBe(
           pageWidth(),
         );
-        const edge = rect(block());
-        for (const line of block().querySelectorAll<HTMLElement>("p")) {
+        const said = sayer(width);
+        const edge = rect(said);
+        for (const line of said.querySelectorAll<HTMLElement>("p")) {
           expect(line.scrollWidth, `${width}px "${line.textContent}"`).toBeLessThanOrEqual(
             line.clientWidth,
           );
@@ -175,14 +183,15 @@ describe("the Overview's countdown", () => {
     await openOverview([eventIn(12, ARABIC_NAME)], "2099-06", true, ARABIC_NAME);
     const agenda = document.querySelector<HTMLElement>(".overview-agenda")!;
     const byEvent = screen.getByRole("list", { name: "Attending by event" });
+    await page.viewport(1280, 844);
+    const counted = within(block()).getByText(ARABIC_NAME);
+    expect(wordBox(counted, "!").left, "its last mark ends the last line").toBeCloseTo(
+      rect(counted).left,
+      0,
+    );
     for (const width of [390, 1280]) {
       await page.viewport(width, 844);
-      const counted = within(block()).getByText(ARABIC_NAME);
-      expect(wordBox(counted, "!").left, `${width}px its last mark ends the last line`).toBeCloseTo(
-        rect(counted).left,
-        0,
-      );
-      for (const list of [agenda, byEvent]) {
+      for (const list of [agenda, byEvent, ...(width === 390 ? [strip()] : [])]) {
         const name = within(list).getByText(ARABIC_NAME);
         const first = wordBox(name, ARABIC_FIRST_WORD);
         expect(first.left, `${width}px the first word shows`).toBeGreaterThan(rect(name).left);

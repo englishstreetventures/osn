@@ -44,6 +44,8 @@ import type { Module } from "../../src/lib/dashboard-route";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { __resetHouseholdsCache } from "../../src/lib/households-store";
+import type { RsvpAnswersView } from "../../src/lib/rsvp-answers-api";
+import type { RsvpQuestion } from "../../src/lib/rsvp-questions-api";
 import { EVENTS_300, GUESTS_300, HOUSEHOLDS_300, RSVPS_300 } from "../test-support/guests-300";
 import { renderOrganiserPage } from "../test-support/organiser-page";
 import { resetViewCaches } from "../test-support/view-caches";
@@ -56,7 +58,48 @@ const HOSTS = [
   { hostId: "whost_cy", osnProfileId: "usr_cy", handle: "cy", role: "editor", createdAt: 3 },
 ];
 
-type Read = "rsvps" | "guests" | "events" | "households" | "hosts";
+type Read = "rsvps" | "guests" | "events" | "households" | "hosts" | "questions" | "answers";
+
+const QUESTIONS: readonly RsvpQuestion[] = ["Which dish?", "Which song?"].map((prompt, i) => ({
+  id: `rqu_${i}`,
+  eventId: EVENTS_300[0]!.id,
+  kind: "text",
+  scope: "person",
+  prompt,
+  sortOrder: i,
+  rev: 0,
+  retired: false,
+  answerCount: 3,
+  retiredSelections: 0,
+  options: [],
+}));
+
+const DISHES = ["Lamb", "Pie"];
+const DINNER: RsvpQuestion = {
+  ...QUESTIONS[0]!,
+  id: "rqu_dinner",
+  kind: "meal",
+  prompt: "Dinner?",
+  options: DISHES.map((label, sortOrder) => ({
+    id: label,
+    label,
+    sortOrder,
+    retired: false,
+    chosen: false,
+    shownCount: 0,
+  })),
+};
+const ANSWERS: RsvpAnswersView = {
+  answers: [],
+  complete: true,
+  meal: {
+    questionId: DINNER.id,
+    attending: 1,
+    confirmed: DISHES.map((label) => ({ optionId: label, label, count: 0 })),
+    needsReview: [],
+    noChoice: [{ guestId: "g_1", firstName: "Cy", lastName: "Okoro", familyName: "Okoro" }],
+  },
+};
 
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -81,6 +124,9 @@ function serve(held: Read, fail = false): () => void {
     if (path.endsWith("/rsvps")) return read("rsvps", RSVPS_300);
     if (path.endsWith("/guests")) return read("guests", GUESTS_300);
     if (path.endsWith("/events")) return read("events", EVENTS_300);
+    if (path.endsWith("/rsvp-questions"))
+      return read("questions", { questions: [...QUESTIONS, DINNER] });
+    if (path.endsWith("/rsvp-answers")) return read("answers", ANSWERS);
     if (path.endsWith("/households")) return read("households", HOUSEHOLDS_300);
     if (path.endsWith("/hosts")) {
       return read("hosts", { hosts: HOSTS, total: HOSTS.length, peopleLimit: null });
@@ -274,7 +320,7 @@ function checkLanded(name: string, scope: Element, actions: number) {
 }
 
 interface Hollow {
-  width: 1280 | 390;
+  width: 1440 | 1280 | 390;
   module: Module;
   sub: string;
   held: Read;
@@ -314,7 +360,7 @@ const HOLLOW: Record<string, Hollow> = {
         ?.closest("div"),
   },
   households: {
-    width: 1280,
+    width: 1440,
     module: "guests",
     sub: "list",
     held: "guests",
@@ -336,8 +382,32 @@ const HOLLOW: Record<string, Hollow> = {
     arrived: (scope) => scope.querySelector("tbody > tr") !== null,
     grounds: ["div:has(> table)", "thead th", "tbody td"],
   },
+  questions: {
+    width: 1280,
+    module: "guests",
+    sub: "questions",
+    held: "questions",
+    arrived: (scope) => scope.querySelector("[data-question]") !== null,
+    grounds: ["ul > li"],
+  },
 };
-HOLLOW["overview, phone"] = { ...HOLLOW.overview!, width: 390 };
+HOLLOW.answers = {
+  width: 1280,
+  module: "guests",
+  sub: "answers",
+  held: "answers",
+  arrived: (scope) => scope.querySelector("[data-answer-edit]") !== null,
+  grounds: ["details, section > div > div > div"],
+};
+HOLLOW["answers, before its events"] = { ...HOLLOW.answers, held: "events" };
+HOLLOW["answers, phone"] = { ...HOLLOW.answers, width: 390 };
+HOLLOW["questions, phone"] = { ...HOLLOW.questions!, width: 390 };
+HOLLOW["households, narrow"] = { ...HOLLOW.households!, width: 1280, barCount: false };
+HOLLOW["overview, phone"] = {
+  ...HOLLOW.overview!,
+  width: 390,
+  stack: (root) => root.querySelector("[data-overview-strip]"),
+};
 HOLLOW["households, phone"] = {
   ...HOLLOW.households!,
   width: 390,
@@ -363,22 +433,6 @@ interface View {
 }
 
 const VIEWS: Record<string, View> = {
-  "event cards": {
-    module: "events",
-    sub: "list",
-    held: "events",
-    content: (scope) => [...scope.querySelectorAll("ul.auto-grid > li")].slice(0, 4),
-    gaps: [[0, 2]],
-    actions: 1,
-  },
-  "events editor": {
-    module: "events",
-    sub: "edit",
-    held: "events",
-    content: (scope) => [...scope.querySelectorAll("ul > li")].slice(0, 3),
-    gaps: [[0, 1]],
-    actions: 1,
-  },
   "guests editor": {
     module: "guests",
     sub: "edit",
@@ -395,7 +449,7 @@ const VIEWS: Record<string, View> = {
   },
 };
 
-for (const name of ["event cards", "events editor", "guests editor"]) {
+for (const name of ["guests editor"]) {
   VIEWS[`${name}, phone`] = { ...VIEWS[name]!, width: 390, sized: false };
 }
 
@@ -482,6 +536,7 @@ describe("loading placeholders", () => {
             lines.length === linesLoading.length &&
             lines.every(
               (line, i) =>
+                line.height > 0 &&
                 Math.abs(line.top - linesLoading[i]!.top) <= 2 &&
                 Math.abs(line.height - linesLoading[i]!.height) <= 2,
             ),
@@ -634,13 +689,13 @@ describe("loading placeholders", () => {
   it("takes no room when a failed read leaves the busy region empty", async () => {
     await page.viewport(1280, 800);
     const open = serve("events", true);
-    renderOrganiserPage({ module: "events", sub: "edit" });
-    await vi.waitFor(() => expect(blocks(panel("events")).length).toBeGreaterThan(0), {
+    renderOrganiserPage({ module: "guests", sub: "edit" });
+    await vi.waitFor(() => expect(blocks(panel("guests")).length).toBeGreaterThan(0), {
       timeout: 10_000,
     });
-    const region = panel("events").querySelector('[aria-busy="true"]')!;
+    const region = panel("guests").querySelector('[aria-busy="true"]')!;
     open();
-    await vi.waitFor(() => expect(panel("events").querySelector('[role="alert"]')).toBeTruthy(), {
+    await vi.waitFor(() => expect(panel("guests").querySelector('[role="alert"]')).toBeTruthy(), {
       timeout: 10_000,
     });
     await settle();

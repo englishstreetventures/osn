@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { weddingUpgradePurchases } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { DbService, driverErrorText } from "../../src/db";
@@ -15,7 +16,6 @@ import {
 } from "../../src/services/upgrades";
 import { boundParameterCount, failLikeD1 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { instantOf } from "../test-helpers/instant";
 
 type Db = ReturnType<typeof createDb>;
 
@@ -26,7 +26,7 @@ const BASE_MS = 1_700_000_000_000;
 const secondsAt = (ms: number) => Math.floor(ms / 1000);
 
 function seedWedding(db: Db, id = "wed_test", tier: Tier = "ivory") {
-  const t = Date.now();
+  const t = Temporal.Now.instant().epochMilliseconds;
   db.$client.exec(
     `INSERT INTO weddings (id, slug, display_name, code_style, currency, tier, created_at, updated_at)
      VALUES ('${id}', '${id}-slug', 'Test', 'secure', 'AUD', '${tier}', ${t}, ${t});`,
@@ -154,15 +154,15 @@ describe("upgradeConflictReason", () => {
     failLikeD1(db);
     let text = "";
     try {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       db.insert(weddingUpgradePurchases)
         .values({
           id: "upg_b",
           weddingId: "wed_test",
           entitlement: "crimson",
           createdByOsnProfileId: "usr_owner",
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         })
         .run();
     } catch (e) {

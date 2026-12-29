@@ -23,6 +23,7 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 vi.mock("../../src/components/GettingStarted", () => ({ default: () => <div /> }));
 
 import ModuleShell from "../../src/components/ModuleShell";
+import { PAGE_MAIN } from "../../src/components/shell-layout";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { defaultSub, type Module } from "../../src/lib/dashboard-route";
 import { __resetEventsCache } from "../../src/lib/events-store";
@@ -59,6 +60,10 @@ const inFull = (days: number) =>
     dayOf(days),
   );
 
+const todayIn = (parts: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("en-AU", parts).format(new Date());
+const TODAY = () => todayIn({ weekday: "long", day: "numeric", month: "long" });
+
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), {
     status: 200,
@@ -73,6 +78,7 @@ interface Wedding {
   owner?: boolean;
   module?: Module;
   hold?: Promise<void>;
+  host?: string;
 }
 
 function answer({
@@ -92,9 +98,17 @@ function answer({
     if (path.endsWith("/settings")) {
       await hold;
       return json({
-        wedding: { id: "wed_1", slug: "r-and-v", displayName: "R & V", weddingMonth: month },
+        wedding: {
+          id: "wed_1",
+          slug: "r-and-v",
+          displayName: "R & V",
+          weddingMonth: month,
+          country: null,
+          currency: "AUD",
+        },
       });
     }
+    if (path.endsWith("/changes/head")) return json({ revision: "rev-1" });
     if (path.endsWith("/events")) {
       if (days === null) return json([]);
       const start = dayOf(days);
@@ -137,9 +151,9 @@ function mount(wedding: Wedding = {}) {
     <div class="@container/frame">
       <div class="chrome-scope contents">
         <header class="border-border bg-bg/95 sticky top-0 z-30 border-b">
-          <div class="page-frame h-[calc(var(--chrome-h)-1px)]" />
+          <div class="page-frame h-[calc(var(--top-bar-h)-1px)]" />
         </header>
-        <main class="page-frame @container/page flex flex-col gap-8 py-8 @2xl/frame:py-10">
+        <main class={PAGE_MAIN}>
           <ModuleShell
             weddingId="wed_1"
             weddingName="R & V"
@@ -154,6 +168,7 @@ function mount(wedding: Wedding = {}) {
             tier="crimson"
             entitlements={[]}
             guestCap={1000}
+            hostName={"host" in wedding ? wedding.host : "Priya Raman"}
           />
         </main>
       </div>
@@ -417,6 +432,7 @@ describe("the rail's wedding card", () => {
     ["the longest month", { days: null, month: "2099-09" }],
   ] as const) {
     it(`cuts nothing but an event's name on the narrow rail, with the largest counts: ${state}`, async () => {
+      localStorage.setItem(RAIL_PREFERENCE_KEY, "expanded");
       await page.viewport(1000, 800);
       mount({ ...wedding, replies: { invited: 5000, responded: 4999 } });
       const el = await drawn();
@@ -447,15 +463,17 @@ describe("the rail's wedding card", () => {
     return panel;
   };
 
-  it("draws the toggle's rule level with the rule under the sub-tabs", async () => {
-    await page.viewport(1280, 800);
-    mount();
-    await drawn();
-    await still();
-    const underToggle = box(document.querySelector("[data-rail] > div")!).bottom;
-    const underTabs = box(document.querySelector("[data-view-bar]")!).bottom;
-    expect(Math.abs(underToggle - underTabs)).toBeLessThan(0.5);
-  });
+  for (const width of [1280, 1440, 1920, 2560]) {
+    it(`draws the toggle's rule level with the rule under the sub-tabs, ${width}px`, async () => {
+      await page.viewport(width, 800);
+      mount({ module: "guests" });
+      await drawn();
+      await still();
+      const underToggle = box(document.querySelector("[data-rail] > div")!).bottom;
+      const underTabs = box(document.querySelector("[data-view-bar]")!).bottom;
+      expect(Math.abs(underToggle - underTabs)).toBeLessThan(0.5);
+    });
+  }
 
   it("gives a cut name whole, with its day, beside the card and clear of the toggle", async () => {
     await page.viewport(1280, 800);
@@ -578,9 +596,9 @@ describe("the rail's wedding card", () => {
       await expect.poll(() => box(rail()).width).toBe(state === "open" ? COLLAPSED : 224);
     });
 
-    it(`holds the pointer on its tooltip, with both tabs free beside it, ${state}`, async () => {
+    it(`holds the pointer on its tooltip, with every tab free beside it, ${state}`, async () => {
       await page.viewport(1280, 800);
-      mount({ name: LONG_NAME });
+      mount({ name: LONG_NAME, module: "guests" });
       await drawn();
       await still();
       if (state === "collapsed") await collapse();
@@ -592,7 +610,13 @@ describe("the rail's wedding card", () => {
       expect(tip()).toBe(panel);
       expect(panel.matches(":hover")).toBe(true);
       const tabs = screen.getAllByRole("tab");
-      expect(tabs.map((tab) => tab.textContent)).toEqual(["List", "Edit"]);
+      expect(tabs.map((tab) => tab.textContent)).toEqual([
+        "Households",
+        "Edit",
+        "RSVPs",
+        "Questions",
+        "Answers",
+      ]);
       for (const tab of tabs) {
         const { left, top, right, bottom } = box(tab);
         const { x: across, y: down } = centre(tab);
@@ -624,7 +648,7 @@ describe("the rail's wedding card", () => {
           ["replies", { invited: 120, responded: 84 }],
           ["no-replies", { invited: 0, responded: 0 }],
         ] as const) {
-          mount({ name: LONG_NAME, replies });
+          mount({ name: LONG_NAME, module: "guests", replies });
           await drawn();
           await still();
           if (state === "collapsed") await collapse();
@@ -652,7 +676,7 @@ describe("the rail's wedding card", () => {
 
     it(`keeps its tooltip under the tabs with the rail scrolled, ${state}`, async () => {
       await page.viewport(1280, 600);
-      mount({ name: LONG_NAME });
+      mount({ name: LONG_NAME, module: "guests" });
       await drawn();
       await still();
       if (state === "collapsed") await collapse();
@@ -694,68 +718,151 @@ describe("the rail's wedding card", () => {
     expect(rowTops()).toEqual(tops);
   });
 
-  for (const [w, h] of [
-    [1280, 800],
-    [1280, 600],
-  ] as const) {
-    it(`glides the rows to and from the Overview with the mark on its row, at ${w}×${h}`, async () => {
-      await page.viewport(w, h);
-      const go = mount({ module: "overview" });
-      await still();
-      expect(card()).toBeNull();
-      const closed = box(row("Overview")).top;
-      expect(closed - box(toggle()).bottom).toBeLessThan(24);
-      const onRow = (name: string) => {
-        expect(box(pill()).top).toBeCloseTo(box(row(name)).top, 0);
-        expect(box(pill()).height).toBeCloseTo(box(row(name)).height, 0);
-      };
-      onRow("Overview");
-
-      const travel = async (name: Module) => {
-        go(name);
-        const tops = [box(row("Overview")).top];
-        for (let i = 0; i < 60; i++) {
-          await nextFrame();
-          tops.push(box(row("Overview")).top);
-          if (i > 2 && tops.at(-1) === tops.at(-2) && tops.at(-1) !== tops[0]) break;
-        }
+  for (const state of ["open", "collapsed"] as const) {
+    for (const [w, h] of [
+      [1280, 800],
+      [1280, 600],
+    ] as const) {
+      it(`moves no row to and from the Overview, on any frame, ${state}, at ${w}×${h}`, async () => {
+        await page.viewport(w, h);
+        const go = mount({ module: "overview" });
+        await drawn();
         await still();
-        return tops;
-      };
-      const down = await travel("checklist");
-      const open = box(row("Overview")).top;
-      expect(open - closed).toBeCloseTo(100, 0);
-      expect(down.filter((top) => top > closed + 1 && top < open - 1).length).toBeGreaterThan(1);
-      onRow("Checklist");
-      const up = await travel("overview");
-      expect(box(row("Overview")).top).toBe(closed);
-      expect(up.filter((top) => top > closed + 1 && top < open - 1).length).toBeGreaterThan(1);
-      onRow("Overview");
-
-      scroller().scrollTop = scroller().scrollHeight;
-      go("registry");
-      await still();
-      onRow("Registry");
-      go("overview");
-      await still();
-      onRow("Overview");
-      go("settings");
-      await still();
-      onRow("Settings");
-    });
+        if (state === "collapsed") await collapse();
+        const tops = rowTops();
+        const edge = box(card()!);
+        const onRow = (name: string) => {
+          expect(box(pill()).top).toBeCloseTo(box(row(name)).top, 0);
+          expect(box(pill()).height).toBeCloseTo(box(row(name)).height, 0);
+        };
+        onRow("Overview");
+        for (const [module, name] of [
+          ["checklist", "Checklist"],
+          ["overview", "Overview"],
+          ["settings", "Settings"],
+          ["overview", "Overview"],
+        ] as const) {
+          go(module);
+          for (let i = 0; i < 30; i++) {
+            expect(rowTops(), `${name}, frame ${i}`).toEqual(tops);
+            const at = card();
+            expect(at ? box(at).top : edge.top, `card, frame ${i}`).toBe(edge.top);
+            await nextFrame();
+          }
+          await still();
+          onRow(name);
+        }
+        expect(box(card()!).height).toBe(CARD_HEIGHT);
+      });
+    }
   }
 
-  it("moves the rows at once for a reader who asked for no motion", async () => {
-    await commands.emulateMedia({ reducedMotion: "reduce" });
+  it("keeps one card between the Overview and the rest, changing only its words", async () => {
     await page.viewport(1280, 800);
-    const go = mount({ module: "overview" });
-    await still();
-    const closed = box(row("Overview")).top;
+    const go = mount({ module: "events" });
+    const el = await drawn();
+    expect(el.textContent).toContain("142 days to go");
+    go("overview");
+    expect(card()).toBe(el);
+    expect(el.textContent).toContain(TODAY());
+    expect(el.textContent).not.toContain("days to go");
     go("events");
-    await nextFrame();
-    await nextFrame();
-    expect(box(row("Overview")).top - closed).toBeCloseTo(100, 0);
+    expect(card()).toBe(el);
+    expect(el.textContent).toContain("142 days to go");
   });
+
+  it("fades in once: the box as it is first drawn, then only the words", async () => {
+    await page.viewport(1280, 800);
+    const go = mount({ module: "events" });
+    const el = await drawn();
+    const fading = () =>
+      el
+        .getAnimations({ subtree: true })
+        .filter((a): a is CSSAnimation => a instanceof CSSAnimation)
+        .map((a) => a.animationName);
+    const swap = async (module: Module) => {
+      go(module);
+      const names = fading();
+      await still();
+      return names;
+    };
+    expect(await swap("overview")).toEqual(["rail-card-in"]);
+    await collapse();
+    await userEvent.click(toggle());
+    await still();
+    expect(await swap("events")).toEqual(["rail-card-in"]);
+    expect(await swap("overview")).toEqual(["rail-card-in"]);
+    go("events");
+    cleanup();
+    resetViewCaches();
+    mount({ module: "overview" });
+    const names = await vi.waitFor(() => {
+      const first = card()!;
+      return first.getAnimations({ subtree: true }).map((a) => (a as CSSAnimation).animationName);
+    });
+    expect(names).toEqual(["rail-card-in"]);
+  });
+
+  it("greets the host before any read lands", async () => {
+    await page.viewport(1280, 800);
+    mount({ module: "overview", hold: new Promise<void>(() => {}) });
+    await vi.waitFor(() => expect(card()?.textContent).toContain("Priya Raman"));
+  });
+
+  for (const theme of ["light", "dark"] as const) {
+    for (const [name, host] of [
+      ["named", "Priya Raman"],
+      ["long", "Maximiliana Featherstonehaugh-Cholmondeley"],
+      ["arabic", "عبد الرحمن بن محمد الهاشمي القرشي آل سعيد"],
+      ["nameless", undefined],
+    ] as const) {
+      it(`greets the host over the date on the Overview: ${name}, ${theme}`, async () => {
+        document.documentElement.dataset.theme = theme;
+        localStorage.setItem(RAIL_PREFERENCE_KEY, "expanded");
+        await page.viewport(1000, 800);
+        mount({ module: "overview", host });
+        const el = await drawn();
+        await userEvent.hover(screen.getAllByRole("heading", { level: 2 })[0]!);
+        await still();
+        const inside = (root: HTMLElement) => {
+          const edge = box(root);
+          expect(edge.height).toBe(CARD_HEIGHT);
+          for (const each of words(root)) {
+            const at = box(each);
+            expect(at.top).toBeGreaterThan(edge.top);
+            expect(at.bottom).toBeLessThan(edge.bottom);
+            expect(at.left).toBeGreaterThan(edge.left);
+            expect(at.right).toBeLessThan(edge.right);
+            expect(ratio(each)).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
+          }
+        };
+        inside(el);
+        expect(words(el).map((each) => each.textContent)).toEqual(
+          host ? ["Welcome back,", host, TODAY()] : ["Welcome back", TODAY()],
+        );
+        const cut = words(el).filter((each) => each.scrollWidth > each.clientWidth + 1);
+        expect(cut.map((each) => each.textContent)).toEqual(
+          name === "long" || name === "arabic" ? [host] : [],
+        );
+        await pictureViewport(`${PICTURES}/rail-welcome-${name}-open-1000-${theme}.png`);
+
+        await collapse();
+        const tile = card()!;
+        inside(tile);
+        expect(words(tile).map((each) => each.textContent)).toEqual([
+          todayIn({ day: "numeric" }),
+          todayIn({ month: "long" }).slice(0, 3),
+        ]);
+        const named = host ? `Welcome back, ${host}. ${TODAY()}` : `Welcome back. ${TODAY()}`;
+        await userEvent.hover(within(tile).getByRole("img", { name: named }));
+        await vi.waitFor(() => expect(tip()?.textContent).toContain(TODAY()));
+        expect(tip()!.textContent).toBe(`Welcome back${host ?? ""}${TODAY()}`);
+        expect(tip()!.scrollWidth).toBeLessThanOrEqual(tip()!.clientWidth);
+        await still();
+        await pictureViewport(`${PICTURES}/rail-welcome-${name}-collapsed-1000-${theme}.png`);
+      });
+    }
+  }
 
   it("scrolls away with the rows on a short window, the footer in place", async () => {
     for (const theme of ["light", "dark"] as const) {
@@ -885,7 +992,9 @@ describe("the rail's wedding card", () => {
       mount();
       const visible = () =>
         [...document.querySelectorAll<HTMLElement>("body *")]
-          .filter((el) => /replied|to go/.test(el.textContent ?? "") && el.checkVisibility())
+          .filter(
+            (el) => /replied|to go|Welcome back/.test(el.textContent ?? "") && el.checkVisibility(),
+          )
           .filter((el) => el.closest("[data-rail], nav[data-tab-bar], [role='dialog'], dialog"));
       await vi.waitFor(() => expect(document.querySelector("nav[data-tab-bar]")).not.toBeNull());
       await vi.waitFor(() => expect(card()).not.toBeNull());

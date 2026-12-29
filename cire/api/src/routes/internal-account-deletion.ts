@@ -3,6 +3,7 @@ import {
   type DeletionRecordStore,
   missingDeletionRecordStore,
 } from "@shared/db-utils/deletion-records";
+import { Temporal } from "@shared/temporal";
 import { Effect, Option, Schema } from "effect";
 import { Elysia } from "elysia";
 
@@ -72,6 +73,8 @@ export interface InternalAccountDeletionOptions {
    * Absent, every mark fails, and each email goes unguarded and logs it.
    */
   readonly ownerNoticeMarkers?: OwnerNoticeMarkerStore;
+  /** Whether the Musubi AI Worker is expected here (`aiExpected`), so each seat that goes is queued for it. */
+  readonly aiExpected: boolean;
 }
 
 const refused = (set: { status?: number | string }) => {
@@ -92,6 +95,7 @@ export const createInternalAccountDeletionRoutes = (
     ownerNotices,
     deletionRecords = missingDeletionRecordStore(),
     ownerNoticeMarkers = missingOwnerNoticeMarkers(),
+    aiExpected,
   }: InternalAccountDeletionOptions,
 ) => {
   const records = instrumentDeletionRecords(deletionRecords);
@@ -165,7 +169,7 @@ export const createInternalAccountDeletionRoutes = (
       const erasure = {
         v: 1,
         kind: "account_erased",
-        at: Date.now(),
+        at: Temporal.Now.instant().epochMilliseconds,
         accountId: body.accountId,
         profileIds: body.profileIds,
       } as const satisfies DeletionRecord;
@@ -175,7 +179,12 @@ export const createInternalAccountDeletionRoutes = (
           const progress = erasureProgress();
           const erased = yield* accountErasureService
             .eraseWithOutcomes(
-              { accountId: body.accountId, profileIds: body.profileIds, onPayoutHolderLeft },
+              {
+                accountId: body.accountId,
+                profileIds: body.profileIds,
+                onPayoutHolderLeft,
+                aiExpected,
+              },
               progress,
             )
             .pipe(

@@ -5,7 +5,7 @@ import { Show } from "solid-js";
  * Whether a vendor is free on a day: a filled disc with a glyph, then a word
  * in tiny caps, the host portal's status mark (`cire/host/DESIGN.md` §Status
  * marks). The glyph and the word each say the state, so colour never says it
- * alone.
+ * alone. In a box too narrow for both, the word stands under its disc, whole.
  *
  * Five states. Couples see three of them, `available`, `tentative` and
  * `unavailable`; a vendor marks four, where `booked` and `blocked` are the two
@@ -112,7 +112,7 @@ export default function AvailabilityMark(props: AvailabilityMarkProps): JSX.Elem
   return (
     <span
       data-status={props.status}
-      class={`base:inline-flex base:shrink-0 base:items-center base:gap-1.5 base:whitespace-nowrap${
+      class={`base:inline-flex base:shrink-0 base:flex-wrap base:items-center base:gap-1.5 base:whitespace-nowrap${
         props.class ? ` ${props.class}` : ""
       }`}
     >

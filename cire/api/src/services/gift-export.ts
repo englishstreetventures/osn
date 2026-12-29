@@ -9,7 +9,7 @@ import { Effect } from "effect";
 import { unionColumn } from "../db";
 import type { Db } from "../db";
 import { EffectDbService } from "../db/effect-handle";
-import { serialiseCsv } from "../lib/csv";
+import { numberCell, serialiseCsv } from "../lib/csv";
 import { minorToDecimal } from "../lib/money";
 import { giftNoteView } from "./registry";
 
@@ -26,10 +26,11 @@ import { giftNoteView } from "./registry";
  * The number comes from the CPU budget, NOT from how many gifts a wedding
  * plausibly has. Cloudflare Workers Free allows 10 ms of CPU per
  * invocation (`wiki/shared/free-tier-limits.md`), and building this file is
- * dominated by `serialiseCsv`, which trims, scans and quotes every one of the
- * fourteen cells in a row: measured at roughly 6 ms for 2,000 rows and 11 ms
- * for 5,000, so the higher figure spends the whole budget and the request is
- * killed with `exceededCpu`.
+ * dominated by `serialiseCsv`, which trims, scans and quotes the fourteen cells
+ * in a row, all but the four or fewer that hold a plain number: measured, with
+ * every cell scanned, at roughly 6 ms for 2,000 rows and 11 ms for 5,000, so
+ * the higher figure spends the whole budget and the request is killed with
+ * `exceededCpu`.
  *
  * Streaming the response would not raise it. Workers counts the CPU spent
  * running the Worker's code, and serialising rows into a stream is still that
@@ -198,18 +199,18 @@ export const giftExportService = {
           g.itemTitle ?? "",
           g.familyName,
           g.displayName ?? "",
-          g.quantity === null ? "" : String(g.quantity),
+          g.quantity === null ? "" : numberCell(String(g.quantity)),
           g.status,
           noteCell(g.note, g.noteHiddenAt),
           g.amountMinor === null || g.currency === null
             ? ""
-            : minorToDecimal(g.amountMinor, g.currency),
+            : numberCell(minorToDecimal(g.amountMinor, g.currency)),
           g.currency ?? "",
           g.primaryAmountMinor === null || g.primaryCurrency === null
             ? ""
-            : minorToDecimal(g.primaryAmountMinor, g.primaryCurrency),
+            : numberCell(minorToDecimal(g.primaryAmountMinor, g.primaryCurrency)),
           g.primaryCurrency ?? "",
-          g.fxRate ?? "",
+          g.fxRate === null ? "" : numberCell(g.fxRate),
           iso(g.thankedAt),
           iso(g.createdAt),
         ]);

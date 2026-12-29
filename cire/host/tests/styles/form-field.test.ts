@@ -48,6 +48,8 @@ const FILTERS = [
   { file: "components/GuestTable.tsx", marker: "handleSearchInput(" },
   { file: "components/RsvpView.tsx", marker: "setQuery(" },
   { file: "components/RsvpView.tsx", marker: 'aria-label="Sort guests"' },
+  { file: "components/AnswersView.tsx", marker: "setQuery(" },
+  { file: "components/AnswersView.tsx", marker: "setOnly(" },
   { file: "components/DirectoryBrowseView.tsx", marker: "setCategory(" },
   { file: "components/DirectoryBrowseView.tsx", marker: "setQ(" },
   { file: "components/DirectoryBrowseView.tsx", marker: "setLocation(" },

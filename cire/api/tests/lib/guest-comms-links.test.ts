@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { createHmac, hkdfSync } from "node:crypto";
 
+import { Temporal } from "@shared/temporal";
+
 import {
   deriveGuestLinkKeys,
   guestLinkKeysFor,
@@ -18,7 +20,7 @@ const target = {
   guestId: "gst_123",
   emailHash: HASH,
   osnAccountId: null,
-  sentAt: new Date(SENT_AT_S * 1000),
+  sentAt: Temporal.Instant.fromEpochMilliseconds(SENT_AT_S * 1000),
 };
 const accountTarget = { ...target, osnAccountId: "acc_456" };
 
@@ -66,7 +68,7 @@ describe("guest comms links", () => {
     const keys = await deriveGuestLinkKeys(SECRET);
     for (const t of [target, accountTarget]) {
       for (const guestId of ["g", "gs", "gst"]) {
-        const sentAt = new Date(t.sentAt.getTime() + 999);
+        const sentAt = t.sentAt.add({ milliseconds: 999 });
         const token = await sealGuestLink(keys.unsubscribe, { ...t, guestId, sentAt });
         expect(await openGuestLink(keys.unsubscribe, token)).toEqual({ ...t, guestId });
       }

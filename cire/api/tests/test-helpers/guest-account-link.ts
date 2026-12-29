@@ -1,5 +1,6 @@
 import { emailSuppressions, families, guestAccountLinks, guests } from "@cire/db";
 import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import type { TestDb } from "../../src/db/setup";
@@ -19,8 +20,8 @@ export function insertGuestAccountLink(
     osnProfileId: string;
     accountEmail?: string | null;
     emailNoticeVersion?: string | null;
-    mailStoppedAt?: Date | null;
-    linkedAt?: Date;
+    mailStoppedAt?: Temporal.Instant | null;
+    linkedAt?: Temporal.Instant;
   },
 ): string {
   const [seat] = db
@@ -31,7 +32,7 @@ export function insertGuestAccountLink(
     .all();
   if (!seat) throw new Error(`no guest ${link.guestId}`);
   const id = `gal_${crypto.randomUUID()}`;
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(guestAccountLinks)
     .values({
       id,
@@ -70,7 +71,11 @@ export function accountEmails(db: TestDb): Record<string, string | null> {
  * hosts of the stop. A link stopped with no such row was stopped from an email to
  * somebody else.
  */
-export function markStoppedByItsAccount(db: TestDb, guestId: string, at = new Date()): void {
+export function markStoppedByItsAccount(
+  db: TestDb,
+  guestId: string,
+  at = Temporal.Now.instant(),
+): void {
   const link = db
     .select({ id: guestAccountLinks.id, weddingId: guestAccountLinks.weddingId })
     .from(guestAccountLinks)

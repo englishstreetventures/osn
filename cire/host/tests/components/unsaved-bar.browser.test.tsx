@@ -22,7 +22,6 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
   redirectToLogin: () => {},
 }));
 
-import EventsEditor from "../../src/components/EventsEditor";
 import GuestsEditor from "../../src/components/GuestsEditor";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
@@ -59,30 +58,7 @@ function json(body: unknown) {
   });
 }
 
-const EIGHT_EVENTS = Array.from({ length: 8 }, (_, i) => ({
-  ...EVENT,
-  id: `evt_${i + 1}`,
-  name: `Event ${i + 1}`,
-  slug: `event-${i + 1}`,
-  sortOrder: i,
-}));
-
 const EDITORS = [
-  {
-    name: "the events editor",
-    slug: "events",
-    mount: () => render(() => <EventsEditor weddingId="wed_1" />),
-    edit: "Add event",
-    async makeLongAndDirty() {
-      routeLoads(EIGHT_EVENTS);
-      render(() => <EventsEditor weddingId="wed_1" />);
-      (await editControl("Add event")).click();
-      (await screen.findByRole("button", { name: "Close" })).click();
-      await vi.waitFor(() => {
-        if (screen.queryByRole("dialog")) throw new Error("the drawer is still open");
-      });
-    },
-  },
   {
     name: "the guests editor",
     slug: "guests",
@@ -96,11 +72,11 @@ const EDITORS = [
   },
 ] as const;
 
-function routeLoads(events: readonly (typeof EVENT)[] = [EVENT]) {
+function routeLoads() {
   authFetch.mockImplementation(async (url: unknown) => {
     const u = String(url);
     if (u.endsWith("/changes/head")) return json({ revision: "rev_1" });
-    if (u.endsWith("/events")) return json(events);
+    if (u.endsWith("/events")) return json([EVENT]);
     if (u.endsWith("/guests")) return json([]);
     if (u.endsWith("/households")) return json([]);
     return json({});

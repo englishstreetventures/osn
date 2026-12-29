@@ -334,7 +334,7 @@ export const rsvpDigestService = {
         weddingId: h.weddingId,
         osnProfileId: h.osnProfileId,
         role: normaliseHostRole(h.role),
-        seatedAt: h.createdAt.getTime(),
+        seatedAt: h.createdAt.epochMilliseconds,
       }));
       const pending: Recipient[] = [];
       for (const person of people) {

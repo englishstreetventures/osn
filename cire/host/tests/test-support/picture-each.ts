@@ -28,7 +28,7 @@ export async function settle(): Promise<void> {
 export async function pictureViewport(path: string): Promise<void> {
   const screenful = document.createElement("div");
   screenful.style.cssText = "position:fixed;inset:0;pointer-events:none";
-  document.body.append(screenful);
+  document.body.prepend(screenful);
   try {
     await page.screenshot({ path, element: screenful });
   } finally {
@@ -42,16 +42,18 @@ export async function pictureViewport(path: string): Promise<void> {
  * `dir` resolves from the calling test file's directory, as
  * `page.screenshot`'s path does; `setTheme` puts a theme on the page the way
  * the portal under test does, and must have put it there when it returns, or
- * a picture named for one theme would show the other.
+ * a picture named for one theme would show the other. `before` runs once the
+ * page has its width and theme, for a press the picture is to show the end of.
  */
 export async function pictureEach(
   name: string,
-  options: { dir: string; setTheme: (theme: Theme) => void },
+  options: { dir: string; setTheme: (theme: Theme) => void; before?: () => Promise<void> },
 ): Promise<void> {
   for (const viewport of VIEWPORTS) {
     for (const theme of THEMES) {
       await page.viewport(viewport.width, viewport.height);
       options.setTheme(theme);
+      await options.before?.();
       await settle();
       expect(document.documentElement.dataset.theme, `${name}-${viewport.width}`).toBe(theme);
       await pictureViewport(`${options.dir}/${name}-${viewport.width}-${theme}.png`);

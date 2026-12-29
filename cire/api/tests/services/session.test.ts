@@ -1,7 +1,8 @@
 import { describe, it, expect } from "bun:test";
 
 import { sessions, families, guests } from "@cire/db";
-import { eq } from "drizzle-orm";
+import { Temporal } from "@shared/temporal";
+import { eq, ne } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -22,6 +23,19 @@ function pickFamilyId(): Effect.Effect<string, never, DbService> {
   });
 }
 
+function guestOf(familyId: string): Effect.Effect<string, never, DbService> {
+  return Effect.gen(function* () {
+    const db = yield* DbService;
+    const [row] = yield* Effect.promise(() =>
+      Promise.resolve(
+        db.select({ id: guests.id }).from(guests).where(eq(guests.familyId, familyId)).all(),
+      ),
+    );
+    if (!row) throw new Error("seed family has no guest");
+    return row.id;
+  });
+}
+
 describe("sessionService.create", () => {
   it(
     "produces a base64url token of 256 bits (43 chars, no padding)",
@@ -33,8 +47,12 @@ describe("sessionService.create", () => {
         expect(token).toHaveLength(43);
         expect(token.includes("=")).toBe(false);
         const thirtyDays = 30 * 24 * 60 * 60 * 1000;
-        expect(expiresAt.getTime()).toBeGreaterThan(Date.now() + thirtyDays - 60_000);
-        expect(expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + thirtyDays);
+        expect(expiresAt.epochMilliseconds).toBeGreaterThan(
+          Temporal.Now.instant().epochMilliseconds + thirtyDays - 60_000,
+        );
+        expect(expiresAt.epochMilliseconds).toBeLessThanOrEqual(
+          Temporal.Now.instant().epochMilliseconds + thirtyDays,
+        );
       }),
     ),
   );
@@ -45,7 +63,7 @@ describe("sessionService.create", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const familyId = yield* pickFamilyId();
-        const before = Date.now();
+        const before = Temporal.Now.instant().epochMilliseconds;
         const { token, expiresAt } = yield* mintSession(familyId, 60);
         const [row] = yield* Effect.promise(() =>
           Promise.resolve(db.select().from(sessions).where(eq(sessions.familyId, familyId)).all()),
@@ -54,8 +72,39 @@ describe("sessionService.create", () => {
         expect(row!.familyId).toBe(familyId);
         expect(row!.token).not.toBe(token);
         expect(row!.token).toMatch(/^[0-9a-f]{64}$/);
-        expect(expiresAt.getTime()).toBeGreaterThanOrEqual(before + 60_000);
-        expect(expiresAt.getTime()).toBeLessThanOrEqual(before + 61_000);
+        expect(expiresAt.epochMilliseconds).toBeGreaterThanOrEqual(before + 60_000);
+        expect(expiresAt.epochMilliseconds).toBeLessThanOrEqual(before + 61_000);
+      }),
+    ),
+  );
+
+  it(
+    "opens the session with no member when the one it names is not of the household",
+    withDb(
+      Effect.gen(function* () {
+        const db = yield* DbService;
+        const familyId = yield* pickFamilyId();
+        const own = yield* guestOf(familyId);
+        const at = Temporal.Now.instant();
+        const [other] = yield* Effect.promise(async () =>
+          db.select().from(families).where(ne(families.id, familyId)).all(),
+        );
+        const away = { id: "g_away", familyId: other!.id, plusOneOfGuestId: null };
+        const plusOne = { id: "g_plus_one", familyId, plusOneOfGuestId: own };
+        db.insert(guests)
+          .values([
+            { ...away, firstName: "Sam", createdAt: at, updatedAt: at },
+            { ...plusOne, firstName: "Sam", createdAt: at, updatedAt: at },
+          ])
+          .run();
+        for (const member of [away.id, plusOne.id, "g_nobody"]) {
+          const opened = yield* mintSession(familyId, 60, member);
+          expect(opened.memberGuestId).toBeNull();
+          expect((yield* sessionService.validate(opened.token)).memberGuestId).toBeNull();
+        }
+        const opened = yield* mintSession(familyId, 60, own);
+        expect(opened.memberGuestId).toBe(own);
+        expect((yield* sessionService.validate(opened.token)).memberGuestId).toBe(own);
       }),
     ),
   );
@@ -145,8 +194,12 @@ describe("sessionService.validate", () => {
             id: crypto.randomUUID(),
             familyId,
             token: expiredHash,
-            expiresAt: new Date(Date.now() - 1000),
-            createdAt: new Date(Date.now() - 60_000),
+            expiresAt: Temporal.Instant.fromEpochMilliseconds(
+              Temporal.Now.instant().epochMilliseconds - 1000,
+            ),
+            createdAt: Temporal.Instant.fromEpochMilliseconds(
+              Temporal.Now.instant().epochMilliseconds - 60_000,
+            ),
           })
           .run();
         const error = yield* Effect.flip(sessionService.validate(expiredToken));
@@ -214,7 +267,10 @@ describe("sessionService.revokeAllForFamily", () => {
 });
 
 describe("sessionService.sweepExpired", () => {
-  function insertSession(familyId: string, expiresAt: Date): Effect.Effect<void, never, DbService> {
+  function insertSession(
+    familyId: string,
+    expiresAt: Temporal.Instant,
+  ): Effect.Effect<void, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const hash = Array.from(
@@ -232,7 +288,7 @@ describe("sessionService.sweepExpired", () => {
           familyId,
           token: hash,
           expiresAt,
-          createdAt: new Date(expiresAt.getTime() - 60_000),
+          createdAt: expiresAt.subtract({ minutes: 1 }),
         })
         .run();
     });
@@ -255,11 +311,11 @@ describe("sessionService.sweepExpired", () => {
           Promise.resolve(db.select({ id: families.id }).from(families).all()),
         );
         const familyId = familyRows[0]!.id;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
 
-        yield* insertSession(familyId, new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000));
-        yield* insertSession(familyId, new Date(now.getTime() - 1));
-        yield* insertSession(familyId, new Date(now.getTime() + 60_000));
+        yield* insertSession(familyId, now.subtract({ hours: 30 * 24 }));
+        yield* insertSession(familyId, now.subtract({ milliseconds: 1 }));
+        yield* insertSession(familyId, now.add({ minutes: 1 }));
 
         const deleted = yield* sessionService.sweepExpired(now);
         expect(deleted).toBe(2);
@@ -279,7 +335,7 @@ describe("sessionService.sweepExpired", () => {
           Promise.resolve(db.select({ id: families.id }).from(families).all()),
         );
         const familyId = familyRows[0]!.id;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
 
         yield* insertSession(familyId, now);
 
@@ -292,19 +348,6 @@ describe("sessionService.sweepExpired", () => {
 });
 
 describe("sessionService member", () => {
-  function guestOf(familyId: string): Effect.Effect<string, never, DbService> {
-    return Effect.gen(function* () {
-      const db = yield* DbService;
-      const [row] = yield* Effect.promise(() =>
-        Promise.resolve(
-          db.select({ id: guests.id }).from(guests).where(eq(guests.familyId, familyId)).all(),
-        ),
-      );
-      if (!row) throw new Error("seed family has no guest");
-      return row.id;
-    });
-  }
-
   it(
     "a rotation of a session already ended mints none and fails as a missing session",
     withDb(
@@ -356,6 +399,27 @@ describe("sessionService member", () => {
   );
 
   it(
+    "never writes a member over the one the guest picked",
+    withDb(
+      Effect.gen(function* () {
+        const db = yield* DbService;
+        const familyId = yield* pickFamilyId();
+        const own = yield* guestOf(familyId);
+        const at = Temporal.Now.instant();
+        yield* Effect.promise(async () =>
+          db
+            .insert(guests)
+            .values({ id: "g_picked", familyId, firstName: "Sam", createdAt: at, updatedAt: at })
+            .run(),
+        );
+        const { token } = yield* mintSession(familyId, 60, "g_picked");
+        expect(yield* sessionService.setMember(token, familyId, own)).toBe(false);
+        expect((yield* sessionService.validate(token)).memberGuestId).toBe("g_picked");
+      }),
+    ),
+  );
+
+  it(
     "never writes the member of a session from another household",
     withDb(
       Effect.gen(function* () {
@@ -363,6 +427,48 @@ describe("sessionService member", () => {
         const member = yield* guestOf(familyId);
         const { token } = yield* mintSession(familyId);
         yield* sessionService.setMember(token, "some-other-family", member);
+        expect((yield* sessionService.validate(token)).memberGuestId).toBeNull();
+      }),
+    ),
+  );
+
+  it(
+    "never names a guest who has left the session's household, and still clears",
+    withDb(
+      Effect.gen(function* () {
+        const db = yield* DbService;
+        const people = yield* Effect.promise(() =>
+          Promise.resolve(
+            db.select({ id: guests.id, familyId: guests.familyId }).from(guests).all(),
+          ),
+        );
+        const stays = people.find((g) =>
+          people.some((mate) => mate.id !== g.id && mate.familyId === g.familyId),
+        );
+        const home = stays!.familyId;
+        const leaves = people.find((g) => g.familyId === home && g.id !== stays!.id);
+        const elsewhere = people.find((g) => g.familyId !== home)!.familyId;
+        const plusOne = "g_plus_one";
+        const at = Temporal.Now.instant();
+        db.insert(guests)
+          .values({
+            id: plusOne,
+            familyId: home,
+            firstName: "Sam",
+            plusOneOfGuestId: stays!.id,
+            createdAt: at,
+            updatedAt: at,
+          })
+          .run();
+        const { token } = yield* mintSession(home);
+        db.update(guests).set({ familyId: elsewhere }).where(eq(guests.id, leaves!.id)).run();
+        for (const member of [leaves!.id, plusOne, "g_nobody"]) {
+          expect(yield* sessionService.setMember(token, home, member)).toBe(false);
+          expect((yield* sessionService.validate(token)).memberGuestId).toBeNull();
+        }
+        expect(yield* sessionService.setMember(token, home, stays!.id)).toBe(true);
+        expect((yield* sessionService.validate(token)).memberGuestId).toBe(stays!.id);
+        expect(yield* sessionService.setMember(token, home, null)).toBe(true);
         expect((yield* sessionService.validate(token)).memberGuestId).toBeNull();
       }),
     ),

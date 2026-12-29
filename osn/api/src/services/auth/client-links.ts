@@ -27,7 +27,7 @@ export interface ManageDataRow {
   /**
    * `redirect_uris` as stored, unparsed: a hand-written row may hold text
    * that is no JSON list, and only that row's link may suffer for it. Null
-   * when the consent's client row is gone.
+   * when the connection's client row is gone.
    */
   readonly redirectUris: string | null;
   readonly disabledAt: number | null;
@@ -45,7 +45,7 @@ function storedRedirectUris(stored: string): readonly string[] | null {
 
 /**
  * The link to answer for a client, why a stored one is refused, or `null`
- * when there is nothing to answer: no link, a disabled client, or a consent
+ * when there is nothing to answer: no link, a disabled client, or a connection
  * whose client row is gone.
  *
  * A stored link is answered only when it is at most 512 characters; parses;

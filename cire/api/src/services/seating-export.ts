@@ -17,6 +17,7 @@ import { Effect } from "effect";
 import { outerColumn } from "../db";
 import { EffectDbService } from "../db/effect-handle";
 import { serialiseCsv } from "../lib/csv";
+import { startOrder } from "../lib/event-order";
 import {
   authorisedDietary,
   dietaryCellsFor,
@@ -107,11 +108,11 @@ interface PlanSeatRow {
   lastName: string | null;
   familyName: string | null;
   status: keyof typeof RSVP_LABEL | null;
-  deactivatedAt: Date | null;
+  deactivatedAt: Temporal.Instant | null;
 }
 
 const replyLabel = (row: {
-  deactivatedAt: Date | null;
+  deactivatedAt: Temporal.Instant | null;
   status: keyof typeof RSVP_LABEL | null;
 }): string =>
   row.deactivatedAt !== null
@@ -129,7 +130,7 @@ interface SeatRow {
   lastName: string;
   familyName: string;
   status: keyof typeof RSVP_LABEL | null;
-  deactivatedAt: Date | null;
+  deactivatedAt: Temporal.Instant | null;
   mealQuestionId: string | null;
   mealLabel: string | null;
   mealRetiredAt: Temporal.Instant | null;
@@ -200,8 +201,7 @@ export const seatingExportService = {
         .leftJoin(rsvpQuestionOptions, eq(rsvpQuestionOptions.id, rsvpAnswers.optionId))
         .where(eq(events.weddingId, weddingId))
         .orderBy(
-          asc(events.sortOrder),
-          asc(events.id),
+          ...startOrder,
           asc(seatingTables.sortOrder),
           asc(seatingTables.createdAt),
           asc(seatingTables.id),
@@ -289,8 +289,7 @@ export const seatingExportService = {
         .where(eq(seatingTables.weddingId, weddingId))
         .orderBy(
           desc(seatingPlans.selected),
-          asc(events.sortOrder),
-          asc(events.id),
+          ...startOrder,
           asc(seatingPlans.createdAt),
           asc(seatingPlans.id),
           asc(seatingTables.sortOrder),

@@ -106,7 +106,7 @@ export default function PaletteField(props: {
                   aria-pressed={selected() ? "true" : "false"}
                   aria-label={PRESET_LABELS[key]}
                   onClick={() => choosePreset(key)}
-                  class="flex items-center"
+                  class="flex items-center @max-[20rem]/frame:flex-wrap"
                 >
                   <span class="flex" aria-hidden="true">
                     <For each={[preset.ground, preset.card, preset.ink, preset.gilt, preset.bloom]}>
@@ -195,7 +195,7 @@ export default function PaletteField(props: {
               <span class="text-ui-xs" style={{ color: "var(--color-text-muted)" }}>
                 Saturday, 4pm · St Mary's
               </span>
-              <div class="flex gap-2">
+              <div class="flex gap-2 @max-[20rem]/frame:flex-wrap">
                 <span
                   class="text-ui-xs rounded-ui-control px-3 py-1"
                   style={{ "background-color": "var(--color-gold)", color: "var(--color-on-gold)" }}

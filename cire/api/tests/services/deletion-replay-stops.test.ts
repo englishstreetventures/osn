@@ -176,7 +176,8 @@ describe("an RSVP digest stop, replayed on the restored rows", () => {
     const db = makeDb();
     wedding(db, W);
     seat(db, W, Q, "owner");
-    if (seatedAtMs !== null) seat(db, W, P, "editor", new Date(seatedAtMs));
+    if (seatedAtMs !== null)
+      seat(db, W, P, "editor", Temporal.Instant.fromEpochMilliseconds(seatedAtMs));
     const before = rowsOf(db);
     const bucket = await bucketWith([digestStopped(W, P, stoppedAt)]);
     const counted = { [DIGEST]: stops ? APPLIED : UNCHANGED };
@@ -234,7 +235,7 @@ describe("a guest's unlink, replayed on the restored rows", () => {
   const F = `fam_${W}`;
 
   const live = (db: TestDb, w = W) =>
-    accountLinkService.unlink({ familyId: `fam_${w}`, guestId: `gst_${w}`, osnAccountId: ACCOUNT });
+    accountLinkService.unlink({ guestId: `gst_${w}`, osnAccountId: ACCOUNT });
 
   it("removes the link and the reply's mark, and leaves the rows the live unlink left", async () => {
     const theirs = makeDb();
@@ -306,7 +307,10 @@ describe("a guest's unlink, replayed on the restored rows", () => {
     linkedWedding(theirs, W);
     await run(
       theirs,
-      guestCommsService.unsubscribe({ ...target, sentAt: SEEDED }, new Date(at(20))),
+      guestCommsService.unsubscribe(
+        { ...target, sentAt: SEEDED },
+        Temporal.Instant.fromEpochMilliseconds(at(20)),
+      ),
     );
     await run(theirs, live(theirs));
     const db = makeDb();

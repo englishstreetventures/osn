@@ -7,6 +7,7 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
+import { epochSecondsToInstant } from "@cire/db/instant";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import type { DeletionRecord } from "@shared/db-utils/deletion-records";
 import {
@@ -53,6 +54,7 @@ import {
   replayRemoveGuestLinksStage,
   replayRemoveSeats,
   replayRemoveSeatsStage,
+  removeSeatsCost,
   type ReplaySeat,
   type ReplayStage,
   revokeMarksBefore,
@@ -213,7 +215,8 @@ export const CIRE_REPLAY_BUDGET_FLOOR = Math.max(
  *   statement charged to the live call that ends them.
  * - `refused`: a wedding's delete or restore, or a guest's removal, the
  *   restored rows refuse.
- * - `raced`: the wedding's row changed between the replay's read and write.
+ * - `raced`: the wedding's row changed between the replay's read and write, or
+ *   its deletion time is no moment.
  * - `household_missing`: a household whose code was replaced that its wedding
  *   does not have on the restored rows, which may hold the same people, and
  *   the old code, under another id.
@@ -262,6 +265,8 @@ export interface CireReplayInput extends ReplayCallInput {
    * to the floor.
    */
   readonly statementBudget?: number;
+  /** Whether the Musubi AI Worker is expected here (`aiExpected`), so each seat taken is queued for it. */
+  readonly aiExpected: boolean;
 }
 
 export interface CireReplayResult {
@@ -306,7 +311,7 @@ type CireReplayError =
 
 const sec = (ms: number): number => Math.floor(ms / 1_000);
 
-const secondAfter = (atMs: number): Date => new Date(secondsUpTo(atMs) * 1_000);
+const secondAfter = (atMs: number): Temporal.Instant => epochSecondsToInstant(secondsUpTo(atMs));
 
 const SUBJECT = {
   account: "account:",
@@ -373,6 +378,7 @@ interface SubjectStep {
   readonly budgetLeft: number;
   readonly sinceMs: number;
   readonly untilMs: number;
+  readonly aiExpected: boolean;
   readonly record: (evaluated: Evaluated<CireReplayKind>) => void;
   readonly toOperator: (entry: OperatorEntry) => void;
 }
@@ -445,6 +451,7 @@ const writtenBefore = ({ record }: ReadRecord<AccountRecord>, untilMs: number): 
 function planAccount(
   records: ReadonlyArray<ReadRecord<AccountRecord>>,
   untilMs: number,
+  aiExpected: boolean,
 ): AccountPlan {
   const bounded = (entries: ReadonlyArray<ReadRecord<AccountRecord>>): BoundedProfiles => ({
     profileIds: profilesOf(entries),
@@ -517,7 +524,7 @@ function planAccount(
 
   const cost =
     (deletes.length > 0 ? REPLAY_ERASURE_COST.deleteWeddings : 0) +
-    (seats.size > 0 ? REPLAY_ERASURE_COST.removeSeats : 0) +
+    (seats.size > 0 ? removeSeatsCost(aiExpected) : 0) +
     (settledLater.length > 0 ? CIRE_REPLAY_COST.seatsLeft : 0) +
     (deleted.size > 0 ? CIRE_REPLAY_COST.holdDeleted : 0) +
     (cleanUp === null ? 0 : REPLAY_ERASURE_COST.cleanUp[cleanUp.scope]) +
@@ -616,7 +623,11 @@ const dryAccount = (accountId: string, plan: AccountPlan, untilMs: number) =>
   Effect.gen(function* () {
     const dryRun = true;
     let changed = (yield* replayDeleteWeddings({ deletes: plan.deletes, dryRun })).length;
-    const seats = yield* replayRemoveSeats({ seats: plan.seats, dryRun });
+    const seats = yield* replayRemoveSeats({
+      seats: plan.seats,
+      dryRun,
+      queueEndingsAtMs: null,
+    });
     changed += seats.removed;
     const left =
       plan.settledLater.length === 0
@@ -646,7 +657,8 @@ const dryAccount = (accountId: string, plan: AccountPlan, untilMs: number) =>
 const liveAccount = (accountId: string, plan: AccountPlan, step: SubjectStep) =>
   Effect.gen(function* () {
     const db = yield* DbService;
-    const placedAt = new Date(yield* Clock.currentTimeMillis);
+    const nowMs = yield* Clock.currentTimeMillis;
+    const placedAt = Temporal.Instant.fromEpochMilliseconds(nowMs);
     const statements: Array<BatchItem<"sqlite">> = [];
     const add = <A>(stage: ReplayStage<A>) => {
       const from = statements.length;
@@ -655,7 +667,7 @@ const liveAccount = (accountId: string, plan: AccountPlan, step: SubjectStep) =>
       return (results: ReadonlyArray<unknown>): A => stage.answer(results.slice(from, to));
     };
     const deleted = add(replayDeleteWeddingsStage(db, plan.deletes));
-    const seats = add(replayRemoveSeatsStage(db, plan.seats));
+    const seats = add(replayRemoveSeatsStage(db, plan.seats, step.aiExpected ? nowMs : null));
     const left = add<ReadonlySet<string>>(
       plan.settledLater.length === 0
         ? { statements: [], answer: () => new Set<string>() }
@@ -724,7 +736,7 @@ const liveAccount = (accountId: string, plan: AccountPlan, step: SubjectStep) =>
 const applyAccount = (subject: ReplaySubject<AccountRecord>, step: SubjectStep) =>
   Effect.gen(function* () {
     const accountId = idOf(subject.id);
-    const plan = planAccount(subject.records, step.untilMs);
+    const plan = planAccount(subject.records, step.untilMs, step.aiExpected);
     yield* Effect.annotateCurrentSpan({ cost: plan.cost });
     if (plan.cost > step.budget) {
       const ends = plan.sessions.profileIds.length > 0 && !step.dryRun;
@@ -812,7 +824,8 @@ const weddingQuery = <A>(query: () => A | Promise<A>) =>
     catch: () => new CireReplayDbError({ step: "wedding" }),
   });
 
-const atSeconds = (s: number | null): Date | null => (s === null ? null : new Date(s * 1_000));
+const atSeconds = (s: number | null): Temporal.Instant | null =>
+  s === null ? null : epochSecondsToInstant(s);
 
 const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) =>
   Effect.gen(function* () {
@@ -822,7 +835,10 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
     const db = yield* DbService;
     const [row] = yield* weddingQuery(() =>
       db
-        .select({ deletedAt: weddings.deletedAt })
+        .select({
+          deletedAt: weddings.deletedAt,
+          stored: sql<number | null>`${weddings.deletedAt}`.mapWith(Number),
+        })
         .from(weddings)
         .where(eq(weddings.id, weddingId))
         .all(),
@@ -834,9 +850,11 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
       return { spent: charge, stoppedAt: null };
     }
     const start: WeddingState = {
-      deletedAtS: row.deletedAt === null ? null : sec(row.deletedAt.getTime()),
+      deletedAtS: row.deletedAt === null ? null : sec(row.deletedAt.epochMilliseconds),
       deletedBy: null,
     };
+
+    const unreadable = row.stored !== start.deletedAtS;
 
     const judged: Array<{ readonly refused: boolean; readonly moves: boolean }> = [];
     let end = start;
@@ -846,10 +864,10 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
       judged.push({ refused, moves: next !== from });
       end = next;
     }
-    const changed = step.dryRun || end.deletedAtS !== start.deletedAtS;
-    let raced = false;
+    const changed = !unreadable && (step.dryRun || end.deletedAtS !== start.deletedAtS);
+    let raced = unreadable;
     if (!step.dryRun) {
-      const placedAt = new Date(yield* Clock.currentTimeMillis);
+      const placedAt = Temporal.Instant.fromEpochMilliseconds(yield* Clock.currentTimeMillis);
       const update = changed
         ? [
             db
@@ -860,7 +878,7 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
                   eq(weddings.id, weddingId),
                   start.deletedAtS === null
                     ? isNull(weddings.deletedAt)
-                    : eq(weddings.deletedAt, new Date(start.deletedAtS * 1_000)),
+                    : eq(weddings.deletedAt, epochSecondsToInstant(start.deletedAtS)),
                 ),
               )
               .returning({ id: weddings.id }),
@@ -872,14 +890,14 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
           holdWeddingsStatement(db, [weddingId], step.sinceMs, placedAt),
         ]),
       );
-      raced = changed && (results[0] as ReadonlyArray<unknown>).length === 0;
+      raced = unreadable || (changed && (results[0] as ReadonlyArray<unknown>).length === 0);
       yield* countPlaced(rowsChanged(results.at(-1)));
     }
 
     subject.records.forEach(({ key, record }, index) => {
       const { refused, moves } = judged[index]!;
       step.record(
-        refused
+        refused && !unreadable
           ? operatorCase(key, record.kind, "refused", "refused")
           : raced
             ? operatorCase(key, record.kind, "needs_operator", "raced")
@@ -925,11 +943,11 @@ const applyGuest = (subject: ReplaySubject<GuestRecord>, step: SubjectStep) =>
         row?.email != null &&
         row.source === "guest" &&
         row.consentAt !== null &&
-        row.consentAt >= keepFrom;
+        Temporal.Instant.compare(row.consentAt, keepFrom) >= 0;
       refused = row === undefined || givenLater;
       changed = row !== undefined && row.email !== null && !givenLater;
     } else {
-      const now = new Date(newest.at);
+      const now = Temporal.Instant.fromEpochMilliseconds(newest.at);
       const restored = restoredAddress(keepFrom);
       const [, , cleared, standing] = yield* guestQuery(() =>
         commitBatchResults(db, [
@@ -988,7 +1006,7 @@ const applyUnsubscribe = (subject: ReplaySubject<UnsubscribeRecord>, step: Subje
       const batch = unsubscribeStatements(
         db,
         { weddingId, mailboxes: [mailbox], spellings, osnAccountId },
-        new Date(newest.at),
+        Temporal.Instant.fromEpochMilliseconds(newest.at),
         { keepFrom: secondAfter(newest.at) },
       );
       const results = yield* unsubscribeQuery(() => commitBatchResults(db, batch.statements));
@@ -1247,8 +1265,8 @@ const applyCodes = (subject: ReplaySubject<CodeRecord>, step: SubjectStep) =>
             household.id,
             {
               ...rest,
-              changedAtS: codeChangedAt === null ? null : sec(codeChangedAt.getTime()),
-              createdAtS: sec(createdAt.getTime()),
+              changedAtS: codeChangedAt === null ? null : sec(codeChangedAt.epochMilliseconds),
+              createdAtS: sec(createdAt.epochMilliseconds),
             },
           ],
         ];
@@ -1417,6 +1435,7 @@ const cireReplay = (
         budgetLeft,
         sinceMs: input.sinceMs,
         untilMs: input.untilMs,
+        aiExpected: input.aiExpected,
         record,
         toOperator,
       };

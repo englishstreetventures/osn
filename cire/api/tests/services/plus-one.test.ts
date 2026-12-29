@@ -26,7 +26,6 @@ import { hostCodeService } from "../../src/services/host-code";
 import { buildCreatePlusOne, plusOneService } from "../../src/services/plus-one";
 import { BASE_GUEST_CAP } from "../../src/services/tiers";
 import { beforeStatement, recordStatements, setTier } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import {
   allowPlusOne,
   eventIdsOf,
@@ -153,7 +152,7 @@ describe("plusOneService.save", () => {
   });
 
   it("refuses the host preview household", async () => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values({
         id: "fam_host",
@@ -203,7 +202,7 @@ describe("plusOneService.save", () => {
   it("counts a new plus-one against the guest cap", async () => {
     const bo = guestNamed(db, "Bo");
     allowPlusOne(db, bo.id);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values({
         id: "fam_fill",
@@ -293,7 +292,7 @@ describe("plusOneService.save — a household rename", () => {
   it("clears only the plus-one's answers when their household renames them, and none when an organiser does", async () => {
     const bo = guestNamed(db, "Bo");
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(rsvpQuestions)
       .values({
         id: "rq_song",
@@ -302,8 +301,8 @@ describe("plusOneService.save — a household rename", () => {
         kind: "text",
         scope: "person",
         prompt: "A song?",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(rsvpAnswers)
@@ -314,7 +313,7 @@ describe("plusOneService.save — a household rename", () => {
           guestId,
           textValue: "ABBA",
           answeredBy: "household" as const,
-          updatedAt: instantOf(now),
+          updatedAt: now,
         })),
       )
       .run();
@@ -349,7 +348,36 @@ describe("plusOneService.save — a household rename", () => {
     expect((await save("Robin")).answersCleared).toBe(false);
   });
 
-  it("clears an organiser's attester with the consent record it named", async () => {
+  it("clears a host's record that stands alone, and says no dietary answer went", async () => {
+    const bo = guestNamed(db, "Bo");
+    const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
+    db.insert(rsvps)
+      .values({
+        id: crypto.randomUUID(),
+        guestId: samId,
+        eventId: eventsData.hindu.id,
+        status: "attending",
+        hostAttestedAt: Temporal.Now.instant(),
+        hostAttestedVersion: "organiser-plus-one-2026-12-15",
+        hostAttestedByOsnProfileId: "usr_cohost",
+        createdAt: Temporal.Now.instant(),
+      })
+      .run();
+
+    const result = await run(
+      plusOneService.save(bo.familyId, bo.id, { firstName: "Alex", lastName: "" }),
+    );
+
+    expect(result).toMatchObject({ dietaryCleared: false });
+    expect(db.select().from(rsvps).where(eq(rsvps.guestId, samId)).get()).toMatchObject({
+      status: "attending",
+      hostAttestedAt: null,
+      hostAttestedVersion: null,
+      hostAttestedByOsnProfileId: null,
+    });
+  });
+
+  it("clears both consent records, and the hosts they named", async () => {
     const bo = guestNamed(db, "Bo");
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
     db.insert(rsvps)
@@ -364,6 +392,9 @@ describe("plusOneService.save — a household rename", () => {
         consentSource: "organiser_attested",
         recordedByOsnProfileId: "usr_cohost",
         dietaryAttestedByOsnProfileId: "usr_cohost",
+        hostAttestedAt: Temporal.Now.instant(),
+        hostAttestedVersion: "organiser-plus-one-2026-12-15",
+        hostAttestedByOsnProfileId: "usr_cohost",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -374,11 +405,20 @@ describe("plusOneService.save — a household rename", () => {
       .select({
         attestedBy: rsvps.dietaryAttestedByOsnProfileId,
         recordedBy: rsvps.recordedByOsnProfileId,
+        hostAt: rsvps.hostAttestedAt,
+        hostVersion: rsvps.hostAttestedVersion,
+        hostBy: rsvps.hostAttestedByOsnProfileId,
       })
       .from(rsvps)
       .where(eq(rsvps.guestId, samId))
       .get();
-    expect(row).toEqual({ attestedBy: null, recordedBy: "usr_cohost" });
+    expect(row).toEqual({
+      attestedBy: null,
+      recordedBy: "usr_cohost",
+      hostAt: null,
+      hostVersion: null,
+      hostBy: null,
+    });
   });
 
   it("clears nothing, and says so, when the name does not change", async () => {
@@ -490,7 +530,7 @@ describe("plusOneService.save — a household rename", () => {
     const bo = guestNamed(db, "Bo");
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
     giveDietary(samId);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(rsvpQuestions)
       .values({
         id: "rq_song",
@@ -499,8 +539,8 @@ describe("plusOneService.save — a household rename", () => {
         kind: "text",
         scope: "person",
         prompt: "A song?",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     const song = {
@@ -508,7 +548,7 @@ describe("plusOneService.save — a household rename", () => {
       eventId: eventsData.hindu.id,
       guestId: samId,
       answeredBy: "household" as const,
-      updatedAt: instantOf(now),
+      updatedAt: now,
     };
     db.insert(rsvpAnswers)
       .values({ ...song, textValue: "Sam's song" })
@@ -563,7 +603,7 @@ describe("buildCreatePlusOne — the double submit", () => {
       weddingId: BOOTSTRAP_WEDDING_ID,
       sortOrder: bo.sortOrder,
       name: { firstName: "Pat", lastName: "" },
-      now: new Date(),
+      now: Temporal.Now.instant(),
     });
     for (const stmt of statements) await stmt;
 
@@ -584,7 +624,7 @@ describe("buildCreatePlusOne — the rules checked inside the insert", () => {
       weddingId: BOOTSTRAP_WEDDING_ID,
       sortOrder: inviter.sortOrder,
       name: { firstName: "Pat", lastName: "" },
-      now: new Date(),
+      now: Temporal.Now.instant(),
     });
   }
 
@@ -627,7 +667,7 @@ describe("buildCreatePlusOne — the rules checked inside the insert", () => {
       plusOneAllowed: false,
       plusOneOfGuestId: bo.id,
     });
-    expect(row!.createdAt).toBeInstanceOf(Date);
+    expect(row!.createdAt).toBeInstanceOf(Temporal.Instant);
     expect(eventIdsOf(db, "g_new")).toEqual(eventIdsOf(db, bo.id));
   });
 });
@@ -722,7 +762,7 @@ describe("plusOneService.remove", () => {
     const cleo = guestNamed(db, "Cleo");
     const ada = guestNamed(db, "Ada");
     const [hindu, reception] = [eventsData.hindu.id, eventsData.reception.id];
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.delete(guestEvents)
       .where(eq(guestEvents.guestId, guestNamed(db, "Dot").id))
       .run();
@@ -735,15 +775,15 @@ describe("plusOneService.remove", () => {
           kind: "yes_no" as const,
           scope: "household" as const,
           prompt: "Bus?",
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         })),
       )
       .run();
     const consent = {
-      dietaryConsentAt: instantOf(now),
+      dietaryConsentAt: now,
       dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
-      createdAt: instantOf(now),
+      createdAt: now,
     };
     const recordsAt = (eventId: string) =>
       db
@@ -801,7 +841,7 @@ describe("plusOneService.remove", () => {
             familyId: familyId!,
             boolValue: true,
             answeredBy: "household" as const,
-            updatedAt: instantOf(now),
+            updatedAt: now,
           })),
         )
         .run();
@@ -824,7 +864,7 @@ describe("plusOneService.remove", () => {
 
   it("takes a household's answer no member's reply holds consent for, though a member is coming", async () => {
     const bo = guestNamed(db, "Bo");
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const reception = eventsData.reception.id;
     db.insert(rsvpQuestions)
       .values({
@@ -834,8 +874,8 @@ describe("plusOneService.remove", () => {
         kind: "yes_no",
         scope: "household",
         prompt: "Bus?",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     for (const version of [null, GUEST_RSVP_CONSENT.version]) {
@@ -849,8 +889,8 @@ describe("plusOneService.remove", () => {
           eventId: reception,
           status: "attending",
           dietaryConsentVersion: version,
-          dietaryConsentAt: version === null ? null : instantOf(now),
-          createdAt: instantOf(now),
+          dietaryConsentAt: version === null ? null : now,
+          createdAt: now,
         })
         .run();
       db.insert(rsvpHouseholdAnswers)
@@ -860,7 +900,7 @@ describe("plusOneService.remove", () => {
           familyId: bo.familyId,
           boolValue: true,
           answeredBy: "household",
-          updatedAt: instantOf(now),
+          updatedAt: now,
         })
         .run();
       await run(plusOneService.remove(bo.familyId, bo.id));
@@ -1352,7 +1392,7 @@ describe("plusOneService — the branches either side of each rule", () => {
     const bo = guestNamed(db, "Bo");
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam", lastName: "Guest" });
     db.update(guests)
-      .set({ updatedAt: new Date("2020-01-01T00:00:00Z") })
+      .set({ updatedAt: Temporal.Instant.from("2020-01-01T00:00:00Z") })
       .where(eq(guests.id, samId))
       .run();
     const stamp = () =>
@@ -1405,7 +1445,7 @@ describe("plusOneService — the branches either side of each rule", () => {
   });
 
   it("sets an empty household without complaint", async () => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values({
         id: "fam_empty",
@@ -1611,7 +1651,7 @@ describe("plusOneService — the RSVP change log", () => {
   });
 
   it("logs nothing for the host preview", async () => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values({
         id: "fam_host",
@@ -1642,7 +1682,7 @@ describe("plusOneService — the RSVP change log", () => {
   it("logs nothing when the guest cap refuses a new plus-one", async () => {
     const bo = guestNamed(db, "Bo");
     allowPlusOne(db, bo.id);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values({
         id: "fam_fill",

@@ -8,6 +8,7 @@ import {
 } from "@shared/db-utils/deletion-records";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import type { HubNamespace } from "@shared/realtime/server";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -16,10 +17,15 @@ import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
 import type { OsnRemovalBridge } from "../../src/services/osn-bridge";
-import { appRequest, beforeStatement, failStatements, jsonBody } from "../test-helpers";
+import {
+  appRequest,
+  beforeStatement,
+  failStatements,
+  jsonBody,
+  recordStatements,
+} from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -27,7 +33,7 @@ const SECRET = "operator-erasure-".repeat(3);
 const WRONG = "wrong-bearer-".repeat(4);
 const PATH = "/internal/erase-cire-data";
 const PORTAL = "https://host.example.test";
-const NOW = new Date("2026-11-16T12:00:00.000Z");
+const NOW = Temporal.Instant.from("2026-11-16T12:00:00.000Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ACCOUNT = "acc_holder";
 const P = "usr_holder";
@@ -71,7 +77,7 @@ function seat(db: TestDb, weddingId: string, profile: string, role: "owner" | "e
       osnProfileId: profile,
       addedByOsnProfileId: OTHER,
       role,
-      createdAt: new Date(NOW.getTime() - 30 * DAY_MS),
+      createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 30 * DAY_MS),
     })
     .run();
 }
@@ -82,7 +88,7 @@ function wedding(db: TestDb, id: string, owners: readonly string[]) {
     slug: `slug-${id}`,
     displayName: `Wedding ${id}`,
     owners,
-    createdAt: new Date(NOW.getTime() - 60 * DAY_MS),
+    createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 60 * DAY_MS),
   });
 }
 
@@ -92,8 +98,8 @@ function holds(db: TestDb, weddingId: string, profile: string) {
       weddingId,
       stripeAccountId: `acct_${weddingId}`,
       stripeConnectedByOsnProfileId: profile,
-      createdAt: instantOf(NOW),
-      updatedAt: instantOf(NOW),
+      createdAt: NOW,
+      updatedAt: NOW,
     })
     .run();
 }
@@ -105,7 +111,9 @@ function signedIn(db: TestDb, profile: string) {
       token: `tok_${profile}`,
       osnProfileId: profile,
       osnSub: "sub",
-      expiresAt: new Date(Date.now() + DAY_MS),
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds + DAY_MS,
+      ),
       createdAt: NOW,
     })
     .run();
@@ -269,6 +277,35 @@ describe("POST /internal/erase-cire-data — who may call it", () => {
     );
     expect(res.status).toBe(429);
   });
+});
+
+describe("POST /internal/erase-cire-data — what one call sends", () => {
+  it.each([
+    [false, 3, [200], 35],
+    [false, 4, [202, 200], 29],
+    [true, 2, [200], 35],
+    [true, 3, [202, 200], 31],
+  ])(
+    "Worker expected %j, %i owned weddings: answers %j, at most %i of 50 D1 statements a call",
+    async (expected, owned, statuses, most) => {
+      const h = setup({ ai: { binding: null, expected } }, (db) => {
+        for (let i = 0; i < owned; i += 1) wedding(db, `w${i}`, [P, OTHER]);
+        wedding(db, "w_held", [OTHER, P]);
+        holds(db, "w_held", P);
+      });
+      const statements = recordStatements(h.db);
+      const sent: number[] = [];
+      for (const status of statuses) {
+        const before = statements.length;
+        // oxlint-disable-next-line no-await-in-loop -- the second call takes what the first left
+        const res = await post(h.app, { profileIds: [P] });
+        expect(res.status).toBe(status);
+        sent.push(statements.length - before);
+      }
+      expect(Math.max(...sent)).toBe(most);
+      expect(seatsOf(h.db, P)).toEqual([{ weddingId: "w_held", role: "owner" }]);
+    },
+  );
 });
 
 describe("POST /internal/erase-cire-data — what it refuses before any write", () => {
@@ -447,8 +484,8 @@ describe("POST /internal/erase-cire-data — what it refuses before any write", 
         slug: "slug-w_gone",
         displayName: "Wedding w_gone",
         owners: [P],
-        createdAt: new Date(NOW.getTime() - 60 * DAY_MS),
-        deletedAt: new Date(NOW.getTime() - DAY_MS),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 60 * DAY_MS),
+        deletedAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - DAY_MS),
       });
     });
     const res = await post(h.app, { profileIds: [P] });

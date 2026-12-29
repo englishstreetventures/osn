@@ -8,6 +8,7 @@ import {
   guests,
   runOfShowItems,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -34,7 +35,7 @@ describe("stateExportService.eventsCsv", () => {
       Effect.gen(function* () {
         const csv = yield* stateExportService.eventsCsv(BOOTSTRAP_WEDDING_ID);
         expect(lines(csv)[0]).toBe(
-          "Event Name,Start,Timezone,End,Location,Address,Description,Dress Code Description,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note",
+          "Event Name,Start,Timezone,End,Location,Address,City,Country,Description,Dress Code Description,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note",
         );
       }),
     ),
@@ -134,7 +135,7 @@ describe("stateExportService.guestsCsv", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(families)
           .values({
             id: "fam_host",
@@ -168,7 +169,7 @@ describe("stateExportService.guestsCsv", () => {
 describe("stateExportService.guestsCsv — snapshot fidelity", () => {
   const seedGuestless = Effect.gen(function* () {
     const db = yield* DbService;
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values({
         id: "fam_guestless",
@@ -539,7 +540,7 @@ describe("empty wedding", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         insertWedding(db, {
           id: "wed_empty",
           slug: "empty-wedding",
@@ -556,9 +557,11 @@ describe("empty wedding", () => {
         expect(lines(guestsCsv)[0]).toBe(
           "Family ID,Family Name,Guest First Name,Guest Last Name,Guest Nickname,Guest Email",
         );
-        const parsedEvents = yield* parseEventsCsv(eventsCsv);
+        const parsedEvents = yield* parseEventsCsv(eventsCsv, { snapshot: true });
         expect(parsedEvents).toHaveLength(0);
-        const parsedFamilies = yield* parseGuestsCsv(guestsCsv, parsedEvents);
+        const parsedFamilies = yield* parseGuestsCsv(guestsCsv, parsedEvents, {
+          snapshot: true,
+        });
         expect(parsedFamilies).toHaveLength(0);
       }),
     ),
@@ -710,4 +713,79 @@ describe("round trip: values the formula guard changes", () => {
       }),
     ),
   );
+});
+
+describe("the sheets, whole", () => {
+  const now = Temporal.Instant.from("2026-08-01T00:00:00Z");
+  const stamps = { createdAt: now, updatedAt: now };
+
+  function build() {
+    const db = createDb(":memory:");
+    insertWedding(db, {
+      id: "wed_sheets",
+      slug: "sheets",
+      displayName: "Sheets",
+      createdAt: now,
+      updatedAt: now,
+      owners: ["usr_sheets"],
+    });
+    db.insert(events)
+      .values({
+        id: "evt",
+        weddingId: "wed_sheets",
+        slug: "reception",
+        name: "Reception",
+        startAt: "2026-09-20T18:00:00+10:00",
+        endAt: "",
+        timezone: "Australia/Sydney",
+        ...stamps,
+      })
+      .run();
+    for (const [id, familyName] of [
+      ["f1", "sampleton"],
+      ["f2", " Testfamily"],
+      ["f3", "Adder"],
+    ] as const) {
+      db.insert(families)
+        .values({ id, weddingId: "wed_sheets", familyName, publicId: `CODE-${id}`, ...stamps })
+        .run();
+    }
+    for (const [id, familyId, firstName, sortOrder] of [
+      ["g4", "f3", "Dee", 1],
+      ["g3", "f3", "Cy", 1],
+      ["g5", "f3", "Eve", 0],
+      ["g1", "f1", "Bo", 0],
+      ["g2", "f2", "Ada", 0],
+    ] as const) {
+      db.insert(guests)
+        .values({ id, familyId, firstName, lastName: "Guest", sortOrder, ...stamps })
+        .run();
+    }
+    db.insert(guestEvents).values({ guestId: "g3", eventId: "evt" }).run();
+    return (fidelity: "import" | "full") =>
+      Effect.runPromise(
+        Effect.all([
+          stateExportService.eventsCsv("wed_sheets", fidelity),
+          stateExportService.guestsCsv("wed_sheets", fidelity),
+        ]).pipe(Effect.provideService(DbService, db)),
+      );
+  }
+
+  it("puts households by name and guests by their place, then id", async () => {
+    const [, guestsCsv] = await build()("import");
+    expect(lines(guestsCsv).slice(1).filter(Boolean)).toEqual([
+      "fam-001,Adder,Eve,Guest,,,",
+      "fam-001,Adder,Cy,Guest,,,x",
+      "fam-001,Adder,Dee,Guest,,,",
+      "fam-002,sampleton,Bo,Guest,,,",
+      "fam-003, Testfamily,Ada,Guest,,,",
+    ]);
+  });
+
+  it("leaves each unset detail of an event blank, with its id at full fidelity alone", async () => {
+    const sheet = build();
+    const row = `Reception,2026-09-20T18:00,Australia/Sydney${",".repeat(15)}`;
+    expect(lines((await sheet("import"))[0])[1]).toBe(row);
+    expect(lines((await sheet("full"))[0])[1]).toBe(`${row},evt`);
+  });
 });

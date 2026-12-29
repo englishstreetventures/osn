@@ -13,6 +13,7 @@ import {
 } from "@cire/db";
 import { createStaticFlags } from "@shared/feature-flags";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -140,7 +141,7 @@ async function signIn(
           displayName: "Alice A",
           avatarUrl,
         },
-        new Date(),
+        Temporal.Now.instant(),
       )
       .pipe(Effect.provideService(DbService, db)),
   );
@@ -148,7 +149,7 @@ async function signIn(
 }
 
 function linkRow(db: TestDb, guest: string, profileId: string) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   const family = db
     .select({ familyId: guests.familyId, weddingId: families.weddingId })
     .from(guests)
@@ -202,21 +203,144 @@ describe("claim payload", () => {
   });
 });
 
-describe("the restore's choice for a household of one, in a Worker", () => {
-  it("is written after the response, held by the request's waitUntil", async () => {
+const autoChosen = () =>
+  counterValue(CIRE_METRICS.householdMemberChosen, { source: "auto_single" });
+const storedMember = (db: TestDb) =>
+  db.select({ member: sessions.memberGuestId }).from(sessions).get()?.member;
+
+function addAnn(db: TestDb, familyId: string): void {
+  const at = Temporal.Now.instant();
+  db.insert(guests)
+    .values({ id: "g_ann", familyId, firstName: "Ann", createdAt: at, updatedAt: at })
+    .run();
+}
+
+describe("a claim's choice for a household of one", () => {
+  it("is neither made, shown nor counted when they move to another household before the session opens", async () => {
+    const { db, app } = buildApp();
+    const ada = guestId(db, "Ada");
+    beforeStatement(db, /^insert into "sessions"/, () => {
+      db.update(guests)
+        .set({ familyId: familyOf(db, guestId(db, "Bo")) })
+        .where(eq(guests.id, ada))
+        .run();
+    });
+    const chosen = await autoChosen();
+    const { cookie, body } = await claim(app, TESTFAMILY);
+    expect(body).toMatchObject({ publicId: TESTFAMILY, member: null, members: [] });
+    expect(storedMember(db)).toBeNull();
+    expect((await autoChosen()) - chosen).toBe(0);
+    expect((await restore(app, cookie)).status).toBe(200);
+  });
+
+  it("does not fall on a guest who has taken their place before the session opens", async () => {
+    const { db, app } = buildApp();
+    const ada = guestId(db, "Ada");
+    const home = familyOf(db, ada);
+    beforeStatement(db, /^insert into "sessions"/, () => {
+      db.update(guests)
+        .set({ familyId: familyOf(db, guestId(db, "Bo")) })
+        .where(eq(guests.id, ada))
+        .run();
+      addAnn(db, home);
+    });
+    const { body } = await claim(app, TESTFAMILY);
+    expect(body).toMatchObject({ member: null, members: [{ firstName: "Ann" }] });
+    expect(storedMember(db)).toBeNull();
+  });
+});
+
+describe("the restore's choice for a household of one", () => {
+  async function withNoMember() {
     const { db, app } = buildApp(false);
     const { cookie } = await claim(app, TESTFAMILY);
     db.update(sessions).set({ memberGuestId: null }).run();
+    const chosen = await autoChosen();
+    const answer = async () => {
+      const res = await restore(app, cookie);
+      const { member } = (await jsonBody(res)) as { member?: { guestId: string } | null };
+      return {
+        status: res.status,
+        shown: member?.guestId ?? null,
+        clearsCookie: res.headers.get("Set-Cookie")?.includes("Max-Age=0") ?? false,
+        stored: storedMember(db),
+        counted: (await autoChosen()) - chosen,
+      };
+    };
+    return { db, app, cookie, ada: guestId(db, "Ada"), answer };
+  }
+
+  it("is written and counted before a Worker's response shows it", async () => {
+    const { db, app, cookie, ada } = await withNoMember();
     const request = new Request(`http://localhost/api/claim/session?slug=${SLUG}`, {
       headers: { Cookie: cookie, "cf-connecting-ip": IP, Origin: ORIGIN },
     });
-    const kept: Promise<unknown>[] = [];
-    setExecutionCtx(request, { waitUntil: (promise) => kept.push(promise) });
+    setExecutionCtx(request, { waitUntil: () => {} });
+    const chosen = await autoChosen();
     const res = await app.fetch(request);
-    const ada = guestId(db, "Ada");
     expect(((await jsonBody(res)) as { member: unknown }).member).toEqual({ guestId: ada });
-    await Promise.all(kept);
-    expect(db.select({ member: sessions.memberGuestId }).from(sessions).get()?.member).toBe(ada);
+    expect(storedMember(db)).toBe(ada);
+    expect((await autoChosen()) - chosen).toBe(1);
+  });
+
+  it("gives way to the member the guest picked meanwhile", async () => {
+    const { db, ada, answer } = await withNoMember();
+    beforeStatement(db, /^update "sessions"/, () => {
+      addAnn(db, familyOf(db, ada));
+      db.run(sql`UPDATE sessions SET member_guest_id = 'g_ann'`);
+    });
+    expect(await answer()).toEqual({
+      status: 200,
+      shown: "g_ann",
+      clearsCookie: false,
+      stored: "g_ann",
+      counted: 0,
+    });
+  });
+
+  it("names nobody when they move to another household meanwhile", async () => {
+    const { db, ada, answer } = await withNoMember();
+    beforeStatement(db, /^update "sessions"/, () => {
+      db.update(guests)
+        .set({ familyId: familyOf(db, guestId(db, "Bo")) })
+        .where(eq(guests.id, ada))
+        .run();
+    });
+    expect(await answer()).toEqual({
+      status: 200,
+      shown: null,
+      clearsCookie: false,
+      stored: null,
+      counted: 0,
+    });
+  });
+
+  it("names nobody when the write fails, and still answers the invite", async () => {
+    const { db, answer } = await withNoMember();
+    db.run(
+      sql`CREATE TRIGGER refuse_session_update BEFORE UPDATE ON sessions BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+    );
+    expect(await answer()).toEqual({
+      status: 200,
+      shown: null,
+      clearsCookie: false,
+      stored: null,
+      counted: 0,
+    });
+  });
+
+  it("answers 401 and clears the cookie when the session ends meanwhile", async () => {
+    const { db, answer } = await withNoMember();
+    beforeStatement(db, /^update "sessions"/, () => {
+      db.delete(sessions).run();
+    });
+    expect(await answer()).toEqual({
+      status: 401,
+      shown: null,
+      clearsCookie: true,
+      stored: undefined,
+      counted: 0,
+    });
   });
 });
 
@@ -429,7 +553,11 @@ describe("return visit: the account the box may show", () => {
     const age = () =>
       db
         .update(organiserSessions)
-        .set({ profileCheckedAt: new Date(Date.now() - 6 * 60_000) })
+        .set({
+          profileCheckedAt: Temporal.Instant.fromEpochMilliseconds(
+            Temporal.Now.instant().epochMilliseconds - 6 * 60_000,
+          ),
+        })
         .run();
 
     const several = await claim(app, SAMPLETON);
@@ -521,9 +649,9 @@ describe("return visit: the account the box may show", () => {
     });
     linkRow(stalled.db, guestId(stalled.db, "Bo"), "usr_bob");
     const org = await signIn(stalled.db, "usr_alice");
-    const started = Date.now();
+    const started = Temporal.Now.instant().epochMilliseconds;
     const state = await linkState(stalled.app, `${a.cookie}; ${org}`);
-    expect(Date.now() - started).toBeLessThan(3000);
+    expect(Temporal.Now.instant().epochMilliseconds - started).toBeLessThan(3000);
     expect(state).not.toHaveProperty("account");
     expect(seen.signal?.aborted).toBe(true);
   });

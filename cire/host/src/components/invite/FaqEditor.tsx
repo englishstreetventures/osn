@@ -24,6 +24,7 @@ import {
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../../lib/api";
+import { shortName } from "../../lib/short-name";
 import { haptic } from "../../lib/touch-feedback";
 import ReorderControls from "../ReorderControls";
 import { InstantBadge, TextAreaField, TextField } from "./fields";
@@ -277,7 +278,7 @@ export default function FaqEditor(props: FaqEditorProps) {
     if (
       typeof window !== "undefined" &&
       !window.confirm(
-        `Delete “${entry.question}”? It disappears from your live invite immediately.`,
+        `Delete “${shortName(entry.question)}”? It disappears from your live invite immediately.`,
       )
     ) {
       return;
@@ -410,7 +411,7 @@ export default function FaqEditor(props: FaqEditorProps) {
                         <Show
                           when={editingId() === entry.id}
                           fallback={
-                            <div class="flex items-start gap-3">
+                            <div class="flex items-start gap-3 max-[20rem]:flex-wrap">
                               <ReorderControls sortable={sortable} item={sortableItem} />
                               <div class="flex min-w-0 flex-1 flex-col gap-1">
                                 <p class="font-body text-text text-ui-base break-words">

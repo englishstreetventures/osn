@@ -157,18 +157,125 @@ export function fitAspectBox(bounds: Box, ratio: number, cx?: number, cy?: numbe
 }
 
 /**
- * Whether `box` lies fully inside `bounds`, allowing `eps` px of slack per
- * edge. The crop editor's containment predicate: selection geometry rounds to
- * whole px (Cropper's non-`precise` mode), so an image-hugging box can land a
- * hair outside the measured bounds without actually escaping the image.
+ * Whether `box` may stand where it is asked to: inside `bounds`, allowing `eps`
+ * px of slack per edge, or at least no further past any edge than `from`, the
+ * box as it stands. The crop editor's containment check. The slack is there
+ * because a box fitted to the image's own edge can land a fraction of a pixel
+ * outside the worked-out bounds; `from` lets a box that a zoom left off the image
+ * be dragged back over many small moves.
  */
-export function boxWithinBounds(box: Box, bounds: Box, eps: number): boolean {
+export function boxWithinBounds(box: Box, bounds: Box, eps: number, from: Box = bounds): boolean {
   return (
-    box.x >= bounds.x - eps &&
-    box.y >= bounds.y - eps &&
-    box.x + box.w <= bounds.x + bounds.w + eps &&
-    box.y + box.h <= bounds.y + bounds.h + eps
+    box.x >= Math.min(bounds.x - eps, from.x) &&
+    box.y >= Math.min(bounds.y - eps, from.y) &&
+    box.x + box.w <= Math.max(bounds.x + bounds.w + eps, from.x + from.w) &&
+    box.y + box.h <= Math.max(bounds.y + bounds.h + eps, from.y + from.h)
   );
+}
+
+/** A distance in px along each axis, right and down. */
+export interface Offset {
+  x: number;
+  y: number;
+}
+
+/** A width and a height in px. */
+export interface Size {
+  w: number;
+  h: number;
+}
+
+/** The shortest side, in px, a key shrinks a crop box to: still seen, still grabbed. */
+export const MIN_BOX_SIDE = 24;
+
+const ZOOM_STEP = 1.1;
+const MAX_ZOOM = 5;
+
+function step(from: number, by: number, least: number, most: number): number {
+  return by > 0
+    ? Math.max(from, Math.min(from + by, most))
+    : Math.min(from, Math.max(from + by, least));
+}
+
+const clamp = (n: number, least: number, most: number) => Math.max(least, Math.min(n, most));
+
+/**
+ * `box` moved `by` px, stopping on the edges of `image`. A box already past an
+ * edge may come back, and goes no further out.
+ */
+export function moveBox(box: Box, by: Readonly<Offset>, image: Box): Box {
+  return {
+    ...box,
+    x: step(box.x, by.x, image.x, image.x + image.w - box.w),
+    y: step(box.y, by.y, image.y, image.y + image.h - box.h),
+  };
+}
+
+/**
+ * `box` with its right side moved `by.x` px or its bottom side `by.y` px, one of
+ * them 0. Its top left stays put. A finite `ratio` (width ÷ height) is kept on
+ * both axes. It grows no further than the edges of `image` or the size of
+ * `stage`, and shrinks no side under {@link MIN_BOX_SIDE}.
+ */
+export function resizeBox(
+  box: Box,
+  by: Readonly<Offset>,
+  ratio: number,
+  image: Box,
+  stage: Readonly<Size>,
+): Box {
+  const mostW = Math.min(image.x + image.w - box.x, stage.w);
+  const mostH = Math.min(image.y + image.h - box.y, stage.h);
+  if (!isPositiveFinite(ratio)) {
+    return {
+      ...box,
+      w: step(box.w, by.x, MIN_BOX_SIDE, mostW),
+      h: step(box.h, by.y, MIN_BOX_SIDE, mostH),
+    };
+  }
+  const w = step(
+    Math.min(box.w, box.h * ratio),
+    by.x + by.y * ratio,
+    MIN_BOX_SIDE * Math.max(1, ratio),
+    Math.min(mostW, mostH * ratio),
+  );
+  return { ...box, w, h: w / ratio };
+}
+
+function placeUnder(at: number, size: number, start: number, length: number, stage: number) {
+  const slack = stage - size;
+  const onStage = slack > 0 ? slack / 2 : clamp(at, slack, 0);
+  return clamp(onStage, start + length - size, start);
+}
+
+/**
+ * The image's rectangle one zoom step nearer (`into`) or further away, about the
+ * middle of `box`, which stays where it is. It zooms from the whole image, centred
+ * on the stage, to five times that, never leaves the box off the image, and leaves
+ * no gap beside an image larger than the stage.
+ */
+export function zoomImage(image: Box, into: boolean, box: Box, stage: Readonly<Size>): Box {
+  const ratio = image.w / image.h;
+  const whole = fitAspectBox({ x: 0, y: 0, ...stage }, ratio);
+  const next = into ? image.w * ZOOM_STEP : image.w / ZOOM_STEP;
+  const least = Math.max(whole.w, box.w, box.h * ratio);
+  const w = step(image.w, next - image.w, least, whole.w * MAX_ZOOM);
+  const h = w / ratio;
+  const about = (from: number, middle: number) => middle + ((from - middle) * w) / image.w;
+  return {
+    x: placeUnder(about(image.x, box.x + box.w / 2), w, box.x, box.w, stage.w),
+    y: placeUnder(about(image.y, box.y + box.h / 2), h, box.y, box.h, stage.h),
+    w,
+    h,
+  };
+}
+
+/** How far to move the picture so that `box` stands on the stage, or as much of it as fits. */
+export function shiftIntoView(box: Box, stage: Readonly<Size>): Offset {
+  return {
+    x: Math.max(0 - box.x, Math.min(0, stage.w - box.x - box.w)),
+    y: Math.max(0 - box.y, Math.min(0, stage.h - box.y - box.h)),
+  };
 }
 
 function inUnit(n: unknown): n is number {

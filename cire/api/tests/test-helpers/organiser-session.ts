@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -29,7 +30,7 @@ export function seedOrganiserSession(
           displayName,
           avatarUrl: null,
         },
-        new Date(),
+        Temporal.Now.instant(),
       )
       .pipe(
         Effect.provideService(DbService, db),

@@ -16,6 +16,7 @@ import {
 } from "@shared/db-utils/deletion-replay";
 import { createStaticFlags } from "@shared/feature-flags";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -63,7 +64,7 @@ function build(over: Partial<R2BucketLike> = {}) {
       osnProfileId: EDITOR,
       addedByOsnProfileId: OWNER,
       role: "editor",
-      createdAt: new Date(),
+      createdAt: Temporal.Now.instant(),
     })
     .run();
   const app = createApp(db, {
@@ -181,7 +182,7 @@ const ACTIONS: ReadonlyArray<
         guestId: h.guest.id,
         emailHash,
         osnAccountId: null,
-        sentAt: new Date(),
+        sentAt: Temporal.Now.instant(),
       });
       return async () => {
         h.db.delete(emailSuppressions).run();
@@ -257,7 +258,7 @@ describe("the record of something a person does again", () => {
     const [first, ...others] = await keysIn(h.raw);
     expect(others).toEqual([]);
     expect(first).toContain(`-${kind}-`);
-    setSystemTime(new Date(Date.now() + 2_000));
+    setSystemTime(Temporal.Now.instant().epochMilliseconds + 2_000);
     await round();
     const left = await keysIn(h.raw);
     expect(left).toHaveLength(1);
@@ -272,7 +273,7 @@ describe("the record of something a person does again", () => {
     await ok(removeAddress(h, cookie));
     const [first] = await keysIn(h.raw);
 
-    setSystemTime(new Date(Date.now() + 2_000));
+    setSystemTime(Temporal.Now.instant().epochMilliseconds + 2_000);
     await saveAddress(h, cookie);
     const failing = failStatements(h.db, (sql) => /^update "guests"/i.test(sql));
     expect((await (await removeAddress(h, cookie)).answer()).status).toBe(500);
@@ -281,7 +282,7 @@ describe("the record of something a person does again", () => {
     expect(both).toHaveLength(2);
     expect(both[0]).toBe(first!);
 
-    setSystemTime(new Date(Date.now() + 2_000));
+    setSystemTime(Temporal.Now.instant().epochMilliseconds + 2_000);
     await ok(removeAddress(h, cookie));
     const left = await keysIn(h.raw);
     expect(left).toHaveLength(1);
@@ -311,7 +312,7 @@ describe("the record of something a person does again", () => {
     await saveAddress(h, cookie);
     await ok(removeAddress(h, cookie));
     const [first] = await keysIn(raw);
-    setSystemTime(new Date(Date.now() + 2_000));
+    setSystemTime(Temporal.Now.instant().epochMilliseconds + 2_000);
     await saveAddress(h, cookie);
 
     put.held = true;
@@ -345,7 +346,7 @@ describe("the record of something a person does again", () => {
     const cookie = await asBo(h);
     await saveAddress(h, cookie);
     await ok(removeAddress(h, cookie));
-    setSystemTime(new Date(Date.now() + 2_000));
+    setSystemTime(Temporal.Now.instant().epochMilliseconds + 2_000);
     await saveAddress(h, cookie);
 
     const { request, answer } = await removeAddress(h, cookie);

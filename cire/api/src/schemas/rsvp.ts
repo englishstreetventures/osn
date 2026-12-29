@@ -117,6 +117,14 @@ export const BulkRsvpBody = Schema.Struct({
 });
 export type BulkRsvpBody = Schema.Schema.Type<typeof BulkRsvpBody>;
 
+/**
+ * What saving a reply can delete with no field of the body asking for it: the
+ * guest's dietary needs, their meal, their other answers, and the answers of
+ * their household.
+ */
+export const REMOVAL_KINDS = ["dietary", "meal", "answers", "household_answers"] as const;
+export type RemovalKind = (typeof REMOVAL_KINDS)[number];
+
 export const OrganiserRsvpBody = Schema.Struct({
   status: RsvpStatus,
   dietary: Schema.optionalKey(DietaryText),
@@ -129,6 +137,13 @@ export const OrganiserRsvpBody = Schema.Struct({
     Schema.withDecodingDefaultType(Effect.succeed("")),
   ),
   answers: Schema.optionalKey(Answers(OrganiserAnswerItem)),
+  /** The `basis` the read of this reply gave: the save is refused with 409
+   *  `reply_changed` unless the reply is still the one that was read. */
+  basis: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
+  /** The kinds of data the organiser agreed this save deletes. */
+  confirmedRemoval: Schema.optionalKey(
+    Schema.Array(Schema.Literals(REMOVAL_KINDS)).check(Schema.isMaxLength(REMOVAL_KINDS.length)),
+  ),
 });
 export type OrganiserRsvpBody = Schema.Schema.Type<typeof OrganiserRsvpBody>;
 

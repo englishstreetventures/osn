@@ -54,6 +54,7 @@ import {
   EMAIL_ERROR,
 } from "../lib/guest-event-draft";
 import { guestListChanged } from "../lib/guest-list-changed";
+import { normaliseName } from "../lib/guest-validation";
 import {
   ensureGuestsLoaded,
   guestsAccessor,
@@ -69,7 +70,9 @@ import {
   type OrganiserHouseholdRow,
 } from "../lib/households-store";
 import { capacityMessage, type ImportErrorBody } from "../lib/import-errors";
+import { rootScale, scaledGuess } from "../lib/root-font";
 import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../lib/save-bar";
+import { chromeFoot } from "../lib/scroll-to-results";
 import { haptic } from "../lib/touch-feedback";
 import { registerUnsavedGuard } from "../lib/unsaved-guard";
 import { createWindowList } from "../lib/window-list";
@@ -79,15 +82,15 @@ import ChangePreview, {
   type ApplyChangeBody,
   type ChangeChoice,
   type ChangePlan,
-  type ClearedHalves,
+  type RemovalCounts,
 } from "./ChangePreview";
 import { Minus, Plus } from "./icons";
 import SectionIntro from "./SectionIntro";
 import { StatusDot, StatusMark } from "./StatusMark";
 import { createCompact, holdUntilReady, ViewBar } from "./ViewBar";
 
-const NARROW_BAR_REM = 36;
-const COUNT_IN_BAR_REM = 55;
+const NARROW_BAR_REM = 39;
+const COUNT_IN_BAR_REM = 67;
 
 const COLUMNS = { first: 9, last: 9, nickname: 8, email: 14, event: 8, actions: 6.5 } as const;
 
@@ -125,7 +128,8 @@ interface PreviewResponse {
   plan: ChangePlan;
   warnings: string[];
   baseRevision: string;
-  clears: ClearedHalves | null;
+  clears: RemovalCounts | null;
+  invitationRemoves?: number;
   emailAttestations?: number;
 }
 
@@ -463,7 +467,11 @@ export default function GuestsEditor(props: {
   }
 
   onSettled(() => {
-    const unregister = registerUnsavedGuard(() => store.dirty());
+    const unregister = registerUnsavedGuard(
+      () => store.dirty(),
+      undefined,
+      () => "You have unsaved changes to your guest list. Leave without saving?",
+    );
     void (async () => {
       if (cached) {
         afterPaint(() => void checkHead());
@@ -502,6 +510,15 @@ export default function GuestsEditor(props: {
 
   const eventKeys = createMemo(() => new Set(store.draft.events.map((e) => e.key)));
   const errorsOnCards = () => store.errors().some((e) => !eventKeys().has(e.key));
+  const sharedEventName = () => {
+    const seen = new Set<string>();
+    for (const { name } of store.draft.events) {
+      const plain = normaliseName(name);
+      if (plain !== "" && seen.has(plain)) return name.trim();
+      seen.add(plain);
+    }
+    return null;
+  };
 
   function fixFirstError() {
     const errors = errorsByKey();
@@ -542,6 +559,19 @@ export default function GuestsEditor(props: {
   const everHadNoEvent = createMemo<boolean>((was = false) => was || noEventCount() > 0);
   const hasInvitations = () =>
     store.draft.events.length > 0 && store.draft.families.some((f) => f.guests.length > 0);
+  createEffect(
+    () => {
+      everHadNoEvent();
+      const top = rowsBox?.getBoundingClientRect().top;
+      return rowsBox && top !== undefined && top < chromeFoot(rowsBox) ? top : null;
+    },
+    (top) => {
+      if (top === null || !rowsBox?.isConnected) return;
+      const moved = rowsBox.getBoundingClientRect().top - top;
+      if (Math.abs(moved) > 0.5) window.scrollBy({ top: moved, behavior: "instant" });
+    },
+    { defer: true },
+  );
 
   const [shown, setShown] = createSignal<{ key: string; at: number }>();
   const offersNext = (guest: DraftGuest) =>
@@ -572,12 +602,14 @@ export default function GuestsEditor(props: {
   }
 
   function WindowedCards() {
+    const scale = rootScale();
     const windowed = createWindowList<DraftFamily>({
       items: () => store.draft.families,
       key: cardKey,
       parts: (family) => family.guests.length,
       layout: () => (compact() ? "compact" : "wide"),
-      guess: (name) => (name === "compact" ? CARD_GUESS.compact : CARD_GUESS.wide),
+      guess: (name) =>
+        scaledGuess(name === "compact" ? CARD_GUESS.compact : CARD_GUESS.wide, scale),
       pins: () => {
         const head = shownHead()?.key;
         return head ? [head] : [];
@@ -792,7 +824,13 @@ export default function GuestsEditor(props: {
               </Button>
             }
           >
-            <IconButton variant="bar" size="icon" label="Add household" onClick={addHousehold}>
+            <IconButton
+              variant="bar"
+              size="icon"
+              label="Add household"
+              class="size-(--strip-h)"
+              onClick={addHousehold}
+            >
               <Plus aria-hidden="true" strokeWidth={1.75} class="size-4" />
             </IconButton>
           </Show>
@@ -906,6 +944,7 @@ export default function GuestsEditor(props: {
                 plan={p().plan}
                 warnings={p().warnings}
                 clears={p().clears}
+                invitationRemoves={p().invitationRemoves}
                 emailAttestations={p().emailAttestations ?? 0}
                 busy={busy()}
                 confirmLabel="Confirm & save"
@@ -924,24 +963,23 @@ export default function GuestsEditor(props: {
 
       <Show when={store.loaded() && store.dirty()}>
         {(_shown) => {
-          const saveBar = saveBarHeight(() => rowsBox);
+          const saveBar = saveBarHeight(() => rowsBox, { column: true });
           return (
             <Portal>
               <div
                 ref={saveBar}
-                class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur"
+                class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur max-[20rem]:max-h-[40svh] max-[20rem]:overflow-y-auto max-[20rem]:overscroll-contain"
               >
-                <div class="page-frame flex flex-wrap items-center justify-between gap-3 py-3">
+                <div class="save-bar-column flex flex-wrap items-center justify-between gap-3 py-3">
                   <span class="font-body text-text-muted text-ui-sm">
                     <Show when={hasErrors()} fallback="You have unsaved changes.">
                       <span class="text-error">
                         <Show
                           when={errorsOnCards()}
                           fallback={
-                            <>
-                              Fix {store.errors().length}{" "}
-                              {store.errors().length === 1 ? "error" : "errors"} before saving.
-                            </>
+                            sharedEventName() === null
+                              ? "An event has details to fix first. Open it on the Events page."
+                              : `Two events are called ${sharedEventName()}. Rename one on the Events page.`
                           }
                         >
                           <button
@@ -982,6 +1020,7 @@ export default function GuestsEditor(props: {
                       Discard changes
                     </Button>
                     <Button
+                      class="max-[20rem]:order-first"
                       variant="primary"
                       size="sm"
                       onClick={() => void handleSave()}
@@ -992,7 +1031,7 @@ export default function GuestsEditor(props: {
                   </div>
                 </div>
                 <Show when={saveError()}>
-                  <div class="page-frame pb-3">
+                  <div class="save-bar-column pb-3">
                     <Notice
                       tone="danger"
                       alert
@@ -1214,7 +1253,7 @@ function FamilyCard(props: {
       <Table
         label={`Guests in ${props.family.familyName || "this household"}`}
         frame="none"
-        class={`-mx-4 [&>table]:w-(--edit-table-w) [&>table]:table-fixed ${ROWS_SCROLL_MARGIN}`}
+        class={`relative -mx-4 [&>table]:w-(--edit-table-w) [&>table]:table-fixed ${ROWS_SCROLL_MARGIN}`}
       >
         <EditorColumns events={props.events} />
         <thead>

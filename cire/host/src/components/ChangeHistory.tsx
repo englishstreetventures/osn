@@ -1,16 +1,21 @@
 import Button from "@cire/ui/button";
+import { cardBoxClass } from "@cire/ui/card";
 import Disclosure from "@cire/ui/disclosure";
 import { eyebrowClass } from "@cire/ui/eyebrow";
 import { useAuth } from "@shared/rp-auth/solid";
+import { Chip } from "@shared/ui/ui/chip";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { counted } from "../lib/counted";
 import { invalidateEvents } from "../lib/events-store";
 import { guestListChanged } from "../lib/guest-list-changed";
 import { invalidateGuests } from "../lib/guests-store";
 import { invalidateHouseholds } from "../lib/households-store";
+import { type ChangeScope, revertReach, undoneByAnother } from "../lib/revert-reach";
 import { scheduleChanged } from "../lib/schedule-changed";
+import HollowWait from "./HollowWait";
 
 const ROW_LABEL_CLASS = eyebrowClass();
 
@@ -24,13 +29,15 @@ interface ChangeSummaryCounts {
   guestCreates?: number;
   guestUpdates?: number;
   guestRemoves?: number;
+  guestMoves?: number;
   linkedTasksKept?: number;
   linkedTasksRemoved?: number;
+  events?: { name: string; change: EventChange }[];
 }
 
+type EventChange = "added" | "changed" | "removed";
 type ChangeStatus = "preview" | "applied" | "reverted";
 type ChangeKind = "import" | "editor";
-type ChangeScope = "both" | "events" | "guests";
 
 interface ChangeEntry {
   id: string;
@@ -56,18 +63,84 @@ const STATUS_LABEL = {
   reverted: "Reverted",
 } satisfies Record<ChangeStatus, string>;
 
+const UNDONE_LABEL = {
+  all: "Undone by a later revert",
+  part: "Partly undone by a later revert",
+} as const;
+
+const RESTORE_POINTS =
+  "Restore points are kept for the last ten changes to your events, and the last ten of everything else.";
+
 const KIND_LABEL = {
   import: "Spreadsheet import",
   editor: "In-app edit",
 } satisfies Record<ChangeKind, string>;
 
+const EVENT_CHANGE = {
+  added: "added",
+  changed: "updated",
+  removed: "removed",
+} satisfies Record<EventChange, string>;
+
+const sampleEntry = (id: string, summary: ChangeSummaryCounts): ChangeEntry => ({
+  id,
+  uploadedAt: Date.UTC(2027, 0, 8, 9, 30),
+  format: "csv",
+  status: "applied",
+  kind: "import",
+  appliedAt: null,
+  revertedAt: null,
+  revertable: true,
+  summary,
+});
+
+const SAMPLE_ENTRIES: readonly ChangeEntry[] = [
+  sampleEntry("sample-1", { guestCreates: 48, familyCreates: 20 }),
+  sampleEntry("sample-2", { guestUpdates: 6 }),
+  sampleEntry("sample-3", { eventCreates: 3 }),
+];
+
 const REVERT_CONFIRM = {
-  both: "Revert this change? Guests, households and events are restored to exactly the state before it was applied. RSVPs and seating-chart seats discarded by the change are not restored.",
+  both: "Guests, households and events are restored to exactly the state before it was applied. RSVPs and seating-chart seats discarded by the change are not restored.",
   events:
-    "Revert this change? Events are restored to exactly the state before it was applied: events added since are removed, with their invitations, RSVPs and seating tables, and guests who were invited to an event it brings back are invited again. No household or guest is added, removed or changed. RSVPs and seating-chart seats discarded by the change are not restored.",
+    "Events are restored to exactly the state before it was applied: events added since are removed, with their invitations, RSVPs and seating tables, and guests who were invited to an event it brings back are invited again. No household or guest is added, removed or changed. RSVPs and seating-chart seats discarded by the change are not restored.",
   guests:
-    "Revert this change? Households, guests and their invitations are restored to exactly the state before it was applied. Events are not changed: invitations to an event deleted since are not restored, and invitations to an event added since are kept. RSVPs and seating-chart seats discarded by the change are not restored.",
+    "Households, guests and their invitations are restored to exactly the state before it was applied. Events are not changed: invitations to an event deleted since are not restored, and invitations to an event added since are kept. RSVPs and seating-chart seats discarded by the change are not restored.",
 } satisfies Record<ChangeScope, string>;
+
+const PART_OF = {
+  both: "",
+  events: " to your events",
+  guests: " to your guest list",
+} satisfies Record<ChangeScope, string>;
+
+const NO_RESTORE_POINT =
+  "This change can no longer be reverted, because its restore point is gone. Nothing was changed.";
+
+const scopeOf = (entry: ChangeEntry): ChangeScope => {
+  const { scope } = entry;
+  return scope === "events" || scope === "guests" ? scope : "both";
+};
+
+const scoped = (newestFirst: readonly ChangeEntry[]) =>
+  newestFirst.map((entry) => ({ ...entry, scope: scopeOf(entry) }));
+
+function reachWords(id: string, newestFirst: readonly ChangeEntry[]): string {
+  const past = scoped(newestFirst);
+  const entry = past.find((change) => change.id === id);
+  if (!entry) return "";
+  const { undoes, allLater, bringsBack } = revertReach(entry, past);
+  const changes = (n: number) => `${n === 1 ? "change" : "changes"}${PART_OF[entry.scope]}`;
+  const out =
+    undoes > 0
+      ? ` This also undoes ${undoes} ${allLater ? "later" : "other"} ${changes(undoes)}.`
+      : "";
+  const back =
+    bringsBack > 0
+      ? ` This also brings back ${bringsBack} ${changes(bringsBack)} that ${bringsBack === 1 ? "was" : "were"} undone.`
+      : "";
+  return out + back;
+}
 
 function linkedTasksRevertNote(summary: ChangeSummaryCounts): string {
   const kept = summary.linkedTasksKept ?? 0;
@@ -98,41 +171,67 @@ function formatDate(ms: number): string {
   }
 }
 
-function summarise(s: ChangeSummaryCounts): string {
+function countsOf(s: ChangeSummaryCounts): string[] {
   const parts: string[] = [];
-  const guestAdds = s.guestCreates ?? 0;
-  const guestRemoves = s.guestRemoves ?? 0;
-  const guestUpdates = s.guestUpdates ?? 0;
-  const eventAdds = s.eventCreates ?? 0;
-  const eventUpdates = s.eventUpdates ?? 0;
-  const eventRemoves = s.eventRemoves ?? 0;
-  const familyAdds = s.familyCreates ?? 0;
-  const familyUpdates = s.familyUpdates ?? 0;
-  const familyRemoves = s.familyRemoves ?? 0;
+  const add = (n: number | undefined, one: string, { sign = "", verb = "" } = {}) => {
+    if (n) parts.push(`${sign}${counted(n, one)}${verb}`);
+  };
+  add(s.guestCreates, "guest", { sign: "+" });
+  add(s.guestRemoves, "guest", { sign: "−" });
+  add(s.guestUpdates, "guest", { verb: " updated" });
+  add(s.guestMoves, "guest", { verb: " moved" });
+  add(s.familyCreates, "household", { sign: "+" });
+  add(s.familyUpdates, "household", { verb: " renamed" });
+  add(s.familyRemoves, "household", { sign: "−" });
+  if (s.events) return parts;
+  add(s.eventCreates, "event", { sign: "+" });
+  add(s.eventUpdates, "event", { verb: " updated" });
+  add(s.eventRemoves, "event", { sign: "−" });
+  return parts;
+}
 
-  if (guestAdds) parts.push(`+${guestAdds} guests`);
-  if (guestRemoves) parts.push(`−${guestRemoves} guests`);
-  if (guestUpdates) parts.push(`${guestUpdates} guests updated`);
-  if (familyAdds) parts.push(`+${familyAdds} families`);
-  if (familyUpdates) parts.push(`${familyUpdates} families renamed`);
-  if (familyRemoves) parts.push(`−${familyRemoves} families`);
-  if (eventAdds) parts.push(`+${eventAdds} events`);
-  if (eventUpdates) parts.push(`${eventUpdates} events updated`);
-  if (eventRemoves) parts.push(`−${eventRemoves} events`);
-
-  return parts.length > 0 ? parts.join(", ") : "No changes";
+function ChangeWords(props: { summary: ChangeSummaryCounts }) {
+  const counts = () => countsOf(props.summary);
+  const events = () => props.summary.events ?? [];
+  return (
+    <span class="text-text-muted text-ui-sm">
+      {counts().length + events().length > 0 ? counts().join(", ") : "No changes"}
+      <For each={events()}>
+        {(event, index) => (
+          <>
+            {counts().length + index() > 0 ? ", " : ""}
+            <bdi class="inline-block max-w-full truncate align-bottom">
+              {event.name.trim() || "Untitled event"}
+            </bdi>{" "}
+            {EVENT_CHANGE[event.change]}
+          </>
+        )}
+      </For>
+    </span>
+  );
 }
 
 /**
  * The change-history list (E6 rebrand of the old ImportHistory) with a per-entry
  * one-click revert. Lists BOTH spreadsheet imports and in-app edits (labelled by
  * `kind`) behind a native <details> that lazy-loads the list the first time it's
- * opened (and on demand after a revert). Revert is offered only for `applied`
- * entries that still have a usable before-image (`revertable`); an applied entry
- * whose before-image aged out (prune-beyond-10) is shown non-revertable with a
- * note. A successful revert restores the before-image server-side, so we drop
- * the events + guests caches, reload, and re-fetch the list so the row flips to
- * "Reverted".
+ * opened (and on demand after a revert). A row names the events its change
+ * touched where the API lists them (`summary.events`, three at most), and counts
+ * them otherwise.
+ *
+ * Revert is offered only for `applied` entries that still have a usable
+ * before-image (`revertable`); an applied entry whose before-image aged out is
+ * shown non-revertable with a note. The API keeps those of the last ten changes
+ * to events, and of the last ten of all others, which the list says once at its
+ * head. An applied entry that a revert of another one took with it says so where
+ * "Applied" would stand ({@link undoneByAnother}). A revert puts a whole half of
+ * the wedding back, so it undoes every later change to that half too, and
+ * brings back those an earlier revert had undone since; its question counts both
+ * ({@link revertReach}). A refused revert reads the list again, and a row whose
+ * restore point the API says is gone stays so here, since a list read straight
+ * after a save can still offer it. A successful revert restores the before-image
+ * server-side, so we drop the events + guests caches, reload, and re-fetch the
+ * list so the row flips to "Reverted".
  *
  * Authorised exactly like the rest of the changes surface (OSN access JWT +
  * wedding editor role) — the backend gates `changes/*` with `weddingEditor()`.
@@ -147,6 +246,14 @@ export default function ChangeHistory(props: { weddingId: string }) {
   const [error, setError] = createSignal<string | null>(null);
   const [revertingId, setRevertingId] = createSignal<string | null>(null);
   const [loaded, setLoaded] = createSignal(false);
+  const [spent, setSpent] = createSignal<ReadonlySet<string>>(new Set());
+  const canRevert = (entry: ChangeEntry) =>
+    entry.status === "applied" && entry.revertable === true && !spent().has(entry.id);
+
+  const undone = createMemo(
+    () =>
+      new Map([...undoneByAnother(scoped(entries() ?? []))].map(([{ id }, much]) => [id, much])),
+  );
 
   let reading = false;
 
@@ -179,9 +286,10 @@ export default function ChangeHistory(props: { weddingId: string }) {
   }
 
   async function handleRevert(entry: ChangeEntry) {
-    if (entry.status !== "applied" || !entry.revertable) return;
+    if (!canRevert(entry)) return;
     const ok = window.confirm(
-      (REVERT_CONFIRM[entry.scope ?? "both"] ?? REVERT_CONFIRM.both) +
+      `Revert this change?${reachWords(entry.id, entries() ?? [])} ` +
+        REVERT_CONFIRM[scopeOf(entry)] +
         linkedTasksRevertNote(entry.summary),
     );
     if (!ok) return;
@@ -195,11 +303,15 @@ export default function ChangeHistory(props: { weddingId: string }) {
         body: JSON.stringify({ changeId: entry.id }),
       });
       if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        const body = (await res.json().catch(() => ({}))) as { error?: string; reason?: string };
+        if (body.reason === "restore_point_gone") {
+          setSpent((ids) => new Set([...ids, entry.id]));
+          throw new Error(NO_RESTORE_POINT);
+        }
         throw new Error(body.error ?? `Revert failed (${res.status})`);
       }
       invalidateEvents(props.weddingId);
-      scheduleChanged(props.weddingId, { reloading: true });
+      scheduleChanged(props.weddingId);
       invalidateGuests(props.weddingId);
       invalidateHouseholds(props.weddingId);
       guestListChanged(props.weddingId);
@@ -207,23 +319,71 @@ export default function ChangeHistory(props: { weddingId: string }) {
       window.location.reload();
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
+      await loadList();
       setError(err instanceof Error ? err.message : "Revert failed.");
     } finally {
       setRevertingId(null);
     }
   }
 
+  const row = (entry: ChangeEntry) => {
+    const reverting = () => revertingId() === entry.id;
+    const agedOut = () => entry.status === "applied" && !canRevert(entry);
+    const gone = () => undone().get(entry.id);
+    const stands = () => entry.status === "applied" && gone() === undefined;
+    return (
+      <li
+        class={`${cardBoxClass({ nested: true })} flex flex-col gap-2 p-4 @lg/panel:flex-row @lg/panel:items-center @lg/panel:justify-between`}
+      >
+        <div class="flex min-w-0 flex-col gap-1">
+          <span class={ROW_LABEL_CLASS}>{KIND_LABEL[entry.kind] ?? "Change"}</span>
+          <span class="font-body text-text text-ui-base">{formatDate(entry.uploadedAt)}</span>
+          <ChangeWords summary={entry.summary} />
+          <Chip variant="outline" tone={stands() ? "accent" : "neutral"} class="mt-1 self-start">
+            {gone() ? UNDONE_LABEL[gone()!] : STATUS_LABEL[entry.status]}
+          </Chip>
+        </div>
+
+        <Show when={canRevert(entry)}>
+          <Button
+            variant="outline"
+            type="button"
+            onClick={() => void handleRevert(entry)}
+            disabled={revertingId() !== null}
+            aria-busy={reverting() ? "true" : "false"}
+            class="shrink-0 self-start @lg/panel:self-auto"
+          >
+            {reverting() ? "Reverting…" : "Revert"}
+          </Button>
+        </Show>
+
+        <Show when={agedOut()}>
+          <span
+            class="font-body text-text-muted text-ui-xs shrink-0 self-start italic @lg/panel:max-w-48 @lg/panel:self-auto @lg/panel:text-right"
+            title={RESTORE_POINTS}
+          >
+            Restore point no longer available
+          </span>
+        </Show>
+      </li>
+    );
+  };
+
   return (
     <Disclosure summary="Change history" onToggle={onToggle}>
       <div class="flex flex-col gap-4">
         <Show when={error()}>
-          <Notice tone="danger">{error()}</Notice>
+          <Notice tone="danger" alert>
+            {error()}
+          </Notice>
         </Show>
 
         <Show when={loading() && entries() === null}>
-          <p class="text-text-muted text-ui-sm" aria-busy="true">
-            Loading…
-          </p>
+          <HollowWait says="Loading…">
+            <ul class="flex flex-col gap-3">
+              <For each={SAMPLE_ENTRIES}>{row}</For>
+            </ul>
+          </HollowWait>
         </Show>
 
         <Show when={loaded() && (entries()?.length ?? 0) === 0}>
@@ -231,57 +391,11 @@ export default function ChangeHistory(props: { weddingId: string }) {
         </Show>
 
         <Show when={(entries()?.length ?? 0) > 0}>
+          <p class="text-text-muted text-ui-sm max-w-prose">
+            You can revert the last ten changes to your events, and the last ten of everything else.
+          </p>
           <ul class="flex flex-col gap-3">
-            <For each={entries() ?? []}>
-              {(entry) => {
-                const reverting = () => revertingId() === entry.id;
-                const agedOut = () => entry.status === "applied" && !entry.revertable;
-                return (
-                  <li class="border-border bg-surface/30 flex flex-col gap-2 rounded-sm border p-4 @lg/panel:flex-row @lg/panel:items-center @lg/panel:justify-between">
-                    <div class="flex flex-col gap-1">
-                      <span class={ROW_LABEL_CLASS}>{KIND_LABEL[entry.kind] ?? "Change"}</span>
-                      <span class="font-body text-text text-ui-base">
-                        {formatDate(entry.uploadedAt)}
-                      </span>
-                      <span class="text-text-muted text-ui-sm">{summarise(entry.summary)}</span>
-                      <span
-                        class={[
-                          "font-body text-ui-xs tracking-ui-widest uppercase",
-                          {
-                            "text-gold-ink": entry.status === "applied",
-                            "text-text-muted": entry.status !== "applied",
-                          },
-                        ]}
-                      >
-                        {STATUS_LABEL[entry.status]}
-                      </span>
-                    </div>
-
-                    <Show when={entry.status === "applied" && entry.revertable}>
-                      <Button
-                        variant="outline"
-                        type="button"
-                        onClick={() => void handleRevert(entry)}
-                        disabled={revertingId() !== null}
-                        aria-busy={reverting() ? "true" : "false"}
-                        class="shrink-0 self-start @lg/panel:self-auto"
-                      >
-                        {reverting() ? "Reverting…" : "Revert"}
-                      </Button>
-                    </Show>
-
-                    <Show when={agedOut()}>
-                      <span
-                        class="font-body text-text-muted text-ui-xs shrink-0 self-start italic @lg/panel:max-w-48 @lg/panel:self-auto @lg/panel:text-right"
-                        title="Only the ten most recent changes keep a restore point."
-                      >
-                        Restore point no longer available
-                      </span>
-                    </Show>
-                  </li>
-                );
-              }}
-            </For>
+            <For each={entries() ?? []}>{row}</For>
           </ul>
         </Show>
       </div>

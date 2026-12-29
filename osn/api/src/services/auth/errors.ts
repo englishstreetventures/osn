@@ -93,6 +93,7 @@ export type OidcErrorCode =
   | "access_denied"
   | "login_required"
   | "consent_required"
+  | "account_selection_required"
   | "interaction_required"
   | "server_error";
 

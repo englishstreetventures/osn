@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { imports } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { sql } from "drizzle-orm";
 import { getTableConfig, SQLiteDialect } from "drizzle-orm/sqlite-core";
 import { Effect, Exit } from "effect";
@@ -8,6 +9,7 @@ import { Effect, Exit } from "effect";
 import { DbService } from "../../src/db";
 import { createDb } from "../../src/db/setup";
 import { PREVIEW_EXPIRES_AFTER_MS } from "../../src/services/changes";
+import { maintenanceSweeps } from "../../src/services/maintenance-sweeps";
 import {
   createR2Stub,
   R2Service,
@@ -32,21 +34,26 @@ import {
 } from "../../src/services/sheet-reconcile";
 import { TestDbLayer } from "../db/test-layer";
 import { effWith } from "../test-helpers";
+import { r2Uploaded } from "../test-helpers/library-dates";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
 const withDb = effWith(TestDbLayer);
 
-const NOW = new Date("2026-06-20T04:00:00.000Z");
-const OLD = new Date(NOW.getTime() - RECONCILE_GRACE_MS - 60_000);
-const FRESH = new Date(NOW.getTime() - 60_000);
+const NOW = Temporal.Instant.from("2026-06-20T04:00:00.000Z");
+const OLD = Temporal.Instant.fromEpochMilliseconds(
+  NOW.epochMilliseconds - RECONCILE_GRACE_MS - 60_000,
+);
+const FRESH = Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 60_000);
 
-function createSheetsStub(initial: ReadonlyArray<{ key: string; uploaded: Date }>): SheetsBucket & {
+function createSheetsStub(
+  initial: ReadonlyArray<{ key: string; uploaded: Temporal.Instant }>,
+): SheetsBucket & {
   deleted: Set<string>;
   remaining: () => string[];
   stored: (key: string) => string | undefined;
 } {
-  const store = new Map(initial.map((o) => [o.key, o.uploaded]));
+  const store = new Map(initial.map((o) => [o.key, r2Uploaded(o.uploaded)]));
   const texts = new Map<string, string>();
   const deleted = new Set<string>();
   return {
@@ -101,7 +108,7 @@ const keysFor = (importId: string) => ({
 });
 
 function seedWedding(db: DbService["Service"]): string {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   const weddingId = `wed_${crypto.randomUUID()}`;
   insertWedding(db, {
     id: weddingId,
@@ -125,7 +132,7 @@ function insertChange(
     .values({
       id: importId,
       weddingId,
-      uploadedAt: Date.now(),
+      uploadedAt: Temporal.Now.instant().epochMilliseconds,
       format: "csv",
       eventsR2Key: keys.events,
       guestsR2Key: keys.guests,
@@ -391,6 +398,85 @@ describe("sheetReconcileService.reconcileOrphans", () => {
 
         expect(yield* sheetReconcileService.reconcileOrphans(bucket, NOW)).toBe(2);
         expect(bucket.remaining()).toEqual([live.events]);
+      }),
+    ),
+  );
+
+  it(
+    "fails and deletes nothing in another database's bucket, though a new preview's sheet is in it",
+    withDb(
+      Effect.gen(function* () {
+        yield* seedChange({ status: "applied" });
+        yield* seedChange({ status: "reverted" });
+        const preview = yield* seedChange({ status: "preview", before: false });
+        const strangers = keysFor(crypto.randomUUID());
+        const bucket = createSheetsStub([
+          ...old(strangers.events, strangers.guests),
+          { key: preview.events, uploaded: FRESH },
+          { key: preview.guests, uploaded: FRESH },
+        ]);
+
+        const error = yield* Effect.flip(sheetReconcileService.reconcileOrphans(bucket, NOW));
+
+        expect(error.reason).toBe("the live sample is not an object in this bucket");
+        expect(bucket.deleted.size).toBe(0);
+      }),
+    ),
+  );
+
+  it(
+    "deletes nothing while every change is a preview",
+    withDb(
+      Effect.gen(function* () {
+        const preview = yield* seedChange({ status: "preview", before: false });
+        const orphan = keysFor(crypto.randomUUID());
+        const bucket = createSheetsStub(
+          old(preview.events, preview.guests, orphan.events, orphan.guests),
+        );
+
+        expect(yield* sheetReconcileService.reconcileOrphans(bucket, NOW)).toBe(0);
+        expect(bucket.deleted.size).toBe(0);
+      }),
+    ),
+  );
+
+  it(
+    "reaps an orphan while the preview sweep deletes the oldest row between its reads",
+    withDb(
+      Effect.gen(function* () {
+        const db = yield* DbService;
+        const preview = yield* seedChange({ status: "preview", before: false });
+        const applied = yield* seedChange({ status: "applied", before: false });
+        const orphan = keysFor(crypto.randomUUID());
+        const sheets = createSheetsStub(
+          old(
+            preview.events,
+            preview.guests,
+            applied.events,
+            applied.guests,
+            orphan.events,
+            orphan.guests,
+          ),
+        );
+        const whenPreviewsAreStale = Temporal.Now.instant().add({ hours: 24 * 30 });
+        let swept = 0;
+        const bucket: SheetsBucket = {
+          ...sheets,
+          head: async (key) => {
+            if (key !== RECONCILE_STOP_KEY)
+              swept += await Effect.runPromise(
+                maintenanceSweeps
+                  .sweepStalePreviews(whenPreviewsAreStale, { sheets })
+                  .pipe(Effect.provideService(DbService, db)),
+              );
+            return sheets.head(key);
+          },
+        };
+
+        yield* sheetReconcileService.reconcileOrphans(bucket, NOW);
+
+        expect(swept).toBe(1);
+        expect(sheets.remaining()).toEqual([applied.events, applied.guests].toSorted());
       }),
     ),
   );

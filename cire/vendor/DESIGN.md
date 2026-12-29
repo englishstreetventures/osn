@@ -16,9 +16,10 @@ reads as a bug in whichever one they opened second.
 ## What is shared, and how it stays shared
 
 The ramps in `src/styles/global.css` are **copied**, value-for-value, from
-`cire/host/src/styles/global.css` — not imported. A cross-package CSS
-import would make Tailwind scan the other package's source for classes, which
-costs a build and couples the two scanners.
+`cire/host/src/styles/global.css` — not imported. Importing the
+host's stylesheet would bring its `@source` lines too, so Tailwind would scan the
+host's source for classes, which costs a build and couples the two scanners.
+`@cire/ui/late-in.css` holds one utility and no `@source`, so it is imported.
 
 Copies drift, so the copy is asserted:
 `tests/styles/tokens.node.test.ts` reads the host portal's stylesheet beside this
@@ -41,6 +42,8 @@ portal's rules timing a theme change's cross-fade differ from the host's (host
 §4, "A theme change cross-fades the page"), or if the guest or marketing site
 carries them: both portals take the transition from `@cire/ui/lib/theme`, and
 here too only the account menu's theme choice asks for it.
+The 300ms hold on a skeleton needs no copy: both portals import
+`@cire/ui/late-in.css`.
 The one gap is by design: this portal renders no `Modal`, so it sets no
 `--ui-modal-*` timing. `turbo.json` names the other three stylesheets as the
 test task's inputs, so a change to any of them re-runs this suite rather than
@@ -113,9 +116,11 @@ are two hosts, so they could not share a value even if the names matched — a
 shared name would only promise a continuity it cannot deliver.
 `tests/lib/preferences.dom.test.ts` pins this, because the obvious way to add a preference
 here is to paste one from the host portal. `sessionStorage` keys take the same
-prefix: `cire.vendor.claim-token` and `cire.vendor.claimed-listing` across the
-claim's redirects, and `cire.vendor.billing-trip`, the organisation a tab sent
-to Stripe (`tests/lib/billing-trip.dom.test.ts` pins that one).
+prefix: `cire.vendor.claim-token` (`lib/claim-token.ts`) and
+`cire.vendor.claimed-listing` across the claim's redirects, and `cire.vendor.billing-trip`, the organisation a tab sent
+to Stripe (`tests/lib/billing-trip.dom.test.ts` pins that one). The claim token
+stays through a sign-in and a claim the page cannot finish, and goes when a
+claim works, when the API says the link is dead and when the person signs out.
 
 ### Navigation: a two-tab strip, no command palette
 
@@ -127,7 +132,12 @@ segmented control in both portals is (host §7): one 28px track, a frosted
 highlight that glides on `--dur-slow`, its place on `--ease-glide` and its
 size on `--ease-out` (320ms on touch, 200ms at a desk; the owner's choice,
 host §4), sentence-case labels, the chosen one in readable gold at medium
-weight.
+weight. It scrolls sideways inside its place in the top bar when the two labels
+do not fit, as on a phone with its text at 200%, so the account menu stays on
+the screen. In a frame narrower than 20rem this portal follows the host's rules
+for enlarged text (host §5, The narrow frame): gutters of half a rem, rows that
+wrap, fields no wider than their column. An organisation's own strip of three
+views scrolls sideways there too.
 
 Nor is the strip an ARIA `tablist` (`semantics="current"`). The tab pattern promises a panel that is a
 sibling of the strip plus roving arrow-key focus, and neither is true — these
@@ -136,17 +146,19 @@ the one you are on.
 
 ### An organisation's three views: a strip inside the view
 
-An open organisation shows one of three things: its **Listing** (the editor),
-its **Availability** (the calendar couples see) or its **Billing** (Vendor
-Pro). It picks one from a glass strip inside the view,
-`OrgView`'s `SegmentedTabs`, on a row with "← All organisations" before it —
-host §7, "A tab strip inside a view": a view that shows one of several things
-at a time picks it from a strip. The other two places were weighed and do not
-fit. A third tab in the top bar would sit beside Listings and Enquiries though
-it belongs to one organisation, and would have no organisation to show before
-one is picked. A section under the listing editor would put the price of a
-subscription at the foot of a long form, where a vendor editing their listing
-scrolls past it, and would make the past-due warning a thing to scroll to.
+An open organisation shows one of three things: its **Listing** (the editor,
+or, for a member who is not an admin, the same details as labelled rows under
+an `info` `Notice` that says who edits them), its **Availability** (the
+calendar couples see) or its **Billing** (Vendor Pro). It picks one from a
+glass strip inside the view, `OrgView`'s `SegmentedTabs`, on a row with "← All
+organisations" before it — host §7, "A tab strip inside a view": a view that
+shows one of several things at a time picks it from a strip. The other two
+places were weighed and do not fit. A third tab in the top bar would sit beside
+Listings and Enquiries though it belongs to one organisation, and would have no
+organisation to show before one is picked. A section under the listing editor
+would put the price of a subscription at the foot of a long form, where a
+vendor editing their listing scrolls past it, and would make the past-due
+warning a thing to scroll to.
 
 The strip takes `semantics="current"`, as the top bar's does, not the host's
 `tabs`: each choice moves the address (`#/orgs/<id>`,
@@ -195,7 +207,7 @@ This portal holds no parts of its own: every part comes from the two packages
 the host portal draws on (host §7).
 
 - Shared with the host portal: `Button`, `buttonClass`, `proseLinkClass` (the
-  link inside the claim page's warning keeps the readable gold, as host §7 says
+  link inside a claim page's warning keeps the readable gold, as host §7 says
   of a link inside a tinted `Notice`), `Card`, `cardClass`,
   `cardBoxClass`, `Eyebrow`, `eyebrowClass`, `Wordmark` and
   `WordmarkPlaceholder` (the top bar's way home, the brand's monogram with its
@@ -208,7 +220,8 @@ the host portal draws on (host §7).
   menu's code loads), `EnquiryDetailsBox` ("From the couple", above an
   enquiry's messages: what the couple chose to send, host §7, An enquiry
   thread), and `MessageThread` (an enquiry's messages and reply box,
-  host §7, An enquiry thread) and `SegmentedTabs` (the top bar's strip, an
+  host §7, An enquiry thread; it draws its own hollow messages while they are
+  read, and this portal passes `openedBy="them"`) and `SegmentedTabs` (the top bar's strip, an
   organisation's three views, and the billing view's currency choice as
   `radio`), and `AvailabilityCalendar` and `AvailabilityMark` (the
   availability view, host §7, A vendor's days) from `@cire/ui`; `Notice`, `Stat` (a plan's price, at its default
@@ -220,12 +233,12 @@ table.
 
 **Used here and not in the host portal:**
 
-| Part | Where | Why |
-| --- | --- | --- |
-| `Chip`, `ChipTone` | `shared/ui/src/ui/chip.tsx` | A pill naming a state — a listing that is live or a draft, an enquiry open, quoted or closed. The tones are ramp tokens, never the raw Tailwind palette, so the chip moves when the theme flips. Its word is a badge, so it stays in small caps. Filled, its tint is 8% of the tone, so the word clears 4.5:1 on the light ramp; the host portal draws its badges, tags and run-sheet flags with the same part, outlined where a badge sits beside text (host `DESIGN.md` §7). |
-| `Loading` | `cire/ui/src/loading.tsx` | `<p role="status">` with a pulse, for a surface waiting on its data, so no surface can forget the role: a spinner nobody announces is a blank screen. `status`, not `alert`: something starting to load is not urgent. Its words are a status line, so they stay in small caps. |
-| `NoticeAction` | `shared/ui/src/ui/notice.tsx` | The button a notice's line ends with: the billing view's "Check again" while Stripe confirms a subscription, its "Try again" when the read fails and "Refresh" after the Stripe portal, the listing view's "Open billing", and `SessionOutage`'s "Try again", which the host portal draws too. One press from the sentence that says why, without a second button row under a one-line notice. |
-| `Checkbox` | `shared/ui/src/ui/checkbox.tsx` | A native checkbox and its word as one clickable row, for the service-category grid. It takes its word as `label` and `box="native"`, so its box is the browser's own, as every cire box is (host §4, Checkboxes and radios). |
+| Part               | Where                           | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Chip`, `ChipTone` | `shared/ui/src/ui/chip.tsx`     | A pill naming a state — a listing that is live or a draft, an enquiry open, quoted or closed. The tones are ramp tokens, never the raw Tailwind palette, so the chip moves when the theme flips. Its word is a badge, so it stays in small caps. Filled, its tint is 8% of the tone, so the word clears 4.5:1 on the light ramp; the host portal draws its badges, tags and run-sheet flags with the same part, outlined where a badge sits beside text (host `DESIGN.md` §7).                                                                                                 |
+| `Loading`          | `cire/ui/src/loading.tsx`       | `<p role="status">` with a pulse, for a surface waiting on its data, but for an enquiry's messages, which `MessageThread` draws hollow. No surface can forget the role: a spinner nobody announces is a blank screen. `status`, not `alert`: something starting to load is not urgent. Its words are a status line, so they stay in small caps.                                                                                                                                                                                                                                                                                                |
+| `NoticeAction`     | `shared/ui/src/ui/notice.tsx`   | The button a notice's line ends with: the billing view's "Check again" while Stripe confirms a subscription, its "Try again" when the read fails and "Refresh" after the Stripe portal, the listing view's "Open billing", and the "Try again" of the claim page and of `SessionOutage`, which the host portal draws too. Those two are one part, `RetryAction` (`cire/ui/src/session-outage.tsx`): it reads "Checking…" while it runs, keeps focus and takes no second press. One press from the sentence that says why, without a second button row under a one-line notice. |
+| `Checkbox`         | `shared/ui/src/ui/checkbox.tsx` | A native checkbox and its word as one clickable row, for the service-category grid. It takes its word as `label` and `box="native"`, so its box is the browser's own, as every cire box is (host §4, Checkboxes and radios).                                                                                                                                                                                                                                                                                                                                                   |
 
 `tests/components/session-outage.browser.test.tsx` draws the outage screen for
 each reason in Chromium at 320 and 1280px, light and dark, at rest, hovered,
@@ -267,20 +280,74 @@ enquiry with the longest details in Chromium at 320, 390, 768, 1024 and 1280px,
 light and dark, checks nothing runs off either, and writes each picture to
 `e2e-artifacts/cire-enquiry-details/vendor/`.
 
+**A claim the page cannot finish** puts one `alert` notice above the
+organisations to pick from, and the invite stays. `warn` says what to do about
+it: the organisation has a listing already, an admin has to claim this one, or
+no answer to it could be read. That last one reads "We couldn't tell whether
+your claim went through. Check your listings before you try again.", with "Check
+your listings" a link to Listings: the claim may have been stored, so the page
+does not call it failed. `danger` says "Your claim didn't go through. Your
+invite still works, so pick the organisation again.", or that the person has no
+access to that organisation, where picking it again would not help. One refusal
+shows at a time: the next press clears it, and a press does nothing while a
+claim is out. Only the API's own `claim_invalid` puts "This invite link is no
+longer valid. Ask whoever sent it for a new one." in place of the invite, and
+forgets it.
+
+**An invite the page could not read** has the same `danger` `alert` notice where
+the invite would be: "We couldn't open your invite." and "Try again", which
+reads it once more; the link is kept. The notice stays where it is while the
+button reads "Checking…", so nothing on the page moves, and `Loading` is for
+the first read alone. Only the API's own `claim_not_found`, or a visit with no
+link, says "This invite link is no longer valid." there; that notice is an
+`alert` only when it answers a press.
+
+**Focus on the claim page** stays on "Try again" while it reads. When the
+control it was on goes, it moves to what took its place: the claim card once
+the invite is read, or the notice that the link is dead, after a retry or a
+claim. Each wears the page's 2px ring at its own corner, 16px and 6px. The
+first read moves no focus.
+
+**A name wraps, anywhere if it must**, in every box that prints an
+organisation's, a listing's or a person's: the claim card, both notices, the
+organisations to pick from and the listing's and calendar's notes. None is cut
+there, and none scrolls the page. A name over a run of messages is the
+exception (host §7, An enquiry thread).
+
+`tests/components/vendor-replies.browser.test.tsx` draws the refused, the
+failed, the unanswered, the unread and the retried claim, and a 100-letter name,
+at 390 and 1280px, light and dark, in `e2e-artifacts/vendor-replies/`, and
+measures the retry and the names.
+
+**One failure is said once.** A reply that failed says why under the box, a
+quote on its amount and a save in its form, each an `alert`, with no toast
+beside it; a toast says only what worked ("Quote sent", "Listing saved"). A
+save refused because the person is no longer an admin reads "Your changes
+weren't saved. Only an admin of this organisation can edit the listing." and
+keeps what was typed.
+
+**A quote** carries a key as a reply does (host §7, An enquiry thread): the
+same amount, currency and note sent again after a failure go under the same
+key. The message the API answers with joins the thread, which is read again
+only when that answer holds none. When a colleague has just quoted, nothing is
+sent: the amount's error is "Someone at your organisation has just quoted
+A$4,800.00. Check the conversation before you send yours.", the typed amount
+stays, and the thread is read again to show their quote.
+
 **The billing view** is one `Card`: the organisation's name as its heading,
 with a `Chip` beside it naming the state, then one sentence of where Vendor Pro
 stands, then what the vendor can do about it. The chip's tone and word per
 state (`CHIP` in `BillingPanel.tsx`):
 
-| State | Tone | Word |
-| --- | --- | --- |
-| No subscription | `neutral` | free |
-| Trial | `accent` | trial |
-| Subscribed, or given Vendor Pro by Cire | `success` | vendor pro |
-| Cancelled at the period's end | `pending` | ending |
-| Past due, inside its grace | `pending` | payment due |
-| Off until the Stripe portal sorts it out | `danger` | on hold |
-| Ended | `neutral` | ended |
+| State                                    | Tone      | Word        |
+| ---------------------------------------- | --------- | ----------- |
+| No subscription                          | `neutral` | free        |
+| Trial                                    | `accent`  | trial       |
+| Subscribed, or given Vendor Pro by Cire  | `success` | vendor pro  |
+| Cancelled at the period's end            | `pending` | ending      |
+| Past due, inside its grace               | `pending` | payment due |
+| Off until the Stripe portal sorts it out | `danger`  | on hold     |
+| Ended                                    | `neutral` | ended       |
 
 Plans show only where there is nothing to manage instead: free, ended, or
 given by Cire. Each plan is a nested card with its price as a `Stat` ("A$49",
@@ -327,13 +394,13 @@ The statuses are a wrapping row of `glass` `Button`s, `aria-pressed`, in a
 discs do not fit a phone's width, and a strip would hide the last behind a
 scroll. The row is the calendar's legend too, so each pill carries its disc:
 
-| Pick | Disc | Couples read |
-| --- | --- | --- |
-| Available | gold, a tick | Available |
-| Tentative | gold tint, a question mark | Tentative |
-| Booked | red, a bookmark | Unavailable |
-| Blocked | a ring, a bar | Unavailable |
-| Clear | an empty ring | nothing |
+| Pick      | Disc                       | Couples read |
+| --------- | -------------------------- | ------------ |
+| Available | gold, a tick               | Available    |
+| Tentative | gold tint, a question mark | Tentative    |
+| Booked    | red, a bookmark            | Unavailable  |
+| Blocked   | a ring, a bar              | Unavailable  |
+| Clear     | an empty ring              | nothing      |
 
 Booked and Blocked differ by shape before colour: a job taken is a filled disc,
 a day off a ring. A blocked day's wash is neutral, the secondary ink at 10%.

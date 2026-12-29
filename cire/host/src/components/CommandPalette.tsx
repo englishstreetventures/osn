@@ -10,7 +10,7 @@ import {
   createCommandController,
 } from "@ui-sdk/solid/command";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js";
 
 import type { Module } from "../lib/dashboard-route";
 import { isModuleLocked, MODULE_NAV } from "../lib/module-nav";
@@ -18,10 +18,11 @@ import { setThemePreference, theme } from "../lib/preferences";
 import { tierOf } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
 import { normaliseWeddingRole, surfacesFor } from "../lib/wedding-roles";
-import type { WeddingSummary } from "./CreateWeddingForm";
+import type { WeddingSummary } from "../lib/wedding-summary";
 import { Heart, KeyRound, List, LogOut, Moon, Sun } from "./icons";
 import type { LucideIcon } from "./lucide-icon";
 import ModuleIcon from "./ModuleIcon";
+import { warmSetupIn } from "./setup/setup-host";
 
 interface Command {
   id: string;
@@ -179,8 +180,9 @@ export default function CommandPalette(props: {
 
   createEffect(
     () => props.open,
-    () => {
+    (open) => {
       setQuery("");
+      if (open) warmSetupIn(untrack(() => props.weddings));
     },
   );
 
@@ -248,7 +250,9 @@ export default function CommandPalette(props: {
                         class="font-body transition-ui-colors text-text-muted data-highlighted:bg-gold/10 data-highlighted:text-gold-ink flex cursor-pointer items-center gap-3 rounded-sm px-3 py-2 duration-(--dur-fast) ease-(--ease-out)"
                       >
                         <ModuleIcon icon={command.icon} />
-                        <span class="text-ui-sm min-w-0 flex-1 truncate">{command.label}</span>
+                        <span class="text-ui-sm min-w-0 flex-1 truncate max-[20rem]:whitespace-normal">
+                          {command.label}
+                        </span>
                         <Show when={command.hint}>
                           {(hint) => (
                             <span class="text-text-muted text-ui-xs hidden max-w-9/20 shrink-0 truncate sm:block">

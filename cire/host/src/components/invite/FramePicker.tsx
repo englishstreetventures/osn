@@ -91,7 +91,7 @@ export default function FramePicker(props: {
                     props.onSelect(frame.id);
                   }}
                   onKeyDown={(e) => onFrameKeyDown(e, frame.id)}
-                  class="flex min-w-32 flex-col items-start gap-1 text-left aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                  class="flex min-w-32 flex-col items-start gap-1 text-left aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-[20rem]:min-w-[min(100%,8rem)]"
                 >
                   <FrameThumbnail id={frame.id} />
                   <span class="font-body text-ui-sm">{frame.name}</span>

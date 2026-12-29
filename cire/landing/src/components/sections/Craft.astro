@@ -23,12 +23,16 @@ const points = [
 <section class="px-6 py-20 md:py-28" aria-labelledby="craft-heading">
   <div class="mx-auto grid max-w-ui-2xl items-center gap-10 md:grid-cols-2 md:gap-16">
     <div data-reveal>
-      <Figure image={IMAGES.craft} class="aspect-4/5" />
+      <Figure
+        image={IMAGES.craft}
+        class="aspect-4/5"
+        sizes="(min-width: 67rem) calc(30rem - 2px), (min-width: 48rem) calc(50vw - 3.5rem - 2px), calc(100vw - 3rem - 2px)"
+      />
     </div>
     <div data-reveal>
       <h2
         id="craft-heading"
-        class="display text-text mb-8 text-[clamp(1.9rem,4.5vw,3rem)] leading-ui-tight"
+        class="display text-text mb-8 text-[min(clamp(1.9rem,4.5vw,3rem),15vw)] leading-ui-tight"
       >
         The trust of paper, kept digital.
       </h2>

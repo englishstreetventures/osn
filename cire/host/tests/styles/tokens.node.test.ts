@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { contrastOklch, cssRamp, type Oklch } from "@cire/theme";
+import { contrastOklch, cssRamp, type Oklch, oklchToRgb, rgbToOklch } from "@cire/theme";
 import { checkContractConformance } from "@shared/design-tokens/conformance";
 import { describe, expect, it } from "vitest";
 
@@ -97,8 +97,41 @@ describe.each([
   ["dark", DARK],
   ["light", LIGHT],
 ] as const)("%s ramp — gold as a mark", (_name, tokens) => {
-  it.each(["bg", "surface", "surface-raised"] as const)("--gold-mark on --%s clears 3:1", (bg) => {
-    expect(ratio(tokens, "gold-mark", bg)).toBeGreaterThanOrEqual(3);
+  it.each(["bg", "surface", "surface-raised", "surface-sunk"] as const)(
+    "--gold-mark on --%s clears 3:1",
+    (bg) => {
+      expect(ratio(tokens, "gold-mark", bg)).toBeGreaterThanOrEqual(3);
+    },
+  );
+});
+
+function over(top: Oklch, alpha: number, under: Oklch): Oklch {
+  const [t, u] = [oklchToRgb(top), oklchToRgb(under)];
+  const mix = (a: number, b: number) => a * alpha + b * (1 - alpha);
+  return rgbToOklch({ r: mix(t.r, u.r), g: mix(t.g, u.g), b: mix(t.b, u.b) });
+}
+
+describe.each([
+  ["dark", DARK],
+  ["light", LIGHT],
+] as const)("%s ramp — an open row of a list", (_name, tokens) => {
+  it.each(["text", "text-muted", "error", "gold-ink"] as const)(
+    "--%s on --brand-wash over a card clears 4.5:1",
+    (ink) => {
+      const card = over(tokens.get("surface")!, 0.3, tokens.get("bg")!);
+      const wash = tokens.get("brand-wash")!;
+      expect(contrastOklch(tokens.get(ink)!, over(wash, wash.a, card))).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+});
+
+describe.each([
+  ["dark", DARK],
+  ["light", LIGHT],
+] as const)("%s ramp — a menu's lit row", (_name, tokens) => {
+  it("--text-muted on 10% --gold over --surface-raised clears 4.5:1", () => {
+    const lit = over(tokens.get("gold")!, 0.1, tokens.get("surface-raised")!);
+    expect(contrastOklch(tokens.get("text-muted")!, lit)).toBeGreaterThanOrEqual(4.5);
   });
 });
 

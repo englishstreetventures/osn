@@ -11,6 +11,7 @@ import {
 import { EVENT_NAMES_CONSENT } from "@cire/dietary/enquiry-details";
 import { makeLogEmailLive } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { sql } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -36,6 +37,7 @@ beforeAll(async () => {
 
 const zap: ZapChatClient = {
   provisionC2bChat: async () => ({ chatId: "chat_1" }),
+  addC2bMember: async () => {},
   sendC2bMessage: async () => ({ messageId: "msg_1", createdAt: 1 }),
   listC2bMessages: async () => ({ messages: [] }),
 };
@@ -58,7 +60,7 @@ function setup(subscribed = true) {
       sortOrder: 0,
     })
     .run();
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(directoryVendors)
     .values({
       id: LISTING,

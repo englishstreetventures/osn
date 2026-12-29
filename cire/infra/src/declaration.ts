@@ -8,6 +8,7 @@ import {
   deletionRecordsBucket,
   adoptedWorkerOf,
   isLongLivedStage,
+  MUSUBI_AI_CIRE,
   origin,
   physicalName,
   PRODUCTION_HOST_HOLDS,
@@ -34,7 +35,7 @@ import {
   type SiteWorkerInput,
   type StageHosts,
   type StageNames,
-} from "@shared/infra";
+} from "@shared/infra/no-alchemy";
 
 import { BILLING_WORKER_COMPATIBILITY } from "./billing-worker";
 
@@ -152,6 +153,18 @@ const BILLING_DB_NAMES: StageNames = {
   dev: "billing-db-dev",
   production: "billing-db-prod",
 };
+
+interface MusubiAi {
+  readonly vars: Readonly<Record<string, string>>;
+  readonly bindings: Readonly<Record<string, BindingDescription>>;
+}
+
+const MUSUBI_AI: MusubiAi = {
+  vars: { AI_EXPECTED: "true" },
+  bindings: { AI: { kind: "service", target: MUSUBI_AI_CIRE } },
+};
+
+const NO_MUSUBI_AI: MusubiAi = { vars: {}, bindings: {} };
 
 const DEV_BILLING_QUEUES: BillingQueues = {
   billingEvents: { name: "billing-events-cire-dev" },
@@ -482,6 +495,8 @@ export function cireProductionApis(input: {
         ZAP_API_URL: origin(hosts.zapApi),
         GROWTHBOOK_API_HOST: "https://cdn.growthbook.io",
         CIRE_R2_RECONCILE_DISABLED: "false",
+        ENQUIRY_HANDOFFS_PER_RUN: "20",
+        ENQUIRY_OWED_EMAILS_PER_RUN: "10",
       },
       bindings: {
         DB: { kind: "d1" },
@@ -651,6 +666,7 @@ export function cireDeclaration(input: {
   const ownerSeat = join(generatedDir, "seeds", "cire-owner-seat.sql");
   const invitesServer = join(generatedDir, "invites-server");
   const sells = isLongLivedStage(stage);
+  const ai = stage === "dev" ? MUSUBI_AI : NO_MUSUBI_AI;
   return {
     cireApi: {
       worker: "cire-api",
@@ -693,6 +709,7 @@ export function cireDeclaration(input: {
         VENDOR_BILLING_ENFORCED: "false",
         VENDOR_BILLING_INR_ENABLED: "false",
         WEDDING_UPGRADES_ENABLED: sells ? "true" : "false",
+        ...ai.vars,
       },
       bindings: {
         DB: { kind: "d1" },
@@ -702,6 +719,7 @@ export function cireDeclaration(input: {
         IMAGES: { kind: "images" },
         REALTIME_HUB: { kind: "durable-object", className: "TopicHub" },
         BILLING: { kind: "service", target: CIRE_BILLING_SERVICE },
+        ...ai.bindings,
         ...Object.fromEntries(
           RATE_LIMITS.map((limit): [string, BindingDescription] => [
             limit.name,

@@ -18,10 +18,12 @@ import {
   addMember,
   removeMember,
   getChatMembers,
+  addC2bMember,
   provisionC2bChat,
   isUniqueConstraintFailure,
 } from "../../src/services/chats";
 import { setConsentGate, resetConsentGate } from "../../src/services/consent";
+import { sendC2bMessage } from "../../src/services/messages";
 import { createTestDb, createTestLayer, seedC2bChat, seedChat, seedMember } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
 
@@ -780,10 +782,20 @@ describe("chats service", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  it.effect("provisionC2bChat rejects <2 members", () =>
+  it.effect("provisionC2bChat opens a chat with one member, counting a repeat once", () =>
+    Effect.gen(function* () {
+      for (const memberProfileIds of [["usr_a"], ["usr_a", "usr_a"]]) {
+        const chat = yield* provisionC2bChat({ memberProfileIds, createdByProfileId: "usr_a" });
+        const { members } = yield* getChatMembers(chat.id);
+        expect(members.map((m) => m.profileId)).toEqual(["usr_a"]);
+      }
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("provisionC2bChat rejects a chat with no members", () =>
     Effect.gen(function* () {
       const result = yield* Effect.result(
-        provisionC2bChat({ memberProfileIds: ["usr_a"], createdByProfileId: "usr_a" }),
+        provisionC2bChat({ memberProfileIds: [], createdByProfileId: "usr_a" }),
       );
       expect(Result.isFailure(result)).toBe(true);
       if (Result.isFailure(result)) {
@@ -901,6 +913,164 @@ describe("chats service", () => {
       expect(members.map((m) => m.profileId).toSorted()).toEqual(["usr_a", "usr_b"]);
     }).pipe(Effect.provide(createTestLayer())),
   );
+
+  describe("addC2bMember", () => {
+    function held() {
+      const { db } = createTestDb();
+      const queries = holdQueries(db);
+      return { layer: Layer.succeed(Db, { db: queries.db }), hold: queries.hold };
+    }
+
+    const tagOf = (outcome: Result.Result<unknown, { readonly _tag: string }>) =>
+      Result.isFailure(outcome) ? outcome.failure._tag : "ok";
+
+    const membersOf = (chatId: string) =>
+      Effect.map(getChatMembers(chatId, { limit: MAX_CHAT_MEMBERS }), ({ members }) => members);
+
+    const openedByOne = provisionC2bChat({
+      memberProfileIds: ["usr_couple"],
+      createdByProfileId: "usr_couple",
+    });
+
+    const c2bChatOf = (size: number) =>
+      provisionC2bChat({
+        memberProfileIds: Array.from({ length: size }, (_, i) => `usr_member_${i}`),
+        createdByProfileId: "usr_member_0",
+      });
+
+    it.effect("adds a member, who can then send", () =>
+      Effect.gen(function* () {
+        const chat = yield* openedByOne;
+        const before = yield* Effect.result(sendC2bMessage(chat.id, "usr_vendor", { body: "Hi" }));
+        expect(tagOf(before)).toBe("NotChatMember");
+
+        yield* addC2bMember(chat.id, "usr_vendor");
+
+        const joined = (yield* membersOf(chat.id)).find((m) => m.profileId === "usr_vendor");
+        expect(joined?.role).toBe("member");
+        expect(joined?.id).toMatch(/^cmem_/);
+        const sent = yield* sendC2bMessage(chat.id, "usr_vendor", { body: "Hi" });
+        expect(sent.senderProfileId).toBe("usr_vendor");
+      }).pipe(Effect.provide(createTestLayer())),
+    );
+
+    it.effect("records a join as at least one second after the chat opened", () =>
+      Effect.gen(function* () {
+        const openedAt = new Date(Math.floor(Date.now() / 1000) * 1000 + 60_000);
+        const chat = yield* seedC2bChat({ type: "group", createdAt: openedAt });
+        yield* addC2bMember(chat.id, "usr_vendor");
+        const [joined] = yield* membersOf(chat.id);
+        expect(joined!.joinedAt.getTime()).toBe(openedAt.getTime() + 1000);
+      }).pipe(Effect.provide(createTestLayer())),
+    );
+
+    it.effect("records the time of a join to an older chat", () =>
+      Effect.gen(function* () {
+        const chat = yield* seedC2bChat({ type: "group", createdAt: new Date(1_700_000_000_000) });
+        const from = Math.floor(Date.now() / 1000) * 1000;
+        yield* addC2bMember(chat.id, "usr_vendor");
+        const [joined] = yield* membersOf(chat.id);
+        expect(joined!.joinedAt.getTime()).toBeGreaterThanOrEqual(from);
+        expect(joined!.joinedAt.getTime()).toBeLessThanOrEqual(Date.now());
+      }).pipe(Effect.provide(createTestLayer())),
+    );
+
+    it.effect("joining again changes nothing", () =>
+      Effect.gen(function* () {
+        const chat = yield* openedByOne;
+        yield* addC2bMember(chat.id, "usr_vendor");
+        const once = yield* membersOf(chat.id);
+        yield* addC2bMember(chat.id, "usr_vendor");
+        yield* addC2bMember(chat.id, "usr_couple");
+        expect(yield* membersOf(chat.id)).toEqual(once);
+        expect(once).toHaveLength(2);
+      }).pipe(Effect.provide(createTestLayer())),
+    );
+
+    it.live("two joins at once by one person leave one row, and both succeed", () => {
+      const h = held();
+      return Effect.gen(function* () {
+        const chat = yield* openedByOne;
+        const insert = h.hold(/^insert into "chat_members"/);
+        const first = yield* Effect.forkChild(Effect.result(addC2bMember(chat.id, "usr_vendor")));
+        yield* Effect.promise(() => insert.reached);
+        const second = yield* Effect.result(addC2bMember(chat.id, "usr_vendor"));
+        insert.release();
+
+        expect([tagOf(yield* Fiber.join(first)), tagOf(second)]).toEqual(["ok", "ok"]);
+        const joined = (yield* membersOf(chat.id)).map((m) => m.profileId).toSorted();
+        expect(joined).toEqual(["usr_couple", "usr_vendor"]);
+      }).pipe(Effect.provide(h.layer));
+    });
+
+    it.live("two colleagues joining at once each get a row, and both can send", () => {
+      const h = held();
+      return Effect.gen(function* () {
+        const chat = yield* openedByOne;
+        const reply = (profileId: string) =>
+          Effect.andThen(
+            addC2bMember(chat.id, profileId),
+            sendC2bMessage(chat.id, profileId, { body: `From ${profileId}` }),
+          );
+        const insert = h.hold(/^insert into "chat_members"/);
+        const first = yield* Effect.forkChild(reply("usr_vendor"));
+        yield* Effect.promise(() => insert.reached);
+        const second = yield* reply("usr_colleague");
+        insert.release();
+
+        expect((yield* Fiber.join(first)).body).toBe("From usr_vendor");
+        expect(second.body).toBe("From usr_colleague");
+        const joined = (yield* membersOf(chat.id)).map((m) => m.profileId).toSorted();
+        expect(joined).toEqual(["usr_colleague", "usr_couple", "usr_vendor"]);
+      }).pipe(Effect.provide(h.layer));
+    });
+
+    it.effect("refuses a c2c chat, for a stranger to it and for one of its members", () =>
+      Effect.gen(function* () {
+        const chat = yield* seedChat({ type: "group" });
+        yield* seedMember(chat.id, "usr_alice", "admin");
+        for (const profileId of ["usr_vendor", "usr_alice"]) {
+          const result = yield* Effect.result(addC2bMember(chat.id, profileId));
+          expect(tagOf(result)).toBe("NotC2bChat");
+        }
+        expect((yield* membersOf(chat.id)).map((m) => m.profileId)).toEqual(["usr_alice"]);
+      }).pipe(Effect.provide(createTestLayer())),
+    );
+
+    it.effect("fails ChatNotFound for a chat that is not there", () =>
+      Effect.gen(function* () {
+        const result = yield* Effect.result(addC2bMember("chat_nonexistent", "usr_vendor"));
+        expect(tagOf(result)).toBe("ChatNotFound");
+      }).pipe(Effect.provide(createTestLayer())),
+    );
+
+    it.effect("a full chat takes nobody new, and still answers someone already in it", () =>
+      Effect.gen(function* () {
+        const chat = yield* c2bChatOf(MAX_CHAT_MEMBERS);
+        const refused = yield* Effect.result(addC2bMember(chat.id, "usr_vendor"));
+        expect(tagOf(refused)).toBe("MemberLimitReached");
+        yield* addC2bMember(chat.id, "usr_member_1");
+        expect(yield* membersOf(chat.id)).toHaveLength(MAX_CHAT_MEMBERS);
+      }).pipe(Effect.provide(createTestLayer())),
+    );
+
+    it.live("of two joins for the last place, the second to write is refused", () => {
+      const h = held();
+      return Effect.gen(function* () {
+        const chat = yield* c2bChatOf(MAX_CHAT_MEMBERS - 1);
+        const insert = h.hold(/^insert into "chat_members"/);
+        const first = yield* Effect.forkChild(Effect.result(addC2bMember(chat.id, "usr_vendor")));
+        yield* Effect.promise(() => insert.reached);
+        yield* addC2bMember(chat.id, "usr_colleague");
+        insert.release();
+
+        expect(tagOf(yield* Fiber.join(first))).toBe("MemberLimitReached");
+        const members = yield* membersOf(chat.id);
+        expect(members).toHaveLength(MAX_CHAT_MEMBERS);
+        expect(members.map((m) => m.profileId)).not.toContain("usr_vendor");
+      }).pipe(Effect.provide(h.layer));
+    });
+  });
 
   it.effect("addMember returns exactly what a later read returns", () =>
     Effect.gen(function* () {

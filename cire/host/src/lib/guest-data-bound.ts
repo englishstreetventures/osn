@@ -1,4 +1,4 @@
-import type { GuestDataBound } from "../components/CreateWeddingForm";
+import type { GuestDataBound } from "./wedding-summary";
 
 /** What `GuestDataBoundNotice` draws: the tone, a first line, the rest, and the
  *  button's words. */

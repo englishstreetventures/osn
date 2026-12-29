@@ -4,6 +4,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 
 import { EventSheet, type EventPanel } from "../../src/components/EventSheet";
 import type { EventSummary, FamilyMember } from "../../src/components/types";
+import { browserCloses } from "../test-support/browser-close";
 
 vi.mock("@shared/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -177,7 +178,7 @@ describe("EventSheet", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
 
     fireEvent.click(badge("See details"));
-    document.querySelector("dialog")!.dispatchEvent(new Event("close"));
+    browserCloses(document.querySelector("dialog")!);
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(2));
   });
 
@@ -187,7 +188,7 @@ describe("EventSheet", () => {
       const see = badge("See details");
       expect(see.closest("form")).toBeNull();
       expect(see.closest("[data-panel]")).toBeNull();
-      expect(see.parentElement).toBe(getByRole("button", { name: "Close" }).parentElement);
+      expect(getByRole("button", { name: "Close" }).parentElement!.contains(see)).toBe(true);
     });
 
     it.each([

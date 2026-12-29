@@ -1,4 +1,4 @@
-import { WORKER_BUNDLE_EXTERNAL } from "@shared/infra";
+import { WORKER_BUNDLE_EXTERNAL } from "@shared/infra/no-alchemy";
 
 /**
  * The billing Worker's compatibility date and flags: what the cire stack

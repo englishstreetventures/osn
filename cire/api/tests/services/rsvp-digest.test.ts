@@ -12,6 +12,7 @@ import {
 } from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
 import { EmailError, EmailService, type SendEmailInput } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -31,7 +32,6 @@ import {
   type RsvpDigestResult,
 } from "../../src/services/rsvp-digest";
 import { beforeStatement } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -41,8 +41,8 @@ const LEGACY_HOST = "usr_digest_legacy_host";
 const VIEWER = "usr_digest_viewer";
 const HELPER = "usr_digest_helper";
 const ORIGIN = "https://host.example.test";
-const NOW = new Date("2026-09-27T04:00:00Z");
-const SEATED = new Date("2026-01-01T00:00:00Z");
+const NOW = Temporal.Instant.from("2026-09-27T04:00:00Z");
+const SEATED = Temporal.Instant.from("2026-01-01T00:00:00Z");
 
 const ADDRESSES: Record<string, string> = {
   [OWNER]: "owner@example.test",
@@ -55,7 +55,7 @@ const ADDRESSES: Record<string, string> = {
 function fixture() {
   const db = createDb(":memory:");
   seedDb(db);
-  const created = new Date("2026-01-01T00:00:00Z");
+  const created = Temporal.Instant.from("2026-01-01T00:00:00Z");
   db.update(weddingHosts)
     .set({ createdAt: created })
     .where(eq(weddingHosts.osnProfileId, OWNER))
@@ -90,7 +90,7 @@ function change(
   db: TestDb,
   who: { id: string; familyId: string },
   kind: RsvpChangeKind | RsvpHostChangeKind,
-  at = new Date(NOW.getTime() - 60 * 60 * 1000),
+  at = Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 60 * 60 * 1000),
   weddingId = BOOTSTRAP_WEDDING_ID,
 ) {
   db.insert(rsvpChanges)
@@ -100,7 +100,7 @@ function change(
       guestId: who.id,
       eventId: kind.startsWith("plus_one") ? null : eventsData.hindu.id,
       kind,
-      createdAt: instantOf(at),
+      createdAt: at,
       actorOsnProfileId: kind === "host_status_set" ? EDITOR : null,
     })
     .run();
@@ -139,7 +139,7 @@ async function run(
   lookup: OsnOrganiserEmailLookup,
   opts: {
     maxEmails?: number;
-    now?: Date;
+    now?: Temporal.Instant;
     stopLinks?: { apiOrigin: string; secret: string };
   } = {},
 ): Promise<RsvpDigestResult> {
@@ -147,7 +147,7 @@ async function run(
   return Effect.runPromise(
     rsvpDigestService
       .sendDailyDigests({
-        now: instantOf(now ?? NOW),
+        now: now ?? NOW,
         organiserOrigin: ORIGIN,
         lookup,
         restoreStop: NO_RESTORE,
@@ -164,7 +164,10 @@ describe("rsvpDigestService — a soft-deleted wedding", () => {
     const { db, ada } = fixture();
     change(db, ada, "reply_new");
     db.update(weddings)
-      .set({ deletedAt: new Date(NOW.getTime() - 60_000), deletedByOsnProfileId: OWNER })
+      .set({
+        deletedAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 60_000),
+        deletedByOsnProfileId: OWNER,
+      })
       .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
       .run();
     const deleted = transport();
@@ -333,7 +336,12 @@ describe("rsvpDigestService.sendDailyDigests", () => {
   it("counts only the household's changes beside an organiser's status saves", async () => {
     const { db, ada, bo } = fixture();
     change(db, ada, "reply_new");
-    change(db, bo, "host_status_set", new Date(NOW.getTime() - 30 * 60 * 1000));
+    change(
+      db,
+      bo,
+      "host_status_set",
+      Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 30 * 60 * 1000),
+    );
     const { sent, layer } = transport();
     await run(db, layer, lookupOf({ [OWNER]: ADDRESSES[OWNER]! }).lookup);
     expect(sent).toHaveLength(1);
@@ -465,7 +473,14 @@ describe("rsvpDigestService.sendDailyDigests", () => {
 
   it("ignores changes older than the look-back window", async () => {
     const { db, ada } = fixture();
-    change(db, ada, "reply_new", new Date(NOW.getTime() - RSVP_DIGEST_LOOKBACK_MS - 1000));
+    change(
+      db,
+      ada,
+      "reply_new",
+      Temporal.Instant.fromEpochMilliseconds(
+        NOW.epochMilliseconds - RSVP_DIGEST_LOOKBACK_MS - 1000,
+      ),
+    );
     const { sent, layer } = transport();
     await run(db, layer, lookupOf(ADDRESSES).lookup);
     expect(sent).toEqual([]);
@@ -520,7 +535,7 @@ describe("rsvpDigestService.sendDailyDigests", () => {
     const error = await Effect.runPromise(
       rsvpDigestService
         .sendDailyDigests({
-          now: instantOf(NOW),
+          now: NOW,
           organiserOrigin: ORIGIN,
           lookup: lookupOf(ADDRESSES).lookup,
           restoreStop: NO_RESTORE,
@@ -549,7 +564,7 @@ describe("rsvpDigestService.sendDailyDigests", () => {
     await Effect.runPromise(
       rsvpDigestService
         .sendDailyDigests({
-          now: instantOf(NOW),
+          now: NOW,
           organiserOrigin: `${ORIGIN}/`,
           lookup: lookupOf({ [OWNER]: ADDRESSES[OWNER]! }).lookup,
           restoreStop: NO_RESTORE,
@@ -630,7 +645,9 @@ describe("rsvpDigestService.sendDailyDigests", () => {
 
   it("mails a co-host with no marker only for what changed after they were seated", async () => {
     const { db, ada, bo } = fixture();
-    const seated = new Date(NOW.getTime() - 2 * 60 * 60 * 1000);
+    const seated = Temporal.Instant.fromEpochMilliseconds(
+      NOW.epochMilliseconds - 2 * 60 * 60 * 1000,
+    );
     db.insert(weddingHosts)
       .values({
         id: "whost_d_new",
@@ -641,13 +658,23 @@ describe("rsvpDigestService.sendDailyDigests", () => {
         createdAt: seated,
       })
       .run();
-    change(db, ada, "reply_new", new Date(seated.getTime() - 60_000));
+    change(
+      db,
+      ada,
+      "reply_new",
+      Temporal.Instant.fromEpochMilliseconds(seated.epochMilliseconds - 60_000),
+    );
     const addresses = { ...ADDRESSES, usr_digest_new: "new@example.test" };
     const first = transport();
     await run(db, first.layer, lookupOf(addresses).lookup);
     expect(recipients(first.sent)).not.toContain("new@example.test");
 
-    change(db, bo, "reply_edited", new Date(seated.getTime() + 60_000));
+    change(
+      db,
+      bo,
+      "reply_edited",
+      Temporal.Instant.fromEpochMilliseconds(seated.epochMilliseconds + 60_000),
+    );
     const second = transport();
     await run(db, second.layer, lookupOf(addresses).lookup);
     const mine = second.sent.find((s) => s.to === "new@example.test");
@@ -680,7 +707,7 @@ describe("rsvpDigestService.sendDailyDigests", () => {
     const { db, ada } = fixture();
     change(db, ada, "reply_new");
     const [newest] = db.select({ seq: rsvpChanges.seq }).from(rsvpChanges).all();
-    const during = instantOf(NOW).add({ seconds: 7 });
+    const during = NOW.add({ seconds: 7 });
     beforeStatement(db, /^insert into "host_rsvp_notices"/i, () => {
       db.insert(hostRsvpNotices)
         .values({ weddingId: BOOTSTRAP_WEDDING_ID, osnProfileId: EDITOR, updatedAt: during })
@@ -696,8 +723,8 @@ describe("rsvpDigestService.sendDailyDigests", () => {
     );
     expect(times).toEqual({
       [EDITOR]: [newest!.seq, during],
-      [LEGACY_HOST]: [newest!.seq, instantOf(NOW)],
-      [OWNER]: [newest!.seq, instantOf(NOW)],
+      [LEGACY_HOST]: [newest!.seq, NOW],
+      [OWNER]: [newest!.seq, NOW],
     });
   });
 
@@ -720,7 +747,7 @@ describe("rsvpDigestService.sendDailyDigests", () => {
 
   it("reads its candidates through the household created_at index, not the whole log", () => {
     const { db } = fixture();
-    const { sql: text, params } = buildCandidateQuery(db, instantOf(NOW)).toSQL();
+    const { sql: text, params } = buildCandidateQuery(db, NOW).toSQL();
     const plan = db.$client
       .query<{ detail: string }, never[]>(`EXPLAIN QUERY PLAN ${text}`)
       .all(...(params as never[]))

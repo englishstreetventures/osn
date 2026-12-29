@@ -200,6 +200,9 @@ app.config.timestamp_*.js
 data/
 # …but the cire dev-seed canonical data is committed source, not local data.
 !cire/db/seed/data/
+# …and so is the list of towns the event form searches.
+!cire/places/data/
+!cire/places/tests/data/
 
 # Obsidian (wiki vault user state)
 wiki/.obsidian/
@@ -308,6 +311,9 @@ shared/infra/d1-artifacts/
 
 # The local billing Worker's D1, queues and bundle (`bun run --cwd tools/local-billing start`)
 .local-billing/
+
+# The local Musubi AI Worker's D1 (`bun run --cwd tools/local-ai start`)
+.local-ai/
 
 # Alchemy's local state and Worker bundles (`.alchemy/` under the directory a CLI run starts in)
 .alchemy/

@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { AuthExpiredError } from "@shared/rp-auth";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -17,6 +17,10 @@ import { calendar, DAYS, EVENTS, json, LISTING, listings } from "../test-support
 
 let answer: () => Response | Promise<Response>;
 let rows: unknown[];
+
+beforeAll(async () => {
+  await import("../../src/components/ListingAvailability");
+}, 60_000);
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
@@ -83,7 +87,9 @@ describe("a vendor's calendar in its opened listing", () => {
     rows = [LISTING];
     const dialog = await openListing();
     expect(dialog.queryByRole("heading", { name: "Availability" })).toBeNull();
-    expect(authFetch.mock.calls.map(([url]) => String(url))).toHaveLength(1);
+    expect(
+      authFetch.mock.calls.filter(([url]) => String(url).endsWith("/availability")),
+    ).toHaveLength(0);
   });
 
   it("opens on a coming event's month, not a passed one's", async () => {

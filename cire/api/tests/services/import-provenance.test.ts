@@ -1,6 +1,7 @@
 import { describe, it, expect } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, families, guests } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -36,7 +37,7 @@ async function seededWedding(): Promise<Db> {
     }).pipe(Effect.provide(layer)),
   );
 
-  const now = new Date();
+  const now = Temporal.Now.instant();
   const manualFamilyId = crypto.randomUUID();
   await Promise.resolve(
     db

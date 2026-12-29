@@ -222,8 +222,8 @@ export function SettingsPage() {
         <Show when={section() === "apps"}>
           <Card padding="section" class="flex flex-col gap-4">
             <p class="text-muted-foreground text-body">
-              Apps you have signed in to with your {PRODUCT_NAME} account. Revoking removes an app's
-              access; it will ask for your consent again the next time you sign in there.
+              Apps your profiles have signed in to. Revoking removes an app's access to that profile
+              until you next sign in there with it.
             </p>
             <Loading fallback={<ConnectedAppsLoading />}>
               <ConnectedAppsSection />

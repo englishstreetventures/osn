@@ -1,5 +1,9 @@
 import { EmailService } from "@shared/email";
+import { LEGAL_ENTITY } from "@shared/legal";
 import { Effect } from "effect";
+
+/** The privacy notice for vendors, on the marketing site. */
+export const VENDOR_NOTICE_URL = "https://cireweddings.com/privacy/vendors/";
 
 interface ClaimInviteEmailInput {
   /** Vendor's email address. */
@@ -24,7 +28,12 @@ export function sendClaimInviteEmail(
     yield* emailSvc.send({
       template: "vendor-claim-invite",
       to: input.to,
-      data: { claimUrl: input.claimUrl, vendorName: input.vendorName },
+      data: {
+        claimUrl: input.claimUrl,
+        vendorName: input.vendorName,
+        noticeUrl: VENDOR_NOTICE_URL,
+        contactEmail: LEGAL_ENTITY.privacyEmail,
+      },
     });
     return true;
   }).pipe(

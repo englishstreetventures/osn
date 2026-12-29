@@ -10,7 +10,7 @@ import {
   weddings,
 } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { Effect, Exit, Layer } from "effect";
 
 import { DbService } from "../../src/db";
@@ -68,7 +68,7 @@ function seedOtherWedding(
   } = {},
 ): { weddingId: string; eventId: string; familyId: string; guestId: string } {
   const weddingId = opts.weddingId ?? "wed_other";
-  const now = new Date();
+  const now = Temporal.Now.instant();
   insertWedding(db, {
     id: weddingId,
     slug: `slug-${weddingId}`,
@@ -323,7 +323,7 @@ describe("diff: scope — single-sheet (partial) changes", () => {
 
   it("scope='events': a guest-less household absent from the desired state is NOT removed", async () => {
     const { db, layer } = seededLayer();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const emptyFamilyId = crypto.randomUUID();
     db.insert(families)
       .values({
@@ -434,9 +434,7 @@ describe("diff: warning when removing a guest with non-default RSVP", () => {
       diffAgainstDb(ev, fam, BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(sharedLayer)),
     );
 
-    expect(plan.warnings.length).toBeGreaterThan(0);
-    const warning = plan.warnings[0]!;
-    expect(warning).toContain("Bo");
+    const warning = plan.warnings.find((line) => line.includes("Bo"));
     expect(warning).toContain("attending");
     expect(warning).toContain("vegan");
     expect(warning).not.toContain("Sampleton");
@@ -786,7 +784,7 @@ describe("diffAgainstDb — non-blocking capacity warning", () => {
     seedBootstrapWedding(db);
     const layer = Layer.succeed(DbService, db);
 
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const seedFamilyId = crypto.randomUUID();
     db.insert(families)
       .values({
@@ -887,7 +885,7 @@ describe("applyImport — capacity enforcement", () => {
   it("host-preview family guests do NOT count toward the cap", async () => {
     const db = createDb();
     seedBootstrapWedding(db);
-    const now = new Date();
+    const now = Temporal.Now.instant();
 
     const realFamilyId = crypto.randomUUID();
     db.insert(families)
@@ -1014,7 +1012,7 @@ describe("applyImport — capacity enforcement", () => {
   it("swap-at-cap: remove K and add K at exactly cap → succeeds (net delta = 0)", async () => {
     const db = createDb();
     seedBootstrapWedding(db);
-    const now = new Date();
+    const now = Temporal.Now.instant();
 
     const seedFamilyId = crypto.randomUUID();
     db.insert(families)
@@ -1083,7 +1081,7 @@ describe("applyImport — capacity enforcement", () => {
   it("swap-at-cap: remove K and add K+1 at exactly cap → CapacityExceeded", async () => {
     const db = createDb();
     seedBootstrapWedding(db);
-    const now = new Date();
+    const now = Temporal.Now.instant();
 
     const seedFamilyId = crypto.randomUUID();
     db.insert(families)
@@ -1151,7 +1149,7 @@ describe("applyImport — capacity enforcement", () => {
 });
 
 function seedHousehold(db: TestDb, familyId: string, n: number): string[] {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(families)
     .values({
       id: familyId,
@@ -1179,7 +1177,7 @@ function seedHousehold(db: TestDb, familyId: string, n: number): string[] {
 }
 
 function addGuest(db: TestDb, familyId: string, id: string): void {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(guests)
     .values({ id, familyId, firstName: "Late", source: "manual", createdAt: now, updatedAt: now })
     .run();
@@ -1236,11 +1234,44 @@ describe("applyImport — the guest cap holds inside the write", () => {
     expect(error._tag).toBe("ImportError");
     expect(error._tag === "ImportError" ? error.capacity : undefined).toMatchObject({
       limit: 100,
-      current: 100,
+      current: 98,
       requiredTier: "gold",
     });
-    expect(guestCount(db)).toBe(100);
+    expect(guestCount(db)).toBe(98);
   });
+
+  for (const [first, ofOwn] of [
+    ["a new household and its guest end the batch", 0],
+    ["the next household and its guest no longer fit in the batch", 1],
+  ] as const) {
+    it(`refuses at the end of the first batch when ${first}`, async () => {
+      const db = createDb(":memory:");
+      seedBootstrapWedding(db);
+      seedHousehold(db, "fam_cap", 70);
+      const late = ["l1", "l2", "l3", "l4", "l5", "l6"];
+      beforeStatement(db, /^insert into "guests"/, () => {
+        for (const id of late) addGuest(db, "fam_cap", id);
+      });
+      const households = Array.from({ length: 28 }, (_, i) => `fam_new${i}`);
+      const plan = planOf({
+        familyCreates: households.map((id) => ({ id, publicId: `${id}-CODE`, familyName: id })),
+        guestCreates: [
+          ...newGuests("fam_cap", ofOwn),
+          ...households.flatMap((id) => newGuests(id, 1)),
+        ],
+      });
+
+      const error = await applyError(db, plan);
+
+      expect(error._tag === "ImportError" ? error.capacity : undefined).toMatchObject({
+        limit: 100,
+        current: 76,
+      });
+      expect(guestCount(db)).toBe(76);
+      const made = db.select().from(families).where(like(families.id, "fam_new%")).all();
+      expect(made).toEqual([]);
+    });
+  }
 
   for (const { tier, cap, next } of [
     { tier: "gold", cap: 500, next: "crimson" },
@@ -1257,7 +1288,7 @@ describe("applyImport — the guest cap holds inside the write", () => {
 
       expect(error._tag === "ImportError" ? error.capacity : undefined).toMatchObject({
         limit: cap,
-        current: cap,
+        current: cap - 2,
         requiredTier: next,
       });
     });
@@ -1576,7 +1607,7 @@ describe("applyImport: event timestamps", () => {
       expect(row.updatedAt).not.toBeNull();
     }
     const reception = created.find((r) => r.name === "Reception")!;
-    const originalCreatedAt = reception.createdAt!.getTime();
+    const originalCreatedAt = reception.createdAt!.epochMilliseconds;
 
     const evTweaked = ev.map((e) =>
       e.name === "Reception" ? Object.assign({}, e, { sortOrder: (e.sortOrder ?? 0) + 10 }) : e,
@@ -1594,7 +1625,7 @@ describe("applyImport: event timestamps", () => {
       .from(events)
       .all()
       .find((r) => r.name === "Reception")!;
-    expect(after.createdAt!.getTime()).toBe(originalCreatedAt);
+    expect(after.createdAt!.epochMilliseconds).toBe(originalCreatedAt);
     expect(after.updatedAt).not.toBeNull();
   });
 });

@@ -63,3 +63,18 @@ test("changedMutate mutates an untracked source file whole and skips tests and d
     ]),
   ).toEqual(["cire/host/src/lib/new.tsx"]);
 });
+
+test("changedMutate escapes glob characters, so Stryker reads each name as one file", () => {
+  const diff = ["+++ b/cire/host/src/pages/cities/[key].json.ts", "@@ -1,0 +2,3 @@"].join("\n");
+
+  expect(
+    changedMutate(diff, [
+      "cire/host/src/pages/[...slug].ts",
+      "cire/host/src/pages/+(a)/{1..3}?*.ts",
+    ]),
+  ).toEqual([
+    "cire/host/src/pages/cities/[[]key[]].json.ts:2-4",
+    "cire/host/src/pages/[[]...slug[]].ts",
+    "cire/host/src/pages/+[(]a[)]/[{]1..3[}][?][*].ts",
+  ]);
+});

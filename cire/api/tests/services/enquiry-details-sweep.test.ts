@@ -2,6 +2,7 @@ import { expect, it } from "bun:test";
 
 import { directoryVendors, vendorEnquiries, vendors } from "@cire/db";
 import type { SendEmailInput } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -11,7 +12,9 @@ import { claimReviewService } from "../../src/services/claim-review";
 import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
 import { insertWedding } from "../test-helpers/wedding";
 
-const HOUR_AGO = new Date(Date.now() - 3_600_000);
+const HOUR_AGO = Temporal.Instant.fromEpochMilliseconds(
+  Temporal.Now.instant().epochMilliseconds - 3_600_000,
+);
 
 async function sweepOne(row: Partial<typeof vendorEnquiries.$inferInsert>) {
   const db = createDb(":memory:");
@@ -71,7 +74,7 @@ async function sweepOne(row: Partial<typeof vendorEnquiries.$inferInsert>) {
             answered: true,
             emails: new Map(ids.map((id) => [id, "sam@couple.test"])),
           }),
-          sendEmail: (msg) => Effect.sync(() => (sent.push(msg), true)),
+          sendEmail: (msg) => Effect.sync(() => (sent.push(msg), "taken")),
         },
       })
       .pipe(Effect.provideService(DbService, db)),

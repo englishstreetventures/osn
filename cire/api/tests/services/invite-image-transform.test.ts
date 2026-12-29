@@ -1,7 +1,10 @@
 import { describe, it, expect, afterEach } from "bun:test";
 
+import { Temporal } from "@shared/temporal";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { Effect, Exit } from "effect";
 
+import { httpDate } from "../../src/lib/http-date";
 import { CIRE_METRICS } from "../../src/metrics";
 import type { StoredAsset } from "../../src/services/invite-assets";
 import { AssetsR2Service, createAssetsStub } from "../../src/services/invite-assets";
@@ -232,7 +235,7 @@ describe("serveTransformedImage — what the cache is handed vs what the client 
       if (opts.storedFor === undefined) return res;
       const headers = new Headers(res.headers);
       headers.set("Age", String(opts.storedFor));
-      headers.set("Date", new Date(Date.now() - opts.storedFor * 1000).toUTCString());
+      headers.set("Date", httpDate(Temporal.Now.instant().subtract({ seconds: opts.storedFor })));
       return new Response(res.body, { status: res.status, headers });
     }
     return {
@@ -327,12 +330,12 @@ describe("serveTransformedImage — what the cache is handed vs what the client 
     (globalThis as { caches?: unknown }).caches = cache.binding;
 
     await serve("public", "revocable");
-    const before = Date.now();
+    const before = Temporal.Now.instant().epochMilliseconds;
     const hit = await serve("public", "revocable");
     expect(hit.headers.get("Age")).toBeNull();
-    const date = Date.parse(hit.headers.get("Date") ?? "");
+    const date = isoToEpochMilliseconds(hit.headers.get("Date") ?? "");
     expect(date).toBeGreaterThanOrEqual(before - 1000);
-    expect(date).toBeLessThanOrEqual(Date.now());
+    expect(date).toBeLessThanOrEqual(Temporal.Now.instant().epochMilliseconds);
   });
 
   it("re-stamps a cache HIT with the slot's real visibility", async () => {

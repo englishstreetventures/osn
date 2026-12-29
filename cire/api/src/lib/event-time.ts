@@ -63,11 +63,11 @@ const INSTANT_OFFSET_RE = /(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/;
  * stamp the offset itself (the editor's): a wall clock {@link parseWallTime}
  * reads, ending in a UTC offset, with nothing around it.
  *
- * Each clause serves a reader. The guest site and `lib/event-order.ts` read
- * the value as an instant, which needs the offset. The guest-data retention
- * sweep compares it as text against a `YYYY-MM-DD` cutoff, which needs the date
- * first: `parseWallTime` trims, so the no-surrounding-space clause is this
- * function's own.
+ * Each clause serves a reader. The guest site and the run sheet read the value
+ * as an instant, which needs the offset. The event order (`lib/event-order.ts`)
+ * and the guest-data retention sweep compare its leading `YYYY-MM-DD` as text,
+ * which needs the date first: `parseWallTime` trims, so the
+ * no-surrounding-space clause is this function's own.
  *
  * It does not check that the offset is the one the event's zone is on at that
  * wall clock. The sheet door derives it ({@link stampEventOffset}); the

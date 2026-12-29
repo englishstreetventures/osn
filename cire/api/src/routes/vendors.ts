@@ -1,4 +1,5 @@
 import { EmailService } from "@shared/email";
+import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, Layer, Schema } from "effect";
 import { Elysia } from "elysia";
 
@@ -7,19 +8,25 @@ import type { Db } from "../db";
 import { sendClaimInviteEmail } from "../lib/vendor-email";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
+import { rateLimitMiddlewareByUser } from "../middleware/rate-limit";
 import { weddingEditor } from "../middleware/wedding-editor";
 import { weddingMember } from "../middleware/wedding-member";
 import { weddingTier } from "../middleware/wedding-tier";
 import { runCire } from "../observability";
 import { AddVendorLineBody } from "../schemas/budget";
 import {
+  BookVendorBody,
   CreateVendorBody,
+  InviteAgainBody,
   ReorderVendorsBody,
   SeedListingBody,
+  UnbookVendorBody,
   UpdateVendorBody,
 } from "../schemas/vendors";
+import { bookingService } from "../services/booking";
 import { budgetService } from "../services/budget";
 import { createDirectoryService } from "../services/directory";
+import type { WeddingSignals } from "../services/realtime";
 import { vendorsService } from "../services/vendors";
 
 const manualParse = { parse: () => ({}) };
@@ -36,6 +43,38 @@ const vendorNotFound = (set: { status?: number | string }) =>
     return { error: "vendor_not_found" };
   });
 
+const vendorHasListing = (set: { status?: number | string }) =>
+  Effect.sync(() => {
+    set.status = 409;
+    return { error: "vendor_has_listing" };
+  });
+
+const vendorNotListed = (set: { status?: number | string }) =>
+  Effect.sync(() => {
+    set.status = 409;
+    return { error: "vendor_not_listed" };
+  });
+
+const vendorNotInvitable = (set: { status?: number | string }) =>
+  Effect.sync(() => {
+    set.status = 409;
+    return { error: "vendor_not_invitable" };
+  });
+
+const bookingChanged = (set: { status?: number | string }) =>
+  Effect.sync(() => {
+    set.status = 409;
+    return { error: "booking_changed" };
+  });
+
+const inviteLimit = (set: { status?: number | string }, addressChanged: boolean) =>
+  Effect.sync(() => {
+    set.status = 429;
+    return addressChanged
+      ? { error: "invite_limit", addressChanged: true }
+      : { error: "invite_limit" };
+  });
+
 const internal = (set: { status?: number | string }) =>
   Effect.sync(() => {
     set.status = 500;
@@ -50,6 +89,12 @@ function internalSync(set: { status?: number | string }) {
 export interface VendorWriteDeps {
   directoryService: ReturnType<typeof createDirectoryService>;
   emailLayer: Layer.Layer<EmailService>;
+  /** Spent by every write route, per signed-in profile. */
+  limiter: RateLimiterBackend;
+  /** Spent by the two routes that send email as well as `limiter`, per signed-in profile. */
+  inviteLimiter: RateLimiterBackend;
+  /** Told of a checklist task that a booking, or its undo, changed. */
+  signals: WeddingSignals;
 }
 
 /**
@@ -86,20 +131,51 @@ export const createVendorReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
  *   POST   /vendors/reorder                      (weddingEditor) — reorder (BEFORE /:vendorId)
  *   PATCH  /vendors/:vendorId                    (weddingEditor) — update
  *   DELETE /vendors/:vendorId                    (weddingEditor) — remove
+ *   POST   /vendors/:vendorId/book               (weddingEditor) — book, with the budget and checklist
+ *   POST   /vendors/:vendorId/unbook             (weddingEditor) — take that booking back
  *   POST   /vendors/:vendorId/budget-lines       (weddingEditor) — a budget line for the vendor
  *   POST   /vendors/:vendorId/list-in-directory  (weddingEditor) — seed listing + claim invite
+ *   POST   /vendors/:vendorId/invite             (weddingEditor) — send that invite again
  *
  * A viewer gets 403 `read_only_role` on all writes. The service re-scopes every
  * write by wedding_id, so a cross-tenant id 404s (`vendor_not_found`).
  *
+ * Each organiser's requests, past both gates, spend `limiter`.
+ * list-in-directory and invite send email, so they share one allowance of
+ * `inviteLimiter` too. Past either, 429. The two have a group of their own, so
+ * `inviteLimiter` covers no other route.
+ *
  * NOTE `/vendors/reorder` is registered BEFORE `/vendors/:vendorId` so the
  * literal wins over the param.
  *
- * The list-in-directory handler sends the claim link by email only, via
- * `sendClaimInviteEmail` (error channel is `never`), to the address in the
+ * book writes the vendor's status, their budget line and the checklist task
+ * about their service together or not at all. The body carries the quote the
+ * page showed. It answers what it changed and a receipt, which unbook takes as
+ * its body. Either refuses with 409 `booking_changed`, and nothing written, when
+ * what the page showed no longer holds. A vendor booked already is answered 200
+ * with `booked: false`. PATCH with `status: "booked"` changes the status alone.
+ *
+ * A vendor is listed once: for one that has a listing, added from the directory
+ * included, list-in-directory answers 409 `vendor_has_listing`, with nothing
+ * written or sent.
+ *
+ * invite sends a new claim link for a listing this wedding's organisers made
+ * and nobody has claimed, to the address in the body, which becomes the
+ * listing's. Links sent to another address stop working; links to the same
+ * address keep working. It answers `{ invited }`, and refuses with nothing
+ * written or sent: 409 `vendor_not_listed` for a vendor with no listing, and 409
+ * `vendor_not_invitable` for any other listing.
+ *
+ * When the listing holds five links made in the last 24 hours, the first
+ * included, invite answers 429 `invite_limit`: no link is made and nothing is
+ * sent. An address that is not the listing's still becomes the listing's and
+ * stops links sent to any other, and the answer adds `addressChanged: true`.
+ *
+ * The list-in-directory and invite handlers send the claim link by email only,
+ * via `sendClaimInviteEmail` (error channel is `never`), to the address in the
  * request body. The response never carries the link. Nothing checks that the
  * address belongs to the vendor: a claim proves control of that inbox and no
- * more. The route returns `{ directoryVendorId, invited }`, where `invited`
+ * more. list-in-directory returns `{ directoryVendorId, invited }`, where `invited`
  * says whether the email was handed to the transport.
  */
 export const createVendorWriteRoutes = (
@@ -107,7 +183,7 @@ export const createVendorWriteRoutes = (
   osnAuthOptions: OsnAuthOptions,
   deps: VendorWriteDeps,
 ) => {
-  const { directoryService, emailLayer } = deps;
+  const { directoryService, emailLayer, limiter, inviteLimiter, signals } = deps;
 
   return new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
@@ -115,6 +191,7 @@ export const createVendorWriteRoutes = (
       group
         .use(weddingEditor(db))
         .use(weddingTier(db, "crimson"))
+        .use(rateLimitMiddlewareByUser(limiter))
         .post("/vendors", manualParse, async ({ weddingId, request, set }) => {
           if (!weddingId) return internalSync(set);
           const raw: unknown = await request.json().catch(() => null);
@@ -192,6 +269,58 @@ export const createVendorWriteRoutes = (
           );
         })
         .post(
+          "/vendors/:vendorId/book",
+          manualParse,
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) return internalSync(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return runCire(
+              Effect.gen(function* () {
+                const { quotedMinor } = yield* Schema.decodeUnknownEffect(BookVendorBody)(raw);
+                const booking = yield* bookingService.book({
+                  weddingId,
+                  vendorId: params.vendorId,
+                  quotedMinor,
+                });
+                if (booking.task) yield* signals.tasksChanged(weddingId, request);
+                return booking;
+              }).pipe(
+                Effect.provideService(DbService, db),
+                Effect.catchTag("SchemaError", () => badRequest(set)),
+                Effect.catchTag("VendorNotInWedding", () => vendorNotFound(set)),
+                Effect.catchTag("BookingChanged", () => bookingChanged(set)),
+                Effect.catchDefect(() => internal(set)),
+              ),
+            );
+          },
+        )
+        .post(
+          "/vendors/:vendorId/unbook",
+          manualParse,
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) return internalSync(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return runCire(
+              Effect.gen(function* () {
+                const receipt = yield* Schema.decodeUnknownEffect(UnbookVendorBody)(raw);
+                const undone = yield* bookingService.unbook({
+                  weddingId,
+                  vendorId: params.vendorId,
+                  receipt,
+                });
+                if (undone.task) yield* signals.tasksChanged(weddingId, request);
+                return undone;
+              }).pipe(
+                Effect.provideService(DbService, db),
+                Effect.catchTag("SchemaError", () => badRequest(set)),
+                Effect.catchTag("VendorNotInWedding", () => vendorNotFound(set)),
+                Effect.catchTag("BookingChanged", () => bookingChanged(set)),
+                Effect.catchDefect(() => internal(set)),
+              ),
+            );
+          },
+        )
+        .post(
           "/vendors/:vendorId/budget-lines",
           manualParse,
           async ({ weddingId, params, request, set }) => {
@@ -215,7 +344,14 @@ export const createVendorWriteRoutes = (
               ),
             );
           },
-        )
+        ),
+    )
+    .group("/weddings/:weddingId", (group) =>
+      group
+        .use(weddingEditor(db))
+        .use(weddingTier(db, "crimson"))
+        .use(rateLimitMiddlewareByUser(limiter))
+        .use(rateLimitMiddlewareByUser(inviteLimiter))
         .post(
           "/vendors/:vendorId/list-in-directory",
           manualParse,
@@ -248,6 +384,41 @@ export const createVendorWriteRoutes = (
                 Effect.provideService(DbService, db),
                 Effect.catchTag("SchemaError", () => badRequest(set)),
                 Effect.catchTag("VendorNotInWedding", () => vendorNotFound(set)),
+                Effect.catchTag("VendorAlreadyHasListing", () => vendorHasListing(set)),
+                Effect.catchDefect(() => internal(set)),
+              ),
+            );
+          },
+        )
+        .post(
+          "/vendors/:vendorId/invite",
+          manualParse,
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) return internalSync(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return runCire(
+              Effect.gen(function* () {
+                const { email } = yield* Schema.decodeUnknownEffect(InviteAgainBody)(raw);
+                const { claimUrl, vendorName } = yield* directoryService.inviteAgain(
+                  weddingId,
+                  params.vendorId,
+                  email,
+                );
+                const invited = yield* sendClaimInviteEmail({
+                  to: email,
+                  claimUrl,
+                  vendorName,
+                }).pipe(Effect.provide(emailLayer));
+                return { invited };
+              }).pipe(
+                Effect.provideService(DbService, db),
+                Effect.catchTag("SchemaError", () => badRequest(set)),
+                Effect.catchTag("VendorNotInWedding", () => vendorNotFound(set)),
+                Effect.catchTag("VendorNotListed", () => vendorNotListed(set)),
+                Effect.catchTag("VendorNotInvitable", () => vendorNotInvitable(set)),
+                Effect.catchTag("VendorInviteLimitReached", ({ addressChanged }) =>
+                  inviteLimit(set, addressChanged),
+                ),
                 Effect.catchDefect(() => internal(set)),
               ),
             );

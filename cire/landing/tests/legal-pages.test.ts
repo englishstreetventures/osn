@@ -98,6 +98,14 @@ describe("legal pages", () => {
     );
   });
 
+  it("the hosts' notice says an AI assistant a host runs can read the portal, apart from our providers", () => {
+    const shared = section(hosts, "Who we share it with");
+    const said = shared.indexOf(
+      "<p> An AI assistant you run in your own browser can read what the portal shows you, and can ask it for your guests, replies and tasks. You choose the assistant, and what it keeps is between you and whoever provides it. </p>",
+    );
+    expect(said).toBeGreaterThan(shared.indexOf("</ul>"));
+  });
+
   it("the hosts' notice says why a guest is mailed at a linked account's address, and that hosts never see it", () => {
     expect(flat(hosts)).toMatch(
       /at that account(’|&rsquo;)s address (—|&mdash;) your legitimate interest in reaching a guest where they use the account they linked\. We never show you that address, and you cannot remove the link\. If the guest stops the emails to that account, we tell you that they stopped your wedding(’|&rsquo;)s emails, but not the address\. If that address is on another guest, or you add it for one, the send can show it as sent when we sent it nothing or only asked them to confirm\./,
@@ -189,6 +197,32 @@ describe("legal pages", () => {
     }
   });
 
+  it.each([
+    ["the overview", privacy, "this site"],
+    ["the hosts' notice", hosts, "this site and the organiser portal"],
+    ["the vendors' notice", vendors, "this site and the vendor portal"],
+    ["the guests' notice", guestNotice, "this site"],
+  ])("%s names the cookie Cloudflare sets, in the approved words", (_name, page, hosted) => {
+    expect(flat(page)).toContain(
+      `<p> Cloudflare, which hosts ${hosted}, checks that visits come from people and not automated programs. It runs a short script in your browser and keeps the result in a cookie named cf_clearance for up to a year. We do not use it for advertising or to follow you to other sites. </p>`,
+    );
+  });
+
+  it("the overview says what the cookies are for", () => {
+    expect(flat(privacy)).toContain(
+      "use only the cookies the service needs to work and to keep out automated programs.</li>",
+    );
+  });
+
+  it.each([
+    ["hosts'", hosts, "organisers and guests"],
+    ["vendors'", vendors, "organisers, vendors and guests"],
+  ])("the %s notice says what its cookies are for", (_name, page, people) => {
+    expect(section(page, "Cookies")).toContain(
+      `<p> We use only the cookies the service needs to work (such as session cookies for signed-in ${people}) and to keep out automated programs. No advertising or cross-site tracking cookies. </p>`,
+    );
+  });
+
   it("no page says a separate merchant of record sells the plans", () => {
     for (const page of Object.values(legalPages)) {
       expect(flat(page)).not.toMatch(/merchant of record/i);
@@ -246,6 +280,16 @@ describe("legal pages", () => {
     }
   });
 
+  it("the vendors' notice says when a claim link stops, and who sees the address before a claim", () => {
+    const text = flat(vendors);
+    expect(text).toContain(
+      "A claim link stops working seven days after it is made, or sooner if the couple changes the address your invite goes to. Its record is deleted within a day of that.",
+    );
+    expect(text).toContain(
+      "Until you claim a listing a couple created, that couple and the co-hosts who share their planning can see the email address your invite goes to.",
+    );
+  });
+
   it("the vendors' notice states the age to run a listing", () => {
     expect(flat(vendors)).toMatch(/18 or older/);
   });
@@ -291,10 +335,13 @@ describe("legal pages", () => {
   it("the hosts' notice says an enquiry to a vendor without a subscription goes by email with the sender's address", () => {
     const collected = section(hosts, "What we collect");
     expect(collected).toMatch(
-      /If a vendor who has claimed their listing has no Cire Vendor Pro subscription when you send the enquiry, we email it to them instead, with the email address on your account, and their reply goes to that address/,
+      /If the organisation that owns the listing has no Cire Vendor Pro subscription when you send the enquiry, we email it to them instead, with the email address on your account, and their reply goes to that address/,
     );
     expect(collected).toMatch(
-      /If they claim it without a subscription, an enquiry that waited for them is emailed without your address/,
+      /If an organisation claims the listing without a subscription, an enquiry that waited for it is emailed without your address/,
+    );
+    expect(collected).toMatch(
+      /An enquiry to a listing that no Musubi organisation owns waits in Cire until a claim to the listing is confirmed, and when the listing has an email address we also email the enquiry there/,
     );
     const shared = section(hosts, "Who we share it with");
     expect(shared).toMatch(
@@ -318,11 +365,57 @@ describe("legal pages", () => {
       /with any event dates, event names, area and guest number the couple chose to send/,
     );
   });
+
+  it("the terms give every plan the vendor directory and enquiries", () => {
+    expect(section(terms, "Plans")).toContain(
+      "guest import, for up to 100 guests. Every plan can browse the vendor directory and write to vendors, up to 20 new enquiries in 24 hours for each wedding, and up to 40 new enquiries in 24 hours across the weddings you made and are still part of.</li>",
+    );
+  });
+
+  it("the refund policy says what locks and what stays open after a Crimson refund", () => {
+    expect(section(refunds, "How refunds are processed")).toContain(
+      "which your guests stop seeing. Your own vendor list locks too. The vendor directory and your enquiries stay open on every plan. Nothing on the wedding is deleted",
+    );
+  });
+
+  it("the vendors' notice says couples on any plan see a listing", () => {
+    expect(section(vendors, "Your vendor account", ' id="your-vendor-account"')).toContain(
+      "once your listing is live, couples planning a wedding on Cire, on any plan, and the co-hosts who share their planning, can find it and see everything on it, your email and phone number included.",
+    );
+    expect(flat(vendors)).not.toMatch(/Crimson/);
+  });
+
+  it("the vendors' notice says how long a couple's copy stays, on every plan", () => {
+    expect(section(vendors, "Your vendor account", ' id="your-vendor-account"')).toContain(
+      "any quote in their list of vendors or budget — stays with their wedding until the wedding is permanently deleted, or until they remove it. Any couple can delete an enquiry. A couple whose plan includes a list of vendors can also remove you from it, which deletes the enquiry too.</li>",
+    );
+    expect(section(vendors, "Your vendor account", ' id="your-vendor-account"')).toContain(
+      "they stay even when the couple deletes the enquiry or their wedding.",
+    );
+  });
+
+  it("the vendors' notice says a couple adds a quote to their budget only if their plan includes it", () => {
+    expect(section(vendors, "Your vendor account", ' id="your-vendor-account"')).toContain(
+      "A quote is also saved in the couple&rsquo;s list of vendors and, if their plan includes it, they can add it to their budget.",
+    );
+  });
+
+  it("the hosts' notice says what is kept to hold the limit on enquiries, and until when", () => {
+    expect(section(hosts, "What we collect")).toContain(
+      "A wedding can send up to 20 new enquiries in 24 hours, no more than one of them to the same listing. If you made more than one wedding, what you send from them has a second limit: up to 40 new enquiries in 24 hours across the weddings you made and are still part of, counting those a co-host sent, and no more than one to the same listing. We keep which listings your wedding wrote to, and when each was last sent an enquiry or an email about one, to hold these limits, even if you remove the vendor. We delete it when your wedding next sends an enquiry a day or more later, or with the wedding.",
+    );
+  });
+
+  it("the hosts' notice says how long an enquiry stays, and what is left of it after", () => {
+    expect(section(hosts, "What we collect")).toContain(
+      "The enquiry itself, with everything you sent in it, stays until an owner or editor deletes it, which every plan allows, until you remove the vendor from your list, until the wedding is deleted or, while no conversation has opened, until whoever sent it removes their Cire data. The messages of a conversation that has opened stay after that, though nobody can open it in Cire: when someone who wrote in it deletes their Musubi account, the words they wrote are erased.</li>",
+    );
+  });
 });
 
-function section(page: string, heading: string): string {
+function section(page: string, heading: string, attributes = ""): string {
   const text = flat(page);
-  const open = `<h2>${heading}</h2>`;
+  const open = `<h2${attributes}>${heading}</h2>`;
   const start = text.indexOf(open);
   expect(start).toBeGreaterThan(-1);
   const end = text.indexOf("<h2>", start + open.length);
