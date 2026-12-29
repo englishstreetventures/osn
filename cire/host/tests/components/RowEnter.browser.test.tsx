@@ -14,7 +14,7 @@ import { __resetSettingsCache } from "../../src/lib/settings-store";
 import { __resetStarterPreview } from "../../src/lib/starter-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
-import { createChecklistServer, taskRow, WEDDING } from "../test-support/checklist-server";
+import { createChecklistServer, seat, taskRow, WEDDING } from "../test-support/checklist-server";
 import { dateButton, pickDay } from "../test-support/date-picker";
 import { PanelShell } from "../test-support/panel-shell";
 import { pictureViewport, settle } from "../test-support/picture-each";
@@ -431,4 +431,64 @@ it("still fades in, whole, when Undo puts it back", async () => {
   const li = await firstFrameOf("Chapel");
   expect(getComputedStyle(li).animationName).toBe("row-return");
   expect(li.getBoundingClientRect().height).toBeGreaterThan(40);
+});
+
+describe("a line that leaves its list before it is whole", () => {
+  async function addForSam() {
+    const server = createChecklistServer([
+      taskRow({
+        id: "cake",
+        title: "Order the cake",
+        dueAt: inDays(5),
+        assigneeHostIds: ["whost_sam"],
+      }),
+      ...DATED().slice(1),
+    ]);
+    server.state.hosts = [seat("Sam")];
+    authFetch = server.authFetch;
+    await page.viewport(1280, 900);
+    render(() => (
+      <PanelShell>
+        <ChecklistView weddingId={WEDDING} canEdit />
+      </PanelShell>
+    ));
+    await screen.findByRole("combobox", { name: /^Whose tasks: / });
+    await settle();
+    (await fillTask("Choose the rings", 10)).click();
+    return firstFrameOf("Choose the rings");
+  }
+
+  async function choose(name: RegExp) {
+    screen.getByRole("combobox", { name: /^Whose tasks: / }).click();
+    (await screen.findByRole("option", { name })).click();
+  }
+
+  async function awayAndBack() {
+    await choose(/^Sam/);
+    await waitFor(() => expect(named("Choose the rings")).toBeUndefined());
+    await choose(/^Everyone/);
+    return firstFrameOf("Choose the rings");
+  }
+
+  it("is whole when it comes back, and does not open again", async () => {
+    document.documentElement.style.setProperty("--motion-scale", "30");
+    const li = await addForSam();
+    hold(li, 0.3);
+    expect(li.getAnimations(), "still opening").toHaveLength(1);
+    const back = await awayAndBack();
+    expect(back).not.toBe(li);
+    expect(back.className).not.toContain("row-open");
+    expect(back.getAnimations()).toHaveLength(0);
+    expect(back.getBoundingClientRect().height).toBeGreaterThan(40);
+  });
+
+  it("has come in once with reduced motion, and does not open when motion is back on", async () => {
+    await commands.emulateMedia({ reducedMotion: "reduce" });
+    const li = await addForSam();
+    await waitFor(() => expect(li.className).not.toContain("row-open"));
+    await commands.emulateMedia({ reducedMotion: "no-preference" });
+    const back = await awayAndBack();
+    expect(back.className).not.toContain("row-open");
+    expect(back.getAnimations()).toHaveLength(0);
+  });
 });

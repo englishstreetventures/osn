@@ -208,6 +208,38 @@ describe("the first column", () => {
     expect(later().getBoundingClientRect().width).toBeCloseTo(half(), 0);
   });
 
+  it("turns where it is and opens again, when Undo is pressed while it is sliding shut", async () => {
+    server.state.tasks.push(taskRow({ id: "soon", title: "Ring the caterer", dueAt: inDays(4) }));
+    document.documentElement.style.setProperty("--motion-scale", "10");
+    await show();
+    const width = () => later().previousElementSibling!.getBoundingClientRect().width;
+    const open = width();
+    screen.getByRole("button", { name: "Ring the caterer" }).click();
+    (await screen.findByRole("button", { name: "Delete task" })).click();
+    const undo = await screen.findByRole("button", { name: /^Undo deleting/ });
+    while (width() > open * 0.7) await nextFrame();
+    expect(document.querySelector("[data-moving]"), "still sliding").not.toBeNull();
+    const turn = width();
+    expect(turn).toBeGreaterThan(open * 0.05);
+    undo.click();
+    await nextFrame();
+    const widths = [width()];
+    while (document.querySelector("[data-moving]")) {
+      await nextFrame();
+      widths.push(width());
+    }
+    const said = widths.map((one) => one.toFixed(1)).join(", ");
+    expect(widths[0]!, `from ${turn} of ${open}: ${said}`).toBeLessThan(open * 0.95);
+    expect(widths.length).toBeGreaterThan(5);
+    widths.slice(1).forEach((one, i) => {
+      expect(one, `frame ${i + 1} of ${said}`).toBeGreaterThanOrEqual(widths[i]! - 0.05);
+    });
+    expect(widths.at(-1)!).toBeCloseTo(open, 0);
+    await settle();
+    expect(document.querySelector("[data-moving]")).toBeNull();
+    expect(screen.getByRole("button", { name: "Ring the caterer" })).toBeTruthy();
+  });
+
   it("is at rest on the first frame it is drawn, under reduced motion", async () => {
     await commands.emulateMedia({ reducedMotion: "reduce" });
     await show();
