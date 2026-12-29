@@ -111,7 +111,7 @@ import {
   PreviewView,
   previewWaveFrom,
 } from "./NarrowPreview";
-import PreviewPane, { type PreviewPaneProps } from "./PreviewPane";
+import { PreviewColumn, type PreviewPaneProps } from "./PreviewPane";
 import { HeroPreview, SectionPreview } from "./previews";
 import { createWriteTracker } from "./write-tracker";
 
@@ -875,9 +875,9 @@ export default function InviteBuilder(props: InviteBuilderProps) {
       class={BUILDER_CLASS}
     >
       <Show when={props.view !== "codes"}>
-        <header class="flex flex-col gap-1">
+        <header class="tight:sr-only flex flex-col gap-1">
           <h2 class="font-display text-text text-ui-lg font-light">Customise your invite</h2>
-          <p class="font-body text-text-muted text-ui-sm">
+          <p class="font-body text-text-muted text-ui-sm max-w-prose">
             Choose a template and its style, then write each part of the page in the order guests
             see it — images, copy and colours together. Events and guests still come from your
             spreadsheet import.
@@ -909,7 +909,10 @@ export default function InviteBuilder(props: InviteBuilderProps) {
 
           const formColumn = (
             <div
-              class={`flex min-w-0 flex-1 flex-col gap-8 ${CLEAR_OF_STUCK_STACK} ${CLEAR_OF_SAVE_BAR}`}
+              class={[
+                `flex min-w-0 flex-1 flex-col gap-8 ${CLEAR_OF_STUCK_STACK} ${CLEAR_OF_SAVE_BAR}`,
+                { "@6xl/builder:max-w-184 @6xl/builder:grow-10": props.view !== "codes" },
+              ]}
             >
               <SectionCard id="invite-frame" legend="Frame" hidden={props.view !== "template"}>
                 <FramePicker
@@ -1581,21 +1584,17 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 </Show>
 
                 <Show when={showPreviewPane() && props.view !== "codes"}>
-                  <aside class="hidden w-80 shrink-0 @4xl/builder:block @6xl/builder:w-96">
-                    <div class="sticky top-[calc(var(--chrome-h)+var(--bar-h,0px)+1.5rem)] max-h-[calc(100svh-var(--chrome-h)-var(--bar-h,0px)-1.5rem)] overflow-y-auto">
-                      <PreviewPane
-                        tokens={previewTokens()}
-                        toneSurface={toneSurface}
-                        frame={currentFrame()}
-                        hero={heroSlot()}
-                        story={storySlot()}
-                        welcome={welcomeSlot()}
-                        events={eventsSlot()}
-                        faq={faqSlot()}
-                        closing={closingSlot()}
-                      />
-                    </div>
-                  </aside>
+                  <PreviewColumn
+                    tokens={previewTokens()}
+                    toneSurface={toneSurface}
+                    frame={currentFrame()}
+                    hero={heroSlot()}
+                    story={storySlot()}
+                    welcome={welcomeSlot()}
+                    events={eventsSlot()}
+                    faq={faqSlot()}
+                    closing={closingSlot()}
+                  />
                 </Show>
               </div>
 
@@ -1647,7 +1646,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                       Unsaved changes
                     </span>
                   </Show>
-                  <span class="font-body text-text-muted text-ui-sm">
+                  <span class="font-body text-text-muted text-ui-sm tight:hidden">
                     Copy, colours, fonts, hero display and which sections show save together.
                     Images, crops and the design apply as soon as you change them.
                   </span>
