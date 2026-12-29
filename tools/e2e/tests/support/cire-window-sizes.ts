@@ -124,6 +124,7 @@ function landed(page: Page, path: string) {
 
 // WARNING: keep this under four seconds, when Chromium ends a stopped view transition itself: a page the portal leaves stopped has to fail here.
 const SWITCH_ENDS_WITHIN_MS = 3_000;
+// WARNING: let the clock run this out; run forward, the skip comes while the old picture is still being drawn, and a slow machine then shows nothing for many seconds.
 const SKIPPED_WITHIN_MS = 2_000;
 
 const switchEnded = (page: Page, path: string): Promise<void> =>
@@ -354,9 +355,10 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
         skips: now.skipsByPortal,
         running: document.activeViewTransition !== null,
       }));
-      await page.clock.runFor(SKIPPED_WITHIN_MS);
-      const skips = await seen.evaluate((now) => now.skipsByPortal);
       await page.clock.resume();
+      const portalSkips = () => seen.evaluate((now) => now.skipsByPortal);
+      await expect.poll(portalSkips, { timeout: SKIPPED_WITHIN_MS }).toBeGreaterThan(0);
+      const skips = await portalSkips();
       await expect(landed(page, FLOOR)).toBeVisible();
       await switchEnded(page, FLOOR);
       await expect(page.locator("html[data-tab-bar]")).toBeAttached();
