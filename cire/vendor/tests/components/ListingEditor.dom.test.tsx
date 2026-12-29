@@ -239,7 +239,7 @@ describe("ListingEditor", () => {
     it("sends every field back as it was read when nothing was changed", async () => {
       const { put } = await openForm({ listing: listing(FULL) });
       save();
-      expect(await sent(put)).toEqual(FULL);
+      expect(await sent(put)).toEqual({ ...FULL, listingId: "l1" });
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Listing saved"));
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
@@ -247,7 +247,12 @@ describe("ListingEditor", () => {
     it("sends nothing for the fields a listing has empty", async () => {
       const { put } = await openForm({ listing: listing(BLANK) });
       save();
-      expect(await sent(put)).toEqual({ ...BLANK, name: "Acme Venues", categories: ["venue"] });
+      expect(await sent(put)).toEqual({
+        ...BLANK,
+        name: "Acme Venues",
+        categories: ["venue"],
+        listingId: "l1",
+      });
     });
 
     it("sends only what a first listing was given, with the spaces round it gone", async () => {
@@ -260,7 +265,12 @@ describe("ListingEditor", () => {
       }
       fireEvent.click(screen.getByLabelText("Catering"));
       save();
-      expect(await sent(put)).toEqual({ ...BLANK, name: "Acme", categories: ["catering"] });
+      expect(await sent(put)).toEqual({
+        ...BLANK,
+        name: "Acme",
+        categories: ["catering"],
+        listingId: null,
+      });
     });
 
     it("keeps the other categories when one is ticked or unticked", async () => {
