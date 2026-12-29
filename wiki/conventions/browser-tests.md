@@ -13,7 +13,7 @@ packages:
   - "@musubi/social"
   - "@pulse/web"
   - "@shared/ui"
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-29
 ---
 
 # Browser Tests
@@ -1216,6 +1216,7 @@ Locally, `bun run test:browser` still runs every package, one after another.
 | `@cire/host`     | `tests/components/setup/Setup.pictures.browser.test.tsx` | Each page of setup, in each state it can be in, at a desk and on a phone: nothing cut off or past the window's side, and the way on in sight. With `VITE_SETUP_PICTURES=1` it also draws each state at both widths in both themes, 112 pictures, into the gitignored `test-artifacts/setup-pages/` at the repository root, for a person judging the look: `VITE_SETUP_PICTURES=1 bunx --bun vitest run --project browser tests/components/setup/Setup.pictures.browser.test.tsx` in `cire/host`. The flag does not pass through turbo |
 | `@cire/host`     | `tests/components/setup/Setup.loading.browser.test.tsx` | Setup's chunk held back: the wedding the address names opens once it arrives, though a payment for another wedding came back meanwhile, which a toast says |
 | `@cire/host`     | `tests/components/SettingsPanel.place.browser.test.tsx` | Settings' country and currency: level with each other at a desk, plain text for a co-host, the country's list over the rest of the form, and nothing sent for text that names no country |
+| `@cire/host`     | `tests/components/WeddingPlan.browser.test.tsx`         | Settings' plan section: Cancel and Escape each give the focus back to the "Upgrade to" button that opened the dialog, for Gold and for Crimson; at 18rem of its own width its plans stand one above another and at 44rem side by side with their buttons level, in both themes, with nothing past its edge. Pictures of an owner on Ivory and on Gold, a co-host on Gold and a wedding over its limits, at 1280 and 390 in both themes, go to `test-artifacts/wedding-plan/`. |
 | `@cire/host`     | `tests/styles/scroll-gutter.browser.test.tsx` | The root's scrollbar gutter under `src/styles/global.css` ([[cire-host-portal-layout]] §The root's scrollbar gutter): `<html>` computes `scrollbar-gutter: stable`; every `html` rule with an important `padding-right` sits inside `@supports (scrollbar-gutter: stable)`; and with `innerWidth` stubbed 15px over the root's `clientWidth`, opening a `DropdownMenu` leaves the root's `overflow`, the body's width and an in-flow right-aligned trigger as they were, and opening and closing a `@shared/ui` `Dialog` leaves the body's width and the trigger where they were, while its lock still sets `overflow: hidden` |
 | `@cire/vendor`   | `tests/components/notice-link.browser.test.tsx` | The claim page's link inside its `warn` `Notice`, with the portal's stylesheet: in the readable gold (`proseLinkClass`), its words clear 4.5:1 on the warning's tint in light and dark |
 | `@cire/invites`, `@cire/host`, `@cire/vendor` | `tests/styles/root-type-scale.browser.test.ts` | The root's size as computed at a browser text size of 16, 20 and more, set with CDP's `Page.setFontSizes`: the browser's own size, and on the guest site 106.25% of it from 1024px |

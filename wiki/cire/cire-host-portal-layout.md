@@ -10,7 +10,7 @@ related:
   - "[[cire-rsvp-table]]"
   - "[[cire-rsvp-questions]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-29
 ---
 
 # Host Portal Layout System
@@ -326,7 +326,10 @@ sits on a descendant.
   12 budget lines are still here."). The card's content mounts only while it is
   open, so the row count is asked for on the first open and kept per wedding
   (`module-rows-store.ts`, dropped with the other caches). Settings → Profile
-  lists the same downloads for an owner in one place (`LockedModuleDownloads.tsx`).
+  lists the same downloads for an owner in one place (`LockedModuleDownloads.tsx`),
+  under the style of the household codes (`HouseholdCodes.tsx`) and the plan with
+  what is used of it (`WeddingPlan.tsx`), which every role sees
+  ([[cire-entitlements#The portal]]).
   Settings › Export (`#/w/<weddingId>/settings/export`, `WeddingExport.tsx`)
   downloads the whole wedding as one ZIP at any plan, for an owner; every other
   role sees the page with a note and no button, and a helper, who has no
@@ -799,7 +802,7 @@ and Getting started.
 
 | Cache                | File                                | Read                            | Readers                                                                                                                                      | Kept right by                                                                                                                                                                                          |
 | -------------------- | ----------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Settings             | `settings-store.ts`                 | `GET …/settings`                | the rail's wedding card, Overview, the starter dialog, which only reads what is held (Settings › Profile reads on every visit and writes in) | the profile's read and save write their answers; the budget total patches it; a move the starter dialog finds marks it stale                                                                           |
+| Settings             | `settings-store.ts`                 | `GET …/settings`                | the rail's wedding card, Overview, the starter dialog, which only reads what is held (Settings › Profile reads on every visit, as `…/settings?include=plan`, and writes the profile in; the plan's counts stay in the panel) | the profile's read and save write their answers; the budget total patches it; a move the starter dialog finds marks it stale                                                                           |
 | RSVP replies         | `rsvps-store.ts`                    | `GET …/rsvps`                   | the rail's Guests count and wedding card, Overview tallies, the RSVP table                                                                   | `guestListChanged`; a reply the table records is written in; `watchReplies` reads again every minute and on the tab's return                                                                           |
 | RSVP changes card    | `rsvps-store.ts`                    | `GET …/rsvp-changes`            | Overview card                                                                                                                                | the digest switch writes in; once the table's `seen` POST is saved, `noteRsvpChangesSeen` writes the card as nothing unseen (when the badge rows were under the API's 500-pair cap) and marks it stale |
 | Invite               | `invite-store.ts`                   | `GET …/invite`                  | guest list (message), Getting started (the builder reads on every visit and writes in)                                                       | the builder writes every body it holds, read or saved, with its FAQs; any tier change marks it stale (`WeddingCacheScope`)                                                                             |

@@ -11,7 +11,7 @@ related:
   - "[[cire-auth]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-development]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-29
 ---
 
 # Self-serve upgrades — buying a plan tier
@@ -550,6 +550,8 @@ people limit names and returning the owner to Settings
 ([[cire-entitlements#People limit]]). So does Guests → Questions below Gold,
 returning the owner to Guests ([[cire-rsvp-questions#The page that writes them]]),
 and Vendors › My vendors below Crimson, returning the owner to Vendors
+([[cire-entitlements#The portal]]). Settings → Profile keeps one mounted for all
+its offers, any plan above the wedding's, and returns the owner to Settings
 ([[cire-entitlements#The portal]]):
 
 - It is a `Modal`, the platform `<dialog>` ([[native-dialog-over-kobalte]]):
@@ -567,8 +569,9 @@ and Vendors › My vendors below Crimson, returning the owner to Vendors
 - It prices from the cached catalogue (`lib/upgrade-store.ts`), fetched the
   first time a dialog opens.
   A failed fetch does not loop: the dialog keeps an "already tried" flag
-  apart from its loading and failed state, which a failure resets, so only
-  reopening the dialog tries again.
+  apart from its loading and failed state, and clears it when it closes, so only
+  reopening the dialog tries again. Reopened, it also shows no failure from the
+  last time, of the price or of the checkout.
 - The eyebrow reads **Upgrade from Gold** when the entry's `fromTier` is Gold,
   so the smaller figure is not read as Crimson's full price.
 - A catalogue `tier` at or above the one on offer reads as already held, and

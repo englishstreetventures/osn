@@ -2519,6 +2519,38 @@ move, a thread whose sender may not read enquiries, and an enquiry's delete with
 its toast, at 390px and 1280px in both themes. At 320px with 32px text it checks
 that each shows its words and controls whole.
 
+### The plan in Settings
+
+Settings → Profile ends its form with two sections in the page's own shape: a
+hairline, an `h3` in the display face at `md`, and text at `sm` in
+`--text-muted`. "Household codes" comes first, then "Plan", then an owner's
+downloads and the danger zone. Every role reads both.
+
+- **Household codes** (`HouseholdCodes`) is one line, the style and what its
+  codes are like. An owner's line ends with "Change the codes' style", an accent
+  `proseLinkClass` link to Invite › Codes, since a change replaces every code and
+  that page holds the warning.
+- **The plan** (`WeddingPlan`) names itself as the rail's footer does, the `gem`
+  icon and "This wedding is on Gold.", in `--text` at `base`. Under it the two
+  counts, "62 of 500 guests" and "4 of 15 people", in `--text` at `sm` with
+  tabular numerals: figures to read, so no bar or ring stands for them. Who
+  does not count as a person is said in the secondary ink.
+- **Over a limit** is an `inline` `warn` `Notice` for each count, that everyone
+  keeps their place and no one can be added. It raises no alert: it is a state
+  the page opens in.
+- **The plans above it**, an owner's alone, lowest first: the name as an `h4`,
+  its limits, what it adds as a list, and a `quiet` `sm` "Upgrade to Gold" that
+  opens `UpgradeDialog`. None is marked as recommended, and none carries a price:
+  the dialog reads it. The section is its own container (`@container/plan`): the
+  plans stand one above another below 28rem of its width and side by side above
+  it, their buttons on one line. "Have a code?" comes last. A co-host on Ivory or
+  Gold reads "An owner can upgrade this wedding." in their place.
+- **Nothing moves.** The dialog brings its own opening, and the focus goes back
+  to the button that opened it.
+
+`WeddingPlan.browser.test.tsx` holds the focus, both layouts at 18rem and 44rem in
+both themes, and shoots each state at 390px and 1280px.
+
 ### An enquiry thread
 
 `MessageThread` (`cire/ui/src/message-thread.tsx`) is the thread between a
@@ -3395,7 +3427,7 @@ person's Cire data), so the decisions below start from someone arriving on it:
 - **One panel, the Profile panel's shape.** The `lg` card: `SectionIntro`
   ("Download the whole wedding", one line saying what the file is and that it
   works on every plan), the action, then "What's in it" under a hairline, as
-  Profile's Plan sits under the form. The list is the archive's own
+  Profile's sections sit under the form. The list is the archive's own
   `README.txt` in nine lines, at the prose measure in the secondary ink, then
   one line naming `manifest.json` in the code face, what is not included, and
   that the file holds guests' details.
