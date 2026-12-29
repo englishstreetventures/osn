@@ -237,44 +237,47 @@ export const sessionService = {
   },
 
   /**
-   * Set (or, with `null`, clear) the member the session behind `token` says it
-   * is. Nothing is written when the guest is not in the session's household, or
-   * is a plus-one: the statement checks it, since a change may have moved the
-   * guest to another household after the caller read it.
+   * Set the member of the session behind `token`, which has none, or, with
+   * `null`, clear the one it has. Answers whether the session row was written.
+   * A member is not written over another, nor when they are not in the session's
+   * household or are a plus-one: the statement checks it, since the guest may
+   * have picked, or a change moved them, after the caller read the session.
    */
   setMember(
     token: string,
     familyId: string,
     memberGuestId: string | null,
-  ): Effect.Effect<void, SessionWriteError, DbService> {
+  ): Effect.Effect<boolean, SessionWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const tokenHash = yield* hashToken(token);
-      const inHousehold =
+      const open =
         memberGuestId === null
           ? undefined
-          : exists(
-              db
-                .select({ id: guests.id })
-                .from(guests)
-                .where(
-                  and(
-                    eq(guests.id, memberGuestId),
-                    eq(guests.familyId, familyId),
-                    isNull(guests.plusOneOfGuestId),
+          : and(
+              isNull(sessions.memberGuestId),
+              exists(
+                db
+                  .select({ id: guests.id })
+                  .from(guests)
+                  .where(
+                    and(
+                      eq(guests.id, memberGuestId),
+                      eq(guests.familyId, familyId),
+                      isNull(guests.plusOneOfGuestId),
+                    ),
                   ),
-                ),
+              ),
             );
-      yield* Effect.tryPromise({
+      const written = yield* Effect.tryPromise({
         try: () =>
           Promise.resolve(
             db
               .update(sessions)
               .set({ memberGuestId })
-              .where(
-                and(eq(sessions.token, tokenHash), eq(sessions.familyId, familyId), inHousehold),
-              )
-              .run(),
+              .where(and(eq(sessions.token, tokenHash), eq(sessions.familyId, familyId), open))
+              .returning({ id: sessions.id })
+              .all(),
           ),
         catch: (e) => new SessionWriteError({ op: "setMember", reason: String(e) }),
       }).pipe(
@@ -282,6 +285,7 @@ export const sessionService = {
           Effect.logError("session member write failed", { reason: err.reason }),
         ),
       );
+      return written.length > 0;
     }).pipe(Effect.withSpan("cire.session.setMember"));
   },
 

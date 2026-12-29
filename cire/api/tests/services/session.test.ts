@@ -398,6 +398,27 @@ describe("sessionService member", () => {
   );
 
   it(
+    "never writes a member over the one the guest picked",
+    withDb(
+      Effect.gen(function* () {
+        const db = yield* DbService;
+        const familyId = yield* pickFamilyId();
+        const own = yield* guestOf(familyId);
+        const at = Temporal.Now.instant();
+        yield* Effect.promise(async () =>
+          db
+            .insert(guests)
+            .values({ id: "g_picked", familyId, firstName: "Sam", createdAt: at, updatedAt: at })
+            .run(),
+        );
+        const { token } = yield* mintSession(familyId, 60, "g_picked");
+        expect(yield* sessionService.setMember(token, familyId, own)).toBe(false);
+        expect((yield* sessionService.validate(token)).memberGuestId).toBe("g_picked");
+      }),
+    ),
+  );
+
+  it(
     "never writes the member of a session from another household",
     withDb(
       Effect.gen(function* () {
@@ -438,13 +459,15 @@ describe("sessionService member", () => {
             updatedAt: at,
           })
           .run();
-        const { token } = yield* mintSession(home, 60, stays!.id);
+        const { token } = yield* mintSession(home);
         db.update(guests).set({ familyId: elsewhere }).where(eq(guests.id, leaves!.id)).run();
         for (const member of [leaves!.id, plusOne, "g_nobody"]) {
-          yield* sessionService.setMember(token, home, member);
-          expect((yield* sessionService.validate(token)).memberGuestId).toBe(stays!.id);
+          expect(yield* sessionService.setMember(token, home, member)).toBe(false);
+          expect((yield* sessionService.validate(token)).memberGuestId).toBeNull();
         }
-        yield* sessionService.setMember(token, home, null);
+        expect(yield* sessionService.setMember(token, home, stays!.id)).toBe(true);
+        expect((yield* sessionService.validate(token)).memberGuestId).toBe(stays!.id);
+        expect(yield* sessionService.setMember(token, home, null)).toBe(true);
         expect((yield* sessionService.validate(token)).memberGuestId).toBeNull();
       }),
     ),
