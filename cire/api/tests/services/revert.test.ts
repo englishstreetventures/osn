@@ -988,6 +988,33 @@ describe("revertImport — legacy path honours a stored scope", () => {
     expect(db.select().from(families).all()).toHaveLength(2);
   });
 
+  it("replays the schedule of a WithJoy upload for an events change, and leaves the guests", async () => {
+    const { db, layer } = scopedLayer();
+    await applyVersion(layer, "imp-1", EVENTS_V1, GUESTS_V1, 1_000);
+    const translation = [
+      "Family ID,Family Name,Guest First Name,Guest Last Name,WithJoy ID,Person,Place",
+      "wj-1,Testfamily,Ada,Testfamily,wjid-ada,,",
+    ].join("\n");
+    await Effect.runPromise(
+      storeUpload(EVENTS_V1, translation, "imp-1").pipe(Effect.provide(layer)),
+    );
+    await applyVersion(layer, "imp-2", EVENTS_V2, GUESTS_V2, 2_000);
+    for (const [id, summary] of [
+      ["imp-1", { scope: "both", sheet: "withjoy" }],
+      ["imp-2", { scope: "events" }],
+    ] as const) {
+      db.update(imports)
+        .set({ summary: JSON.stringify(summary) })
+        .where(eq(imports.id, id))
+        .run();
+    }
+
+    await revert(layer, "imp-2");
+
+    expect(db.select().from(events).all()).toHaveLength(2);
+    expect(db.select().from(families).all()).toHaveLength(2);
+  });
+
   it("fails with NoPriorImport when the predecessor did not carry that half", async () => {
     const { db, layer } = scopedLayer();
     await applyVersion(layer, "imp-1", EVENTS_V1, GUESTS_V1, 1_000);

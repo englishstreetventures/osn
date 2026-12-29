@@ -835,14 +835,15 @@ function readMatching(parties: readonly DesiredFamily[], cire: StoredWedding): M
       })),
     ),
     homes: cire.households.map((household, home) =>
-      (guestsOf.get(household.id) ?? []).map((stored) => ({
-        ...nameParts(stored.firstName, stored.lastName),
-        stored,
-        home,
-        id: stored.externalId,
-        held: false,
-        person: null,
-      })),
+      (guestsOf.get(household.id) ?? []).map((stored) =>
+        Object.assign(nameParts(stored.firstName, stored.lastName), {
+          stored,
+          home,
+          id: stored.externalId,
+          held: false,
+          person: null,
+        }),
+      ),
     ),
     identity: new Map(),
   };
@@ -1173,10 +1174,9 @@ export function splitSameName(
         alike.map((household, age) => ({
           ...household,
           age,
-          rows: (rowsOf.get(household.id) ?? []).map((row) => ({
-            ...nameParts(row.firstName, row.lastName),
-            id: row.id,
-          })),
+          rows: (rowsOf.get(household.id) ?? []).map((row) =>
+            Object.assign(nameParts(row.firstName, row.lastName), { id: row.id }),
+          ),
         })),
       ]),
     );

@@ -499,10 +499,10 @@ describe("a guest moved to another household", () => {
   it("M7: an editor save with a guest under another household is refused as stale", async () => {
     const db = wedding({ Smith: ["g_Ana", "g_Ben"], Lee: ["g_Cy"] });
     const draft = settled(db, { move: { g_Ben: "fam_Lee" } }).map(
-      ({ settled: _server, ...family }) => ({
-        ...family,
-        guests: family.guests.map(({ moved: _couple, ...guest }) => guest),
-      }),
+      ({ settled: _server, ...family }) =>
+        Object.assign(family, {
+          guests: family.guests.map(({ moved: _couple, ...guest }) => guest),
+        }),
     );
     const refused = await run(
       db,

@@ -46,7 +46,7 @@ function named(text: string): Named {
 
 type Rooms = Readonly<Record<string, readonly string[]>>;
 
-function wedding(rooms: Rooms, names: Readonly<Record<string, string>> = {}): TestDb {
+function wedding(homes: Rooms, names: Readonly<Record<string, string>> = {}): TestDb {
   const db = createDb(":memory:");
   insertWedding(db, {
     id: W,
@@ -74,7 +74,7 @@ function wedding(rooms: Rooms, names: Readonly<Record<string, string>> = {}): Te
       })
       .run();
   }
-  for (const [room, people] of Object.entries(rooms)) {
+  for (const [room, people] of Object.entries(homes)) {
     db.insert(families)
       .values({
         id: room,
@@ -860,12 +860,12 @@ describe("settleWithJoy", () => {
       [[[...ann, "Zoe Fox#1"], bob], 5, 0],
       [[[...ann, "Zoe Fox#1"], bob, cat], 0, 5],
     ] as const) {
-      const [q] = (
+      const q = (
         await preview(
           wedding({ H1: parties.length === 2 ? ann : [...ann, ...cat], H2: [...bob, "Zoe Fox#1"] }),
           parties,
         )
-      ).who.regrouped.filter((r) => r.guest === "Zoe Fox");
+      ).who.regrouped.find((r) => r.guest === "Zoe Fox");
       expect(q!.with).toHaveLength(5);
       expect(q!.fileWith).toHaveLength(5);
       expect(q!.joins).toHaveLength(joins);
@@ -1042,7 +1042,7 @@ describe("splitSameName", () => {
     run(db, stateExportService.downloadGuestsCsv(W, fidelity));
   const edited = (csv: string, edit: (rows: string[][]) => string[][]) => {
     const [header = [], ...rows] = parseCsv(csv);
-    return serialiseCsv(header, edit(rows.map((cells) => [...cells])), { guard: false });
+    return serialiseCsv(header, edit(rows), { guard: false });
   };
 
   for (const fidelity of ["import", "full"] as const) {
@@ -1427,8 +1427,8 @@ function checkRules(
   const homeSize = (id: string) =>
     cire.guests.filter((g) => g.familyId === id && g.plusOneOf === null).length;
   const answerAbout = (at: number, r: StoredGuest) => {
-    const [row, , ...declined] = answers.get(at)?.about.split(" ") ?? [];
-    if (row === r.id) return answers.get(at)!.person;
+    const [guestId, , ...declined] = answers.get(at)?.about.split(" ") ?? [];
+    if (guestId === r.id) return answers.get(at)!.person;
     return declined.includes(r.id) ? "new" : undefined;
   };
   const pairs = pairsOf(result.families);
