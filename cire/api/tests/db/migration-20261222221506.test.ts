@@ -5,7 +5,15 @@ import { join } from "node:path";
 
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
-const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations");
+const MIGRATIONS_DIR = join(
+  import.meta.dir,
+  "..",
+  "..",
+  "..",
+  "db",
+  "migrations-archive",
+  "long-lived",
+);
 const MIG = "20261222221506_code_style_and_household_kind_values.sql";
 
 const STYLE_REFUSED = "wedding code style is not a known value";

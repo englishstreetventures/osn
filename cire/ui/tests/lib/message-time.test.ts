@@ -1,3 +1,5 @@
+import { Temporal } from "@shared/temporal";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -13,7 +15,9 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
 function sydney(y: number, mo: number, d: number, h: number, mi: number, offset = 10): number {
-  return Date.UTC(y, mo - 1, d, h - offset, mi);
+  return Temporal.PlainDateTime.from({ year: y, month: mo, day: d, hour: h, minute: mi })
+    .subtract({ hours: offset })
+    .toZonedDateTime("UTC").epochMilliseconds;
 }
 
 const NOW = sydney(2026, 10, 30, 10, 30, 11);
@@ -67,7 +71,7 @@ describe("segmentMessages", () => {
   });
 
   it("lets a message with no usable time open the thread, and the next timed one open its own", () => {
-    const segments = segmentMessages([at(Number.NaN), at(Date.now())], ZONE);
+    const segments = segmentMessages([at(Number.NaN), at(epochMilliseconds())], ZONE);
     expect(segments.map((s) => s.length)).toEqual([1, 1]);
   });
 });

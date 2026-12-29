@@ -120,7 +120,28 @@ cire's organiser portal keeps its own 7-day session, minted from an OSN sign-in 
 - **Only these five requests, and that replay, reach cire:** sign out everywhere else (`sign_out_everywhere`), revoking cire's OIDC connection (`connection_revoked`), scheduling account deletion (`account_deletion`), disowning an account recovery (`recovery_disowned`), and completing an email change (`email_changed`); the replay's trigger is `profile_deleted`. Every other path that ends OSN sessions leaves cire's organiser sessions to their 7-day lifetime.
 - **A restore of cire's database** brings back the cire sessions these calls ended. cire's own replay of its deletion records ends every organiser and household session instead, and clears the account address on every guest link ([[backup-dr#cire-api, after a restore of cire-db]]).
 
+Sign out everywhere else, a completed email change, a disowned recovery and an account deletion end Pulse's web sessions in the same background work ([[#Which requests end an app's sessions over ARC]]).
+
 The code is [`services/cire-organiser-revoke.ts`](../../osn/api/src/services/cire-organiser-revoke.ts); route tests are in [`tests/routes/cire-organiser-revoke.test.ts`](../../osn/api/tests/routes/cire-organiser-revoke.test.ts), and three E2E flows drive it against the real cire-api: `cire-registry-money` ends with a sign out everywhere else, `musubi-step-up-email` with an email change, and `musubi-account-deletion` asks for the account's deletion ([[testing-patterns#The end-to-end suite]]). No flow sends a deleted profile's call: osn-api's [`tests/routes/deletion-replay.test.ts`](../../osn/api/tests/routes/deletion-replay.test.ts) and [`tests/services/cire-organiser-revoke.test.ts`](../../osn/api/tests/services/cire-organiser-revoke.test.ts) state each body whole, and cire-api's [`tests/routes/internal-revoke.test.ts`](../../cire/api/tests/routes/internal-revoke.test.ts) states what each does.
+
+### Which requests end an app's sessions over ARC
+
+An app that keeps its own sessions and takes ARC from osn-api is told to end them through one call, `POST <app>/internal/account-sessions/revoke`, body `{ "profileIds": [every live profile of the account] }`, scope `account:sessions-revoke` ([[arc-tokens#osn-api as issuer — published outbound keys]]). Pulse is the only such app: `endsSessionsOverArc` in `DELETION_APPS` ([`services/deletion-apps.ts`](../../osn/api/src/services/deletion-apps.ts)) names which are. Cire is told over its own back-channel ([[#Sign out everywhere else reaches cire]]).
+
+| Request | `trigger` |
+|---|---|
+| Sign out everywhere else | `sign_out_everywhere` |
+| Completing an email change | `email_changed` |
+| Disowning an account recovery | `recovery_disowned` |
+| Scheduling the account's deletion | `account_deletion` |
+
+- **One helper for the first three.** `forkAppSignOut` ([source](../../osn/api/src/routes/auth/context.ts)) starts both apps' calls as one piece of background work, side by side, so neither waits for the other. A new route that signs an account out calls it, never one app's call alone. The account deletion makes the same two calls from its own route, with the profile ids its soft delete read.
+- **Every profile, whether or not it uses Pulse.** osn-api sends all the account's ids: it does not look up which of them has signed in to Pulse. Pulse finds no session for the others, and keeps a mark for each all the same.
+- **Best effort, inside 25 seconds.** Each call to Pulse is given 10 seconds (`fanoutTimeoutMs`). The read of the ids and the call are each tried up to three times, half a second and then two seconds apart. An answer under 500 is final, but for a 401: an app that could not fetch osn-api's key answers that too, and another isolate of it may have the key. Everything stops 25 seconds after it began (`BACKGROUND_SEND` in [`lib/background.ts`](../../osn/api/src/lib/background.ts)). After the last try it logs `app sessions not ended` as a warning, with the app and the trigger, and nothing asks again: Pulse's sessions then run out within 7 days.
+- **An app the tier does not run** (`OSN_DELETION_ABSENT_APPS`) is skipped without a read or a log line. One a deployed tier gives no URL logs `app sessions not ended: the app has no URL on a deployed tier` as an error.
+- **What Pulse does with it**, a sign-in under way included: [[pulse#Web sign-in]].
+
+Tests: [`tests/routes/app-session-revoke.test.ts`](../../osn/api/tests/routes/app-session-revoke.test.ts) and [`tests/services/app-session-revoke.test.ts`](../../osn/api/tests/services/app-session-revoke.test.ts). The E2E flows `cire-registry-money` and `musubi-step-up-email` check the first two rows against the real pulse-api.
 
 `GET /sessions` sets `Cache-Control: private, no-store` as the first statement of the handler, so even a rejection carries it. See `[[shared/backend-patterns]]` §Cache-Control on Authenticated Routes for the rule and why it sits above the guards.
 
@@ -453,6 +474,7 @@ erasure (by account) and a detected reuse (by account and family).
 
 - `osn.auth.session.operations{action, result}` — one per `list` / `revoke` / `revoke_all` call
 - `osn.auth.cire_session.revocations{trigger, result}` — one per profile cire-api was asked about, after any retry, one per request that asked about none because the back-channel is unconfigured (`unconfigured`) or the profile lookup failed (`error`), and one `timeout` per run that its 25-second limit ended, in place of the profiles still unanswered. `trigger` ∈ `sign_out_everywhere` / `connection_revoked` / `account_deletion` / `recovery_disowned` / `email_changed` / `profile_deleted`; `result` ∈ `ok` / `rejected` / `timeout` / `error` / `unconfigured`. Span `auth.cire_session.revoke`. Metric export on workerd is deferred, so on deployed tiers the error and warning log lines are the signal; none carries the secret, an account id or a profile id
+- `osn.auth.app_session.revocations{service, trigger, result}` — one per app and request, after any retry: `service` = `pulse`, `trigger` ∈ `sign_out_everywhere` / `email_changed` / `recovery_disowned` / `account_deletion`, `result` = `ok` or how the last try failed. An app the tier does not run counts nothing. Span `auth.app_session.revoke`. Metric export on workerd is deferred (englishstreetventures/osn#501), so on deployed tiers the log lines are the signal; none carries an account id or a profile id ([[#Which requests end an app's sessions over ARC]])
 - Spans: `auth.session.list`, `auth.session.revoke`, `auth.session.revoke_all`, `auth.session.resolve_binding` (the `osn_sid` lookup), `auth.session.classify_caller` (cookie-or-binding "who is calling"), `auth.session.check_live` (the live-session gate's read), `auth.session.end_replaced` (a sign-in ending the session its cookie named)
 - `Session token reuse: the family's rotation records could not be removed` (error, no cause and no ids) — a logout or sign-in ended a replayed token's family but could not delete its rotation records; a later replay of the token counts the reuse ([[#Endpoints]])
 - `Sign-in could not end the session its cookie named` (error, no cause and no ids) — a route that set a new session cookie could not end the family of the one the request carried; the sign-in answered with its cookie all the same ([[#Endpoints]])

@@ -12,14 +12,17 @@ describe("Pulse createApp({ secureCookies: true }) strict __Host- wiring", () =>
     const dbLayer = createTestLayer();
     const runtime = ManagedRuntime.make(dbLayer);
     const created = await runtime.runPromise(
-      webSessionService.create({
-        osnProfileId: "usr_secure_wiring",
-        osnSub: "pw_secure_wiring",
-        email: "wiring@example.test",
-        handle: "wiring",
-        displayName: "Wiring User",
-        avatarUrl: null,
-      }),
+      webSessionService.create(
+        {
+          osnProfileId: "usr_secure_wiring",
+          osnSub: "pw_secure_wiring",
+          email: "wiring@example.test",
+          handle: "wiring",
+          displayName: "Wiring User",
+          avatarUrl: null,
+        },
+        new Date(),
+      ),
     );
 
     const app = createApp({

@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,7 +18,7 @@ const DAYS = new Map<string, AvailabilityStatus>([
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-  vi.setSystemTime(Date.parse("2026-12-08T09:00:00Z"));
+  vi.setSystemTime(isoToEpochMilliseconds("2026-12-08T09:00:00Z"));
 });
 afterEach(() => {
   cleanup();

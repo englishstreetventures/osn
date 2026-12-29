@@ -1,6 +1,8 @@
 import { detailLine } from "@cire/dietary/enquiry-details";
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Chip, type ChipTone } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
@@ -25,7 +27,7 @@ function statusTone(status: VendorEnquiryListItem["status"]): ChipTone {
 }
 
 function shortDate(epochMs: number): string {
-  const diffMins = Math.max(0, Math.floor((Date.now() - epochMs) / 60_000));
+  const diffMins = Math.max(0, Math.floor((epochMilliseconds() - epochMs) / 60_000));
   if (diffMins < 60) return `${diffMins}m ago`;
   const diffHours = Math.floor(diffMins / 60);
   if (diffHours < 24) return `${diffHours}h ago`;
@@ -85,7 +87,7 @@ function EnquiryRow(props: {
           </span>
         </Show>
         <time
-          datetime={new Date(props.enquiry.lastMessageAt).toISOString()}
+          datetime={epochMillisecondsToIso(props.enquiry.lastMessageAt)}
           class="font-body text-text-muted text-ui-xs ml-auto"
         >
           {shortDate(props.enquiry.lastMessageAt)}
@@ -105,7 +107,7 @@ export function InboxOutline() {
     category: "venue",
     quotedMinor: null,
     currency: "AUD",
-    lastMessageAt: Date.now(),
+    lastMessageAt: epochMilliseconds(),
   });
   return (
     <ul class="flex list-none flex-col gap-2 p-0">

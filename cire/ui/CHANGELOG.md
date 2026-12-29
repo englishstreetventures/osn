@@ -1,5 +1,23 @@
 # @cire/ui
 
+## 0.18.3
+
+### Patch Changes
+
+- 5d77b91: `Eyebrow` can be an `h4`, for a label inside a part that already has an `h3`.
+
+## 0.18.2
+
+### Patch Changes
+
+- c209887: A window resized as a view switches no longer leaves the page still for four seconds. Chromium can stop a view transition before its first frame when the window's size changes beside it. The seating views, the portals' theme fade and the invite builder's wave now skip a transition that shows no frame half a second after its change. Back, Forward and a changed address now move between Seating's List and Floor with the same motion as a press on the tab.
+
+## 0.18.1
+
+### Patch Changes
+
+- 0742c8e: The guest site, the vendor portal and `@cire/ui` read time through `@shared/temporal/now` and `@shared/temporal/iso` instead of `Date`, and neither site ships the Temporal polyfill. An event whose end time cannot be read keeps its "Add to calendar" menu, with the end on the start, and a vendor's billing screen leaves out a date it cannot read. With no end date to show, a trial or a cancelled subscription words its next step without one.
+
 ## 0.18.0
 
 ### Minor Changes

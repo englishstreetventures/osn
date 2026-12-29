@@ -2021,10 +2021,11 @@ describe("InviteBuilder preview layer", () => {
     vi.unstubAllGlobals();
   });
 
-  function stubResizeObserver(width: number) {
+  function stubResizeObserver(builder: number) {
     class FixedWidthResizeObserver {
       constructor(private readonly callback: ResizeObserverCallback) {}
-      observe() {
+      observe(el: Element) {
+        const width = el.tagName === "ASIDE" ? 384 : builder;
         this.callback(
           [{ contentRect: { width } } as unknown as ResizeObserverEntry],
           this as unknown as ResizeObserver,

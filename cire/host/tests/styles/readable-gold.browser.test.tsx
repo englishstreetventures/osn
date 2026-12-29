@@ -137,9 +137,12 @@ const RUTH: WeddingSummary = {
 
 for (const theme of THEMES) {
   describe(`gold and faint words, ${theme}`, () => {
-    it("reads the RSVP tally's Attending", async () => {
+    it.each([
+      ["over the guests, in gold", 700],
+      ["in the column", 1280],
+    ])("reads the RSVP tally's Attending %s", async (_where, width) => {
       document.documentElement.dataset.theme = theme;
-      await page.viewport(1280, 800);
+      await page.viewport(width, 800);
       routeFetch(authFetch, {
         rsvps: RSVPS_300,
         guests: GUESTS_300,

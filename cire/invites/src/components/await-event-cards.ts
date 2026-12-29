@@ -1,3 +1,5 @@
+import { epochMilliseconds } from "@shared/temporal/now";
+
 /** Longest we wait on the post-claim chunk before revealing without its cards. */
 export const CARD_CHUNK_TIMEOUT_MS = 1500;
 
@@ -35,8 +37,8 @@ export async function awaitEventCards(
 
   if (!loaded) return;
 
-  const deadline = Date.now() + CARD_RENDER_TIMEOUT_MS;
-  while (Date.now() < deadline) {
+  const deadline = epochMilliseconds() + CARD_RENDER_TIMEOUT_MS;
+  while (epochMilliseconds() < deadline) {
     if (getSection()?.querySelector("[data-event-card]")) return;
     // eslint-disable-next-line no-await-in-loop
     await sleep(POLL_INTERVAL_MS).elapsed;

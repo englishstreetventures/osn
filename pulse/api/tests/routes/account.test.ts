@@ -91,7 +91,7 @@ describe("account routes — auth gates", () => {
 
 describe("account routes — cookie credential", () => {
   const mintCookie = async (runtime: ManagedRuntime.ManagedRuntime<Db, never>) => {
-    const created = await runtime.runPromise(webSessionService.create(identity));
+    const created = await runtime.runPromise(webSessionService.create(identity, new Date()));
     return `pulse_web_session=${created.token}`;
   };
 

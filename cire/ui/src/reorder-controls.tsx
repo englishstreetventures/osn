@@ -2,7 +2,7 @@ import type { Sortable, SortableItem } from "@shared/sortable";
 
 import Button from "./button";
 
-const FRAME = "base:flex base:shrink-0 base:items-center";
+const FRAME = "base:flex base:max-w-full base:shrink-0 base:items-center";
 
 /** The grip alone, for a row a loading outline draws: it moves nothing. */
 export const StillGrip = () => (
@@ -49,11 +49,11 @@ export default function ReorderControls(props: {
         size="icon"
         {...props.sortable.dragActivators}
         {...props.item.gripProps()}
-        class="cursor-grab touch-none active:cursor-grabbing"
+        class="shrink-0 cursor-grab touch-none active:cursor-grabbing"
       >
         ⠿
       </Button>
-      <span class="base:flex base:flex-col">
+      <span class="base:flex base:min-w-0 base:flex-col">
         {moveButton(-1)}
         {moveButton(1)}
       </span>

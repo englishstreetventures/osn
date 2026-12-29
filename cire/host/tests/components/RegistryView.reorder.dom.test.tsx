@@ -238,7 +238,7 @@ describe("gift list — keyboard", () => {
     for (const [k, li] of [fridge, pan, kettle, toaster].entries()) expect(rows()[k]).toBe(li);
   });
 
-  it("still rebuilds a row whose content changed", async () => {
+  it("keeps a row whose content changed, with its new words", async () => {
     mount();
     await screen.findByText("Kettle");
     const [pan, fridge, kettle] = rows();
@@ -252,7 +252,7 @@ describe("gift list — keyboard", () => {
     expect(renderedOrder()).toEqual(["Copper pan", "Wine fridge", "Stovetop kettle"]);
     expect(rows()[0]).toBe(pan);
     expect(rows()[1]).toBe(fridge);
-    expect(rows()[2]).not.toBe(kettle);
+    expect(rows()[2]).toBe(kettle);
   });
 
   it("offers no reorder controls to a viewer", async () => {

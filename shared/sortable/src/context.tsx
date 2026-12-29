@@ -38,6 +38,8 @@ export const ACTIVATION_DISTANCE = 4;
  */
 export const FREE_GROUP: unique symbol = Symbol("free-draggables");
 
+const SHARED_EDGE_PX = 1;
+
 const SETTLE_TRANSITION =
   "transform var(--dur-base, var(--ui-dur-base)) var(--ease-out, var(--ui-ease-out))";
 
@@ -52,7 +54,7 @@ interface DragState {
   isDragged: (id: Id) => boolean;
   isSettling: (id: Id) => boolean;
   transform: Accessor<Transform | null>;
-  displacement: (id: Id) => number;
+  displacement: (id: Id) => Transform | null;
   isOver: (id: Id) => boolean;
 }
 
@@ -122,7 +124,8 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
   const [transform, setTransform] = createSignal<Transform | null>(null);
   const [overZone, setOverZone] = createSignal<Id | null>(null);
   const isOver = createSelected(overZone);
-  const [displaced, setDisplaced] = createStore<Record<string, number>>({});
+  const [movedAcross, setMovedAcross] = createStore<Record<string, number>>({});
+  const [movedDown, setMovedDown] = createStore<Record<string, number>>({});
 
   const register = (id: Id, node: HTMLElement, group: symbol) => items.set(id, { node, group });
   const unregister = (id: Id, node: HTMLElement | undefined) => {
@@ -160,28 +163,49 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
     return Math.abs(measured[1]!.rect.top - measured[0]!.rect.top);
   }
 
-  function computeDisplacement(
-    measured: MeasuredTarget[],
-    stride: number,
-    fromId: Id,
-    toId: Id | null,
-  ): Map<Id, number> {
-    const out = new Map<Id, number>();
-    if (toId === null || stride === 0) return out;
-    const order = measured.map((m) => m.id);
-    const from = order.indexOf(fromId);
-    const to = order.indexOf(toId);
-    if (from === -1 || to === -1 || from === to) return out;
-
-    if (from < to) {
-      for (let i = from + 1; i <= to; i++) out.set(order[i]!, -stride);
-    } else {
-      for (let i = to; i < from; i++) out.set(order[i]!, stride);
+  function shiftOf(measured: MeasuredTarget[]): (from: number, to: number) => Transform {
+    const [first] = measured;
+    const isGrid = measured.some(
+      ({ rect }) => Math.abs(rect.left - first!.rect.left) > SHARED_EDGE_PX,
+    );
+    if (isGrid) {
+      return (from, to) => {
+        const [here, there] = [measured[from]!.rect, measured[to]!.rect];
+        return { x: there.left - here.left, y: there.top - here.top };
+      };
     }
-    return out;
+    const stride = strideOf(measured);
+    return (from, to) => ({ x: 0, y: (to - from) * stride });
   }
 
-  const displacement = (id: Id) => displaced[String(id)] ?? 0;
+  function makeRoom(
+    measured: MeasuredTarget[],
+    shift: (from: number, to: number) => Transform,
+    fromId: Id,
+    toId: Id | null,
+  ) {
+    const across: Record<string, number> = {};
+    const down: Record<string, number> = {};
+    const from = measured.findIndex((m) => m.id === fromId);
+    const to = measured.findIndex((m) => m.id === toId);
+    if (from !== -1 && to !== -1) {
+      const step = from < to ? 1 : -1;
+      for (let i = from; i !== to; i += step) {
+        const { x, y } = shift(i + step, i);
+        const id = String(measured[i + step]!.id);
+        if (x !== 0) across[id] = x;
+        if (y !== 0) down[id] = y;
+      }
+    }
+    setMovedAcross(reconcile(across));
+    setMovedDown(reconcile(down));
+  }
+
+  const displacement = (id: Id): Transform | null => {
+    const x = movedAcross[String(id)] ?? 0;
+    const y = movedDown[String(id)] ?? 0;
+    return x === 0 && y === 0 ? null : { x, y };
+  };
 
   let endGesture: (() => void) | null = null;
 
@@ -259,8 +283,9 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
     const caught = stopSettle(entry.node);
 
     const measured = free ? measureZones() : measure(entry.group);
-    const stride = free ? 0 : strideOf(measured);
+    const shift = shiftOf(measured);
     const carry = caught ?? { x: 0, y: 0 };
+    const start = { x: origin.x - carry.x, y: origin.y - carry.y };
     if (caught) entry.node.style.transform = translate(caught);
 
     const scrollOrigin = { x: window.scrollX, y: window.scrollY };
@@ -282,7 +307,8 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
     const reset = () => {
       detach();
       setTransform(null);
-      setDisplaced(reconcile({}));
+      setMovedAcross(reconcile({}));
+      setMovedDown(reconcile({}));
       setOverZone(null);
       setActive({ draggable: null, droppable: null });
     };
@@ -293,22 +319,17 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
         x: pointer.x - origin.x + scroll.x + carry.x,
         y: pointer.y - origin.y + scroll.y + carry.y,
       });
-      const droppable = detect(draggable, measured, {
-        x: pointer.x + scroll.x,
-        y: pointer.y + scroll.y,
-      });
+      const droppable = detect(
+        draggable,
+        measured,
+        { x: pointer.x + scroll.x, y: pointer.y + scroll.y },
+        start,
+      );
       if (droppable?.id !== latest.droppable?.id) {
         latest = { draggable, droppable };
         setActive({ draggable, droppable });
-        if (free) {
-          setOverZone(droppable?.id ?? null);
-        } else {
-          setDisplaced(
-            reconcile(
-              Object.fromEntries(computeDisplacement(measured, stride, id, droppable?.id ?? null)),
-            ),
-          );
-        }
+        if (free) setOverZone(droppable?.id ?? null);
+        else makeRoom(measured, shift, id, droppable?.id ?? null);
         props.onDragOver?.(latest);
       }
     };

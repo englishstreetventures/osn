@@ -338,12 +338,12 @@ describe("dev-seed.sql's seating floor", () => {
 
   it("applies over a chart testers changed before the floor, leaving each chair one guest", () => {
     const FLOOR = "20261218011039_seating_floor.sql";
-    const files = listMigrations(fileURLToPath(MIGRATIONS));
+    const files = listMigrations(fileURLToPath(LONG_LIVED));
     const cut = files.indexOf(FLOOR);
-    expect(cut, `${FLOOR} is not in the chain`).toBeGreaterThan(0);
+    expect(cut, `${FLOOR} is not in the long-lived chain`).toBeGreaterThan(0);
     const db = new Database(":memory:");
     db.exec("PRAGMA foreign_keys = ON");
-    migrate(db, files.slice(0, cut));
+    migrate(db, files.slice(0, cut), LONG_LIVED);
     const lines = readFileSync(SEED, "utf8").split("\n");
     const title = lines.findIndex((line) => line.startsWith("-- Seating chart"));
     const next = lines.findIndex((line, i) => i > title + 1 && line.startsWith("-- ────"));
@@ -390,7 +390,8 @@ describe("dev-seed.sql's seating floor", () => {
         "INSERT INTO seating_assignments (table_id, plan_id, event_id, guest_id, created_at) VALUES (?, ?, ?, ?, ?)",
       ).run(tableId, inUse.id, inUse.eventId, guestId, now);
     }
-    migrate(db, files.slice(cut));
+    migrate(db, files.slice(cut), LONG_LIVED);
+    migrate(db, listMigrations(fileURLToPath(MIGRATIONS)).slice(1));
 
     db.exec(readFileSync(SEED, "utf8"));
 

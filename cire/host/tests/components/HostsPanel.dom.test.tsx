@@ -153,12 +153,26 @@ describe("HostsPanel", () => {
       tip: ownerSummary,
       described: true,
     });
-    const editorSummary = "Can change guests, events and the invite.";
+    const editorSummary =
+      "Can change guests, events, the invite, the gift list and the planning tools.";
     expect(explanation(editor, "Editor", editorSummary)).toEqual({
       tip: editorSummary,
       described: true,
     });
   });
+
+  it.each(["owner", "editor", "viewer"] as const)(
+    "says what each of the four roles can do, to the %s",
+    async (callerRole) => {
+      authFetchMock.mockResolvedValueOnce(json({ hosts: [] }));
+      render(() => <HostsPanel weddingId="wed_a" callerRole={callerRole} />);
+      const roles = await screen.findByRole("region", { name: "What each role can do" });
+      const terms = within(roles)
+        .getAllByRole("term")
+        .map((term) => term.textContent!.replace(/ \(needs Gold\)$/, ""));
+      expect(terms).toEqual(["Owner", "Editor", "Viewer", "Helper"]);
+    },
+  );
 
   it("falls back to an owner's profile id when the handle can't be resolved", async () => {
     authFetchMock.mockResolvedValueOnce(
@@ -409,7 +423,7 @@ describe("HostsPanel", () => {
     authFetchMock.mockResolvedValueOnce(json({ hosts: [] }));
     render(() => <HostsPanel weddingId="wed_a" callerRole="owner" />);
     await waitFor(() => expect(screen.getByText(/No co-hosts yet/i)).toBeTruthy());
-    const forOwner = screen.getByRole("group", { name: /What a co-host can do/i });
+    const forOwner = screen.getByRole("region", { name: "What each role can do" });
     for (const label of ["Owner", "Editor", "Viewer", "Helper"]) {
       expect(within(forOwner).getByText(label)).toBeTruthy();
     }
@@ -443,17 +457,17 @@ describe("HostsPanel", () => {
     await waitFor(() => expect(screen.getByText(/No co-hosts yet/i)).toBeTruthy());
 
     expect(screen.queryAllByRole("radio")).toEqual([]);
-    expect(screen.getByRole("group", { name: /What a co-host can do/i })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "What each role can do" })).toBeTruthy();
   });
 
-  it("puts the role explainers ahead of the handle input", async () => {
+  it("says what each role can do after the people, so the form comes first", async () => {
     authFetchMock.mockResolvedValueOnce(json({ hosts: [] }));
     render(() => <HostsPanel weddingId="wed_a" callerRole="owner" />);
     await waitFor(() => expect(screen.getByText(/No co-hosts yet/i)).toBeTruthy());
 
-    const explainers = screen.getByRole("group", { name: /What a co-host can do/i });
+    const explainers = screen.getByRole("region", { name: "What each role can do" });
     expect(explainers.compareDocumentPosition(handleInput())).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
+      Node.DOCUMENT_POSITION_PRECEDING,
     );
     for (const role of ["Editor", "Viewer", "Helper"]) {
       expect(within(explainers).getByText(role)).toBeTruthy();
@@ -572,7 +586,7 @@ describe("HostsPanel", () => {
       "Helper (needs Gold)",
     ]);
     expect(options.at(-1)?.value).toBe("helper");
-    const explainers = screen.getByRole("group", { name: /What a co-host can do/i });
+    const explainers = screen.getByRole("region", { name: "What each role can do" });
     expect(within(explainers).getByText("Helper (needs Gold)")).toBeTruthy();
     expect(explainers.textContent).toContain("The run sheet comes with Gold.");
     expect(explainers.textContent?.split("The run sheet comes with Gold.")).toHaveLength(2);

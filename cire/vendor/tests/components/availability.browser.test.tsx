@@ -1,4 +1,5 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -44,7 +45,7 @@ const PANE = `/#/orgs/${ORG.id}/availability`;
 
 beforeAll(() => {
   vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-  vi.setSystemTime(Date.parse("2026-12-08T09:00:00Z"));
+  vi.setSystemTime(isoToEpochMilliseconds("2026-12-08T09:00:00Z"));
 });
 afterAll(() => vi.useRealTimers());
 

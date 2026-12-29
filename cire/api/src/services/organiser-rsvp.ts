@@ -125,6 +125,8 @@ export interface OrganiserRsvpResult {
   /** On whose word the reply's data rests: the organiser's once a host has
    *  attested any of it. */
   consentSource: ConsentSource;
+  /** Whether the caterer may be told these needs, as the RSVP view says it. */
+  toldToCaterer: boolean;
 }
 
 /** One reply as the portal's form opens on it. */

@@ -1,4 +1,5 @@
 import type { RpSession } from "@shared/rp-auth";
+import { epochMilliseconds } from "@shared/temporal/now";
 
 import type { OrgSummary, Listing } from "../../src/lib/vendor-store";
 
@@ -92,9 +93,9 @@ export const ENQUIRY = {
   emailed: false,
   quotedMinor: null,
   currency: "AUD",
-  lastMessageAt: Date.now() - 2 * 60 * 60 * 1000,
-  createdAt: Date.now() - 3 * 60 * 60 * 1000,
-  updatedAt: Date.now() - 2 * 60 * 60 * 1000,
+  lastMessageAt: epochMilliseconds() - 2 * 60 * 60 * 1000,
+  createdAt: epochMilliseconds() - 3 * 60 * 60 * 1000,
+  updatedAt: epochMilliseconds() - 2 * 60 * 60 * 1000,
   vendorName: ORGS[0]!.name,
   category: "venue",
   weddingName: "Harbour Wedding",
@@ -117,7 +118,7 @@ export async function surfacesFetch(input: RequestInfo | URL): Promise<Response>
           mine: false,
           senderName: null,
           body: "Is the barn free on the first Saturday of March?",
-          createdAt: Date.now() - 2 * 60 * 60 * 1000,
+          createdAt: epochMilliseconds() - 2 * 60 * 60 * 1000,
         },
       ],
       ended: false,

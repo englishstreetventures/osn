@@ -38,6 +38,8 @@ export default function RegistryImageField(props: {
   idPrefix: string;
   /** The gift list's record of links read, so one the name asked for is not read again. */
   previews: LinkPreviews;
+  /** Whether a link is typed here, or a picture on its way, that is not on the gift yet. */
+  onBegun?: (begun: boolean) => void;
   disabled?: boolean;
 }) {
   const { authFetch } = useAuth();
@@ -58,6 +60,13 @@ export default function RegistryImageField(props: {
   let thumbAbort: AbortController | null = null;
 
   const base = () => weddingPath(props.weddingId, "/registry");
+
+  createEffect(
+    () => url().trim() !== "" || busy() !== null,
+    (begun) => {
+      props.onBegun?.(begun);
+    },
+  );
 
   const candidates = () => (preview()?.images ?? []).filter(isHttpsUrl);
 

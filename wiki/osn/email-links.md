@@ -11,7 +11,7 @@ related:
   - "[[account-recovery-factors]]"
   - "[[step-up]]"
   - "[[email-verification-api]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-29
 ---
 
 # Emailed links
@@ -506,13 +506,15 @@ before it mails, reads, replaces or spends anything
   other session and the deletion of the account's OIDC authorization codes in
   flight in one batch. The pending entry is removed after the answer, only
   while it still names this request.
-- **The change reaches cire.** Once it is stored, osn-api asks cire-api in the
+- **The change reaches cire and Pulse.** Once it is stored, osn-api asks cire-api in the
   background to end the account's cire sessions and drop the old address from
   its guest links ([[sessions#Sign out everywhere else reaches cire]], trigger
   `email_changed`). The session that made the change stays signed in to OSN,
   and is signed out of cire like the rest. A commit that failed after the
   change was stored asks too, and so does each retry that finds it stored,
-  each time as a new request to cire. A refused change asks nothing.
+  each time as a new request to cire. A refused change asks nothing. The same
+  background work ends the account's Pulse web sessions
+  ([[sessions#Which requests end an app's sessions over ARC]]).
 - **A retry answers for the change already on record.** Complete looks for the
   request's own `email_changes` row before it starts, when the week's limit is
   reached, and when its commit stores nothing. Finding it, it answers with the

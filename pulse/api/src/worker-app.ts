@@ -17,9 +17,9 @@ import type { LogRuntime } from "./lib/worker-arc-keys";
  * regenerate with `bunx wrangler types` when bindings change. `DB` is optional
  * so a misconfigured deployment fails at the edge with a 503, not a type lie.
  *
- * NOTE: the leave-app sweepers (`accountErasure.runLeaveSweeps`) run on the
- * long-lived `local` host (`local.ts`) only; the Worker has no `scheduled`
- * handler.
+ * NOTE: the leave-app sweepers and the expired web session sweep
+ * (`accountErasure.runLeaveSweeps`) run on the long-lived `local` host
+ * (`local.ts`) only; the Worker has no `scheduled` handler.
  * Bounded until englishstreetventures/osn#644 lands.
  */
 export interface Env {

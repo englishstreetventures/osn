@@ -91,6 +91,7 @@ export const OSN_METRICS = {
   authSessionStaleRefused: "osn.auth.session.stale_refused",
   authSessionPasskeylessRefused: "osn.auth.session.passkeyless_refused",
   authCireSessionRevocations: "osn.auth.cire_session.revocations",
+  authAppSessionRevocations: "osn.auth.app_session.revocations",
   authAppStepUpRequests: "osn.auth.app_step_up.requests",
   authRecoveryLockout: "osn.auth.recovery.lockout",
   authStepUpLockout: "osn.auth.step_up.lockout",
@@ -143,7 +144,6 @@ export const OSN_METRICS = {
   accountDeletionFanout: "osn.account.deletion.fanout",
   accountDeletionFanoutOldestAge: "osn.account.deletion.fanout_oldest_age",
   accountDeletionAppPreview: "osn.account.deletion.app_preview",
-  accountDeletionAppSessionsEnded: "osn.account.deletion.app_sessions_ended",
   deletionRecordWrites: "osn.deletion.record.writes",
   deletionReplayRecords: "osn.deletion.replay.records",
   deletionReplayHolds: "osn.deletion.replay.holds",
@@ -739,6 +739,30 @@ export const metricCireSessionRevocation = (
   trigger: CireSessionRevokeTrigger,
   result: CireSessionRevokeResult,
 ): void => authCireSessionRevocations.inc({ trigger, result });
+
+/** Why osn-api asked an app over ARC to end an account's sessions there. */
+export type AppSessionRevokeTrigger =
+  | "sign_out_everywhere"
+  | "email_changed"
+  | "recovery_disowned"
+  | "account_deletion";
+type AppSessionRevokeAttrs = {
+  service: DeletionFanoutService;
+  trigger: AppSessionRevokeTrigger;
+  result: DeletionFanoutResult;
+};
+
+const authAppSessionRevocations = createCounter<AppSessionRevokeAttrs>({
+  name: OSN_METRICS.authAppSessionRevocations,
+  description: "Accounts whose sessions an app was asked to end, by outcome after any retry",
+  unit: "{account}",
+});
+
+export const metricAppSessionRevocation = (
+  service: DeletionFanoutService,
+  trigger: AppSessionRevokeTrigger,
+  result: DeletionFanoutResult,
+): void => authAppSessionRevocations.inc({ service, trigger, result });
 
 /** Which step of an app's step-up request: begun by the app, confirmed on Musubi, verified by the app. */
 export type AppStepUpStage = "begin" | "confirm" | "verify";
@@ -1410,12 +1434,6 @@ const accountDeletionAppPreview = createCounter<DeletionAppCallAttrs>({
   unit: "{call}",
 });
 
-const accountDeletionAppSessionsEnded = createCounter<DeletionAppCallAttrs>({
-  name: OSN_METRICS.accountDeletionAppSessionsEnded,
-  description: "Each app's answer when the soft delete ends the person's sessions there",
-  unit: "{call}",
-});
-
 type DeletionRecordWriteAttrs = { kind: DeletionRecordKind; result: DeletionRecordWriteResult };
 
 const deletionRecordWrites = createCounter<DeletionRecordWriteAttrs>({
@@ -1528,11 +1546,6 @@ export const metricAccountDeletionAppPreview = (
   service: DeletionFanoutService,
   result: DeletionFanoutResult,
 ): void => accountDeletionAppPreview.inc({ service, result });
-
-export const metricAccountDeletionAppSessionsEnded = (
-  service: DeletionFanoutService,
-  result: DeletionFanoutResult,
-): void => accountDeletionAppSessionsEnded.inc({ service, result });
 
 export const metricDeletionRecordWrite = (
   kind: DeletionRecordKind,

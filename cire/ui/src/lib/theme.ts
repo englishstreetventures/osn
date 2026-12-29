@@ -1,6 +1,7 @@
 import { createSignal, type Accessor } from "solid-js";
 
 import { DEFAULT_THEME, LIGHT_QUERY, type Theme } from "./theme-boot";
+import { endIfStalled } from "./view-transition";
 
 /**
  * Theme and haptics preference for a portal, under its own storage keys.
@@ -86,8 +87,8 @@ function crossfade(update: () => void): void {
     fading -= 1;
   };
   const transition = document.startViewTransition(update);
-  transition.ready.catch(() => {});
   transition.finished.then(release, release);
+  endIfStalled(transition);
 }
 
 export interface SetThemeOptions {

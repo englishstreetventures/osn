@@ -1,5 +1,34 @@
 # @cire/vendor
 
+## 0.11.18
+
+### Patch Changes
+
+- Updated dependencies [5d77b91]
+  - @cire/ui@0.18.3
+
+## 0.11.17
+
+### Patch Changes
+
+- c209887: A window resized as a view switches no longer leaves the page still for four seconds. Chromium can stop a view transition before its first frame when the window's size changes beside it. The seating views, the portals' theme fade and the invite builder's wave now skip a transition that shows no frame half a second after its change. Back, Forward and a changed address now move between Seating's List and Floor with the same motion as a press on the tab.
+- Updated dependencies [c209887]
+  - @cire/ui@0.18.2
+
+## 0.11.16
+
+### Patch Changes
+
+- 0742c8e: The guest site, the vendor portal and `@cire/ui` read time through `@shared/temporal/now` and `@shared/temporal/iso` instead of `Date`, and neither site ships the Temporal polyfill. An event whose end time cannot be read keeps its "Add to calendar" menu, with the end on the start, and a vendor's billing screen leaves out a date it cannot read. With no end date to show, a trial or a cancelled subscription words its next step without one.
+- Updated dependencies [0742c8e]
+  - @cire/ui@0.18.1
+
+## 0.11.15
+
+### Patch Changes
+
+- 99f0fac: The vendor portal draws what is on its way as an outline, not as loading words: the list of organisations, a listing, its calendar, its billing, the enquiries inbox and the session check before them. A quick load draws nothing at all.
+
 ## 0.11.14
 
 ### Patch Changes

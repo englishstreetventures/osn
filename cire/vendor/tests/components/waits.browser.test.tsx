@@ -1,3 +1,5 @@
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -46,7 +48,7 @@ const SIZES = [
 const THEMES = ["light", "dark"] as const;
 
 const [ROSEWOOD, HUNTER] = ORGS;
-const today = new Date().toISOString().slice(0, 10);
+const today = epochMillisecondsToIso(epochMilliseconds()).slice(0, 10);
 
 const ORG_LIST = { "/vendor/orgs": { organisations: [ROSEWOOD] } };
 const LISTING_READ = { "/listing": { listing: LISTING, canEdit: true } };

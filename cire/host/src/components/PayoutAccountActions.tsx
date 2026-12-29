@@ -4,18 +4,22 @@ import { toast } from "@shared/toast";
 import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
-import { createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { fetchSeats } from "../lib/fetch-seats";
 import {
   ensureHostsLoaded,
   hostsAccessor,
   type HostSeat,
   invalidateHosts,
   seatName,
+  sharedNames,
+  tellingHandle,
 } from "../lib/hosts-store";
 import type { RegistrySettings } from "../lib/registry-store";
 import { haptic } from "../lib/touch-feedback";
+import { needsSignIn } from "../lib/wedding-read";
 import { normaliseWeddingRole } from "../lib/wedding-roles";
 import HollowWait from "./HollowWait";
 
@@ -111,6 +115,7 @@ export default function PayoutAccountActions(props: PayoutAccountActionsProps) {
   const [chosen, setChosen] = createSignal("");
   const [seatsFailed, setSeatsFailed] = createSignal(false);
   const seats = hostsAccessor(props.weddingId);
+  const shared = createMemo(() => sharedNames(seats() ?? []));
 
   let afterClose: (() => void) | null = null;
   let askedAt: number | null = null;
@@ -127,27 +132,17 @@ export default function PayoutAccountActions(props: PayoutAccountActionsProps) {
   };
   const nameOf = (profileId: string): string => {
     const seat = (seats() ?? []).find((s) => s.osnProfileId === profileId);
-    return seat ? seatName(seat) : profileId;
-  };
-
-  const loadSeats = async (): Promise<HostSeat[]> => {
-    const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/hosts")));
-    if (res.status === 401) {
-      redirectToLogin();
-      return [];
-    }
-    if (!res.ok) throw new Error(`Failed to load the wedding's people (${res.status})`);
-    const { hosts } = (await res.json()) as { hosts: HostSeat[] };
-    for (const seat of hosts) seat.role = normaliseWeddingRole(seat.role);
-    return hosts;
+    return seat ? nameIn(seat, shared()) : profileId;
   };
 
   function ensureSeats(): void {
     setSeatsFailed(false);
-    ensureHostsLoaded(props.weddingId, loadSeats).catch((err: unknown) => {
-      if (isAuthExpired(err)) return redirectToLogin();
-      setSeatsFailed(true);
-    });
+    ensureHostsLoaded(props.weddingId, () => fetchSeats(authFetch, props.weddingId)).catch(
+      (err: unknown) => {
+        if (needsSignIn(err)) return redirectToLogin();
+        setSeatsFailed(true);
+      },
+    );
   }
 
   function ask(which: Asking): void {
@@ -368,6 +363,7 @@ export default function PayoutAccountActions(props: PayoutAccountActionsProps) {
               <Show when={which() === "handover"}>
                 <HandOverChoice
                   owners={otherOwners()}
+                  shared={shared()}
                   loading={seats() === null && !seatsFailed()}
                   failed={seatsFailed()}
                   chosen={chosen()}
@@ -415,8 +411,14 @@ export default function PayoutAccountActions(props: PayoutAccountActionsProps) {
   );
 }
 
+const nameIn = (seat: HostSeat, shared: ReadonlySet<string>): string => {
+  const handle = tellingHandle(seat, shared);
+  return handle ? `${seatName(seat)} (${handle})` : seatName(seat);
+};
+
 function HandOverChoice(props: {
   owners: HostSeat[];
+  shared: ReadonlySet<string>;
   loading: boolean;
   failed: boolean;
   chosen: string;
@@ -447,7 +449,7 @@ function HandOverChoice(props: {
           disconnect your account.
         </p>
       </Match>
-      <Match when={props.owners.length === 1}>{goTo(seatName(props.owners[0]!))}</Match>
+      <Match when={props.owners.length === 1}>{goTo(nameIn(props.owners[0]!, props.shared))}</Match>
       <Match when={props.owners.length > 1}>
         <fieldset role="none" class="flex min-w-0 flex-col gap-2 border-0 p-0">
           <legend id={legendId} class={`${textClass} mb-1`}>
@@ -465,7 +467,19 @@ function HandOverChoice(props: {
               {(owner) => (
                 <RadioGroupItem
                   value={owner.osnProfileId}
-                  label={<span class="wrap-anywhere">{seatName(owner)}</span>}
+                  label={
+                    <span class="wrap-anywhere">
+                      <bdi>{seatName(owner)}</bdi>
+                      <Show when={tellingHandle(owner, props.shared)}>
+                        {(handle) => (
+                          <>
+                            {" "}
+                            <bdi class="text-text-muted">{handle()}</bdi>
+                          </>
+                        )}
+                      </Show>
+                    </span>
+                  }
                 />
               )}
             </For>

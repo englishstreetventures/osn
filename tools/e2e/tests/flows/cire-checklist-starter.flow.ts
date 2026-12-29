@@ -873,7 +873,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     answered: responseTo("POST", "rsvp-changes/seen"),
   });
   const adaRow = page
-    .getByRole("row")
+    .locator("[data-row-key]")
     .filter({ has: page.getByRole("button", { name: `Edit reply for ${cached.ada} Alpha` }) });
   flow.check("RSVPs: Ada's reply is marked New", true, await adaRow.getByText("New").isVisible());
   await logged("guest editor, second visit", "", GUEST_EDITOR, toTab("Edit"), {
@@ -900,7 +900,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   const PROFILE: ViewContent = { selector: "label", text: "Wedding name" };
   const COHOSTS: ViewContent = { selector: "div", text: `@${CIRE_ORGANISER.handle}` };
   const INVITE: ViewContent = { selector: '[aria-label="Invite frame"]' };
-  await logged("settings profile, first visit", "settings", PROFILE, toModule("Settings"));
+  await logged("settings profile, first visit", "hosts · settings", PROFILE, toModule("Settings"));
   await logged("co-hosts, first visit", "hosts", COHOSTS, toTab("Co-hosts"));
   await logged("settings profile, second visit", "settings", PROFILE, toTab("Profile"));
   await logged("co-hosts, second visit", "", COHOSTS, toTab("Co-hosts"));

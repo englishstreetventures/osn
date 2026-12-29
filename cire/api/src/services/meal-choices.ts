@@ -1,4 +1,4 @@
-import { families, guests, rsvpAnswers, rsvpQuestions, rsvps } from "@cire/db";
+import { families, guestEvents, guests, rsvpAnswers, rsvpQuestions, rsvps } from "@cire/db";
 import { parsePresets, presetLabels } from "@cire/dietary";
 import type { Temporal } from "@shared/temporal";
 import { and, asc, eq, isNull, type SQL, sql } from "drizzle-orm";
@@ -77,6 +77,24 @@ export const authorisedDietary = {
       "authorised_presets",
     ),
 };
+
+const mayTellCaterer = sql`${attendingGuest} AND ${guestEvents.guestId} IS NOT NULL AND ${mayShowDietary}`;
+
+/**
+ * Whether the caterer may be told the dietary needs of a joined reply: it is an
+ * {@link attendingGuest}'s, still on the event, with a consent record. It is
+ * what `catering.csv` prints a need by, so a screen that lists needs for the
+ * caterer and the file name the same guests. Join `guest_events` beside
+ * `families`, on the reply's guest and event; a left join will do.
+ */
+export const toldToCaterer = sql`(${mayTellCaterer})`.mapWith(Boolean).as("told_to_caterer");
+
+/** {@link toldToCaterer}, for the `RETURNING` of a write to `rsvps`, which can
+ *  join nothing. */
+export const savedToldToCaterer =
+  sql`EXISTS (${sql`SELECT 1 FROM ${guests} INNER JOIN ${families} ON ${families.id} = ${guests.familyId} INNER JOIN ${guestEvents} ON ${guestEvents.guestId} = ${guests.id} WHERE ${guests.id} = ${rsvps.guestId} AND ${guestEvents.eventId} = ${rsvps.eventId} AND ${mayTellCaterer}`})`
+    .mapWith(Boolean)
+    .as("saved_told_to_caterer");
 
 /** An answer's option as a file prints it: its label, marked when the couple
  *  has since taken the option off. */

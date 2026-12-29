@@ -3,6 +3,8 @@ import { AVAILABILITY_WORD, AvailabilityDisc } from "@cire/ui/availability-mark"
 import Button from "@cire/ui/button";
 import Card from "@cire/ui/card";
 import { GLASS_WORD } from "@cire/ui/lib/glass";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Fieldset } from "@shared/ui/ui/field";
@@ -155,9 +157,8 @@ const NOTHING_MARKED: OrgAvailability = {
 };
 
 function MarkingOutline() {
-  const today = new Date();
-  const first = today.toISOString().slice(0, 10);
-  const last = `${today.getUTCFullYear() + 1}-12-31`;
+  const first = epochMillisecondsToIso(epochMilliseconds()).slice(0, 10);
+  const last = `${Number(first.slice(0, 4)) + 1}-12-31`;
   return (
     <Marking
       availability={NOTHING_MARKED}

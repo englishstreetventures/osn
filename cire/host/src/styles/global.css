@@ -1195,8 +1195,8 @@
 }
 
 /* ── A list with a side column ──────────────────────────────────────────────
- * `bench` holds a planning page's list and, beside it, one column for what is
- * open (`components/Bench.tsx`). The script draws the column and says so with
+ * `bench` holds a page's list and, beside it, one column for what is open
+ * (`components/Bench.tsx`). The script draws the column and says so with
  * `data-pane`, and the tracks follow that attribute: a container query here
  * would be a second reader of the same line, and the two part company for a
  * reader with larger text.
@@ -1205,7 +1205,8 @@
  * on a phone unfolded like a book the fold falls in the gap. The middle is half
  * the panel and half of what stands beside it (`--rail-beside`, from
  * `beside-rail`). From 56rem the list takes what a row can use and the column
- * takes the rest.
+ * takes the rest. A page with no list (`data-pane="even"`, `BenchPage`) shares
+ * a wide panel nearly evenly, since a form gains nothing past its measure.
  */
 @utility bench {
   display: grid;
@@ -1227,6 +1228,20 @@
     }
     @container panel (min-width: 92rem) {
       grid-template-columns: minmax(0, 104rem) minmax(clamp(20rem, 30cqi, 32rem), 1fr);
+      &[data-pane="even"] {
+        column-gap: 3rem;
+        grid-template-columns: minmax(0, 1fr) 46%;
+      }
+    }
+    /* A page of paper has the width of one column. */
+    @media print {
+      &,
+      &[data-pane="even"] {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+    &[data-pane="even"] > [data-bench-side] {
+      order: 0;
     }
   }
 }
@@ -1241,6 +1256,13 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  /* Paper does not scroll: the column stands over the list, all of it. */
+  @media print {
+    position: static;
+    order: -1;
+    max-height: none;
+    overflow: visible;
+  }
 }
 
 /* A list in two halves side by side, once each is wide enough for its rows. */
@@ -1248,6 +1270,10 @@
   display: grid;
   &[data-halves] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    /* A page of paper has room for one, so the second goes under the first. */
+    @media print {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 }
 
@@ -1307,6 +1333,42 @@
   background-color: var(--split-ground);
   background-image: radial-gradient(var(--split-ink) 1px, transparent 1.2px);
   background-size: 5px 5px;
+  @media (forced-colors: active) {
+    --split-ink: CanvasText;
+    --split-ground: Canvas;
+    forced-color-adjust: none;
+  }
+}
+
+/* ── How an event's guests replied ──────────────────────────────────────────
+ * The parts of the Replies bar, in the colours of their marks. Yes and maybe
+ * are both golds, under 1.5:1 from each other in both themes, so a maybe is
+ * hatched, and the bar draws an edge after each part. Forced colours leave a yes
+ * solid, a no dotted and a maybe hatched.
+ */
+@utility split-yes {
+  background-color: var(--status-yes);
+  @media (forced-colors: active) {
+    background-color: CanvasText;
+    forced-color-adjust: none;
+  }
+}
+
+@utility split-no {
+  background-color: var(--status-no);
+  @media (forced-colors: active) {
+    background-color: Canvas;
+    background-image: radial-gradient(CanvasText 1px, transparent 1.2px);
+    background-size: 5px 5px;
+    forced-color-adjust: none;
+  }
+}
+
+@utility split-maybe {
+  --split-ink: var(--status-maybe-ink);
+  --split-ground: var(--status-maybe);
+  background-color: var(--split-ground);
+  background-image: repeating-linear-gradient(135deg, var(--split-ink) 0 2px, transparent 2px 6px);
   @media (forced-colors: active) {
     --split-ink: CanvasText;
     --split-ground: Canvas;
@@ -1452,19 +1514,6 @@
     > :last-child:nth-child(odd) {
       grid-column: 1 / -1;
     }
-  }
-}
-
-/* The room inside an Overview card, close in a small panel. It goes on a box
- * with no padding of its own (`cardBoxClass`). */
-@utility overview-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding: 1.25rem;
-  @variant snug {
-    gap: 0.375rem;
-    padding: 0.625rem 0.875rem;
   }
 }
 
@@ -2267,6 +2316,10 @@ body > [data-print-sheet] {
 @media print {
   :root[data-print-sheet] body > :not([data-print-sheet]) {
     display: none !important;
+  }
+
+  [data-rail] {
+    display: none;
   }
 
   /* The page's margins are painted in the scheme's own ground, not the root's. */
