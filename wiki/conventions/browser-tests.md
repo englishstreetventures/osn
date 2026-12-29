@@ -613,6 +613,10 @@ chmod +x "$TMPDIR/chromium-classic.sh"
 VITEST_BROWSER_EXECUTABLE_PATH="$TMPDIR/chromium-classic.sh" bun run --cwd cire/invites test:browser
 ```
 
+An end-to-end flow takes the same wrapper as `E2E_CHROMIUM_PATH`
+([`chromium.ts`](../../tools/e2e/src/chromium.ts)). Run a flow that measures
+a layout under it before the first push.
+
 ### A slow runner's frames
 
 CI's Linux runner draws frames far more slowly than a Mac, and a wait that
