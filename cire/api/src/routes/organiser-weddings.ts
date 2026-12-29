@@ -39,6 +39,7 @@ import { downloadFidelity, stateExportService } from "../services/state-export";
 import { tableExportService } from "../services/table-export";
 import { legacyEntitlementKeys, tierService } from "../services/tiers";
 import { weddingsService } from "../services/weddings";
+import { claimRefused } from "./organiser-changes";
 
 const manualParse = { parse: () => ({}) };
 
@@ -784,6 +785,12 @@ export const createOrganiserRemintRoutes = (
                 Effect.sync(() => {
                   set.status = 404;
                   return { error: "wedding_not_found" };
+                }),
+              ),
+              Effect.catchTag("ChangeConflict", (e) =>
+                Effect.gen(function* () {
+                  yield* Effect.logWarning("re-mint refused: a change is being saved");
+                  return claimRefused(set, e, "State changed — try again");
                 }),
               ),
               Effect.catchTag("CodesReplaced", () =>

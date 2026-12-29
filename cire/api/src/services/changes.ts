@@ -448,7 +448,7 @@ export class ChangeConflict extends Data.TaggedError("ChangeConflict")<{
 }> {}
 
 /** A held claim: the wedding it covers and the token that proves it is ours. */
-interface ChangeClaim {
+export interface ChangeClaim {
   readonly weddingId: string;
   readonly token: string;
   /** The head the claim was taken at; the commit moves it one on. */
@@ -526,10 +526,27 @@ export function claimChanges(
 }
 
 /**
+ * Take the wedding for a write prepared against no head, as a re-mint is, at
+ * whatever head it has now. A head that moves between the two reads, or a dead
+ * holder expired by the first try, is tried once more; every refusal then is
+ * `in_progress`, since trying again is all the caller can do.
+ */
+export function claimAtHead(
+  weddingId: string,
+): Effect.Effect<ChangeClaim, ChangeConflict, DbService> {
+  const claim = Effect.flatMap(headRevision(weddingId), (head) => claimChanges(weddingId, head));
+  return claim.pipe(
+    Effect.catchTag("ChangeConflict", (e) => (e.reason === "moved" ? claim : Effect.fail(e))),
+    Effect.mapError(() => new ChangeConflict({ reason: "in_progress" })),
+  );
+}
+
+/**
  * The statement that ends a claim with its change committed: it moves the
  * head one on and frees the wedding. It rides in the change's FINAL batch, and
  * `change` is the change's own row and the status it must still have there:
- * `preview` for an apply, `applied` for a revert. If the claim is no longer
+ * `preview` for an apply, `applied` for a revert, none for a write that has no
+ * row, as a re-mint. If the claim is no longer
  * this token's, or that row is gone or has another status, it writes NULL into
  * the NOT NULL `change_rev`, which fails the statement and so, on D1, rolls
  * back the whole batch it rides in, status flip included.
@@ -537,14 +554,17 @@ export function claimChanges(
 export function commitClaimStatement(
   db: Db,
   claim: ChangeClaim,
-  change: { readonly id: string; readonly status: "preview" | "applied" },
+  change?: { readonly id: string; readonly status: "preview" | "applied" },
 ): BatchItem<"sqlite"> {
-  const rowIsThere = exists(
-    db
-      .select({ one: sql`1` })
-      .from(imports)
-      .where(and(eq(imports.id, change.id), eq(imports.status, change.status))),
-  );
+  const rowIsThere =
+    change === undefined
+      ? sql`1`
+      : exists(
+          db
+            .select({ one: sql`1` })
+            .from(imports)
+            .where(and(eq(imports.id, change.id), eq(imports.status, change.status))),
+        );
   return db
     .update(weddings)
     .set({

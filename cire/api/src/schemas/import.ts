@@ -378,6 +378,17 @@ export const FamilyCreate = Schema.Struct({
   familyName: Schema.String,
   /** The `source` the insert writes; absent ⇒ `'import'`, the column default. */
   source: Schema.optional(ProvenanceSchema),
+  /**
+   * Set by a revert: the id and code its before-image has for the household.
+   * The insert gives it the code kept when that household was deleted, on or
+   * off as it was then, and `publicId` where none is kept.
+   */
+  restores: Schema.optional(
+    Schema.Struct({
+      id: Schema.optional(Schema.String),
+      publicId: Schema.optional(Schema.String),
+    }),
+  ),
 });
 export type FamilyCreate = Schema.Schema.Type<typeof FamilyCreate>;
 
@@ -511,6 +522,12 @@ export const ImportPlan = Schema.Struct({
   eventsLeftAlone: Schema.optional(Schema.Array(Schema.String)),
   eventRemoves: Schema.Array(EventRemove),
   familyCreates: Schema.Array(FamilyCreate),
+  /**
+   * The wedding's code style that the codes in `familyCreates` were made in.
+   * The insert refuses the change once the wedding has another. Absent, the
+   * style is not checked.
+   */
+  codeStyle: Schema.optional(Schema.Literals(["simple", "secure"])),
   familyUpdates: Schema.Array(FamilyUpdate),
   familyRemoves: Schema.Array(FamilyRemove),
   guestCreates: Schema.Array(GuestCreate),
