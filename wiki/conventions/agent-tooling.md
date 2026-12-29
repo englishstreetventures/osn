@@ -8,7 +8,7 @@ related:
   - "[[contributing]]"
   - "[[wiki-search]]"
   - "[[review-findings]]"
-last-reviewed: 2026-12-28
+last-reviewed: 2026-12-30
 ---
 
 # Agent tooling
@@ -216,7 +216,11 @@ Sessions on one Claude account and one machine can reach each other. `ListAgents
 
 When a session sends a message, to whom and what it may say are in `next-batch` §Message the holder; the rule itself is in `AGENTS.md` §How work runs. A message only informs: a rebase or a restack still needs the owner's word or a turn from the merge desk ([[stacked-prs#Rebasing a stack]]).
 
-One message goes to many sessions at once. The owner types `/afk` ([SKILL.md](../../.claude/skills/afk/SKILL.md)), and that session tells the others it can reach that they are away: hold questions, take a default only where the choice is the session's own and can be undone, keep the open questions in `$CLAUDE_JOB_DIR/tmp/afk.md`, the session's own scratch folder, because a session isolated in a worktree is refused writes to any other checkout. It changes how a session asks, never what it may do. `/active` ([SKILL.md](../../.claude/skills/active/SKILL.md)) reads those files, lists the questions by session, and tells sessions still at work that the owner is back. Both are marked `disable-model-invocation`, so the Skill tool will not start them for an agent.
+One message goes to many sessions at once. The owner types `/afk` ([SKILL.md](../../.claude/skills/afk/SKILL.md)), and that session tells the others it can reach that they are away: hold questions, take a default only where the choice is the session's own and can be undone, keep the open questions in `$CLAUDE_JOB_DIR/tmp/afk.md`, the session's own scratch folder, because a session isolated in a worktree is refused writes to any other checkout. It changes how a session asks, never what it may do. `/active` ([SKILL.md](../../.claude/skills/active/SKILL.md)) reads those files and tells every session that is at work, or that is idle with a question parked, to ask its questions in its own dialog. The session it runs in names who is asking, and prints a question only for a session it cannot message. Both are marked `disable-model-invocation`, so the Skill tool will not start them for an agent.
+
+An idle background session can open a question dialog on the strength of a message alone: `ListAgents` then lists it as `waiting`.
+
+*Measured 2026-12-29 — one message to each of ten sessions with parked questions, none of them `waiting`; about a minute later `ListAgents` showed five as `waiting`, one of which had been idle.*
 
 `ListAgents` shows a session that stopped on a question as idle, the same as one that finished. `claude agents --json --all` tells them apart: `blocked` waits on the owner, `done` has finished. Run inside the sandbox it cannot see other sessions' processes and prints `failed` for one that is working, so take busy and waiting from `ListAgents`.
 
