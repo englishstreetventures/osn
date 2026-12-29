@@ -26,7 +26,7 @@ export default function GuestDataBoundNotice(props: {
   callerRole: WeddingRole;
   /** It appeared, or changed state, after the dashboard first painted. */
   announce?: boolean;
-  /** Open the events editor, where the dates are set. */
+  /** Open the Events page, where the dates are set. */
   onFix: () => void;
 }) {
   const words = () =>
@@ -83,7 +83,7 @@ interface Shown {
 export function GuestDataBoundBanner(props: {
   bound?: GuestDataBound;
   callerRole: WeddingRole;
-  /** Open the events editor, where the dates are set. */
+  /** Open the Events page, where the dates are set. */
   onFix: () => void;
 }) {
   let painted = false;

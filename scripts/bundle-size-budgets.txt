@@ -368,7 +368,7 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # its Undo and its messages, less the old rows and the offer of tasks to tick. It adds no dependency. The increase is
 # against the threshold above; main was not built again. The threshold is the measured total.
 # cire/host is then raised by 5877 B for the city on each event (englishstreetventures/osn#2473, 2026-12-28): the search
-# field in the event drawer, the search over the towns, and the names of the 647 files that hold them, which let the
+# field in the event form, the search over the towns, and the names of the 647 files that hold them, which let the
 # field tell a town that is not listed from a file that did not load. The towns themselves are outside dist/_astro. It
 # adds no dependency. The increase is against main, built beside it at the threshold above. The threshold is the
 # measured total.
@@ -384,7 +384,12 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # cire/host is then raised by 373 B for an enquiry's messages drawn hollow while they are read
 # (englishstreetventures/osn#3126, 2026-12-29). That branch adds 344 B of it and no dependency. Its base, main at
 # cea782961c, measured 816499 B on this machine. The threshold is the measured total.
-cire/host      static  816843   # measured 816843
+# cire/host is then raised by 12771 B for the one Events page (englishstreetventures/osn#3121, 2026-12-29): the list in
+# date order and an event's form beside it or under its card, what a save or a delete would lose, a refusal kept in view,
+# and the history's names, less the old list, editor and drawer. The page is a file of its own, so what every signed-in
+# page loads falls by 5221 B, measured beside main at 62597419c. It adds no dependency. The increase is against the
+# threshold above, with main at c99d020cd merged in; that main was not built. The threshold is the measured total.
+cire/host      static  829614   # measured 829614
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

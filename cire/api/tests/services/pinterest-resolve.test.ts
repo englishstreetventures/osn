@@ -3,6 +3,7 @@ import { describe, it, expect } from "bun:test";
 import {
   canonicalizePinterestBoardUrl,
   isPinItHost,
+  isPinItLink,
   resolvePinUrl,
 } from "../../src/services/pinterest-resolve";
 import { mockFetch } from "../test-helpers";
@@ -66,6 +67,20 @@ describe("canonicalizePinterestBoardUrl", () => {
 
   it("rejects whitespace in a path segment", () => {
     expect(canonicalizePinterestBoardUrl("https://pinterest.com/user/board%20name")).toBeNull();
+  });
+});
+
+describe("isPinItLink", () => {
+  it.each([
+    ["https://pin.it/abc", true],
+    ["https://WWW.PIN.IT/abc", true],
+    ["http://pin.it/abc", false],
+    ["https://pin.it.evil.com/abc", false],
+    ["https://www.pinterest.com/user/board/", false],
+    ["not a url", false],
+    ["", false],
+  ])("%s: %p", (url, expected) => {
+    expect(isPinItLink(url)).toBe(expected);
   });
 });
 

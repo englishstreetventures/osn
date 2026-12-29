@@ -76,8 +76,13 @@ export interface PickState {
   resting: HTMLElement;
   /** Open a row, or close it if it is the open one. */
   toggle: (id: string, click: MouseEvent) => void;
-  /** Open a row that a write has just made, and take focus to it. */
-  show: (id: string) => void;
+  /**
+   * Open a row, and take focus to it: to the control `target` names, which the
+   * form marks with `data-pick-field` on it or on a box round it, else to the
+   * heading, else to the row. `saved` is for the show that follows a write:
+   * what was open has been stored, so `mayLeave` is not asked.
+   */
+  show: (id: string, target?: string, options?: { saved?: boolean }) => void;
   /** Close what is open, and hand focus to its row. */
   close: () => void;
   /** Close what is open because its row has gone. Answers whether focus was in it. */
@@ -89,6 +94,13 @@ const rowButton = (id: string) =>
 
 const pickHeading = () => document.querySelector<HTMLElement>("[data-pick-heading]");
 
+const CONTROL = "button, input, select, textarea, a[href]";
+
+function namedField(form: HTMLElement, target: string): HTMLElement | null {
+  const marked = form.querySelector<HTMLElement>(`[data-pick-field="${CSS.escape(target)}"]`);
+  return marked?.matches(CONTROL) ? marked : (marked?.querySelector<HTMLElement>(CONTROL) ?? null);
+}
+
 /**
  * The state behind a {@link Bench}: one open row, and the two elements that move
  * between its places. Call it as the page is set up.
@@ -97,11 +109,17 @@ const pickHeading = () => document.querySelector<HTMLElement>("[data-pick-headin
  * has to be in the list afterwards: focus goes back to it, or its details stood
  * under it. A page that keeps rows folded away opens the fold it is in.
  *
+ * `mayLeave` is asked before the open row is left: by a close, by a switch to
+ * another row, and by a `show` of another row. An answer of false changes
+ * nothing, and moves no focus. `drop` never asks, since its row has gone.
+ *
  * Crossing from one layout to the other blurs the field in hand first, with its
  * `change` held back, so half an amount is never sent. Focus and the cursor are
  * put back after, and the `change` is sent when the field is really left.
  */
-export function createPick(options: { leaving?: (id: string) => void } = {}): PickState {
+export function createPick(
+  options: { leaving?: (id: string) => void; mayLeave?: (from: string) => boolean } = {},
+): PickState {
   const roomy = createPane();
   const details = createHolder();
   const resting = createHolder();
@@ -126,8 +144,11 @@ export function createPick(options: { leaving?: (id: string) => void } = {}): Pi
     flush();
   };
 
+  const refused = (from: string | null) => from !== null && options.mayLeave?.(from) === false;
+
   const close = () => {
     const from = untrack(id);
+    if (refused(from)) return;
     if (from !== null) options.leaving?.(from);
     open(null);
     if (from !== null) rowButton(from)?.focus({ preventScroll: true });
@@ -141,13 +162,17 @@ export function createPick(options: { leaving?: (id: string) => void } = {}): Pi
     toggle: (next, click) => {
       const from = untrack(id);
       if (from === next) return close();
+      if (refused(from)) return;
       if (from !== null && !untrack(pane)) options.leaving?.(from);
       open(next);
       if (click.detail === 0) pickHeading()?.focus();
     },
-    show: (next) => {
+    show: (next, target, how) => {
+      const from = untrack(id);
+      if (from !== next && how?.saved !== true && refused(from)) return;
       open(next);
-      (pickHeading() ?? rowButton(next))?.focus();
+      const field = target === undefined ? null : namedField(details, target);
+      (field ?? pickHeading() ?? rowButton(next))?.focus();
     },
     close,
     drop: () => {
@@ -204,8 +229,6 @@ export function SidePanel(props: {
   );
 }
 
-const CONTROL = "button, input, select, textarea, a[href]";
-
 function SideColumn(props: { label: string; children: JSX.Element }) {
   let side!: HTMLElement;
   let inner!: HTMLDivElement;
@@ -249,7 +272,9 @@ export function Bench(props: {
   return (
     <div class="bench" data-pane={props.pick.pane() ? "" : undefined}>
       <Show when={!props.pick.pane()}>
-        <Held holder={props.pick.resting} />
+        <div data-bench-above>
+          <Held holder={props.pick.resting} />
+        </div>
       </Show>
       <div class="min-w-0">{props.children}</div>
       <Show when={props.pick.pane()}>
@@ -334,7 +359,7 @@ export function PickRow(props: {
       <div
         class={[
           "transition-ui-colors relative flex min-h-13 items-center gap-3 px-4 py-2.5 duration-(--dur-fast) max-[20rem]:flex-wrap max-[20rem]:[&>:last-child]:ml-auto",
-          open() ? "bg-brand-wash" : "hover:bg-surface/60",
+          open() ? "bg-brand-wash open-mark" : "hover:bg-surface/60",
         ]}
       >
         <Show when={lead()}>

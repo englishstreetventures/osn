@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { __resetChangeBasis, basisFor } from "../../src/lib/change-basis";
 import {
   __resetEventsCache,
   dropEvents,
+  ensureEvents,
   ensureEventsLoaded,
   type EventRow,
   eventsAccessor,
   eventsFailedAccessor,
+  eventsRead,
   hasCachedEvents,
   invalidateEvents,
   noteEventsUnread,
@@ -227,5 +230,48 @@ describe("noteEventsUnread", () => {
     noteEventsUnread("wed_1");
     openWeddingScope("wed_1");
     expect(eventsFailedAccessor("wed_1")()).toBe(false);
+  });
+});
+
+describe("ensureEvents", () => {
+  afterEach(() => {
+    __resetEventsCache();
+    __resetChangeBasis();
+  });
+
+  const answer = (revision?: string) =>
+    new Response(JSON.stringify([ROW]), {
+      headers: revision === undefined ? {} : { "Change-Revision": revision },
+    });
+  const basis = () =>
+    basisFor("wed_1", { events: { rows: eventsAccessor("wed_1")(), fresh: true } });
+
+  it("records the change head its answer names as what the rows were read at", async () => {
+    await expect(ensureEvents("wed_1", async () => answer("rev_4"))).resolves.toBe(true);
+    expect(basis()).toBe("rev_4");
+  });
+
+  it.each([undefined, ""])("records nothing for an answer that names %j", async (revision) => {
+    await ensureEvents("wed_1", async () => answer(revision));
+    expect(eventsAccessor("wed_1")()).toHaveLength(1);
+    expect(basis()).toBeNull();
+  });
+
+  it("records nothing for rows it drops, so an older read cannot stand for a newer one", async () => {
+    let release: (res: Response) => void = () => {};
+    const old = ensureEvents("wed_1", () => new Promise((resolve) => (release = resolve)));
+    invalidateEvents("wed_1");
+    await ensureEvents("wed_1", async () => answer("rev_5"));
+    release(answer("rev_4"));
+    await expect(old).resolves.toBe(false);
+    expect(basis()).toBe("rev_5");
+  });
+
+  it("can be waited for while it is out, and not once it is in", async () => {
+    expect(eventsRead("wed_1")).toBeUndefined();
+    const read = ensureEvents("wed_1", async () => answer("rev_4"));
+    await expect(eventsRead("wed_1")).resolves.toBe(true);
+    await read;
+    expect(eventsRead("wed_1")).toBeUndefined();
   });
 });

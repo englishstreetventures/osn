@@ -213,6 +213,16 @@ describe("chairs as the portal words them", () => {
     expect(lowerQuestion("Table 1", 1, [guest("Ada")])).toBe(
       "Lower Table 1 to 1? Ada Alpha goes back to Not seated.",
     );
+    const long = "a".repeat(200);
+    expect(
+      lowerQuestion(`Top\ntable ${long}`, 1, [
+        guest(`Ada\u202E ${long}`),
+        guest(`Bo\n${long}`, { withdrawn: true }),
+      ]),
+    ).toBe(
+      `Lower Top table ${"a".repeat(69)}… to 1? Ada ${"a".repeat(75)}… goes back to Not seated. Bo ${"a".repeat(76)}… will no longer be seated: invite withdrawn.`,
+    );
+    expect(unseatedMessage([guest(long)])).toBe(`${long} Alpha went back to Not seated.`);
     expect(unseatedMessage([...going, guest("Hal", { withdrawn: true })])).toBe(
       "Ada Alpha and Bo Alpha went back to Not seated. Gwen Alpha and Hal Alpha are no longer seated: invites withdrawn.",
     );
