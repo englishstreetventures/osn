@@ -260,11 +260,14 @@ describe("internal routes — the account deletion", () => {
       Effect.gen(function* () {
         const { db } = yield* Db;
         return yield* Effect.promise(() =>
-          db.select().from(pulseWebSessions).where(eq(pulseWebSessions.osnProfileId, PROFILE)),
+          db
+            .select({ id: pulseWebSessions.id })
+            .from(pulseWebSessions)
+            .where(eq(pulseWebSessions.osnProfileId, PROFILE)),
         );
       }).pipe(Effect.provide(layer)),
     );
-    expect(left).toEqual([]);
+    expect(left).toEqual([{ id: `pwr_${PROFILE}` }]);
   });
 });
 

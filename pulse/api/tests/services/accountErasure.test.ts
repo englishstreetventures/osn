@@ -1277,36 +1277,6 @@ describe("pulse account-erasure: previewDeletion", () => {
   );
 });
 
-describe("pulse account-erasure: revokeWebSessions", () => {
-  it.effect("deletes the profiles' web sessions and nobody else's", () =>
-    Effect.gen(function* () {
-      const { db } = yield* Db;
-      const session = (id: string, osnProfileId: string) => ({
-        id,
-        token: `hash-${id}`,
-        osnProfileId,
-        osnSub: "sub",
-        expiresAt: new Date(Date.now() + 86_400_000),
-        createdAt: new Date(),
-      });
-      yield* Effect.promise(() =>
-        db
-          .insert(pulseWebSessions)
-          .values([
-            session("pws_1", PROFILE_ID),
-            session("pws_2", PROFILE_ID),
-            session("pws_3", "usr_other"),
-          ]),
-      );
-      expect(yield* accountErasure.revokeWebSessions([PROFILE_ID])).toBe(2);
-      const left = yield* Effect.promise(() =>
-        db.select({ id: pulseWebSessions.id }).from(pulseWebSessions),
-      );
-      expect(left).toEqual([{ id: "pws_3" }]);
-    }).pipe(Effect.provide(createTestLayer())),
-  );
-});
-
 describe("pulse account-erasure: cancellation + sweepers", () => {
   it.effect("cancelErasure restores cancelled events still inside their window", () =>
     Effect.gen(function* () {

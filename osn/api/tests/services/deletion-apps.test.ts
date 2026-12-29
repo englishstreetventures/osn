@@ -333,39 +333,18 @@ describe("previewDeletionApps", () => {
 });
 
 describe("endAppSessions", () => {
-  let fail = false;
-  const apps = appStandIns((call) =>
-    call.path === "/internal/account-sessions/revoke" && fail ? { status: 503 } : undefined,
-  );
+  const apps = appStandIns();
   afterAll(() => apps.stop());
 
   it.effect("asks only the apps that keep their own sessions, with the profiles", () =>
     Effect.gen(function* () {
-      fail = false;
-      const before = apps.calls.length;
-      yield* endAppSessions(apps.config(), ["usr_1", "usr_2"]);
-      const calls = apps.calls.slice(before);
-      expect(calls).toHaveLength(1);
-      expect(calls[0]).toMatchObject({ app: "pulse", path: "/internal/account-sessions/revoke" });
-      expect(calls[0]!.body).toEqual({ profileIds: ["usr_1", "usr_2"] });
-    }).pipe(Effect.provide(createTestLayer())),
-  );
-
-  it.effect("a refused call is absorbed: the soft delete stands", () =>
-    Effect.gen(function* () {
-      fail = true;
-      const before = apps.calls.length;
-      const outcome = yield* Effect.result(endAppSessions(apps.config(), ["usr_1"]));
-      expect(outcome._tag).toBe("Success");
-      expect(apps.calls.length).toBe(before + 1);
-    }).pipe(Effect.provide(createTestLayer())),
-  );
-
-  it.effect("calls nothing when the app is skipped", () =>
-    Effect.gen(function* () {
-      const before = apps.calls.length;
-      yield* endAppSessions({ ...apps.config(), urls: {} }, ["usr_1"]);
-      expect(apps.calls.length).toBe(before);
+      yield* endAppSessions(apps.config(), Effect.succeed(["usr_1", "usr_2"]), "account_deletion");
+      expect(apps.calls).toHaveLength(1);
+      expect(apps.calls[0]).toMatchObject({
+        app: "pulse",
+        path: "/internal/account-sessions/revoke",
+      });
+      expect(apps.calls[0]!.body).toEqual({ profileIds: ["usr_1", "usr_2"] });
     }).pipe(Effect.provide(createTestLayer())),
   );
 });

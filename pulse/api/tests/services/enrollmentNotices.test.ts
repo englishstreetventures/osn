@@ -2,6 +2,7 @@ import { it, expect, describe } from "@effect/vitest";
 import {
   pulseDeletionJobs,
   pulseEnrollmentNotices,
+  pulseWebSessions,
   type EnrollmentState,
   type NewPulseDeletionJob,
 } from "@pulse/db/schema";
@@ -446,6 +447,61 @@ describe("runLeaveSweeps", () => {
       expect(notifyAppLeft).not.toHaveBeenCalled();
       expect(yield* Effect.promise(() => db.select().from(pulseDeletionJobs))).toEqual([]);
       expect(yield* noticeOf(due.accountId)).toBeUndefined();
+    }).pipe(Effect.provide(layer));
+  });
+
+  const session = (id: string, expiresAt: number) => ({
+    id,
+    token: `hash-${id}`,
+    osnProfileId: "usr_alice",
+    osnSub: "sub",
+    expiresAt: new Date(expiresAt * 1_000),
+    createdAt: new Date((T0 - WEEK) * 1_000),
+  });
+
+  it.effect("deletes web sessions and revoke marks past their expiry, and keeps the rest", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      yield* at(T0);
+      yield* Effect.promise(() =>
+        db
+          .insert(pulseWebSessions)
+          .values([
+            session("pws_expired", T0 - 1),
+            session("pwr_usr_alice", T0),
+            session("pws_live", T0 + 1),
+          ]),
+      );
+
+      yield* accountErasure.runLeaveSweeps({ nowMs: T0 * 1_000 });
+
+      const left = yield* Effect.promise(() =>
+        db.select({ id: pulseWebSessions.id }).from(pulseWebSessions),
+      );
+      expect(left).toEqual([{ id: "pws_live" }]);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("hard-deletes even when the web sessions cannot be swept", () => {
+    const { layer } = createCapturingTestLayer((statement) => {
+      if (
+        /^delete from "pulse_web_sessions" where "pulse_web_sessions"."expires_at"/.test(statement)
+      ) {
+        throw new Error("disk I/O error");
+      }
+    });
+    return Effect.gen(function* () {
+      const { db } = yield* Db;
+      yield* at(T0);
+      yield* Effect.promise(async () => {
+        await db.insert(pulseDeletionJobs).values(job("usr_due", {}));
+        await db.insert(pulseWebSessions).values(session("pws_expired", T0 - 1));
+      });
+
+      yield* accountErasure.runLeaveSweeps({ nowMs: T0 * 1_000 });
+
+      expect(yield* Effect.promise(() => db.select().from(pulseDeletionJobs))).toEqual([]);
+      expect(yield* Effect.promise(() => db.select().from(pulseWebSessions))).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 });
