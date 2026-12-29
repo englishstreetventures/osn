@@ -28,6 +28,11 @@ const HAIRLINE = "0px 0px 0px 1px inset";
 
 const css = (rgb: readonly number[]) => `rgb(${rgb.join(", ")})`;
 
+const centreOf = (el: Element) => {
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+};
+
 function drawn(status: AvailabilityStatus | null) {
   const { container } = render(() => (
     <div class="bg-surface">
@@ -72,9 +77,14 @@ describe("a day's disc", () => {
   it("draws every glyph in the middle of its box", () => {
     const off: object[] = [];
     for (const status of [...FILLED, "blocked"] as const) {
-      const middle = glyphMiddle(drawn(status).disc.querySelector("svg")!);
+      const { disc } = drawn(status);
+      const svg = disc.querySelector("svg")!;
+      const middle = glyphMiddle(svg);
       if (Math.abs(middle.x - 12) > 0.1 || Math.abs(middle.y - 12) > 0.1)
         off.push({ status, middle });
+      const box = centreOf(svg);
+      const circle = centreOf(disc);
+      if (Math.hypot(box.x - circle.x, box.y - circle.y) > 0.02) off.push({ status, box, circle });
       cleanup();
     }
     expect(off).toEqual([]);
