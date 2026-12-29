@@ -1274,6 +1274,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
           directoryService: vendorDirectoryService,
           orgMembership: resolveOrgRole,
           profileOrgs: vendorProfileOrgs,
+          deletionRecords,
+          assets,
         },
         osnAuthOptions,
         vendorPortalLimiter,

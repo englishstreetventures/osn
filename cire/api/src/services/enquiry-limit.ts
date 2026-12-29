@@ -1,9 +1,10 @@
-import { vendorEnquiries, vendorEnquirySends, weddingHosts } from "@cire/db";
+import { directoryVendors, vendorEnquiries, vendorEnquirySends, weddingHosts } from "@cire/db";
 import { toEpochSeconds } from "@cire/db/instant";
 import type { Temporal } from "@shared/temporal";
 import {
   and,
   eq,
+  exists,
   getTableColumns,
   gt,
   isNotNull,
@@ -165,10 +166,10 @@ const sendKey = [vendorEnquirySends.weddingId, vendorEnquirySends.directoryVendo
 /**
  * The batch that opens an enquiry, in order: the wedding's records that limit
  * nothing any more go; `row` is stored if {@link checkEnquiryLimit} lets it
- * open at its `createdAt` and the wedding has no enquiry to the listing,
- * answering its id; and an enquiry stored is recorded. `emails` says that the
- * open emails the listing whatever Zap does, so the record holds the next email
- * back too.
+ * open at its `createdAt`, its listing is still there and the wedding has no
+ * enquiry to it, answering its id; and an enquiry stored is recorded. `emails`
+ * says that the open emails the listing whatever Zap does, so the record holds
+ * the next email back too.
  */
 export const openingStatements = (
   db: Db,
@@ -179,7 +180,15 @@ export const openingStatements = (
   const values = Object.entries(getTableColumns(vendorEnquiries)).map(
     ([key, column]) => sql`${sql.param(row[key as keyof typeof row], column)}`,
   );
-  const mayOpen = and(...Object.values(holdsBack(row, since)).map((fact) => isNull(fact)));
+  const mayOpen = and(
+    ...Object.values(holdsBack(row, since)).map((fact) => isNull(fact)),
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(directoryVendors)
+        .where(eq(directoryVendors.id, row.directoryVendorId)),
+    ),
+  );
   return [
     db
       .delete(vendorEnquirySends)

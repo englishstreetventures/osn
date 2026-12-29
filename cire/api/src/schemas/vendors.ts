@@ -114,6 +114,9 @@ const ListingPackage = Schema.Struct({
 /**
  * Vendor create/update of their own listing (one per org). `packages` replaces
  * every package of the listing, in the order given; without it they stay.
+ * `listingId` is the listing the form was filled in for, or null when the
+ * portal knew of none: the save is refused once that is no longer so. A portal
+ * that sends no `listingId` saves whichever listing there is.
  */
 export const UpsertListingBody = Schema.Struct({
   name: NonEmpty,
@@ -130,6 +133,7 @@ export const UpsertListingBody = Schema.Struct({
   packages: Schema.optional(
     Schema.Array(ListingPackage).check(Schema.isMaxLength(MAX_LISTING_PACKAGES)),
   ),
+  listingId: Schema.optional(Schema.NullOr(Id)),
 });
 
 /** The most photos one listing holds. */

@@ -40,6 +40,7 @@ import {
   routesByEmail,
   senderSeated,
   senderSeatedOn,
+  takesAcceptedEmail,
   timedSender,
   vendorGate,
   type VendorGateAnswer,
@@ -515,7 +516,7 @@ const sendAsEmail = (
             .where(
               and(
                 inArray(vendorEnquiries.id, jsonEachIn(accepted)),
-                eq(vendorEnquiries.emailDueAt, claimUntil),
+                takesAcceptedEmail(claimUntil),
               ),
             )
             .run(),

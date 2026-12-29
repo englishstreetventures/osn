@@ -168,6 +168,12 @@ const HouseholdCodesReminted = Schema.Struct({
   doneAt: Millis,
 });
 
+const VendorListingDeleted = Schema.Struct({
+  ...head,
+  kind: Schema.Literal("vendor_listing_deleted"),
+  listingId: Id,
+});
+
 const AccountErased = Schema.Struct({
   ...head,
   kind: Schema.Literal("account_erased"),
@@ -191,6 +197,7 @@ export const DeletionRecord = Schema.Union([
   GuestUnlinked,
   HouseholdCodeReplaced,
   HouseholdCodesReminted,
+  VendorListingDeleted,
   AccountErased,
 ]);
 export type DeletionRecord = typeof DeletionRecord.Type;

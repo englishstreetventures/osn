@@ -163,6 +163,7 @@ const loadEnquiryInWedding = (
  * `weddingId` and answers 404 on a mismatch (cross-tenant hidden). Service
  * tagged errors map: EnquiryNotFound→404, EnquiryAwaitingVendor→409
  * `awaiting_vendor`, ConversationEnded→409 `conversation_ended`,
+ * ListingGone→409 `listing_gone`,
  * ZapUnavailable→503 `vendor_chat_unavailable`, MoveUndecided→503
  * `move_undecided`, EmailNotDisclosed→409
  * `replies_by_email`, AlreadyEnquired→409 `already_enquired`,
@@ -503,6 +504,11 @@ export const createOrganiserEnquiriesRoutes = (
                     Effect.sync(() => {
                       set.status = 409;
                       return { error: "conversation_ended" };
+                    }),
+                  ListingGone: () =>
+                    Effect.sync(() => {
+                      set.status = 409;
+                      return { error: "listing_gone" };
                     }),
                   ZapUnavailable: () =>
                     Effect.sync(() => {

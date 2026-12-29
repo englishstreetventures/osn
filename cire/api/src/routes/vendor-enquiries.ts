@@ -271,7 +271,7 @@ export function createVendorEnquiriesRoutes(
           }).pipe(
             Effect.provideService(DbService, db),
             Effect.catchTag("SchemaError", () => badRequest(set)),
-            Effect.catchTags(catchEnquiryTags(set)),
+            Effect.catchTags({ ...catchEnquiryTags(set), ListingGone: () => notFound(set) }),
             Effect.catchDefect(() => internal(set)),
           ),
         );

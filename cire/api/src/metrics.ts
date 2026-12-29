@@ -142,6 +142,7 @@ export const CIRE_METRICS = {
   enquiryRefused: "cire.enquiry.refused.count",
   enquiryDetails: "cire.enquiry.details.count",
   vendorPhoto: "cire.vendor.photo.count",
+  vendorListingDeleted: "cire.vendor.listing_deleted.count",
 } as const;
 
 /** Outcome of a guest claim attempt. `rate_limited` is gated upstream by the
@@ -2339,6 +2340,19 @@ const vendorPhoto = createCounter<{ action: VendorPhotoAction; result: VendorPho
 
 export const metricVendorPhoto = (action: VendorPhotoAction, result: VendorPhotoResult): void =>
   vendorPhoto.inc({ action, result });
+
+/** How a vendor's delete of its own listing ended, past the vendor's gate. */
+export type VendorListingDeletedResult = "ok" | "refused" | "error";
+
+const vendorListingDeleted = createCounter<{ result: VendorListingDeletedResult }>({
+  name: CIRE_METRICS.vendorListingDeleted,
+  description:
+    "Deletes of a listing by its organisation, past the vendor's gate, by how they ended",
+  unit: "{delete}",
+});
+
+export const metricVendorListingDeleted = (result: VendorListingDeletedResult): void =>
+  vendorListingDeleted.inc({ result });
 
 /** A kind of detail a couple sent with an enquiry: which, never what it said. */
 export type EnquiryDetailKind = "event" | "event_name" | "area" | "guests";

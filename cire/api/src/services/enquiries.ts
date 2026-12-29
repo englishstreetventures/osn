@@ -1,7 +1,7 @@
 import { directoryVendors, vendorEnquiries, vendors, weddingHosts, weddings } from "@cire/db";
 import { epochSecondsToInstant, toEpochSeconds } from "@cire/db/instant";
 import { detailRows, type EnquiryDetails } from "@cire/dietary/enquiry-details";
-import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import { jsonEachIn } from "@shared/db-utils";
 import type { EmailError, EmailTemplateData, SendEmailInput } from "@shared/email";
 import type { EnquiryNewEmailOnlyData, EnquiryNewThreadData } from "@shared/email/templates";
 import { Temporal } from "@shared/temporal";
@@ -36,7 +36,12 @@ import { decideCapability } from "../middleware/wedding-role";
 import type { EnquiryDetailsBody } from "../schemas/enquiry-details";
 import { askVendorPro, type BillingClient } from "./billing";
 import { budgetService, type VendorLine } from "./budget";
-import { directoryVendorColumns, type DirectoryVendorRow, type ListingReach } from "./directory";
+import {
+  directoryVendorColumns,
+  type DirectoryVendorRow,
+  ListingGone,
+  type ListingReach,
+} from "./directory";
 import { sha256Hex } from "./email-suppression";
 import {
   type AreaNamesPlace,
@@ -227,8 +232,26 @@ export interface EnquiryDto {
   details?: EnquiryDetails;
 }
 
+/**
+ * What became of the couple's message to a listing since deleted.
+ * `conversation`: a chat holds it, and with `conversation_and_email` the vendor
+ * was emailed it with the couple's address too. `email_with_address` and
+ * `email`: the vendor was emailed it, with that address or without.
+ * `email_unsure`: an email was tried, and nobody can say it arrived.
+ * `nothing`: it never left Cire.
+ */
+export type ClosedAfter =
+  | "conversation"
+  | "conversation_and_email"
+  | "email_with_address"
+  | "email"
+  | "email_unsure"
+  | "nothing";
+
 /** An enquiry as the couple is shown it. */
 export interface CoupleEnquiryDto extends EnquiryDto {
+  /** What became of a closed enquiry's message. Null on any other. */
+  closedAfter: ClosedAfter | null;
   /**
    * Whether the couple's message went by email to a listing nobody owns, so
    * they can write again once the vendor joins: an open thread with no chat,
@@ -353,11 +376,21 @@ const toVendorDto = (r: EnquiryDtoSource): VendorEnquiryDto => {
 
 type ListingOwner = Pick<DirectoryVendorRow, "ownerOrgId">;
 
+const closedAfter = (row: EnquiryRow): ClosedAfter | null => {
+  if (row.status !== "closed") return null;
+  const addressSent = row.emailedAt !== null && row.emailCarriesAddress;
+  if (row.zapChatId !== null) return addressSent ? "conversation_and_email" : "conversation";
+  if (addressSent) return "email_with_address";
+  if (row.emailedAt !== null || row.unclaimedEmailedAt !== null) return "email";
+  return row.emailAttempts > 0 ? "email_unsure" : "nothing";
+};
+
 const forCouple = (
   row: EnquiryRow & Pick<StoredEnquiry, "senderSeated">,
   listing: ListingOwner,
 ): CoupleEnquiryDto =>
   Object.assign(toDto(row), {
+    closedAfter: closedAfter(row),
     senderLeft: !row.senderSeated && row.status === "open" && row.zapChatId === null,
     emailedUnclaimed:
       listing.ownerOrgId === null &&
@@ -716,6 +749,18 @@ export const HANDOFF_CLAIM_MS = 15 * 60 * 1000;
 export const handoffClaimUntil = (now: Temporal.Instant): Temporal.Instant =>
   claimEnd(now, HANDOFF_CLAIM_MS);
 
+/**
+ * Whether the `vendor_enquiries` row around it still wants to be told that the
+ * mail service took the email sent under the claim ending at `claimUntil`: the
+ * claim stands, or the listing was deleted while the email was out, which
+ * closes the enquiry and clears its claim.
+ */
+export const takesAcceptedEmail = (claimUntil: Temporal.Instant): SQL | undefined =>
+  or(
+    eq(vendorEnquiries.emailDueAt, claimUntil),
+    and(eq(vendorEnquiries.status, "closed"), isNull(vendorEnquiries.emailedAt)),
+  );
+
 type HandoffEnquiry = Pick<
   EnquiryRow,
   "id" | "createdBy" | "pendingBody" | "handoffChatId" | "handoffUntil"
@@ -735,6 +780,8 @@ type HandoffEnquiry = Pick<
 /** The chat a buffered enquiry was handed to. */
 export interface HandedOffEnquiry {
   readonly chatId: string;
+  /** The enquiry's status as the chat was stored: `closed` when its listing was deleted meanwhile. */
+  readonly status: EnquiryRow["status"];
   /** When the email the caller now sends was recorded, or null when it sends none. */
   readonly emailAt: Temporal.Instant | null;
 }
@@ -1087,12 +1134,13 @@ export const asZapMessage = (stored: string): string => {
  *     `zap_chat_id` is null), so a message there means an earlier attempt sent
  *     it and failed to record it.
  *  3. Record delivery: `zap_chat_id` set, `pending_body` and `handoff_chat_id`
- *     cleared, in one UPDATE that matches only while the enquiry is an open
- *     thread with `zap_chat_id IS NULL`, so a second runner cannot overwrite
- *     the first's chat, a thread the couple closed meanwhile is not marked
- *     delivered, and an email enquiry never gets a chat. With `willEmail`, the
- *     email about it is recorded in the same batch, for that UPDATE's row
- *     alone, so no email goes about a chat that was not stored.
+ *     cleared, in one UPDATE that matches only while the enquiry is an open or
+ *     closed thread with `zap_chat_id IS NULL`, so a second runner cannot
+ *     overwrite the first's chat, and an email enquiry never gets a chat. With
+ *     `willEmail`, the email about it is recorded in the same batch, for that
+ *     UPDATE's row alone, so no email goes about a chat that was not stored. An
+ *     enquiry closed meanwhile, its listing deleted, keeps its chat and stays
+ *     closed: no email about it is recorded, and `emailAt` is null.
  *
  * A failure after provisioning writes the new chat to `handoff_chat_id` in the
  * same UPDATE that bumps `updated_at` (which moves the enquiry to the back of
@@ -1207,21 +1255,26 @@ function flushOnce(
       .where(
         and(
           eq(vendorEnquiries.id, enq.id),
-          eq(vendorEnquiries.status, "open"),
+          ne(vendorEnquiries.status, "quoted"),
           eq(vendorEnquiries.routing, "thread"),
           isNull(vendorEnquiries.zapChatId),
         ),
-      );
-    const storedHere = sql`${eq(vendorEnquiries.id, enq.id)} AND ${eq(vendorEnquiries.zapChatId, deliverTo)} AND ${eq(vendorEnquiries.lastMessageAt, now)}`;
+      )
+      .returning({ status: vendorEnquiries.status });
+    const storedHere = sql`${eq(vendorEnquiries.id, enq.id)} AND ${eq(vendorEnquiries.status, "open")} AND ${eq(vendorEnquiries.zapChatId, deliverTo)} AND ${eq(vendorEnquiries.lastMessageAt, now)}`;
     const [result] = yield* dbQuery(() =>
       commitBatchResults(
         db,
         enq.willEmail ? [store, lateEmailRecord(db, storedHere, now)] : [store],
       ),
     );
-    return rowsChanged(result) === 1
-      ? { chatId: deliverTo, emailAt: enq.willEmail ? now : null }
-      : null;
+    const [stored] = result as readonly Pick<EnquiryRow, "status">[];
+    if (!stored) return null;
+    return {
+      chatId: deliverTo,
+      status: stored.status,
+      emailAt: enq.willEmail && stored.status === "open" ? now : null,
+    };
   }).pipe(
     Effect.catchDefect((cause) =>
       Effect.gen(function* () {
@@ -1481,13 +1534,20 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       );
       if ((written as readonly { id: string }[]).length > 0) return null;
       const refused = yield* enquiryRefusal(row, row.createdAt);
-      return yield* unlessStored(
-        listing,
-        input,
-        refused
-          ? refuseEnquiry(refused)
-          : Effect.die(new Error("vendor_enquiries: an enquiry nothing refuses was not stored")),
-      );
+      const refusal = Effect.gen(function* () {
+        if (refused) return yield* refuseEnquiry(refused);
+        const [there] = yield* dbQuery(() =>
+          db
+            .select({ id: directoryVendors.id })
+            .from(directoryVendors)
+            .where(eq(directoryVendors.id, row.directoryVendorId))
+            .all(),
+        );
+        return yield* there
+          ? Effect.die(new Error("vendor_enquiries: an enquiry nothing refuses was not stored"))
+          : Effect.fail(new EnquiryNotFound());
+      });
+      return yield* unlessStored(listing, input, refusal);
     });
 
   const openByEmail = (
@@ -1572,11 +1632,11 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
             emailDueAt: null,
             emailedAt: sql`COALESCE(${vendorEnquiries.emailedAt}, ${toEpochSeconds(now)})`,
           })
-          .where(and(eq(vendorEnquiries.id, row.id), eq(vendorEnquiries.emailDueAt, claimUntil)))
-          .returning({ emailedAt: vendorEnquiries.emailedAt })
+          .where(and(eq(vendorEnquiries.id, row.id), takesAcceptedEmail(claimUntil)))
+          .returning({ emailedAt: vendorEnquiries.emailedAt, status: vendorEnquiries.status })
           .all(),
       );
-      if (cleared) return newEnquiry({ ...row, emailedAt: cleared.emailedAt }, listing);
+      if (cleared) return newEnquiry({ ...row, ...cleared }, listing);
       const [current] = yield* dbQuery(() =>
         db.select().from(vendorEnquiries).where(eq(vendorEnquiries.id, row.id)).all(),
       );
@@ -1787,7 +1847,10 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
             });
             yield* settleEmail(outcome, { enquiryId: row.id, emailAt: handedOff.emailAt });
           }
-          return newEnquiry({ ...row, zapChatId: handedOff.chatId }, listing);
+          return newEnquiry(
+            { ...row, zapChatId: handedOff.chatId, status: handedOff.status },
+            listing,
+          );
         }
         if (!unownedTo) return newEnquiry(row, listing);
         const outcome = yield* emailUnownedListing(
@@ -1972,10 +2035,11 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       }).pipe(Effect.withSpan("cire.enquiries.getMessages"));
     },
 
-    reply(input: ReplyEnquiryInput): Effect.Effect<MessageDto, SendError, DbService> {
+    reply(input: ReplyEnquiryInput): Effect.Effect<MessageDto, SendError | ListingGone, DbService> {
       return Effect.gen(function* () {
         const db = yield* DbService;
         const { enquiry } = input;
+        if (enquiry.status === "closed") return yield* Effect.fail(new ListingGone());
         if (!enquiry.zapChatId) return yield* Effect.fail(new EnquiryAwaitingVendor());
         if (!deps.zap) return yield* Effect.fail(new ZapUnavailable());
         const zap = deps.zap;
@@ -2119,6 +2183,10 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           ).pipe(Effect.annotateLogs({ enquiryId: enquiry.id }));
           return yield* Effect.fail(new ZapUnavailable());
         }
+        const atThisPrice = and(
+          eq(vendorEnquiries.id, enquiry.id),
+          eq(vendorEnquiries.quotedMinor, input.amountMinor),
+        );
         const takeBack = dbQuery(() =>
           commitBatchResults(db, [
             db
@@ -2131,11 +2199,15 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
               })
               .where(
                 and(
-                  eq(vendorEnquiries.id, enquiry.id),
-                  eq(vendorEnquiries.quotedMinor, input.amountMinor),
+                  atThisPrice,
+                  ne(vendorEnquiries.status, "closed"),
                   eq(vendorEnquiries.updatedAt, now),
                 ),
               ),
+            db
+              .update(vendorEnquiries)
+              .set({ quotedMinor: enquiry.quotedMinor })
+              .where(and(atThisPrice, eq(vendorEnquiries.status, "closed"))),
             db
               .update(vendors)
               .set({ quotedMinor: before.vendorQuotedMinor })
