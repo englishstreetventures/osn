@@ -135,6 +135,11 @@ async function firstFrameOf(name: string): Promise<HTMLElement> {
   return named(name)!.closest("li")!;
 }
 
+const atRest = (row: HTMLElement) =>
+  waitFor(() => {
+    if (getComputedStyle(row).animationName !== "none") throw new Error("still opening");
+  });
+
 interface Frame {
   height: number;
   gap: number;
@@ -305,13 +310,14 @@ describe("a line added to a list", () => {
     await showBudget();
     (await fillItem("Marquee")).click();
     const first = await firstFrameOf("Marquee");
+    hold(first, 0.3);
     (await fillItem("Garden")).click();
     const second = await firstFrameOf("Garden");
     expect(second.getBoundingClientRect().height).toBe(0);
     expect(first.getAnimations(), "the first is still opening").toHaveLength(1);
     expect(first.getBoundingClientRect().height).toBeGreaterThan(0);
     for (const li of [first, second]) release(li);
-    await settle();
+    await Promise.all([first, second].map(atRest));
     for (const li of [first, second]) {
       expect(li.getBoundingClientRect().height).toBeGreaterThan(40);
       expect(getComputedStyle(li).animationName).toBe("none");
@@ -354,7 +360,7 @@ describe("a line with no list of its own to join", () => {
       line("chapel").getBoundingClientRect().bottom,
     );
     release(service);
-    await settle();
+    await atRest(service);
     expect(getComputedStyle(service).animationName).toBe("none");
     expect(service.getBoundingClientRect().height).toBeGreaterThan(40);
   });
