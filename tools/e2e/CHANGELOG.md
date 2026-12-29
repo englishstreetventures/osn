@@ -1,5 +1,21 @@
 # @tools/e2e
 
+## 0.3.70
+
+### Patch Changes
+
+- Updated dependencies [55103a1]
+- Updated dependencies [55103a1]
+  - @shared/dev-urls@0.5.0
+  - @osn/db@0.37.0
+
+## 0.3.69
+
+### Patch Changes
+
+- 4374bb1: Gold costs A$99 and moving from Gold to Crimson costs A$50; Crimson stays A$149. The two changed prices take new lookup keys, `gold_v2` and `crimson_from_gold_v2`, so the plan sync has to run before a Worker with this version can sell them.
+- 4374bb1: The upgrade dialog says above its payment button that an upgrade is one payment and no subscription, and Gold's description names the run sheet.
+
 ## 0.3.68
 
 ### Patch Changes

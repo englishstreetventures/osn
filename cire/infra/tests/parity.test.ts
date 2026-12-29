@@ -71,6 +71,9 @@ const invitesWrangler = Bun.JSONC.parse(readRepo("cire/invites/wrangler.jsonc"))
 };
 
 const DEV_ONLY: Readonly<Record<string, string>> = {
+  AI: "the musubi stack deploys the Musubi AI Worker on dev alone; a binding to it on production would fail the plan",
+  AI_EXPECTED:
+    "true wherever cire-api binds the Musubi AI Worker (aiExpected in lib/ai-worker.ts); on production a removed host is queued for no Worker",
   STRIPE_CONNECT_CLIENT_ID:
     "production does not run Stripe yet: its inventory row holds no Stripe secret and production-release.yml passes none",
   STRIPE_SECRET_KEY: "the same: Stripe runs on dev only",

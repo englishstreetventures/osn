@@ -1,5 +1,13 @@
 # @tools/lab
 
+## 0.4.60
+
+### Patch Changes
+
+- d2bee53: The `MessageThread` stories gain `OnItsWay`, the hollow thread, and `Failed`, in place of `LoadingAndError`.
+- Updated dependencies [d2bee53]
+  - @cire/ui@0.17.3
+
 ## 0.4.59
 
 ### Patch Changes

@@ -1,5 +1,6 @@
 import Button, { buttonClass } from "@cire/ui/button";
 import { cardBoxClass } from "@cire/ui/card";
+import LateIn from "@cire/ui/late-in";
 import Reveal from "@cire/ui/reveal";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { Notice } from "@shared/ui/ui/notice";
@@ -13,7 +14,6 @@ import { followInApp, type InAppLink } from "../lib/link-click";
 import { cityWords } from "../lib/place-names";
 import type { RsvpEvent } from "../lib/rsvps-store";
 import { type PickState, PickedHere } from "./Bench";
-import LateIn from "./LateIn";
 
 /** What a card calls an event stored with no name. */
 export const UNNAMED_EVENT = "Untitled event";
