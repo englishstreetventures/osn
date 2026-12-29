@@ -12,9 +12,9 @@ import { createRefusals } from "../lib/refusals";
 import LateIn from "./LateIn";
 
 const PARTS = [
-  { key: "paid", label: "Paid", note: "gone from your account", look: "split-paid" },
-  { key: "agreed", label: "Agreed", note: "still to pay", look: "split-agreed" },
-  { key: "estimated", label: "Estimated", note: "not agreed yet", look: "split-estimated" },
+  { key: "paid", label: "Paid", look: "split-paid" },
+  { key: "agreed", label: "Agreed", look: "split-agreed" },
+  { key: "estimated", label: "Estimated", look: "split-estimated" },
 ] as const;
 
 /**
@@ -152,7 +152,7 @@ export default function BudgetFigures(props: {
               {(part) => (
                 <div
                   data-part={part.key}
-                  class={`${part.look} border-border-strong absolute inset-0 border-r transition-transform duration-(--dur-slow) ease-(--ease-in-out)`}
+                  class={`${part.look} split-gap absolute inset-0 transition-transform duration-(--dur-slow) ease-(--ease-in-out)`}
                   style={{ transform: `translateX(${(endOf(part.key) - 1) * 100}%)` }}
                 />
               )}
@@ -194,7 +194,6 @@ export default function BudgetFigures(props: {
                   {money(props.figures[part.key])}
                 </dd>
               </Show>
-              <dd class="text-text-muted text-ui-sm hidden @lg/panel:block">{part.note}</dd>
             </div>
           )}
         </For>

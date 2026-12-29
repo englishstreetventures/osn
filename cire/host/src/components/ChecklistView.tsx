@@ -54,6 +54,7 @@ import { useMembersChanged } from "../lib/members-changed";
 import { type Draft, hasMention } from "../lib/mentions";
 import { editRefusal } from "../lib/row-edits";
 import { ensureSettings, settingsAccessor, settingsFailedAccessor } from "../lib/settings-store";
+import { showNewRow } from "../lib/show-new-row";
 import { patchTask, type TaskPatch } from "../lib/task-patch";
 import { useTasksChanged } from "../lib/tasks-changed";
 import {
@@ -348,17 +349,18 @@ export default function ChecklistView(props: ChecklistViewProps) {
       else next.delete(key);
       return next;
     });
-  const unfoldRoundTask = (taskId: string) => {
-    const task = find(taskId);
-    if (!task) return;
-    const place = placeOfTask(
+  const foldOf = (task: TaskRow) =>
+    placeOfTask(
       checklistGroups([task], {
         weddingDay: untrack(weddingDay),
         nowMs: untrack(today),
         held: untrack(ticked),
       }),
-      taskId,
+      task.id,
     );
+  const unfoldRoundTask = (taskId: string) => {
+    const task = find(taskId);
+    const place = task ? foldOf(task) : null;
     if (place !== null) setFold(place, true);
   };
 
@@ -486,6 +488,17 @@ export default function ChecklistView(props: ChecklistViewProps) {
     return saved;
   };
 
+  const opensAGap = (added: TaskRow, unfolds: boolean) =>
+    untrack(() => {
+      const listed = tasks() ?? [];
+      if (!list?.isConnected || listed.length === 0) return false;
+      if (listed.some((task) => task.id === added.id)) return false;
+      const place = foldOf(added);
+      if (place === null || !isLine(place)) return columns().open;
+      if (groups().months.some((month) => month.key === place)) return isUnfolded(place);
+      return unfolds || unfolded().has(place);
+    });
+
   const tick = async (task: TaskRow) => {
     setError(null);
     setTicked((spots) =>
@@ -513,7 +526,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
       }
       if (!res.ok) throw new Error(`create ${res.status}`);
       const added = readTaskRow(((await res.json()) as { task: TaskWire }).task);
-      arrive(taskKey(added.id));
+      if (opensAGap(added, untrack(pick.id) === NEW_TASK)) arrive(taskKey(added.id), "open");
       patchTasks((rows) => [...rows.filter((t) => t.id !== added.id), added]);
       if (holder !== null) holderWrites.toggle(added.id, holder);
       done();
@@ -522,6 +535,8 @@ export default function ChecklistView(props: ChecklistViewProps) {
         unfoldRoundTask(added.id);
         pick.show(added.id);
       }
+      flush();
+      showNewRow(added.id);
       return null;
     } catch {
       done();

@@ -413,26 +413,3 @@ describe("the time popover's pace follows the input", () => {
     expect(await timeOpeningMs(authFetch)).toBeLessThanOrEqual(200);
   });
 });
-
-describe("a task the organiser adds", () => {
-  it("fades in where it lands, opacity alone, while the rows read before it arrive at once", async () => {
-    await page.viewport(1280, 800);
-    checklist();
-    for (const li of (await screen.findByTestId("tasks-undated")).querySelectorAll("li")) {
-      expect(getComputedStyle(li).animationName).toBe("none");
-    }
-    await userEvent.click(screen.getByRole("button", { name: "Add task" }));
-    const form = screen.getByRole("form", { name: "Add a task" });
-    await userEvent.fill(within(form).getByLabelText("Task"), "Book the photographer");
-    await userEvent.click(within(form).getByRole("button", { name: "Add task" }));
-    const added = (await screen.findByRole("checkbox", { name: "Book the photographer" })).closest(
-      "li",
-    )!;
-    expect(getComputedStyle(added).animationName).toBe("row-return");
-    expect(Number(getComputedStyle(added).opacity)).toBeLessThan(1);
-    expect(getComputedStyle(added).transform).toBe("none");
-    await Promise.all(added.getAnimations().map((a) => a.finished));
-    await waitFor(() => expect(getComputedStyle(added).animationName).toBe("none"));
-    expect(Number(getComputedStyle(added).opacity)).toBe(1);
-  });
-});
