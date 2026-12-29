@@ -61,4 +61,5 @@ it("keeps the orb's room, the name and the words when the orb never arrives, and
   answer.resolve({ redirectTo: "#opened" });
 
   expect(await screen.findByText(TAKING_BACK)).toBeDefined();
+  expect(location.hash).toBe("#opened");
 });

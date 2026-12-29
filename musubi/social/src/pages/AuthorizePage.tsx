@@ -424,7 +424,7 @@ export function AuthorizePage() {
     }
   }
 
-  const startAnswering = () => setAnswering(declinePressed ? "asking" : "opening");
+  const holdSplash = (asks: boolean) => setAnswering(asks || declinePressed ? "asking" : "opening");
 
   async function answerOwnApp() {
     const profileId = ownAppProfileId();
@@ -482,7 +482,7 @@ export function AuthorizePage() {
     setHeld(null);
     if (answer?.from === "consent") setChosenId(answer.profileId);
     else if (answer) setResumed(answer.from);
-    if (!answer || ownApp()) startAnswering();
+    if (!answer || ownApp()) holdSplash(false);
     const isSame = await reread(answer === null);
     if (!isSame || (answer && !listed(answer.profileId))) startAfresh();
     else if (answer && !declinePressed) await approve(answer);
@@ -494,7 +494,7 @@ export function AuthorizePage() {
     if (switching() || reauth()) return;
     setKeptHere(true);
     setNotice(null);
-    if (pressed) startAnswering();
+    if (pressed) holdSplash(asksAccount() || chosenId() !== null);
     const isSame = await reread();
     if (ctx()?.pendingDeletion) setFatal(ENDINGS.stillPending);
     if (pressed && isSame) await answerOwnApp();

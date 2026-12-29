@@ -65,6 +65,7 @@ it("draws one orb over our own app's name, from the sign-in until the app opens"
 
   expect(parts(await screen.findByText(TAKING_BACK))).toEqual(WITH_ORB);
   expect(orb()).toBe(drawn);
+  expect(location.hash).toBe("#opened");
 });
 
 it("keeps the orb, its words and the name's place while a refused answer is read again", async () => {
@@ -112,6 +113,7 @@ it("draws none, and signs nobody in, after Sign out on the deletion screen", asy
   await press("sign out");
 
   expect(parts(await screen.findByText(CHECKING))).toEqual(NAME_AND_WORDS);
+  expect(api.submitDecision).not.toHaveBeenCalled();
 });
 
 it("draws none when Cancel was pressed before the sign-in landed", async () => {
