@@ -402,7 +402,7 @@ describe("editing a gift", () => {
       "wed_1",
       snapshotOf(FEW.with(2, gift("c", "Kettle", 2, { quantityClaimed: 1 }))),
     );
-    await waitFor(() => expect(rowOf("Kettle")).toHaveTextContent("1 of 1 claimed"));
+    await waitFor(() => expect(rowOf("Kettle")).toMatchTextContent("1 of 1 claimed"));
     expect(document.activeElement).toBe(field);
     expect([field.value, field.selectionStart]).toEqual(["Kettle, blue", 6]);
   });
@@ -465,7 +465,7 @@ describe("a refusal", () => {
     await userEvent.keyboard("{Enter}");
     await userEvent.fill(newName(), "Toaster");
     land();
-    await waitFor(() => expect(refusal()).toHaveTextContent("Teapot"));
+    await waitFor(() => expect(refusal()).toMatchTextContent("Teapot"));
     expect(newName().value).toBe("Toaster");
     expect(document.activeElement).toBe(newName());
   });
@@ -508,7 +508,7 @@ describe("a refusal", () => {
     await userEvent.click(within(column()!).getByRole("button", { name: "Close" }));
     await userEvent.fill(newName(), "Teapot");
     land();
-    await waitFor(() => expect(refusal()).toHaveTextContent("Kettle"));
+    await waitFor(() => expect(refusal()).toMatchTextContent("Kettle"));
     expect(column()!.contains(refusal())).toBe(false);
     expect(newName().value).toBe("Teapot");
     expect(document.activeElement).toBe(newName());

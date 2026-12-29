@@ -142,7 +142,7 @@ describe("the people on the wedding", () => {
       expect(rows()).toEqual(["Rosa HostOwner", "Viktor ShawEditor", "Mei TanViewer"]),
     );
     await userEvent.click(people().getByRole("link", { name: "Manage co-hosts" }));
-    expect(await screen.findByRole("textbox", { name: "Musubi handle" })).toBeVisible();
+    expect(await screen.findByRole("combobox", { name: "Musubi handle" })).toBeVisible();
   });
 
   it("names six, and counts the rest", async () => {
