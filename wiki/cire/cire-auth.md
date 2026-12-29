@@ -551,11 +551,13 @@ and says where to remove them.
 The portal moves the removal code out of the address into `sessionStorage` as soon as it reads it, before it checks the session (`cire/host/src/lib/removal-code.ts`): a sign-in bounce copies the whole address into `/login/?returnTo=…`, which would put the code in cire-api's request line and the tab's history. The code alone removes nothing, since cire-api also needs the removal cookie. Guest-link removal keeps the code and cookie armed within the 5-minute confirmation window; the host removal clears both once finished (or either path drops the code on `403 confirmation_required`).
 
 Every path that deletes a link clears the mark first, in the same batch: this
-removal, the unlink on the invite (below), the deletion of the profile that made
-the link ([[#Sign-in chain (click → cookie)]]), an account deletion's erasure
-([[dsar#Cire (wedding-invite) data]]) and a guest's move to a household that
-already has the account ([[cire-guest-event-editor#5.2 Moving a guest to another household]]),
-so none of the five leaves a reply marked once its seat's link is gone. Marks left by link deletes before these
+removal, the unlink on the invite (below), a guest's move to a household that
+already has the account
+([[cire-guest-event-editor#5.2 Moving a guest to another household]]),
+the deletion of the profile that made
+the link ([[#Sign-in chain (click → cookie)]]) and an account deletion's erasure
+([[dsar#Cire (wedding-invite) data]]), so none of the five leaves a reply
+marked once its seat's link is gone. Marks left by link deletes before these
 cleared them, and by a host deleting the guest who sent a reply, still stay:
 englishstreetventures/osn#2689. A reply sent while a link goes takes no mark
 either: its write reads the link row in the same statement. Metric
