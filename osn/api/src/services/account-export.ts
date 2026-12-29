@@ -308,18 +308,19 @@ async function* aiLines(
       yield rows;
       return;
     }
+    const { funds, changes, permissions, freeUse, calls, next } = rows;
     const sections = [
-      ["musubi_ai.funds", rows.funds],
-      ["musubi_ai.fund_changes", rows.changes],
-      ["musubi_ai.permissions", rows.permissions],
-      ["musubi_ai.free_use", rows.freeUse],
-      ["musubi_ai.calls", rows.calls],
+      ["musubi_ai.funds", funds],
+      ["musubi_ai.fund_changes", changes],
+      ["musubi_ai.permissions", permissions],
+      ["musubi_ai.free_use", freeUse],
+      ["musubi_ai.calls", calls],
     ] as const;
     for (const [section, records] of sections) {
       for (const record of records) yield jsonLine({ section, record });
     }
-    if (rows.next === null) return;
-    after = rows.next;
+    if (next === null) return;
+    after = next;
   }
   yield await run(missingFrom(AI_PAGES_AT_MOST + 1, "truncated"));
 }
