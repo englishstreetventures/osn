@@ -41,7 +41,7 @@ describe("countedDay", () => {
     expect(countedDay(text)).toBe(utc(day));
   });
 
-  it.each(["soon", "", "2027-6-1", "2027-06-19T10:00:00Z"])("refuses %j", (text) => {
+  it.each(["soon", "", "2027-6-1", "2027-06-19T10:00:00Z", "12027-06-19"])("refuses %j", (text) => {
     expect(countedDay(text)).toBeNull();
   });
 });

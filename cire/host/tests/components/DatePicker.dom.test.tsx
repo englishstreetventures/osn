@@ -182,6 +182,25 @@ describe("DatePicker", () => {
     const look = (name: string) => screen.getByRole("gridcell", { name }).className;
     expect(look("Sunday 28 February 2027")).toBe(look("Thursday 1 April 2027"));
     expect(look("Sunday 28 February 2027")).not.toBe(look("Monday 1 March 2027"));
+    expect(screen.getAllByRole("gridcell")[0]!.getAttribute("aria-label")).toBe(
+      "Sunday 28 February 2027",
+    );
+  });
+
+  it("marks the day it is when the calendar opens, on a page left open past midnight", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+    vi.setSystemTime(isoToEpochMilliseconds("2027-03-09T23:00:00"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    render(() => <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />);
+    vi.setSystemTime(isoToEpochMilliseconds("2027-03-10T01:00:00"));
+    fireEvent.click(screen.getByText(/20 March 2027/));
+    const grid = await screen.findByRole("grid");
+    const marked = [...grid.querySelectorAll('[aria-current="date"]')];
+    expect(marked.map((cell) => cell.getAttribute("aria-label"))).toEqual([
+      "Wednesday 10 March 2027",
+    ]);
   });
 
   it("moves the grid's day to the next month with the header button, and leaves focus on it", async () => {

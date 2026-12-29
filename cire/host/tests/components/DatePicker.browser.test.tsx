@@ -116,6 +116,8 @@ describe("DatePicker, a day cell with keyboard focus", () => {
       };
       const beside = screen.getByRole("gridcell", { name: /\b28 February 2027/ });
       expect(measured(beside)).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
+      const inMonth = screen.getByRole("gridcell", { name: /\b10 March 2027/ });
+      expect(getComputedStyle(beside).color).not.toBe(getComputedStyle(inMonth).color);
       await page.screenshot({ path: `${SHOTS}/months-beside-${scheme}.png`, element: popover });
       cleanup();
       render(() => <DatePicker label="Wedding date" value={null} onChange={() => {}} />);
