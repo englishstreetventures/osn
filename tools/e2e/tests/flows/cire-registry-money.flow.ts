@@ -25,6 +25,7 @@ import {
   test,
   type Flow,
 } from "../support/fixtures";
+import { pulseSessionEndedSteps, signInToPulseInDb } from "../support/pulse-sessions";
 
 const { weddingId, fundTitle, groupGift, accountId, connector } = CIRE_ORGANISER.money;
 const REGISTRY_URL = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/registry`;
@@ -769,6 +770,7 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
     },
   );
 
+  await signInToPulseInDb(flow, "sign_out_everywhere", CIRE_ORGANISER.profileId);
   const signedOut = await flow.step("organiser: sign out everywhere else", async () => {
     const url = `${ORIGINS.osnApi}/sessions/revoke-all-other`;
     const response = await request.post(url, {
@@ -793,6 +795,7 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   );
   flow.check("cire-api session probe after sign out everywhere", false, stillSignedIn);
   flow.check("organiser_sessions rows left for the dev profile", 0, organiserSessions());
+  await pulseSessionEndedSteps(flow, "sign_out_everywhere");
 
   const organiserRead = await flow.step(
     "cire-api: the old cookie opens no organiser route",

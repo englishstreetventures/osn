@@ -421,14 +421,17 @@ describe("events routes", () => {
   const signInByCookie = async (displayName: string) => {
     const { token } = await Effect.runPromise(
       webSessionService
-        .create({
-          osnProfileId: "usr_alice",
-          osnSub: "pw_alice",
-          email: "alice@example.com",
-          handle: "alice",
-          displayName,
-          avatarUrl: null,
-        })
+        .create(
+          {
+            osnProfileId: "usr_alice",
+            osnSub: "pw_alice",
+            email: "alice@example.com",
+            handle: "alice",
+            displayName,
+            avatarUrl: null,
+          },
+          new Date(),
+        )
         .pipe(Effect.provide(layer)),
     );
     return `pulse_web_session=${token}`;

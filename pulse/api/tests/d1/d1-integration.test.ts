@@ -1,4 +1,14 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setSystemTime,
+  spyOn,
+} from "bun:test";
 
 import type { D1Database as DrizzleD1 } from "@cloudflare/workers-types";
 import {
@@ -9,6 +19,7 @@ import {
   pulseDeletionJobs,
   pulseEnrollmentNotices,
   pulseProfileAccounts,
+  pulseWebSessions,
 } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { createSchemaSql } from "@pulse/db/testing";
@@ -26,6 +37,7 @@ import {
   runHardDeleteSweep,
 } from "../../src/services/accountErasure";
 import { cancelSeries, createSeries } from "../../src/services/series";
+import { webSessionService, type WebIdentity } from "../../src/services/webSession";
 
 /* eslint-disable no-await-in-loop */
 
@@ -313,5 +325,61 @@ describe("pulse/api series cancel over real D1 (Miniflare)", () => {
       .all();
     expect(closed!.status).toBe("cancelled");
     expect((await run(cancelSeries(series.id, "usr_series"))).cancelled).toBe(0);
+  });
+});
+
+describe("pulse/api web session revokes over real D1 (Miniflare)", () => {
+  const START = Date.UTC(2030, 0, 1);
+  const at = (seconds: number): Date => {
+    const now = new Date(START + seconds * 1_000);
+    setSystemTime(now);
+    return now;
+  };
+  const who = (osnProfileId: string): WebIdentity => ({
+    osnProfileId,
+    osnSub: "sub",
+    email: null,
+    handle: null,
+    displayName: null,
+    avatarUrl: null,
+  });
+  const PROFILES = Array.from({ length: 50 }, (_, i) => `usr_d1_revoked_${i}`);
+
+  beforeEach(async () => {
+    await rawDb.delete(pulseWebSessions);
+  });
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  it("ends the sessions of 50 profiles, refuses a sign-in that began before, and takes one that began after", async () => {
+    const began = at(0);
+    await run(webSessionService.create(who(PROFILES[0]!), began));
+    await run(webSessionService.create(who(PROFILES[49]!), began));
+    const other = await run(webSessionService.create(who("usr_d1_other"), began));
+
+    at(1);
+    expect(await run(webSessionService.revokeAllForProfiles(PROFILES))).toBe(2);
+    expect(await rawDb.select().from(pulseWebSessions)).toHaveLength(51);
+    await run(webSessionService.validate(other.token));
+
+    at(3);
+    const refusal = await run(Effect.flip(webSessionService.create(who(PROFILES[0]!), began)));
+    expect(refusal._tag).toBe("WebSessionRevoked");
+    expect(await rawDb.select().from(pulseWebSessions)).toHaveLength(51);
+
+    const next = await run(webSessionService.create(who(PROFILES[0]!), at(4)));
+    await run(webSessionService.validate(next.token));
+
+    at(60);
+    expect(await run(webSessionService.revokeAllForProfiles([PROFILES[0]!]))).toBe(1);
+    at(5);
+    await run(webSessionService.revokeAllForProfiles([PROFILES[0]!]));
+    const [mark] = await rawDb
+      .select()
+      .from(pulseWebSessions)
+      .where(eq(pulseWebSessions.id, `pwr_${PROFILES[0]!}`));
+    expect(mark!.createdAt).toEqual(new Date(START + 60_000));
+    expect(mark!.expiresAt).toEqual(new Date(START + 3_660_000));
   });
 });
