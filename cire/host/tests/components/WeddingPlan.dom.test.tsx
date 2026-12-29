@@ -19,7 +19,7 @@ vi.mock("../../src/lib/api", async () => {
 
 import WeddingPlan from "../../src/components/WeddingPlan";
 import type { PlanUse } from "../../src/lib/plan-use";
-import type { PaidTier, Tier } from "../../src/lib/tiers";
+import { type PaidTier, type Tier, TIER_LABEL } from "../../src/lib/tiers";
 import { __resetUpgradeStore } from "../../src/lib/upgrade-store";
 import { authFetchMock, resetOrganiserMocks } from "../test-support/mocks";
 
@@ -228,5 +228,25 @@ describe("raising the plan", () => {
     authFetchMock.mockResolvedValueOnce(Response.json({ tier: "gold" }));
     fireEvent.click(screen.getByRole("button", { name: "Use code" }));
     await waitFor(() => expect(onTierRaised).toHaveBeenCalledWith("gold"));
+  });
+
+  it("takes the focus once a code leaves nothing to offer, and at no other rise", async () => {
+    const heading = () => within(plan()).getByRole("heading", { name: "Plan" });
+    const useCode = async (gives: Tier) => {
+      fireEvent.click(within(plan()).getByRole("button", { name: "Have a code?" }));
+      fireEvent.input(screen.getByLabelText("Code"), { target: { value: "3f9a-0c1e" } });
+      authFetchMock.mockResolvedValueOnce(Response.json({ tier: gives }));
+      fireEvent.click(screen.getByRole("button", { name: "Use code" }));
+      await waitFor(() => expect(plan()).toHaveTextContent(`on ${TIER_LABEL[gives]}.`));
+    };
+    let raise!: (tier: Tier) => void;
+    raise = show("ivory", { onTierRaised: (tier) => raise(tier) }).setHeld;
+    await useCode("gold");
+    raise("crimson");
+    expect(heading()).not.toHaveFocus();
+
+    raise("gold");
+    await useCode("crimson");
+    await waitFor(() => expect(heading()).toHaveFocus());
   });
 });
