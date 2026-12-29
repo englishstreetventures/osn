@@ -124,44 +124,72 @@ function footerRow(cancel: Locator): Promise<string> {
   );
 }
 
+const DETACHED_READS = 20;
+
+async function rereadIfDetached(
+  target: Locator,
+  read: () => Promise<string | null>,
+): Promise<string> {
+  for (let i = 0; i < DETACHED_READS; i += 1) {
+    const value = await read();
+    if (value !== null) return value;
+  }
+  throw new Error(`${target}: replaced during each of ${DETACHED_READS} reads of its style`);
+}
+
 function computed(target: Locator, property: string): Promise<string> {
-  return target.evaluate((el, prop) => getComputedStyle(el).getPropertyValue(prop), property);
+  return rereadIfDetached(target, () =>
+    target.evaluate(
+      (el, prop) => (el.isConnected ? getComputedStyle(el).getPropertyValue(prop) : null),
+      property,
+    ),
+  );
 }
 
 function painted(target: Locator, value: string): Promise<string> {
-  return target.evaluate((el, colour) => {
-    const probe = document.createElement("span");
-    probe.style.color = colour;
-    el.parentElement!.append(probe);
-    const resolved = getComputedStyle(probe).color;
-    probe.remove();
-    return resolved;
-  }, value);
+  return rereadIfDetached(target, () =>
+    target.evaluate((el, colour) => {
+      if (!el.isConnected) return null;
+      const probe = document.createElement("span");
+      probe.style.color = colour;
+      el.parentElement!.append(probe);
+      const resolved = getComputedStyle(probe).color;
+      probe.remove();
+      return resolved;
+    }, value),
+  );
 }
 
-function probed(target: Locator, classes: string, property: string): Promise<string> {
-  return target.evaluate(
-    (el, [cls, prop]) => {
-      const probe = document.createElement("span");
-      probe.className = cls!;
-      el.parentElement!.append(probe);
-      const value = getComputedStyle(probe).getPropertyValue(prop!);
-      probe.remove();
-      return value;
-    },
-    [classes, property] as const,
+function probed(target: Locator, classes: string, ...properties: string[]): Promise<string> {
+  return rereadIfDetached(target, () =>
+    target.evaluate(
+      (el, [cls, props]) => {
+        if (!el.isConnected) return null;
+        const probe = document.createElement("span");
+        probe.className = cls;
+        el.parentElement!.append(probe);
+        const style = getComputedStyle(probe);
+        const values = props.map((prop) => style.getPropertyValue(prop)).join(" ");
+        probe.remove();
+        return values;
+      },
+      [classes, properties] as const,
+    ),
   );
 }
 
 function type(target: Locator): Promise<string> {
-  return target.evaluate((el) => {
-    const style = getComputedStyle(el);
-    return `${style.fontSize} ${style.fontWeight}`;
-  });
+  return rereadIfDetached(target, () =>
+    target.evaluate((el) => {
+      if (!el.isConnected) return null;
+      const style = getComputedStyle(el);
+      return `${style.fontSize} ${style.fontWeight}`;
+    }),
+  );
 }
 
-async function probedType(target: Locator, classes: string): Promise<string> {
-  return `${await probed(target, classes, "font-size")} ${await probed(target, classes, "font-weight")}`;
+function probedType(target: Locator, classes: string): Promise<string> {
+  return probed(target, classes, "font-size", "font-weight");
 }
 
 async function padding(target: Locator): Promise<string> {
@@ -1646,7 +1674,7 @@ export async function signedOutSurfaces(flow: Flow, page: Page, message: string)
   flow.check(
     "signed out: the note's Sign in sits outside its live region",
     true,
-    await signIn.evaluate((el) => el.closest("output") === null),
+    await signIn.evaluate((el) => el.isConnected && el.closest("output") === null),
   );
   const dialog = page.getByRole("dialog", { name: "Sign in to Musubi", exact: true });
   await flow.step("surfaces: open sign-in from the signed-out note", async () => {
@@ -2114,7 +2142,7 @@ export async function sessionsSurfaces(flow: Flow, page: Page, panel: Locator): 
       true,
       await chip.evaluate((el) => {
         const words = el.closest("li")!.querySelector("span")!.getBoundingClientRect();
-        return el.getBoundingClientRect().top >= words.bottom;
+        return el.isConnected && el.getBoundingClientRect().top >= words.bottom;
       }),
     );
   });
