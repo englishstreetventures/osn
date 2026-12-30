@@ -695,7 +695,7 @@ export default function ListingEditor(props: ListingEditorProps) {
 
         <Show when={listingError()}>
           <Notice tone="danger" alert>
-            Could not load your listing. Please refresh.
+            Could not load your listing. Reload the page.
           </Notice>
         </Show>
 

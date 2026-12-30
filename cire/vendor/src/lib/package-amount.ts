@@ -27,10 +27,10 @@ export function readAmount(
   currency: string,
 ): { minor: number } | { problem: string } {
   const typed = text.trim();
-  if (typed === "") return { problem: "Write a price, or choose “No price”." };
+  if (typed === "") return { problem: "Write an amount, or choose “No price”." };
   if (!PLAIN.test(typed)) {
     return {
-      problem: `Write the price like ${exampleAmount(currency)}, with no commas or symbols.`,
+      problem: `Write the amount like ${exampleAmount(currency)}, with no commas or symbols.`,
     };
   }
   const decimals = priceDecimals(currency);
@@ -39,10 +39,10 @@ export function readAmount(
     return {
       problem:
         decimals === 0
-          ? `Prices in ${currency} have no decimals.`
-          : `Prices in ${currency} have up to ${decimals} decimals, like ${exampleAmount(currency)}.`,
+          ? `Amounts in ${currency} have no decimals.`
+          : `Amounts in ${currency} have up to ${decimals} decimals, like ${exampleAmount(currency)}.`,
     };
   }
   const minor = Number(whole + fraction.padEnd(decimals, "0"));
-  return minor > MAX_AMOUNT ? { problem: "That price is too high." } : { minor };
+  return minor > MAX_AMOUNT ? { problem: "That amount is too high." } : { minor };
 }

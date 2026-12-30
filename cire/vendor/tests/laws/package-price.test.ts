@@ -23,10 +23,10 @@ const BY_DECIMALS = [
 ] as const;
 
 const PROBLEMS = [
-  [/^Write a price, or choose/, "Missing"],
-  [/^Write the price like /, "NotPlain"],
-  [/^Prices in [A-Z]{3} have (?:no|up to \d) decimals/, "TooFine"],
-  [/^That price is too high\.$/, "TooHigh"],
+  [/^Write an amount, or choose/, "Missing"],
+  [/^Write the amount like /, "NotPlain"],
+  [/^Amounts in [A-Z]{3} have (?:no|up to \d) decimals/, "TooFine"],
+  [/^That amount is too high\.$/, "TooHigh"],
 ] as const;
 
 function codeRead(text: string, currency: Currency) {
