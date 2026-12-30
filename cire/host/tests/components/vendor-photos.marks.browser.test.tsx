@@ -120,3 +120,51 @@ it("writes a listing's price guide with the thousands apart", async () => {
   const opened = await openListing();
   expect(opened.within.getByText(/^from /).textContent).toBe("from $1,200 – to $4,800");
 });
+
+it("gives the count an edge in a contrast theme, as the buttons beside it have", async () => {
+  given.photos = [flat("pale", 0), flat("pale", 1)];
+  renderBrowse();
+  const opened = await openListing();
+  await commands.emulateMedia({ forcedColors: "active" });
+  const standing = [
+    opened.within.getByText("1 of 2"),
+    opened.within.getByRole("button", { name: "Next photo" }),
+  ];
+  expect(standing.map((el) => getComputedStyle(el).borderTopWidth)).toEqual(["1px", "1px"]);
+});
+
+it.each([390, 834, 1440])("breaks a long name and place inside the card at %ipx", async (width) => {
+  await page.viewport(width, 900);
+  const long = "Rosewood".repeat(12);
+  given.rows = [{ ...BARN, name: long, locationText: long, description: long, cover: null }];
+  renderBrowse();
+  const name = await screen.findByText(long, { selector: "[data-listing-name]" });
+  await settle();
+  const card = name.closest("li")!;
+  expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+});
+
+it.each([
+  [320, 16],
+  [390, 16],
+  [390, 32],
+  [834, 16],
+])("holds the longest package inside the listing at %ipx with %ipx text", async (width, text) => {
+  document.documentElement.style.fontSize = `${text}px`;
+  await page.viewport(width, 900);
+  const price = { amountMinor: 9_000_000_000_000, currency: "CHF", kind: "per_person" };
+  given.packages = [{ id: "dvk_1", name: "W".repeat(100), description: "W".repeat(300), price }];
+  renderBrowse();
+  const { dialog, within } = await openListing();
+  const [row] = within
+    .getAllByRole("list", { name: "Packages" })
+    .map((list) => list.firstElementChild!);
+  for (const line of row!.querySelectorAll("p")) {
+    expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth);
+    expect(line.getBoundingClientRect().right).toBeLessThanOrEqual(
+      row!.getBoundingClientRect().right + 0.5,
+    );
+  }
+  expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+});
