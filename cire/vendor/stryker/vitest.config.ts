@@ -11,7 +11,7 @@ const projects = base.test?.projects?.filter(
 );
 
 for (const project of projects ?? []) {
-  if (typeof project === "object" && "test" in project) {
+  if (typeof project === "object" && "test" in project && project.test) {
     project.plugins = [solidMutants(), ...(project.plugins ?? [])];
   }
 }

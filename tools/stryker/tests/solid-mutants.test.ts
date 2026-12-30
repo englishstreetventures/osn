@@ -34,6 +34,17 @@ const { transform } = (await import(
   resolveThrough("cire/host/package.json", "@solidjs/vite-plugin", "@solidjs/compiler")
 )) as { transform: (code: string, options: object) => { code: string } };
 
+const { resolveConfig } = (await import(resolveThrough("cire/host/package.json", "vite"))) as {
+  resolveConfig: (
+    config: object,
+    command: "serve",
+  ) => Promise<{ plugins: readonly { name: string }[] }>;
+};
+
+interface MutationConfig {
+  test: { projects: readonly { plugins: readonly object[]; test: { name: string } }[] };
+}
+
 const quiet = { debug() {}, info() {}, warn() {}, error() {}, isDebugEnabled: () => false };
 
 async function instrument(content: string) {
@@ -65,7 +76,12 @@ afterEach(() => {
 });
 
 test("M1: a mutant in a prop adds no memo, so an onSettled can read the prop", async () => {
-  for (const prop of ["name={`${id}-mode`}", "checked={!isOpen(task())}", "label={'Mode'}"]) {
+  for (const prop of [
+    "name={`${id}-mode`}",
+    "checked={!isOpen(task())}",
+    "label={'Mode'}",
+    "checked={isOpen() ? count > 2 : false}",
+  ]) {
     const source = `const view = <Part ${prop} />;`;
     const { code, mutants } = await instrument(source);
     expect(mutants.length, prop).toBeGreaterThan(0);
@@ -100,10 +116,29 @@ test("M3: each mutant is counted under the test that ran it, as Stryker counts i
   expect(mutants.length).toBeGreaterThan(2);
 });
 
-test("M4: a module with no mutants, or with no JSX, is left as it is", async () => {
+test("M4: a module with no mutants, or whose file is not .tsx, is left as it is", async () => {
   const { code } = await instrument(COMPARE);
   const { transform: apply } = solidMutants();
   expect(apply("const view = <Part />;", "/a.tsx")).toBeUndefined();
   expect(apply(code, "/a.ts")).toBeUndefined();
   expect(apply(code, "/a.tsx?v=1")).toBeDefined();
+});
+
+test("M6: every project of the real configs runs the plugin before Solid's", async () => {
+  for (const pkg of ["cire/host", "cire/vendor"]) {
+    const root = join(ROOT, pkg);
+    const config = (await import(join(root, "stryker/vitest.config.ts"))) as {
+      default: MutationConfig;
+    };
+    const { projects } = config.default.test;
+    expect(projects.length, pkg).toBeGreaterThan(2);
+    for (const { plugins, test: project } of projects) {
+      const resolved = await resolveConfig({ configFile: false, root, plugins }, "serve");
+      const names = resolved.plugins.map(({ name }) => name);
+      const at = `${pkg} ${project.name}`;
+      expect(names, at).toContain("solid-mutants");
+      expect(names, at).toContain("solid");
+      expect(names.indexOf("solid-mutants"), at).toBeLessThan(names.indexOf("solid"));
+    }
+  }
 });
