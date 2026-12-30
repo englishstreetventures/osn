@@ -1,4 +1,6 @@
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { getCompatibility } from "@alchemy.run/cloudflare/Workers/Compatibility";
 import { WorkerBundle } from "@alchemy.run/cloudflare/Workers/Sources/Rolldown";
@@ -164,4 +166,11 @@ describe("the AOT plugin's fatal capture warnings", () => {
     for (const build of settled)
       expect(refusal(build)).toContain("unfrozen slots compile at runtime");
   });
+});
+
+test("Elysia still opens its drift and failure lines with the prefix the Workers' route tests refuse", () => {
+  const dist = dirname(fileURLToPath(import.meta.resolve("elysia")));
+  const source = readFileSync(join(dist, "compile", "aot.mjs"), "utf8");
+  expect(source).toMatch(/`\[elysia-aot\] [^`]*differs from the AOT build/);
+  expect(source).toMatch(/`\[elysia-aot\] [^`]*failed to compile/);
 });
