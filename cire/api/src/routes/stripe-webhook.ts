@@ -61,6 +61,7 @@ interface CheckoutSessionObject {
 
 interface ChargeObject {
   payment_intent?: unknown;
+  currency?: unknown;
   refunded?: unknown;
   amount_refunded?: unknown;
 }
@@ -196,6 +197,7 @@ export const createStripeWebhookRoutes = (db: Db, deps: StripeWebhookDeps) =>
             stripeAccountId,
             stripeAmountRefunded:
               typeof charge?.amount_refunded === "number" ? charge.amount_refunded : null,
+            chargeCurrency: metaString(charge?.currency),
             fullyRefunded: charge?.refunded === true,
           });
           if (outcome === "unknown") yield* reportUnmatched("refund", stripeAccountId);

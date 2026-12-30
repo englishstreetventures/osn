@@ -26,6 +26,7 @@ import {
   type StripeClient,
 } from "../../src/services/stripe";
 import { appRequest, jsonBody, recordStatements, setTier, TEST_ORIGIN } from "../test-helpers";
+import { countedStream, streamedInit } from "../test-helpers/streamed-body";
 import { insertWedding } from "../test-helpers/wedding";
 
 const SLUG = "cire-wedding";
@@ -642,6 +643,39 @@ describe("what reaches Stripe, and what does not", () => {
       (s) => /from "(families|registry_items)"/.test(s.sql) && !s.sql.includes('"weddings"'),
     );
     expect(standalone).toEqual([]);
+  });
+
+  it("answers 413 to a body over 8 KB and asks Stripe nothing, and reads one of exactly 8 KB", async () => {
+    const stripe = stripeStub();
+    const { app, db } = buildApp({ stripe: stripe.client });
+    const headers = { "Content-Type": "application/json", Cookie: await guestCookie(app) };
+    const send = (bytes: number) =>
+      appRequest(app, `/api/invite/${SLUG}/registry/contribute`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ amount: "50", currency: "AUD" }).padEnd(bytes, " "),
+      });
+
+    const over = await send(8 * 1024 + 1);
+    expect(over.status).toBe(413);
+    expect(await jsonBody(over)).toEqual({ error: "Payload too large" });
+    expect(await db.select().from(registryContributions).all()).toEqual([]);
+    expect(stripe.sessions).toEqual([]);
+
+    expect((await send(8 * 1024)).status).toBe(200);
+  });
+
+  it("stops reading a gift that declares no length once it is over 8 KB", async () => {
+    const { app } = buildApp({ stripe: stripeStub().client });
+    const { body, seen } = countedStream(new Uint8Array(1024).fill(0x20), 1000);
+    const headers = { "Content-Type": "application/json", Cookie: await guestCookie(app) };
+    const res = await appRequest(app, `/api/invite/${SLUG}/registry/contribute`, {
+      ...streamedInit(body, headers),
+      method: "POST",
+    });
+    expect(res.status).toBe(413);
+    expect(seen.cancelled).toBe(true);
+    expect(seen.pulled).toBeLessThan(40);
   });
 
   it("collapses a double-tap and separates everything else", async () => {

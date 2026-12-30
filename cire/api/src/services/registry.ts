@@ -3301,7 +3301,8 @@ export const registryService = {
    *
    * Stripe's figure is not always in the row's minor units, so it is turned
    * back with the row's currency (`fromStripeAmount`). One that is no whole
-   * number of them counts as no usable amount, with a warning.
+   * number of them, or on a charge in another currency, counts as no usable
+   * amount, with a warning.
    *
    * An event carrying no usable amount still moves the status on a full refund;
    * the column stays NULL, which reads as "not recorded" rather than as zero.
@@ -3311,10 +3312,11 @@ export const registryService = {
     stripeAccountId: string;
     /**
      * Stripe's `charge.amount_refunded` as it came: Stripe's figure, in the
-     * charge's own currency, which is the row's. `null` where the event carried
-     * no number.
+     * charge's own currency. `null` where the event carried no number.
      */
     stripeAmountRefunded: number | null;
+    /** The charge's currency, when the event carries it. */
+    chargeCurrency: string | null;
     /** Stripe's `charge.refunded`: the whole charge went back, not part of it. */
     fullyRefunded: boolean;
   }): Effect.Effect<
@@ -3345,7 +3347,17 @@ export const registryService = {
       if (!row.ownedAccountId) return "rejected";
       if (row.status !== "succeeded") return "ignored";
 
-      const stated = refundedAmountOf(input.stripeAmountRefunded);
+      const currencyDiffers =
+        input.chargeCurrency !== null &&
+        input.chargeCurrency.toUpperCase() !== row.currency.toUpperCase();
+      if (currencyDiffers) {
+        yield* Effect.logWarning("refund is in another currency than the gift", {
+          contributionId: row.id,
+          currency: row.currency,
+          chargeCurrency: input.chargeCurrency,
+        });
+      }
+      const stated = currencyDiffers ? null : refundedAmountOf(input.stripeAmountRefunded);
       const refunded = stated === null ? null : fromStripeAmount(stated, row.currency);
       if (stated !== null && refunded === null) {
         yield* Effect.logWarning("refund is no whole amount of the gift's currency", {
@@ -3361,7 +3373,8 @@ export const registryService = {
           refundedMinor: refunded,
         });
       }
-      const advances = refunded !== null && refunded > (row.refundedAmountMinor ?? 0);
+      const advances =
+        refunded !== null && Math.min(refunded, row.amountMinor) > (row.refundedAmountMinor ?? 0);
       if (!input.fullyRefunded && !advances) {
         yield* Effect.logWarning("partial refund carried no new amount", {
           paymentIntentId: input.paymentIntentId,

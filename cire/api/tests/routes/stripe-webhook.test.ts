@@ -846,6 +846,35 @@ describe("Stripe's figure, in a currency Stripe counts its own way", () => {
     expect(after.logs).toContain(LARGER);
   });
 
+  it("records a refund over the gift once, however often Stripe repeats it", async () => {
+    const refund = await settledIn("AUD", 12_500);
+    const over = { refunded: false, amount_refunded: 20_000 };
+    expect(await refund(over)).toMatchObject({ outcome: "partial", recorded: 12_500 });
+    const again = await refund(over);
+    expect(again).toMatchObject({ outcome: "partial", recorded: 12_500 });
+    expect(again.logs).toContain("partial refund carried no new amount");
+  });
+
+  it.each([
+    ["a part", { refunded: false, amount_refunded: 3500 }, "partial", "succeeded"],
+    ["all", { refunded: true, amount_refunded: 3500 }, "refunded", "refunded"],
+  ])(
+    "takes no figure from a charge in another currency when %s goes back, and says so",
+    async (_much, charge, outcome, status) => {
+      const refund = await settledIn("ISK", 5000);
+      const after = await refund({ ...charge, currency: "eur" });
+      expect(after).toMatchObject({ outcome, status, recorded: null });
+      expect(after.logs).toContain("refund is in another currency than the gift");
+    },
+  );
+
+  it("takes the figure of a charge in the gift's currency, as Stripe writes the code", async () => {
+    const refund = await settledIn("ISK", 5000);
+    const after = await refund({ refunded: false, amount_refunded: 3500, currency: "isk" });
+    expect(after).toMatchObject({ outcome: "partial", recorded: 35 });
+    expect(after.logs).not.toContain("another currency");
+  });
+
   it("says nothing of a refund of exactly the gift", async () => {
     const refund = await settledIn("AUD", 12_500);
     const after = await refund({ refunded: true, amount_refunded: 12_500 });

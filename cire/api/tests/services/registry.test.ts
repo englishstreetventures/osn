@@ -2039,6 +2039,7 @@ describe("refundContribution", () => {
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
         stripeAmountRefunded: 10_000,
+        chargeCurrency: null,
         fullyRefunded: true,
       }),
     );
@@ -2058,6 +2059,7 @@ describe("refundContribution", () => {
         paymentIntentId: "pi_1",
         stripeAccountId: "acct_someone_else",
         stripeAmountRefunded: 10_000,
+        chargeCurrency: null,
         fullyRefunded: true,
       }),
     );
@@ -2077,6 +2079,7 @@ describe("refundContribution", () => {
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
         stripeAmountRefunded: 10_000,
+        chargeCurrency: null,
         fullyRefunded: true,
       }),
     );
@@ -2096,6 +2099,7 @@ describe("refundContribution", () => {
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
         stripeAmountRefunded: 10_000,
+        chargeCurrency: null,
         fullyRefunded: true,
       }),
     );
@@ -2116,6 +2120,7 @@ describe("refundContribution", () => {
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
         stripeAmountRefunded: 10_000,
+        chargeCurrency: null,
         fullyRefunded: true,
       }),
     );
@@ -2213,6 +2218,7 @@ describe("refundContribution", () => {
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
         stripeAmountRefunded: 4_000,
+        chargeCurrency: null,
         fullyRefunded: true,
       }),
     );
@@ -2236,6 +2242,7 @@ describe("refundContribution", () => {
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
         stripeAmountRefunded: 2_500,
+        chargeCurrency: null,
         fullyRefunded: false,
       }),
     );
@@ -2261,6 +2268,7 @@ describe("refundContribution", () => {
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
         stripeAmountRefunded: 10_000,
+        chargeCurrency: null,
         fullyRefunded: true,
       }),
     );
@@ -2287,6 +2295,7 @@ describe("refundContribution", () => {
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
         stripeAmountRefunded: 1_000,
+        chargeCurrency: null,
         fullyRefunded: false,
       }),
     );
@@ -2310,6 +2319,7 @@ describe("refundContribution", () => {
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
         stripeAmountRefunded: null,
+        chargeCurrency: null,
         fullyRefunded: false,
       }),
     );
@@ -2335,6 +2345,7 @@ describe("refundContribution", () => {
         paymentIntentId: "pi_1",
         stripeAccountId: "acct_someone_else",
         stripeAmountRefunded: 2_500,
+        chargeCurrency: null,
         fullyRefunded: false,
       }),
     );
@@ -2360,6 +2371,7 @@ describe("refundContribution", () => {
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
         stripeAmountRefunded: null,
+        chargeCurrency: null,
         fullyRefunded: true,
       }),
     );

@@ -7,6 +7,7 @@ import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
+import { PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
 import { sessionAuth } from "../middleware/auth";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
 import { runCire } from "../observability";
@@ -24,6 +25,8 @@ import { registryGuestService, registryService } from "../services/registry";
 import type { StripeClient } from "../services/stripe";
 
 const manualParse = { parse: () => ({}) };
+
+const MAX_GUEST_BODY_BYTES = 8 * 1024;
 
 const notVisible = (set: { status?: number | string }) =>
   Effect.sync(() => {
@@ -314,10 +317,14 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
     .use(rateLimitMiddleware(deps.limiter))
     .post("/:slug/registry/contribute", manualParse, async ({ params, familyId, request, set }) => {
       if (!familyId) return unauthorisedSync(set);
-      const raw: unknown = await request.json().catch(() => null);
+      const sent = await readBoundedJson(request, MAX_GUEST_BODY_BYTES);
+      if (sent === null) {
+        set.status = 413;
+        return PAYLOAD_TOO_LARGE;
+      }
       return runCire(
         Effect.gen(function* () {
-          const body = yield* Schema.decodeUnknownEffect(ContributeBody)(raw);
+          const body = yield* Schema.decodeUnknownEffect(ContributeBody)(sent.value);
           const gift = readGift(body.amount, body.currency);
           if (!gift.ok) return yield* badRequest(set);
           const amountMinor = gift.minor;
@@ -491,10 +498,14 @@ export const createRegistryGuestClaimRoutes = (db: Db, deps: RegistryGuestClaimD
       manualParse,
       async ({ params, familyId, request, set }) => {
         if (!familyId) return unauthorisedSync(set);
-        const raw: unknown = await request.json().catch(() => null);
+        const sent = await readBoundedJson(request, MAX_GUEST_BODY_BYTES);
+        if (sent === null) {
+          set.status = 413;
+          return PAYLOAD_TOO_LARGE;
+        }
         return runCire(
           Effect.gen(function* () {
-            const body = yield* Schema.decodeUnknownEffect(ClaimItemBody)(raw);
+            const body = yield* Schema.decodeUnknownEffect(ClaimItemBody)(sent.value);
             const weddingId = yield* registryGuestService.visibleWeddingId(params.slug);
             yield* registryService.claim({
               weddingId,
