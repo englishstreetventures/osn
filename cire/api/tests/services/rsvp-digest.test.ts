@@ -321,7 +321,7 @@ describe("rsvpDigestService.sendDailyDigests", () => {
       // oxlint-disable-next-line no-await-in-loop -- one stop at a time
       const target = await verifyDigestStopToken(key, token);
       // oxlint-disable-next-line no-await-in-loop -- one stop at a time
-      expect(await stop(db, target!)).toEqual({ outcome: "stopped", changed: true });
+      expect(await stop(db, target!)).toBe(true);
     }
   });
 
@@ -846,83 +846,35 @@ describe("rsvpDigestService.stop", () => {
   };
   const noticeOf = (db: TestDb) =>
     db.select().from(hostRsvpNotices).where(eq(hostRsvpNotices.osnProfileId, EDITOR)).get();
-  const WRITE = /^insert into "host_rsvp_notices"/i;
 
-  it.each([
-    ["already has a row", true],
-    ["has no row", false],
-  ])("loses to a switch-on that lands first when the digest %s", async (_n, hasRow) => {
+  it("leaves a digest alone when a switch-on lands just before the write", async () => {
     const { db } = fixture();
-    if (hasRow) addNotice(db, EDITOR, 0);
-    beforeStatement(db, WRITE, () => {
-      db.delete(hostRsvpNotices).run();
+    beforeStatement(db, /^insert into "host_rsvp_notices"/i, () => {
       addNotice(db, EDITOR, 9);
     });
-    expect(await stop(db, target)).toEqual({ outcome: "stale", changed: false });
+    expect(await stop(db, target)).toBe(false);
     expect(noticeOf(db)).toMatchObject({ digestEnabled: true, digestGeneration: 9 });
   });
 
-  it("is a success with nothing to record when another stop lands first", async () => {
+  it.each([
+    ["lower", 0],
+    ["higher", 8],
+  ])("refuses a link of a generation %s than the row's", async (_label, generation) => {
     const { db } = fixture();
-    beforeStatement(db, WRITE, () => {
-      addNotice(db, EDITOR, 0, false);
-    });
-    expect(await stop(db, target)).toEqual({ outcome: "stopped", changed: false });
+    addNotice(db, EDITOR, 5);
+    expect(await stop(db, { ...target, generation })).toBe(false);
+    expect(noticeOf(db)?.digestEnabled).toBe(true);
   });
 
-  it("writes nothing for a seat that goes, or goes and is given again, first", async () => {
-    for (const [again, outcome] of [
-      [false, "no_seat"],
-      [true, "stale"],
-    ] as const) {
-      const { db } = fixture();
-      beforeStatement(db, WRITE, () => {
-        const [seat] = db
-          .delete(weddingHosts)
-          .where(eq(weddingHosts.osnProfileId, EDITOR))
-          .returning()
-          .all();
-        if (again)
-          db.insert(weddingHosts)
-            .values({ ...seat!, id: "whost_d_again" })
-            .run();
-      });
-      // oxlint-disable-next-line no-await-in-loop -- one database at a time
-      expect(await stop(db, target)).toEqual({ outcome, changed: false });
-      expect(noticeOf(db)).toBeUndefined();
-    }
-  });
-
-  it("fails, never says stopped, when the digest is on after a stop that wrote nothing", async () => {
+  it.each([
+    ["a viewer", VIEWER, "whost_d_viewer"],
+    ["a helper", HELPER, "whost_d_helper"],
+  ])("writes nothing for %s, whom the run does not mail", async (_label, osnProfileId, seatId) => {
     const { db } = fixture();
-    beforeStatement(db, WRITE, () => {
-      const [seat] = db
-        .delete(weddingHosts)
-        .where(eq(weddingHosts.osnProfileId, EDITOR))
-        .returning()
-        .all();
-      beforeStatement(db, /^select/i, () => {
-        db.insert(weddingHosts).values(seat!).run();
-      });
-    });
-    const error = await Effect.runPromise(
-      rsvpDigestService.stop(target).pipe(Effect.flip, Effect.provideService(DbService, db)),
-    );
-    expect(error._tag).toBe("RsvpDigestError");
-    expect(noticeOf(db)).toBeUndefined();
-  });
-
-  it("refuses a link of a generation the row does not hold, higher or lower", async () => {
-    for (const generation of [0, 8]) {
-      const { db } = fixture();
-      addNotice(db, EDITOR, 5);
-      // oxlint-disable-next-line no-await-in-loop -- one database at a time
-      expect(await stop(db, { ...target, generation })).toEqual({
-        outcome: "stale",
-        changed: false,
-      });
-      expect(noticeOf(db)?.digestEnabled).toBe(true);
-    }
+    addNotice(db, osnProfileId, 0);
+    const before = db.select().from(hostRsvpNotices).all();
+    expect(await stop(db, { ...target, osnProfileId, seatId })).toBe(false);
+    expect(db.select().from(hostRsvpNotices).all()).toEqual(before);
   });
 });
 

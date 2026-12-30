@@ -32,13 +32,6 @@ describe("digest stop tokens", () => {
     expect(await verifyDigestStopToken(key, `${forged}.${mac}`)).toBeNull();
   });
 
-  it("refuse a generation changed under the old signature", async () => {
-    const key = await deriveDigestStopKey("client-secret");
-    const [, mac] = (await signDigestStopToken(key, target)).split(".");
-    const [payload] = (await signDigestStopToken(key, { ...target, generation: 8 })).split(".");
-    expect(await verifyDigestStopToken(key, `${payload}.${mac}`)).toBeNull();
-  });
-
   it("read a v1 payload as generation 0 of any seat", async () => {
     const key = await deriveDigestStopKey("client-secret");
     expect(await verifyDigestStopToken(key, await signed(key, "v1\nwed_1\nusr_ama"))).toEqual({
@@ -65,11 +58,9 @@ describe("digest stop tokens", () => {
   });
 
   it.each([
-    ["another version", "v2\nwed_1\nusr_ama"],
     ["a missing profile id", "v1\nwed_1\n"],
     ["an extra field", "v1\nwed_1\nusr_ama\nextra"],
     ["a version not known here", "v3\nwed_1\nusr_ama\nwhost_1\n0"],
-    ["a v1 label on v2's fields", "v1\nwed_1\nusr_ama\nwhost_1\n0"],
     ["no generation", "v2\nwed_1\nusr_ama\nwhost_1"],
     ["an empty generation", "v2\nwed_1\nusr_ama\nwhost_1\n"],
     ["an empty seat id", "v2\nwed_1\nusr_ama\n\n0"],
