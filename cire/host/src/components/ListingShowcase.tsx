@@ -36,25 +36,14 @@ export function ListingCover(props: {
       class={`cursor-pointer ${props.cover ? "" : "hidden @min-[39rem]/listings:block"}`}
       onClick={() => props.onOpen()}
     >
-      <Show
-        when={props.cover}
-        fallback={
-          <span class="bg-ui-ink/5 rounded-ui-sm block aspect-4/3 w-full forced-colors:border">
-            <Letter name={props.name} />
-          </span>
-        }
+      <PhotoBox
+        src={props.cover && listingPhotoUrl(props.cover.id)}
+        altText={props.cover?.altText ?? ""}
+        business={props.name}
+        class="w-full"
       >
-        {(cover) => (
-          <PhotoBox
-            src={listingPhotoUrl(cover().id)}
-            altText={cover().altText}
-            business={props.name}
-            class="w-full"
-          >
-            <Letter name={props.name} />
-          </PhotoBox>
-        )}
-      </Show>
+        <Letter name={props.name} />
+      </PhotoBox>
     </div>
   );
 }

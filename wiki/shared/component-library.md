@@ -2695,7 +2695,8 @@ opaque blank disc, the trigger's edge and ring, and the edge's fade.
 in a 4:3 box, on the card and in the opened listing in the host portal and in
 the vendor portal's Photos. The box holds its room before the photo is in and
 stays plain, or draws its `children`, if it never is, so no broken picture
-shows. The caller gives the width in `class`. Where the box can be wide, the caller
+shows. With `src={null}` it is the box and its `children` alone, and says
+nothing: the letter of a vendor with no photo in the host's Browse. The caller gives the width in `class`. Where the box can be wide, the caller
 also gives `srcset`, the copies there are with their widths, and `sizes`, how
 wide the box is on each screen, and the browser takes the copy it needs.
 `altText` is what the vendor wrote of the photo; with none, the photo is named "Photo from" and `business`, and
@@ -2704,7 +2705,7 @@ the box alone, for a loading outline.
 
 `cire/ui/tests/photo-box.browser.test.tsx` holds the shape, the names and the
 room; `photo-box.failed.browser.test.tsx` a photo that never loads and the edge
-in a contrast theme.
+in a contrast theme; `photo-box.empty.browser.test.tsx` the box with no photo.
 
 ### cire's `ReorderControls` — the start of a row that can be moved
 

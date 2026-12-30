@@ -5,7 +5,8 @@ const BOX =
   "base:relative base:block base:aspect-4/3 base:overflow-hidden base:rounded-ui-sm base:bg-ui-ink/5 base:forced-colors:border";
 
 interface PhotoBoxProps {
-  src: string;
+  /** The photo, or `null` where there is none and the box holds its `children` alone. */
+  src: string | null;
   /** Wider copies of the same photo, each with its width, for the browser to choose from by {@link PhotoBoxProps.sizes}. */
   srcset?: string;
   /** How wide the box is on each screen, as `<img sizes>` says it. Goes with `srcset`. */
@@ -16,14 +17,15 @@ interface PhotoBoxProps {
   business: string;
   /** The box's width; its height follows, at 4:3. */
   class?: string;
-  /** Drawn in the box in place of a photo that does not load. */
+  /** Drawn in the box in place of a photo that does not load, or that there is not. */
   children?: JSX.Element;
 }
 
 /**
  * One of a listing's photos in a 4:3 box that holds its room: plain until the
  * photo is in, and plain, or with its `children`, if it never is, so no broken
- * picture shows. The photo's words stay for a screen reader either way.
+ * picture shows. The photo's words stay for a screen reader either way. With
+ * no photo the box says nothing.
  */
 export default function PhotoBox(props: PhotoBoxProps) {
   const [failed, setFailed] = createSignal<string | null>(null);
@@ -31,25 +33,29 @@ export default function PhotoBox(props: PhotoBoxProps) {
   return (
     <span class={`${BOX} ${props.class ?? ""}`}>
       <Show
-        when={failed() !== props.src}
+        when={props.src !== null && failed() !== props.src ? props.src : null}
         fallback={
           <>
             {props.children}
-            <span class="base:sr-only">{words()}</span>
+            <Show when={props.src !== null}>
+              <span class="base:sr-only">{words()}</span>
+            </Show>
           </>
         }
       >
-        <img
-          sizes={props.sizes}
-          srcset={props.srcset}
-          src={props.src}
-          alt={words()}
-          class="base:size-full base:object-cover"
-          loading="lazy"
-          decoding="async"
-          draggable="false"
-          onError={() => setFailed(props.src)}
-        />
+        {(src) => (
+          <img
+            sizes={props.sizes}
+            srcset={props.srcset}
+            src={src()}
+            alt={words()}
+            class="base:size-full base:object-cover"
+            loading="lazy"
+            decoding="async"
+            draggable="false"
+            onError={() => setFailed(src())}
+          />
+        )}
       </Show>
     </span>
   );

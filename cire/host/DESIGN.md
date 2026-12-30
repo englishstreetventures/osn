@@ -4662,7 +4662,7 @@ glyph can drift. A marked chair's ring repeats the edge's mix as a stroke
 
 `ListingShowcase.tsx` draws them, each photo in `@cire/ui`'s `PhotoBox`: 4:3, the
 ink at 5% until the photo is in and if it never is, and with an edge in a
-contrast theme. A photo that does not load keeps its words for a screen reader.
+contrast theme. A vendor's plate is the same part with no photo. A photo that does not load keeps its words for a screen reader.
 
 **On a card** the cover stands at the top, inside the card's padding, as wide as
 the words under it. Pressing it opens the listing as View does, and closing hands
