@@ -14,8 +14,8 @@ import { sendPendingEnrollmentNotice } from "../services/enrollmentNotices";
  *
  *   DELETE /account             — soft-delete this profile's Pulse data,
  *                                 cancel hosted events for 14 days and
- *                                 their series, schedule
- *                                 hard-delete at +7 days, and, when no other
+ *                                 their series, schedule the hard delete
+ *                                 at +7 days, and, when no other
  *                                 profile of the account uses Pulse, tell
  *                                 osn-api the account left Pulse.
  *   POST   /account/restore     — cancel a pending leave (un-cancels events
