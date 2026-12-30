@@ -441,11 +441,11 @@ cire/invites   worker  240870 15900   # measured shared 241270, atelier 14423, g
 # cire/host is then raised by 5 B for a drag that does not count the place a row starts in
 # (englishstreetventures/osn#3209, 2026-12-30), in @shared/sortable. The increase is against the threshold above; its
 # base was not built again. The threshold is the measured total.
-# cire/host's raises for englishstreetventures/osn#3209 come to 5712 B on main's 850630 with main at 4491b84f3e merged
+# cire/host's raises for englishstreetventures/osn#3209 come to 5771 B on main's 850630 with main at 4491b84f3e merged
 # in (2026-12-30). Beside the ones above they hold the letter in place of a cover, the photo buttons' size for a finger,
 # the "Applies immediately" chip as a part of its own, and what the enquiry inbox does when a vendor has left Cire.
 # main was not built again. The threshold is the measured total.
-cire/host      static  856342   # measured 856342
+cire/host      static  856401   # measured 856401
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -540,11 +540,11 @@ cire/host      static  856342   # measured 856342
 # cire/vendor is then raised by 124 B for a photo or a package put back where it was
 # (englishstreetventures/osn#3209, 2026-12-30): @shared/sortable's closestSlot, which knows a row's own place. Its base,
 # at 06ffa019ce, measured the line above on this machine. The threshold is the measured total.
-# cire/vendor's raises for englishstreetventures/osn#3209 come to 16616 B on main's 226122 with main at 4491b84f3e merged
+# cire/vendor's raises for englishstreetventures/osn#3209 come to 16873 B on main's 226122 with main at 4491b84f3e merged
 # in (2026-12-30). Beside the ones above they hold the read made when a save's answer is lost, the words read out as the
 # photos and packages change, and the "Applies immediately" chip. main was not built again. The threshold is the
 # measured total.
-cire/vendor    static  242738   # measured 242738
+cire/vendor    static  242995   # measured 242995
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
