@@ -558,6 +558,17 @@ describe("EnquiriesView: focus after a return to the tab", () => {
     expect(document.activeElement?.closest("[data-enquiry-thread]")).not.toBeNull();
   });
 
+  it("goes to the list's place when the read of the list is refused", async () => {
+    show();
+    (await row(/^Blue Roses/)).focus();
+    list = () => Response.json({ error: "forbidden" }, { status: 403 });
+    awayFor(RETURN_FRESH_MS);
+    const notice = await screen.findByRole("alert");
+    await settled();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toContainElement(notice);
+  });
+
   it("is left alone when it was nowhere in the view", async () => {
     show();
     await row(/^Blue Roses/);

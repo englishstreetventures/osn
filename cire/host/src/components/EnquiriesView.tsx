@@ -86,11 +86,10 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
       : null;
   };
   let focusAsReadEnds: ReturnType<typeof whereFocusIs> = null;
-  const fetchPage = async (cursor?: string) => {
-    const page = await fetchEnquiries(authFetch, props.weddingId, cursor);
-    focusAsReadEnds = whereFocusIs();
-    return page;
-  };
+  const fetchPage = (cursor?: string) =>
+    fetchEnquiries(authFetch, props.weddingId, cursor).finally(() => {
+      focusAsReadEnds = whereFocusIs();
+    });
 
   const [readFailed, setReadFailed] = createSignal(false);
   const readInbox = async (
@@ -112,6 +111,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
   const sayIfEmptied = () => {
     if (read() !== null) return;
     setReadFailed(true);
+    if (focusAsReadEnds) focusIfLost(() => inbox ?? null);
   };
   const refreshInbox = () => readInbox(RETURN_FRESH_MS, enquiriesLostAccess);
   const loadInbox = () =>
@@ -383,7 +383,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
 
   const openWithoutRow = createMemo(() => selectedId() !== null && selectedEnquiry() === null);
   createEffect(openWithoutRow, (rowIsGone) => {
-    if (rowIsGone) backToInbox();
+    if (rowIsGone) open(null);
   });
 
   const backInFront = async () => {

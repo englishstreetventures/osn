@@ -582,7 +582,8 @@ sits on a descendant.
   A failed read of the list changes nothing, except a 403 or 404, which empties
   it, and a 401, which empties it and goes to sign-in. A failed next page does
   the same, and a toast says so. Whenever the list is emptied an open thread
-  closes, so a phone always shows one or the other.
+  closes, so a phone always shows one or the other, and focus that was in the
+  view goes to the list's place, where the notice is.
 
 - **Events** (`EventsView`, `EventCard`) — a list with a side column (above). The
   day stands beside its cards from 48rem of `list`, and a card's photo beside its
