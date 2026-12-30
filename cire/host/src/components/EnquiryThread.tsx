@@ -9,11 +9,13 @@ import { Chip } from "@shared/ui/ui/chip";
 import { Notice } from "@shared/ui/ui/notice";
 import { createSignal, Show } from "solid-js";
 
+import { isAuthExpired } from "../lib/api";
 import type { BudgetItemRow } from "../lib/budget-store";
 import {
   awaitingVendor,
   CONVERSATION_ENDED,
   endedConversation,
+  enquirySignedOut,
   enquiryIsGone,
 } from "../lib/enquiries-api";
 import type { EnquiryListItem, EnquiryMessage } from "../lib/enquiries-store";
@@ -125,7 +127,7 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
       if (enquiryIsGone(err)) throw err;
       haptic("reject");
       if (awaitingVendor(err)) setRefusedAsWaiting(true);
-      else if (!endedConversation(err)) {
+      else if (!endedConversation(err) && !isAuthExpired(err) && !enquirySignedOut(err)) {
         toast.error("Couldn't send your message. Please try again.");
       }
       throw err;

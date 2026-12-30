@@ -249,6 +249,78 @@ describe("EnquiriesView", () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  const sessionExpired = () =>
+    Object.assign(new Error("boom"), {
+      toString: () => "(FiberFailure) AuthExpiredError: session gone",
+    });
+
+  it.each([
+    ["has expired", () => Promise.reject(sessionExpired())],
+    [
+      "is refused",
+      () =>
+        Promise.resolve(new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 })),
+    ],
+  ] as const)(
+    "sends an organiser whose session %s to sign in from a reply, keeping the words",
+    async (_label, reply) => {
+      const EnquiriesView = await importComponent();
+      setCachedEnquiries("wed_1", [makeItem()]);
+      authFetch.mockImplementation((_url: string, init?: RequestInit) =>
+        init?.method === "POST"
+          ? reply()
+          : Promise.resolve(new Response(JSON.stringify({ messages: [], ended: false }))),
+      );
+      render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
+      fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
+      const draft = await screen.findByPlaceholderText(/write a reply/i);
+      fireEvent.input(draft, { target: { value: "Thanks!" } });
+      fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+
+      await waitFor(() => expect(redirectToLogin).toHaveBeenCalled());
+      await waitFor(() => expect(screen.getByRole("button", { name: /^send$/i })).toBeEnabled());
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(draft).toHaveValue("Thanks!");
+    },
+  );
+
+  it("sends an organiser whose session has expired to sign in from Add to budget's budget read", async () => {
+    const EnquiriesView = await importComponent();
+    __resetBudgetCache();
+    setCachedEnquiries("wed_1", [makeItem({ quotedMinor: 480_000 })]);
+    let expire: () => void = () => {};
+    authFetch.mockImplementation((url: string) =>
+      url.endsWith("/budget")
+        ? new Promise<Response>((_resolve, reject) => {
+            expire = () => reject(sessionExpired());
+          })
+        : Promise.resolve(new Response(JSON.stringify({ messages: [], ended: false }))),
+    );
+    render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add to budget" }));
+    expire();
+
+    await waitFor(() => expect(redirectToLogin).toHaveBeenCalledTimes(2));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("sends an organiser whose session has expired to sign in from Add to budget's write", async () => {
+    const EnquiriesView = await importComponent();
+    setCachedEnquiries("wed_1", [makeItem({ quotedMinor: 480_000 })]);
+    authFetch.mockImplementation((_url: string, init?: RequestInit) =>
+      init?.method === "POST"
+        ? Promise.reject(sessionExpired())
+        : Promise.resolve(new Response(JSON.stringify({ messages: [], ended: false }))),
+    );
+    render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add to budget" }));
+
+    await waitFor(() => expect(redirectToLogin).toHaveBeenCalled());
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
   it("clears the inbox and says so when the next page is refused", async () => {
     const EnquiriesView = await importComponent();
     authFetch.mockResolvedValueOnce(
