@@ -3,7 +3,8 @@ import { AVAILABILITY_WORD, AvailabilityDisc } from "@cire/ui/availability-mark"
 import Button from "@cire/ui/button";
 import Card from "@cire/ui/card";
 import { GLASS_WORD } from "@cire/ui/lib/glass";
-import Loading from "@cire/ui/loading";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Fieldset } from "@shared/ui/ui/field";
@@ -17,6 +18,8 @@ import {
   type VendorCalendar,
 } from "../lib/org-availability";
 import { haptic } from "../lib/touch-feedback";
+import HollowWait from "./HollowWait";
+import { PANE_HEADING } from "./PaneParts";
 
 const PICKS: ReadonlyArray<DayStatus | null> = [
   "available",
@@ -139,6 +142,31 @@ function Marking(props: { availability: OrgAvailability; calendar: VendorCalenda
   );
 }
 
+const NOTHING_MARKED: OrgAvailability = {
+  read: () => undefined,
+  loading: () => true,
+  problem: () => null,
+  days: () => new Map(),
+  unsaved: () => new Set(),
+  saving: () => false,
+  saveProblem: () => null,
+  change: () => {},
+  discard: () => {},
+  save: async () => null,
+  refresh: () => {},
+};
+
+function MarkingOutline() {
+  const first = epochMillisecondsToIso(epochMilliseconds()).slice(0, 10);
+  const last = `${Number(first.slice(0, 4)) + 1}-12-31`;
+  return (
+    <Marking
+      availability={NOTHING_MARKED}
+      calendar={{ state: "open", listed: "live", first, last, days: [] }}
+    />
+  );
+}
+
 /**
  * An organisation's calendar: pick what days are, press the days or a weekday
  * heading, and save them all at once.
@@ -162,9 +190,7 @@ export default function AvailabilityPanel(props: {
 
   return (
     <Card>
-      <h2 class="font-display text-text text-ui-lg leading-ui-tight min-w-0 font-light">
-        {props.orgName}
-      </h2>
+      <h2 class={PANE_HEADING}>{props.orgName}</h2>
 
       <Show when={props.availability.problem()}>
         {(problem) => (
@@ -183,7 +209,9 @@ export default function AvailabilityPanel(props: {
 
       <Switch>
         <Match when={calendar() === undefined && props.availability.loading()}>
-          <Loading label="Loading calendar…" />
+          <HollowWait says="Loading calendar…">
+            <MarkingOutline />
+          </HollowWait>
         </Match>
         <Match when={calendar() === null}>
           <EmptyState

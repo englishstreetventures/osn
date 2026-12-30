@@ -8,6 +8,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -104,9 +105,47 @@ else die("HTTP 404 " + path);
 `;
 
 const CLAUDE = `
-import { appendFileSync } from "node:fs";
-appendFileSync(process.env.STUBS + "/claude.log", JSON.stringify(process.argv.slice(2)) + "\\n");
-console.log("backgrounded · job1");
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const log = process.env.STUBS + "/claude.log";
+appendFileSync(log, JSON.stringify(args) + "\\n");
+const file = process.env.STUBS + "/claude.json";
+const how = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+if (!how) {
+  console.log("backgrounded · job1");
+  process.exit(0);
+}
+const account = process.env.CLAUDE_CONFIG_DIR;
+const at = new Date(Number(process.env.MERGE_DESK_NOW)).toISOString();
+const write = (path, value) => writeFileSync(path, JSON.stringify(value));
+if (args[0] === "stop") {
+  if (how.stopFails) process.exit(1);
+  const isLost = how.stopSaysNo;
+  if (how.hubFails) {
+    const hub = process.env.STUBS + "/gh.json";
+    write(hub, { ...JSON.parse(readFileSync(hub, "utf8")), contentsDown: true });
+  }
+  if (how.dies) process.kill(process.ppid, "SIGKILL");
+  if (how.onStop) writeFileSync(how.onStop, "{}");
+  const path = account + "/jobs/" + args[1] + "/state.json";
+  write(path, { ...JSON.parse(readFileSync(path, "utf8")), state: "stopped", updatedAt: at });
+  rmSync(account + "/sessions/" + args[1] + ".json", { force: true });
+  process.exit(isLost ? 1 : 0);
+}
+if (how.fails) process.exit(1);
+if (how.onStart) writeFileSync(how.onStart, "{}");
+if (args.includes("--resume")) process.exit(0);
+const state = process.env.HOME + "/Library/Application Support/osn-merge-desk/state.json";
+const id = "new" + readFileSync(log, "utf8").split("\\n").filter((line) => line.includes('"-n"')).length;
+const start = { id, account, cwd: process.cwd(), name: args[2], text: args[3], state: JSON.parse(readFileSync(state, "utf8")) };
+appendFileSync(process.env.STUBS + "/starts.log", JSON.stringify(start) + "\\n");
+mkdirSync(account + "/jobs/" + id, { recursive: true });
+mkdirSync(account + "/sessions", { recursive: true });
+const cwd = process.cwd();
+write(account + "/jobs/" + id + "/state.json", { name: args[2], state: "working", sessionId: id + "-sid", cwd,
+  updatedAt: at, inFlight: { tasks: 0 }, children: [], linkScanPath: "" });
+write(account + "/sessions/" + id + ".json", { pid: how.pid, sessionId: id + "-sid", cwd, status: "busy", updatedAt: at, unwatched: true });
+if (!how.silent) console.log("backgrounded · " + id);
 `;
 
 const GIT_ENV: Record<string, string> = {
@@ -182,11 +221,23 @@ interface SessionOptions {
   readonly status?: string;
   readonly unwatched?: boolean;
   readonly transcript?: boolean;
+  readonly account?: string;
+  readonly needs?: string;
+  readonly name?: string;
 }
 
 interface Result {
   readonly code: number;
   readonly out: string;
+}
+
+interface Start {
+  readonly id: string;
+  readonly account: string;
+  readonly cwd: string;
+  readonly name: string;
+  readonly text: string;
+  readonly state: any;
 }
 
 type Edits = Readonly<Record<string, string>>;
@@ -230,9 +281,11 @@ export async function desk() {
     return git(work, "rev-parse", "HEAD");
   };
 
+  const jobFile = (id: string, account: string) => join(home, account, "jobs", id, "state.json");
   const transcriptOf = (id: string) => join(home, ".claude/projects/p", `${id}-sid.jsonl`);
 
   const self = {
+    now: () => NOW + clock,
     home,
     transcriptOf,
     app,
@@ -304,9 +357,10 @@ export async function desk() {
     },
     session(number: number, o: SessionOptions = {}) {
       const id = o.id ?? `job${number}`;
-      const account = join(home, ".claude");
+      const account = join(home, o.account ?? ".claude");
       const at = NOW + clock - (o.idleFor ?? HOUR);
-      mkdirSync(join(account, "jobs", id), { recursive: true });
+      for (const dir of ["sessions", `jobs/${id}`])
+        mkdirSync(join(account, dir), { recursive: true });
       const tasks = o.tasks ?? 0;
       writeFileSync(
         join(account, "jobs", id, "state.json"),
@@ -318,6 +372,8 @@ export async function desk() {
           updatedAt: new Date(at).toISOString(),
           linkScanPath: o.transcript ? transcriptOf(id) : "",
           inFlight: { tasks },
+          ...(o.needs ? { needs: o.needs } : {}),
+          ...(o.name ? { name: o.name } : {}),
           ...(o.selfWake ? { selfWake: true } : {}),
           children: o.id
             ? []
@@ -414,6 +470,48 @@ export async function desk() {
       const job = JSON.parse(read(path));
       job.children.push({ id: "2", kind: "pr", href: `https://github.com/${REPO}/pull/${number}` });
       writeFileSync(path, JSON.stringify(job));
+    },
+    worktree(number: number, branch = `feat/p${number}`) {
+      const path = join(bare, `p${number}`);
+      git(bare, "worktree", "add", "-q", "-b", branch, path, "main");
+      return path;
+    },
+    claude: (
+      how: {
+        fails?: boolean;
+        silent?: boolean;
+        stopFails?: boolean;
+        dies?: boolean;
+        onStart?: string;
+        hubFails?: boolean;
+        stopSaysNo?: boolean;
+        onStop?: string;
+      } = {},
+    ) => writeFileSync(join(stubs, "claude.json"), JSON.stringify({ pid: process.pid, ...how })),
+    starts: (): Start[] => lines("starts.log").map((line) => JSON.parse(line)),
+    over(
+      id: string,
+      outcome: string,
+      more: { needs?: string; idleFor?: number; account?: string } = {},
+    ) {
+      const account = more.account ?? ".claude";
+      rmSync(join(home, account, "sessions", `${id}.json`), { force: true });
+      const path = jobFile(id, account);
+      const updatedAt = new Date(NOW + clock - (more.idleFor ?? 0)).toISOString();
+      const job = { ...JSON.parse(read(path)), state: outcome, updatedAt, needs: more.needs };
+      writeFileSync(path, JSON.stringify(job));
+    },
+    gone(id: string, account = ".claude") {
+      rmSync(join(home, account, "sessions", `${id}.json`), { force: true });
+      rmSync(join(home, account, "jobs", id), { recursive: true, force: true });
+    },
+    ticket(age = 0, name = "000000000000001-77.ticket") {
+      const path = join(bare, "heavy-tests", name);
+      mkdirSync(join(bare, "heavy-tests"), { recursive: true });
+      writeFileSync(path, "{}");
+      const at = (NOW + clock - age) / 1000;
+      utimesSync(path, at, at);
+      return path;
     },
     end: (id: string) => rmSync(join(home, ".claude/sessions", `${id}.json`)),
     looked: () => lines("looked.log"),

@@ -28,7 +28,12 @@ import type { DesiredFamily, DesiredGuest, ImportPlan } from "../../src/schemas/
 import { accountLinkService } from "../../src/services/account-link";
 import { captureBeforeImage } from "../../src/services/checkpoint";
 import { claimService } from "../../src/services/claim";
-import { applyImport, diffAgainstDb, type DiffOptions } from "../../src/services/import";
+import {
+  applyImport,
+  diffAgainstDb,
+  type DiffedPlan,
+  type DiffOptions,
+} from "../../src/services/import";
 import { createR2Stub, R2Service } from "../../src/services/r2-imports";
 import { revertImport } from "../../src/services/revert";
 import { rsvpService } from "../../src/services/rsvp";
@@ -183,7 +188,7 @@ const diff = (
   weddingId = W,
 ) => run(db, diffAgainstDb([], desired, weddingId, { scope: "guests", ...options }));
 
-async function change(db: TestDb, wanted: Change, weddingId = W): Promise<ImportPlan> {
+async function change(db: TestDb, wanted: Change, weddingId = W): Promise<DiffedPlan> {
   const plan = await diff(db, settled(db, wanted, weddingId), {}, weddingId);
   await run(db, applyImport("chg", plan, weddingId));
   return plan;
@@ -818,6 +823,7 @@ describe("a guest moved to another household", () => {
         const plan = await change(db, { move: c.move });
 
         expect(plan.warnings.filter((w) => w === LOST)).toHaveLength(c.lost ? 1 : 0);
+        expect(plan.loses).toBe(c.lost);
         expect(db.select().from(rsvpHouseholdAnswers).all()).toHaveLength(c.lost ? 0 : 1);
       });
     }
@@ -835,7 +841,7 @@ describe("a revert puts moved guests and their IDs back", () => {
         const desired = "length" in wanted ? wanted : settled(db, wanted as Change);
         const plan = await diff(db, desired, { removeManual: "length" in wanted });
         const before = await Effect.runPromise(
-          captureBeforeImage(id, W, Temporal.Now.instant().epochMilliseconds).pipe(
+          captureBeforeImage(id, W, "guests", Temporal.Now.instant().epochMilliseconds).pipe(
             Effect.provide(layer),
           ),
         );

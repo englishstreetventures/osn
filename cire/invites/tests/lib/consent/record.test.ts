@@ -1,3 +1,4 @@
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -13,7 +14,7 @@ import {
   preDecisionGrants,
 } from "../../../src/lib/consent/record";
 
-const NOW = new Date("2026-07-29T10:00:00.000Z");
+const NOW = isoToEpochMilliseconds("2026-07-29T10:00:00.000Z");
 
 describe("defaultGrants — the floor", () => {
   it("switches both consent switches OFF and the required category ON", () => {
@@ -80,7 +81,7 @@ describe("encode/decode round trip", () => {
     expect(decoded).not.toBeNull();
     expect(decoded!.grants.pinterest).toBe(true);
     expect(decoded!.grants.maps).toBe(false);
-    expect(decoded!.decidedAt).toBe(NOW.toISOString());
+    expect(decoded!.decidedAt).toBe(epochMillisecondsToIso(NOW));
     expect(decoded!.v).toBe(CONSENT_RECORD_VERSION);
     expect(decoded!.policy).toBe(CONSENT_POLICY_VERSION);
   });
@@ -104,7 +105,7 @@ describe("encode/decode round trip", () => {
       JSON.stringify({
         v: CONSENT_RECORD_VERSION,
         policy: CONSENT_POLICY_VERSION,
-        decidedAt: NOW.toISOString(),
+        decidedAt: epochMillisecondsToIso(NOW),
         grants: { necessary: true, functional: true, analytics: false, embeds: true, maps: true },
       }),
     );
@@ -139,7 +140,7 @@ describe("decodeConsentRecord — inputs it must refuse to trust", () => {
       JSON.stringify({
         v: CONSENT_RECORD_VERSION + 1,
         policy: CONSENT_POLICY_VERSION,
-        decidedAt: NOW.toISOString(),
+        decidedAt: epochMillisecondsToIso(NOW),
         grants: allGrants(),
       }),
     );
@@ -151,7 +152,7 @@ describe("decodeConsentRecord — inputs it must refuse to trust", () => {
       JSON.stringify({
         v: CONSENT_RECORD_VERSION,
         policy: "2020-01-01",
-        decidedAt: NOW.toISOString(),
+        decidedAt: epochMillisecondsToIso(NOW),
         grants: allGrants(),
       }),
     );
@@ -176,7 +177,7 @@ describe("decodeConsentRecord — inputs it must refuse to trust", () => {
     expect(
       decodeConsentRecord(withTimestamp("2026-07-29T00:00:00.000Z".padEnd(200, "0"))),
     ).toBeNull();
-    expect(decodeConsentRecord(withTimestamp(NOW.toISOString()))).not.toBeNull();
+    expect(decodeConsentRecord(withTimestamp(epochMillisecondsToIso(NOW)))).not.toBeNull();
   });
 
   it("does not pollute Object.prototype via a tampered cookie", () => {
@@ -186,7 +187,7 @@ describe("decodeConsentRecord — inputs it must refuse to trust", () => {
         ',"policy":"' +
         CONSENT_POLICY_VERSION +
         '","decidedAt":"' +
-        NOW.toISOString() +
+        epochMillisecondsToIso(NOW) +
         '","grants":{"__proto__":{"polluted":true},"pinterest":true}}',
     );
     const decoded = decodeConsentRecord(raw);
@@ -200,7 +201,7 @@ describe("decodeConsentRecord — inputs it must refuse to trust", () => {
       JSON.stringify({
         v: CONSENT_RECORD_VERSION,
         policy: CONSENT_POLICY_VERSION,
-        decidedAt: NOW.toISOString(),
+        decidedAt: epochMillisecondsToIso(NOW),
         grants: { necessary: false, pinterest: "yes", marketing: true },
       }),
     );
@@ -217,7 +218,7 @@ describe("a record made under the previous disclosure", () => {
       JSON.stringify({
         v: CONSENT_RECORD_VERSION,
         policy: "2026-07-29",
-        decidedAt: NOW.toISOString(),
+        decidedAt: epochMillisecondsToIso(NOW),
         grants: { necessary: true, functional: true, embeds: true, analytics: false },
       }),
     );

@@ -1,3 +1,5 @@
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -57,9 +59,9 @@ const shot = (name: string) => `../../../../e2e-artifacts/cire-billing/vendor/${
 
 const ORG = ORGS[0]!;
 
-const NOW = Date.parse("2026-12-08T09:00:00Z");
+const NOW = isoToEpochMilliseconds("2026-12-08T09:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
-const inDays = (days: number) => new Date(NOW + days * DAY).toISOString();
+const inDays = (days: number) => epochMillisecondsToIso(NOW + days * DAY);
 
 beforeAll(() => {
   vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
@@ -252,7 +254,7 @@ async function renderAt(state: Case) {
   if (state.trip) {
     sessionStorage.setItem(
       "cire.vendor.billing-trip",
-      JSON.stringify({ orgId: ORG.id, startedAt: Date.now() }),
+      JSON.stringify({ orgId: ORG.id, startedAt: epochMilliseconds() }),
     );
   }
   history.replaceState(null, "", state.at ?? BILLING);
@@ -333,7 +335,7 @@ describe("a return for an organisation the vendor is not in", () => {
     billingAnswer = answer();
     sessionStorage.setItem(
       "cire.vendor.billing-trip",
-      JSON.stringify({ orgId: "org_gone", startedAt: Date.now() }),
+      JSON.stringify({ orgId: "org_gone", startedAt: epochMilliseconds() }),
     );
     history.replaceState(null, "", "/?billing=done");
     render(() => <VendorApp />);

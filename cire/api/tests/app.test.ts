@@ -656,6 +656,16 @@ describe("a refused request does no credential work", () => {
       expect(statements[0]?.sql).toMatch(/from "sessions"/);
     });
 
+    it("lets the guest site read how long a refused guest must wait", async () => {
+      const { guestApp, cookie } = await contributeApp();
+      const Origin = "http://localhost:4321";
+      const res = await contribute(guestApp, { cookie, Origin });
+      expect(res.status).toBe(429);
+      expect(res.headers.get("access-control-allow-origin")).toBe(Origin);
+      const exposed = res.headers.get("access-control-expose-headers") ?? "";
+      expect(exposed.toLowerCase().split(/,\s*/)).toContain("retry-after");
+    });
+
     it("refuses a claimed guest with no resolvable address 429, without asking the limiter", async () => {
       const { guestApp, cookie, asked } = await contributeApp();
       const res = await contribute(guestApp, { cookie, "cf-connecting-ip": "not-an-ip" });

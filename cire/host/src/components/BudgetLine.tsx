@@ -23,6 +23,7 @@ import { optionalLabel } from "../lib/optional-label";
 import { createRefusals } from "../lib/refusals";
 import { SERVICE_CATEGORIES } from "../lib/service-categories";
 import { type PerHeadChange, PerHeadPanel, PerHeadSummary } from "./BudgetPerHead";
+import DatePicker from "./DatePicker";
 
 const AMOUNTS = [
   { key: "estimateMinor", label: "Estimate" },
@@ -282,12 +283,12 @@ function Payments(props: {
 }) {
   const money = (minor: number) => formatMinor(minor, props.currency, { wholeUnits: "exact" });
   const [label, setLabel] = createSignal("");
-  const [due, setDue] = createSignal("");
+  const [due, setDue] = createSignal<string | null>(null);
   const refusals = createRefusals<"label" | "amount" | "sent">();
   let labelField: HTMLInputElement | undefined;
   let amountField!: HTMLInputElement;
 
-  const fill = (to: { label: string; amount: string; due: string }) => {
+  const fill = (to: { label: string; amount: string; due: string | null }) => {
     setLabel(to.label);
     amountField.value = to.amount;
     setDue(to.due);
@@ -303,11 +304,11 @@ function Payments(props: {
       parsed.ok ? (parsed.minor === null ? "Enter an amount." : null) : parsed.refused,
     );
     if (!typed.label.trim() || !parsed.ok || parsed.minor === null) return;
-    fill({ label: "", amount: "", due: "" });
+    fill({ label: "", amount: "", due: null });
     const refused = await props.onAdd({
       label: typed.label.trim(),
       amountMinor: parsed.minor,
-      dueAt: typed.due || null,
+      dueAt: typed.due,
     });
     refusals.say("sent", refused);
     if (refused !== null && !label() && !amountField.value && !due()) fill(typed);
@@ -423,18 +424,9 @@ function Payments(props: {
               />
             )}
           </Field>
-          <Field label={optionalLabel("Due")} class="w-36 max-w-full">
-            {(field) => (
-              <Input
-                {...field}
-                size="form"
-                class="w-full"
-                type="date"
-                value={due()}
-                onInput={(e) => setDue(e.currentTarget.value)}
-              />
-            )}
-          </Field>
+          <div class="w-36 max-w-full">
+            <DatePicker label="Due" optional words="short" value={due()} onChange={setDue} />
+          </div>
           <Button type="submit" variant="outline" size="form" class="self-end">
             Add payment
           </Button>

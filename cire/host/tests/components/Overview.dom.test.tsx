@@ -1,3 +1,5 @@
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { createSignal, flush } from "solid-js";
@@ -19,6 +21,7 @@ vi.mock("../../src/components/GettingStarted", () => ({
 
 import Overview from "../../src/components/Overview";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
+import { addDays, localDay } from "../../src/lib/days";
 import { __resetEventsCache, invalidateEvents } from "../../src/lib/events-store";
 import { __resetGuestsCache, invalidateGuests, setCachedGuests } from "../../src/lib/guests-store";
 import { peekCachedRsvps, rsvpChangesAccessor } from "../../src/lib/rsvps-store";
@@ -92,10 +95,8 @@ const GUESTS = [
   },
 ];
 const inDays = (days: number, name = "Ceremony") => {
-  const start = new Date();
-  start.setDate(start.getDate() + days);
-  start.setHours(15, 0, 0, 0);
-  return { id: `ev_${name}`, name, startAt: start.toISOString() };
+  const start = isoToEpochMilliseconds(`${addDays(localDay(epochMilliseconds()), days)}T15:00:00`);
+  return { id: `ev_${name}`, name, startAt: epochMillisecondsToIso(start) };
 };
 const EVENTS = [{ id: "e1", name: "Ceremony" }];
 const RSVPS = [
@@ -278,7 +279,7 @@ describe("Overview", () => {
                 familyId: "fam_a",
                 familyName: "A",
                 kinds: ["reply_new"],
-                at: new Date().toISOString(),
+                at: epochMillisecondsToIso(epochMilliseconds()),
               },
             ],
             digest: { available: false, enabled: true },

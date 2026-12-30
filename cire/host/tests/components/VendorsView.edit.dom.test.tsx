@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { resetToasts, toasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
@@ -241,7 +242,7 @@ describe("editing a vendor", () => {
   });
 
   it("refuses a quote typed before a co-host changed the currency, then takes it once checked", async () => {
-    vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: Date.now() + 2 * 60_000 });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: epochMilliseconds() + 2 * 60_000 });
     serverCurrency = "JPY";
     mount();
     fireEvent.click(editButton());

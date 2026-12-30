@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { createSignal, flush } from "solid-js";
@@ -81,7 +82,7 @@ import {
 const CLAIMED_LISTING_KEY = "cire.vendor.claimed-listing";
 const BILLING_TRIP_KEY = "cire.vendor.billing-trip";
 
-const noteTrip = (orgId: string, startedAt = Date.now()) =>
+const noteTrip = (orgId: string, startedAt = epochMilliseconds()) =>
   sessionStorage.setItem(BILLING_TRIP_KEY, JSON.stringify({ orgId, startedAt }));
 
 const claimedListing: Listing = {
@@ -231,6 +232,7 @@ describe("VendorApp", () => {
       expect(sessionStorage.getItem(CLAIMED_LISTING_KEY)).toBeNull();
 
       await waitFor(() => expect(screen.getByDisplayValue("Rosewood Barn")).toBeInTheDocument());
+      expect(document.querySelector("[data-skeleton-outline]")).toBeNull();
       expect(fetchListing).not.toHaveBeenCalled();
     });
 
@@ -407,7 +409,7 @@ describe("VendorApp", () => {
 
     it("F25 a trip noted more than a day ago is not honoured, and is deleted", async () => {
       vi.mocked(fetchBilling).mockResolvedValue(billingRead());
-      noteTrip("o1", Date.now() - 25 * 60 * 60 * 1000);
+      noteTrip("o1", epochMilliseconds() - 25 * 60 * 60 * 1000);
       history.replaceState(null, "", "/?billing=done");
 
       render(() => <VendorApp />);

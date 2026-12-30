@@ -235,9 +235,9 @@ describe("RsvpView", () => {
 
     const ceremony = panel();
     expect(within(ceremony).getByText("Ada Sharma")).toBeTruthy();
-    expect(within(ceremony).getByText("Gluten / coeliac")).toBeTruthy();
-    expect(within(ceremony).getByText("Bo Jones")).toBeTruthy();
     const tbody = ceremony.querySelector("tbody")!;
+    expect(within(tbody).getByText("Gluten / coeliac")).toBeTruthy();
+    expect(within(ceremony).getByText("Bo Jones")).toBeTruthy();
     expect(within(tbody as HTMLElement).getByText("Attending")).toBeTruthy();
     expect(within(tbody as HTMLElement).getByText("Declined")).toBeTruthy();
 
@@ -245,13 +245,13 @@ describe("RsvpView", () => {
     expect(tally(ceremony, "Declined")).toBe("1");
     expect(tally(ceremony, "Maybe")).toBe("1");
     expect(tally(ceremony, "No reply")).toBe("1");
-    expect(tally(ceremony, "Invited")).toBe("4");
+    expect(within(ceremony).getByText("4 invited")).toBeTruthy();
 
     const reception = show("Reception");
     expect(tab("Reception").getAttribute("aria-selected")).toBe("true");
     expect(within(reception).queryByText("Bo Jones")).toBeNull();
     expect(within(reception).getByText("Ada Sharma")).toBeTruthy();
-    expect(tally(reception, "Invited")).toBe("2");
+    expect(within(reception).getByText("2 invited")).toBeTruthy();
   });
 
   it("opens on the event its address names, and reports the one a host picks", async () => {
@@ -646,7 +646,7 @@ describe("RsvpView", () => {
     );
     expect(sent).toEqual([]);
 
-    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByLabelText(/I confirm the guest consented/i));
     fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
 
     await waitFor(() => expect(sent).toHaveLength(1));
@@ -693,31 +693,6 @@ describe("RsvpView", () => {
       dietaryPresets: ["halal"],
       dietaryConsent: true,
       dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
-    });
-  });
-
-  it("editor on a wide viewport: a preset ticked in the popover reaches the attestation and the body", async () => {
-    restoreViewport = mockViewport(true);
-    serve(VIEW, json(saved("g3", "attending", "organiser_attested")));
-    render(() => <RsvpView weddingId="wed_a" canEdit />);
-
-    await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Record reply for Cleo Jones" }));
-
-    await screen.findByLabelText(/Anything else/i);
-    expect(screen.queryByRole("checkbox", { name: "Halal" })).toBeNull();
-    expect(screen.queryByLabelText(/I confirm the guest consented/i)).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: /Add dietary requirements/i }));
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Halal" }));
-    fireEvent.click(await screen.findByLabelText(/I confirm the guest consented/i));
-    fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
-
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]!.url).toContain("/api/organiser/weddings/wed_a/guests/g3/rsvps/evt_1");
-    expect(sent[0]!.body).toMatchObject({
-      dietaryPresets: ["halal"],
-      dietaryConsent: true,
     });
   });
 
@@ -929,12 +904,12 @@ describe("RsvpView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Record reply for Cleo Jones" }));
     const dietary = await screen.findByLabelText(/Anything else/i);
     fireEvent.input(dietary, { target: { value: "Nut allergy" } });
-    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByLabelText(/I confirm the guest consented/i));
     fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
 
     await waitFor(() => {
       const ceremony = panel();
-      const cleoRow = within(ceremony).getByText("Cleo Jones").closest("tr")!;
+      const cleoRow = within(ceremony).getByText("Cleo Jones", { selector: "td *" }).closest("tr")!;
       expect(within(cleoRow).getByText("Attending")).toBeTruthy();
       expect(within(cleoRow).getByText("Host-entered")).toBeTruthy();
       expect(within(cleoRow).queryByText("Host-updated")).toBeNull();

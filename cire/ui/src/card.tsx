@@ -6,15 +6,22 @@ import type { JSX } from "@solidjs/web";
  * `md` is the default because it is the one step every card had before the
  * others existed. `sm` is a filter bar or a small card in a list, `lg` a panel
  * that holds a whole form, and `xl` the sign-in card, alone on its page. The
- * steps are `@shared/ui` Card's (`sm`, `md`, `lg`) plus `xl`; that card has a
- * `none` default as well, because its header and content parts pad
+ * steps are `@shared/ui` Card's (`sm`, `md`, `lg`) plus `xl` and `snug`; that
+ * card has a `none` default as well, because its header and content parts pad
  * themselves, and this one has no parts that do.
+ *
+ * `snug` is `md` that closes up, padding and gap, where the container named
+ * `panel` is under 56rem: a card that shares a screen with many. With no such
+ * container it is `md`.
  */
-export type CardPadding = "sm" | "md" | "lg" | "xl";
+export type CardPadding = "sm" | "md" | "snug" | "lg" | "xl";
 
 const PADDING = {
   sm: "base:p-4",
   md: "base:p-5 base:max-[20rem]:p-4",
+  snug:
+    "base:p-5 base:max-[20rem]:p-4 " +
+    "base:@max-[56rem]/panel:gap-1.5 base:@max-[56rem]/panel:px-3.5 base:@max-[56rem]/panel:py-2.5",
   lg: "base:p-6 base:max-[20rem]:p-4",
   xl: "base:p-8 base:max-[20rem]:p-4",
 } satisfies Readonly<Record<CardPadding, string>>;

@@ -1,9 +1,10 @@
 import Loading from "@cire/ui/loading";
 import Skeleton from "@cire/ui/skeleton";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { commands, page } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -50,7 +51,7 @@ import { EVENTS_300, GUESTS_300, HOUSEHOLDS_300, RSVPS_300 } from "../test-suppo
 import { renderOrganiserPage } from "../test-support/organiser-page";
 import { resetViewCaches } from "../test-support/view-caches";
 
-const NOW = Date.parse(EVENTS_300[0]!.startAt) - 7 * 24 * 60 * 60 * 1000;
+const NOW = isoToEpochMilliseconds(EVENTS_300[0]!.startAt) - 7 * 24 * 60 * 60 * 1000;
 
 const HOSTS = [
   { hostId: "whost_amy", osnProfileId: "usr_amy", handle: "amy", role: "owner", createdAt: 0 },
@@ -161,7 +162,18 @@ beforeAll(async () => {
   document.head.append(style);
 });
 
-beforeEach(() => {
+const CORNER = { x: 1, y: 1 };
+
+async function parkPointer() {
+  const spot = document.createElement("div");
+  spot.style.cssText = "position:fixed;inset:0";
+  document.body.append(spot);
+  await userEvent.hover(spot, { position: CORNER });
+  spot.remove();
+}
+
+beforeEach(async () => {
+  await parkPointer();
   vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
   vi.setSystemTime(NOW);
 });
@@ -218,7 +230,8 @@ function firstLine(root: Element): DOMRect | null {
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const parent = node.parentElement;
     if (!/[\p{L}\p{N}]/u.test(node.textContent ?? "") || !parent) continue;
-    if (!parent.checkVisibility({ visibilityProperty: true })) continue;
+    if (!parent.checkVisibility({ visibilityProperty: true }) || parent.closest(".sr-only"))
+      continue;
     const box = rect(parent);
     if (box.width <= 1 || box.height <= 1) continue;
     range.selectNodeContents(node);
@@ -320,7 +333,7 @@ function checkLanded(name: string, scope: Element, actions: number) {
 }
 
 interface Hollow {
-  width: 1440 | 1280 | 390;
+  width: 1440 | 1400 | 1280 | 390;
   module: Module;
   sub: string;
   held: Read;
@@ -375,7 +388,7 @@ const HOLLOW: Record<string, Hollow> = {
     ],
   },
   "rsvp table": {
-    width: 1280,
+    width: 1400,
     module: "guests",
     sub: "rsvps",
     held: "rsvps",
@@ -420,6 +433,7 @@ HOLLOW["rsvp list, phone"] = {
   arrived: (scope) => scope.querySelector('ul[aria-label^="Replies"] > li') !== null,
   grounds: ['ul[aria-label^="Replies"]', 'ul[aria-label^="Replies"] > li'],
 };
+HOLLOW["rsvp list beside the column"] = { ...HOLLOW["rsvp list, phone"]!, width: 1280 };
 
 interface View {
   width?: 390;
@@ -433,22 +447,6 @@ interface View {
 }
 
 const VIEWS: Record<string, View> = {
-  "event cards": {
-    module: "events",
-    sub: "list",
-    held: "events",
-    content: (scope) => [...scope.querySelectorAll("ul.auto-grid > li")].slice(0, 4),
-    gaps: [[0, 2]],
-    actions: 1,
-  },
-  "events editor": {
-    module: "events",
-    sub: "edit",
-    held: "events",
-    content: (scope) => [...scope.querySelectorAll("ul > li")].slice(0, 3),
-    gaps: [[0, 1]],
-    actions: 1,
-  },
   "guests editor": {
     module: "guests",
     sub: "edit",
@@ -465,7 +463,7 @@ const VIEWS: Record<string, View> = {
   },
 };
 
-for (const name of ["event cards", "events editor", "guests editor"]) {
+for (const name of ["guests editor"]) {
   VIEWS[`${name}, phone`] = { ...VIEWS[name]!, width: 390, sized: false };
 }
 
@@ -705,13 +703,13 @@ describe("loading placeholders", () => {
   it("takes no room when a failed read leaves the busy region empty", async () => {
     await page.viewport(1280, 800);
     const open = serve("events", true);
-    renderOrganiserPage({ module: "events", sub: "edit" });
-    await vi.waitFor(() => expect(blocks(panel("events")).length).toBeGreaterThan(0), {
+    renderOrganiserPage({ module: "guests", sub: "edit" });
+    await vi.waitFor(() => expect(blocks(panel("guests")).length).toBeGreaterThan(0), {
       timeout: 10_000,
     });
-    const region = panel("events").querySelector('[aria-busy="true"]')!;
+    const region = panel("guests").querySelector('[aria-busy="true"]')!;
     open();
-    await vi.waitFor(() => expect(panel("events").querySelector('[role="alert"]')).toBeTruthy(), {
+    await vi.waitFor(() => expect(panel("guests").querySelector('[role="alert"]')).toBeTruthy(), {
       timeout: 10_000,
     });
     await settle();

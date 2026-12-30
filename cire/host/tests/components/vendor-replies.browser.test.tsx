@@ -1,3 +1,5 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -10,7 +12,9 @@ vi.mock("@shared/rp-auth/solid", () => ({
 }));
 
 import EnquiriesView from "../../src/components/EnquiriesView";
+import { addDays, localDay } from "../../src/lib/days";
 import { __resetEnquiriesCache } from "../../src/lib/enquiries-store";
+import { two } from "../test-support/two";
 import { enquiryRow } from "../test-support/vendor-budget-server";
 
 const VIEWPORTS = [
@@ -22,11 +26,10 @@ const LOOKS = VIEWPORTS.flatMap((viewport) => THEMES.map((theme) => ({ viewport,
 type Look = (typeof LOOKS)[number];
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
-const yesterday = (hour: number, minute: number) => {
-  const at = new Date();
-  at.setDate(at.getDate() - 1);
-  return at.setHours(hour, minute, 0, 0);
-};
+const yesterday = (hour: number, minute: number) =>
+  isoToEpochMilliseconds(
+    `${addDays(localDay(epochMilliseconds()), -1)}T${two(hour)}:${two(minute)}:00`,
+  );
 
 const ROW = enquiryRow({
   vendorName: "Rosewood Barn",

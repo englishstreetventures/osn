@@ -24,17 +24,26 @@ export function lostAccess(err: unknown): boolean {
 }
 
 /**
- * `GET` one of a wedding's organiser reads as JSON. A 401 sends the organiser
- * to sign in and throws; any other status that is not OK throws. Both throw
+ * `GET` one of a wedding's organiser reads. A 401 sends the organiser to sign
+ * in and throws; any other status that is not OK throws. Both throw
  * {@link ReadFailed} with the status.
  */
+export async function readWedding(
+  authFetch: AuthFetch,
+  weddingId: string,
+  path: string,
+): Promise<Response> {
+  const res = await authFetch(apiUrl(weddingPath(weddingId, path)));
+  if (res.status === 401) redirectToLogin();
+  if (!res.ok) throw new ReadFailed(path, res.status);
+  return res;
+}
+
+/** {@link readWedding}, and its answer as JSON. */
 export async function readWeddingJson<T>(
   authFetch: AuthFetch,
   weddingId: string,
   path: string,
 ): Promise<T> {
-  const res = await authFetch(apiUrl(weddingPath(weddingId, path)));
-  if (res.status === 401) redirectToLogin();
-  if (!res.ok) throw new ReadFailed(path, res.status);
-  return (await res.json()) as T;
+  return (await (await readWedding(authFetch, weddingId, path)).json()) as T;
 }

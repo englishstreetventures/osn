@@ -375,6 +375,7 @@ export function createApp(deps: AppDeps) {
         turnstileVerifier,
         devLogin,
         cireOrganiserRevoke,
+        deletionApps,
       ),
     )
     .use(

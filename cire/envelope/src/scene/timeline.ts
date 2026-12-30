@@ -5,15 +5,20 @@
  *
  * `sealed` waits for the first tap. `breaking` runs the seal's break and lasts
  * at least {@link BREAK_S}, longer only if the seal has not let go of the flap.
- * `flap` opens the flap, `slide` lifts the card out, `fill` brings it forward
- * until it is the viewport at 1:1, and `done` is that frame.
+ * `flap` throws the flap open, `slide` pulls the card out of the pocket,
+ * `fill` sticks it to the screen from the top down until it is the viewport at
+ * 1:1 while the envelope sinks away, and `done` is that frame. A movement may run on into the
+ * next phase: the flap is still swinging as the card starts to rise.
  */
 export type Phase = "sealed" | "breaking" | "flap" | "slide" | "fill" | "done";
 
-export const BREAK_S = 0.45;
-export const FLAP_S = 0.55;
-export const SLIDE_S = 0.6;
-export const FILL_S = 0.8;
+export const BREAK_S = 0.4;
+export const FLAP_S = 0.4;
+export const SLIDE_S = 0.36;
+export const FILL_S = 0.74;
+
+/** When the last of the card leaves the pocket, from the first tap. */
+export const RELEASE_S = BREAK_S + FLAP_S + SLIDE_S;
 
 /** Idle time after the envelope is armed before the prompt words show. */
 export const PROMPT_DELAY_MS = 3000;
@@ -23,7 +28,7 @@ export const LAND_WAIT_MS = 300;
 
 /**
  * How long, from the first tap, the opening may take before it is abandoned
- * and the page shown as it is. Well past the 2.4 s it takes at rate 1.
+ * and the page shown as it is. Well past the 1.9 s it takes at rate 1.
  */
 export const OPENING_DEADLINE_MS = 6000;
 
@@ -34,14 +39,21 @@ export function clamp01(t: number): number {
   return t < 0 ? 0 : t > 1 ? 1 : t;
 }
 
-export function easeInOutCubic(t: number): number {
+/** Goes from 0 to 1 with no corner at either end. */
+export function smooth(t: number): number {
   const x = clamp01(t);
-  return x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
+  return x * x * (3 - 2 * x);
 }
 
-export function easeInCubic(t: number): number {
-  const x = clamp01(t);
-  return x * x * x;
+/** Goes from 0 past 1 and back, as something thrown open on a hinge does. */
+export function thrown(t: number): number {
+  if (t <= 0) return 0;
+  return 1 - Math.exp(-4.8 * t) * (Math.cos(5.6 * t) + (4.8 / 5.6) * Math.sin(5.6 * t));
+}
+
+/** Rises from 0 at `from` to 1 midway and back to 0 at `to`, with no corner at either end. */
+export function swell(t: number, from: number, to: number): number {
+  return Math.sin(Math.PI * clamp01((t - from) / (to - from))) ** 2;
 }
 
 export function lerp(a: number, b: number, t: number): number {

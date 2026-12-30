@@ -1,5 +1,38 @@
 # @osn/api
 
+## 0.31.23
+
+### Patch Changes
+
+- @shared/crypto@0.20.10
+  - @shared/db-utils@0.16.5
+  - @shared/observability@0.30.9
+  - @shared/osn-auth-client@0.10.11
+  - @shared/rate-limit@0.4.8
+  - @osn/db@0.37.2
+  - @pulse/db@0.20.47
+  - @zap/db@0.9.2
+
+## 0.31.22
+
+### Patch Changes
+
+- 1146287: Signing out everywhere else, changing the account's email and disowning a recovery end the account's sessions in each app that keeps its own, through one helper. Pulse's leave sweeps delete expired web sessions.
+- Updated dependencies [1146287]
+  - @pulse/db@0.20.46
+
+## 0.31.21
+
+### Patch Changes
+
+- Updated dependencies [7ea04fa]
+  - @shared/db-utils@0.16.4
+  - @osn/db@0.37.1
+  - @pulse/db@0.20.45
+  - @zap/db@0.9.1
+  - @shared/crypto@0.20.9
+  - @shared/osn-auth-client@0.10.10
+
 ## 0.31.20
 
 ### Patch Changes

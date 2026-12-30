@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { rpAuthSolidMock } = await import("../test-support/mocks");
@@ -18,6 +18,7 @@ vi.mock("../../src/components/PlaceFields", () => {
 });
 
 import SettingsPanel from "../../src/components/SettingsPanel";
+import { __resetHostsCache, setFreshHosts } from "../../src/lib/hosts-store";
 import { authFetchMock, resetOrganiserMocks } from "../test-support/mocks";
 
 const PROFILE = {
@@ -34,9 +35,12 @@ const PROFILE = {
   rsvpDeadlineTimezone: null,
 };
 
+beforeEach(() => setFreshHosts("wed_1", []));
+
 afterEach(() => {
   cleanup();
   resetOrganiserMocks();
+  __resetHostsCache();
 });
 
 const RELOAD = /did not load. Reload the page/;

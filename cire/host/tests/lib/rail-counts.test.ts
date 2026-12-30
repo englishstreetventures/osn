@@ -1,5 +1,7 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { describe, expect, it } from "vitest";
 
+import { addDays } from "../../src/lib/days";
 import { checklistCount, guestsCount, railCounts, vendorsCount } from "../../src/lib/rail-counts";
 import type { RsvpEvent } from "../../src/lib/rsvps-store";
 import type { TaskRow } from "../../src/lib/tasks-store";
@@ -7,12 +9,9 @@ import type { Tier } from "../../src/lib/tiers";
 import type { VendorRow } from "../../src/lib/vendors-store";
 import { NO_BUDGET, vendorRow } from "../test-support/vendor-budget-server";
 
-const NOW = new Date(2026, 9, 1, 9, 0, 0).getTime();
+const NOW = isoToEpochMilliseconds("2026-10-01T09:00:00");
 
-const day = (offset: number): string => {
-  const d = new Date(2026, 9, 1 + offset);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+const day = (offset: number): string => addDays("2026-10-01", offset);
 
 const event = (invited: number, responded: number): RsvpEvent => ({
   id: `evt_${invited}_${responded}`,

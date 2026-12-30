@@ -8,15 +8,7 @@ import { DbService } from "./db";
 import { runInD1Session } from "./db/d1-session";
 import { effectDbFor } from "./db/effect-handle";
 import { localD1Binding } from "./db/local-d1";
-import {
-  applyE2eGiftList,
-  applyE2eOrganiser,
-  applyE2eOrganiserAssets,
-  applyE2eRsvpDeadline,
-  createDb,
-  repointDevOwnerSeat,
-  seedDb,
-} from "./db/setup";
+import { applyE2eOrganiserAssets, createDb, repointDevOwnerSeat, seedLocalDb } from "./db/setup";
 import { LOCAL_GUEST_LINK_SECRET } from "./lib/guest-comms-links";
 import { localAiBinding } from "./lib/local-ai";
 import { localBillingBinding } from "./lib/local-billing";
@@ -51,12 +43,7 @@ import { createPurchaseSettler } from "./services/upgrade-settle";
 import { createZapChatClientFromEnv } from "./services/zap-bridge";
 
 const db = createDb(process.env.CIRE_LOCAL_DB_PATH || ":memory:");
-db.$client.transaction(() => {
-  seedDb(db);
-  applyE2eRsvpDeadline(db, process.env);
-  applyE2eGiftList(db, process.env);
-  applyE2eOrganiser(db, process.env);
-})();
+const mintedCodes = db.$client.transaction(() => seedLocalDb(db, process.env))();
 
 const devOwner = process.env.CIRE_DEV_OWNER_PROFILE_ID;
 if (devOwner) {
@@ -271,3 +258,8 @@ const server = Bun.serve({
   },
 });
 runCireSync(Effect.logInfo("cire-api dev server listening", { port: server.port }));
+for (const { code, household, slug } of mintedCodes) {
+  const page = `${origins[0] ?? ""}/${slug}`;
+  // WARNING: a claim code goes in log text, past the redactor, only because this file never ships.
+  runCireSync(Effect.logInfo(`dev: claim code ${code} for ${household} at ${page}`));
+}

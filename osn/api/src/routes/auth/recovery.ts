@@ -20,7 +20,7 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
     replaceSession,
     cookieConfig,
     rateLimitKey,
-    forkCireOrganiserRevoke,
+    forkAppSignOut,
   } = ctx;
 
   return new Elysia()
@@ -495,7 +495,7 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
         try {
           const result = await run(
             auth.disownRecovery(body.token, (accountId) =>
-              forkCireOrganiserRevoke(accountId, "recovery_disowned"),
+              forkAppSignOut(accountId, "recovery_disowned"),
             ),
           );
           set.status = 202;

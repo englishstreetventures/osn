@@ -129,6 +129,7 @@ import { createVendorPortalRoutes } from "./routes/vendor-portal";
 import { createVendorReadRoutes, createVendorWriteRoutes } from "./routes/vendors";
 import { createWeddingArchiveRoutes } from "./routes/wedding-archive";
 import { type BillingBinding, createBillingClient } from "./services/billing";
+import { CHANGE_REVISION_HEADER } from "./services/changes";
 import { createDirectoryService } from "./services/directory";
 import { createEnquiryService, type EmailOutcome, emailOutcomeOf } from "./services/enquiries";
 import type { AssetsBucket } from "./services/invite-assets";
@@ -987,6 +988,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         origin: (request) => corsOriginSet.has(request.headers.get("origin") ?? ""),
         methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allowedHeaders: ["Content-Type", "Authorization"],
+        exposeHeaders: [CHANGE_REVISION_HEADER, "Retry-After"],
         credentials: true,
       }),
     )

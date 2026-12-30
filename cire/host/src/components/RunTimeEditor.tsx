@@ -1,6 +1,7 @@
 import Button from "@cire/ui/button";
 import { eyebrowClass } from "@cire/ui/eyebrow";
 import { useAuth } from "@shared/rp-auth/solid";
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { CONTROL_HEIGHT, controlClass } from "@shared/ui/ui/control";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
@@ -26,6 +27,7 @@ import { type RunTimePatch, type RunTimeRefusal, saveTaskRunTime } from "../lib/
 import type { TaskRow } from "../lib/tasks-store";
 import { browserTimeZone, describeTimeZone, timeZoneGroups } from "../lib/timezones";
 import { haptic } from "../lib/touch-feedback";
+import DatePicker from "./DatePicker";
 import HollowWait from "./HollowWait";
 import { ClockGlyph, UnlinkGlyph } from "./RunGlyphs";
 
@@ -64,20 +66,14 @@ const NO_EVENTS: readonly OfferedEvent[] = [];
 
 const offered = new WeakMap<readonly EventRow[], readonly OfferedEvent[]>();
 
-function eventsByStart(events: readonly EventRow[] | null): readonly OfferedEvent[] {
+function eventsToOffer(events: readonly EventRow[] | null): readonly OfferedEvent[] {
   if (!events) return NO_EVENTS;
-  let sorted = offered.get(events);
-  if (!sorted) {
-    sorted = events
-      .map((event) => ({ event, start: zonedTime(event.startAt, event.timezone) }))
-      .toSorted(
-        (a, b) =>
-          (Date.parse(a.event.startAt) || Infinity) - (Date.parse(b.event.startAt) || Infinity) ||
-          a.event.sortOrder - b.event.sortOrder,
-      );
-    offered.set(events, sorted);
+  let rows = offered.get(events);
+  if (!rows) {
+    rows = events.map((event) => ({ event, start: zonedTime(event.startAt, event.timezone) }));
+    offered.set(events, rows);
   }
-  return sorted;
+  return rows;
 }
 
 function shownTime(task: TaskRow): ZonedTime | null {
@@ -174,7 +170,7 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
   const shown = () => shownTime(props.task);
   const hasTime = () => props.task.runAt !== null || (props.task.eventId ?? null) !== null;
 
-  const events = () => eventsByStart(props.events);
+  const events = () => eventsToOffer(props.events);
   const chosen = () => events().find((e) => e.event.id === eventId()) ?? null;
   const eventName = () => chosen()?.event.name ?? "the event";
 
@@ -228,10 +224,10 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
     const picked = chosen();
     const n = typedMinutes();
     if (!picked || n === null) return null;
-    const start = Date.parse(picked.event.startAt);
+    const start = isoToEpochMilliseconds(picked.event.startAt);
     if (Number.isNaN(start)) return null;
     const signed = direction() === "before" ? -n : n;
-    const at = zonedTime(new Date(start + signed * 60_000).toISOString(), picked.event.timezone);
+    const at = zonedTime(epochMillisecondsToIso(start + signed * 60_000), picked.event.timezone);
     return at ? `${at.day}, ${at.time}` : null;
   };
 
@@ -544,19 +540,16 @@ function DateAndTime(props: {
   onTime: (value: string) => void;
 }) {
   return (
-    <div class="flex items-end gap-2">
-      <Field label="Date" class="min-w-0 flex-1">
-        {(field) => (
-          <Input
-            size="form"
-            {...field}
-            type="date"
-            value={props.date}
-            onInput={(e) => props.onDate(e.currentTarget.value)}
-          />
-        )}
-      </Field>
-      <Field label="Time" class="min-w-0 flex-1">
+    <div class="flex flex-wrap items-end gap-2">
+      <div class="min-w-0 grow basis-36">
+        <DatePicker
+          label="Date"
+          words="short"
+          value={props.date || null}
+          onChange={(day) => props.onDate(day ?? "")}
+        />
+      </div>
+      <Field label="Time" class="min-w-0 grow basis-26">
         {(field) => (
           <Input
             size="form"

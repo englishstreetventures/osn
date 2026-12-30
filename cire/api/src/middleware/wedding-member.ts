@@ -25,6 +25,7 @@ const fail = (status: number, error: string) => ({
   weddingTier: undefined as Tier | undefined,
   weddingInviteImages: undefined as InviteImageKeys | undefined,
   weddingRsvpDigest: undefined as boolean | undefined,
+  weddingChangeRev: undefined as string | undefined,
   weddingGateError: { status, body: { error } } as GateError | undefined,
 });
 
@@ -36,6 +37,7 @@ const pass = (
   tier: Tier,
   inviteImages: InviteImageKeys | undefined,
   rsvpDigest: boolean | undefined,
+  changeRev: string | undefined,
 ) => ({
   weddingId: weddingId as string | undefined,
   weddingIsOwner: role === "owner",
@@ -45,6 +47,7 @@ const pass = (
   weddingTier: tier as Tier | undefined,
   weddingInviteImages: inviteImages,
   weddingRsvpDigest: rsvpDigest,
+  weddingChangeRev: changeRev,
   weddingGateError: undefined as GateError | undefined,
 });
 
@@ -53,12 +56,14 @@ const pass = (
  * is its own query shape, written for the one route that needs it.
  */
 type WeddingMemberOptions =
-  | { readonly inviteImages?: true; readonly rsvpDigest?: never }
-  | { readonly rsvpDigest?: true; readonly inviteImages?: never };
+  | { readonly inviteImages?: true; readonly rsvpDigest?: never; readonly changeRev?: never }
+  | { readonly rsvpDigest?: true; readonly inviteImages?: never; readonly changeRev?: never }
+  | { readonly changeRev?: true; readonly inviteImages?: never; readonly rsvpDigest?: never };
 
 function authorizeFor(weddingId: string, osnProfileId: string, options: WeddingMemberOptions) {
   if (options.inviteImages) return hostsService.authorizeWithInviteImages(weddingId, osnProfileId);
   if (options.rsvpDigest) return hostsService.authorizeWithRsvpDigest(weddingId, osnProfileId);
+  if (options.changeRev) return hostsService.authorizeWithChangeRev(weddingId, osnProfileId);
   return hostsService.authorize(weddingId, osnProfileId);
 }
 
@@ -92,7 +97,9 @@ function authorizeFor(weddingId: string, osnProfileId: string, options: WeddingM
  * resolves its object without a second one. `rsvpDigest: true` joins the
  * caller's `host_rsvp_notices` row and provides their digest setting as
  * `weddingRsvpDigest`, so the RSVP-changes card's read needs no statement for
- * it. Every other mount leaves both off and runs the narrower query.
+ * it. `changeRev: true` provides the wedding's change revision as
+ * `weddingChangeRev`, so `GET /events` answers it with the events. Every other
+ * mount leaves all three off and runs the narrower query.
  */
 export function weddingMember(db: Db, options: WeddingMemberOptions = {}) {
   return new Elysia()
@@ -120,6 +127,7 @@ export function weddingMember(db: Db, options: WeddingMemberOptions = {}) {
         result.weddingTier,
         result.inviteImages,
         result.rsvpDigestEnabled,
+        result.changeRev,
       );
     })
     .onBeforeHandle("plugin", ({ weddingGateError, set }) => {

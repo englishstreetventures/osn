@@ -1,4 +1,4 @@
-export { closestCenter, pointerWithin } from "./collision";
+export { closestCenter, closestSlot, pointerWithin } from "./collision";
 export {
   ACTIVATION_DISTANCE,
   DragDropProvider,

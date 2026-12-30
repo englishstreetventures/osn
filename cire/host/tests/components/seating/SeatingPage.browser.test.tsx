@@ -1,6 +1,6 @@
 import { cleanup, screen, waitFor } from "@tools/solid-testing";
 import { flush } from "solid-js";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import "../../../src/styles/global.css";
@@ -164,6 +164,20 @@ function transitionAnimations() {
     .filter((a) => (a.effect as KeyframeEffect | null)?.pseudoElement?.startsWith("::view-"));
 }
 
+// WARNING: hold a switch at its first frame before reading it: on a busy machine a click can return after the switch has ended.
+function holdNextSwitch() {
+  const real = document.startViewTransition.bind(document);
+  return vi.spyOn(document, "startViewTransition").mockImplementationOnce((update) => {
+    const transition = real(update as () => void);
+    const hold = async () => {
+      await transition.ready;
+      for (const a of transitionAnimations()) a.pause();
+    };
+    void hold();
+    return transition;
+  });
+}
+
 const pseudo = (selector: string) => getComputedStyle(root(), selector);
 
 function keyframesOf(animations: Animation[], name: string) {
@@ -201,6 +215,12 @@ async function unhandledRejections(body: () => Promise<void>): Promise<unknown[]
   return caught;
 }
 
+// WARNING: load both views first: on a busy machine a cold load takes longer than the tests wait for the page.
+beforeAll(async () => {
+  await import("../../../src/components/SeatingView");
+  await import("../../../src/components/seating/FloorView");
+});
+
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const a of transitionAnimations()) a.finish();
@@ -224,7 +244,7 @@ describe("the List ↔ Floor switch", () => {
       }
       expect(nameOf(bar)).toBe("none");
 
-      const start = vi.spyOn(document, "startViewTransition");
+      const start = holdNextSwitch();
       await userEvent.click(tab("Floor"));
       await waitFor(() => expect(start).toHaveBeenCalledOnce());
       const transition = start.mock.results[0]!.value as ViewTransition;
@@ -292,6 +312,38 @@ describe("the List ↔ Floor switch", () => {
       expect(screen.queryByRole("button", { name: "Add table" })).toBeNull();
     });
   }
+
+  it("starts no switch when List is asked for again before the room is ready", async () => {
+    await page.viewport(1280, 800);
+    const shell = await openList();
+    await userEvent.click(tab("Floor"));
+    await waitFor(() => expect(floorPlan()).not.toBeNull());
+    await userEvent.click(tab("List"));
+    await waitFor(() => expect(floorPlan()).toBeNull());
+    await waitFor(() => expect(root().classList.contains(SEATING_SWAP_CLASS)).toBe(false));
+
+    const start = vi.spyOn(document, "startViewTransition");
+    for (const view of ["floor", "list"] as const) {
+      shell.setSub(view);
+      flush();
+    }
+    await userEvent.click(tab("Floor"));
+    await waitFor(() => expect(floorPlan()).not.toBeNull());
+    expect(start).toHaveBeenCalledOnce();
+  });
+
+  it("starts one switch when Floor, List and Floor are asked for before the room has loaded", async () => {
+    await page.viewport(1280, 800);
+    const shell = await openList();
+    const start = vi.spyOn(document, "startViewTransition");
+    for (const view of ["floor", "list", "floor"] as const) {
+      shell.setSub(view);
+      flush();
+    }
+    await waitFor(() => expect(floorPlan()).not.toBeNull());
+    await waitFor(() => expect(root().classList.contains(SEATING_SWAP_CLASS)).toBe(false));
+    expect(start).toHaveBeenCalledOnce();
+  });
 
   it("lands on the last of two quick switches, and the skipped one raises nothing", async () => {
     await page.viewport(1280, 800);

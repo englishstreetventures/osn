@@ -1,7 +1,6 @@
 import Button, { proseLinkClass } from "@cire/ui/button";
 import Card from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
-import Loading from "@cire/ui/loading";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Checkbox } from "@shared/ui/ui/checkbox";
@@ -12,7 +11,7 @@ import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js";
+import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 
 import { friendlyError } from "../lib/api";
 import { OSN_ACCOUNT_URL } from "../lib/osn";
@@ -25,6 +24,8 @@ import {
   putListing,
   takeSeededListing,
 } from "../lib/vendor-store";
+import HollowWait from "./HollowWait";
+import { PANE_HEADING, SAMPLE_ORG } from "./PaneParts";
 
 const NOT_AN_ADMIN =
   "Your changes weren't saved. Only an admin of this organisation can edit the listing.";
@@ -104,83 +105,34 @@ function Required() {
   );
 }
 
-interface ListingEditorProps {
+type ListingValues = Partial<Omit<Listing, "name" | "categories">> &
+  Pick<Listing, "name" | "categories">;
+
+function ListingForm(props: {
   orgId: string;
-  orgName: string;
-  /** Its handle, for the link to the organisation in musubi. */
-  orgHandle: string;
-  /** A save went through: the listing exists now, whatever it was before. */
+  listing: ListingValues | null;
   onSaved?: () => void;
-}
-
-export default function ListingEditor(props: ListingEditorProps) {
+}) {
   const { authFetch } = useAuth();
+  const from = untrack(() => props.listing);
+  const major = (minor: number | null | undefined) => (minor == null ? "" : String(minor / 100));
 
-  const loaded = createMemo(
-    async (): Promise<{ value: Awaited<ReturnType<typeof fetchListing>> } | { error: unknown }> => {
-      const orgId = untrack(() => props.orgId);
-      const seeded = takeSeededListing(orgId);
-      if (seeded !== undefined) return { value: seeded };
-      try {
-        return { value: await fetchListing(authFetch, orgId) };
-      } catch (error) {
-        return { error };
-      }
-    },
-    { loadingValue: undefined },
+  const [name, setName] = createSignal(from?.name ?? "");
+  const [description, setDescription] = createSignal(from?.description ?? "");
+  const [email, setEmail] = createSignal(from?.email ?? "");
+  const [phone, setPhone] = createSignal(from?.phone ?? "");
+  const [website, setWebsite] = createSignal(from?.website ?? "");
+  const [instagram, setInstagram] = createSignal(from?.instagram ?? "");
+  const [locationText, setLocationText] = createSignal(from?.locationText ?? "");
+  const [priceBand, setPriceBand] = createSignal(from?.priceBand ?? "");
+  const [priceMin, setPriceMin] = createSignal(major(from?.priceMinMinor));
+  const [priceMax, setPriceMax] = createSignal(major(from?.priceMaxMinor));
+  const [checked, setChecked] = createSignal<Record<string, boolean>>(
+    Object.fromEntries((from?.categories ?? []).map((key) => [key, true])),
   );
-  const read = () => {
-    const now = loaded();
-    return now && "value" in now ? now.value : undefined;
-  };
-  const listing = () => read()?.listing;
-  const canEdit = () => read()?.canEdit === true;
-  const listingLoading = () => loaded() === undefined;
-  const listingError = () => {
-    const now = loaded();
-    return now !== undefined && "error" in now;
-  };
 
-  const [name, setName] = createSignal("");
-  const [description, setDescription] = createSignal("");
-  const [email, setEmail] = createSignal("");
-  const [phone, setPhone] = createSignal("");
-  const [website, setWebsite] = createSignal("");
-  const [instagram, setInstagram] = createSignal("");
-  const [locationText, setLocationText] = createSignal("");
-  const [priceBand, setPriceBand] = createSignal("");
-  const [priceMin, setPriceMin] = createSignal("");
-  const [priceMax, setPriceMax] = createSignal("");
-  const [checked, setChecked] = createSignal<Record<string, boolean>>({});
-
-  const [seeded, setSeeded] = createSignal(false);
-  const awaitingConfirmation = () => listing()?.awaitingConfirmation === true;
   const [saving, setSaving] = createSignal(false);
   const [saveError, setSaveError] = createSignal<string | null>(null);
-
-  createEffect(
-    () => (seeded() ? undefined : loaded()),
-    (now) => {
-      if (now === undefined) return;
-      const data = "value" in now ? now.value.listing : null;
-      if (data) {
-        setName(data.name ?? "");
-        setDescription(data.description ?? "");
-        setEmail(data.email ?? "");
-        setPhone(data.phone ?? "");
-        setWebsite(data.website ?? "");
-        setInstagram(data.instagram ?? "");
-        setLocationText(data.locationText ?? "");
-        setPriceBand(data.priceBand ?? "");
-        setPriceMin(data.priceMinMinor != null ? String(data.priceMinMinor / 100) : "");
-        setPriceMax(data.priceMaxMinor != null ? String(data.priceMaxMinor / 100) : "");
-        const rec: Record<string, boolean> = {};
-        for (const key of data.categories ?? []) rec[key] = true;
-        setChecked(rec);
-      }
-      setSeeded(true);
-    },
-  );
 
   const toggleCategory = (key: string, isChecked: boolean) => {
     setChecked((prev) => ({ ...prev, [key]: isChecked }));
@@ -233,9 +185,247 @@ export default function ListingEditor(props: ListingEditorProps) {
   };
 
   return (
+    <form class="flex flex-col gap-5" novalidate onSubmit={handleSave}>
+      <Field
+        label={
+          <>
+            Name
+            <Required />
+          </>
+        }
+      >
+        {(field) => (
+          <Input
+            size="form"
+            {...field}
+            value={name()}
+            onInput={(e) => setName(e.currentTarget.value)}
+            required
+            aria-required="true"
+            maxlength={200}
+            autocomplete="off"
+          />
+        )}
+      </Field>
+
+      <Fieldset
+        legend={
+          <>
+            Categories
+            <Required />
+            <span class="sr-only"> — select at least one</span>
+          </>
+        }
+      >
+        <div class="auto-grid [--auto-grid-gap:0.5rem] [--auto-grid-min:11rem]">
+          <For each={SERVICE_CATEGORIES}>
+            {(cat) => (
+              <Checkbox
+                box="native"
+                checked={checked()[cat.key] ?? false}
+                onChange={(next) => toggleCategory(cat.key, next)}
+                label={categoryLabel(cat.key)}
+              />
+            )}
+          </For>
+        </div>
+      </Fieldset>
+
+      <Field label="Description" hint="Shown to couples browsing the directory.">
+        {(field) => (
+          <Textarea
+            {...field}
+            value={description()}
+            onInput={(e) => setDescription(e.currentTarget.value)}
+            rows={3}
+            maxlength={2000}
+            resize="none"
+          />
+        )}
+      </Field>
+
+      <div class="auto-grid [--auto-grid-min:16rem]">
+        <Field label="Email">
+          {(field) => (
+            <Input
+              size="form"
+              {...field}
+              type="email"
+              value={email()}
+              onInput={(e) => setEmail(e.currentTarget.value)}
+              autocomplete="off"
+            />
+          )}
+        </Field>
+
+        <Field label="Phone">
+          {(field) => (
+            <Input
+              size="form"
+              {...field}
+              type="tel"
+              value={phone()}
+              onInput={(e) => setPhone(e.currentTarget.value)}
+              autocomplete="off"
+            />
+          )}
+        </Field>
+
+        <Field label="Website">
+          {(field) => (
+            <Input
+              size="form"
+              {...field}
+              type="url"
+              value={website()}
+              onInput={(e) => setWebsite(e.currentTarget.value)}
+              autocomplete="off"
+            />
+          )}
+        </Field>
+
+        <Field label="Instagram">
+          {(field) => (
+            <Input
+              size="form"
+              {...field}
+              value={instagram()}
+              onInput={(e) => setInstagram(e.currentTarget.value)}
+              placeholder="@handle"
+              autocomplete="off"
+            />
+          )}
+        </Field>
+      </div>
+
+      <Field label="Location">
+        {(field) => (
+          <Input
+            size="form"
+            {...field}
+            value={locationText()}
+            onInput={(e) => setLocationText(e.currentTarget.value)}
+            placeholder="e.g. Sydney, NSW"
+            autocomplete="off"
+          />
+        )}
+      </Field>
+
+      <div class="auto-grid [--auto-grid-min:11rem]">
+        <Field label="Price band">
+          {(field) => (
+            <Select
+              size="form"
+              {...field}
+              value={priceBand()}
+              onChange={(e) => setPriceBand(e.currentTarget.value)}
+            >
+              <For each={PRICE_BANDS}>
+                {(band) => <option value={band.value}>{band.label}</option>}
+              </For>
+            </Select>
+          )}
+        </Field>
+
+        <Field label="Price min ($)">
+          {(field) => (
+            <Input
+              size="form"
+              {...field}
+              type="number"
+              min="0"
+              step="0.01"
+              value={priceMin()}
+              onInput={(e) => setPriceMin(e.currentTarget.value)}
+              placeholder="0.00"
+            />
+          )}
+        </Field>
+
+        <Field label="Price max ($)">
+          {(field) => (
+            <Input
+              size="form"
+              {...field}
+              type="number"
+              min="0"
+              step="0.01"
+              value={priceMax()}
+              onInput={(e) => setPriceMax(e.currentTarget.value)}
+              placeholder="0.00"
+            />
+          )}
+        </Field>
+      </div>
+
+      <Show when={saveError()}>
+        {(message) => (
+          <Notice tone="danger" alert>
+            {message()}
+          </Notice>
+        )}
+      </Show>
+
+      <Button type="submit" variant="primary" disabled={saveDisabled()} class="self-start">
+        {saving() ? "Saving…" : "Save listing"}
+      </Button>
+    </form>
+  );
+}
+
+const SAMPLE_LISTING: ListingValues = { name: SAMPLE_ORG.name, categories: ["sample"] };
+
+/**
+ * The listing's form on its way, drawn hollow. Its one category is none of the
+ * form's own, so Save is at full strength and no box is ticked.
+ */
+export function ListingFormOutline() {
+  return <ListingForm orgId="" listing={SAMPLE_LISTING} />;
+}
+
+interface ListingEditorProps {
+  orgId: string;
+  orgName: string;
+  /** Its handle, for the link to the organisation in musubi. */
+  orgHandle: string;
+  /** A save went through: the listing exists now, whatever it was before. */
+  onSaved?: () => void;
+}
+
+export default function ListingEditor(props: ListingEditorProps) {
+  const { authFetch } = useAuth();
+
+  const loaded = createMemo(
+    async (): Promise<{ value: Awaited<ReturnType<typeof fetchListing>> } | { error: unknown }> => {
+      const orgId = untrack(() => props.orgId);
+      const seeded = takeSeededListing(orgId);
+      if (seeded !== undefined) return { value: seeded };
+      try {
+        return { value: await fetchListing(authFetch, orgId) };
+      } catch (error) {
+        return { error };
+      }
+    },
+    { loadingValue: undefined },
+  );
+  const read = () => {
+    const now = loaded();
+    return now && "value" in now ? now.value : undefined;
+  };
+  const listing = () => read()?.listing;
+  const canEdit = () => read()?.canEdit === true;
+  const listingLoading = () => loaded() === undefined;
+  const listingError = () => {
+    const now = loaded();
+    return now !== undefined && "error" in now;
+  };
+
+  const awaitingConfirmation = () => listing()?.awaitingConfirmation === true;
+
+  return (
     <Card>
       <div class="flex items-start justify-between gap-4 max-[20rem]:flex-wrap">
-        <h2 class="font-display text-text text-ui-lg leading-ui-tight min-w-0 font-light max-[20rem]:basis-full max-[20rem]:wrap-anywhere">
+        <h2 class={`${PANE_HEADING} max-[20rem]:basis-full max-[20rem]:wrap-anywhere`}>
           {props.orgName}
         </h2>
         <Show when={listing()}>
@@ -250,7 +440,9 @@ export default function ListingEditor(props: ListingEditorProps) {
       </div>
 
       <Show when={listingLoading()}>
-        <Loading label="Loading listing…" />
+        <HollowWait says="Loading listing…">
+          <ListingFormOutline />
+        </HollowWait>
       </Show>
 
       <Show when={listingError()}>
@@ -275,192 +467,8 @@ export default function ListingEditor(props: ListingEditorProps) {
         </Show>
       </Show>
 
-      <Show when={canEdit() && seeded() && !awaitingConfirmation()}>
-        <form class="flex flex-col gap-5" novalidate onSubmit={handleSave}>
-          <Field
-            label={
-              <>
-                Name
-                <Required />
-              </>
-            }
-          >
-            {(field) => (
-              <Input
-                size="form"
-                {...field}
-                value={name()}
-                onInput={(e) => setName(e.currentTarget.value)}
-                required
-                aria-required="true"
-                maxlength={200}
-                autocomplete="off"
-              />
-            )}
-          </Field>
-
-          <Fieldset
-            legend={
-              <>
-                Categories
-                <Required />
-                <span class="sr-only"> — select at least one</span>
-              </>
-            }
-          >
-            <div class="auto-grid [--auto-grid-gap:0.5rem] [--auto-grid-min:11rem]">
-              <For each={SERVICE_CATEGORIES}>
-                {(cat) => (
-                  <Checkbox
-                    box="native"
-                    checked={checked()[cat.key] ?? false}
-                    onChange={(next) => toggleCategory(cat.key, next)}
-                    label={categoryLabel(cat.key)}
-                  />
-                )}
-              </For>
-            </div>
-          </Fieldset>
-
-          <Field label="Description" hint="Shown to couples browsing the directory.">
-            {(field) => (
-              <Textarea
-                {...field}
-                value={description()}
-                onInput={(e) => setDescription(e.currentTarget.value)}
-                rows={3}
-                maxlength={2000}
-                resize="none"
-              />
-            )}
-          </Field>
-
-          <div class="auto-grid [--auto-grid-min:16rem]">
-            <Field label="Email">
-              {(field) => (
-                <Input
-                  size="form"
-                  {...field}
-                  type="email"
-                  value={email()}
-                  onInput={(e) => setEmail(e.currentTarget.value)}
-                  autocomplete="off"
-                />
-              )}
-            </Field>
-
-            <Field label="Phone">
-              {(field) => (
-                <Input
-                  size="form"
-                  {...field}
-                  type="tel"
-                  value={phone()}
-                  onInput={(e) => setPhone(e.currentTarget.value)}
-                  autocomplete="off"
-                />
-              )}
-            </Field>
-
-            <Field label="Website">
-              {(field) => (
-                <Input
-                  size="form"
-                  {...field}
-                  type="url"
-                  value={website()}
-                  onInput={(e) => setWebsite(e.currentTarget.value)}
-                  autocomplete="off"
-                />
-              )}
-            </Field>
-
-            <Field label="Instagram">
-              {(field) => (
-                <Input
-                  size="form"
-                  {...field}
-                  value={instagram()}
-                  onInput={(e) => setInstagram(e.currentTarget.value)}
-                  placeholder="@handle"
-                  autocomplete="off"
-                />
-              )}
-            </Field>
-          </div>
-
-          <Field label="Location">
-            {(field) => (
-              <Input
-                size="form"
-                {...field}
-                value={locationText()}
-                onInput={(e) => setLocationText(e.currentTarget.value)}
-                placeholder="e.g. Sydney, NSW"
-                autocomplete="off"
-              />
-            )}
-          </Field>
-
-          <div class="auto-grid [--auto-grid-min:11rem]">
-            <Field label="Price band">
-              {(field) => (
-                <Select
-                  size="form"
-                  {...field}
-                  value={priceBand()}
-                  onChange={(e) => setPriceBand(e.currentTarget.value)}
-                >
-                  <For each={PRICE_BANDS}>
-                    {(band) => <option value={band.value}>{band.label}</option>}
-                  </For>
-                </Select>
-              )}
-            </Field>
-
-            <Field label="Price min ($)">
-              {(field) => (
-                <Input
-                  size="form"
-                  {...field}
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={priceMin()}
-                  onInput={(e) => setPriceMin(e.currentTarget.value)}
-                  placeholder="0.00"
-                />
-              )}
-            </Field>
-
-            <Field label="Price max ($)">
-              {(field) => (
-                <Input
-                  size="form"
-                  {...field}
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={priceMax()}
-                  onInput={(e) => setPriceMax(e.currentTarget.value)}
-                  placeholder="0.00"
-                />
-              )}
-            </Field>
-          </div>
-
-          <Show when={saveError()}>
-            {(message) => (
-              <Notice tone="danger" alert>
-                {message()}
-              </Notice>
-            )}
-          </Show>
-
-          <Button type="submit" variant="primary" disabled={saveDisabled()} class="self-start">
-            {saving() ? "Saving…" : "Save listing"}
-          </Button>
-        </form>
+      <Show when={canEdit() && !awaitingConfirmation()}>
+        <ListingForm orgId={props.orgId} listing={listing() ?? null} onSaved={props.onSaved} />
       </Show>
     </Card>
   );

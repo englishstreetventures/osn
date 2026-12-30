@@ -1,5 +1,69 @@
 # @cire/api
 
+## 0.102.2
+
+### Patch Changes
+
+- 359eb4e: A starter task keeps a date when the wedding moves later. An overdue one stays overdue on the new date, both when the settings or schedule change and when a done task is reopened. A date is cleared only when the wedding moves nearer and the new date has already passed, or when it has no month or event left to count from.
+
+## 0.102.1
+
+### Patch Changes
+
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+  - @cire/db@0.62.2
+  - @shared/crypto@0.20.10
+  - @shared/db-utils@0.16.5
+  - @shared/email@0.28.5
+  - @shared/feature-flags@0.3.24
+  - @shared/observability@0.30.9
+  - @shared/osn-auth-client@0.10.11
+  - @shared/rate-limit@0.4.8
+  - @shared/realtime@0.3.15
+
+## 0.102.0
+
+### Minor Changes
+
+- 5d77b91: The RSVPs read and a host's save say, for each reply, whether its dietary needs may be passed to the caterer (`toldToCaterer`): the guest is attending and still on the event, a consent record is on file, and the household's invitation stands. It is the rule `catering.csv` already follows.
+
+## 0.101.4
+
+### Patch Changes
+
+- f827515: Squash the cire D1 chain into a fresh baseline. The 18 migrations after the baseline of 2026-12-18 move to `migrations-archive/long-lived/` under the same names and bytes, so dev and production take no extra write. `migrations/0001_initial.sql` now builds the whole schema in 210 schema writes, one per table, index and trigger, against 245 before; the cost line stays at 250. A local database built from the old chain still migrates once it holds every moved file (`CHAIN_STARTS` gains `20261218011039_seating_floor.sql`). The tests that replay a moved migration now read the long-lived chain.
+- Updated dependencies [f827515]
+  - @cire/db@0.62.1
+
+## 0.101.3
+
+### Patch Changes
+
+- Updated dependencies [7ea04fa]
+  - @shared/db-utils@0.16.4
+  - @shared/crypto@0.20.9
+  - @shared/osn-auth-client@0.10.10
+
+## 0.101.2
+
+### Patch Changes
+
+- 93e8191: The local dev server adds two weddings, one per code style, with claim codes from the real generator when `CIRE_LOCAL_MINTED_CODES=1`, and logs each household's code and guest page as it starts. It also starts again on a `CIRE_LOCAL_DB_PATH` file it has already seeded.
+
+## 0.101.1
+
+### Patch Changes
+
+- Updated dependencies [9e00f84]
+  - @cire/envelope@0.2.0
+
+## 0.101.0
+
+### Minor Changes
+
+- 817674b: Every list of a wedding's events, the guest invite and the exports included, is in date order: by the day and clock time each start is written with. `changes/preview` also answers `loses`, `eventsChanged`, `replyRemoves` and `budgetLinesLost`, and `changes/apply` answers `createdEventIds`. A change that clears an event's address, dress code, palette, links or end time warns about it. A row of the change history names the events it touched when there are at most three. A wedding keeps the last 10 restore points for changes to its events and the last 10 for all others, and a reverted change takes none of those places. A revert whose restore point is gone answers 409 with the reason `restore_point_gone` and changes nothing, and one for a change the wedding does not have answers 404. `GET /events` answers the change revision in a `Change-Revision` header, and `GET /guests` lists each guest's events in date order. The guest site can read `Retry-After` on a refused request, so it says how long to wait.
+
 ## 0.100.0
 
 ### Minor Changes

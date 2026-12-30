@@ -104,13 +104,15 @@
 
   /* Reply marks: a filled circle and a glyph (DESIGN.md §Status marks).
      Attending is solid gold with `--on-gold` on it; Declined a deep muted red
-     with a light glyph, never a red border; Maybe a gold tint. Each glyph
-     clears 4.5:1 on its circle. No reply is a ring in `--text-faint`. */
+     with a light glyph, never a red border; Maybe a bronze a little
+     darker than Attending's gold and far from the page in both themes, where a
+     tint near the page's own colour reads as smaller. Each glyph clears 4.5:1
+     on its circle. No reply is a ring in `--text-faint`. */
   --status-yes: oklch(68.2% 0.078 77);
   --status-no: oklch(42% 0.1 22);
   --status-no-ink: oklch(95% 0.015 22);
-  --status-maybe: oklch(40% 0.05 80);
-  --status-maybe-ink: oklch(88% 0.06 82);
+  --status-maybe: oklch(59% 0.09 58);
+  --status-maybe-ink: oklch(15% 0.03 50);
 
   /* The focus ring is its own token rather than an alias of gold: gold is
      unreadable on the light ground and a focus indicator has a 3:1 floor. */
@@ -189,8 +191,8 @@
     --status-yes: oklch(77% 0.066 83);
     --status-no: oklch(47% 0.14 24);
     --status-no-ink: oklch(97% 0.01 24);
-    --status-maybe: oklch(84% 0.045 84);
-    --status-maybe-ink: oklch(38% 0.055 76);
+    --status-maybe: oklch(70% 0.095 60);
+    --status-maybe-ink: oklch(20% 0.04 50);
 
     --focus: oklch(45% 0.062 74);
 
@@ -243,8 +245,8 @@
   --status-yes: oklch(77% 0.066 83);
   --status-no: oklch(47% 0.14 24);
   --status-no-ink: oklch(97% 0.01 24);
-  --status-maybe: oklch(84% 0.045 84);
-  --status-maybe-ink: oklch(38% 0.055 76);
+  --status-maybe: oklch(70% 0.095 60);
+  --status-maybe-ink: oklch(20% 0.04 50);
 
   --focus: oklch(45% 0.062 74);
 
@@ -361,9 +363,10 @@
   --foot-h: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
 }
 
-/* The toasts stand on the bottom bar rather than under it. */
+/* The toasts stand on the bottom bar rather than under it, and on a save bar
+   while one shows (`--toast-lift`, from `saveBarHeight`). */
 :root .ui-toaster--bottom-right {
-  bottom: var(--foot-h);
+  bottom: calc(var(--foot-h) + var(--toast-lift, 0px));
 }
 
 .chrome-scope {
@@ -564,6 +567,15 @@
   }
 }
 
+/* `shallow` is a window as low as `short`'s at any width and any way up: a
+ * desktop window pulled down, or a page zoomed to 400%. A bar stuck to the foot
+ * of a form goes back into the page's flow there. */
+@custom-variant shallow {
+  @media (height < 448px) {
+    @slot;
+  }
+}
+
 @media (orientation: landscape) and (height < 448px) {
   @container frame (30rem <= width < 64rem) {
     .chrome-scope {
@@ -628,6 +640,42 @@
 
 @utility row-return {
   animation: row-return var(--dur-slow) var(--ease-out);
+}
+
+/* A row or a group just added to a list, while it opens a gap there and is
+ * uncovered in it (`RowEnter`). It grows from no height to its own, and clips
+ * what it holds, so the line above stays and the one below moves down off it.
+ * The line below belongs to whatever comes next. With nothing next it is drawn
+ * here, under the row, and goes as the row comes to rest. */
+@keyframes row-open {
+  from {
+    grid-template-rows: 0fr;
+  }
+}
+
+@keyframes row-open-line {
+  0%,
+  60% {
+    box-shadow: 0 1px color-mix(in oklab, var(--border) 60%, transparent);
+  }
+}
+
+@utility row-open {
+  @media (prefers-reduced-motion: no-preference) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 1fr;
+    overflow: clip;
+    animation: row-open var(--dur-slow) var(--ease-out);
+    > * {
+      min-height: 0;
+    }
+    &:last-child {
+      animation:
+        row-open var(--dur-slow) var(--ease-out),
+        row-open-line var(--dur-slow) var(--ease-out);
+    }
+  }
 }
 
 /* Every design token is an *alias* onto the ramp above, never a literal value.
@@ -827,6 +875,9 @@
    * 28px. The guest site and the marketing site set neither, so their pills
    * stay clear and their small buttons keep their padding's height. */
   --pill-ground: color-mix(in oklab, var(--surface) 30%, transparent);
+  /* A card's wash with the page under it, opaque: for a bar stuck to a card's
+   * foot, which the card's own rows pass behind (DESIGN.md §The Events page). */
+  --card-ground: color-mix(in oklab, var(--surface) 30%, var(--bg));
   --pill-sm-height: 1.75rem;
 
   /* The corner each role paints, the same in every cire app: buttons are
@@ -1163,8 +1214,8 @@
  *   one cell must be wider than the others, use an explicit container-query grid.
  * - **The track minimum must stay a fixed length.** `minmax(min(100%, <length>),
  *   1fr)` never asks a child for its intrinsic contribution — which is exactly
- *   what makes it safe to put `container-type: inline-size` (e.g. an event
- *   card's `@container/card`) on an `auto-grid` child. Swapping the minimum for
+ *   what makes it safe to put `container-type: inline-size` on an `auto-grid`
+ *   child. Swapping the minimum for
  *   `min-content` / `max-content` / `auto` would ask an inline-size container
  *   for a contribution it cannot give, collapsing the track to zero width.
  *
@@ -1180,8 +1231,8 @@
 }
 
 /* ── A list with a side column ──────────────────────────────────────────────
- * `bench` holds a planning page's list and, beside it, one column for what is
- * open (`components/Bench.tsx`). The script draws the column and says so with
+ * `bench` holds a page's list and, beside it, one column for what is open
+ * (`components/Bench.tsx`). The script draws the column and says so with
  * `data-pane`, and the tracks follow that attribute: a container query here
  * would be a second reader of the same line, and the two part company for a
  * reader with larger text.
@@ -1190,13 +1241,18 @@
  * on a phone unfolded like a book the fold falls in the gap. The middle is half
  * the panel and half of what stands beside it (`--rail-beside`, from
  * `beside-rail`). From 56rem the list takes what a row can use and the column
- * takes the rest.
+ * takes the rest. A page with no list (`data-pane="even"`, `BenchPage`) shares
+ * a wide panel nearly evenly, since a form gains nothing past its measure.
  */
 @utility bench {
   display: grid;
   gap: 1.5rem;
   align-items: start;
   grid-template-columns: minmax(0, 1fr);
+  /* What rests above the list may be nothing, and then takes no row of its own. */
+  & > [data-bench-above]:not(:has(> * > * > *)) {
+    display: none;
+  }
   &[data-pane] {
     column-gap: 2rem;
     grid-template-columns:
@@ -1208,6 +1264,20 @@
     }
     @container panel (min-width: 92rem) {
       grid-template-columns: minmax(0, 104rem) minmax(clamp(20rem, 30cqi, 32rem), 1fr);
+      &[data-pane="even"] {
+        column-gap: 3rem;
+        grid-template-columns: minmax(0, 1fr) 46%;
+      }
+    }
+    /* A page of paper has the width of one column. */
+    @media print {
+      &,
+      &[data-pane="even"] {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+    &[data-pane="even"] > [data-bench-side] {
+      order: 0;
     }
   }
 }
@@ -1222,6 +1292,13 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  /* Paper does not scroll: the column stands over the list, all of it. */
+  @media print {
+    position: static;
+    order: -1;
+    max-height: none;
+    overflow: visible;
+  }
 }
 
 /* A list in two halves side by side, once each is wide enough for its rows. */
@@ -1229,6 +1306,70 @@
   display: grid;
   &[data-halves] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    /* A page of paper has room for one, so the second goes under the first. */
+    @media print {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}
+
+/* The checklist's two columns: what is due soonest, and Later. With nothing in
+ * the first, `data-open` is off, Later has the whole width, and the first is an
+ * empty track. `data-moving` is on while a task added, moved or deleted opens
+ * or shuts it, and off for every other change. In two columns the track slides
+ * open over content already laid out at its final width, so no line rewraps; in
+ * one it opens downwards, as `Reveal` does. */
+@utility later-columns {
+  --columns-gap: 1.5rem;
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  @container panel (min-width: 48rem) {
+    --columns-gap: 2rem;
+  }
+  > :first-child {
+    display: grid;
+    min-width: 0;
+    grid-template-rows: 0fr;
+  }
+  &[data-open] {
+    row-gap: var(--columns-gap);
+    > :first-child {
+      grid-template-rows: 1fr;
+    }
+  }
+  &[data-moving] > :first-child {
+    overflow: clip;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    &[data-moving] {
+      transition: row-gap var(--dur-base) var(--ease-out);
+      > :first-child {
+        transition: grid-template-rows var(--dur-base) var(--ease-out);
+      }
+    }
+  }
+  @container panel (min-width: 80rem) {
+    column-gap: 0;
+    grid-template-columns: 0fr 1fr;
+    > :first-child {
+      grid-template-rows: 1fr;
+      > * {
+        width: calc(50cqi - var(--columns-gap) / 2);
+      }
+    }
+    &[data-open] {
+      column-gap: var(--columns-gap);
+      row-gap: 0;
+      grid-template-columns: 1fr 1fr;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      &[data-moving] {
+        transition:
+          grid-template-columns var(--dur-slow) var(--ease-in-out),
+          column-gap var(--dur-slow) var(--ease-in-out);
+      }
+    }
   }
 }
 
@@ -1240,40 +1381,92 @@
   }
 }
 
-/* ── What a budget is made of ───────────────────────────────────────────────
- * Paid is solid, agreed is hatched and estimated is dotted, so the three are
- * told apart by pattern and never by colour alone. Each has an opaque ground:
- * in the bar the parts lie over one another and slide to their share, so a
- * part that showed through would read as two. Forced colours would paint all
- * three in the canvas colour; there each keeps its pattern in system colours.
+/* ── What is open in a list: open-mark ──────────────────────────────────────
+ * An open row or card is marked by its tint alone (the owner's choice), and a
+ * contrast theme paints every ground its own. There, and there alone, it takes
+ * an edge in the theme's highlight. The edge stands inside the row, clear of
+ * the focus ring at the row's own edge; `--open-mark-offset` moves it for a
+ * part whose inside a picture covers.
  */
-@utility split-paid {
-  --split-ink: var(--gold-mark);
-  background-color: var(--split-ink);
+@utility open-mark {
   @media (forced-colors: active) {
-    --split-ink: CanvasText;
+    outline: 2px solid Highlight;
+    outline-offset: var(--open-mark-offset, -5px);
+  }
+}
+
+/* ── What a budget is made of ───────────────────────────────────────────────
+ * Paid is the gold that marks a state, and agreed and estimated are the same
+ * gold let down towards the bar's own track, so the three read as one amount
+ * getting less certain. The words and figures under the bar name them; the
+ * shades alone tell nobody anything. Each part is opaque: they lie over one
+ * another in the bar and slide to their share. A part ends in a gap of the
+ * track's colour. Forced colours would paint all three in the canvas colour,
+ * so there each has a pattern of its own in system colours.
+ */
+@utility split-gap {
+  border-right: 2px solid var(--surface-sunk);
+  @media (forced-colors: active) {
+    border-color: Canvas;
+  }
+}
+
+@utility split-paid {
+  background-color: var(--gold-mark);
+  @media (forced-colors: active) {
+    background-color: CanvasText;
     forced-color-adjust: none;
   }
 }
 
 @utility split-agreed {
-  --split-ink: var(--gold-mark);
-  --split-ground: var(--surface-sunk);
-  background-color: var(--split-ground);
-  background-image: repeating-linear-gradient(135deg, var(--split-ink) 0 2px, transparent 2px 6px);
+  background-color: color-mix(in oklab, var(--gold-mark) 60%, var(--surface-sunk));
   @media (forced-colors: active) {
-    --split-ink: CanvasText;
-    --split-ground: Canvas;
+    background-color: Canvas;
+    background-image: repeating-linear-gradient(135deg, CanvasText 0 2px, transparent 2px 6px);
     forced-color-adjust: none;
   }
 }
 
 @utility split-estimated {
-  --split-ink: var(--gold-mark);
-  --split-ground: var(--surface-sunk);
+  background-color: color-mix(in oklab, var(--gold-mark) 30%, var(--surface-sunk));
+  @media (forced-colors: active) {
+    background-color: Canvas;
+    background-image: radial-gradient(CanvasText 1px, transparent 1.2px);
+    background-size: 5px 5px;
+    forced-color-adjust: none;
+  }
+}
+
+/* ── How an event's guests replied ──────────────────────────────────────────
+ * The parts of the Replies bar, in the colours of their marks. Yes and maybe
+ * are both golds, under 1.5:1 from each other in both themes, so a maybe is
+ * hatched, and the bar draws an edge after each part. Forced colours leave a yes
+ * solid, a no dotted and a maybe hatched.
+ */
+@utility split-yes {
+  background-color: var(--status-yes);
+  @media (forced-colors: active) {
+    background-color: CanvasText;
+    forced-color-adjust: none;
+  }
+}
+
+@utility split-no {
+  background-color: var(--status-no);
+  @media (forced-colors: active) {
+    background-color: Canvas;
+    background-image: radial-gradient(CanvasText 1px, transparent 1.2px);
+    background-size: 5px 5px;
+    forced-color-adjust: none;
+  }
+}
+
+@utility split-maybe {
+  --split-ink: var(--status-maybe-ink);
+  --split-ground: var(--status-maybe);
   background-color: var(--split-ground);
-  background-image: radial-gradient(var(--split-ink) 1px, transparent 1.2px);
-  background-size: 5px 5px;
+  background-image: repeating-linear-gradient(135deg, var(--split-ink) 0 2px, transparent 2px 6px);
   @media (forced-colors: active) {
     --split-ink: CanvasText;
     --split-ground: Canvas;
@@ -1415,26 +1608,10 @@
   grid-template-columns: minmax(0, 1fr);
   @variant snug {
     gap: 0.5rem;
-    grid-template-columns: repeat(
-      auto-fit,
-      minmax(min(100%, max(9rem, 50% - 0.25rem - 1px)), 1fr)
-    );
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(9rem, 50% - 0.25rem - 1px)), 1fr));
     > :last-child:nth-child(odd) {
       grid-column: 1 / -1;
     }
-  }
-}
-
-/* The room inside an Overview card, close in a small panel. It goes on a box
- * with no padding of its own (`cardBoxClass`). */
-@utility overview-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding: 1.25rem;
-  @variant snug {
-    gap: 0.375rem;
-    padding: 0.625rem 0.875rem;
   }
 }
 
@@ -2089,7 +2266,7 @@
 }
 
 /* ── The unsaved-changes bar rising: bar-rise ───────────────────────────────
- * The events and guests editors' bar, fixed to the window's foot, rises from
+ * The guests editor's bar, fixed to the window's foot, rises from
  * that edge by its own height when the first edit of a run mounts it, on
  * `--dur-slow` (the owner's rung, DESIGN.md §4). `@starting-style` gives the
  * arrival its from-state; an engine older than Chrome 117, Safari 17.5 or
@@ -2237,6 +2414,10 @@ body > [data-print-sheet] {
 @media print {
   :root[data-print-sheet] body > :not([data-print-sheet]) {
     display: none !important;
+  }
+
+  [data-rail] {
+    display: none;
   }
 
   /* The page's margins are painted in the scheme's own ground, not the root's. */

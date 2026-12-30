@@ -1,3 +1,8 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
+
+import { countedDay, DAY_MS } from "./days";
+
 /**
  * Resolve a zone to its canonical IANA spelling, or null when this runtime's tz
  * data can't take it. A client-side twin of `canonicalTimeZone` in
@@ -90,8 +95,8 @@ function zoneNameFormatter(canonical: string): Intl.DateTimeFormat | null {
  *  this runtime can't resolve is returned verbatim — the hint still names what
  *  is stored, which is what an organiser looking at an imported value needs. */
 export function describeTimeZone(zone: string, on: string | null): string {
-  const at = on ? new Date(`${on}T12:00:00Z`) : new Date();
-  if (Number.isNaN(at.getTime())) return zone;
+  const at = on ? isoToEpochMilliseconds(`${on}T12:00:00Z`) : epochMilliseconds();
+  if (Number.isNaN(at)) return zone;
   const canonical = canonicalTimeZone(zone);
   if (canonical === null) return zone;
   const short = zoneNameFormatter(canonical)
@@ -117,7 +122,7 @@ function offsetFormatter(canonical: string): Intl.DateTimeFormat | null {
   }
 }
 
-function offsetMinutesAt(canonical: string, at: Date): number | null {
+function offsetMinutesAt(canonical: string, at: number): number | null {
   const name = offsetFormatter(canonical)
     ?.formatToParts(at)
     .find((p) => p.type === "timeZoneName")?.value;
@@ -136,8 +141,6 @@ function formatOffsetMinutes(minutes: number): string {
   const mm = String(abs % 60).padStart(2, "0");
   return `${sign}${hh}:${mm}`;
 }
-
-const DAY_MS = 86_400_000;
 
 /**
  * The UTC offset (`+HH:MM` / `-HH:MM`) that `zone` is on for the WALL-CLOCK
@@ -162,16 +165,14 @@ const DAY_MS = 86_400_000;
 export function zoneOffset(zone: string, date: string, time: string): string | null {
   const canonical = canonicalTimeZone(zone);
   if (canonical === null) return null;
-  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
+  const day = countedDay(date.trim());
   const t = /^(\d{2}):(\d{2})/.exec(time.trim());
-  if (!d || !t) return null;
-  const naive = Date.UTC(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(t[1]), Number(t[2]));
-  if (Number.isNaN(naive)) return null;
-  const isOn = (offset: number) =>
-    offsetMinutesAt(canonical, new Date(naive - offset * 60_000)) === offset;
-  const before = offsetMinutesAt(canonical, new Date(naive - DAY_MS));
+  if (day === null || !t) return null;
+  const naive = day + (Number(t[1]) * 60 + Number(t[2])) * 60_000;
+  const isOn = (offset: number) => offsetMinutesAt(canonical, naive - offset * 60_000) === offset;
+  const before = offsetMinutesAt(canonical, naive - DAY_MS);
   if (before !== null && isOn(before)) return formatOffsetMinutes(before);
-  const after = offsetMinutesAt(canonical, new Date(naive + DAY_MS));
+  const after = offsetMinutesAt(canonical, naive + DAY_MS);
   const offset = after !== null && isOn(after) ? after : before;
   return offset === null ? null : formatOffsetMinutes(offset);
 }
@@ -251,7 +252,7 @@ function allGroups(): TimeZoneGroup[] {
  *
  * A BLANK current value is not handled here, deliberately: there is no zone to
  * list, and inventing one would be the same lie in the other direction. The
- * caller renders an explicit empty option instead — see `EventsEditor`.
+ * caller renders an explicit empty option instead — see `EventForm`.
  */
 export function timeZoneGroups(current?: string | null): TimeZoneGroup[] {
   const ordered = allGroups();

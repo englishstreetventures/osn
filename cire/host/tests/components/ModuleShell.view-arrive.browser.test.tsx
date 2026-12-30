@@ -217,45 +217,6 @@ function sampleFrames() {
   };
 }
 
-async function eventsListed() {
-  await vi.waitFor(
-    () => expect(arrivals().textContent).toContain("Sangeet night and welcome dinner"),
-    { timeout: 10_000 },
-  );
-  await frames();
-}
-
-async function eventsEditing() {
-  await vi.waitFor(
-    () => {
-      const add = within(arrivals()).getByRole("button", { name: "Add event" });
-      expect(getComputedStyle(add).visibility).toBe("visible");
-    },
-    { timeout: 10_000 },
-  );
-  await eventsListed();
-}
-
-const EDITORS = [
-  {
-    module: "guests",
-    listed: () => loaded("list"),
-    editing: () => loaded("edit"),
-    dirty: async () => {
-      const field = arrivals().querySelector<HTMLInputElement>(
-        "[data-edit-card] input:not([type=checkbox], [type=radio])",
-      )!;
-      await userEvent.type(field, "x");
-    },
-  },
-  {
-    module: "events",
-    listed: eventsListed,
-    editing: eventsEditing,
-    dirty: () => userEvent.click(within(arrivals()).getByRole("button", { name: "Add event" })),
-  },
-] as const;
-
 async function framesOf(sampler: ReturnType<typeof sampleFrames>, view: () => Element | null) {
   await vi.waitFor(
     () => {
@@ -454,37 +415,38 @@ describe("a view arriving in the module panel", () => {
     );
   });
 
-  for (const editor of EDITORS) {
-    it(`keeps the ${editor.module} editor's save bar out of the fade`, async () => {
-      await page.viewport(1280, 800);
-      render({ module: editor.module, sub: "list" });
-      await editor.listed();
-      document.documentElement.style.setProperty("--motion-scale", "40");
-      await userEvent.click(within(viewBar()).getByRole("tab", { name: "Edit" }));
-      await editor.editing();
-      const view = arrivals().firstElementChild!;
-      await editor.dirty();
-      const bar = await vi.waitFor(() => {
-        const el = screen.getByText(/unsaved changes|before saving/).closest<HTMLElement>(".fixed");
-        expect(el).not.toBeNull();
-        return el!;
-      });
-      const name = `save bar (${editor.module})`;
-      expectPass(
-        `${name}: the view around the fields is still fading`,
-        opacity(view) < 1,
-        String(opacity(view)),
-      );
-      expectPass(`${name}: outside the faded box`, !arrivals().contains(bar));
-      const chain: number[] = [];
-      for (let el: Element | null = bar; el; el = el.parentElement) chain.push(opacity(el));
-      expectPass(
-        `${name}: drawn at full opacity, and so is everything around it`,
-        chain.every((o) => o === 1),
-        chain.join(" "),
-      );
+  it("keeps the guests editor's save bar out of the fade", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "list" });
+    await loaded("list");
+    document.documentElement.style.setProperty("--motion-scale", "40");
+    await userEvent.click(within(viewBar()).getByRole("tab", { name: "Edit" }));
+    await loaded("edit");
+    const view = arrivals().firstElementChild!;
+    const field = arrivals().querySelector<HTMLInputElement>(
+      "[data-edit-card] input:not([type=checkbox], [type=radio])",
+    )!;
+    await userEvent.type(field, "x");
+    const bar = await vi.waitFor(() => {
+      const el = screen.getByText(/unsaved changes|before saving/).closest<HTMLElement>(".fixed");
+      expect(el).not.toBeNull();
+      return el!;
     });
-  }
+    const name = "save bar (guests)";
+    expectPass(
+      `${name}: the view around the fields is still fading`,
+      opacity(view) < 1,
+      String(opacity(view)),
+    );
+    expectPass(`${name}: outside the faded box`, !arrivals().contains(bar));
+    const chain: number[] = [];
+    for (let el: Element | null = bar; el; el = el.parentElement) chain.push(opacity(el));
+    expectPass(
+      `${name}: drawn at full opacity, and so is everything around it`,
+      chain.every((o) => o === 1),
+      chain.join(" "),
+    );
+  });
 });
 
 describe("the fade, as a reviewer sees it", () => {

@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { resetToasts, toast, toasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
@@ -305,7 +306,7 @@ describe("VendorsView", () => {
     });
 
     it("refuses a quote typed before a co-host changed the currency, and keeps the fields", async () => {
-      vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: Date.now() + 2 * 60_000 });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: epochMilliseconds() + 2 * 60_000 });
       answerWith("JPY");
       const quote = await open("AUD");
       fireEvent.input(quote, { target: { value: "500" } });
@@ -346,7 +347,7 @@ describe("VendorsView", () => {
     });
 
     const holdSettings = () => {
-      vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: Date.now() + 2 * 60_000 });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: epochMilliseconds() + 2 * 60_000 });
       let answerSettings: (res: Response) => void = () => {};
       const settingsRead = new Promise<Response>((resolve) => {
         answerSettings = resolve;
@@ -395,7 +396,7 @@ describe("VendorsView", () => {
     });
 
     it("goes to sign in when the session ends while it checks the currency", async () => {
-      vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: Date.now() + 2 * 60_000 });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: epochMilliseconds() + 2 * 60_000 });
       answerWith(
         Object.assign(new Error("boom"), {
           toString: () => "(FiberFailure) AuthExpiredError: session gone",
@@ -439,7 +440,7 @@ describe("VendorsView", () => {
     });
 
     it("sends no quote when it cannot check an old currency, and keeps the fields", async () => {
-      vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: Date.now() + 2 * 60_000 });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: epochMilliseconds() + 2 * 60_000 });
       answerWith(new Error("down"));
       const quote = await open("AUD");
       fireEvent.input(quote, { target: { value: "500" } });
@@ -452,7 +453,7 @@ describe("VendorsView", () => {
     });
 
     it("does not read the settings again for a vendor with no quote", async () => {
-      vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: Date.now() + 2 * 60_000 });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: epochMilliseconds() + 2 * 60_000 });
       answerWith("JPY");
       await open("AUD");
       add();

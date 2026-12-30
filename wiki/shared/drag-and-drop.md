@@ -13,7 +13,7 @@ related:
   - "[[component-lab]]"
   - "[[cire-seating]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-30
 ---
 
 # Drag and drop — `@shared/sortable`, and the keyboard path it owns
@@ -39,8 +39,8 @@ deferred the question.
 sensor and nothing else: no keyboard sensor, no announcements. Grepping its
 bundle for `keydown`/`keyboard`/`ArrowUp` returns zero hits. So every list that
 wanted dragging had to hand-write the whole keyboard and screen-reader story —
-about 120 lines of subtle, silent-when-wrong logic. `EventsEditor` did. Three
-other lists did not, and said so in code: `RegistryView.tsx` carried the comment
+about 120 lines of subtle, silent-when-wrong logic. One list did. Three
+others did not, and said so in code: `RegistryView.tsx` carried the comment
 _"solid-dnd ships no keyboard sensor and no announcements, so adopting it here
 would mean re-supplying the whole keyboard path by hand."_
 
@@ -78,7 +78,9 @@ swap and the existing 18 reorder tests stayed a true regression net.
 </DragDropProvider>
 ```
 
-`closestCenter` is the right detector for a single-column list. Inside a row:
+`closestCenter` is the right detector for a single-column list, and
+`closestSlot` for one that can stand more than one across
+([[#A list more than one across]]). Inside a row:
 
 ```tsx
 const sortable = createSortable(props.row.key);
@@ -92,8 +94,8 @@ const sortable = createSortable(props.row.key);
 ### One difference from solid-dnd: accessors, not store properties
 
 `transform`, `isActiveDraggable` and the provider's `active` and `dragging` are
-**accessors** — call them. solid-dnd exposed store properties, so the migration needed three
-call-site changes in `EventsEditor`. Getting this wrong is silent: passing
+**accessors** — call them. solid-dnd exposed store properties, so code carried over from it needs
+the call added. Getting this wrong is silent: passing
 `sortable.transform` uncalled hands `maybeTransformStyle` a truthy function and
 paints `translate3d(undefinedpx, undefinedpx, 0)`, so the row simply never moves
 under the pointer while every drop-semantics test stays green. `tsc` catches it;
@@ -125,6 +127,24 @@ context for its own descendants, permanently, for a no-op.
 Spread `dragActivators` **before** `gripProps()` — later props win in Solid's
 spread, and `gripProps` is what carries the keyboard handler, the label and the
 ref.
+
+### A list more than one across
+
+A list laid out as a grid needs two things, and one still works when it falls
+back to one column:
+
+- **`closestSlot` as the detector.** It takes the slot nearest the middle of the
+  dragged card, where `closestCenter` measures from the pointer: a wide card held
+  by one end has its pointer over a neighbour before it has moved. A detector's
+  fourth argument, `origin`, is where the pointer would stand with the card in
+  its place.
+- **`createSortableList({ across: true })`.** Left and Right move a card as Up and
+  Down do, one place in reading order, and the instructions say "the arrow keys".
+
+The gap needs nothing. Where the rows' left edges differ by more than a pixel at
+the start of the drag, each card between the two places moves to its neighbour's
+slot, across the end of a line included; otherwise each moves by one stride, down
+or up. The gift list is the one adopter.
 
 ### Multi-container
 
@@ -183,12 +203,12 @@ can fail; the lab's **DropZones** story is where the feel is checked.
 ## Accessibility — this is the part to not break
 
 `createSortableList` (`@shared/sortable/list`) owns the whole keyboard and
-screen-reader path. It used to live in `EventsEditor`. Five obligations, none
+screen-reader path. Five obligations, none
 optional, each with a failure mode that is silent rather than obvious — which is
 exactly why they belong in a package:
 
 1. **The grip is a real `<button>`** — tabbable, owning an `onKeyDown` that moves
-   the row on **Arrow Up / Arrow Down**, with `preventDefault()` _before_ the
+   the row on **Arrow Up / Arrow Down** (Left and Right too in a list `across`), with `preventDefault()` _before_ the
    bounds check, so a focused grip owns the arrows unconditionally rather than
    sometimes moving the row and sometimes scrolling the page out from under it.
 2. **Arrow keys alone are NOT enough, and this is the subtle one.** NVDA and JAWS
@@ -231,9 +251,9 @@ handing the gesture over.
 **The 24 px minimum target is not automatic and is not the consumer's padding.**
 WCAG 2.2 SC 2.5.8 puts a 24×24 CSS-pixel floor under the grip, and a glyph in a
 borderless button does not reach it on its own: with `leading-none` the box is
-the glyph's line box and nothing more, measured at **22.3 × 18.8 px** on cire's
-events grip. `@cire/ui`'s `size="icon"` carries the floor for its own borderless
-variants (`min-h-6 min-w-6`), and `cire/host/tests/components/EventsEditor.grip.browser.test.tsx`
+the glyph's line box and nothing more, measured at **22.3 × 18.8 px** on a grip
+in cire's portal. `@cire/ui`'s `size="icon"` carries the floor for its own borderless
+variants (`min-h-6 min-w-6`), and `cire/host/tests/components/RunOfShowField.grip.browser.test.tsx`
 holds it — a floor rather than a fixed size, so a call site that wants a larger
 target still wins. A consumer on a different button layer owes the same floor,
 and owes a measurement of it: the number comes from font metrics and the border,
@@ -369,7 +389,7 @@ happy-dom does no layout — every `getBoundingClientRect()` is zeroes, so
 `closestCenter` sees every row's centre at (0,0) and picks a collision
 arbitrarily. **The stub must also add each row's own `translate3d` offset**, the
 way a real browser's rect does: the first cut ignored transforms, which made the
-whole stride-pollution class above structurally invisible to the fast tier. `EventsEditor.reorder.dom.test.tsx` and the package's own tests work
+whole stride-pollution class above structurally invisible to the fast tier. The package's own tests work
 around this by stubbing `Element.prototype.getBoundingClientRect` to return
 stacked rects derived from each row's _current_ DOM position (so they stay
 correct after a reorder), then dispatching `pointerdown` → `pointermove` × 2 →
@@ -396,7 +416,7 @@ which benches exactly those three plus the multi-container isolation. See
 
 The shift-aside is why that bench exists. It shipped broken: `transform` returned
 `null` for every non-dragged row, so the rows between the dragged one and its
-target never opened a gap and `EventsEditor`'s "animate the OTHER rows shifting
+target never opened a gap and a list's "animate the OTHER rows shifting
 aside" styling animated nothing — with every drop-semantics test green. The
 displacement is now computed from the `SortableProvider`'s `ids` and a stride
 **measured** from the first adjacent pair of rows (the gap lives in the
@@ -412,8 +432,10 @@ Current adopters, all in `@cire/host`:
   `seating/plans/:planId/tables/reorder` (the event's own
   `seating/events/:eventId/tables/reorder` for a chart that names no plan).
   See [[cire-seating]].
-- **Schedule → Edit** (`EventsEditor`) — see `[[cire-guest-event-editor]]` E7.
-- **Gift list** (`RegistryView`) — one flat list of up to 500 rows, via `registry/items/reorder`.
+- **An event's run of show** (`RunOfShowField`) — the items of one event, in its
+  form on the Events page. The events themselves are not sorted by hand
+  ([[cire-guest-event-editor#8.1 One order everywhere]]).
+- **Gift list** (`RegistryView`) — one list of up to 500 gifts, as many across as fit, via `registry/items/reorder`.
 - **Invite FAQ** (`invite/FaqEditor`) — one list of up to 30 questions, via
   `PUT invite/faqs/order`. It saves moves together: a move shows at once, and one
   request with the whole order follows a short pause after the last move, since
@@ -423,7 +445,7 @@ Current adopters, all in `@cire/host`:
   questions, at most six, via `PUT rsvp-questions/order`. Moves made while one
   is being saved go out together in the next request. See [[cire-rsvp-questions]].
 
-Seating's "Arrange tables" and the last five draw their grip and screen-reader move buttons through
+Seating's "Arrange tables", the gift list, the invite FAQ and the Questions tab of Guests draw their grip and screen-reader move buttons through
 `cire/host/src/components/ReorderControls.tsx`; `ReorderControls.browser.test.tsx`
 mounts it in a narrow flex row beside a greedy sibling and measures the 24 px
 floor.
@@ -445,7 +467,9 @@ Two rules every consumer follows, both found converting those three:
   and the seating chart's tables therefore iterate ids and look each row up through a memo whose
   `equals` is `sameButOrder` (`cire/host/src/lib/sortable-rows.ts`), inside a
   `<Show keyed>`: an order-only change keeps the old object and `<For>` moves the
-  node; any other change is a new object and rebuilds the row. The checklist's
+  node; any other change is a new object and rebuilds the row. The gift list's
+  `<Show>` is not keyed, so its row stays through any change and reads the new
+  words. The checklist's
   memo compares the id alone and its rows read the live task, so no change to a
   task rebuilds its row or closes a popover open on it. Focus survives a keyboard move because the moved row keeps its grip, and
   `move` writes the cache synchronously before the list focuses it.

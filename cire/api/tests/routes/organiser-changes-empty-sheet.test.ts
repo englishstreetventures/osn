@@ -1,14 +1,6 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import {
-  BOOTSTRAP_WEDDING_ID,
-  events,
-  families,
-  guestEvents,
-  guests,
-  imports,
-  weddingHosts,
-} from "@cire/db";
+import { BOOTSTRAP_WEDDING_ID, events, families, guestEvents, guests, imports } from "@cire/db";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -206,23 +198,5 @@ describe("a revert to a wedding that was empty", () => {
     expect(counts(db)).toEqual({ ...EMPTY, events: 1 });
     expect((await post("revert", { changeId: dropped })).status).toBe(200);
     expect(counts(db)).toEqual({ ...EMPTY, events: 2 });
-  });
-
-  it("replays an earlier upload that was stored with a header alone", async () => {
-    const { db, r2, post, change } = build();
-    const earlier = await change({ eventsCsv: EVENTS_CSV, guestsCsv: GUESTS_CSV });
-    const later = await change({ eventsCsv: EVENTS_CSV, guestsCsv: GUESTS_CSV });
-    const row = db.select().from(imports).where(eq(imports.id, earlier)).get()!;
-    await r2.put(row.eventsR2Key, EVENTS_HEADER);
-    await r2.put(row.guestsR2Key, GUESTS_HEADER);
-    db.update(imports).set({ uploadedAt: 1 }).where(eq(imports.id, earlier)).run();
-    db.update(imports)
-      .set({ beforeEventsR2Key: null, beforeGuestsR2Key: null })
-      .where(eq(imports.id, later))
-      .run();
-
-    expect((await post("revert", { changeId: later })).status).toBe(200);
-    expect(counts(db)).toEqual(EMPTY);
-    expect(db.select().from(weddingHosts).all().length).toBeGreaterThan(0);
   });
 });

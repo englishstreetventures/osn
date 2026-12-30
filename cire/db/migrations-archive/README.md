@@ -54,9 +54,13 @@ alone and builds from the baseline.
     and hands each test its own copy;
   - the long-lived chain: `cire/api/tests/db/migration-0085`, `-0088`, `-0091`,
     `-20261021153838`, `-20261026040620`, `-20261106023546`, `-20261106103949`,
-    `-20261118180052`, `-20261207130156`, `-20261215092243` and `-20261216075631`
-    (`.test.ts`), and the `0091`, task run time, seating
-    plans, gift currency and gift account cases in `d1-integration.test.ts`.
+    `-20261118180052`, `-20261207130156`, `-20261215092243`, `-20261216075631`,
+    `-20261218011039`, `-20261222221506`, `-20261224001411`, `-20261226082223`,
+    `-event-city`, `-vendor-enquiry-sends`, `-wedding-country` and
+    `-wedding-month` (`.test.ts`); the `0091`, task run time, seating plans,
+    gift currency, gift account and seating floor cases in
+    `d1-integration.test.ts`; and the seating plans and seating floor cases in
+    `cire/db/tests/seed/seed-applies.test.ts`.
 - `shared/infra/tests/d1/ledger-conversion.test.ts` builds production's ledger
   from both chains with Wrangler, and proves on a local D1 that a squash sends
   dev and production no write.

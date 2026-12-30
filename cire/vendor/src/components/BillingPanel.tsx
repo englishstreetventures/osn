@@ -4,6 +4,8 @@ import Eyebrow from "@cire/ui/eyebrow";
 import Loading from "@cire/ui/loading";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
 import { useAuth } from "@shared/rp-auth/solid";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Chip, type ChipTone } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
@@ -22,6 +24,8 @@ import {
 import { formatPrice } from "../lib/money";
 import type { OrgBilling } from "../lib/org-billing";
 import { haptic } from "../lib/touch-feedback";
+import HollowWait from "./HollowWait";
+import { PANE_HEADING } from "./PaneParts";
 
 const CHIP = {
   free: { tone: "neutral", word: "free" },
@@ -42,8 +46,8 @@ const SUBSCRIBED: ReadonlySet<BillingState["kind"]> = new Set(["trial", "active"
 
 const DAY = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", year: "numeric" });
 
-function Day(props: { date: Date }) {
-  return <time datetime={props.date.toISOString()}>{DAY.format(props.date)}</time>;
+function Day(props: { date: number }) {
+  return <time datetime={epochMillisecondsToIso(props.date)}>{DAY.format(props.date)}</time>;
 }
 
 const perInterval = (interval: string | null) =>
@@ -112,11 +116,9 @@ function Standing(props: { state: BillingState; enforced: boolean }) {
                 </Show>,
               )}
               {aside(
-                s().interval === "year"
-                  ? "Then it renews yearly. Cancel any time in Manage billing."
-                  : s().interval === "month"
-                    ? "Then it renews monthly. Cancel any time in Manage billing."
-                    : "Cancel any time in Manage billing.",
+                s().interval === "year" || s().interval === "month"
+                  ? `${s().ends === null ? "After the trial" : "Then"} it renews ${s().interval === "year" ? "yearly" : "monthly"}. Cancel any time in Manage billing.`
+                  : "Cancel any time in Manage billing.",
               )}
             </>
           )}
@@ -151,7 +153,11 @@ function Standing(props: { state: BillingState; enforced: boolean }) {
                   )}
                 </Show>,
               )}
-              {aside("To keep it, renew it in Manage billing before then.")}
+              {aside(
+                s().ends === null
+                  ? "To keep it, renew it in Manage billing."
+                  : "To keep it, renew it in Manage billing before then.",
+              )}
             </>
           )}
         </Match>
@@ -209,6 +215,59 @@ function onHoldWords(status: string): string {
   }
 }
 
+const PLAN_LIST = "auto-grid list-none p-0 [--auto-grid-min:13rem]";
+
+function PlanTile(props: {
+  name: string;
+  price: string;
+  hint: string;
+  opening: boolean;
+  disabled: boolean;
+  onSubscribe: () => void;
+}) {
+  return (
+    <li
+      class={`${cardBoxClass({ fill: "none", nested: true })} flex flex-col items-start gap-4 p-4`}
+    >
+      <Stat value={props.price} label={props.name} hint={props.hint} />
+      <Button
+        variant="outline"
+        disabled={props.disabled}
+        aria-busy={props.opening ? "true" : undefined}
+        onClick={() => props.onSubscribe()}
+      >
+        {props.opening ? "Opening Stripe…" : "Subscribe"}
+        <span class="sr-only"> to {props.name}</span>
+      </Button>
+    </li>
+  );
+}
+
+const SAMPLE_PLANS = [
+  { name: "Vendor Pro, monthly", price: "A$49", hint: "a month + GST" },
+  { name: "Vendor Pro, annual", price: "A$490", hint: "a year + GST" },
+] as const;
+
+function BillingOutline() {
+  return (
+    <div class="flex flex-col gap-3">
+      <Standing state={{ kind: "free" }} enforced={false} />
+      <div class="flex flex-col gap-3 pt-2">
+        <Eyebrow as="h3" tone="muted">
+          Plans
+        </Eyebrow>
+        <ul class={PLAN_LIST}>
+          <For each={SAMPLE_PLANS}>
+            {(plan) => (
+              <PlanTile {...plan} opening={false} disabled={false} onSubscribe={() => {}} />
+            )}
+          </For>
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 /**
  * An organisation's Cire Vendor Pro billing: the plan it is on, its trial or
  * renewal, the plans it can subscribe to, and the way into Stripe's portal.
@@ -235,7 +294,7 @@ export default function BillingPanel(props: {
   const read = () => props.billing.read();
   const state = createMemo(() => {
     const value = read();
-    return value ? billingState(value, new Date()) : null;
+    return value ? billingState(value, epochMilliseconds()) : null;
   });
   const canManage = () => read()?.canManage === true;
   const busy = () => pending() !== null;
@@ -310,7 +369,7 @@ export default function BillingPanel(props: {
   return (
     <Card>
       <div class="flex items-start justify-between gap-4 max-[20rem]:flex-wrap">
-        <h2 class="font-display text-text text-ui-lg leading-ui-tight min-w-0 font-light max-[20rem]:basis-full max-[20rem]:wrap-anywhere">
+        <h2 class={`${PANE_HEADING} max-[20rem]:basis-full max-[20rem]:wrap-anywhere`}>
           {props.orgName}
         </h2>
         <Show when={!confirming() && state()}>
@@ -321,7 +380,9 @@ export default function BillingPanel(props: {
       <Show when={!read()}>
         <Switch>
           <Match when={props.billing.loading()}>
-            <Loading label="Loading billing…" />
+            <HollowWait says="Loading billing…">
+              <BillingOutline />
+            </HollowWait>
           </Match>
           <Match when={props.billing.poll() === "polling"}>
             <Loading label="Confirming your subscription…" />
@@ -443,26 +504,17 @@ export default function BillingPanel(props: {
                     />
                   }
                 >
-                  <ul
-                    aria-labelledby={plansId}
-                    class="auto-grid list-none p-0 [--auto-grid-min:13rem]"
-                  >
+                  <ul aria-labelledby={plansId} class={PLAN_LIST}>
                     <For each={cards()} keyed={false}>
                       {(card) => (
-                        <li
-                          class={`${cardBoxClass({ fill: "none", nested: true })} flex flex-col items-start gap-4 p-4`}
-                        >
-                          <Stat value={card().price} label={card().plan.name} hint={card().hint} />
-                          <Button
-                            variant="outline"
-                            disabled={busy() || !canManage()}
-                            aria-busy={pending() === card().plan.planId ? "true" : undefined}
-                            onClick={() => subscribe(card().plan)}
-                          >
-                            {pending() === card().plan.planId ? "Opening Stripe…" : "Subscribe"}
-                            <span class="sr-only"> to {card().plan.name}</span>
-                          </Button>
-                        </li>
+                        <PlanTile
+                          name={card().plan.name}
+                          price={card().price}
+                          hint={card().hint}
+                          opening={pending() === card().plan.planId}
+                          disabled={busy() || !canManage()}
+                          onSubscribe={() => subscribe(card().plan)}
+                        />
                       )}
                     </For>
                   </ul>

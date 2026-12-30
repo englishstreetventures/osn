@@ -18,6 +18,7 @@ import { Effect } from "effect";
 import { outerColumn } from "../db";
 import { EffectDbService, type EffectD1Db } from "../db/effect-handle";
 import { type CappedCsv, serialiseCsv } from "../lib/csv";
+import { startOrder } from "../lib/event-order";
 import {
   attendingGuest,
   guestOrder,
@@ -108,8 +109,7 @@ const readShown = (db: EffectD1Db, scope: Scope) =>
     .leftJoin(rsvpQuestionOptions, eq(rsvpQuestionOptions.id, shown("option_id")))
     .orderBy(
       sql`${shown("question_retired_at")} IS NOT NULL`,
-      asc(events.sortOrder),
-      asc(events.id),
+      ...startOrder,
       asc(shown("question_sort")),
       asc(shown("question_created_at")),
       asc(shown("question_id")),

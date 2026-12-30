@@ -14,7 +14,7 @@ related:
   - "[[shared/observability/metrics]]"
   - "[[conventions/review-findings]]"
   - "[[conventions/stacked-prs]]"
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-30
 ---
 
 # Session Metrics
@@ -463,8 +463,8 @@ ordinary `new-feat`/`stress-plan`/`prep-pr` shape, run directly rather than
 through `orchestrate` — never shows a worktree `cwd` on its own records
 either, so `record.cwd` carries no signal to match against `git worktree
 list`. What it does contain is the command that cut the worktree in the first
-place: `git worktree add <dir> -b <branch> …` (local) or `git checkout -B
-<branch>` (remote), the same two commands `new-feat` Step 1 runs.
+place: `git checkout -B <branch>`, or `git worktree add <dir> -b <branch> …` in
+`orchestrate` and where there is no `EnterWorktree` tool: the commands `new-feat` Step 1 runs.
 
 `resolveSessionBranch` in `tools/pr-metrics/index.ts` scans a session file's
 own `Bash` tool calls for that shape and resolves to the single branch it

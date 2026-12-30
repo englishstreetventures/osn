@@ -1,18 +1,14 @@
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
+
 import { venueLocation } from "./event-details";
 import type { EventSummary } from "./types";
 
-function pad(n: number, w = 2): string {
-  return String(n).padStart(w, "0");
+function utcBasic(at: number): string {
+  return epochMillisecondsToIso(at).replace(/[-:]|\.\d{3}/g, "");
 }
 
-function utcBasic(d: Date): string {
-  return (
-    `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}` +
-    `T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`
-  );
-}
-
-function localBasic(d: Date, timeZone: string): string {
+function localBasic(at: number, timeZone: string): string {
   const fmt = new Intl.DateTimeFormat("en-US", {
     timeZone,
     year: "numeric",
@@ -23,7 +19,7 @@ function localBasic(d: Date, timeZone: string): string {
     second: "2-digit",
     hour12: false,
   });
-  const parts = fmt.formatToParts(d);
+  const parts = fmt.formatToParts(at);
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
   const hour = get("hour") === "24" ? "00" : get("hour");
   return `${get("year")}${get("month")}${get("day")}T${hour}${get("minute")}${get("second")}`;
@@ -72,8 +68,9 @@ export function foldLine(line: string): string {
   return segments.map((seg, i) => (i === 0 ? dec.decode(seg) : " " + dec.decode(seg))).join("\r\n");
 }
 
-function effectiveEnd(event: Pick<EventSummary, "startAt" | "endAt">): string {
-  return event.endAt.trim().length > 0 ? event.endAt : event.startAt;
+function effectiveEnd(event: Pick<EventSummary, "startAt" | "endAt">): number {
+  const end = isoToEpochMilliseconds(event.endAt);
+  return Number.isNaN(end) ? isoToEpochMilliseconds(event.startAt) : end;
 }
 
 /**
@@ -84,8 +81,8 @@ function effectiveEnd(event: Pick<EventSummary, "startAt" | "endAt">): string {
  * IANA zone so Google still shows the right wall-clock time to the recipient.
  */
 export function googleCalendarUrl(event: EventSummary, siteUrl: string): string {
-  const start = utcBasic(new Date(event.startAt));
-  const end = utcBasic(new Date(effectiveEnd(event)));
+  const start = utcBasic(isoToEpochMilliseconds(event.startAt));
+  const end = utcBasic(effectiveEnd(event));
 
   const params = new URLSearchParams({
     action: "TEMPLATE",
@@ -106,9 +103,9 @@ export function googleCalendarUrl(event: EventSummary, siteUrl: string): string 
  */
 export function icsBlob(event: EventSummary, siteUrl: string): Blob {
   const tz = event.timezone;
-  const dtStart = localBasic(new Date(event.startAt), tz);
-  const dtEnd = localBasic(new Date(effectiveEnd(event)), tz);
-  const dtStamp = utcBasic(new Date());
+  const dtStart = localBasic(isoToEpochMilliseconds(event.startAt), tz);
+  const dtEnd = localBasic(effectiveEnd(event), tz);
+  const dtStamp = utcBasic(epochMilliseconds());
   const location = venueLocation(event);
 
   const rawLines: string[] = [

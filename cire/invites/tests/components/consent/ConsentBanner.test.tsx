@@ -1,3 +1,5 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, render, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -91,7 +93,7 @@ function sharedPromptContract(mount: () => HTMLElement) {
     fireEvent.click(buttonOf(mount(), "Reject all"));
 
     const record = readConsentFromDocument()!;
-    expect(Number.isNaN(Date.parse(record.decidedAt))).toBe(false);
+    expect(Number.isNaN(isoToEpochMilliseconds(record.decidedAt))).toBe(false);
     expect(record.policy).toBe(CONSENT_POLICY_VERSION);
   });
 
@@ -174,7 +176,7 @@ describe("ConsentBanner as a dialog (every invite page)", () => {
   });
 
   it("asks on https even when a bare cookie says the guest decided", () => {
-    const planted = encodeConsentRecord(makeConsentRecord(allGrants(), new Date()));
+    const planted = encodeConsentRecord(makeConsentRecord(allGrants(), epochMilliseconds()));
     onSecureOriginWithJar(`cire_consent=${planted}`, () => {
       render(() => <ConsentBanner />);
       expect(prompt()).not.toBeNull();
@@ -184,7 +186,7 @@ describe("ConsentBanner as a dialog (every invite page)", () => {
   it("goes away on a page restored from the back/forward cache if the guest answered elsewhere", () => {
     render(() => <ConsentBanner />);
     expect(prompt()).not.toBeNull();
-    writeConsentToDocument(makeConsentRecord(defaultGrants(), new Date()));
+    writeConsentToDocument(makeConsentRecord(defaultGrants(), epochMilliseconds()));
 
     fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
 
@@ -193,7 +195,7 @@ describe("ConsentBanner as a dialog (every invite page)", () => {
 
   it("does not re-read the cookie on an ordinary page show", () => {
     render(() => <ConsentBanner />);
-    writeConsentToDocument(makeConsentRecord(defaultGrants(), new Date()));
+    writeConsentToDocument(makeConsentRecord(defaultGrants(), epochMilliseconds()));
 
     window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false }));
 

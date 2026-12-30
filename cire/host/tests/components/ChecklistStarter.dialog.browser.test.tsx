@@ -21,13 +21,13 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
   redirectToLogin: () => {},
 }));
 
-import ChecklistStarter from "../../src/components/ChecklistStarter";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetStarterPreview } from "../../src/lib/starter-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
 import { pictureEach, pictureViewport, settle } from "../test-support/picture-each";
+import { pressStarter, STARTER, StarterList } from "../test-support/starter-list";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const ITEMS = [
@@ -76,10 +76,8 @@ async function openStarter(
   answerStarter(countsFrom, offered);
   await page.viewport(1280, 800);
   renderOrganiserPage({ module: "checklist", sub: "" });
-  await userEvent.click(
-    await screen.findByRole("button", { name: "Preview the starter checklist" }),
-  );
-  const dialog = await screen.findByRole("dialog", { name: "Starter checklist" });
+  await pressStarter();
+  const dialog = await screen.findByRole("dialog", { name: STARTER });
   await within(dialog).findByRole("checkbox", { name: /Send your invitations/ });
   return dialog;
 }
@@ -176,7 +174,7 @@ it("leads with the tasks whose date has passed, inside the screen at every width
     const at = dialog.getBoundingClientRect();
     expect(at.left, `${width}px left`).toBeGreaterThanOrEqual(0);
     expect(at.right, `${width}px right`).toBeLessThanOrEqual(width);
-    for (const box of [dialog, dialog.querySelector("[aria-busy]")!]) {
+    for (const box of [dialog, dialog.querySelector(".overflow-y-auto")!]) {
       expect(box.scrollWidth, `${width}px cut`).toBeLessThanOrEqual(box.clientWidth);
     }
     for (const theme of ["light", "dark"] as const) {
@@ -199,7 +197,7 @@ it("says the dates are new above the buttons, all in sight in every window, when
     "The wedding date has changed, so these dates are new. Check them, then add.",
   );
   const add = within(dialog).getByRole("button", { name: "Add 2 tasks" });
-  const list = dialog.querySelector("[aria-busy]")!;
+  const list = dialog.querySelector(".overflow-y-auto")!;
   for (const [width, height] of [
     [320, 844],
     [390, 844],
@@ -253,10 +251,10 @@ describe("the keyboard's place while the starter adds", () => {
 
   async function pressAdd() {
     authFetch.mockResolvedValueOnce(drawn());
-    render(() => <ChecklistStarter weddingId="wed_1" canManage taskCount={3} />);
-    const opener = screen.getByRole("button", { name: "Starter checklist" });
+    render(() => <StarterList weddingId="wed_1" canManage />);
+    const opener = screen.getByRole("button", { name: STARTER });
     await userEvent.click(opener);
-    const dialog = within(await screen.findByRole("dialog", { name: "Starter checklist" }));
+    const dialog = within(await screen.findByRole("dialog", { name: STARTER }));
     const add = await dialog.findByRole("button", { name: "Add 5 tasks" });
     let answer!: (res: Response) => void;
     authFetch.mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
@@ -289,7 +287,7 @@ describe("the keyboard's place while the starter adds", () => {
     await expectFocusHeldBy(add);
   });
 
-  it("sends one add for a second Enter, and goes back to the button that opened it", async () => {
+  it("sends one add for a second Enter, and goes back to the link that opened it", async () => {
     const { opener, answer } = await pressAdd();
     await userEvent.keyboard("{Enter}");
     authFetch.mockResolvedValueOnce(json({ added: 5, tasks: [] }));

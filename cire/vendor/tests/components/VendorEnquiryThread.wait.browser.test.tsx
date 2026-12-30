@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -17,7 +18,7 @@ vi.mock("../../src/lib/enquiries-store", async (importOriginal) => ({
     mine: true,
     senderName: null,
     body: "Hello",
-    createdAt: Date.now(),
+    createdAt: epochMilliseconds(),
   }),
 }));
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic: () => {} }));

@@ -1,5 +1,7 @@
 import Button from "@cire/ui/button";
+import Card from "@cire/ui/card";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import {
   createEffect,
@@ -17,7 +19,9 @@ import { billingState } from "../lib/billing-store";
 import { needsDays, type OrgAvailability } from "../lib/org-availability";
 import type { OrgBilling } from "../lib/org-billing";
 import type { OrgSummary } from "../lib/vendor-store";
-import ListingEditor from "./ListingEditor";
+import HollowWait from "./HollowWait";
+import ListingEditor, { ListingFormOutline } from "./ListingEditor";
+import { type LazyView, PANE_HEADING, PaneBody, SAMPLE_ORG } from "./PaneParts";
 
 /**
  * The billing view, in its own chunk: most visits open a listing, and the
@@ -40,10 +44,66 @@ const PANES: ReadonlyArray<{ value: OrgPane; label: string }> = [
   { value: "billing", label: "Billing" },
 ];
 
+function OrgNav(props: {
+  name: string;
+  pane: OrgPane;
+  onPane: (next: OrgPane) => void;
+  onBack: () => void;
+}) {
+  return (
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <Button variant="quiet" size="sm" onClick={() => props.onBack()}>
+        ← All organisations
+      </Button>
+      <SegmentedTabs
+        items={PANES}
+        value={props.pane}
+        onChange={props.onPane}
+        label={props.name}
+        semantics="current"
+        scroll
+        class="flex"
+      />
+    </div>
+  );
+}
+
+function PaneWait(props: { name: string; says: string; view: LazyView }) {
+  return (
+    <Card>
+      <h2 class={`${PANE_HEADING} max-[20rem]:wrap-anywhere`}>{props.name}</h2>
+      <HollowWait says={props.says}>
+        <PaneBody view={props.view} />
+      </HollowWait>
+    </Card>
+  );
+}
+
+/**
+ * An organisation on its way, before its name is known: the view the address
+ * names, drawn hollow. Drawn afresh when the address names another view, since
+ * an outline marks its words once.
+ */
+export function OrgOutline(props: { pane: OrgPane }) {
+  return (
+    <Show when={props.pane} keyed>
+      {(pane: OrgPane) => (
+        <div class="flex flex-col gap-4">
+          <OrgNav name={SAMPLE_ORG.name} pane={pane} onPane={() => {}} onBack={() => {}} />
+          <Card>
+            <h2 class={PANE_HEADING}>{SAMPLE_ORG.name}</h2>
+            {pane === "listing" ? <ListingFormOutline /> : <PaneBody view={pane} />}
+          </Card>
+        </div>
+      )}
+    </Show>
+  );
+}
+
 function BillingBanner(props: { billing: OrgBilling; onOpen: () => void }) {
   const kind = createMemo(() => {
     const read = props.billing.read();
-    return read ? billingState(read, new Date()).kind : null;
+    return read ? billingState(read, epochMilliseconds()).kind : null;
   });
   return (
     <Switch>
@@ -111,20 +171,7 @@ export default function OrgView(props: {
 
   return (
     <div class="flex flex-col gap-4">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <Button variant="quiet" size="sm" onClick={() => props.onBack()}>
-          ← All organisations
-        </Button>
-        <SegmentedTabs
-          items={PANES}
-          value={props.pane}
-          onChange={props.onPane}
-          label={props.org.name}
-          semantics="current"
-          scroll
-          class="flex"
-        />
-      </div>
+      <OrgNav name={props.org.name} pane={props.pane} onPane={props.onPane} onBack={props.onBack} />
 
       <Show when={listingSeen()}>
         <div class={`flex flex-col gap-4 ${arrive()}`} hidden={props.pane !== "listing"}>
@@ -155,7 +202,11 @@ export default function OrgView(props: {
 
       <Show when={calendarSeen()}>
         <div class={arrive()} hidden={props.pane !== "availability"}>
-          <Loading>
+          <Loading
+            fallback={
+              <PaneWait name={props.org.name} says="Loading calendar…" view="availability" />
+            }
+          >
             <AvailabilityPanel
               orgName={props.org.name}
               availability={props.availability}
@@ -167,7 +218,9 @@ export default function OrgView(props: {
 
       <Show when={props.pane === "billing"}>
         <div class={arrive()}>
-          <Loading>
+          <Loading
+            fallback={<PaneWait name={props.org.name} says="Loading billing…" view="billing" />}
+          >
             <BillingPanel orgId={props.org.id} orgName={props.org.name} billing={props.billing} />
           </Loading>
         </div>
