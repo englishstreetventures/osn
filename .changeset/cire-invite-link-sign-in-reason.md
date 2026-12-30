@@ -1,5 +1,6 @@
 ---
 "@cire/invites": patch
+"@shared/rp-auth": patch
 ---
 
 The invitation's "Link your musubi account" box now tells a signed-out guest why
