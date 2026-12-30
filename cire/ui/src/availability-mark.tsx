@@ -21,9 +21,10 @@ import { MARK_EDGE, QUESTION_PATH, TICK_PATH } from "./lib/status-mark";
  * | `booked` | deep red | a bookmark |
  * | `blocked` | none, a ring | a bar |
  *
- * A day with no mark is an empty ring in `--ui-ink-tertiary`, the host portal's
- * ring for a guest with no reply. A blocked day's ring and bar take
- * `--ui-ink-secondary`, since the bar is a glyph.
+ * `AvailabilityDisc` with `status={null}`, the vendor's Clear pick, is an empty
+ * ring in `--ui-ink-tertiary`, the host portal's ring for a guest with no
+ * reply; a calendar day with no mark draws no disc. A blocked day's ring and
+ * bar take `--ui-ink-secondary`, since the bar is a glyph.
  *
  * A filled disc has the reply circles' thin edge (`lib/status-mark`). The discs
  * take the portals' `--status-*` tokens and fall back to the `ui-*` contract
@@ -75,7 +76,7 @@ const GLYPH = {
 } as const satisfies Readonly<Record<AvailabilityStatus, string>>;
 
 export interface AvailabilityDiscProps {
-  /** The state, or `null` for a day with no mark: an empty ring. */
+  /** The state, or `null` for no mark, as on the vendor's Clear pick: an empty ring. */
   status: AvailabilityStatus | null;
   class?: string;
 }
