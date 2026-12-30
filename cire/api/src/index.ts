@@ -423,7 +423,7 @@ const handler: ExportedHandler<Env> = {
 
     runSweep("refund record sweep", () =>
       runCire(
-        refundRecordSweep.deleteExpiredRecords(Temporal.Now.instant()).pipe(
+        refundRecordSweep.sweepExpiredRefundRecords(Temporal.Now.instant()).pipe(
           Effect.catch((err) =>
             Effect.logError("scheduled refund record sweep failed", { reason: err.reason }),
           ),

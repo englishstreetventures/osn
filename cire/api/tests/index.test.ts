@@ -1107,7 +1107,7 @@ describe("D1 session routing at the entry points", () => {
         "cire.rsvp_changes.sweepExpired",
         "cire.session.sweepExpired",
         "cire.sheets.reconcileOrphans",
-        "cire.upgrade.deleteExpiredRefundRecords",
+        "cire.upgrade.sweepExpiredRefundRecords",
         "cire.upgrade.reportRefundsWaiting",
         "cire.upgrade.reportTiersStillHeld",
       ].toSorted(),
@@ -1205,6 +1205,7 @@ describe("D1 session routing at the entry points", () => {
   it.each([
     ["count of waiting refunds", /^select count\(\*\).* from "platform_refunds"/],
     ["count of refunded upgrades that hold their tier", /^select count\(\*\).*"tier_source"/],
+    ["refund record sweep", /^delete from "platform_refunds"/],
   ])("logs a %s that failed, at error", async (count, read) => {
     const logs = await captureLogs(() => runCron({}, undefined, DAILY_CRON, read));
     expect(logs).toContain("ERROR");
@@ -1277,7 +1278,7 @@ describe("D1 session routing at the entry points", () => {
       spyOn(maintenanceSweeps, "sweepDeclinedDietary").mockImplementation(
         refuse("declined dietary sweep"),
       ),
-      spyOn(refundRecordSweep, "deleteExpiredRecords").mockImplementation(
+      spyOn(refundRecordSweep, "sweepExpiredRefundRecords").mockImplementation(
         refuse("refund record sweep"),
       ),
       spyOn(rsvpDigestService, "sendDailyDigests").mockImplementation(refuse("rsvp digest")),

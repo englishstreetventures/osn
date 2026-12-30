@@ -5,10 +5,10 @@ import { and, inArray, lt } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { DbService } from "../db";
-import { metricRefundRecordsDeleted } from "../metrics";
-import { oneChunk, SWEEP_CHUNK_ROWS } from "./chunked-sweep";
+import { metricRefundRecordsSwept } from "../metrics";
+import { oneChunk, sweepInChunks } from "./chunked-sweep";
 
-/** Calendar years a finished refund record is kept, from `created_at`. */
+/** Calendar years a finished refund record is kept, from its last change. */
 export const REFUND_RECORD_RETENTION_YEARS = 7;
 
 class RefundRecordSweepError extends Data.TaggedError("RefundRecordSweepError")<{
@@ -17,14 +17,13 @@ class RefundRecordSweepError extends Data.TaggedError("RefundRecordSweepError")<
 
 export const refundRecordSweep = {
   /**
-   * Delete refund records older than {@link REFUND_RECORD_RETENTION_YEARS}
-   * whose money has gone back (`refunded`, `auto_refunded`), at most
-   * {@link SWEEP_CHUNK_ROWS} a run, in one statement. Returns the records
-   * deleted.
+   * Delete finished refund records (`refunded`, `auto_refunded`) whose
+   * `updated_at` is more than {@link REFUND_RECORD_RETENTION_YEARS} old, one
+   * chunk a run. Returns the records deleted.
    *
-   * @see wiki/compliance/retention.md — the period.
+   * @see wiki/cire/cire-upgrades.md — what finished does and does not say.
    */
-  deleteExpiredRecords(
+  sweepExpiredRefundRecords(
     now: Temporal.Instant = Temporal.Now.instant(),
   ): Effect.Effect<number, RefundRecordSweepError, DbService> {
     return Effect.gen(function* () {
@@ -35,9 +34,9 @@ export const refundRecordSweep = {
         .toInstant();
       const due = and(
         inArray(platformRefunds.status, ["refunded", "auto_refunded"]),
-        lt(platformRefunds.createdAt, cutoff),
+        lt(platformRefunds.updatedAt, cutoff),
       );
-      const written = yield* Effect.tryPromise({
+      const deleteChunk = Effect.tryPromise({
         try: () =>
           Promise.resolve(
             db
@@ -46,20 +45,16 @@ export const refundRecordSweep = {
               .run(),
           ),
         catch: (e) => new RefundRecordSweepError({ reason: String(e) }),
-      });
-      const deleted = rowsChanged(written);
-      metricRefundRecordsDeleted("ok", deleted);
+      }).pipe(
+        Effect.map(rowsChanged),
+        Effect.tap((gone) => Effect.sync(() => metricRefundRecordsSwept("ok", gone))),
+      );
+      const deleted = yield* sweepInChunks("refund_records", 1, deleteChunk);
       yield* Effect.logInfo("refund record sweep complete", { deleted });
-      if (deleted === SWEEP_CHUNK_ROWS) {
-        yield* Effect.logWarning("scheduled sweep hit its per-run cap", {
-          sweep: "refund_records",
-          cap: SWEEP_CHUNK_ROWS,
-        });
-      }
       return deleted;
     }).pipe(
-      Effect.tapError(() => Effect.sync(() => metricRefundRecordsDeleted("error"))),
-      Effect.withSpan("cire.upgrade.deleteExpiredRefundRecords"),
+      Effect.tapError(() => Effect.sync(() => metricRefundRecordsSwept("error"))),
+      Effect.withSpan("cire.upgrade.sweepExpiredRefundRecords"),
     );
   },
 };

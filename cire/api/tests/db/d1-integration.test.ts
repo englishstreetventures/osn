@@ -6872,8 +6872,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         record("d1_owed", "refunding", "2000-01-01T00:00:00Z"),
       ]);
 
-    expect(await run(refundRecordSweep.deleteExpiredRecords(at))).toBe(1);
-    expect(await run(refundRecordSweep.deleteExpiredRecords(at))).toBe(0);
+    expect(await run(refundRecordSweep.sweepExpiredRefundRecords(at))).toBe(1);
+    expect(await run(refundRecordSweep.sweepExpiredRefundRecords(at))).toBe(0);
     const { results } = await d1
       .prepare("SELECT id FROM platform_refunds WHERE id LIKE 'rfd_d1_%' ORDER BY id")
       .all();

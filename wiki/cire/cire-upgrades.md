@@ -314,8 +314,8 @@ The row moves to `refunding` **before** the Worker is asked, and the same batch
 writes the refund's record, `platform_refunds`: the purchase id, product, amount,
 reason and status, with no foreign key, no wedding id and no profile id, so it
 outlives the purge; it is pseudonymous, not anonymous, since the Worker's
-purchase opens the charge in Stripe. Cire deletes a finished one once it is 7
-years past its `created_at` ([[#Records after seven years]]). Every later move of the refund (`auto_refunded`,
+purchase opens the charge in Stripe. Cire deletes a finished one seven years
+after its last change ([[#Records after seven years]]). Every later move of the refund (`auto_refunded`,
 `refunded`, `refund_failed`) changes the record and, while it exists, the
 purchase row, in one batch; the record decides. Then the settle calls the
 Worker's `refundPurchase`, and the Worker's next purchase change moves the
@@ -332,9 +332,9 @@ spends a refund budget of the wedding's own (`refund:<wedding id>`, 30 emails a
 UTC day), apart from the owner-change notices'.
 
 A refund the Worker made can still fail at the bank, or the Worker can give one
-up. Either way the record and the row move to `refund_failed`, logged at error
-as `upgrade refund failed; a person must return the money`: the money is back
-in billing's balance, and a person has to return it ([[#For a person]]).
+up. While the record exists, it and the row move to `refund_failed`, logged at
+error as `upgrade refund failed; a person must return the money`: cire still
+owes the money, and a person returns it ([[#For a person]]).
 
 #### The daily counts
 
@@ -357,18 +357,26 @@ for the Gold under it.
 
 #### Records after seven years
 
-The same cron deletes a `refunded` or `auto_refunded` refund record whose
-`created_at` is more than seven years old (`refundRecordSweep` in
-`cire/api/src/services/refund-record-sweep.ts`, [[retention]]). One statement
-deletes at most 500 a run; a full run logs `scheduled sweep hit its per-run cap`,
-and the next takes the rest. A `refunding` or `refund_failed` record is kept at
-any age. The sweep leaves `platform_sales` alone.
+The same cron deletes a `refunded` or `auto_refunded` refund record last changed
+(`updated_at`) more than seven years ago (`refundRecordSweep` in
+`cire/api/src/services/refund-record-sweep.ts`, [[retention]]). Every write that
+moves a record's status sets `updated_at`, so a refund finished late is kept
+seven years from then. One statement deletes at most 500 a run; a full run logs
+`scheduled sweep hit its per-run cap`, and the next takes the rest. A
+`refunding` or `refund_failed` record is kept at any age. The sweep leaves
+`platform_sales` alone.
+
+Finished is what the record reads, not proof that the buyer has the money.
+Settle writes `refunded` when the billing Worker reports `refunded_by_person`,
+which it can while a person's refund is still pending at Stripe. If that refund
+then fails, the billing Worker logs it and tells cire nothing.
 
 A change the billing Worker sends after a record has gone moves no money, writes
 no sale and raises no tier. Settle starts a refund only for a `paid` purchase,
-and the Worker never reports `paid` again once it has begun to refund one. A
-`refunded` or `refund_failed` change is logged as records settle cannot place,
-and acknowledged.
+and the Worker never returns a purchase to `paid`. A `refunded` or
+`refund_failed` change is logged as records settle cannot place, and
+acknowledged. Such a `refund_failed` is money owed that the daily count does not
+hold: the log lines are the only notice.
 
 #### For a person
 
@@ -742,11 +750,11 @@ refunded).
 | `cire.upgrade.purchase.settled` | `tier` (`gold`/`crimson`/`unmapped`), `outcome` (`granted`/`replayed`/`expired`/`unknown`/`refunded`/`auto_refunded`/`refund_failed`) |
 | `cire.upgrade.queue.messages`   | `outcome`: `settled`, `retried` (handed back to the queue), `malformed` (no reference in it; acknowledged and logged). The local route counts here too |
 | `cire.upgrade.inline_settles`   | `caller` (`start`/`poll`), `answer` (`done`/`retry`): a settle the start or the return poll ran while a person waited |
-| `cire.upgrade.refund_records.deleted` | `result` (`ok`: counts the records deleted; `error`: one for a failed run) |
+| `cire.upgrade.refund_records.swept` | `result` (`ok`: counts the records deleted; `error`: one for a failed run) |
 
 Spans: `cire.upgrade.catalogue`, `cire.upgrade.startPurchase`,
 `cire.upgrade.purchaseStatus`, `cire.upgrade.reportRefundsWaiting`,
-`cire.upgrade.reportTiersStillHeld`, `cire.upgrade.deleteExpiredRefundRecords`,
+`cire.upgrade.reportTiersStillHeld`, `cire.upgrade.sweepExpiredRefundRecords`,
 `cire.upgrade.start.settle` and `cire.upgrade.poll.settle` for an inline settle,
 and `cire.upgrade.queue.settle` for each queue message, with a
 `cire.billing.<method>` span under it for each call to the Worker.

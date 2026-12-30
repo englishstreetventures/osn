@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { platformRefunds } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { Effect, Exit } from "effect";
+import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
 import { createDb, type TestDb } from "../../src/db/setup";
@@ -10,12 +10,12 @@ import { CIRE_METRICS } from "../../src/metrics";
 import { runCire } from "../../src/observability";
 import { SWEEP_CHUNK_ROWS } from "../../src/services/chunked-sweep";
 import { refundRecordSweep } from "../../src/services/refund-record-sweep";
-import { beforeStatement, failStatements, recordStatements } from "../test-helpers";
+import { beforeStatement, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 
 const NOW = Temporal.Instant.from("2040-03-15T04:00:00.000Z");
-const METRIC = CIRE_METRICS.refundRecordsDeleted;
+const METRIC = CIRE_METRICS.refundRecordsSwept;
 
 type Status = (typeof platformRefunds.$inferInsert)["status"];
 
@@ -28,11 +28,13 @@ function seed(
   given: {
     status?: Status;
     createdAt?: string;
+    updatedAt?: string;
     paymentIntentId?: string | null;
     refundId?: string | null;
   } = {},
 ): void {
   const createdAt = Temporal.Instant.from(given.createdAt ?? SEVEN_YEARS_AND_A_DAY);
+  const updatedAt = given.updatedAt ? Temporal.Instant.from(given.updatedAt) : createdAt;
   db.insert(platformRefunds)
     .values({
       id: `rfd_${id}`,
@@ -47,7 +49,7 @@ function seed(
       refundId: given.refundId === undefined ? `re_secret_${id}` : given.refundId,
       ownersNotifiedAt: createdAt,
       createdAt,
-      updatedAt: createdAt,
+      updatedAt,
       paymentHolder: "stripe_platform",
     })
     .run();
@@ -62,11 +64,13 @@ const left = (db: TestDb) =>
     .toSorted();
 
 const sweep = (db: TestDb, now: Temporal.Instant = NOW) =>
-  runCire(refundRecordSweep.deleteExpiredRecords(now).pipe(Effect.provideService(DbService, db)));
+  runCire(
+    refundRecordSweep.sweepExpiredRefundRecords(now).pipe(Effect.provideService(DbService, db)),
+  );
 
 describe("the refund record sweep", () => {
   it.each(["refunded", "auto_refunded"] as const)(
-    "deletes a %s record seven years and a day old, and keeps one six years eleven months old",
+    "deletes a record that reads %s after seven years and a day, and keeps one at six years eleven months",
     async (status) => {
       const db = createDb();
       seed(db, "old", { status, createdAt: SEVEN_YEARS_AND_A_DAY });
@@ -76,6 +80,22 @@ describe("the refund record sweep", () => {
       expect(left(db)).toEqual(["young"]);
     },
   );
+
+  it("takes the age from the record's last change, not from when it was made", async () => {
+    const db = createDb();
+    seed(db, "late", {
+      createdAt: "2032-03-15T04:00:00Z",
+      updatedAt: "2039-03-15T04:00:00Z",
+    });
+    seed(db, "settled", {
+      createdAt: "2030-03-15T04:00:00Z",
+      updatedAt: SEVEN_YEARS_AND_A_DAY,
+    });
+
+    await sweep(db);
+
+    expect(left(db)).toEqual(["late"]);
+  });
 
   it("counts seven calendar years, and keeps a record exactly that old", async () => {
     const db = createDb();
@@ -169,20 +189,18 @@ describe("the refund record sweep", () => {
     const db = createDb();
     seed(db, "one");
     const before = await counterValue(METRIC, { result: "error" });
-    const broken = failStatements(db, (sql) => sql.startsWith('delete from "platform_refunds"'));
+    db.$client.exec(
+      "CREATE TRIGGER hold BEFORE DELETE ON platform_refunds BEGIN SELECT RAISE(ABORT, 'held'); END",
+    );
 
-    let exit: Exit.Exit<number, unknown> | undefined;
-    const logs = await captureLogs(async () => {
-      exit = await runCire(
-        Effect.exit(
-          refundRecordSweep.deleteExpiredRecords(NOW).pipe(Effect.provideService(DbService, db)),
-        ),
-      );
-    });
-    broken.restore();
+    const failure = await runCire(
+      Effect.flip(
+        refundRecordSweep.sweepExpiredRefundRecords(NOW).pipe(Effect.provideService(DbService, db)),
+      ),
+    );
 
-    expect(Exit.isFailure(exit!)).toBe(true);
-    expect(logs).not.toMatch(/secret|rfd_|upg_/);
+    expect(failure.reason).toContain('delete from "platform_refunds"');
+    expect(failure.reason).not.toMatch(/secret|rfd_|upg_/);
     expect((await counterValue(METRIC, { result: "error" })) - before).toBe(1);
     expect(left(db)).toEqual(["one"]);
   });
