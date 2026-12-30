@@ -466,9 +466,9 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
 
   it.each([
     ["a date", "2099-09-14"],
-    ["null", null],
-    ["no day at all", "20-03-2027"],
-  ])("ignores a date sent alone as %s", async (_sent, weddingDate) => {
+    ["a null date", null],
+    ["a date that is no day", "20-03-2027"],
+  ])("keeps the month when the body holds only %s", async (_sent, weddingDate) => {
     const { app, db } = buildApp();
     await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2099-03" });
     for (const profile of [OWNER, CO_HOST]) {

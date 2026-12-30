@@ -1892,12 +1892,12 @@ change. If such a release carries a contract change that breaks a pairing, rejec
 the portal side has to reach production in a release that does not carry the API side.
 
 A contract change in which every pairing of old and new Worker, portal and database
-works may ship in one release. The wedding month does
-(`20261222215205_wedding_month_and_setup.sql`): each side reads either shape and sends
-both, and two triggers keep the old and new columns in step for a Worker from before
-the migration. The country does too (`20261226070549_wedding_country.sql`): the column
-is nullable, an older Worker neither reads nor writes it, and setup goes on when an
-older API refuses the country's step.
+works may ship in one release. The wedding month shipped that way
+(`20261222215205_wedding_month_and_setup.sql`): for one release each side read either
+shape and sent both, and two triggers keep `wedding_date` in step with `wedding_month`
+until englishstreetventures/osn#2979 drops them. The country shipped that way too
+(`20261226070549_wedding_country.sql`): the column is nullable, an older Worker neither
+reads nor writes it, and setup goes on when an older API refuses the country's step.
 
 The order matters because only one pairing breaks. The new portal reads either
 wedding-list shape: `tier` when the API sends it, the legacy entitlement keys

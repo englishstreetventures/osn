@@ -74,8 +74,7 @@ export function createDesk(
   const month = createMemo(() => {
     const { month: chosen } = session.live();
     if (chosen !== undefined) return chosen;
-    const profile = session.profile();
-    return profile && profile.weddingMonth;
+    return session.profile()?.weddingMonth ?? null;
   });
   const guests = createMemo(
     () => session.live().guests ?? session.profile()?.guestCountEstimate ?? 0,

@@ -613,22 +613,35 @@ describe("what the starter counts from", () => {
 
 describe("a save from a portal that still sends the date", () => {
   it.each([
-    ["with another month", { weddingDate: "2095-09-14", weddingMonth: "2095-10" }, "2095-10-01"],
-    ["with no month", { weddingDate: "2095-09-14", weddingMonth: null }, null],
-    ["alone", { weddingDate: "2095-09-14" }, "2095-06-01"],
-    ["cleared and alone", { weddingDate: null }, "2095-06-01"],
-  ] as const)("dates the open tasks by the month, the date %s", async (_sent, body, from) => {
-    const { app } = buildWithoutEvents();
-    await setWeddingMonth(app, "2095-06");
-    await apply(app);
-    const res = await req(app, "PUT", `${weddingBase(BOOTSTRAP_WEDDING_ID)}/settings`, OWNER, body);
-    expect(res.status).toBe(200);
-    expect((await preview(app)).countsFrom).toBe(from);
-    const rows = await list(app);
-    for (const key of ALL_KEYS) {
-      expect(seeded(rows, key).dueAt).toBe(from === null ? null : anchored(key, from));
-    }
-  });
+    [
+      "a date and another month",
+      { weddingDate: "2095-09-14", weddingMonth: "2095-10" },
+      "2095-10-01",
+    ],
+    ["a date and a null month", { weddingDate: "2095-09-14", weddingMonth: null }, null],
+    ["a date alone", { weddingDate: "2095-09-14" }, "2095-06-01"],
+    ["a null date alone", { weddingDate: null }, "2095-06-01"],
+  ] as const)(
+    "dates the open tasks by the month when the body holds %s",
+    async (_s, body, from) => {
+      const { app } = buildWithoutEvents();
+      await setWeddingMonth(app, "2095-06");
+      await apply(app);
+      const res = await req(
+        app,
+        "PUT",
+        `${weddingBase(BOOTSTRAP_WEDDING_ID)}/settings`,
+        OWNER,
+        body,
+      );
+      expect(res.status).toBe(200);
+      expect((await preview(app)).countsFrom).toBe(from);
+      const rows = await list(app);
+      for (const key of ALL_KEYS) {
+        expect(seeded(rows, key).dueAt).toBe(from === null ? null : anchored(key, from));
+      }
+    },
+  );
 });
 
 describe("removing a seeded task", () => {

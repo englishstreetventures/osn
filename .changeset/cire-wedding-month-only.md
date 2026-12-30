@@ -4,8 +4,8 @@
 "@cire/host": patch
 ---
 
-The wedding's month is the only form of its date. The settings route and the
-starter preview answer no `weddingDate`, a `weddingDate` in a settings body is
-ignored, and the portal neither sends nor reads it. `@cire/db` no longer
-declares `weddings.wedding_date`; the column and its two triggers stay in the
-database.
+Nothing changes on screen. Cire now sends and reads only your wedding's month,
+and no longer passes an exact date beside it.
+
+For developers: `@cire/db` stops declaring `weddings.wedding_date`; the column
+and its triggers stay in the database.

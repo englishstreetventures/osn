@@ -587,9 +587,9 @@ couple deleted it). `countsFrom` is the anchor, `YYYY-MM-DD`, and null while the
 wedding has neither a month nor an event with a readable day. Every `dueAt` is
 null then: nothing is guessed, and the portal asks for a month or an event
 instead. The preview is one SELECT from `weddings`: the anchor, and two
-`json_group_array` subqueries. Each binds the wedding id rather than reading `weddings.id`, because drizzle writes a
-column in a selected `sql` field without its table, and inside a subquery over
-`tasks` a bare `id` is the task's.
+`json_group_array` subqueries. Each binds the wedding id rather than reading
+`weddings.id`, because drizzle writes a column in a selected `sql` field without
+its table, and inside a subquery over `tasks` a bare `id` is the task's.
 
 The apply is one batch with no read before it
 (`cire/api/src/services/task-templates.ts`):
@@ -662,9 +662,10 @@ tasks of a wedding below Gold too; they are correct when it comes back to Gold.
 
 **The old date column, until englishstreetventures/osn#2979.**
 `weddings.wedding_date` is still in the table. `cire/db/src/schema.ts` does not
-declare it, so no statement the Worker sends names it. The Worker one release
-back does, so the column stays until this one is in production. Two triggers
-keep it in step with the month: `weddings_date_sets_month` carries a date in
+declare it, so no statement the Worker sends names it. A Worker from a release
+that still declares the column names it in its inserts, so the drop waits until
+production, and any version it could roll back to, runs a Worker that does not.
+Two triggers keep it in step with the month: `weddings_date_sets_month` carries a date in
 another month into `wedding_month`, and `weddings_month_sets_date` carries a
 month the date is not in into `wedding_date`, as its 1st. So a save of the month
 still writes the old column. A date already in the month stays as it is.

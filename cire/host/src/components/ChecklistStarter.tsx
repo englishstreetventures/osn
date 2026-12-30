@@ -88,12 +88,8 @@ export function createStarter(props: StarterProps) {
   const isPast = (item: PreviewItem) => past().has(item.key);
 
   async function fetchPreview(): Promise<Preview> {
-    const { preview: loaded } = await readWeddingJson<{ preview: Preview }>(
-      authFetch,
-      props.weddingId,
-      PREVIEW_PATH,
-    );
-    return loaded;
+    return (await readWeddingJson<{ preview: Preview }>(authFetch, props.weddingId, PREVIEW_PATH))
+      .preview;
   }
 
   function choose(loaded: Preview) {
