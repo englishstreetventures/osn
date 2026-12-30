@@ -60,6 +60,8 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
   const formId = createUniqueId();
   let endInput: HTMLInputElement | undefined;
   let priceBox: HTMLInputElement | undefined;
+  let channelBoxes: HTMLFieldSetElement | undefined;
+  let buttonPressed = false;
 
   const parsedPrice = createMemo(() => {
     const raw = priceInput().trim();
@@ -93,7 +95,13 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
   const shownPriceError = () => (priceChecked() ? priceError() : "");
 
   const leaveTimes = (e: FocusEvent) => {
-    if (!(e.relatedTarget instanceof HTMLButtonElement)) setTimesChecked(true);
+    if (!buttonPressed && !(e.relatedTarget instanceof HTMLButtonElement)) setTimesChecked(true);
+  };
+  const notePress = (e: PointerEvent) => {
+    buttonPressed = e.target instanceof Element && e.target.closest("button") !== null;
+  };
+  const noteKey = () => {
+    buttonPressed = false;
   };
 
   function toggleChannel(channel: CommsChannel) {
@@ -107,11 +115,12 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
 
   async function handleSubmit(e: SubmitEvent) {
     e.preventDefault();
+    buttonPressed = false;
     setTimesChecked(true);
     setPriceChecked(true);
     if (endTimeError()) return endInput?.focus();
     if (priceError()) return priceBox?.focus();
-    if (commsError()) return;
+    if (commsError()) return channelBoxes?.querySelector("input")?.focus();
     setSubmitting(true);
     try {
       const p = parsedPrice();
@@ -146,7 +155,14 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
 
   return (
     <Card padding="sm" class="mb-4">
-      <form onSubmit={handleSubmit} class="flex flex-col gap-4">
+      <form
+        ref={(form) => {
+          form.addEventListener("pointerdown", notePress);
+          form.addEventListener("keydown", noteKey);
+        }}
+        onSubmit={handleSubmit}
+        class="flex flex-col gap-4"
+      >
         <Field labelTreatment="plain" label="Title">
           {(field) => (
             <Input
@@ -399,6 +415,7 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
             />
           </div>
           <fieldset
+            ref={channelBoxes}
             aria-labelledby={`${formId}-comms`}
             aria-describedby={commsError() ? `${formId}-comms-error` : undefined}
             class="flex min-w-0 flex-wrap gap-x-4 gap-y-2"

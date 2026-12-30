@@ -154,6 +154,88 @@ describe("CreateEventForm", () => {
     expect(document.activeElement).toBe(endInput);
   });
 
+  describe("a wrong end time, on the way to a button", () => {
+    const wrongEnd = () => {
+      render(() => <CreateEventForm onSuccess={() => {}} onCancel={() => {}} />);
+      const end = screen.getByLabelText("End time");
+      fireEvent.input(screen.getByLabelText("Start time"), {
+        target: { value: "2030-06-01T12:00" },
+      });
+      fireEvent.input(end, { target: { value: "2030-06-01T10:00" } });
+      end.focus();
+      return { end, create: screen.getByRole("button", { name: "Create" }) };
+    };
+    const said = () => screen.queryAllByRole("alert").map((alert) => alert.textContent);
+    const WRONG = "End time must be after start time";
+
+    it("says nothing when focus moves to a button, and says it on the submit", () => {
+      const { end, create } = wrongEnd();
+      fireEvent.keyDown(end, { key: "Tab" });
+      fireEvent.blur(end, { relatedTarget: create });
+      expect(said()).toEqual([]);
+      fireEvent.submit(create.closest("form")!);
+      expect(said()).toEqual([WRONG]);
+    });
+
+    it("says nothing during a press that gives the button no focus, and says it on the submit", () => {
+      const { end, create } = wrongEnd();
+      fireEvent.pointerDown(create);
+      fireEvent.blur(end, { relatedTarget: null });
+      expect(said()).toEqual([]);
+      fireEvent.pointerUp(create);
+      fireEvent.submit(create.closest("form")!);
+      expect(said()).toEqual([WRONG]);
+    });
+
+    it("says nothing when the finger lifts before the field loses focus", () => {
+      const { end, create } = wrongEnd();
+      fireEvent.pointerDown(create);
+      fireEvent.pointerUp(create);
+      fireEvent.blur(end, { relatedTarget: null });
+      expect(said()).toEqual([]);
+    });
+
+    for (const [how, leaveAgain] of [
+      ["the Tab key", (end: HTMLElement) => fireEvent.keyDown(end, { key: "Tab" })],
+      ["a press on the page", (end: HTMLElement) => fireEvent.pointerDown(end)],
+    ] as const) {
+      it(`after a press that ends outside the button, says it on leaving by ${how}`, () => {
+        const { end, create } = wrongEnd();
+        fireEvent.pointerDown(create);
+        fireEvent.blur(end, { relatedTarget: null });
+        fireEvent.pointerUp(document.body);
+        expect(said()).toEqual([]);
+        end.focus();
+        leaveAgain(end);
+        fireEvent.blur(end, { relatedTarget: null });
+        expect(said()).toEqual([WRONG]);
+      });
+    }
+
+    it("says it on leaving the field the submit went back to", () => {
+      const { end, create } = wrongEnd();
+      fireEvent.pointerDown(create);
+      fireEvent.blur(end, { relatedTarget: null });
+      fireEvent.submit(create.closest("form")!);
+      fireEvent.input(end, { target: { value: "2030-06-01T11:00" } });
+      expect(said()).toEqual([]);
+      fireEvent.blur(end, { relatedTarget: null });
+      expect(said()).toEqual([WRONG]);
+    });
+  });
+
+  it("submit with no announcement channel moves focus to the first one and sends nothing", () => {
+    render(() => <CreateEventForm onSuccess={() => {}} onCancel={() => {}} />);
+    const email = screen.getByRole("checkbox", { name: "Email" });
+    const create = screen.getByRole("button", { name: "Create" });
+    fireEvent.click(email);
+    expect(screen.getByRole("alert").textContent).toBe("Pick at least one channel");
+    create.focus();
+    fireEvent.submit(create.closest("form")!);
+    expect(document.activeElement).toBe(email);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
   it("API error → does not call onSuccess; calls toast.error", async () => {
     mockPost.mockResolvedValue({ error: new Error("server error") });
     const onSuccess = vi.fn();

@@ -380,8 +380,10 @@ widths in light and dark.
   the place of its preview.
 - Going from a time field to a button leaves the message for the submit. It adds
   a line above the buttons, which would move them from under the pointer
-  between press and release.
-- Sending the form with a wrong value moves focus to the first wrong field.
+  between press and release. The form notes the press itself, since Safari gives
+  a pressed button no focus.
+- Sending the form with a wrong value moves focus to the first wrong field: the
+  end time, the price, or the first announcement channel when none is ticked.
 
 ## Onboarding illustrations
 
