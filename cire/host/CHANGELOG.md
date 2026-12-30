@@ -1,5 +1,18 @@
 # @cire/host
 
+## 0.105.4
+
+### Patch Changes
+
+- c46adc2: The enquiry composer says that enquiries are not end-to-end encrypted and Cire can read them, that everyone at the vendor can read your message, and that we may email them a copy.
+- c46adc2: An enquiry or a reply sent after your session has expired takes you to sign in.
+
+## 0.105.3
+
+### Patch Changes
+
+- 4491b84: In the preview of a WithJoy guest file, the bar that counts your open questions and holds "Update preview" now slides up from the foot of the window. The counts, "Apply import" and the rest of the page stay where they are when it comes and goes. On a computer, that bar and the guests editor's "Unsaved changes" bar start at the edge of the sidebar, so every row of the sidebar stays in view.
+
 ## 0.105.2
 
 ### Patch Changes

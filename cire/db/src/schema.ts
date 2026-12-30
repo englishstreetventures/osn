@@ -1127,6 +1127,12 @@ export const rsvpChanges = sqliteTable(
   ],
 );
 
+/**
+ * One organiser's place in one wedding's RSVP changes, and their digest switch.
+ * No row reads as nothing seen, digest on, generation 0. `digest_generation`
+ * goes up each time a digest that was off is turned on: a stop link is signed
+ * with it and works only while the two match (`cire/api/src/lib/digest-stop.ts`).
+ */
 export const hostRsvpNotices = sqliteTable(
   "host_rsvp_notices",
   {
@@ -1138,6 +1144,7 @@ export const hostRsvpNotices = sqliteTable(
     digestSeq: integer("digest_seq").notNull().default(0),
     digestEnabled: integer("digest_enabled", { mode: "boolean" }).notNull().default(true),
     updatedAt: instant("updated_at").notNull(),
+    digestGeneration: integer("digest_generation").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.weddingId, t.osnProfileId] })],
 );

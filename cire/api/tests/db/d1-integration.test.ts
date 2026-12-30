@@ -93,6 +93,7 @@ import { commitBatch, createD1Db, DbService, driverErrorText } from "../../src/d
 import type { Db } from "../../src/db/index";
 import { DDL } from "../../src/db/setup";
 import { CHECKLIST_TEMPLATES } from "../../src/lib/checklist-templates";
+import type { DigestStopTarget } from "../../src/lib/digest-stop";
 import { decodeEnquiryCursor, type EnquiryCursor } from "../../src/lib/enquiry-page";
 import { guestLinkKeysFor } from "../../src/lib/guest-comms-links";
 import { rsvpBasisKeyFor } from "../../src/lib/rsvp-basis";
@@ -158,6 +159,7 @@ import { plusOneService } from "../../src/services/plus-one";
 import { createR2Stub, R2Service } from "../../src/services/r2-imports";
 import { RECONCILE_GRACE_MS } from "../../src/services/r2-reconcile";
 import { spendRealtimeSubscribe } from "../../src/services/realtime";
+import { refundRecordSweep } from "../../src/services/refund-record-sweep";
 import { regenerateCodeService } from "../../src/services/regenerate-code";
 import {
   householdClaimsQuery,
@@ -6587,6 +6589,45 @@ describe("cire/api over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
 
+  it("stops a digest from a link only while the link's seat and generation are the digest's", async () => {
+    await db
+      .insert(weddingHosts)
+      .values({ ...ownerSeat(BOOTSTRAP_WEDDING_ID, "usr_a"), id: "whost_a", role: "editor" });
+    const target = {
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnProfileId: "usr_a",
+      seatId: "whost_a",
+      generation: 0,
+    };
+    const press = (link: Partial<DigestStopTarget>) =>
+      run(rsvpDigestService.stop({ ...target, ...link }));
+    const notice = async () =>
+      (await db.select().from(hostRsvpNotices).where(eq(hostRsvpNotices.osnProfileId, "usr_a")))[0];
+
+    expect(await press({ seatId: "whost_other" })).toBe(false);
+    expect(await press({ generation: 1 })).toBe(false);
+    expect(await notice()).toBeUndefined();
+
+    expect(await press({ seatId: null })).toBe(true);
+    expect(await notice()).toMatchObject({ digestEnabled: false, digestGeneration: 0 });
+    expect(await press({})).toBe(false);
+
+    await run(rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, "usr_a", true));
+    const generation = (await notice())!.digestGeneration;
+    expect(generation).toBeGreaterThan(0);
+    expect(await press({})).toBe(false);
+    expect(await notice()).toMatchObject({ digestEnabled: true });
+    expect(await press({ generation })).toBe(true);
+    expect(await notice()).toMatchObject({ digestEnabled: false, digestGeneration: generation });
+
+    await run(rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, "usr_a", true));
+    await db
+      .update(weddingHosts)
+      .set({ role: "viewer" })
+      .where(eq(weddingHosts.osnProfileId, "usr_a"));
+    expect(await press({ generation: (await notice())!.digestGeneration })).toBe(false);
+  });
+
   it(
     "soft-deletes and restores through one guarded D1 batch each, refusals included",
     async () => {
@@ -6849,6 +6890,33 @@ describe("cire/api over real D1 (Miniflare)", () => {
     },
     MF_TIMEOUT_MS,
   );
+
+  it("deletes a finished refund record seven years old, once, on D1", async () => {
+    const at = Temporal.Instant.from("2040-03-15T04:00:00Z");
+    const record = (id: string, status: "refunded" | "refunding", createdAt: string) => ({
+      id: `rfd_${id}`,
+      purchaseId: `upg_${id}`,
+      entitlement: "gold",
+      reason: "already_held" as const,
+      status,
+      createdAt: Temporal.Instant.from(createdAt),
+      updatedAt: Temporal.Instant.from(createdAt),
+    });
+    await db
+      .insert(platformRefunds)
+      .values([
+        record("d1_aged", "refunded", "2033-03-14T04:00:00Z"),
+        record("d1_young", "refunded", "2033-04-15T04:00:00Z"),
+        record("d1_owed", "refunding", "2000-01-01T00:00:00Z"),
+      ]);
+
+    expect(await run(refundRecordSweep.sweepExpiredRefundRecords(at))).toBe(1);
+    expect(await run(refundRecordSweep.sweepExpiredRefundRecords(at))).toBe(0);
+    const { results } = await d1
+      .prepare("SELECT id FROM platform_refunds WHERE id LIKE 'rfd_d1_%' ORDER BY id")
+      .all();
+    expect(results).toEqual([{ id: "rfd_d1_owed" }, { id: "rfd_d1_young" }]);
+  });
 
   it.each([
     {

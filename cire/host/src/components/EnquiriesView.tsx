@@ -274,6 +274,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
         vendorLeft(row, { status: "closed", closedAfter: "conversation" });
       }
       if (enquiryIsGone(err)) enquiryGone(row);
+      if (isAuthExpired(err) || enquirySignedOut(err)) redirectToLogin();
       throw err;
     }
     const sent = reply.message;

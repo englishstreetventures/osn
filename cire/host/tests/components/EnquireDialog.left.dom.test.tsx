@@ -15,6 +15,7 @@ import {
   setFreshDirectoryPage,
 } from "../../src/lib/directory-store";
 import { __resetEnquiriesCache } from "../../src/lib/enquiries-store";
+import { ENQUIRY_PRIVACY_NOTE } from "../../src/lib/enquiry-privacy";
 import {
   __resetVendorsCache,
   hasCachedVendors,
@@ -83,7 +84,7 @@ describe("an enquiry to a vendor who has left Cire", () => {
       expect(box()).toHaveValue("Are you free in March?");
       expect(box()).toBeDisabled();
       expect(sendButton()).toBeDisabled();
-      expect(box()).toHaveAccessibleDescription(NOTHING_SENT);
+      expect(box()).toHaveAccessibleDescription(`${NOTHING_SENT} ${ENQUIRY_PRIVACY_NOTE}`);
       expect(screen.queryByText(/replies by email/)).toBeNull();
       expect(failure).not.toHaveBeenCalled();
       expect(onListingGone).toHaveBeenCalledWith("dv_1");

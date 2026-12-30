@@ -9,17 +9,20 @@ import { Chip } from "@shared/ui/ui/chip";
 import { Notice } from "@shared/ui/ui/notice";
 import { createSignal, Show } from "solid-js";
 
+import { isAuthExpired } from "../lib/api";
 import type { BudgetItemRow } from "../lib/budget-store";
 import {
   awaitingVendor,
   closedWords,
   CONVERSATION_ENDED,
   endedConversation,
+  enquirySignedOut,
   enquiryIsGone,
   listingIsGone,
 } from "../lib/enquiries-api";
 import type { EnquiryListItem, EnquiryMessage } from "../lib/enquiries-store";
 import type { EnquiryMoveState } from "../lib/enquiry-move";
+import { ENQUIRY_PRIVACY_NOTE } from "../lib/enquiry-privacy";
 import type { LineAction } from "../lib/line-panel";
 import { formatMinor } from "../lib/money";
 import { TEXT_BUTTON } from "../lib/question-look";
@@ -135,7 +138,12 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
       if (enquiryIsGone(err)) throw err;
       haptic("reject");
       if (awaitingVendor(err)) setRefusedAsWaiting(true);
-      else if (!endedConversation(err) && !listingIsGone(err)) {
+      else if (
+        !endedConversation(err) &&
+        !listingIsGone(err) &&
+        !isAuthExpired(err) &&
+        !enquirySignedOut(err)
+      ) {
         toast.error("Couldn't send your message. Please try again.");
       }
       throw err;
@@ -168,10 +176,7 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
         </Show>
       </div>
 
-      <Notice tone="info">
-        Enquiries aren't end-to-end encrypted. Cire can read these messages to keep the marketplace
-        safe — please don't share passwords or card details.
-      </Notice>
+      <Notice tone="info">{ENQUIRY_PRIVACY_NOTE}</Notice>
 
       <Show when={props.enquiry.quotedMinor != null && props.currency !== null}>
         <div class="flex flex-col">

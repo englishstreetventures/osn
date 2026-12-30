@@ -452,16 +452,19 @@ describe("EnquireDialog details, in words and state", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("describes the message with the notice, and only when there is one", async () => {
+  const STANDING =
+    "Everyone at this vendor can read your message, and we may email them a copy. Enquiries aren't end-to-end encrypted. Cire can read these messages to keep the marketplace safe — please don't share passwords or card details.";
+
+  it("describes the message with the standing lines, and with the notice where there is one", async () => {
     open();
     await area();
-    expect(message()).not.toHaveAttribute("aria-describedby");
+    expect(message()).toHaveAccessibleDescription(STANDING);
     cleanup();
     reaches = [reachOf(SHARING, { repliesByEmail: true })];
     open();
     await notice("This vendor replies by email and will receive your email address.");
     expect(message()).toHaveAccessibleDescription(
-      "This vendor replies by email and will receive your email address.",
+      `This vendor replies by email and will receive your email address. ${STANDING}`,
     );
   });
 
@@ -501,7 +504,7 @@ describe("EnquireDialog details, in words and state", () => {
       expect(alerts()).toEqual([words]);
       expect(standing.isConnected).toBe(true);
       expect(standing.textContent).toBe(BY_EMAIL);
-      expect(message()).toHaveAccessibleDescription(`${BY_EMAIL} ${words}`);
+      expect(message()).toHaveAccessibleDescription(`${BY_EMAIL} ${words} ${STANDING}`);
     },
   );
 

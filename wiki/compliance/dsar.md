@@ -500,8 +500,8 @@ owners, each with an `owner` seat. Two consequences:
   `host_status_set` rows an organiser's save writes under the household when it
   sets a status and gives no dietary answer; an access answer returns them without `actor_osn_profile_id`
   (see the organiser attribution entry below). An organiser's
-  `host_rsvp_notices` rows (their read marker and digest switch, per wedding)
-  are part of the organiser's cire data; removing their seat deletes the row,
+  `host_rsvp_notices` rows (their read marker, digest switch and digest generation,
+  per wedding) are part of the organiser's cire data; removing their seat deletes the row,
   and so does an OSN account deletion, with a row that outlived its seat
   ([[#Cire (wedding-invite) data]]). See [[cire-rsvp-changes]].
 - **Organiser attribution on RSVPs (migrations 0080, 0084, `20261224010629_rsvp_host_attestation`).** `rsvps.recorded_by_osn_profile_id`
