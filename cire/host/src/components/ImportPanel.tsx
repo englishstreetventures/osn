@@ -22,6 +22,7 @@ import {
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { isChangeInProgress, isHeadMoved } from "../lib/change-revision";
 import { downloadBlob, downloadCsv } from "../lib/download";
+import { TOO_MANY_DOWNLOADS } from "../lib/download-limit";
 import { invalidateEvents } from "../lib/events-store";
 import { guestListChanged } from "../lib/guest-list-changed";
 import { invalidateGuests } from "../lib/guests-store";
@@ -438,6 +439,7 @@ export default function ImportPanel(props: {
         apiUrl(weddingPath(props.weddingId, `/export/${props.kind}.csv`)),
       );
       if (res.status === 401) return redirectToLogin();
+      if (res.status === 429) throw new Error(TOO_MANY_DOWNLOADS);
       if (!res.ok) throw new Error(`Export failed (${res.status})`);
       downloadBlob(`cire-export-${props.kind}.csv`, await res.blob());
       haptic("commit");

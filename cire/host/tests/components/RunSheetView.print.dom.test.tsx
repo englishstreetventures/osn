@@ -522,7 +522,7 @@ describe("the run sheet's buttons", () => {
 
   it("says so when the download fails, and saves nothing", async () => {
     await shown(DAY, HELPER);
-    authFetchMock.mockImplementation(async () => json({ error: "rate_limited" }, 429));
+    authFetchMock.mockImplementation(async () => json({ error: "Internal error" }, 500));
     fireEvent.click(screen.getByRole("button", { name: "Download run sheet CSV" }));
     await waitFor(() => expect(toastError).toHaveBeenCalled());
     expect(toastError.mock.calls).toEqual([["Run sheet export failed. Try again."]]);
