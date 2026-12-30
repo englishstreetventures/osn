@@ -2701,20 +2701,14 @@ function listQuota(p: RedPass, entry: Entry): void {
     );
 }
 
-function countFlake(
-  p: RedPass,
-  runs: readonly number[],
-  entry: Entry,
-  causes: readonly Cause[],
-): void {
+function countFlake(p: RedPass, entry: Entry): void {
   const { red } = p;
   const due: string[] = [];
-  for (const cause of causes) {
+  for (const cause of entry.causes) {
     const key = causeKey(cause);
     if ((cause.kind !== "test" && cause.kind !== "cut") || entry.mains.includes(key)) continue;
     const flake = (red.flakes[key] ??= { runs: [], issue: null, fixAt: 0 });
-    for (const id of runs)
-      if (!flake.runs.some((r) => r.run === id)) flake.runs.push({ run: id, at: now });
+    if (!flake.runs.some((r) => r.run === entry.run)) flake.runs.push({ run: entry.run, at: now });
     flake.runs = flake.runs.filter((r) => now - r.at < 7 * DAY);
     if (flake.runs.length < 2 || now - flake.fixAt < 7 * DAY) continue;
     flake.fixAt = now;
@@ -2725,7 +2719,7 @@ function countFlake(
   const filing = red.filings.find((f) => f.run === entry.run);
   if (filing) filing.keys.push(...due);
   else {
-    const folder = causes.find((cause) => cause.folders.length > 0)?.folders[0] ?? "";
+    const folder = entry.causes.find((cause) => cause.folders.length > 0)?.folders[0] ?? "";
     red.filings.push({ run: entry.run, pull: entry.pull, folder, at: now, keys: due, next: 0 });
   }
 }
@@ -2810,7 +2804,7 @@ function countRetried(p: RedPass, source: WorkflowRun, view: RetriedView["data"]
   p.pass.log(
     `CI run ${entry.run} (${describe(entry)}) passed tests on a second run: ${JSON.stringify([...causes.keys()].slice(0, 5)).slice(0, 600)}`,
   );
-  countFlake(p, [entry.run], entry, entry.causes);
+  countFlake(p, entry);
 }
 
 function unaskedRuns(p: RedPass, ended: readonly WorkflowRun[]): WorkflowRun[] {
@@ -2914,7 +2908,7 @@ function fileFlakes(p: RedPass, filing: Filing): number {
     type: "Bug",
     labels: [`product:${PRODUCTS.has(top) ? top : "shared"}`],
     body: [
-      `**What** — ${keys.length === 1 ? "A test" : `${keys.length} tests`} in ${place} failed in CI and passed on the same code, or failed on pull requests that have nothing to do with each other, twice in 7 days.`,
+      `**What** — ${keys.length === 1 ? "A test" : `${keys.length} tests`} in ${place} failed in CI and passed on the same code, twice in 7 days.`,
       `**Evidence** — ${evidence}`,
       "**Why** — Each time, a pull request leaves the merge queue or waits for a second run, for a fault that is not its own.",
       "**Done when** — The cause is named and fixed, with no test skipped and no assertion loosened, and the test passes 20 runs in a row under load.",
@@ -2986,7 +2980,7 @@ function answerPush(p: RedPass, entry: Entry): void {
     const rerun = followRerun(p, entry);
     if (rerun === "wait") return;
     if (rerun === "passed") {
-      countFlake(p, [entry.run], entry, entry.causes);
+      countFlake(p, entry);
       return drop(p, entry, "it passed when rerun");
     }
     if (rerun === "cancelled") {
@@ -3163,16 +3157,15 @@ function related(red: Red, one: Group, two: Group): boolean {
   return reaches(one.base, two.sha) || reaches(two.base, one.sha);
 }
 
-function elsewhere(p: RedPass, entry: Entry, key: string): number[] {
+function failedElsewhere(p: RedPass, entry: Entry, key: string): boolean {
   const stacked = p.red.history.some((seen) => seen.run === entry.run && seen.stacked);
-  const others = p.red.history.filter(
+  return p.red.history.some(
     (seen) =>
       seen.cause === key &&
       seen.pull !== entry.pull &&
       now - seen.at < 7 * DAY &&
       (seen.pull === 0 || (!stacked && !seen.stacked && !related(p.red, entry, seen))),
   );
-  return [...new Set(others.map((seen) => seen.run))];
 }
 
 function changedFiles(number: number): string[] {
@@ -3208,11 +3201,7 @@ function judge(p: RedPass, entry: Entry): Verdict {
   let verdict: Verdict = "again";
   for (const cause of mine) {
     const key = causeKey(cause);
-    const others = elsewhere(p, entry, key);
-    if (others.length > 0) {
-      countFlake(p, [entry.run, ...others], entry, [cause]);
-      continue;
-    }
+    if (failedElsewhere(p, entry, key)) continue;
     const before = red.history.some(
       (seen) =>
         seen.cause === key &&
@@ -3240,8 +3229,7 @@ const saysHold = (body: string) =>
 function followRequeue(p: RedPass, entry: Entry, pull: PullView): void {
   const last = pull.queue.nodes[0];
   if (pull.state !== "OPEN") {
-    if (pull.state === "MERGED" && pull.headRefOid === entry.head)
-      countFlake(p, [entry.run], entry, entry.causes);
+    if (pull.state === "MERGED" && pull.headRefOid === entry.head) countFlake(p, entry);
     return drop(p, entry, `#${entry.pull} is ${pull.state.toLowerCase()}`);
   }
   if (
@@ -3367,7 +3355,7 @@ function answerPull(p: RedPass, entry: Entry): void {
     const rerun = followRerun(p, entry);
     if (rerun === "wait") return;
     if (rerun === "passed") {
-      countFlake(p, [entry.run], entry, entry.causes);
+      countFlake(p, entry);
       return drop(p, entry, "it passed when rerun");
     }
     if (rerun === "cancelled" && passedOnHead(pull)) return drop(p, entry, "a later run passed");
